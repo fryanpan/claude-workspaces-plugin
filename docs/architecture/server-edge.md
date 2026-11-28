@@ -298,6 +298,16 @@ boot. Adding a route to one of these families is one row and one map entry.
 `test/hono-row-dispatch.test.ts` names which families are registered this
 way and which still use hand-written patterns.
 
+Six more board families are registered on their rows but still test the
+path themselves: the goals, dispatches and notes (three modules), the
+Library (three modules), the board delete, a review's files, and the
+meetings and calendar. A row added to one of their modules is claimed with
+no router edit; the handler still needs its branch. A family spanning
+several modules passes them all (`rowPatterns` takes a list). Before they
+moved, `test/route-answers.test.ts` recorded who answers every method on
+the addresses around their rows that no row names
+(`test/route-off-row-probes.ts`), and the move changed none of those answers.
+
 **Converting a family so the MCP calls it typed.** There are two ways, and
 a family takes the second unless its handler is small.
 

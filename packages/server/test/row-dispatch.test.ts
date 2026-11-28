@@ -61,6 +61,29 @@ describe('matchRow', () => {
   it('throws for a module with no rows', () => {
     expect(() => rowPatterns('no-such-module.ts')).toThrow(/no route-table rows/);
   });
+
+  it("matches across a family's several modules, and only theirs", () => {
+    const family = ['dispatch-and-notes.ts', 'prompt-marks.ts', 'lead-mirror.ts'];
+    expect(matchRow(family, '/workspaces/w-1/agents/a-1/mirror')).toEqual({
+      pattern: '/workspaces/:ws/agents/:agent/mirror',
+      params: { ws: 'w-1', agent: 'a-1' },
+    });
+    expect(matchRow(family, '/workspaces/w-1/dispatches/t-1')?.pattern).toBe(
+      '/workspaces/:ws/dispatches/:taskId',
+    );
+    expect(matchRow(family, '/workspaces/w-1/goals/add')).toBeNull();
+    expect(rowPatterns(family)).toEqual([
+      ...rowPatterns('dispatch-and-notes.ts'),
+      ...rowPatterns('prompt-marks.ts'),
+      ...rowPatterns('lead-mirror.ts'),
+    ]);
+  });
+
+  it('throws when any one of several modules has no rows', () => {
+    expect(() => rowPatterns(['doc-move.ts', 'no-such-module.ts'])).toThrow(
+      /no route-table rows for no-such-module\.ts/,
+    );
+  });
 });
 
 type Rq = { row: RouteRow };

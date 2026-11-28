@@ -38,10 +38,13 @@ function patternsOf(family: (app: Hono<never>) => void): string[] {
   return [...new Set(seen)];
 }
 
-/** Every distinct pattern the table holds for one module. */
-const rowsOf = (module: string): string[] => [
-  ...new Set(ROUTE_TABLE.filter((r) => r.module === `routes/${module}`).map((r) => r.pattern)),
-];
+/** Every distinct pattern the table holds for one module, or for a family of several. */
+const rowsOf = (modules: string | readonly string[]): string[] => {
+  const wanted = new Set(
+    (typeof modules === 'string' ? [modules] : modules).map((m) => `routes/${m}`),
+  );
+  return [...new Set(ROUTE_TABLE.filter((r) => wanted.has(r.module)).map((r) => r.pattern))];
+};
 
 const ALL_ROW_PATTERNS = new Set(ROUTE_TABLE.map((r) => r.pattern));
 
@@ -51,7 +54,9 @@ const open = honoOpenFamilies({} as HonoOpenFamiliesContext).map((f) => patterns
 const board = honoBoardFamilies({} as HonoBoardFamiliesContext).map((f) => patternsOf(f as never));
 
 describe('the router registers row-dispatched families on their rows', () => {
-  const cases: ReadonlyArray<[app: string, patterns: string[][], modules: string[]]> = [
+  const cases: ReadonlyArray<
+    [app: string, patterns: string[][], modules: ReadonlyArray<string | readonly string[]>]
+  > = [
     [
       'front',
       front,
@@ -72,11 +77,26 @@ describe('the router registers row-dispatched families on their rows', () => {
       ],
     ],
     ['open', open, ['home-feed.ts', 'board-import.ts', 'github-hub.ts']],
-    ['board', board, ['chat-audit-routes.ts', 'doc-move.ts']],
+    [
+      'board',
+      board,
+      [
+        'workspace-goals.ts',
+        ['dispatch-and-notes.ts', 'prompt-marks.ts', 'lead-mirror.ts'],
+        'chat-audit-routes.ts',
+        'board-agent-notes.ts',
+        ['workspace-library.ts', 'workspace-library-folders.ts', 'workspace-library-views.ts'],
+        'doc-move.ts',
+        'workspace-delete.ts',
+        'review-files.ts',
+        'meetings-calendar.ts',
+      ],
+    ],
   ];
   for (const [app, families, modules] of cases) {
     for (const module of modules) {
-      it(`${app}: ${module} is registered on exactly its rows`, () => {
+      const name = typeof module === 'string' ? module : module.join(' + ');
+      it(`${app}: ${name} is registered on exactly its rows`, () => {
         const rows = rowsOf(module);
         expect(rows.length).toBeGreaterThan(0);
         expect(families.map((f) => f.slice().sort())).toContainEqual(rows.slice().sort());
@@ -107,6 +127,22 @@ describe('the patterns the router still writes by hand', () => {
         '/inbox/*',
         // routes/coach.ts
         '/coach/*',
+      ].sort(),
+    );
+  });
+
+  it('board: only the families whose handlers answer beyond their rows', () => {
+    const handWritten = board.flat().filter((p) => !ALL_ROW_PATTERNS.has(p));
+    expect([...new Set(handWritten)].sort()).toEqual(
+      [
+        // routes/apps.ts
+        '/workspaces/:ws/apps/*',
+        // the board's own routes, tasks and agent attachments: composites
+        '/workspaces/*',
+        // routes/archive.ts
+        '/workspaces/:ws/attachments/*',
+        // routes/docs.ts — below one doc
+        '/workspaces/:ws/docs/:docId/*',
       ].sort(),
     );
   });
