@@ -45,7 +45,8 @@ import { backgroundPasses } from './event-loop.ts';
 import { statStampSync } from './file-stamp.ts';
 import { patchFlatText } from './flat-text-patch.ts';
 import { showFile } from './git-diff.ts';
-import { gitConflictHint, gitTracking, plainGitCannotRead } from './git-provenance.ts';
+import { gitBarred, repoOf } from './git-hardening.ts';
+import { gitConflictHint, gitTracking } from './git-provenance.ts';
 import { bornForRecord } from './library-lister.ts';
 import { isWithinRoot } from './safe-path.ts';
 import { type BoundStatResult, boundFiles, isDataless, redactBoundPath } from './slow-fs.ts';
@@ -823,23 +824,39 @@ export class FileBindings {
   private noteFirstFill(doc: LiveDoc, abs: string, wasEmpty: boolean, fileExisted: boolean): void {
     if (doc.meta.seededFromFile !== undefined) {
       if (doc.meta.seededFromFile === true && doc.meta.seededFromFileBy === undefined) {
-        this.settleSeeded(doc, abs, false);
+        if (this.settleSeeded(doc, abs, false)) this.p.schedulePersist(doc);
       }
       return;
     }
     if (fileExisted && !wasEmpty) return;
     doc.meta.seededFromFile = fileExisted;
-    this.p.schedulePersist(doc);
     if (fileExisted) this.settleSeeded(doc, abs, true);
+    this.p.schedulePersist(doc);
   }
 
-  /** Settle a doc recorded as bound to an existing file (`noteFirstFill`). */
-  private settleSeeded(doc: LiveDoc, abs: string, firstFill: boolean): void {
+  /**
+   * Settle a doc recorded as bound to an existing file (`noteFirstFill`).
+   * Outside any repository no git can answer, so the birth decides on this
+   * turn and the bind's own persist carries it: true when it did. Elsewhere
+   * git answers later and the answer persists itself.
+   */
+  private settleSeeded(doc: LiveDoc, abs: string, firstFill: boolean): boolean {
     const docId = doc.meta.docId;
-    const blind = plainGitCannotRead(abs);
+    // Barred first: under a lead's root `covers` answers before any `lstat`.
+    const barred = gitBarred(dirname(abs));
+    const outside = !barred && repoOf(dirname(abs)) === null;
+    const blind = barred || outside;
     // Read on this turn, beside the bind's own read and before any write-back
     // can rename a new file in place.
     const birth = blind ? birthAtBind(abs) : undefined;
+    if (outside) {
+      if (!birth) return false;
+      doc.meta.seededFromFileBy = 'birth';
+      if (bornForRecord(doc.meta.createdAt, birth.birthtimeMs, birth.mtimeMs)) {
+        doc.meta.seededFromFile = false;
+      }
+      return true;
+    }
     void gitTracking(abs).then((git) => {
       // Still in memory, still undecided, still bound to this file and still
       // its writer. A doc evicted, archived or rebound meanwhile, or one a
@@ -862,6 +879,7 @@ export class FileBindings {
       } else return;
       this.p.schedulePersist(live);
     });
+    return false;
   }
 
   attachFile(
