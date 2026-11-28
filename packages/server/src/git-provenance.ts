@@ -226,13 +226,15 @@ export function gitConflictHint(filePath: string, overwritten: string): string {
  * Whether the server's plain git cannot read `filePath`: it is outside any
  * repository, or under a walled lead's project, where only the sandboxed git
  * may run. Until that git answered `gitTracking` there, a doc bound in a
- * lead's tree recorded its file as already on disk, so the Library reads a
- * file's birth time instead for both (`bornForRecord`). Synchronous: one
- * `lstat` per folder up to the repository's top.
+ * lead's tree recorded its file as already on disk, so a doc decided before
+ * `seededFromFileBy` existed is re-decided by its file's birth time in both
+ * places (`bornForRecord`). Synchronous: one `lstat` per folder up to the
+ * repository's top, after the lead-root check.
  */
 export function plainGitCannotRead(filePath: string): boolean {
   const dir = dirname(filePath);
-  return repoOf(dir) === null || gitBarred(dir);
+  // Barred first: under a lead's root `covers` answers before any `lstat`.
+  return gitBarred(dir) || repoOf(dir) === null;
 }
 
 /** Whether git tracks a file: `untracked` only when it is in a repository
@@ -268,7 +270,16 @@ export function gitTracking(
     // the sandboxed git takes the subcommand first.
     const got = containedGit(cwd, ['ls-files', '-z', '--', `:(literal)${basename(resolved)}`]);
     if (!got) return Promise.resolve('unknown');
-    return got.then((r) => (r.ok ? (r.stdout.length > 0 ? 'tracked' : 'untracked') : 'unknown'));
+    // The contained git has its own, longer, kill timer; the caller's
+    // deadline still holds for the answer.
+    return new Promise((done) => {
+      const timer = setTimeout(() => done('unknown'), timeoutMs);
+      timer.unref?.();
+      void got.then((r) => {
+        clearTimeout(timer);
+        done(r.ok ? (r.stdout.length > 0 ? 'tracked' : 'untracked') : 'unknown');
+      });
+    });
   }
   // `--literal-pathspecs`: the basename is a file name, never a pattern.
   const args = hardenedGitArgs(['--literal-pathspecs', 'ls-files', '-z', '--', basename(resolved)]);

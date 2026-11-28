@@ -45,7 +45,13 @@ import { backgroundPasses } from './event-loop.ts';
 import { statStampSync } from './file-stamp.ts';
 import { patchFlatText } from './flat-text-patch.ts';
 import { showFile } from './git-diff.ts';
-import { gitConflictHint, gitTracking } from './git-provenance.ts';
+import {
+  type GitTracking,
+  gitConflictHint,
+  gitTracking,
+  plainGitCannotRead,
+} from './git-provenance.ts';
+import { bornForRecord } from './library-lister.ts';
 import { isWithinRoot } from './safe-path.ts';
 import { type BoundStatResult, boundFiles, isDataless, redactBoundPath } from './slow-fs.ts';
 
@@ -787,34 +793,61 @@ export class FileBindings {
    * write: false. A doc that already has content meeting a file that exists
    * says nothing either way, and that is every doc bound before the flag
    * existed, so it stays unset and the Library counts it as not made here.
-   * Never changed once set: a later re-attach (a restart, a home move that
+   * Never set again: a later re-attach (a restart, a home move that
    * exports an empty doc and binds it again) is not the doc's first fill.
    *
-   * One exception, decided right after: an existing file inside a git repo
-   * that git does not track was written by somebody here, not pulled. That
-   * is how an agent makes most board docs (write the file, then bind it),
-   * so it flips to false. A pull or a clone only ever leaves tracked files,
-   * and a file outside any repo has no such evidence, so both stay true. In
-   * a walled lead's tree the sandboxed git answers (`gitTracking`); where no
-   * git can, the Library reads the file's birth instead (`bornForRecord`).
+   * Decided right after, once, and recorded with what decided it
+   * (`seededFromFileBy`), because write-back renames a new file over the old
+   * one and a later birth time says nothing. An existing file git does not
+   * track was written by somebody here, not pulled: that is how an agent
+   * makes most board docs (write the file, then bind it), so it flips to
+   * false, and a tracked one stays true. Where git cannot tell (outside any
+   * repo, or no git can run), a file born just before the record was written
+   * for it (`bornForRecord`). In a walled lead's tree the sandboxed git
+   * answers (`gitTracking`).
+   *
+   * A doc decided true before the marker existed is re-decided at its next
+   * bind, before any save can move its birth time, where the plain git could
+   * not read its file then: the backfill for docs an agent wrote in a lead's
+   * tree while git was barred there.
    */
   private noteFirstFill(doc: LiveDoc, abs: string, wasEmpty: boolean, fileExisted: boolean): void {
-    if (doc.meta.seededFromFile !== undefined) return;
+    if (doc.meta.seededFromFile !== undefined) {
+      if (doc.meta.seededFromFile === true && doc.meta.seededFromFileBy === undefined) {
+        if (plainGitCannotRead(abs)) this.settleSeeded(doc, abs, Promise.resolve('unknown'));
+      }
+      return;
+    }
     if (fileExisted && !wasEmpty) return;
     doc.meta.seededFromFile = fileExisted;
     this.p.schedulePersist(doc);
-    if (!fileExisted) return;
+    if (fileExisted) this.settleSeeded(doc, abs, gitTracking(abs));
+  }
+
+  /** Settle a doc recorded as bound to an existing file, on git's answer or,
+   *  where git cannot tell, its file's birth against the record. */
+  private settleSeeded(doc: LiveDoc, abs: string, tracking: Promise<GitTracking>): void {
     const docId = doc.meta.docId;
-    void gitTracking(abs).then((tracking) => {
-      if (tracking !== 'untracked') return;
+    // Stat now, beside the bind: a later save renames a new file over this one.
+    const stat = boundFiles.statMtime(abs);
+    void Promise.all([tracking, stat]).then(([git, st]) => {
       // Still in memory, still undecided, still bound to this file and still
       // its writer. A doc evicted, archived or rebound meanwhile, or one a
       // newer doc took the path from, keeps its answer and writes nothing.
       const live = this.p.residentDoc(docId);
       if (live !== doc || live.meta.seededFromFile !== true) return;
+      if (live.meta.seededFromFileBy !== undefined) return;
       const binding = this.bindings.get(docId);
       if (binding?.path !== abs || binding.writeBackSuspended) return;
-      live.meta.seededFromFile = false;
+      if (git === 'unknown') {
+        if (st.status !== 'ok' || !st.exists) return;
+        live.meta.seededFromFileBy = 'birth';
+        const born = bornForRecord(live.meta.createdAt, st.birthtimeMs ?? 0, st.mtimeMs);
+        if (born) live.meta.seededFromFile = false;
+      } else {
+        live.meta.seededFromFileBy = 'git';
+        if (git === 'untracked') live.meta.seededFromFile = false;
+      }
       this.p.schedulePersist(live);
     });
   }

@@ -2,15 +2,17 @@
  * Recently Created for a file git cannot read for the server: one in a walled
  * lead's repository, and one outside any repository. Through the real routes.
  *
- * In a lead's tree the first bind now asks the sandboxed git, so a file an
- * agent wrote and bound is listed. A doc bound there before that, whose file
- * the agent committed seconds later, says `seededFromFile: true` and is now
- * tracked; its file's birth, seconds before the record, is what lists it.
- * Outside any repository the birth is the only evidence there is.
+ * The first bind decides once and records what decided it. In a lead's tree
+ * the sandboxed git answers: a file an agent wrote and bound is listed, and a
+ * tracked one stays off however fresh. Outside any repository the file's
+ * birth time against the record decides, read at the bind, so a later save
+ * (which renames a new file in place) does not undo it. A doc recorded
+ * before the fix, in a tree git could not read then, is listed by its birth
+ * time and settled at its next bind.
  *
- * The negative controls: a file born months before its record, outside a
- * repository, stays off; and `library-created-routes.test.ts` keeps a
- * tracked, freshly born file in an ordinary repository off.
+ * The negative controls: a tracked file in a lead's tree and a file born
+ * months before its record stay off; `library-created-routes.test.ts` keeps
+ * a tracked, freshly born file in an ordinary repository off.
  *
  * All fixtures synthetic.
  */
@@ -93,6 +95,15 @@ describe('library created time where git cannot read for the server', () => {
     return ((await res.json()) as { docId: string }).docId;
   };
   /** A committed repository registered as a lead's root. */
+  const recordOf = (docId: string) => {
+    const path = join(dataDir, `${docId}.private.json`);
+    return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : undefined;
+  };
+  /** Wait until the doc's record on disk has settled, then return it. */
+  const settled = async (docId: string) =>
+    waitFor(() => (recordOf(docId)?.seededFromFileBy ? recordOf(docId) : undefined), {
+      describe: `${docId}'s settled record`,
+    });
   const leadRepo = (): string => {
     n += 1;
     const root = join(top, `harborlight-${n}`);
@@ -120,50 +131,84 @@ describe('library created time where git cannot read for the server', () => {
     const root = leadRepo();
     writeFileSync(join(root, 'docs', 'quay-plan.md'), '# Quay plan\n');
     const made = await bindDoc('quay-plan', join(root, 'docs', 'quay-plan.md'), 'Quay plan');
-    // Positive control: the row is listed before the git answer arrives.
-    expect((await rowOf(made))?.name).toBe('Quay plan');
-    await waitFor(async () => ((await rowOf(made))?.created ?? 0) > 0, {
-      describe: "the lead-tree doc's created time",
-    });
-    // And the answer is kept: the record on disk says the board made it.
-    const record = join(dataDir, `${made}.private.json`);
-    await waitFor(
-      () => existsSync(record) && JSON.parse(readFileSync(record, 'utf8')).seededFromFile === false,
-      { describe: 'the persisted flag' },
-    );
+    expect(await settled(made)).toMatchObject({ seededFromFile: false, seededFromFileBy: 'git' });
+    const row = await rowOf(made);
+    expect(row?.name).toBe('Quay plan');
+    expect(row?.created).toBeGreaterThan(0);
+  });
+
+  it.skipIf(!DARWIN)("gives none to a tracked file in a lead's tree, however fresh", async () => {
+    // A pull leaves a tracked file born seconds ago: git, not the birth, decides.
+    const root = leadRepo();
+    writeFileSync(join(root, 'docs', 'tide-log.md'), '# Tide log\n');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '-m', 'tide log');
+    const docId = await bindDoc('tide-log', join(root, 'docs', 'tide-log.md'), 'Tide log');
+    expect(await settled(docId)).toMatchObject({ seededFromFile: true, seededFromFileBy: 'git' });
+    const row = await rowOf(docId);
+    expect(row?.name).toBe('Tide log');
+    expect(row?.created).toBeUndefined();
   });
 
   it.skipIf(!DARWIN || !BIRTH)(
-    'dates a lead-tree doc recorded as bound to an existing file, born seconds before it',
+    'backfills a lead-tree doc recorded before the fix, then settles it at its next bind',
     async () => {
-      // The doc made before this fix: the agent wrote the file, bound it, and
-      // committed it three seconds later, and the record says
-      // `seededFromFile: true`. Committed before the bind here, so the
-      // sandboxed git answers tracked and the flag stays true, as it is on disk.
+      // The doc as the old server left it: an agent wrote the file, bound it
+      // while git was barred, and committed it seconds later. Its record says
+      // `seededFromFile: true` with nothing saying what decided it.
       const root = leadRepo();
-      writeFileSync(join(root, 'docs', 'tide-log.md'), '# Tide log\n');
+      const path = join(root, 'docs', 'ferry-plan.md');
+      writeFileSync(path, '# Ferry plan\n');
+      const docId = await bindDoc('ferry-plan', path, 'Ferry plan');
+      await settled(docId);
       git(root, 'add', '-A');
-      git(root, 'commit', '-q', '-m', 'tide log');
-      const docId = await bindDoc('tide-log', join(root, 'docs', 'tide-log.md'), 'Tide log');
-      await waitFor(() => existsSync(join(dataDir, `${docId}.private.json`)));
-      const record = JSON.parse(readFileSync(join(dataDir, `${docId}.private.json`), 'utf8'));
-      expect(record.seededFromFile).toBe(true);
-      const row = await rowOf(docId);
-      expect(row?.name).toBe('Tide log');
-      expect(row?.created).toBeGreaterThan(0);
+      git(root, 'commit', '-q', '-m', 'ferry plan');
+      await handle.stop();
+      const record = recordOf(docId);
+      record.seededFromFile = true;
+      record.seededFromFileBy = undefined;
+      writeFileSync(join(dataDir, `${docId}.private.json`), JSON.stringify(record));
+      handle = createServer({ port: 0, dataDir });
+
+      // Before anything opens it, the Library reads the birth time.
+      expect(recordOf(docId)).toMatchObject({ seededFromFile: true });
+      expect(recordOf(docId).seededFromFileBy).toBeUndefined();
+      expect((await rowOf(docId))?.created).toBeGreaterThan(0);
+      // Opening it binds it, and the bind writes the answer down.
+      handle.docStore.get(docId);
+      expect(await settled(docId)).toMatchObject({
+        seededFromFile: false,
+        seededFromFileBy: 'birth',
+      });
     },
   );
 
   it.skipIf(!BIRTH)(
-    'dates a file outside any repository, born just before its record',
+    'keeps a file outside any repository dated after a save renames it',
     async () => {
       const loose = join(top, `riverbend-${++n}`);
       mkdirSync(loose);
-      writeFileSync(join(loose, 'ferry-notes.md'), '# Ferry notes\n');
-      const docId = await bindDoc('ferry-notes', join(loose, 'ferry-notes.md'), 'Ferry notes');
+      const path = join(loose, 'ferry-notes.md');
+      writeFileSync(path, '# Ferry notes\n\nThe ferry runs hourly.\n');
+      const docId = await bindDoc('ferry-notes', path, 'Ferry notes');
+      expect(await settled(docId)).toMatchObject({
+        seededFromFile: false,
+        seededFromFileBy: 'birth',
+      });
+      const createdAt = handle.docStore.get(docId)?.meta.createdAt ?? 0;
+      expect(
+        handle.docStore.docEdits.findAndReplace(docId, { find: 'hourly', replace: 'twice an hour' })
+          .ok,
+      ).toBe(true);
+      await waitFor(() => readFileSync(path, 'utf8').includes('twice an hour'), {
+        describe: 'the write-back',
+      });
+      // The premise: the save put a new file in place, born after the record,
+      // so a birth time read now would no longer date it.
+      expect(statSync(path).birthtimeMs).toBeGreaterThan(createdAt);
       const row = await rowOf(docId);
       expect(row?.name).toBe('Ferry notes');
-      expect(row?.created).toBeGreaterThan(0);
+      expect(row?.created).toBe(createdAt);
     },
   );
 
@@ -179,8 +224,11 @@ describe('library created time where git cannot read for the server', () => {
       utimesSync(path, LONG_AGO, LONG_AGO);
       expect(statSync(path).birthtimeMs).toBe(LONG_AGO * 1000);
       const docId = await bindDoc('pier-survey', path, 'Pier survey');
+      expect(await settled(docId)).toMatchObject({
+        seededFromFile: true,
+        seededFromFileBy: 'birth',
+      });
       const row = await rowOf(docId);
-      // Positive control: the row is listed, so the created rule saw it.
       expect(row?.name).toBe('Pier survey');
       expect(row?.created).toBeUndefined();
     },

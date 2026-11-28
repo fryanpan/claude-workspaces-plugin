@@ -8,12 +8,24 @@
  * plain hardened git answers. macOS only, under the real `sandbox-exec`.
  * Fixtures synthetic, temp dirs only.
  */
-import { afterAll, describe, expect, it } from 'bun:test';
+import { afterAll, afterEach, describe, expect, it } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BoardSocketRoots, boardSocketRootsPath } from '../src/board-socket-roots.ts';
+import {
+  setContainedGitBinaryForTest,
+  setContainedGitLayersForTest,
+} from '../src/git-contained.ts';
 import { gitBarred } from '../src/git-hardening.ts';
 import { gitTracking } from '../src/git-provenance.ts';
 import { boundFiles } from '../src/slow-fs.ts';
@@ -26,6 +38,10 @@ const roots = new BoardSocketRoots(boardSocketRootsPath(join(top, 'data')), unde
   realpath: (p) => realpathSync.native(p),
 });
 const remove = boundFiles.guards.add(roots);
+afterEach(() => {
+  setContainedGitBinaryForTest(null);
+  setContainedGitLayersForTest(null);
+});
 afterAll(() => {
   remove();
   rmSync(top, { recursive: true, force: true });
@@ -84,5 +100,20 @@ describe.skipIf(!DARWIN)("gitTracking in a walled lead's repository", () => {
     git(root, 'commit', '-q', '-m', 'glob');
     writeFileSync(join(root, 'docs', 'ab.md'), 'y\n');
     expect(await gitTracking(join(root, 'docs', 'ab.md'))).toBe('untracked');
+  });
+
+  it("answers unknown at the caller's deadline when the contained git is slow", async () => {
+    const root = repo(true);
+    writeFileSync(join(root, 'docs', 'quay-plan.md'), '# Quay plan\n');
+    // A stand-in git that answers nothing, successfully, two seconds late:
+    // without the deadline that reads as untracked. No sandbox, so the
+    // profile does not refuse the shell it needs.
+    const slow = join(top, 'bin', 'git');
+    mkdirSync(join(top, 'bin'), { recursive: true });
+    writeFileSync(slow, '#!/bin/sh\nsleep 2\n');
+    chmodSync(slow, 0o755);
+    setContainedGitBinaryForTest(slow);
+    setContainedGitLayersForTest({ sandbox: false, settings: true });
+    expect(await gitTracking(join(root, 'docs', 'quay-plan.md'), 100)).toBe('unknown');
   });
 });

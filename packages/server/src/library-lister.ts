@@ -28,8 +28,9 @@ export interface ProjectFile {
  * the flag existed, which cannot say which it was. Where git can read the
  * file no file clock stands in: a `git pull` or a fresh clone writes a new
  * file, so a birth time moves with every change that arrives that way, which
- * is how Recently Created came to read as Recently Modified. Where it cannot
- * (`bornHere`), a file born seconds before its record was written for it.
+ * is how Recently Created came to read as Recently Modified. Where it cannot,
+ * the first bind reads a file born seconds before its record as written for
+ * it, and `bornHere` applies the same rule to docs bound before that.
  */
 export function createdOnBoard(
   meta: { createdAt: number; sourceUrl?: string; seededFromFile?: boolean },
@@ -55,13 +56,17 @@ const BIRTH_SKEW_MS = 2_000;
  *
  * The evidence for a file git cannot read: one outside any repository, or in
  * a walled lead's tree where git did not run when the doc was first bound.
+ * Read at the bind, because write-back renames a new file over the old one.
  * A pull or a clone writes a file with a fresh birth too, so where git can
  * read the file its answer decides instead (`noteFirstFill` in
  * file-binding.ts). A file a later pull or save replaced was born after the
- * record, and a filesystem with no birth time reports 0: neither counts.
+ * record: it does not count. A filesystem with no birth time may report 0,
+ * which does not count, or its change time, which a later `chmod` moves past
+ * the bytes' own mtime. A real birth is never after the mtime, so that does
+ * not count either.
  */
-export function bornForRecord(createdAt: number, birthtimeMs: number): boolean {
-  if (!(birthtimeMs > 0)) return false;
+export function bornForRecord(createdAt: number, birthtimeMs: number, mtimeMs: number): boolean {
+  if (!(birthtimeMs > 0) || birthtimeMs > mtimeMs + BIRTH_SKEW_MS) return false;
   return birthtimeMs <= createdAt + BIRTH_SKEW_MS && createdAt - birthtimeMs <= BORN_FOR_RECORD_MS;
 }
 

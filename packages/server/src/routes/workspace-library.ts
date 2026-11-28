@@ -259,12 +259,16 @@ function sourcesFor(
     // every doc on the board to draw a list of them is the wrong price for a
     // page view.
     fileMtime: (docId) => statOf(docId)?.mtimeMs,
-    // Read only for a doc that says it bound an existing file, and git is
-    // asked only about one whose file was born seconds before its record.
+    // The backfill, until the doc's next bind settles it (`noteFirstFill`):
+    // read only for a doc recorded as bound to an existing file before
+    // `seededFromFileBy` existed, and git is asked only about one whose file
+    // was born seconds before its record.
     bornHere: (meta) => {
-      if (meta.seededFromFile !== true || meta.sourceUrl === undefined) return false;
-      const birth = statOf(meta.docId)?.birthtimeMs ?? 0;
-      return bornForRecord(meta.createdAt, birth) && plainGitCannotRead(meta.sourceUrl);
+      if (meta.seededFromFile !== true || meta.seededFromFileBy !== undefined) return false;
+      if (meta.sourceUrl === undefined) return false;
+      const st = statOf(meta.docId);
+      if (!st || !bornForRecord(meta.createdAt, st.birthtimeMs, st.mtimeMs)) return false;
+      return plainGitCannotRead(meta.sourceUrl);
     },
     projectRoot: (repoKey) => (hidden(repoKey) ? null : mounts.rootFor(repoKey)),
     // The project's own git listing is a SECOND way a hidden folder's names
