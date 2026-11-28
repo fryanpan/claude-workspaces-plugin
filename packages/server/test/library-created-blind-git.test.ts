@@ -104,6 +104,16 @@ describe('library created time where git cannot read for the server', () => {
     waitFor(() => (recordOf(docId)?.seededFromFileBy ? recordOf(docId) : undefined), {
       describe: `${docId}'s settled record`,
     });
+  /** Restart with the doc's record as the old server left it: true, and
+   *  nothing saying what decided it. */
+  const asLegacy = async (docId: string) => {
+    await handle.stop();
+    const record = recordOf(docId);
+    record.seededFromFile = true;
+    record.seededFromFileBy = undefined;
+    writeFileSync(join(dataDir, `${docId}.private.json`), JSON.stringify(record));
+    handle = createServer({ port: 0, dataDir });
+  };
   const leadRepo = (): string => {
     n += 1;
     const root = join(top, `harborlight-${n}`);
@@ -163,12 +173,7 @@ describe('library created time where git cannot read for the server', () => {
       await settled(docId);
       git(root, 'add', '-A');
       git(root, 'commit', '-q', '-m', 'ferry plan');
-      await handle.stop();
-      const record = recordOf(docId);
-      record.seededFromFile = true;
-      record.seededFromFileBy = undefined;
-      writeFileSync(join(dataDir, `${docId}.private.json`), JSON.stringify(record));
-      handle = createServer({ port: 0, dataDir });
+      await asLegacy(docId);
 
       // Before anything opens it, the Library reads the birth time.
       expect(recordOf(docId)).toMatchObject({ seededFromFile: true });
@@ -233,4 +238,59 @@ describe('library created time where git cannot read for the server', () => {
       expect(row?.created).toBeUndefined();
     },
   );
+
+  it.skipIf(!DARWIN)(
+    'settles a legacy lead-tree doc whose untracked file was saved since, by git',
+    async () => {
+      // A save moved the birth past the record, so only git can list it now.
+      const root = leadRepo();
+      const path = join(root, 'docs', 'jetty-notes.md');
+      writeFileSync(path, '# Jetty notes\n\nThe jetty opens at dawn.\n');
+      const docId = await bindDoc('jetty-notes', path, 'Jetty notes');
+      await settled(docId);
+      const createdAt = handle.docStore.get(docId)?.meta.createdAt ?? 0;
+      expect(
+        handle.docStore.docEdits.findAndReplace(docId, { find: 'dawn', replace: 'noon' }).ok,
+      ).toBe(true);
+      await waitFor(() => readFileSync(path, 'utf8').includes('noon'), {
+        describe: 'the write-back',
+      });
+      if (BIRTH) expect(statSync(path).birthtimeMs).toBeGreaterThan(createdAt);
+      await asLegacy(docId);
+      handle.docStore.get(docId);
+      expect(await settled(docId)).toMatchObject({
+        seededFromFile: false,
+        seededFromFileBy: 'git',
+      });
+      expect((await rowOf(docId))?.created).toBe(createdAt);
+    },
+  );
+
+  it('leaves a fresh file in an ordinary repository undated, and undecided, when git fails', async () => {
+    // Git can read this repository, so a failure there is not "git cannot
+    // tell": the birth decides nothing, and the next bind asks again.
+    n += 1;
+    const broken = join(top, `breakwater-${n}`);
+    mkdirSync(broken);
+    git(broken, 'init', '-q');
+    writeFileSync(join(broken, 'pier-log.md'), '# Pier log\n');
+    git(broken, 'add', '-A');
+    git(broken, 'commit', '-q', '-m', 'base');
+    writeFileSync(join(broken, '.git', 'index'), 'not an index');
+    const docId = await bindDoc('pier-log', join(broken, 'pier-log.md'), 'Pier log');
+    // Witness, bound after it in a healthy repository: once its git answer
+    // has landed, the broken one's has too.
+    const healthy = join(top, `harbour-${n}`);
+    mkdirSync(healthy);
+    git(healthy, 'init', '-q');
+    writeFileSync(join(healthy, 'quay-log.md'), '# Quay log\n');
+    const witness = await bindDoc('quay-log', join(healthy, 'quay-log.md'), 'Quay log');
+    expect(await settled(witness)).toMatchObject({
+      seededFromFile: false,
+      seededFromFileBy: 'git',
+    });
+    expect(recordOf(docId)).toMatchObject({ seededFromFile: true });
+    expect(recordOf(docId).seededFromFileBy).toBeUndefined();
+    expect((await rowOf(docId))?.created).toBeUndefined();
+  });
 });

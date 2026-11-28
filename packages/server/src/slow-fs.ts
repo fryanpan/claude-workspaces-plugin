@@ -100,7 +100,7 @@ export type BoundReadResult =
 
 export type BoundStatResult =
   | { status: 'ok'; exists: false }
-  | { status: 'ok'; exists: true; mtimeMs: number; size: number; birthtimeMs?: number }
+  | { status: 'ok'; exists: true; mtimeMs: number; size: number }
   | { status: 'unavailable'; reason: 'timeout' | 'busy' | 'backoff' | 'error' | 'refused' };
 
 /** The errno of a failed syscall, for the quarantine line's reason. */
@@ -337,8 +337,7 @@ class BoundFileReader {
       this.markStalled(path, errnoOf(raced.err) ?? 'stat failed', raced.err);
       return { status: 'unavailable', reason: 'error' };
     }
-    const birthtimeMs = Number(raced.value.birthtimeMs);
-    return { status: 'ok', exists: true, ...stampOf(raced.value), birthtimeMs };
+    return { status: 'ok', exists: true, ...stampOf(raced.value) };
   }
 
   /** Counters for the periodic stats line, so a stall is visible in the log. */
