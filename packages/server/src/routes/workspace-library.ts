@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import type { User } from '@claude-workspaces/core';
 import { makeDocKey, parseDocKey } from '../doc-key.ts';
 import type { DocStore } from '../doc-store.ts';
+import { plainGitCannotRead } from '../git-provenance.ts';
 import { liveFolders } from '../library-folders.ts';
+import { bornForRecord } from '../library-lister.ts';
 import { diffReviewsOn, setRow } from '../library-sets.ts';
 import { starsFor } from '../library-stars.ts';
 import { personKeyOf, viewsFor } from '../library-views.ts';
@@ -210,7 +212,7 @@ function sourcesFor(
   const docs = all.filter((m) => ids.has(m.docId) && !setHidden(m));
   const boundPaths = new Map(docs.map((m) => [m.docId, m.sourceUrl]));
   // One stat per bound doc per load.
-  const stats = new Map<string, { mtimeMs: number } | undefined>();
+  const stats = new Map<string, BoundStat | undefined>();
   const statOf = (docId: string) => {
     if (stats.has(docId)) return stats.get(docId);
     const st = statBound(boundPaths.get(docId));
@@ -257,6 +259,17 @@ function sourcesFor(
     // every doc on the board to draw a list of them is the wrong price for a
     // page view.
     fileMtime: (docId) => statOf(docId)?.mtimeMs,
+    // The backfill, until the doc's next bind settles it (`noteFirstFill`):
+    // read only for a doc recorded as bound to an existing file before
+    // `seededFromFileBy` existed, and git is asked only about one whose file
+    // was born seconds before its record.
+    bornHere: (meta) => {
+      if (meta.seededFromFile !== true || meta.seededFromFileBy !== undefined) return false;
+      if (meta.sourceUrl === undefined) return false;
+      const st = statOf(meta.docId);
+      if (!st || !bornForRecord(meta.createdAt, st.birthtimeMs, st.mtimeMs)) return false;
+      return plainGitCannotRead(meta.sourceUrl);
+    },
     projectRoot: (repoKey) => (hidden(repoKey) ? null : mounts.rootFor(repoKey)),
     // The project's own git listing is a SECOND way a hidden folder's names
     // could leave: a markdown file under a local-only mount is listed by
@@ -301,13 +314,18 @@ function sourcesFor(
  * blank the Library instead. `statSync` never materializes a cloud-synced
  * file, so an online-only file costs a syscall rather than a download.
  */
-function statBound(path: string | undefined): { mtimeMs: number } | undefined {
+interface BoundStat {
+  mtimeMs: number;
+  birthtimeMs: number;
+}
+
+function statBound(path: string | undefined): BoundStat | undefined {
   if (path === undefined || !path.startsWith('/')) return undefined;
   try {
     // Through the bound-file guard, which never stats a link for where it
     // points under a walled lead's project.
     const st = boundFiles.guards.statSync(path);
-    return st.isFile() ? { mtimeMs: st.mtimeMs } : undefined;
+    return st.isFile() ? { mtimeMs: st.mtimeMs, birthtimeMs: st.birthtimeMs } : undefined;
   } catch {
     return undefined;
   }

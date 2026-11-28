@@ -263,6 +263,14 @@ export interface DocMeta {
    */
   seededFromFile?: boolean;
   /**
+   * What decided `seededFromFile` at the first bind: `git`, which tracked or
+   * did not track the file, or `birth`, where git could not tell and the
+   * file's birth time against `createdAt` did. Unset on a doc decided before
+   * this field existed, which is the only kind the Library's birth-time
+   * backfill reads. Private-meta, like the flag.
+   */
+  seededFromFileBy?: 'git' | 'birth';
+  /**
    * The workspace's own bind-time configuration, replicated onto every
    * member the same way `workspaceRoot` is — there is no workspace registry,
    * so the members ARE the record. `refresh_workspace` reads these back and

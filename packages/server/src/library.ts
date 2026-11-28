@@ -139,6 +139,8 @@ export interface LibrarySources {
    * ways in one column.
    */
   fileMtime: (docId: string) => number | undefined;
+  /** Its file was born for its record where git cannot tell (`bornForRecord`). */
+  bornHere?: (meta: DocMeta) => boolean;
   /** What `where` is built from; absent, no `where` is built. */
   placing?: Omit<PlacingContext, 'projectRepoKey' | 'projectVisible'>;
   /** The checkout a project's files are read from, or null when none is left. */
@@ -413,7 +415,7 @@ export function buildLibrary(src: LibrarySources): LibraryPayload {
         meta.type === 'whiteboard'
           ? (meta.lastActivityAt ?? meta.createdAt)
           : src.fileMtime(meta.docId),
-      created: createdOnBoard(meta),
+      created: createdOnBoard(meta, src.bornHere?.(meta)),
     };
     docFiles.push(fileRow);
     const kind = meta.type === 'mockup' || meta.type === 'whiteboard' ? 'mockups' : 'documents';
@@ -465,8 +467,7 @@ export function buildLibrary(src: LibrarySources): LibraryPayload {
     return { name, at: d.at, href: d.href, folder: folderOf(rel), ...extra(d) };
   });
   for (const f of loose) {
-    const name = names.get(f.relPath) ?? f.relPath;
-    const folder = folderOf(f.relPath);
+    const [name, folder] = [names.get(f.relPath) ?? f.relPath, folderOf(f.relPath)];
     // No created time: the board made none of these (`createdOnBoard`).
     if (isMarkdownPath(f.relPath)) {
       files.push({ name, at: f.mtimeMs, open: f.relPath, folder });

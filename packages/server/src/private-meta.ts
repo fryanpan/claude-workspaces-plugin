@@ -32,6 +32,7 @@ export const PRIVATE_META_KEYS = [
   'driftCheckouts',
   'bindingLostAt',
   'seededFromFile',
+  'seededFromFileBy',
 ] as const;
 
 export type PrivateMetaKey = (typeof PRIVATE_META_KEYS)[number];

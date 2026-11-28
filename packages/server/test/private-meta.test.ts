@@ -38,6 +38,8 @@ describe('private meta keys', () => {
       // Whether the bound file was already on disk: a host fact, read only
       // by the Library's created rule.
       'seededFromFile',
+      // What decided it: git, or the file's birth time.
+      'seededFromFileBy',
       'sourceUrl',
       'workspaceRoot',
     ]);

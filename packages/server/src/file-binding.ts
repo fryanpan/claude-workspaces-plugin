@@ -45,7 +45,9 @@ import { backgroundPasses } from './event-loop.ts';
 import { statStampSync } from './file-stamp.ts';
 import { patchFlatText } from './flat-text-patch.ts';
 import { showFile } from './git-diff.ts';
+import { gitBarred, repoOf } from './git-hardening.ts';
 import { gitConflictHint, gitTracking } from './git-provenance.ts';
+import { bornForRecord } from './library-lister.ts';
 import { isWithinRoot } from './safe-path.ts';
 import { type BoundStatResult, boundFiles, isDataless, redactBoundPath } from './slow-fs.ts';
 
@@ -89,6 +91,18 @@ export interface AttachOpts {
   liveWins?: boolean;
   /** Bytes read ahead of the attach; see `PrereadFile`. */
   preread?: PrereadFile;
+}
+
+/** A bound file's birth and mtime, read synchronously through the guard; one
+ *  stat, once per doc, on a path the bind has just read. */
+function birthAtBind(abs: string): { birthtimeMs: number; mtimeMs: number } | undefined {
+  if (boundFiles.quarantined(abs)) return undefined;
+  try {
+    const st = boundFiles.guards.statSync(abs);
+    return { birthtimeMs: st.birthtimeMs, mtimeMs: st.mtimeMs };
+  } catch {
+    return undefined;
+  }
 }
 
 /** What a doc says when the bound-file guard refused its write-back: the
@@ -787,34 +801,85 @@ export class FileBindings {
    * write: false. A doc that already has content meeting a file that exists
    * says nothing either way, and that is every doc bound before the flag
    * existed, so it stays unset and the Library counts it as not made here.
-   * Never changed once set: a later re-attach (a restart, a home move that
+   * Never set again: a later re-attach (a restart, a home move that
    * exports an empty doc and binds it again) is not the doc's first fill.
    *
-   * One exception, decided right after: an existing file inside a git repo
-   * that git does not track was written by somebody here, not pulled. That
-   * is how an agent makes most board docs (write the file, then bind it),
-   * so it flips to false. A pull or a clone only ever leaves tracked files,
-   * and a file outside any repo has no such evidence, so both stay true.
+   * Decided right after, once, and recorded with what decided it
+   * (`seededFromFileBy`), because write-back renames a new file over the old
+   * one and a later birth time says nothing. An existing file git does not
+   * track was written by somebody here, not pulled: that is how an agent
+   * makes most board docs (write the file, then bind it), so it flips to
+   * false, and a tracked one stays true. In a walled lead's tree the
+   * sandboxed git answers (`gitTracking`). Where the plain git cannot read
+   * the file (outside any repo, or a lead's tree where no git can run), a
+   * file born just before the record was written for it (`bornForRecord`).
+   * Anywhere else a git that failed decides nothing, and the next bind asks
+   * again.
+   *
+   * A doc still true and undecided at a later bind is asked again the same
+   * way. One the plain git cannot read was recorded before this marker, while
+   * git was barred in lead trees, so its birth decides even when git now
+   * says tracked: the agent committed the file after binding it.
    */
   private noteFirstFill(doc: LiveDoc, abs: string, wasEmpty: boolean, fileExisted: boolean): void {
-    if (doc.meta.seededFromFile !== undefined) return;
+    if (doc.meta.seededFromFile !== undefined) {
+      if (doc.meta.seededFromFile === true && doc.meta.seededFromFileBy === undefined) {
+        if (this.settleSeeded(doc, abs, false)) this.p.schedulePersist(doc);
+      }
+      return;
+    }
     if (fileExisted && !wasEmpty) return;
     doc.meta.seededFromFile = fileExisted;
+    if (fileExisted) this.settleSeeded(doc, abs, true);
     this.p.schedulePersist(doc);
-    if (!fileExisted) return;
+  }
+
+  /**
+   * Settle a doc recorded as bound to an existing file (`noteFirstFill`).
+   * Outside any repository no git can answer, so the birth decides on this
+   * turn and the bind's own persist carries it: true when it did. Elsewhere
+   * git answers later and the answer persists itself.
+   */
+  private settleSeeded(doc: LiveDoc, abs: string, firstFill: boolean): boolean {
     const docId = doc.meta.docId;
-    void gitTracking(abs).then((tracking) => {
-      if (tracking !== 'untracked') return;
+    // Barred first: under a lead's root `covers` answers before any `lstat`.
+    const barred = gitBarred(dirname(abs));
+    const outside = !barred && repoOf(dirname(abs)) === null;
+    const blind = barred || outside;
+    // Read on this turn, beside the bind's own read and before any write-back
+    // can rename a new file in place.
+    const birth = blind ? birthAtBind(abs) : undefined;
+    if (outside) {
+      if (!birth) return false;
+      doc.meta.seededFromFileBy = 'birth';
+      if (bornForRecord(doc.meta.createdAt, birth.birthtimeMs, birth.mtimeMs)) {
+        doc.meta.seededFromFile = false;
+      }
+      return true;
+    }
+    void gitTracking(abs).then((git) => {
       // Still in memory, still undecided, still bound to this file and still
       // its writer. A doc evicted, archived or rebound meanwhile, or one a
       // newer doc took the path from, keeps its answer and writes nothing.
       const live = this.p.residentDoc(docId);
       if (live !== doc || live.meta.seededFromFile !== true) return;
+      if (live.meta.seededFromFileBy !== undefined) return;
       const binding = this.bindings.get(docId);
       if (binding?.path !== abs || binding.writeBackSuspended) return;
-      live.meta.seededFromFile = false;
+      const byBirth = blind && (git === 'unknown' || (git === 'tracked' && !firstFill));
+      if (byBirth) {
+        if (!birth) return;
+        live.meta.seededFromFileBy = 'birth';
+        if (bornForRecord(live.meta.createdAt, birth.birthtimeMs, birth.mtimeMs)) {
+          live.meta.seededFromFile = false;
+        }
+      } else if (git !== 'unknown') {
+        live.meta.seededFromFileBy = 'git';
+        if (git === 'untracked') live.meta.seededFromFile = false;
+      } else return;
       this.p.schedulePersist(live);
     });
+    return false;
   }
 
   attachFile(
