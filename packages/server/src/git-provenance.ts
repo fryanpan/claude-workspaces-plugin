@@ -1,6 +1,7 @@
 import { execFile, spawnSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
+import { containedGit } from './git-contained.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv, repoOf } from './git-hardening.ts';
 
 /**
@@ -221,6 +222,19 @@ export function gitConflictHint(filePath: string, overwritten: string): string {
   );
 }
 
+/**
+ * Whether the server's plain git cannot read `filePath`: it is outside any
+ * repository, or under a walled lead's project, where only the sandboxed git
+ * may run. Until that git answered `gitTracking` there, a doc bound in a
+ * lead's tree recorded its file as already on disk, so the Library reads a
+ * file's birth time instead for both (`bornForRecord`). Synchronous: one
+ * `lstat` per folder up to the repository's top.
+ */
+export function plainGitCannotRead(filePath: string): boolean {
+  const dir = dirname(filePath);
+  return repoOf(dir) === null || gitBarred(dir);
+}
+
 /** Whether git tracks a file: `untracked` only when it is in a repository
  *  and git lists nothing for it. */
 export type GitTracking = 'tracked' | 'untracked' | 'unknown';
@@ -231,8 +245,10 @@ const TRACKING_TIMEOUT_MS = 5_000;
 /**
  * Does git track `filePath`? Asynchronous, so a slow repository holds no
  * request: the caller acts on the answer when it comes. `unknown` for a file
- * outside any repository, under a walled lead's project, or when git fails
- * or overruns. A file git ignores is `untracked`: nothing pulled it there.
+ * outside any repository, or when git fails or overruns. A file git ignores
+ * is `untracked`: nothing pulled it there. Under a walled lead's project the
+ * read runs through the sandboxed git (`git-contained.ts`), and is `unknown`
+ * wherever that cannot run.
  */
 export function gitTracking(
   filePath: string,
@@ -246,7 +262,14 @@ export function gitTracking(
   }
   const cwd = dirname(resolved);
   // No repository above the file: answer without spawning git on every bind.
-  if (repoOf(cwd) === null || gitBarred(cwd)) return Promise.resolve('unknown');
+  if (repoOf(cwd) === null) return Promise.resolve('unknown');
+  if (gitBarred(cwd)) {
+    // `:(literal)`: the global `--literal-pathspecs` is not a subcommand, and
+    // the sandboxed git takes the subcommand first.
+    const got = containedGit(cwd, ['ls-files', '-z', '--', `:(literal)${basename(resolved)}`]);
+    if (!got) return Promise.resolve('unknown');
+    return got.then((r) => (r.ok ? (r.stdout.length > 0 ? 'tracked' : 'untracked') : 'unknown'));
+  }
   // `--literal-pathspecs`: the basename is a file name, never a pattern.
   const args = hardenedGitArgs(['--literal-pathspecs', 'ls-files', '-z', '--', basename(resolved)]);
   return new Promise((done) => {

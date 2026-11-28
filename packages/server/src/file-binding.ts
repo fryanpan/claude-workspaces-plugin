@@ -794,7 +794,9 @@ export class FileBindings {
    * that git does not track was written by somebody here, not pulled. That
    * is how an agent makes most board docs (write the file, then bind it),
    * so it flips to false. A pull or a clone only ever leaves tracked files,
-   * and a file outside any repo has no such evidence, so both stay true.
+   * and a file outside any repo has no such evidence, so both stay true. In
+   * a walled lead's tree the sandboxed git answers (`gitTracking`); where no
+   * git can, the Library reads the file's birth instead (`bornForRecord`).
    */
   private noteFirstFill(doc: LiveDoc, abs: string, wasEmpty: boolean, fileExisted: boolean): void {
     if (doc.meta.seededFromFile !== undefined) return;

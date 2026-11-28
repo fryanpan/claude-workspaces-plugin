@@ -25,18 +25,44 @@ export interface ProjectFile {
  * whiteboard, say), or one whose file did not exist until the board wrote
  * it (`seededFromFile: false`). A doc that only gave a file already on disk
  * a record has no created time, and neither does a bound doc from before
- * the flag existed, which cannot say which it was. No file clock stands in:
- * a `git pull` or a fresh clone writes a new file, so a birth time moves
- * with every change that arrives that way, which is how Recently Created
- * came to read as Recently Modified.
+ * the flag existed, which cannot say which it was. Where git can read the
+ * file no file clock stands in: a `git pull` or a fresh clone writes a new
+ * file, so a birth time moves with every change that arrives that way, which
+ * is how Recently Created came to read as Recently Modified. Where it cannot
+ * (`bornHere`), a file born seconds before its record was written for it.
  */
-export function createdOnBoard(meta: {
-  createdAt: number;
-  sourceUrl?: string;
-  seededFromFile?: boolean;
-}): number | undefined {
+export function createdOnBoard(
+  meta: { createdAt: number; sourceUrl?: string; seededFromFile?: boolean },
+  /** The file was born for this record where git could not tell: see
+   *  `bornForRecord`. Only a doc that says it bound an existing file reads it. */
+  bornHere = false,
+): number | undefined {
   if (meta.sourceUrl === undefined || meta.seededFromFile === false) return meta.createdAt;
+  if (meta.seededFromFile === true && bornHere) return meta.createdAt;
   return undefined;
+}
+
+/** How long before its record a file may be born and still count as written
+ *  for it: an agent writes the file, then binds it, seconds apart. */
+export const BORN_FOR_RECORD_MS = 120_000;
+
+/** Clock rounding between a file's birth and the record made just after it. */
+const BIRTH_SKEW_MS = 2_000;
+
+/**
+ * Whether a file born at `birthtimeMs` was written for a doc record made at
+ * `createdAt`: born at most two minutes before it, never after it.
+ *
+ * The evidence for a file git cannot read: one outside any repository, or in
+ * a walled lead's tree where git did not run when the doc was first bound.
+ * A pull or a clone writes a file with a fresh birth too, so where git can
+ * read the file its answer decides instead (`noteFirstFill` in
+ * file-binding.ts). A file a later pull or save replaced was born after the
+ * record, and a filesystem with no birth time reports 0: neither counts.
+ */
+export function bornForRecord(createdAt: number, birthtimeMs: number): boolean {
+  if (!(birthtimeMs > 0)) return false;
+  return birthtimeMs <= createdAt + BIRTH_SKEW_MS && createdAt - birthtimeMs <= BORN_FOR_RECORD_MS;
 }
 
 /** How long one repo walk is reused. A Library load is a page view, and a

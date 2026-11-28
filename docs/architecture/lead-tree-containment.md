@@ -210,7 +210,7 @@ only the asynchronous ones become sandboxed git. The synchronous ones keep
 | `git-diff.ts` `gitAsync` (57–59) | the diff review's reads | sandboxed |
 | `git-diff.ts` `gitSync` (35–36) | the same | barred (sync) |
 | `git-provenance.ts` (94–97) | provenance, the conflict hint and the uncommitted mark | barred (sync) |
-| `git-provenance.ts` `gitTracking` (249–256) | `ls-files`, whether a bound file is tracked, hardened args and env, `--literal-pathspecs` | barred. It is asynchronous but is not sandboxed: on a covered path it answers `unknown` (added after this inventory) |
+| `git-provenance.ts` `gitTracking` | `ls-files`, whether a bound file is tracked, hardened args and env, `--literal-pathspecs` | sandboxed: on a covered path it runs `ls-files -z -- :(literal)<name>` through `containedGit`, and answers `unknown` wherever that cannot run. It was barred until the Library's Recently Created missed every doc an agent wrote and bound in a lead's tree (added after this inventory) |
 | `doc-git-modified.ts` | `log -1 --format=%cs`, a metadata field's git default | barred: `log` is not a contained subcommand, so the default is blank (added after this inventory) |
 | `component-build.ts` `gitWorkTree`, `gitIgnores` | `rev-parse --show-toplevel`, `check-ignore -q`, hardened args and env | not called for a doc under a root: its build uses the root as the boundary and reads through `tree-fs` (section A). Elsewhere, barred: a doc whose `.git` points into a lead's repository has no work tree and builds nothing. `doc-component-builds.ts` asks `gitBarred` again before reusing a cached work tree, since a root can be registered later (added after this inventory) |
 
