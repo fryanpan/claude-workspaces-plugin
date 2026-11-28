@@ -19,15 +19,26 @@
  * middleware that match one address in registration order, so a family is
  * still tried after every family above it. That keeps the run's one
  * load-bearing position: every `…/docs/<id>/meetings…` pattern is tried
- * before the doc resource catch-all, which would otherwise swallow them all.
+ * before the doc resource catch-all (the meetings family below says what
+ * that position measures today).
  *
- * PATTERNS. Each family's patterns are a superset of what its handler
- * claims, derived from the handler's own `matchRest` / `restIs` tests (a
- * remainder under `/workspaces/<id>/`) and, for the meetings, its exact
- * `/api/calendar…` and `/api/meeting-engines` paths. The three composites
- * that answer dozens of remainders — the board's own routes, tasks, and agent
- * attachments — claim `/workspaces/*`, and their handlers decide. An address
- * a handler declines goes to `next()`, as in the front.
+ * PATTERNS. A family whose handler answers only addresses its route-table
+ * rows name is registered on those rows (`claimRows`, see
+ * `hono-families.ts`): the goals, dispatches and notes, chat-audit, agent
+ * notes, the Library, the doc move, the board delete, a review's files, and
+ * the meetings and calendar. A row added to one of their modules is claimed
+ * with nothing written here. Every other family's patterns are hand-written,
+ * a superset of what its handler claims, derived from the handler's own
+ * `matchRest` / `restIs` tests (a remainder under `/workspaces/<id>/`). The
+ * three composites that answer dozens of remainders — the board's own
+ * routes, tasks, and agent attachments — claim `/workspaces/*`, and their
+ * handlers decide. An address a handler declines goes to `next()`, as in the
+ * front.
+ *
+ * Moving a family onto its rows changes only the addresses its old patterns
+ * matched and no row names: they now skip it. Each family moved declined
+ * every such address, so the family tried next answers it as before;
+ * `test/route-answers.test.ts` records them (`route-off-row-probes.ts`).
  */
 import type { Context, Hono } from 'hono';
 import type { HonoBoardAppEnv, HonoBoardFamily } from '../hono-env.ts';
@@ -59,7 +70,7 @@ import {
   handleMeetingCalendarRoutes,
 } from './meetings-calendar.ts';
 import { type ReviewFileRoutesContext, handleReviewFileRoutes } from './review-files.ts';
-import type { RouteRow } from './row-dispatch.ts';
+import type { RouteRow, RowModules } from './row-dispatch.ts';
 import { type TaskRoutesContext, handleDispatchAndNoteRoutes, handleTaskRoutes } from './tasks.ts';
 import { handleWhiteboardCreateRoute } from './whiteboard-routes.ts';
 import { handleLibraryFolderRoutes } from './workspace-library-folders.ts';
@@ -139,11 +150,18 @@ function claim(
 function claimRows(
   app: Hono<HonoBoardAppEnv>,
   ctx: HonoBoardFamiliesContext,
-  module: string,
+  module: RowModules,
   answer: (v: BoardValues, row: RouteRow) => Answer | Promise<Answer>,
 ): void {
   claimRowsWith(app, (c) => boardValues(c, ctx), module, answer);
 }
+
+/** The Library's three modules, one family. */
+const LIBRARY_MODULES = [
+  'workspace-library.ts',
+  'workspace-library-folders.ts',
+  'workspace-library-views.ts',
+] as const;
 
 /** Every address under a board, and the bare collection. */
 const ANY_BOARD = ['/workspaces', '/workspaces/*'];
@@ -266,9 +284,9 @@ export function honoBoardFamilies(ctx: HonoBoardFamiliesContext): HonoBoardFamil
           answerProof: v.answerProof,
         }),
       ),
-    // routes/workspace-goals.ts — `goals` and below it.
+    // routes/workspace-goals.ts — `goals` and its six verbs, on its rows.
     (app) =>
-      claim(app, ctx, ['/workspaces/:ws/goals', '/workspaces/:ws/goals/*'], (v) =>
+      claimRows(app, ctx, 'workspace-goals.ts', (v) =>
         handleWorkspaceGoalRoutes(ctx.workspaceRoutesCtx, {
           ...scoped(v),
           accessEmail: v.accessEmail,
@@ -286,23 +304,15 @@ export function honoBoardFamilies(ctx: HonoBoardFamiliesContext): HonoBoardFamil
       ),
     // routes/dispatch-and-notes.ts, with routes/prompt-marks.ts and
     // routes/lead-mirror.ts inside it — dispatches, and the notes, prompt
-    // marks and mirror under `agents/<agent>/` and `tasks/<id>/notes`.
+    // marks and mirror under `agents/<agent>/` and `tasks/<id>/notes`. On the
+    // three modules' rows.
     (app) =>
-      claim(
-        app,
-        ctx,
-        [
-          '/workspaces/:ws/dispatches',
-          '/workspaces/:ws/dispatches/*',
-          '/workspaces/:ws/tasks/:taskId/notes',
-          '/workspaces/:ws/agents/:agent/*',
-        ],
-        (v) =>
-          handleDispatchAndNoteRoutes(ctx.taskRoutesCtx, {
-            ...scoped(v),
-            leadBoard: v.leadBoard,
-            refuseCategoryAuthor: v.refuseCategoryAuthor,
-          }),
+      claimRows(app, ctx, ['dispatch-and-notes.ts', 'prompt-marks.ts', 'lead-mirror.ts'], (v) =>
+        handleDispatchAndNoteRoutes(ctx.taskRoutesCtx, {
+          ...scoped(v),
+          leadBoard: v.leadBoard,
+          refuseCategoryAuthor: v.refuseCategoryAuthor,
+        }),
       ),
     // routes/chat-audit-routes.ts — `chat-audit` and `chat-audit/<agent>`.
     (app) =>
@@ -325,9 +335,9 @@ export function honoBoardFamilies(ctx: HonoBoardFamiliesContext): HonoBoardFamil
         }),
       ),
     // The Library — routes/workspace-library.ts, its folders and its views,
-    // every path under `library/`.
+    // on the three modules' rows under `library/`.
     (app) =>
-      claim(app, ctx, ['/workspaces/:ws/library/*'], async (v) => {
+      claimRows(app, ctx, LIBRARY_MODULES, async (v) => {
         const rq = { scope: v.scope, req: v.req, visitor: v.visitor, authorFor: v.authorFor };
         return (
           (await handleLibraryRoutes(ctx.libraryRoutesCtx, rq)) ??
@@ -379,15 +389,15 @@ export function honoBoardFamilies(ctx: HonoBoardFamiliesContext): HonoBoardFamil
     // routes/workspace-delete.ts — `DELETE /workspaces/<id>`. Below the
     // archive family, as in the run.
     (app) =>
-      claim(app, ctx, ['/workspaces/:ws'], (v) =>
+      claimRows(app, ctx, 'workspace-delete.ts', (v) =>
         handleWorkspaceDeleteRoute(ctx.workspaceRoutesCtx, {
           ...scoped(v),
           accessEmail: v.accessEmail,
         }),
       ),
-    // routes/review-files.ts — `attachments/<id>/<verb>`.
+    // routes/review-files.ts — `attachments/<id>/<verb>`, on its rows.
     (app) =>
-      claim(app, ctx, ['/workspaces/:ws/attachments/:setId/*'], (v) =>
+      claimRows(app, ctx, 'review-files.ts', (v) =>
         handleReviewFileRoutes(ctx.reviewFileRoutesCtx, {
           scope: v.scope,
           req: v.req,
@@ -398,30 +408,20 @@ export function honoBoardFamilies(ctx: HonoBoardFamiliesContext): HonoBoardFamil
           withTaskChips: v.withTaskChips,
         }),
       ),
-    // routes/meetings-calendar.ts — tried before the doc resource catch-all
-    // below, which would otherwise swallow every `docs/<id>/meetings…`.
+    // routes/meetings-calendar.ts — on its rows. Tried before the doc
+    // resource catch-all below, as in the chain. Measured 28 Nov 2026: moving
+    // it below that family changed no answer `route-answers.test.ts` records,
+    // because the doc resource handler now declines these addresses. Kept
+    // here anyway; it costs nothing and a later doc route could swallow them.
     (app) =>
-      claim(
-        app,
-        ctx,
-        [
-          '/workspaces/:ws/docs/:docId/meetings',
-          '/workspaces/:ws/docs/:docId/meetings/*',
-          '/workspaces/:ws/docs/:docId/notes-method',
-          '/workspaces/:ws/docs/:docId/meeting-bot',
-          '/workspaces/:ws/calendar/events/:eventId/join',
-          '/api/meeting-engines',
-          '/api/calendar',
-          '/api/calendar/*',
-        ],
-        (v) =>
-          handleMeetingCalendarRoutes(ctx.meetingCalendarRoutesCtx, {
-            scope: v.scope,
-            req: v.req,
-            url: v.url,
-            pathname: v.pathname,
-            visitor: v.visitor,
-          }),
+      claimRows(app, ctx, 'meetings-calendar.ts', (v) =>
+        handleMeetingCalendarRoutes(ctx.meetingCalendarRoutesCtx, {
+          scope: v.scope,
+          req: v.req,
+          url: v.url,
+          pathname: v.pathname,
+          visitor: v.visitor,
+        }),
       ),
     // routes/docs.ts — one doc and its threads: `docs/<id>` and below it.
     (app) =>

@@ -90,7 +90,13 @@ import { type PromptRoutesContext, handlePromptRoutes } from './prompts.ts';
 import { type RecallWebhookRoutesContext, handleRecallWebhookRoute } from './recall-webhook.ts';
 import { type RepoRoutesContext, handleRepoRoutes } from './repos.ts';
 import { type ReviewQueueRoutesContext, handleReviewQueueRoutes } from './review-queue.ts';
-import { type RouteRow, matchRow, rowHandlers, rowPatterns } from './row-dispatch.ts';
+import {
+  type RouteRow,
+  type RowModules,
+  matchRow,
+  rowHandlers,
+  rowPatterns,
+} from './row-dispatch.ts';
 import { type VoiceAgentLlmRoutesContext, handleVoiceAgentLlmRoute } from './voice-agent-llm.ts';
 import { type VoiceApiRoutesContext, handleVoiceApiRoutes } from './voice-api.ts';
 import { type VoicePageRoutesContext, handleVoicePageRoutes } from './voice-page.ts';
@@ -207,7 +213,7 @@ export function claimWith<A extends Env, V>(
 export function claimRowsWith<A extends Env, V>(
   app: Hono<A>,
   values: (c: Context<A>) => V,
-  module: string,
+  module: RowModules,
   answer: (v: V, row: RouteRow) => Answer | Promise<Answer>,
 ): void {
   const tried = new WeakSet<Request>();

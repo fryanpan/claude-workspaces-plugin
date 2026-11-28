@@ -34,17 +34,27 @@ export interface RouteRow {
 }
 
 /**
- * Every distinct pattern the route table holds for one module, in table
- * order. `module` is relative to `routes/`, as a row names it without the
- * prefix. A module with no rows throws, so a misspelt name cannot register a
+ * The module, or modules, a family answers for. Relative to `routes/`, as a
+ * row names it without the prefix. Several when one family's handler calls
+ * into more than one module: `dispatch-and-notes.ts` answers the prompt-mark
+ * and mirror rows through the two modules it calls first.
+ */
+export type RowModules = string | readonly string[];
+
+/**
+ * Every distinct pattern the route table holds for `modules`, in table
+ * order. A module with no rows throws, so a misspelt name cannot register a
  * family on nothing and silently answer no address.
  */
-export function rowPatterns(module: string): string[] {
-  const patterns = [
-    ...new Set(ROUTE_TABLE.filter((r) => r.module === `routes/${module}`).map((r) => r.pattern)),
-  ];
-  if (patterns.length === 0) throw new Error(`rowPatterns: no route-table rows for ${module}`);
-  return patterns;
+export function rowPatterns(modules: RowModules): string[] {
+  const names = typeof modules === 'string' ? [modules] : modules;
+  for (const module of names) {
+    if (!ROUTE_TABLE.some((r) => r.module === `routes/${module}`)) {
+      throw new Error(`rowPatterns: no route-table rows for ${module}`);
+    }
+  }
+  const wanted = new Set(names.map((m) => `routes/${m}`));
+  return [...new Set(ROUTE_TABLE.filter((r) => wanted.has(r.module)).map((r) => r.pattern))];
 }
 
 /** A pattern this module can match: literal segments and `:name` segments only. */
@@ -75,9 +85,9 @@ export function paramsOf(pattern: string, pathname: string): RowParams | null {
   return params;
 }
 
-/** The first of `module`'s rows that `pathname` matches, in table order. */
-export function matchRow(module: string, pathname: string): RouteRow | null {
-  for (const pattern of rowPatterns(module)) {
+/** The first of `modules`' rows that `pathname` matches, in table order. */
+export function matchRow(modules: RowModules, pathname: string): RouteRow | null {
+  for (const pattern of rowPatterns(modules)) {
     const params = paramsOf(pattern, pathname);
     if (params) return { pattern, params };
   }

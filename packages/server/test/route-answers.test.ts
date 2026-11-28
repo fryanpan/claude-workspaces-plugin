@@ -52,6 +52,7 @@ import { ROUTE_TABLE } from '../src/route-table-rows.ts';
 import { exampleFor } from '../src/route-table.ts';
 import type { ServerHandle } from '../src/server.ts';
 import { type RouteHandlerSpy, spyOnRouteHandlers } from './route-handler-spy.ts';
+import { OFF_ROW_METHODS, offRowTemplates } from './route-off-row-probes.ts';
 
 const FIXTURE = join(import.meta.dir, 'fixtures', 'route-answers.json');
 const UPDATE = process.env.CW_UPDATE_ROUTE_ANSWERS === '1';
@@ -233,8 +234,14 @@ describe('every route-table row is answered as recorded', () => {
         e.methods.includes('GET') && !e.methods.includes('HEAD')
           ? [...e.methods, 'HEAD']
           : e.methods;
-      return methods.map((method) => ({ e, method }));
+      return methods.map((method) => ({ pattern: e.pattern, method }));
     });
+    // And every method on the addresses around the row-dispatched board
+    // families' rows that no row names (`route-off-row-probes.ts`).
+    const isRow = (t: string) => ROUTE_TABLE.some((e) => e.pattern === t);
+    for (const pattern of offRowTemplates(isRow)) {
+      for (const method of OFF_ROW_METHODS) rows.push({ pattern, method });
+    }
     // Reads first, against one seed; then each write against a seed of its own.
     const ordered = [
       ...rows.filter((r) => READS.has(r.method)),
@@ -248,18 +255,18 @@ describe('every route-table row is answered as recorded', () => {
     const own: Seed[] = [];
     for (let i = 0; i < writes.length; i += SEED_BATCH) {
       const batch = writes.slice(i, i + SEED_BATCH);
-      own.push(...(await Promise.all(batch.map((r) => seed(r.e.pattern)))));
+      own.push(...(await Promise.all(batch.map((r) => seed(r.pattern)))));
     }
     let nextOwn = 0;
-    for (const { e, method } of ordered) {
-      const key = `${method} ${e.pattern}`;
+    for (const { pattern, method } of ordered) {
+      const key = `${method} ${pattern}`;
       if (answers.has(key)) continue;
       const at = READS.has(method) ? shared : own[nextOwn++];
       if (!at) throw new Error(`no seed left for ${key}`);
       const hasBody = !READS.has(method);
       spy.begin();
-      const query = READS.has(method) ? (READ_QUERY[e.pattern] ?? '') : '';
-      const res = await fetch(`${base}${addressFor(e.pattern, at)}${query}`, {
+      const query = READS.has(method) ? (READ_QUERY[pattern] ?? '') : '';
+      const res = await fetch(`${base}${addressFor(pattern, at)}${query}`, {
         method,
         redirect: 'manual',
         headers: hasBody ? { 'content-type': 'application/json' } : {},
