@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { docPageType } from '../src/doc/doc-load-report.ts';
 import {
+  type NavigationTimingLike,
   PAGE_LOAD_DEADLINE_MS,
   createHiddenClock,
   loadReportUrl,
+  navigationSplit,
   startPageLoadReport,
 } from '../src/page-load-report.ts';
 
@@ -160,5 +162,109 @@ describe('time the page spent hidden', () => {
     expect(calls[0]?.body.hidden).toBe(true);
     expect(calls[0]?.body.hiddenMs).toBe(PAGE_LOAD_DEADLINE_MS);
     expect('msToContent' in (calls[0]?.body ?? {})).toBe(false);
+  });
+});
+
+/**
+ * Where the time before the first byte went. A navigation over a fresh
+ * connection times DNS, TCP and TLS; one over a reused connection opened
+ * nothing, and the browser reports those stamps equal (or 0) — which must
+ * read as "not measured", never as an instant connection.
+ */
+describe('the navigation split', () => {
+  const fresh: NavigationTimingLike = {
+    domainLookupStart: 10.2,
+    domainLookupEnd: 22.4,
+    connectStart: 22.4,
+    connectEnd: 162.9,
+    secureConnectionStart: 67.6,
+    requestStart: 163.1,
+    responseStart: 3_423.6,
+    nextHopProtocol: 'h2',
+    serverTiming: [
+      { name: 'cfEdge', duration: 30 },
+      { name: 'shell', duration: 4.4 },
+    ],
+  };
+
+  it('a fresh connection names each phase, the request wait and the shell time', () => {
+    expect(navigationSplit(fresh)).toEqual({
+      connReused: false,
+      msDns: 12,
+      msConnect: 141,
+      msTls: 95,
+      msToRequestStart: 163,
+      msRequestWait: 3_261,
+      msServerShell: 4,
+      nextHopProtocol: 'h2',
+    });
+  });
+
+  it('a reused connection reports null for DNS, connect and TLS, not 0', () => {
+    // What a browser gives for a kept-alive connection: every connection
+    // stamp equal to fetchStart.
+    const reused = {
+      ...fresh,
+      domainLookupStart: 5,
+      domainLookupEnd: 5,
+      connectStart: 5,
+      connectEnd: 5,
+      secureConnectionStart: 5,
+    };
+    const split = navigationSplit(reused);
+    expect(split.connReused).toBe(true);
+    expect(split.msDns).toBeNull();
+    expect(split.msConnect).toBeNull();
+    expect(split.msTls).toBeNull();
+    // The request half is still measured.
+    expect(split.msRequestWait).toBe(3_261);
+  });
+
+  it('a browser that zeroes the connection stamps reads as reused too', () => {
+    const zeroed = {
+      ...fresh,
+      domainLookupStart: 0,
+      domainLookupEnd: 0,
+      connectStart: 0,
+      connectEnd: 0,
+      secureConnectionStart: 0,
+    };
+    expect(navigationSplit(zeroed)).toMatchObject({
+      connReused: true,
+      msDns: null,
+      msConnect: null,
+      msTls: null,
+    });
+  });
+
+  it('plain http has no TLS; a response with no shell metric has no shell time', () => {
+    const split = navigationSplit({
+      ...fresh,
+      secureConnectionStart: 0,
+      nextHopProtocol: '',
+      serverTiming: [],
+    });
+    expect(split.msTls).toBeNull();
+    expect(split.msConnect).toBe(141);
+    expect(split.msServerShell).toBeNull();
+    expect('nextHopProtocol' in split).toBe(false);
+  });
+
+  it('rides along on the report itself', () => {
+    vi.spyOn(performance, 'getEntriesByType').mockImplementation((type: string) =>
+      type === 'navigation'
+        ? ([{ ...fresh, responseEnd: 3_440, type: 'navigate' }] as unknown as PerformanceEntryList)
+        : [],
+    );
+    const r = startPageLoadReport({ page: 'board', workspaceId: 'w-1' });
+    r.contentShown();
+    vi.advanceTimersByTime(20);
+    expect(calls[0]?.body).toMatchObject({
+      msToResponseStart: 3_424,
+      msRequestWait: 3_261,
+      msServerShell: 4,
+      connReused: false,
+    });
+    vi.restoreAllMocks();
   });
 });

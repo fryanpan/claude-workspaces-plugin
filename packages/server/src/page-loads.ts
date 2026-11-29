@@ -19,6 +19,7 @@ import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } fro
 import { join } from 'node:path';
 import {
   type LoadReportReading,
+  NAV_SPLIT_MS_FIELDS,
   PAGE_LOAD_BUDGET_MS,
   PAGE_TYPES,
   type PageType,
@@ -71,6 +72,36 @@ export function loadReportRefusal(body: unknown): string | null {
   }
   if (pageTypeOf((body as LoadReportReading).page) === null) {
     return `page must be one of ${PAGE_TYPES.join(', ')}`;
+  }
+  return navigationSplitRefusal(body as Record<string, unknown>);
+}
+
+/**
+ * The navigation split's fields (`navigationSplit` in the app's
+ * `page-load-report.ts`): where the time before the first byte went. These
+ * are the fields the slow-load alarm copies into its Sentry extra, so they
+ * are held to their own shape rather than only to "flat": each ms field is
+ * absent, null (nothing was measured — a reused connection, no TLS), or a
+ * whole number of ms from 0 to an hour; `connReused` is a boolean;
+ * `nextHopProtocol` is a short ALPN token such as `h2` or `http/1.1`.
+ */
+const NAV_SPLIT_MAX_MS = 60 * 60 * 1000;
+const NEXT_HOP_PROTOCOL = /^[a-z0-9][a-z0-9./-]{0,31}$/i;
+
+function navigationSplitRefusal(body: Record<string, unknown>): string | null {
+  for (const key of NAV_SPLIT_MS_FIELDS) {
+    const v = body[key];
+    if (v === undefined || v === null) continue;
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > NAV_SPLIT_MAX_MS) {
+      return `${key} must be null or whole ms from 0 to ${NAV_SPLIT_MAX_MS}`;
+    }
+  }
+  if (body.connReused !== undefined && typeof body.connReused !== 'boolean') {
+    return 'connReused must be a boolean';
+  }
+  const proto = body.nextHopProtocol;
+  if (proto !== undefined && (typeof proto !== 'string' || !NEXT_HOP_PROTOCOL.test(proto))) {
+    return 'nextHopProtocol must be a protocol token such as h2 or http/1.1';
   }
   return null;
 }

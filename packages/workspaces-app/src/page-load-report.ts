@@ -35,7 +35,13 @@
  * - **Where the request went.** `msToResponseStart` / `msToResponseEnd` are
  *   the navigation's own timing: everything before `msToResponseStart` is the
  *   network and the server rendering the shell; everything after
- *   `msToResponseEnd` is this page's own work.
+ *   `msToResponseEnd` is this page's own work. The time before the response
+ *   is split further (`navigationSplit`): connection setup (`msDns`,
+ *   `msConnect`, `msTls`), the wait from sending the request to its first
+ *   byte (`msRequestWait`), and inside that wait the server's own time on the
+ *   shell (`msServerShell`, from its `Server-Timing: shell` header). A
+ *   request wait far above the shell time is the path between — the tunnel
+ *   and the edge — not the server.
  */
 import { asBackgroundWrite } from './signin/write-gate.ts';
 
@@ -294,7 +300,7 @@ if (typeof document !== 'undefined') pageHiddenClock();
 
 /** The navigation's request timing, in the report's units. Empty where the
  *  browser has no navigation entry. */
-function navigationFields(): Record<string, number | string> {
+function navigationFields(): Record<string, number | string | boolean | null> {
   const nav = performance.getEntriesByType('navigation')[0] as
     | PerformanceNavigationTiming
     | undefined;
@@ -303,5 +309,66 @@ function navigationFields(): Record<string, number | string> {
     msToResponseStart: Math.round(nav.responseStart),
     msToResponseEnd: Math.round(nav.responseEnd),
     navType: nav.type,
+    ...navigationSplit(nav),
+  };
+}
+
+/** The parts of a navigation entry `navigationSplit` reads. */
+export type NavigationTimingLike = Pick<
+  PerformanceNavigationTiming,
+  | 'domainLookupStart'
+  | 'domainLookupEnd'
+  | 'connectStart'
+  | 'connectEnd'
+  | 'secureConnectionStart'
+  | 'requestStart'
+  | 'responseStart'
+  | 'nextHopProtocol'
+> & { serverTiming?: readonly Pick<PerformanceServerTiming, 'name' | 'duration'>[] };
+
+/** The Server-Timing metric the server names its shell time with
+ *  (`server/src/shell-timing.ts`). */
+export const SHELL_TIMING_METRIC = 'shell';
+
+/**
+ * Where the time before the first byte went, so a slow `msToResponseStart`
+ * names its half: setting up the connection, or waiting on the request.
+ *
+ * Every value is whole ms, or null when there is nothing to measure — never a
+ * zero standing in for "unknown":
+ *
+ * - **A reused connection** (`connReused: true`). The browser opened no
+ *   connection for this navigation, so it reports the DNS and connect stamps
+ *   all equal (`connectStart === connectEnd`), or as 0. A 0ms connect would
+ *   read as an instant one; it is null, because nothing was connected.
+ *   `msDns`, `msConnect` and `msTls` are all null then.
+ * - **No TLS** (`secureConnectionStart` is 0, as on plain http): `msTls` null.
+ * - **A stamp the browser left at 0** — a value it withholds — makes the
+ *   phase that needs it null.
+ *
+ * `msConnect` includes the TLS handshake, as the browser measures it;
+ * `msTls` is that handshake alone. `msServerShell` is null when the response
+ * carried no `shell` Server-Timing metric (an older server, or a browser that
+ * does not expose `serverTiming`).
+ */
+export function navigationSplit(
+  nav: NavigationTimingLike,
+): Record<string, number | string | boolean | null> {
+  const span = (start: number, end: number): number | null =>
+    start > 0 && end > 0 && end >= start ? Math.round(end - start) : null;
+  const connReused = !(nav.connectStart > 0 && nav.connectEnd > nav.connectStart);
+  const shell = nav.serverTiming?.find((t) => t.name === SHELL_TIMING_METRIC);
+  return {
+    connReused,
+    msDns: connReused ? null : span(nav.domainLookupStart, nav.domainLookupEnd),
+    msConnect: connReused ? null : span(nav.connectStart, nav.connectEnd),
+    msTls:
+      connReused || nav.secureConnectionStart <= 0
+        ? null
+        : span(nav.secureConnectionStart, nav.connectEnd),
+    msToRequestStart: nav.requestStart > 0 ? Math.round(nav.requestStart) : null,
+    msRequestWait: span(nav.requestStart, nav.responseStart),
+    msServerShell: shell && Number.isFinite(shell.duration) ? Math.round(shell.duration) : null,
+    ...(nav.nextHopProtocol ? { nextHopProtocol: nav.nextHopProtocol.slice(0, 32) } : {}),
   };
 }
