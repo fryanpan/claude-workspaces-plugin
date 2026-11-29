@@ -90,6 +90,64 @@ export interface LoadReportReading {
   hidden?: unknown;
   /** The hidden ms the page saw. Kept with the report as sent; never judged. */
   hiddenMs?: unknown;
+  /** The navigation's own timing and its split (`NAV_TIMING_FIELDS`). Never
+   *  judged; copied into the alarm so it names which half was slow. */
+  msToResponseStart?: unknown;
+  msToResponseEnd?: unknown;
+  msToRequestStart?: unknown;
+  msDns?: unknown;
+  msConnect?: unknown;
+  msTls?: unknown;
+  msRequestWait?: unknown;
+  msServerShell?: unknown;
+  connReused?: unknown;
+  viaServiceWorker?: unknown;
+  nextHopProtocol?: unknown;
+}
+
+/**
+ * The navigation split's ms fields, as the app's `navigationSplit` sends them:
+ * connection setup (`msDns`, `msConnect` — TLS included — and `msTls`), the
+ * request's start, the wait from request to first byte, and the server's own
+ * time on the shell from its `Server-Timing` header. Null means nothing was
+ * measured: a reused connection has no DNS, connect or TLS time.
+ */
+export const NAV_SPLIT_MS_FIELDS = [
+  'msToRequestStart',
+  'msDns',
+  'msConnect',
+  'msTls',
+  'msRequestWait',
+  'msServerShell',
+] as const;
+
+/** Every navigation field the alarm carries, in the order a reader wants
+ *  them: the two totals, then where the time before the first byte went. */
+const NAV_TIMING_FIELDS = [
+  'msToResponseStart',
+  'msToResponseEnd',
+  ...NAV_SPLIT_MS_FIELDS,
+  'connReused',
+  'viaServiceWorker',
+  'nextHopProtocol',
+] as const satisfies readonly (keyof LoadReportReading)[];
+
+/**
+ * The navigation fields a report carries, as Sentry extra strings. A field
+ * the report left out is left out here; one it sent as null reads `none`, so
+ * "not measured" (a reused connection) is told apart from "an older client
+ * that did not send it".
+ */
+export function navigationExtra(report: LoadReportReading): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of NAV_TIMING_FIELDS) {
+    const v = report[key];
+    if (v === null) out[key] = 'none';
+    else if (typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string') {
+      out[key] = String(v);
+    }
+  }
+  return out;
 }
 
 /**
@@ -218,6 +276,7 @@ export class SlowLoadAlarm {
       reason: verdict.reason,
       msToContent: String(verdict.msToContent ?? 'never'),
       budgetMs: String(verdict.budgetMs),
+      ...navigationExtra(report),
     });
     return verdict;
   }

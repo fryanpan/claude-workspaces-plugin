@@ -35,7 +35,13 @@
  * - **Where the request went.** `msToResponseStart` / `msToResponseEnd` are
  *   the navigation's own timing: everything before `msToResponseStart` is the
  *   network and the server rendering the shell; everything after
- *   `msToResponseEnd` is this page's own work.
+ *   `msToResponseEnd` is this page's own work. The time before the response
+ *   is split further (`navigationSplit`): connection setup (`msDns`,
+ *   `msConnect`, `msTls`), the wait from sending the request to its first
+ *   byte (`msRequestWait`), and inside that wait the server's own time on the
+ *   shell (`msServerShell`, from its `Server-Timing: shell` header). A
+ *   request wait far above the shell time is the path between — the tunnel
+ *   and the edge — not the server.
  */
 import { asBackgroundWrite } from './signin/write-gate.ts';
 
@@ -294,7 +300,7 @@ if (typeof document !== 'undefined') pageHiddenClock();
 
 /** The navigation's request timing, in the report's units. Empty where the
  *  browser has no navigation entry. */
-function navigationFields(): Record<string, number | string> {
+function navigationFields(): Record<string, number | string | boolean | null> {
   const nav = performance.getEntriesByType('navigation')[0] as
     | PerformanceNavigationTiming
     | undefined;
@@ -303,5 +309,94 @@ function navigationFields(): Record<string, number | string> {
     msToResponseStart: Math.round(nav.responseStart),
     msToResponseEnd: Math.round(nav.responseEnd),
     navType: nav.type,
+    ...navigationSplit(nav),
+  };
+}
+
+/** The parts of a navigation entry `navigationSplit` reads. */
+export type NavigationTimingLike = Pick<
+  PerformanceNavigationTiming,
+  | 'domainLookupStart'
+  | 'domainLookupEnd'
+  | 'connectStart'
+  | 'connectEnd'
+  | 'secureConnectionStart'
+  | 'requestStart'
+  | 'responseStart'
+  | 'nextHopProtocol'
+> & {
+  serverTiming?: readonly Pick<PerformanceServerTiming, 'name' | 'duration'>[];
+  /** 0 unless a service worker answered the navigation. */
+  workerStart?: number;
+  /** Chromium only: the final (non-1xx) response's headers. */
+  finalResponseHeadersStart?: number;
+};
+
+/** The Server-Timing metric the server names its shell time with
+ *  (`server/src/shell-timing.ts`). */
+export const SHELL_TIMING_METRIC = 'shell';
+
+/**
+ * Where the time before the first byte went, so a slow `msToResponseStart`
+ * names its half: setting up the connection, or waiting on the request.
+ *
+ * Every value is whole ms, or null when there is nothing to measure — never a
+ * zero standing in for "unknown":
+ *
+ * - **A reused connection** (`connReused: true`). The browser opened no
+ *   connection for this navigation, so it reports the DNS and connect stamps
+ *   equal (`connectStart === connectEnd`). A 0ms connect would read as an
+ *   instant one; it is null, because nothing was connected. `msDns`,
+ *   `msConnect` and `msTls` are all null then. Timers are coarsened, so a
+ *   sub-millisecond connect on loopback can read as reused too.
+ * - **Connection stamps withheld** (`connectStart` is 0): nothing is known
+ *   about the connection, so `connReused` is null as well as the three spans.
+ * - **Answered by the service worker** (`viaServiceWorker: true`, from
+ *   `workerStart`). The doc pages' worker answers their navigation itself
+ *   (`sw-offline.ts`), and the browser then sets every connection stamp to
+ *   `fetchStart` — which would read as a reused connection that never was. So
+ *   `connReused` and the three spans are null, and `msRequestWait` covers the
+ *   worker's own fetch, or its fall back to the kept shell after
+ *   `SHELL_TIMEOUT_MS`; a kept shell also carries the `Server-Timing` of the
+ *   load that cached it, so `msServerShell` is not this load's then.
+ * - **No TLS** (`secureConnectionStart` is 0, as on plain http): `msTls` null.
+ *
+ * `msConnect` includes the TLS handshake, as the browser measures it;
+ * `msTls` is that handshake alone. `msRequestWait` ends at the final
+ * response's headers where the browser says (`finalResponseHeadersStart`), so
+ * a 103 Early Hints from the edge cannot shorten it. `msServerShell` is null
+ * when the response carried no `shell` Server-Timing metric (an older server,
+ * or a browser that does not expose `serverTiming`).
+ */
+export function navigationSplit(
+  nav: NavigationTimingLike,
+): Record<string, number | string | boolean | null> {
+  const span = (start: number, end: number): number | null =>
+    start > 0 && end > 0 && end >= start ? Math.round(end - start) : null;
+  const viaServiceWorker = (nav.workerStart ?? 0) > 0;
+  const connReused =
+    viaServiceWorker || nav.connectStart <= 0 ? null : !(nav.connectEnd > nav.connectStart);
+  const timed = connReused === false;
+  const shell = nav.serverTiming?.find((t) => t.name === SHELL_TIMING_METRIC);
+  const firstByte =
+    (nav.finalResponseHeadersStart ?? 0) > 0
+      ? (nav.finalResponseHeadersStart as number)
+      : nav.responseStart;
+  return {
+    connReused,
+    ...(viaServiceWorker ? { viaServiceWorker: true } : {}),
+    msDns: timed ? span(nav.domainLookupStart, nav.domainLookupEnd) : null,
+    msConnect: timed ? span(nav.connectStart, nav.connectEnd) : null,
+    msTls:
+      timed && nav.secureConnectionStart > 0
+        ? span(nav.secureConnectionStart, nav.connectEnd)
+        : null,
+    msToRequestStart: nav.requestStart > 0 ? Math.round(nav.requestStart) : null,
+    msRequestWait: span(nav.requestStart, firstByte),
+    msServerShell:
+      shell && Number.isFinite(shell.duration) && shell.duration >= 0
+        ? Math.round(shell.duration)
+        : null,
+    ...(nav.nextHopProtocol ? { nextHopProtocol: nav.nextHopProtocol.slice(0, 32) } : {}),
   };
 }

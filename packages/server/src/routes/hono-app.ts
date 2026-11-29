@@ -37,6 +37,7 @@ import type { HonoRouterEnv } from '../hono-env.ts';
 import { refusedWriteLine } from '../middleware/refused-write-log.ts';
 import { malformedPathSegment } from '../path-params.ts';
 import { captureServerError, routePatternForSpan, withRouteSpan } from '../sentry.ts';
+import { withShellTiming } from '../shell-timing.ts';
 import type { HonoAppContext } from './hono-app-context.ts';
 import { honoGates } from './hono-gates.ts';
 
@@ -112,11 +113,14 @@ export function createHonoApp(
     if (routed === undefined) return undefined;
     const refused = await refusedWriteLine(req, routed, policyFor);
     if (refused) console.error(refused);
-    const response = withAppDoorCacheRule(
+    const decorated = withAppDoorCacheRule(
       pathname,
       applyCors(req, refreshSession(req, await maybeCompress(req, maybeNotModified(req, routed)))),
     );
     const elapsedMs = performance.now() - startedAt;
+    // An HTML page learns how long this server spent on it, so its load
+    // report can tell the server's share from the path's (shell-timing.ts).
+    const response = withShellTiming(decorated, elapsedMs);
     if (elapsedMs >= slowRequestMs) {
       // Path only — the query can carry a person's name (`?user=`), and
       // the line is for a grep over durations, not a record of who asked.
