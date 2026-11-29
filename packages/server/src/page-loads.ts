@@ -39,11 +39,14 @@ import {
  * The shape below is what the clients actually send: a flat handful of
  * numbers and one page type (`page-load-report.ts`). Flat is the
  * load-bearing part — a nested value is where an unbounded payload hides —
- * and the limits sit an order of magnitude above the real thing so a field
- * added to a client lands without anyone having to come back here.
+ * and the limits sit well above the real thing so a field added to a client
+ * lands without anyone having to come back here. The fullest report today —
+ * a board's, with the navigation split — is about 21 fields and 600 bytes
+ * once the server adds its stamp and the user agent; the field ceiling was 24
+ * until that split arrived.
  */
 export const LOAD_REPORT_MAX_BYTES = 2_000;
-const LOAD_REPORT_MAX_FIELDS = 24;
+const LOAD_REPORT_MAX_FIELDS = 40;
 const LOAD_REPORT_MAX_STRING = 400;
 
 /** Why this body is not a load report, or null when it is one. */
@@ -82,11 +85,14 @@ export function loadReportRefusal(body: unknown): string | null {
  * are the fields the slow-load alarm copies into its Sentry extra, so they
  * are held to their own shape rather than only to "flat": each ms field is
  * absent, null (nothing was measured — a reused connection, no TLS), or a
- * whole number of ms from 0 to an hour; `connReused` is a boolean;
+ * whole number of ms from 0 to an hour; `connReused` is a boolean or null
+ * (not known — withheld stamps, or a service worker answered) and
+ * `viaServiceWorker` a boolean;
  * `nextHopProtocol` is a short ALPN token such as `h2` or `http/1.1`.
  */
 const NAV_SPLIT_MAX_MS = 60 * 60 * 1000;
-const NEXT_HOP_PROTOCOL = /^[a-z0-9][a-z0-9./-]{0,31}$/i;
+// `+` for an older Chromium's `http/2+quic/46`.
+const NEXT_HOP_PROTOCOL = /^[a-z0-9][a-z0-9.+/-]{0,31}$/i;
 
 function navigationSplitRefusal(body: Record<string, unknown>): string | null {
   for (const key of NAV_SPLIT_MS_FIELDS) {
@@ -96,8 +102,11 @@ function navigationSplitRefusal(body: Record<string, unknown>): string | null {
       return `${key} must be null or whole ms from 0 to ${NAV_SPLIT_MAX_MS}`;
     }
   }
-  if (body.connReused !== undefined && typeof body.connReused !== 'boolean') {
-    return 'connReused must be a boolean';
+  for (const key of ['connReused', 'viaServiceWorker'] as const) {
+    const v = body[key];
+    if (v !== undefined && v !== null && typeof v !== 'boolean') {
+      return `${key} must be a boolean or null`;
+    }
   }
   const proto = body.nextHopProtocol;
   if (proto !== undefined && (typeof proto !== 'string' || !NEXT_HOP_PROTOCOL.test(proto))) {

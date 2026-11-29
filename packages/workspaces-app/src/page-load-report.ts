@@ -324,7 +324,13 @@ export type NavigationTimingLike = Pick<
   | 'requestStart'
   | 'responseStart'
   | 'nextHopProtocol'
-> & { serverTiming?: readonly Pick<PerformanceServerTiming, 'name' | 'duration'>[] };
+> & {
+  serverTiming?: readonly Pick<PerformanceServerTiming, 'name' | 'duration'>[];
+  /** 0 unless a service worker answered the navigation. */
+  workerStart?: number;
+  /** Chromium only: the final (non-1xx) response's headers. */
+  finalResponseHeadersStart?: number;
+};
 
 /** The Server-Timing metric the server names its shell time with
  *  (`server/src/shell-timing.ts`). */
@@ -339,36 +345,58 @@ export const SHELL_TIMING_METRIC = 'shell';
  *
  * - **A reused connection** (`connReused: true`). The browser opened no
  *   connection for this navigation, so it reports the DNS and connect stamps
- *   all equal (`connectStart === connectEnd`), or as 0. A 0ms connect would
- *   read as an instant one; it is null, because nothing was connected.
- *   `msDns`, `msConnect` and `msTls` are all null then.
+ *   equal (`connectStart === connectEnd`). A 0ms connect would read as an
+ *   instant one; it is null, because nothing was connected. `msDns`,
+ *   `msConnect` and `msTls` are all null then. Timers are coarsened, so a
+ *   sub-millisecond connect on loopback can read as reused too.
+ * - **Connection stamps withheld** (`connectStart` is 0): nothing is known
+ *   about the connection, so `connReused` is null as well as the three spans.
+ * - **Answered by the service worker** (`viaServiceWorker: true`, from
+ *   `workerStart`). The doc pages' worker answers their navigation itself
+ *   (`sw-offline.ts`), and the browser then sets every connection stamp to
+ *   `fetchStart` — which would read as a reused connection that never was. So
+ *   `connReused` and the three spans are null, and `msRequestWait` covers the
+ *   worker's own fetch, or its fall back to the kept shell after
+ *   `SHELL_TIMEOUT_MS`; a kept shell also carries the `Server-Timing` of the
+ *   load that cached it, so `msServerShell` is not this load's then.
  * - **No TLS** (`secureConnectionStart` is 0, as on plain http): `msTls` null.
- * - **A stamp the browser left at 0** — a value it withholds — makes the
- *   phase that needs it null.
  *
  * `msConnect` includes the TLS handshake, as the browser measures it;
- * `msTls` is that handshake alone. `msServerShell` is null when the response
- * carried no `shell` Server-Timing metric (an older server, or a browser that
- * does not expose `serverTiming`).
+ * `msTls` is that handshake alone. `msRequestWait` ends at the final
+ * response's headers where the browser says (`finalResponseHeadersStart`), so
+ * a 103 Early Hints from the edge cannot shorten it. `msServerShell` is null
+ * when the response carried no `shell` Server-Timing metric (an older server,
+ * or a browser that does not expose `serverTiming`).
  */
 export function navigationSplit(
   nav: NavigationTimingLike,
 ): Record<string, number | string | boolean | null> {
   const span = (start: number, end: number): number | null =>
     start > 0 && end > 0 && end >= start ? Math.round(end - start) : null;
-  const connReused = !(nav.connectStart > 0 && nav.connectEnd > nav.connectStart);
+  const viaServiceWorker = (nav.workerStart ?? 0) > 0;
+  const connReused =
+    viaServiceWorker || nav.connectStart <= 0 ? null : !(nav.connectEnd > nav.connectStart);
+  const timed = connReused === false;
   const shell = nav.serverTiming?.find((t) => t.name === SHELL_TIMING_METRIC);
+  const firstByte =
+    (nav.finalResponseHeadersStart ?? 0) > 0
+      ? (nav.finalResponseHeadersStart as number)
+      : nav.responseStart;
   return {
     connReused,
-    msDns: connReused ? null : span(nav.domainLookupStart, nav.domainLookupEnd),
-    msConnect: connReused ? null : span(nav.connectStart, nav.connectEnd),
+    ...(viaServiceWorker ? { viaServiceWorker: true } : {}),
+    msDns: timed ? span(nav.domainLookupStart, nav.domainLookupEnd) : null,
+    msConnect: timed ? span(nav.connectStart, nav.connectEnd) : null,
     msTls:
-      connReused || nav.secureConnectionStart <= 0
-        ? null
-        : span(nav.secureConnectionStart, nav.connectEnd),
+      timed && nav.secureConnectionStart > 0
+        ? span(nav.secureConnectionStart, nav.connectEnd)
+        : null,
     msToRequestStart: nav.requestStart > 0 ? Math.round(nav.requestStart) : null,
-    msRequestWait: span(nav.requestStart, nav.responseStart),
-    msServerShell: shell && Number.isFinite(shell.duration) ? Math.round(shell.duration) : null,
+    msRequestWait: span(nav.requestStart, firstByte),
+    msServerShell:
+      shell && Number.isFinite(shell.duration) && shell.duration >= 0
+        ? Math.round(shell.duration)
+        : null,
     ...(nav.nextHopProtocol ? { nextHopProtocol: nav.nextHopProtocol.slice(0, 32) } : {}),
   };
 }

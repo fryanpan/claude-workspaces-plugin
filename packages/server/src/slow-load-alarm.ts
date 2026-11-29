@@ -92,7 +92,17 @@ export interface LoadReportReading {
   hiddenMs?: unknown;
   /** The navigation's own timing and its split (`NAV_TIMING_FIELDS`). Never
    *  judged; copied into the alarm so it names which half was slow. */
-  [navField: string]: unknown;
+  msToResponseStart?: unknown;
+  msToResponseEnd?: unknown;
+  msToRequestStart?: unknown;
+  msDns?: unknown;
+  msConnect?: unknown;
+  msTls?: unknown;
+  msRequestWait?: unknown;
+  msServerShell?: unknown;
+  connReused?: unknown;
+  viaServiceWorker?: unknown;
+  nextHopProtocol?: unknown;
 }
 
 /**
@@ -118,8 +128,9 @@ const NAV_TIMING_FIELDS = [
   'msToResponseEnd',
   ...NAV_SPLIT_MS_FIELDS,
   'connReused',
+  'viaServiceWorker',
   'nextHopProtocol',
-] as const;
+] as const satisfies readonly (keyof LoadReportReading)[];
 
 /**
  * The navigation fields a report carries, as Sentry extra strings. A field

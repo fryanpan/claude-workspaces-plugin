@@ -172,6 +172,9 @@ describe('time the page spent hidden', () => {
  * read as "not measured", never as an instant connection.
  */
 describe('the navigation split', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   const fresh: NavigationTimingLike = {
     domainLookupStart: 10.2,
     domainLookupEnd: 22.4,
@@ -220,7 +223,7 @@ describe('the navigation split', () => {
     expect(split.msRequestWait).toBe(3_261);
   });
 
-  it('a browser that zeroes the connection stamps reads as reused too', () => {
+  it('a browser that withholds the connection stamps knows nothing about reuse', () => {
     const zeroed = {
       ...fresh,
       domainLookupStart: 0,
@@ -230,11 +233,39 @@ describe('the navigation split', () => {
       secureConnectionStart: 0,
     };
     expect(navigationSplit(zeroed)).toMatchObject({
-      connReused: true,
+      connReused: null,
       msDns: null,
       msConnect: null,
       msTls: null,
     });
+  });
+
+  it('a navigation the service worker answered says so, and claims no connection', () => {
+    // The worker answers doc pages itself; the browser then sets every
+    // connection stamp to fetchStart, which must not read as a reused one.
+    const viaWorker = {
+      ...fresh,
+      workerStart: 3,
+      domainLookupStart: 6,
+      domainLookupEnd: 6,
+      connectStart: 6,
+      connectEnd: 6,
+      secureConnectionStart: 6,
+    };
+    expect(navigationSplit(viaWorker)).toMatchObject({
+      viaServiceWorker: true,
+      connReused: null,
+      msDns: null,
+      msConnect: null,
+      msTls: null,
+      msRequestWait: 3_261,
+    });
+    expect('viaServiceWorker' in navigationSplit(fresh)).toBe(false);
+  });
+
+  it('an Early Hints response cannot shorten the request wait', () => {
+    const hinted = { ...fresh, responseStart: 200.1, finalResponseHeadersStart: 3_423.6 };
+    expect(navigationSplit(hinted).msRequestWait).toBe(3_261);
   });
 
   it('plain http has no TLS; a response with no shell metric has no shell time', () => {
@@ -265,6 +296,5 @@ describe('the navigation split', () => {
       msServerShell: 4,
       connReused: false,
     });
-    vi.restoreAllMocks();
   });
 });

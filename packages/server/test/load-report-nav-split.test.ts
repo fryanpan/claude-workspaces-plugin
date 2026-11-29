@@ -151,6 +151,28 @@ describe('the navigation split reaches the board log and the alarm', () => {
     });
   });
 
+  it('a load the service worker answered keeps its flag and its unknown reuse', async () => {
+    const { raised, postToBoard, rows } = rig();
+    const viaWorker = {
+      ...FRESH,
+      viaServiceWorker: true,
+      connReused: null,
+      msDns: null,
+      msConnect: null,
+      msTls: null,
+      nextHopProtocol: 'http/2+quic/46',
+    };
+    expect(
+      await postToBoard({ page: 'doc', msToBoot: 3_900, msToContent: SLOW, ...viaWorker }),
+    ).toBe(200);
+    expect(rows()[0]).toMatchObject({ viaServiceWorker: true, connReused: null });
+    expect(raised[0]?.extra).toMatchObject({
+      viaServiceWorker: 'true',
+      connReused: 'none',
+      nextHopProtocol: 'http/2+quic/46',
+    });
+  });
+
   it("an older client's report, with no split, raises without inventing one", async () => {
     const { raised, postToBoard } = rig();
     expect(await postToBoard({ page: 'board', msToBoot: 400, msToContent: SLOW })).toBe(200);
@@ -175,6 +197,7 @@ describe('a hostile split is refused before it is written or raised', () => {
     ['an ms over an hour', { msServerShell: 3_600_001 }],
     ['an ms as a string', { msConnect: '140' }],
     ['connReused as a string', { connReused: 'yes' }],
+    ['viaServiceWorker as a number', { viaServiceWorker: 1 }],
     ['a protocol with spaces', { nextHopProtocol: 'h2 <script>' }],
     ['an empty protocol', { nextHopProtocol: '' }],
     ['a protocol as a number', { nextHopProtocol: 2 }],
