@@ -3,6 +3,7 @@ import {
   ADDRESS,
   type Board,
   LEAD,
+  SAY_AGAIN_MS,
   SIZES,
   bootBoard,
   closePerson,
@@ -54,11 +55,11 @@ const step = (what: string): void => {
 
 /** Says `text` through the newest listener; returns what the lead heard. */
 async function say(board: Board, text: string) {
-  // Again each couple of seconds: a listener that has only just opened can
-  // miss a turn, which is the fake listener's timing and not what this tests.
+  // Again after a while: a listener that has only just opened can miss a
+  // turn, which is the fake listener's timing and not what this tests.
   let last = 0;
   return until('the lead heard it', () => {
-    if (Date.now() - last > 2000) {
+    if (Date.now() - last > SAY_AGAIN_MS) {
       last = Date.now();
       board.opened.at(-1)?.onTurn({ turn: 0, text, final: true });
     }

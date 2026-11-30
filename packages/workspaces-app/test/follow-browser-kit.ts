@@ -35,6 +35,7 @@ import {
 } from '../../server/src/auth/session.ts';
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
 import { loadCookieKey } from '../../server/src/share/link-session.ts';
+import { AGENT_TURN_PAUSE } from '../../server/src/spoken-reply/session.ts';
 import type { SpokenVoice } from '../../server/src/spoken-reply/tts.ts';
 import { workspaceDocId } from '../../server/src/task-projection.ts';
 import type { TranscriptionEngine, TranscriptionOpenOpts } from '../../server/src/transcribe.ts';
@@ -48,6 +49,14 @@ export const SIZES = [
   [1180, 820],
   [430, 932],
 ] as const;
+
+/**
+ * How long a driver waits before saying a turn again. A turn to the agent
+ * ends only after the speaker has been quiet for `AGENT_TURN_PAUSE`, and a
+ * repeat inside that wait counts as more speech, so a shorter interval keeps
+ * the turn open for ever.
+ */
+export const SAY_AGAIN_MS = AGENT_TURN_PAUSE.unfinishedMs + 1_000;
 
 export async function until<T>(
   what: string,
