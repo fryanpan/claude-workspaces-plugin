@@ -108,7 +108,7 @@ export class AgentConversation {
     /** Claims a turn heard over this span (`OneVoice.claim`): how to take
      *  the claim back, or null when another page already passed it on.
      *  Absent, every turn is new. */
-    private readonly fresh?: (span: HeardSpan) => (() => void) | null,
+    private readonly fresh?: (span: HeardSpan, transcript: string) => (() => void) | null,
   ) {}
 
   /** The agent this socket talks to, or undefined for the board's router. */
@@ -131,7 +131,7 @@ export class AgentConversation {
     if (agentId === undefined) return { kind: 'not-attached' };
     const who = this.line.attached(this.workspaceId, agentId);
     if (!who) return { kind: 'not-attached' };
-    const claim = span && this.fresh ? this.fresh(span) : undefined;
+    const claim = span && this.fresh ? this.fresh(span, transcript) : undefined;
     if (claim === null) return { kind: 'echo' };
     const queueId = this.newId();
     const sent = this.line.deliver({

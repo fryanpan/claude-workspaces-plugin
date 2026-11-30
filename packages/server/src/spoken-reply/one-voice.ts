@@ -19,7 +19,16 @@
  * same person on the same board whose span meets it is dropped.
  *
  * Two people are two keys, so two people talking at once are two requests.
+ *
+ * The agent's own answer, played from a speaker beside a page that listens,
+ * comes back the same way (30 Nov: "Go ahead when you're ready" returned word
+ * for word as a request a few seconds after it was said). So every answer
+ * said to a person is remembered here too (`said`), and a turn of theirs
+ * heard soon after whose words are mostly that answer's is dropped
+ * (`echoOf`, the test `cut-in.ts` uses for a meeting's own voice).
  */
+
+import { echoOf } from './cut-in.ts';
 
 /** When a turn's words were heard: its first word, and its last new word. */
 export interface HeardSpan {
@@ -39,6 +48,28 @@ export const SAME_VOICE_SLACK_MS = 1_000;
 /** How long a passed-on turn is remembered after its last word. */
 const KEEP_MS = 60_000;
 
+/** How long after an answer is said a turn may be its echo: the page plays
+ *  the answer after it is sent, and a long one takes a while. */
+export const ANSWER_ECHO_MS = 30_000;
+/** The share of a turn's words found in the answer, at or above which it
+ *  is the answer heard back. Higher than a meeting's, because a reply to an
+ *  answer often repeats some of its words ("yes, go ahead"). */
+export const ANSWER_ECHO_SHARE = 0.8;
+/** Fewer words than this are never taken for an echo: "Yes." or "No." after
+ *  an answer holding the same word is the person replying. */
+export const ANSWER_ECHO_MIN_WORDS = 3;
+
+function words(text: string): string[] {
+  return text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
+}
+
+/** Whether `heard` is `answer` played back: enough words, nearly all its. */
+export function answerEcho(heard: string, answer: string): boolean {
+  const got = words(heard);
+  if (got.length < ANSWER_ECHO_MIN_WORDS) return false;
+  return echoOf(heard, answer, ANSWER_ECHO_SHARE);
+}
+
 interface Passed {
   owner: object;
   span: HeardSpan;
@@ -46,13 +77,30 @@ interface Passed {
 
 export class OneVoice {
   private passed = new Map<string, Passed[]>();
+  /** Answers said to each person, newest last. */
+  private answers = new Map<string, Array<{ text: string; at: number }>>();
+
+  /** An answer was said to `person` at `at`. */
+  said(person: string, text: string, at: number): void {
+    const kept = (this.answers.get(person) ?? []).filter((a) => a.at > at - ANSWER_ECHO_MS);
+    kept.push({ text, at });
+    this.answers.set(person, kept);
+  }
+
+  /** Whether a turn heard over `span` saying `text` is an answer heard back. */
+  private heardBack(person: string, span: HeardSpan, text: string): boolean {
+    return (this.answers.get(person) ?? []).some(
+      (a) => span.to >= a.at && span.from <= a.at + ANSWER_ECHO_MS && answerEcho(text, a.text),
+    );
+  }
 
   /**
    * Whether `owner`'s turn, heard over `span`, may be passed on: true and
    * recorded when no other socket under `person` passed on a turn heard over
-   * the same time; false when one did.
+   * the same time, or when `text` is an answer said to them heard back.
    */
-  claim(person: string, owner: object, span: HeardSpan): boolean {
+  claim(person: string, owner: object, span: HeardSpan, text = ''): boolean {
+    if (text && this.heardBack(person, span, text)) return false;
     const kept = (this.passed.get(person) ?? []).filter((p) => p.span.to > span.from - KEEP_MS);
     const echo = kept.some(
       (p) =>

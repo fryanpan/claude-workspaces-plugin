@@ -85,7 +85,7 @@ function board() {
     const hear = await listen();
     return { ws, sent, hear, listen };
   }
-  return { clock, frames, page };
+  return { clock, frames, page, relay };
 }
 
 describe('two pages of one person on one board', () => {
@@ -147,6 +147,42 @@ describe('two pages of one person on one board', () => {
     expect(b.frames.map((f) => f.transcript).sort()).toEqual([
       'Merge the Saltmarsh PR.',
       'Open the Riverbend deck.',
+    ]);
+  });
+});
+
+describe('the agent’s own spoken answer, heard back by a microphone', () => {
+  it('is never sent back as a request, from the page that asked or another', async () => {
+    const b = await board();
+    const doc = await b.page(ALICE);
+    const app = await b.page(ALICE);
+    doc.hear('Can you add a summary to each section?', true);
+    b.clock.advanceTo(AGENT_TURN_PAUSE.finishedMs + 1);
+    await waitFor(() => b.frames.length === 1, { describe: 'the request' });
+    const queueId = b.frames[0]?.queueId ?? '';
+    expect(
+      b.relay.answerRequest('w-1', queueId, '[warm] Go ahead when you’re ready.', undefined, LEAD),
+    ).toBe(true);
+    // The speaker beside the other page plays it; its listener writes it down.
+    b.clock.advanceTo(4_000);
+    app.hear('Go ahead when you’re ready.', true);
+    b.clock.advanceTo(4_000 + AGENT_TURN_PAUSE.finishedMs + 1);
+    await waitFor(() => app.sent.some((m) => m.type === 'reply'), { describe: 'the echo ended' });
+    // The page that asked hears it too, once it listens again.
+    b.clock.advanceTo(8_000);
+    const docNext = await doc.listen();
+    docNext('Go ahead when you are ready', true);
+    b.clock.advanceTo(8_000 + AGENT_TURN_PAUSE.finishedMs + 1);
+    // What the person says next still goes.
+    b.clock.advanceTo(12_000);
+    const appNext = await app.listen();
+    appNext('Start with the Riverbend section.', true);
+    b.clock.advanceTo(12_000 + AGENT_TURN_PAUSE.finishedMs + 1);
+    await waitFor(() => b.frames.length === 2, { describe: 'the next request' });
+    b.clock.advanceTo(40_000);
+    expect(b.frames.map((f) => f.transcript)).toEqual([
+      'Can you add a summary to each section?',
+      'Start with the Riverbend section.',
     ]);
   });
 });

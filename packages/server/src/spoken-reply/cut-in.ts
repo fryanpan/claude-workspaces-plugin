@@ -35,12 +35,13 @@ export function hasWords(heard: string): boolean {
   return words(heard).length > 0;
 }
 
-/** Whether `heard` is the room hearing `saying` played back. */
-export function echoOf(heard: string, saying: string): boolean {
+/** Whether `heard` is the room hearing `saying` played back: at least
+ *  `share` of its words are the line's. */
+export function echoOf(heard: string, saying: string, share = ECHO_SHARE): boolean {
   const said = new Set(words(untagged(saying)));
   const got = words(heard);
   if (said.size === 0 || got.length === 0) return false;
-  return got.filter((w) => said.has(w)).length / got.length >= ECHO_SHARE;
+  return got.filter((w) => said.has(w)).length / got.length >= share;
 }
 
 /** A frame heard while the voice answers is the speaker going on. */

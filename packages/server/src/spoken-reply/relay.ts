@@ -173,9 +173,9 @@ export class SpokenReplyRelay {
             this.deps.conversationLog,
             person === null
               ? undefined
-              : (span) => {
+              : (span, transcript) => {
                   const key = `${workspaceId}\0${person}`;
-                  if (!this.voices.claim(key, ws, span)) return null;
+                  if (!this.voices.claim(key, ws, span, transcript)) return null;
                   return () => this.voices.release(key, ws, span);
                 },
           )
@@ -194,6 +194,11 @@ export class SpokenReplyRelay {
             (a, text) => {
               // A silent answer settles the turn and joins no history.
               if (text) conversation?.replied(queueId, text);
+              // Remembered, so a microphone hearing it played is not a request.
+              if (a.spoken && person !== null) {
+                const at = (this.deps.now ?? Date.now)();
+                this.voices.said(`${workspaceId}\0${person}`, a.spoken, at);
+              }
               this.heldBy(session).sayLead(queueId, a);
             },
             from,
