@@ -126,7 +126,8 @@ export class VoiceChat {
       },
       (text) => {
         if (open && onAnswer) onAnswer(text);
-        else
+        // A silent answer (`answer_voice` with `silent`) has nothing to keep.
+        else if (text)
           this.keepLate(
             t.conversationId,
             `${nameOf(sent)} answered your earlier question: ${text}`,

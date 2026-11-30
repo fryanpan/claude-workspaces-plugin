@@ -1,9 +1,11 @@
 /**
  * A tapped question to a board's lead ends at the end of a thought, not at
- * the listener's first end of speech: a filler or an unfinished clause keeps
- * the request open, and the words after the pause join it. A finished
- * sentence still goes the moment the listener ends it. Fake listener, fake
- * clock, and a line that records what the lead was handed.
+ * the listener's first end of speech: the request waits out a silence
+ * (`AGENT_TURN_PAUSE`), longer after a filler or an unfinished clause, and
+ * the words after a pause join it. The listener's end of speech never ends
+ * it alone, because the listener calls one in a mid-sentence breath (Bryan,
+ * 30 Nov: "cutting me off before i'm done"). Fake listener, fake clock, and
+ * a line that records what the lead was handed.
  */
 import { describe, expect, it } from 'bun:test';
 import type { SpokenServerMessage } from '@claude-workspaces/core/spoken-reply';
@@ -13,8 +15,13 @@ import {
   type AgentVoiceFrame,
 } from '../src/spoken-reply/agent-conversation.ts';
 import { SpokenAnswerer, type SpokenBoard } from '../src/spoken-reply/answer.ts';
-import { UNFINISHED_PAUSE_MS, unfinishedAsk } from '../src/spoken-reply/pause-gate.ts';
-import { SPOKEN_LANGUAGE, SPOKEN_TAP_TUNING, SpokenSession } from '../src/spoken-reply/session.ts';
+import { unfinishedAsk } from '../src/spoken-reply/pause-gate.ts';
+import {
+  AGENT_TURN_PAUSE,
+  SPOKEN_LANGUAGE,
+  SPOKEN_TAP_TUNING,
+  SpokenSession,
+} from '../src/spoken-reply/session.ts';
 import { SpokenTimings } from '../src/spoken-reply/timings.ts';
 import type { SpokenVoice } from '../src/spoken-reply/tts.ts';
 import type { TranscriptionOpenOpts } from '../src/transcribe.ts';
@@ -31,7 +38,8 @@ const BOARD: SpokenBoard = {
   goals: () => [],
 };
 
-async function leadSession() {
+/** `onDoc`: the page is a doc on this board, where the planning voice listens. */
+async function leadSession(onDoc = false) {
   const clock = fakeClock();
   const frames: AgentVoiceFrame[] = [];
   const line: AgentLine = {
@@ -45,6 +53,9 @@ async function leadSession() {
   const conversation = new AgentConversation(line, 'w1', () => `id-${++n}`);
   const opened: TranscriptionOpenOpts[] = [];
   const json: SpokenServerMessage[] = [];
+  const answerer = new SpokenAnswerer(BOARD, 'w1', undefined, undefined, conversation);
+  // A doc on the board is where the planning voice listens (`interview.ts`).
+  if (onDoc) answerer.converses = () => true;
   const s = new SpokenSession({
     engines: {
       listener: {
@@ -57,11 +68,11 @@ async function leadSession() {
       voices: { 1: MUTE, 2: null },
       gemini: null,
     },
-    answerer: new SpokenAnswerer(BOARD, 'w1', undefined, undefined, conversation),
+    answerer,
     timings: new SpokenTimings(undefined, () => {}),
     provenActor: { id: 'known-alice', name: 'Alice' },
     readOnly: false,
-    parseContext: () => undefined,
+    parseContext: () => (onDoc ? { surface: 'doc', docId: 'd-1' } : undefined),
     sendJson: (m) => json.push(m),
     sendAudio: () => {},
     timers: clock.timers,
@@ -92,6 +103,7 @@ describe('a tapped request to the lead', () => {
     h.say('look at the review for Harborlight', false);
     h.clock.advanceTo(1800);
     h.say('look at the review for Harborlight.', true);
+    h.clock.advanceTo(1800 + AGENT_TURN_PAUSE.finishedMs);
     await waitFor(() => h.frames.length === 1, { describe: 'one request reached the lead' });
     expect(h.frames[0]?.transcript).toBe('Hey, can you, uh. look at the review for Harborlight.');
     h.clock.advanceTo(20_000);
@@ -104,25 +116,63 @@ describe('a tapped request to the lead', () => {
     h.clock.advanceTo(2000);
     expect(h.ended()).toEqual([]);
     h.say('move Saltmarsh up a row.', true);
+    h.clock.advanceTo(2000 + AGENT_TURN_PAUSE.finishedMs);
     await waitFor(() => h.frames.length === 1, { describe: 'one request reached the lead' });
     expect(h.frames[0]?.transcript).toBe('Hey, in the review. move Saltmarsh up a row.');
   });
 
-  it('a finished sentence goes at the listener’s end of speech, with no wait', async () => {
+  it('a 1.5s pause after a sentence the listener ended keeps the request open', async () => {
+    const h = await leadSession();
+    // The listener ends the turn in the breath: it reads as a finished sentence.
+    h.say('In each section they basically have', false);
+    h.say('In each section they basically have.', true);
+    h.clock.advanceTo(1500);
+    // Let a turn that the listener's end of speech ended reach the page.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.ended()).toEqual([]);
+    h.say('a summary at the top', false);
+    h.clock.advanceTo(2000);
+    h.say('a summary at the top.', true);
+    h.clock.advanceTo(2000 + AGENT_TURN_PAUSE.finishedMs);
+    await waitFor(() => h.frames.length === 1, { describe: 'one request reached the lead' });
+    expect(h.frames[0]?.transcript).toBe(
+      'In each section they basically have. a summary at the top.',
+    );
+    h.clock.advanceTo(20_000);
+    expect(h.frames).toHaveLength(1);
+  });
+
+  it('on a doc page, a 1.5s pause after a sentence the listener ended keeps it open too', async () => {
+    const h = await leadSession(true);
+    h.say('In each section they basically have.', true);
+    h.clock.advanceTo(1500);
+    // Let a turn that the listener's end of speech ended reach the page.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.ended()).toEqual([]);
+    h.say('a summary at the top.', true);
+    h.clock.advanceTo(1500 + AGENT_TURN_PAUSE.finishedMs);
+    await waitFor(() => h.frames.length === 1, { describe: 'one request reached the lead' });
+    expect(h.frames[0]?.transcript).toBe(
+      'In each section they basically have. a summary at the top.',
+    );
+  });
+
+  it('a finished sentence goes once the speaker has been quiet for the wait', async () => {
     const h = await leadSession();
     h.say('Where are we on the Harborlight deck?', true);
-    // The fake clock never moves: no timer stands between the endpoint and the lead.
-    await waitFor(() => h.frames.length === 1, { describe: 'sent at the endpoint' });
-    expect(h.clock.now()).toBe(0);
+    h.clock.advanceTo(AGENT_TURN_PAUSE.finishedMs - 1);
+    expect(h.frames).toEqual([]);
+    h.clock.advanceTo(AGENT_TURN_PAUSE.finishedMs);
+    await waitFor(() => h.frames.length === 1, { describe: 'sent after the wait' });
     expect(h.frames[0]?.transcript).toBe('Where are we on the Harborlight deck?');
   });
 
   it('a speaker who trails off and stops is still heard, after the unfinished wait', async () => {
     const h = await leadSession();
     h.say('Can you check the, um.', true);
-    h.clock.advanceTo(UNFINISHED_PAUSE_MS - 1);
+    h.clock.advanceTo(AGENT_TURN_PAUSE.unfinishedMs - 1);
     expect(h.frames).toEqual([]);
-    h.clock.advanceTo(UNFINISHED_PAUSE_MS);
+    h.clock.advanceTo(AGENT_TURN_PAUSE.unfinishedMs);
     await waitFor(() => h.frames.length === 1, { describe: 'sent after the wait' });
     expect(h.frames[0]?.transcript).toBe('Can you check the, um.');
   });
@@ -148,23 +198,24 @@ describe('a short sound the listener heard as another language', () => {
     const h = await leadSession();
     h.say('Ja.', true, 'sv');
     h.say('Where are we on the Harborlight deck?', true, 'en');
+    h.clock.advanceTo(AGENT_TURN_PAUSE.finishedMs);
     await waitFor(() => h.frames.length === 1, { describe: 'the request reached the lead' });
-    expect(h.clock.now()).toBe(0);
     expect(h.frames[0]?.transcript).toBe('Where are we on the Harborlight deck?');
   });
 
-  it('an English sentence tagged English goes at the end of speech, with no wait', async () => {
+  it('an English sentence tagged English goes after the wait', async () => {
     const h = await leadSession();
     h.say('Yeah.', true, 'en');
-    await waitFor(() => h.frames.length === 1, { describe: 'sent at the endpoint' });
-    expect(h.clock.now()).toBe(0);
+    h.clock.advanceTo(AGENT_TURN_PAUSE.finishedMs);
+    await waitFor(() => h.frames.length === 1, { describe: 'sent after the wait' });
     expect(h.frames[0]?.transcript).toBe('Yeah.');
   });
 
   it('a long turn tagged another language is still passed on', async () => {
     const h = await leadSession();
     h.say('Pode olhar a revisão de Saltmarsh agora?', true, 'pt');
-    await waitFor(() => h.frames.length === 1, { describe: 'sent at the endpoint' });
+    h.clock.advanceTo(AGENT_TURN_PAUSE.finishedMs);
+    await waitFor(() => h.frames.length === 1, { describe: 'sent after the wait' });
     expect(h.frames[0]?.transcript).toBe('Pode olhar a revisão de Saltmarsh agora?');
   });
 });

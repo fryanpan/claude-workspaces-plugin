@@ -121,7 +121,7 @@ set_workspace_lead(workspaceId)          // no second argument
 
 Everything on the board then reaches you:
 
-- Events for tasks, review items, comments, docs, voice requests
+- Events for tasks, review items, comments, docs, voice requests (answer each with `answer_voice`; a fragment of a sentence the person is still saying gets `silent: true` and no text — see "Answering by Voice" in `claude-workspaces:working-in-a-workspace`)
 - Includes events from resources created later — you listen to everything
 - If you disconnect, events that happen in the meantime will remain queued for when you reconnect
 

@@ -28,6 +28,8 @@ export interface VoiceAnswerBody {
   text: string;
   written?: string;
   minute?: string;
+  /** Settle the request without saying anything: `text` must be empty. */
+  silent?: boolean;
 }
 
 /** A comment addressed to the agent that arrived while nobody was listening. */

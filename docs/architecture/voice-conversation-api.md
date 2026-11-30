@@ -87,7 +87,10 @@ the request open, which the bounds below handle.
 
 **Streamed, with an interim line.** An agent answers through `answer_voice`
 in seconds to minutes. Streaming lets the phone say something within a
-second and keeps the connection busy, so no proxy closes it as idle.
+second and keeps the connection busy, so no proxy closes it as idle. An
+agent that settles a turn with `silent: true` (a fragment of a sentence the
+person is still saying) gives an empty completion, and nothing is kept for
+the next turn.
 
 **180 seconds for a stream, 90 for a whole answer.** Cloudflare closes a
 response that has sent no byte for 100 seconds. A stream sends a keepalive

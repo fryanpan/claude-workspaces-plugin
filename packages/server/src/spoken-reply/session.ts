@@ -65,6 +65,7 @@ import { FillerCue, cueFor } from './filler-cue.ts';
 import type { GeminiLive, GeminiLiveSession } from './gemini-live.ts';
 import { type MeetingAnswer, type MeetingRoom, SILENT, meetingAnswer } from './meeting-ask.ts';
 import { MeetingErrands, withHeld } from './meeting-errands.ts';
+import type { HeardSpan } from './one-voice.ts';
 import { type GateTimers, PauseGate, foreignNoise, unfinishedAsk } from './pause-gate.ts';
 import { speakPoints } from './speak-points.ts';
 import type { SpokenTimings } from './timings.ts';
@@ -88,6 +89,13 @@ export const SPOKEN_TAP_TUNING = { max_endpoint_delay_ms: 2000 };
  *  sends its own: the same 2 s as the listener, so a partial the listener
  *  has not finalized is not ended sooner by the gate. */
 export const SPOKEN_TAP_PAUSE: SpokenPause = { finishedMs: 2000, unfinishedMs: 3000 };
+/** A tapped turn to one named agent ends at silence alone: the listener's end
+ *  of speech does not end it, because the listener calls one in a breath in
+ *  mid-sentence, and a fragment sets the agent working on half a request
+ *  (Bryan, 30 Nov: "cutting me off before i'm done and starting to work on
+ *  it"). 2.5s holds a 1.5s pause with a second to spare; an agent's answer
+ *  takes seconds of its own, so the wait costs little. */
+export const AGENT_TURN_PAUSE: SpokenPause = { finishedMs: 2500, unfinishedMs: 3500 };
 /** On a planning doc the pause gate decides, so the listener waits as long as
  *  Soniox allows and a dangling sentence is not split into two turns. */
 export const SPOKEN_PLANNING_TUNING = { max_endpoint_delay_ms: 3000 };
@@ -132,6 +140,8 @@ export interface SpokenSessionDeps {
   sendAudio(pcm: Uint8Array): void;
   /** The pause gate's clock; a test passes a fake one. */
   timers?: GateTimers;
+  /** When each turn's words were heard (`one-voice.ts`); `Date.now` absent. */
+  now?: () => number;
   /** The meeting recording on `docId`, or null when none is. */
   meetingEars?: (docId: string) => MeetingRoom | null;
   /** The upgrade's person proof named the owner (`meeting-ask.ts`). */
@@ -176,6 +186,8 @@ export class SpokenSession {
   /** Audio held while the listener connects, apart from Gemini's own. */
   private sttBuffered: Uint8Array[] = [];
   private finals: string[] = [];
+  /** When this turn's first word and its last new word were heard. */
+  private span: (HeardSpan & { text: string }) | null = null;
   private finishing = false;
   /** A planning doc's turn ends at a confirmed pause (`pause-gate.ts`). */
   private pause: PauseGate | null = null;
@@ -391,6 +403,7 @@ export class SpokenSession {
     this.buffered = [];
     this.sttBuffered = [];
     this.finals = [];
+    this.span = null;
     this.own = [];
     this.tail = null;
     this.finishing = false;
@@ -407,8 +420,11 @@ export class SpokenSession {
       return;
     }
     const turn = this.turn;
+    // A turn to a named agent never reaches the planning voice, so on a doc
+    // it takes the agent's gate, not the planning one.
+    const agent = this.deps.answerer.talksToAgent;
     const planning =
-      this.ears || (this.mode === 'tap' && this.deps.answerer.converses(this.context));
+      this.ears || (this.mode === 'tap' && !agent && this.deps.answerer.converses(this.context));
     if (planning) {
       this.pause = new PauseGate(
         () => void this.finishListening(turn),
@@ -419,12 +435,14 @@ export class SpokenSession {
       // A tapped question ends at the end of a thought: a finished sentence
       // at the listener's end of speech, as fast as before; one that stops on
       // a filler or an opener waits for the rest (`unfinishedAsk`). Every
-      // word is final when it ends there, so the flush is skipped.
+      // word is final when it ends there, so the flush is skipped. A turn to
+      // a named agent ends at silence alone (`AGENT_TURN_PAUSE`).
       this.pause = new PauseGate(
         () => void this.finishListening(turn, this.tail === null),
         this.deps.timers,
-        this.pauseAsked ? this.pauseTiming : SPOKEN_TAP_PAUSE,
+        this.pauseAsked ? this.pauseTiming : agent ? AGENT_TURN_PAUSE : SPOKEN_TAP_PAUSE,
         unfinishedAsk,
+        !agent,
       );
     }
     const opening = listener
@@ -490,6 +508,10 @@ export class SpokenSession {
     if (t.final && t.stream !== 'system') this.own.push(t.text);
     const text = [...this.finals, ...(t.final ? [] : [t.text])].join(' ').trim();
     if (text) this.deps.sendJson({ type: 'heard', text });
+    if (text && text !== this.span?.text) {
+      const at = (this.deps.now ?? Date.now)();
+      this.span = { from: this.span?.from ?? at, to: at, text };
+    }
     this.pause?.heard(text, t.final);
   }
 
@@ -556,6 +578,11 @@ export class SpokenSession {
     } else await this.answerAndSay(text, turn);
   }
 
+  /** When this turn's words were heard, for a turn the listener heard. */
+  private heardSpan(): HeardSpan | undefined {
+    return this.span ? { from: this.span.from, to: this.span.to } : undefined;
+  }
+
   /** A choice tapped on the page: answered as if it had been heard. */
   private say(text: string): void {
     if (this.deps.readOnly) return;
@@ -609,7 +636,7 @@ export class SpokenSession {
             own: this.own.join(' '),
           })
         : SILENT
-      : await answerer.answer(text, this.actor, this.context);
+      : await answerer.answer(text, this.actor, this.context, false, this.heardSpan());
     if (own.awaiting && own.request) {
       this.deps.sendJson({ type: 'doing', label: this.errands.started(own.awaiting, own.request) });
     }

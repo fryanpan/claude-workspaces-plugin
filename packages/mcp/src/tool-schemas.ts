@@ -451,7 +451,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'answer_voice',
       description:
-        'Answer a spoken request (a voice.request line names its queueId). The text is said aloud on the page that asked, and voice is slow: give the shortest answer that works, with no preamble. "No." beats a sentence, and one sentence beats two. When the line says their chat panel is open, speak one sentence in text and put the detail in written: the chat shows written in place of text, and only text is ever said. delivered:false means that page has closed: post the answer on the task or a thread instead. To set the tone, put a Soniox tag in square brackets before the words it changes, at the start or after any sentence: "[warm] It shipped. [curious] Want the next one?". The tags that work include warm, curious, calm, happy, excited, serious, reassuringly, sighs, laughs and pause. A tag stays in effect until the next tag. Use one or two tags in an answer, not more. Tags are never shown in the chat, and the ElevenLabs voice ignores them.',
+        'Answer a spoken request (a voice.request line names its queueId). The text is said aloud on the page that asked, and voice is slow: give the shortest answer that works, with no preamble. "No." beats a sentence, and one sentence beats two. When the line says their chat panel is open, speak one sentence in text and put the detail in written: the chat shows written in place of text, and only text is ever said. delivered:false means that page has closed: post the answer on the task or a thread instead. To set the tone, put a Soniox tag in square brackets before the words it changes, at the start or after any sentence: "[warm] It shipped. [curious] Want the next one?". The tags that work include warm, curious, calm, happy, excited, serious, reassuringly, sighs, laughs and pause. A tag stays in effect until the next tag. Use one or two tags in an answer, not more. Tags are never shown in the chat, and the ElevenLabs voice ignores them. A spoken request can be a fragment: the speaker paused mid-sentence and is still talking ("in each section they basically have"). Do not answer a fragment aloud and do not start work on it: call answer_voice with silent: true and no text, which plays nothing, and wait for the next request, which carries the rest.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -460,7 +460,12 @@ export const TOOL_LIST: ListToolsResult = {
           text: {
             type: 'string',
             description:
-              'What to say: the shortest answer that works, one sentence at most. It can include tone tags such as [warm] or [curious].',
+              'What to say: the shortest answer that works, one sentence at most. It can include tone tags such as [warm] or [curious]. Required unless silent is true.',
+          },
+          silent: {
+            type: 'boolean',
+            description:
+              'true: acknowledge the request and say nothing. Use it for a fragment of a sentence the speaker is still saying. Give no text with it.',
           },
           written: {
             type: 'string',
@@ -473,7 +478,7 @@ export const TOOL_LIST: ListToolsResult = {
               'Only when your answer belongs in the minutes for future reference: a decision made, a fact found, or tasks created. One short line, such as "Tasks created: A, B". A request asked in a meeting writes this line into its notes and nothing else; omit it and the notes get nothing.',
           },
         },
-        required: ['workspaceId', 'queueId', 'text'],
+        required: ['workspaceId', 'queueId'],
       },
     },
     {

@@ -135,7 +135,7 @@ function addressedLine(p: VoiceRequestPayload, said: string): string {
     .map((t) => `${t.from === 'agent' ? 'You' : who}: ${truncate(t.text ?? '', 300)}`);
   const history = earlier.length ? `\nEarlier in this conversation:\n${earlier.join('\n')}` : '';
   const answer = p.queueId
-    ? ` Answer with answer_voice(workspaceId="${p.workspaceId ?? ''}", queueId="${p.queueId}", text${writtenArg(p)}): text is said aloud on their page, so keep it short and spoken.${panel(p)}`
+    ? ` Answer with answer_voice(workspaceId="${p.workspaceId ?? ''}", queueId="${p.queueId}", text${writtenArg(p)}): text is said aloud on their page, so keep it short and spoken.${panel(p)} If it stops mid-sentence, they are still talking: answer with silent: true and no text, and wait for the rest.`
     : '';
   return `${said} — said to you by voice, in a conversation with you alone.${answer}${history}`;
 }

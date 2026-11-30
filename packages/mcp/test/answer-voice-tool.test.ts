@@ -187,6 +187,31 @@ describe('answer_voice — the lead answers out loud', () => {
     expect(String(out.note)).toMatch(/task or a thread/);
   });
 
+  it('a silent answer posts no words, so the page plays nothing', async () => {
+    const out = payload(
+      await call('answer_voice', { workspaceId: 'w-board', queueId: 'vq-live', silent: true }),
+    );
+    expect(last().path).toBe('/workspaces/w-board/voice-queue/vq-live/answer');
+    expect(last().body).toEqual({
+      agentId: expect.stringMatching(/^agent-/),
+      text: '',
+      silent: true,
+    });
+    expect(out).toEqual({ delivered: true });
+  });
+
+  it('refuses a silent answer that carries words, before anything leaves the process', async () => {
+    const before = answerPosts().length;
+    const worded = await call('answer_voice', {
+      workspaceId: 'w-board',
+      queueId: 'vq-live',
+      text: 'Got it.',
+      silent: true,
+    });
+    expect(worded.result?.isError).toBe(true);
+    expect(answerPosts().length).toBe(before);
+  });
+
   it('refuses empty text and a missing row before anything leaves the process', async () => {
     const before = answerPosts().length;
     const empty = await call('answer_voice', {

@@ -403,6 +403,12 @@ export function createSpokenReply(opts: SpokenReplyOpts): SpokenReply {
         }
         return;
       case 'reply':
+        // The lead settled it silently, or another page of this person's
+        // passed the turn on: nothing to show or say, and no "didn't catch".
+        if (!m.spoken && (m.route === 'lead-answer' || m.route === 'echo')) {
+          if (panel.state() === 'working' || panel.state() === 'sending') panel.setState('done');
+          return;
+        }
         turn.replyAt = now();
         turn.asking = m.asking;
         notes.reset();

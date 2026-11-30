@@ -123,6 +123,9 @@ export class LeadAnswers {
    * id from another board, or a turn addressed to an agent other than `by`.
    * True for a socket closed under a person: the answer is held for the next
    * socket they open.
+   *
+   * `silent` settles the request with nothing said and nothing shown: the
+   * page is still told the lead answered, so it stops waiting.
    */
   answer(
     workspaceId: string,
@@ -131,17 +134,21 @@ export class LeadAnswers {
     minute?: string,
     by?: string,
     written?: string,
+    silent = false,
   ): boolean {
     this.prune();
     const key = this.key(workspaceId, queueId);
     const w = this.waiting.get(key);
-    const words = text.trim().slice(0, LEAD_ANSWER_MAX);
-    if (!w || !words || w.held) return false;
+    const words = silent ? '' : text.trim().slice(0, LEAD_ANSWER_MAX);
+    if (!w || (!words && !silent) || w.held) return false;
     if (w.from !== undefined && w.from !== by) return false;
     const kept = minute?.trim();
     // The chat shows words: a tone cue is for the voice alone (`cues.ts`).
-    const shown = written?.trim() || withoutCues(words) || words;
-    const answer = { ...shapedAnswer(words, LEAD_ANSWER_ROUTE), ...(kept ? { minute: kept } : {}) };
+    const shown = silent ? '' : written?.trim() || withoutCues(words) || words;
+    const said: SpokenAnswer = silent
+      ? { spoken: '', points: [], detail: [], asking: false, route: LEAD_ANSWER_ROUTE }
+      : shapedAnswer(words, LEAD_ANSWER_ROUTE);
+    const answer = { ...said, ...(kept ? { minute: kept } : {}) };
     if (w.heir !== undefined) {
       w.held = { answer, text: shown };
       return true;

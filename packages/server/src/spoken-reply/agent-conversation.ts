@@ -20,6 +20,7 @@
  */
 import type { VoiceActor } from '../voice-action.ts';
 import type { VoiceContext } from '../voice-prompt.ts';
+import type { HeardSpan } from './one-voice.ts';
 
 /** Turns kept per conversation: enough for the agent to follow the thread,
  *  few enough that a long talk does not grow every frame without bound. */
@@ -79,7 +80,9 @@ export interface AgentConversationLog {
 export type AgentTurn =
   | { kind: 'sent' | 'queued'; name: string; queueId: string; agentId: string }
   | { kind: 'not-attached' }
-  | { kind: 'failed' };
+  | { kind: 'failed' }
+  /** Another page of the speaker's already passed on this speech. */
+  | { kind: 'echo' };
 
 export function sentAck(name: string): string {
   return `Sent to ${name}.`;
@@ -102,6 +105,10 @@ export class AgentConversation {
     private readonly newId: () => string,
     private readonly now: () => number = Date.now,
     private readonly log?: AgentConversationLog,
+    /** Claims a turn heard over this span (`OneVoice.claim`): how to take
+     *  the claim back, or null when another page already passed it on.
+     *  Absent, every turn is new. */
+    private readonly fresh?: (span: HeardSpan, transcript: string) => (() => void) | null,
   ) {}
 
   /** The agent this socket talks to, or undefined for the board's router. */
@@ -118,11 +125,14 @@ export class AgentConversation {
     this.asked.clear();
   }
 
-  turn(transcript: string, actor: VoiceActor, context?: VoiceContext): AgentTurn {
+  /** `span`: when the listener heard it; a typed or tapped turn has none. */
+  turn(transcript: string, actor: VoiceActor, context?: VoiceContext, span?: HeardSpan): AgentTurn {
     const agentId = this.agent;
     if (agentId === undefined) return { kind: 'not-attached' };
     const who = this.line.attached(this.workspaceId, agentId);
     if (!who) return { kind: 'not-attached' };
+    const claim = span && this.fresh ? this.fresh(span, transcript) : undefined;
+    if (claim === null) return { kind: 'echo' };
     const queueId = this.newId();
     const sent = this.line.deliver({
       event: 'voice.request',
@@ -138,7 +148,10 @@ export class AgentConversation {
       ts: this.now(),
       ...(context ? { context } : {}),
     });
-    if (sent === null) return { kind: 'failed' };
+    if (sent === null) {
+      claim?.();
+      return { kind: 'failed' };
+    }
     this.remember({ from: 'owner', text: transcript });
     this.asked.add(queueId);
     this.log?.turn(

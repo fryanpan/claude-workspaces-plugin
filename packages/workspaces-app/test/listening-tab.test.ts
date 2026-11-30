@@ -242,6 +242,22 @@ describe('which tab hears the reader', () => {
     expect(a.tab.hears()).toBe(true);
   });
 
+  it('a tab copied with the other’s id still pauses one of the two', () => {
+    // A duplicated tab, or a link opened in a new tab, carries the
+    // sessionStorage of the tab it came from, and with it the same id.
+    const o = origin();
+    const a = o.open('same');
+    const b = o.open('same');
+    tabs = o.made;
+    a.tab.join();
+    tick();
+    b.tab.join();
+    expect([a.tab.hears(), b.tab.hears()]).toEqual([false, true]);
+    tick();
+    a.win.dispatchEvent(new Event('focus'));
+    expect([a.tab.hears(), b.tab.hears()]).toEqual([true, false]);
+  });
+
   it('lets every tab hear when there is no storage', () => {
     const heard: boolean[] = [];
     const tab = createListeningTab({
