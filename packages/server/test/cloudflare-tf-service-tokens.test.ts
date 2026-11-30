@@ -278,6 +278,17 @@ touch "${flag}"
     );
   });
 
+  it('stores a rotated secret that carries _ and -, as a rotation hands back', () => {
+    // A rotated "agent moi" secret on 30 Nov carried underscores; the old
+    // letters-and-digits shape refused it after Cloudflare had already rotated.
+    const { bin, log } = fakeSecurity(true);
+    const rotated = `${'Riverbend_0'.repeat(4)}-Harborlight`;
+    keychainAdd('cw-agent-moi-access-secret', rotated, 'secret', bin, true);
+    expect(readFileSync(log, 'utf8').split('\n')).toContainEqual(
+      `stdin: add-generic-password -U -a claude-workspaces -s cw-agent-moi-access-secret -w "${rotated}"`,
+    );
+  });
+
   it('refuses a value that could break out of the quoted argument, without naming it', () => {
     const { bin } = fakeSecurity(false);
     const hostile = `${NEW_SECRET}" -T /bin/sh "`;

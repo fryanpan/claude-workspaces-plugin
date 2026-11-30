@@ -42,7 +42,9 @@ export function tokenServices(cloudflareName: string): TokenServices {
 }
 
 const CLIENT_ID = /^[A-Za-z0-9._-]{1,256}\.access$/;
-const SECRET = /^[A-Za-z0-9]{16,256}$/;
+// A rotated secret can carry _ and - (one did on 30 Nov). Neither can end
+// the quoted -w argument keychainAdd writes, which is what this shape guards.
+const SECRET = /^[A-Za-z0-9_-]{16,256}$/;
 const SERVICE = /^[A-Za-z0-9._-]{1,128}$/;
 const ACCOUNT = 'claude-workspaces';
 
