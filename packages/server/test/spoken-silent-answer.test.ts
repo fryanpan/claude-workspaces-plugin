@@ -166,6 +166,9 @@ describe('a silent answer to a spoken request', () => {
     const lead = { agentId: 'house-lead' };
     expect((await post(path, { ...lead, text: 'Hello.', silent: true })).status).toBe(400);
     expect((await post(path, { ...lead, text: '', silent: 'yes' })).status).toBe(400);
+    expect((await post(path, { ...lead, text: '', silent: true, minute: 'Kept.' })).status).toBe(
+      400,
+    );
     // Without the flag, empty text is still refused.
     expect((await post(path, { ...lead, text: '' })).status).toBe(400);
     expect(await (await post(path, { ...lead, text: '', silent: true })).json()).toEqual({

@@ -130,6 +130,27 @@ describe('spoken reply', () => {
     expect(h.label()).not.toBe('Sent · working on it');
   });
 
+  it('a silent lead answer, or a turn another page sent, ends the wait with nothing said or claimed', async () => {
+    for (const late of [
+      { spoken: '', detail: [], asking: false, route: 'lead-answer' },
+      { spoken: '', detail: [], asking: false, route: 'echo' },
+    ]) {
+      document.body.replaceChildren();
+      const h = harness();
+      h.mic.dispatchEvent(new Event('pointerdown'));
+      h.socket.open();
+      h.socket.reply({ type: 'turn-end', text: 'in each section they basically have' });
+      h.socket.reply({ type: 'working' });
+      if (late.route === 'lead-answer') {
+        h.socket.reply({ type: 'reply', spoken: '', detail: [], asking: false, route: 'agent' });
+      }
+      h.socket.reply({ type: 'reply', ...late });
+      expect(h.text()).not.toContain('Didn’t catch anything.');
+      expect(h.label()).not.toBe('Sent · working on it');
+      expect(h.text()).toContain('in each section they basically have');
+    }
+  });
+
   it('a tap just after the listener ended the question is taken as the stop it was meant to be', async () => {
     const h = harness();
     h.mic.dispatchEvent(new Event('pointerdown'));

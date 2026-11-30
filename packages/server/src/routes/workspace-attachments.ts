@@ -418,17 +418,10 @@ export async function handleWorkspaceAttachments(
     }
     const silent = silentRaw === true;
     if (silent) {
-      if (text) return j(400, { error: 'a silent answer takes no text' });
-      const delivered = spokenRelay.answerRequest(
-        workspaceId,
-        entryId,
-        '',
-        undefined,
-        agentId,
-        undefined,
-        true,
-      );
-      return j(200, { ok: true, ...answerAs<VoiceAnswerAnswer>({ delivered }) });
+      if (text || body?.written || body?.minute)
+        return j(400, { error: 'a silent answer takes no text, written or minute' });
+      const said = spokenRelay.answerRequest(workspaceId, entryId, '', '', agentId, '', true);
+      return j(200, { ok: true, ...answerAs<VoiceAnswerAnswer>({ delivered: said }) });
     }
     if (!text) return j(400, { error: 'text required' });
     if (text.length > LEAD_ANSWER_MAX) {

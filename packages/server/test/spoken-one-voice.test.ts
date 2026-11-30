@@ -5,7 +5,11 @@
  * was handed.
  */
 import { describe, expect, it } from 'bun:test';
-import { type AgentLine, type AgentVoiceFrame } from '../src/spoken-reply/agent-conversation.ts';
+import {
+  AgentConversation,
+  type AgentLine,
+  type AgentVoiceFrame,
+} from '../src/spoken-reply/agent-conversation.ts';
 import { OneVoice, SAME_VOICE_SLACK_MS } from '../src/spoken-reply/one-voice.ts';
 import { SpokenReplyRelay, type SpokenWs } from '../src/spoken-reply/relay.ts';
 import { AGENT_TURN_PAUSE } from '../src/spoken-reply/session.ts';
@@ -167,6 +171,39 @@ describe('OneVoice', () => {
     expect(v.claim('alice', a, { from: 0, to: 2_000 })).toBe(true);
     expect(v.claim('alice', b, { from: 2_000 + SAME_VOICE_SLACK_MS, to: 6_000 })).toBe(true);
     expect(v.claim('bob', b, { from: 0, to: 2_000 })).toBe(true);
+  });
+
+  it('a released claim lets another socket’s copy through', () => {
+    const v = new OneVoice();
+    const a = {};
+    const b = {};
+    const span = { from: 0, to: 2_000 };
+    expect(v.claim('alice', a, span)).toBe(true);
+    v.release('alice', a, span);
+    expect(v.claim('alice', b, { from: 300, to: 2_400 })).toBe(true);
+  });
+
+  it('a turn that could not be passed on leaves the other page free to pass it on', () => {
+    const v = new OneVoice();
+    const line = (sent: number | null): AgentLine => ({
+      attached: () => ({ name: 'Harborlight lead' }),
+      deliver: () => sent,
+    });
+    const talk = (l: AgentLine, owner: object) => {
+      const c = new AgentConversation(
+        l,
+        'w-1',
+        () => 'vt-1',
+        Date.now,
+        undefined,
+        (span) => (v.claim('alice', owner, span) ? () => v.release('alice', owner, span) : null),
+      );
+      c.address(LEAD);
+      return c;
+    };
+    const span = { from: 0, to: 2_000 };
+    expect(talk(line(null), {}).turn('Merge it.', ALICE, undefined, span).kind).toBe('failed');
+    expect(talk(line(1), {}).turn('Merge it.', ALICE, undefined, span).kind).toBe('sent');
   });
 
   it('forgets a closed socket’s turns: an echo needs two sockets open at once', () => {

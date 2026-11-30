@@ -800,8 +800,8 @@ export async function handleWorkspaceTool(
       const kept = typeof minute === 'string' ? minute.trim() : '';
       const quiet = silent === true;
       if (!workspaceId || !queueId) return err('workspaceId and queueId are required');
-      if (quiet && (words !== '' || full !== ''))
-        return err('silent says nothing — leave text and written out');
+      if (quiet && (words !== '' || full !== '' || kept !== ''))
+        return err('silent says nothing — leave text, written and minute out');
       if (!quiet && words === '')
         return err('text is empty — say the answer, or pass silent: true to say nothing');
       const res = await (

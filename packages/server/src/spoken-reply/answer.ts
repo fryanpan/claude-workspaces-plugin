@@ -336,7 +336,7 @@ export class SpokenAnswerer {
     if (!this.conversation) return plain('Only the owner can talk to an agent here.');
     const r = this.conversation.turn(transcript, actor, context, span);
     // Another page of theirs passed it on: this one says nothing and listens.
-    if (r.kind === 'echo') return plain('');
+    if (r.kind === 'echo') return plain('', 'echo');
     if (r.kind === 'not-attached') return plain('That agent isn’t on this board.');
     if (r.kind === 'failed') return plain('I couldn’t pass that on. Say it again.');
     this.onAwaiting?.(r.queueId, r.agentId);

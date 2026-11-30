@@ -66,6 +66,18 @@ export class OneVoice {
     return !echo;
   }
 
+  /** Take back a claim whose turn never reached the agent, so another
+   *  page's copy of it can. */
+  release(person: string, owner: object, span: HeardSpan): void {
+    const list = this.passed.get(person);
+    if (!list) return;
+    const kept = list.filter(
+      (p) => !(p.owner === owner && p.span.from === span.from && p.span.to === span.to),
+    );
+    if (kept.length > 0) this.passed.set(person, kept);
+    else this.passed.delete(person);
+  }
+
   /** `owner`'s socket closed: an echo needs two sockets open at once. */
   forget(owner: object): void {
     for (const [person, list] of this.passed) {

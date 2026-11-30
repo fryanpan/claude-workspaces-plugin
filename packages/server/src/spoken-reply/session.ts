@@ -420,8 +420,11 @@ export class SpokenSession {
       return;
     }
     const turn = this.turn;
+    // A turn to a named agent never reaches the planning voice, so on a doc
+    // it takes the agent's gate, not the planning one.
+    const agent = this.deps.answerer.talksToAgent;
     const planning =
-      this.ears || (this.mode === 'tap' && this.deps.answerer.converses(this.context));
+      this.ears || (this.mode === 'tap' && !agent && this.deps.answerer.converses(this.context));
     if (planning) {
       this.pause = new PauseGate(
         () => void this.finishListening(turn),
@@ -434,7 +437,6 @@ export class SpokenSession {
       // a filler or an opener waits for the rest (`unfinishedAsk`). Every
       // word is final when it ends there, so the flush is skipped. A turn to
       // a named agent ends at silence alone (`AGENT_TURN_PAUSE`).
-      const agent = this.deps.answerer.talksToAgent;
       this.pause = new PauseGate(
         () => void this.finishListening(turn, this.tail === null),
         this.deps.timers,

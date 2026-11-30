@@ -38,7 +38,8 @@ const BOARD: SpokenBoard = {
   goals: () => [],
 };
 
-async function leadSession() {
+/** `onDoc`: the page is a doc on this board, where the planning voice listens. */
+async function leadSession(onDoc = false) {
   const clock = fakeClock();
   const frames: AgentVoiceFrame[] = [];
   const line: AgentLine = {
@@ -52,6 +53,9 @@ async function leadSession() {
   const conversation = new AgentConversation(line, 'w1', () => `id-${++n}`);
   const opened: TranscriptionOpenOpts[] = [];
   const json: SpokenServerMessage[] = [];
+  const answerer = new SpokenAnswerer(BOARD, 'w1', undefined, undefined, conversation);
+  // A doc on the board is where the planning voice listens (`interview.ts`).
+  if (onDoc) answerer.converses = () => true;
   const s = new SpokenSession({
     engines: {
       listener: {
@@ -64,11 +68,11 @@ async function leadSession() {
       voices: { 1: MUTE, 2: null },
       gemini: null,
     },
-    answerer: new SpokenAnswerer(BOARD, 'w1', undefined, undefined, conversation),
+    answerer,
     timings: new SpokenTimings(undefined, () => {}),
     provenActor: { id: 'known-alice', name: 'Alice' },
     readOnly: false,
-    parseContext: () => undefined,
+    parseContext: () => (onDoc ? { surface: 'doc', docId: 'd-1' } : undefined),
     sendJson: (m) => json.push(m),
     sendAudio: () => {},
     timers: clock.timers,
@@ -123,6 +127,8 @@ describe('a tapped request to the lead', () => {
     h.say('In each section they basically have', false);
     h.say('In each section they basically have.', true);
     h.clock.advanceTo(1500);
+    // Let a turn that the listener's end of speech ended reach the page.
+    await new Promise((r) => setTimeout(r, 0));
     expect(h.ended()).toEqual([]);
     h.say('a summary at the top', false);
     h.clock.advanceTo(2000);
@@ -134,6 +140,21 @@ describe('a tapped request to the lead', () => {
     );
     h.clock.advanceTo(20_000);
     expect(h.frames).toHaveLength(1);
+  });
+
+  it('on a doc page, a 1.5s pause after a sentence the listener ended keeps it open too', async () => {
+    const h = await leadSession(true);
+    h.say('In each section they basically have.', true);
+    h.clock.advanceTo(1500);
+    // Let a turn that the listener's end of speech ended reach the page.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.ended()).toEqual([]);
+    h.say('a summary at the top.', true);
+    h.clock.advanceTo(1500 + AGENT_TURN_PAUSE.finishedMs);
+    await waitFor(() => h.frames.length === 1, { describe: 'one request reached the lead' });
+    expect(h.frames[0]?.transcript).toBe(
+      'In each section they basically have. a summary at the top.',
+    );
   });
 
   it('a finished sentence goes once the speaker has been quiet for the wait', async () => {

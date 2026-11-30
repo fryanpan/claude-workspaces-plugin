@@ -227,7 +227,11 @@ export function createListeningTab(opts: ListeningTabOpts): ListeningTab {
     joined = false;
     if (beat) clearInterval(beat);
     beat = null;
-    if (!unloading) drop();
+    if (!unloading) {
+      drop();
+      // Its line is gone: a line under its id from now on is a copy's.
+      wrote = false;
+    }
     settle();
   };
 

@@ -173,7 +173,11 @@ export class SpokenReplyRelay {
             this.deps.conversationLog,
             person === null
               ? undefined
-              : (span) => this.voices.claim(`${workspaceId}\0${person}`, ws, span),
+              : (span) => {
+                  const key = `${workspaceId}\0${person}`;
+                  if (!this.voices.claim(key, ws, span)) return null;
+                  return () => this.voices.release(key, ws, span);
+                },
           )
         : undefined;
     const session: SpokenSession = new SpokenSession({

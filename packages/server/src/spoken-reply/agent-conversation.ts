@@ -105,9 +105,10 @@ export class AgentConversation {
     private readonly newId: () => string,
     private readonly now: () => number = Date.now,
     private readonly log?: AgentConversationLog,
-    /** Whether a turn heard over this span is new (`OneVoice.claim`);
-     *  absent, every turn is. */
-    private readonly fresh?: (span: HeardSpan) => boolean,
+    /** Claims a turn heard over this span (`OneVoice.claim`): how to take
+     *  the claim back, or null when another page already passed it on.
+     *  Absent, every turn is new. */
+    private readonly fresh?: (span: HeardSpan) => (() => void) | null,
   ) {}
 
   /** The agent this socket talks to, or undefined for the board's router. */
@@ -130,7 +131,8 @@ export class AgentConversation {
     if (agentId === undefined) return { kind: 'not-attached' };
     const who = this.line.attached(this.workspaceId, agentId);
     if (!who) return { kind: 'not-attached' };
-    if (span && this.fresh && !this.fresh(span)) return { kind: 'echo' };
+    const claim = span && this.fresh ? this.fresh(span) : undefined;
+    if (claim === null) return { kind: 'echo' };
     const queueId = this.newId();
     const sent = this.line.deliver({
       event: 'voice.request',
@@ -146,7 +148,10 @@ export class AgentConversation {
       ts: this.now(),
       ...(context ? { context } : {}),
     });
-    if (sent === null) return { kind: 'failed' };
+    if (sent === null) {
+      claim?.();
+      return { kind: 'failed' };
+    }
     this.remember({ from: 'owner', text: transcript });
     this.asked.add(queueId);
     this.log?.turn(
