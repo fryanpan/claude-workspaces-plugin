@@ -11,6 +11,8 @@
     {
       "id": "moi-lead",
       "project": "moi",
+      "agentName": "moi",
+      "accessToken": "agent moi",
       "restartFrom": ["team-lead"]
     }
   ]
