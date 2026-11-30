@@ -142,6 +142,10 @@ describe('a silent answer to a spoken request', () => {
     });
     await waitFor(() => said.includes('Added.'), { describe: 'the spoken answer was said' });
     expect(said).toEqual(['Added.']);
+    // The voice is asked before its first frame reaches the socket.
+    await waitFor(() => frames.some((f) => f.type === 'audio-start'), {
+      describe: 'the spoken answer started playing',
+    });
     expect(frames.filter((f) => f.type === 'audio-start')).toHaveLength(1);
 
     await waitFor(async () => (await chat()).some((m) => m.role === 'agent'), {
