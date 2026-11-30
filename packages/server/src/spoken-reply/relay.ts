@@ -25,6 +25,8 @@ import { SpokenAnswerer, type SpokenBoard } from './answer.ts';
 import { SpokenInterview, type SpokenInterviewDeps } from './interview.ts';
 import { LeadAnswers } from './lead-answer.ts';
 import type { MeetingRoom } from './meeting-ask.ts';
+import { OneVoice } from './one-voice.ts';
+import type { GateTimers } from './pause-gate.ts';
 import { type SpokenEngines, SpokenSession, availableSetups } from './session.ts';
 import type { SpokenTimings } from './timings.ts';
 
@@ -74,6 +76,8 @@ export interface SpokenReplyRelayDeps {
    *  browser test driver) keeps it clean. */
   log?: (line: string) => void;
   now?: () => number;
+  /** Each session's pause-gate timers; a test passes a fake clock. */
+  timers?: GateTimers;
 }
 
 /**
@@ -112,6 +116,9 @@ export class SpokenReplyRelay {
   private readonly sayOn = new WeakMap<object, { session: SpokenSession }>();
   /** Which socket waits for which lead answer. */
   private readonly leads: LeadAnswers;
+  /** Which turns each person's sockets passed on, so two pages of theirs
+   *  hearing one sentence pass it on once (`one-voice.ts`). */
+  private readonly voices = new OneVoice();
   /** Each open socket's heartbeat stop and the time it opened. */
   private readonly beats = new WeakMap<SpokenWs, { stop: () => void; openedAt: number }>();
 
@@ -155,6 +162,7 @@ export class SpokenReplyRelay {
     // owner, or a local page that proved nobody on a server that lets such a
     // page write. Share and collab visitors never reach this socket.
     const owner = ws.data.ownerProven === true || (!proven && ws.data.readOnly !== true);
+    const person = heirOf(ws);
     const conversation =
       owner && this.deps.agentLine
         ? new AgentConversation(
@@ -163,6 +171,9 @@ export class SpokenReplyRelay {
             this.deps.newId ?? (() => cryptoId('vt')),
             Date.now,
             this.deps.conversationLog,
+            person === null
+              ? undefined
+              : (span) => this.voices.claim(`${workspaceId}\0${person}`, ws, span),
           )
         : undefined;
     const session: SpokenSession = new SpokenSession({
@@ -177,7 +188,8 @@ export class SpokenReplyRelay {
             queueId,
             session,
             (a, text) => {
-              conversation?.replied(queueId, text);
+              // A silent answer settles the turn and joins no history.
+              if (text) conversation?.replied(queueId, text);
               this.heldBy(session).sayLead(queueId, a);
             },
             from,
@@ -190,6 +202,8 @@ export class SpokenReplyRelay {
       readOnly: ws.data.readOnly === true,
       parseContext: (raw) => this.deps.parseContext(raw, workspaceId),
       ...(this.deps.meetingEars ? { meetingEars: this.deps.meetingEars } : {}),
+      ...(this.deps.timers ? { timers: this.deps.timers } : {}),
+      ...(this.deps.now ? { now: this.deps.now } : {}),
       ownerOnPage: ws.data.ownerProven === true,
       sendJson: send,
       sendAudio: (pcm) => {
@@ -237,6 +251,7 @@ export class SpokenReplyRelay {
     }
     const session = this.sessions.get(ws);
     session?.close();
+    this.voices.forget(ws);
     const heir = heirOf(ws);
     if (session) this.leads.orphan(session, heir);
     // The next page's socket can open before the last page's has closed, when
@@ -266,7 +281,8 @@ export class SpokenReplyRelay {
   /** The lead's answer to a spoken request: said on the socket or into the
    *  bot meeting that asked, or false when none is waiting for it. `by` is the
    *  answering agent: a turn addressed to one agent takes only its answer.
-   *  `written` is the fuller answer the chat shows; it is never said. */
+   *  `written` is the fuller answer the chat shows; it is never said.
+   *  `silent` settles the request and says nothing. */
   answerRequest(
     workspaceId: string,
     queueId: string,
@@ -274,7 +290,8 @@ export class SpokenReplyRelay {
     minute?: string,
     by?: string,
     written?: string,
+    silent?: boolean,
   ): boolean {
-    return this.leads.answer(workspaceId, queueId, text, minute, by, written);
+    return this.leads.answer(workspaceId, queueId, text, minute, by, written, silent);
   }
 }

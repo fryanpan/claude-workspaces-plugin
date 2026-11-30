@@ -26,6 +26,15 @@
  * because Chrome runs a hidden tab's timers as rarely as once a minute. A tab
  * that does not hear wakes itself when the line that beats it lapses.
  *
+ * A browser copies `sessionStorage` into a tab opened from this one (a
+ * duplicated tab, a link opened in a new tab), id included. Two live tabs
+ * with one id write one line, both read it as their own, and both hear: one
+ * sentence reached the lead twice from a doc page and an app page (30 Nov).
+ * So a tab about to write its line first looks for a live one under its id
+ * that it did not write. A page move left that line lapsing within
+ * `GRACE_MS`; a line good for longer belongs to a copy that is still open,
+ * and this tab takes a new id.
+ *
  * With no storage (a private window that refuses it), every tab hears, as
  * before this module existed.
  */
@@ -83,14 +92,24 @@ function store(get: () => Store): Store | null {
   }
 }
 
-function keptId(now: number): string {
-  const fresh = `${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-  const session = store(() => window.sessionStorage);
+function freshId(now: number): string {
+  return `${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Keep `id` as this tab's own, for its next page. */
+function keepId(id: string): void {
   try {
-    const kept = session?.getItem(TAB_ID_KEY);
-    if (kept) return kept;
-    session?.setItem(TAB_ID_KEY, fresh);
+    store(() => window.sessionStorage)?.setItem(TAB_ID_KEY, id);
   } catch {}
+}
+
+function keptId(now: number): string {
+  try {
+    const kept = store(() => window.sessionStorage)?.getItem(TAB_ID_KEY);
+    if (kept) return kept;
+  } catch {}
+  const fresh = freshId(now);
+  keepId(fresh);
   return fresh;
 }
 
@@ -99,8 +118,10 @@ export function createListeningTab(opts: ListeningTabOpts): ListeningTab {
   const win = opts.win ?? window;
   const doc = opts.doc ?? document;
   const now = opts.now ?? Date.now;
-  const id = opts.id ?? keptId(now());
-  const mine = LISTENING_TAB_PREFIX + id;
+  let id = opts.id ?? keptId(now());
+  let mine = LISTENING_TAB_PREFIX + id;
+  /** This page has written its line, so a line under its id is its own. */
+  let wrote = false;
   let joined = false;
   /** The page has unloaded: its line is left to lapse, not taken out. */
   let unloading = false;
@@ -110,6 +131,7 @@ export function createListeningTab(opts: ListeningTabOpts): ListeningTab {
   let wake: ReturnType<typeof setTimeout> | null = null;
 
   const put = (until: number): void => {
+    wrote = true;
     try {
       storage?.setItem(mine, JSON.stringify({ on, until } satisfies Line));
     } catch {}
@@ -211,6 +233,14 @@ export function createListeningTab(opts: ListeningTabOpts): ListeningTab {
 
   return {
     join() {
+      // A live line under this id that this page did not write is a copied
+      // tab's: take an id of its own (see the header).
+      const held = wrote ? undefined : lines().get(id);
+      if (held && held.until > now() + GRACE_MS) {
+        id = freshId(now());
+        mine = LISTENING_TAB_PREFIX + id;
+        keepId(id);
+      }
       joined = true;
       // A page move keeps the time the last page wrote.
       on = Math.max(on, lines().get(id)?.on ?? 0);

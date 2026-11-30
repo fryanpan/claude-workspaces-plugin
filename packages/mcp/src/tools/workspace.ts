@@ -787,18 +787,23 @@ export async function handleWorkspaceTool(
       return readChatAttachment(ctx, workspaceId, fileId);
     }
     case 'answer_voice': {
-      const { workspaceId, queueId, text, written, minute } = a as {
+      const { workspaceId, queueId, text, written, minute, silent } = a as {
         workspaceId?: string;
         queueId?: string;
         text?: unknown;
         written?: unknown;
         minute?: unknown;
+        silent?: unknown;
       };
       const words = typeof text === 'string' ? text.trim() : '';
       const full = typeof written === 'string' ? written.trim() : '';
       const kept = typeof minute === 'string' ? minute.trim() : '';
+      const quiet = silent === true;
       if (!workspaceId || !queueId) return err('workspaceId and queueId are required');
-      if (words === '') return err('text is empty — say the answer');
+      if (quiet && (words !== '' || full !== ''))
+        return err('silent says nothing — leave text and written out');
+      if (!quiet && words === '')
+        return err('text is empty — say the answer, or pass silent: true to say nothing');
       const res = await (
         await roster()['voice-queue'][':id'].answer.$post({
           param: { ...wsOf(workspaceId), id: encodeURIComponent(queueId) },
@@ -808,6 +813,7 @@ export async function handleWorkspaceTool(
             text: words,
             written: full || undefined,
             minute: kept || undefined,
+            silent: quiet || undefined,
           },
         })
       ).json();

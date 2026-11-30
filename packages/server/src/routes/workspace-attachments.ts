@@ -410,6 +410,26 @@ export async function handleWorkspaceAttachments(
       return j(403, { error: 'not attached to this board' });
     }
     const text = typeof body?.text === 'string' ? body.text.trim() : '';
+    // A silent answer settles the request and says nothing: a fragment of a
+    // sentence still being spoken needs no reply over the rest of it.
+    const silentRaw = body?.silent;
+    if (silentRaw !== undefined && typeof silentRaw !== 'boolean') {
+      return j(400, { error: 'silent must be true or false' });
+    }
+    const silent = silentRaw === true;
+    if (silent) {
+      if (text) return j(400, { error: 'a silent answer takes no text' });
+      const delivered = spokenRelay.answerRequest(
+        workspaceId,
+        entryId,
+        '',
+        undefined,
+        agentId,
+        undefined,
+        true,
+      );
+      return j(200, { ok: true, ...answerAs<VoiceAnswerAnswer>({ delivered }) });
+    }
     if (!text) return j(400, { error: 'text required' });
     if (text.length > LEAD_ANSWER_MAX) {
       return j(400, { error: `text over ${LEAD_ANSWER_MAX} chars` });

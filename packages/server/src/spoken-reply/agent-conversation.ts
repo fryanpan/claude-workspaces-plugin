@@ -20,6 +20,7 @@
  */
 import type { VoiceActor } from '../voice-action.ts';
 import type { VoiceContext } from '../voice-prompt.ts';
+import type { HeardSpan } from './one-voice.ts';
 
 /** Turns kept per conversation: enough for the agent to follow the thread,
  *  few enough that a long talk does not grow every frame without bound. */
@@ -79,7 +80,9 @@ export interface AgentConversationLog {
 export type AgentTurn =
   | { kind: 'sent' | 'queued'; name: string; queueId: string; agentId: string }
   | { kind: 'not-attached' }
-  | { kind: 'failed' };
+  | { kind: 'failed' }
+  /** Another page of the speaker's already passed on this speech. */
+  | { kind: 'echo' };
 
 export function sentAck(name: string): string {
   return `Sent to ${name}.`;
@@ -102,6 +105,9 @@ export class AgentConversation {
     private readonly newId: () => string,
     private readonly now: () => number = Date.now,
     private readonly log?: AgentConversationLog,
+    /** Whether a turn heard over this span is new (`OneVoice.claim`);
+     *  absent, every turn is. */
+    private readonly fresh?: (span: HeardSpan) => boolean,
   ) {}
 
   /** The agent this socket talks to, or undefined for the board's router. */
@@ -118,11 +124,13 @@ export class AgentConversation {
     this.asked.clear();
   }
 
-  turn(transcript: string, actor: VoiceActor, context?: VoiceContext): AgentTurn {
+  /** `span`: when the listener heard it; a typed or tapped turn has none. */
+  turn(transcript: string, actor: VoiceActor, context?: VoiceContext, span?: HeardSpan): AgentTurn {
     const agentId = this.agent;
     if (agentId === undefined) return { kind: 'not-attached' };
     const who = this.line.attached(this.workspaceId, agentId);
     if (!who) return { kind: 'not-attached' };
+    if (span && this.fresh && !this.fresh(span)) return { kind: 'echo' };
     const queueId = this.newId();
     const sent = this.line.deliver({
       event: 'voice.request',

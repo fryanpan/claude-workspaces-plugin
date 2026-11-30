@@ -145,7 +145,15 @@ checks the id against the socket's board, writes a row on that agent's
 addressed comment queue (so an absent agent hears it at its next attach) and
 sends the frame on that agent's streams alone, and `lead-answer.ts` says only
 that agent's `answer_voice` aloud. Each turn carries the conversation so far
-until the page names another agent. The page for it is `/voice?agent=<id>`
+until the page names another agent. A tapped turn to an agent ends after
+2.5s of silence (`AGENT_TURN_PAUSE` in `session.ts`), never at the listener's
+own end of speech, so a mid-sentence pause does not send half a request. Two
+pages of one person on one board hear the same microphone; a turn whose
+words were heard over the same seconds as a turn another of that person's
+open sockets already sent is dropped (`spoken-reply/one-voice.ts`). The agent
+may settle a turn with nothing said (`answer_voice` with `silent: true`),
+which is how it lets a fragment pass while the person is still talking. The
+page for it is `/voice?agent=<id>`
 (`routes/voice-page.ts`, the owner's alone): `voice-agent-list.ts` (a new
 top-level server module) lists the agents on every live board, and
 `workspaces-app/src/voice-page/` mounts the board's spoken reply aimed at the

@@ -30,6 +30,7 @@ import { type AgentConversation, awayAck } from './agent-conversation.ts';
 import { withoutCues } from './cues.ts';
 import type { SpokenInterview } from './interview.ts';
 import { withNotes } from './notes.ts';
+import type { HeardSpan } from './one-voice.ts';
 import { shapeReply, stripWake } from './reply-shape.ts';
 import { ReviewWalk, type WalkReply } from './review-walk.ts';
 
@@ -179,6 +180,11 @@ export class SpokenAnswerer {
   /** The agent the page named in its latest `start`, if any. */
   private addressed: string | undefined;
 
+  /** Whether turns go to one named agent rather than the board's router. */
+  get talksToAgent(): boolean {
+    return this.addressed !== undefined && this.conversation !== undefined;
+  }
+
   /** Talk to `agentId` from the next turn on, or to the board when absent. */
   address(agentId: string | undefined): void {
     this.addressed = agentId;
@@ -218,15 +224,19 @@ export class SpokenAnswerer {
   }
 
   /** `meeting`: heard in a planning meeting (`meeting-ears.ts`), where only
-   *  the planning voice answers and everything else is left unsaid. */
+   *  the planning voice answers and everything else is left unsaid. `span`:
+   *  when the listener heard it, so a turn another page of the speaker's
+   *  already passed on is not passed on twice (`one-voice.ts`). */
   async answer(
     heard: string,
     actor: VoiceActor,
     context: VoiceContext | undefined,
     meeting = false,
+    span?: HeardSpan,
   ): Promise<SpokenAnswer> {
     const transcript = stripWake(heard);
-    if (this.addressed !== undefined && !meeting) return this.toAgent(transcript, actor, context);
+    if (this.addressed !== undefined && !meeting)
+      return this.toAgent(transcript, actor, context, span);
     const interviewed = await this.interview?.answer(transcript, context, meeting);
     if (interviewed) {
       const points = interviewed.spoken ? [{ say: interviewed.spoken }] : [];
@@ -320,10 +330,13 @@ export class SpokenAnswerer {
     transcript: string,
     actor: VoiceActor,
     context: VoiceContext | undefined,
+    span?: HeardSpan,
   ): SpokenAnswer {
     if (!transcript) return plain('');
     if (!this.conversation) return plain('Only the owner can talk to an agent here.');
-    const r = this.conversation.turn(transcript, actor, context);
+    const r = this.conversation.turn(transcript, actor, context, span);
+    // Another page of theirs passed it on: this one says nothing and listens.
+    if (r.kind === 'echo') return plain('');
     if (r.kind === 'not-attached') return plain('That agent isn’t on this board.');
     if (r.kind === 'failed') return plain('I couldn’t pass that on. Say it again.');
     this.onAwaiting?.(r.queueId, r.agentId);
