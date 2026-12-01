@@ -40,11 +40,21 @@
  * ask against the week's goals in one decision, rank and goal together, and
  * one route keeps one gate. A call may carry either field or both; a field
  * left out is left as it was.
+ *
+ * A key may also name a row on a board another server holds, as Home last
+ * pulled it (`home-remotes.ts`, `findRemoteRow`). Such a board often still
+ * sits here as an archived copy, so a remote row that answers wins over a
+ * local `board-retired`; a local open item, or a local item off the queue
+ * for any other reason, still wins over it. A rank on a
+ * remote row counts only while that board's feed lists the row, so it drops
+ * from Home on the pull after the item moves or is answered.
  */
 import { parseReviewSize } from '@claude-workspaces/core';
 import type { AgentCallerVerdict } from '../auth/agent-token.ts';
 import type { CrossReview } from '../cross-review.ts';
+import type { RemoteBoardView } from '../home-remotes.ts';
 import { reviewWait } from '../review-answer-ledger.ts';
+import { findRemoteRow } from '../review-key.ts';
 import { type ReviewRanks, parseGoalTag, parseRank } from '../review-ranks.ts';
 import type { ReviewSizePrefs } from '../review-size-prefs.ts';
 import type { RankReviewItemBody } from './agent-machine-contract.ts';
@@ -67,6 +77,8 @@ export interface ReviewQueueRoutesContext {
   /** Tells open `/` pages a rank or goal tag moved (`landing-changes.ts`):
    *  a rank is written here and broadcast nowhere. */
   onRanked?: () => void;
+  /** Boards another server holds, as Home last pulled them, or none. */
+  remoteBoards?: () => readonly RemoteBoardView[];
   /** The plan board's goal ids, in order — what a goal tag may name. */
   planGoalIds: (planWorkspaceId: string) => string[];
   /** The plan board's seated lead, or undefined. */
@@ -157,6 +169,22 @@ async function rankRoute(
     return j(400, { error: 'bad-key', message: 'key is the queue key the feed named' });
   }
   const { item, notQueued } = await ctx.crossReview.item(key);
+  // A local item off the queue for any reason but its board's retirement
+  // keeps its answer: a bare `r-` id a remote also lists cannot take it.
+  const remote =
+    item || (notQueued && notQueued.reason !== 'board-retired')
+      ? undefined
+      : findRemoteRow(ctx.remoteBoards?.() ?? [], key);
+  if (remote) {
+    if (hasRank) ctx.ranks.set(remote.row.key, rank, agentId);
+    if (hasGoal) ctx.ranks.setGoal(remote.row.key, goal, agentId);
+    ctx.onRanked?.();
+    return j(200, {
+      key: remote.row.key,
+      ...(hasRank ? { rank } : {}),
+      ...(hasGoal ? { goal } : {}),
+    });
+  }
   if (!item && notQueued) {
     return j(404, { error: notQueued.reason, message: notQueued.message });
   }

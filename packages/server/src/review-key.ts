@@ -19,6 +19,7 @@
 import type { TaskReviewItem } from '@claude-workspaces/core';
 import { isReviewItemGated, reviewItemState, reviewWithdrawn } from '@claude-workspaces/core';
 import type { CrossReviewItem } from './cross-review-queue.ts';
+import type { HomeFeedRow } from './home-feed.ts';
 import { LEGACY_REVIEW_ITEM_ID } from './tasks.ts';
 
 /** A key as sent, with one layer of URL encoding taken off when it has one:
@@ -45,6 +46,34 @@ export function findQueueItem(
     (key === LEGACY_REVIEW_ITEM_ID
       ? undefined
       : items.find((i) => i.kind === 'task-review' && i.reviewItemId === key))
+  );
+}
+
+/**
+ * The row a key names on a board another server holds, as Home last pulled
+ * it (`home-remotes.ts`). A feed row's key is that server's own queue key,
+ * `<board id>:<row key>`, so the same three names work: the queue key, the
+ * row key without the board, and a ticket item's `r-` id. A row whose key
+ * does not start with its own board's id is never matched: a remote names
+ * items on the boards it holds, not on anyone else's.
+ */
+export function findRemoteRow(
+  boards: ReadonlyArray<{ boardId: string; rows: readonly HomeFeedRow[] }>,
+  rawKey: string,
+): { boardId: string; row: HomeFeedRow } | undefined {
+  const key = decodeKey(rawKey);
+  const bare = !key.includes(':') && key !== LEGACY_REVIEW_ITEM_ID;
+  const owned = boards.flatMap((b) =>
+    b.rows
+      .filter((r) => r.key.startsWith(`${b.boardId}:`))
+      .map((row) => ({ boardId: b.boardId, row })),
+  );
+  return (
+    owned.find((o) => o.row.key === key) ??
+    owned.find((o) => o.row.key === `${o.boardId}:${key}`) ??
+    (bare
+      ? owned.find((o) => o.row.kind === 'task-review' && ticketItemRef(o.row.key)?.itemId === key)
+      : undefined)
   );
 }
 
