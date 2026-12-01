@@ -185,6 +185,7 @@ describe('the door', () => {
     grantFor: () => grant,
     workspacesOf,
     held: () => false,
+    leadOf: (_boardId: string): string | undefined => undefined,
     j,
     ...over,
   });
@@ -241,5 +242,89 @@ describe('the door', () => {
   it('answers one 401 for any token that does not stand', async () => {
     const v = await admitBoardAgent(input({ grantFor: () => null }));
     expect(v.ok === false && v.response.status).toBe(401);
+  });
+
+  describe('the lead seat', () => {
+    const notes = `/workspaces/${BOARD}/tasks/t-harbor/notes`;
+    const attach = `/workspaces/${BOARD}/agents`;
+    const onBoard = (id: string) => (id === 'task:t-harbor' ? [BOARD] : []);
+    const edge = async (path: string, over: Partial<ReturnType<typeof input>> = {}) =>
+      admitBoardAgent(
+        input({
+          req: new Request(`http://harborlight.example.com${path}`, { method: 'POST' }),
+          pathname: path,
+          hostKind: 'proxied-local',
+          address: undefined,
+          proxiedVerifier: async () => ({ ok: true, email: undefined }),
+          workspacesOf: onBoard,
+          ...over,
+        }),
+      );
+    const seatIs = (agent: string | undefined) => (boardId: string) =>
+      boardId === BOARD ? agent : undefined;
+
+    it('makes an edge token of the seat’s agent its board’s lead', async () => {
+      for (const path of [notes, attach]) {
+        const v = await edge(path, { leadOf: seatIs(AGENT) });
+        expect(v.ok, path).toBe(true);
+        expect(v.ok && v.lead && v.seatLead, path).toBe(true);
+      }
+    });
+
+    it('leaves an edge token of any other agent a member', async () => {
+      for (const path of [notes, attach]) {
+        const v = await edge(path, { leadOf: seatIs('agent-saltmarsh') });
+        expect(v.ok === false && v.response.status, path).toBe(403);
+        const empty = await edge(path, { leadOf: seatIs(undefined) });
+        expect(empty.ok === false && empty.response.status, path).toBe(403);
+      }
+    });
+
+    it('does not carry a seat on another board onto this one', async () => {
+      // The agent leads OTHER; its token is for BOARD, whose seat is empty.
+      const leadOf = (boardId: string) => (boardId === OTHER ? AGENT : undefined);
+      const v = await edge(notes, { leadOf });
+      expect(v.ok === false && v.response.status).toBe(403);
+      // And a token for BOARD cannot reach OTHER's lead paths when it leads BOARD.
+      const across = await edge(`/workspaces/${OTHER}/agents`, { leadOf: seatIs(AGENT) });
+      expect(across.ok === false && across.response.status).toBe(403);
+    });
+
+    it('keeps the folder bind and the push closed to a lead by the seat', async () => {
+      for (const path of ['/workspaces', `/workspaces/${BOARD}/git/push`]) {
+        const v = await edge(path, { leadOf: seatIs(AGENT) });
+        expect(v.ok === false && v.response.status, path).toBe(403);
+        // The control: the token the server holds, on loopback, reaches both.
+        const held = await admitBoardAgent(
+          input({
+            req: new Request(`http://localhost${path}`, { method: 'POST' }),
+            pathname: path,
+            held: () => true,
+          }),
+        );
+        expect(held.ok && held.lead && !held.seatLead, path).toBe(true);
+      }
+    });
+
+    it('counts the seat on loopback too, where a hosted edge session’s calls arrive', async () => {
+      const v = await admitBoardAgent(
+        input({
+          req: new Request(`http://localhost${notes}`, { method: 'POST' }),
+          pathname: notes,
+          workspacesOf: onBoard,
+          leadOf: seatIs(AGENT),
+        }),
+      );
+      expect(v.ok && v.seatLead).toBe(true);
+      // The control: a loopback token of no seat is the member it was.
+      const member = await admitBoardAgent(
+        input({
+          req: new Request(`http://localhost${notes}`, { method: 'POST' }),
+          pathname: notes,
+          workspacesOf: onBoard,
+        }),
+      );
+      expect(member.ok === false && member.response.status).toBe(403);
+    });
   });
 });

@@ -22,6 +22,10 @@
  *      holds is hung up at the next frame once it is revoked.
  *   E. Where the compiled relay builds (macOS), the launcher still takes the
  *      node relay when a board token is named: only it reads the Keychain.
+ *   F. Once its agent holds the board's lead seat, the same session is that
+ *      board's lead: post_status and attach_agent land. Another agent's
+ *      token through the edge is still refused the lead's verbs, and a
+ *      board closed to outside visitors refuses the lead by the seat too.
  *
  * All fixtures synthetic; port 0.
  */
@@ -474,6 +478,92 @@ describe('D. only as its own agent, and only while it stands', () => {
     await waitFor(() => ended || undefined, { timeout: 20_000, describe: 'the stream to end' });
     await drained;
     expect(seen).not.toContain('a line after the revoke');
+  }, 30_000);
+});
+
+describe('F. the board’s lead seat makes the session its lead', () => {
+  const edgeHeaders = (token: string) => ({
+    'content-type': 'application/json',
+    'cf-access-client-id': CLIENT_ID,
+    'cf-access-client-secret': ACCESS_SECRET,
+    authorization: `Bearer ${token}`,
+  });
+
+  it('posts a status and attaches once the seat names its agent, and no other agent does', async () => {
+    const made = await child.callTool('create_tasks', {
+      workspaceId: harborlight,
+      tasks: [{ title: 'Agent can chart the Harborlight shoals so that boats land', body: 'x' }],
+    });
+    expect(made.isError, made.text).toBe(false);
+    const taskId = made.text.match(/"taskId"\s*:\s*"([^"]+)"/)?.[1] ?? '';
+    expect(taskId).not.toBe('');
+    const status = (text: string) =>
+      child.callTool('post_status', { workspaceId: harborlight, taskId, text });
+
+    // The control: with the seat empty, the token is a member and is refused.
+    const before = await status('a status before the seat');
+    expect(before.isError || before.text.includes('403'), before.text).toBe(true);
+
+    const seat = await local(`/workspaces/${harborlight}/lead`, {
+      method: 'PUT',
+      body: JSON.stringify({ leadAgentId: AGENT_ID, author: { id: AGENT_ID, name: AGENT } }),
+    });
+    expect(seat.status, await seat.clone().text()).toBe(200);
+
+    const after = await status('a status from the remote lead');
+    expect(after.isError, after.text).toBe(false);
+    const detail = await local(`/workspaces/${harborlight}/tasks/${taskId}/detail`);
+    expect(await detail.text()).toContain('a status from the remote lead');
+
+    const attached = await child.callTool('attach_agent', {
+      workspaceId: harborlight,
+      subscribe: false,
+    });
+    expect(attached.isError, attached.text).toBe(false);
+    const roster = await local(`/workspaces/${harborlight}/agents`);
+    expect(await roster.text()).toContain(AGENT_ID);
+
+    // Another agent's token on the same board, straight through the edge,
+    // is still a member: the seat names one agent.
+    const bobId = resolveAgentAuthor({ CW_AGENT_NAME: 'Bob', CW_AUTHOR: 'agent' }).id;
+    const bob = await mint(bobId, harborlight);
+    const note = { agent: 'Bob', kind: 'status', text: 'a status from Bob', at: Date.now() };
+    const refused = await fetch(`${edge}/workspaces/${harborlight}/tasks/${taskId}/notes`, {
+      method: 'POST',
+      headers: edgeHeaders(bob.token),
+      body: JSON.stringify(note),
+    });
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain('out_of_board_token_scope');
+    // The control: the seat's own token, on the same request, lands.
+    const landed = await fetch(`${edge}/workspaces/${harborlight}/tasks/${taskId}/notes`, {
+      method: 'POST',
+      headers: edgeHeaders(at2),
+      body: JSON.stringify({ ...note, agent: AGENT, text: 'a status straight through the edge' }),
+    });
+    expect(landed.ok, await landed.clone().text()).toBe(true);
+    // And the folder bind stays closed to the lead by the seat.
+    const bind = await fetch(`${edge}/workspaces`, {
+      method: 'POST',
+      headers: edgeHeaders(at2),
+      body: JSON.stringify({ folderPath: workDir, hubWorkspaceId: harborlight }),
+    });
+    expect(bind.status).toBe(403);
+
+    // A lead by the seat may be off this machine, so a board closed to
+    // outside visitors refuses it as it refuses a member's token.
+    const lock = await local('/api/share/lock', {
+      method: 'POST',
+      body: JSON.stringify({ workspaceId: harborlight, locked: true }),
+    });
+    expect(lock.status, await lock.clone().text()).toBe(200);
+    const closed = await fetch(`${edge}/workspaces/${harborlight}/tasks/${taskId}/notes`, {
+      method: 'POST',
+      headers: edgeHeaders(at2),
+      body: JSON.stringify({ ...note, agent: AGENT, text: 'a status on a closed board' }),
+    });
+    expect(closed.status).toBe(403);
+    expect(await closed.text()).toContain('sharing_disabled');
   }, 30_000);
 });
 
