@@ -32,6 +32,7 @@ import {
   authorizeAgentCaller,
   createLegacyAgentWarner,
   mintAgentToken,
+  verifiedLocalAgent,
   verifyAgentToken,
 } from '../src/auth/agent-token.ts';
 import { mintToken, tokenKey } from '../src/auth/signed-token.ts';
@@ -326,5 +327,29 @@ describe('the deprecation-window warning', () => {
     expect(lines).toHaveLength(3);
     expect(lines[0]).toContain(MIRA);
     expect(lines[0]).toContain('CW_REQUIRE_AGENT_TOKEN');
+  });
+});
+
+describe('verifiedLocalAgent', () => {
+  const KEY = agentTokenKey('a-third-test-base-key');
+  const req = (headers: Record<string, string> = {}): Request =>
+    new Request('http://localhost/workspaces/w-1/docs/d-1/threads', { method: 'POST', headers });
+  const bearer = (agentId: string, key = KEY) => ({
+    authorization: `Bearer ${mintAgentToken(agentId, key)}`,
+  });
+
+  it('names the agent a local token speaks for', () => {
+    expect(verifiedLocalAgent(req(bearer(MIRA)), '127.0.0.1', KEY)).toBe(MIRA);
+  });
+
+  it('names nobody without a token, with a foreign one, or off this machine', () => {
+    expect(verifiedLocalAgent(req(), '127.0.0.1', KEY)).toBeNull();
+    expect(
+      verifiedLocalAgent(req(bearer(MIRA, agentTokenKey('other'))), '127.0.0.1', KEY),
+    ).toBeNull();
+    expect(verifiedLocalAgent(req(bearer(MIRA)), '100.64.0.7', KEY)).toBeNull();
+    expect(
+      verifiedLocalAgent(req({ ...bearer(MIRA), 'cf-ray': '8a1b2c3d4e5f-SJC' }), '127.0.0.1', KEY),
+    ).toBeNull();
   });
 });

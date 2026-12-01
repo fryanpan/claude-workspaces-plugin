@@ -1,6 +1,12 @@
 /**
- * Which threads were opened by a request carrying a board agent token
- * (`at2`), and for which agent and board.
+ * Which threads were opened by a request carrying the opener's own agent
+ * token, and for which agent and board. Two tokens count: a board agent token
+ * (`at2`, kind `board-token`), which names its agent and its board; and a
+ * session's own agent token (`at1`, kind `agent-token`) presented from this
+ * machine, which names only the agent, so the board recorded is the one the
+ * doc is filed on. An `at1` is minted only to a process the operating system
+ * says runs under that agent's session (`auth/agent-caller.ts`), which is
+ * how a Mac seat that reaches its own board on loopback proves itself.
  *
  * A thread's author is a field in the doc, and the doc can be written two
  * ways that never present a token: a loopback caller is trusted-local, so
@@ -23,8 +29,10 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+export type OpenerProofKind = 'board-token' | 'agent-token';
+
 export interface OpenerProof {
-  kind: 'board-token';
+  kind: OpenerProofKind;
   agentId: string;
   boardId: string;
 }
@@ -32,6 +40,8 @@ export interface OpenerProof {
 interface ProofRow {
   docId: string;
   threadId: string;
+  /** Absent on rows written before `agent-token` existed: all `board-token`. */
+  kind?: OpenerProofKind;
   agentId: string;
   boardId: string;
   /** sha256 of the opening comment's text, hex. */
@@ -59,7 +69,8 @@ function isRow(r: unknown): r is ProofRow {
     typeof x.agentId === 'string' &&
     typeof x.boardId === 'string' &&
     typeof x.textHash === 'string' &&
-    typeof x.ts === 'number'
+    typeof x.ts === 'number' &&
+    (x.kind === undefined || x.kind === 'board-token' || x.kind === 'agent-token')
   );
 }
 
@@ -99,6 +110,7 @@ export class ThreadOpenerProofs {
     threadId: string,
     grant: { agentId: string; boardId: string },
     text: string,
+    kind: OpenerProofKind = 'board-token',
   ): void {
     const rows = this.load();
     const key = keyOf(docId, threadId);
@@ -106,6 +118,7 @@ export class ThreadOpenerProofs {
     rows.set(key, {
       docId,
       threadId,
+      kind,
       agentId: grant.agentId,
       boardId: grant.boardId,
       textHash: hashOf(text),
@@ -123,7 +136,7 @@ export class ThreadOpenerProofs {
   get(docId: string, threadId: string, openerText: string | undefined): OpenerProof | null {
     const r = this.load().get(keyOf(docId, threadId));
     if (!r || openerText === undefined || hashOf(openerText) !== r.textHash) return null;
-    return { kind: 'board-token', agentId: r.agentId, boardId: r.boardId };
+    return { kind: r.kind ?? 'board-token', agentId: r.agentId, boardId: r.boardId };
   }
 
   /** A thread payload with its proof, when it has one that still holds. */

@@ -16,7 +16,12 @@
  *
  * All three post `author: <the lead's agent>` on the lead's outbox. The positive
  * control is the lead itself, posting with its own `at2`: that message
- * crosses to the other organization's server. Every key here is made in the
+ * crosses to the other organization's server.
+ *
+ * A seat on the Mac reaches its own board on loopback with its session's
+ * agent token (`at1`) and no `at2`. The second case drives that: the lead's
+ * own `at1` is relayed, another agent's `at1` naming the lead is not, and a
+ * tokenless loopback caller still is not. Every key here is made in the
  * test, and the email is assembled at runtime rather than written down.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
@@ -64,6 +69,8 @@ describe('the relay’s sender check holds against a forged author', () => {
   let config: RelayConfig;
   let stamp: () => Promise<string>;
   const tokens = new Map<string, string>();
+  /** Which agent the server's process check says is calling the mint. */
+  let callerIs: string | null = null;
 
   const base = (h: ServerHandle) => `http://127.0.0.1:${h.port}`;
   const post = async (
@@ -127,6 +134,7 @@ describe('the relay’s sender check holds against a forged author', () => {
       shareLinkHosts: [SHARE_HOST],
       shareLinkAudience: SHARE_AUD,
       share: { config: ACCESS_SHARE_CONFIG, cfApi: mockCfApi() },
+      identifyAgentCaller: async () => ({ ok: true, agentId: callerIs, via: 'session' }),
     });
     river = createServer({ port: 0, dataDir: tmp('relay-sender-river-') });
     const setup = { id: 'agent-setup', name: 'setup', kind: 'agent' };
@@ -264,6 +272,60 @@ describe('the relay’s sender check holds against a forged author', () => {
     const ids = new Set(store.entries().map((e) => e.id));
     expect(ids.has(`harborlight-lead:${fromLead.id}`)).toBe(true);
     expect(ids.has(`harborlight-lead:${fromMember.id}`)).toBe(false);
+    expect(ids.has(`harborlight-lead:${fromWriter.id}`)).toBe(false);
+    expect(ids.has(`harborlight-lead:${fromLoopback.id}`)).toBe(false);
+  });
+
+  /** The `at1` the server mints for `agentId`'s own session. */
+  const sessionToken = async (agentId: string): Promise<string> => {
+    callerIs = agentId;
+    const res = await fetch(`${base(harbor)}/api/agents/${agentId}/token`);
+    expect(res.status, await res.clone().text()).toBe(200);
+    return ((await res.json()) as { token: string }).token;
+  };
+
+  it('carries a message the lead posted with only its session token', async () => {
+    const store = createRelayStore(tmp('relay-sender-at1-state-'));
+    const relay = createRelay({
+      config,
+      store,
+      filter: async () => ({ hold: false }),
+      log: () => {},
+    });
+    const leadAt1 = await sessionToken(LEAD);
+    const writerAt1 = await sessionToken(WRITER);
+
+    // Another agent's own session token, claiming the lead as author.
+    const fromWriter = await postToOutbox('Writer at1 as the lead.', {
+      authorization: `Bearer ${writerAt1}`,
+    });
+    // No token at all, over loopback.
+    const fromLoopback = await postToOutbox('Tokenless loopback as the lead.', {});
+    // The lead's own session token, no at2: the Mac seat's shape.
+    const fromLead = await postToOutbox('Lead at1 itself.', {
+      authorization: `Bearer ${leadAt1}`,
+    });
+
+    // Loopback is trusted-local, so all three carry the claimed author.
+    for (const t of [fromWriter, fromLoopback, fromLead]) expect(t.createdBy.id).toBe(LEAD);
+    const proofs = new Map(
+      (await threads(harbor, harborBoard, outbox)).map((t) => [t.id, t.openerProof ?? null]),
+    );
+    expect(proofs.get(fromLead.id)).toEqual({
+      kind: 'agent-token',
+      agentId: LEAD,
+      boardId: harborBoard,
+    });
+    expect(proofs.get(fromWriter.id)).toBeNull();
+    expect(proofs.get(fromLoopback.id)).toBeNull();
+
+    await relay.pollOnce();
+    const delivered = allText(await threads(river, riverBoard, riverInbox));
+    expect(delivered).toContain('> Lead at1 itself.');
+    expect(delivered).not.toContain('Writer at1');
+    expect(delivered).not.toContain('Tokenless loopback');
+    const ids = new Set(store.entries().map((e) => e.id));
+    expect(ids.has(`harborlight-lead:${fromLead.id}`)).toBe(true);
     expect(ids.has(`harborlight-lead:${fromWriter.id}`)).toBe(false);
     expect(ids.has(`harborlight-lead:${fromLoopback.id}`)).toBe(false);
   });

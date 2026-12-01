@@ -79,7 +79,10 @@ export function agentTokenPath(agentId: string): string {
  * (`watch_person`, `show_person`), which the server refuses without one. The
  * stream is not a REST call and asks the store directly, and the mint route
  * is fetched by the store itself. The inbox reader's post and the plan
- * lead's rank are refused without one, always.
+ * lead's rank are refused without one, always. A thread create asks for none,
+ * but carries it so the server can record that this agent's own token opened
+ * the thread (`thread-opener-proofs.ts`): the org relay sends a Mac seat's
+ * outbox thread only on that record.
  *
  * The first version of this put the header on EVERY call, reasoning that a
  * route list here is a second place to drift out of step with the server's.
@@ -99,6 +102,7 @@ export function pathNeedsAgentToken(path: string): boolean {
     /^\/workspaces\/[^/?]+\/lead-chat\/meeting\/say$/.test(path) ||
     /^\/workspaces\/[^/?]+\/point$/.test(path) ||
     /^\/workspaces\/[^/?]+\/person\/(watch|show)$/.test(path) ||
+    /^\/workspaces\/[^/?]+\/docs\/[^/?]+\/threads(\/by_find)?$/.test(path) ||
     path === '/inbox/rows' ||
     path === '/api/review-queue/rank'
   );

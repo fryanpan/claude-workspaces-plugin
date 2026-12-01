@@ -268,8 +268,11 @@ export interface DocRoutesContext {
    * row's cross-references. See `share/ref-scope.ts`.
    */
   workspacesOfDoc: (id: string) => string[];
-  /** Which threads an agent's board token opened (`thread-opener-proofs.ts`). */
+  /** Which threads an agent's own token opened (`thread-opener-proofs.ts`). */
   threadOpenerProofs: ThreadOpenerProofs;
+  /** The agent this request's verified `at1` names, or null
+   *  (`verifiedLocalAgent`, auth/agent-token.ts). */
+  sessionAgentOf: (req: Request) => string | null;
 }
 
 /** What only this request knows. */

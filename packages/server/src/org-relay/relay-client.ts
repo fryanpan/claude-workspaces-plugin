@@ -35,7 +35,8 @@ export interface OutboxThread {
   createdById: string;
   comments: OutboxComment[];
   /**
-   * The agent and board whose board token opened the thread, as the server
+   * The agent and board whose own token opened the thread (a board token,
+   * or the agent's session token on that board's server), as the server
    * recorded it outside the doc (`thread-opener-proofs.ts`), or null. An
    * author id alone is not this: loopback and a writable socket can both
    * write one without a token.
@@ -132,7 +133,7 @@ export async function readOutbox(
       createdById: createdBy.id,
       comments,
       openerProof:
-        proof?.kind === 'board-token' &&
+        (proof?.kind === 'board-token' || proof?.kind === 'agent-token') &&
         typeof proof.agentId === 'string' &&
         typeof proof.boardId === 'string'
           ? { agentId: proof.agentId, boardId: proof.boardId }

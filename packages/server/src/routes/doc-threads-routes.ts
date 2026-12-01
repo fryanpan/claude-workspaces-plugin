@@ -273,13 +273,26 @@ export async function handleDocThreadRoutes(
     if (!got.ok) return { refusal: j(400, { error: got.error, message: got.message }) };
     return { opt: got.addressedTo ? { addressedTo: got.addressedTo } : {} };
   };
-  /** Record a thread this request's board token opened, for the org relay.
-   *  Only a real `at2`: an agent a board socket named holds no token. */
+  /** Record a thread the opener's own token opened, for the org relay: a
+   *  real `at2` (an agent a board socket named holds no token), or, for a
+   *  caller with no board token and no visitor identity, a verified `at1`
+   *  from this machine naming the opener, on the board the doc is filed on.
+   *  A tokenless loopback caller's claimed author is never enough. */
   const recordOpener = (thread: Thread | null | undefined): void => {
     const opener = thread?.comments[0];
+    if (!thread || !opener) return;
     const grant = rq.boardAgent?.tokenId === BOARD_SOCKET_TOKEN_ID ? null : rq.boardAgent;
-    if (thread && opener && grant && opener.author.id === grant.agentId) {
-      threadOpenerProofs.record(docId, thread.id, grant, opener.text);
+    if (grant) {
+      if (opener.author.id === grant.agentId) {
+        threadOpenerProofs.record(docId, thread.id, grant, opener.text);
+      }
+      return;
+    }
+    if (visitor || rq.boardAgent) return;
+    const agentId = ctx.sessionAgentOf(req);
+    const boardId = resolveWorkspaceForDoc(docId);
+    if (agentId && boardId && opener.author.id === agentId) {
+      threadOpenerProofs.record(docId, thread.id, { agentId, boardId }, opener.text, 'agent-token');
     }
   };
   /** A blocking ask carries the goal it stops (`review-blocks.ts`): its
