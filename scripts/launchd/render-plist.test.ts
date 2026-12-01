@@ -28,7 +28,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function render(label: string): Plist {
+function render(label: string, extra: Record<string, string> = {}): Plist {
   const out = join(dir, 'out.plist');
   execFileSync(
     'bash',
@@ -59,6 +59,7 @@ function render(label: string): Plist {
         PROXIED_TRUSTED_EMAILS: '',
         ACCESS_TEAM_DOMAIN: '',
         ACCESS_AUD: '',
+        ...extra,
       },
     },
   );
@@ -92,6 +93,14 @@ describe('render_plist on the server template', () => {
     ]);
     expect(plist.EnvironmentVariables.CW_DATA_DIR).toBe('/synthetic/data');
     expect(plist.EnvironmentVariables.CW_PUBLIC_BASE_URL).toBe('https://riverbend.example');
+  });
+
+  it('carries the Home remotes file when given, and renders it empty when unset', () => {
+    const set = render(DEFAULT_LABEL, { HOME_REMOTES_FILE: '/synthetic/home/home-remotes.json' });
+    expect(set.EnvironmentVariables.CW_HOME_REMOTES_FILE).toBe('/synthetic/home/home-remotes.json');
+    const unset = render(DEFAULT_LABEL);
+    expect(unset.EnvironmentVariables.CW_HOME_REMOTES_FILE).toBe('');
+    expect(JSON.stringify(unset)).not.toContain('{{');
   });
 
   it('renames the label and its log files when another label is asked for', () => {

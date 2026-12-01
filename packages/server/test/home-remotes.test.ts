@@ -101,6 +101,25 @@ describe('parseHomeRemotesConfig addresses', () => {
       home.dispose();
     }
   });
+
+  it('names the address as the link base only for an origin the config gives one', () => {
+    const withAddress = parseHomeRemotesConfig(
+      configJson({ addresses: { [CLOUD]: 'https://riverbend.workspaces.harborlight.test' } }),
+    );
+    const without = parseHomeRemotesConfig(configJson());
+    if ('error' in withAddress) throw new Error(withAddress.error);
+    if ('error' in without) throw new Error(without.error);
+    const base = (config: typeof without) => {
+      const home = createHomeRemotes({ config, onChange: () => {} });
+      try {
+        return home.boards()[0]?.linkBase;
+      } finally {
+        home.dispose();
+      }
+    };
+    expect(base(withAddress)).toBe('https://riverbend.workspaces.harborlight.test');
+    expect(base(without)).toBeUndefined();
+  });
 });
 
 describe('homeRemotesFromEnv', () => {

@@ -6,16 +6,18 @@
  * Text only. Every field a remote sent goes through `escapeHtml` and nothing
  * else: no markdown, no HTML, no autolinking. The one link is a row's `href`,
  * which `readHomeFeed` has already narrowed to a path on that server's own
- * boards, and it is escaped into the attribute as well.
+ * boards, and it is escaped into the attribute as well. When the config
+ * names the board's project address (`linkBase`), the path is opened there,
+ * since this server holds no live copy of a board another server holds.
  */
 import { escapeHtml } from '@claude-workspaces/core';
 import type { RemoteBoardView } from './home-remotes.ts';
 import { agoText } from './landing-review.ts';
 
-function renderRow(row: RemoteBoardView['rows'][number], now: number): string {
+function renderRow(row: RemoteBoardView['rows'][number], now: number, linkBase = ''): string {
   const title = escapeHtml(row.title);
   const head = row.href
-    ? `<a class="rr-title" href="${escapeHtml(row.href)}">${title}</a>`
+    ? `<a class="rr-title" href="${escapeHtml(`${linkBase}${row.href}`)}">${title}</a>`
     : `<span class="rr-title">${title}</span>`;
   const ask = row.ask ? `<span class="rr-ask">${escapeHtml(row.ask)}</span>` : '';
   const by = row.askedBy ? `${escapeHtml(row.askedBy)} · ` : '';
@@ -33,7 +35,10 @@ function renderBoard(b: RemoteBoardView, now: number): string {
     notes.push(`${b.linksRefused} link${b.linksRefused === 1 ? '' : 's'} removed.`);
   }
   if (b.rows.length === 0 && notes.length === 0) return '';
-  const rows = b.rows.length > 0 ? `<ul>${b.rows.map((r) => renderRow(r, now)).join('')}</ul>` : '';
+  const rows =
+    b.rows.length > 0
+      ? `<ul>${b.rows.map((r) => renderRow(r, now, b.linkBase)).join('')}</ul>`
+      : '';
   const note = notes.length > 0 ? `<p class="rb-note">${notes.join(' ')}</p>` : '';
   return `<section class="rb"><h3 class="rb-name">${escapeHtml(b.boardName)} <span class="qn">${b.rows.length}</span></h3>${note}${rows}</section>`;
 }

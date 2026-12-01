@@ -93,6 +93,12 @@ DATA_DIR="${CW_DATA_DIR:-${REPO_DIR}/data}"
 REQUIRE_EMAIL_AUTH="${CW_REQUIRE_EMAIL_AUTH:-}"
 OWNER_EMAIL="${CW_OWNER_EMAIL:-}"
 
+# Home across servers: the config file naming the other servers whose review
+# items this Home pulls (packages/server/src/home-remotes.ts). Same contract:
+# baked in, empty by default (Home pulls nothing), and reverted by a reinstall
+# without it. A hand-added key in the installed plist is lost on the next run.
+HOME_REMOTES_FILE="${CW_HOME_REMOTES_FILE:-}"
+
 # Link-mode sharing hostname, same contract as the base URL: baked into the
 # plist because launchd inherits no shell environment, and empty (the default)
 # keeps link mode off. Re-running the installer without it reverts sharing —
@@ -174,6 +180,7 @@ echo "[install] owner:    $([ -n "${OWNER_EMAIL}" ] && echo 'email set' || echo 
 echo "[install] sharing:  ${SHARE_PUBLIC_HOSTNAME:-<link mode off>}"
 echo "[install] collab:   ${ACCESS_TUNNEL_HOSTS:-<off>}"
 echo "[install] operator: ${PROXIED_TRUSTED_HOSTS:-<off>}"
+echo "[install] remotes:  ${HOME_REMOTES_FILE:-<off>}"
 
 DOMAIN="gui/$(id -u)"
 

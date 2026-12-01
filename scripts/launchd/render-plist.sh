@@ -11,7 +11,8 @@
 #   from <default-label>; with the default it changes nothing. The caller
 #   validates <label> first, so it carries no `|`. Every other value comes
 #   from the variables install.sh sets: REPO_DIR, BUN_BIN, BUN_DIR, HOME,
-#   DATA_DIR, LOG_DIR and the optional settings below them.
+#   DATA_DIR, LOG_DIR and the optional settings below them. HOME_REMOTES_FILE
+#   may be left unset, and renders empty.
 render_plist() {
     local template="$1" default_label="$2" label="$3"
     local default_label_re="${default_label//./\\.}"
@@ -32,5 +33,6 @@ render_plist() {
         -e "s|{{PROXIED_TRUSTED_EMAILS}}|${PROXIED_TRUSTED_EMAILS}|g" \
         -e "s|{{ACCESS_TEAM_DOMAIN}}|${ACCESS_TEAM_DOMAIN}|g" \
         -e "s|{{ACCESS_AUD}}|${ACCESS_AUD}|g" \
+        -e "s|{{HOME_REMOTES_FILE}}|${HOME_REMOTES_FILE:-}|g" \
         "${template}"
 }

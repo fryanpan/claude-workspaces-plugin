@@ -130,6 +130,19 @@ describe('the workspaces list stays live', () => {
     expect(names()).toEqual(['Riverbend', 'Harborlight']);
   });
 
+  it("keeps a remote row's absolute link on its project address through a swap", async () => {
+    const remote = (title: string) =>
+      `<div id="landing-review"><div class="remote-review"><a class="rr-title" href="https://riverbend-workspaces.example.test/workspaces/w-riverbend/docs/d-plan?thread=th-1">${title}</a></div></div><div id="landing-boards"></div>`;
+    open(remote('Riverbend plan'));
+    served = remote('Riverbend plan, revised');
+    stream.fire('landing.changed');
+    const link = () => document.querySelector<HTMLAnchorElement>('a.rr-title');
+    await until(() => link()?.textContent === 'Riverbend plan, revised');
+    expect(link()?.getAttribute('href')).toBe(
+      'https://riverbend-workspaces.example.test/workspaces/w-riverbend/docs/d-plan?thread=th-1',
+    );
+  });
+
   it('keeps keyboard focus on the same link', async () => {
     const linked = (rows: string[]) =>
       `<div id="landing-review"></div><div id="landing-boards">${rows.map((r) => `<a class="grp-name" href="/workspaces/${r}">${r}</a>`).join('')}</div>`;
