@@ -444,7 +444,12 @@ describe('machine:move-board', () => {
       assignee: 'Alice',
       title: 'Saltmarsh work done on the machine',
     });
-    const before = readdirSync(other).sort();
+    // The task's own doc is written on a debounce; wait for it, so the listing is settled.
+    const record = join(other, 'workspaces', `${id}.tasks.json`);
+    await waitFor(() => (readFileSync(record, 'utf8').includes('Saltmarsh work') ? true : null));
+    const before = readdirSync(other)
+      .filter((n) => !n.startsWith('task:'))
+      .sort();
     const lines: string[] = [];
     await expect(
       moveBoard({
@@ -457,7 +462,13 @@ describe('machine:move-board', () => {
       }),
     ).rejects.toThrow(/changed since it was imported/);
     expect(lines.join('\n')).toMatch(/target copy since its import: FAIL tasks: 1 -> 2/);
-    expect(readdirSync(other).sort()).toEqual(before);
+    expect(
+      readdirSync(other)
+        .filter((n) => !n.startsWith('task:'))
+        .sort(),
+    ).toEqual(before);
+    // The used copy stays in place, with the work done on it.
+    expect(readFileSync(record, 'utf8')).toContain('Saltmarsh work done on the machine');
     expect(existsSync(join(`${other}-imports`, id, 'superseded-20261201T091500Z'))).toBe(false);
     const ws = (await api(source.base)('GET', `/workspaces/${id}?format=json`)).workspace as {
       retiredAt?: number;
