@@ -289,6 +289,10 @@ export interface RequestAdmissionContext {
   /** Whether a board token id is one the server holds for a board socket
    *  session (`BoardAgentTokens.isHeld`). */
   boardAgentHeld: (tokenId: string) => boolean;
+  /** The agent holding a board's lead seat (`set_workspace_lead`), or
+   *  undefined. A board token whose agent it names is that board's lead,
+   *  through the edge or on loopback (`middleware/board-agent-door.ts`). */
+  boardLeadOf: (boardId: string) => string | undefined;
   /** The board whose socket a request arrived on (`board-sockets.ts`), or null. */
   boardOfSocket: (req: Request) => string | null;
   /** The agent an `at1` bearer names, or null when it does not verify. */
@@ -443,6 +447,7 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
     frameHost,
     boardAgentGrantFor,
     boardAgentHeld,
+    boardLeadOf,
     boardOfSocket,
     agentOfToken,
     signInDoor,
@@ -485,6 +490,10 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
     let boardAgent: BoardAgentClaims | null = null;
     /** Set by the board socket door and the board agent door; see the field. */
     let leadBoard: string | null = null;
+    /** True when `leadBoard` was granted by the board's lead seat rather
+     *  than a token the server holds: that holder may be off this machine,
+     *  so a board closed to outside visitors refuses it. */
+    let seatLead = false;
     /** Set by `memberDoor` below; see the admitted field. */
     let visitorHome: { signedInAs: string } | null = null;
     /** Where a refused visitor's page links for their list, or null on a door
@@ -798,6 +807,7 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
           grantFor: boardAgentGrantFor,
           workspacesOf: shareWorkspacesOf,
           held: boardAgentHeld,
+          leadOf: boardLeadOf,
           j,
         });
         if (!door.ok) return door.response;
@@ -805,6 +815,7 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
         visitorMemberKey = door.memberKey;
         boardAgent = door.grant;
         if (door.lead) leadBoard = door.grant.boardId;
+        seatLead = door.seatLead;
       } else if (decision.kind === 'share') {
         if (!cfAccessVerifier) {
           // A share exists but we cannot verify Access tokens — refuse
@@ -1089,10 +1100,11 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
       // this caller was already admitted to the board, so naming the reason
       // tells them nothing they could not see. The board's own lead is not
       // outside: its socket returned above, and the token the server holds
-      // for a session opened there is let through here.
+      // for a session opened there is let through here. A lead by the
+      // seat (a board token that may come through the edge) is outside.
       if (
         visitor?.workspaceId &&
-        leadBoard !== visitor.workspaceId &&
+        (leadBoard !== visitor.workspaceId || seatLead) &&
         !sharingGate.isBoardOpen(visitor.workspaceId)
       ) {
         return refuseVisitor('sharing_disabled');
