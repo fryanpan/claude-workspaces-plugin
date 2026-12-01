@@ -903,7 +903,9 @@ the rest on the Mac.
    beside the config. The script exits 0 once the relay logs
    `running: N board(s)`, and 1 with the relay's own reason when it refuses
    to start. A second run with nothing changed changes nothing and leaves
-   the relay running; a changed config restarts it. A Keychain change is
+   the relay running; a changed config restarts it. If launchctl refuses
+   that restart, `github-relay/restart-pending` records it and the next run
+   retries it. A Keychain change is
    invisible to the script, so after one, run it with `--restart`. A run
    with no `--config` reuses the installed copy.
 

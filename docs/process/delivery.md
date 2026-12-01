@@ -256,15 +256,17 @@ So a deploy that pulls also restarts each loaded relay whose code the range
 changed, just before the server's own restart
 ([deploy-relays.ts](../../packages/server/src/deploy-relays.ts)). "Its code"
 is the relay's module graph, walked from its `relay-bin.ts` over the pulled
-tree: every relative import, the workspace packages it imports, and
-`bun.lock` and `package.json` when it imports any other package. A deploy that
+tree: every relative import, the workspace packages it imports with their
+`package.json`, and the root `bun.lock` and `package.json` when it imports any
+other package. The walk cannot see a computed `import()` specifier or a file
+read at run time; neither relay has one. A deploy that
 touches nothing a relay runs leaves it running. The record `GET /api/deploy`
 returns carries a `relays` row per relay: `restarted` (with the changed paths
 that caused it), `unchanged`, `not-installed`, `other-checkout` (loaded from a
 checkout that is not the deploy source) or `restart-failed`. A `restarted`
-deploy, one that pulled nothing, touches no relay: a relay can be stale after
-a hand pull, and the fix for that is `kickstart -k` or the installer's
-`--restart`.
+deploy, one that pulled nothing, has no range to filter on, and the hand pull
+it answers is exactly when a relay is stale, so it restarts every loaded
+relay.
 
 Then check a feature literal in the served bundle, old bundle first — a literal
 only discriminates if it is absent from the previous release. `releases/` keeps

@@ -6,12 +6,13 @@
  * a real checkout or a real restart.
  */
 import { describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { RELAY_LABEL } from '../../../infra/org-relay/install-plan.ts';
 import { deployLogPath, readDeployLog, writeDeployLog } from '../src/deploy-log.ts';
 import {
+  ALL_RELAYS,
   GITHUB_RELAY_LABEL,
   type LaunchctlResult,
   ORG_RELAY_LABEL,
@@ -51,6 +52,27 @@ describe('relayModuleGraph', () => {
       'src/relay/bin.ts',
       'src/shared/c.ts',
       'src/shared/late.ts',
+    ]);
+  });
+
+  it('follows a workspace package through its node_modules link, with its manifest', () => {
+    const root = fixtureTree({
+      'package.json': '{"name":"root","private":true}\n',
+      'packages/core/package.json':
+        '{"name":"@harborlight/core","exports":{"./names":"./src/names.ts"}}\n',
+      'packages/core/src/names.ts': 'export const names = 1;\n',
+      'packages/core/src/unused.ts': 'export const unused = 1;\n',
+      'packages/server/package.json': '{"name":"@harborlight/server"}\n',
+      'packages/server/src/bin.ts':
+        "const { names } = require('@harborlight/core/names');\nexport { names };\n",
+    });
+    mkdirSync(join(root, 'node_modules', '@harborlight'), { recursive: true });
+    symlinkSync(join(root, 'packages', 'core'), join(root, 'node_modules', '@harborlight', 'core'));
+    expect([...relayModuleGraph(root, 'packages/server/src/bin.ts')].sort()).toEqual([
+      'packages/core/package.json',
+      'packages/core/src/names.ts',
+      'packages/server/package.json',
+      'packages/server/src/bin.ts',
     ]);
   });
 
@@ -123,7 +145,11 @@ function fakeLaunchctl(
 const bothLoaded = { [ORG_RELAY_LABEL]: REPO, [GITHUB_RELAY_LABEL]: REPO };
 
 describe('restartChangedRelays', () => {
-  const restart = (l: ReturnType<typeof fakeLaunchctl>, paths: string[], graph = GRAPH) =>
+  const restart = (
+    l: ReturnType<typeof fakeLaunchctl>,
+    paths: string[] | typeof ALL_RELAYS,
+    graph = GRAPH,
+  ) =>
     restartChangedRelays(
       { repoRoot: REPO, uid: 501, launchctl: l.run, graph: (e) => graph[e] ?? new Set() },
       paths,
@@ -187,6 +213,13 @@ describe('restartChangedRelays', () => {
     expect(rows[0]?.detail).toContain('entry missing');
   });
 
+  it('restarts every loaded relay when nothing was pulled', () => {
+    const l = fakeLaunchctl({ [GITHUB_RELAY_LABEL]: REPO });
+    const rows = restart(l, ALL_RELAYS);
+    expect(kicks(l)).toEqual([['kickstart', '-k', `gui/501/${GITHUB_RELAY_LABEL}`]]);
+    expect(rows.map((r) => r.state)).toEqual(['not-installed', 'restarted']);
+  });
+
   it('reads the working directory launchctl prints', () => {
     expect(launchdWorkingDirectory('x = {\n\tworking directory = /a b/c\n}')).toBe('/a b/c');
     expect(launchdWorkingDirectory('x = {\n}')).toBeNull();
@@ -235,7 +268,7 @@ describe('runDeploy and the relays', () => {
 
   it('hands the relays the pulled paths before the server restarts, and records them', async () => {
     const order: string[] = [];
-    let asked: readonly string[] = [];
+    let asked: readonly string[] | 'all' = [];
     const rows: RelayRestart[] = [
       { id: 'org-relay', label: ORG_RELAY_LABEL, state: 'restarted', changed: [RELAY_FILE] },
       { id: 'github-relay', label: GITHUB_RELAY_LABEL, state: 'not-installed' },
@@ -288,6 +321,28 @@ describe('runDeploy and the relays', () => {
     expect(failed.status).toBe('install-failed');
     expect(calls).toBe(0);
     expect(failed.relays).toBeUndefined();
+  });
+
+  it('a deploy that pulled nothing restarts every loaded relay', async () => {
+    let asked: unknown = null;
+    const git = behindGit([]);
+    const script = git.run;
+    const res = await runDeploy(
+      deployDeps(git, {
+        git: (args) =>
+          args.join(' ') === 'rev-list --left-right --count HEAD...@{u}'
+            ? { ok: true, stdout: '0\t0\n' }
+            : script(args),
+        readServed: () => 'older',
+        relays: (paths) => {
+          asked = paths;
+          return [{ id: 'org-relay', label: ORG_RELAY_LABEL, state: 'restarted' }];
+        },
+      }),
+    );
+    expect(res.status).toBe('restarted');
+    expect(asked).toBe(ALL_RELAYS);
+    expect(res.relays?.map((r) => r.state)).toEqual(['restarted']);
   });
 
   it('a deploy restarts the relay the import graph of this repo says changed', async () => {

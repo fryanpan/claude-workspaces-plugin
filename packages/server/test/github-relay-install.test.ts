@@ -216,6 +216,46 @@ describe('github-relay:install', () => {
     expect(h.out.join('\n')).toContain('the relay did not start: refusing to start: cannot read');
   });
 
+  it('a restart launchctl refused is retried by the next run', async () => {
+    const home = tmp('github-relay-retry-');
+    const first = harness(home);
+    expect(await runGithubRelayInstall({ dryRun: false, config: sourceConfig() }, first.io)).toBe(
+      0,
+    );
+    // The config changes and the kickstart fails.
+    const failing = harness(home);
+    failing.setLoaded(true);
+    const inner = failing.io.launchctl;
+    failing.io.launchctl = (args) =>
+      args[0] === 'kickstart'
+        ? { status: 5, stdout: '', stderr: 'Input/output error' }
+        : inner(args);
+    const src2 = sourceConfig(['harborlight/app', 'harborlight/site']);
+    await expect(
+      runGithubRelayInstall({ dryRun: false, config: src2 }, failing.io),
+    ).rejects.toThrow('kickstart failed');
+    // Same input again: the files compare equal, and the restart is still owed.
+    const retry = harness(home);
+    retry.setLoaded(true);
+    expect(await runGithubRelayInstall({ dryRun: false, config: src2 }, retry.io)).toBe(0);
+    expect(retry.verbs()).toEqual(['kickstart']);
+    const settled = harness(home);
+    settled.setLoaded(true);
+    expect(await runGithubRelayInstall({ dryRun: false, config: src2 }, settled.io)).toBe(0);
+    expect(settled.verbs()).toEqual([]);
+  });
+
+  it('an old running line does not hide a relay that now refuses to start', async () => {
+    const home = tmp('github-relay-stale-');
+    const h = harness(home);
+    expect(await runGithubRelayInstall({ dryRun: false, config: sourceConfig() }, h.io)).toBe(0);
+    appendFileSync(h.paths.log, '[github-relay] refusing to start: cannot read the config\n');
+    const again = harness(home);
+    again.setLoaded(true);
+    expect(await runGithubRelayInstall({ dryRun: false }, again.io)).toBe(1);
+    expect(again.verbs()).toEqual([]);
+  });
+
   it('parses its arguments', () => {
     expect(parseArgs(['--config', 'x.json', '--restart', '--dry-run'])).toEqual({
       dryRun: true,

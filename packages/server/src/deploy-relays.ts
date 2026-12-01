@@ -19,6 +19,15 @@
  * through them. The walk reads the tree AFTER the pull: a change that
  * alters the graph's shape edits an importer that is in the new graph.
  *
+ * The walk sees static imports, `export … from`, `require()` and `import()`
+ * with a literal specifier. It cannot see a computed specifier, a
+ * `new Worker(new URL(…))` or a file read at run time; neither relay has one
+ * today, and adding one means adding its path here.
+ *
+ * A deploy that pulled nothing (`restarted`: the served client was behind a
+ * checkout somebody pulled by hand) has no range to filter on, and that hand
+ * pull is exactly when a relay is stale, so it restarts every loaded relay.
+ *
  * A relay that is not loaded is left alone and reported `not-installed`; one
  * loaded from another checkout (its `working directory` is not the deploy
  * source) is `other-checkout`, because this deploy did not change what it
@@ -27,7 +36,7 @@
  */
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { builtinModules } from 'node:module';
-import { dirname, extname, relative, resolve, sep } from 'node:path';
+import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 
 export interface RelayAgent {
   id: 'org-relay' | 'github-relay';
@@ -110,10 +119,21 @@ function resolveBare(fromFile: string, spec: string): string | null {
   }
 }
 
+/** The nearest `package.json` at or above `file`, inside `root`. */
+function nearestPackageJson(root: string, file: string): string | null {
+  for (let dir = dirname(file); dir.startsWith(root); dir = dirname(dir)) {
+    const candidate = join(dir, 'package.json');
+    if (existsSync(candidate)) return candidate;
+    if (dir === root) break;
+  }
+  return null;
+}
+
 /**
  * Every repo-relative file the entry point loads at run time: itself, each
- * relative import reachable from it, and the package files when any of them
- * imports a package.
+ * relative import reachable from it, the `package.json` of every workspace
+ * package those files sit in (its exports map decides what a bare import
+ * loads), and the root package files when any of them imports a package.
  */
 export function relayModuleGraph(repoRoot: string, entry: string): Set<string> {
   const root = realpathSync(resolve(repoRoot));
@@ -149,7 +169,10 @@ export function relayModuleGraph(repoRoot: string, entry: string): Set<string> {
       }
     }
   }
-  const out = new Set([...seen].map((f) => relative(root, f).split(sep).join('/')));
+  const manifests = [...seen]
+    .map((f) => nearestPackageJson(root, f))
+    .filter((f): f is string => f !== null);
+  const out = new Set([...seen, ...manifests].map((f) => relative(root, f).split(sep).join('/')));
   if (usesPackages) for (const f of PACKAGE_FILES) out.add(f);
   return out;
 }
@@ -157,6 +180,17 @@ export function relayModuleGraph(repoRoot: string, entry: string): Set<string> {
 /** `working directory = …` from `launchctl print`, when it names one. */
 export function launchdWorkingDirectory(printed: string): string | null {
   return /^\s*working directory = (.+?)\s*$/m.exec(printed)?.[1] ?? null;
+}
+
+function samePath(a: string, b: string): boolean {
+  const real = (p: string) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return resolve(p);
+    }
+  };
+  return real(a) === real(b);
 }
 
 const oneLine = (s: string) => s.trim().split('\n').pop()?.slice(0, 200) ?? '';
@@ -170,13 +204,17 @@ export interface RelayRestartDeps {
   agents?: readonly RelayAgent[];
 }
 
+/** Every loaded relay, for a deploy that pulled nothing (see the header). */
+export const ALL_RELAYS = 'all';
+
 /**
- * Restart each loaded relay the changed paths reach. Never throws: the
- * server's own restart must not depend on a relay's.
+ * Restart each loaded relay the changed paths reach, or every loaded relay
+ * for `ALL_RELAYS`. Never throws: the server's own restart must not depend
+ * on a relay's.
  */
 export function restartChangedRelays(
   deps: RelayRestartDeps,
-  changedPaths: readonly string[],
+  changedPaths: readonly string[] | typeof ALL_RELAYS,
 ): RelayRestart[] {
   const graph = deps.graph ?? ((entry: string) => relayModuleGraph(deps.repoRoot, entry));
   const domain = `gui/${deps.uid}`;
@@ -190,18 +228,20 @@ export function restartChangedRelays(
     }
     if (printed.status !== 0) return { ...row, state: 'not-installed' };
     const wd = launchdWorkingDirectory(printed.stdout);
-    if (wd !== null && resolve(wd) !== resolve(deps.repoRoot)) {
+    if (wd !== null && !samePath(wd, deps.repoRoot)) {
       return { ...row, state: 'other-checkout', detail: `runs from ${wd}` };
     }
-    let changed: string[];
+    let changed: string[] = [];
     let detail: string | undefined;
-    try {
-      const files = graph(agent.entry);
-      changed = changedPaths.filter((p) => files.has(p));
-    } catch (e) {
-      changed = [];
-      detail = `could not walk its imports, so restarted anyway: ${(e as Error).message}`;
-    }
+    if (changedPaths === ALL_RELAYS) {
+      detail = 'nothing was pulled, so every loaded relay restarts';
+    } else
+      try {
+        const files = graph(agent.entry);
+        changed = changedPaths.filter((p) => files.has(p));
+      } catch (e) {
+        detail = `could not walk its imports, so restarted anyway: ${(e as Error).message}`;
+      }
     if (changed.length === 0 && detail === undefined) return { ...row, state: 'unchanged' };
     let kicked: LaunchctlResult;
     try {

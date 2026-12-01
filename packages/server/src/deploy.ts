@@ -94,6 +94,7 @@ import {
   writeDeployLog,
 } from './deploy-log.ts';
 import {
+  ALL_RELAYS,
   type RelayRestart,
   relaySummary,
   restartChangedRelays,
@@ -316,9 +317,10 @@ export interface DeployDeps {
   wait: (ms: number) => Promise<void>;
   /** Schedule the service restart. Never awaited — it ends this process. */
   restart: () => void;
-  /** Restart each relay LaunchAgent the pulled paths reach
-   *  (`deploy-relays.ts`). Absent: no relay is touched or reported. */
-  relays?: (changedPaths: readonly string[]) => RelayRestart[];
+  /** Restart each relay LaunchAgent the pulled paths reach, or every loaded
+   *  one for `ALL_RELAYS` (`deploy-relays.ts`). Absent: no relay is touched
+   *  or reported. */
+  relays?: (changedPaths: readonly string[] | typeof ALL_RELAYS) => RelayRestart[];
   now: () => number;
 }
 
@@ -462,6 +464,9 @@ export async function runDeploy(deps: DeployDeps, req: DeployRequest = {}): Prom
           }`,
       };
     }
+    // A hand pull leaves the relays as stale as the client, with no range to
+    // say which, so every loaded relay restarts.
+    const relays = deps.relays?.(ALL_RELAYS);
     deps.restart();
     return {
       ...common,
@@ -470,7 +475,10 @@ export async function runDeploy(deps: DeployDeps, req: DeployRequest = {}): Prom
       restartRequested: true,
       installed: true,
       verification: { state: 'pending', deadlineAt: deps.now() + VERIFY_BOOT_TIMEOUT_MS },
-      message: `${decision.reason}; boot verification pending — read it back with GET /api/deploy`,
+      ...(relays ? { relays } : {}),
+      message: `${decision.reason}; boot verification pending — read it back with GET /api/deploy${
+        relays ? relaySummary(relays) : ''
+      }`,
     };
   }
   if (decision.kind === 'refuse-diverged') {

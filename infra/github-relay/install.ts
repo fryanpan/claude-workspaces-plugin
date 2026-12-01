@@ -12,8 +12,9 @@
  *     600 when it changed.
  *  3. Writes the LaunchAgent (`install-plan.ts`) when it changed, and loads
  *     it, or restarts it when the config changed or `--restart` asks (the
- *     relay reads the Keychain only at start). Nothing changed and loaded:
- *     left running.
+ *     relay reads the Keychain only at start). A restart a change owed and
+ *     launchctl refused is kept in `restart-pending` and retried by the next
+ *     run. Nothing changed, nothing owed and loaded: left running.
  *  4. Checks the relay logged `running: N board(s)`.
  */
 import {
@@ -22,6 +23,7 @@ import {
   mkdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -100,8 +102,13 @@ export async function runGithubRelayInstall(
     return 0;
   }
 
-  // 2. The config.
+  // 2. The config. A restart owed by a change is recorded BEFORE the change
+  // is written and cleared only once launchctl took it, so a failed
+  // bootstrap or kickstart is retried by the next run rather than hidden by
+  // files that now compare equal.
   mkdirSync(paths.dir, { recursive: true, mode: 0o700 });
+  const owed = existsSync(paths.pending);
+  if (configChanged || plistChanged) writeFileSync(paths.pending, '', { mode: 0o600 });
   if (configChanged) writePrivate(paths.config, configText);
   chmodSync(paths.config, 0o600);
   say(configChanged ? `wrote ${paths.config}` : `${paths.config} is unchanged`);
@@ -112,7 +119,7 @@ export async function runGithubRelayInstall(
   mkdirSync(join(io.home, 'Library', 'LaunchAgents'), { recursive: true });
   if (plistChanged) writeFileSync(paths.plist, plistText, { mode: 0o644 });
   const loaded = io.launchctl(['print', target]).status === 0;
-  const restarted = configChanged || plistChanged || !loaded || opts.restart === true;
+  const restarted = configChanged || plistChanged || owed || !loaded || opts.restart === true;
   if (!restarted) {
     say(`${GITHUB_RELAY_LABEL} is loaded and nothing it reads changed; not restarted`);
   } else if (plistChanged || !loaded) {
@@ -125,13 +132,23 @@ export async function runGithubRelayInstall(
     if (r.status !== 0) throw new Error(`launchctl kickstart failed: ${r.stderr.trim()}`);
     say(`restarted ${GITHUB_RELAY_LABEL}`);
   }
+  rmSync(paths.pending, { force: true });
 
   // 4. The check: this start's line, or the last start's when nothing restarted.
   const deadline = io.now() + (io.startWaitMs ?? 30_000);
   const seen = () => {
     const log = readOr(paths.log, '');
     const text = restarted ? log.slice(logFrom) : log;
-    return { running: text.match(RUNNING)?.pop(), refused: text.match(REFUSED)?.pop() };
+    // Whichever came last: an old "running" line followed by a refusal is a
+    // relay that no longer starts.
+    const running = [...text.matchAll(RUNNING)].pop();
+    const refused = [...text.matchAll(REFUSED)].pop();
+    const after = (a?: RegExpExecArray, b?: RegExpExecArray) =>
+      a !== undefined && (b === undefined || (a.index ?? 0) > (b.index ?? 0));
+    return {
+      running: after(running, refused) ? running?.[0] : undefined,
+      refused: after(refused, running) ? refused?.[0] : undefined,
+    };
   };
   let last = seen();
   while (last.running === undefined && last.refused === undefined && io.now() < deadline) {

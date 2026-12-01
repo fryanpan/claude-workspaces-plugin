@@ -22,6 +22,8 @@ export interface GithubRelayPaths {
   /** The config the agent reads (`CW_GITHUB_RELAY_CONFIG`), mode 600. */
   config: string;
   log: string;
+  /** Present while a written change still owes the relay a restart. */
+  pending: string;
   plist: string;
   bun: string;
   repo: string;
@@ -34,6 +36,7 @@ export function githubRelayPaths(home: string): GithubRelayPaths {
     dir,
     config: join(dir, 'github-relay.json'),
     log: join(dir, 'github-relay.log'),
+    pending: join(dir, 'restart-pending'),
     plist: join(home, 'Library', 'LaunchAgents', `${GITHUB_RELAY_LABEL}.plist`),
     bun: join(support, 'bin', 'bun'),
     repo: join(support, 'repo'),
