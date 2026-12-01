@@ -24,7 +24,8 @@
  *   an agent the same way.
  * - **Token before initialize.** `/mcp` refuses a named agent without its
  *   token. The relay mints it at `GET /api/agent-token` with the same
- *   headers, so the server resolves the id both calls are about.
+ *   headers, so the server resolves the id both calls are about. Through a
+ *   tunnel it carries a board agent token instead (board-token-source.ts).
  * - **A session that never loses its tools.** If the server cannot be reached
  *   or refuses within `initWaitMs`, initialize is answered here with an empty
  *   tool list and `listChanged`, and the relay keeps trying; when the server
@@ -44,6 +45,7 @@
  *   frame written between a tool call's request and response was never seen).
  */
 import { resolveBaseUrl } from '../http-client.ts';
+import type { BoardTokenSource } from './board-token-source.ts';
 import {
   type Rpc,
   SUPPORTED_VERSIONS,
@@ -76,6 +78,8 @@ export interface RelayDeps {
    * minted.
    */
   boardSocket?: string;
+  /** The board agent token `CW_BOARD_TOKEN_SERVICE` names; replaces the mint. */
+  boardToken?: BoardTokenSource;
 }
 
 export interface Relay {
@@ -141,10 +145,21 @@ export function createRelay(deps: RelayDeps): Relay {
     while (toolCalls === 0 && held.length > 0) deps.write(held.shift() as string);
   };
 
+  /** The server refused the token: the next mint reads it afresh. */
+  function forgetToken() {
+    token = null;
+    deps.boardToken?.reset();
+  }
+
   async function mint(): Promise<void> {
     if (!named || token || deps.boardSocket !== undefined) return;
     const b = base();
     if (!b) return;
+    if (deps.boardToken) {
+      token = deps.boardToken.current(b);
+      if (!token) lastReason = 'no board agent token could be read (CW_BOARD_TOKEN_SERVICE)';
+      return;
+    }
     try {
       const res = await deps.fetch(`${b}/api/agent-token`, {
         headers: { accept: 'application/json', ...identity },
@@ -202,7 +217,7 @@ export function createRelay(deps: RelayDeps): Relay {
       await mint();
       let r = await post(initRequest, false);
       if (r.kind === 'answer' && (r.status === 401 || r.status === 403) && named) {
-        token = null;
+        forgetToken();
         await mint();
         r = await post(initRequest, false);
       }
@@ -281,7 +296,7 @@ export function createRelay(deps: RelayDeps): Relay {
             if ([400, 401, 403, 404].includes(res.status) && gen === streamGen) {
               // The server no longer knows this session, or no longer takes
               // this token: open a new one rather than redialling a refusal.
-              if (res.status !== 404) token = null;
+              if (res.status !== 404) forgetToken();
               dropSession();
               if (!(await openUpstream())) reconnectInBackground();
               return;
@@ -403,7 +418,7 @@ export function createRelay(deps: RelayDeps): Relay {
         continue;
       }
       if (r.status === 404 || ((r.status === 401 || r.status === 403) && named)) {
-        if (r.status !== 404) token = null;
+        if (r.status !== 404) forgetToken();
         dropSession();
         continue;
       }

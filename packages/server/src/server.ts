@@ -3028,6 +3028,10 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     }
     return shareWorkspacesOf(key).includes(boardId);
   };
+  /** The newest value a remote session presented at `/mcp` for each board
+   *  agent token, by token id: what that hosted session's REST calls carry
+   *  (routes/mcp-connector.ts). Memory only, like the held tokens. */
+  const presentedBoardTokens = new Map<string, string>();
   const connectorHost = createConnectorHost({
     createSession: hostedSessionFactory({
       baseUrl: () => `http://127.0.0.1:${server.port}`,
@@ -3054,6 +3058,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       // never handed to the lead (connector/board-token-lease.ts).
       boardToken: (agentId, boardId) =>
         boardTokenLease(boardAgentTokens, agentId, boardId, (line) => console.error(line)),
+      presentedBoardToken: (tokenId) => presentedBoardTokens.get(tokenId) ?? null,
       log: (...args) => console.error('[connector]', ...args),
     }),
     fallbackPluginVersion: () => readReleasedPluginVersion() ?? '0.0.0',
@@ -3705,6 +3710,17 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
           agentTokenKey: agentTokenKeyFor,
           // Forward reference: the board sockets are opened below.
           boardOfSocket: (req) => boardSockets?.boardOf(req) ?? null,
+          presentBoardToken: (tokenId, bearer) => presentedBoardTokens.set(tokenId, bearer),
+          boardAgentLive: (bearer, boardId, viaTunnel) => {
+            const grant = bearer.startsWith('at3.')
+              ? agentGrantTokens.verify(bearer, viaTunnel ? 'edge' : 'loopback')
+              : boardAgentTokens.verify(bearer);
+            return (
+              grant?.boardId === boardId &&
+              sharingGate.isBoardOpen(boardId) &&
+              (!viaTunnel || sharingGate.isEnabled())
+            );
+          },
         },
         agentIdentityRoutesCtx,
         boardTokenRoutesCtx,

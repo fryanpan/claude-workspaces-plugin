@@ -262,7 +262,14 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
     ['loopback-only', '/api/load-reports/slowest', 'GET'],
   ]),
 
-  ...family('routes/mcp-connector.ts', [['loopback-only', '/mcp', 'GET POST DELETE']]),
+  ...family('routes/mcp-connector.ts', [
+    [
+      'loopback-only',
+      '/mcp',
+      'GET POST DELETE',
+      "Also served to a board agent token (`at2`): a session as the token's own agent, held to its one board (`middleware/board-agent-door.ts`).",
+    ],
+  ]),
 
   ...family('routes/agent-identity.ts', [
     ['loopback-only', '/api/agents/:agentId/token', 'GET'],

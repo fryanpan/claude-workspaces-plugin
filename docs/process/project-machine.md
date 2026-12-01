@@ -954,6 +954,38 @@ The MCP child and the plugin's hooks then send both `cf-access-client-*`
 headers on their requests to that URL's origin, and to no other. The launcher
 uses the node relay, because the compiled relay cannot read Keychain.
 
+The session also needs a board agent token for its own agent on that board.
+Through the tunnel the relay cannot mint its usual agent token (that route
+answers the machine's loopback only), and without one `/mcp` refuses the
+session and it starts with no tools. Mint the token on the machine for the
+agent id the session's `CW_AGENT_NAME` resolves to (`agent-` and the name in
+lower case with dashes: `MOI Lead` is `agent-moi-lead`), and keep it out of
+the terminal:
+
+```bash
+TOKEN=$(fly ssh console --app cw-<project> -C \
+  "curl -s -H 'host: localhost:8787' -H 'content-type: application/json' \
+    -d '{\"agentId\":\"<agent id>\",\"boardId\":\"<board id>\",\"label\":\"lead session\"}' \
+    http://127.0.0.1:8787/api/board-tokens" | tail -1 | jq -r .token)
+printf 'add-generic-password -U -a %s -s cw-<project>-lead-board-token -w %s\n' "$USER" "$TOKEN" | security -i
+unset TOKEN
+```
+
+Then launch the session with `CW_BOARD_TOKEN_SERVICE=cw-<project>-lead-board-token`
+beside the three variables above. The relay reads the token from the
+Keychain at its first request, never logs it, sends it only to the
+`CW_BASE_URL` origin, and opens `/mcp` with it in place of the mint. The
+server holds that session to the token's board and agent: a session naming
+another agent is refused, and another board's docs and tasks answer 403.
+The relay renews the token at start and every 12 hours, and keeps the renewed
+value at mode 600 in `~/.claude/claude-workspaces/board-tokens/`. A new token
+stored in the Keychain replaces it when the session next starts: a running
+relay keeps the token it holds until the server refuses it, so restart the
+session after a new mint, or revoke the old token. A token expires seven days after its last
+renewal, so a session left off for more than a week needs a new mint.
+Revoking the token on the machine ends the session's access and hangs up its
+event stream.
+
 ### Without `fly ssh`: `machine:push-board`
 
 ```bash

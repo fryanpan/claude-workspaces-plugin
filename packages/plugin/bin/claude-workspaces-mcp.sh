@@ -28,8 +28,8 @@
 #      exec'd: it has to pass `--self-test` first.
 #   2. The node relay, mcp/relay.js, run by node or bun, wherever there is
 #      no working build: Linux, a Mac without the command line tools, a
-#      failed build. Also whenever CW_ACCESS_CLIENT_ID or
-#      CW_ACCESS_SECRET_SERVICE is set.
+#      failed build. Also whenever CW_ACCESS_CLIENT_ID,
+#      CW_ACCESS_SECRET_SERVICE or CW_BOARD_TOKEN_SERVICE is set.
 #
 # A name, board or directory that is not ASCII stays on a relay: both
 # percent-encode such values for the trip as headers
@@ -182,9 +182,11 @@ build_relay() {
 # A board behind Cloudflare Access (CW_ACCESS_CLIENT_ID or
 # CW_ACCESS_SECRET_SERVICE set) takes the node relay instead: only it reads
 # the Access secret from Keychain, and only it says when half of the pair is
-# missing (packages/plugin/hooks/lib/access-headers.ts).
+# missing (packages/plugin/hooks/lib/access-headers.ts). So does a board
+# agent token (CW_BOARD_TOKEN_SERVICE, packages/mcp/src/relay/
+# board-token-source.ts): only the node relay reads it, and renews it.
 compiled_relay() {
-  [ -z "${CW_ACCESS_CLIENT_ID:-}${CW_ACCESS_SECRET_SERVICE:-}" ] || return 1
+  [ -z "${CW_ACCESS_CLIENT_ID:-}${CW_ACCESS_SECRET_SERVICE:-}${CW_BOARD_TOKEN_SERVICE:-}" ] || return 1
   [ -f "$relay_src" ] || return 1
   [ "$(uname -s 2>/dev/null)" = "Darwin" ] || return 1
   cache="${CW_RELAY_CACHE_DIR:-}"

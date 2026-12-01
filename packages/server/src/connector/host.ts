@@ -29,7 +29,10 @@
  *
  * A SESSION ON A BOARD'S SOCKET. `handle(req, { boardId })` opens sessions
  * held to that board (identity.ts keys them by it; session-factory.ts gives
- * their connector a board token in place of the agent's own). A session id
+ * their connector a board token in place of the agent's own). One opened
+ * with a board agent token (`{ boardId, token }`, a remote agent through the
+ * tunnel) is held the same way, keyed by its token too, and carries the
+ * token its caller presented, so its door is that token and no socket's. A session id
  * only answers on the door it was opened through: one opened over TCP is
  * refused on a socket, and one opened on a socket is refused over TCP and on
  * every other board's socket, so a session id cannot carry a caller out of
@@ -54,7 +57,7 @@ import {
   readIdentityHeaders,
   resolveIdentity,
 } from './identity.ts';
-import { type Outbox, createOutbox, sseFrame } from './outbox.ts';
+import { type Outbox, createOutbox, replayGapNotice, sseFrame } from './outbox.ts';
 import {
   RPC,
   type RpcId,
@@ -125,17 +128,7 @@ export function createConnectorHost(deps: ConnectorHostDeps): ConnectorHost {
   const sessions = new Map<string, HostedSession>();
   let initCounter = 0;
 
-  const gapNotice = () => ({
-    jsonrpc: '2.0',
-    method: 'notifications/claude/channel',
-    params: {
-      source: 'claude-workspaces',
-      sent_at: new Date(now()).toISOString(),
-      content:
-        '[replay.gap] events may have been missed while this session was disconnected — refetch state (get_doc / list_threads / next_tasks) rather than assuming the stream was complete',
-      meta: { event: 'replay.gap' },
-    },
-  });
+  const gapNotice = () => replayGapNotice(now());
 
   function identityFor(identity: ConnectorIdentity): HostedIdentity {
     const existing = identities.get(identity.key);
@@ -170,6 +163,7 @@ export function createConnectorHost(deps: ConnectorHostDeps): ConnectorHost {
       pluginVersion: () => entry.headers.pluginVersion ?? deps.fallbackPluginVersion(),
       defaultWorkspaceId: () => entry.headers.workspace ?? '',
       ...(identity.boardId !== undefined ? { boardId: identity.boardId } : {}),
+      ...(identity.tokenId !== undefined ? { tokenId: identity.tokenId } : {}),
     });
     identities.set(identity.key, entry);
     return entry;
@@ -194,7 +188,7 @@ export function createConnectorHost(deps: ConnectorHostDeps): ConnectorHost {
     sid: string,
     door: ConnectorDoor | undefined,
   ): { ok: true; session: HostedSession; entry: HostedIdentity } | { ok: false; message: string } {
-    const resolved = resolveIdentity(headers, sid, door?.boardId);
+    const resolved = resolveIdentity(headers, sid, door?.boardId, door?.token);
     if (!resolved.ok) return resolved;
     const entry = identityFor(resolved.identity);
     initCounter += 1;
@@ -215,7 +209,8 @@ export function createConnectorHost(deps: ConnectorHostDeps): ConnectorHost {
 
   /** Whether a live session may be used through `door`: only the one it was opened through. */
   function sameDoor(session: HostedSession, door: ConnectorDoor | undefined): boolean {
-    return identities.get(session.key)?.identity.boardId === door?.boardId;
+    const identity = identities.get(session.key)?.identity;
+    return identity?.boardId === door?.boardId && identity?.tokenId === door?.token?.tokenId;
   }
 
   const otherDoor = () =>

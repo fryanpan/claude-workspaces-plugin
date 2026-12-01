@@ -28,6 +28,13 @@
  * which the admission door holds to the board like any other `at2`. A call
  * to any origin but the server's own is refused, so the token never leaves
  * it. And the event stream carries only the watch keys on that board.
+ *
+ * A session opened with a board agent token (`spec.tokenId`: a remote agent
+ * whose `at2` the board-token door admitted at `/mcp`) is built the same way,
+ * with one difference: its REST calls carry the token its caller presented
+ * (`presentedBoardToken`), never one minted here. So they reach exactly what
+ * that token reaches — a member's scope on its board, not the lead scope a
+ * socket session's held token has — and stop when it is revoked.
  */
 import { createConnectorSession } from '../../../mcp/src/connector-session.ts';
 import type { ConnectorSession } from '../../../mcp/src/connector-session.ts';
@@ -108,6 +115,8 @@ export interface SessionFactoryDeps {
   /** A board token for a session opened on a board's socket. Without it such
    *  a session's REST calls are refused, never sent without one. */
   boardToken?: (agentId: string, boardId: string) => BoardTokenLease;
+  /** The value last presented at `/mcp` for a board agent token, by id. */
+  presentedBoardToken?: (tokenId: string) => string | null;
 }
 
 /**
@@ -152,7 +161,11 @@ export function hostedSessionFactory(
           : {}),
       });
     }
-    const lease = deps.boardToken?.(spec.author.id, boardId) ?? null;
+    const tokenId = spec.tokenId;
+    const lease =
+      tokenId !== undefined
+        ? { token: () => deps.presentedBoardToken?.(tokenId) ?? null, release() {} }
+        : (deps.boardToken?.(spec.author.id, boardId) ?? null);
     const session = createConnectorSession({
       ...common(spec),
       fetch: boardScopedFetch(restFetch, deps.baseUrl, lease),

@@ -147,7 +147,7 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/inbox/rows/:id/state` | POST | `routes/inbox.ts` | trusted-local |  |
 | `/landing/events:stream` | GET | `routes/landing-stream.ts` | trusted-local |  |
 | `/manifest.webmanifest` | GET | `routes/shell-static.ts` | share-scope |  |
-| `/mcp` | GET, POST, DELETE | `routes/mcp-connector.ts` | loopback-only |  |
+| `/mcp` | GET, POST, DELETE | `routes/mcp-connector.ts` | loopback-only | Also served to a board agent token (`at2`): a session as the token's own agent, held to its one board (`middleware/board-agent-door.ts`). |
 | `/mounts/:fileId` | GET, HEAD | `routes/mounts.ts` | trusted-local |  |
 | `/mounts/:fileId/raw` | GET, HEAD | `routes/mounts.ts` | trusted-local |  |
 | `/projects/:owner` | GET | `routes/shell-static.ts` | trusted-local |  |
