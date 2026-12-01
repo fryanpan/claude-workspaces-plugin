@@ -542,6 +542,13 @@ describe('F. the board’s lead seat makes the session its lead', () => {
       body: JSON.stringify({ ...note, agent: AGENT, text: 'a status straight through the edge' }),
     });
     expect(landed.ok, await landed.clone().text()).toBe(true);
+    // The lead by the seat cannot move the seat: it is the operator's word.
+    const moved = await fetch(`${edge}/workspaces/${harborlight}/lead`, {
+      method: 'PUT',
+      headers: edgeHeaders(at2),
+      body: JSON.stringify({ leadAgentId: bobId, takeover: true }),
+    });
+    expect(moved.status).toBe(403);
     // And the folder bind stays closed to the lead by the seat.
     const bind = await fetch(`${edge}/workspaces`, {
       method: 'POST',

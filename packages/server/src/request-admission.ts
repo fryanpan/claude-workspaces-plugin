@@ -290,8 +290,8 @@ export interface RequestAdmissionContext {
    *  session (`BoardAgentTokens.isHeld`). */
   boardAgentHeld: (tokenId: string) => boolean;
   /** The agent holding a board's lead seat (`set_workspace_lead`), or
-   *  undefined. A board token through the edge whose agent it names is that
-   *  board's lead (`middleware/board-agent-door.ts`). */
+   *  undefined. A board token whose agent it names is that board's lead,
+   *  through the edge or on loopback (`middleware/board-agent-door.ts`). */
   boardLeadOf: (boardId: string) => string | undefined;
   /** The board whose socket a request arrived on (`board-sockets.ts`), or null. */
   boardOfSocket: (req: Request) => string | null;

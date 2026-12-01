@@ -68,10 +68,12 @@
  * reaches everything above EXCEPT the two verbs marked `machine`: the folder
  * bind `POST /workspaces` and `git/push` (with its status read). The push
  * route itself answers only a board's own socket, so opening it here would
- * reach a refusal; the folder bind is held to the board's roots exactly as
- * `attach_markdown` is, but binds a whole tree the server will read, and no
- * remote lead's flow needs it yet. Opening either is the `machineVerbs`
- * argument, not a second list.
+ * reach a refusal. The folder bind is held to the board's roots exactly as
+ * `attach_markdown` and the diff review are, so opening it would not widen
+ * what the server reads; it stays closed as the conservative default until
+ * a remote lead's flow needs it. Opening either is the `machineVerbs`
+ * argument, not a second list. (`move-file` is listed above but its route
+ * refuses any board token, so it stays closed to a lead by the seat too.)
  *
  * Each names its board in its first segment and is refused for any other.
  * The agent a notes path names is a claim, as it is over TCP: the hooks send
