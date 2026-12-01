@@ -276,7 +276,7 @@ export async function handleDocThreadRoutes(
   /** Record a thread the opener's own token opened, for the org relay: a
    *  real `at2` (an agent a board socket named holds no token), or, for a
    *  caller with no board token and no visitor identity, a verified `at1`
-   *  from this machine naming the opener, on the board the doc is filed on.
+   *  from this machine naming the opener, on the board the request is on.
    *  A tokenless loopback caller's claimed author is never enough. */
   const recordOpener = (thread: Thread | null | undefined): void => {
     const opener = thread?.comments[0];
@@ -290,7 +290,9 @@ export async function handleDocThreadRoutes(
     }
     if (visitor || rq.boardAgent) return;
     const agentId = ctx.sessionAgentOf(req);
-    const boardId = resolveWorkspaceForDoc(docId);
+    // The board the path named, which workspace-scope has checked holds
+    // the doc; the resolver only for a route that named none.
+    const boardId = rq.scope?.workspaceId ?? resolveWorkspaceForDoc(docId);
     if (agentId && boardId && opener.author.id === agentId) {
       threadOpenerProofs.record(docId, thread.id, { agentId, boardId }, opener.text, 'agent-token');
     }
