@@ -8,11 +8,94 @@
  * which `readHomeFeed` has already narrowed to a path on that server's own
  * boards, and it is escaped into the attribute as well. When the config
  * names the board's project address (`linkBase`), the path is opened there,
- * since this server holds no live copy of a board another server holds.
+ * since this server holds no live copy of a board another server holds. The
+ * board's name links to its Home on that address too, and is plain text
+ * without one: a relative link would open the archived copy here.
+ *
+ * **Ranked rows join the goal view.** Team Lead ranks and tags a remote row
+ * by its feed key (`routes/review-queue.ts`). `remotePlacedItems` turns each
+ * row with a rank or tag that counts into a goal-view item, and
+ * `mergeRemotePlaced` folds them into the local queue: ranked rows among the
+ * ranked in rank order, tag-only rows after every local one. Once the goal
+ * view draws (any tag Home can show), a placed row leaves this box, so it
+ * appears once; until then the review bar draws local groups only and every
+ * remote row stays here. A rank on a row the feed stops listing simply has
+ * nothing to attach to on the next pull.
  */
 import { escapeHtml } from '@claude-workspaces/core';
 import type { RemoteBoardView } from './home-remotes.ts';
+import { type GoalReviewItem, hasGoalTags } from './landing-goals.ts';
+import type { LandingReview } from './landing-review.ts';
 import { agoText } from './landing-review.ts';
+
+/** What `remotePlacedItems` reads of the lead's ranks (`review-ranks.ts`). */
+export interface RemoteRankReader {
+  rankOf(key: string, workspaceId: string): number | undefined;
+  goalOf(key: string, workspaceId: string): string | undefined;
+}
+
+/** Every remote row the lead has ranked or tagged, as a goal-view item. */
+export function remotePlacedItems(
+  boards: readonly RemoteBoardView[],
+  ranks: RemoteRankReader,
+): GoalReviewItem[] {
+  const out: GoalReviewItem[] = [];
+  for (const b of boards) {
+    for (const r of b.rows) {
+      // A remote names only items on its own boards (`findRemoteRow`).
+      if (!r.key.startsWith(`${b.boardId}:`)) continue;
+      const leadRank = ranks.rankOf(r.key, b.boardId);
+      const goalTag = ranks.goalOf(r.key, b.boardId);
+      if (leadRank === undefined && goalTag === undefined) continue;
+      out.push({
+        workspaceId: b.boardId,
+        project: b.boardName,
+        key: r.key,
+        ask: r.ask,
+        title: r.title,
+        since: r.since,
+        remote: true,
+        ...(r.href ? { href: `${b.linkBase ?? ''}${r.href}` } : {}),
+        ...(leadRank !== undefined ? { leadRank } : {}),
+        ...(goalTag !== undefined ? { goalTag } : {}),
+      });
+    }
+  }
+  return out;
+}
+
+/** The local queue with the placed remote rows folded in: every ranked item
+ *  in rank order (local first on a tie), then the local unranked in the
+ *  order they had, then the remote rows that carry a tag and no rank. */
+export function mergeRemotePlaced<T extends GoalReviewItem>(
+  local: readonly T[],
+  remote: readonly GoalReviewItem[],
+): (T | GoalReviewItem)[] {
+  if (remote.length === 0) return [...local];
+  const rankedRemote = remote
+    .filter((i) => i.leadRank !== undefined)
+    .sort((a, b) => (a.leadRank ?? 0) - (b.leadRank ?? 0));
+  const ranked: (T | GoalReviewItem)[] = [];
+  let at = 0;
+  for (const item of local.filter((i) => i.leadRank !== undefined)) {
+    while (at < rankedRemote.length && (rankedRemote[at]?.leadRank ?? 0) < (item.leadRank ?? 0)) {
+      ranked.push(rankedRemote[at++] as GoalReviewItem);
+    }
+    ranked.push(item);
+  }
+  ranked.push(...rankedRemote.slice(at));
+  return [
+    ...ranked,
+    ...local.filter((i) => i.leadRank === undefined),
+    ...remote.filter((i) => i.leadRank === undefined),
+  ];
+}
+
+/** The remote rows the review bar already draws, which this box leaves out. */
+export function placedRemoteKeys(review: LandingReview): Set<string> {
+  if (!hasGoalTags(review.items, review.goals ?? [])) return new Set();
+  return new Set(review.items.flatMap((i) => (i.remote && i.key ? [i.key] : [])));
+}
 
 function renderRow(row: RemoteBoardView['rows'][number], now: number, linkBase = ''): string {
   const title = escapeHtml(row.title);
@@ -24,28 +107,35 @@ function renderRow(row: RemoteBoardView['rows'][number], now: number, linkBase =
   return `<li class="rr">${head}${ask}<span class="rr-by">${by}${agoText(row.since, now)}</span></li>`;
 }
 
-function renderBoard(b: RemoteBoardView, now: number): string {
+function renderBoard(b: RemoteBoardView, now: number, placed: ReadonlySet<string>): string {
+  const shown = b.rows.filter((r) => !placed.has(r.key));
   const notes: string[] = [];
   if (b.reached === null) notes.push('Not read yet.');
   if (b.reached === false) {
-    notes.push(b.rows.length > 0 ? 'Not reached; these are the last items read.' : 'Not reached.');
+    notes.push(shown.length > 0 ? 'Not reached; these are the last items read.' : 'Not reached.');
   }
   if (b.dropped > 0) notes.push(`${b.dropped} item${b.dropped === 1 ? '' : 's'} refused.`);
   if (b.linksRefused > 0) {
     notes.push(`${b.linksRefused} link${b.linksRefused === 1 ? '' : 's'} removed.`);
   }
-  if (b.rows.length === 0 && notes.length === 0) return '';
+  if (shown.length === 0 && notes.length === 0) return '';
   const rows =
-    b.rows.length > 0
-      ? `<ul>${b.rows.map((r) => renderRow(r, now, b.linkBase)).join('')}</ul>`
-      : '';
+    shown.length > 0 ? `<ul>${shown.map((r) => renderRow(r, now, b.linkBase)).join('')}</ul>` : '';
   const note = notes.length > 0 ? `<p class="rb-note">${notes.join(' ')}</p>` : '';
-  return `<section class="rb"><h3 class="rb-name">${escapeHtml(b.boardName)} <span class="qn">${b.rows.length}</span></h3>${note}${rows}</section>`;
+  const name = b.linkBase
+    ? `<a class="rb-link" href="${escapeHtml(`${b.linkBase}/workspaces/${encodeURIComponent(b.boardId)}/home`)}">${escapeHtml(b.boardName)}</a>`
+    : escapeHtml(b.boardName);
+  return `<section class="rb"><h3 class="rb-name">${name} <span class="qn">${shown.length}</span></h3>${note}${rows}</section>`;
 }
 
-/** The section, or nothing when no remote board has anything to show. */
-export function renderRemoteReview(boards: readonly RemoteBoardView[], now = Date.now()): string {
-  const parts = boards.map((b) => renderBoard(b, now)).filter((s) => s !== '');
+/** The section, or nothing when no remote board has anything to show.
+ *  `placed` names rows the goal view above already draws. */
+export function renderRemoteReview(
+  boards: readonly RemoteBoardView[],
+  now = Date.now(),
+  placed: ReadonlySet<string> = new Set(),
+): string {
+  const parts = boards.map((b) => renderBoard(b, now, placed)).filter((s) => s !== '');
   if (parts.length === 0) return '';
   return `<div class="remote-review"><h2 class="alltitle">On other servers</h2>${parts.join('')}</div>`;
 }
@@ -58,7 +148,7 @@ export const LANDING_REMOTE_CSS = `
 .remote-review ul{list-style:none;margin:0;padding:0}
 .rr{display:flex;flex-direction:column;gap:2px;padding:6px 0;border-top:1px solid #eaeef2;overflow-wrap:anywhere}
 .rr-title{font-size:14px;font-weight:600;color:#1b1f23}
-a.rr-title{color:#2e7dd7}
+a.rr-title,a.rb-link{color:#2e7dd7}
 .rr-ask{font-size:13px;color:#1b1f23;white-space:pre-wrap}
 .rr-by{font-size:12px;color:#8b95a1}
 `;

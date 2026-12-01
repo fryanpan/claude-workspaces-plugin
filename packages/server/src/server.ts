@@ -103,7 +103,12 @@ import type { HonoBoardAppEnv, HonoOpenAppEnv } from './hono-env.ts';
 import { Identities } from './identities.ts';
 import { createIdentitySetup } from './identity-setup.ts';
 import { LANDING_CHANGED_EVENT, LANDING_CHANNEL, createLandingChanges } from './landing-changes.ts';
-import { renderRemoteReview } from './landing-remote.ts';
+import {
+  mergeRemotePlaced,
+  placedRemoteKeys,
+  remotePlacedItems,
+  renderRemoteReview,
+} from './landing-remote.ts';
 import { LeadChatFiles } from './lead-chat/files.ts';
 import { LeadChat } from './lead-chat/lead-chat.ts';
 import { LeadLineHolds, leadHoldArm } from './lead-chat/lead-line-holds.ts';
@@ -2506,8 +2511,11 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       // Fire and forget: the page shows what is stored, and a sentence that
       // arrives now is on the next load. Each refresh declines unless due.
       for (const p of q.projects) void boardSummaries.refresh({ id: p.workspaceId, name: p.name });
+      // Rows on other servers the lead has ranked or tagged join the goal
+      // view in rank order (landing-remote.ts).
+      const remote = homeRemotes ? remotePlacedItems(homeRemotes.boards(), leadRanks.ranks) : [];
       return {
-        items: q.items,
+        items: mergeRemotePlaced(q.items, remote),
         rankOf: new Map(q.projects.map((p) => [p.workspaceId, p.rank])),
         summaryOf: (id) => boardSummaries.read(id),
         goals: planGoals(q.planWorkspaceId).map((g) => ({ id: g.id, title: g.title })),
@@ -2518,7 +2526,10 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     // Started further down, with the other registered features; the page
     // reads it at request time.
     landingInbox: (rankOf) => features.inbox.landingSection(rankOf),
-    landingRemote: () => (homeRemotes ? renderRemoteReview(homeRemotes.boards()) : ''),
+    landingRemote: (review) =>
+      homeRemotes
+        ? renderRemoteReview(homeRemotes.boards(), Date.now(), placedRemoteKeys(review))
+        : '',
     appVoiceSeed,
   });
 
@@ -2727,6 +2738,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     sizePrefs: new ReviewSizePrefs(dataDir),
     ranks: leadRanks.ranks,
     onRanked: landingChanges.notify,
+    ...(homeRemotes ? { remoteBoards: () => homeRemotes.boards() } : {}),
     refuseNonLocal: (req) => refuseNonLocalAgentCaller(req, server.requestIP(req)?.address),
     leadOf: (workspaceId) => taskStore.getWorkspace(workspaceId)?.leadAgentId,
     planGoalIds: (workspaceId) => planGoals(workspaceId).map((g) => g.id),

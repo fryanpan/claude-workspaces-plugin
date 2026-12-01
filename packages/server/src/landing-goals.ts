@@ -37,6 +37,11 @@ export interface GoalReviewItem {
   since?: number;
   leadRank?: number;
   goalTag?: string;
+  /** On a board another server holds (`landing-remote.ts`): the row opens
+   *  where `href` points, never on this server's review walk, and has no
+   *  link when the feed's own link was refused. */
+  remote?: true;
+  href?: string;
 }
 
 export interface PlanGoal {
@@ -121,12 +126,22 @@ function waited(since: number | undefined, now: number): string {
   return `waiting ${span}`;
 }
 
+/** Where a row opens: a remote row on its own server, any other at its
+ *  place in the review walk. */
+function rowHref(item: GoalReviewItem): string | undefined {
+  if (item.remote) return item.href;
+  return item.key ? `/review?item=${encodeURIComponent(item.key)}` : '/review';
+}
+
 function row(item: GoalReviewItem, sub: string[], n?: number): string {
-  const href = item.key ? `/review?item=${encodeURIComponent(item.key)}` : '/review';
+  const href = rowHref(item);
   const num = n === undefined ? '' : `<span class="goal-n">${n}</span>`;
-  return `<a class="goal-row" href="${escapeHtml(href)}">${num}<span class="goal-row-body"><span class="goal-row-title">${escapeHtml(
+  const body = `${num}<span class="goal-row-body"><span class="goal-row-title">${escapeHtml(
     item.ask || item.title || '',
-  )}</span><span class="goal-row-sub">${sub.filter(Boolean).map(escapeHtml).join(' · ')}</span></span></a>`;
+  )}</span><span class="goal-row-sub">${sub.filter(Boolean).map(escapeHtml).join(' · ')}</span></span>`;
+  return href === undefined
+    ? `<div class="goal-row">${body}</div>`
+    : `<a class="goal-row" href="${escapeHtml(href)}">${body}</a>`;
 }
 
 function sectionHtml(s: GoalSection, now: number): string {
