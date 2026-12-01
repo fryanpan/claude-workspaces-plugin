@@ -103,9 +103,9 @@ export async function runGithubRelayInstall(
   }
 
   // 2. The config. A restart owed by a change is recorded BEFORE the change
-  // is written and cleared only once launchctl took it, so a failed
-  // bootstrap or kickstart is retried by the next run rather than hidden by
-  // files that now compare equal.
+  // is written and cleared only once the relay logs that it is running, so a
+  // failed bootstrap, kickstart or start is retried by the next run rather
+  // than hidden by files that now compare equal.
   mkdirSync(paths.dir, { recursive: true, mode: 0o700 });
   const owed = existsSync(paths.pending);
   if (configChanged || plistChanged) writeFileSync(paths.pending, '', { mode: 0o600 });
@@ -132,7 +132,6 @@ export async function runGithubRelayInstall(
     if (r.status !== 0) throw new Error(`launchctl kickstart failed: ${r.stderr.trim()}`);
     say(`restarted ${GITHUB_RELAY_LABEL}`);
   }
-  rmSync(paths.pending, { force: true });
 
   // 4. The check: this start's line, or the last start's when nothing restarted.
   const deadline = io.now() + (io.startWaitMs ?? 30_000);
@@ -156,6 +155,8 @@ export async function runGithubRelayInstall(
     last = seen();
   }
   if (last.running?.endsWith(want)) {
+    // Owed until the relay is seen running, so a start that fails is retried.
+    rmSync(paths.pending, { force: true });
     say(`${GITHUB_RELAY_LABEL} logged "${want}" in ${paths.log}`);
     return 0;
   }

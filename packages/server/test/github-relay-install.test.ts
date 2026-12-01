@@ -214,6 +214,11 @@ describe('github-relay:install', () => {
     );
     expect(await runGithubRelayInstall({ dryRun: false, config: sourceConfig() }, h.io)).toBe(1);
     expect(h.out.join('\n')).toContain('the relay did not start: refusing to start: cannot read');
+    // The start the change owed did not happen, so the next run tries again.
+    const retry = harness(h.io.home);
+    retry.setLoaded(true);
+    expect(await runGithubRelayInstall({ dryRun: false }, retry.io)).toBe(0);
+    expect(retry.verbs()).toEqual(['kickstart']);
   });
 
   it('a restart launchctl refused is retried by the next run', async () => {
