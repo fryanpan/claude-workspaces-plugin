@@ -44,7 +44,8 @@
  * A key may also name a row on a board another server holds, as Home last
  * pulled it (`home-remotes.ts`, `findRemoteRow`). Such a board often still
  * sits here as an archived copy, so a remote row that answers wins over a
- * local `board-retired`; a local open item still wins over both. A rank on a
+ * local `board-retired`; a local open item, or a local item off the queue
+ * for any other reason, still wins over it. A rank on a
  * remote row counts only while that board's feed lists the row, so it drops
  * from Home on the pull after the item moves or is answered.
  */
@@ -168,7 +169,12 @@ async function rankRoute(
     return j(400, { error: 'bad-key', message: 'key is the queue key the feed named' });
   }
   const { item, notQueued } = await ctx.crossReview.item(key);
-  const remote = item ? undefined : findRemoteRow(ctx.remoteBoards?.() ?? [], key);
+  // A local item off the queue for any reason but its board's retirement
+  // keeps its answer: a bare `r-` id a remote also lists cannot take it.
+  const remote =
+    item || (notQueued && notQueued.reason !== 'board-retired')
+      ? undefined
+      : findRemoteRow(ctx.remoteBoards?.() ?? [], key);
   if (remote) {
     if (hasRank) ctx.ranks.set(remote.row.key, rank, agentId);
     if (hasGoal) ctx.ranks.setGoal(remote.row.key, goal, agentId);

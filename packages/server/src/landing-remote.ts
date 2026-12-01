@@ -34,19 +34,47 @@ export interface RemoteRankReader {
   goalOf(key: string, workspaceId: string): string | undefined;
 }
 
-/** Every remote row the lead has ranked or tagged, as a goal-view item. */
+/** The task a remote row belongs to, read off its key: a ticket item's
+ *  `task-review:<task>:<item>` or a task thread's `task-thread:task:<task>:…`. */
+function remoteTaskOf(row: RemoteBoardView['rows'][number], boardId: string): string | undefined {
+  const parts = row.key.slice(boardId.length + 1).split(':');
+  if (row.kind === 'task-review' && parts[0] === 'task-review') return parts[1] || undefined;
+  if (row.kind === 'task-thread' && parts[0] === 'task-thread' && parts[1] === 'task') {
+    return parts[2] || undefined;
+  }
+  return undefined;
+}
+
+/** Every remote row the lead has ranked or tagged, as a goal-view item. As
+ *  `applyLeadRanks` does here, a row rides at the best rank of itself and
+ *  every row after it on the same task (the feed is in queue order, which on
+ *  one task is filing order), so ranking a task's second ask brings its
+ *  first along ahead of it. */
 export function remotePlacedItems(
   boards: readonly RemoteBoardView[],
   ranks: RemoteRankReader,
 ): GoalReviewItem[] {
   const out: GoalReviewItem[] = [];
   for (const b of boards) {
-    for (const r of b.rows) {
-      // A remote names only items on its own boards (`findRemoteRow`).
-      if (!r.key.startsWith(`${b.boardId}:`)) continue;
-      const leadRank = ranks.rankOf(r.key, b.boardId);
+    // A remote names only items on its own boards (`findRemoteRow`).
+    const rows = b.rows.filter((r) => r.key.startsWith(`${b.boardId}:`));
+    const effective = rows.map((r) => ranks.rankOf(r.key, b.boardId));
+    const bestAfter = new Map<string, number>();
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const row = rows[i];
+      const taskId = row ? remoteTaskOf(row, b.boardId) : undefined;
+      if (!taskId) continue;
+      const own = effective[i];
+      const after = bestAfter.get(taskId);
+      const best = own === undefined ? after : after === undefined ? own : Math.min(own, after);
+      if (best === undefined) continue;
+      effective[i] = best;
+      bestAfter.set(taskId, best);
+    }
+    rows.forEach((r, i) => {
+      const leadRank = effective[i];
       const goalTag = ranks.goalOf(r.key, b.boardId);
-      if (leadRank === undefined && goalTag === undefined) continue;
+      if (leadRank === undefined && goalTag === undefined) return;
       out.push({
         workspaceId: b.boardId,
         project: b.boardName,
@@ -59,7 +87,7 @@ export function remotePlacedItems(
         ...(leadRank !== undefined ? { leadRank } : {}),
         ...(goalTag !== undefined ? { goalTag } : {}),
       });
-    }
+    });
   }
   return out;
 }
