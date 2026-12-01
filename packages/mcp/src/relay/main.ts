@@ -7,13 +7,31 @@
  */
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { serverFetch } from '../access-headers.ts';
+import { join } from 'node:path';
+import { readKeychainSecret, serverFetch } from '../access-headers.ts';
 import { readDiscoveryText, resolveBaseUrl } from '../http-client.ts';
+import { boardTokenSource, startBoardTokenRenewal } from './board-token-source.ts';
 import { createRelay } from './relay-core.ts';
 import { unixSocketFetch } from './unix-fetch.ts';
 
 // A walled lead's relay reaches its board only over that board's socket.
 const boardSocket = process.env.CW_BOARD_SOCKET?.trim() || undefined;
+const say = (line: string) => console.error(`[relay] ${line}`);
+const baseUrl = () =>
+  resolveBaseUrl({ env: process.env, homedir, existsSync, readFileSync: readDiscoveryText });
+// A board socket is on this machine and never behind Access.
+const toServer = boardSocket
+  ? unixSocketFetch(boardSocket)
+  : serverFetch(process.env, (url, init) => fetch(url, init), say, baseUrl);
+// A board on a project machine: its board agent token, from the Keychain.
+const boardToken = boardSocket
+  ? null
+  : boardTokenSource(process.env, {
+      readSecret: (service) => readKeychainSecret(service),
+      stateDir: join(homedir(), '.claude', 'claude-workspaces', 'board-tokens'),
+      log: say,
+    });
+if (boardToken) startBoardTokenRenewal({ source: boardToken, fetch: toServer, baseUrl, log: say });
 
 const relay = createRelay({
   env: process.env,
@@ -21,22 +39,9 @@ const relay = createRelay({
   homedir,
   existsSync,
   readFileSync: readDiscoveryText,
-  // A board socket is on this machine and never behind Access.
-  fetch: boardSocket
-    ? unixSocketFetch(boardSocket)
-    : serverFetch(
-        process.env,
-        (url, init) => fetch(url, init),
-        (line) => console.error(`[relay] ${line}`),
-        () =>
-          resolveBaseUrl({
-            env: process.env,
-            homedir,
-            existsSync,
-            readFileSync: readDiscoveryText,
-          }),
-      ),
+  fetch: toServer,
   ...(boardSocket ? { boardSocket } : {}),
+  ...(boardToken ? { boardToken } : {}),
   write: (line) => {
     process.stdout.write(`${line}\n`);
   },

@@ -71,6 +71,8 @@ describe('/mcp gate', () => {
     requestAddress: () => address,
     agentTokenKey: () => KEY,
     boardOfSocket: () => null,
+    presentBoardToken: () => {},
+    boardAgentLive: () => false,
   });
   const call = (
     headers: Record<string, string>,

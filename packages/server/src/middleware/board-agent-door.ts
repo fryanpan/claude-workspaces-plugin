@@ -28,7 +28,9 @@
  * verbs a member is refused (Mac paths, mounts, deploy, share administration,
  * the doc list, every other board) are refused here by the same lines, and a
  * route added to one is added to both — plus its own watch set, which the
- * route then filters to that board, plus the doc reads and edits
+ * route then filters to that board, plus the hosted MCP connector at `/mcp`,
+ * which `routes/mcp-connector.ts` then holds to this token's agent and board,
+ * plus the doc reads and edits
  * `middleware/board-doc-edit-scope.ts` names on its board's docs and the
  * task writes `middleware/board-task-scope.ts` names on its board's tasks.
  *
@@ -86,6 +88,7 @@ export type BoardAgentDoorVerdict =
       lead: boolean;
     };
 
+const MCP_METHODS = new Set(['GET', 'POST', 'DELETE']);
 const WATCHES_PATH = /^\/api\/agents\/([^/]+)\/watches$/;
 /** The agent's own side of its person link, and its private replies to that
  *  person. The routes check the link itself (`routes/agent-identity.ts`,
@@ -107,6 +110,9 @@ export function boardAgentScopeAllows(
   // Renewing itself: the route answers a fresh value for this token's own
   // record and nothing else (`routes/board-tokens.ts`).
   if (pathname === '/api/board-tokens/refresh') return method.toUpperCase() === 'POST';
+  // The hosted connector: a remote agent's session, which the route opens as
+  // this token's agent, held to this token's board (`routes/mcp-connector.ts`).
+  if (pathname === '/mcp') return MCP_METHODS.has(method.toUpperCase());
   const watches = pathname.match(WATCHES_PATH);
   if (watches) {
     const m = method.toUpperCase();

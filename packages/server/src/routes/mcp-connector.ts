@@ -44,8 +44,21 @@
  * carry a board token the server keeps (connector/board-token-lease.ts), and
  * its pushes come only from that board. The agent its headers name is a
  * claim, as it always was, and on a socket that claim reaches one board.
+ *
+ * WITH A BOARD AGENT TOKEN (`at2`), a remote agent's relay through the tunnel
+ * (Access admitted its service token; `middleware/board-agent-door.ts` admitted
+ * the token and its scope names this path). The token is the proof, so no
+ * agent token is asked for — one can only be minted on this machine's
+ * loopback. The session is opened as the board socket's is, held to the
+ * token's board, and two things more: its headers must name the token's own
+ * agent (connector/identity.ts), and its REST calls carry the token the
+ * caller presented, so they reach what that token reaches and nothing a lead
+ * may. A stream it holds is hung up at the next frame once the token stops
+ * verifying or its board closes to outside visitors, as revoking a token
+ * hangs up every other stream it opened.
  */
 import { authorizeAgentCaller, refuseNonLocalAgentCaller } from '../auth/agent-token.ts';
+import { type BoardAgentClaims, boardAgentBearerOf } from '../auth/board-agent-token.ts';
 import type { ConnectorHost } from '../connector/host.ts';
 import { readIdentityHeaders, resolveIdentity } from '../connector/identity.ts';
 import { type RouteRow, rowHandlers } from './row-dispatch.ts';
@@ -59,6 +72,12 @@ export interface McpConnectorRouteContext {
   agentTokenKey: () => string;
   /** The board whose socket the request arrived on, or null. */
   boardOfSocket: (req: Request) => string | null;
+  /** Keep the newest value presented for a board agent token, for its
+   *  hosted session's REST calls (connector/session-factory.ts). */
+  presentBoardToken: (tokenId: string, bearer: string) => void;
+  /** Whether a token still admits its holder to its board: it verifies, and
+   *  the board (and, through the tunnel, the master switch) is open. */
+  boardAgentLive: (bearer: string, boardId: string, viaTunnel: boolean) => boolean;
 }
 
 export const MCP_CONNECTOR_PATH = '/mcp';
@@ -83,6 +102,8 @@ export interface McpConnectorRouteRequest {
   req: Request;
   row: RouteRow;
   visitor: unknown;
+  /** The board agent token the admission door admitted, or null. */
+  boardAgent?: BoardAgentClaims | null;
 }
 
 export async function handleMcpConnectorRoute(
@@ -100,6 +121,7 @@ async function answerConnector(
 ): Promise<Response> {
   const socketBoard = ctx.boardOfSocket(input.req);
   if (socketBoard !== null) return ctx.host.handle(input.req, { boardId: socketBoard });
+  if (input.boardAgent) return answerBoardAgent(ctx, input.req, input.boardAgent);
   if (input.visitor) return ctx.j(403, { error: 'not available to share visitors' });
   const address = ctx.requestAddress(input.req);
   const refused = refuseNonLocalAgentCaller(input.req, address);
@@ -115,4 +137,49 @@ async function answerConnector(
     if (!allowed.ok) return ctx.j(allowed.status, allowed.body);
   }
   return ctx.host.handle(input.req);
+}
+
+/** `/mcp` for a remote agent holding a board agent token. */
+async function answerBoardAgent(
+  ctx: McpConnectorRouteContext,
+  req: Request,
+  grant: BoardAgentClaims,
+): Promise<Response> {
+  const bearer = boardAgentBearerOf(req.headers);
+  if (bearer === null) return ctx.j(401, { error: 'board_token_invalid' });
+  ctx.presentBoardToken(grant.tokenId, bearer);
+  const res = await ctx.host.handle(req, {
+    boardId: grant.boardId,
+    token: { tokenId: grant.tokenId, agentId: grant.agentId },
+  });
+  if (req.method !== 'GET' || res.status !== 200 || !res.body) return res;
+  const viaTunnel = req.headers.has('cf-ray');
+  return whileLive(res, () => ctx.boardAgentLive(bearer, grant.boardId, viaTunnel));
+}
+
+/**
+ * The stream, ended at the first frame (a push, or the 15s keepalive) after
+ * `live` turns false. Nothing it was holding is written once it has.
+ */
+function whileLive(res: Response, live: () => boolean): Response {
+  const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) return controller.close();
+        if (!live()) {
+          await reader.cancel().catch(() => {});
+          return controller.close();
+        }
+        controller.enqueue(value);
+      } catch (err) {
+        controller.error(err);
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+  return new Response(body, { status: res.status, headers: res.headers });
 }

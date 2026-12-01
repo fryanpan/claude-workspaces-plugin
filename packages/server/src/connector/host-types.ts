@@ -17,11 +17,17 @@ export interface HostedSessionSpec {
   defaultWorkspaceId: () => string;
   /** The board whose socket the session was opened on, or undefined. */
   boardId?: string;
+  /** The board agent token a remote session was opened with, by id. */
+  tokenId?: string;
 }
 
-/** Where a request arrived: a board's own socket, or (undefined) TCP. */
+/**
+ * Where a request arrived: a board's own socket, a board agent token
+ * (`token`, the `at2` the board-token door admitted), or (undefined) TCP.
+ */
 export interface ConnectorDoor {
   boardId: string;
+  token?: { tokenId: string; agentId: string };
 }
 
 export interface ConnectorHostDeps {

@@ -55,8 +55,11 @@ export interface ConnectorIdentity {
   /**
    * The board whose socket the session was opened on (`board-sockets.ts`),
    * or undefined for one opened over TCP. Never read from a header.
+   * Also set for a session opened with a board agent token, with `tokenId`.
    */
   boardId?: string;
+  /** The board agent token a remote session was opened with (`ConnectorDoor`). */
+  tokenId?: string;
 }
 
 export type IdentityRead = { ok: true; headers: IdentityHeaders } | { ok: false; message: string };
@@ -180,11 +183,16 @@ export function readIdentityHeaders(received: Headers): IdentityRead {
  * shares a hosted session with the same agent over TCP, and its default board
  * is the socket's whatever `x-cw-workspace` said. It must name its agent: the
  * board token its REST calls carry is minted for one.
+ *
+ * One opened with a board agent token (`token`) is keyed by that board and
+ * that token, and must name the agent the token was minted for: the headers
+ * cannot carry it into another agent's feed.
  */
 export function resolveIdentity(
   headers: IdentityHeaders,
   sessionId: string,
   boardId?: string,
+  token?: { tokenId: string; agentId: string },
 ): { ok: true; identity: ConnectorIdentity } | { ok: false; message: string } {
   const author = resolveAgentAuthor({
     ...(headers.agent !== undefined ? { CW_AGENT_NAME: headers.agent } : {}),
@@ -208,6 +216,18 @@ export function resolveIdentity(
     return { ok: false, message: 'a board socket session must name its agent (x-cw-agent)' };
   }
   const scoped = { ...headers, workspace: boardId };
+  if (token !== undefined) {
+    if (author.id !== token.agentId) {
+      return {
+        ok: false,
+        message: `this board token was minted for the agent ${token.agentId}, and x-cw-agent names ${author.id}`,
+      };
+    }
+    // An agent id has no colon, so this line never reads as a socket key's.
+    const key = `board:${boardId}\ntoken:${token.tokenId}\n${author.id}\n${headers.cwd}`;
+    const identity = { key, author, shared, headers: scoped, boardId, tokenId: token.tokenId };
+    return { ok: true, identity };
+  }
   const key = `board:${boardId}\n${author.id}\n${headers.cwd}`;
   return { ok: true, identity: { key, author, shared, headers: scoped, boardId } };
 }

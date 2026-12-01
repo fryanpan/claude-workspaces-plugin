@@ -3,6 +3,7 @@
 // packages/mcp/src/relay/main.ts
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
+import { join as join4 } from "node:path";
 
 // packages/plugin/hooks/lib/access-headers.ts
 import { spawnSync } from "node:child_process";
@@ -213,6 +214,7 @@ function resolveDiscoveryFile(home, exists) {
 }
 
 // packages/core/src/safe-file.ts
+import { createHash, randomBytes } from "node:crypto";
 import {
   constants,
   closeSync,
@@ -225,6 +227,7 @@ import {
   unlinkSync,
   writeSync
 } from "node:fs";
+import { basename, dirname, join as join2 } from "node:path";
 var SMALL_FILE_MAX = 64 * 1024;
 function readSmallFile(path, max = SMALL_FILE_MAX) {
   let fd;
@@ -255,6 +258,44 @@ function readSmallFile(path, max = SMALL_FILE_MAX) {
   }
 }
 var TEMP_FLAGS = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW;
+var digestOf = (bytes) => createHash("sha256").update(bytes).digest("hex");
+function writeTempBeside(path, text, mode = 420) {
+  const tmp = join2(dirname(path), `.${basename(path)}.${randomBytes(8).toString("hex")}.tmp`);
+  const fd = openSync(tmp, TEMP_FLAGS, mode);
+  try {
+    fchmodSync(fd, mode);
+    const bytes = Buffer.from(text, "utf8");
+    let at = 0;
+    while (at < bytes.length)
+      at += writeSync(fd, bytes, at, bytes.length - at);
+    return { tmp, ino: fstatSync(fd).ino, digest: digestOf(bytes) };
+  } catch (err) {
+    unlinkQuietly(tmp);
+    throw err;
+  } finally {
+    closeSync(fd);
+  }
+}
+function commitTemp(pending, path) {
+  try {
+    const st = lstatSync(pending.tmp);
+    const text = st.isFile() && st.ino === pending.ino ? readSmallFile(pending.tmp, st.size) : null;
+    if (text === null || digestOf(Buffer.from(text, "utf8")) !== pending.digest)
+      throw new Error(`${pending.tmp} was replaced before the rename`);
+    renameSync(pending.tmp, path);
+  } catch (err) {
+    unlinkQuietly(pending.tmp);
+    throw err;
+  }
+}
+function replaceFile(path, text, mode = 420) {
+  commitTemp(writeTempBeside(path, text, mode), path);
+}
+function unlinkQuietly(path) {
+  try {
+    unlinkSync(path);
+  } catch {}
+}
 
 // packages/mcp/src/http-client.ts
 function readDiscoveryText(path) {
@@ -273,6 +314,127 @@ function resolveBaseUrl(deps) {
     } catch {}
   }
   throw new Error("claude-workspaces server not found — start it with `bun run dev` (or set CW_BASE_URL). " + `Looked for a discovery file at ${discoveryCandidates(deps.homedir()).join(" and ")}.`);
+}
+
+// packages/mcp/src/relay/board-token-source.ts
+import { createHash as createHash2 } from "node:crypto";
+import { chmodSync, mkdirSync } from "node:fs";
+import { join as join3 } from "node:path";
+var SERVICE2 = /^[A-Za-z0-9._-]{1,128}$/;
+var TOKEN = /^at[23]\.[A-Za-z0-9._-]{16,1024}$/;
+var LOOPBACK2 = new Set(["127.0.0.1", "localhost", "[::1]"]);
+var RENEW_EVERY_MS = 12 * 60 * 60 * 1000;
+var sha = (s) => createHash2("sha256").update(s).digest("hex");
+function boardTokenSource(env, deps) {
+  const service = env.CW_BOARD_TOKEN_SERVICE?.trim() ?? "";
+  if (!service)
+    return null;
+  const now = deps.now ?? Date.now;
+  const said = new Set;
+  const say = (line) => {
+    if (said.has(line))
+      return;
+    said.add(line);
+    deps.log(line);
+  };
+  const statePath = join3(deps.stateDir, `${service}.json`);
+  let held = null;
+  let from = "";
+  let retryAt = 0;
+  const fail = (why) => {
+    retryAt = now() + RETRY_AFTER_MS;
+    say(`board token off: ${why}`);
+    return null;
+  };
+  const load = () => {
+    if (!SERVICE2.test(service))
+      return fail("CW_BOARD_TOKEN_SERVICE must name a Keychain service");
+    let stored;
+    try {
+      stored = deps.readSecret(service).trim();
+    } catch {
+      return fail(`the Keychain service ${service} could not be read`);
+    }
+    if (!TOKEN.test(stored)) {
+      return fail(`the Keychain service ${service} does not hold a board agent token`);
+    }
+    from = sha(stored);
+    try {
+      const saved = JSON.parse(readSmallFile(statePath, 8192) ?? "");
+      if (saved.from === from && typeof saved.value === "string" && TOKEN.test(saved.value)) {
+        return saved.value;
+      }
+    } catch {}
+    return stored;
+  };
+  return {
+    current(base) {
+      let u;
+      try {
+        u = new URL(base);
+      } catch {
+        return null;
+      }
+      if (u.protocol !== "https:" && !(u.protocol === "http:" && LOOPBACK2.has(u.hostname))) {
+        say("board token not sent: the base URL is plain http on a host that is not loopback");
+        return null;
+      }
+      if (held || now() < retryAt)
+        return held;
+      held = load();
+      if (held)
+        say(`sending the board agent token from the Keychain service ${service}`);
+      return held;
+    },
+    reset() {
+      held = null;
+      retryAt = 0;
+    },
+    renewed(value) {
+      if (!TOKEN.test(value) || !from)
+        return;
+      held = value;
+      try {
+        mkdirSync(deps.stateDir, { recursive: true, mode: 448 });
+        chmodSync(deps.stateDir, 448);
+        replaceFile(statePath, JSON.stringify({ value, from }), 384);
+      } catch {
+        say(`could not keep the renewed board token under ${deps.stateDir}`);
+      }
+    }
+  };
+}
+function startBoardTokenRenewal(opts) {
+  const renew = async () => {
+    let base;
+    try {
+      base = opts.baseUrl().replace(/\/+$/, "");
+    } catch {
+      return;
+    }
+    const token = opts.source.current(base);
+    if (!token)
+      return;
+    try {
+      const res = await opts.fetch(`${base}/api/board-tokens/refresh`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+        signal: AbortSignal.timeout(15000)
+      });
+      const body = res.ok ? await res.json() : {};
+      if (typeof body.token === "string" && TOKEN.test(body.token)) {
+        opts.source.renewed(body.token);
+        return;
+      }
+      opts.log(`could not renew the board token (${res.status})`);
+    } catch {
+      opts.log("could not renew the board token: the server is unreachable");
+    }
+  };
+  renew();
+  const timer = setInterval(() => void renew(), opts.every ?? RENEW_EVERY_MS);
+  timer.unref?.();
+  return () => clearInterval(timer);
 }
 
 // packages/mcp/src/relay/relay-wire.ts
@@ -376,12 +538,22 @@ function createRelay(deps) {
     while (toolCalls === 0 && held.length > 0)
       deps.write(held.shift());
   };
+  function forgetToken() {
+    token = null;
+    deps.boardToken?.reset();
+  }
   async function mint() {
     if (!named || token || deps.boardSocket !== undefined)
       return;
     const b = base();
     if (!b)
       return;
+    if (deps.boardToken) {
+      token = deps.boardToken.current(b);
+      if (!token)
+        lastReason = "no board agent token could be read (CW_BOARD_TOKEN_SERVICE)";
+      return;
+    }
     try {
       const res = await deps.fetch(`${b}/api/agent-token`, {
         headers: { accept: "application/json", ...identity }
@@ -436,7 +608,7 @@ function createRelay(deps) {
       await mint();
       let r = await post(initRequest, false);
       if (r.kind === "answer" && (r.status === 401 || r.status === 403) && named) {
-        token = null;
+        forgetToken();
         await mint();
         r = await post(initRequest, false);
       }
@@ -514,7 +686,7 @@ function createRelay(deps) {
             await res.text().catch(() => "");
             if ([400, 401, 403, 404].includes(res.status) && gen === streamGen) {
               if (res.status !== 404)
-                token = null;
+                forgetToken();
               dropSession();
               if (!await openUpstream())
                 reconnectInBackground();
@@ -635,7 +807,7 @@ function createRelay(deps) {
       }
       if (r.status === 404 || (r.status === 401 || r.status === 403) && named) {
         if (r.status !== 404)
-          token = null;
+          forgetToken();
         dropSession();
         continue;
       }
@@ -785,19 +957,25 @@ function toResponse(res) {
 
 // packages/mcp/src/relay/main.ts
 var boardSocket = process.env.CW_BOARD_SOCKET?.trim() || undefined;
+var say = (line) => console.error(`[relay] ${line}`);
+var baseUrl = () => resolveBaseUrl({ env: process.env, homedir, existsSync, readFileSync: readDiscoveryText });
+var toServer = boardSocket ? unixSocketFetch(boardSocket) : serverFetch(process.env, (url, init) => fetch(url, init), say, baseUrl);
+var boardToken = boardSocket ? null : boardTokenSource(process.env, {
+  readSecret: (service) => readKeychainSecret(service),
+  stateDir: join4(homedir(), ".claude", "claude-workspaces", "board-tokens"),
+  log: say
+});
+if (boardToken)
+  startBoardTokenRenewal({ source: boardToken, fetch: toServer, baseUrl, log: say });
 var relay = createRelay({
   env: process.env,
   cwd: process.cwd(),
   homedir,
   existsSync,
   readFileSync: readDiscoveryText,
-  fetch: boardSocket ? unixSocketFetch(boardSocket) : serverFetch(process.env, (url, init) => fetch(url, init), (line) => console.error(`[relay] ${line}`), () => resolveBaseUrl({
-    env: process.env,
-    homedir,
-    existsSync,
-    readFileSync: readDiscoveryText
-  })),
+  fetch: toServer,
   ...boardSocket ? { boardSocket } : {},
+  ...boardToken ? { boardToken } : {},
   write: (line) => {
     process.stdout.write(`${line}
 `);

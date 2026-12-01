@@ -75,6 +75,21 @@ interface Held {
   text: string;
 }
 
+/** The channel line a session gets when frames it was owed are gone. */
+export function replayGapNotice(at: number): unknown {
+  return {
+    jsonrpc: '2.0',
+    method: 'notifications/claude/channel',
+    params: {
+      source: 'claude-workspaces',
+      sent_at: new Date(at).toISOString(),
+      content:
+        '[replay.gap] events may have been missed while this session was disconnected — refetch state (get_doc / list_threads / next_tasks) rather than assuming the stream was complete',
+      meta: { event: 'replay.gap' },
+    },
+  };
+}
+
 export function sseFrame(id: string | null, message: unknown): string {
   const idLine = id === null ? '' : `id: ${id}\n`;
   return `${idLine}event: message\ndata: ${JSON.stringify(message)}\n\n`;
