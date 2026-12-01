@@ -20,6 +20,8 @@
  *      renewed value is kept at mode 600.
  *   D. The token opens a session only as its own agent, and a stream it
  *      holds is hung up at the next frame once it is revoked.
+ *   E. Where the compiled relay builds (macOS), the launcher still takes the
+ *      node relay when a board token is named: only it reads the Keychain.
  *
  * All fixtures synthetic; port 0.
  */
@@ -32,7 +34,14 @@ import { join } from 'node:path';
 import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
 import { resolveAgentAuthor } from '../../mcp/src/author.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
-import { PATH_WITH_NODE, type StdioChild, nodeRelayArm, startChild } from './relay-harness.ts';
+import {
+  PATH_WITH_NODE,
+  type StdioChild,
+  compiledArm,
+  launcherChoice,
+  nodeRelayArm,
+  startChild,
+} from './relay-harness.ts';
 import { waitFor } from './wait-for.ts';
 
 const TEAM_DOMAIN = 'test.cloudflareaccess.com';
@@ -466,4 +475,15 @@ describe('D. only as its own agent, and only while it stands', () => {
     await drained;
     expect(seen).not.toContain('a line after the revoke');
   }, 30_000);
+});
+
+const COMPILED = compiledArm();
+
+describe.skipIf(COMPILED === null)('E. the launcher', () => {
+  it('takes the node relay when a board token is named, and the compiled one otherwise', () => {
+    const env = COMPILED?.env ?? {};
+    // The control: with nothing named, this machine runs the compiled relay.
+    expect(launcherChoice(env).startsWith('compiled ')).toBe(true);
+    expect(launcherChoice({ ...env, CW_BOARD_TOKEN_SERVICE: TOKEN_SERVICE })).toBe('node-relay');
+  }, 120_000);
 });
