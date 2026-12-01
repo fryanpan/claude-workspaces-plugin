@@ -62,9 +62,12 @@ Staging reads the same three configs from `deploys/staging/*.local.*`
 
 ## What stays outside, and why
 
-- **Share applications.** The server makes one per share when a person shares
-  a board, and deletes it when the share ends (`packages/server/src/share/cf-api.ts`).
-  That is a runtime reaction to a person's action, not configuration.
+- **Share applications.** The board server no longer makes one: it holds no
+  Cloudflare client or token (`packages/server/src/server-deps.ts` hands the
+  share module its config alone), so the old per-share Access mint answers 503
+  naming `share_workspace`, and revoking an old share drops its record without
+  calling Cloudflare. `packages/server/src/share/cf-api.ts` stays for an
+  embedder that hands one in.
 - **The share-link Worker's `SHARE_LINK_KEY`.** Set once with `wrangler secret
   put` (`../share-link-worker/README.md`); `keep_bindings` keeps it across an
   apply, so the key never enters the state.
@@ -74,10 +77,9 @@ Staging reads the same three configs from `deploys/staging/*.local.*`
   app, volume, bucket and push keys (`docs/process/project-machine.md`). The
   provider could not make Fly's CI tokens either, so `fly-ci-tokens.yml` cuts
   them and `fly-ci/` writes them.
-- **CI's plan credentials.** The repository's read-only `CLOUDFLARE_API_TOKEN`
-  and R2 pair, for pull request plans, were made by the retired keeper's `CI
-  credentials` step and stay as they are. The write credentials are
-  `ci-secrets/`'s (below).
+- **CI's plan credentials.** The repository holds no read-only
+  `CLOUDFLARE_API_TOKEN` or R2 pair today, so a pull request's plan job skips
+  with a notice (below). The write credentials are `ci-secrets/`'s (below).
 
 ## How a run goes
 
@@ -160,7 +162,8 @@ to either Worker's `worker.js`, or to itself:
 
 - **Pull request:** `check:cloudflare-tf`, then `run.ts plan prod --ci`, which
   saves the plan, takes no state lock, and posts a summary to the PR. The plan
-  job is skipped, not failed, when its secrets are absent (a fork's PR).
+  job is skipped, not failed, when its secrets are absent: a fork's PR, and
+  today every PR, because the repository holds no read-only token.
 - **Push to main:** the same check, then `run.ts apply prod --ci` in the
   GitHub Environment `cloudflare-prod` (concurrency group `cloudflare-prod`,
   never cancelled midway). The environment has no required reviewer: the
@@ -175,22 +178,22 @@ addresses and verbs only (`plan-summary.ts`), and addresses carry project
 labels and Worker names, never a hostname: routes and records are keyed by
 label. terraform's errors still print.
 
-Each credential is set twice under one name. The repository's copy is
-read-only, for pull request plans. The `cloudflare-prod` environment's copy
+Each credential is meant to be set twice under one name. The repository's
+copy is read-only, for pull request plans. The `cloudflare-prod` environment's copy
 can write, and GitHub gives it precedence in the jobs that use that
-environment. If the environment's copy is missing, apply runs with the
-read-only one and fails.
+environment. Today only the environment's copies exist: the repository holds
+the three configs and no credential, so every pull request's plan job skips
+with the notice "No plan: the plan secrets are not available to this run".
 
 | Secret | Repository | `cloudflare-prod` |
 | --- | --- | --- |
-| `CLOUDFLARE_API_TOKEN` | read-only token | the apply token (permissions below) |
-| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Object Read on the state bucket | Object Read and Write on the state bucket |
+| `CLOUDFLARE_API_TOKEN` | not set (meant: a read-only token) | the apply token (permissions below) |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | not set (meant: Object Read on the state bucket) | Object Read and Write on the state bucket |
 | `CF_ROUTER_CONFIG`, `CF_ACCESS_CONFIG`, `CF_SHARE_LINK_CONFIG` | the three configs' contents (they hold the Access email lists) | |
 
 `bun run cf:ci-secrets apply` writes the environment's three credentials and
-the three configs ("CI's credentials" below); the retired keeper's `CI
-credentials` step wrote the repository's read-only three; `cf:sync-config`
-writes the router and share-link configs. Each R2 key is
+the three configs ("CI's credentials" below); nothing writes the repository's
+read-only three; `cf:sync-config` writes the router and share-link configs. Each R2 key is
 an API token on the state bucket: its access key id is the token's id and its
 secret the SHA-256 of the token's value.
 
@@ -253,10 +256,11 @@ The token also refuses to be made unless `cloudflare-prod` allows
 deployments from `main` alone, and an apply that
 finds the token with no value in its state stops before writing anything.
 
-The deploy token and R2 pair in `cloudflare-prod` today were written by the
-retired keeper's `CI credentials` step, not by this root, which needs a token with Account API Tokens Edit that
-nobody on the Mac holds. Apps' secrets and Fly's CI tokens are therefore
-roots of their own.
+The deploy token and R2 pair in `cloudflare-prod` today were written by this
+root: one `cf:ci-secrets apply` on 14 Nov 2026, with a one-off account token
+Bryan made, which added seven resources (the commit message of #1628). Running
+it again needs a token with Account API Tokens Edit, which nobody on the Mac
+holds. Apps' secrets and Fly's CI tokens are therefore roots of their own.
 
 ### When the deploy token needs Bryan
 
@@ -276,8 +280,8 @@ in two cases, because only he can make a token with Account API Tokens Edit:
      token and writes it and the R2 pair to `cloudflare-prod`.
   3. The agent runs `signin-test.yml` to show the new token works.
   4. Bryan deletes the old deploy token and the short-lived token in the
-     dashboard. The first apply leaves the keeper-written token active (see
-     the paragraph above).
+     dashboard. A run that makes a new token leaves the old one active (see
+     "The state is local" above).
 
 ## Apps' secrets
 
@@ -353,13 +357,15 @@ every app and the org, nothing else, so no `wg`), for `wall-read.yml`'s daily
 only. Each cut token goes from `fly`'s stdout into terraform's environment
 (`TF_VAR_deploy_tokens`) and nowhere else; the run refuses an attenuate that
 printed nothing, more than one line, or the org token. The state holds the
-tokens, so it is local, in `~/.local/state/claude-workspaces/fly-ci/` (mode
-700, files 600), and the saved plan is removed when the run ends. An app the
+tokens, so it is local: in `fly-ci-tokens.yml`, a folder in the runner's temp
+directory (`CW_TF_WORK_DIR`) that the job deletes when it ends; on the Mac,
+`~/.local/state/claude-workspaces/fly-ci/` (mode 700, files 600). The saved
+plan is removed when the run ends. An app the
 org does not have is skipped, which deletes its environment, so **an apply
 whose plan deletes anything is refused** unless `--drop` is given.
 
-Every apply cuts new tokens, so a monthly run keeps each one inside its
-90-day window; it runs from the board's scheduled tasks. An attenuated token
+Every apply cuts new tokens, so the weekly run (`fly-ci-tokens.yml`, every
+Monday) keeps each one inside its 90-day window. An attenuated token
 cannot be revoked alone: revoking means revoking the org token it was cut
 from, and the window bounds a leaked one until then. The daily wall report
 (`machine:wall-report`) fails if a `fly-<project>` environment is missing,
@@ -381,7 +387,7 @@ credential:
 - No tunnel secret. `tunnel_secret` is left unset, so Cloudflare generates it and the provider stores none; `config_src = "cloudflare"` keeps the ingress in Cloudflare.
 - No share-link key. The `SHARE_LINK_KEY` binding is kept by `keep_bindings` and never declared.
 - The Access applications are `self_hosted`, so the provider's `saas_app.client_secret` stays empty.
-- No service token secret. The provider would store `client_secret` for a token it made, so it makes none: `cf:sync-config` makes a missing token through the API, puts its pair in the Keychain, and terraform imports it by id. An import reads the token back, and Cloudflare never returns a secret on a read.
+- No service token secret. The provider would store `client_secret` for a token it made, so it makes none: the CI apply makes a missing token through the API, seals its pair to the Mac (`handoff:pull` puts it in the Keychain), and terraform imports it by id. An import reads the token back, and Cloudflare never returns a secret on a read.
 
 The router Worker's plain-text vars are hostname tables, not secrets.
 
