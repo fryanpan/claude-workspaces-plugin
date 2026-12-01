@@ -29,6 +29,9 @@ function recordingOps(opts: { failImport?: boolean } = {}) {
       calls.push(`machine ${command}`);
       if (opts.failImport && command === c.importBundle) throw new Error('import refused');
       if (command === c.serving) return '200';
+      if (command.includes(' replace '))
+        return '{"superseded":"/data/board-imports/w-board1/superseded-x"}';
+      if (command === c.recorded) return 'banner\n{"recorded":null}';
       return '{"holds":false}';
     },
     privateStage: () => ({ dir: tmp, share: () => {}, done: () => calls.push('stage done') }),
@@ -73,5 +76,27 @@ describe('flyTarget', () => {
       `machine ${c.serving}`,
       'stage done',
     ]);
+  });
+
+  it('replaces with the stamped command and answers where the old copy went', async () => {
+    const { ops, calls, c } = recordingOps();
+    const dir = await flyTarget(APP, ops).importBundle(tmp, BOARD, { stamp: '20261201T090000Z' });
+    expect(dir).toBe('/data/board-imports/w-board1/superseded-x');
+    expect(calls).toContain(`machine ${c.replaceBundle('20261201T090000Z')}`);
+    expect(calls).not.toContain(`machine ${c.importBundle}`);
+    expect(c.replaceBundle('20261201T090000Z')).toEndWith(
+      `board-probe.ts replace /data/board-import-${BOARD}/b ${BOARD} 20261201T090000Z`,
+    );
+    expect(() => c.replaceBundle('x; rm -r /data')).toThrow(/not a stamp/);
+    // The release hands the board's import dir back to cw, for the next record.
+    expect(c.release).toContain(`chown cw:cw /data/board-imports/${BOARD}`);
+  });
+
+  it('reads and writes the import record as cw', async () => {
+    const { ops, calls, c } = recordingOps();
+    expect(await flyTarget(APP, ops).recordedPrint?.(BOARD)).toBeNull();
+    expect(c.recorded).toContain('setpriv --reuid=cw');
+    expect(c.recordPrint).toContain(`record-print ${BOARD}`);
+    expect(calls).toEqual([`machine ${c.recorded}`]);
   });
 });

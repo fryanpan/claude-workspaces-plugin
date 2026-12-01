@@ -4,6 +4,7 @@
  * same ids, so `/workspaces/<id>/…` links keep working behind the router.
  *
  *   bun run machine:move-board --board <id> --project <name> [--dry-run]
+ *       [--replace-stale [--unrecorded-copy]]
  *       [--source-data-dir <dir>] [--source-url http://127.0.0.1:8787]
  *       [--sync-config <path>] [--target-url https://<project>-workspaces.<zone>]
  *
@@ -14,6 +15,14 @@
  * matches archive the source board (`PUT /workspaces/<id>/retired`, a soft
  * delete). Nothing on the source is ever removed. `--dry-run` stops after
  * the export and says what would move.
+ *
+ * Every import records the target's print just after it. `--replace-stale`
+ * lets a move go onto a target that already holds the board, but only when
+ * the target's print still equals that record: the copy a failed move left,
+ * which nobody has used. The copy is moved aside under the machine's
+ * `/data/board-imports/<id>/superseded-<stamp>/`, never deleted
+ * (`board-replace.ts`). A copy imported before records were kept has none;
+ * `--unrecorded-copy` accepts it when its logs hold nothing the source's lack.
  *
  * The Mac paths its docs were bound to come back as `bindings`; with
  * `--sync-config` they are written into a config for `board-sync.ts`.
@@ -32,14 +41,27 @@ import {
   judgeMove,
   loopbackGet,
 } from './board-print.ts';
+import { stampNow } from './board-replace.ts';
 
 /** The server a board moves onto. Two of these: a project machine, and a test's loopback server. */
 export interface MoveTarget {
   describe: string;
   holds(boardId: string): Promise<boolean>;
-  /** Stops the target's server, imports the bundle, starts it again. */
-  importBundle(bundleDir: string, boardId: string): Promise<void>;
+  /**
+   * Stops the target's server, imports the bundle, starts it again. With
+   * `supersede`, first moves the target's copy aside under that stamp, and
+   * answers the folder it went to as a string; anything else means none moved.
+   */
+  importBundle(bundleDir: string, boardId: string, supersede?: { stamp: string }): Promise<unknown>;
   print(boardId: string, limits: BoardLimits): Promise<BoardPrint>;
+  /**
+   * Records the board's print, as it stands now, as the print at import. A
+   * target without it (`machine:push-board`) keeps no record and cannot
+   * replace a copy.
+   */
+  recordImport?(boardId: string): Promise<void>;
+  /** The print recorded at the copy's import, or null when none was. */
+  recordedPrint?(boardId: string): Promise<BoardPrint | null>;
 }
 
 export interface MoveSource {
@@ -53,6 +75,8 @@ export interface MoveResult {
   archived: boolean;
   manifest: BoardManifest;
   lines: string[];
+  /** Where the target's earlier copy was moved, when it was replaced. */
+  superseded?: string;
 }
 
 const summary = (p: BoardPrint): string =>
@@ -77,11 +101,63 @@ function sameRecord(a: BoardManifest, b: BoardManifest): boolean {
   return record(a) === record(b) && JSON.stringify(a.merges) === JSON.stringify(b.merges);
 }
 
+/**
+ * Throws unless the target's copy of the board is stale: its print equals the
+ * one recorded at its import, or, for a copy with no record and
+ * `unrecordedCopy`, its logs are a prefix of the source's.
+ */
+async function checkStale(
+  target: MoveTarget,
+  boardId: string,
+  sourcePrint: (limits: BoardLimits) => Promise<BoardPrint>,
+  unrecordedCopy: boolean,
+  log: (line: string) => void,
+): Promise<void> {
+  const keep = `${target.describe}'s copy of ${boardId} is kept; nothing was changed`;
+  if (!target.recordedPrint) throw new MoveRefused(`this transport cannot replace a copy. ${keep}`);
+  const current = await target.print(boardId, {});
+  const recorded = await target.recordedPrint(boardId);
+  if (recorded) {
+    const j = judgeMove(recorded, current);
+    for (const l of j.lines) log(`target copy since its import: ${l}`);
+    if (!j.ok)
+      throw new MoveRefused(`the copy changed since it was imported, so it is in use. ${keep}`);
+    log('target copy: unchanged since its import, so it can be replaced');
+    return;
+  }
+  if (!unrecordedCopy) {
+    throw new MoveRefused(
+      `no print was recorded when this copy was imported (it predates the record). ${keep}. If a failed move left it and nobody has used it, add --unrecorded-copy`,
+    );
+  }
+  // An unrecorded copy: what it was imported from is an earlier state of the
+  // source, whose logs only grow. Any task, review item, goal or note made on
+  // the copy is a log line the source does not have.
+  const src = await sourcePrint(boardLimits(current));
+  const same = (['events', 'notes'] as const).filter(
+    (k) => src[k].lines === current[k].lines && src[k].sha256 === current[k].sha256,
+  );
+  log(
+    `target copy (unrecorded): its event and note logs ${same.length === 2 ? 'are' : 'are NOT'} a prefix of the source's`,
+  );
+  if (same.length !== 2) {
+    throw new MoveRefused(
+      `the copy's logs hold lines the source does not, so it is in use. ${keep}`,
+    );
+  }
+}
+
 export async function moveBoard(opts: {
   boardId: string;
   source: MoveSource;
   target: MoveTarget;
   dryRun?: boolean;
+  /** Replace a copy the target holds, only when it is stale (`checkStale`). */
+  replaceStale?: boolean;
+  /** With `replaceStale`: accept a copy imported before prints were recorded. */
+  unrecordedCopy?: boolean;
+  /** The superseded folder's name; now, by default. */
+  stamp?: string;
   log?: (line: string) => void;
 }): Promise<MoveResult> {
   const { boardId, source, target } = opts;
@@ -91,8 +167,11 @@ export async function moveBoard(opts: {
   const get = loopbackGet(source.base);
   const before = await boardPrint(get, source.dataDir, boardId);
   log(`source: ${summary(before)}`);
-  if (await target.holds(boardId)) {
-    throw new MoveRefused(`${target.describe} already holds board ${boardId}; nothing was changed`);
+  const replacing = await target.holds(boardId);
+  if (replacing && !opts.replaceStale) {
+    throw new MoveRefused(
+      `${target.describe} already holds board ${boardId}; nothing was changed. If a failed move left that copy, --replace-stale replaces it when nobody has used it`,
+    );
   }
   const work = mkdtempSync(join(tmpdir(), `cw-move-${boardId}-`));
   try {
@@ -110,18 +189,28 @@ export async function moveBoard(opts: {
         'the board changed while it was exported; quiet its agents and run again',
       );
     }
+    if (replacing) {
+      const sourcePrint = (l: BoardLimits) => boardPrint(get, source.dataDir, boardId, l);
+      await checkStale(target, boardId, sourcePrint, opts.unrecordedCopy === true, log);
+    }
     if (opts.dryRun) {
       log('dry run: nothing imported, nothing archived');
       return { ok: true, archived: false, manifest, lines: [] };
     }
-    await target.importBundle(bundleDir, boardId);
+    const stamp = opts.stamp ?? stampNow();
+    const moved = await target.importBundle(bundleDir, boardId, replacing ? { stamp } : undefined);
+    const superseded = typeof moved === 'string' ? moved : undefined;
+    if (superseded)
+      log(`replaced: the earlier copy is saved in ${superseded} on ${target.describe}`);
+    // What a later --replace-stale compares against: the copy as it was imported.
+    await target.recordImport?.(boardId);
     const after = await target.print(boardId, boardLimits(before));
     log(`target: ${summary(after)}`);
     const { ok, lines } = judgeMove(before, after);
     for (const l of lines) log(l);
     if (!ok) {
       log('FAIL: the source board is left as it was, not archived');
-      return { ok, archived: false, manifest, lines };
+      return { ok, archived: false, manifest, lines, ...(superseded ? { superseded } : {}) };
     }
     // The import took minutes; an edit on the source in that time is not on the target.
     // The print covers what a reader sees; exporting again covers the rest of the
@@ -134,11 +223,17 @@ export async function moveBoard(opts: {
     if (changed.length) {
       for (const l of changed) log(`source changed during import: ${l}`);
       log('FAIL: the source board is left as it was, not archived');
-      return { ok: false, archived: false, manifest, lines: changed };
+      return {
+        ok: false,
+        archived: false,
+        manifest,
+        lines: changed,
+        ...(superseded ? { superseded } : {}),
+      };
     }
     await archiveSource(source, boardId, target.describe);
     log(`PASS: ${boardId} is on ${target.describe}; the source board is archived`);
-    return { ok, archived: true, manifest, lines };
+    return { ok, archived: true, manifest, lines, ...(superseded ? { superseded } : {}) };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -228,8 +323,10 @@ export function flyTarget(app: string, ops: MoveOps): MoveTarget {
     async holds(boardId) {
       return lastJson<{ holds: boolean }>(onMachine(app, moveCommands(boardId).holds)).holds;
     },
-    async importBundle(bundleDir, boardId) {
+    async importBundle(bundleDir, boardId, supersede) {
       const c = moveCommands(boardId);
+      const run = supersede ? c.replaceBundle(supersede.stamp) : c.importBundle;
+      let superseded: string | undefined;
       const m = machine();
       const stage = privateStage(`${app}-move-`);
       try {
@@ -244,7 +341,9 @@ export function flyTarget(app: string, ops: MoveOps): MoveTarget {
           onMachine(app, c.holdOff);
           flyOk(['machine', 'restart', m.id, '--app', app]);
           await started(m.id);
-          console.log(onMachine(app, c.importBundle).trim().split('\n').at(-1));
+          const out = onMachine(app, run);
+          console.log(out.trim().split('\n').at(-1));
+          if (supersede) superseded = lastJson<{ superseded: string }>(out).superseded;
         } finally {
           // Imported, refused or cut short, the machine serves again, the server
           // can read every file the import wrote as root, and the upload is gone.
@@ -256,6 +355,15 @@ export function flyTarget(app: string, ops: MoveOps): MoveTarget {
       } finally {
         stage.done();
       }
+      return superseded;
+    },
+    async recordImport(boardId) {
+      lastJson<{ recorded: boolean }>(onMachine(app, moveCommands(boardId).recordPrint));
+    },
+    async recordedPrint(boardId) {
+      return lastJson<{ recorded: BoardPrint | null }>(
+        onMachine(app, moveCommands(boardId).recorded),
+      ).recorded;
     },
     async print(boardId, limits) {
       const l = Buffer.from(JSON.stringify(limits)).toString('base64');
@@ -285,7 +393,14 @@ async function main(): Promise<void> {
   const { projectConfig } = await import('./deploy-plan.ts');
   const { app } = projectConfig({ project, imageLabel: '0'.repeat(40) });
   const target = flyTarget(app, await realOps());
-  const r = await moveBoard({ boardId, source, target, dryRun: args.includes('--dry-run') });
+  const r = await moveBoard({
+    boardId,
+    source,
+    target,
+    dryRun: args.includes('--dry-run'),
+    replaceStale: args.includes('--replace-stale'),
+    unrecordedCopy: args.includes('--unrecorded-copy'),
+  });
   const out = at('sync-config');
   if (out) {
     const cfg = syncConfig(

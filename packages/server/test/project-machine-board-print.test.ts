@@ -6,7 +6,14 @@
  * loopback answering the four reads the fingerprint makes; no real server.
  */
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { exportBoard, importBoard } from '../../../infra/project-machine/board-bundle.ts';
@@ -30,7 +37,10 @@ interface Doc {
   threads?: Array<{ id: string; status: string; comments: { id: string; text: string }[] }>;
 }
 
-/** A board server answering only the fingerprint's reads. */
+/** Boards a fake server was asked to archive. */
+const archived: string[] = [];
+
+/** A board server answering only the fingerprint's reads, and the archive. */
 function fakeServer(docs: Record<string, Doc>, status404 = 404): string {
   const notFound = (status = status404) => Response.json({ error: 'doc not found' }, { status });
   const server = Bun.serve({
@@ -38,6 +48,10 @@ function fakeServer(docs: Record<string, Doc>, status404 = 404): string {
     hostname: '127.0.0.1',
     fetch(req) {
       const path = new URL(req.url).pathname;
+      if (req.method === 'PUT' && path === `/workspaces/${BOARD}/retired`) {
+        archived.push(BOARD);
+        return Response.json({ ok: true });
+      }
       if (path === `/workspaces/${BOARD}`)
         return Response.json({ workspace: { name: 'Harborlight', docIds: Object.keys(docs) } });
       if (path === `/workspaces/${BOARD}/tasks`) return Response.json({ tasks: [] });
@@ -186,5 +200,82 @@ describe('the export of a board with a dangling doc id', () => {
     });
     expect(r.ok).toBe(true);
     expect(lines.join('\n')).toContain('1 dangling doc id(s)');
+  });
+});
+
+describe("the Mac's own heartbeat during a move", () => {
+  const tick = (ts: number) =>
+    `${JSON.stringify({ event: 'server.tick', workspaceId: BOARD, ts })}\n`;
+  const event = (type: string, ts: number) =>
+    `${JSON.stringify({ event: type, workspaceId: BOARD, agentId: 'agent-alice', ts })}\n`;
+  const realEvent = (ts: number) =>
+    `${JSON.stringify({ event: 'task.created', workspaceId: BOARD, taskId: 't-1', ts })}\n`;
+
+  /** A source data dir with a board record and an event log of two real lines and a tick. */
+  function sourceDir(name: string): string {
+    const dir = join(scratch, `heartbeat-${name}`);
+    mkdirSync(join(dir, 'workspaces'), { recursive: true });
+    writeFileSync(
+      join(dir, 'workspaces', `${BOARD}.tasks.json`),
+      JSON.stringify({
+        workspace: { id: BOARD, name: 'Harborlight', docIds: [], goals: [] },
+        tasks: [],
+      }),
+    );
+    writeFileSync(
+      join(dir, 'workspaces', `${BOARD}.events.jsonl`),
+      realEvent(1) + tick(2) + realEvent(3),
+    );
+    return dir;
+  }
+
+  /** Moves the board while `during` appends to the source's event log. */
+  async function moveWhile(name: string, during: string) {
+    const src = sourceDir(name);
+    const tgt = join(scratch, `heartbeat-${name}-target`);
+    const base = fakeServer({});
+    archived.length = 0;
+    const lines: string[] = [];
+    const r = await moveBoard({
+      boardId: BOARD,
+      source: { dataDir: src, base },
+      target: {
+        describe: 'a copy',
+        holds: async () => false,
+        importBundle: async (dir) => {
+          importBoard(dir, tgt);
+          appendFileSync(join(src, 'workspaces', `${BOARD}.events.jsonl`), during);
+        },
+        print: (b, limits) => boardPrint(loopbackGet(base), tgt, b, limits),
+      },
+      log: (l) => lines.push(l),
+    });
+    return { r, lines };
+  }
+
+  it('ignores server ticks and session heartbeats the source gains, and archives it', async () => {
+    const during =
+      tick(10) +
+      event('server.started', 11) +
+      event('agent.attached', 12) +
+      event('agent.heartbeat', 13) +
+      event('agent.detached', 14) +
+      tick(15);
+    const { r, lines } = await moveWhile('ticks', during);
+    expect(lines.filter((l) => l.startsWith('FAIL') || l.includes('changed'))).toEqual([]);
+    expect(r.archived).toBe(true);
+    expect(archived).toEqual([BOARD]);
+  });
+
+  it('CONTROL: a real event the source gains still refuses the archive', async () => {
+    const { r, lines } = await moveWhile('real', tick(10) + realEvent(11));
+    expect(r.archived).toBe(false);
+    expect(archived).toEqual([]);
+    expect(lines.join('\n')).toContain('source changed during import: FAIL events: 2 -> 3');
+  });
+
+  it('counts only the real lines of the log', async () => {
+    const print = await boardPrint(loopbackGet(fakeServer({})), sourceDir('count'), BOARD);
+    expect(print.events.lines).toBe(2);
   });
 });
