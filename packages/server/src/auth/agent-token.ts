@@ -254,6 +254,23 @@ export function authorizeAgentCaller({
 }
 
 /**
+ * The agent a request's `at1` proves it is, or null: a token that verifies,
+ * from this machine, not through the edge and not from a page. The mint runs
+ * the process check whatever `CW_REQUIRE_AGENT_TOKEN` says, so a verified
+ * token names the session that holds it either way; the switch only decides
+ * what happens to a caller that presents none, and such a caller gets null.
+ */
+export function verifiedLocalAgent(
+  req: Request,
+  address: string | null | undefined,
+  key: string,
+): string | null {
+  if (refuseNonLocalAgentCaller(req, address)) return null;
+  const bearer = agentBearerOf(req.headers);
+  return bearer === undefined ? null : (verifyAgentToken(bearer, key)?.agentId ?? null);
+}
+
+/**
  * The deprecation-window warning, at most once per agent id per route per
  * process.
  *

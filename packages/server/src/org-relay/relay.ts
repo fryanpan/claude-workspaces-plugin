@@ -15,7 +15,10 @@
  * that presents no token is trusted-local and its claimed author stands, so
  * the author id is not enough: the relay also needs the server's record that
  * the seat's own token, for the seat's board, opened the thread (`openerProof`,
- * `thread-opener-proofs.ts`).
+ * `thread-opener-proofs.ts`). That token is its `at2`, or, for a seat whose
+ * session reaches its own board on that server's loopback (Team Lead on the
+ * Mac), the session's own agent token (`at1`), which the server mints only to
+ * that agent's process and records against the board the outbox is filed on.
  *
  * Each message ends in exactly one of three verdicts, every one logged
  * without its body (`relay-log.ts`):
@@ -273,8 +276,9 @@ export function createRelay(opts: RelayOptions): Relay {
     if (handled.has(id)) return;
     const opener = thread.comments[0];
     // Only the seat's own agent sends from its outbox, and only with its own
-    // board token for the seat's board: the server's opener proof, not the
-    // author id, which a loopback caller without a token can claim. A thread
+    // token (`at2` for the seat's board, or its session's `at1` on the
+    // board's server): the server's opener proof, not the author id, which a
+    // loopback caller without a token can claim. A thread
     // anybody else opened there is left alone, unlogged; it is not a message.
     const proof = thread.openerProof;
     if (!opener || thread.createdById !== seat.agentId || opener.authorId !== seat.agentId) return;

@@ -50,6 +50,7 @@ import {
   agentTokenKey as deriveAgentTokenKey,
   mintAgentToken,
   refuseNonLocalAgentCaller,
+  verifiedLocalAgent,
   verifyAgentToken,
 } from './auth/agent-token.ts';
 import { BoardAgentTokens, boardAgentTokenKey, boardTokensPath } from './auth/board-agent-token.ts';
@@ -3218,6 +3219,8 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     ...(opts.answerCoverage ? { answerCoverage: opts.answerCoverage } : {}),
     threadRequestDedup,
     threadOpenerProofs,
+    sessionAgentOf: (req) =>
+      verifiedLocalAgent(req, server.requestIP(req)?.address, agentTokenKeyFor()),
     summarizer,
     dataDir,
     j,

@@ -128,10 +128,17 @@ untrusted message passes; a flag, an error or a timeout holds the message.
 marked with its source, and `relay-log.ts` keeps the append-only log (no
 bodies) and the hold queue that `relay-bin.ts release <id>` empties. Every
 call is an existing thread verb (`relay-client.ts`). The relay takes a
-thread as the seat's only when the server says the seat's own board token
-opened it: `thread-opener-proofs.ts`, top-level in the server beside the doc
+thread as the seat's only when the server says the seat's own token opened
+it: `thread-opener-proofs.ts`, top-level in the server beside the doc
 store it decorates, keeps that record outside the doc and the thread list
-returns it as `openerProof`. It joins the doc-store group and moves no
+returns it as `openerProof`. Two tokens count. A board token (`at2`) names
+its agent and board (`kind: board-token`). A session's own agent token
+(`at1`), presented from the server's machine, names its agent, and the board
+recorded is the one the doc is filed on (`kind: agent-token`). The second is
+how a seat on the Mac sends: Team Lead reaches its own board on loopback with
+its normal session, which carries its `at1` on every thread create. A
+loopback caller with no token, or with another agent's `at1`, leaves no
+proof, whatever author it claims. It joins the doc-store group and moves no
 boundary. Tests: `org-relay-two-servers.test.ts` (two real servers),
 `org-relay-units.test.ts`, `org-relay-sender.test.ts`.
 

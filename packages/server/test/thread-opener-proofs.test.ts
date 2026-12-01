@@ -52,6 +52,23 @@ describe('ThreadOpenerProofs', () => {
     expect(new ThreadOpenerProofs(p).get('d', 'th-1', 'words')?.boardId).toBe(GRANT.boardId);
   });
 
+  it('keeps which token opened the thread, and reads an older row as a board token', () => {
+    const p = path();
+    new ThreadOpenerProofs(p).record('d', 'th-1', GRANT, 'words', 'agent-token');
+    expect(new ThreadOpenerProofs(p).get('d', 'th-1', 'words')?.kind).toBe('agent-token');
+    // A row written before `kind` existed.
+    const old = { docId: 'd', threadId: 'th-2', ...GRANT, ts: 1 };
+    const hash = new Bun.CryptoHasher('sha256').update('older').digest('hex');
+    writeFileSync(p, JSON.stringify({ proofs: [{ ...old, textHash: hash }] }));
+    expect(new ThreadOpenerProofs(p).get('d', 'th-2', 'older')).toEqual({
+      kind: 'board-token',
+      ...GRANT,
+    });
+    // An unknown kind proves nothing.
+    writeFileSync(p, JSON.stringify({ proofs: [{ ...old, textHash: hash, kind: 'cookie' }] }));
+    expect(new ThreadOpenerProofs(p).get('d', 'th-2', 'older')).toBeNull();
+  });
+
   it('drops the oldest past its cap', () => {
     const proofs = new ThreadOpenerProofs(path(), Date.now, 2);
     for (const id of ['a', 'b', 'c']) proofs.record('d', id, GRANT, id);
