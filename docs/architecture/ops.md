@@ -78,6 +78,15 @@ exit, so launchd's KeepAlive relaunches the job. It replaced a `launchctl
 kickstart -k`, after which the supervisor exited 0 and stayed down whenever
 launchd did not complete the kickstart.
 
+`deploy-relays.ts` joins Ops beside it and moves no boundary; the `deploy*.ts`
+glob draws it. It is how a deploy that pulled reaches the org relay and the
+GitHub relay, which run from the same checkout under their own LaunchAgents:
+it walks each relay's module graph from its `relay-bin.ts`, and runs
+`launchctl kickstart -k` on each loaded relay the pulled paths reach, before
+the server's own restart. Its `launchctl` is injected, and only
+`createDeployer` wires the real one. The labels live here, and both installers
+(`infra/org-relay/`, `infra/github-relay/`) import them.
+
 `supervisor-reap.ts` joins Ops beside them and moves no boundary. It is the
 SIGTERM-then-SIGKILL sequence `scripts/serve.ts` runs on its children before it
 exits, moved out of the script so a test can drive it, and it imports nothing

@@ -22,6 +22,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { RelayRestart } from './deploy-relays.ts';
 
 /** How long a restarted server gets to confirm its own boot before the
  *  deploy is recorded as `boot-failed`. Prod's restart re-runs
@@ -110,6 +111,9 @@ export interface DeployResult {
   /** Whether the restarted server actually came back. Present exactly when
    *  a restart was requested — see `DeployVerification`. */
   verification?: DeployVerification;
+  /** Each relay LaunchAgent and whether this deploy restarted it
+   *  (`deploy-relays.ts`). Present on a deploy that pulled and restarted. */
+  relays?: RelayRestart[];
   /** Whether the caller overrode the busy-document refusal. */
   forced?: boolean;
   requestedBy?: string;
