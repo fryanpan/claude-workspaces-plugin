@@ -181,7 +181,7 @@ function walk(root: string, dir: string): string[] {
 }
 
 /** The data-dir paths this board owns, given its doc ids. */
-function ownedPaths(dataDir: string, boardId: string, docIds: readonly string[]): string[] {
+export function ownedPaths(dataDir: string, boardId: string, docIds: readonly string[]): string[] {
   const own = readdirSync(join(dataDir, 'workspaces'))
     .filter((n) => n.startsWith(`${boardId}.`) && !n.endsWith('.tmp'))
     .filter((n) => !BOARD_SKIP.has(n.slice(boardId.length + 1)))
@@ -212,7 +212,7 @@ function recordDocIds(record: Json, boardId: string): string[] {
 }
 
 /** Every doc id the board owns or links. */
-function boardDocIds(record: Json, boardId: string): string[] {
+export function boardDocIds(record: Json, boardId: string): string[] {
   const ids = recordDocIds(record, boardId);
   const bad = ids.find((d) => !DOC_ID.test(d));
   if (bad !== undefined) throw new MoveRefused(`doc id is not safe as a file name: ${bad}`);

@@ -31,6 +31,11 @@ import {
   importBoard,
 } from '../../../infra/project-machine/board-bundle.ts';
 import { boardPrint, loopbackGet } from '../../../infra/project-machine/board-print.ts';
+import {
+  readImportRecord,
+  replaceBoard,
+  writeImportRecord,
+} from '../../../infra/project-machine/board-replace.ts';
 import { type MoveTarget, moveBoard } from '../../../infra/project-machine/move-board.ts';
 import { type BootedBin, bootBin, stopBin as stop } from './boot-bin.ts';
 import { waitFor } from './wait-for.ts';
@@ -64,9 +69,13 @@ function api(base: string) {
   };
 }
 
-/** A target on this machine: the move stops it, imports, and boots it again. */
+/**
+ * A target on this machine: the move stops it, imports, and boots it again.
+ * Its import records live in `<dataDir>-imports`, as `/data/board-imports` on a machine.
+ */
 function loopbackTarget(dataDir: string, start: Server): MoveTarget & { server: () => Server } {
   let server = start;
+  const imports = `${dataDir}-imports`;
   return {
     describe: 'the loopback target',
     server: () => server,
@@ -76,13 +85,24 @@ function loopbackTarget(dataDir: string, start: Server): MoveTarget & { server: 
       });
       return res.status === 200;
     },
-    async importBundle(bundleDir) {
+    async importBundle(bundleDir, boardId, supersede) {
       await stop(server.child);
-      importBoard(bundleDir, dataDir);
-      server = await boot(dataDir);
+      try {
+        if (!supersede) return importBoard(bundleDir, dataDir);
+        return replaceBoard(bundleDir, dataDir, imports, boardId, supersede.stamp).superseded.dir;
+      } finally {
+        server = await boot(dataDir);
+      }
     },
     print(boardId, limits) {
       return boardPrint(loopbackGet(server.base), dataDir, boardId, limits);
+    },
+    async recordImport(boardId) {
+      const print = await boardPrint(loopbackGet(server.base), dataDir, boardId);
+      writeImportRecord(imports, boardId, print);
+    },
+    async recordedPrint(boardId) {
+      return readImportRecord(imports, boardId);
     },
   };
 }
@@ -110,6 +130,9 @@ describe('machine:move-board', () => {
   let stayId = '';
   let keepId = '';
   const docIds: string[] = [];
+  // The board and target a failed move left behind: the copy is stale.
+  let staleId = '';
+  let stale: ReturnType<typeof loopbackTarget>;
 
   it('moves a board with its docs, threads, tasks and logs, and archives the source', async () => {
     mkdirSync(sourceDir);
@@ -320,6 +343,8 @@ describe('machine:move-board', () => {
     const other = join(scratch, 'target-late');
     mkdirSync(other);
     const late = loopbackTarget(other, await boot(other));
+    staleId = id;
+    stale = late;
     const lines: string[] = [];
     const r = await moveBoard({
       boardId: id,
@@ -352,6 +377,100 @@ describe('machine:move-board', () => {
     expect(r.ok).toBe(false);
     expect(lines.join('\n')).toMatch(/source changed during import: the board record/);
     const ws = (await src('GET', `/workspaces/${id}?format=json`)).workspace as {
+      retiredAt?: number;
+    };
+    expect(ws.retiredAt).toBeUndefined();
+  }, 120_000);
+  it('replaces the copy a failed move left, saving it, when nobody used it', async () => {
+    const lines: string[] = [];
+    const r = await moveBoard({
+      boardId: staleId,
+      source: { dataDir: sourceDir, base: source.base },
+      target: stale,
+      replaceStale: true,
+      stamp: '20261201T090000Z',
+      log: (l) => lines.push(l),
+    });
+    expect(lines.filter((l) => l.startsWith('FAIL'))).toEqual([]);
+    expect(lines).toContain('target copy: unchanged since its import, so it can be replaced');
+    expect(r.archived).toBe(true);
+    const saved = join(scratch, 'target-late-imports', staleId, 'superseded-20261201T090000Z');
+    expect(r.superseded).toBe(saved);
+    // The earlier copy is moved aside whole, with the record it was judged by.
+    expect(existsSync(join(saved, 'files', 'workspaces', `${staleId}.tasks.json`))).toBe(true);
+    expect(existsSync(join(saved, 'imported-print.json'))).toBe(true);
+    // The new copy carries the review item the old one lacked, and a new record.
+    const record = readFileSync(
+      join(scratch, 'target-late', 'workspaces', `${staleId}.tasks.json`),
+      'utf8',
+    );
+    expect(record).toContain('Riverbend channel');
+    expect(readImportRecord(join(scratch, 'target-late-imports'), staleId)).not.toBeNull();
+  }, 120_000);
+
+  it('refuses to replace a copy somebody used since its import, and moves nothing', async () => {
+    const src = api(source.base);
+    const id = (
+      (await src('POST', '/workspaces', { name: 'Riverbend in use' })).workspace as { id: string }
+    ).id;
+    await src('POST', `/workspaces/${id}/tasks`, { assignee: 'Bob', title: 'Buoy the bar' });
+    const other = join(scratch, 'target-used');
+    mkdirSync(other);
+    const used = loopbackTarget(other, await boot(other));
+    // A failed move: imported and recorded, then the source changed, so not archived.
+    const first = await moveBoard({
+      boardId: id,
+      source: { dataDir: sourceDir, base: source.base },
+      target: {
+        ...used,
+        importBundle: async (dir, b, sup) => {
+          const out = await used.importBundle(dir, b, sup);
+          await src('POST', `/workspaces/${b}/tasks`, { assignee: 'Bob', title: 'A late edit' });
+          await waitFor(() =>
+            readFileSync(join(sourceDir, 'workspaces', `${b}.tasks.json`), 'utf8').includes(
+              'A late edit',
+            )
+              ? true
+              : null,
+          );
+          return out;
+        },
+      },
+      log: () => {},
+    });
+    expect(first.archived).toBe(false);
+    // Somebody works on the machine's copy.
+    await api(used.server().base)('POST', `/workspaces/${id}/tasks`, {
+      assignee: 'Alice',
+      title: 'Saltmarsh work done on the machine',
+    });
+    // The task's own doc is written on a debounce; wait for it, so the listing is settled.
+    const record = join(other, 'workspaces', `${id}.tasks.json`);
+    await waitFor(() => (readFileSync(record, 'utf8').includes('Saltmarsh work') ? true : null));
+    const before = readdirSync(other)
+      .filter((n) => !n.startsWith('task:'))
+      .sort();
+    const lines: string[] = [];
+    await expect(
+      moveBoard({
+        boardId: id,
+        source: { dataDir: sourceDir, base: source.base },
+        target: used,
+        replaceStale: true,
+        stamp: '20261201T091500Z',
+        log: (l) => lines.push(l),
+      }),
+    ).rejects.toThrow(/changed since it was imported/);
+    expect(lines.join('\n')).toMatch(/target copy since its import: FAIL tasks: 1 -> 2/);
+    expect(
+      readdirSync(other)
+        .filter((n) => !n.startsWith('task:'))
+        .sort(),
+    ).toEqual(before);
+    // The used copy stays in place, with the work done on it.
+    expect(readFileSync(record, 'utf8')).toContain('Saltmarsh work done on the machine');
+    expect(existsSync(join(`${other}-imports`, id, 'superseded-20261201T091500Z'))).toBe(false);
+    const ws = (await api(source.base)('GET', `/workspaces/${id}?format=json`)).workspace as {
       retiredAt?: number;
     };
     expect(ws.retiredAt).toBeUndefined();

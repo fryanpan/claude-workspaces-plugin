@@ -97,7 +97,7 @@ export function pushTarget(opts: PushTargetOptions): MoveTarget {
         } catch {
           continue; // The machine is restarting.
         }
-        if (s.state === 'imported' && s.holds) return;
+        if (s.state === 'imported' && s.holds) return undefined;
         if (s.state === 'refused')
           throw new MoveRefused(`the machine refused the import: ${s.reason}`);
       }

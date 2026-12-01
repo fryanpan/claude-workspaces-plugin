@@ -10,6 +10,12 @@
  * the board names a doc the server does not have. It is fingerprinted as
  * `<id>\tmissing`, and the export carries the id with no files, so the
  * target names it too and the two prints still compare.
+ *
+ * The event log is read without its liveness lines (`LIVENESS_EVENTS`): the
+ * server writes them on a clock, at a boot, or when a session comes and goes,
+ * never because anyone changed the board. A Mac server left running appends a
+ * `server.tick` every five minutes, which once failed a move whose 224 files
+ * had all matched.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -36,6 +42,39 @@ export interface BoardPrint {
 }
 
 export const BOARD_LOGS = ['events', 'notes'] as const;
+
+/**
+ * Event-log lines that say a server or a session was alive, not that the board
+ * changed. `server.tick` (every five minutes) and `server.started` (each boot)
+ * are the uptime monitor's markers (`packages/server/src/uptime.ts`);
+ * `agent.heartbeat` arrives every few seconds from an attached session, and
+ * `agent.attached` / `agent.detached` when one comes or goes. The same set
+ * `keep-moving.ts` calls "liveness, not work". Anything an attached session
+ * then does is its own event, a doc edit or a comment, and still counts.
+ */
+export const LIVENESS_EVENTS: ReadonlySet<string> = new Set([
+  'server.tick',
+  'server.started',
+  'agent.heartbeat',
+  'agent.attached',
+  'agent.detached',
+]);
+
+/** An event log's text without its liveness lines. A line that is not JSON is kept. */
+export function withoutLiveness(text: string): string {
+  return text
+    .split('\n')
+    .filter((line) => {
+      if (!line.includes('"event"')) return true;
+      try {
+        const row = JSON.parse(line) as { event?: unknown };
+        return !(typeof row.event === 'string' && LIVENESS_EVENTS.has(row.event));
+      } catch {
+        return true;
+      }
+    })
+    .join('\n');
+}
 export type BoardLimits = Partial<Record<(typeof BOARD_LOGS)[number], Record<string, number>>>;
 
 const hex = (s: string): string => createHash('sha256').update(s).digest('hex');
@@ -138,10 +177,10 @@ export async function boardPrint(
     }
   }
   const tasks = listed.map((t) => `${t.id}\t${t.status}\t${hex(t.title)}`);
-  const log = (suffix: string, lim?: Record<string, number>) => {
+  const log = (suffix: string, lim?: Record<string, number>, keep = (t: string) => t) => {
     const name = `${boardId}${suffix}`;
     const path = join(dataDir, 'workspaces', name);
-    const files = existsSync(path) ? [{ path: name, text: readFileSync(path, 'utf8') }] : [];
+    const files = existsSync(path) ? [{ path: name, text: keep(readFileSync(path, 'utf8')) }] : [];
     return logFingerprint(files, lim);
   };
   return {
@@ -150,7 +189,7 @@ export async function boardPrint(
     threads: part(threads),
     tasks: part(tasks),
     shares: part(shareRows(dataDir, boardId)),
-    events: log('.events.jsonl', limits.events),
+    events: log('.events.jsonl', limits.events, withoutLiveness),
     notes: log('.agent-notes.jsonl', limits.notes),
     dangling,
   };

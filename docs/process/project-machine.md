@@ -889,7 +889,7 @@ the rest on the Mac.
 
 ```bash
 bun run machine:move-board --board <id> --project <project> [--dry-run]
-    [--source-data-dir <dir>] [--source-url http://127.0.0.1:8787] [--sync-config <path>]
+    [--replace-stale [--unrecorded-copy]] [--source-data-dir <dir>] [--source-url http://127.0.0.1:8787] [--sync-config <path>]
 ```
 
 Run on the Mac, after `machine:deploy` has put this commit's image on the
@@ -904,8 +904,14 @@ machine. In order:
    content and threads both answer 404 is a dangling id: it is fingerprinted
    as missing, the export carries the id with no files, and the line
    `source:` says how many there are. A doc whose content answers 404 while
-   its threads answer stops the move.
-2. Stops, changing nothing, if the machine already holds the board.
+   its threads answer stops the move. The event log is read without its
+   liveness lines, which the server writes on a clock or when a session comes
+   or goes, never because anyone changed the board: `server.tick` (every five
+   minutes), `server.started` (each boot), `agent.heartbeat`,
+   `agent.attached` and `agent.detached`. A Mac server left running no longer
+   fails a move with `events: N -> N+1`.
+2. Stops, changing nothing, if the machine already holds the board, unless
+   `--replace-stale` is given and that copy is stale (below).
 3. Exports it (`board-bundle.ts`) and fingerprints the source again. If the
    board changed while it was read, it stops: quiet the board's agents first.
 4. Copies the bundle into a root-only directory on the machine, holds the
@@ -916,12 +922,62 @@ machine. In order:
    board record that names a path, and a shared-file entry for any other
    board. Imported or refused, the upload is removed and the services start
    again.
-5. Fingerprints the board on the machine, then the Mac's board once more.
+5. Records the machine's fingerprint of the board as it stands just after
+   the import, in `/data/board-imports/<id>/imported-print.json`. Then
+   fingerprints the board on the machine, then the Mac's board once more.
    Only when the machine matches and the Mac has not changed since step 1
    does it archive the Mac's board (`PUT /workspaces/<id>/retired`), which is
    reversible. It never deletes anything on the Mac.
 
 `--dry-run` stops after step 3 and prints what would move.
+
+### Redoing a move that failed
+
+A move that fails after its import leaves a copy of the board on the
+machine, and the Mac's board stays live. A plain rerun stops at step 2. To
+redo it, add `--replace-stale`:
+
+```bash
+bun run machine:move-board --board <id> --project <project> --replace-stale
+```
+
+The replace runs `board-probe.ts` from the machine's image, as every move
+does, and a release on the volume does not change the image. So the image
+must carry this code: run `bun infra/project-machine/machines.ts deploy
+--project <project>` first if it predates it.
+
+The machine's copy is replaced only when nobody has used it. After the
+export, the move compares the machine's fingerprint of the copy now with the
+one recorded at its import, and every part's line is printed with the
+prefix `target copy since its import:`. If any part differs, someone has
+worked on that copy. The move stops, and nothing on either side changes.
+
+When the copy is stale, the import moves it aside, with the machine's
+services held off, before it imports the new bundle. Nothing is deleted.
+Everything goes into `/data/board-imports/<id>/superseded-<UTC stamp>/` on
+the machine, root-only:
+
+- `files/`: every file the copy had in the data dir;
+- `shared/`: each shared file (`share-links.json` and the others listed under
+  "What moves") as it was before the copy's entries came out;
+- `merges.json`: those entries;
+- `imported-print.json`: the record the copy was judged by.
+
+The line `replaced: the earlier copy is saved in …` names the folder. If the
+import then refuses, the copy is put back where it was, and the error says
+so. To bring a superseded copy back by hand, hold the services off, move its
+`files/` back into `/data/cw`, and copy its `shared/` files over the live
+ones.
+
+**A copy imported before the record existed** has no
+`imported-print.json`, and `--replace-stale` refuses it, naming
+`--unrecorded-copy`. With both flags, the move accepts the copy only when its
+event and agent-note logs (without liveness lines) are a prefix of the Mac's.
+The Mac's logs only grow, so a task, review item, goal change or agent note
+made on the copy shows as a line the Mac does not have. Doc edits and
+comments do not write to those logs, so this check cannot see them. Use the
+flag only for a copy you know nobody opened on the machine. The copy is saved
+under `superseded-<stamp>/` either way.
 
 **What moves.** `workspaces/<board>.*` (the board record with its tasks, goal
 rows and review items, the event and agent-note logs, the comment and voice
@@ -1023,7 +1079,9 @@ order, with the same checks. Only the transport is different: it uses no
   `CW_BOARD_IMPORT_CLIENT_ID` to also require one particular client id.
 - **Never a board it already holds or has already staged.** `importBoard` also
   refuses to write over any file. So a second push or a second boot never
-  overwrites edits made on the machine after the move.
+  overwrites edits made on the machine after the move. A push has no
+  `--replace-stale`, and records no print at import: redo a failed push with
+  `machine:move-board --replace-stale --unrecorded-copy`.
 - **Never the Mac paths a doc was bound to.** These are sent nowhere, and
   `--sync-config` is not offered here.
 
