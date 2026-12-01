@@ -87,6 +87,10 @@ export interface RemoteBoardView {
   escalation?: HomeFeedEscalation;
   /** The board's lead as its server last reported it (`lead-status.ts`). */
   lead?: HomeFeedLead;
+  /** The origin its rows' links open on: the board's project address when
+   *  the config's `addresses` names one. Absent, a link stays a path on
+   *  this server. Taken from the config only, never from the feed. */
+  linkBase?: string;
 }
 
 const TOKEN_PART = /^[A-Za-z0-9._-]{1,256}$/;
@@ -271,9 +275,12 @@ export function createHomeRemotes(opts: {
   const maxRetryMs = opts.maxRetryMs ?? 30_000;
   const held = boardsByOrigin(config.table);
   const views = new Map<string, RemoteBoardView>();
+  const linkBases = new Map<string, string>();
   for (const [boardId, origin] of config.table) {
     if (origin === config.self) continue;
     if (!config.tokens.has(origin) && !config.boardTokens.has(boardId)) continue;
+    const own = config.addresses.get(origin);
+    if (own) linkBases.set(boardId, own);
     views.set(boardId, {
       boardId,
       boardName: boardId,
@@ -281,6 +288,7 @@ export function createHomeRemotes(opts: {
       dropped: 0,
       linksRefused: 0,
       reached: null,
+      ...(own ? { linkBase: own } : {}),
     });
   }
   const controllers = new Set<AbortController>();
@@ -349,7 +357,8 @@ export function createHomeRemotes(opts: {
           `[home-remotes] ${boardId}: ${feed.dropped} row(s) refused, ${feed.linksRefused} link(s) removed`,
         );
       }
-      keep(boardId, { boardId, ...feed, reached: true });
+      const linkBase = linkBases.get(boardId);
+      keep(boardId, { boardId, ...feed, reached: true, ...(linkBase ? { linkBase } : {}) });
     } catch {
       if (!disposed) keep(boardId, { ...prior, reached: false });
     }
