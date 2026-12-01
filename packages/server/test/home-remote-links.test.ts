@@ -73,6 +73,7 @@ describe('Home opens a remote row on the server that holds the board', () => {
   const dirs: string[] = [];
   let mac: ServerHandle;
   let movedTitle = 'Riverbend plan';
+  let movedDown = false;
   const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
 
   const feedFor = (boardId: string) =>
@@ -112,6 +113,7 @@ describe('Home opens a remote row on the server that holds the board', () => {
         { headers: { 'content-type': 'text/event-stream' } },
       );
     }
+    if (movedDown && boardId === MOVED_BOARD) throw new Error('unreachable');
     return Response.json(feedFor(boardId));
   };
 
@@ -120,6 +122,21 @@ describe('Home opens a remote row on the server that holds the board', () => {
       headers: { host: `localhost:${mac.port}` },
     });
     return res.text();
+  };
+  /** Home once both remote boards show, with the moved board's current title. */
+  const ready = () =>
+    waitFor(
+      async () => {
+        const html = await page();
+        const l = await remoteLinks(html);
+        return l.has(movedTitle) && l.has('Saltmarsh notes') ? { html, links: l } : undefined;
+      },
+      { describe: 'both remote boards on Home' },
+    );
+  const frame = () => {
+    for (const s of streams) {
+      s.enqueue(new TextEncoder().encode('event: landing.changed\ndata: {"parts":["boards"]}\n\n'));
+    }
   };
 
   beforeAll(() => {
@@ -151,13 +168,7 @@ describe('Home opens a remote row on the server that holds the board', () => {
   });
 
   it('links a board with a project address on that address, and others relatively', async () => {
-    const links = await waitFor(
-      async () => {
-        const l = await remoteLinks(await page());
-        return l.has('Riverbend plan') && l.has('Saltmarsh notes') ? l : undefined;
-      },
-      { describe: 'both remote boards on Home' },
-    );
+    const { links } = await ready();
     expect(links.get('Riverbend plan')).toBe(
       `${MOVED_HOST}/workspaces/${MOVED_BOARD}/docs/d-plan?thread=th-1`,
     );
@@ -165,8 +176,7 @@ describe('Home opens a remote row on the server that holds the board', () => {
   });
 
   it('still removes a feed link that names another board or a host', async () => {
-    const html = await page();
-    const links = await remoteLinks(html);
+    const { html, links } = await ready();
     for (const title of ['Points at another board', 'Names a host', 'Protocol relative']) {
       expect(html).toContain(title);
       expect(links.has(title)).toBe(false);
@@ -182,13 +192,10 @@ describe('Home opens a remote row on the server that holds the board', () => {
       }),
     );
     try {
+      await ready();
       const before = frames.count();
       movedTitle = 'Riverbend plan, revised';
-      for (const s of streams) {
-        s.enqueue(
-          new TextEncoder().encode('event: landing.changed\ndata: {"parts":["boards"]}\n\n'),
-        );
-      }
+      frame();
       await waitFor(() => frames.count() > before, { describe: 'an open Home told to redraw' });
       const links = await remoteLinks(await page());
       expect(links.get('Riverbend plan, revised')).toBe(
@@ -196,6 +203,27 @@ describe('Home opens a remote row on the server that holds the board', () => {
       );
     } finally {
       frames.stop();
+    }
+  });
+
+  it('keeps the absolute link on the last rows read when the server stops answering', async () => {
+    await ready();
+    movedDown = true;
+    try {
+      frame();
+      const html = await waitFor(
+        async () => {
+          const h = await page();
+          return h.includes('Not reached; these are the last items read.') ? h : undefined;
+        },
+        { describe: 'the moved board marked not reached' },
+      );
+      const links = await remoteLinks(html);
+      expect(links.get(movedTitle)).toBe(
+        `${MOVED_HOST}/workspaces/${MOVED_BOARD}/docs/d-plan?thread=th-1`,
+      );
+    } finally {
+      movedDown = false;
     }
   });
 });

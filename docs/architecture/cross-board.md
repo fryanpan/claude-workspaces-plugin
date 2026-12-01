@@ -78,9 +78,9 @@ holds. `landing-remote.ts` draws the rows as escaped text inside
 `#landing-review`, so the page's existing swap redraws them. A row's link
 opens on the board's own project address when the config's `addresses` names
 its origin, and stays a path on the Mac otherwise, since a moved board's copy
-here is archived; the host comes from the config, never from the feed. The feed route
-answers above request admission, with its own gate, because a service token's
-stamp names nobody (security.md).
+here is archived; the host comes from the config, never from the feed. The
+feed route answers above request admission, with its own gate, because a
+service token's stamp names nobody (security.md).
 A server running `CW_SIGNIN=better-auth` has no Access in front, so the Mac
 pulls its boards with each board's own agent token (`at2`) instead, named in
 the config's `boardTokens`; `home-remote-tokens.ts` renews each one past half
