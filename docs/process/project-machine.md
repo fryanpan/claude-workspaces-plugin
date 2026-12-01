@@ -978,8 +978,10 @@ Keychain at its first request, never logs it, sends it only to the
 server holds that session to the token's board and agent: a session naming
 another agent is refused, and another board's docs and tasks answer 403.
 The relay renews the token at start and every 12 hours, and keeps the renewed
-value at mode 600 in `~/.claude/claude-workspaces/board-tokens/`; a new token
-stored in the Keychain replaces it. A token expires seven days after its last
+value at mode 600 in `~/.claude/claude-workspaces/board-tokens/`. A new token
+stored in the Keychain replaces it when the session next starts: a running
+relay keeps the token it holds until the server refuses it, so restart the
+session after a new mint, or revoke the old token. A token expires seven days after its last
 renewal, so a session left off for more than a week needs a new mint.
 Revoking the token on the machine ends the session's access and hangs up its
 event stream.
