@@ -140,7 +140,7 @@ One line per subsystem. When you add a top-level module, add it to the diagram o
 - [security.md](security.md) — the trust boundaries, and which gate decides each one.
 - [lead-tree-containment.md](lead-tree-containment.md) — every server path that touches a walled lead's files, and how each is contained.
 - [model-prompts.md](model-prompts.md) — the voice router's model seam and the prompt catalog.
-- [ops.md](ops.md) — the Ops box: health, restarts, liveness, memory, deploy.
+- [ops.md](ops.md) — the Ops box: health, restarts, liveness, memory, deploy, and the relay LaunchAgents a deploy restarts.
 - [supervisor.md](supervisor.md) — the health check that decides prod's server is dead, its budgets and its restart limit.
 
 **Docs, surfaces and comments**

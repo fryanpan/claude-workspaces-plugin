@@ -796,7 +796,10 @@ The script does these steps in order:
    writes its log to `relay/relay.log`. If the plist changed, the script
    loads it again. If only the config changed, the script restarts the relay
    with `kickstart -k`. If neither changed and the relay is loaded, the
-   script leaves it running.
+   script leaves it running. After that, `POST /api/deploy` restarts the
+   relay whenever the deployed range changes a file it runs, so a merged
+   relay change reaches it without a hand `kickstart -k` (see
+   [delivery.md](delivery.md), "The relays restart with a deploy").
 5. **It sets the lead's two settings.** It sets `CW_LEAD_INBOX_DOC` and
    `CW_RELAY_AGENT_ID` with `fly secrets import`, values on stdin, on each
    project app whose lead is a seat. **This restarts that machine.** So the
@@ -861,8 +864,9 @@ the rest on the Mac.
    already name it. Put the token's secret in the Keychain as
    `cw-<project>-access-secret` the same way as step 1.
 
-4. **Add the board to the relay's config**, `.claude/github-relay.local.json`
-   at the root of the checkout the relay runs from (gitignored, mode 600):
+4. **Add the board to the relay's config.** Keep the file you edit at
+   `.claude/github-relay.local.json` in a checkout of your own (gitignored,
+   mode 600); step 5 installs a copy beside prod:
 
    ```json
    {"broker": "http://127.0.0.1:7902",
@@ -879,11 +883,37 @@ the rest on the Mac.
    watches only the subscriptions this list also names; any other is logged
    by name and never watched. Name only the org's own repos here.
 
-5. **Restart the relay** so it reads the Keychain again:
-   `bun packages/server/src/github-relay/relay-bin.ts`. It logs
-   `<project>: registered, watching N repo(s)` once the board answers. It
-   registers again by itself when the broker restarts, so the broker never
-   needs to know about it.
+5. **Install the relay, or restart it** so it reads the config and the
+   Keychain again. From prod's checkout, `--dry-run` first:
+
+   ```bash
+   cd ~/Library/Application\ Support/claude-workspaces/repo
+   bun run github-relay:install --config <path to your github-relay.local.json> --dry-run
+   bun run github-relay:install --config <path to your github-relay.local.json>
+   ```
+
+   The script checks the config the way the relay does, Keychain entries
+   included, and stops on a config the relay would refuse. It copies the
+   config to `~/Library/Application Support/claude-workspaces/github-relay/github-relay.json`
+   at mode 600, and writes and loads the LaunchAgent
+   `~/Library/LaunchAgents/com.fryanpan.claude-workspaces-github-relay.plist`.
+   The agent runs `relay-bin.ts` from prod's checkout with prod's bun, with
+   `CW_GITHUB_RELAY_CONFIG` set to that copy, and launchd starts it again
+   when it exits (KeepAlive). Its log is `github-relay/github-relay.log`
+   beside the config. The script exits 0 once the relay logs
+   `running: N board(s)`, and 1 with the relay's own reason when it refuses
+   to start. A second run with nothing changed changes nothing and leaves
+   the relay running; a changed config restarts it. If launchctl refuses
+   that restart, `github-relay/restart-pending` records it and the next run
+   retries it. A Keychain change is
+   invisible to the script, so after one, run it with `--restart`. A run
+   with no `--config` reuses the installed copy.
+
+   The relay logs `<project>: registered, watching N repo(s)` once the board
+   answers. It registers again by itself when the broker restarts, so the
+   broker never needs to know about it. `POST /api/deploy` restarts it when
+   the deployed range changes a file it runs ([delivery.md](delivery.md),
+   "The relays restart with a deploy").
 
 ## Moving a board onto the machine
 

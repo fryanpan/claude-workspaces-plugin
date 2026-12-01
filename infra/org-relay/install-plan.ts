@@ -20,6 +20,7 @@
  * agent; `--board <seat>=<board id>` names it when there is not exactly one.
  */
 import { agentIdForName } from '../../packages/core/src/identity.ts';
+import { ORG_RELAY_LABEL } from '../../packages/server/src/deploy-relays.ts';
 import { parseRelayConfig } from '../../packages/server/src/org-relay/relay-config.ts';
 import type { TfOutputs } from '../cloudflare/outputs.ts';
 import { CONFIG_PATHS, type ReadConfig, staticVars } from '../cloudflare/vars.ts';
@@ -27,7 +28,8 @@ import { signInHost } from '../project-machine/settings.ts';
 
 export const MAC_SERVER = 'mac';
 export const MAC_BASE_URL = 'http://127.0.0.1:8787';
-export const RELAY_LABEL = 'com.fryanpan.claude-workspaces-relay';
+/** Owned by `deploy-relays.ts`, which restarts the agent on a deploy. */
+export const RELAY_LABEL = ORG_RELAY_LABEL;
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const PROJECT = /^[a-z][a-z0-9-]{1,30}$/;

@@ -21,6 +21,7 @@ who has your change and who does not — and who has to do what about it.
 | MCP tools | `packages/mcp/src`, hosted by the server at `/mcp` | Prod restart | **You**, as for server code; a relay session picks up the new tool list with no restart |
 | Browser client (markdown app + widget) | `packages/workspaces-app/dist` / `packages/widget/dist`, **untracked**, published at server start | Prod restart | **You** — pull the deploy source, then restart prod (or `POST /api/deploy`, which is those two steps as one); the reader only reloads |
 | Server code | The checkout the service runs from | Prod restart | Same |
+| Org relay, GitHub relay | Prod's checkout, each under its own LaunchAgent | `POST /api/deploy`, when the range changes a file the relay runs | **You**, as for server code; the deploy restarts the relay |
 
 Exactly one row needs a person, and it is not the one people assume. **A peer's
 session restart cannot be run for it by anybody else.** Restarting prod can, and
@@ -242,6 +243,30 @@ still names its files. The refusal is about the PULL, so a `restarted` deploy
 skips it — nothing is rewritten, and `DocStore.flush` saves every pending
 write-back on the way down. The manual three steps remain the fallback for the
 one case the route cannot serve: a server that is already down.
+
+### The relays restart with a deploy
+
+The org relay and the GitHub relay run from prod's checkout too, each under
+its own LaunchAgent (`bun run relay:install`, `bun run github-relay:install`),
+and the server's restart does not reach them. After PR 1843 changed
+`org-relay/relay-client.ts`, the deploy restarted the server and the relay
+kept running its old code until somebody ran `launchctl kickstart -k` by hand.
+
+So a deploy that pulls also restarts each loaded relay whose code the range
+changed, just before the server's own restart
+([deploy-relays.ts](../../packages/server/src/deploy-relays.ts)). "Its code"
+is the relay's module graph, walked from its `relay-bin.ts` over the pulled
+tree: every relative import, the workspace packages it imports with their
+`package.json`, and the root `bun.lock` and `package.json` when it imports any
+other package. The walk cannot see a computed `import()` specifier or a file
+read at run time; neither relay has one. A deploy that
+touches nothing a relay runs leaves it running. The record `GET /api/deploy`
+returns carries a `relays` row per relay: `restarted` (with the changed paths
+that caused it), `unchanged`, `not-installed`, `other-checkout` (loaded from a
+checkout that is not the deploy source) or `restart-failed`. A `restarted`
+deploy, one that pulled nothing, has no range to filter on, and the hand pull
+it answers is exactly when a relay is stale, so it restarts every loaded
+relay.
 
 Then check a feature literal in the served bundle, old bundle first — a literal
 only discriminates if it is absent from the previous release. `releases/` keeps

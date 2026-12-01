@@ -93,6 +93,13 @@ import {
   spawnDeployVerifier,
   writeDeployLog,
 } from './deploy-log.ts';
+import {
+  ALL_RELAYS,
+  type RelayRestart,
+  relaySummary,
+  restartChangedRelays,
+  spawnLaunchctl,
+} from './deploy-relays.ts';
 import { selfRestart } from './deploy-restart.ts';
 import {
   type DeploySource,
@@ -310,6 +317,10 @@ export interface DeployDeps {
   wait: (ms: number) => Promise<void>;
   /** Schedule the service restart. Never awaited — it ends this process. */
   restart: () => void;
+  /** Restart each relay LaunchAgent the pulled paths reach, or every loaded
+   *  one for `ALL_RELAYS` (`deploy-relays.ts`). Absent: no relay is touched
+   *  or reported. */
+  relays?: (changedPaths: readonly string[] | typeof ALL_RELAYS) => RelayRestart[];
   now: () => number;
 }
 
@@ -453,6 +464,9 @@ export async function runDeploy(deps: DeployDeps, req: DeployRequest = {}): Prom
           }`,
       };
     }
+    // A hand pull leaves the relays as stale as the client, with no range to
+    // say which, so every loaded relay restarts.
+    const relays = deps.relays?.(ALL_RELAYS);
     deps.restart();
     return {
       ...common,
@@ -461,7 +475,10 @@ export async function runDeploy(deps: DeployDeps, req: DeployRequest = {}): Prom
       restartRequested: true,
       installed: true,
       verification: { state: 'pending', deadlineAt: deps.now() + VERIFY_BOOT_TIMEOUT_MS },
-      message: `${decision.reason}; boot verification pending — read it back with GET /api/deploy`,
+      ...(relays ? { relays } : {}),
+      message: `${decision.reason}; boot verification pending — read it back with GET /api/deploy${
+        relays ? relaySummary(relays) : ''
+      }`,
     };
   }
   if (decision.kind === 'refuse-diverged') {
@@ -558,6 +575,10 @@ export async function runDeploy(deps: DeployDeps, req: DeployRequest = {}): Prom
     };
   }
 
+  // The relays run from this checkout too, under their own LaunchAgents, and
+  // the server's restart does not reach them. Before the server's restart,
+  // which ends this process.
+  const relays = deps.relays?.(incomingPaths);
   deps.restart();
   return {
     ...common,
@@ -568,12 +589,13 @@ export async function runDeploy(deps: DeployDeps, req: DeployRequest = {}): Prom
     restartRequested: true,
     installed: true,
     verification: { state: 'pending', deadlineAt: deps.now() + VERIFY_BOOT_TIMEOUT_MS },
+    ...(relays ? { relays } : {}),
     ...(req.force ? { forced: true } : {}),
     message:
       `deploy source ${before ?? 'unknown'} → ${after ?? 'unknown'} ` +
       `(${plural(ab.behind, 'commit')}); restarting the server, which rebuilds and ` +
       'republishes the browser client; boot verification pending — read it back with ' +
-      'GET /api/deploy',
+      `GET /api/deploy${relays ? relaySummary(relays) : ''}`,
   };
 }
 
@@ -739,6 +761,15 @@ export function createDeployer(opts: {
           install: spawnBunInstall(opts.repoRoot),
           wait: (ms) => new Promise((r) => setTimeout(r, ms)),
           restart,
+          relays: (paths) =>
+            restartChangedRelays(
+              {
+                repoRoot: opts.repoRoot,
+                uid: process.getuid?.() ?? 501,
+                launchctl: spawnLaunchctl,
+              },
+              paths,
+            ),
           now: Date.now,
         },
         req,

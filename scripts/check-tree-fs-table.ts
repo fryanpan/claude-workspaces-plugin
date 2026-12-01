@@ -75,6 +75,7 @@ export const TREE_FS_TABLE: Readonly<Record<string, TreeFsLabel>> = {
   'packages/server/src/connector/snapshot.ts': 'not-in-inventory',
   'packages/server/src/dependency-install.ts': 'owner-checkout',
   'packages/server/src/deploy-log.ts': 'owner-checkout',
+  'packages/server/src/deploy-relays.ts': 'owner-checkout',
   'packages/server/src/deploy-source.ts': 'owner-checkout',
   'packages/server/src/deploy.ts': 'owner-checkout',
   'packages/server/src/dispatch-registry.ts': 'watch-only',
