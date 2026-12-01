@@ -115,7 +115,11 @@ export function renderReviewBar(review: LandingReview, now = Date.now()): string
   if (review.items.length === 0) return '';
   const goals = review.goals ?? [];
   if (hasGoalTags(review.items, goals)) return renderGoalReview(review.items, goals, now);
-  const groups = waitingGroups(review.items).map(renderGroup).join('');
+  // A group opens this server's review walk, which cannot walk a remote
+  // board; until goal tags draw rows, remote items stay in their own box.
+  const local = review.items.filter((i) => !i.remote);
+  if (local.length === 0) return '';
+  const groups = waitingGroups(local).map(renderGroup).join('');
   return `<div class="allbar"><h2 class="alltitle">Review Items for You</h2><div class="allline"><div class="qblocks">${groups}</div><a class="allgo" href="${REVIEW_HREF}">Start review ›</a></div></div>`;
 }
 

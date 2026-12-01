@@ -79,7 +79,29 @@ holds. `landing-remote.ts` draws the rows as escaped text inside
 opens on the board's own project address when the config's `addresses` names
 its origin, and stays a path on the Mac otherwise, since a moved board's copy
 here is archived; the host comes from the config, never from the feed. The
-feed route answers above request admission, with its own gate, because a
+board's name links to its Home on that address too, and is plain text without
+one.
+
+The lead ranks and tags a remote row the same way as a local one. The rank
+route looks for an open local item first, then a row in the boards Home last
+pulled (`findRemoteRow` in `review-key.ts`), and only then answers why a local
+item is off the queue. So a moved board's row is taken even though its
+archived copy here would answer `board-retired`. A row matches only when its
+key starts with its own board's id, so a remote cannot claim an item on a
+board it does not hold. The rank is stored under the row's feed key in the
+same `review-ranks.json`. `remotePlacedItems` and `mergeRemotePlaced`
+(`landing-remote.ts`) fold every ranked or tagged remote row into the goal
+view: ranked rows go among the local ranked in rank order, and tag-only rows
+go after the local items. Such a row opens on its own server rather than on
+`/review`, which cannot walk a remote board. Once the goal view draws, a
+placed row leaves the "On other servers" box so it is drawn once. Unplaced
+rows stay in the box. With no tags, the plain bar counts local items only, and
+every remote row stays in the box. A remote row has no task on this server, so
+a person's move there cannot void its rank. The rank counts only while the
+feed lists the row, so an item that moved or was answered drops from Home on
+the next pull, and the key then gets the answer it would have had before.
+
+The feed route answers above request admission, with its own gate, because a
 service token's stamp names nobody (security.md).
 A server running `CW_SIGNIN=better-auth` has no Access in front, so the Mac
 pulls its boards with each board's own agent token (`at2`) instead, named in

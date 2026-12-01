@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { TaskReviewItem } from '@claude-workspaces/core';
 import type { CrossReviewItem } from '../src/cross-review-queue.ts';
-import { findQueueItem, ticketItemRef, whyNotQueued } from '../src/review-key.ts';
+import { findQueueItem, findRemoteRow, ticketItemRef, whyNotQueued } from '../src/review-key.ts';
 
 const ticket = (ws: string, taskId: string, reviewItemId: string) =>
   ({
@@ -82,5 +82,33 @@ describe('whyNotQueued', () => {
   it('says nothing for an item nothing explains, or no item at all', () => {
     expect(whyNotQueued({ item, task: live, boardLive: true })).toBeUndefined();
     expect(whyNotQueued(undefined)).toBeUndefined();
+  });
+});
+
+describe('findRemoteRow', () => {
+  const row = (key: string, kind: 'task-review' | 'doc-thread' = 'task-review') => ({
+    key,
+    kind,
+    title: 'Ferry timetable',
+    ask: '',
+    askedBy: 'Alice',
+    since: 0,
+  });
+  const boards = [
+    {
+      boardId: 'w-river',
+      rows: [row('w-river:task-review:t-1:r-1'), row('w-harbor:doc-thread:d:th', 'doc-thread')],
+    },
+  ];
+
+  it('takes the queue key, the board-relative key and the r- id', () => {
+    for (const k of ['w-river:task-review:t-1:r-1', 'task-review:t-1:r-1', 'r-1']) {
+      expect(findRemoteRow(boards, k)?.row.key).toBe('w-river:task-review:t-1:r-1');
+    }
+  });
+
+  it('never matches a row that names a board its server does not hold', () => {
+    expect(findRemoteRow(boards, 'w-harbor:doc-thread:d:th')).toBeUndefined();
+    expect(findRemoteRow(boards, 'w-river:task-review:t-1:r-none')).toBeUndefined();
   });
 });

@@ -157,8 +157,9 @@ export interface ShellStaticContext {
   /** Incoming Messages for the owner, ranked by the page's project order,
    *  or '' (inbox/landing.ts). Asked only when `ownerProven`. */
   landingInbox?: (rankOf: ReadonlyMap<string, number>) => string;
-  /** Review items on other servers, text only, or '' (landing-remote.ts). */
-  landingRemote?: () => string;
+  /** Review items on other servers, text only, or '' (landing-remote.ts).
+   *  Handed the review bar's model so a row it already draws is left out. */
+  landingRemote?: (review: LandingReview) => string;
   /** The app voice socket's path and a fresh token for one doc
    *  (`app-voice/`). Asked only for a frame whose reader may have one. */
   appVoiceSeed: (workspaceId: string, docId: string) => AppVoiceSeed;
@@ -512,7 +513,7 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
         review,
         inbox,
         feedback ? feedbackWorkspaceId() : '',
-        landingRemote ? landingRemote() : '',
+        landingRemote ? landingRemote(review) : '',
         ownerProven,
         // Never for a visitor, like the widget: the chat's own route refuses
         // one, and an id it cannot use is a board it was not shared.
