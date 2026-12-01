@@ -58,6 +58,23 @@
  * root, takes a regular file with one name only, and writes through a temp
  * file renamed with no link allowed in either name.
  *
+ * A LEAD BY THE SEAT is the third kind: a board token (`at2`/`at3`) whose
+ * agent is the one holding the board's lead seat (`set_workspace_lead`,
+ * `leadAgentId` on the workspace), presented through the edge or by the
+ * hosted connector on an edge session's behalf, so a lead running off this
+ * machine can work its board (`middleware/board-agent-door.ts`). Only a caller on this machine can move
+ * the seat — a board token, edge or loopback, cannot reach `PUT …/lead` — so
+ * the seat is the operator's word that this agent leads this board. It
+ * reaches everything above EXCEPT the two verbs marked `machine`: the folder
+ * bind `POST /workspaces` and `git/push` (with its status read). The push
+ * route itself answers only a board's own socket, so opening it here would
+ * reach a refusal. The folder bind is held to the board's roots exactly as
+ * `attach_markdown` and the diff review are, so opening it would not widen
+ * what the server reads; it stays closed as the conservative default until
+ * a remote lead's flow needs it. Opening either is the `machineVerbs`
+ * argument, not a second list. (`move-file` is listed above but its route
+ * refuses any board token, so it stays closed to a lead by the seat too.)
+ *
  * Each names its board in its first segment and is refused for any other.
  * The agent a notes path names is a claim, as it is over TCP: the hooks send
  * the session's display name, not the id a board token carries, and a note
@@ -80,17 +97,20 @@ export function leadScopeAllows(
   method: string,
   boardId: string,
   workspacesOf: WorkspacesOf,
+  /** False for a lead admitted through the edge: the folder bind and the
+   *  push, which act on this machine's tree and credential, are refused. */
+  machineVerbs = true,
 ): boolean {
   const m = method.toUpperCase();
-  if (pathname === FOLDER_BIND_PATH) return m === 'POST';
+  if (pathname === FOLDER_BIND_PATH) return machineVerbs && m === 'POST';
   const match = pathname.match(BOARD_PATH);
   if (!match || decoded(match[1] ?? '') !== boardId) return false;
   const rest = match[2] ?? '';
   if (rest === 'docs') return m === 'GET' || m === 'POST';
   if (rest === 'attachments') return m === 'POST';
   if (rest === 'agents') return m === 'POST';
-  if (rest === 'git/push') return m === 'POST';
-  if (/^git\/pushes\/[a-f0-9]{24}$/.test(rest)) return m === 'GET';
+  if (rest === 'git/push') return machineVerbs && m === 'POST';
+  if (/^git\/pushes\/[a-f0-9]{24}$/.test(rest)) return machineVerbs && m === 'GET';
   if (/^lead-chat\/files\/[^/]+$/.test(rest)) return m === 'GET';
   const parts = rest.split('/').map(decoded);
   if (parts.length !== 3 || m !== 'POST') return false;

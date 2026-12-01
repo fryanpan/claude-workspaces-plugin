@@ -120,6 +120,25 @@ describe('leadScopeAllows', () => {
     expect(allows(`/workspaces/${HARBORLIGHT}/docs/river-plan/move-file`, 'POST')).toBe(false);
   });
 
+  it('without the machine verbs, refuses the folder bind and the push, and keeps the rest', () => {
+    const machine = new Set([
+      '/workspaces',
+      `/workspaces/${HARBORLIGHT}/git/push`,
+      `/workspaces/${HARBORLIGHT}/git/pushes/${'a'.repeat(24)}`,
+    ]);
+    const edge = (path: string, method: string) =>
+      leadScopeAllows(path, method, HARBORLIGHT, workspacesOf, false);
+    expect(edge('/workspaces', 'POST')).toBe(false);
+    for (const [method, own, other] of CASES) {
+      expect(edge(own, method), own).toBe(!machine.has(own));
+      expect(edge(other, method), other).toBe(false);
+    }
+    // The control: the same calls with the machine verbs reach all three.
+    for (const path of machine) {
+      expect(allows(path, path.includes('pushes') ? 'GET' : 'POST'), path).toBe(true);
+    }
+  });
+
   it('names its verbs, and nothing else', () => {
     for (const [method, path] of [
       ['PUT', `/workspaces/${HARBORLIGHT}/docs`],

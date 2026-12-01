@@ -39,6 +39,17 @@
  * reaches what `middleware/lead-scope.ts` names on its board. Its value
  * never leaves the server's process, so only the server's own hosted
  * connector presents one.
+ *
+ * A token whose agent holds its board's lead seat (`leadOf`, the seat
+ * `set_workspace_lead` writes) is that board's lead too, so a lead session
+ * off this machine can post status, attach, ack its queue and bind its docs.
+ * It counts on either host: through the edge for a relay's direct REST, and
+ * on loopback because the hosted connector's REST calls for an edge `/mcp`
+ * session arrive there carrying the token the session presented. Either way
+ * it reaches `lead-scope.ts` without the folder bind and the push
+ * (`machineVerbs: false`), and is refused on a board closed to outside
+ * visitors (`request-admission.ts`), as a member's token is. No board token
+ * can move the seat: `PUT …/lead` is in neither scope.
  */
 import type { BoardAgentClaims } from '../auth/board-agent-token.ts';
 import { boardAgentMemberKey } from '../auth/board-agent-token.ts';
@@ -74,6 +85,9 @@ export interface BoardAgentDoorInput {
   workspacesOf: (id: string) => string[];
   /** Whether a token id is one the server holds for a board socket session. */
   held: (tokenId: string) => boolean;
+  /** The agent holding a board's lead seat, or undefined for an empty seat
+   *  or an unknown board. */
+  leadOf: (boardId: string) => string | undefined;
   j: (status: number, body: unknown) => Response;
 }
 
@@ -84,8 +98,12 @@ export type BoardAgentDoorVerdict =
       grant: BoardAgentClaims;
       target: ShareTarget;
       memberKey: string;
-      /** True for a token the server holds for its board's lead. */
+      /** True for a token the server holds for its board's lead, or one
+       *  whose agent holds the board's lead seat. */
       lead: boolean;
+      /** True when the lead is the seat's, not a token the server holds: a
+       *  holder that may be off this machine, so it is treated as outside. */
+      seatLead: boolean;
     };
 
 const MCP_METHODS = new Set(['GET', 'POST', 'DELETE']);
@@ -106,6 +124,8 @@ export function boardAgentScopeAllows(
   grant: BoardAgentClaims,
   workspacesOf: (id: string) => string[],
   lead = false,
+  /** A lead from this machine; false for one admitted through the edge. */
+  onMachine = true,
 ): boolean {
   // Renewing itself: the route answers a fresh value for this token's own
   // record and nothing else (`routes/board-tokens.ts`).
@@ -120,7 +140,8 @@ export function boardAgentScopeAllows(
   }
   const own = pathname.match(OWN_PERSON_PATH);
   if (own) return decoded(own[1] ?? '') === grant.agentId && method.toUpperCase() === 'POST';
-  if (lead && leadScopeAllows(pathname, method, grant.boardId, workspacesOf)) return true;
+  if (lead && leadScopeAllows(pathname, method, grant.boardId, workspacesOf, onMachine))
+    return true;
   if (boardDocEditAllows(pathname, method, grant.boardId, workspacesOf)) return true;
   if (boardTaskWriteAllows(pathname, method, grant.boardId, workspacesOf)) return true;
   const scope = collabScope(pathname, method, {
@@ -154,9 +175,15 @@ export async function admitBoardAgent(input: BoardAgentDoorInput): Promise<Board
   // one answer, so a caller learns nothing about which check refused.
   const grant = input.grantFor(input.bearer, hostKind === 'proxied-local' ? 'edge' : 'loopback');
   if (!grant) return refuse(401, 'board_token_invalid');
-  // Only off the tunnel, from loopback: where the server's own connector is.
-  const lead = hostKind === 'local' && input.held(grant.tokenId);
-  if (!boardAgentScopeAllows(pathname, req.method, grant, input.workspacesOf, lead)) {
+  // Off the tunnel, from loopback, a token the server holds: where the
+  // server's own connector is. Otherwise, a token whose agent the board's
+  // lead seat names — through the edge, or on loopback, which is where the
+  // hosted connector's REST calls for an edge session arrive carrying the
+  // token that session presented (`connector/session-factory.ts`).
+  const heldLead = hostKind === 'local' && input.held(grant.tokenId);
+  const seatLead = !heldLead && input.leadOf(grant.boardId) === grant.agentId;
+  const lead = heldLead || seatLead;
+  if (!boardAgentScopeAllows(pathname, req.method, grant, input.workspacesOf, lead, heldLead)) {
     return refuse(403, 'out_of_board_token_scope');
   }
   return {
@@ -165,6 +192,7 @@ export async function admitBoardAgent(input: BoardAgentDoorInput): Promise<Board
     target: { workspaceId: grant.boardId },
     memberKey: boardAgentMemberKey(grant.boardId, grant.tokenId),
     lead,
+    seatLead,
   };
 }
 

@@ -2360,6 +2360,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         ? agentGrantTokens.verify(bearer, via)
         : boardAgentTokens.verify(bearer),
     boardAgentHeld: (tokenId) => boardAgentTokens.isHeld(tokenId),
+    boardLeadOf: (boardId) => taskStore.getWorkspace(boardId)?.leadAgentId,
     // Forward references, as above: the board sockets are opened below, and
     // the agent-token key is derived further down.
     boardOfSocket: (req) => boardSockets?.boardOf(req) ?? null,
