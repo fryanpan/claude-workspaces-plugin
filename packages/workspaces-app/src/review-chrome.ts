@@ -463,10 +463,11 @@ export function mountReviewChrome(opts: ChromeOpts): ReviewChrome {
     }
     // Below 901px the drawer is a sheet over the doc. Focusing the doc behind
     // it raised a phone's keyboard for text the reader could not see, and the
-    // reply they typed went into the doc. The card's reply box takes it.
-    const sheet = isMobile();
+    // reply they typed went into the doc. An open sheet's reply box takes it.
+    const phone = isMobile();
+    const sheet = phone && shell.classList.contains('threads-open');
     if (range) {
-      surface.scrollToPos(range.from, { focus: !sheet });
+      surface.scrollToPos(range.from, { focus: !phone });
       surface.pulseRange(range.from, range.to);
     }
     // A thread that has outgrown the column opens in the modal instead of

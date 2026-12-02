@@ -4,7 +4,9 @@ import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { type EditorHandle, createEditor } from '../src/editor.ts';
 import { MountScope } from '../src/mount-scope.ts';
+import { createLiveRedlineEditor } from '../src/redline/live-redline-editor.ts';
 import { mountReviewChrome } from '../src/review-chrome.ts';
+import type { ReviewSurface } from '../src/review-surface.ts';
 
 /**
  * A comment tapped in the phone's comment sheet takes the keyboard to its
@@ -83,21 +85,42 @@ function posOf(editor: EditorHandle, phrase: string): number {
   return at;
 }
 
+/** The two surfaces the doc's review chrome is mounted over: a doc page's
+ *  editor, and a markdown file in a live diff review, which wraps it. */
+type Build = (parent: HTMLElement, ydoc: Y.Doc) => { surface: ReviewSurface; editor: EditorHandle };
+const SURFACES: Array<[string, Build]> = [
+  [
+    'a doc page',
+    (parent, ydoc) => {
+      const editor = createEditor({ parent, ydoc, awareness: new Awareness(ydoc), editable: true });
+      return { surface: editor, editor };
+    },
+  ],
+  [
+    'a markdown file in a live diff review',
+    (parent, ydoc) => {
+      const surface = createLiveRedlineEditor({
+        parent,
+        ydoc,
+        awareness: new Awareness(ydoc),
+        baseText: BODY,
+        debounceMs: 0,
+      });
+      return { surface, editor: surface.handle };
+    },
+  ],
+];
+
 /** A doc the reader can edit, one comment on it, and the sheet open at `width`. */
-function mount(width: number) {
+function mount(width: number, build: Build) {
   vi.stubGlobal('fetch', () => Promise.resolve(new Response('{}', { status: 200 })));
   setViewportWidth(width);
   mountChromeDom();
   const ydoc = new Y.Doc();
   prose.getProseFragment(ydoc).push(prose.parseMarkdownBlocks(BODY));
   const editorMount = document.getElementById('editor') as HTMLElement;
-  const editor = createEditor({
-    parent: editorMount,
-    ydoc,
-    awareness: new Awareness(ydoc),
-    editable: true,
-  });
-  cleanups.push(() => editor.destroy());
+  const { surface, editor } = build(editorMount, ydoc);
+  cleanups.push(() => surface.destroy());
   const from = posOf(editor, ANCHOR);
   editor.editor.commands.setTextSelection({ from, to: from + ANCHOR.length });
   const sel = editor.getSelectionRel();
@@ -115,7 +138,7 @@ function mount(width: number) {
     docId: 'd1',
     user: { id: 'u', name: 'Alice', kind: 'known', color: '#000' },
     ydoc,
-    surface: editor,
+    surface,
     whenSynced: (cb) => cb(),
     canWrite: true,
     selectHint: '',
@@ -130,7 +153,11 @@ function mount(width: number) {
   const card = list.querySelector<HTMLElement>('.thread[data-thread-id="t1"]');
   if (!card) throw new Error('the sheet rendered no card');
   const editorDom = editorMount.querySelector('.ProseMirror') as HTMLElement;
-  return { editor, card, editorDom };
+  // Every time the doc takes focus, even for a frame: on a phone each one is
+  // the keyboard rising for the doc and its focus scroll moving the page.
+  let docFocus = 0;
+  editorDom.addEventListener('focusin', () => docFocus++);
+  return { editor, card, editorDom, docFocus: () => docFocus };
 }
 
 /** A tap on the card's words, the folding target a finger lands on, and the
@@ -142,20 +169,21 @@ async function tapCard(card: HTMLElement): Promise<void> {
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 }
 
-describe('a comment tapped in the phone comment sheet', () => {
+describe.each(SURFACES)('a comment tapped in the phone comment sheet on %s', (_name, build) => {
   it('opens the card with its reply box focused, and leaves the document unfocused', async () => {
-    const { card, editorDom } = mount(430);
+    const { card, editorDom, docFocus } = mount(430, build);
     await tapCard(card);
     // The reply box is a markdown editor over a hidden textarea; either one
     // holding the caret is the box.
     const reply = card.querySelector('.thread-reply');
     expect(reply).not.toBeNull();
     expect(editorDom.contains(document.activeElement)).toBe(false);
+    expect(docFocus()).toBe(0);
     expect(reply?.contains(document.activeElement)).toBe(true);
   });
 
   it('types nothing into the document behind the sheet', async () => {
-    const { editor, card } = mount(430);
+    const { editor, card } = mount(430, build);
     await tapCard(card);
     // What a keystroke does: the editor takes it only if it holds focus.
     if (editor.editor.view.hasFocus()) editor.editor.commands.insertContent('Zq');
@@ -166,7 +194,7 @@ describe('a comment tapped in the phone comment sheet', () => {
   // comment's words with the caret there, as it always has. If this ever reads
   // like the two above, the harness has stopped focusing anything.
   it('still focuses the document at the comment when the drawer sits beside it', async () => {
-    const { card, editorDom } = mount(1180);
+    const { card, editorDom } = mount(1180, build);
     await tapCard(card);
     expect(editorDom.contains(document.activeElement)).toBe(true);
   });
