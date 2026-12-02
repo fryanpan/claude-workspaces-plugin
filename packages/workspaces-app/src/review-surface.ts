@@ -40,7 +40,9 @@ export interface ReviewSurface {
   /** Resolve a serialized anchor to absolute editor positions, or null when
    *  the anchor no longer resolves (orphaned). */
   resolveRel: (startRel: Uint8Array, endRel: Uint8Array) => { from: number; to: number } | null;
-  scrollToPos: (pos: number) => void;
+  /** Bring `pos` into view. `focus: false` leaves the caret out of the doc:
+   *  a doc under the phone's comment sheet must not take the keyboard. */
+  scrollToPos: (pos: number, opts?: { focus?: boolean }) => void;
   /** 1-based line number for an offset — line-oriented surfaces (code/diff)
    *  implement it so comments can display "L293"; prose surfaces omit it. */
   lineForPos?: (pos: number) => number | null;
