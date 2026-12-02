@@ -47,10 +47,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Deployer } from '../src/deploy.ts';
+import { DEFAULT_DOC_STORE_TIMINGS, DOC_STORE_TIMINGS } from '../src/doc-store-timings.ts';
 import { PluginRefresher } from '../src/plugin-refresh.ts';
 import { ROUTE_TABLE } from '../src/route-table-rows.ts';
 import { exampleFor } from '../src/route-table.ts';
 import type { ServerHandle } from '../src/server.ts';
+import { boundFiles } from '../src/slow-fs.ts';
 import { type RouteHandlerSpy, spyOnRouteHandlers } from './route-handler-spy.ts';
 import { OFF_ROW_METHODS, offRowTemplates } from './route-off-row-probes.ts';
 
@@ -190,6 +192,12 @@ describe('every route-table row is answered as recorded', () => {
     // The spy replaces the route modules, so the server is imported after it.
     spy = await spyOnRouteHandlers();
     const { createServer } = await import('../src/server.ts');
+    // The seeds below create sixteen bound docs at once, and each create reads
+    // its file through the pool under the scaled 300ms deadline. On a loaded CI
+    // runner one healthy read outlasted it, was quarantined, and the create
+    // answered 409 (run 46839746414). No row here is about slow files, so pool
+    // calls get the production deadline, as in board-socket-lead-binds.test.ts.
+    boundFiles.deadlineMs = DEFAULT_DOC_STORE_TIMINGS.boundReadDeadlineMs;
     dataDir = mkdtempSync(join(tmpdir(), 'route-answers-'));
     handle = createServer({
       port: 0,
@@ -295,6 +303,7 @@ describe('every route-table row is answered as recorded', () => {
 
   afterAll(async () => {
     await handle.stop();
+    boundFiles.deadlineMs = DOC_STORE_TIMINGS.boundReadDeadlineMs;
     rmSync(dataDir, { recursive: true, force: true });
   });
 
