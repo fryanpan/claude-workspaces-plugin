@@ -7951,6 +7951,15 @@ label.board-sched-chip:hover {
 .board-comment-form .md-composer-surface:focus-within {
   border-color: var(--accent);
 }
+/* When the keyboard rises, the browser scrolls the focused box into the panel
+   but ignores the sticky head and tab row. With a short panel (a phone at
+   large text) the box landed under them and the reader typed blind. The
+   offset clears both: the head's measured height, the 41px tab row, and the
+   box's own 9px of padding and border above its text. */
+.board-comment-form textarea,
+.board-comment-form .ProseMirror {
+  scroll-margin-top: calc(var(--board-detail-head-h, 96px) + 41px + 12px);
+}
 
 /* ################# BOARD · HELP OVERLAY + TOAST ################# */
 .board-help {
