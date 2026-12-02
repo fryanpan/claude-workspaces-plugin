@@ -1,5 +1,6 @@
 import type { ElementAnchor } from '@claude-workspaces/core';
 import { draftKey, writeDraft } from './draft-store.ts';
+import { screenBox } from './widget-screen.ts';
 import type { FeedbackWidgetEl } from './widget.ts';
 
 /**
@@ -106,8 +107,9 @@ export function placeCards(w: FeedbackWidgetEl): void {
   const lead = w.shadow.querySelector('.leader') as HTMLElement | null;
   if (!lead) return;
   // The part of the page actually on screen: above an iPad's keyboard, and
-  // inside a pinch-zoom, on both axes. The window's size knows about neither.
-  const vv = window.visualViewport;
+  // inside a pinch-zoom, on both axes, in a mock's frame too. The window's
+  // size knows about none of them.
+  const vv = screenBox();
   const screenTop = (vv?.offsetTop ?? 0) + 8;
   const screenBot = (vv ? vv.offsetTop + vv.height : innerHeight) - 8;
   const x = (vv ? vv.offsetLeft + vv.width : innerWidth) - 16 - CARD_W;

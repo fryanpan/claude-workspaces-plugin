@@ -99,6 +99,10 @@ vitest's `node` project runs their tests.
 
 - The constraint on each is in the package table above.
 - `mcp` imports from `server` with `import type` only.
+- In `widget`, a served mock's host page posts the part of its frame on the
+  reader's screen (`mock-host-view.ts`), and the widget inside places its
+  controls within it (`widget-screen.ts`): a phone keyboard or a pinch resizes
+  only the top-level visual viewport, which the frame cannot read.
 
 ## The main data flows
 

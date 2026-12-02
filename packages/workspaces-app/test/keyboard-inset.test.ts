@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { IOS_ACCESSORY, keyboardInset, wireKeyboardInset } from '../src/keyboard-inset.ts';
+import { IOS_ACCESSORY, isIOS, keyboardInset, wireKeyboardInset } from '../src/keyboard-inset.ts';
 
 /**
  * The bottom inset the on-screen keyboard takes, as a number anything docked
@@ -36,16 +36,65 @@ describe('the keyboard inset', () => {
     expect(keyboardInset(820, { height: 900, offsetTop: 0 })).toBe(0);
   });
 
-  it('publishes what it computed as --kb-bottom, so CSS can read it', () => {
+  it('adds no accessory bar when asked for none', () => {
+    expect(keyboardInset(820, { height: 500, offsetTop: 0 }, 0)).toBe(320);
+  });
+});
+
+/** Navigators as the browsers report them. iPadOS Safari reports a Mac. */
+const IPHONE = {
+  userAgent:
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+  platform: 'iPhone',
+  maxTouchPoints: 5,
+};
+const IPAD_SAFARI = {
+  userAgent:
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
+  platform: 'MacIntel',
+  maxTouchPoints: 5,
+};
+const MAC = { ...IPAD_SAFARI, maxTouchPoints: 0 };
+const ANDROID = {
+  userAgent:
+    'Mozilla/5.0 (Linux; Android 15; SM-A065F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Mobile Safari/537.36',
+  platform: 'Linux armv81',
+  maxTouchPoints: 5,
+};
+
+describe('which platform draws the accessory bar', () => {
+  it('is iOS on an iPhone and on an iPad that reports itself as a Mac', () => {
+    expect(isIOS(IPHONE)).toBe(true);
+    expect(isIOS(IPAD_SAFARI)).toBe(true);
+  });
+
+  it('is not iOS on Android or on a Mac with no touch screen', () => {
+    expect(isIOS(ANDROID)).toBe(false);
+    expect(isIOS(MAC)).toBe(false);
+  });
+});
+
+describe('the published --kb-bottom', () => {
+  function publish(nav: typeof IPHONE): string {
     (window as unknown as { visualViewport: unknown }).visualViewport = {
       height: 500,
       offsetTop: 0,
       addEventListener: () => {},
     };
     Object.defineProperty(window, 'innerHeight', { value: 820, configurable: true });
-    wireKeyboardInset();
-    expect(document.documentElement.style.getPropertyValue('--kb-bottom')).toBe(
-      `${320 + IOS_ACCESSORY}px`,
-    );
+    wireKeyboardInset(nav);
+    return document.documentElement.style.getPropertyValue('--kb-bottom');
+  }
+
+  it('carries the accessory bar on iOS, so CSS can read it', () => {
+    expect(publish(IPHONE)).toBe(`${320 + IOS_ACCESSORY}px`);
+    expect(publish(IPAD_SAFARI)).toBe(`${320 + IOS_ACCESSORY}px`);
+  });
+
+  // Android draws no bar above its keyboard. Adding iOS's 46px there cut a
+  // task panel at 133% zoom to 210px, and its comment box landed under the
+  // sticky head.
+  it('is the keyboard alone on Android', () => {
+    expect(publish(ANDROID)).toBe('320px');
   });
 });

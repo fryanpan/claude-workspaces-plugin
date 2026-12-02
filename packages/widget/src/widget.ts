@@ -30,9 +30,11 @@ import {
   toggleFeedbackMode,
 } from './widget-picker.ts';
 import { restoreDraft } from './widget-restore.ts';
+import { screenBox } from './widget-screen.ts';
 import {
   type PinPosition,
   type ThreadRow,
+  placePopover,
   positionPins,
   renderThreadsInto,
 } from './widget-threads.ts';
@@ -347,17 +349,22 @@ export class FeedbackWidgetEl extends HTMLElement {
     if (this.vvHandler) return;
     const vv = window.visualViewport;
     if (!vv) return;
+    // In a mock's frame the host page says how much of the frame is on screen
+    // (`widget-screen.ts`), because a keyboard there never resizes this one.
     const update = () => {
+      const s = screenBox() ?? vv;
       this.kickPositions();
-      const overlap = Math.max(0, innerHeight - vv.height - vv.offsetTop);
-      this.style.setProperty('--cw-vv-bottom', `${Math.round(overlap) + pageBarHeight(vv)}px`);
+      placePopover(this);
+      const overlap = Math.max(0, innerHeight - s.height - s.offsetTop);
+      this.style.setProperty('--cw-vv-bottom', `${Math.round(overlap) + pageBarHeight(s)}px`);
       // The screen's edges, for --cw-edge in styles.ts.
-      this.style.setProperty('--cw-vv-left', `${vv.offsetLeft}px`);
-      this.style.setProperty('--cw-vv-right', `${vv.offsetLeft + vv.width}px`);
+      this.style.setProperty('--cw-vv-left', `${s.offsetLeft}px`);
+      this.style.setProperty('--cw-vv-right', `${s.offsetLeft + s.width}px`);
     };
     this.vvHandler = update;
     vv.addEventListener('resize', update);
     vv.addEventListener('scroll', update);
+    window.addEventListener('cw-view', update);
     this.barStop = watchPageBar(update);
     update();
   }
@@ -412,6 +419,7 @@ export class FeedbackWidgetEl extends HTMLElement {
     if (this.vvHandler && vv) {
       vv.removeEventListener('resize', this.vvHandler);
       vv.removeEventListener('scroll', this.vvHandler);
+      window.removeEventListener('cw-view', this.vvHandler);
     }
     this.barStop?.();
   }
