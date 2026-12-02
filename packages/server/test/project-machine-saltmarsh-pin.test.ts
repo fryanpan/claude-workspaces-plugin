@@ -47,10 +47,11 @@ describe('the committed machines.json lists Saltmarsh', () => {
     const m = saltmarsh();
     expect(m.memory).toBeGreaterThanOrEqual(2048);
     expect(m.tunnel).toBe('named');
-    // No seed board: its collaborator list would be let in. No push repos: no
-    // write key. No Remote Control. The lead board comes in a later PR, once
-    // the machine has a board to lead.
-    expect(m.seedBoard).toBeUndefined();
+    // An owner-only seed board: the board its lead will lead, with no
+    // collaborator let in. No push repos: no write key. No Remote Control.
+    // The lead board comes in a later PR, once the seed board's id is known.
+    expect(m.seedBoard).toBe('Saltmarsh lead');
+    expect(m.seedOwnerOnly).toBe(true);
     expect(m.pushRepos).toBeUndefined();
     expect(m.sharePushRepos).toBeUndefined();
     expect(m.remoteControl).toBeUndefined();
@@ -101,6 +102,9 @@ describe('provisioning reads the token by label, never by value', () => {
       'a'.repeat(40),
       '--memory',
       '2048',
+      '--seed-board',
+      'Saltmarsh lead',
+      '--seed-owner-only',
       '--no-terraform-outputs',
     ]);
     expect(args.some(isSetupToken)).toBe(false);

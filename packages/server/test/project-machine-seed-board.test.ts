@@ -33,11 +33,11 @@ const keychain = (entries: Record<string, string>) => ({
 });
 
 describe('a seed board in the machine list', () => {
-  it('is on the two test servers and nowhere else', () => {
+  it('is on the three test servers and nowhere else', () => {
     const seeded = parseMachines(readFileSync(MACHINES_FILE, 'utf8'))
       .filter((m) => m.seedBoard !== undefined)
       .map((m) => m.project);
-    expect(seeded).toEqual(['harborlight', 'riverbend']);
+    expect(seeded).toEqual(['harborlight', 'riverbend', 'saltmarsh']);
   });
 
   it('becomes --seed-board, and a bad name is refused before any deploy', () => {

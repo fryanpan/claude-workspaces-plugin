@@ -4,7 +4,7 @@
  *
  *   bun run machine:deploy --project <name> [--dry-run] [--ref <commit>]
  *       [--region sjc] [--memory 512] [--volume-gb 1] [--tunnel quick|named]
- *       [--lead-board <boardId>] [--seed-board <name>]
+ *       [--lead-board <boardId>] [--seed-board <name> [--seed-owner-only]]
  *       [--github-deploy-key <keychain entry>] [--refresh-lead]
  *       [--claude-token <label>]
  *       [--push-repo <owner/name>]... [--refresh-push-keys]
@@ -46,7 +46,8 @@
  *   (`settings.ts`), from the Keychain and the Terraform outputs; each one
  *   whose source is missing is skipped with a line saying why; with
  *   `--seed-board`, the board the server starts with and the collaborators
- *   it lets in, from the Keychain's `cw-test-collaborator-email`
+ *   it lets in, from the Keychain's `cw-test-collaborator-email`, or nobody
+ *   but the owner with `--seed-owner-only`
  *
  * With `--tunnel named` it gives the machine the token of the tunnel
  * `cw-<name>` as CLOUDFLARE_TUNNEL_TOKEN. Terraform makes the tunnel, its
@@ -479,7 +480,10 @@ export async function deployProject(
   const found = readSettings(
     cfg.project,
     { outputs, keychainHas, keychainRead },
-    { ...(cfg.seedBoard !== undefined ? { seedBoard: cfg.seedBoard } : {}) },
+    {
+      ...(cfg.seedBoard !== undefined ? { seedBoard: cfg.seedBoard } : {}),
+      ...(cfg.seedOwnerOnly ? { seedOwnerOnly: true } : {}),
+    },
   );
   const settings = new Map<string, Setting>(found.settings.map((s) => [s.name, s]));
   const presets = { ...opts.presets };
@@ -663,6 +667,7 @@ async function main(): Promise<void> {
     pushRepos: args.flatMap((a, i) => (a === '--push-repo' ? [args[i + 1] ?? ''] : [])),
     refreshPushKeys: args.includes('--refresh-push-keys'),
     seedBoard: arg(args, 'seed-board'),
+    seedOwnerOnly: args.includes('--seed-owner-only'),
   });
   const tfEnv = arg(args, 'tf-env') ?? 'prod';
   if (!isEnv(tfEnv)) throw new Error(`--tf-env is prod or staging, not ${tfEnv}`);

@@ -14,6 +14,8 @@ import { SEED_SETTING_NAMES } from './settings.ts';
 import { type StoreObserved, storeActions, storeSecretNames } from './store-plan.ts';
 import { vmSizeFor } from './vm-size.ts';
 
+const SEED_MEMBERS_SECRET = SEED_SETTING_NAMES[1];
+
 export type TunnelMode = 'quick' | 'named';
 
 export interface ProjectConfig {
@@ -60,6 +62,8 @@ export interface ProjectConfig {
   refreshPushKeys: boolean;
   /** The board the server starts with (`--seed-board`, `settings.ts`). */
   seedBoard?: string;
+  /** Nobody let into it but the owner (`--seed-owner-only`). */
+  seedOwnerOnly?: boolean;
 }
 
 export interface ConfigInput {
@@ -82,6 +86,7 @@ export interface ConfigInput {
   pushRepos?: string[];
   refreshPushKeys?: boolean;
   seedBoard?: string;
+  seedOwnerOnly?: boolean;
 }
 
 export const PROJECT_NAME = /^[a-z][a-z0-9-]{1,38}[a-z0-9]$/;
@@ -156,6 +161,9 @@ export function projectConfig(input: ConfigInput): ProjectConfig {
   if (input.seedBoard !== undefined && !SEED_BOARD_NAME.test(input.seedBoard)) {
     throw new Error('seed board must be a board name of 1-120 printable characters');
   }
+  if (input.seedOwnerOnly && input.seedBoard === undefined) {
+    throw new Error('--seed-owner-only says who a seed board lets in, so it needs --seed-board');
+  }
   const badRepo = input.pushRepos?.find((r) => !isRepoName(r));
   if (badRepo !== undefined) throw new Error(`push repo must be owner/name, got "${badRepo}"`);
   const badLeadRepo = input.leadRepos?.find((r) => !isRepoName(r));
@@ -206,6 +214,7 @@ export function projectConfig(input: ConfigInput): ProjectConfig {
     ...(input.pushRepos?.length ? { pushRepos: [...input.pushRepos] } : {}),
     refreshPushKeys: input.refreshPushKeys === true,
     ...(input.seedBoard !== undefined ? { seedBoard: input.seedBoard } : {}),
+    ...(input.seedOwnerOnly ? { seedOwnerOnly: true } : {}),
   };
 }
 
@@ -393,6 +402,8 @@ export function plan(
     // names one takes the settings away, so the next boot adds nobody. The
     // board and the people already in it stay; removing them is the owner's.
     ...(cfg.seedBoard === undefined ? SEED_SETTING_NAMES.filter((n) => obs.secrets.has(n)) : []),
+    // An owner-only seed lets nobody else in, so an earlier address list goes.
+    ...(cfg.seedOwnerOnly && obs.secrets.has(SEED_MEMBERS_SECRET) ? [SEED_MEMBERS_SECRET] : []),
   ];
   if (unset.length > 0) actions.push({ kind: 'unset-secrets', names: unset });
   const current = obs.machines.filter((m) => m.state !== 'destroyed');

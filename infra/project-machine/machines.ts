@@ -19,6 +19,9 @@
  * `seedBoard` names a board the project's server starts with, letting in
  * the collaborators the Keychain's `cw-test-collaborator-email` lists
  * (`settings.ts`, `packages/server/src/seed-board.ts`): the test servers'.
+ * With `seedOwnerOnly: true` it lets in nobody but the owner, which gives a
+ * new project a board for its lead with no sign-in and no collaborator; the
+ * server logs the board's id at boot (`seed board <id>: created`).
  *
  * `leadToken` pins the label of the listed Claude token the project's lead
  * signs in with (`token-list.ts`); a deploy takes a listed token only where
@@ -71,6 +74,8 @@ export interface Machine {
   remoteControl?: boolean;
   /** The board the server starts with, its collaborators from the Keychain. */
   seedBoard?: string;
+  /** The seed board lets in nobody but the owner. */
+  seedOwnerOnly?: boolean;
 }
 
 const flag = (project: string, m: Record<string, unknown>, name: string) => {
@@ -152,6 +157,8 @@ export function parseMachines(raw: string): Machine[] {
     ) {
       throw new Error(`${project}: seedBoard is a board name of 1-120 printable characters`);
     }
+    if (m.seedOwnerOnly !== undefined && m.seedBoard === undefined)
+      throw new Error(`${project}: seedOwnerOnly needs a seedBoard`);
     const pushRepos = m.pushRepos !== undefined ? checkPushRepos(project, m.pushRepos) : undefined;
     return {
       project,
@@ -165,6 +172,7 @@ export function parseMachines(raw: string): Machine[] {
       ...(m.leadToken !== undefined ? { leadToken: m.leadToken as string } : {}),
       ...flag(project, m, 'remoteControl'),
       ...(m.seedBoard !== undefined ? { seedBoard: m.seedBoard as string } : {}),
+      ...flag(project, m, 'seedOwnerOnly'),
     };
   });
   refuseUndeclaredShares(machines);
@@ -187,6 +195,7 @@ export function deployArgs(m: Machine, ref: string, dryRun: boolean, noOutputs =
     ...(m.leadBoard !== undefined ? ['--lead-board', m.leadBoard] : []),
     ...(m.pushRepos ?? []).flatMap((r) => ['--push-repo', r]),
     ...(m.seedBoard !== undefined ? ['--seed-board', m.seedBoard] : []),
+    ...(m.seedOwnerOnly ? ['--seed-owner-only'] : []),
     ...(dryRun ? ['--dry-run'] : []),
     ...(noOutputs ? ['--no-terraform-outputs'] : []),
   ];
@@ -229,6 +238,11 @@ export function listedArgs(
       }
     } else if (args[at + 1] !== want) refuse(want === undefined ? `no ${name}` : `${name} ${want}`);
   }
+  const ownerOnly = args.includes('--seed-owner-only');
+  if (m.seedOwnerOnly && !ownerOnly) {
+    out.push('--seed-owner-only');
+    added.push('--seed-owner-only');
+  } else if (ownerOnly && !m.seedOwnerOnly) refuse('no --seed-owner-only');
   const given = args.flatMap((a, j) => (a === '--push-repo' ? [args[j + 1] ?? ''] : []));
   const want = m.pushRepos ?? [];
   if (given.length === 0) {
