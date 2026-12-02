@@ -268,6 +268,21 @@ function showThreadPopoverForThread(el: FeedbackWidgetEl, t: Thread): void {
   showThreadPopover(el, t, innerWidth / 2, 80);
 }
 
+/**
+ * The open popover below its spot, held above the bottom of the SCREEN: a
+ * phone's keyboard opens once the reply box takes focus, after the popover
+ * was placed, and the window's height knows nothing of it. Run again by
+ * `widget.ts` whenever the screen changes.
+ */
+export function placePopover(el: FeedbackWidgetEl): void {
+  const pop = el.shadow.querySelector<HTMLElement>('.thread-popover[data-y]');
+  const s = screenBox();
+  if (pop) {
+    const bot = s ? s.offsetTop + s.height : innerHeight;
+    pop.style.top = `${Math.min(Number(pop.dataset.y), bot - pop.offsetHeight - 8)}px`;
+  }
+}
+
 export function showThreadPopover(el: FeedbackWidgetEl, t: Thread, cx: number, cy: number): void {
   el.shadow.querySelector('.thread-popover')?.remove();
   const pop = document.createElement('div');
@@ -315,10 +330,9 @@ export function showThreadPopover(el: FeedbackWidgetEl, t: Thread, cx: number, c
   // after the page's own observers have added an ask or a suggestion to it
   // (`widget-ask.ts`, `edit/edit-suggest.ts`): theirs was queued by the
   // append above, so it runs first. Nothing else sees the popover before it
-  // has its place, and it does not move after.
-  queueMicrotask(() => {
-    pop.style.top = `${Math.min(cy + 6, innerHeight - pop.offsetHeight - 8)}px`;
-  });
+  // has its place. It moves after only when the screen does (`placePopover`).
+  pop.dataset.y = String(cy + 6);
+  queueMicrotask(() => placePopover(el));
   pop.querySelector('.close')?.addEventListener('click', () => pop.remove());
   cList.addEventListener('click', (ev) => {
     const clip = (ev.target as Element).closest('[data-clip]')?.getAttribute('data-clip');

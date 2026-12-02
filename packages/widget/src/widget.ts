@@ -34,6 +34,7 @@ import { screenBox } from './widget-screen.ts';
 import {
   type PinPosition,
   type ThreadRow,
+  placePopover,
   positionPins,
   renderThreadsInto,
 } from './widget-threads.ts';
@@ -353,6 +354,7 @@ export class FeedbackWidgetEl extends HTMLElement {
     const update = () => {
       const s = screenBox() ?? vv;
       this.kickPositions();
+      placePopover(this);
       const overlap = Math.max(0, innerHeight - s.height - s.offsetTop);
       this.style.setProperty('--cw-vv-bottom', `${Math.round(overlap) + pageBarHeight(s)}px`);
       // The screen's edges, for --cw-edge in styles.ts.
