@@ -70,7 +70,7 @@ export interface EditorHandle {
     to: number,
   ) => { start: Uint8Array; end: Uint8Array; snippet: string } | null;
   resolveRel: (startRel: Uint8Array, endRel: Uint8Array) => { from: number; to: number } | null;
-  scrollToPos: (pos: number) => void;
+  scrollToPos: (pos: number, opts?: { focus?: boolean }) => void;
   /** Brief highlight pulse on a text range — used when clicking a thread in the panel. */
   pulseRange: (from: number, to: number) => void;
   /** Update which thread anchors should be highlighted in the editor. */
@@ -433,11 +433,11 @@ export function createEditor(opts: CreateEditorOpts): EditorHandle {
       if (from === to) return null;
       return { from, to };
     },
-    scrollToPos(pos) {
+    scrollToPos(pos, scrollOpts) {
       const clamped = Math.max(0, Math.min(pos, editor.state.doc.content.size));
       editor.commands.setTextSelection(clamped);
       editor.commands.scrollIntoView();
-      editor.commands.focus();
+      if (scrollOpts?.focus !== false) editor.commands.focus();
     },
     placeCaretAtPoint(clientX, clientY) {
       // Nothing to place when there is no caret to begin with: a visitor who

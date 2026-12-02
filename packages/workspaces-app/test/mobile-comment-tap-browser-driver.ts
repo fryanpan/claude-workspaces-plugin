@@ -179,6 +179,15 @@ async function openPage(
     mobile: width <= 1100,
   });
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  // The keyboard below is iOS's, so the phone says it is an iPhone: the
+  // accessory bar is only counted on iOS, and a Linux runner is not one.
+  if (width <= 1100) {
+    await cdp.send('Emulation.setUserAgentOverride', {
+      userAgent:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+      platform: 'iPhone',
+    });
+  }
   // A returning reader: a first arrival gets the name prompt over the doc.
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
     source: `try { localStorage.setItem('feedback-user-name', 'Bob'); } catch {}`,

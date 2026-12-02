@@ -103,7 +103,7 @@ export function createLiveRedlineEditor(opts: CreateLiveRedlineEditorOpts): Live
   return {
     getSelectionRel: () => handle.getSelectionRel(),
     resolveRel: (startRel, endRel) => handle.resolveRel(startRel, endRel),
-    scrollToPos: (pos) => handle.scrollToPos(pos),
+    scrollToPos: (pos, o) => handle.scrollToPos(pos, o),
     pulseRange: (from, to) => handle.pulseRange(from, to),
     setThreadRanges: (ranges, activeId) => handle.setThreadRanges(ranges, activeId),
     setInlineCards: (cards) => handle.setInlineCards(cards),

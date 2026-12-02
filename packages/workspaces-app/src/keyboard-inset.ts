@@ -28,20 +28,42 @@ export interface ViewportLike {
   offsetTop: number;
 }
 
-/** The inset, in CSS pixels. Zero means nothing is covering the bottom. */
-export function keyboardInset(innerHeight: number, vv: ViewportLike | null): number {
+/** The navigator facts the platform check reads. */
+export interface PlatformLike {
+  userAgent: string;
+  platform?: string;
+  maxTouchPoints?: number;
+}
+
+/** iPhone, iPod or iPad, in any browser (they are all WebKit there). iPadOS
+ *  Safari reports a Mac, so a Mac with a touch screen counts as an iPad. */
+export function isIOS(nav: PlatformLike): boolean {
+  if (/iPhone|iPad|iPod/.test(nav.userAgent)) return true;
+  return nav.platform === 'MacIntel' && (nav.maxTouchPoints ?? 0) > 1;
+}
+
+/** The inset, in CSS pixels. Zero means nothing is covering the bottom.
+ *  `accessory` is the bar above the keyboard: iOS draws one, Android does
+ *  not, and adding it there shortened every keyboard-docked panel by 46px
+ *  of space the reader could see. */
+export function keyboardInset(
+  innerHeight: number,
+  vv: ViewportLike | null,
+  accessory: number = IOS_ACCESSORY,
+): number {
   if (!vv) return 0;
   const kb = Math.max(0, innerHeight - vv.height - vv.offsetTop);
-  return kb > 0 ? kb + IOS_ACCESSORY : 0;
+  return kb > 0 ? kb + accessory : 0;
 }
 
 /** Publish `--kb-bottom` now and on every viewport change. Idempotent: a
  *  second call re-registers listeners on the same element, which costs a
  *  duplicate write and nothing else. */
-export function wireKeyboardInset(): void {
+export function wireKeyboardInset(nav: PlatformLike = navigator): void {
   const vv = window.visualViewport;
+  const accessory = isIOS(nav) ? IOS_ACCESSORY : 0;
   const apply = () => {
-    const px = keyboardInset(window.innerHeight, vv);
+    const px = keyboardInset(window.innerHeight, vv, accessory);
     document.documentElement.style.setProperty('--kb-bottom', `${px}px`);
   };
   apply();

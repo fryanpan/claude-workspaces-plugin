@@ -18,6 +18,7 @@ import {
   writeDrawerPref,
 } from './doc/view-prefs.ts';
 import { threadNeedsModal } from './long-thread.ts';
+import { focusMarkdownComposer } from './md-composer.ts';
 import { type MobileReview, mountMobileReview } from './mobile-review.ts';
 import type { MountScope } from './mount-scope.ts';
 import { setPageTitle } from './page-tab-title.ts';
@@ -460,8 +461,13 @@ export function mountReviewChrome(opts: ChromeOpts): ReviewChrome {
       if (range) surface.pulseRange(range.from, range.to);
       return;
     }
+    // Below 901px the drawer is a sheet over the doc. Focusing the doc behind
+    // it raised a phone's keyboard for text the reader could not see, and the
+    // reply they typed went into the doc. An open sheet's reply box takes it.
+    const phone = isMobile();
+    const sheet = phone && shell.classList.contains('threads-open');
     if (range) {
-      surface.scrollToPos(range.from);
+      surface.scrollToPos(range.from, { focus: !phone });
       surface.pulseRange(range.from, range.to);
     }
     // A thread that has outgrown the column opens in the modal instead of
@@ -472,6 +478,12 @@ export function mountReviewChrome(opts: ChromeOpts): ReviewChrome {
     // underneath it) rather than launching a third, separate full-screen view
     // of the same conversation.
     threadsPanel.setActive(id);
+    const reply = sheet
+      ? threadsListEl.querySelector<HTMLTextAreaElement>(
+          `.thread[data-thread-id="${cssEscape(id)}"] .thread-reply textarea`,
+        )
+      : null;
+    if (reply && !reply.disabled) focusMarkdownComposer(reply);
   }
 
   const threadsPanel = new ThreadPanel({
@@ -580,7 +592,8 @@ export function mountReviewChrome(opts: ChromeOpts): ReviewChrome {
     refreshThreadDecorations(id);
     const range = resolveThreadRange(id);
     if (range) {
-      surface.scrollToPos(range.from);
+      // A phone shows the inline card below; the doc keeps no caret.
+      surface.scrollToPos(range.from, { focus: !isMobile() });
       surface.pulseRange(range.from, range.to);
     }
     if (isMobile()) {
