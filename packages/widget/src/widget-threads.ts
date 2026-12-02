@@ -15,6 +15,7 @@ import { contextMatches, samePage } from '@claude-workspaces/core/anchor/context
 import { resolve as resolveElement } from '@claude-workspaces/core/anchor/element';
 import { clipAudio, composerNote } from './widget-auth.ts';
 import { IGNORE_ATTR, submitOnEnter } from './widget-picker.ts';
+import { screenBox } from './widget-screen.ts';
 import { receipt, threadSnippet } from './widget-thread-text.ts';
 import type { FeedbackWidgetEl } from './widget.ts';
 
@@ -273,7 +274,7 @@ export function showThreadPopover(el: FeedbackWidgetEl, t: Thread, cx: number, c
   pop.className = 'thread-popover';
   // The screen's right edge: `innerWidth` is the page's, past it when the
   // page is wider than a phone.
-  const vv = window.visualViewport;
+  const vv = screenBox();
   pop.style.left = `${Math.min(cx + 6, (vv ? vv.offsetLeft + vv.width : innerWidth) - 340)}px`;
   const snippet = threadSnippet(t.anchor);
   const status = t.anchor.kind === 'orphan' ? 'orphan' : t.status;

@@ -403,6 +403,15 @@ export function installBridge(window: Window & typeof globalThis): void {
         window.dispatchEvent(new Event('cw-comments'));
       }
       if (ev.source === window.parent && d?.cw === 'at') showAt(d as MockAt);
+      // The part of this frame on the reader's screen (`mock-host-view.ts`),
+      // for the widget to place its controls in (`widget-screen.ts`).
+      const box = (d as { box?: unknown } | null)?.box;
+      if (ev.source === window.parent && d?.cw === 'view' && Array.isArray(box)) {
+        if (box.length === 4 && box.every(Number.isFinite)) {
+          (window as unknown as { cwHostView: number[] }).cwHostView = box;
+          window.dispatchEvent(new Event('cw-view'));
+        }
+      }
     });
     reportWhere(boardOrigin);
   }

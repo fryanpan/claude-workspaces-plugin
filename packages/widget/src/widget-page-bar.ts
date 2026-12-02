@@ -1,4 +1,5 @@
 import { isInOwnChrome } from './widget-picker.ts';
+import type { Screen } from './widget-screen.ts';
 
 /**
  * The page's OWN bar along the bottom of the screen — a tab bar, a sticky
@@ -21,7 +22,7 @@ import { isInOwnChrome } from './widget-picker.ts';
  * as the page scrolls. A page with no such box measures zero and nothing
  * moves.
  */
-export function pageBarHeight(vv: VisualViewport): number {
+export function pageBarHeight(vv: Screen): number {
   const bottom = vv.offsetTop + vv.height;
   const y = bottom - 2;
   let top = bottom;

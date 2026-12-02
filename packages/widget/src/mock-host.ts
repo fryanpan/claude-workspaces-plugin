@@ -41,6 +41,7 @@
 import { backInDoor } from './mock-door.ts';
 import { type WatchedSocket, isProbeAnswer, watchSocket } from './mock-host-liveness.ts';
 import { createHostMic, tapConfirmed } from './mock-host-mic.ts';
+import { tellFrameView } from './mock-host-view.ts';
 import {
   type RelayScope,
   isDocSocket,
@@ -463,3 +464,4 @@ reportMockLoad(
   (path, init) => window.fetch(path, init),
   (fn) => window.addEventListener('message', fn),
 );
+tellFrameView(document.querySelector<HTMLIFrameElement>('iframe[data-cw-mock-frame]'));
