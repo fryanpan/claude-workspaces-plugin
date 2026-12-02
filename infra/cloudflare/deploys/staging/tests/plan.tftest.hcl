@@ -3,23 +3,11 @@
 # check:cloudflare-tf`. The fixture below sets only what the gitignored
 # configs and the account would; it never sets name_prefix,
 # router_script_name or share_link_script_name, so every name asserted here
-# comes from staging's terraform.tfvars.
+# comes from staging's terraform.tfvars. Every assertion reads the root's
+# own plan (through module.stack's names output), so a staging main.tf that
+# dropped or crossed a name would fail here.
 
 mock_provider "cloudflare" {}
-
-# Declared, with no default, so the module runs below can pass them on; their
-# values come from terraform.tfvars.
-variable "name_prefix" {
-  type = string
-}
-
-variable "router_script_name" {
-  type = string
-}
-
-variable "share_link_script_name" {
-  type = string
-}
 
 variables {
   account_id  = "0123456789abcdef0123456789abcdef"
@@ -68,55 +56,27 @@ run "the_root_plans_with_its_own_names" {
 run "every_access_name_carries_the_staging_prefix" {
   command = plan
 
-  module {
-    source = "../../modules/access"
-  }
-
-  variables {
-    session_duration = "24h"
-    projects         = var.access_projects
-    name_prefix      = var.name_prefix
+  assert {
+    condition     = module.stack.names.access.applications == { riverbend = "staging board riverbend" }
+    error_message = "staging's Access application carries the tfvars prefix"
   }
 
   assert {
-    condition     = cloudflare_zero_trust_access_application.project["riverbend"].name == "staging board riverbend" && cloudflare_zero_trust_access_policy.service_tokens["riverbend"].name == "staging riverbend service tokens" && cloudflare_zero_trust_access_service_token.project["relay riverbend"].name == "staging relay riverbend"
-    error_message = "the tfvars prefix reaches every Access name"
+    condition     = module.stack.names.access.service_token_policies == { riverbend = "staging riverbend service tokens" } && module.stack.names.access.service_tokens == { "relay riverbend" = "staging relay riverbend" }
+    error_message = "staging's service-token policy and token carry the tfvars prefix"
   }
 }
 
 run "the_workers_are_staging_scripts_not_prod_ones" {
   command = plan
 
-  module {
-    source = "../../modules/router-worker"
-  }
-
-  variables {
-    script_name   = var.router_script_name
-    worker_source = "../../../board-router-worker/worker.js"
-  }
-
   assert {
-    condition     = cloudflare_workers_script.router.script_name == "board-router-staging"
+    condition     = module.stack.names.router_script == "board-router-staging"
     error_message = "staging's router is its own script, never prod's board-router"
   }
-}
-
-run "the_share_link_worker_is_a_staging_script" {
-  command = plan
-
-  module {
-    source = "../../modules/share-link"
-  }
-
-  variables {
-    script_name   = var.share_link_script_name
-    worker_source = "../../../share-link-worker/worker.js"
-    routes        = { share = "share.harborlight.test/share/*" }
-  }
 
   assert {
-    condition     = keys(cloudflare_workers_script.share_link) == ["share-link-gate-staging"]
+    condition     = module.stack.names.share_link_scripts == ["share-link-gate-staging"]
     error_message = "staging's share-link Worker is its own script, never prod's share-link-gate"
   }
 }

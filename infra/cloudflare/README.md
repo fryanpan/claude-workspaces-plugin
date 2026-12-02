@@ -440,8 +440,9 @@ CI tokens"). Server code still reaches machines as the signed releases
 which plans the root and each module from a fixture against a mock provider
 (no token, no state, no network call beyond the provider download),
 `deploys/staging/tests/plan.tftest.hcl`, which plans staging from its own
-committed `terraform.tfvars` and checks that every Access name, the router
-and the share-link Worker carry staging's names rather than prod's, and
+committed `terraform.tfvars` and checks, through the stack's `names`
+output, that every Access name, the router and the share-link Worker in
+that plan carry staging's names rather than prod's, and
 `ci-secrets/tests/apply.tftest.hcl`, which applies the CI credentials root
 against mock Cloudflare and GitHub providers,
 `app-secrets/tests/apply.tftest.hcl`, which applies the apps' secrets root
