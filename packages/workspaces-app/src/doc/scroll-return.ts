@@ -218,8 +218,10 @@ export function wireScrollReturn(opts: {
   let pinned = false;
   const timers: Array<ReturnType<typeof setTimeout>> = [];
 
-  const save = (): void => {
-    if (restoring || scope.disposed) return;
+  /** `leaving` is the unmount's own save: the scope reads as disposed by
+   *  then, and the blocks are still drawn. */
+  const save = (leaving = false): void => {
+    if (restoring || (scope.disposed && !leaving)) return;
     const v = opts.view();
     if (!v) return;
     const now = readSpot(v, scroller);
@@ -234,7 +236,7 @@ export function wireScrollReturn(opts: {
     }, SAVE_DEBOUNCE_MS);
   };
   scope.listen(scroller, 'scroll', saveSoon, { passive: true });
-  scope.listen(window, 'pagehide', save);
+  scope.listen(window, 'pagehide', () => save());
   scope.listen(document, 'visibilitychange', () => {
     if (document.visibilityState === 'hidden') save();
   });
@@ -243,22 +245,27 @@ export function wireScrollReturn(opts: {
   scope.onCleanup(() => {
     if (saveTimer) clearTimeout(saveTimer);
     for (const t of timers) clearTimeout(t);
-    save();
+    save(true);
   });
 
   if (!spot) return;
 
   let resize: ResizeObserver | null = null;
   let mutate: MutationObserver | null = null;
-  const release = (): void => {
-    if (!restoring && !pinned) return;
-    restoring = false;
-    pinned = false;
+  const disconnect = (): void => {
     resize?.disconnect();
     mutate?.disconnect();
     for (const type of READER_INPUTS) window.removeEventListener(type, release, true);
   };
-  scope.onCleanup(release);
+  const release = (): void => {
+    if (!restoring && !pinned) return;
+    restoring = false;
+    pinned = false;
+    disconnect();
+  };
+  // Teardown only disconnects: it runs before the save above, and a doc left
+  // while still restoring must not write its half-loaded spot.
+  scope.onCleanup(disconnect);
   for (const type of READER_INPUTS) {
     window.addEventListener(type, release, { capture: true, passive: true });
   }
