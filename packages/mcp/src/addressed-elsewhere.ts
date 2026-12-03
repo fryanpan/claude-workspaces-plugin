@@ -8,8 +8,11 @@
  * channels), so the frame reaches every session watching the doc and is
  * dropped here, beside the self-echo rule in `self-authored.ts`.
  *
- * Fails open: a frame with no `addressedTo`, an empty one, or a session
- * whose id does not identify one session is delivered.
+ * Only a list naming an AGENT narrows delivery: one naming only people, or
+ * @all, is delivered like an ordinary comment, so tagging a person never
+ * silences the agents working the thread. Fails open: a frame with no
+ * `addressedTo`, an empty one, or a session whose id does not identify one
+ * session is delivered.
  */
 const COMMENT_EVENTS = new Set(['thread.created', 'thread.replied']);
 
@@ -31,12 +34,14 @@ export function isAddressedElsewhere(event: string, payload: unknown, selfId: st
   const self = selfId.trim().toLowerCase();
   if (self === '' || self.startsWith('known-')) return false;
   const to = commentOf(event, payload)?.addressedTo;
-  if (!Array.isArray(to) || to.length === 0) return false;
-  return !to.some(
-    (a) =>
+  if (!Array.isArray(to)) return false;
+  const agents = to.filter(
+    (a): a is { id: string } =>
       a !== null &&
       typeof a === 'object' &&
-      typeof (a as { id?: unknown }).id === 'string' &&
-      (a as { id: string }).id.trim().toLowerCase() === self,
+      (a as { kind?: unknown }).kind === 'agent' &&
+      typeof (a as { id?: unknown }).id === 'string',
   );
+  if (agents.length === 0) return false;
+  return !agents.some((a) => a.id.trim().toLowerCase() === self);
 }

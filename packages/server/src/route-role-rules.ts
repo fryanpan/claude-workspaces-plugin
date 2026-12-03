@@ -83,6 +83,8 @@ export const ROUTE_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
   // The board's Home instructions, which every member's Home reads.
   '/workspaces/:ws/home/instructions': { PUT: 'edit' },
   '/workspaces/:ws/home/read': { POST: 'view' },
+  // The reader's own read marks for For you (`thread-seen.ts`).
+  '/workspaces/:ws/home/seen': { POST: 'view' },
   '/workspaces/:ws/library': READ,
   '/workspaces/:ws/library/items': READ,
   // A page-load timing report about the member's own page.
@@ -98,6 +100,8 @@ export const ROUTE_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
   '/workspaces/:ws/agent-connections': READ,
   '/workspaces/:ws/agent-connections/:personId': { DELETE: 'owner' },
   '/workspaces/:ws/members': READ,
+  // A composer's @ list: the board's members and agents (`addressees.ts`).
+  '/workspaces/:ws/mentions': READ,
   '/workspaces/:ws/members/:email': { DELETE: 'owner' },
   '/workspaces/:ws/members/:email/role': OWNER_POST,
   '/workspaces/:ws/review-items': READ,

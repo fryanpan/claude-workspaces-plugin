@@ -1,0 +1,315 @@
+#!/usr/bin/env bun
+/**
+ * Home's "For you" on a page that is ALREADY OPEN: headless Chromium against
+ * a real server and the real client build, at 1180x820 and then at 430x932.
+ *
+ * The reader is the board's owner on a loopback browser. With Home open, the
+ * lead agent replies on a thread the owner wrote on, tags the owner on a new
+ * thread, and files an ask for @all — in that order, so the list's order is
+ * the design's (asks, tags, replies) and not the order things arrived. Then:
+ *
+ *  - one more tag is posted and the time until the open page draws it is
+ *    read (the "within 1s" line — reported, never asserted on);
+ *  - the reply row is tapped, which opens its thread and records it opened;
+ *    the row leaves the list;
+ *  - the tag row is tapped; it stays, because a tag leaves only when its
+ *    reader replies.
+ *
+ * At 430 the page is reloaded, a fresh tag is posted and read the same way,
+ * and every row is measured against the viewport.
+ *
+ * Spawned by `for-you-live-browser.test.ts`, which reads the JSON this
+ * prints on its last line. `CW_SHOT_DIR` set: both widths are saved there.
+ */
+import { type ChildProcess, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  Cdp,
+  launchChrome,
+  pageSocketUrl,
+  sleep,
+  stopBrowser,
+  withTimeout,
+} from '../../../scripts/headless-chrome.ts';
+import {
+  STARTUP_TIMEOUT_MS,
+  chromeLaunchArgs,
+  resolveChromeBin,
+} from '../../../scripts/ui-shot-lib.ts';
+import { resetOwnerIdentities } from '../../server/src/actor-identity.ts';
+import { type ServerHandle, createServer } from '../../server/src/server.ts';
+
+const LEAD = { id: 'agent-harborlight', name: 'Harborlight', kind: 'agent' };
+
+export interface ForYouRowRead {
+  /** `ask`, `tag` or `reply`. */
+  kind: string;
+  title: string;
+  /** Within the viewport's width. */
+  fits: boolean;
+}
+
+export interface ForYouLiveReading {
+  /** The rows once the reply, the tag and the ask had all been posted. */
+  first: ForYouRowRead[];
+  /** No header, label or other element sits between two rows. */
+  oneList: boolean;
+  /** Milliseconds from a tag's POST returning to the open page drawing it. */
+  tagMs: number;
+  /** The rows after the reply row was tapped. */
+  afterReplyOpened: ForYouRowRead[];
+  /** The rows after the tag row was tapped. */
+  afterTagOpened: ForYouRowRead[];
+  /** At 430: the rows, the new tag's time, and whether the page scrolls sideways. */
+  narrow: { rows: ForYouRowRead[]; tagMs: number; sideways: boolean };
+  /** Every read came off the page opened before the first post. */
+  samePage: boolean;
+  errors: string[];
+}
+
+const step = (what: string): void => {
+  process.stderr.write(`[for-you-live-driver] ${what}\n`);
+};
+
+const READ_ROWS = `[...document.querySelectorAll('#board-home-review .board-home-review-card > .board-review-row:not(.board-review-row-done)')].map((r) => {
+  const rect = r.getBoundingClientRect();
+  return {
+    kind: r.dataset.forYou ?? 'ask',
+    title: r.querySelector('.board-review-row-title')?.textContent ?? '',
+    fits: rect.left >= 0 && rect.right <= window.innerWidth + 0.5,
+  };
+})`;
+
+const ONE_LIST = `(() => {
+  const rows = [...document.querySelectorAll('#board-home-review .board-home-review-card > .board-review-row')];
+  return rows.every((r, i) => i === 0 || r.previousElementSibling === rows[i - 1]);
+})()`;
+
+async function main(): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'for-you-live-'));
+  let handle: ServerHandle | undefined;
+  let browser: { proc: ChildProcess; profile: string } | undefined;
+  try {
+    step('build the client');
+    const appDist = join(dir, 'app');
+    const built = spawnSync(
+      'bun',
+      ['run', join(import.meta.dirname, '..', 'scripts', 'build.ts'), '--outdir', appDist],
+      { encoding: 'utf8', timeout: 120_000 },
+    );
+    if (built.status !== 0) throw new Error(`client build failed:\n${built.stderr}`);
+
+    const dataDir = join(dir, 'data');
+    handle = createServer({
+      port: 0,
+      dataDir,
+      markdownAppDistDir: appDist,
+      requireSignInToWrite: false,
+    });
+    const base = `http://127.0.0.1:${handle.port}`;
+    const call = async (path: string, body?: unknown) => {
+      const r = await fetch(`${base}${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { 'content-type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
+      return (await r.json()) as Record<string, unknown>;
+    };
+    const ws = (
+      (await call('/workspaces', { name: 'Harborlight', leadAgentId: LEAD.id })) as {
+        workspace: { id: string };
+      }
+    ).workspace.id;
+    await call(`/workspaces/${ws}/agents`, {
+      agentId: LEAD.id,
+      agentName: LEAD.name,
+      runtime: 'claude-code-local',
+    });
+    const { targets } = (await call(`/workspaces/${ws}/mentions`)) as {
+      targets: Array<{ id: string; name: string; kind: string }>;
+    };
+    const owner = targets.find((t) => t.kind === 'person');
+    if (!owner) throw new Error('the @ list named no owner');
+    const { task } = (await call(`/workspaces/${ws}/tasks`, {
+      title: 'Chart the Riverbend channel',
+      body: 'Agent can chart the channel so that ferries keep to it.',
+      author: LEAD,
+    })) as { task: { id: string } };
+    const threads = `/workspaces/${ws}/docs/${encodeURIComponent(`task:${task.id}`)}/threads`;
+    const thread = async (text: string, extra: Record<string, unknown>) =>
+      (
+        (await call(threads, { text, anchor: { kind: 'subject' }, ...extra })) as {
+          thread: { id: string };
+        }
+      ).thread.id;
+    // The owner's own thread, written before Home opens: the reply lands on it.
+    const ownThread = await thread('Does the channel chart include the tide marks?', {
+      author: { id: owner.id, name: owner.name, kind: 'known' },
+    });
+
+    step('launch Chrome');
+    const b = await launchChrome(
+      resolveChromeBin(undefined),
+      (profile) => chromeLaunchArgs({ width: 1180, height: 820 }, profile),
+      STARTUP_TIMEOUT_MS,
+      `for-you-live-${process.pid}`,
+      (started) => {
+        browser = started;
+      },
+    );
+    const cdp = await Cdp.connect(await pageSocketUrl(b.port, STARTUP_TIMEOUT_MS));
+    await cdp.send('Page.enable');
+    await cdp.send('Runtime.enable');
+    const errors: string[] = [];
+    cdp.on('Runtime.exceptionThrown', (p) => {
+      const d = (p as { exceptionDetails?: { exception?: { description?: string } } })
+        .exceptionDetails;
+      errors.push(d?.exception?.description?.split('\n')[0] ?? 'exception');
+    });
+    const ev = <T>(expr: string) => cdp.evaluate(expr) as Promise<T>;
+    await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `try { localStorage.setItem('feedback-anon-id', 'owner-reader'); localStorage.setItem('feedback-user-name', ${JSON.stringify(owner.name)}); } catch {}`,
+    });
+    const until = async <T>(what: string, read: () => Promise<T | null>, ms = 20_000) => {
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        const v = await read();
+        if (v !== null) return v;
+        await sleep(25);
+      }
+      const seen = await ev<string>(
+        `location.pathname + ' | ' + document.body.innerText.slice(0, 400).replace(/\\s+/g, ' ')`,
+      ).catch(() => 'unreadable');
+      throw new Error(`never happened: ${what} — the page: ${seen}`);
+    };
+    const rows = () => ev<ForYouRowRead[]>(READ_ROWS);
+    const openHome = async () => {
+      const loaded = cdp.once('Page.loadEventFired');
+      await cdp.send('Page.navigate', { url: `${base}/workspaces/${ws}/home` });
+      await withTimeout(loaded, 30_000, 'Home to load');
+      await until('the review card', async () =>
+        (await ev<boolean>(`!!document.querySelector('#board-home .board-home-review-card')`))
+          ? true
+          : null,
+      );
+      await until('Home to read the queue', async () =>
+        (await ev<boolean>(
+          `performance.getEntriesByType('resource').some((e) => e.name.endsWith('/review-items') && e.responseEnd > 0)`,
+        ))
+          ? true
+          : null,
+      );
+    };
+    /** Post a tag of the owner and time the open page drawing it. */
+    const timedTag = async (text: string): Promise<number> => {
+      await thread(text, { author: LEAD, mentions: [owner.id] });
+      const t0 = Date.now();
+      await until(`the tag “${text}”`, async () =>
+        (await rows()).some((r) => r.kind === 'tag' && r.title === text) ? true : null,
+      );
+      return Date.now() - t0;
+    };
+    const tap = async (kind: string, title: string) => {
+      const ok = await ev<boolean>(`(() => {
+        const r = [...document.querySelectorAll('#board-home-review .board-review-row[data-for-you="${kind}"]')]
+          .find((x) => x.querySelector('.board-review-row-title')?.textContent === ${JSON.stringify(title)});
+        if (!r) return false;
+        r.click();
+        return true;
+      })()`);
+      if (!ok) throw new Error(`no ${kind} row titled ${title}`);
+    };
+
+    step('open Home at 1180x820');
+    await openHome();
+    await ev(`window.__forYouLive = 'open-before-posts'`);
+
+    step('reply, tag, ask');
+    const REPLY = 'Yes, every mark from the last survey is on it.';
+    const TAG = 'Can you confirm the Saltmarsh buoy positions?';
+    await call(`${threads}/${ownThread}/comments`, { text: REPLY, author: LEAD });
+    await thread(TAG, { author: LEAD, mentions: [owner.id] });
+    await thread('Which survey should the chart follow?', {
+      author: LEAD,
+      review: {
+        review_type: 'question',
+        headline: 'Pick the survey the channel chart follows',
+        detail: 'Two surveys disagree on the channel depth; say which one the chart uses.',
+        assignee: 'all',
+      },
+    });
+    const first = await until('an ask, a tag and a reply', async () => {
+      const r = await rows();
+      return r.length >= 3 ? r : null;
+    });
+    const oneList = await ev<boolean>(ONE_LIST);
+    const tagMs = await timedTag('Is the Harborlight light on the chart?');
+
+    step('open the reply row');
+    await tap('reply', REPLY);
+    const afterReplyOpened = await until('the reply row to leave', async () => {
+      const r = await rows();
+      return r.some((x) => x.kind === 'reply') ? null : r;
+    });
+    step('open the tag row');
+    const reads = () =>
+      ev<number>(
+        `performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/review-items') && e.responseEnd > 0).length`,
+      );
+    const readsBefore = await reads();
+    await tap('tag', TAG);
+    // A tag leaves only on a reply: wait for the re-read the tap causes, then read.
+    await until('the review queue to be re-read after the tap', async () =>
+      (await reads()) > readsBefore ? true : null,
+    );
+    const afterTagOpened = await rows();
+    const samePage = (await ev<string | undefined>('window.__forYouLive')) === 'open-before-posts';
+    const shotDir = process.env.CW_SHOT_DIR;
+    const shot = async (name: string) => {
+      if (!shotDir) return;
+      const png = (await cdp.send('Page.captureScreenshot', { format: 'png' })) as {
+        data: string;
+      };
+      writeFileSync(join(shotDir, name), Buffer.from(png.data, 'base64'));
+    };
+    await shot('for-you-1180.png');
+
+    step('at 430x932');
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 430,
+      height: 932,
+      deviceScaleFactor: 2,
+      mobile: true,
+    });
+    await openHome();
+    const narrowTagMs = await timedTag('Who checks the Riverbend soundings?');
+    const narrowRows = await rows();
+    const sideways = await ev<boolean>(
+      'document.documentElement.scrollWidth > document.documentElement.clientWidth',
+    );
+    await shot('for-you-430.png');
+
+    const reading: ForYouLiveReading = {
+      first,
+      oneList,
+      tagMs,
+      afterReplyOpened,
+      afterTagOpened,
+      narrow: { rows: narrowRows, tagMs: narrowTagMs, sideways },
+      samePage,
+      errors,
+    };
+    process.stdout.write(`${JSON.stringify(reading)}\n`);
+  } finally {
+    if (browser) await stopBrowser(browser.proc, browser.profile);
+    await handle?.stop();
+    resetOwnerIdentities();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+await main();
+process.exit(0);

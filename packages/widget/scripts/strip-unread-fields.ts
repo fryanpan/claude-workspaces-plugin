@@ -105,6 +105,10 @@ export const READER_CUTS: readonly ReaderCut[] = [
       // read drops `review-blocks.ts` from the bundle.
       '  const blocks = readReviewBlocks(value.blocks);\n',
       '  if (blocks) out.blocks = blocks;\n',
+      // Who an item is for: Home's For you list and the brief read it; the
+      // dock shows every open ask on the page, whoever it is assigned to.
+      '  const assignee = readAssignee(value.assignee);\n',
+      '  if (assignee) out.assignee = assignee;\n',
     ],
     blocks: [
       '  if (Array.isArray(value.answerHistory)) {\n',
@@ -142,6 +146,7 @@ export const STRIPPED_FIELDS: readonly string[] = [
   'partialAnswers',
   'access',
   'blocks',
+  'assignee',
   'addressedTo',
   'waitingOn',
 ];

@@ -21,7 +21,14 @@ import {
   ownerDisplayNames,
   ownerIdentityIds,
 } from './actor-identity.ts';
-import { type AddresseeRoster, resolveAddressees } from './addressees.ts';
+import {
+  type AddresseeRoster,
+  mentionTargets,
+  mergeAddressees,
+  resolveAddressees,
+  resolveAssignee,
+  resolveMentions,
+} from './addressees.ts';
 import { ConnectCodes } from './agent-connect/connect-codes.ts';
 import { ConnectService, firstNameOf } from './agent-connect/connect-service.ts';
 import { AgentNoteLog } from './agent-note-log.ts';
@@ -1380,7 +1387,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   // because everything the pane reads — the stores, the doc store and the
   // summarizer seam — is in hand by this line, and the routes below take the
   // same four names off it that they used to take off this closure.
-  const { homeBriefs, reviewItemsFor, sizer, homePayload } = createHomePane({
+  const { homeBriefs, reviewItemsFor, sizer, homePayload, threadSeen, forYouFor } = createHomePane({
     dataDir,
     taskStore,
     docStore,
@@ -2501,14 +2508,25 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     isMember: (board, person) => personAccessOn(board, person) !== null,
     attachedAgents: (board) => taskStore.listAttachments(board).map((a) => a.agentId),
   };
-  const addresseesFor = (docId: string, to: unknown) => {
+  const boardsOfDoc = (docId: string): string[] => {
     const row = taskIdOfBodyDoc(docId);
     const rowBoard = row
       ? (taskStore.getTask(row)?.workspaceId ?? taskStore.getGoalRow(row)?.workspaceId)
       : undefined;
-    const boards = row ? (rowBoard ? [rowBoard] : []) : [...boardsForDoc(docId)];
-    return resolveAddressees(to, boards, addresseeRoster);
+    return row ? (rowBoard ? [rowBoard] : []) : [...boardsForDoc(docId)];
   };
+  // `to` refuses an entry that is nobody here; `mentions` (a composer's @
+  // picks) drops one. Both land in the comment's one `addressedTo`.
+  const addresseesFor = (docId: string, to: unknown, mentions?: unknown) => {
+    const boards = boardsOfDoc(docId);
+    const named = resolveAddressees(to, boards, addresseeRoster);
+    if (!named.ok) return named;
+    const picked = resolveMentions(mentions, boards, addresseeRoster);
+    const addressedTo = mergeAddressees(named.addressedTo, picked);
+    return addressedTo ? { ok: true as const, addressedTo } : { ok: true as const };
+  };
+  const assigneeFor = (docId: string, raw: unknown) =>
+    resolveAssignee(raw, boardsOfDoc(docId), addresseeRoster);
   const unprovenBrowserAuthor = (req: Request, claimed: unknown): User => {
     const u = resolveStamp(
       presenceUserFor({
@@ -3292,6 +3310,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     backTargetFor,
     resolveWorkspaceForDoc,
     addresseesFor,
+    assigneeFor,
     pageOpened,
     withReviewUrl,
     boardIndexForListing,
@@ -3553,6 +3572,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     externalBaseUrl,
     judgeReviewItem,
     judgeTaskDecision,
+    assigneeFor,
     mergedHold,
     parallelismCapView,
     proposeAllowRule,
@@ -3684,6 +3704,10 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     withReviewUrl,
     homePayload,
     reviewItemsFor,
+    forYouFor,
+    threadSeen,
+    mentionTargetsFor: (boardId: string) =>
+      mentionTargets(boardId, addresseeRoster, taskStore.getWorkspace(boardId)?.leadAgentId),
     parallelismCapView,
     slowLoadAlarm,
     pageLoads,

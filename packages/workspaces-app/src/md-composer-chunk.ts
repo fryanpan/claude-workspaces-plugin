@@ -140,6 +140,26 @@ export function createComposerEditor(opts: CreateComposerEditorOpts): ComposerEd
     // editor's rendering of them back over the textarea a caller is about to
     // hand back verbatim.
     setEditable: (on: boolean) => editor.setEditable(on, false),
+    textBeforeCaret() {
+      const { $from } = editor.state.selection;
+      return editor.state.doc.textBetween($from.start(), $from.pos, '\n', ' ');
+    },
+    replaceBeforeCaret(n: number, text: string) {
+      const at = editor.state.selection.from;
+      editor
+        .chain()
+        .focus()
+        .insertContentAt({ from: clamp(at - n), to: at }, text)
+        .run();
+    },
+    caretRect() {
+      try {
+        const c = editor.view.coordsAtPos(editor.state.selection.from);
+        return new DOMRect(c.left, c.top, 0, c.bottom - c.top);
+      } catch {
+        return null;
+      }
+    },
     destroy: () => {
       doc.removeEventListener('selectstart', keepSelectAllInside, true);
       editor.destroy();

@@ -36,6 +36,7 @@ import {
   reviewRowTitle,
   reviewShapeBadge,
 } from './board-review-model.ts';
+import { type ForYouRow, forYouRowKey } from './for-you-rows.ts';
 import type { RecentAnswer } from './recent-answers.ts';
 
 export interface ReviewStripHandlers {
@@ -64,6 +65,8 @@ export interface ReviewStripHandlers {
   /** Take back one of the reader's recent answers; the item reopens on the
    *  queue above. Resolves to whether it landed. */
   onUndoAnswer?: (answer: RecentAnswer) => Promise<boolean>;
+  /** Open a tag or reply row's thread, and record that this reader has. */
+  onOpenForYou?: (row: ForYouRow) => void;
 }
 
 /** What each kind is, for the row's hover title. The card's own badge comes
@@ -85,6 +88,8 @@ export interface HomeReviewData {
   settled: ReviewItem[];
   /** The reader's own answers from the last day — the "Answered" fold. */
   answered?: RecentAnswer[];
+  /** Tags and replies for this reader, after the asks (`for-you-rows.ts`). */
+  forYou?: ForYouRow[];
   now: number;
 }
 
@@ -196,6 +201,39 @@ function ReviewRow(props: {
   );
 }
 
+/**
+ * A tag or a reply: the same row anatomy as an ask (one list, no section
+ * header between them, approved mock), titled with the comment's words and
+ * signed with who wrote them. Tapping it opens the thread where it was
+ * written — that is where a tag is answered — and marks it opened.
+ */
+function ForYouItem(props: { row: ForYouRow; now: number; handlers: ReviewStripHandlers }) {
+  const { row, now, handlers } = props;
+  const verb = row.kind === 'reply' ? 'replied' : row.team ? 'tagged @all' : 'tagged you';
+  return (
+    <button
+      type="button"
+      class={`board-review-row board-review-for-you board-review-for-you-${row.kind}`}
+      data-for-you={row.kind}
+      title={`${row.where}: ${row.text}`}
+      onClick={() => handlers.onOpenForYou?.(row)}
+    >
+      <span class="board-review-row-title">{row.text}</span>
+      <span class="board-review-row-sub">{`${row.by} ${verb} · ${row.where} · ${timeAgoLong(row.at, now)}`}</span>
+    </button>
+  );
+}
+
+function timeAgoLong(at: number, now: number): string {
+  const m = Math.max(0, Math.round((now - at) / 60_000));
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} minute${m === 1 ? '' : 's'} ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} hour${h === 1 ? '' : 's'} ago`;
+  const d = Math.round(h / 24);
+  return `${d} day${d === 1 ? '' : 's'} ago`;
+}
+
 /** What this sitting already cleared: kept in the stack as struck-through
  *  rows, same anatomy as the live ones (mockup: answered items stay put). */
 function SettledRow(props: { item: ReviewItem; now: number; handlers: ReviewStripHandlers }) {
@@ -253,7 +291,7 @@ function AnsweredFold(props: {
 }
 
 function HomeReview(props: { handlers: ReviewStripHandlers }) {
-  const { queue, settled, answered, now } = homeReviewData.value;
+  const { queue, settled, answered, forYou = [], now } = homeReviewData.value;
   // Settled rows stay in the stack marked done (approved design): an answered
   // item vanishing outright reads as the page losing things.
   const live = new Set(queue.items.map((i) => i.key));
@@ -276,7 +314,7 @@ function HomeReview(props: { handlers: ReviewStripHandlers }) {
           </button>
         )}
       </div>
-      {queue.total === 0 && (
+      {queue.total === 0 && forYou.length === 0 && (
         <p class="board-home-quiet">Nothing is waiting for your review right now.</p>
       )}
       {/* The mockup's row anatomy, exactly: a ranked vertical list, hairlines
@@ -286,6 +324,11 @@ function HomeReview(props: { handlers: ReviewStripHandlers }) {
           so an unchanged row keeps its node across a signal update. */}
       {queue.items.map((item, i) => (
         <ReviewRow key={item.key} item={item} index={i} now={now} handlers={props.handlers} />
+      ))}
+      {/* Tags, then replies, straight after the asks: one list (approved
+          mock), each row its own button. */}
+      {forYou.map((row) => (
+        <ForYouItem key={forYouRowKey(row)} row={row} now={now} handlers={props.handlers} />
       ))}
       {done.map((item) => (
         <SettledRow key={`done:${item.key}`} item={item} now={now} handlers={props.handlers} />

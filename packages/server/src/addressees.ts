@@ -9,8 +9,14 @@
  * row, refuses the whole request (`bad_addressee`) rather than dropping the
  * entry, because a comment silently missing one of its addressees reads as
  * delivered to somebody who never hears it.
+ *
+ * `mentions` is the other door: the ids a person picked from a composer's @
+ * list. Those were offered from the roster a moment ago, so one that no
+ * longer resolves (a member removed while the composer was open) is DROPPED
+ * and the comment still posts, rather than losing what they typed. `all`
+ * names the whole team in both doors (`TEAM_ADDRESSEE`).
  */
-import type { Addressee } from '@claude-workspaces/core';
+import { type Addressee, TEAM_ADDRESSEE, TEAM_ID } from '@claude-workspaces/core';
 import type { Identities, IdentityRecord } from './identities.ts';
 
 /** The most addressees one comment may name. */
@@ -29,6 +35,72 @@ export interface AddresseeRoster {
 export type AddresseeResult =
   | { ok: true; addressedTo?: Addressee[] }
   | { ok: false; error: 'bad_addressee'; message: string };
+
+/** Merge two resolved lists, first occurrence wins, capped. */
+export function mergeAddressees(a: Addressee[] = [], b: Addressee[] = []): Addressee[] | undefined {
+  const out: Addressee[] = [];
+  const seen = new Set<string>();
+  for (const x of [...a, ...b]) {
+    if (seen.has(x.id) || out.length >= MAX_ADDRESSEES) continue;
+    seen.add(x.id);
+    out.push(x);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/**
+ * The ids a composer's @ list sent, each kept only when it is somebody on
+ * this board now: a non-member, an archived row, a junk value is dropped.
+ * Never refuses — see the note at the top of this file.
+ */
+export function resolveMentions(
+  raw: unknown,
+  boards: readonly string[],
+  roster: AddresseeRoster,
+): Addressee[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const kept: Addressee[] = [];
+  for (const entry of raw.slice(0, MAX_ADDRESSEES * 2)) {
+    if (typeof entry !== 'string' || entry.trim() === '') continue;
+    // An email or a bare display name is the `to` door's; a picked tag is an id.
+    if (entry.includes('@')) continue;
+    const one = resolveAddressees([entry], boards, roster);
+    if (one.ok && one.addressedTo?.[0]) kept.push(one.addressedTo[0]);
+  }
+  return mergeAddressees(kept);
+}
+
+export type AssigneeResult =
+  | { ok: true; assignee?: Addressee }
+  | { ok: false; error: 'bad_assignee'; message: string };
+
+/**
+ * A review item's one assignee, from the id, email or name its filer sent:
+ * a person on the board, or `all` for the whole team. An agent is not an
+ * assignee — a review item is an ask of a human. Absent answers nothing, and
+ * the item reads as the team's (`reviewAssignee` in core).
+ */
+export function resolveAssignee(
+  raw: unknown,
+  boards: readonly string[],
+  roster: AddresseeRoster,
+): AssigneeResult {
+  if (raw === undefined || raw === null) return { ok: true };
+  const bad = (message: string): AssigneeResult => ({ ok: false, error: 'bad_assignee', message });
+  // A peer echoing a stored assignee sends the whole `{ id, kind, name }`.
+  if (typeof raw === 'object' && typeof (raw as { id?: unknown }).id === 'string') {
+    return resolveAssignee((raw as { id: string }).id, boards, roster);
+  }
+  if (typeof raw !== 'string' || raw.trim() === '') {
+    return bad('review.assignee is a person id, email or name on this board, or "all"');
+  }
+  const got = resolveAddressees([raw], boards, roster);
+  const who = got.ok ? got.addressedTo?.[0] : undefined;
+  if (!who || who.kind === 'agent') {
+    return bad(`${JSON.stringify(raw)} is not a person on this board; use "all" for the team`);
+  }
+  return { ok: true, assignee: who };
+}
 
 const refuse = (message: string): AddresseeResult => ({
   ok: false,
@@ -75,6 +147,7 @@ function resolveOne(
   identities: AddresseeRoster['identities'],
 ): Addressee | null {
   const lower = entry.toLowerCase();
+  if (lower === TEAM_ID) return TEAM_ADDRESSEE;
   if (entry === owner.id || lower === owner.name.trim().toLowerCase()) {
     return { id: owner.id, kind: 'person', name: owner.name };
   }
@@ -99,4 +172,41 @@ function resolveOne(
     .filter((r) => r.kind === 'person' && r.displayName.trim().toLowerCase() === lower);
   const here = named.map(person).filter((a): a is Addressee => a !== null);
   return here.length === 1 ? (here[0] ?? null) : null;
+}
+
+/** One row of a composer's @ list. */
+export interface MentionTarget extends Addressee {
+  /** The board's lead agent: the list offers it first among the agents. */
+  lead?: true;
+}
+
+/**
+ * Everybody a composer on this board may tag: the owner, every active member,
+ * every agent attached here, and the team. The same people `resolveMentions`
+ * keeps, so a pick from this list is never dropped on send.
+ */
+export function mentionTargets(
+  board: string,
+  roster: AddresseeRoster,
+  leadAgentId?: string | null,
+): MentionTarget[] {
+  const owner = roster.owner();
+  const out: MentionTarget[] = [{ id: owner.id, kind: 'person', name: owner.name }];
+  const seen = new Set([owner.id]);
+  for (const rec of roster.identities.list()) {
+    if (rec.kind !== 'person' || rec.status !== 'active' || seen.has(rec.id)) continue;
+    if (rec.mergedInto || !roster.isMember(board, rec)) continue;
+    seen.add(rec.id);
+    out.push({ id: rec.id, kind: 'person', name: rec.displayName });
+  }
+  const lead = leadAgentId ? (roster.identities.resolveAgentId(leadAgentId) ?? leadAgentId) : null;
+  for (const a of roster.attachedAgents(board)) {
+    const id = roster.identities.resolveAgentId(a) ?? a;
+    const rec = roster.identities.get(id);
+    if (!rec || rec.status !== 'active' || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, kind: 'agent', name: rec.displayName, ...(id === lead ? { lead: true } : {}) });
+  }
+  out.push({ ...TEAM_ADDRESSEE });
+  return out;
 }

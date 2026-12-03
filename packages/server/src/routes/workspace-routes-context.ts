@@ -1,4 +1,5 @@
 import type { DocType, User } from '@claude-workspaces/core';
+import type { MentionTarget } from '../addressees.ts';
 import type { AgentSpots } from '../agent-spots.ts';
 import type { AgentWatches } from '../agent-watches.ts';
 import type { AttachMountsBrief } from '../attach-mounts.ts';
@@ -8,6 +9,7 @@ import type { ChatAudit } from '../chat-audit.ts';
 import type { CollabCoreSwitch } from '../collab-core-switch.ts';
 import type { CollabRooms } from '../collab-rooms.ts';
 import type { DocStore } from '../doc-store.ts';
+import type { ForYouRow } from '../for-you.ts';
 import type { HomeBriefStore } from '../home-brief.ts';
 import type { IdentityRecord } from '../identities.ts';
 import type { KeepMovingVerdict } from '../keep-moving-verdict.ts';
@@ -35,6 +37,7 @@ import type { SpokenVoice } from '../spoken-reply/tts.ts';
 import type { SseBus } from '../sse.ts';
 import type { TaskProjection } from '../task-projection.ts';
 import type { BoardWorkspace, TaskStore } from '../tasks.ts';
+import type { ThreadSeenStore } from '../thread-seen.ts';
 import type { VoiceRouter } from '../voice.ts';
 import type { AgentConnectRoutesContext } from './agent-connect.ts';
 import type { DirectMessageRoutesContext } from './direct-messages.ts';
@@ -157,9 +160,22 @@ export interface WorkspaceRoutesContext {
   ) => T & { reviewUrl?: string };
   /** One person's Home read: their brief, their queue and its coverage.
    *  Typed loosely because the routes only ever hand it straight to `j`. */
-  homePayload: (workspace: BoardWorkspace, person: string, now: number) => unknown;
+  /** `viewer`: the proven person reading, whose For you the brief's queue
+   *  count must match. Absent counts the whole queue. */
+  homePayload: (workspace: BoardWorkspace, person: string, now: number, viewer?: string) => unknown;
   /** The review items on a board, in the order Home shows them. */
   reviewItemsFor: (workspace: BoardWorkspace) => ReviewItemRow[];
+  /** One person's "For you": the asks for them and their tag and reply
+   *  rows (`home-pane.ts`, `for-you.ts`). */
+  forYouFor: <T extends ReviewItemRow>(
+    workspace: BoardWorkspace,
+    viewer: string,
+    items: T[],
+  ) => { items: T[]; rows: ForYouRow[] };
+  /** When each person last opened each thread (`thread-seen.ts`). */
+  threadSeen: Pick<ThreadSeenStore, 'markSeen' | 'seenAt'>;
+  /** Everybody a composer on this board may tag with @ (`addressees.ts`). */
+  mentionTargetsFor: (boardId: string) => MentionTarget[];
   /**
    * The slow-load alarm every board load report is judged against.
    *

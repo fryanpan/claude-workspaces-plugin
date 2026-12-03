@@ -1621,14 +1621,17 @@ export function createStallWiring(ctx: StallWiringContext): StallWiring {
     return rows;
   };
 
-  /** The agent ids an addressed comment names, or null when it names
-   *  nobody (an ordinary comment, delivered as before). An addressed comment
-   *  naming only people answers an empty list: no agent is woken. */
+  /** The agent ids an addressed comment names, or null when it names no
+   *  agent: an ordinary comment, a tag of people only, or @all, each
+   *  delivered to the board's agents as before. Tagging a person must not
+   *  silence the agents working the thread (lead's decision, 3 Dec); only a
+   *  tag of a specific agent narrows delivery to that agent. */
   const namedAgents = (payload: WebhookPayload): string[] | null => {
     if (payload.event !== 'thread.created' && payload.event !== 'thread.replied') return null;
-    const to = commentOfEvent(payload)?.addressedTo;
-    if (!to || to.length === 0) return null;
-    return to.filter((a) => a.kind === 'agent').map((a) => a.id);
+    const agents = (commentOfEvent(payload)?.addressedTo ?? [])
+      .filter((a) => a.kind === 'agent')
+      .map((a) => a.id);
+    return agents.length > 0 ? agents : null;
   };
 
   /** Board-channel options for a comment: an addressed one reaches pages

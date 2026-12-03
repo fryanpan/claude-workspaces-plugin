@@ -1,0 +1,143 @@
+/**
+ * "For you": everything on one board aimed at ONE person, as one list.
+ *
+ * The design (the tags design, part 1, decided 29-30 Oct) folds three
+ * things into the Home review queue, in this order:
+ *
+ *  1. Asks — review items whose one assignee is this person or the team
+ *     (`reviewIsFor`). They leave when somebody answers, as before.
+ *  2. Tags — an open thread where somebody else tagged this person after
+ *     this person last wrote on it. A personal tag leaves when they reply or
+ *     the thread is resolved. A tag of the whole team (@all) reaches every
+ *     human member, and each copy leaves when THAT person opens the thread
+ *     or replies; one person reading it clears it for nobody else.
+ *  3. Replies — an open thread this person wrote on or was tagged in, where
+ *     somebody else has written since they last wrote AND since they last
+ *     opened it. It leaves when they open the thread or reply.
+ *
+ * One row per thread: a thread holding an ask for this person is an ask row,
+ * and is not repeated as a tag or a reply.
+ *
+ * Pure: the caller hands in the board's open threads and the reader's seen
+ * times (`thread-seen.ts`), so the rules are testable without a server.
+ */
+import type { Comment, Thread } from '@claude-workspaces/core';
+import { TEAM_ID } from '@claude-workspaces/core';
+
+export interface ForYouRow {
+  kind: 'tag' | 'reply';
+  docId: string;
+  threadId: string;
+  /** The comment the row is about: the tag, or the newest reply. */
+  commentId: string;
+  /** What the thread is on: the doc's or the task's title. */
+  where: string;
+  /** Set when the thread is a task's or a goal's discussion. */
+  taskId?: string;
+  /** The discussion is a goal's, so `taskId` is the goal's id. */
+  goal?: true;
+  /** Who wrote that comment, by display name. */
+  by: string;
+  at: number;
+  /** That comment's words, cut to one row. */
+  text: string;
+  /** The tag named the whole team (@all), not this person. */
+  team?: true;
+}
+
+export interface ForYouDoc {
+  docId: string;
+  where: string;
+  taskId?: string;
+  goal?: true;
+}
+
+export interface ForYouArgs {
+  /** The reader's identity id. */
+  viewer: string;
+  docs: ForYouDoc[];
+  /** A doc's OPEN threads. */
+  openThreadsOf: (docId: string) => Thread[];
+  /** When the reader last opened this thread; 0 when never. */
+  seenAt: (docId: string, threadId: string) => number;
+  /** Threads already in the list as an ask, by `docId threadId`. */
+  asked?: ReadonlySet<string>;
+}
+
+/** The longest a row's text runs before it is cut. */
+export const FOR_YOU_TEXT_MAX = 160;
+
+export const forYouKey = (docId: string, threadId: string): string => `${docId} ${threadId}`;
+
+const tags = (c: Comment, viewer: string): 'you' | 'team' | null => {
+  const to = c.addressedTo ?? [];
+  if (to.some((a) => a.kind === 'person' && a.id === viewer)) return 'you';
+  if (to.some((a) => a.kind === 'team' && a.id === TEAM_ID)) return 'team';
+  return null;
+};
+
+const clip = (s: string): string => {
+  const one = s.replace(/\s+/g, ' ').trim();
+  return one.length > FOR_YOU_TEXT_MAX ? `${one.slice(0, FOR_YOU_TEXT_MAX - 1)}…` : one;
+};
+
+/** The row one thread earns for one reader, or null. */
+export function forYouRowOf(
+  thread: Thread,
+  doc: ForYouDoc,
+  viewer: string,
+  seen: number,
+): ForYouRow | null {
+  if (thread.status !== 'open') return null;
+  const others = thread.comments.filter((c) => c.author.id !== viewer);
+  if (others.length === 0) return null;
+  const own = Math.max(
+    0,
+    ...thread.comments.filter((c) => c.author.id === viewer).map((c) => c.ts),
+  );
+  const last = (keep: (c: Comment) => boolean): Comment | undefined => others.filter(keep).at(-1);
+  // A personal tag stays until the reader writes on the thread; a team tag's
+  // copy also leaves when this reader opens it.
+  const mine = last((c) => tags(c, viewer) === 'you' && c.ts > own);
+  const teamTag = mine
+    ? undefined
+    : last((c) => tags(c, viewer) === 'team' && c.ts > own && c.ts > seen);
+  const tag = mine ?? teamTag ?? null;
+  const team = teamTag !== undefined;
+  const latest = others.reduce((m, c) => (c.ts > m.ts ? c : m));
+  const inThread =
+    own > 0 || thread.comments.some((c) => c.author.id !== viewer && tags(c, viewer) !== null);
+  const reply = inThread && latest.ts > own && latest.ts > seen;
+  if (!tag && !reply) return null;
+  const about = tag ?? latest;
+  return {
+    kind: tag ? 'tag' : 'reply',
+    docId: doc.docId,
+    threadId: thread.id,
+    commentId: about.id,
+    where: doc.where,
+    ...(doc.taskId ? { taskId: doc.taskId } : {}),
+    ...(doc.goal ? { goal: true as const } : {}),
+    by: about.author.name,
+    at: about.ts,
+    text: clip(about.text),
+    ...(tag && team ? { team: true as const } : {}),
+  };
+}
+
+/** Every tag and reply row for one reader: tags first, then replies, newest
+ *  first within each. Asks are the review queue's and come before both. */
+export function forYouRows(args: ForYouArgs): ForYouRow[] {
+  const rows: ForYouRow[] = [];
+  for (const doc of args.docs) {
+    for (const thread of args.openThreadsOf(doc.docId)) {
+      if (args.asked?.has(forYouKey(doc.docId, thread.id))) continue;
+      const row = forYouRowOf(thread, doc, args.viewer, args.seenAt(doc.docId, thread.id));
+      if (row) rows.push(row);
+    }
+  }
+  const rank = (r: ForYouRow) => (r.kind === 'tag' ? 0 : 1);
+  return rows.sort(
+    (a, b) => rank(a) - rank(b) || b.at - a.at || a.threadId.localeCompare(b.threadId),
+  );
+}

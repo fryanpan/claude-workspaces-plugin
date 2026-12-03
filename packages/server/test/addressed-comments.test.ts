@@ -87,7 +87,7 @@ describe('addressed comments', () => {
     await s.stop();
   });
 
-  it('a comment to Alice reaches Alice, the page and nobody else', async () => {
+  it('a comment to Alice reaches Alice, the page, and the agents as an untagged one would', async () => {
     const forAlice = await threadIdOf(
       await s.local(threads(), comment('Alice, can you check?', { to: [aliceId] })),
     );
@@ -110,10 +110,13 @@ describe('addressed comments', () => {
     await waitFor(() => hasThread(lead.frames, forAll), {
       describe: 'the unaddressed comment on the lead stream',
     });
-    expect(hasThread(lead.frames, forAlice)).toBe(false);
+    // Tagging a person never silences the agents working the thread.
+    await waitFor(() => hasThread(lead.frames, forAlice), {
+      describe: 'the comment to Alice on the lead stream',
+    });
     const rows = s.handle.tasks.listQueuedComments(s.board);
     expect(rows.some((r) => r.threadId === forAll && r.agentId === LEAD.id)).toBe(true);
-    expect(rows.some((r) => r.threadId === forAlice)).toBe(false);
+    expect(rows.some((r) => r.threadId === forAlice && r.agentId === LEAD.id)).toBe(true);
 
     await waitFor(() => hasThread(page.frames, forAll), { describe: 'the page frame' });
     expect(hasThread(page.frames, forAlice)).toBe(true);

@@ -14,7 +14,7 @@ export function readAddressedTo(raw: unknown): Addressee[] | undefined {
     if (!a || typeof a !== 'object') return undefined;
     const { id, kind, name } = a as Record<string, unknown>;
     if (typeof id !== 'string' || typeof name !== 'string') return undefined;
-    if (kind !== 'person' && kind !== 'agent') return undefined;
+    if (kind !== 'person' && kind !== 'agent' && kind !== 'team') return undefined;
     out.push({ id, kind, name });
   }
   return out;

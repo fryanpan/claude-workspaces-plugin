@@ -1,5 +1,6 @@
 import type { DocMeta, TaskReviewItem, User } from '@claude-workspaces/core';
 import { classifyActor } from '../actor-identity.ts';
+import type { AssigneeResult } from '../addressees.ts';
 import type { AgentNoteLog } from '../agent-note-log.ts';
 import type { AgentNoteInput, AgentNoteRing } from '../agent-notes.ts';
 import type { AnswerCoverage } from '../answer-coverage.ts';
@@ -188,6 +189,9 @@ export interface TaskRoutesContext {
    */
   externalBaseUrl?: () => string;
   /** Put a filed or revised review item through the quality gate. */
+  /** A review item's `assignee` (an id, email or name, or `all`), resolved
+   *  against the roster of the board this doc is on (`addressees.ts`). */
+  assigneeFor: (docId: string, raw: unknown) => AssigneeResult;
   judgeReviewItem: (
     task: Task,
     item: TaskReviewItem,

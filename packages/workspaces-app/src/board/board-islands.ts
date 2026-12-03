@@ -25,6 +25,7 @@ import type { Thread, User } from '@claude-workspaces/core';
 import { type BoardState, showToast } from './board-actions.ts';
 import type { BoardTask } from './board-model.ts';
 import type { ReviewItem } from './board-review-model.ts';
+import { type ForYouRow, forYouAsItem, forYouRowKey, markForYouSeen } from './for-you-rows.ts';
 import { mountGoalDetailIsland } from './goal-detail-island.tsx';
 import { mountHomeActivityIsland } from './home-activity-island.tsx';
 import { mountHomeReviewIsland } from './home-review-island.tsx';
@@ -63,6 +64,8 @@ export interface BoardIslandDeps {
   follow(key: string | null): void;
   /** Go where a chip's participant is, once. */
   jumpTo(key: string): void;
+  /** Re-read the review queue, For you rows included. */
+  reloadReviewItems?(): Promise<void>;
 }
 
 /**
@@ -104,6 +107,16 @@ export function mountBoardIslands(deps: BoardIslandDeps): void {
     ...(undoTicketAnswer
       ? { onUndoAnswer: (a: RecentAnswer) => undoTicketAnswer(a.taskId, a.reviewItemId) }
       : {}),
+    onOpenForYou: (row: ForYouRow) => {
+      // A tag stays until its reader replies, so only a reply row (or this
+      // reader's copy of an @all tag) leaves here; the read that follows the
+      // mark is what takes it off, on every page this reader has open.
+      void markForYouSeen(row).then(() => deps.reloadReviewItems?.());
+      if (row.kind === 'reply' || row.team) {
+        state.forYou = (state.forYou ?? []).filter((r) => forYouRowKey(r) !== forYouRowKey(row));
+      }
+      openReviewItem(forYouAsItem(row));
+    },
   });
 
   // "Recent activity" — the second island on Home, under the queue and above

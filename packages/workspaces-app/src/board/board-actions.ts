@@ -43,6 +43,7 @@ import type {
   UptimeReport,
 } from './board-presence-model.ts';
 import type { ReviewItem, ReviewThreadItem } from './board-review-model.ts';
+import type { ForYouRow } from './for-you-rows.ts';
 import type { RecentAnswer } from './recent-answers.ts';
 import type { DetailTab } from './task-detail-island.tsx';
 import type { WalkProgress } from './walkthrough-island.tsx';
@@ -158,6 +159,9 @@ export interface BoardState {
   /** Ticket items answered in the last day — Home's way back to an answer
    *  given by mistake. Rides the same read as `reviewItems`. */
   recentAnswers?: RecentAnswer[];
+  /** This reader's tag and reply rows — Home's "For you" after the asks.
+   *  Rides the same read as `reviewItems`. */
+  forYou?: ForYouRow[];
   /**
    * What this reader may DO on this board, as the server itself reads it.
    *

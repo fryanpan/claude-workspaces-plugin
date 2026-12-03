@@ -50,13 +50,17 @@ always delivered, because an agent cannot detect silence. Rules in
 (`to` on thread create and reply). The server resolves each entry against the
 roster of the doc's boards (`addressees.ts`: the owner, a member, or an
 attached agent) and writes the result as `addressedTo` on the comment; core's
-`addressed-to.ts` reads it back defensively, like every comment field. Only
-those agents get a comment-queue row and the board-channel frame
-(`stall-wiring.ts`, through `SseBus.broadcast`'s `agentAudience`), and each
+`addressed-to.ts` reads it back defensively, like every comment field. When
+the list names an agent, only the agents named get a comment-queue row and the
+board-channel frame (`stall-wiring.ts`, through `SseBus.broadcast`'s
+`agentAudience`); a list naming only people, or `all`, reaches the board's
+agents exactly as an untagged comment does, so tagging a person never
+silences the agents working the thread. A comment's `mentions` (the ids a
+composer's @ list picked) land in the same `addressedTo`. Each
 person named hears it on their own `person~<id>` channel, which only that
 person's proof opens (`GET /workspaces/<id>/me/events:stream`). Pages still
 show the comment. A doc channel cannot tell an agent's stream from a page's,
-so the MCP child drops a comment addressed to others there
+so the MCP child drops a comment addressed to other agents there
 (`packages/mcp/src/addressed-elsewhere.ts`). An open thread whose latest
 comment names people carries `waitingOn`.
 

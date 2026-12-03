@@ -23,6 +23,7 @@ import type { ReviewPayload, User } from '@claude-workspaces/core';
  * exports them.
  */
 import { api } from '../doc-path.ts';
+import { mentionsField } from '../mention-picker.ts';
 import { type BoardState, fetchJson, send, showToast } from './board-actions.ts';
 import type { TaskThread } from './board-detail-render.ts';
 
@@ -139,6 +140,7 @@ export function createBoardDiscussion(deps: BoardDiscussionDeps): BoardDiscussio
       ? await send(api(`docs/${doc}/threads/${encodeURIComponent(threadId)}/comments`), 'POST', {
           author,
           text,
+          ...mentionsField(text),
         })
       : // No anchor to point at — the comment is about the task itself, which
         // is what a subject anchor means. A task's description is often empty,
@@ -147,6 +149,7 @@ export function createBoardDiscussion(deps: BoardDiscussionDeps): BoardDiscussio
           author,
           text,
           anchor: { kind: 'subject' },
+          ...mentionsField(text),
         });
     if (!res.ok) {
       showToast('Posting the comment failed — your text is still in the box');

@@ -1,0 +1,128 @@
+/**
+ * "For you" rows for one reader: tags and replies, and when each leaves.
+ * The asks half is the review queue's (`review-items-for-you.test.ts`).
+ */
+import { describe, expect, it } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  type Addressee,
+  type Comment,
+  TEAM_ADDRESSEE,
+  type Thread,
+  type User,
+} from '@claude-workspaces/core';
+import { forYouRows } from '../src/for-you.ts';
+import { MAX_PER_PERSON, ThreadSeenStore } from '../src/thread-seen.ts';
+
+const ALICE: User = { id: 'user-alice', name: 'Alice', kind: 'known', color: '#111' };
+const BOB: User = { id: 'user-bob', name: 'Bob', kind: 'known', color: '#222' };
+const LEAD: User = { id: 'agent-lead', name: 'Workspaces', kind: 'known', color: '#333' };
+const toAlice: Addressee = { id: ALICE.id, kind: 'person', name: 'Alice' };
+
+const c = (id: string, author: User, ts: number, addressedTo?: Addressee[]): Comment => ({
+  id,
+  author,
+  text: `comment ${id}`,
+  ts,
+  ...(addressedTo ? { addressedTo } : {}),
+});
+const thread = (id: string, comments: Comment[], status: 'open' | 'resolved' = 'open'): Thread =>
+  ({
+    id,
+    status,
+    anchor: { kind: 'subject' },
+    createdBy: comments[0]?.author ?? ALICE,
+    commentCount: comments.length,
+    lastActivity: comments.at(-1)?.ts ?? 0,
+    comments,
+  }) as Thread;
+
+const rowsFor = (viewer: string, threads: Thread[], seen: Record<string, number> = {}) =>
+  forYouRows({
+    viewer,
+    docs: [{ docId: 'd1', where: 'Riverbend launch plan' }],
+    openThreadsOf: () => threads.filter((t) => t.status === 'open'),
+    seenAt: (_d, t) => seen[t] ?? 0,
+  });
+
+describe('For you — tags', () => {
+  it('a tag reaches the person tagged and nobody else, and leaves when they reply', () => {
+    const tagged = thread('t1', [c('c1', BOB, 10, [toAlice])]);
+    expect(rowsFor(ALICE.id, [tagged])).toMatchObject([
+      { kind: 'tag', threadId: 't1', commentId: 'c1', by: 'Bob', where: 'Riverbend launch plan' },
+    ]);
+    expect(rowsFor('user-saltmarsh', [tagged])).toEqual([]);
+    // Opening it is not enough for a personal tag.
+    expect(rowsFor(ALICE.id, [tagged], { t1: 20 })).toHaveLength(1);
+    const replied = thread('t1', [c('c1', BOB, 10, [toAlice]), c('c2', ALICE, 20)]);
+    expect(rowsFor(ALICE.id, [replied])).toEqual([]);
+  });
+
+  it('a tag on a resolved thread is gone', () => {
+    expect(rowsFor(ALICE.id, [thread('t1', [c('c1', BOB, 10, [toAlice])], 'resolved')])).toEqual(
+      [],
+    );
+  });
+
+  it('a team tag reaches every member, and each copy leaves only for the one who opened it', () => {
+    const team = thread('t1', [c('c1', BOB, 10, [TEAM_ADDRESSEE])]);
+    expect(rowsFor(ALICE.id, [team])).toMatchObject([{ kind: 'tag', team: true }]);
+    expect(rowsFor('user-saltmarsh', [team])).toMatchObject([{ kind: 'tag', team: true }]);
+    expect(rowsFor(ALICE.id, [team], { t1: 15 })).toEqual([]);
+    expect(rowsFor('user-saltmarsh', [team], { t1: 0 })).toHaveLength(1);
+  });
+});
+
+describe('For you — replies', () => {
+  it('a reply on a thread the reader wrote on shows until they open it or reply', () => {
+    const t = thread('t1', [c('c1', ALICE, 10), c('c2', LEAD, 20)]);
+    expect(rowsFor(ALICE.id, [t])).toMatchObject([
+      { kind: 'reply', commentId: 'c2', by: 'Workspaces' },
+    ]);
+    expect(rowsFor(ALICE.id, [t], { t1: 25 })).toEqual([]);
+    expect(rowsFor(ALICE.id, [thread('t1', [...t.comments, c('c3', ALICE, 30)])])).toEqual([]);
+  });
+
+  it('a thread the reader never joined sends no reply row', () => {
+    expect(rowsFor(ALICE.id, [thread('t1', [c('c1', BOB, 10), c('c2', LEAD, 20)])])).toEqual([]);
+  });
+
+  it('lists tags before replies, newest first within each, and skips threads already asked', () => {
+    const rows = rowsFor(ALICE.id, [
+      thread('r-old', [c('a', ALICE, 1), c('b', LEAD, 5)]),
+      thread('tag-old', [c('c', BOB, 2, [toAlice])]),
+      thread('r-new', [c('d', ALICE, 3), c('e', LEAD, 9)]),
+      thread('tag-new', [c('f', BOB, 8, [toAlice])]),
+    ]);
+    expect(rows.map((r) => r.threadId)).toEqual(['tag-new', 'tag-old', 'r-new', 'r-old']);
+    const asked = forYouRows({
+      viewer: ALICE.id,
+      docs: [{ docId: 'd1', where: 'x' }],
+      openThreadsOf: () => [thread('tag-new', [c('f', BOB, 8, [toAlice])])],
+      seenAt: () => 0,
+      asked: new Set(['d1 tag-new']),
+    });
+    expect(asked).toEqual([]);
+  });
+});
+
+describe('ThreadSeenStore', () => {
+  it('remembers per person across a restart, never moves backwards, and caps each record', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cw-seen-'));
+    try {
+      const store = new ThreadSeenStore(dir);
+      expect(store.markSeen(ALICE.id, 'd1', 't1', 100)).toBe(true);
+      expect(store.markSeen(ALICE.id, 'd1', 't1', 50)).toBe(false);
+      const again = new ThreadSeenStore(dir);
+      expect(again.seenAt(ALICE.id, 'd1', 't1')).toBe(100);
+      expect(again.seenAt(BOB.id, 'd1', 't1')).toBe(0);
+      for (let i = 0; i <= MAX_PER_PERSON; i++) again.markSeen(BOB.id, 'd2', `t${i}`, 1000 + i);
+      expect(again.seenAt(BOB.id, 'd2', 't0')).toBe(0);
+      expect(again.seenAt(BOB.id, 'd2', `t${MAX_PER_PERSON}`)).toBe(1000 + MAX_PER_PERSON);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

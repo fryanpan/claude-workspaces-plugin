@@ -14,6 +14,7 @@ import { commentHead } from '../comment-view.ts';
  */
 import { api } from '../doc-path.ts';
 import { focusMarkdownComposer } from '../md-composer.ts';
+import { mentionsField } from '../mention-picker.ts';
 import { type PanelReviewItem, type TaskDiscussion } from './board-detail-render.ts';
 import { answeredRecord, optionLabel, reviewBadge } from './board-discussion-render.ts';
 import { type BoardReviewItem, type BoardTask } from './board-model.ts';
@@ -406,11 +407,15 @@ export function panelAnswerRequest(
         path: api(`docs/${doc}/threads/${thread}/answer`),
         body: {
           text,
+          ...mentionsField(text),
           commentId: item.commentId,
           ...(optionId !== undefined ? { optionId } : {}),
         },
       }
-    : { path: api(`docs/${doc}/threads/${thread}/comments`), body: { text } };
+    : {
+        path: api(`docs/${doc}/threads/${thread}/comments`),
+        body: { text, ...mentionsField(text) },
+      };
 }
 
 /**

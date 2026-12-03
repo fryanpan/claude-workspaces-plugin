@@ -23,8 +23,9 @@
  * internal: nothing outside this module reached them inside `createServer`
  * either, and the in-flight set is only correct if exactly one thing owns it.
  */
-import { type Thread, reviewItemState } from '@claude-workspaces/core';
+import { type Thread, reviewIsFor, reviewItemState } from '@claude-workspaces/core';
 import type { DocStore } from './doc-store.ts';
+import { type ForYouRow, forYouKey, forYouRows } from './for-you.ts';
 import {
   type BriefCoverage,
   type BriefInput,
@@ -54,6 +55,7 @@ import {
   type TaskStore,
   legacyDecisionItem,
 } from './tasks.ts';
+import { ThreadSeenStore } from './thread-seen.ts';
 
 /** What the Home pane reads. Every member is a value — see the note at the
  *  top of this file about why none of them needs to be a thunk. */
@@ -109,7 +111,21 @@ export interface HomePane {
   /** How many items the Home queue holds right now, over those items. */
   homeQueueTotal: (workspace: BoardWorkspace, items: ReviewItemRow[]) => number;
   /** Everything `GET /home` answers, brief included. */
-  homePayload: (workspace: BoardWorkspace, person: string, now: number) => HomePayload;
+  homePayload: (
+    workspace: BoardWorkspace,
+    person: string,
+    now: number,
+    viewer?: string,
+  ) => HomePayload;
+  /** When each person last opened each thread (`thread-seen.ts`). */
+  threadSeen: ThreadSeenStore;
+  /** One person's "For you": `items` narrowed to the asks for them, and the
+   *  tag and reply rows (`for-you.ts`). */
+  forYouFor: <T extends ReviewItemRow>(
+    workspace: BoardWorkspace,
+    viewer: string,
+    items: T[],
+  ) => { items: T[]; rows: ForYouRow[] };
 }
 
 export function createHomePane(ctx: HomePaneContext): HomePane {
@@ -255,9 +271,17 @@ export function createHomePane(ctx: HomePaneContext): HomePane {
     return rendered.length + decisions.length;
   };
 
-  const homeBriefInput = (workspace: BoardWorkspace, since: number): BriefInput => {
+  const homeBriefInput = (
+    workspace: BoardWorkspace,
+    since: number,
+    viewer?: string,
+  ): BriefInput => {
     const events = briefEvents(readEventRows(dataDir, workspace.id), since);
-    const items = reviewItemsFor(workspace);
+    // The count the brief closes with is the list Home draws under it: a
+    // person reads only the asks for them or the team (`forYouFor`).
+    const items = reviewItemsFor(workspace).filter(
+      (i) => viewer === undefined || !i.review || reviewIsFor(i.review, viewer),
+    );
     return {
       workspaceId: workspace.id,
       events,
@@ -317,10 +341,15 @@ export function createHomePane(ctx: HomePaneContext): HomePane {
    * brief-relevant events — see BRIEF_EVENT_TYPES for why heartbeats are
    * excluded from that count.
    */
-  const homePayload = (workspace: BoardWorkspace, person: string, now: number): HomePayload => {
+  const homePayload = (
+    workspace: BoardWorkspace,
+    person: string,
+    now: number,
+    viewer?: string,
+  ): HomePayload => {
     const marker = homeBriefs.lastReadAt(workspace.id, person);
     const since = effectiveSince(marker, now);
-    const input = homeBriefInput(workspace, since);
+    const input = homeBriefInput(workspace, since, viewer);
     const stored = homeBriefs.brief(workspace.id, person);
     const coverage = briefCoverage(input.events, since);
     const fresh = briefIsFresh(stored, marker, input.events.length);
@@ -360,11 +389,51 @@ export function createHomePane(ctx: HomePaneContext): HomePane {
     };
   };
 
+  /** "For you" for one person (`for-you.ts`): the asks assigned to them or
+   *  the team, then the tags and replies aimed at them, one row a thread. */
+  const threadSeen = new ThreadSeenStore(dataDir);
+  const forYouFor = <T extends ReviewItemRow>(
+    workspace: BoardWorkspace,
+    viewer: string,
+    items: T[],
+  ): { items: T[]; rows: ForYouRow[] } => {
+    // An inferred ask carries no payload, and reads as the team's.
+    const mine = items.filter((i) => !i.review || reviewIsFor(i.review, viewer));
+    const asked = new Set(
+      mine.flatMap((i) => (i.kind === 'task-review' ? [] : [forYouKey(i.docId, i.threadId)])),
+    );
+    const rows = forYouRows({
+      viewer,
+      docs: [
+        ...taskStore
+          .listTasks(workspace.id)
+          .filter((t) => t.status !== 'done')
+          .map((t) => ({ docId: taskBodyDocId(t.id), where: t.title, taskId: t.id })),
+        ...taskStore.listGoalRows(workspace.id).map((g) => ({
+          docId: taskBodyDocId(g.id),
+          where: g.title,
+          taskId: g.id,
+          goal: true as const,
+        })),
+        ...workspace.docIds.map((docId) => {
+          const meta = docStore.peekMeta(docId);
+          return { docId, where: meta?.title || meta?.relPath?.split('/').pop() || docId };
+        }),
+      ],
+      openThreadsOf: (docId) => docStore.peekThreads(docId, { status: 'open' }),
+      seenAt: (docId, threadId) => threadSeen.seenAt(viewer, docId, threadId),
+      asked,
+    });
+    return { items: mine, rows };
+  };
+
   return {
     homeBriefs,
     reviewItemsFor,
     sizer,
     homeQueueTotal,
     homePayload,
+    threadSeen,
+    forYouFor,
   };
 }

@@ -64,6 +64,9 @@ export {
   normalizeReviewType,
   readReviewPayload,
   readTaskReviewItem,
+  reviewAssignee,
+  reviewIsFor,
+  TEAM_ASSIGNEE,
 } from './review-item-wire.ts';
 
 /**
@@ -77,6 +80,7 @@ export {
 export type {
   DecisionTaskLike,
   ReviewAnswerUndone,
+  ReviewAssignee,
   ReviewBlocks,
   ReviewInfoRequest,
   ReviewItemAnswer,

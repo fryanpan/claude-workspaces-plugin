@@ -629,12 +629,22 @@ export interface LinkedReviewItem {
   ref: { taskId: string; reviewItemId: string } | { docId: string; threadId: string };
 }
 
-/** Somebody a comment is for: a person or an agent on the doc's board. */
+/**
+ * Somebody a comment is for: a person or an agent on the doc's board, or the
+ * whole team (`TEAM_ADDRESSEE`, tagged as @all) — every human member, each of
+ * whom sees it in their own "For you" until they open or answer it.
+ */
 export interface Addressee {
   id: string;
-  kind: 'person' | 'agent';
+  kind: 'person' | 'agent' | 'team';
   name: string;
 }
+
+/** The id the whole team goes by in a tag and as a review item's assignee. */
+export const TEAM_ID = 'all';
+
+/** @all: every human member of the board. */
+export const TEAM_ADDRESSEE: Addressee = { id: TEAM_ID, kind: 'team', name: 'all' };
 
 export interface Comment {
   id: string;

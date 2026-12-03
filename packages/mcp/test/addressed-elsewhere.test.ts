@@ -41,7 +41,7 @@ const created = (addressedTo: Array<{ id: string; kind: string; name: string }>)
 });
 
 describe('a doc-channel comment addressed to somebody else', () => {
-  it('is dropped when it names another agent or only people', async () => {
+  it('is dropped when it names another agent', async () => {
     const { frames, messages } = harness();
     await messages.emitChannelMessage(
       'thread.replied',
@@ -49,9 +49,25 @@ describe('a doc-channel comment addressed to somebody else', () => {
     );
     await messages.emitChannelMessage(
       'thread.created',
-      created([{ id: 'user-bob', kind: 'person', name: 'Bob' }]),
+      created([
+        { id: 'user-bob', kind: 'person', name: 'Bob' },
+        { id: OTHER, kind: 'agent', name: 'Riverbend' },
+      ]),
     );
     expect(frames).toEqual([]);
+  });
+
+  it('is delivered when it tags only people, or the whole team', async () => {
+    const { frames, messages } = harness();
+    await messages.emitChannelMessage(
+      'thread.created',
+      created([{ id: 'user-bob', kind: 'person', name: 'Bob' }]),
+    );
+    await messages.emitChannelMessage(
+      'thread.replied',
+      reply([{ id: 'all', kind: 'team', name: 'all' }]),
+    );
+    expect(frames).toHaveLength(2);
   });
 
   it('is delivered when it names this agent, and when it names nobody', async () => {

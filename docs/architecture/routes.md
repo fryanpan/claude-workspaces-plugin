@@ -326,6 +326,7 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/workspaces/:ws/home-feed/events:stream` | GET | `routes/home-feed.ts` | home-feed |  |
 | `/workspaces/:ws/home/instructions` | PUT | `routes/workspace-home.ts` | share-scope |  |
 | `/workspaces/:ws/home/read` | POST | `routes/workspace-home.ts` | share-scope |  |
+| `/workspaces/:ws/home/seen` | POST | `routes/workspace-home.ts` | share-scope |  |
 | `/workspaces/:ws/huddles` | POST | `routes/workspace-content.ts` | share-scope |  |
 | `/workspaces/:ws/import-tasks` | POST | `routes/workspace-content.ts` | trusted-local |  |
 | `/workspaces/:ws/keep-moving` | GET | `routes/workspace-keep-moving.ts` | trusted-local |  |
@@ -358,6 +359,7 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/workspaces/:ws/members` | GET | `routes/workspace-members.ts` | share-scope |  |
 | `/workspaces/:ws/members/:email` | DELETE | `routes/workspace-members.ts` | owner-in-handler | the guard admits `members/*`; `workspace-members.ts` refuses every share visitor itself |
 | `/workspaces/:ws/members/:email/role` | POST | `routes/workspace-members.ts` | owner-in-handler | the guard admits `members/*`; `workspace-members.ts` refuses every share visitor itself |
+| `/workspaces/:ws/mentions` | GET | `routes/workspace-home.ts` | share-scope |  |
 | `/workspaces/:ws/mockups/:docId` | GET | `routes/shell-static.ts` | share-scope |  |
 | `/workspaces/:ws/next` | GET | `routes/workspace-next.ts` | trusted-local |  |
 | `/workspaces/:ws/open` | GET | `routes/board-links.ts` | trusted-local |  |

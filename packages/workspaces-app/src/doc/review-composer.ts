@@ -27,6 +27,7 @@ import {
   blurMarkdownComposer,
   focusMarkdownComposer,
 } from '../md-composer.ts';
+import { mentionsField } from '../mention-picker.ts';
 import { type Refused, clearNotSent, markFailed, refusalOf } from '../not-sent.ts';
 import type { ReviewSurface } from '../review-surface.ts';
 import type { ThreadPanel } from '../threads.ts';
@@ -311,7 +312,7 @@ export function wireReviewComposer(opts: ComposerOptions): ComposerHandle {
       const res = await fetch(api(`docs/${encodeURIComponent(docId)}/threads`), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ author: user, text, anchor, requestId }),
+        body: JSON.stringify({ author: user, text, anchor, requestId, ...mentionsField(text) }),
       });
       if (!res.ok) {
         refused = await refusalOf(res);
@@ -451,7 +452,7 @@ export function wireReviewComposer(opts: ComposerOptions): ComposerHandle {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ author: user, text }),
+        body: JSON.stringify({ author: user, text, ...mentionsField(text) }),
       },
     );
   }

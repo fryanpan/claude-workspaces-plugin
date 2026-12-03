@@ -22,7 +22,7 @@ import type {
   User,
   suggestOps,
 } from '@claude-workspaces/core';
-import type { AddresseeResult } from '../addressees.ts';
+import type { AddresseeResult, AssigneeResult } from '../addressees.ts';
 import type { AgentSpots } from '../agent-spots.ts';
 import type { AnswerCoverage } from '../answer-coverage.ts';
 import type { DocStore, LiveDoc } from '../doc-store.ts';
@@ -178,7 +178,10 @@ export interface DocRoutesContext {
   resolveWorkspaceForDoc: (docId: string) => string | null;
   /** A comment's `to`, resolved against the roster of the boards this doc is
    *  on (`addressees.ts`). Absent `to` answers ok with no addressees. */
-  addresseesFor: (docId: string, to: unknown) => AddresseeResult;
+  addresseesFor: (docId: string, to: unknown, mentions?: unknown) => AddresseeResult;
+  /** A review item's `assignee`, resolved against the same roster: a person
+   *  on the board or `all` (`addressees.ts`). Absent answers ok, empty. */
+  assigneeFor: (docId: string, raw: unknown) => AssigneeResult;
   /** Anyone besides the owner can reach the board: a share link, a member
    *  who redeemed one, or a share. */
   boardIsShared: (workspaceId: string) => boolean;

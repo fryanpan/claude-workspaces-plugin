@@ -16,6 +16,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { ReviewItem, ReviewQueue } from '../src/board/board-review-model.ts';
+import type { ForYouRow } from '../src/board/for-you-rows.ts';
 import {
   type ReviewStripHandlers,
   homeReviewData,
@@ -405,6 +406,57 @@ describe('the Answered fold', () => {
     // Control: the pane itself rendered.
     expect(host.querySelector('.board-home-review-card')).toBeTruthy();
     expect(host.querySelector('.board-home-answered')).toBeNull();
+    unmount();
+    host.remove();
+  });
+});
+
+describe('For you: tags and replies after the asks', () => {
+  const row = (over: Partial<ForYouRow>): ForYouRow => ({
+    kind: 'tag',
+    docId: 'task:t-x',
+    threadId: 'th-tag',
+    commentId: 'c-1',
+    where: 'Chart the Riverbend channel',
+    taskId: 't-x',
+    by: 'Harborlight',
+    at: NOW - 5 * 60_000,
+    text: 'Can you confirm the buoy positions?',
+    ...over,
+  });
+
+  it('draws asks, then tags, then replies as one run of rows, each opening its own thread', () => {
+    const h = { ...handlers(), onOpenForYou: vi.fn() };
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const tag = row({});
+    const reply = row({ kind: 'reply', threadId: 'th-reply', text: 'Yes, all of them.' });
+    homeReviewData.value = {
+      queue: queueOf([item({ ask: 'Which survey?' })]),
+      settled: [],
+      forYou: [tag, reply],
+      now: NOW,
+    };
+    const unmount = mountHomeReviewIsland(host, h);
+    const rows = [...host.querySelectorAll<HTMLElement>('.board-review-row')];
+    expect(rows.map((r) => r.dataset.forYou ?? 'ask')).toEqual(['ask', 'tag', 'reply']);
+    expect(rows[1]?.querySelector('.board-review-row-sub')?.textContent).toBe(
+      'Harborlight tagged you · Chart the Riverbend channel · 5 minutes ago',
+    );
+    expect(host.querySelector('.board-home-review-card h3, .board-home-review-card h4')).toBeNull();
+    rows[2]?.click();
+    expect(h.onOpenForYou).toHaveBeenCalledWith(reply);
+    unmount();
+    host.remove();
+  });
+
+  it('a list of only tags is not the empty state', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    homeReviewData.value = { queue: queueOf([]), settled: [], forYou: [row({})], now: NOW };
+    const unmount = mountHomeReviewIsland(host, handlers());
+    expect(host.querySelector('.board-home-quiet')).toBeNull();
+    expect(host.querySelectorAll('[data-for-you="tag"]')).toHaveLength(1);
     unmount();
     host.remove();
   });

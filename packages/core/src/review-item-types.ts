@@ -176,6 +176,17 @@ export interface ReviewPayload {
    */
   ownerOnly?: true;
   /**
+   * The ONE human this item is for: a person on the board, or the whole team
+   * (`id: 'all'`, kind `team`), whom every human member sees in "For you"
+   * until one of them answers. Set by the server from the filer's
+   * `assignee` (an id, email or name) or, absent that, from the one person
+   * the comment tags. ABSENT on every item filed before assignees existed,
+   * and absent reads as the team — `reviewAssignee` is that rule, and it is
+   * the migration (Bryan, 29 Oct: "by default adding all review items at the
+   * time of migration to the team using tag @all").
+   */
+  assignee?: ReviewAssignee;
+  /**
    * The STEP the answer lets the asker take — `push`, `jira`, `send` — when
    * it names one. A board whose `requireOwnerFor` lists the step files the
    * item `ownerOnly`, whatever the filer sent (Bryan, 29 Oct).
@@ -298,6 +309,14 @@ export interface ReviewPayload {
    * off a caller's body: `reviewFromBody` drops it, like `judge`.
    */
   partialAnswers?: ReviewPartialAnswer[];
+}
+
+/** Who a review item is for. Same shape as a comment's `Addressee`, minus
+ *  agents: a review item is an ask of a human. */
+export interface ReviewAssignee {
+  id: string;
+  kind: 'person' | 'team';
+  name: string;
 }
 
 /** One undone answer: the stamps as they stood, plus who took them back and

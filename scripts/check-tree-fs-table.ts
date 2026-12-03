@@ -238,6 +238,7 @@ export const TREE_FS_TABLE: Readonly<Record<string, TreeFsLabel>> = {
   'packages/server/src/task-event-bus.ts': 'not-in-inventory',
   'packages/server/src/task-persistence.ts': 'not-in-inventory',
   'packages/server/src/thread-opener-proofs.ts': 'not-in-inventory',
+  'packages/server/src/thread-seen.ts': 'data-dir',
   'packages/server/src/tree-fs-create.ts': 'tree-fs',
   'packages/server/src/tree-fs-native.ts': 'tree-fs',
   'packages/server/src/tree-fs.ts': 'tree-fs',

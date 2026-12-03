@@ -13,6 +13,7 @@ import type { Thread, User } from '@claude-workspaces/core';
  * list that still holds the answered item lands on the wrong card.
  */
 import { api } from '../doc-path.ts';
+import { mentionsField } from '../mention-picker.ts';
 import { activityCommentRequest } from './activity-model.ts';
 import type { BoardState } from './board-actions.ts';
 import { send, showToast } from './board-actions.ts';
@@ -430,6 +431,7 @@ export function createBoardReviewController(deps: BoardReviewControllerDeps) {
       {
         author,
         text,
+        ...mentionsField(text),
       },
     );
     const thread = res.ok ? (res.data?.thread as Thread | undefined) : undefined;

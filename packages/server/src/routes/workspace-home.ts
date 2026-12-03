@@ -1,4 +1,5 @@
 import { parseThreadReviewItemId } from '@claude-workspaces/core';
+import { classifyActor } from '../actor-identity.ts';
 import { matchRest, restIs } from '../middleware/workspace-scope.ts';
 import { reviewItemViewedEvent } from '../review-items/analytics.ts';
 import { recentTicketAnswers } from '../review-items/answer-change.ts';
@@ -29,6 +30,9 @@ export async function handleWorkspaceHome(
     safeJson,
     homePayload,
     reviewItemsFor,
+    forYouFor,
+    threadSeen,
+    mentionTargetsFor,
     resolveWorkspaceForDoc,
     boardsForDoc,
     docWithheldFrom,
@@ -61,6 +65,13 @@ export async function handleWorkspaceHome(
    * not something this line makes worse.
    */
   const verifiedPerson = (claimed: unknown): string => authorFor(claimed)?.name?.trim() ?? '';
+  /** The PERSON reading, by the server's own verdict, or null for an agent
+   *  or a caller that proved nobody. Keyed by identity id, the id a tag
+   *  and an assignee carry (`addressees.ts`). */
+  const forYouViewer = () => {
+    const who = authorFor(undefined);
+    return who && classifyActor(who) === 'person' ? who : null;
+  };
   // The human's queue, to the board's agent-side `next` below: every
   // open thread across this workspace's tasks and docs that is ASKING
   // a person something — an unanswered agent comment with a direct
@@ -245,13 +256,27 @@ export async function handleWorkspaceHome(
     // succeed. Derived from `visitor`, which is the same signal the guard
     // turns on, so this cannot drift from what a write is refused by.
     const role = roleFor(workspaceId);
+    // An ask on a file of a local-only folder names the file and quotes it,
+    // so off the box it is left out rather than sent (attachment-privacy.ts).
+    const all = reviewItemsFor(workspace).filter(
+      (item) => !('docId' in item) || !docWithheldFrom(req, item.docId),
+    );
+    // A person reading gets THEIR "For you": the asks assigned to them or the
+    // team, and the tags and replies aimed at them (`for-you.ts`). A caller
+    // that proved no person — an agent's REST read — gets the whole queue.
+    const viewer = forYouViewer();
+    const mine = viewer ? forYouFor(workspace, viewer.id, all) : null;
     return j(200, {
       workspaceId,
-      // An ask on a file of a local-only folder names the file and quotes it,
-      // so off the box it is left out rather than sent (attachment-privacy.ts).
-      items: reviewItemsFor(workspace).filter(
-        (item) => !('docId' in item) || !docWithheldFrom(req, item.docId),
-      ),
+      items: mine ? mine.items : all,
+      ...(mine && viewer
+        ? {
+            forYou: {
+              viewer: { id: viewer.id, name: viewer.name },
+              rows: mine.rows.filter((r) => !docWithheldFrom(req, r.docId)),
+            },
+          }
+        : {}),
       you: { role, canAnswerSecrets: !visitor && role === 'owner' },
       // What was answered in the last day, so Home can offer a way back to
       // an answer given by mistake. Ticket items only: the task projection
@@ -262,6 +287,40 @@ export async function handleWorkspaceHome(
           .map((t) => ({ id: t.id, reviews: taskStore.listReviewItems(t.id) })),
         Date.now(),
       ),
+    });
+  }
+  // "For you" (`for-you.ts`): the reader opened a thread. A reply row and
+  // their copy of a team tag leave once they have. Recorded per proven
+  // person, so the row clears on every device they read from.
+  if (restIs(scope, 'home/seen') && req.method === 'POST') {
+    const viewer = forYouViewer();
+    if (!viewer) return j(403, { error: 'a person must be signed in to mark a thread read' });
+    const body = await safeJson(req);
+    const docId = typeof body?.docId === 'string' ? body.docId : '';
+    const threadId = typeof body?.threadId === 'string' ? body.threadId : '';
+    if (!docId || !threadId || docId.length > 300 || threadId.length > 200) {
+      return j(400, { error: 'docId and threadId are required' });
+    }
+    // Only a thread on a doc this board holds: the record is keyed by what
+    // the caller sends, so an id from another board is refused, not stored.
+    const row = taskIdOfBodyDoc(docId);
+    const rowBoard = row
+      ? (taskStore.getTask(row)?.workspaceId ?? taskStore.getGoalRow(row)?.workspaceId)
+      : undefined;
+    const onBoard = scope.board.docIds.includes(docId) || rowBoard === scope.workspaceId;
+    if (!onBoard || !docStore.peekThreads(docId).some((t) => t.id === threadId)) {
+      return j(404, { error: 'no such thread on this board' });
+    }
+    threadSeen.markSeen(viewer.id, docId, threadId, Date.now());
+    return j(200, { ok: true });
+  }
+  // A composer's @ list: who on this board may be tagged. The same people a
+  // member already sees on the board's presence strip and access list.
+  if (restIs(scope, 'mentions') && req.method === 'GET') {
+    // Not the reader: a tag of yourself reaches nobody new.
+    const me = forYouViewer()?.id;
+    return j(200, {
+      targets: mentionTargetsFor(scope.workspaceId).filter((t) => t.id !== me),
     });
   }
   // ── Home pane (§ approved home-pane design) ──────────────────────
@@ -281,7 +340,7 @@ export async function handleWorkspaceHome(
     if (person === '') {
       return j(400, { error: 'user is required — the read marker and brief are per person' });
     }
-    return j(200, homePayload(workspace, person, Date.now()));
+    return j(200, homePayload(workspace, person, Date.now(), forYouViewer()?.id));
   }
   // "Mark caught up": move the reader's marker. `at` supports undo —
   // the response names what it replaced, and posting that value back
@@ -330,7 +389,7 @@ export async function handleWorkspaceHome(
       return j(400, { error: 'instructions are required — to reset, save the default text' });
     }
     homeBriefs.setInstructions(workspaceId, instructions);
-    return j(200, homePayload(workspace, person, Date.now()));
+    return j(200, homePayload(workspace, person, Date.now(), forYouViewer()?.id));
   }
   return undefined;
 }
