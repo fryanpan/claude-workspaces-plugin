@@ -65,7 +65,9 @@ export interface BrokerCaller {
 }
 
 export class Broker {
-  private readonly calls = new Map<BrokerVerb, number[]>();
+  /** Call times per verb and board: one board's calls never use up
+   *  another's hour. Agents with their own `at1` share one count. */
+  private readonly calls = new Map<string, number[]>();
 
   constructor(private readonly deps: BrokerDeps) {}
 
@@ -73,9 +75,10 @@ export class Broker {
     (this.deps.log ?? ((l: string) => console.log(l)))(`[broker] ${agentId} ${verb}: ${outcome}`);
   }
 
-  private recent(verb: BrokerVerb, now: number): number[] {
-    const kept = (this.calls.get(verb) ?? []).filter((t) => now - t < HOUR);
-    this.calls.set(verb, kept);
+  private recent(verb: BrokerVerb, board: string | null, now: number): number[] {
+    const key = `${verb}\u0000${board ?? ''}`;
+    const kept = (this.calls.get(key) ?? []).filter((t) => now - t < HOUR);
+    this.calls.set(key, kept);
     return kept;
   }
 
@@ -95,12 +98,12 @@ export class Broker {
     const verdict = checkPolicy(stored.policy, parsed.args, caller.board);
     if (!verdict.ok) return refuse(403, verdict.error, verdict.reason);
     const now = (this.deps.now ?? Date.now)();
-    const recent = this.recent(verb, now);
+    const recent = this.recent(verb, caller.board, now);
     if (recent.length >= stored.policy.perHour) {
       return refuse(
         429,
         'too-many-calls',
-        `${verb} is limited to ${stored.policy.perHour} an hour.`,
+        `${verb} is limited to ${stored.policy.perHour} an hour${caller.board ? ' for this board' : ''}.`,
       );
     }
     const { transport } = this.deps;

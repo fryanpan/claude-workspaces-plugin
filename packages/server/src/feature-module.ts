@@ -38,6 +38,8 @@ export interface FeatureRequest {
   visitor: unknown;
   /** True when a person proof on this request resolves to the owner. */
   ownerProven: () => boolean;
+  /** True when any person proof exists, whoever it names. */
+  anyoneProven: () => boolean;
   /** This server's own origin, as the request reached it. */
   requestOrigin: () => string | undefined;
   /** The board agent token's claims when the door admitted one. */

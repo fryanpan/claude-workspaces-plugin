@@ -45,7 +45,7 @@ export interface BrokerOwnerContext {
 export interface BrokerOwnerRequest extends OwnerPageRequest {
   pathname: string;
   /** A person proof exists, whoever it names. */
-  anyoneProven?: () => boolean;
+  anyoneProven: () => boolean;
 }
 
 const OWNED = new Set([BROKER_PAGE, `${BROKER_PAGE}/`, STATUS, STREAM, START, BROKER_CALLBACK]);
@@ -81,7 +81,7 @@ export async function handleBrokerOwnerRoutes(
     if (method !== 'GET') return j(405, { error: 'method not allowed' });
     // The shell is markup only, as `/access` is: a browser not signed in
     // yet gets it and is told by the status read's 403.
-    if (rq.anyoneProven?.() && !rq.ownerProven()) {
+    if (rq.anyoneProven() && !rq.ownerProven()) {
       return j(403, { error: 'owner-only', message: 'Only the owner can see this page.' });
     }
     return ctx.page();

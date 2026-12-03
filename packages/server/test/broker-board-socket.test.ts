@@ -162,6 +162,20 @@ describe("a walled lead's socket session calls the broker under its own board's 
     expect(res.text).toContain('outside-policy');
   }, 30_000);
 
+  it("counts the hourly cap per board, so one board's calls never use up another's", async () => {
+    setPolicy('gmail.get_thread', { enabled: true, perHour: 1, boards: [harborlight, riverbend] });
+    const here = await session(harborlight);
+    const there = await session(riverbend);
+    // Earlier cases' Harborlight calls count against this hour.
+    const over = await here(READ);
+    expect(over.isError).toBe(true);
+    expect(over.text).toContain('too-many-calls');
+    const first = await there(READ);
+    expect(first.isError, first.text).toBe(false);
+    const second = await there(READ);
+    expect(second.text).toContain('too-many-calls');
+  }, 30_000);
+
   it('refuses a policy write from the session: no MCP verb or socket route sets one', async () => {
     const put = await on(harborlight, '/broker/policies/gmail.get_thread', {
       method: 'PUT',
@@ -190,7 +204,9 @@ describe('the other doors stay shut', () => {
       method: 'POST',
       body: JSON.stringify({ agentId: 'agent-harborlight', boardId: harborlight }),
     });
+    expect(minted.ok).toBe(true);
     const { token } = (await minted.json()) as { token: string };
+    expect(typeof token).toBe('string');
     const before = performed.length;
     const res = await tcp('/broker/call', {
       method: 'POST',
@@ -198,6 +214,7 @@ describe('the other doors stay shut', () => {
       body: JSON.stringify({ agentId: 'agent-harborlight', ...READ }),
     });
     expect(res.status).toBe(403);
+    expect(((await res.json()) as { error: string }).error).toBe('out_of_board_token_scope');
     expect(performed.length).toBe(before);
   });
 });

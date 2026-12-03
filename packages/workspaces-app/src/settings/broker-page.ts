@@ -144,7 +144,7 @@ export function mountBrokerPage(root: HTMLElement, deps: BrokerPageDeps): Broker
       '<button type="button" class="prompt-btn prompt-btn-primary broker-signin" id="broker-signin">Sign in with Google</button>' +
       '</section>' +
       '<section id="broker-verbs" class="acc-section broker-section"><h2>What agents may do</h2>' +
-      '<p class="acc-note">A board’s lead can use a switch that is on only when its board is ticked. Nothing is on until you turn it on.</p>' +
+      '<p class="acc-note">Nothing is on until you turn it on. With no board ticked, a switch serves only agents on this machine. Tick a board and it serves that board’s lead instead, and no longer those agents.</p>' +
       '<div id="broker-verb-list" class="broker-verbs"></div>' +
       '</section>' +
       '</div></div></div></div></div>' +
@@ -175,7 +175,7 @@ export function mountBrokerPage(root: HTMLElement, deps: BrokerPageDeps): Broker
 
   function write(verb: string, change: (p: BrokerPolicy) => BrokerPolicy): void {
     const next = change(policyOf(verb));
-    if (data) data.policies[verb] = { policy: next };
+    if (data) data = { ...data, policies: { ...data.policies, [verb]: { policy: next } } };
     pending += 1;
     queue = track(
       queue.then(async () => {
@@ -194,12 +194,15 @@ export function mountBrokerPage(root: HTMLElement, deps: BrokerPageDeps): Broker
     const names = (p.boards ?? []).map(
       (id) => data?.boards.find((b) => b.id === id)?.name ?? 'a retired board',
     );
-    return names.length === 0 ? 'Boards: none' : `Boards: ${names.join(', ')}`;
+    return names.length === 0
+      ? 'Boards: none. Agents on this machine only'
+      : `Boards: ${names.join(', ')}`;
   }
 
   function verbRow(verb: string): HTMLElement {
     const text = VERB_TEXT[verb] ?? { label: verb, detail: '' };
     const p = policyOf(verb);
+    const tampered = data?.tampered.includes(verb) ?? false;
     const row = el('div', 'broker-verb');
     row.dataset.verb = verb;
     const id = `broker-switch-${verb.replace('.', '-')}`;
@@ -214,25 +217,35 @@ export function mountBrokerPage(root: HTMLElement, deps: BrokerPageDeps): Broker
     sw.id = id;
     sw.setAttribute('role', 'switch');
     sw.checked = p.enabled;
-    sw.disabled = data?.tampered.includes(verb) ?? false;
+    sw.disabled = tampered;
     sw.addEventListener('change', () => write(verb, (now) => ({ ...now, enabled: sw.checked })));
     head.appendChild(sw);
     row.appendChild(head);
     const boards = el('details', 'broker-boards') as HTMLDetailsElement;
     boards.appendChild(el('summary', '', boardsLine(p)));
     const list = el('div', 'broker-board-list');
-    for (const b of data?.boards ?? []) {
+    // A board the policy names that is gone from the list (retired) still
+    // gets a box, so it can be taken off.
+    const live = data?.boards ?? [];
+    const gone = (p.boards ?? [])
+      .filter((bid) => !live.some((b) => b.id === bid))
+      .map((bid) => ({ id: bid, name: 'A retired board' }));
+    for (const b of [...live, ...gone]) {
       const line = el('label', 'broker-board');
       const box = el('input', 'board-check') as HTMLInputElement;
       box.type = 'checkbox';
+      box.id = `broker-board-${verb.replace('.', '-')}-${b.id}`;
       box.value = b.id;
       box.checked = (p.boards ?? []).includes(b.id);
+      box.disabled = tampered;
       box.addEventListener('change', () =>
         write(verb, (now) => {
           const set = new Set(now.boards ?? []);
           if (box.checked) set.add(b.id);
           else set.delete(b.id);
-          return { ...now, boards: [...set] };
+          // No board left: back to agents on this machine, not to nobody.
+          const { boards: _old, ...rest } = now;
+          return set.size === 0 ? rest : { ...now, boards: [...set] };
         }),
       );
       line.appendChild(box);
@@ -268,12 +281,17 @@ export function mountBrokerPage(root: HTMLElement, deps: BrokerPageDeps): Broker
         .filter((r) => r.querySelector('details')?.open)
         .map((r) => r.dataset.verb),
     );
+    // And keep keyboard focus on the control that had it: every control has
+    // an id that survives the redraw.
+    const focused =
+      doc.activeElement && list.contains(doc.activeElement) ? doc.activeElement.id : '';
     list.textContent = '';
     for (const verb of data.verbs) {
       const row = verbRow(verb);
       if (open.has(verb)) (row.querySelector('details') as HTMLDetailsElement).open = true;
       list.appendChild(row);
     }
+    if (focused) (doc.getElementById(focused) as HTMLElement | null)?.focus();
   }
 
   async function reload(): Promise<void> {

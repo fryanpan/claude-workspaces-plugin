@@ -8,7 +8,9 @@
  * credential is read.
  *
  *  - `enabled` false refuses every call.
- *  - `perHour` caps the calls that reached the service in the last hour.
+ *  - `perHour` caps the calls that reached the service in the last hour,
+ *    counted per board for walled leads; agents with their own `at1` share
+ *    one count.
  *  - `maxResults` caps a read; a call asking for more is refused, and a call
  *    asking for none gets the cap.
  *  - `recipients` lists the addresses (`alice@harborlight.test`) and

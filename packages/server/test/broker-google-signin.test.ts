@@ -5,6 +5,7 @@
  * value is synthetic.
  */
 import { describe, expect, it } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { BROKER_GOOGLE_SCOPES, createBrokerSignin } from '../src/broker/google-signin.ts';
 import { fakeCards } from './broker-fake-cards.ts';
 
@@ -72,6 +73,12 @@ describe('finish', () => {
     const body = new URLSearchParams(posted[0]?.body ?? '');
     expect(body.get('redirect_uri')).toBe(REDIRECT);
     expect(body.get('grant_type')).toBe('authorization_code');
+    // PKCE: the verifier sent hashes to the challenge the consent URL carried.
+    const challenge = new URL(started.url).searchParams.get('code_challenge') ?? '';
+    expect(new URL(started.url).searchParams.get('code_challenge_method')).toBe('S256');
+    const verifier = body.get('code_verifier') ?? '';
+    expect(verifier.length).toBeGreaterThanOrEqual(43);
+    expect(createHash('sha256').update(verifier).digest('base64url')).toBe(challenge);
     expect(signin.status()).toEqual({ clientSet: true, connected: true });
   });
 

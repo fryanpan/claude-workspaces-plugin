@@ -58,6 +58,7 @@ const rq = (pathname: string, init?: RequestInit): FeatureRequest => ({
   req: new Request(`http://localhost${pathname}`, init),
   pathname,
   visitor: null,
+  anyoneProven: () => false,
   ownerProven: () => false,
   requestOrigin: () => undefined,
 });

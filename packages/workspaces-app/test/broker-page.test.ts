@@ -124,6 +124,52 @@ describe('the broker page', () => {
     expect(puts.map((c) => (c[2] as { boards: string[] }).boards)).toEqual([['hb'], ['hb', 'rb']]);
   });
 
+  it('unticking the last board drops the list, so the verb serves this machine again', async () => {
+    const { page, send } = mount([STATUS]);
+    await page.render();
+    (row('gmail.send_message').querySelector('input[value="hb"]') as HTMLInputElement).click();
+    await page.settled();
+    const body = send.mock.calls.find((c) => c[0] === '/broker/policies/gmail.send_message')?.[2];
+    expect(body).toEqual({ enabled: true, perHour: 3, recipients: ['@harborlight.example'] });
+  });
+
+  it('a retired board the policy still names has a box, so it can be taken off', async () => {
+    const withRetired = {
+      ...STATUS,
+      policies: {
+        'gmail.get_thread': { policy: { enabled: true, perHour: 60, boards: ['hb', 'gone'] } },
+      },
+    };
+    const { page, send } = mount([withRetired]);
+    await page.render();
+    const box = row('gmail.get_thread').querySelector('input[value="gone"]') as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect(box.parentElement?.textContent).toBe('A retired board');
+    box.click();
+    await page.settled();
+    expect(send).toHaveBeenCalledWith(
+      '/broker/policies/gmail.get_thread',
+      'PUT',
+      expect.objectContaining({ boards: ['hb'] }),
+    );
+  });
+
+  it('a verb whose stored policy failed its signature has every control disabled', async () => {
+    const { page } = mount([{ ...STATUS, tampered: ['gmail.send_message'] }]);
+    await page.render();
+    const controls = row('gmail.send_message').querySelectorAll('input');
+    expect(controls.length).toBe(3);
+    for (const c of controls) expect(c.disabled).toBe(true);
+  });
+
+  it('keeps keyboard focus on the same control across a live redraw', async () => {
+    const { page } = mount([STATUS, STATUS]);
+    await page.render();
+    sw('gmail.get_thread').focus();
+    await page.changed();
+    expect(document.activeElement).toBe(sw('gmail.get_thread'));
+  });
+
   it('Sign in with Google asks the server for the consent URL and goes there', async () => {
     const { page, send, go } = mount([STATUS]);
     await page.render();

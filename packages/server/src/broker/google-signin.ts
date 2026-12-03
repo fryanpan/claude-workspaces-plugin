@@ -13,11 +13,14 @@
  * (`broker-google-client-id`, `broker-google-client-secret`). Nothing here
  * writes them.
  *
+ * PKCE as well as the client secret: each start makes a verifier, sends
+ * its S256 challenge with the consent URL, and spends it in the exchange.
+ *
  * No signed value: the state is a random nonce held in this process, so a
  * restart only means pressing the button again. It is spent on first use,
  * right or wrong, so a code cannot be replayed against it.
  */
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { type SendKeychain, cardHas, cardRead } from '../inbox/send-keychain.ts';
 import type { SecretWriteResult } from '../secret-store.ts';
 import { type FetchLike, GOOGLE_CARD_NAMES } from './google.ts';
@@ -67,7 +70,7 @@ export interface BrokerSignin {
 
 export function createBrokerSignin(deps: BrokerSigninDeps): BrokerSignin {
   const now = deps.now ?? Date.now;
-  const states = new Map<string, { redirectUri: string; until: number }>();
+  const states = new Map<string, { redirectUri: string; verifier: string; until: number }>();
 
   const sweep = () => {
     for (const [k, v] of states) if (v.until <= now()) states.delete(k);
@@ -88,7 +91,10 @@ export function createBrokerSignin(deps: BrokerSigninDeps): BrokerSignin {
       // The oldest goes first: a page pressed twenty times keeps its last.
       while (states.size >= MAX_STATES) states.delete(states.keys().next().value as string);
       const state = randomBytes(24).toString('base64url');
-      states.set(state, { redirectUri, until: now() + STATE_TTL_MS });
+      // PKCE (RFC 7636): a code taken off the redirect is useless without
+      // the verifier, which never leaves this process.
+      const verifier = randomBytes(32).toString('base64url');
+      states.set(state, { redirectUri, verifier, until: now() + STATE_TTL_MS });
       const q = new URLSearchParams({
         client_id: clientId,
         redirect_uri: redirectUri,
@@ -98,6 +104,8 @@ export function createBrokerSignin(deps: BrokerSigninDeps): BrokerSignin {
         // Without it Google sends no refresh token to a client it has seen.
         prompt: 'consent',
         include_granted_scopes: 'false',
+        code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+        code_challenge_method: 'S256',
         state,
       });
       return { ok: true, url: `${AUTH_URL}?${q}` };
@@ -123,6 +131,7 @@ export function createBrokerSignin(deps: BrokerSigninDeps): BrokerSignin {
             client_id: clientId,
             client_secret: clientSecret,
             redirect_uri: held.redirectUri,
+            code_verifier: held.verifier,
             grant_type: 'authorization_code',
           }).toString(),
         });
