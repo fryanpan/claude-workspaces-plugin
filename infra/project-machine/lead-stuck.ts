@@ -19,6 +19,11 @@
  * before it is one the resumed session (`--continue`) will not answer by
  * itself, so counting it would end every session that followed a stuck one.
  *
+ * What it cannot see: a tool or MCP call that never returns, and a reply
+ * that stalls after its first block was written, both read as answered,
+ * because the newest record is the model's own. API failures end in an
+ * assistant error record, so they are not stuck either.
+ *
  * Prints one word: `stuck`, `answered` (the session has replied since it
  * started, which resets the supervisor's count of stuck ends in a row),
  * `waiting` (a reply is owed, inside the window), or `quiet` (nothing since
@@ -30,16 +35,67 @@ import { join } from 'node:path';
 
 export type Verdict = 'stuck' | 'answered' | 'waiting' | 'quiet';
 
-/** The tail of the newest transcript that is read. A turn's records are far smaller. */
-const TAIL_BYTES = 1024 * 1024;
+/** The tail of the newest transcript that is read: past the largest tool result Claude Code keeps inline. */
+const TAIL_BYTES = 8 * 1024 * 1024;
 
 interface Rec {
   type: 'user' | 'assistant';
   at: number;
 }
 
+/** Text a user record carries: its string content, or its text and tool_result blocks'. */
+function textsOf(content: unknown): string[] {
+  if (typeof content === 'string') return [content];
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((b: { type?: unknown; text?: unknown; content?: unknown }) => {
+    if (b?.type === 'text' && typeof b.text === 'string') return [b.text];
+    if (b?.type === 'tool_result') return textsOf(b.content);
+    return [];
+  });
+}
+
+/**
+ * Words that open a user record no model call follows: an interrupt (Esc), a
+ * person refusing a tool, and a slash command's own lines (/context, /mcp)
+ * typed by someone attached through tmux.
+ */
+const NO_REPLY = [
+  '[Request interrupted',
+  "The user doesn't want to proceed",
+  'User rejected',
+  '<command-name>',
+  '<command-message>',
+  '<local-command-stdout>',
+  '<local-command-stderr>',
+];
+
+/** Whether a user record is one the model owes a reply to. */
+function owesReply(o: {
+  isCompactSummary?: unknown;
+  toolUseResult?: unknown;
+  message?: { content?: unknown };
+}): boolean {
+  if (o.isCompactSummary === true) return false;
+  if (
+    typeof o.toolUseResult === 'string' &&
+    NO_REPLY.some((w) => o.toolUseResult === w || (o.toolUseResult as string).startsWith(w))
+  ) {
+    return false;
+  }
+  const texts = textsOf(o.message?.content);
+  return !texts.some((t) => NO_REPLY.some((w) => t.trimStart().startsWith(w)));
+}
+
 function recOf(line: string): Rec | null {
-  let o: { type?: unknown; timestamp?: unknown; isSidechain?: unknown; isMeta?: unknown };
+  let o: {
+    type?: unknown;
+    timestamp?: unknown;
+    isSidechain?: unknown;
+    isMeta?: unknown;
+    isCompactSummary?: unknown;
+    toolUseResult?: unknown;
+    message?: { content?: unknown };
+  };
   try {
     o = JSON.parse(line);
   } catch {
@@ -50,7 +106,10 @@ function recOf(line: string): Rec | null {
   // A subagent's records and Claude Code's own notes are not the session's turns.
   if (o.isSidechain === true || o.isMeta === true) return null;
   const at = typeof o.timestamp === 'string' ? Date.parse(o.timestamp) : Number.NaN;
-  return Number.isFinite(at) ? { type: o.type, at } : null;
+  if (!Number.isFinite(at)) return null;
+  // A record no reply follows ends the turn as a reply would.
+  if (o.type === 'user' && !owesReply(o)) return { type: 'assistant', at };
+  return { type: o.type, at };
 }
 
 /** The verdict on a transcript's lines, all times in ms since the epoch. */

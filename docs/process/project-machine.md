@@ -501,9 +501,13 @@ channel event or a tool's result) and that record is older than
 `CW_LEAD_STUCK_AFTER` seconds (default 1800; `0` turns the check off). A lead
 whose newest record is its own reply is idle, however long ago that was, and
 one whose newest record is a tool call is waiting on the tool or on a person
-to allow it; neither is ever stuck. A stuck session is ended, its process
-killed if it outlives the tmux session by 5 seconds, and started again at
-once with `--continue`.
+to allow it; neither is ever stuck. Nor is a record no reply follows: an
+interrupt, a refused tool, a slash command typed by someone attached, or a
+compact. A stuck session is ended, its process killed if it outlives the tmux
+session by 5 seconds, and started again at once with `--continue`. The check
+cannot see a tool or MCP call that never returns, or a reply that stalls
+after its first block was written: the newest record is then the model's
+own.
 
 **When it stops: a crash loop reports itself.** Six quick ends in a row (each
 under five minutes), or three stuck ends in a row with no reply in any of
@@ -526,7 +530,7 @@ a time, a count and a reason in the supervisor's own words are taken.
 `restart` is the path for a machine whose supervisor cannot restart the lead:
 it runs `fly machine restart` with the app's own token, so it needs neither
 ssh nor the supervisor, waits for the machine to start, and then for a fresh
-supervisor to write the health file. It restarts the whole machine, so the
+supervisor to write `supervisor started` over what the old one last wrote. It restarts the whole machine, so the
 board is down for a boot.
 
 **A restart Team Lead asks for.** When `CW_LEAD_INBOX_DOC` (the lead seat's

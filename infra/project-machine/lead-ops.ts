@@ -140,7 +140,13 @@ async function restart(args: string[], io: LeadOpsIo): Promise<number> {
   const now = io.now ?? Date.now;
   const machines = list();
   if (machines.length === 0) throw new Error(`${app} has no machine; run machine:deploy first`);
-  const asked = Math.floor(now() / 1000);
+  // What the old supervisor last wrote, so its file is never read as the new one's.
+  let before: Health | null = null;
+  try {
+    before = readHealth(project, io);
+  } catch {
+    // A machine that does not answer ssh is the case this command is for.
+  }
   for (const m of machines) {
     log(`[lead] ${app}: restarting machine ${m.id} (was ${m.state})`);
     (io.flyOk ?? flyOk)(['machine', 'restart', m.id, '--app', app]);
@@ -156,8 +162,9 @@ async function restart(args: string[], io: LeadOpsIo): Promise<number> {
     await sleep(2000);
   }
   log(`[lead] ${app}: the machine is started; waiting for the lead's supervisor`);
-  // A fresh supervisor writes the file as it starts. The machine's clock and
-  // this Mac's may differ by seconds, so allow a minute.
+  // A fresh supervisor writes "supervisor started" with no restarts as it
+  // starts. Matched on the file's content, never on a time: the machine's
+  // clock and this Mac's may differ.
   for (let i = 0; i < 40; i++) {
     let h: Health | null = null;
     try {
@@ -165,7 +172,13 @@ async function restart(args: string[], io: LeadOpsIo): Promise<number> {
     } catch {
       // ssh is not up yet in the first seconds of a boot.
     }
-    if (h && h.state === 'running' && h.at >= asked - 60) {
+    const fresh =
+      h !== null &&
+      h.state === 'running' &&
+      h.why === 'supervisor started' &&
+      h.restarts === 0 &&
+      (before === null || h.at !== before.at || h.why !== before.why);
+    if (fresh && h) {
       log(healthLine(project, h, now()));
       return 0;
     }

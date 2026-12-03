@@ -201,7 +201,9 @@ go_down() {
 }
 
 supervise() {
-  trap 'tmux kill-server 2>/dev/null; exit 0' TERM INT
+  # end_session first, so a process that ignores tmux's hangup does not
+  # outlive its supervisor and run beside the next one's session.
+  trap 'end_session; tmux kill-server 2>/dev/null; exit 0' TERM INT
   local fails=0 stuck_row=0 started now delay polls ended
   mkdir -p "$LEAD_ROOT" 2>/dev/null
   health running "supervisor started"
@@ -212,10 +214,16 @@ supervise() {
     # A session left by a supervisor that was killed is kept, not doubled.
     if tmux has-session -t "$SESSION" 2>/dev/null; then
       log "session already running; watching it"
+      # The stuck check counts records from when the session started, not
+      # from when this supervisor took it over.
+      local was
+      was=$(head -c 20 "$LEAD_ROOT/session-started" 2>/dev/null)
+      if [[ $was =~ ^[0-9]+$ ]] && [ "$was" -le "$started" ]; then started=$was; fi
     elif prepare &&
       # The command as separate words, so tmux runs it itself rather than
       # through a shell, and the lead's login shell (nologin) is never asked.
       tmux new-session -d -s "$SESSION" -x 200 -y 50 bash "$0" session; then
+      echo "$started" >"$LEAD_ROOT/session-started" 2>/dev/null
       log "session started"
     else
       log "the session could not be started"
@@ -230,6 +238,8 @@ supervise() {
         ended=requested
         break
       fi
+      # A session that ended on its own since the last look is not stuck.
+      tmux has-session -t "$SESSION" 2>/dev/null || break
       case $(stuck_verdict "$started") in
         answered) stuck_row=0 ;;
         stuck)

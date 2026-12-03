@@ -32,7 +32,12 @@ const leadScript = join(machineDir, 'lead.sh');
 const scratch = mkdtempSync(join(tmpdir(), 'machine-lead-stuck-'));
 const children: ChildProcess[] = [];
 afterAll(() => {
-  for (const c of children) if (c.pid && c.exitCode === null) process.kill(-c.pid, 'SIGKILL');
+  for (const c of children) {
+    try {
+      // A group whose every process has gone answers ESRCH.
+      if (c.pid) process.kill(-c.pid, 'SIGKILL');
+    } catch {}
+  }
   rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -77,6 +82,45 @@ describe('the verdict on a transcript', () => {
     expect(judge(side, at(START), at(START) + 1000 * MIN, 30 * MIN)).toBe('answered');
   });
 
+  it('owes no reply to an interrupt, a refused tool, a slash command or a compact', () => {
+    const user = (content: unknown, extra: Record<string, unknown> = {}) =>
+      rec('user', START + 20, { message: { role: 'user', content }, ...extra });
+    const late = at(START) + 1000 * MIN;
+    // POSITIVE CONTROL: a channel event and a tool's result, in Claude Code's
+    // own shapes, are owed a reply.
+    for (const owed of [
+      user('<channel source="claude-workspaces" event="comment">look at this</channel>'),
+      user([{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'ok' }]),
+    ]) {
+      expect(judge([rec('assistant', START + 10), owed], at(START), late, 30 * MIN)).toBe('stuck');
+    }
+    for (const none of [
+      user([{ type: 'text', text: '[Request interrupted by user]' }]),
+      user([{ type: 'text', text: '[Request interrupted by user for tool use]' }]),
+      user(
+        [
+          {
+            type: 'tool_result',
+            tool_use_id: 'toolu_2',
+            is_error: true,
+            content:
+              "The user doesn't want to proceed with this tool use. The tool use was rejected.",
+          },
+        ],
+        { toolUseResult: 'User rejected tool use' },
+      ),
+      user('<command-name>/context</command-name>\n<command-message>context</command-message>'),
+      user('<local-command-stdout>Context usage: 40%</local-command-stdout>'),
+      user('This session is being continued from a previous conversation.', {
+        isCompactSummary: true,
+      }),
+    ]) {
+      expect(judge([rec('assistant', START + 10), none], at(START), late, 30 * MIN)).toBe(
+        'answered',
+      );
+    }
+  });
+
   it('reads the newest main transcript in the folder, and calls a missing one quiet', () => {
     const dir = mkdtempSync(join(scratch, 'convo-'));
     expect(checkFolder(join(dir, 'none'), START, START + 9999, 60)).toBe('quiet');
@@ -119,26 +163,31 @@ exec /bin/sleep 1000`,
   const home = join(s.root, 'home', 'lead');
   mkdirSync(home, { recursive: true });
   const leadRoot = join(s.volume, 'lead');
-  const child = spawn(BASH as string, [leadScript, 'supervise'], {
-    env: {
-      PATH: `${s.bin}:/usr/bin:/bin`,
-      HOME: home,
-      CLOCK: clock,
-      LOG: s.log,
-      REAL_BUN: process.execPath,
-      MACHINE_DIR: machineDir,
-      CW_LEAD_ROOT: leadRoot,
-      CW_AGENT_NAME: 'riverbend-lead',
-      CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat-fixture-riverbend-lead',
-      CW_LEAD_STUCK_AFTER: '60',
-    },
-    detached: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  children.push(child);
   const out: string[] = [];
-  child.stdout?.on('data', (d: Buffer) => out.push(d.toString()));
-  child.stderr?.on('data', (d: Buffer) => out.push(d.toString()));
+  /** A supervisor on these stubs; a second one finds the first one's session. */
+  const launch = () => {
+    const c = spawn(BASH as string, [leadScript, 'supervise'], {
+      env: {
+        PATH: `${s.bin}:/usr/bin:/bin`,
+        HOME: home,
+        CLOCK: clock,
+        LOG: s.log,
+        REAL_BUN: process.execPath,
+        MACHINE_DIR: machineDir,
+        CW_LEAD_ROOT: leadRoot,
+        CW_AGENT_NAME: 'riverbend-lead',
+        CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat-fixture-riverbend-lead',
+        CW_LEAD_STUCK_AFTER: '60',
+      },
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    children.push(c);
+    c.stdout?.on('data', (d: Buffer) => out.push(d.toString()));
+    c.stderr?.on('data', (d: Buffer) => out.push(d.toString()));
+    return c;
+  };
+  const child = launch();
   const work = join(leadRoot, 'work');
   const convo = join(leadRoot, 'claude-projects', work.replace(/[^a-zA-Z0-9]/g, '-'));
   mkdirSync(convo, { recursive: true });
@@ -156,7 +205,7 @@ exec /bin/sleep 1000`,
       return null;
     }
   };
-  return { ...s, child, now, write, pids, text, health, raw };
+  return { ...s, child, launch, now, write, pids, text, health, raw };
 }
 
 const alive = (pid: number) => {
@@ -209,6 +258,25 @@ describe.skipIf(BASH === null)('the supervisor and a stuck session', () => {
       why: 'restarted after it was stuck',
       restarts: 1,
     });
+  }, 45_000);
+
+  it('judges a session it took over from a killed supervisor from when that session started', async () => {
+    const sup = supervisor();
+    await waitFor(() => sup.pids().length === 1, { timeout: 10_000, describe: 'the session' });
+    // Owed a reply, then the supervisor is killed before it looks.
+    sup.write('user');
+    process.kill(sup.child.pid as number, 'SIGKILL');
+    await waitFor(() => !alive(sup.child.pid as number), { timeout: 5_000, describe: 'it gone' });
+    sup.launch();
+    await waitFor(() => sup.text().includes('session already running; watching it'), {
+      timeout: 10_000,
+      describe: 'a new supervisor taking the session over',
+    });
+    await waitFor(() => sup.pids().length === 2, {
+      timeout: 15_000,
+      describe: 'the inherited stuck session restarted',
+    });
+    expect(sup.text()).toContain('the session owes a reply and has written none for 60s');
   }, 45_000);
 
   it('stops after three stuck ends in a row, and says it is down', async () => {
