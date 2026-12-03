@@ -640,6 +640,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   // Late-bound for the same reason: it reads the roster and the board
   // membership, both built further down. Until then only the owner is trusted.
   let commentTrustFor: CommentTrustFor | null = null;
+  let commentHoldFor: CommentHoldFor | null = null;
   let trustBoardsFor: ((docId: string) => Set<string>) | null = null;
   // Late-bound too: a task body loaded after boot is armed by the projection
   // as it wires (`TaskProjection.armLoadedBody`), so the projection need not
@@ -677,6 +678,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     isRecording: (docId) => meetingStore.active(docId) !== undefined,
     commentTrust: (docId, author) => commentTrustFor?.(docId, author) ?? commentTrustOf(author),
     commentTrustBoards: (docId) => [...(trustBoardsFor?.(docId) ?? [])],
+    holdsComment: (docId, author) => commentHoldFor?.(docId, author) ?? false,
     ...(opts.editSessionIdleMs !== undefined ? { editSessionIdleMs: opts.editSessionIdleMs } : {}),
     ...(summarizer ? { summarizer } : {}),
     ...(opts.componentFetch ? { componentFetch: opts.componentFetch } : {}),
@@ -2244,6 +2246,11 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     memberOf: audienceMemberOf,
   });
   trustBoardsFor = boardsForDoc;
+  commentHoldFor = createCommentHold({
+    identityOf: (id) => identities.get(id),
+    boardsForDoc,
+    personAccessOn,
+  });
   /** Each person's one lead agent, linked when both sides agree. */
   const personAgentLinks = new PersonAgentLinks(dataDir, identities);
 

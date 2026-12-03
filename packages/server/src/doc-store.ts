@@ -451,6 +451,11 @@ export interface DocStoreConfig {
    *  `member` stamp as `trustBoards`. */
   commentTrustBoards?: (docId: string) => string[];
   /**
+   * Is this author's comment on this doc held until an editor releases it
+   * (`comment-hold.ts`)? Absent, nothing is held.
+   */
+  holdsComment?: (docId: string, author: unknown) => boolean;
+  /**
    * The clock the RESIDENCY policy reads — the idle/eviction window and the
    * file poll's fast lane, both of which are keyed on `lastTouchedAt`.
    *
@@ -733,6 +738,8 @@ export class DocStore {
         this.fanout.fireEvent(doc, event, thread, comment, opts, actor),
       recordActivity: (doc, type, author, threadId, opts) =>
         this.activity.recordActivity(doc, type, author, threadId, opts),
+      holds: (docId, author) => this.cfg.holdsComment?.(docId, author) ?? false,
+      fireReleased: (doc, released, actor) => this.fanout.fireReleased(doc, released, actor),
     };
   }
 
