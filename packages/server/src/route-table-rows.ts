@@ -338,6 +338,7 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
     ['share-scope', '/workspaces/:ws/home', 'GET'],
     ['share-scope', '/workspaces/:ws/home/read', 'POST'],
     ['share-scope', '/workspaces/:ws/home/seen', 'POST'],
+    ['share-scope', '/workspaces/:ws/mentions', 'GET'],
     ['share-scope', '/workspaces/:ws/home/instructions', 'PUT'],
   ]),
   ...family('routes/workspace-manifest.ts', [

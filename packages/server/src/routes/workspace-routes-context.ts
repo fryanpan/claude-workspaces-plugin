@@ -1,4 +1,5 @@
 import type { DocType, User } from '@claude-workspaces/core';
+import type { MentionTarget } from '../addressees.ts';
 import type { AgentSpots } from '../agent-spots.ts';
 import type { AgentWatches } from '../agent-watches.ts';
 import type { AttachMountsBrief } from '../attach-mounts.ts';
@@ -168,6 +169,8 @@ export interface WorkspaceRoutesContext {
   ) => { items: T[]; rows: ForYouRow[] };
   /** When each person last opened each thread (`thread-seen.ts`). */
   threadSeen: Pick<ThreadSeenStore, 'markSeen' | 'seenAt'>;
+  /** Everybody a composer on this board may tag with @ (`addressees.ts`). */
+  mentionTargetsFor: (boardId: string) => MentionTarget[];
   /**
    * The slow-load alarm every board load report is judged against.
    *

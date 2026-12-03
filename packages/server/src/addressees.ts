@@ -169,3 +169,40 @@ function resolveOne(
   const here = named.map(person).filter((a): a is Addressee => a !== null);
   return here.length === 1 ? (here[0] ?? null) : null;
 }
+
+/** One row of a composer's @ list. */
+export interface MentionTarget extends Addressee {
+  /** The board's lead agent: the list offers it first among the agents. */
+  lead?: true;
+}
+
+/**
+ * Everybody a composer on this board may tag: the owner, every active member,
+ * every agent attached here, and the team. The same people `resolveMentions`
+ * keeps, so a pick from this list is never dropped on send.
+ */
+export function mentionTargets(
+  board: string,
+  roster: AddresseeRoster,
+  leadAgentId?: string | null,
+): MentionTarget[] {
+  const owner = roster.owner();
+  const out: MentionTarget[] = [{ id: owner.id, kind: 'person', name: owner.name }];
+  const seen = new Set([owner.id]);
+  for (const rec of roster.identities.list()) {
+    if (rec.kind !== 'person' || rec.status !== 'active' || seen.has(rec.id)) continue;
+    if (rec.mergedInto || !roster.isMember(board, rec)) continue;
+    seen.add(rec.id);
+    out.push({ id: rec.id, kind: 'person', name: rec.displayName });
+  }
+  const lead = leadAgentId ? (roster.identities.resolveAgentId(leadAgentId) ?? leadAgentId) : null;
+  for (const a of roster.attachedAgents(board)) {
+    const id = roster.identities.resolveAgentId(a) ?? a;
+    const rec = roster.identities.get(id);
+    if (!rec || rec.status !== 'active' || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, kind: 'agent', name: rec.displayName, ...(id === lead ? { lead: true } : {}) });
+  }
+  out.push({ ...TEAM_ADDRESSEE });
+  return out;
+}

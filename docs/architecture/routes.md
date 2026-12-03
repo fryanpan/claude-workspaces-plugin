@@ -345,6 +345,7 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/workspaces/:ws/members` | GET | `routes/workspace-members.ts` | share-scope |  |
 | `/workspaces/:ws/members/:email` | DELETE | `routes/workspace-members.ts` | owner-in-handler | the guard admits `members/*`; `workspace-members.ts` refuses every share visitor itself |
 | `/workspaces/:ws/members/:email/role` | POST | `routes/workspace-members.ts` | owner-in-handler | the guard admits `members/*`; `workspace-members.ts` refuses every share visitor itself |
+| `/workspaces/:ws/mentions` | GET | `routes/workspace-home.ts` | share-scope |  |
 | `/workspaces/:ws/mockups/:docId` | GET | `routes/shell-static.ts` | share-scope |  |
 | `/workspaces/:ws/next` | GET | `routes/workspace-next.ts` | trusted-local |  |
 | `/workspaces/:ws/open` | GET | `routes/board-links.ts` | trusted-local |  |

@@ -32,6 +32,7 @@ export async function handleWorkspaceHome(
     reviewItemsFor,
     forYouFor,
     threadSeen,
+    mentionTargetsFor,
     resolveWorkspaceForDoc,
     boardsForDoc,
     docWithheldFrom,
@@ -312,6 +313,11 @@ export async function handleWorkspaceHome(
     }
     threadSeen.markSeen(viewer.id, docId, threadId, Date.now());
     return j(200, { ok: true });
+  }
+  // A composer's @ list: who on this board may be tagged. The same people a
+  // member already sees on the board's presence strip and access list.
+  if (restIs(scope, 'mentions') && req.method === 'GET') {
+    return j(200, { targets: mentionTargetsFor(scope.workspaceId) });
   }
   // ── Home pane (§ approved home-pane design) ──────────────────────
   // GET: the brief + marker + instructions for ONE person. `user` is

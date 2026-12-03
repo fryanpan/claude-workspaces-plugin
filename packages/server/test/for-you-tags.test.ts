@@ -89,6 +89,19 @@ describe('tags and For you', () => {
     await s.stop();
   });
 
+  it('offers the @ list: the owner, members, attached agents with the lead marked, and the team', async () => {
+    const read = await readJson<{
+      targets: Array<{ id: string; kind: string; lead?: true }>;
+    }>(await s.visitor(BOB, `${s.scope}/mentions`));
+    const ids = read.targets.map((t) => t.id);
+    expect(ids).toContain(aliceId);
+    expect(ids).toContain(bobId);
+    expect(ids).toContain(HELPER.id);
+    expect(read.targets.find((t) => t.id === LEAD.id)?.lead).toBe(true);
+    expect(read.targets.at(-1)).toEqual(TEAM_ADDRESSEE);
+    expect(ids).not.toContain(emailIdentityId('saltmarsh@nowhere.example'));
+  });
+
   it('stores a tag picked from the @ list and drops an id that is nobody on the board', async () => {
     const stranger = emailIdentityId('saltmarsh@nowhere.example');
     const res = await s.visitor(

@@ -22,6 +22,7 @@ import {
 } from './actor-identity.ts';
 import {
   type AddresseeRoster,
+  mentionTargets,
   mergeAddressees,
   resolveAddressees,
   resolveAssignee,
@@ -3639,6 +3640,8 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     reviewItemsFor,
     forYouFor,
     threadSeen,
+    mentionTargetsFor: (boardId: string) =>
+      mentionTargets(boardId, addresseeRoster, taskStore.getWorkspace(boardId)?.leadAgentId),
     parallelismCapView,
     slowLoadAlarm,
     pageLoads,
