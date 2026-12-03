@@ -42,6 +42,18 @@ const ROLE_ERRORS = new Set(['view_only', 'comment_only', 'people_only']);
 const OWN_WRITE =
   /^(?:\/api\/board-tokens\/refresh|\/mcp|\/workspaces\/[^/]+\/mcp|\/api\/agents\/[^/]+\/(?:watches|person|messages\/[^/]+))$/;
 const json = { 'content-type': 'application/json' };
+const ANCHOR = {
+  kind: 'element',
+  fingerprint: {
+    tag: 'P',
+    stableAttrs: {},
+    classes: [],
+    text: 'Body.',
+    path: 'P[0] > BODY[0]',
+    dataAttrs: {},
+  },
+  snippet: { text: 'Body.' },
+};
 const OPERATOR = {
   id: 'known-operator',
   name: 'Harborlight Owner',
@@ -65,6 +77,9 @@ let ws = '';
 let task = '';
 let item = '';
 let docId = '';
+let otherTask = '';
+let threadId = '';
+let commentId = '';
 const realFetch = globalThis.fetch;
 const calls: Call[] = [];
 /** Whose call is in flight: the token its requests carry names the member. */
@@ -80,8 +95,8 @@ function valueFor(name: string, schema: { type?: string; items?: unknown }): unk
     docId,
     reviewItemId: item,
     itemId: item,
-    threadId: 'th-none',
-    commentId: 'c-none',
+    threadId,
+    commentId,
     text: 'Riverbend note',
     title: 'Agent can read the Saltmarsh tide chart',
     body: 'Riverbend body',
@@ -104,7 +119,56 @@ function valueFor(name: string, schema: { type?: string; items?: unknown }): unk
   }
 }
 
-function argsFor(tool: (typeof TOOL_LIST.tools)[number]): Record<string, unknown> {
+/**
+ * Arguments that are valid on this board, for the tools whose required
+ * arguments alone would be refused by the tool or the route before the
+ * request says anything about roles. Merged over the schema's defaults.
+ */
+function validArgs(): Record<string, Record<string, unknown>> {
+  const ref = { kind: 'url', url: 'https://riverbend.example/notes' };
+  return {
+    answer_review_item: {
+      taskId: task,
+      reviewItemId: item,
+      text: 'Harbour table',
+      answeredWith: 'o-1',
+    },
+    request_more_info: { taskId: task, reviewItemId: item, question: 'Which harbour?' },
+    revise_review_item: {
+      taskId: task,
+      reviewItemId: item,
+      detail: 'The harbour table is hourly.',
+    },
+    withdraw_review_item: { taskId: task, reviewItemId: item, reason: 'Harborlight check' },
+    block_task: { taskId: task, blockedBy: otherTask },
+    unarchive_task: { taskId: otherTask },
+    rewrite_task: {
+      taskId: task,
+      title: 'Reader can read the tide chart',
+      reason: 'Harborlight check',
+    },
+    task_transition: { taskId: task, to: 'in-progress' },
+    declare_wait: { taskId: task, waitingOn: 'the Riverbend tide data', hours: 1 },
+    post_inbox_rows: { pass: 'role-check', rows: [], dismiss: [] },
+    set_task_goal: { taskId: task, goal: 'chores' },
+    set_task_schedule: { taskId: task, rule: null },
+    link_refs: { taskId: task, ref },
+    unlink_refs: { taskId: task, ref },
+    create_tasks: { tasks: [{ title: 'Agent can file the Saltmarsh chart' }] },
+    post_reply: { threadId, text: 'Riverbend reply' },
+    edit_comment: { threadId, commentId, text: 'Riverbend note, edited' },
+    resolve_thread: { threadId },
+    reopen_thread: { threadId },
+    spin_off_task: { threadId, title: 'Agent can chart the Saltmarsh tide' },
+    resolve_all_suggestions: { action: 'reject' },
+    apply_block_edits: { edits: [{ op: 'insert_at_end', markdown: 'Riverbend line.' }] },
+  };
+}
+
+function argsFor(
+  tool: (typeof TOOL_LIST.tools)[number],
+  valid: Record<string, Record<string, unknown>>,
+): Record<string, unknown> {
   const schema = tool.inputSchema as {
     properties?: Record<string, { type?: string }>;
     required?: string[];
@@ -113,7 +177,7 @@ function argsFor(tool: (typeof TOOL_LIST.tools)[number]): Record<string, unknown
   for (const name of schema.required ?? []) {
     out[name] = valueFor(name, schema.properties?.[name] ?? {});
   }
-  return out;
+  return { ...out, ...(valid[tool.name] ?? {}) };
 }
 
 /**
@@ -132,17 +196,29 @@ function ruleFor(level: Level, method: string, path: string): Verdict {
 }
 
 /**
+ * Routes answered before the board-agent door, so the door's role code never
+ * comes back from them. Each refuses a board agent token with its own code,
+ * and that code is what the rule expects there.
+ */
+const ABOVE_DOOR: ReadonlyArray<[RegExp, string]> = [
+  [/^\/workspaces\/[^/]+\/github-subscriptions$/, 'github-hub-board-token'],
+  [/^\/api\/github-push-keys$/, 'github-hub-board-token'],
+];
+
+/**
  * What is wrong with this answer, or null. A request the rule refuses must be
- * refused (403): with the rule's own code where the door saw it, or by a gate
- * that answers before the door. A request the rule passes must not carry a
- * role code.
+ * refused (403) with the rule's own code, or with the named code of a route
+ * answered before the door. A request the rule passes must not carry a role
+ * code.
  */
 function wrongAnswer(level: Level, c: Call): string | null {
-  const want = ruleFor(level, c.method, c.path);
+  const rule = ruleFor(level, c.method, c.path);
   const roleCode = c.error !== null && ROLE_ERRORS.has(c.error);
-  if (want === 'pass') return roleCode ? `refused ${c.error}, rule passes it` : null;
-  if (c.status !== 403) return `answered ${c.status}, rule refuses it (${want})`;
-  if (roleCode && c.error !== want) return `refused ${c.error}, rule says ${want}`;
+  if (rule === 'pass') return roleCode ? `refused ${c.error}, rule passes it` : null;
+  const want = ABOVE_DOOR.find(([path]) => path.test(c.path))?.[1] ?? rule;
+  if (c.status !== 403 || c.error !== want) {
+    return `answered ${c.status} ${c.error ?? ''}, rule says 403 ${want}`;
+  }
   return null;
 }
 
@@ -243,6 +319,19 @@ beforeAll(async () => {
   ).docId;
   await post(`/workspaces/${ws}/docs:attach`, { docId });
 
+  otherTask = (
+    await post<{ task: { id: string } }>(`/workspaces/${ws}/tasks`, {
+      author: OPERATOR,
+      title: 'Reader can read the coast table',
+    })
+  ).task.id;
+  const thread = await post<{ thread: { id: string; comments: Array<{ id: string }> } }>(
+    `/workspaces/${ws}/docs/${docId}/threads`,
+    { author: OPERATOR, text: 'Is the Riverbend body right?', anchor: ANCHOR },
+  );
+  threadId = thread.thread.id;
+  commentId = thread.thread.comments[0]?.id ?? '';
+
   const agents: Record<Level, string> = {
     view: await connected('riverbend.reader@harborlight.example', 'Riverbend', 'view'),
     comment: await connected('saltmarsh.commenter@harborlight.example', 'Saltmarsh', 'comment'),
@@ -279,13 +368,14 @@ beforeAll(async () => {
 
   // Destructive tools last, so a board an edit member's agent may archive is
   // still there for every other call.
-  const destructive = /^(?:delete|archive|leave|unshare|remove|retire)/;
+  const destructive = /^(?:delete|archive|leave|unshare|remove|retire|withdraw)/;
   const tools = [...TOOL_LIST.tools].sort(
     (a, b) => Number(destructive.test(a.name)) - Number(destructive.test(b.name)),
   );
   for (const level of LEVELS) {
     const call = await mcpSession(level, agents[level]);
-    for (const tool of tools) await call(tool.name, argsFor(tool));
+    const valid = validArgs();
+    for (const tool of tools) await call(tool.name, argsFor(tool, valid));
   }
 }, 240_000);
 
@@ -299,10 +389,30 @@ describe('every agent tool answers each member’s agent as the role rule says',
   it('called every tool as each member, and the calls reached the server', () => {
     const reached = (level: Level) =>
       new Set(calls.filter((c) => c.level === level).map((c) => c.tool));
+    // Every tool sent at least one request at every level, except these: each
+    // answers locally or needs an id only an event hands the agent. A new
+    // tool that silently sends nothing shows up as a change to this list.
+    const silent = [
+      'answer_voice',
+      'confirm_person',
+      'observe_url',
+      'rank_review_item',
+      'read_chat_attachment',
+      'report_done_when',
+    ];
     for (const level of LEVELS) {
-      // Most tools speak REST; a tool whose arguments its own schema check
-      // refused, or that answers locally, makes no request.
-      expect(reached(level).size).toBeGreaterThan(TOOL_LIST.tools.length / 2);
+      const missed = TOOL_LIST.tools.map((t) => t.name).filter((n) => !reached(level).has(n));
+      expect(missed.sort()).toEqual(silent);
+    }
+    // A person's acts reached the door as each member's agent, with valid
+    // arguments, and were refused there for every level.
+    for (const level of LEVELS) {
+      for (const tool of ['answer_review_item', 'request_more_info']) {
+        expect(
+          calls.filter((c) => c.level === level && c.tool === tool).map((c) => c.error),
+          `${level} ${tool}`,
+        ).toEqual(['people_only']);
+      }
     }
     // Every branch of the rule was exercised: a person's act refused at every
     // level, and a write refused for each level below edit.

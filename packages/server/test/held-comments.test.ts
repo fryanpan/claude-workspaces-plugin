@@ -11,6 +11,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as encoding from 'lib0/encoding';
@@ -45,6 +46,47 @@ const ANCHOR = {
   },
   snippet: { text: 'Body.' },
 };
+
+let handlePort = 0;
+
+/** A websocket upgrade sent by hand, so the refusal's status and body can be read. */
+function upgradeAnswer(
+  path: string,
+  authorization: string,
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const sock = connect(handlePort, '127.0.0.1');
+    let raw = '';
+    const done = () => {
+      const [head = '', body = ''] = raw.split('\r\n\r\n');
+      resolve({ status: Number(head.split(' ')[1]), body });
+    };
+    sock.on('data', (chunk) => {
+      raw += chunk.toString('utf8');
+      const length = /content-length:\s*(\d+)/i.exec(raw)?.[1];
+      const split = raw.indexOf('\r\n\r\n');
+      if (length !== undefined && split >= 0 && raw.length - split - 4 >= Number(length)) {
+        sock.destroy();
+        done();
+      }
+    });
+    sock.on('end', done);
+    sock.on('error', reject);
+    sock.write(
+      [
+        `GET ${path} HTTP/1.1`,
+        `Host: localhost:${handlePort}`,
+        'Upgrade: websocket',
+        'Connection: Upgrade',
+        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+        'Sec-WebSocket-Version: 13',
+        `Authorization: ${authorization}`,
+        '',
+        '',
+      ].join('\r\n'),
+    );
+  });
+}
 
 describe('a commenter’s comments are held until an editor releases them', () => {
   let handle: ServerHandle;
@@ -150,6 +192,7 @@ describe('a commenter’s comments are held until an editor releases them', () =
       shareLinkAudience: SHARE_AUD,
     });
     base = `http://127.0.0.1:${handle.port}`;
+    handlePort = handle.port;
     const created = await local('/workspaces', { name: 'Harborlight' });
     board = ((await created.json()) as { workspace: { id: string } }).workspace.id;
     const path = join(dataDir, 'riverbend-notes.md');
@@ -258,6 +301,10 @@ describe('a commenter’s comments are held until an editor releases them', () =
       opened: false,
       sawHeld: false,
     });
+    // And refused for that reason: the upgrade's own answer, read off the wire.
+    const answer = await upgradeAnswer(`${docPath()}/y`, `Bearer ${token}`);
+    expect(answer.status).toBe(403);
+    expect(answer.body).toContain('held_comments_pending');
   });
 
   it('lets only a proven editor release them', async () => {

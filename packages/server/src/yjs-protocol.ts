@@ -208,8 +208,9 @@ function ensureBroadcaster(doc: LiveDoc): void {
     _d: unknown,
     tr: { changedParentTypes: Map<unknown, unknown> },
   ) => {
-    // A comment held for an editor reaches no agent: an agent's socket is
-    // hung up rather than sent it. A release empties the root and sends.
+    // A held comment reaches no agent: its socket is hung up instead. The
+    // origin socket is skipped, so an agent's own write to the root keeps it
+    // open, but it sent that, and its next frame hangs it up (`hangUpHeldAgent`).
     const holds = tr.changedParentTypes.has(held) && held.size > 0;
     const enc = encoding.createEncoder();
     encoding.writeVarUint(enc, MSG_SYNC);
