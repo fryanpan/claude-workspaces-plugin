@@ -43,6 +43,7 @@ export const brokerFeature: FeatureModule<FeatureDeps> = {
           key: agentTokenKey(),
           requireToken: true,
         }),
+      boardTokenHeld: deps.boardTokenHeld,
       j,
     };
     return { routes: (rq) => handleBrokerRoutes(ctx, rq) };

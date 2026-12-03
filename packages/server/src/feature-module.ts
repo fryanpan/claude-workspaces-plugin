@@ -25,6 +25,7 @@
  * Nothing here knows about any family; it is the shape and the two helpers
  * that run a list of them.
  */
+import type { BoardAgentClaims } from './auth/board-agent-token.ts';
 
 /** What a family's routes see per request: the address, whether a share
  *  visitor sent it, and the two per-request reads the top-level families
@@ -39,6 +40,8 @@ export interface FeatureRequest {
   ownerProven: () => boolean;
   /** This server's own origin, as the request reached it. */
   requestOrigin: () => string | undefined;
+  /** The board agent token's claims when the door admitted one. */
+  boardAgent?: BoardAgentClaims | null;
 }
 
 /** A family's route handler. A falsy answer declines, so the chain goes on

@@ -47,6 +47,9 @@ export interface FeatureDeps {
    * board, then live boards by `rankFallbackBoards` (`sharing-notice.ts`).
    */
   ownerNoticeBoards: () => string[];
+  /** Whether the server holds this board token for a session opened on a
+   *  board's own socket (`connector/board-token-lease.ts`). */
+  boardTokenHeld: (tokenId: string) => boolean;
   /** Whether a board exists and is not retired. */
   isBoardLive: (workspaceId: string) => boolean;
   j: (status: number, body: unknown) => Response;

@@ -2885,6 +2885,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       return [first, ...ownerNoticeFallbacks().filter((b) => b !== first)];
     },
     isBoardLive,
+    boardTokenHeld: (tokenId) => boardAgentTokens.isHeld(tokenId),
     j,
     safeJson,
   });

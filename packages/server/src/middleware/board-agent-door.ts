@@ -108,6 +108,7 @@ export type BoardAgentDoorVerdict =
     };
 
 const MCP_METHODS = new Set(['GET', 'POST', 'DELETE']);
+const BROKER_CALL_PATH = '/broker/call';
 const WATCHES_PATH = /^\/api\/agents\/([^/]+)\/watches$/;
 /** The agent's own side of its person link, and its private replies to that
  *  person. The routes check the link itself (`routes/agent-identity.ts`,
@@ -145,6 +146,11 @@ export function boardAgentScopeAllows(
   if (own) return decoded(own[1] ?? '') === grant.agentId && method.toUpperCase() === 'POST';
   if (lead && leadScopeAllows(pathname, method, grant.boardId, workspacesOf, onMachine))
     return true;
+  // The broker, for a walled lead's own socket session only: the token the
+  // server holds for it, presented on loopback by the server's own connector.
+  // `routes/broker.ts` checks the hold again and holds the call to this
+  // token's board's policy.
+  if (lead && onMachine && pathname === BROKER_CALL_PATH) return method.toUpperCase() === 'POST';
   if (boardDocEditAllows(pathname, method, grant.boardId, workspacesOf)) return true;
   if (boardTaskWriteAllows(pathname, method, grant.boardId, workspacesOf)) return true;
   const scope = collabScope(pathname, method, {

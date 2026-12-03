@@ -57,6 +57,13 @@ export function redact(value: unknown, secrets: readonly string[]): unknown {
   return scrub(value);
 }
 
+/** Who is calling: the agent, and the board of a walled lead's socket
+ *  session, or null for an agent on this machine with its own `at1`. */
+export interface BrokerCaller {
+  agentId: string;
+  board: string | null;
+}
+
 export class Broker {
   private readonly calls = new Map<BrokerVerb, number[]>();
 
@@ -72,7 +79,8 @@ export class Broker {
     return kept;
   }
 
-  async call(agentId: string, verb: unknown, rawArgs: unknown): Promise<BrokerAnswer> {
+  async call(caller: BrokerCaller, verb: unknown, rawArgs: unknown): Promise<BrokerAnswer> {
+    const { agentId } = caller;
     if (!isBrokerVerb(verb)) return { status: 404, body: { error: 'unknown-verb' } };
     const refuse = (status: number, error: string, message: string): BrokerAnswer => {
       this.log(agentId, verb, error);
@@ -84,7 +92,7 @@ export class Broker {
     if (!stored) {
       return refuse(403, 'no-policy', `${verb} has no policy. Only the owner can set one.`);
     }
-    const verdict = checkPolicy(stored.policy, parsed.args);
+    const verdict = checkPolicy(stored.policy, parsed.args, caller.board);
     if (!verdict.ok) return refuse(403, verdict.error, verdict.reason);
     const now = (this.deps.now ?? Date.now)();
     const recent = this.recent(verb, now);
