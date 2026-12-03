@@ -121,6 +121,7 @@ export function createBoardHomeRegion(deps: BoardHomeDeps): BoardHomeRegion {
         author.name,
         new Set(queue.items.map((i) => i.key)),
       ),
+      forYou: state.forYou ?? [],
       now,
     };
     // The activity pane's one input: the projection as it stands, plus what

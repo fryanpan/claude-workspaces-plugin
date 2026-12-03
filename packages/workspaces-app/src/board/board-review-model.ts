@@ -16,6 +16,7 @@ import { api } from '../doc-path.ts';
 import { mentionsField } from '../mention-picker.ts';
 import { type BoardGoal, type BoardTask, goalRank, ownedByPerson } from './board-model.ts';
 import { timeAgo, waitShort } from './board-presence-model.ts';
+import { type ForYouRow, readForYouRows } from './for-you-rows.ts';
 import type { RecentAnswer } from './recent-answers.ts';
 
 // ── Decisions strip ────────────────────────────────────────────────────────
@@ -301,16 +302,19 @@ export async function refreshReviewItems(
     reviewItems: ReviewThreadItem[];
     secretsGate: 'open' | 'not-owner' | 'off-machine';
     recentAnswers?: RecentAnswer[];
+    forYou?: ForYouRow[];
   },
   fetchItems: () => Promise<{
     items?: ReviewThreadItem[];
     answered?: RecentAnswer[];
+    forYou?: unknown;
     you?: { role?: string; canAnswerSecrets?: boolean };
   } | null>,
 ): Promise<void> {
   const res = await fetchItems();
   state.reviewItems = applyRefresh(state.reviewItems, res, (r) => r.items ?? []);
   state.recentAnswers = applyRefresh(state.recentAnswers, res, (r) => r.answered ?? []);
+  state.forYou = applyRefresh(state.forYou, res, (r) => readForYouRows(r.forYou));
   // Under the same guard as the list, for the same reason: a read that never
   // arrived must not be read as "you are a Regular User now". A payload that
   // arrived without the fields leaves the gate alone too — an older server

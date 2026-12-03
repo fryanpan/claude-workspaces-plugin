@@ -332,6 +332,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
     replyOnActivity: (taskId, threadId, text) => replyOnActivity(taskId, threadId, text),
     follow: (key) => live.follower.follow(key),
     jumpTo: (key) => live.follower.jump(key),
+    reloadReviewItems: () => loadReviewItems(),
   });
 
   // The board had no reading of its own connection at all, in any viewport —

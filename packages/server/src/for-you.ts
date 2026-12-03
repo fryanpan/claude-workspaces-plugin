@@ -34,6 +34,8 @@ export interface ForYouRow {
   where: string;
   /** Set when the thread is a task's or a goal's discussion. */
   taskId?: string;
+  /** The discussion is a goal's, so `taskId` is the goal's id. */
+  goal?: true;
   /** Who wrote that comment, by display name. */
   by: string;
   at: number;
@@ -47,6 +49,7 @@ export interface ForYouDoc {
   docId: string;
   where: string;
   taskId?: string;
+  goal?: true;
 }
 
 export interface ForYouArgs {
@@ -114,6 +117,7 @@ export function forYouRowOf(
     commentId: about.id,
     where: doc.where,
     ...(doc.taskId ? { taskId: doc.taskId } : {}),
+    ...(doc.goal ? { goal: true as const } : {}),
     by: about.author.name,
     at: about.ts,
     text: clip(about.text),

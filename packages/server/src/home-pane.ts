@@ -385,9 +385,12 @@ export function createHomePane(ctx: HomePaneContext): HomePane {
           .listTasks(workspace.id)
           .filter((t) => t.status !== 'done')
           .map((t) => ({ docId: taskBodyDocId(t.id), where: t.title, taskId: t.id })),
-        ...taskStore
-          .listGoalRows(workspace.id)
-          .map((g) => ({ docId: taskBodyDocId(g.id), where: g.title, taskId: g.id })),
+        ...taskStore.listGoalRows(workspace.id).map((g) => ({
+          docId: taskBodyDocId(g.id),
+          where: g.title,
+          taskId: g.id,
+          goal: true as const,
+        })),
         ...workspace.docIds.map((docId) => {
           const meta = docStore.peekMeta(docId);
           return { docId, where: meta?.title || meta?.relPath?.split('/').pop() || docId };
