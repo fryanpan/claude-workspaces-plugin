@@ -86,6 +86,11 @@ const REVIEW_ITEM_SCHEMA = {
         required: ['id', 'label'],
       },
     },
+    assignee: {
+      type: 'string',
+      description:
+        "The one person who should answer: their id, email or name on this board, or 'all' for the whole team, whom every human member sees until one answers. Omit it and the item goes to the one person the comment tags in `to`, or else to the team.",
+    },
     blocks: {
       type: 'object',
       description:
@@ -185,7 +190,7 @@ const ADDRESSEES_SCHEMA = {
   items: { type: 'string' },
   maxItems: 10,
   description:
-    'Who this comment is for: person ids, emails or display names, or agent ids or names, on this board. Only they are notified, and the thread waits on them. Everyone who can read the doc still sees it. Omit to notify the board as usual.',
+    "Who this comment is for: person ids, emails or display names, or agent ids or names, on this board, or 'all' for every human member. Each person named sees it in their For you list on Home. Only they are notified, and the thread waits on them. Everyone who can read the doc still sees it. Omit to notify the board as usual.",
 };
 
 const TASK_REVIEW_ITEM_SCHEMA = {
