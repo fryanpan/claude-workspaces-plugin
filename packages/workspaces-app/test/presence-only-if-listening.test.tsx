@@ -126,6 +126,7 @@ describe('the strip on a board nobody reloaded', () => {
       user: { name: 'Ada Lovelace', color: '#334455' },
       el,
       location: fakeLocation('https://board.test/workspaces/w-1/tasks'),
+      workspaceId: 'w-1',
       awareness: {
         clientID: 1,
         getStates: () => new Map(),

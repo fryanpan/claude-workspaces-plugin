@@ -61,6 +61,7 @@ import { authorizeAgentCaller, refuseNonLocalAgentCaller } from '../auth/agent-t
 import { type BoardAgentClaims, boardAgentBearerOf } from '../auth/board-agent-token.ts';
 import type { ConnectorHost } from '../connector/host.ts';
 import { readIdentityHeaders, resolveIdentity } from '../connector/identity.ts';
+import { DOOR_NEXT_STEP } from '../middleware/board-agent-door.ts';
 import { type RouteRow, rowHandlers } from './row-dispatch.ts';
 
 export interface McpConnectorRouteContext {
@@ -113,7 +114,30 @@ export async function handleMcpConnectorRoute(
   return ROWS(ctx, input);
 }
 
-const ROWS = rowHandlers('mcp-connector.ts', { [MCP_CONNECTOR_PATH]: answerConnector });
+const ROWS = rowHandlers('mcp-connector.ts', {
+  [MCP_CONNECTOR_PATH]: answerConnector,
+  '/workspaces/:ws/mcp': answerBoardAddress,
+});
+
+/**
+ * `/workspaces/<id>/mcp`: the same connector under a board's own address, so
+ * the board router sends it to the machine that holds the board. A board
+ * agent token reaches it only for its own board (the door's scope check);
+ * any other caller is answered exactly as `/mcp` answers it.
+ */
+async function answerBoardAddress(
+  ctx: McpConnectorRouteContext,
+  input: McpConnectorRouteRequest,
+): Promise<Response> {
+  const grant = input.boardAgent;
+  if (grant && grant.boardId !== input.row.params.ws) {
+    return ctx.j(403, {
+      error: 'out_of_board_token_scope',
+      message: DOOR_NEXT_STEP.out_of_board_token_scope,
+    });
+  }
+  return answerConnector(ctx, input);
+}
 
 async function answerConnector(
   ctx: McpConnectorRouteContext,

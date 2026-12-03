@@ -91,6 +91,12 @@ export const ROUTE_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
   // Person-to-person messages; never queued for an agent (`direct-messages.ts`).
   '/workspaces/:ws/me/dm': { GET: 'view', POST: 'comment' },
   '/workspaces/:ws/me/events:stream': READ,
+  // A member's own agent (`routes/agent-connect.ts`): making its link and
+  // disconnecting it are the member's own, at any level; the agent's writes
+  // are limited by the door (`middleware/agent-grant-limits.ts`).
+  '/workspaces/:ws/me/agent-connect': { GET: 'view', POST: 'view', DELETE: 'view' },
+  '/workspaces/:ws/agent-connections': READ,
+  '/workspaces/:ws/agent-connections/:personId': { DELETE: 'owner' },
   '/workspaces/:ws/members': READ,
   '/workspaces/:ws/members/:email': { DELETE: 'owner' },
   '/workspaces/:ws/members/:email/role': OWNER_POST,
@@ -214,6 +220,49 @@ export const ROUTE_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
   '/workspaces/:ws/tasks/:taskId/review-items/:itemId/withdraw': EDIT_POST,
   '/workspaces/:ws/tasks/:taskId/review-items/:itemId/withdraw/undo': EDIT_POST,
 };
+
+/**
+ * The writes only a person makes, whatever their role: answering an ask, its
+ * undo, and asking for more before answering. An agent acting for a member
+ * (`middleware/agent-grant-limits.ts`) is refused every one of them, because
+ * the agent that filed the ask would otherwise be answered by an agent.
+ * Each is a row of the route table, which `test/agent-connect-hardening.test.ts`
+ * checks; the review item's undo is trusted-local, so it has no rule above.
+ */
+export const PERSON_ONLY_ROUTES: readonly string[] = [
+  '/workspaces/:ws/docs/:docId/threads/:threadId/answer',
+  '/workspaces/:ws/docs/:docId/threads/:threadId/answer/undo',
+  '/workspaces/:ws/tasks/:taskId/answer',
+  '/workspaces/:ws/tasks/:taskId/answer/undo',
+  '/workspaces/:ws/tasks/:taskId/more-info',
+  '/workspaces/:ws/tasks/:taskId/review-items/:itemId/answer',
+  '/workspaces/:ws/tasks/:taskId/review-items/:itemId/answer/undo',
+  '/workspaces/:ws/tasks/:taskId/review-items/:itemId/more-info',
+];
+
+/**
+ * Is this path one of `PERSON_ONLY_ROUTES`? Judged on the path's decoded
+ * segments with empty ones dropped, so `answ%65r` or a doubled or trailing
+ * slash is the same address as the plain spelling. A segment that decodes
+ * to a slash stays one segment, as a router reading `:taskId` sees it.
+ */
+export function isPersonOnly(pathname: string): boolean {
+  const got = pathname
+    .split('/')
+    .filter((s) => s !== '')
+    .map((s) => {
+      try {
+        return decodeURIComponent(s);
+      } catch {
+        return s;
+      }
+    });
+  return PERSON_ONLY_ROUTES.some((pattern) => {
+    const pat = pattern.split('/').filter((s) => s !== '');
+    if (pat.length !== got.length) return false;
+    return pat.every((seg, i) => (seg.startsWith(':') ? got[i] !== '' : seg === got[i]));
+  });
+}
 
 /**
  * The widget door's own addresses (`middleware/widget-door.ts`) that no

@@ -1,4 +1,5 @@
 import { COMMENTS_HELD_EVENT, connect } from '@claude-workspaces/core';
+import { AGENT_CONNECT_EVENT } from '@claude-workspaces/core/agent-connect';
 import { estimatesShown } from '@claude-workspaces/core/show-estimates';
 /**
  * Everything that makes the board move without anybody touching it: the two
@@ -99,6 +100,8 @@ export interface BoardLiveDeps {
   libraryChanged: () => void;
   /** The members list's re-read, a thunk: settings is wired after this. */
   membersChanged: () => void;
+  /** A member's agent connection changed: the bar and the access list re-read. */
+  agentConnectChanged: () => void;
   /** The Show estimates row's repaint, a thunk for the same reason. */
   estimatesChanged: () => void;
   /** The address bar the boot was handed. Following a person off this board
@@ -157,6 +160,7 @@ export function wireBoardLive(deps: BoardLiveDeps): {
     loadDiscussion,
     libraryChanged,
     membersChanged,
+    agentConnectChanged,
     estimatesChanged,
     location,
   } = deps;
@@ -390,6 +394,10 @@ export function wireBoardLive(deps: BoardLiveDeps): {
   // archived or renamed (`page-nudges.ts` on the server), and who has access.
   es.addEventListener('library.changed', () => libraryChanged());
   es.addEventListener('members.changed', () => membersChanged());
+  es.addEventListener(AGENT_CONNECT_EVENT, () => {
+    agentConnectChanged();
+    membersChanged();
+  });
   // The owner switched the collab core for this board: redraw the strip.
   listenCollabCore(es);
 
@@ -447,6 +455,7 @@ export function wireBoardLive(deps: BoardLiveDeps): {
       if (state.pane === 'home') void loadHome();
       libraryChanged();
       membersChanged();
+      agentConnectChanged();
       // A flip of the collab core sent while the stream was down.
       void rereadCollabCore(workspaceId);
     },

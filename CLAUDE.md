@@ -47,6 +47,9 @@ its own socket),
 [lead-tree-containment](docs/architecture/lead-tree-containment.md) (every
 server path that touches a walled lead's files, how each is contained, and
 the sandboxed git that runs in a lead's own repository),
+[agent-connect](docs/architecture/agent-connect.md) (a member connects
+their own agent to one board by pasting one link, and what that agent may
+not do),
 [doc-metadata](docs/architecture/doc-metadata.md) (the schema a folder
 declares for its docs' front matter, the YAML the editor writes, and the
 contract another repo reads),

@@ -300,6 +300,9 @@ export interface RequestAdmissionContext {
   /** Whether a board token id is one the server holds for a board socket
    *  session (`BoardAgentTokens.isHeld`). */
   boardAgentHeld: (tokenId: string) => boolean;
+  /** Told of every request a board agent token admitted, after the door: the
+   *  connect flow's proof read (`agent-connect/connect-service.ts`). */
+  noteBoardAgentRequest?: (grant: BoardAgentClaims, pathname: string, method: string) => void;
   /** The agent holding a board's lead seat (`set_workspace_lead`), or
    *  undefined. A board token whose agent it names is that board's lead,
    *  through the edge or on loopback (`middleware/board-agent-door.ts`). */
@@ -458,6 +461,7 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
     frameHost,
     boardAgentGrantFor,
     boardAgentHeld,
+    noteBoardAgentRequest,
     boardLeadOf,
     boardOfSocket,
     agentOfToken,
@@ -881,6 +885,7 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
         visitor = door.target;
         visitorMemberKey = door.memberKey;
         boardAgent = door.grant;
+        noteBoardAgentRequest?.(door.grant, pathname, req.method);
         if (door.lead) leadBoard = door.grant.boardId;
         seatLead = door.seatLead;
       } else if (decision.kind === 'share') {
