@@ -185,13 +185,15 @@ function readPartialAnswers(value: unknown): ReviewPartialAnswer[] | undefined {
 export const REVIEW_STEP = /^[a-z][a-z0-9-]{0,31}$/;
 
 /** A stored assignee, read defensively: anything malformed is absent, which
- *  reads as the team (`reviewAssignee`). */
+ *  reads as the team (`reviewAssignee`). Kept small: the widget bundles it. */
 function readAssignee(raw: unknown): ReviewAssignee | undefined {
-  if (!isPlainObject(raw)) return undefined;
-  const { id, kind, name } = raw;
-  if (typeof id !== 'string' || id === '' || typeof name !== 'string') return undefined;
-  if (kind !== 'person' && kind !== 'team') return undefined;
-  return kind === 'team' ? TEAM_ASSIGNEE : { id, kind, name };
+  const { id, kind, name } = (isPlainObject(raw) ? raw : {}) as Record<string, unknown>;
+  return typeof id === 'string' &&
+    id &&
+    typeof name === 'string' &&
+    (kind === 'person' || kind === 'team')
+    ? { id, kind, name }
+    : undefined;
 }
 
 /** The whole team as an assignee: every human member may take it. */
