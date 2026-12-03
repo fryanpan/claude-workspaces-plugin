@@ -14,11 +14,15 @@
  *   a reader's agent, because Bryan's rule for it is "no holes" (3 Dec).
  *   A comment member's agent may make the writes the route role rules
  *   (`route-role-rules.ts`) allow a commenter, read off the same table the
- *   member's own requests are judged by: a comment, a reply, a resolve. A
- *   view member's agent makes no write at all, its own bookkeeping included.
+ *   member's own requests are judged by: a new comment or reply, an edit of
+ *   its own comment, and moving a comment's anchor. Resolving a thread is an
+ *   edit-level write, so a comment member's agent cannot. A view member's
+ *   agent makes no write at all, its own bookkeeping included.
  * - **Never what only people do.** Answering a review item, a task's
- *   decision or a thread's ask is a person's act, whatever their level, so
- *   those writes are refused to every connect grant.
+ *   decision or a thread's ask, and asking for more before answering, are a
+ *   person's acts whatever their level (`PERSON_ONLY_ROUTES` in
+ *   `route-role-rules.ts`), so those writes are refused to every connect
+ *   grant.
  *
  * A few writes are the agent's own and touch no board content, so they pass
  * at every level: renewing its own token, the MCP transport itself (each
@@ -26,7 +30,7 @@
  * its own watch set, and its own side of its person link and private replies.
  * Each is held to the token's own agent by the door's scope check.
  */
-import { roleMeets, roleNeedFor } from '../route-role-rules.ts';
+import { isPersonOnly, roleMeets, roleNeedFor } from '../route-role-rules.ts';
 import type { AccessRole } from '../share/board-access.ts';
 
 /** The claims this module reads off a verified grant. */
@@ -41,10 +45,6 @@ export interface GrantLimitRefusal {
   error: 'view_only' | 'comment_only' | 'people_only';
   message: string;
 }
-
-/** The writes a person makes and an agent never does. */
-const PEOPLE_ONLY =
-  /^\/workspaces\/[^/]+\/(?:tasks\/[^/]+\/(?:review-items\/[^/]+\/)?answer|docs\/[^/]+\/threads\/[^/]+\/answer)(?:\/undo)?$/;
 
 /** The agent's own writes, which touch no board content. */
 function isOwnWrite(pathname: string, boardId: string): boolean {
@@ -72,12 +72,12 @@ export function grantLimitRefusal(
   if (claims.source !== 'connect') return null;
   if (isRead(method, headers)) return null;
   if (isOwnWrite(pathname, claims.boardId)) return null;
-  if (PEOPLE_ONLY.test(pathname)) {
+  if (isPersonOnly(pathname)) {
     return {
       status: 403,
       error: 'people_only',
       message:
-        'Review items and decisions are asks for a person, so your person answers them on the board. You can comment on the task instead.',
+        'Review items and decisions are asks for a person, so your person answers them, or asks for more, on the board. You can comment on the task instead.',
     };
   }
   const access = claims.access;

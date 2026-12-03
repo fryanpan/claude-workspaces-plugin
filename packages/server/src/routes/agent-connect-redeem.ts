@@ -32,6 +32,7 @@ import {
   serverNameFor,
 } from '../agent-connect/connect-markdown.ts';
 import type { ConnectService, RedeemError } from '../agent-connect/connect-service.ts';
+import { isBrowserRequest } from '../middleware/write-gate.ts';
 import { type RouteRow, rowHandlers } from './row-dispatch.ts';
 
 export interface AgentConnectRedeemContext {
@@ -83,7 +84,11 @@ async function answerLink(ctx: AgentConnectRedeemContext, rq: Rq): Promise<Respo
   }
   const boardId = row.params.ws ?? '';
   const code = row.params.code ?? '';
-  if (method === 'POST' && (req.headers.has('cookie') || req.headers.has('authorization'))) {
+  // The board-agent door's own test for a browser (`isBrowserRequest`), plus
+  // any credential: a link redeemed from a page or with a session is refused.
+  const fromBrowser =
+    isBrowserRequest(req.headers) || req.headers.has('cookie') || req.headers.has('authorization');
+  if (method === 'POST' && fromBrowser) {
     return refusal(
       ctx,
       403,

@@ -144,12 +144,13 @@ describe('the instructions an agent reads', () => {
       personName: 'Alice',
       expiresAt: Date.UTC(2026, 11, 3, 9, 15),
     });
-    expect(md).toContain('# Connect to the board "Harborlight"');
+    expect(md).toContain('The board is named "Harborlight"');
     expect(md).toContain(
       "curl -sS -X POST 'https://board.example/workspaces/w-harbor/connect/cc1_x'",
     );
     expect(md).toContain('until 09:15 UTC');
-    expect(md).toContain("Alice's agent connected");
+    expect(md).toContain('your person is named "Alice"');
+    expect(md).toContain('the board now shows your person that their agent is connected');
     for (const [error, sentence] of Object.entries(NEXT_STEP)) {
       expect(deadLinkMarkdown(error as keyof typeof NEXT_STEP)).toContain(sentence);
     }
