@@ -16,6 +16,7 @@ import { type EditorHandle, createEditor } from '../editor.ts';
 import { setComponentDoc } from '../mdx-component.ts';
 import type { MountContext } from '../mount-context.ts';
 import { announceUser } from '../presence/announce-user.ts';
+import { hasPendingDocSpot } from '../presence/doc-spot-slot.ts';
 import { wireDocSpot } from '../presence/doc-spot.ts';
 import { startReadingTracker } from '../reading-tracker.ts';
 import { type ReviewChrome, mountReviewChrome } from '../review-chrome.ts';
@@ -38,6 +39,7 @@ import { mountDocSetNav } from './doc-set-nav.ts';
 import { mountDocSpeakerMenu } from './doc-speaker-menu.ts';
 import { createNotesLinkRefs } from './notes-link-refs.ts';
 import { openThreadId } from './open-thread.ts';
+import { wireScrollReturn } from './scroll-return.ts';
 
 /** Per-document mount for the markdown (Tiptap) surface.
  *
@@ -221,6 +223,16 @@ export async function mountMarkdown(ctx: MountContext): Promise<void> {
     // The agent's cursor (`agent-focus.ts`).
     wireAgentFocus({ editor, presence: awareness, scroller: editorMount, scope });
   }
+  // Back on the line the reader left (`scroll-return.ts`). Before the doc
+  // spot, which consumes a followed person's pending spot as it registers.
+  wireScrollReturn({
+    docId,
+    view: () => (editor.editor.isDestroyed ? null : editor.editor.view),
+    scroller: editorMount,
+    scope,
+    hasOwnTarget: () =>
+      new URLSearchParams(location.search).has('thread') || hasPendingDocSpot(docId),
+  });
   // Where the person here is reading, for the workspace's presence room.
   wireDocSpot({
     docId,
