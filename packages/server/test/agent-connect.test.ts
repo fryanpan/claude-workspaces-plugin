@@ -131,7 +131,7 @@ describe('bring your own agent over the real server', () => {
       expect(page.status).toBe(200);
       expect(page.headers.get('content-type')).toContain('text/markdown');
       const md = await page.text();
-      expect(md).toContain('# Connect to the board "Harborlight"');
+      expect(md).toContain('The board is named "Harborlight"');
       expect(md).toContain(`curl -sS -X POST '${url}'`);
     }
     const out = await redeem(url);

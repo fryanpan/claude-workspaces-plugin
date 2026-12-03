@@ -61,6 +61,7 @@ import { authorizeAgentCaller, refuseNonLocalAgentCaller } from '../auth/agent-t
 import { type BoardAgentClaims, boardAgentBearerOf } from '../auth/board-agent-token.ts';
 import type { ConnectorHost } from '../connector/host.ts';
 import { readIdentityHeaders, resolveIdentity } from '../connector/identity.ts';
+import { DOOR_NEXT_STEP } from '../middleware/board-agent-door.ts';
 import { type RouteRow, rowHandlers } from './row-dispatch.ts';
 
 export interface McpConnectorRouteContext {
@@ -130,7 +131,10 @@ async function answerBoardAddress(
 ): Promise<Response> {
   const grant = input.boardAgent;
   if (grant && grant.boardId !== input.row.params.ws) {
-    return ctx.j(403, { error: 'out_of_board_token_scope' });
+    return ctx.j(403, {
+      error: 'out_of_board_token_scope',
+      message: DOOR_NEXT_STEP.out_of_board_token_scope,
+    });
   }
   return answerConnector(ctx, input);
 }

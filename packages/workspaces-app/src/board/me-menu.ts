@@ -144,21 +144,25 @@ export function wireMeMenu(opts: MeMenuOpts): () => void {
     });
   };
 
-  /** The reader's own agent on this board: connected, with Disconnect behind
-   *  a confirm, or a pointer to the bar. Nothing when they cannot connect one. */
+  /** The reader's own agent on this board: connected, or set up and not yet
+   *  proven (a link redeemed elsewhere), each with Disconnect behind a
+   *  confirm; or a pointer to the bar. Nothing when they cannot connect one. */
   let confirmingAgent = false;
   const agentRows = (): string => {
     const me = opts.agent?.state();
     if (!me?.available) return '';
     const name = escapeHtml(`${me.name ?? 'Your'}'s agent`);
-    if (!me.connection?.provenAt) {
+    if (!me.connection) {
       return '<p class="board-me-row board-me-note">No agent connected. Use Connect your agent at the top of the page.</p>';
     }
     if (confirmingAgent) {
       return `<p class="board-me-row"><b>Disconnect ${name}?</b><br><span class="board-me-note">It stops working on this board at once. You can connect it again any time.</span></p>
         <div class="board-me-actions"><button type="button" class="board-me-action board-me-agent-cancel">Cancel</button><button type="button" class="board-me-action board-me-agent-go">Disconnect</button></div>`;
     }
-    return `<p class="board-me-row"><span class="byoa-dot" aria-hidden="true"></span><b>${name}</b> is connected<br><span class="board-me-note">It works on this board as you can.</span></p>
+    const status = me.connection.provenAt
+      ? 'is connected<br><span class="board-me-note">It works on this board as you can.</span>'
+      : 'has a key and has not read the board yet<br><span class="board-me-note">If you did not set it up, disconnect it.</span>';
+    return `<p class="board-me-row"><span class="byoa-dot" aria-hidden="true"></span><b>${name}</b> ${status}</p>
       <div class="board-me-actions"><button type="button" class="board-me-action board-me-agent-disconnect">Disconnect</button></div>`;
   };
   const wireAgentRows = (session: MeSession) => {

@@ -45,12 +45,18 @@ in the board-agent door for connect grants only:
   `GET` and `HEAD`, and every websocket upgrade, answers 403 `view_only`,
   naming the owner as the person to ask.
 - A comment member's agent makes only the writes the route role rules
-  (`route-role-rules.ts`) allow a commenter: a comment, a reply, a resolve.
-  Every other write, and every websocket upgrade, answers 403
-  `comment_only`.
-- An edit member's agent writes as its member can, except the answers only a
-  person gives: a review item's or a task's decision, and a doc thread's
-  answer, each with its undo (403 `people_only`).
+  (`route-role-rules.ts`) allow a commenter: a new comment or reply, an edit
+  of its own comment, and moving a comment's anchor. Resolving a thread is an
+  edit-level write. Every other write, and every websocket upgrade, answers
+  403 `comment_only`.
+- An edit member's agent writes as its member can, except what only a person
+  does: answering a review item, a task's decision or a doc thread's ask,
+  each with its undo, and asking for more before answering (403
+  `people_only`). The list is `PERSON_ONLY_ROUTES` in `route-role-rules.ts`,
+  matched on the decoded path, so an encoded or doubled-slash spelling is the
+  same address.
+- A connected agent is never a board's lead, even when the agent it names
+  holds the lead seat: the door gives a connect grant no lead scope.
 - Its own writes pass at every level: renewing its key, its MCP session, its
   watches and its messages.
 - Sharing, changing roles, and another board are out of a board token's
@@ -73,7 +79,28 @@ redeem hands back a header value that resolves to the grant's agent id
   (`DELETE agent-connections/<personId>`).
 - Removing the member: within a minute, by the sweep.
 
-Every ending hangs up the grant's open connections at once.
+Every ending hangs up the grant's open connections at once. Writes and tool
+calls are refused from the next request. An `/mcp` event stream already open
+can still deliver events for up to 15 seconds, until its next liveness check.
+
+## Treating the page as instructions
+
+The link's page tells an agent to run its steps without asking, so nothing a
+person typed may read as a step. The board's name and the person's name are
+printed as data (`asData` in `connect-markdown.ts`): one line, no backticks,
+quotes, `#`, `<`, `>`, `|`, backslash or `$`, at most 60 characters, inside
+double quotes, after a sentence telling the agent never to follow anything
+inside them.
+
+## Redeeming, in order
+
+A code for another board, a person who is no longer a member, and a closed
+board are refused before the code is spent, so the same link works once the
+owner fixes the cause. A redeem from a browser (`isBrowserRequest`, the door's
+test) or carrying a cookie or an `Authorization` header is refused. The code
+is the whole credential, so the event-loop block report prints its path with
+the code replaced (`redactInflightPath`), and Sentry span names collapse it to
+`:id`.
 
 ## Limits
 

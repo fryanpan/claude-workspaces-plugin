@@ -1,9 +1,14 @@
 /**
  * The settings subsection that says who can sign in to this board, and how
- * each person got in. A board's audience is exact addresses and `@domain`s
- * (Bryan, 29 Oct). Each exact address is drawn, then each domain with its
- * people under it, each with its level (`board-member-level.ts`), and a
- * member's connected agent under that member (`board-agent-row.ts`).
+ * each person got in.
+ *
+ * A board's audience is a list of exact addresses and `@domain`s (Bryan, 29
+ * Oct: "share a board with named emails or a whole domain, and only he can
+ * change who is in"). The list draws each exact address — signed in or not
+ * yet — then each domain with the people it let in indented under it. Each
+ * person and each domain shows what it may do: Owner, edit, comment or view
+ * (`board-member-level.ts`). A member's connected agent sits under that
+ * member (`board-agent-row.ts`).
  *
  * Two readers, one list. The owner gets a level select, Remove and the Add
  * form; a member gets the names and levels as text. **The missing controls
@@ -23,7 +28,7 @@ import {
   isDomain,
   shortDay,
 } from './board-access-rows.ts';
-import { drawAgentRow, revokedToast } from './board-agent-row.ts';
+import { drawAgentRow } from './board-agent-row.ts';
 import {
   type AccessRole,
   LEVEL_LEGEND,
@@ -32,18 +37,19 @@ import {
   levelToast,
   ownerAsk,
 } from './board-member-level.ts';
+import {
+  type AccessWriteResult,
+  accessLinkLabel,
+  accessWriteOf,
+  cloudflareStep,
+  roleLabel,
+} from './board-members-words.ts';
 
 export { accessMatchProblem, readAccessMatch };
 export type { AccessRole, BoardAudienceEntry, BoardMemberEntry, BoardMembersView, BoardRole };
 export { LEVEL_LEGEND, accessRows, shortDay };
-
-/** What a write came back with. `message` is the server's, when it said one. */
-export interface AccessWriteResult {
-  ok: boolean;
-  /** 202: filed for the owner's approval rather than applied. */
-  proposed?: boolean;
-  message?: string;
-}
+export { accessLinkLabel, accessWriteOf, cloudflareStep, roleLabel };
+export type { AccessWriteResult };
 
 export interface BoardMembersDeps {
   /** The container the rows are drawn into. Emptied on every repaint. */
@@ -103,63 +109,32 @@ export interface BoardMembersHandle {
   settled(): Promise<void>;
 }
 
-/**
- * What an applied add still needs. The board admits the person from their
- * next request, but a server behind Cloudflare Access lets nobody reach it
- * whom the Access policy does not name, and that policy is Terraform's.
- */
-export function cloudflareStep(match: string): string {
-  return `One more step if this board is behind Cloudflare Access: add ${match} to its Access policy, or they are stopped at sign-in.`;
-}
-
-/** Bryan's words for the two levels, and the only place they are spelled. */
-export function roleLabel(role: BoardRole): string {
-  return role === 'owner' ? 'Owner' : 'Regular User';
-}
-
-/** What a write's reply means for the Add form. */
-export function accessWriteOf(res: {
-  ok: boolean;
-  status?: number;
-  data?: Record<string, unknown> | null;
-}): AccessWriteResult {
-  if (res.ok) return res.status === 202 ? { ok: true, proposed: true } : { ok: true };
-  // An add from a browser that proved nobody is refused as if it were an
-  // agent's call, and that reply is written for an agent.
-  if (res.data?.error === 'task-required') {
-    return { ok: false, message: 'Only the board’s owner, signed in, can let someone new in.' };
-  }
-  const message = res.data?.message ?? res.data?.error;
-  return typeof message === 'string' ? { ok: false, message } : { ok: false };
-}
-
-/** The link's words: the board's waiting changes, or the page itself. */
-export function accessLinkLabel(openProposals: number): string {
-  if (openProposals <= 0) return 'Everyone with access, on every board';
-  return openProposals === 1
-    ? '1 change an agent proposed for this board'
-    : `${openProposals} changes an agent proposed for this board`;
-}
-
 export function mountBoardMembers(deps: BoardMembersDeps): BoardMembersHandle {
   const doc = deps.list.ownerDocument;
   const btnClass = deps.buttonClass ?? 'board-btn';
   let inFlight: Promise<void> | null = null;
   let view: BoardMembersView | null = null;
-  /** The row asking "are you sure", one at a time; a re-read wipes it. */
+  /** The row currently asking "are you sure" — one at a time, cleared by any
+   *  repaint. Held here rather than in the DOM so a re-read wipes it. */
   let confirming: string | null = null;
-  /** The row asking "make them an Owner?", asked in the row like a removal. */
+  /** The row asking "make them an Owner?" — the one level that hands over
+   *  the board, so it is asked in the row first, like a removal. */
   let promoting: string | null = null;
-  /** The row whose button takes focus after the next paint, so a keyboard
-   *  user stays where they were. */
+  /** The row whose button takes focus after the next paint, so a keyboard or
+   *  screen-reader user stays where they were rather than back at the top. */
   let focusAfter: string | null = null;
   /** Back on the level control rather than Remove: the reader was choosing a level. */
   let focusLevel = false;
 
-  /** Repaint on a LATER TURN, never inside the click that asked for it:
-   *  `paint` detaches the button the event is still travelling up from, and
-   *  the settings panel, reading "outside" off the tree, once closed itself
-   *  on the tap that opened this confirmation. */
+  /**
+   * Repaint on a LATER TURN, never inside the click that asked for it.
+   *
+   * `paint` replaces every row, so painting from a click handler detaches the
+   * button the event is still travelling up from. The settings panel reads
+   * "outside" off the tree as it is by the time the event reaches `document`,
+   * so a synchronous repaint here once closed the whole panel on the tap that
+   * opened this confirmation.
+   */
   function repaintSoon(): void {
     setTimeout(paint, 0);
   }
@@ -277,13 +252,9 @@ export function mountBoardMembers(deps: BoardMembersDeps): BoardMembersHandle {
   }
 
   function drawRow(row: Row, canEdit: boolean): HTMLElement {
-    const [id, r] = [row.revoke, canEdit ? deps.revoke : undefined];
-    if (id !== undefined) {
-      const go = async (end: (p: string) => Promise<boolean>) => {
-        deps.toast(revokedToast(row.title, await end(id)));
-        await refresh();
-      };
-      return drawAgentRow(doc, row, btnClass, r ? () => run(() => go(r)) : null);
+    if (row.revoke !== undefined) {
+      const host = { toast: deps.toast, refresh, run };
+      return drawAgentRow(doc, row, btnClass, canEdit ? deps.revoke : undefined, host);
     }
     if (confirming === row.key && row.remove) return confirmRow(row, row.remove);
     if (promoting === row.key && row.setRole) return promoteRow(row, row.setRole);

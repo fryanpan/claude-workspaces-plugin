@@ -69,6 +69,15 @@ export interface InflightRequest {
  * for as long as the entry lived, which on a wedged server is the whole
  * outage.
  */
+/**
+ * A path as the block report may print it. A connect link's code is the
+ * whole credential (`agent-connect/connect-codes.ts`), so it never reaches a
+ * log line; every other segment prints as it arrived.
+ */
+export function redactInflightPath(path: string): string {
+  return path.replace(/^(\/workspaces\/[^/]+\/connect\/)[^/]+/, '$1<code>');
+}
+
 export class InflightRegistry {
   private readonly live = new Set<InflightRequest>();
   private readonly now: () => number;
@@ -87,7 +96,11 @@ export class InflightRegistry {
       // instrument — an observer that can fail a request is worse than blind.
       path = '<unparsable>';
     }
-    const entry: InflightRequest = { method: req.method, path, startedAt: this.now() };
+    const entry: InflightRequest = {
+      method: req.method,
+      path: redactInflightPath(path),
+      startedAt: this.now(),
+    };
     this.live.add(entry);
     return () => {
       this.live.delete(entry);

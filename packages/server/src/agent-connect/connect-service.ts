@@ -144,19 +144,27 @@ export class ConnectService {
     return { ok: true, ...this.deps.codes.mint(boardId, person.id) };
   }
 
-  /** Spend a code and hand its agent a grant for the code's board. */
+  /**
+   * Spend a code and hand its agent a grant for the code's board.
+   *
+   * The order is the contract, pinned by `agent-connect-codes.test.ts`:
+   * a code for another board, a closed board or a person who is no longer a
+   * member is refused BEFORE the code is spent, so the member can use the
+   * same link once the owner fixes it. Only a failure after the spend (the
+   * agent could not be set up) costs the link.
+   */
   redeem(code: string, boardId: string): RedeemResult {
     const seen = this.deps.codes.peek(code);
     if (!seen.ok) return seen;
     if (seen.boardId !== boardId) return { ok: false, error: 'board_mismatch' };
-    const spent = this.deps.codes.redeem(code);
-    if (!spent.ok) return spent;
-    const person = this.deps.identity(spent.personId);
+    const person = this.deps.identity(seen.personId);
     if (!person || person.kind !== 'person' || person.status !== 'active') {
       return { ok: false, error: 'not_a_member' };
     }
     if (this.deps.accessOf(boardId, person) === null) return { ok: false, error: 'not_a_member' };
     if (!this.deps.boardOpen(boardId)) return { ok: false, error: 'board_closed' };
+    const spent = this.deps.codes.redeem(code);
+    if (!spent.ok) return spent;
     const agentId = this.ensureAgentFor(person);
     if (agentId === null) return { ok: false, error: 'agent_unavailable' };
     const minted = this.deps.grants.mintConnect(
