@@ -25,3 +25,12 @@ output "share_link_routes" {
   description = "Route key -> pattern of the share-link Worker."
   value       = module.share_link.routes
 }
+
+output "names" {
+  description = "Every name this stack gives Cloudflare (Access, both Workers). Read by each root's plan test, not by machine:deploy."
+  value = {
+    access             = module.access.names
+    router_script      = module.router.script_name
+    share_link_scripts = module.share_link.script_names
+  }
+}
