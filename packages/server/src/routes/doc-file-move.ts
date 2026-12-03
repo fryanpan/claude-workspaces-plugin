@@ -12,8 +12,9 @@ import { sent } from './route-contract.ts';
  * Trusted-local, and not on `shareScopeAllows`: it renames a file on this
  * machine. It refuses a share visitor and a browser itself, as every binding
  * route does (`browserCannotBindBody`). A walled lead reaches it on its own
- * board (`middleware/lead-scope.ts`) and is held to the folders registered
- * for that board. Everything else it refuses is decided in
+ * board's socket (`middleware/lead-scope.ts`), for a doc on that board, and
+ * is held to the folders registered for that board for both paths. A lead
+ * by the seat or by a board token is refused: it may be off this machine. Everything else it refuses is decided in
  * `doc-file-relocate.ts`, which this file only maps onto status codes.
  */
 
@@ -47,11 +48,20 @@ export async function handleDocFileMoveRoute(
   const { req, visitor, rest, docId } = rq;
   const { j } = ctx;
   if (rest !== 'move-file') return undefined;
-  if (visitor) return j(403, { error: 'moving a doc file is not available to share visitors' });
+  // A lead is admitted as a visitor of its board. Only one on that board's
+  // own socket moves a file, and only a doc on that board; every other
+  // visitor, a lead by the seat and a held board token included, is refused.
+  const lead = rq.leadBoard ?? null;
+  const socketLead = lead !== null && ctx.boardOfSocket(req) === lead;
+  if (visitor && !socketLead) {
+    return j(403, { error: 'moving a doc file is not available to share visitors' });
+  }
+  if (socketLead && !ctx.workspacesOfDoc(docId).includes(lead)) {
+    return j(403, { error: 'out_of_lead_scope', message: 'This doc is not on this board.' });
+  }
   if (req.method !== 'POST') return j(405, { error: 'method not allowed' });
   if (isBrowserRequest(req.headers)) return j(403, browserCannotBindBody());
   const body = sent<DocFileMoveBody>(await ctx.safeJson(req));
-  const lead = rq.leadBoard;
   const res = await relocateDocFile(
     { docStore: ctx.docStore },
     {
