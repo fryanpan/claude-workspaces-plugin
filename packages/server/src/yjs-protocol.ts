@@ -1,3 +1,4 @@
+import { YKey } from '@claude-workspaces/core';
 import { MSG_PROBE } from '@claude-workspaces/core/ws-probe';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
@@ -200,7 +201,16 @@ const docBroadcasters = new WeakMap<LiveDoc, () => void>();
 
 function ensureBroadcaster(doc: LiveDoc): void {
   if (docBroadcasters.has(doc)) return;
-  const onUpdate = (update: Uint8Array, origin: unknown) => {
+  const held = doc.ydoc.getMap(YKey.heldThreads);
+  const onUpdate = (
+    update: Uint8Array,
+    origin: unknown,
+    _d: unknown,
+    tr: { changedParentTypes: Map<unknown, unknown> },
+  ) => {
+    // A comment held for an editor reaches no agent: an agent's socket is
+    // hung up rather than sent it. A release empties the root and sends.
+    const holds = tr.changedParentTypes.has(held) && held.size > 0;
     const enc = encoding.createEncoder();
     encoding.writeVarUint(enc, MSG_SYNC);
     syncProtocol.writeUpdate(enc, update);
@@ -208,6 +218,10 @@ function ensureBroadcaster(doc: LiveDoc): void {
     for (const peer of doc.conns) {
       // A core socket hears the doc's changes from its room (`collab-core-path.ts`).
       if (peer === origin || peer.data.presenceOnly || peer.data.core) continue;
+      if (holds && peer.data.agent) {
+        peer.close(4403, 'held comments');
+        continue;
+      }
       try {
         peer.sendBinary(payload, true);
       } catch (e) {
