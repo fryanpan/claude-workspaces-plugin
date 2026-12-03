@@ -286,6 +286,9 @@ function rulesFor(
     why: 'prod',
     last: true,
   });
+  // Wherever a server keeps its data: its signing key signs a broker policy.
+  for (const p of m.serverData ?? [])
+    rules.push({ access: 'deny', filter: { subpath: p }, why: 'a server data dir', last: true });
   // So no second name for a socket in it can be made from inside.
   if (!lead.allowTmux)
     for (const d of tmuxSocketDirs(m.uid))
