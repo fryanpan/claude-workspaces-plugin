@@ -8,9 +8,12 @@
  *
  * Two modes:
  * - `move`: the server renames the file. It refuses a target that exists and
- *   never copies-then-deletes. Into ANOTHER git repository it writes the new
- *   file and leaves the old one where it was: a rename there would be a
- *   delete in the old repository, and user content is never hard-deleted.
+ *   never copies-then-deletes. Into ANOTHER checkout (another repository, or
+ *   another worktree of this one) it writes the new file and leaves the old
+ *   one exactly as it was: a rename there would be a delete in the old
+ *   checkout, and user content is never hard-deleted. Edits not yet on disk
+ *   go to the new file only. The old file's repo+path address becomes an
+ *   alias of this doc, so binding that file later opens this doc.
  * - `repoint`: the file is already at the new path (after `git mv`); the doc
  *   follows it. Nothing is renamed.
  *
@@ -227,9 +230,12 @@ export async function relocateDocFile(
   const dest = destinationOf(target, contained !== null);
   if (!dest.ok) return dest.refusal;
   const { relPath, newKey } = dest;
-  // Another repository, or another registered folder: the old file is left
-  // where it was, never deleted (see the module header).
+  // Another checkout (another repository, or another worktree of this one),
+  // or another registered folder: the old file is left where it was, never
+  // deleted, and never written (see the module header).
   const crossRepo = dest.root !== root;
+  // Only a same-checkout move renames the old file, so only it flushes there.
+  const renames = mode === 'move' && !crossRepo;
   if (rq.leadWritable && !(rq.leadWritable(old) && rq.leadWritable(target))) {
     return refuse(
       'out-of-lead-scope',
@@ -263,10 +269,12 @@ export async function relocateDocFile(
       }
       await sleep(IN_FLIGHT_POLL_MS);
     }
-    // Move: the old file takes the live content before it is renamed. A
+    // A rename: the old file takes the live content before it is renamed. A
     // repoint must not flush, because the old path may be gone and a flush
-    // would put the file back there.
-    if (mode === 'move') docStore.fileMoves.flushNow(docId);
+    // would put the file back there. A copy into another checkout must not
+    // either, because the old file is left as it was: edits not yet on disk
+    // reach the new file through `follow`, as a repoint's do.
+    if (renames) docStore.fileMoves.flushNow(docId);
     const read = await boundFiles.read(readFrom, { keep: false });
     if (read.status !== 'ok') {
       return refuse('unreadable', 'The file could not be read. Nothing was moved.');
@@ -284,7 +292,7 @@ export async function relocateDocFile(
     }
     // Anything that changed during the read starts the attempt over.
     if (docStore.fileMoves.inFlight(docId)) continue;
-    if (mode === 'move' && docStore.fileMoves.pendingWrite(docId)) continue;
+    if (renames && docStore.fileMoves.pendingWrite(docId)) continue;
     if (mode === 'move') {
       try {
         const st = statStampSync(old);
@@ -307,8 +315,16 @@ export async function relocateDocFile(
         return refuse('move-failed', 'The file could not be moved. The doc did not move.');
       }
     }
-    // A cross-repo move wrote a new file: its own stamp, the same bytes.
-    const stamp = mode === 'move' && crossRepo ? statStampSync(target) : read;
+    // A copy wrote a new file: its own stamp, the same bytes.
+    let stamp: { mtimeMs: number; size: number } = read;
+    if (mode === 'move' && crossRepo) {
+      try {
+        stamp = statStampSync(target);
+      } catch (err) {
+        console.error(`[doc-relocate] ${docId}: the copy could not be read back:`, err);
+        return refuse('move-failed', 'The new file could not be read back. The doc did not move.');
+      }
+    }
     docStore.fileMoves.follow(doc, target, {
       exists: true,
       text: read.text,

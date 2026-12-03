@@ -27,6 +27,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { prose } from '@claude-workspaces/core';
 import { relocateDocFile } from '../src/doc-file-relocate.ts';
 import { docKeyForPath } from '../src/doc-key.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
@@ -179,6 +180,27 @@ describe('move_doc_file into another git repository', () => {
       describe: 'the anchored edit reaching the file in the other repository',
     });
     // timed: past the write-back window, the old binding wrote nothing.
+    await sleep(pastWriteBack());
+    expect(readFileSync(oldFile, 'utf8')).toBe(ORIGINAL);
+  });
+
+  it('move: an edit not yet on disk goes to the new file and leaves the old file as it was', async () => {
+    const oldFile = join(drafts, 'dock-notes.md');
+    const docId = await bind('dock-notes', oldFile);
+    const doc = handle.docStore.get(docId);
+    if (!doc) throw new Error('no doc');
+    const fragment = prose.getProseFragment(doc.ydoc);
+    const md = prose.serializeFragmentToMarkdown(fragment);
+    doc.ydoc.transact(() =>
+      prose.applyMarkdownToFragment(fragment, `${md}\nHarborlight adds a second pier.\n`),
+    );
+    // CONTROL: the edit is armed, not yet written.
+    expect(handle.docStore.fileMoves.pendingWrite(docId)).toBe(true);
+
+    const newFile = join(published, 'dock-notes.md');
+    await ok(await moveFile(docId, newFile, 'move'));
+    expect(readFileSync(newFile, 'utf8')).toContain('second pier');
+    // timed: past the write-back window, nothing reached the old file.
     await sleep(pastWriteBack());
     expect(readFileSync(oldFile, 'utf8')).toBe(ORIGINAL);
   });
