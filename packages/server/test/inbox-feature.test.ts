@@ -37,6 +37,7 @@ const deps = (): FeatureDeps => ({
   boardOfSocket: () => null,
   personAccessOn: () => null,
   agentTokenKey: () => 'k'.repeat(64),
+  cookieKey: () => 'c'.repeat(64),
   ownerNoticeBoards: () => [],
   isBoardLive: () => true,
   j,

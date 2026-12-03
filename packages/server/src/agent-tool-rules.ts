@@ -40,6 +40,7 @@ export const AGENT_TOOLS: readonly string[] = [
   'attach_markdown',
   'attach_mockup',
   'block_task',
+  'broker_call',
   'close_dispatch',
   'coach_moment',
   'confirm_person',

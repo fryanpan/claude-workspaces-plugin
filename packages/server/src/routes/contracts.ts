@@ -24,6 +24,7 @@ export type {
   ThreadByFindBody,
   ThreadCreateBody,
 } from './doc-threads-contract.ts';
+export type { BrokerContract } from './broker-contract.ts';
 export type { InboxContract } from './inbox-contract.ts';
 export type { LeadChatFilesContract } from './lead-chat-files-contract.ts';
 export type { LeadMeetingContract } from './lead-meeting-contract.ts';

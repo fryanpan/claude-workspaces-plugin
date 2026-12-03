@@ -204,6 +204,8 @@ const EXAMPLE_PARAMS: Readonly<Record<string, string>> = {
   personId: 'user-1',
   // The access page's sections: `waiting`, or one board's id.
   section: 'waiting',
+  // A broker verb (`broker/catalog.ts`).
+  verb: 'gmail.get_thread',
   // A voice feedback recording — the handler matches `seg-<N>.wav` exactly.
   file: 'seg-1.wav',
   // A membership is addressed by the address Cloudflare verified. The example
