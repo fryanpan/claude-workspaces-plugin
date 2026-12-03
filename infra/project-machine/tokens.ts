@@ -26,10 +26,11 @@ terms bar routing work through another person's account. No value is printed.
       Each listed token's last reading and the projects on it, from every cw-
       app or the projects named.
 
-  burn [--project <name>]... [--every <seconds>]
+  burn [--project <name>]... [--every <seconds>] [--json]
       Copy each project lead's token counts per turn to this Mac, under
       ~/.claude/projects/cw-machine-<project>, where budget watch reads them
-      beside the Mac's own projects. --every repeats it until stopped.
+      beside the Mac's own projects. --every repeats it until stopped; prod's
+      server runs it every 15 minutes. --json prints one result per line.
 
   move --project <name> --to <label>
       Move a project's lead to a listed token and restart its machine.
@@ -92,6 +93,7 @@ function usage(args: string[]): number {
 async function burn(args: string[], io: TokensIo): Promise<number> {
   const named = args.flatMap((a, i) => (a === '--project' ? [args[i + 1] ?? ''] : []));
   const every = flag(args, 'every');
+  const json = args.includes('--json');
   const seconds = every === undefined ? 0 : Number(every);
   if (!Number.isInteger(seconds) || seconds < 0 || (every !== undefined && seconds < 60)) {
     console.error('[tokens] --every takes whole seconds, at least 60');
@@ -99,7 +101,8 @@ async function burn(args: string[], io: TokensIo): Promise<number> {
   }
   for (;;) {
     const results = pullBurn(named);
-    for (const r of results) console.log(burnLine(r));
+    // --json: one result per line, for prod's timer (machine-burn-timer.ts).
+    for (const r of results) console.log(json ? JSON.stringify(r) : burnLine(r));
     if (seconds === 0) return results.some((r) => r.error) ? 1 : 0;
     await (io.sleep ?? Bun.sleep)(seconds * 1000);
   }

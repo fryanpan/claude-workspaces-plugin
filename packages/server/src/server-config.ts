@@ -736,6 +736,8 @@ export function resolveServerConfig(opts: {
   const meetingBotWebhookSecret = env.RECALL_WEBHOOK_SECRET?.trim() || undefined;
 
   const pluginRefreshIntervalMs = Number(arg('plugin-refresh-interval-ms', '0'));
+  // PROD only (scripts/serve.ts): machine-burn-timer.ts.
+  const machineBurnIntervalMs = Number(arg('machine-burn-interval-ms', '0'));
   return {
     repoRoot,
     widgetDist,
@@ -796,6 +798,7 @@ export function resolveServerConfig(opts: {
     authPeerStartsPerHour,
     meetingBotWebhookSecret,
     pluginRefreshIntervalMs,
+    machineBurnIntervalMs,
   };
 }
 
