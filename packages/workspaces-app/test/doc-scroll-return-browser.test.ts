@@ -35,6 +35,7 @@ const result = (): ScrollReturnRun => {
 function expectSameLine(r: ReturnReading): void {
   // The control: the reader really was part way down, not at the title.
   expect(r.left.scrollTop).toBeGreaterThan(1000);
+  expect(r.left.text).not.toBe('Harborlight trip notes');
   expect(r.back.text).toBe(r.left.text);
   expect(Math.abs(r.back.offset - r.left.offset)).toBeLessThanOrEqual(PX);
 }
@@ -69,6 +70,29 @@ describe.skipIf(CHROME === null)('coming back to a doc with late-sizing content'
   it(
     'the in-app back from another doc comes back to the same line',
     () => expectSameLine(result().inAppBack),
+    CASE_MS,
+  );
+
+  it(
+    'a reload the moment the scroll stops keeps a line parked part way down',
+    () => {
+      const r = result().fastReload;
+      // The control: the line was not at the pane's top edge.
+      expect(r.left.offset).toBeGreaterThan(20);
+      expectSameLine(r);
+    },
+    CASE_MS,
+  );
+
+  it(
+    'a scroll the page makes while the line is held is not pulled back',
+    () => {
+      const r = result().movedWhilePinned;
+      // The control: the scroll really did move off the restored line.
+      expect(r.left.text).not.toContain('section 11 opens');
+      expect(r.lateAtFirstPaint).toBeGreaterThan(0);
+      expectSameLine(r);
+    },
     CASE_MS,
   );
 });

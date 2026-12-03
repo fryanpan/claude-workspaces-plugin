@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  type BlockInfo,
   MAX_DOCS,
   type ReturnSpot,
   findSpotIndex,
@@ -80,12 +79,17 @@ describe('the remembered spots', () => {
 });
 
 describe('finding the block a spot names', () => {
-  const blocks: BlockInfo[] = [
+  const list = [
     { id: 'a', text: 'Harborlight trip notes' },
     { id: null, text: 'Riverbend section 1' },
     { id: null, text: '' },
     { id: 'd', text: 'Riverbend section 3' },
   ];
+  const blocks = {
+    count: list.length,
+    id: (i: number) => list[i]?.id ?? null,
+    text: (i: number) => list[i]?.text ?? '',
+  };
 
   it('finds it by id first, wherever it moved', () => {
     expect(findSpotIndex(blocks, spot({ id: 'd', index: 0, text: 'other' }))).toBe(3);

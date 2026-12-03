@@ -21,7 +21,8 @@
  * above it grows (an image's bytes, a frame posting its height): a
  * `ResizeObserver` on the prose fires after layout and before paint, so each
  * correction lands in the frame that grew. The pin lets go the moment the
- * reader acts — a wheel, a touch, a click, a key — or after `PIN_MS`.
+ * reader acts — a wheel, a touch, a click, a key — or anything else scrolls
+ * the pane off the block (an agent's point, a follow), or after `PIN_MS`.
  *
  * Not restored when the address names a place of its own: `?thread=` opens
  * a comment, and a followed person's spot (`doc-spot-slot.ts`) wins too.
@@ -117,77 +118,85 @@ export function saveSpot(
   }
 }
 
-/** A top-level block, as the finder sees it. */
-export interface BlockInfo {
-  id: string | null;
-  text: string;
+/** The doc's top-level blocks, read one at a time: a block's words are read
+ *  only where the id and the index did not settle it, because the finder
+ *  runs on every mutation while a spot is pinned. */
+export interface BlockReader {
+  count: number;
+  id: (i: number) => string | null;
+  text: (i: number) => string;
 }
 
-/** Which of `blocks` is the one `spot` names, or -1. By id where the spot has
- *  one; else by index when that block still starts with the same words; else
- *  the first block with those words; else nothing. */
-export function findSpotIndex(blocks: readonly BlockInfo[], spot: ReturnSpot): number {
+/** Which block `spot` names, or -1. By id where the spot has one; else by
+ *  index when that block still starts with the same words; else the first
+ *  block with those words; else nothing. */
+export function findSpotIndex(blocks: BlockReader, spot: ReturnSpot): number {
   if (spot.id) {
-    const i = blocks.findIndex((b) => b.id === spot.id);
-    if (i >= 0) return i;
+    for (let i = 0; i < blocks.count; i++) if (blocks.id(i) === spot.id) return i;
   }
-  const at = blocks[spot.index];
-  if (at && at.text === spot.text) return spot.index;
+  if (spot.index < blocks.count && blocks.text(spot.index) === spot.text) return spot.index;
   if (spot.text) {
-    const i = blocks.findIndex((b) => b.text === spot.text);
-    if (i >= 0) return i;
+    for (let i = 0; i < blocks.count; i++) if (blocks.text(i) === spot.text) return i;
   }
   return -1;
 }
 
-function blockInfo(node: ProseNode): BlockInfo {
+function blockId(node: ProseNode): string | null {
   const id = node.attrs.cwId;
-  return {
-    id: typeof id === 'string' && id ? id : null,
-    text: node.textContent.trim().slice(0, TEXT_CHARS),
-  };
+  return typeof id === 'string' && id ? id : null;
 }
 
-/** The doc's top-level blocks with the element each is drawn in. */
-function topBlocks(view: EditorView): Array<{ info: BlockInfo; el: HTMLElement | null }> {
-  const out: Array<{ info: BlockInfo; el: HTMLElement | null }> = [];
-  view.state.doc.forEach((node, offset) => {
-    const dom = view.nodeDOM(offset);
-    out.push({ info: blockInfo(node), el: dom instanceof HTMLElement ? dom : null });
-  });
-  return out;
+function blockText(node: ProseNode): string {
+  return node.textContent.trim().slice(0, TEXT_CHARS);
 }
 
 /** The reader's spot now: the first block that begins on screen, or the one
- *  running past the top when none does. Null with nothing laid out. */
+ *  running past the top when none does. Null with nothing laid out. Words
+ *  are read for the chosen block only. */
 export function readSpot(view: EditorView, scroller: HTMLElement): ReturnSpot | null {
   const top = scroller.getBoundingClientRect().top;
-  let straddler: ReturnSpot | null = null;
-  const blocks = topBlocks(view);
-  for (let index = 0; index < blocks.length; index++) {
-    const b = blocks[index] as (typeof blocks)[number];
-    if (!b.el) continue;
-    const r = b.el.getBoundingClientRect();
-    if (r.height <= 0 || r.bottom <= top + 1) continue;
-    const spot = { ...b.info, index, offset: r.top - top, savedAt: Date.now() };
-    if (r.top >= top - 1) return spot;
-    straddler ??= spot;
-  }
-  return straddler;
+  type At = { node: ProseNode; index: number; offset: number };
+  let found: At | null = null;
+  let straddler: At | null = null;
+  let index = -1;
+  view.state.doc.forEach((node, pos) => {
+    index++;
+    if (found) return;
+    const el = view.nodeDOM(pos);
+    if (!(el instanceof HTMLElement)) return;
+    const r = el.getBoundingClientRect();
+    if (r.height <= 0 || r.bottom <= top + 1) return;
+    const at = { node, index, offset: r.top - top };
+    if (r.top >= top - 1) found = at;
+    else if (!straddler) straddler = at;
+  });
+  const pick = (found ?? straddler) as At | null;
+  if (!pick) return null;
+  return {
+    id: blockId(pick.node),
+    text: blockText(pick.node),
+    index: pick.index,
+    offset: pick.offset,
+    savedAt: Date.now(),
+  };
 }
 
-/** Put `spot`'s block back on its pixel. False when it is not in the doc. */
-function place(view: EditorView, scroller: HTMLElement, spot: ReturnSpot): boolean {
-  const blocks = topBlocks(view);
+/** The element showing `spot`'s block now, or null. */
+function spotElement(view: EditorView, spot: ReturnSpot): HTMLElement | null {
+  const doc = view.state.doc;
   const i = findSpotIndex(
-    blocks.map((b) => b.info),
+    {
+      count: doc.childCount,
+      id: (k) => blockId(doc.child(k)),
+      text: (k) => blockText(doc.child(k)),
+    },
     spot,
   );
-  const el = i >= 0 ? blocks[i]?.el : null;
-  if (!el) return false;
-  const dy = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - spot.offset;
-  if (Math.abs(dy) >= 0.5) scroller.scrollTop += dy;
-  return true;
+  if (i < 0) return null;
+  let pos = 0;
+  for (let k = 0; k < i; k++) pos += doc.child(k).nodeSize;
+  const dom = view.nodeDOM(pos);
+  return dom instanceof HTMLElement ? dom : null;
 }
 
 /** Inputs that mean the reader has taken over the scroll. */
@@ -208,7 +217,13 @@ export function wireScrollReturn(opts: {
   // The page owns where a doc opens; a browser-restored offset is a pixel
   // from another layout.
   try {
-    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    if ('scrollRestoration' in history) {
+      const prior = history.scrollRestoration;
+      history.scrollRestoration = 'manual';
+      scope.onCleanup(() => {
+        history.scrollRestoration = prior;
+      });
+    }
   } catch {}
 
   const spot = opts.hasOwnTarget() ? null : loadSpot(storage, docId);
@@ -270,19 +285,53 @@ export function wireScrollReturn(opts: {
     window.addEventListener(type, release, { capture: true, passive: true });
   }
 
+  /** The pane's offset and the block's place in the content when the hold
+   *  last ran, to tell a scroll that kept the block from one that left it. */
+  let ref: { top: number; y: number } | null = null;
+  const contentY = (el: HTMLElement): number =>
+    el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+  /**
+   * Whether the pane moved by something other than keeping the block still.
+   * Content growing above the block shifts it down by `shift`; this module
+   * and the reading hold (`reading-hold.ts`) both answer by scrolling the
+   * same way, by up to that much — the hold can be part way there when a
+   * scroll event is read, with more growth since. A move outside that range
+   * is somebody choosing a new place: an agent's point, a followed person, a
+   * scrollbar drag that sent no pointer event.
+   */
+  const leftByOther = (el: HTMLElement): boolean => {
+    if (!ref) return false;
+    const moved = scroller.scrollTop - ref.top;
+    const shift = contentY(el) - ref.y;
+    return moved < Math.min(0, shift) - 2 || moved > Math.max(0, shift) + 2;
+  };
   const hold = (): void => {
     if (scope.disposed || (!restoring && !pinned)) return;
     const v = opts.view();
     if (!v) return;
-    if (place(v, scroller, spot)) {
-      if (restoring) {
-        restoring = false;
-        pinned = true;
-        resize?.observe(v.dom);
-        timers.push(setTimeout(release, PIN_MS));
-      }
+    const el = spotElement(v, spot);
+    if (!el) return;
+    if (pinned && leftByOther(el)) {
+      release();
+      return;
+    }
+    const dy = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - spot.offset;
+    if (Math.abs(dy) >= 0.5) scroller.scrollTop += dy;
+    ref = { top: scroller.scrollTop, y: contentY(el) };
+    if (restoring) {
+      restoring = false;
+      pinned = true;
+      resize?.observe(v.dom);
+      timers.push(setTimeout(release, PIN_MS));
     }
   };
+  const onScroll = (): void => {
+    if (!pinned) return;
+    const v = opts.view();
+    const el = v ? spotElement(v, spot) : null;
+    if (!el || leftByOther(el)) release();
+  };
+  scope.listen(scroller, 'scroll', onScroll, { passive: true });
   // Content arriving (the sync, a remote edit, a frame inserted after the
   // board's embeds load) is a mutation; content growing in place (an image's
   // bytes, a frame's posted height) is a resize. Either moves the block.

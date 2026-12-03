@@ -12,7 +12,9 @@
  *
  * Three returns, each from the same reading: a reload, the browser's back
  * from another page, and the in-app back from another doc (the router's
- * popstate). Each reports the block at the top of the pane once everything has
+ * popstate). Then a reload sent with no pause after the scroll, with the line
+ * parked part way down the pane, and a scroll made by the page itself while
+ * the restored line is still held against loading images. Each reports the block at the top of the pane once everything has
  * loaded, beside the block that was there when the reader left.
  *
  * Spawned by `doc-scroll-return-browser.test.ts`, which reads the JSON it
@@ -62,6 +64,13 @@ export interface ScrollReturnRun {
   reload: ReturnReading;
   browserBack: ReturnReading;
   inAppBack: ReturnReading;
+  /** A reload sent the moment the reader stopped scrolling, with the line
+   *  parked part way down the pane rather than at its top edge. */
+  fastReload: ReturnReading;
+  /** A scroll the reader did not make by hand — an agent pointing, a
+   *  follow — while the restored line is still pinned: `left` is where that
+   *  scroll put the pane, `back` where it was once everything had loaded. */
+  movedWhilePinned: ReturnReading;
 }
 
 const step = (what: string): void => {
@@ -287,18 +296,23 @@ async function main(): Promise<void> {
           `[...document.querySelectorAll('#editor .ProseMirror > *')].some((b) => (b.textContent || '').includes('section 16 closes'))`,
         ),
       );
-      const n = await late();
-      return n;
+      // The editor's images, not the text painted ahead of it: until all
+      // sixteen are drawn there is nothing to count yet.
+      return until('the images drawn', async () => {
+        const n = await late();
+        return n >= 0 ? n : null;
+      });
     };
 
     /** Scroll so the target block sits at the pane's top, as a reader would. */
-    const readTo = async (): Promise<TopBlock> => {
-      await cdp.evaluate(`(() => {
+    const scrollTo = (target: string, below: number): Promise<unknown> =>
+      cdp.evaluate(`(() => {
         const pane = document.getElementById('editor');
-        const b = [...pane.querySelectorAll('.ProseMirror > *')].find((x) => (x.textContent || '').includes(${JSON.stringify(TARGET)}));
-        pane.scrollTop += b.getBoundingClientRect().top - pane.getBoundingClientRect().top;
-        pane.dispatchEvent(new Event('scroll'));
+        const b = [...pane.querySelectorAll('.ProseMirror > *')].find((x) => (x.textContent || '').includes(${JSON.stringify(target)}));
+        pane.scrollTop += b.getBoundingClientRect().top - pane.getBoundingClientRect().top - ${below};
       })()`);
+    const readTo = async (target = TARGET, below = 0): Promise<TopBlock> => {
+      await scrollTo(target, below);
       await sleep(400);
       return top();
     };
@@ -352,8 +366,42 @@ async function main(): Promise<void> {
     await sleep(500);
     const inAppBack: ReturnReading = { left, back: await top(), lateAtFirstPaint: lateN };
 
+    step('reload at once, the line part way down');
+    await readTo();
+    await scrollTo(TARGET, 120);
+    left = (await cdp.evaluate(TOP_BLOCK)) as TopBlock;
+    loaded = cdp.once('Page.loadEventFired');
+    await cdp.send('Page.reload', {});
+    await loaded;
+    lateN = await firstPaint();
+    await settled('the fast reload to settle');
+    await sleep(500);
+    const fastReload: ReturnReading = { left, back: await top(), lateAtFirstPaint: lateN };
+
+    step('a scroll the page makes while the line is pinned');
+    await readTo();
+    loaded = cdp.once('Page.loadEventFired');
+    await cdp.send('Page.reload', {});
+    await loaded;
+    lateN = await firstPaint();
+    // The images are still held back: the restored line is pinned. Move the
+    // pane the way an agent's point does — by script, no pointer, no wheel.
+    await scrollTo('Riverbend section 14 opens', 0);
+    await cdp.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    left = await top();
+    await settled('the moved pane to settle');
+    await sleep(500);
+    const movedWhilePinned: ReturnReading = { left, back: await top(), lateAtFirstPaint: lateN };
+
     cdp.close();
-    const run: ScrollReturnRun = { viewport: { width, height }, reload, browserBack, inAppBack };
+    const run: ScrollReturnRun = {
+      viewport: { width, height },
+      reload,
+      browserBack,
+      inAppBack,
+      fastReload,
+      movedWhilePinned,
+    };
     process.stdout.write(`\n${JSON.stringify(run)}\n`);
   } finally {
     if (browser) await stopBrowser(browser.proc, browser.profile);
