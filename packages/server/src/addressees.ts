@@ -87,6 +87,10 @@ export function resolveAssignee(
 ): AssigneeResult {
   if (raw === undefined || raw === null) return { ok: true };
   const bad = (message: string): AssigneeResult => ({ ok: false, error: 'bad_assignee', message });
+  // A peer echoing a stored assignee sends the whole `{ id, kind, name }`.
+  if (typeof raw === 'object' && typeof (raw as { id?: unknown }).id === 'string') {
+    return resolveAssignee((raw as { id: string }).id, boards, roster);
+  }
   if (typeof raw !== 'string' || raw.trim() === '') {
     return bad('review.assignee is a person id, email or name on this board, or "all"');
   }

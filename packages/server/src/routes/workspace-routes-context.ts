@@ -157,7 +157,9 @@ export interface WorkspaceRoutesContext {
   ) => T & { reviewUrl?: string };
   /** One person's Home read: their brief, their queue and its coverage.
    *  Typed loosely because the routes only ever hand it straight to `j`. */
-  homePayload: (workspace: BoardWorkspace, person: string, now: number) => unknown;
+  /** `viewer`: the proven person reading, whose For you the brief's queue
+   *  count must match. Absent counts the whole queue. */
+  homePayload: (workspace: BoardWorkspace, person: string, now: number, viewer?: string) => unknown;
   /** The review items on a board, in the order Home shows them. */
   reviewItemsFor: (workspace: BoardWorkspace) => ReviewItemRow[];
   /** One person's "For you": the asks for them and their tag and reply

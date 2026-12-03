@@ -340,7 +340,7 @@ export async function handleWorkspaceHome(
     if (person === '') {
       return j(400, { error: 'user is required — the read marker and brief are per person' });
     }
-    return j(200, homePayload(workspace, person, Date.now()));
+    return j(200, homePayload(workspace, person, Date.now(), forYouViewer()?.id));
   }
   // "Mark caught up": move the reader's marker. `at` supports undo —
   // the response names what it replaced, and posting that value back
@@ -389,7 +389,7 @@ export async function handleWorkspaceHome(
       return j(400, { error: 'instructions are required — to reset, save the default text' });
     }
     homeBriefs.setInstructions(workspaceId, instructions);
-    return j(200, homePayload(workspace, person, Date.now()));
+    return j(200, homePayload(workspace, person, Date.now(), forYouViewer()?.id));
   }
   return undefined;
 }

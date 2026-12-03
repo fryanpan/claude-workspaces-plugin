@@ -179,6 +179,15 @@ describe('tags and For you', () => {
     expect(asked(bob, id)).toBe(true);
     expect(bob.items.find((i) => i.threadId === id)?.review?.assignee?.id).toBe(bobId);
     expect(asked(await forYou(ALICE), id)).toBe(false);
+    // The brief over each list agrees with it: Bob's ask is queued for Bob only.
+    const brief = async (email: string) =>
+      (
+        await readJson<{ brief: { markdown: string } }>(
+          await s.visitor(email, `${s.scope}/home?format=json`),
+        )
+      ).brief.markdown;
+    expect(await brief(BOB)).toContain('What needs your review is queued below.');
+    expect(await brief(ALICE)).toContain('Nothing is queued for your review right now.');
   });
 
   it('refuses an assignee who is an agent or nobody on the board', async () => {

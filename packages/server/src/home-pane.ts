@@ -108,7 +108,12 @@ export interface HomePane {
   /** How many items the Home queue holds right now, over those items. */
   homeQueueTotal: (workspace: BoardWorkspace, items: ReviewItemRow[]) => number;
   /** Everything `GET /home` answers, brief included. */
-  homePayload: (workspace: BoardWorkspace, person: string, now: number) => HomePayload;
+  homePayload: (
+    workspace: BoardWorkspace,
+    person: string,
+    now: number,
+    viewer?: string,
+  ) => HomePayload;
   /** When each person last opened each thread (`thread-seen.ts`). */
   threadSeen: ThreadSeenStore;
   /** One person's "For you": `items` narrowed to the asks for them, and the
@@ -260,9 +265,17 @@ export function createHomePane(ctx: HomePaneContext): HomePane {
     return rendered.length + decisions.length;
   };
 
-  const homeBriefInput = (workspace: BoardWorkspace, since: number): BriefInput => {
+  const homeBriefInput = (
+    workspace: BoardWorkspace,
+    since: number,
+    viewer?: string,
+  ): BriefInput => {
     const events = briefEvents(readEventRows(dataDir, workspace.id), since);
-    const items = reviewItemsFor(workspace);
+    // The count the brief closes with is the list Home draws under it: a
+    // person reads only the asks for them or the team (`forYouFor`).
+    const items = reviewItemsFor(workspace).filter(
+      (i) => viewer === undefined || !i.review || reviewIsFor(i.review, viewer),
+    );
     return {
       workspaceId: workspace.id,
       events,
@@ -322,10 +335,15 @@ export function createHomePane(ctx: HomePaneContext): HomePane {
    * brief-relevant events — see BRIEF_EVENT_TYPES for why heartbeats are
    * excluded from that count.
    */
-  const homePayload = (workspace: BoardWorkspace, person: string, now: number): HomePayload => {
+  const homePayload = (
+    workspace: BoardWorkspace,
+    person: string,
+    now: number,
+    viewer?: string,
+  ): HomePayload => {
     const marker = homeBriefs.lastReadAt(workspace.id, person);
     const since = effectiveSince(marker, now);
-    const input = homeBriefInput(workspace, since);
+    const input = homeBriefInput(workspace, since, viewer);
     const stored = homeBriefs.brief(workspace.id, person);
     const coverage = briefCoverage(input.events, since);
     const fresh = briefIsFresh(stored, marker, input.events.length);

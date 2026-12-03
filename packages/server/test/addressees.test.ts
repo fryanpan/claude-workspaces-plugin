@@ -112,6 +112,17 @@ describe('resolveAssignee — a review item has one assignee', () => {
     });
   });
 
+  it('takes back a stored assignee echoed whole', () => {
+    expect(assign({ id: alice.id, kind: 'person', name: 'Alice' })).toEqual({
+      ok: true,
+      assignee: { id: alice.id, kind: 'person', name: 'Alice' },
+    });
+    expect(assign({ id: 'all', kind: 'team', name: 'all' })).toEqual({
+      ok: true,
+      assignee: TEAM_ADDRESSEE,
+    });
+  });
+
   it('refuses an agent, a non-member and a bad shape', () => {
     for (const raw of [bot?.id, saltmarsh.id, 7, '']) {
       expect(assign(raw)).toMatchObject({ ok: false, error: 'bad_assignee' });
