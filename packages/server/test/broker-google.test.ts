@@ -104,4 +104,65 @@ describe('googleTransport', () => {
     });
     expect(out).toEqual({ ok: false, error: 'gmail.search_threads: 401' });
   });
+
+  it('files a reply in its thread with In-Reply-To and References from the newest message', async () => {
+    const { calls, transport } = google((url) =>
+      url.includes('/threads/abc123?format=metadata')
+        ? Response.json({
+            messages: [
+              {
+                payload: {
+                  headers: [
+                    { name: 'Message-ID', value: '<m2@harborlight.test>' },
+                    { name: 'References', value: '<m1@harborlight.test> not-an-id' },
+                  ],
+                },
+              },
+            ],
+          })
+        : Response.json({ id: 'd1' }),
+    );
+    const out = await transport.perform({
+      verb: 'gmail.create_draft',
+      to: [ALICE],
+      cc: [],
+      subject: 'Re: Riverbend',
+      body: 'Yes',
+      threadId: 'abc123',
+    });
+    expect(out).toEqual({ ok: true, result: { draftId: 'd1' } });
+    const sent = JSON.parse(String(calls.at(-1)?.init.body)) as {
+      message: { raw: string; threadId: string };
+    };
+    expect(sent.message.threadId).toBe('abc123');
+    const message = Buffer.from(sent.message.raw, 'base64url').toString('utf8');
+    expect(message).toContain('In-Reply-To: <m2@harborlight.test>\r\n');
+    expect(message).toContain('References: <m1@harborlight.test> <m2@harborlight.test>\r\n');
+  });
+
+  it('keeps an access token it has replaced, so a late answer echoing it is still scrubbed', async () => {
+    let clock = 0;
+    let minted = 0;
+    const t = googleTransport({
+      keychain: keychain(true),
+      now: () => clock,
+      fetch: async (url) => {
+        if (url.startsWith('https://oauth2.googleapis.com/token')) {
+          minted += 1;
+          return Response.json({
+            access_token: `fake-access-token-${minted}-riverbend`,
+            expires_in: 120,
+          });
+        }
+        return Response.json({ threads: [] });
+      },
+    });
+    await t.perform({ verb: 'gmail.search_threads', query: 'q', maxResults: 5 });
+    clock += 3_600_000;
+    await t.perform({ verb: 'gmail.search_threads', query: 'q', maxResults: 5 });
+    expect(minted).toBe(2);
+    expect(t.secrets()).toEqual(
+      expect.arrayContaining(['fake-access-token-1-riverbend', 'fake-access-token-2-riverbend']),
+    );
+  });
 });

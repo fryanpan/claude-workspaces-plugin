@@ -81,8 +81,35 @@ function headerValue(v: string): string {
   return /^[\x20-\x7e]*$/.test(flat) ? flat : `=?UTF-8?B?${Buffer.from(flat).toString('base64')}?=`;
 }
 
+/** RFC 5322 msg-id, without the obsolete forms. */
+const MSG_ID = /^<[\x21-\x3b\x3d\x3f-\x7e]{1,250}>$/;
+const MAX_REFERENCES = 20;
+/** Access tokens kept for redaction: the current one and those before it,
+ *  since a request made with an old token may still be answering. */
+const MAX_HELD = 16;
+
+/** The headers that file a message in an existing thread: Gmail needs
+ *  `In-Reply-To` and `References` as well as the thread id. */
+export interface ReplyHeaders {
+  inReplyTo: string;
+  references: string[];
+}
+
+/** The reply headers for a thread's newest message, or null when it carries
+ *  no usable Message-ID. */
+export function replyHeaders(messageId: string, references: string): ReplyHeaders | null {
+  const id = messageId.trim();
+  if (!MSG_ID.test(id)) return null;
+  const refs = references
+    .split(/\s+/)
+    .filter((r) => MSG_ID.test(r))
+    .slice(-(MAX_REFERENCES - 1));
+  if (!refs.includes(id)) refs.push(id);
+  return { inReplyTo: id, references: refs };
+}
+
 /** The raw RFC 5322 message, base64url-encoded as Gmail takes it. */
-export function buildMessage(m: MessageArgs): string {
+export function buildMessage(m: MessageArgs, reply: ReplyHeaders | null = null): string {
   const body = Buffer.from(m.body.replace(/\r?\n/g, '\r\n'), 'utf8')
     .toString('base64')
     .replace(/.{76}/g, '$&\r\n');
@@ -90,6 +117,9 @@ export function buildMessage(m: MessageArgs): string {
     `To: ${m.to.join(', ')}`,
     ...(m.cc.length ? [`Cc: ${m.cc.join(', ')}`] : []),
     `Subject: ${headerValue(m.subject)}`,
+    ...(reply
+      ? [`In-Reply-To: ${reply.inReplyTo}`, `References: ${reply.references.join(' ')}`]
+      : []),
     'MIME-Version: 1.0',
     'Content-Type: text/plain; charset="UTF-8"',
     'Content-Transfer-Encoding: base64',
@@ -106,7 +136,10 @@ export function googleTransport(deps: {
 }): BrokerTransport {
   const now = deps.now ?? Date.now;
   let token: { value: string; until: number } | null = null;
-  let held: string[] = [];
+  /** The card values as last read, and the access tokens minted, newest
+   *  last and at most `MAX_HELD`. */
+  let creds: string[] = [];
+  const tokens: string[] = [];
 
   async function accessToken(): Promise<string | null> {
     if (token && token.until > now()) return token.value;
@@ -114,7 +147,7 @@ export function googleTransport(deps: {
       cardRead(deps.keychain, n),
     );
     if (!clientId || !clientSecret || !refreshToken) return null;
-    held = [clientId, clientSecret, refreshToken];
+    creds = [clientId, clientSecret, refreshToken];
     const res = await deps.fetch(TOKEN_URL, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -130,7 +163,8 @@ export function googleTransport(deps: {
     if (typeof data.access_token !== 'string') return null;
     const life = typeof data.expires_in === 'number' ? data.expires_in : 600;
     token = { value: data.access_token, until: now() + Math.max(0, life - 60) * 1000 };
-    held.push(data.access_token);
+    tokens.push(data.access_token);
+    if (tokens.length > MAX_HELD) tokens.shift();
     return token.value;
   }
 
@@ -197,7 +231,21 @@ export function googleTransport(deps: {
       }
       case 'gmail.create_draft':
       case 'gmail.send_message': {
-        const raw = buildMessage(a);
+        let reply: ReplyHeaders | null = null;
+        if (a.threadId) {
+          const params = ['Message-ID', 'References'].map((h) => `metadataHeaders=${h}`).join('&');
+          const t = await call(a.verb, `${GMAIL}/threads/${a.threadId}?format=metadata&${params}`);
+          if (!t.ok) return t;
+          const messages = (
+            Array.isArray(t.data.messages) ? t.data.messages : []
+          ) as GmailMessage[];
+          const last = messages.at(-1);
+          reply = last
+            ? replyHeaders(header(last, 'Message-ID'), header(last, 'References'))
+            : null;
+          if (!reply) return { ok: false, error: `${a.verb}: thread has no message to reply to` };
+        }
+        const raw = buildMessage(a, reply);
         const message = { raw, ...(a.threadId ? { threadId: a.threadId } : {}) };
         const draft = a.verb === 'gmail.create_draft';
         const r = await call(a.verb, draft ? `${GMAIL}/drafts` : `${GMAIL}/messages/send`, {
@@ -260,7 +308,7 @@ export function googleTransport(deps: {
         return { ok: false, error: `${a.verb}: network` };
       }
     },
-    secrets: () => [...held],
+    secrets: () => [...creds, ...tokens],
   };
 }
 
