@@ -126,6 +126,7 @@ export function buildShell(
       <div id="board-me-menu" class="board-me-menu hidden" role="region" aria-label="Your identity"></div>
     </header>
     ${signedInLine(root)}
+    <div id="board-agent-connect" class="byoa-bar" hidden></div>
     <div id="board-connection" class="conn-banner hidden" role="status" aria-live="polite"></div>
     <div class="board-main" id="board-main">
       <nav id="board-nav" class="board-nav" aria-label="Workspace pages">

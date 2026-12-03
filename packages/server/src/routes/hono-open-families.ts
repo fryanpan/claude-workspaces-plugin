@@ -1,7 +1,7 @@
 /**
  * ── The families Hono answers above admission (M12) ──
  *
- * The home feed, the board import and the GitHub hub. Their callers name
+ * The home feed, the board import, the GitHub hub and the connect link. Their callers name
  * nobody — a peer server, a relay, a loopback tool — so each family checks
  * its own caller, and all three are tried inside the gates
  * (`hono-gates.ts`): below the CORS preflight and the cross-origin
@@ -19,6 +19,10 @@
  * handler still decides; an address it declines goes to `next()`.
  */
 import type { HonoOpenAppEnv, HonoOpenFamily } from '../hono-env.ts';
+import {
+  type AgentConnectRedeemContext,
+  handleAgentConnectRedeemRoute,
+} from './agent-connect-redeem.ts';
 import { type BoardImportRoutesContext, handleBoardImportRoute } from './board-import.ts';
 import { type GithubHubRoutesContext, handleGithubHubRoute } from './github-hub.ts';
 import { type HomeFeedRoutesContext, handleHomeFeedRoute } from './home-feed.ts';
@@ -31,6 +35,8 @@ export interface HonoOpenFamiliesContext {
    *  declines every address then. */
   boardImportCtx: BoardImportRoutesContext | undefined;
   githubHubCtx: GithubHubRoutesContext;
+  /** The connect link an agent redeems (`agent-connect-redeem.ts`). */
+  agentConnectRedeemCtx: AgentConnectRedeemContext;
 }
 
 /** The request: all an open family reads besides its row. */
@@ -63,6 +69,15 @@ export function honoOpenFamilies(ctx: HonoOpenFamiliesContext): HonoOpenFamily[]
         requestOf,
         'github-hub.ts',
         (v, row) => handleGithubHubRoute(ctx.githubHubCtx, v.req, row),
+      ),
+    // routes/agent-connect-redeem.ts — a board's connect link, which the
+    // member's agent reads and redeems with no sign-in: the code is the proof.
+    (app) =>
+      claimRowsWith<HonoOpenAppEnv, ReturnType<typeof requestOf>>(
+        app,
+        requestOf,
+        'agent-connect-redeem.ts',
+        (v, row) => handleAgentConnectRedeemRoute(ctx.agentConnectRedeemCtx, v.req, row),
       ),
   ];
 }

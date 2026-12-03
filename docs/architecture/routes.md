@@ -176,6 +176,8 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/workspaces/:ws` | DELETE | `routes/workspace-delete.ts` | trusted-local |  |
 | `/workspaces/:ws` | GET | `routes/workspaces-create-read.ts` | share-scope |  |
 | `/workspaces/:ws/activity` | GET | `routes/shell-static.ts` | share-scope |  |
+| `/workspaces/:ws/agent-connections` | GET | `routes/agent-connect.ts` | share-scope |  |
+| `/workspaces/:ws/agent-connections/:personId` | DELETE | `routes/agent-connect.ts` | owner-in-handler | the guard admits it to members; `agent-connect.ts` refuses every share visitor and every non-owner itself |
 | `/workspaces/:ws/agent-notes` | GET | `routes/board-agent-notes.ts` | trusted-local |  |
 | `/workspaces/:ws/agents` | GET | `routes/workspace-attachments.ts` | share-scope |  |
 | `/workspaces/:ws/agents` | POST | `routes/workspace-attachments.ts` | trusted-local |  |
@@ -207,6 +209,7 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/workspaces/:ws/chat-audit/:agent` | GET | `routes/chat-audit-routes.ts` | trusted-local |  |
 | `/workspaces/:ws/collab-core` | POST | `routes/workspace-members.ts` | trusted-local |  |
 | `/workspaces/:ws/comment-queue/:id/ack` | POST | `routes/workspace-attachments.ts` | trusted-local |  |
+| `/workspaces/:ws/connect/:code` | GET, POST | `routes/agent-connect-redeem.ts` | connect-code |  |
 | `/workspaces/:ws/dispatches` | GET, POST | `routes/dispatch-and-notes.ts` | trusted-local |  |
 | `/workspaces/:ws/dispatches/:taskId` | DELETE | `routes/dispatch-and-notes.ts` | trusted-local |  |
 | `/workspaces/:ws/dispatches/:taskId/report` | GET, POST | `routes/dispatch-and-notes.ts` | trusted-local |  |
@@ -339,6 +342,8 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/workspaces/:ws/links:titles` | POST | `routes/task-status-links.ts` | trusted-local |  |
 | `/workspaces/:ws/load-reports` | GET, POST | `routes/workspace-next.ts` | share-scope |  |
 | `/workspaces/:ws/manifest.webmanifest` | GET | `routes/workspace-manifest.ts` | share-scope |  |
+| `/workspaces/:ws/mcp` | GET, POST, DELETE | `routes/mcp-connector.ts` | loopback-only | The same connector under a board's own address, so the board router places it on the board's machine. A board agent token reaches it for its own board only (`middleware/board-agent-door.ts`); every other caller is answered as `/mcp` answers it. |
+| `/workspaces/:ws/me/agent-connect` | GET, POST, DELETE | `routes/agent-connect.ts` | share-scope |  |
 | `/workspaces/:ws/me/dm` | GET, POST | `routes/direct-messages.ts` | share-scope |  |
 | `/workspaces/:ws/me/events:stream` | GET | `routes/upgrade-stream.ts` | share-scope |  |
 | `/workspaces/:ws/members` | GET | `routes/workspace-members.ts` | share-scope |  |

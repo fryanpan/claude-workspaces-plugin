@@ -53,6 +53,7 @@
  */
 import type { BoardAgentClaims } from '../auth/board-agent-token.ts';
 import { boardAgentMemberKey } from '../auth/board-agent-token.ts';
+import { type GrantLimitClaims, grantLimitRefusal } from './agent-grant-limits.ts';
 import { boardDocEditAllows } from './board-doc-edit-scope.ts';
 import { boardTaskWriteAllows } from './board-task-scope.ts';
 import type { CfAccessResult } from './cf-access.ts';
@@ -132,7 +133,9 @@ export function boardAgentScopeAllows(
   if (pathname === '/api/board-tokens/refresh') return method.toUpperCase() === 'POST';
   // The hosted connector: a remote agent's session, which the route opens as
   // this token's agent, held to this token's board (`routes/mcp-connector.ts`).
-  if (pathname === '/mcp') return MCP_METHODS.has(method.toUpperCase());
+  if (pathname === '/mcp' || pathname === `/workspaces/${grant.boardId}/mcp`) {
+    return MCP_METHODS.has(method.toUpperCase());
+  }
   const watches = pathname.match(WATCHES_PATH);
   if (watches) {
     const m = method.toUpperCase();
@@ -174,7 +177,26 @@ export async function admitBoardAgent(input: BoardAgentDoorInput): Promise<Board
   // Forged, tampered, never issued, revoked, or disagreeing with its record:
   // one answer, so a caller learns nothing about which check refused.
   const grant = input.grantFor(input.bearer, hostKind === 'proxied-local' ? 'edge' : 'loopback');
-  if (!grant) return refuse(401, 'board_token_invalid');
+  if (!grant) {
+    return {
+      ok: false,
+      response: j(401, {
+        error: 'board_token_invalid',
+        message:
+          'This board connection no longer works. Ask your person to press Connect your agent on the board again, then paste the new link here.',
+      }),
+    };
+  }
+  // A member's connected agent: never more than its member, never what only
+  // a person does (`agent-grant-limits.ts`). Before the scope check, so it
+  // only ever narrows.
+  const limited = grantLimitRefusal(pathname, req.method, req.headers, grant as GrantLimitClaims);
+  if (limited) {
+    return {
+      ok: false,
+      response: j(limited.status, { error: limited.error, message: limited.message }),
+    };
+  }
   // Off the tunnel, from loopback, a token the server holds: where the
   // server's own connector is. Otherwise, a token whose agent the board's
   // lead seat names — through the edge, or on loopback, which is where the

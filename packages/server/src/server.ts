@@ -11,6 +11,7 @@ import {
   parseThreadReviewItemId,
   pendingDeclaration,
 } from '@claude-workspaces/core';
+import { AGENT_CONNECT_EVENT } from '@claude-workspaces/core/agent-connect';
 import { COLLAB_CORE_CHANGED } from '@claude-workspaces/core/workspace-presence';
 import { createAccessDeps } from './access-deps.ts';
 import { releaseActivityLock } from './activity-lock.ts';
@@ -21,6 +22,8 @@ import {
   ownerIdentityIds,
 } from './actor-identity.ts';
 import { type AddresseeRoster, resolveAddressees } from './addressees.ts';
+import { ConnectCodes } from './agent-connect/connect-codes.ts';
+import { ConnectService, firstNameOf } from './agent-connect/connect-service.ts';
 import { AgentNoteLog } from './agent-note-log.ts';
 import { AgentNoteRing } from './agent-notes.ts';
 import { AgentWatches } from './agent-watches.ts';
@@ -2316,8 +2319,32 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         return access === 'owner' ? 'owner' : access === 'edit' ? 'member' : null;
       },
       personActive: (personId) => identities.get(personId)?.status === 'active',
+      // A connect grant's ceiling: any access at all, read per verify.
+      accessOf: (boardId, personId) => {
+        const person = identities.get(personId);
+        return person ? personAccessOn(boardId, person) : null;
+      },
     },
   );
+  /** Bring your own agent: the banner's link, its redemption, and the
+   *  connections it makes (`agent-connect/connect-service.ts`). */
+  const connectCodes = new ConnectCodes();
+  const agentConnect = new ConnectService({
+    codes: connectCodes,
+    grants: agentGrantTokens,
+    links: personAgentLinks,
+    identity: (id) => identities.get(id),
+    upsertAgent: (agentId, name) => identities.upsertAgent(agentId, name),
+    accessOf: (boardId, person) => personAccessOn(boardId, person),
+    boardName: (boardId) => taskStore.getWorkspace(boardId)?.name ?? null,
+    boardOpen: (boardId) => sharingGate.isBoardOpen(boardId),
+    // Forward reference: called only during a request, after both exist.
+    closeConnections: (memberKey) => boardTokenRoutesCtx.closeConnections(memberKey),
+    announce: (boardId, personId) => {
+      const frame = { event: AGENT_CONNECT_EVENT, workspaceId: boardId, personId };
+      sse.broadcastTransient(`ws~${boardId}`, frame, { skipAgentStreams: true });
+    },
+  });
   /** The threads those tokens opened, which the org relay checks a sender by. */
   const threadOpenerProofs = new ThreadOpenerProofs(threadOpenerProofsPath(dataDir));
 
@@ -2368,6 +2395,8 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         ? agentGrantTokens.verify(bearer, via)
         : boardAgentTokens.verify(bearer),
     boardAgentHeld: (tokenId) => boardAgentTokens.isHeld(tokenId),
+    noteBoardAgentRequest: (grant, pathname, method) =>
+      agentConnect.noteRequest(grant, pathname, method),
     boardLeadOf: (boardId) => taskStore.getWorkspace(boardId)?.leadAgentId,
     // Forward references, as above: the board sockets are opened below, and
     // the agent-token key is derived further down.
@@ -3546,6 +3575,11 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     inflight: () => inflight.snapshot(),
   });
   const workspaceRoutesCtx: WorkspaceRoutesContext = {
+    agentConnect: {
+      service: agentConnect,
+      accessOf: (boardId, person) => personAccessOn(boardId, person),
+      j,
+    },
     directMessages: {
       store: new FileDirectMessageStore(dataDir),
       // Every active person this board admits, the owner included.
@@ -3689,7 +3723,22 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     j,
     requestAddress: (req) => server.requestIP(req)?.address,
     honoOpenFront: createHonoFront<HonoOpenAppEnv>(
-      honoOpenFamilies({ homeFeedCtx, boardImportCtx, githubHubCtx }),
+      honoOpenFamilies({
+        homeFeedCtx,
+        boardImportCtx,
+        githubHubCtx,
+        agentConnectRedeemCtx: {
+          service: agentConnect,
+          codes: connectCodes,
+          boardName: (boardId) => taskStore.getWorkspace(boardId)?.name ?? null,
+          personName: (personId) => {
+            const person = identities.get(personId);
+            return person ? firstNameOf(person) : null;
+          },
+          requestOrigin: (req) => policyFor(req).requestOrigin,
+          j,
+        },
+      }),
       { upgrades: 'enter' },
     ),
     admit: opts.observeAdmission ? observedAdmit(admit, opts.observeAdmission) : admit,

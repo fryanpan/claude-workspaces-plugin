@@ -5,6 +5,7 @@
  * `board-members.ts`; this is only the list, so it can be tested alone.
  */
 
+import type { AgentConnection } from '@claude-workspaces/core/agent-connect';
 import type { AccessRole } from './board-member-level.ts';
 
 /** The two levels a board has. Wire values; `roleLabel` is what a person sees. */
@@ -41,6 +42,9 @@ export interface BoardMembersView {
   audience?: BoardAudienceEntry[];
   /** Access changes an agent proposed for this board, still unanswered. */
   openProposals?: number;
+  /** Members' own connected agents (`GET /workspaces/<id>/agent-connections`),
+   *  each drawn under its person. */
+  agents?: AgentConnection[];
 }
 
 export const isDomain = (match: string): boolean => match.startsWith('@');
@@ -69,6 +73,8 @@ export interface Row {
   under: boolean;
   /** What Remove sends; absent on a row with no control (your own). */
   remove?: string;
+  /** On a member's connected agent: the person id Revoke sends. */
+  revoke?: string;
   ask: string;
 }
 
@@ -81,8 +87,34 @@ function signedIn(m: BoardMemberEntry): string {
   return m.link ? `${when} via link “${m.link}”` : when;
 }
 
-/** The rows in the order the mock draws them. */
+/** A member's connected agent, the row under theirs. */
+function agentRow(a: AgentConnection): Row {
+  const day = shortDay(a.connectedAt);
+  return {
+    key: `agent:${a.personId}`,
+    title: a.agentName,
+    meta: a.provenAt
+      ? `Connected by ${a.personName}${day ? ` ${day}` : ''} · works as ${a.personName} can`
+      : `${a.personName} gave it a link${day ? ` ${day}` : ''} · it has not read the board yet`,
+    under: true,
+    revoke: a.personId,
+    ask: '',
+  };
+}
+
+/** The rows in the order the mock draws them, each agent under its person. */
 export function accessRows(view: BoardMembersView): Row[] {
+  const agents = view.agents ?? [];
+  const rows: Row[] = [];
+  for (const row of peopleRows(view)) {
+    rows.push(row);
+    const a = agents.find((x) => x.email !== null && x.email === row.key);
+    if (a) rows.push(agentRow(a));
+  }
+  return rows;
+}
+
+function peopleRows(view: BoardMembersView): Row[] {
   const audience = view.audience ?? [];
   const yours = view.you.email;
   const rows: Row[] = [];

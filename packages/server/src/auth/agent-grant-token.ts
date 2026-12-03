@@ -26,10 +26,25 @@
  * Last use is recorded on every verify, in memory, and written at most once a
  * minute per grant, so a busy agent costs no write per request. The file holds
  * no secret and is still written mode 600. A revoked record is kept, marked.
+ *
+ * A CONNECT grant (`source: 'connect'`) is the one a member's own agent gets
+ * from the board's "Connect your agent" link (`agent-connect/`). It differs in
+ * three ways, all on the record so a value cannot claim them:
+ *
+ * - Its ceiling is any membership, not edit: a view or comment member's agent
+ *   connects too. What it may DO is the person's live access level, which
+ *   every verify reads and returns as `access`, and the board-agent door
+ *   refuses every write below edit (`middleware/agent-grant-limits.ts`).
+ * - It lives 90 days rather than 7, because the value sits in the member's
+ *   Claude Code settings and nobody is there to renew it by hand. It is still
+ *   revoked at once by the member, by the owner, or by the member leaving.
+ * - It records when its agent first read the board's task list
+ *   (`provenAt`), which is what turns the member's banner to "connected".
  */
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import type { AccessRole } from '../share/board-access.ts';
 import { type BoardRole, normalizeBoardRole } from '../share/board-role.ts';
 import { type BoardAgentClaims, boardAgentMemberKey } from './board-agent-token.ts';
 import { type TokenFormat, mintToken, tokenClaims, tokenKey } from './signed-token.ts';
@@ -45,6 +60,8 @@ const BOARD_ID = /^[A-Za-z0-9_-]{1,64}$/;
 export const DEFAULT_APP_ID = 'workspaces';
 /** Seven days, as `at2`. */
 export const AGENT_GRANT_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** A connect grant's value lives 90 days; see the header. */
+export const CONNECT_GRANT_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 /** A grant's last use is written to disk at most this often. */
 export const LAST_USE_WRITE_MS = 60_000;
 
@@ -68,6 +85,10 @@ export interface AgentGrantClaims extends BoardAgentClaims {
   appId: string;
   role: BoardRole;
   personId: string;
+  /** Set on a connect grant only. */
+  source?: 'connect';
+  /** A connect grant's person's access level on the board, read on this verify. */
+  access?: AccessRole;
 }
 
 export const agentGrantToken: TokenFormat<WireClaims> = {
@@ -121,6 +142,10 @@ export interface AgentGrantRecord {
   revokedAt?: number;
   lastUsedAt?: number;
   lastUsedVia?: GrantVia;
+  /** `connect` for a grant made from the board's connect link. */
+  source?: 'connect';
+  /** When a connect grant's agent first read the board's task list. */
+  provenAt?: number;
 }
 
 export interface AgentGrantDeps {
@@ -132,6 +157,9 @@ export interface AgentGrantDeps {
   roleOf: (boardId: string, personId: string) => BoardRole | null;
   /** Whether the person's row is active (not archived). */
   personActive: (personId: string) => boolean;
+  /** The person's full access level on the board, or null when they hold
+   *  none. A connect grant's ceiling; absent, no connect grant verifies. */
+  accessOf?: (boardId: string, personId: string) => AccessRole | null;
   now?: () => number;
   newId?: () => string;
 }
@@ -198,6 +226,91 @@ export class AgentGrantTokens {
   }
 
   /**
+   * A connect grant for `agentId`, which must already be linked to
+   * `personId`, on a board the person holds any access to. Revokes the
+   * person's earlier connect grants on that board first and answers them,
+   * so running setup twice leaves one working connection.
+   */
+  mintConnect(
+    agentId: string,
+    boardId: string,
+    personId: string,
+    label: string,
+  ):
+    | {
+        ok: true;
+        record: AgentGrantRecord;
+        token: string;
+        expiresAt: number;
+        replaced: AgentGrantRecord[];
+      }
+    | { ok: false; error: 'agent_has_no_person' | 'person_not_on_board' } {
+    if (!AGENT_ID.test(agentId)) throw new Error('bad agentId');
+    if (!BOARD_ID.test(boardId)) throw new Error('bad boardId');
+    if (this.deps.personOfAgent(agentId) !== personId || !this.deps.personActive(personId)) {
+      return { ok: false, error: 'agent_has_no_person' };
+    }
+    if ((this.deps.accessOf?.(boardId, personId) ?? null) === null) {
+      return { ok: false, error: 'person_not_on_board' };
+    }
+    const replaced = this.revokeConnect(boardId, personId);
+    const record: AgentGrantRecord = {
+      id: this.newId(),
+      agentId,
+      appId: this.deps.appId,
+      boardId,
+      personId,
+      role: 'member',
+      label: label.trim().slice(0, 80),
+      createdAt: this.now(),
+      source: 'connect',
+    };
+    this.load().push(record);
+    this.save();
+    return { ok: true, record: { ...record }, ...this.sign(record), replaced };
+  }
+
+  /** Revoke every live connect grant a person holds on a board; the records. */
+  revokeConnect(boardId: string, personId: string): AgentGrantRecord[] {
+    const now = this.now();
+    const hit = this.load().filter(
+      (r) =>
+        r.source === 'connect' &&
+        r.boardId === boardId &&
+        r.personId === personId &&
+        r.revokedAt === undefined,
+    );
+    for (const r of hit) r.revokedAt = now;
+    if (hit.length > 0) this.save();
+    return hit.map((r) => ({ ...r }));
+  }
+
+  /** The live connect grants on a board whose person still holds access. */
+  liveConnect(boardId: string): AgentGrantRecord[] {
+    return this.load()
+      .filter(
+        (r) =>
+          r.source === 'connect' &&
+          r.boardId === boardId &&
+          r.revokedAt === undefined &&
+          this.withinCeiling(r),
+      )
+      .map((r) => ({ ...r }));
+  }
+
+  /** Record a connect grant's first read of its board's task list. True only
+   *  the first time, so the caller announces it once. */
+  markProven(id: string): boolean {
+    const r = this.load().find((x) => x.id === id);
+    if (!r || r.source !== 'connect' || r.revokedAt !== undefined || r.provenAt !== undefined) {
+      return false;
+    }
+    r.provenAt = this.now();
+    this.save();
+    return true;
+  }
+
+  /**
    * The claims a bearer attests to, or null: for a forged, tampered,
    * malformed or expired value, one for another app, an id never issued, a
    * revoked one, one disagreeing with its record, and one whose person no
@@ -224,6 +337,7 @@ export class AgentGrantTokens {
       this.usedWrittenAt.set(r.id, now);
       this.save();
     }
+    const access = r.source === 'connect' ? this.deps.accessOf?.(r.boardId, r.personId) : null;
     return {
       version: 'at3',
       tokenId: r.id,
@@ -232,6 +346,8 @@ export class AgentGrantTokens {
       appId: r.appId,
       role: r.role,
       personId: r.personId,
+      ...(r.source === 'connect' ? { source: 'connect' as const } : {}),
+      ...(access ? { access } : {}),
     };
   }
 
@@ -278,12 +394,18 @@ export class AgentGrantTokens {
   private withinCeiling(r: AgentGrantRecord): boolean {
     if (!this.deps.personActive(r.personId)) return false;
     if (this.deps.personOfAgent(r.agentId) !== r.personId) return false;
+    // A connect grant's ceiling is any access at all; what it may do is the
+    // level `verify` returns, judged at the door.
+    if (r.source === 'connect') {
+      return r.role === 'member' && (this.deps.accessOf?.(r.boardId, r.personId) ?? null) !== null;
+    }
     const held = this.deps.roleOf(r.boardId, r.personId);
     return held !== null && r.role !== 'owner' && RANK[r.role] <= RANK[held];
   }
 
   private sign(r: AgentGrantRecord): { token: string; expiresAt: number } {
-    const expiresAt = this.now() + AGENT_GRANT_TOKEN_TTL_MS;
+    const ttl = r.source === 'connect' ? CONNECT_GRANT_TOKEN_TTL_MS : AGENT_GRANT_TOKEN_TTL_MS;
+    const expiresAt = this.now() + ttl;
     const claims: WireClaims = {
       tokenId: r.id,
       agentId: r.agentId,

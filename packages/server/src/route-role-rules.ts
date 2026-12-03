@@ -91,6 +91,12 @@ export const ROUTE_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
   // Person-to-person messages; never queued for an agent (`direct-messages.ts`).
   '/workspaces/:ws/me/dm': { GET: 'view', POST: 'comment' },
   '/workspaces/:ws/me/events:stream': READ,
+  // A member's own agent (`routes/agent-connect.ts`): making its link and
+  // disconnecting it are the member's own, at any level; the agent's writes
+  // are limited by the door (`middleware/agent-grant-limits.ts`).
+  '/workspaces/:ws/me/agent-connect': { GET: 'view', POST: 'view', DELETE: 'view' },
+  '/workspaces/:ws/agent-connections': READ,
+  '/workspaces/:ws/agent-connections/:personId': { DELETE: 'owner' },
   '/workspaces/:ws/members': READ,
   '/workspaces/:ws/members/:email': { DELETE: 'owner' },
   '/workspaces/:ws/members/:email/role': OWNER_POST,

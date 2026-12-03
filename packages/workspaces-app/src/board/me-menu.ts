@@ -1,6 +1,7 @@
 import { escapeHtml, storeUserName } from '@claude-workspaces/core';
 import { clearDocCache } from '../doc-cache.ts';
 import { hasSignInPage, signInHref } from '../signin/write-gate.ts';
+import type { AgentConnectBar } from './agent-connect-bar.ts';
 
 /**
  * The identity chip's menu — the sign-in entry point.
@@ -41,6 +42,8 @@ export interface MeMenuOpts {
   /** After a rename — a reload, so every surface repaints the new name.
    *  Required, for the same reason as `signinHref`. */
   onRenamed: () => void;
+  /** The reader's own connected agent, from the Connect your agent bar. */
+  agent?: Pick<AgentConnectBar, 'state' | 'disconnect'>;
 }
 
 async function defaultFetchSession(): Promise<MeSession> {
@@ -105,7 +108,8 @@ export function wireMeMenu(opts: MeMenuOpts): () => void {
         <div class="board-me-actions">
           <button type="button" class="board-me-action board-me-rename">Change name</button>
           <button type="button" class="board-me-action board-me-signout">Sign out</button>
-        </div>`;
+        </div>${agentRows()}`;
+      wireAgentRows(session);
       menu.querySelector('.board-me-rename')?.addEventListener('click', () => {
         renderRename(session.user?.name ?? '', saveName);
       });
@@ -137,6 +141,35 @@ export function wireMeMenu(opts: MeMenuOpts): () => void {
       // No server call: an unsigned browser has no profile to write to, so
       // the local store IS the record. `saveNothing` keeps one submit path.
       renderRename(opts.localName, saveNothing);
+    });
+  };
+
+  /** The reader's own agent on this board: connected, with Disconnect behind
+   *  a confirm, or a pointer to the bar. Nothing when they cannot connect one. */
+  let confirmingAgent = false;
+  const agentRows = (): string => {
+    const me = opts.agent?.state();
+    if (!me?.available) return '';
+    const name = escapeHtml(`${me.name ?? 'Your'}'s agent`);
+    if (!me.connection?.provenAt) {
+      return '<p class="board-me-row board-me-note">No agent connected. Use Connect your agent at the top of the page.</p>';
+    }
+    if (confirmingAgent) {
+      return `<p class="board-me-row"><b>Disconnect ${name}?</b><br><span class="board-me-note">It stops working on this board at once. You can connect it again any time.</span></p>
+        <div class="board-me-actions"><button type="button" class="board-me-action board-me-agent-cancel">Cancel</button><button type="button" class="board-me-action board-me-agent-go">Disconnect</button></div>`;
+    }
+    return `<p class="board-me-row"><span class="byoa-dot" aria-hidden="true"></span><b>${name}</b> is connected<br><span class="board-me-note">It works on this board as you can.</span></p>
+      <div class="board-me-actions"><button type="button" class="board-me-action board-me-agent-disconnect">Disconnect</button></div>`;
+  };
+  const wireAgentRows = (session: MeSession) => {
+    const again = (confirm: boolean) => {
+      confirmingAgent = confirm;
+      renderMenu(session);
+    };
+    menu.querySelector('.board-me-agent-disconnect')?.addEventListener('click', () => again(true));
+    menu.querySelector('.board-me-agent-cancel')?.addEventListener('click', () => again(false));
+    menu.querySelector('.board-me-agent-go')?.addEventListener('click', () => {
+      void opts.agent?.disconnect().then(() => again(false));
     });
   };
 
@@ -184,6 +217,7 @@ export function wireMeMenu(opts: MeMenuOpts): () => void {
   const open = () => {
     menu.classList.remove('hidden');
     button.setAttribute('aria-expanded', 'true');
+    confirmingAgent = false;
     renderMenu(null);
     void fetchSession()
       .then((s) => {
