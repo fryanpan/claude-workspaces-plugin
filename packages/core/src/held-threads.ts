@@ -21,7 +21,7 @@
  * each comment's id, author and timestamp, and empties the root.
  */
 import * as Y from 'yjs';
-import { YKey, getThreads, readThread } from './schema.ts';
+import { YKey, getThreads, readThread, setStatus } from './schema.ts';
 import type { Anchor, Comment, Thread, User } from './types.ts';
 
 export function getHeldThreads(doc: Y.Doc): Y.Map<Y.Map<unknown>> {
@@ -181,6 +181,8 @@ export function releaseHeld(doc: Y.Doc): { threadIds: string[]; comments: number
       const postedComments = posted?.get('comments') as Y.Array<Y.Map<unknown>> | undefined;
       if (postedComments) {
         postedComments.push(copies);
+        // A person's reply reopens a resolved thread; so does a held one.
+        if (posted?.get('status') === 'resolved') setStatus(doc, id, 'open');
       } else {
         const threadMap = new Y.Map<unknown>();
         threadMap.set('anchor', heldMap.get('anchor'));

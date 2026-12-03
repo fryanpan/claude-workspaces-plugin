@@ -420,6 +420,29 @@ export function reviewThreadItems(args: {
   ) => {
     // Both bands share one title, so it is normalized once at the door.
     const title = decodeEntities(rawTitle);
+    // One row per doc with held comments, whatever their number, for an
+    // editor to read and release them. Never their words.
+    const held = args.source.heldOf?.(docId);
+    if (held) {
+      items.push({
+        kind,
+        band: 'unreplied',
+        docId,
+        ...(docType ? { docType } : {}),
+        threadId: HELD_ROW_THREAD,
+        commentId: HELD_ROW_THREAD,
+        ...(taskId ? { taskId } : {}),
+        title,
+        ask:
+          held.count === 1
+            ? 'A comment waits for an editor to release it to agents.'
+            : `${held.count} comments wait for an editor to release them to agents.`,
+        askedBy: 'Commenters',
+        since: held.since,
+        direct: true,
+        askedAt: held.since,
+      });
+    }
     for (const thread of args.source.threadsOf(docId)) {
       const run = unansweredRun(thread);
       const pageUrl = docType === 'app' ? pageUrlOf(thread.anchor) : undefined;
@@ -548,30 +571,6 @@ export function reviewThreadItems(args: {
     collect('goal-thread', goal.bodyDocId, goal.title, goal.id);
   }
   for (const doc of args.docs) collect('doc-thread', doc.docId, doc.title, undefined, doc.type);
-  // One row per doc with held comments, whatever their number, for an editor
-  // to read them and release them.
-  for (const doc of args.docs) {
-    const held = args.source.heldOf?.(doc.docId);
-    if (!held) continue;
-    items.push({
-      kind: 'doc-thread',
-      band: 'unreplied',
-      docId: doc.docId,
-      ...(doc.type ? { docType: doc.type } : {}),
-      threadId: HELD_ROW_THREAD,
-      commentId: HELD_ROW_THREAD,
-      title: decodeEntities(doc.title),
-      ask:
-        held.count === 1
-          ? 'A comment waits for an editor to release it to agents.'
-          : `${held.count} comments wait for an editor to release them to agents.`,
-      askedBy: 'Commenters',
-      since: held.since,
-      direct: true,
-      askedAt: held.since,
-    });
-  }
-
   return items.sort((a, b) => a.since - b.since || a.threadId.localeCompare(b.threadId));
 }
 

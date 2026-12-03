@@ -32,10 +32,11 @@ export const SOCKET_ROLE_RULES: Readonly<Record<SocketKind, SocketRule>> = {
   app: { send: 'edit', enforcedBy: 'routes/app-socket.ts: readOnly below edit' },
   // The vendor's transcript callback; its own token, no member reaches it.
   recall: { send: 'owner', enforcedBy: 'recall-callback gate' },
-  // Voice feedback on a page: spoken words become a comment. A share or
-  // collab visitor is refused; a widget-door token holder needs comment.
+  // Voice feedback on a page: spoken words reach the page's agent as they are
+  // said, before any comment holds them. A share or collab visitor is
+  // refused; a widget-door token holder needs edit.
   voice: {
-    send: 'comment',
+    send: 'edit',
     enforcedBy: 'routes/upgrade-stream.ts refuses visitors; WIDGET_DOOR_ROLE_RULES',
   },
   // Speaking to an agent. Trusted-local; the upgrade refuses a visitor.

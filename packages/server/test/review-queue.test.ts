@@ -1427,3 +1427,33 @@ describe('reviewThreadItems — the quality gate, on a comment-borne item', () =
     expect(rowsFor(answered)).toEqual([]);
   });
 });
+
+describe('held comments on the review queue', () => {
+  it('gives every kind of doc with held comments one row, carrying its task', () => {
+    const held: Record<string, { count: number; since: number }> = {
+      'task:tk-1': { count: 1, since: T0 },
+      'd-1': { count: 3, since: T0 + 5 },
+    };
+    const items = reviewThreadItems({
+      tasks: [{ id: 'tk-1', title: 'Ship the widget', bodyDocId: 'task:tk-1' }],
+      docs: [{ docId: 'd-1', title: 'Launch plan' }],
+      source: { threadsOf: () => [], heldOf: (docId: string) => held[docId] ?? null },
+    });
+    expect(items.map((i) => [i.kind, i.docId, i.threadId, i.taskId, i.ask])).toEqual([
+      [
+        'task-thread',
+        'task:tk-1',
+        'held',
+        'tk-1',
+        'A comment waits for an editor to release it to agents.',
+      ],
+      [
+        'doc-thread',
+        'd-1',
+        'held',
+        undefined,
+        '3 comments wait for an editor to release them to agents.',
+      ],
+    ]);
+  });
+});

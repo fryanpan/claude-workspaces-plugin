@@ -225,8 +225,8 @@ export const WIDGET_DOOR_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
   ...ROUTE_ROLE_RULES,
   '/api/auth/session': READ,
   '/api/auth/widget-session': READ,
-  // Speaking a comment: the words land as a comment.
-  '/workspaces/:ws/docs/:docId/voice': { GET: 'comment' },
+  // Speaking to the page's agent: the words reach it as said, unheld.
+  '/workspaces/:ws/docs/:docId/voice': { GET: 'edit' },
   '/workspaces/:ws/docs/:docId/voice-feedback/*': READ,
 };
 

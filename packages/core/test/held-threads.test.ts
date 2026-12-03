@@ -9,6 +9,7 @@ import {
   releaseHeld,
   replaceHeldAnchor,
   setHeldCommentText,
+  setStatus,
 } from '../src/index.ts';
 import type { Anchor, User } from '../src/types.ts';
 
@@ -87,5 +88,25 @@ describe('held threads', () => {
     });
     releaseHeld(doc);
     expect(listThreads(doc).map((t) => t.comments[0]?.text)).toEqual(['still here']);
+  });
+
+  it('reopens a resolved thread a released reply joins, as a person’s reply does', () => {
+    const doc = new Y.Doc();
+    createThread(doc, {
+      threadId: 't-done',
+      anchor: anchor('Head.'),
+      createdBy: alice,
+      firstComment: { id: 'c-a', text: 'fixed the heading' },
+    });
+    setStatus(doc, 't-done', 'resolved');
+    holdComment(doc, {
+      threadId: 't-done',
+      anchor: anchor('Head.'),
+      author: bob,
+      comment: { id: 'c-2', text: 'not quite' },
+      replyTo: true,
+    });
+    releaseHeld(doc);
+    expect(listThreads(doc).map((t) => [t.id, t.status])).toEqual([['t-done', 'open']]);
   });
 });

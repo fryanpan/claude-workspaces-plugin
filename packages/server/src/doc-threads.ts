@@ -303,6 +303,7 @@ export class DocThreads {
       id: randomId(),
       text,
       ...(opts?.voice ? { voice: opts.voice } : {}),
+      ...(opts?.review ? { review: opts.review } : {}),
       ...(opts?.pageEdits ? { pageEdits: opts.pageEdits } : {}),
       ...(opts?.pageSuggestion ? { pageSuggestion: opts.pageSuggestion } : {}),
       ...(opts?.via ? { via: opts.via } : {}),
@@ -323,6 +324,11 @@ export class DocThreads {
     const at = heldThread ? (heldThread.get('anchor') as Anchor | undefined) : posted?.anchor;
     if (!at) return null;
     return holdComment(doc.ydoc, { threadId, anchor: at, author, comment, replyTo: !heldThread });
+  }
+
+  /** Whether this author's comments on this doc are held for an editor. */
+  holdsAuthor(docId: string, author: User): boolean {
+    return this.p.holds(docId, author);
   }
 
   /** How many comments on this doc wait for an editor's release. */

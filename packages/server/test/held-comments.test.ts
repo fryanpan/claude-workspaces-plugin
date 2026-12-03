@@ -240,4 +240,48 @@ describe('a commenter’s comments are held until an editor releases them', () =
     expect(handle.docStore.docThreads.heldCount(docId)).toBe(0);
     expect(await heldRows()).toEqual([]);
   });
+
+  it('lets a held reply answer no ask, and a held author edit no posted words', async () => {
+    const agent = { id: 'agent-harborlight', name: 'Harborlight', kind: 'agent' };
+    const asked = await local(`${docPath()}/threads/${editorThread}/comments`, {
+      author: agent,
+      text: 'Priced it two ways.',
+      review: {
+        shape: 'decision',
+        headline: 'Which price does the Harborlight stand open with?',
+        detail: 'At 75c it is the dearest on the street; at 50c it sells out by noon.',
+        options: [
+          { id: 'o-75', label: 'Open at 75c' },
+          { id: 'o-50', label: 'Keep 50c' },
+        ],
+      },
+    });
+    expect(asked.status, await asked.clone().text()).toBe(200);
+    const reply = await asMember(COMMENTER, `${docPath()}/threads/${editorThread}/comments`, {
+      author,
+      text: 'Open at 75c',
+    });
+    expect(reply.status, await reply.clone().text()).toBe(200);
+    expect(handle.docStore.docThreads.heldCount(docId)).toBe(1);
+    const thread = async () =>
+      (
+        (await (await local(`${docPath()}/threads/${editorThread}`)).json()) as {
+          thread: { comments: { id: string; text: string; review?: { answerText?: string } }[] };
+        }
+      ).thread;
+    const ask = (await thread()).comments.find((c) => c.review);
+    expect(ask?.review?.answerText).toBeUndefined();
+
+    const first = (await thread()).comments[0];
+    const edit = await asMember(COMMENTER, `${docPath()}/threads/${editorThread}/edit-comment`, {
+      author,
+      commentId: first?.id,
+      text: 'Saltmarsh rewrote this',
+    });
+    expect([edit.status, ((await edit.json()) as { error: string }).error]).toEqual([
+      403,
+      'held_author',
+    ]);
+    expect((await thread()).comments[0]?.text).toBe(EDITOR_WORDS);
+  });
 });
