@@ -7,7 +7,7 @@
  * temp checkout, so nothing reaches Fly.
  */
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -18,6 +18,16 @@ import {
   parseBurnRows,
   startMachineBurnTimer,
 } from '../src/machine-burn-timer.ts';
+import { waitFor } from './wait-for.ts';
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const tmp = mkdtempSync(join(tmpdir(), 'machine-burn-timer-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -169,6 +179,27 @@ console.log('{"project": 5}');
     );
     const rows = await burnRoundFromRepo(repo, '/fly-dir/fly')();
     expect(rows).toEqual([{ project: 'args', added: 1, lastFiveHours: 1 }, ok]);
+  });
+
+  it('kills the round and what it started past the timeout, and calls a failed run a failed round', async () => {
+    const repo = join(tmp, 'repo-hung');
+    mkdirSync(join(repo, 'infra', 'project-machine'), { recursive: true });
+    const pidFile = join(repo, 'grandchild.pid');
+    // As tokens.ts waits on a hung fly ssh: a child of its own, then nothing.
+    writeFileSync(
+      join(repo, 'infra', 'project-machine', 'tokens.ts'),
+      `const c = Bun.spawn(['sleep', '1000']);
+require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(c.pid));
+await new Promise(() => {});
+`,
+    );
+    expect(await burnRoundFromRepo(repo, '/fly-dir/fly', 1500)()).toBeNull();
+    const grandchild = Number(readFileSync(pidFile, 'utf8'));
+    expect(grandchild).toBeGreaterThan(0);
+    await waitFor(() => !alive(grandchild), { timeout: 5_000, describe: 'the hung fly gone' });
+
+    writeFileSync(join(repo, 'infra', 'project-machine', 'tokens.ts'), 'process.exit(1);\n');
+    expect(await burnRoundFromRepo(repo, '/fly-dir/fly')()).toBeNull();
   });
 
   it('reads only well-formed rows', () => {

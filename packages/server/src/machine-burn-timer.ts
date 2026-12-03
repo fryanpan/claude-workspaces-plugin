@@ -152,7 +152,11 @@ export function findFly(
 }
 
 /** The real round: `bun tokens.ts burn --json` from this checkout, with `fly` on its PATH. */
-export function burnRoundFromRepo(repoRoot: string, fly: string): BurnRound {
+export function burnRoundFromRepo(
+  repoRoot: string,
+  fly: string,
+  timeoutMs = ROUND_TIMEOUT_MS,
+): BurnRound {
   const script = join(repoRoot, 'infra', 'project-machine', 'tokens.ts');
   return () =>
     new Promise((resolve) => {
@@ -160,19 +164,30 @@ export function burnRoundFromRepo(repoRoot: string, fly: string): BurnRound {
         cwd: repoRoot,
         env: { ...process.env, PATH: `${dirname(fly)}${delimiter}${process.env.PATH ?? ''}` },
         stdio: ['ignore', 'pipe', 'ignore'],
+        // A group of its own, so a timeout ends the fly ssh it waits on too.
+        detached: true,
       });
       let out = '';
       child.stdout?.on('data', (d: Buffer) => {
         out += d.toString();
       });
-      const timer = setTimeout(() => child.kill('SIGKILL'), ROUND_TIMEOUT_MS);
+      const timer = setTimeout(() => {
+        try {
+          if (child.pid) process.kill(-child.pid, 'SIGKILL');
+        } catch {
+          child.kill('SIGKILL');
+        }
+      }, timeoutMs);
       child.on('error', () => {
         clearTimeout(timer);
         resolve(null);
       });
-      child.on('close', () => {
+      child.on('close', (code) => {
         clearTimeout(timer);
-        resolve(parseBurnRows(out));
+        const rows = parseBurnRows(out);
+        // A run that failed before printing a row (machines.json unreadable,
+        // a broken import, a timeout) is a failed round, not an empty fleet.
+        resolve(code !== 0 && rows.length === 0 ? null : rows);
       });
     });
 }
