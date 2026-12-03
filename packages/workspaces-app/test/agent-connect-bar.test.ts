@@ -179,6 +179,32 @@ describe('the reader’s menu', () => {
   });
 });
 
+describe('the reader’s menu, before the agent has read the board', () => {
+  it('still offers Disconnect, for a link somebody else redeemed', async () => {
+    const button = document.createElement('button');
+    const menu = document.createElement('div');
+    menu.className = 'hidden';
+    document.body.append(button, menu);
+    const disconnect = vi.fn(async () => true);
+    wireMeMenu({
+      button,
+      menu,
+      localName: 'Alice',
+      fetchSession: async () => ({ authenticated: true, user: { name: 'Alice' } }),
+      signinHref: '/signin',
+      onSignedOut: () => {},
+      onRenamed: () => {},
+      agent: { state: () => used, disconnect },
+    });
+    button.click();
+    await vi.waitFor(() => expect(menu.textContent).toContain('has not read the board yet'));
+    expect(menu.textContent).not.toContain('No agent connected');
+    (menu.querySelector('.board-me-agent-disconnect') as HTMLButtonElement).click();
+    (menu.querySelector('.board-me-agent-go') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(disconnect).toHaveBeenCalledTimes(1));
+  });
+});
+
 describe('Who has access', () => {
   it('lists a member’s agent under that member', () => {
     const rows = accessRows({
