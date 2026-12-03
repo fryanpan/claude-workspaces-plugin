@@ -68,6 +68,13 @@ import type { SignInDoor } from './middleware/signin-door.ts';
 import { widgetDoorRoute, widgetDoorSignInBody } from './middleware/widget-door.ts';
 import { isPageDoc } from './page-thread.ts';
 import { localHostnames } from './public-host.ts';
+import {
+  ROLE_GATE,
+  WIDGET_DOOR_ROLE_RULES,
+  roleMeets,
+  roleNeedFor,
+  roleRefusalOf,
+} from './route-role-rules.ts';
 import type { AccessRole, RolesMode } from './share/board-access.ts';
 import { type BoardRole } from './share/board-role.ts';
 import { collabMemberKey } from './share/collab-member-key.ts';
@@ -276,7 +283,11 @@ export interface RequestAdmissionContext {
   boardWidgetGrantFor: (
     raw: string,
     origin: string | null,
-  ) => { identity: { id: string }; workspaceId: string; sessionBound: boolean } | null;
+  ) => {
+    identity: { id: string; email?: string };
+    workspaceId: string;
+    sessionBound: boolean;
+  } | null;
   /** A doc's type, or undefined for a doc this server does not hold. */
   docTypeOf: (docId: string) => DocType | undefined;
   /** The peer address of a request. A forward reference on purpose: the Bun
@@ -503,6 +514,22 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
     /** Where a refused visitor's page links for their list, or null on a door
      *  with none. Set by `memberDoor`, read by every visitor refusal. */
     let listHref: string | null = null;
+    /**
+     * Set when a MEMBERSHIP door admitted this request (`memberDoor`, or a
+     * Cloudflare share host): the request is then judged against the role
+     * rules (`route-role-rules.ts`) once the door has let it in. The board
+     * the member is asked about is the one the scope check served them as.
+     * For a path that names no board, every board the email is a member of.
+     */
+    let roleGate = null as {
+      boards: () => readonly string[];
+      /** Whose role is asked. The door's Access email unless the door
+       *  admitted somebody else — the widget door's token names its holder. */
+      email?: string | null;
+      /** The rule table, when the door admits addresses beyond the share
+       *  rows' (the widget door's probes and recorder). */
+      rules?: typeof WIDGET_DOOR_ROLE_RULES;
+    } | null;
 
     /**
      * A visitor's refusal. A browser navigating gets the one page that says
@@ -513,6 +540,37 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
      */
     const refuseVisitor = (error: 'out_of_share_scope' | 'sharing_disabled'): Response =>
       wantsPage(req) ? notAMemberResponse(accessEmail, listHref) : j(403, { error });
+
+    /**
+     * The role rules (`route-role-rules.ts`), judged for a member a door has
+     * already admitted. `deny` (no rule) and `owner` refuse on every board;
+     * a narrow role's refusal follows the board's roles mode, as the socket
+     * gate's does. A path that names no board needs the role on EVERY board
+     * the member holds, so a commenter anywhere cannot write through it.
+     */
+    const refuseByRoleRule = (
+      path: string,
+      method: string,
+      boards: readonly string[],
+      email: string | null,
+      rules?: typeof WIDGET_DOOR_ROLE_RULES,
+    ): Response | null => {
+      const need = roleNeedFor(path, method, rules);
+      if (need === 'deny') return j(403, { ...roleRefusalOf(null, need), gate: ROLE_GATE });
+      if (need !== 'view' && boards.length === 0) {
+        return j(403, { ...roleRefusalOf('view', need), gate: ROLE_GATE });
+      }
+      for (const board of boards) {
+        const role = boardAccessOf(board, email, true);
+        if (roleMeets(role, need)) continue;
+        const enforced = need === 'owner' || boards.length > 1 || rolesModeOf(board) === 'enforce';
+        if (enforced) return j(403, { ...roleRefusalOf(role, need), gate: ROLE_GATE });
+        console.warn(
+          `[roles] report-only, would refuse ${method} ${path} board=${board} role=${role} need=${need}`,
+        );
+      }
+      return null;
+    };
 
     /**
      * The three MEMBERSHIP doors — the share hostname, the collaboration
@@ -549,6 +607,15 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
       // metadata redacted, `visitor`-gated routes closed. No
       // `visitorShareId` — no ONE share admitted it.
       visitor = scope.target;
+      const servedAs = scope.target.workspaceId;
+      roleGate = {
+        boards: () =>
+          servedAs
+            ? [servedAs]
+            : listBoards().flatMap((b) =>
+                isMember(b.id) && sharingGate.isBoardOpen(b.id) ? [b.id] : [],
+              ),
+      };
       // The membership instead, stamped on whatever this request upgrades
       // so that ending it, or throwing the master switch, can hang it up.
       visitorMemberKey =
@@ -840,6 +907,8 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
         }
         visitor = decision.target;
         visitorShareId = shares?.findLiveByHostname(req.headers.get('host') ?? '')?.shareId ?? null;
+        const sharedBoard = decision.target.workspaceId;
+        roleGate = { boards: () => (sharedBoard ? [sharedBoard] : []) };
       } else if (decision.kind === 'share-link') {
         // THE SHARE HOSTNAME. One Cloudflare Access application covers
         // the whole host with an "everyone" policy and a one-time PIN
@@ -1009,6 +1078,16 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
           }
         }
         widgetDoorGrant = { token: raw, origin };
+        // The token's holder answers to the role rules like any member: a
+        // read-only member's token comments on nothing, and a commenter's
+        // answers no review item. Minting checks the same level
+        // (`mayCommentOnBoard`), so this refuses a token minted before a
+        // demotion.
+        roleGate = {
+          boards: () => [grant.workspaceId],
+          email: grant.identity.email ?? null,
+          rules: WIDGET_DOOR_ROLE_RULES,
+        };
       } else if (decision.kind === 'proxied-local') {
         // The operator's own hostname through the tunnel: an Access
         // application in front of it, and the WHOLE product behind it.
@@ -1117,6 +1196,17 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
       return null;
     })();
     if (answered) return { admitted: false, response: answered };
+    if (roleGate) {
+      const email = roleGate.email === undefined ? accessEmail : roleGate.email;
+      const refused = refuseByRoleRule(
+        pathname,
+        req.method,
+        roleGate.boards(),
+        email,
+        roleGate.rules,
+      );
+      if (refused) return { admitted: false, response: refused };
+    }
 
     /**
      * Doc metadata as this caller may see it. On the tailnet that's all of

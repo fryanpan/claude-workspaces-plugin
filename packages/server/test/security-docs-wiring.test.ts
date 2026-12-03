@@ -25,8 +25,8 @@ const ARCHITECTURE_DOC = 'docs/architecture/security.md';
 const REVIEW_RULE = '.claude/rules/security-review.md';
 const SHIP_IT = '.claude/skills/ship-it/SKILL.md';
 
-/** The seven headings, in order. The PR-body template at the end of the rule
- *  numbers the same seven, so a heading added without a template row — or the
+/** The eight headings, in order. The PR-body template at the end of the rule
+ *  numbers the same eight, so a heading added without a template row — or the
  *  reverse — leaves the checklist and the thing a lead reads out of step. */
 const CHECKLIST_HEADINGS = [
   'New routes gated',
@@ -36,6 +36,7 @@ const CHECKLIST_HEADINGS = [
   'Tokens through one signing module',
   'Webhook replay protection intact',
   'Deploy still loopback-only, refresh still off the edge',
+  'Roles respected',
 ];
 
 describe('security docs are wired together', () => {
@@ -70,7 +71,7 @@ describe('security docs are wired together', () => {
     expect(doc).toContain(REVIEW_RULE.replace('.claude/rules/', ''));
   });
 
-  it('the review rule lists all seven checklist headings in order', () => {
+  it('the review rule lists all eight checklist headings in order', () => {
     const rule = read(REVIEW_RULE);
     const found = [...rule.matchAll(/^### \d+\. (.+)$/gm)].map((m) => m[1]);
     expect(found).toEqual(CHECKLIST_HEADINGS);

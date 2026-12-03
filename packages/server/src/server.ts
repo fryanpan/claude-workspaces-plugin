@@ -181,6 +181,7 @@ import type { ReviewThreadItem } from './review-queue.ts';
 import { ReviewSizePrefs } from './review-size-prefs.ts';
 import type { SizedReviewItemRow } from './review-sizing.ts';
 import { createStaleAskNotifier } from './review-stale-notify.ts';
+import { roleMeets } from './route-role-rules.ts';
 import { ROUTE_TABLE } from './route-table-rows.ts';
 import { mountRouteTable } from './route-table.ts';
 import { type AccessRoutesContext } from './routes/access.ts';
@@ -2162,12 +2163,13 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
    * operator allowlist), or someone whose role on it lets them comment. Both
    * `BoardRole`s comment today, so a membership row of either kind — on the
    * collaboration hostname's shares or through a redeemed link — is the
-   * answer; a role that could not comment would be refused here. Asked when a
+   * answer, unless its level is read-only (`route-role-rules.ts`). Asked when a
    * token is minted and on every use (`boardWidgetGrantFor`), because a
    * membership can end inside the token's 24 hours.
    */
   const mayCommentOnBoard = (workspaceId: string, email: string): boolean =>
-    collabMemberOf(workspaceId, email) || shareLinkMemberOf(workspaceId, email);
+    (collabMemberOf(workspaceId, email) || shareLinkMemberOf(workspaceId, email)) &&
+    roleMeets(boardAccessOf(workspaceId, email, true), 'comment');
 
   /**
    * Does a board member still reach this agent: it is attached to a board
