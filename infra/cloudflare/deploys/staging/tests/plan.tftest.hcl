@@ -31,7 +31,7 @@ variables {
     riverbend = {
       hosts          = ["riverbend-workspaces.harborlight.test"]
       emails         = []
-      email_domains  = []
+      email_domains  = ["harborlight.test"]
       service_tokens = ["relay riverbend"]
     }
   }
@@ -59,6 +59,11 @@ run "every_access_name_carries_the_staging_prefix" {
   assert {
     condition     = module.stack.names.access.applications == { riverbend = "staging board riverbend" }
     error_message = "staging's Access application carries the tfvars prefix"
+  }
+
+  assert {
+    condition     = module.stack.names.access.people_policies == { riverbend = "staging riverbend people" }
+    error_message = "staging's people policy carries the tfvars prefix"
   }
 
   assert {
