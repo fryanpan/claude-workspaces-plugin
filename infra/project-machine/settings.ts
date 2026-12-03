@@ -34,6 +34,10 @@
  *   CW_SEED_BOARD_MEMBERS     the Keychain's `cw-test-collaborator-email`:
  *                             one address, or several comma separated
  *
+ * An entry with `seedOwnerOnly` gets the name alone, and the Keychain is not
+ * asked: the board starts with nobody let in but the owner, so a project can
+ * start with a board for its lead and no collaborator.
+ *
  * A project with an Access application keeps `CW_SIGNIN` unset (Access)
  * until the owner switches it. A project with none (every new one) has
  * nothing else in front of it, so it also gets
@@ -201,27 +205,36 @@ export const googleRedirectUri = (host: string): string =>
 export interface SettingsFor {
   /** The board the server starts with (`seedBoard`). */
   seedBoard?: string;
+  /** Let nobody into it but the owner (`seedOwnerOnly`). */
+  seedOwnerOnly?: boolean;
 }
 
 /** The seed board's two settings, or the line saying why neither is set. */
 function seedSettings(
   seedBoard: string,
+  ownerOnly: boolean,
   src: SettingsSources,
   settings: Setting[],
   skipped: string[],
 ): void {
+  const name: Setting = {
+    name: 'CW_SEED_BOARD_NAME',
+    from: 'machines.json seedBoard',
+    value: () => seedBoard,
+  };
+  if (ownerOnly) {
+    settings.push(name);
+    return;
+  }
   if (!src.keychainHas(SEED_MEMBERS_ENTRY)) {
     skipped.push(`${SEED_SETTING_NAMES.join(', ')}: the Keychain has no ${SEED_MEMBERS_ENTRY}`);
     return;
   }
-  settings.push(
-    { name: 'CW_SEED_BOARD_NAME', from: 'machines.json seedBoard', value: () => seedBoard },
-    {
-      name: 'CW_SEED_BOARD_MEMBERS',
-      from: `Keychain ${SEED_MEMBERS_ENTRY}`,
-      value: () => src.keychainRead(SEED_MEMBERS_ENTRY).trim(),
-    },
-  );
+  settings.push(name, {
+    name: 'CW_SEED_BOARD_MEMBERS',
+    from: `Keychain ${SEED_MEMBERS_ENTRY}`,
+    value: () => src.keychainRead(SEED_MEMBERS_ENTRY).trim(),
+  });
 }
 
 /** Read every source. Reads only: Keychain reads and the Terraform outputs. */
@@ -232,7 +245,8 @@ export function readSettings(
 ): SettingsRead {
   const settings: Setting[] = [];
   const skipped: string[] = [];
-  if (machine.seedBoard !== undefined) seedSettings(machine.seedBoard, src, settings, skipped);
+  if (machine.seedBoard !== undefined)
+    seedSettings(machine.seedBoard, machine.seedOwnerOnly === true, src, settings, skipped);
   if (src.keychainHas(OWNER_EMAIL_ENTRY)) {
     settings.push({
       name: 'CW_OWNER_EMAIL',

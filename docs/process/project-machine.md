@@ -338,6 +338,13 @@ does not set.
 
 - `--lead-board` sets `CW_LEAD_BOARD`. Without a board no lead runs, and the
   deploy sends no sign-in, though the Mac's Keychain holds one.
+- A new project's first board can come from the machine itself: give its
+  entry `"seedBoard": "<name>"` and `"seedOwnerOnly": true`. The next
+  deploy (`fly.yml` runs one on the merge) sets the name alone, reading no
+  Keychain, so the server makes the board at boot and
+  lets in nobody but the owner. The server logs `seed board <id>: created`,
+  which `fly logs -a cw-<project>` shows with the app's own token. Put that
+  id in the entry's `leadBoard` in a second pull request, and deploy again.
 - The sign-in is `CLAUDE_CODE_OAUTH_TOKEN`. A deploy takes it from the central
   list when the list holds a token (see [The central token list](#the-central-token-list)),
   and asks for no sign-in. With an empty list it is a token made for this org
