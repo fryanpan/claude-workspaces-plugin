@@ -224,7 +224,8 @@ export const ROUTE_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
  * undo, and asking for more before answering. An agent acting for a member
  * (`middleware/agent-grant-limits.ts`) is refused every one of them, because
  * the agent that filed the ask would otherwise be answered by an agent.
- * Each is a rule above, which `test/agent-connect-hardening.test.ts` checks.
+ * Each is a row of the route table, which `test/agent-connect-hardening.test.ts`
+ * checks; the review item's undo is trusted-local, so it has no rule above.
  */
 export const PERSON_ONLY_ROUTES: readonly string[] = [
   '/workspaces/:ws/docs/:docId/threads/:threadId/answer',
@@ -233,6 +234,7 @@ export const PERSON_ONLY_ROUTES: readonly string[] = [
   '/workspaces/:ws/tasks/:taskId/answer/undo',
   '/workspaces/:ws/tasks/:taskId/more-info',
   '/workspaces/:ws/tasks/:taskId/review-items/:itemId/answer',
+  '/workspaces/:ws/tasks/:taskId/review-items/:itemId/answer/undo',
   '/workspaces/:ws/tasks/:taskId/review-items/:itemId/more-info',
 ];
 

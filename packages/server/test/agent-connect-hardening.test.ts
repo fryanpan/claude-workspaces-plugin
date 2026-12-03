@@ -30,6 +30,7 @@ import type { IdentityRecord } from '../src/identities.ts';
 import { grantLimitRefusal } from '../src/middleware/agent-grant-limits.ts';
 import { DOOR_NEXT_STEP, admitBoardAgent } from '../src/middleware/board-agent-door.ts';
 import { PERSON_ONLY_ROUTES, ROUTE_ROLE_RULES, isPersonOnly } from '../src/route-role-rules.ts';
+import { ROUTE_TABLE } from '../src/route-table-rows.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { signedInPerson } from './signed-in-person.ts';
 import { seedBoard } from './workspace-seed.ts';
@@ -84,9 +85,12 @@ describe('what only a person does', () => {
   const claims = { source: 'connect' as const, access: 'edit' as const, boardId: 'w-1' };
   const post = (path: string) => grantLimitRefusal(path, 'POST', new Headers(), claims);
 
-  it('is a list of role-rule rows, each one an edit-level write', () => {
+  it('is a list of route-table rows, each a write no member below edit makes', () => {
     for (const pattern of PERSON_ONLY_ROUTES) {
-      expect(ROUTE_ROLE_RULES[pattern]?.POST, pattern).toBe('edit');
+      const row = ROUTE_TABLE.find((r) => r.pattern === pattern);
+      expect(row?.methods, pattern).toContain('POST');
+      const rule = ROUTE_ROLE_RULES[pattern]?.POST;
+      if (rule !== undefined) expect(rule, pattern).toBe('edit');
     }
   });
 
@@ -97,6 +101,7 @@ describe('what only a person does', () => {
       '/workspaces/w-1/tasks/t-1/answer',
       '/workspaces/w-1/tasks/t-1/answer/undo',
       '/workspaces/w-1/tasks/t-1/review-items/i-1/answer',
+      '/workspaces/w-1/tasks/t-1/review-items/i-1/answer/undo',
       '/workspaces/w-1/docs/d-1/threads/th-1/answer',
       '/workspaces/w-1/docs/d-1/threads/th-1/answer/undo',
     ]) {
