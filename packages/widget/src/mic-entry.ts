@@ -16,6 +16,7 @@ import { mountEditLoader } from './edit/edit-button.ts';
 import { EMBED_LABELS, mountVoiceLoader } from './voice/voice-loader.ts';
 import { mountAsks } from './widget-ask.ts';
 import { mountCommentMarkdown } from './widget-comment-markdown.ts';
+import { mountHeld } from './widget-held.ts';
 import { mountPageList } from './widget-page-list.ts';
 import type { FeedbackWidgetEl } from './widget.ts';
 
@@ -38,6 +39,8 @@ export function mountEmbedMic(doc: Document): void {
   mountCommentMarkdown(el);
   // The panel's thread list, by page (`widget-page-list.ts`).
   mountPageList(el);
+  // A commenter's held comments, and their release (`widget-held.ts`).
+  mountHeld(el);
 }
 
 mountEmbedMic(document);
