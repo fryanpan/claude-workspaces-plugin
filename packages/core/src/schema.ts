@@ -36,8 +36,7 @@ export const YKey = {
   meta: 'meta',
   content: 'content',
   threads: 'threads',
-  /** A commenter's comments, waiting for an editor to release them
-   *  (`held-threads.ts`). Nothing that serves agents reads this root. */
+  /** Comments held for an editor's release; agents never read it (`held-threads.ts`). */
   heldThreads: 'heldThreads',
 } as const;
 

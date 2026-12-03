@@ -239,6 +239,7 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/workspaces/:ws/docs/:docId/events:stream` | GET | `routes/upgrade-stream.ts` | share-scope |  |
 | `/workspaces/:ws/docs/:docId/files/*` | GET, HEAD | `routes/doc-files.ts` | share-scope |  |
 | `/workspaces/:ws/docs/:docId/find_and_replace` | POST | `routes/doc-edit-routes.ts` | trusted-local |  |
+| `/workspaces/:ws/docs/:docId/held/release` | POST | `routes/doc-held-routes.ts` | share-scope |  |
 | `/workspaces/:ws/docs/:docId/home` | GET, PUT, DELETE | `routes/doc-resource.ts` | trusted-local |  |
 | `/workspaces/:ws/docs/:docId/hooks/fire` | POST | `routes/doc-resource.ts` | trusted-local |  |
 | `/workspaces/:ws/docs/:docId/lead-presence` | GET | `routes/doc-resource.ts` | share-scope |  |

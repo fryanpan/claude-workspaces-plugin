@@ -19,7 +19,10 @@
  *
  * The board's roles mode decides what a refusal does, and the role decides
  * which refusals enforcement acts on (`dropsUnderEnforce`): owner and edit
- * keep every write, comment keeps a write to `threads` alone, view keeps none.
+ * keep every write; comment and view keep none. A commenter's comment is
+ * written by the thread routes, held until an editor releases it
+ * (`held-threads.ts`): a frame from their socket that writes `threads` could
+ * only be a comment that skipped the hold.
  * `enforce` — every board's default — drops the frames the role does not
  * allow. `report-only`, which the owner sets per board, applies them and logs
  * the refusal it would have made, once per socket per reason. A refusal the
@@ -44,7 +47,7 @@ import { type AccessRole, type SocketAccess, mayEditDocs } from './share/board-a
 export type WriteRefusal = 'role' | 'threads' | 'unresolved';
 
 /** Root types only the server writes. */
-const SERVER_WRITTEN_ROOTS: ReadonlySet<string> = new Set(['threads']);
+const SERVER_WRITTEN_ROOTS: ReadonlySet<string> = new Set(['threads', 'heldThreads']);
 
 /** The update a sync step 2 or update frame carries; null for step 1 and
  *  for a frame this cannot read (Yjs then refuses it on its own). */
@@ -281,13 +284,11 @@ export function judgeSocketWrite(
 /**
  * Whether `enforce` drops this refusal for this role: only what the role does
  * not allow. Owner and edit keep every write they could make before roles
- * were enforced; comment keeps a write to `threads` alone; view keeps none. A
+ * were enforced; comment and view keep none (see the header). A
  * socket with no stamped access is never enforced.
  */
-export function dropsUnderEnforce(role: AccessRole | undefined, refusal: WriteRefusal): boolean {
-  if (role === undefined || role === 'owner' || role === 'edit') return false;
-  if (role === 'comment') return refusal !== 'threads';
-  return true;
+export function dropsUnderEnforce(role: AccessRole | undefined, _refusal: WriteRefusal): boolean {
+  return !(role === undefined || role === 'owner' || role === 'edit');
 }
 
 /** Sockets already logged for a reason, so a typing reader logs once. */

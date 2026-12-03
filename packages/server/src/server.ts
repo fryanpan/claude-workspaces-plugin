@@ -73,6 +73,7 @@ import {
   parseCollabCoreEnv,
 } from './collab-core-switch.ts';
 import { CollabRooms } from './collab-rooms.ts';
+import { type CommentHoldFor, createCommentHold } from './comment-hold.ts';
 import { type CommentTrustFor, createCommentTrust } from './comment-trust.ts';
 import { boardTokenLease } from './connector/board-token-lease.ts';
 import { type ConnectorHost, createConnectorHost } from './connector/host.ts';
@@ -1379,6 +1380,8 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     taskStore,
     docStore,
     summarizer,
+    holdsComments: (ws) =>
+      shareLinks.membersOf(ws).some((m) => m.access === 'comment' || m.access === 'view'),
   });
   // Which boards and docs keep their files here, so a lead stream off this
   // machine gets none of their asks. Two of the stores it reads are built

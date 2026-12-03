@@ -36,6 +36,8 @@ export function docWriteNeed(method: string, rest: string): 'comment' | 'edit' |
   if (rest === 'threads' || rest.startsWith('threads/')) {
     return TEXT_FROM_THREAD.test(rest) ? 'edit' : 'comment';
   }
+  // Releasing a commenter's held comments puts their words before agents.
+  if (rest === 'held/release') return 'edit';
   if (rest === 'suggestions' || rest.startsWith('suggestions/')) return 'edit';
   if (TEXT_EDITS.has(rest) || rest.startsWith('agent_anchors/')) return 'edit';
   return null;

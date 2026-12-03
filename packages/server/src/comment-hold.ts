@@ -1,3 +1,4 @@
+import { authorFields, resolveIdentityId } from './actor-identity.ts';
 /**
  * Whose comments are held until an editor releases them.
  *
@@ -16,7 +17,6 @@
  * narrowed by.
  */
 import type { AccessRole } from './share/board-access.ts';
-import { authorFields, resolveIdentityId } from './actor-identity.ts';
 
 export interface CommentHoldContext {
   /** The roster row an identity id names, or null. */
@@ -24,7 +24,10 @@ export interface CommentHoldContext {
   /** Every board a doc's discussion reaches (`board-membership.ts`). */
   boardsForDoc: (docId: string) => Set<string>;
   /** A person's level on a board, or null for no membership. */
-  personAccessOn: (workspaceId: string, person: { id: string; email?: string }) => AccessRole | null;
+  personAccessOn: (
+    workspaceId: string,
+    person: { id: string; email?: string },
+  ) => AccessRole | null;
 }
 
 export type CommentHoldFor = (docId: string, author: unknown) => boolean;

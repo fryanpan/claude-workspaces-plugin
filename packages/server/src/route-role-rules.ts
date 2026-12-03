@@ -162,6 +162,8 @@ export const ROUTE_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
   // watching it; reopening sends the work back. Both steer agents.
   '/workspaces/:ws/docs/:docId/threads/:threadId/resolve': EDIT_POST,
   '/workspaces/:ws/docs/:docId/threads/:threadId/reopen': EDIT_POST,
+  // Releasing a commenter's held comments puts their words before agents.
+  '/workspaces/:ws/docs/:docId/held/release': EDIT_POST,
   // Answering an ask is a decision an agent acts on, not a comment.
   '/workspaces/:ws/docs/:docId/threads/:threadId/answer': EDIT_POST,
   '/workspaces/:ws/docs/:docId/threads/:threadId/answer/undo': EDIT_POST,

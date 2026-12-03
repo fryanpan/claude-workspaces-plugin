@@ -107,6 +107,22 @@ export function heldCommentCount(doc: Y.Doc): number {
   return n;
 }
 
+/** How many comments are held, and when the oldest was written; null when
+ *  none are. */
+export function heldSummary(doc: Y.Doc): { count: number; since: number } | null {
+  let count = 0;
+  let since = Number.POSITIVE_INFINITY;
+  getHeldThreads(doc).forEach((threadMap) => {
+    const comments = threadMap.get('comments') as Y.Array<Y.Map<unknown>> | undefined;
+    for (const c of comments ?? []) {
+      count++;
+      const ts = c.get('ts');
+      if (typeof ts === 'number' && ts < since) since = ts;
+    }
+  });
+  return count > 0 ? { count, since: Number.isFinite(since) ? since : 0 } : null;
+}
+
 /** Rewrite a held comment's words — a spoken comment grows as its speaker
  *  talks. False when no held comment has that id. */
 export function setHeldCommentText(

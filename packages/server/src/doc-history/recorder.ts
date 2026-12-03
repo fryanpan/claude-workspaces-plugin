@@ -34,7 +34,7 @@ import { type ChangedPart, changesSince, seqAtTime, versionAt } from './replay.t
 import { applyVersion } from './restore.ts';
 
 /** Roots a restore leaves alone in every doc; see `restore.ts`. */
-const RESTORE_SKIPS: readonly string[] = ['meta', 'threads'];
+const RESTORE_SKIPS: readonly string[] = ['meta', 'threads', 'heldThreads'];
 
 /** The transaction origin a restore writes under: agent-shaped, so the store
  *  treats it as authoring (revision bump, write-back) like an agent's edit. */

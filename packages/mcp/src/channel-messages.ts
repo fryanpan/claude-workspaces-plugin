@@ -669,6 +669,26 @@ async function emitChannelMessage(
     return;
   }
 
+  // An editor released comments a commenter's level held. The words are in
+  // the doc's threads now; the frame names the doc and how many.
+  if (event === 'comments.released') {
+    const r = rawPayload as { count?: number; docTitle?: string; actor?: { name?: string } };
+    const count = typeof r.count === 'number' ? r.count : 0;
+    const who = r.actor?.name ?? 'An editor';
+    const where = r.docTitle ?? docId;
+    const body = `[comments released] ${who} released ${count} comment${count === 1 ? '' : 's'} on ${where} — read them with list_threads`;
+    await deps.notify({
+      method: 'notifications/claude/channel',
+      params: {
+        source: 'claude-workspaces',
+        sent_at: nowIso(deps),
+        content: body,
+        meta: { doc_id: docId, event, ...(r.actor?.name ? { author: r.actor.name } : {}) },
+      },
+    });
+    return;
+  }
+
   if (event.startsWith('suggestion.')) {
     const sid = p.sid ?? '';
     const action = event.slice('suggestion.'.length); // created | accepted | rejected

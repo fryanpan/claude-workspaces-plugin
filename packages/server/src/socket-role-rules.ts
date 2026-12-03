@@ -48,10 +48,10 @@ export const SOCKET_ROLE_RULES: Readonly<Record<SocketKind, SocketRule>> = {
  * a sync frame, its step. A kind with no entry is dropped (`onMessage`'s
  * default branch), so an unknown frame refuses.
  *
- * `sync-step2` and `sync-update` need `edit`, with one exception the socket
- * write gate holds: a commenter's frame that writes only the `threads` map is
- * kept, because it is a comment the server already stamped and lost to a
- * restart (`socket-write-gate.ts`, `dropsUnderEnforce`).
+ * `sync-step2` and `sync-update` need `edit`, held by the socket write gate
+ * (`socket-write-gate.ts`, `dropsUnderEnforce`). A commenter writes no frame:
+ * their comments go through the thread routes and are held until an editor
+ * releases them (`held-threads.ts`).
  */
 export const YJS_FRAME_RULES: Readonly<Record<string, RoleNeed>> = {
   // MSG_SYNC, step 1: the client asking what it is missing. A read.
