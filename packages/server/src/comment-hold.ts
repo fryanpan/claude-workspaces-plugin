@@ -1,3 +1,4 @@
+import { COMMENTS_HELD_EVENT } from '@claude-workspaces/core';
 import { authorFields, resolveIdentityId } from './actor-identity.ts';
 /**
  * Whose comments are held until an editor releases them.
@@ -43,5 +44,25 @@ export function createCommentHold(ctx: CommentHoldContext): CommentHoldFor {
       if (level === 'comment' || level === 'view') return true;
     }
     return false;
+  };
+}
+
+/**
+ * Tell every board a doc's discussion reaches that it gained a held comment,
+ * so an open Home re-reads its review rows and gains the doc's held row.
+ *
+ * For PAGES only: `send` must keep the frame off agent streams
+ * (`skipAgentStreams`, exact on a board channel). An agent cannot read held
+ * words and has nothing to act on, and each frame would cost it a turn. The
+ * frame names the board and the doc and carries no words.
+ */
+export function createHeldAnnouncer(deps: {
+  boardsForDoc: (docId: string) => Set<string>;
+  send: (channel: string, frame: { event: string; workspaceId: string; docId: string }) => void;
+}): (docId: string) => void {
+  return (docId) => {
+    for (const workspaceId of deps.boardsForDoc(docId)) {
+      deps.send(`ws~${workspaceId}`, { event: COMMENTS_HELD_EVENT, workspaceId, docId });
+    }
   };
 }

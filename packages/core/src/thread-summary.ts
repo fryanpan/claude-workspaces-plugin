@@ -310,6 +310,12 @@ export function threadRenderKey(t: Thread): string {
     reviewStateKey(t),
     summaryKey(t),
     t.progress?.state ?? '',
+    // A release moves held comments into the thread without changing a
+    // count or a clock, and takes their "Waiting for an editor" away.
+    t.comments.filter((c) => c.held).length,
+    // The doc-wide release control rides one card; its count moves with a
+    // comment held on ANOTHER thread.
+    t.heldRelease ?? '',
   ].join('\u0001');
 }
 

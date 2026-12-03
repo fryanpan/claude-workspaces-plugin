@@ -1,3 +1,4 @@
+import { HELD_LABEL } from '@claude-workspaces/core/held-merge';
 import { linkedItemText } from '@claude-workspaces/core/linked-item';
 import type { Comment, LinkedReviewItem, Thread } from '@claude-workspaces/core/types';
 import { cssColor, escapeHtml as esc, formatTime } from '@claude-workspaces/core/ui-shared';
@@ -42,7 +43,9 @@ function commentHtml(c: Comment, t: Thread, el: FeedbackWidgetEl, mark: boolean)
   return (
     '<div class="cw-c">' +
     `<div class="author"><span class="swatch" style="background:${cssColor(c.author.color)}"></span>` +
-    `<b>${esc(c.author.name)}</b><span class="time">${formatTime(c.ts)}</span>${mark ? receipt(c, t, el) : ''}</div>` +
+    `<b>${esc(c.author.name)}</b><span class="time">${formatTime(c.ts)}</span>${mark && !c.held ? receipt(c, t, el) : ''}</div>` +
+    // Held for an editor's release (`widget-held.ts`): one plain line.
+    (c.held ? `<div class="cw-held">${HELD_LABEL}</div>` : '') +
     (words ? `<div class="body">${esc(words)}</div>` : '') +
     (c.linkedItem ? linkedHtml(c.linkedItem) : '') +
     '</div>'

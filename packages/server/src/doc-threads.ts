@@ -136,6 +136,8 @@ export interface DocThreadPersistence {
     released: { threadIds: string[]; comments: number },
     actor: User,
   ): void;
+  /** Tell the doc's boards' open pages that a comment was held. */
+  fireHeld(doc: LiveDoc): void;
 }
 
 /**
@@ -309,21 +311,20 @@ export class DocThreads {
       ...(opts?.via ? { via: opts.via } : {}),
       ...(opts?.addressedTo ? { addressedTo: opts.addressedTo } : {}),
     };
-    if (threadId == null) {
-      if (!anchor) return null;
-      return holdComment(doc.ydoc, {
-        threadId: randomId(),
-        anchor,
-        author,
-        comment,
-        replyTo: false,
-      });
-    }
-    const heldThread = getHeldThreads(doc.ydoc).get(threadId);
-    const posted = heldThread ? null : this.getThread(doc.docId, threadId);
-    const at = heldThread ? (heldThread.get('anchor') as Anchor | undefined) : posted?.anchor;
+    const heldThread = threadId == null ? undefined : getHeldThreads(doc.ydoc).get(threadId);
+    const posted = threadId == null || heldThread ? null : this.getThread(doc.docId, threadId);
+    const at =
+      threadId == null ? anchor : ((heldThread?.get('anchor') as Anchor) ?? posted?.anchor);
     if (!at) return null;
-    return holdComment(doc.ydoc, { threadId, anchor: at, author, comment, replyTo: !heldThread });
+    const thread = holdComment(doc.ydoc, {
+      threadId: threadId ?? randomId(),
+      anchor: at,
+      author,
+      comment,
+      replyTo: threadId != null && !heldThread,
+    });
+    this.p.fireHeld(doc);
+    return thread;
   }
 
   /** Whether this author's comments on this doc are held for an editor. */

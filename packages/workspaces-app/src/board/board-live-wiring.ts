@@ -1,4 +1,4 @@
-import { connect } from '@claude-workspaces/core';
+import { COMMENTS_HELD_EVENT, connect } from '@claude-workspaces/core';
 import { AGENT_CONNECT_EVENT } from '@claude-workspaces/core/agent-connect';
 import { estimatesShown } from '@claude-workspaces/core/show-estimates';
 /**
@@ -405,6 +405,11 @@ export function wireBoardLive(deps: BoardLiveDeps): {
   // item taken back: a reader's Mark read, or a run's output item whose files
   // were all opened. No task row records that, so nothing else repaints it.
   es.addEventListener('task.transitioned', () => void loadReviewItems());
+  // A commenter's comment was held for an editor, or an editor released them
+  // (`held-threads.ts`): either way a doc's held row came or went. The held
+  // frame is wordless and sent to pages only.
+  es.addEventListener(COMMENTS_HELD_EVENT, () => void loadReviewItems());
+  es.addEventListener('comments.released', () => void loadReviewItems());
   es.addEventListener('review_item.withdrawn', () => void loadReviewItems());
   // …and stales every status chip and needs-review mark a pasted link is
   // wearing, so they re-ask on the same push instead of going stale forever.

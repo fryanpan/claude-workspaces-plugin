@@ -7,6 +7,7 @@ import type {
   Thread,
 } from '@claude-workspaces/core';
 import {
+  HELD_ROW_THREAD,
   decodeEntities,
   isBlockingAsk,
   isReviewItemGated,
@@ -306,7 +307,7 @@ export interface ThreadSource {
 }
 
 /** The thread id a held-comments row carries: no thread holds them yet. */
-export const HELD_ROW_THREAD = 'held';
+export { HELD_ROW_THREAD };
 
 /**
  * The comment that is waiting for a person, or null if none is.

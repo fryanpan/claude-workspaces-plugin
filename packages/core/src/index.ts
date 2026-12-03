@@ -1,5 +1,6 @@
 export * from './types.ts';
 export * from './schema.ts';
+export * from './held-merge.ts';
 export * from './held-threads.ts';
 export * from './anchor/refresh.ts';
 export * from './comment-receipt.ts';
