@@ -140,6 +140,29 @@ describe('tags and For you', () => {
     expect(rows.map((r) => r.agentId)).toEqual([HELPER.id]);
   });
 
+  it('a tag of a person, or of @all, reaches the agents exactly as an untagged comment does', async () => {
+    const post_ = async (text: string, mentions?: string[]) =>
+      threadIdOf(
+        await s.visitor(
+          BOB,
+          threads(),
+          post({ text, anchor: { kind: 'subject' }, ...(mentions ? { mentions } : {}) }),
+        ),
+      );
+    const plain = await post_('Check the export totals.');
+    const toAlice = await post_('@Alice check this', [aliceId]);
+    const toAll = await post_('@all check this', ['all']);
+    const agentsOf = (id: string) =>
+      s.handle.tasks
+        .listQueuedComments(s.board)
+        .filter((r) => r.threadId === id)
+        .map((r) => r.agentId)
+        .sort();
+    expect(agentsOf(plain).length).toBeGreaterThan(0);
+    expect(agentsOf(toAlice)).toEqual(agentsOf(plain));
+    expect(agentsOf(toAll)).toEqual(agentsOf(plain));
+  });
+
   it("a review item for Bob is in his For you and not in Alice's", async () => {
     const id = await threadIdOf(
       await s.local(
