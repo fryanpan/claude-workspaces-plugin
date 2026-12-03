@@ -23,6 +23,7 @@ import { BROKER_VERBS, isBrokerVerb } from '../broker/catalog.ts';
 import type { BrokerPolicyStore } from '../broker/policy-store.ts';
 import { parsePolicy } from '../broker/policy.ts';
 import type { BrokerCallBody } from './broker-contract.ts';
+import { readCapped } from './doc-assets.ts';
 import { type OwnerPageRequest, refuseNonOwnerPage } from './owner-page-gate.ts';
 import { sent } from './route-contract.ts';
 
@@ -34,7 +35,6 @@ export interface BrokerRoutesContext {
   refuseNonLocal: (req: Request) => Extract<AgentCallerVerdict, { ok: false }> | null;
   authorizeAgent: (req: Request, agentId: string) => AgentCallerVerdict;
   j: (status: number, body: unknown) => Response;
-  safeJson: (req: Request) => Promise<Record<string, unknown> | null>;
 }
 
 export interface BrokerRouteRequest extends OwnerPageRequest {
@@ -48,18 +48,35 @@ const MAX_CALL_BYTES = 128_000;
 const MAX_POLICY_BYTES = 32_000;
 const POLICY_PATH = /^\/broker\/policies\/([a-z_.]{1,64})$/;
 
-const tooLarge = (req: Request, max: number): boolean => {
+const TOO_LARGE = Symbol('too-large');
+
+/** The JSON object a body holds, null when it holds none, or `TOO_LARGE`
+ *  once more than `cap` bytes arrived. The bytes are counted as they are
+ *  read, so a chunked body with no Content-Length is held to the cap too. */
+async function readBody(
+  req: Request,
+  cap: number,
+): Promise<Record<string, unknown> | null | typeof TOO_LARGE> {
   const length = Number(req.headers.get('content-length') ?? '0');
-  return !Number.isFinite(length) || length > max;
-};
+  if (!Number.isFinite(length) || length > cap) return TOO_LARGE;
+  const bytes = await readCapped(req, cap);
+  if (bytes === null) return TOO_LARGE;
+  try {
+    const v: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
 
 async function handleCall(ctx: BrokerRoutesContext, rq: BrokerRouteRequest): Promise<Response> {
   const { j } = ctx;
   const { req } = rq;
   const notLocal = ctx.refuseNonLocal(req);
   if (notLocal) return j(notLocal.status, notLocal.body);
-  if (tooLarge(req, MAX_CALL_BYTES)) return j(413, { error: 'too-large' });
-  const body = sent<BrokerCallBody>(await ctx.safeJson(req));
+  const raw = await readBody(req, MAX_CALL_BYTES);
+  if (raw === TOO_LARGE) return j(413, { error: 'too-large' });
+  const body = sent<BrokerCallBody>(raw);
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return j(400, { error: 'body must be a JSON object' });
   }
@@ -91,8 +108,9 @@ async function writePolicy(
   const denied = refuseNonOwnerPage(j, rq, "change a broker verb's policy");
   if (denied) return denied;
   if (!isBrokerVerb(verb)) return j(404, { error: 'unknown-verb' });
-  if (tooLarge(rq.req, MAX_POLICY_BYTES)) return j(413, { error: 'too-large' });
-  const parsed = parsePolicy(verb, await ctx.safeJson(rq.req));
+  const raw = await readBody(rq.req, MAX_POLICY_BYTES);
+  if (raw === TOO_LARGE) return j(413, { error: 'too-large' });
+  const parsed = parsePolicy(verb, raw);
   if (!parsed.ok) return j(400, { error: 'policy', message: parsed.reason });
   const stored = ctx.policies.set(verb, parsed.policy, ctx.ownerLabel());
   return j(200, { verb, ...stored });

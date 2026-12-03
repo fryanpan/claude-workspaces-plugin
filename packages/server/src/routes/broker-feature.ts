@@ -11,24 +11,23 @@
  */
 import { authorizeAgentCaller, refuseNonLocalAgentCaller } from '../auth/agent-token.ts';
 import { Broker } from '../broker/broker.ts';
-import { googleTransport } from '../broker/google.ts';
+import { brokerGoogleFetch, googleTransport } from '../broker/google.ts';
 import { BrokerPolicyStore } from '../broker/policy-store.ts';
 import type { FeatureModule } from '../feature-module.ts';
 import { systemKeychain } from '../inbox/send-keychain.ts';
-import { fixedHostFetch } from '../outbound-fetch.ts';
 import { type BrokerRoutesContext, handleBrokerRoutes } from './broker.ts';
 import type { FeatureDeps } from './feature-routes-context.ts';
 
 export const brokerFeature: FeatureModule<FeatureDeps> = {
   name: 'broker',
   start: (deps) => {
-    const { dataDir, opts, requestAddress, agentTokenKey, j, safeJson } = deps;
+    const { dataDir, opts, requestAddress, agentTokenKey, j } = deps;
     const policies = new BrokerPolicyStore(dataDir, deps.cookieKey());
     const broker = new Broker({
       policies,
       transport:
         opts.brokerTransport ??
-        googleTransport({ keychain: systemKeychain(), fetch: fixedHostFetch }),
+        googleTransport({ keychain: systemKeychain(), fetch: brokerGoogleFetch() }),
       ...(opts.brokerLog ? { log: opts.brokerLog } : {}),
     });
     const ctx: BrokerRoutesContext = {
@@ -45,7 +44,6 @@ export const brokerFeature: FeatureModule<FeatureDeps> = {
           requireToken: true,
         }),
       j,
-      safeJson,
     };
     return { routes: (rq) => handleBrokerRoutes(ctx, rq) };
   },

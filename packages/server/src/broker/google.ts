@@ -15,6 +15,7 @@
  * none is in what it returns or logs (`broker.ts`).
  */
 import { type SendKeychain, cardHas, cardRead } from '../inbox/send-keychain.ts';
+import { configuredHostFetch } from '../outbound-fetch.ts';
 import type { BrokerArgs, BrokerService, MessageArgs } from './catalog.ts';
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
@@ -84,9 +85,36 @@ function headerValue(v: string): string {
 /** RFC 5322 msg-id, without the obsolete forms. */
 const MSG_ID = /^<[\x21-\x3b\x3d\x3f-\x7e]{1,250}>$/;
 const MAX_REFERENCES = 20;
-/** Access tokens kept for redaction: the current one and those before it,
- *  since a request made with an old token may still be answering. */
-const MAX_HELD = 16;
+/** How long an access token is still searched for after it expired: no
+ *  answer to a request made with it arrives later than this. */
+const HELD_PAST_EXPIRY_MS = 10 * 60_000;
+
+/** The only URLs the broker's fetch reaches: one ending in `/` is a
+ *  prefix, any other is the whole URL. Kept here rather than in the
+ *  shared vendor list, so no other caller gains Google's API hosts. */
+export const BROKER_GOOGLE_URL_PREFIXES = [
+  'https://oauth2.googleapis.com/token',
+  'https://gmail.googleapis.com/gmail/v1/users/me/',
+  'https://www.googleapis.com/calendar/v3/calendars/',
+] as const;
+
+/** A fetch that refuses any URL outside `BROKER_GOOGLE_URL_PREFIXES`, over
+ *  `configuredHostFetch` (no redirect followed). */
+export function brokerGoogleFetch(
+  inner: FetchLike = configuredHostFetch(
+    BROKER_GOOGLE_URL_PREFIXES.map((p) => new URL(p).origin),
+  ) as FetchLike,
+): FetchLike {
+  return (url, init) => {
+    const href = new URL(url).href;
+    if (
+      !BROKER_GOOGLE_URL_PREFIXES.some((p) => (p.endsWith('/') ? href.startsWith(p) : href === p))
+    ) {
+      return Promise.reject(new Error('broker: URL outside the Google prefixes'));
+    }
+    return inner(href, init);
+  };
+}
 
 /** The headers that file a message in an existing thread: Gmail needs
  *  `In-Reply-To` and `References` as well as the thread id. */
@@ -136,10 +164,10 @@ export function googleTransport(deps: {
 }): BrokerTransport {
   const now = deps.now ?? Date.now;
   let token: { value: string; until: number } | null = null;
-  /** The card values as last read, and the access tokens minted, newest
-   *  last and at most `MAX_HELD`. */
+  /** The card values as last read, and every access token minted that has
+   *  not been expired for `HELD_PAST_EXPIRY_MS`. */
   let creds: string[] = [];
-  const tokens: string[] = [];
+  let tokens: Array<{ value: string; until: number }> = [];
 
   async function accessToken(): Promise<string | null> {
     if (token && token.until > now()) return token.value;
@@ -163,8 +191,7 @@ export function googleTransport(deps: {
     if (typeof data.access_token !== 'string') return null;
     const life = typeof data.expires_in === 'number' ? data.expires_in : 600;
     token = { value: data.access_token, until: now() + Math.max(0, life - 60) * 1000 };
-    tokens.push(data.access_token);
-    if (tokens.length > MAX_HELD) tokens.shift();
+    tokens.push({ value: data.access_token, until: now() + life * 1000 });
     return token.value;
   }
 
@@ -308,7 +335,10 @@ export function googleTransport(deps: {
         return { ok: false, error: `${a.verb}: network` };
       }
     },
-    secrets: () => [...creds, ...tokens],
+    secrets: () => {
+      tokens = tokens.filter((t) => t.until + HELD_PAST_EXPIRY_MS > now());
+      return [...creds, ...tokens.map((t) => t.value)];
+    },
   };
 }
 

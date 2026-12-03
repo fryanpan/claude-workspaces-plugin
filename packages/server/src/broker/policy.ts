@@ -16,6 +16,10 @@
  *    To, Cc and attendee must match one. An empty list allows none.
  *  - `calendars` lists the calendar ids a calendar verb may touch.
  *  - `maxDays` caps a calendar read's window.
+ *
+ * The Gmail read verbs have no scope beyond the results cap: once on,
+ * `gmail.search_threads` and `gmail.get_thread` reach the whole mailbox,
+ * as the owner's own Gmail search does. Turning them on is that decision.
  */
 import {
   ADDRESS,

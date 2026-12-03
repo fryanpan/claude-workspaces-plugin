@@ -264,6 +264,35 @@ describe('an agent cannot change a policy; the owner can', () => {
     expect(await errorOf(await send([ALICE]))).toBe('verb-off');
   });
 
+  it('holds a chunked body with no Content-Length to the size cap', async () => {
+    const token = await tokenFor(AGENT);
+    const chunk = new TextEncoder().encode(
+      `{"agentId":"${AGENT}","verb":"x","args":{"q":"${'a'.repeat(64_000)}`,
+    );
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(chunk);
+        c.enqueue(chunk);
+        c.enqueue(new TextEncoder().encode('"}}'));
+        c.close();
+      },
+    });
+    const res = await fetch(`${base}/broker/call`, {
+      method: 'POST',
+      headers: {
+        host: local(),
+        'content-type': 'application/json',
+        authorization: `Bearer ${token}`,
+      },
+      body,
+      duplex: 'half',
+      // Its own connection: the server stops reading at the cap, and the
+      // unread rest must not reach the next test's request.
+      keepalive: false,
+    } as RequestInit);
+    expect(res.status).toBe(413);
+  });
+
   it('takes no policy inside a call', async () => {
     const withPolicy = await agentCall({
       verb: 'gmail.send_message',

@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { SECRET_ACCOUNT, storedSecretService } from '@claude-workspaces/core/secret-name';
-import { GOOGLE_CARD_NAMES, googleTransport } from '../src/broker/google.ts';
+import { GOOGLE_CARD_NAMES, brokerGoogleFetch, googleTransport } from '../src/broker/google.ts';
 import type { SendKeychain } from '../src/inbox/send-keychain.ts';
 
 const ALICE = ['alice', 'harborlight.test'].join('@');
@@ -140,7 +140,7 @@ describe('googleTransport', () => {
     expect(message).toContain('References: <m1@harborlight.test> <m2@harborlight.test>\r\n');
   });
 
-  it('keeps an access token it has replaced, so a late answer echoing it is still scrubbed', async () => {
+  it('keeps a replaced access token until ten minutes past its expiry, so a late echo is still scrubbed', async () => {
     let clock = 0;
     let minted = 0;
     const t = googleTransport({
@@ -158,11 +158,35 @@ describe('googleTransport', () => {
       },
     });
     await t.perform({ verb: 'gmail.search_threads', query: 'q', maxResults: 5 });
-    clock += 3_600_000;
+    // The first token (120s) is replaced at 90s, inside its last minute.
+    clock = 90_000;
     await t.perform({ verb: 'gmail.search_threads', query: 'q', maxResults: 5 });
     expect(minted).toBe(2);
     expect(t.secrets()).toEqual(
       expect.arrayContaining(['fake-access-token-1-riverbend', 'fake-access-token-2-riverbend']),
     );
+    // Ten minutes past the first token's expiry it is dropped; the second is not.
+    clock = 120_000 + 600_000 + 1;
+    expect(t.secrets()).not.toContain('fake-access-token-1-riverbend');
+    expect(t.secrets()).toContain('fake-access-token-2-riverbend');
+  });
+
+  it('the broker fetch reaches only the Gmail, Calendar and token URLs', async () => {
+    const reached: string[] = [];
+    const f = brokerGoogleFetch(async (url) => {
+      reached.push(url);
+      return Response.json({});
+    });
+    const ok = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+    await f(ok, {});
+    for (const bad of [
+      'https://www.googleapis.com/drive/v3/files',
+      'https://gmail.googleapis.com/gmail/v1/users/someone/messages',
+      'https://oauth2.googleapis.com/tokeninfo',
+      'https://gmail.googleapis.com/gmail/v1/users/me/../../other',
+    ]) {
+      await expect(f(bad, {})).rejects.toThrow('outside the Google prefixes');
+    }
+    expect(reached).toEqual([ok]);
   });
 });

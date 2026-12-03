@@ -78,8 +78,16 @@ describe('checkPolicy', () => {
     expect(checkPolicy(policy, msg([ALICE])).ok).toBe(true);
     expect(checkPolicy(policy, msg([ALICE, BOB])).ok).toBe(false);
     expect(checkPolicy({ enabled: true, perHour: 5 }, msg([ALICE])).ok).toBe(false);
-    // A look-alike domain is not the listed one.
+    // A look-alike domain and a subdomain are not the listed one.
     expect(checkPolicy(policy, msg(['x@evilharborlight.test'])).ok).toBe(false);
+    expect(checkPolicy(policy, msg(['x@sub.harborlight.test'])).ok).toBe(false);
+    // Case does not matter, on either side.
+    expect(checkPolicy(policy, msg(['Alice@HarborLight.TEST'])).ok).toBe(true);
+    const exact = { enabled: true, perHour: 5, recipients: [ALICE.toUpperCase()] };
+    const parsed = parsePolicy('gmail.create_draft', exact);
+    if (!parsed.ok) throw new Error(parsed.reason);
+    expect(checkPolicy(parsed.policy, msg([ALICE])).ok).toBe(true);
+    expect(checkPolicy(parsed.policy, msg([BOB])).ok).toBe(false);
   });
 
   it('gives a read with no count the policy’s cap', () => {
