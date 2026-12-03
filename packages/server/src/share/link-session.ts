@@ -22,6 +22,11 @@ import { type TokenFormat, mintToken, tokenClaims } from '../auth/signed-token.t
 export const SHARE_COOKIE = 'lf_share';
 const KEY_FILENAME = 'share-cookie.key';
 
+/** Where `loadCookieKey` keeps this server's signing key. */
+export function cookieKeyPath(dataDir: string): string {
+  return join(dataDir, KEY_FILENAME);
+}
+
 /**
  * This server's signing key, generated on its first start (`access-deps.ts`
  * loads it at boot, making the data dir if it is not there yet). Every signed value
@@ -36,7 +41,7 @@ const KEY_FILENAME = 'share-cookie.key';
  * any of those values.
  */
 export function loadCookieKey(dataDir: string): string {
-  const path = join(dataDir, KEY_FILENAME);
+  const path = cookieKeyPath(dataDir);
   if (existsSync(path)) {
     const existing = readFileSync(path, 'utf8').trim();
     if (existing.length >= 32) {

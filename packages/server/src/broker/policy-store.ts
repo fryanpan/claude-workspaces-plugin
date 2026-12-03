@@ -81,6 +81,11 @@ export interface PolicyRead {
   tampered: BrokerVerb[];
 }
 
+/** The one file the store reads and writes. */
+export function brokerPolicyPath(dataDir: string): string {
+  return join(dataDir, 'broker', 'policies.json');
+}
+
 export class BrokerPolicyStore {
   private readonly path: string;
   private readonly key: string;
@@ -91,7 +96,7 @@ export class BrokerPolicyStore {
     baseKey: string,
     private readonly now: () => number = Date.now,
   ) {
-    this.path = join(dataDir, 'broker', 'policies.json');
+    this.path = brokerPolicyPath(dataDir);
     this.key = tokenKey(baseKey, brokerPolicyFormat);
   }
 
