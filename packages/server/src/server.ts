@@ -2622,6 +2622,10 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     hub: new GithubHub(githubHubPath(dataDir), () => githubPushKeyKey(cookieKey())),
     boardExists: (id) => taskStore.getWorkspace(id) !== undefined,
     caller: homeFeedCtx,
+    heldBoardToken: (bearer) => {
+      const claims = bearer.startsWith('at2.') ? boardAgentTokens.verify(bearer) : null;
+      return claims !== null && boardAgentTokens.isHeld(claims.tokenId);
+    },
     deliver: (boardId, frame) => {
       let reached = 0;
       for (const agentId of sse.agentsOn(`ws~${boardId}`)) {

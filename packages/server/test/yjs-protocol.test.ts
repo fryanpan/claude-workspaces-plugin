@@ -12,6 +12,7 @@
  * test cannot hold any of them.
  */
 import { afterEach, describe, expect, it } from 'bun:test';
+import { YKey } from '@claude-workspaces/core';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import * as awarenessProtocol from 'y-protocols/awareness';
@@ -321,5 +322,59 @@ describe('a frame the server cannot make sense of', () => {
     r.ydoc.getText('t').insert(0, 'intact');
     expect(() => onMessage(r, a.ws, new Uint8Array([MSG_SYNC, 200, 200, 200]))).not.toThrow();
     expect(r.ydoc.getText('t').toString()).toBe('intact');
+  });
+});
+
+describe('an agent socket while a comment is held', () => {
+  /** An agent's socket that records its frames and how it was closed. */
+  function agentSocket() {
+    const sent: Uint8Array[] = [];
+    const closed: number[] = [];
+    const ws = {
+      data: { docId: 'd-1', agent: true },
+      sendBinary: (payload: Uint8Array) => sent.push(payload.slice()),
+      close: (code: number) => closed.push(code),
+    } as unknown as FeedbackWs;
+    return { ws, sent, closed };
+  }
+  const step1 = () => {
+    const enc = encoding.createEncoder();
+    encoding.writeVarUint(enc, MSG_SYNC);
+    syncProtocol.writeSyncStep1(enc, new Y.Doc());
+    return encoding.toUint8Array(enc);
+  };
+
+  it('is hung up on open, before any frame, when the doc already holds one', () => {
+    const r = doc();
+    r.ydoc.getMap(YKey.heldThreads).set('th-1', 'Riverbend asks for a bigger map');
+    const agent = agentSocket();
+    onOpen(r, agent.ws);
+    expect(agent.closed).toEqual([4403]);
+    expect(agent.sent).toEqual([]);
+    expect(r.conns.has(agent.ws)).toBe(false);
+  });
+
+  it('is hung up instead of answered when it asks to sync while one is held', () => {
+    const r = doc();
+    const agent = agentSocket();
+    onOpen(r, agent.ws);
+    expect(agent.closed).toEqual([]);
+    // Held by a change the broadcaster skips for this socket (its own origin).
+    r.ydoc.transact(() => r.ydoc.getMap(YKey.heldThreads).set('th-1', 'held'), agent.ws);
+    const before = agent.sent.length;
+    onMessage(r, agent.ws, step1());
+    expect(agent.closed).toEqual([4403]);
+    expect(agent.sent.length).toBe(before);
+  });
+
+  it('CONTROL: a person’s socket opens and is answered while one is held', () => {
+    const r = doc();
+    r.ydoc.getMap(YKey.heldThreads).set('th-1', 'held');
+    const person = socket();
+    onOpen(r, person.ws);
+    const before = person.sent.length;
+    expect(before).toBeGreaterThan(0);
+    onMessage(r, person.ws, step1());
+    expect(person.sent.length).toBeGreaterThan(before);
   });
 });

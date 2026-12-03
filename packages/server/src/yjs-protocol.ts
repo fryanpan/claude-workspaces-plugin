@@ -257,6 +257,14 @@ function ensureBroadcaster(doc: LiveDoc): void {
   });
 }
 
+/** Hang up an agent's socket while the doc holds a comment for an editor:
+ *  checked on open and on each frame, so no sync reply reaches it then. */
+function hangUpHeldAgent(doc: LiveDoc, ws: FeedbackWs): boolean {
+  if (!ws.data.agent || doc.ydoc.getMap(YKey.heldThreads).size === 0) return false;
+  ws.close(4403, 'held comments');
+  return true;
+}
+
 /**
  * `core` is the collab core's sync for sockets stamped `core`
  * (`collab-core-path.ts`): it sends their sync step 1 and answers their sync
@@ -264,6 +272,8 @@ function ensureBroadcaster(doc: LiveDoc): void {
  * current code for its life.
  */
 export function onOpen(doc: LiveDoc, ws: FeedbackWs, core?: CoreSync): void {
+  // Catches a comment held between the upgrade's check and this open.
+  if (hangUpHeldAgent(doc, ws)) return;
   ensureBroadcaster(doc);
   doc.conns.add(ws);
   openSockets.set(ws, doc);
@@ -376,6 +386,7 @@ function sendReset(ws: FeedbackWs): void {
 }
 
 export function onMessage(doc: LiveDoc, ws: FeedbackWs, data: Uint8Array, core?: CoreSync): void {
+  if (hangUpHeldAgent(doc, ws)) return;
   try {
     const dec = decoding.createDecoder(data);
     const kind = decoding.readVarUint(dec);
