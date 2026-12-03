@@ -774,6 +774,10 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
     ['share-scope', '/workspaces/:ws/docs/:docId/threads/:threadId/insert_blocks_after', 'POST'],
   ]),
 
+  ...family('routes/doc-held-routes.ts', [
+    ['share-scope', '/workspaces/:ws/docs/:docId/held/release', 'POST'],
+  ]),
+
   ...family('routes/doc-thread-linked-item.ts', [
     [
       'owner-in-handler',

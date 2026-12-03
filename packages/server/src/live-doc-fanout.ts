@@ -576,6 +576,30 @@ export class LiveDocFanout {
   }
 
   /**
+   * Held comments were released into the doc's threads
+   * (`DocThreads.release`). One frame however many comments moved, so a
+   * watching agent is woken once and reads them with the threads.
+   */
+  fireReleased(
+    doc: LiveDoc,
+    released: { threadIds: string[]; comments: number },
+    actor: User,
+  ): void {
+    doc.seq++;
+    const docTitle = this.host.titleOf(doc);
+    this.broadcastToDoc(doc, {
+      event: 'comments.released',
+      docId: doc.docId,
+      doc: this.host.decorate(doc.meta),
+      ...(docTitle ? { docTitle } : {}),
+      actor,
+      threadIds: released.threadIds,
+      count: released.comments,
+      seq: doc.seq,
+    });
+  }
+
+  /**
    * Suggestion verdict events (redline-suggestions phase 2, commit 3):
    * `suggestion.created` / `suggestion.accepted` / `suggestion.rejected` on
    * the same doc/workspace channel thread events use, so a suggesting agent

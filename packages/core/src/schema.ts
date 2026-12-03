@@ -36,6 +36,8 @@ export const YKey = {
   meta: 'meta',
   content: 'content',
   threads: 'threads',
+  /** Comments held for an editor's release; agents never read it (`held-threads.ts`). */
+  heldThreads: 'heldThreads',
 } as const;
 
 export function getMeta(doc: Y.Doc): Y.Map<unknown> {

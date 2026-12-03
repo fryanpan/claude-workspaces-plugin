@@ -59,17 +59,19 @@ describe('summarise', () => {
         would('riverbend-notes', 'ws-harborlight', 'owner', 'threads'),
         would('riverbend-notes', 'ws-harborlight', 'owner', 'unresolved'),
         would('saltmarsh-plan', 'ws-harborlight', 'edit', 'threads'),
-        would('saltmarsh-plan', 'ws-harborlight', 'comment', 'threads'),
         would('d-1', 'unknown', 'unknown', 'unresolved'),
-        // Still refused today.
+        // Still refused today: a commenter's words go through the thread
+        // routes, which hold them, so no socket write from them lands.
+        would('saltmarsh-plan', 'ws-harborlight', 'comment', 'threads'),
         would('saltmarsh-plan', 'ws-harborlight', 'comment', 'unresolved'),
       ],
     ]);
-    expect(s.kept).toBe(5);
-    expect(s.rows).toMatchObject([
-      { board: 'ws-harborlight', role: 'comment', operation: 'unresolved', count: 1 },
+    expect(s.kept).toBe(4);
+    expect(s.rows.map((r) => [r.role, r.operation, r.count]).sort()).toEqual([
+      ['comment', 'threads', 1],
+      ['comment', 'unresolved', 1],
     ]);
-    expect(render(s)).toContain("5 record(s) an older gate logged that today's rule keeps");
+    expect(render(s)).toContain("4 record(s) an older gate logged that today's rule keeps");
   });
 
   it('adds a squelch summary’s repeats, and counts one cut before the board apart', () => {

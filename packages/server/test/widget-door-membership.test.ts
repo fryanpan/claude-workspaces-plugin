@@ -356,7 +356,10 @@ describe('using a board token on the door', () => {
         'role-rules',
       ]);
     }
-    // Control: the owner's token resolves the same thread.
-    expect((await onDoor(s, `${threads}/${threadId}/resolve`, owners, {})).status).toBe(200);
+    // Control: the owner's token resolves a thread of its own. (The
+    // commenter's is held for an editor's release, so no thread has its id.)
+    const own = await onDoor(s, threads, owners, threadBody);
+    const ownId = ((await own.json()) as { thread: { id: string } }).thread.id;
+    expect((await onDoor(s, `${threads}/${ownId}/resolve`, owners, {})).status).toBe(200);
   });
 });

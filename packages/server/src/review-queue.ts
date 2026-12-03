@@ -296,7 +296,17 @@ export interface ThreadSource {
    * keeps working; the fallback narrows the roster, it cannot widen it.
    */
   allThreadsOf?(docId: string): Thread[];
+  /**
+   * The comments a commenter's level holds on a doc until an editor releases
+   * them (`held-threads.ts`): how many, and when the oldest was written. Null,
+   * or absent, when none are. Never their words — the row says only that
+   * they wait.
+   */
+  heldOf?(docId: string): { count: number; since: number } | null;
 }
+
+/** The thread id a held-comments row carries: no thread holds them yet. */
+export const HELD_ROW_THREAD = 'held';
 
 /**
  * The comment that is waiting for a person, or null if none is.
@@ -410,6 +420,29 @@ export function reviewThreadItems(args: {
   ) => {
     // Both bands share one title, so it is normalized once at the door.
     const title = decodeEntities(rawTitle);
+    // One row per doc with held comments, whatever their number, for an
+    // editor to read and release them. Never their words.
+    const held = args.source.heldOf?.(docId);
+    if (held) {
+      items.push({
+        kind,
+        band: 'unreplied',
+        docId,
+        ...(docType ? { docType } : {}),
+        threadId: HELD_ROW_THREAD,
+        commentId: HELD_ROW_THREAD,
+        ...(taskId ? { taskId } : {}),
+        title,
+        ask:
+          held.count === 1
+            ? 'A comment waits for an editor to release it to agents.'
+            : `${held.count} comments wait for an editor to release them to agents.`,
+        askedBy: 'Commenters',
+        since: held.since,
+        direct: true,
+        askedAt: held.since,
+      });
+    }
     for (const thread of args.source.threadsOf(docId)) {
       const run = unansweredRun(thread);
       const pageUrl = docType === 'app' ? pageUrlOf(thread.anchor) : undefined;
@@ -538,7 +571,6 @@ export function reviewThreadItems(args: {
     collect('goal-thread', goal.bodyDocId, goal.title, goal.id);
   }
   for (const doc of args.docs) collect('doc-thread', doc.docId, doc.title, undefined, doc.type);
-
   return items.sort((a, b) => a.since - b.since || a.threadId.localeCompare(b.threadId));
 }
 

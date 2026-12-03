@@ -1576,6 +1576,7 @@
   "POST /workspaces/:ws/docs/:docId/delete_blocks_in_range": "400 application/json error=startFind and endFind are required {error} | by docs.ts:handleDocResourceRoutes > doc-edit-routes.ts:handleDocEditRoutes",
   "POST /workspaces/:ws/docs/:docId/delete_section": "400 application/json error=heading is required {error} | by docs.ts:handleDocResourceRoutes > doc-edit-routes.ts:handleDocEditRoutes",
   "POST /workspaces/:ws/docs/:docId/find_and_replace": "400 application/json error=find is required {error} | by docs.ts:handleDocResourceRoutes > doc-edit-routes.ts:handleDocEditRoutes",
+  "POST /workspaces/:ws/docs/:docId/held/release": "403 application/json error=person-proof-required {error,message} | by docs.ts:handleDocResourceRoutes > doc-held-routes.ts:handleDocHeldRoute",
   "POST /workspaces/:ws/docs/:docId/hooks/fire": "404 application/json error=no threads {error} | by docs.ts:handleDocResourceRoutes > doc-resource.ts:handleDocResourceCore",
   "POST /workspaces/:ws/docs/:docId/meeting-bot": "400 application/json error=meetingUrl required {error} | by meetings-calendar.ts:handleMeetingCalendarRoutes",
   "POST /workspaces/:ws/docs/:docId/meeting-bot/": "404 text/plain | by chain",
