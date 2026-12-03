@@ -25,6 +25,9 @@
  * textarea is on screen and works.
  */
 
+import { currentWorkspaceId } from './doc-path.ts';
+import { attachMentionPicker } from './mention-picker.ts';
+
 /** A ProseMirror selection, in document positions. */
 export interface ComposerSelection {
   from: number;
@@ -51,6 +54,13 @@ export interface ComposerEditor {
   selection: () => ComposerSelection;
   isFocused: () => boolean;
   setEditable: (on: boolean) => void;
+  /** The text of the caret's paragraph up to the caret: what the @ list
+   *  reads its query from. */
+  textBeforeCaret: () => string;
+  /** Replace the `n` characters before the caret with `text`, as typing. */
+  replaceBeforeCaret: (n: number, text: string) => void;
+  /** Where the caret is on screen, for placing the @ list under it. */
+  caretRect: () => DOMRect | null;
   destroy: () => void;
 }
 
@@ -221,6 +231,37 @@ export function attachMarkdownComposer(ta: HTMLTextAreaElement): () => void {
     wrap.classList.toggle('md-composer-disabled', ta.disabled);
   });
   disabledWatch.observe(ta, { attributes: true, attributeFilter: ['disabled'] });
+
+  // Every comment box on a board takes @ to tag somebody. A box on a page
+  // with no board (the prompt settings) has nobody to tag.
+  const workspaceId = currentWorkspaceId();
+  if (workspaceId) {
+    attachMentionPicker(
+      ta,
+      wrap,
+      {
+        before: () =>
+          field.editor
+            ? field.editor.textBeforeCaret()
+            : (ta.value
+                .slice(0, ta.selectionStart ?? ta.value.length)
+                .split('\n')
+                .at(-1) ?? ''),
+        replace: (n, text) => {
+          if (field.editor) {
+            field.editor.replaceBeforeCaret(n, text);
+            return;
+          }
+          const end = ta.selectionStart ?? ta.value.length;
+          ta.setRangeText(text, Math.max(0, end - n), end, 'end');
+          ta.dispatchEvent(new Event('input', { bubbles: true }));
+          ta.focus();
+        },
+        rect: () => field.editor?.caretRect() ?? null,
+      },
+      workspaceId,
+    );
+  }
 
   const mod = cached ?? (cached = loader());
   if (isThenable(mod)) {

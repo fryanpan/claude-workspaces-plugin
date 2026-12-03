@@ -13,6 +13,7 @@ import type { ReviewAccessChange } from '@claude-workspaces/core/review-access';
 import { isBlockingAsk } from '@claude-workspaces/core/review-blocks';
 import { type SpokenReviewTarget, reviewAnswerRequest } from '@claude-workspaces/core/spoken-reply';
 import { api } from '../doc-path.ts';
+import { mentionsField } from '../mention-picker.ts';
 import { type BoardGoal, type BoardTask, goalRank, ownedByPerson } from './board-model.ts';
 import { timeAgo, waitShort } from './board-presence-model.ts';
 import type { RecentAnswer } from './recent-answers.ts';
@@ -854,7 +855,10 @@ export function reviewReplyRequest(
   }
   const doc = encodeURIComponent(t.docId);
   const thread = encodeURIComponent(t.threadId);
-  return { path: api(`docs/${doc}/threads/${thread}/comments`, t.workspaceId), body: { text } };
+  return {
+    path: api(`docs/${doc}/threads/${thread}/comments`, t.workspaceId),
+    body: { text, ...mentionsField(text, t.workspaceId) },
+  };
 }
 
 /**

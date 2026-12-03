@@ -1,5 +1,6 @@
 import type { User } from '@claude-workspaces/core';
 import { api } from '../doc-path.ts';
+import { mentionsField } from '../mention-picker.ts';
 /**
  * The five writes a comment card can make, and what the reader is told when
  * one fails.
@@ -82,6 +83,7 @@ export function createThreadActions(deps: ThreadActionDeps): ThreadActions {
           body: JSON.stringify({
             author: user,
             text,
+            ...mentionsField(text),
             ...(answersCommentId ? { commentId: answersCommentId } : {}),
             // Provenance for a tapped option — records WHICH offered candidate
             // the verbatim words came from. Typed answers send none.

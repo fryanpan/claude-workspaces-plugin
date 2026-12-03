@@ -213,6 +213,9 @@ describe('a background refresh while typing a reply (live composer)', () => {
             focused = false;
           },
           selection: () => sel,
+          textBeforeCaret: () => '',
+          replaceBeforeCaret: () => {},
+          caretRect: () => null,
           isFocused: () => focused,
           setEditable: () => {},
           destroy: () => {

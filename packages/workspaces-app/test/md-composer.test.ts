@@ -159,6 +159,9 @@ describe('attachMarkdownComposer — what the box and the editor owe each other'
           focus: () => {},
           blur: () => {},
           selection: () => ({ from: 1, to: 1 }) as ComposerSelection,
+          textBeforeCaret: () => '',
+          replaceBeforeCaret: () => {},
+          caretRect: () => null,
           isFocused: () => false,
           setEditable: (on) => {
             f.editable = on;
