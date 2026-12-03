@@ -317,7 +317,11 @@ export async function handleWorkspaceHome(
   // A composer's @ list: who on this board may be tagged. The same people a
   // member already sees on the board's presence strip and access list.
   if (restIs(scope, 'mentions') && req.method === 'GET') {
-    return j(200, { targets: mentionTargetsFor(scope.workspaceId) });
+    // Not the reader: a tag of yourself reaches nobody new.
+    const me = forYouViewer()?.id;
+    return j(200, {
+      targets: mentionTargetsFor(scope.workspaceId).filter((t) => t.id !== me),
+    });
   }
   // ── Home pane (§ approved home-pane design) ──────────────────────
   // GET: the brief + marker + instructions for ONE person. `user` is

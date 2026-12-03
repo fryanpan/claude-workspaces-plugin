@@ -202,10 +202,17 @@ function place(el: HTMLElement, o: Open): void {
   }
   const rc = o.caret.rect() ?? box;
   el.style.width = '';
-  el.style.bottom = '';
-  const h = el.offsetHeight;
-  const below = rc.bottom + 4 + h < window.innerHeight;
-  el.style.top = `${below ? rc.bottom + 4 : rc.top - 4 - h}px`;
+  // Decide the side on the list's TALLEST size and pin the edge nearest the
+  // caret, so narrowing the list as the reader types never moves it.
+  const tallest = MENTION_LIST_ROWS * 40 + 2 * 22 + 8;
+  const below = rc.bottom + 4 + tallest < window.innerHeight;
+  if (below) {
+    el.style.bottom = '';
+    el.style.top = `${rc.bottom + 4}px`;
+  } else {
+    el.style.top = '';
+    el.style.bottom = `${window.innerHeight - rc.top + 4}px`;
+  }
   el.style.left = `${Math.max(4, Math.min(rc.left, window.innerWidth - el.offsetWidth - 4))}px`;
 }
 

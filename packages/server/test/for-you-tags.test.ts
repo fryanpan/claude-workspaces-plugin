@@ -95,7 +95,8 @@ describe('tags and For you', () => {
     }>(await s.visitor(BOB, `${s.scope}/mentions`));
     const ids = read.targets.map((t) => t.id);
     expect(ids).toContain(aliceId);
-    expect(ids).toContain(bobId);
+    // The reader is not offered to themself.
+    expect(ids).not.toContain(bobId);
     expect(ids).toContain(HELPER.id);
     expect(read.targets.find((t) => t.id === LEAD.id)?.lead).toBe(true);
     expect(read.targets.at(-1)).toEqual(TEAM_ADDRESSEE);
