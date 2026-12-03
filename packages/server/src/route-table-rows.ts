@@ -255,6 +255,15 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
     ['trusted-local', '/inbox/rows/:id/reply', 'POST'],
   ]),
 
+  // The broker: an agent's call is loopback-only with its own token, and so
+  // is the policy read; the policy write refuses every caller but the
+  // owner's own signed-in page.
+  ...family('routes/broker.ts', [
+    ['loopback-only', '/broker/call', 'POST'],
+    ['loopback-only', '/broker/policies', 'GET'],
+    ['trusted-local', '/broker/policies/:verb', 'PUT'],
+  ]),
+
   // Home's and the review page's load reports take those pages' own gate; the
   // slowest-load read is the daily health check's, on the box.
   ...family('routes/load-reports.ts', [

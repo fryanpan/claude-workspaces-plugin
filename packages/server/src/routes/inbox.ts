@@ -58,6 +58,7 @@ import {
 } from '../inbox/types.ts';
 import { DEDUPE_KEY, type ValidateContext, validateRow } from '../inbox/validate.ts';
 import type { InboxPostBody } from './inbox-contract.ts';
+import { refuseNonOwnerPage } from './owner-page-gate.ts';
 import { sent } from './route-contract.ts';
 
 export interface InboxRoutesContext {
@@ -113,28 +114,6 @@ function parseDismiss(raw: unknown): { key: string } | { reason: string } {
     return { reason: 'dedupeKey' };
   }
   return { key: e.dedupeKey };
-}
-
-/** Bryan's own front page, and nobody else's: the grant door's three checks. */
-function refuseNonOwner(ctx: InboxRoutesContext, rq: InboxRouteRequest): Response | null {
-  const { j } = ctx;
-  const { req } = rq;
-  if (rq.visitor) return j(403, { error: 'not available to share visitors' });
-  if (!rq.ownerProven()) {
-    return j(403, {
-      error: 'owner-proof-required',
-      message: 'Only the owner, signed in, can read or move an incoming message.',
-    });
-  }
-  const origin = req.headers.get('origin');
-  const own = rq.requestOrigin();
-  const sameSite = req.headers.get('sec-fetch-site') === 'same-origin';
-  // A GET from the page's own script sends no Origin; a POST always does.
-  const originOk = req.method === 'GET' ? origin === null || origin === own : origin === own;
-  if (!sameSite || own === undefined || !originOk) {
-    return j(403, { error: 'same-origin-only', message: 'Use the front page itself.' });
-  }
-  return null;
 }
 
 async function handlePost(ctx: InboxRoutesContext, rq: InboxRouteRequest): Promise<Response> {
@@ -317,7 +296,7 @@ export async function handleInboxRoutes(
   if (verb === 'body' ? req.method !== 'GET' : req.method !== 'POST') {
     return j(405, { error: 'method not allowed' });
   }
-  const denied = refuseNonOwner(ctx, rq);
+  const denied = refuseNonOwnerPage(j, rq, 'read or move an incoming message');
   if (denied) return denied;
   const row = ctx.store.get(id);
   if (!row) return j(404, { error: 'not-found' });

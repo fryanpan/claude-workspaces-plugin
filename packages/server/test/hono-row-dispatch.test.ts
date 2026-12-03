@@ -123,6 +123,8 @@ describe('the patterns the router still writes by hand', () => {
         '/api/:rest{prompts.*}',
         // routes/access.ts
         '/access/*',
+        // routes/broker.ts: a 404 for any other path under /broker/
+        '/broker/*',
         // routes/inbox.ts
         '/inbox/*',
         // routes/coach.ts

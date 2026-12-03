@@ -488,12 +488,50 @@ What the lead can reach:
 **When it ends.** `lead.sh` checks the tmux session every 5 seconds and starts
 the session again, resuming the last conversation in `/data/lead/work`
 (`claude --continue`) once one exists, so a restart or a deploy keeps the
-lead's context; the first boot starts fresh. It waits 5s, then 10, 20, 40 and 50s for ends
-in a row, so a restart comes within a minute. After six quick ends in a row
-(each under five minutes) it tries every ten minutes; a session that lasts
-five minutes resets the count. Root starts `lead.sh` itself again 10s after
-it exits, so a lead that kills its supervisor stops neither the server nor
-the machine.
+lead's context; the first boot starts fresh. It waits 5s, then 10, 20, 40 and
+50s for ends in a row, so a restart comes within a minute. A session that
+lasts five minutes resets the count. Root starts `lead.sh` itself again 10s
+after it exits, so a lead that kills its supervisor stops neither the server
+nor the machine.
+
+**When it is stuck.** Every 30 seconds the supervisor runs `lead-stuck.ts`
+on the newest transcript of the working folder. A session is stuck when its
+newest record since it started is one it owes a reply to (a prompt, a
+channel event or a tool's result) and that record is older than
+`CW_LEAD_STUCK_AFTER` seconds (default 1800; `0` turns the check off). A lead
+whose newest record is its own reply is idle, however long ago that was, and
+one whose newest record is a tool call is waiting on the tool or on a person
+to allow it; neither is ever stuck. Nor is a record no reply follows: an
+interrupt, a refused tool, a slash command typed by someone attached, or a
+compact. A stuck session is ended, its process killed if it outlives the tmux
+session by 5 seconds, and started again at once with `--continue`. The check
+cannot see a tool or MCP call that never returns, or a reply that stalls
+after its first block was written: the newest record is then the model's
+own.
+
+**When it stops: a crash loop reports itself.** Six quick ends in a row (each
+under five minutes), or three stuck ends in a row with no reply in any of
+them, stop the supervisor starting the session. The log says
+`[lead] ... DOWN: <why>`, and `/data/lead/lead-health.json`, which the
+supervisor rewrites on every start, restart and stop, says `"state":"down"`.
+The supervisor stays up and still answers a restart Team Lead asks for
+(below). A lead that is down sends no heartbeat, so the lead status Team Lead
+reads from the board's home feed shows it going stale.
+
+```bash
+bun run machine:lead status [--project <name>]...   # running or DOWN, why, restart count
+bun run machine:lead restart --project <name>       # fly machine restart, then wait for the supervisor
+```
+
+`status` reads the health file as the `lead` user over `fly ssh console`,
+with the app's own token, and exits 1 when a lead is down. The file is the
+lead's to write, so a steered lead can misreport its own health; only a state,
+a time, a count and a reason in the supervisor's own words are taken.
+`restart` is the path for a machine whose supervisor cannot restart the lead:
+it runs `fly machine restart` with the app's own token, so it needs neither
+ssh nor the supervisor, waits for the machine to start, and then for a fresh
+supervisor to write `supervisor started` over what the old one last wrote. It restarts the whole machine, so the
+board is down for a boot.
 
 **A restart Team Lead asks for.** When `CW_LEAD_INBOX_DOC` (the lead seat's
 inbox doc) and `CW_RELAY_AGENT_ID` (the agent id of the org relay's board

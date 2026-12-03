@@ -83,7 +83,7 @@ import {
   parseCollabCoreEnv,
 } from './collab-core-switch.ts';
 import { CollabRooms } from './collab-rooms.ts';
-import { type CommentHoldFor, createCommentHold } from './comment-hold.ts';
+import { type CommentHoldFor, createCommentHold, createHeldAnnouncer } from './comment-hold.ts';
 import { type CommentTrustFor, createCommentTrust } from './comment-trust.ts';
 import { boardTokenLease } from './connector/board-token-lease.ts';
 import { type ConnectorHost, createConnectorHost } from './connector/host.ts';
@@ -652,6 +652,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   // membership, both built further down. Until then only the owner is trusted.
   let commentTrustFor: CommentTrustFor | null = null;
   let commentHoldFor: CommentHoldFor | null = null;
+  let announceHeld: ((docId: string) => void) | null = null;
   let trustBoardsFor: ((docId: string) => Set<string>) | null = null;
   // Late-bound too: a task body loaded after boot is armed by the projection
   // as it wires (`TaskProjection.armLoadedBody`), so the projection need not
@@ -690,6 +691,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     commentTrust: (docId, author) => commentTrustFor?.(docId, author) ?? commentTrustOf(author),
     commentTrustBoards: (docId) => [...(trustBoardsFor?.(docId) ?? [])],
     holdsComment: (docId, author) => commentHoldFor?.(docId, author) ?? false,
+    onCommentHeld: (docId) => announceHeld?.(docId),
     ...(opts.editSessionIdleMs !== undefined ? { editSessionIdleMs: opts.editSessionIdleMs } : {}),
     ...(summarizer ? { summarizer } : {}),
     ...(opts.componentFetch ? { componentFetch: opts.componentFetch } : {}),
@@ -2264,6 +2266,10 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     boardsForDoc,
     personAccessOn,
   });
+  announceHeld = createHeldAnnouncer({
+    boardsForDoc,
+    send: (channel, frame) => sse.broadcastTransient(channel, frame, { skipAgentStreams: true }),
+  });
   /** Each person's one lead agent, linked when both sides agree. */
   const personAgentLinks = new PersonAgentLinks(dataDir, identities);
 
@@ -2887,6 +2893,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     boardOfSocket: (req) => boardSockets?.boardOf(req) ?? null,
     personAccessOn,
     agentTokenKey: agentTokenKeyFor,
+    cookieKey,
     ownerNoticeBoards: () => {
       const first = defaultBoardWorkspaceId();
       return [first, ...ownerNoticeFallbacks().filter((b) => b !== first)];
@@ -3797,6 +3804,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         opsRoutesCtx,
         mountRoutesCtx,
         inboxRoutes: features.inboxRoutes,
+        brokerRoutes: features.brokerRoutes,
         promptRoutesCtx,
         reviewQueueRoutesCtx,
         voicePageRoutesCtx,

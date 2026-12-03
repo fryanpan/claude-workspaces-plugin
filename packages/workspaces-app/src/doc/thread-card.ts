@@ -41,6 +41,7 @@ import { reviewItemSeen } from '../review-item-seen.ts';
 import { threadGlyph, threadKind } from '../thread-kind.ts';
 import { isFoldingTap, sizeThreadSlots, syncFaceVisibility } from '../thread-morph.ts';
 import type { ThreadPanelOpts } from '../threads.ts';
+import { heldLabel, heldReleaseRow } from './held-release.ts';
 import { markGlyph } from './thread-mark.ts';
 import { voiceFoot } from './voice-note-foot.ts';
 
@@ -127,18 +128,24 @@ export function renderThreadCard(
   // both slots, because it is what tells the rest of the card not to state
   // the same question a second time: the card already says the kind, the
   // headline and the why in full.
-  const declared = pendingDeclaration(t);
+  // Held comments (`held-threads.ts`) are not on the thread the server
+  // knows yet, so nothing on the card may act on them: no ask of theirs is
+  // answerable, and a thread made only of them takes no reply, resolve or
+  // answer — those would name a thread no route can find.
+  const heldOnly = t.comments.length > 0 && t.comments.every((c) => c.held);
+  const posted = heldOnly ? t : { ...t, comments: t.comments.filter((c) => !c.held) };
+  const declared = heldOnly ? null : pendingDeclaration(posted);
   // An ask that no longer applies (`review-stale.ts`) stays readable in the
   // card but is no longer offered for an answer — the queue dropped it too.
-  const stale = declared ? staleAsk(t, declared) : undefined;
+  const stale = declared ? staleAsk(posted, declared) : undefined;
   const pending = stale ? null : declared;
-  const itemComment = declared ?? latestDeclaredComment(t.comments);
+  const itemComment = heldOnly ? undefined : (declared ?? latestDeclaredComment(posted.comments));
   // An ask its own asker took back. `latestDeclaredComment` steps over a
   // withdrawn declaration on purpose — a retracted ask is not a record to put
   // in the item card — so a thread whose every declaration was withdrawn
   // arrives here with no item at all and used to render as the plain
   // conversation it now is, saying nothing about the ask that was there.
-  const withdrawn = itemComment ? undefined : withdrawnDeclaration(t.comments);
+  const withdrawn = itemComment || heldOnly ? undefined : withdrawnDeclaration(posted.comments);
   if (withdrawn) el.classList.add('withdrawn');
 
   el.appendChild(head(host, t, status, kind));
@@ -148,7 +155,7 @@ export function renderThreadCard(
   const topic = itemComment?.review?.headline ?? summary.topic;
   // A spoken opening message keeps its clip, its raw words and Undo in both
   // faces, so the controls are there whether the card is folded or open.
-  const note = t.comments[0]?.voice;
+  const note = heldOnly ? undefined : t.comments[0]?.voice;
   const voice = note
     ? () =>
         voiceFoot(
@@ -160,8 +167,19 @@ export function renderThreadCard(
     : undefined;
   el.appendChild(slotA(t, topic, itemComment?.id, voice));
   el.appendChild(
-    slotB(host, t, summary, status, { pending, itemComment, withdrawn, stale, pendingReply }),
+    slotB(host, t, summary, status, {
+      pending,
+      itemComment,
+      withdrawn,
+      stale,
+      pendingReply,
+      heldOnly,
+    }),
   );
+  // Outside both slots, like the head: the release is offered folded or
+  // open, on the one card `withHeld` chose to carry it.
+  const release = t.heldRelease ? heldReleaseRow(host.opts.held, t.heldRelease) : null;
+  if (release) el.appendChild(release);
   syncFaceVisibility(el, host.activeId() === t.id && !shownElsewhere);
 
   // The whole card is the tap target; the caret is a hint, not the hit
@@ -253,7 +271,9 @@ function head(
   // the mark to the detail face would mean the one state a reader glances at
   // — the card they just wrote, still folded — was the state without it.
   const opening = t.comments[0];
-  const openingReceipt = opening ? receiptState(opening, t.comments, host.opts.currentUser) : null;
+  // A held comment has reached no agent, so it has no receipt to show.
+  const openingReceipt =
+    opening && !opening.held ? receiptState(opening, t.comments, host.opts.currentUser) : null;
   if (openingReceipt) head.appendChild(receiptMark(openingReceipt));
 
   // As far from ✓ Resolve as the card allows: the two were a thumb-width
@@ -317,9 +337,12 @@ function slotA(
   const opening = t.comments[0];
   const header = opening && opening.id !== itemCommentId ? reviewHeader(opening.review) : null;
   const detail = header ? [header, msg] : [msg];
+  // A held opening message says so on both faces (`held-release.ts`).
+  const summary = opening?.held ? [topicEl, heldLabel()] : [topicEl];
+  if (opening?.held) detail.push(heldLabel());
   return voice
-    ? slot('slot-a', [topicEl, voice()], [...detail, voice()])
-    : slot('slot-a', [topicEl], detail);
+    ? slot('slot-a', [...summary, voice()], [...detail, voice()])
+    : slot('slot-a', summary, detail);
 }
 
 /** Slot B: who spoke + where it got to becomes the replies + the reply box. */
@@ -342,9 +365,11 @@ function slotB(
     /** Why the outstanding ask stopped applying, when it did. */
     stale?: StaleAsk | undefined;
     pendingReply?: string;
+    /** Every comment is held: a thread no route knows, so read only. */
+    heldOnly?: boolean;
   },
 ): HTMLElement {
-  const { pending, itemComment, withdrawn, stale, pendingReply } = item;
+  const { pending, itemComment, withdrawn, stale, pendingReply, heldOnly } = item;
   const summaryFace: HTMLElement[] = [];
   // Both rows come and go now. With nobody but the author in the thread there
   // is nobody to list — and with no replies there is no discussion to
@@ -353,6 +378,8 @@ function slotB(
   // B's summary face on a fresh question is just the answer field: the
   // control, and nothing restating it.
   if (summary.participants) summaryFace.push(participantsRow(summary.participants));
+  // A folded card still says a reply on it waits for an editor.
+  if (t.comments.slice(1).some((c) => c.held)) summaryFace.push(heldLabel());
   if (summary.discussionKind !== 'none') {
     const discussion = div('thread-discussion clip');
     if (summary.discussionKind === 'pending') discussion.classList.add('pending');
@@ -397,6 +424,9 @@ function slotB(
     comments.appendChild(
       commentRow(c, t.comments, host.opts.currentUser, c.id === itemComment?.id),
     );
+  // A held thread is read here and released whole; the label says why it
+  // takes nothing else.
+  if (heldOnly) return slot('slot-b', summaryFace, [comments]);
 
   const reply = div('thread-reply');
   // The slots hold heights we measured, so a reply box that grows a line as
@@ -955,7 +985,8 @@ function commentRow(
     name: authorLabel(c.author),
     color: c.author.color,
     time: { text: formatTime(c.ts) },
-    receipt: receiptState(c, thread, reader),
+    // A held comment reached nobody yet: its label says so, not a tick.
+    receipt: c.held ? null : receiptState(c, thread, reader),
   });
 
   const body = div('body');
@@ -966,7 +997,7 @@ function commentRow(
   const header = carriedByItemCard ? null : reviewHeader(c.review);
   // Above the words, not instead of them: the text is what the agent said,
   // the declaration is what it is asking for.
-  row.append(authorRow, ...(header ? [header] : []), body);
+  row.append(authorRow, ...(header ? [header] : []), body, ...(c.held ? [heldLabel()] : []));
   return row;
 }
 

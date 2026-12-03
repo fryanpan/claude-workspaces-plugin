@@ -1,0 +1,194 @@
+/**
+ * The lead's supervisor (`infra/project-machine/lead.sh supervise`), on its
+ * own, as the lead user would run it: a killed session comes back within a
+ * minute, a session that cannot start is backed off and then stopped, and
+ * the stop is reported in the log and in `lead-health.json`.
+ *
+ * Nothing real runs: `claude`, `tmux` and the rest are stubs from
+ * `project-machine-harness.ts`, and `sleep` and `date` share a pretend clock,
+ * which each sleep moves on by its length, so a ten-minute wait takes
+ * milliseconds. The stuck check has a file of its own
+ * (`project-machine-lead-stuck.test.ts`).
+ */
+import { afterAll, describe, expect, it } from 'bun:test';
+import { type ChildProcess, spawn } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { BASH, lines, machineDir, readRecords, stubs } from './project-machine-harness.ts';
+import { waitFor } from './wait-for.ts';
+
+const leadScript = join(machineDir, 'lead.sh');
+const LEAD_TOKEN = 'sk-ant-oat-fixture-riverbend-lead';
+
+const scratch = mkdtempSync(join(tmpdir(), 'machine-lead-sup-'));
+const children: ChildProcess[] = [];
+afterAll(() => {
+  for (const c of children) if (c.pid && c.exitCode === null) process.kill(-c.pid, 'SIGKILL');
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+/** Started in a process group of its own, so everything it starts can be stopped. */
+function start(
+  args: string[],
+  env: Record<string, string>,
+): { child: ChildProcess; out: string[] } {
+  const child = spawn(BASH as string, args, {
+    env,
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  children.push(child);
+  const out: string[] = [];
+  child.stdout?.on('data', (d: Buffer) => out.push(d.toString()));
+  child.stderr?.on('data', (d: Buffer) => out.push(d.toString()));
+  return { child, out };
+}
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** lead.sh supervise on its own, as the lead user would run it, on the pretend clock. */
+function supervisor() {
+  const s = stubs(scratch, '0', ['mkdir', 'ln'], {
+    // Moved into place, so a reader never sees the clock half written.
+    sleep: `echo "$1" >> "$CLOCK.sleeps"; echo $(( $(cat "$CLOCK") + $1 )) > "$CLOCK.$$"; /bin/mv "$CLOCK.$$" "$CLOCK"; exec /bin/sleep 0.01`,
+    date: `if [ "$1" = +%s ]; then cat "$CLOCK"; else exec /bin/date "$@"; fi`,
+  });
+  const clock = join(s.log, '.clock');
+  writeFileSync(clock, '1000000\n');
+  const home = join(s.root, 'home', 'lead');
+  mkdirSync(home, { recursive: true });
+  const run = start([leadScript, 'supervise'], {
+    PATH: `${s.bin}:/usr/bin:/bin`,
+    HOME: home,
+    CLOCK: clock,
+    CW_LEAD_ROOT: join(s.volume, 'lead'),
+    CW_AGENT_NAME: 'riverbend-lead',
+    CLAUDE_CODE_OAUTH_TOKEN: LEAD_TOKEN,
+    // The stuck check has a file of its own (project-machine-lead-stuck.test.ts).
+    CW_LEAD_STUCK_AFTER: '0',
+  });
+  const pids = () => lines(s.log, '.claude-pids').map(Number);
+  const delays = () =>
+    [...run.out.join('').matchAll(/starting it again in (\d+)s/g)].map((m) => Number(m[1]));
+  const now = () => Number(readFileSync(clock, 'utf8'));
+  return { ...s, ...run, home, pids, delays, now };
+}
+
+describe.skipIf(BASH === null)('the lead supervisor', () => {
+  it('starts a killed session again within a minute, and stops it on TERM', async () => {
+    const sup = supervisor();
+    await waitFor(() => sup.pids().length === 1, {
+      timeout: 10_000,
+      describe: 'the first session',
+    });
+    // The first boot has no conversation, so it starts fresh.
+    const argvs = () =>
+      readRecords(sup.log)
+        .recs.filter((r) => r.argv.startsWith('claude '))
+        .map((r) => r.argv);
+    expect(argvs()).toEqual(['claude --plugin-dir /app/packages/plugin']);
+    // The session wrote its conversation where Claude Code keeps one for
+    // its working folder; the restart resumes it.
+    const work = join(sup.volume, 'lead', 'work');
+    const convo = join(sup.volume, 'lead', 'claude-projects', work.replace(/[^a-zA-Z0-9]/g, '-'));
+    mkdirSync(convo, { recursive: true });
+    writeFileSync(join(convo, 'session-riverbend.jsonl'), '{}\n');
+    const [first] = sup.pids() as [number];
+    process.kill(first, 'SIGKILL');
+    await waitFor(() => sup.pids().length === 2, { timeout: 10_000, describe: 'a second session' });
+    await waitFor(() => argvs().length === 2, { timeout: 10_000, describe: 'its record' });
+    expect(argvs()).toContain('claude --plugin-dir /app/packages/plugin --continue');
+    // The 5s check, then the first wait: inside a minute.
+    expect(sup.delays()).toEqual([5]);
+    expect(existsSync(join(sup.home, '.claude', 'projects'))).toBe(true);
+
+    const [, second] = sup.pids() as [number, number];
+    expect(alive(second)).toBe(true);
+    process.kill(sup.child.pid as number, 'SIGTERM');
+    await waitFor(() => !alive(second), {
+      timeout: 10_000,
+      describe: 'the session to stop with it',
+    });
+  }, 30_000);
+
+  it('backs off a session that cannot start, then stops and says it is down', async () => {
+    const sup = supervisor();
+    writeFileSync(join(sup.log, '.claude-exits'), '');
+    const health = () => {
+      try {
+        return JSON.parse(readFileSync(join(sup.volume, 'lead', 'lead-health.json'), 'utf8'));
+      } catch {
+        return null;
+      }
+    };
+    await waitFor(() => health()?.state === 'down', {
+      timeout: 15_000,
+      describe: 'the supervisor to give up',
+    });
+    // Doubling to a 50s cap, then no seventh start: the sixth quick end in a
+    // row is the bound.
+    expect(sup.delays()).toEqual([5, 10, 20, 40, 50]);
+    expect(sup.out.join('')).toContain(
+      'DOWN: the session ended 6 times in a row, each within 300s',
+    );
+    expect(health()).toMatchObject({
+      state: 'down',
+      why: 'the session ended 6 times in a row, each within 300s',
+      restarts: 5,
+    });
+    // The clock runs on past the old ten-minute retry, and nothing is started.
+    const since = sup.now();
+    await waitFor(() => sup.now() - since >= 700, {
+      timeout: 15_000,
+      describe: 'ten minutes on the pretend clock',
+    });
+    expect(sup.pids()).toHaveLength(6);
+    expect(sup.child.exitCode).toBeNull();
+  }, 45_000);
+
+  it('resets the count of quick ends once a session lasts', async () => {
+    const sup = supervisor();
+    const exits = join(sup.log, '.claude-exits');
+    writeFileSync(exits, '');
+    await waitFor(() => sup.delays().length >= 3, {
+      timeout: 15_000,
+      describe: 'three quick ends',
+    });
+    unlinkSync(exits);
+    const before = sup.pids().length;
+    await waitFor(() => sup.pids().length > before, {
+      timeout: 15_000,
+      describe: 'a session that stays',
+    });
+    const ended = sup.delays().length;
+    const since = sup.now();
+    await waitFor(() => sup.now() - since >= 400, {
+      timeout: 15_000,
+      describe: 'the session to last five minutes',
+    });
+    // Still the same session: no end was logged while the clock ran on.
+    expect(sup.delays().length).toBe(ended);
+    expect(
+      JSON.parse(readFileSync(join(sup.volume, 'lead', 'lead-health.json'), 'utf8')).state,
+    ).toBe('running');
+    process.kill(sup.pids().at(-1) as number, 'SIGKILL');
+    await waitFor(() => sup.delays().length > ended, { timeout: 10_000, describe: 'the end' });
+    expect(sup.delays().at(-1)).toBe(5);
+  }, 45_000);
+});

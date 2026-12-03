@@ -24,9 +24,11 @@ const LEVELS: ReadonlyArray<readonly [AccessRole, string]> = [
 
 const RANK: Record<AccessRole, number> = { view: 0, comment: 1, edit: 2, owner: 3 };
 
-/** The one line under the list that says what the three lesser levels mean. */
+/** The one line under the list that says what the three lesser levels mean.
+ *  A commenter's words wait for an editor before agents see them
+ *  (`held-threads.ts`), and the person choosing the level has to know. */
 export const LEVEL_LEGEND =
-  'Owner: everything except who has access. Can edit: change tasks and docs. Can comment: comment and reply. Can view: read only.';
+  'Owner: everything except who has access. Can edit: change tasks and docs. Can comment: comment and reply; agents see it once an editor releases it. Can view: read only.';
 
 export function levelLabel(role: AccessRole): string {
   return LEVELS.find(([r]) => r === role)?.[1] ?? 'Can edit';

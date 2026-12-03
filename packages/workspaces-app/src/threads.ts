@@ -7,6 +7,7 @@ import {
   restoreComposerFocus,
   restoreScrollTops,
 } from './composer-keep.ts';
+import type { HeldRelease } from './doc/held-release.ts';
 import { type ThreadCardHost, renderThreadCard } from './doc/thread-card.ts';
 import { reviewItemSeen } from './review-item-seen.ts';
 import {
@@ -103,6 +104,12 @@ export interface ThreadPanelOpts {
    * reason.
    */
   canWrite?: boolean;
+  /**
+   * The doc's held comments (`doc/held-release.ts`): the release the one
+   * card carrying it offers a reader who may give it. Absent
+   * on surfaces that hold nothing.
+   */
+  held?: HeldRelease;
 }
 
 export class ThreadPanel {

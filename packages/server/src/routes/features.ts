@@ -6,8 +6,8 @@
  * that kind is a module beside this file, started and listed in
  * `startServerFeatures` below; `server.ts` does not change.
  *
- * One of the two answers through Hono (`hono-families.ts`): Incoming
- * Messages (`/inbox/`). Git push
+ * Two answer through Hono (`hono-families.ts`): Incoming Messages
+ * (`/inbox/`) and the broker (`/broker/`). Git push
  * claims `/workspaces/<board>/git/`, below the workspace scope resolver, so
  * it is the first family of the tail on the board app
  * (`hono-tail-families.ts`), after the board families and before the shell.
@@ -18,6 +18,7 @@
  * "Positional" note in `feature-module.ts`).
  */
 import { type FeatureRoutes, chainFeatureRoutes, stopFeatures } from '../feature-module.ts';
+import { brokerFeature } from './broker-feature.ts';
 import type { FeatureDeps } from './feature-routes-context.ts';
 import { gitPushFeature } from './git-push-feature.ts';
 import { type InboxFeatureApi, inboxFeature } from './inbox-feature.ts';
@@ -29,6 +30,8 @@ export interface ServerFeatures {
   routes: ReturnType<typeof chainFeatureRoutes>;
   /** Incoming Messages' routes, answered through Hono. */
   inboxRoutes: FeatureRoutes;
+  /** The broker's routes (`/broker/`), answered through Hono. */
+  brokerRoutes: FeatureRoutes;
   /** Every registered family's stop, in list order. */
   stop: () => void;
   /** Read by the front page's Incoming Messages section. */
@@ -38,10 +41,12 @@ export interface ServerFeatures {
 export function startServerFeatures(deps: FeatureDeps): ServerFeatures {
   const inbox = inboxFeature.start(deps);
   const gitPush = gitPushFeature.start(deps);
-  const started = [inbox, gitPush];
+  const broker = brokerFeature.start(deps);
+  const started = [inbox, gitPush, broker];
   return {
     routes: chainFeatureRoutes([gitPush]),
     inboxRoutes: chainFeatureRoutes([inbox]),
+    brokerRoutes: chainFeatureRoutes([broker]),
     stop: () => stopFeatures(started),
     inbox,
   };

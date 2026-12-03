@@ -23,6 +23,7 @@
  * which is the property this migration exists for (focus survives, and later
  * panes can hold anchors and editor mounts through a repaint).
  */
+import { HELD_ROW_THREAD } from '@claude-workspaces/core';
 import { blocksLine } from '@claude-workspaces/core/review-blocks';
 import { signal } from '@preact/signals';
 import { Fragment, render } from 'preact';
@@ -128,7 +129,12 @@ function ReviewRow(props: {
   // Into the queue's own card at this row, not out to the task or the doc.
   // The index rides along so the card opens where the reader was pointing;
   // the card re-resolves it by key on every repaint from there.
-  const open = (): void => handlers.onReview(item, index);
+  // Except a doc's held-comments row: there is nothing to answer in the card,
+  // so it opens the doc, where the comments are read and released.
+  const open = (): void =>
+    item.thread?.threadId === HELD_ROW_THREAD
+      ? handlers.onOpen(item)
+      : handlers.onReview(item, index);
   const inner = (
     <Fragment>
       {/* The owner revised this after the reader asked on it: marked, with

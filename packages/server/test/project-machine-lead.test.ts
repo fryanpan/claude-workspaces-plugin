@@ -8,7 +8,7 @@
  * server's user, or inherited the entrypoint's environment, would hold the
  * tunnel token, the bucket credential and the server's Claude key. Second,
  * the supervisor starts the session again when it ends, within a minute, and
- * backs off when it cannot start.
+ * backs off when it cannot start (`project-machine-lead-supervisor.test.ts`).
  *
  * Nothing real runs: `claude`, `tmux`, `setpriv` and the rest are stubs from
  * `project-machine-harness.ts`. In the supervisor's tests `sleep` and `date`
@@ -20,14 +20,12 @@
 import { afterAll, describe, expect, it } from 'bun:test';
 import { type ChildProcess, execSync, spawn } from 'node:child_process';
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   statSync,
   symlinkSync,
-  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -46,7 +44,6 @@ import {
 import { waitFor } from './wait-for.ts';
 
 const entrypoint = join(machineDir, 'entrypoint.sh');
-const leadScript = join(machineDir, 'lead.sh');
 const LEAD_TOKEN = 'sk-ant-oat-fixture-riverbend-lead';
 const BOARD = 'w-riverbend';
 const DEPLOY_KEY =
@@ -86,15 +83,6 @@ const find = (recs: Rec[], prog: string) => recs.filter((r) => r.argv.split(' ')
  * the server starts.
  */
 const servers = (recs: Rec[]) => find(recs, 'bun').filter((r) => r.argv.includes('bin.ts'));
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 /** A cgroup v2 root with the memory controller, as the kernel would show it. */
 function cgroupRoot(root: string): string {
   const cg = join(root, 'cgroup');
@@ -384,99 +372,5 @@ describe.skipIf(BASH === null)('the lead on the machine', () => {
     expect(servers(recs)).toHaveLength(1);
     expect(find(recs, 'cloudflared')).toHaveLength(1);
     expect(m.child.exitCode).toBeNull();
-  }, 45_000);
-});
-
-/** lead.sh supervise on its own, as the lead user would run it, on the pretend clock. */
-function supervisor() {
-  const s = stubs(scratch, '0', ['mkdir', 'ln'], {
-    // Moved into place, so a reader never sees the clock half written.
-    sleep: `echo "$1" >> "$CLOCK.sleeps"; echo $(( $(cat "$CLOCK") + $1 )) > "$CLOCK.$$"; /bin/mv "$CLOCK.$$" "$CLOCK"; exec /bin/sleep 0.01`,
-    date: `if [ "$1" = +%s ]; then cat "$CLOCK"; else exec /bin/date "$@"; fi`,
-  });
-  const clock = join(s.log, '.clock');
-  writeFileSync(clock, '1000000\n');
-  const home = join(s.root, 'home', 'lead');
-  mkdirSync(home, { recursive: true });
-  const run = start([leadScript, 'supervise'], {
-    PATH: `${s.bin}:/usr/bin:/bin`,
-    HOME: home,
-    CLOCK: clock,
-    CW_LEAD_ROOT: join(s.volume, 'lead'),
-    CW_AGENT_NAME: 'riverbend-lead',
-    CLAUDE_CODE_OAUTH_TOKEN: LEAD_TOKEN,
-  });
-  const pids = () => lines(s.log, '.claude-pids').map(Number);
-  const delays = () =>
-    [...run.out.join('').matchAll(/starting it again in (\d+)s/g)].map((m) => Number(m[1]));
-  const now = () => Number(readFileSync(clock, 'utf8'));
-  return { ...s, ...run, home, pids, delays, now };
-}
-
-describe.skipIf(BASH === null)('the lead supervisor', () => {
-  it('starts a killed session again within a minute, and stops it on TERM', async () => {
-    const sup = supervisor();
-    await waitFor(() => sup.pids().length === 1, {
-      timeout: 10_000,
-      describe: 'the first session',
-    });
-    // The first boot has no conversation, so it starts fresh.
-    const argvs = () =>
-      readRecords(sup.log)
-        .recs.filter((r) => r.argv.startsWith('claude '))
-        .map((r) => r.argv);
-    expect(argvs()).toEqual(['claude --plugin-dir /app/packages/plugin']);
-    // The session wrote its conversation where Claude Code keeps one for
-    // its working folder; the restart resumes it.
-    const work = join(sup.volume, 'lead', 'work');
-    const convo = join(sup.volume, 'lead', 'claude-projects', work.replace(/[^a-zA-Z0-9]/g, '-'));
-    mkdirSync(convo, { recursive: true });
-    writeFileSync(join(convo, 'session-riverbend.jsonl'), '{}\n');
-    const [first] = sup.pids() as [number];
-    process.kill(first, 'SIGKILL');
-    await waitFor(() => sup.pids().length === 2, { timeout: 10_000, describe: 'a second session' });
-    await waitFor(() => argvs().length === 2, { timeout: 10_000, describe: 'its record' });
-    expect(argvs()).toContain('claude --plugin-dir /app/packages/plugin --continue');
-    // The 5s check, then the first wait: inside a minute.
-    expect(sup.delays()).toEqual([5]);
-    expect(existsSync(join(sup.home, '.claude', 'projects'))).toBe(true);
-
-    const [, second] = sup.pids() as [number, number];
-    expect(alive(second)).toBe(true);
-    process.kill(sup.child.pid as number, 'SIGTERM');
-    await waitFor(() => !alive(second), {
-      timeout: 10_000,
-      describe: 'the session to stop with it',
-    });
-  }, 30_000);
-
-  it('backs off a session that cannot start, and resets once one lasts', async () => {
-    const sup = supervisor();
-    const exits = join(sup.log, '.claude-exits');
-    writeFileSync(exits, '');
-    await waitFor(() => sup.delays().length >= 8, {
-      timeout: 15_000,
-      describe: 'eight quick ends',
-    });
-    // Doubling to a 50s cap, then every ten minutes once six in a row failed.
-    expect(sup.delays().slice(0, 8)).toEqual([5, 10, 20, 40, 50, 600, 600, 600]);
-
-    unlinkSync(exits);
-    const before = sup.pids().length;
-    await waitFor(() => sup.pids().length > before, {
-      timeout: 15_000,
-      describe: 'a session that stays',
-    });
-    const ended = sup.delays().length;
-    const since = sup.now();
-    await waitFor(() => sup.now() - since >= 400, {
-      timeout: 15_000,
-      describe: 'the session to last five minutes',
-    });
-    // Still the same session: no end was logged while the clock ran on.
-    expect(sup.delays().length).toBe(ended);
-    process.kill(sup.pids().at(-1) as number, 'SIGKILL');
-    await waitFor(() => sup.delays().length > ended, { timeout: 10_000, describe: 'the end' });
-    expect(sup.delays().at(-1)).toBe(5);
   }, 45_000);
 });
