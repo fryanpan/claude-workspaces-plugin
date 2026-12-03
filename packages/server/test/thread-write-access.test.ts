@@ -200,7 +200,7 @@ describe('thread writes follow the member’s access level', () => {
     expect(res.status, await res.clone().text()).toBe(200);
   });
 
-  it('refuses a view member every other thread write: by_find, edit-comment, linked items, promote', async () => {
+  it('refuses a view member every other thread write, and a comment member the two that are not comments', async () => {
     const opened = await newThread(COMMENTER, 'a thread to promote');
     expect(opened.status).toBe(200);
     const thread = ((await opened.json()) as { thread: { id: string; comments: { id: string }[] } })
@@ -219,10 +219,13 @@ describe('thread writes follow the member’s access level', () => {
       expect(((await res.json()) as { error: string }).error, path).toBe('view_only');
     }
     expect(threadTexts()).not.toContain('by find');
-    // Control: the commenter is not refused by the level on the same writes
-    // (a share visitor's linked item is refused for its own reason).
+    // Control: the commenter is not refused by the level on the same writes,
+    // except two that are not comments (`route-role-rules.ts`): a linked item
+    // is an agent's verb, and promoting a thread files a task, an edit.
     for (const [path, body] of writes) {
-      expect(await levelRefusal(COMMENTER, path, body), path).toBeNull();
+      const notAComment = path.endsWith('/linked-items') || path.endsWith('/promote');
+      const expected = notAComment ? 'comment_only' : null;
+      expect(await levelRefusal(COMMENTER, path, body), path).toBe(expected);
     }
     expect(threadTexts()).toContain('by find');
   });

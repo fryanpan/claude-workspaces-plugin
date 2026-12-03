@@ -42,7 +42,7 @@ Decide from the changed-file list, not from memory:
 
 ```bash
 git diff --name-only <base-branch>...HEAD |
-  grep -E 'packages/server/src/(server|bin|access-deps|identity-setup|request-admission|request-attribution|socket-handlers)\.ts|packages/server/src/routes/(agent-identity|shell-static|upgrade-stream|recall-webhook)\.ts|packages/server/src/middleware/|packages/server/src/auth/|packages/server/src/share/|packages/server/src/(webhooks|recall-webhook-auth|recall|fs-scan)\.ts' |
+  grep -E 'packages/server/src/(server|bin|access-deps|identity-setup|request-admission|request-attribution|socket-handlers)\.ts|packages/server/src/routes/|packages/server/src/middleware/|packages/server/src/auth/|packages/server/src/share/|packages/server/src/(webhooks|recall-webhook-auth|recall|fs-scan)\.ts|packages/server/src/(route-table-rows|route-role-rules|socket-role-rules|agent-tool-rules|yjs-protocol|socket-write-gate)\.ts|packages/mcp/src/(tool-schemas|component-schemas|folder-schemas|person-schemas|whiteboard-schemas)\.ts|packages/mcp/src/tools/' |
   grep -v 'share/url-signing\.ts$'
 ```
 
@@ -53,7 +53,11 @@ retired, with no callers (its header says so). Every other file under
 **No match** → skip to step 3 and say "no security-surface files touched" in
 the PR body.
 
-**Any match** → read `.claude/rules/security-review.md` and answer all seven
+Every file under `routes/`, the route, socket and tool rule tables, and the
+MCP's tool lists trigger it too: a PR adding or changing a route, a socket
+operation or an agent tool answers heading 8, "Roles respected".
+
+**Any match** → read `.claude/rules/security-review.md` and answer all eight
 headings. Put the answers in the PR body under `## Security review`, one line
 each, using the template at the end of that file. Fix anything the checklist
 turns up before creating the PR — an unanswered heading blocks the merge, and
@@ -88,7 +92,7 @@ gh pr create --title "<concise title>" --body "$(cat <<'PREOF'
 - [x] Changes match request
 
 ## Security review
-<the seven answers from .claude/rules/security-review.md, or "no security-surface files touched">
+<the eight answers from .claude/rules/security-review.md, or "no security-surface files touched">
 
 ## Test Plan
 - [ ] <how to verify this works>
