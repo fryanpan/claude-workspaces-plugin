@@ -12,8 +12,10 @@ import * as coreProbe from '@claude-workspaces/core/ws-probe';
 import { TOOL_LIST } from '../../mcp/src/tool-schemas.ts';
 import { AGENT_TOOLS, AGENT_TOOL_NEED } from '../src/agent-tool-rules.ts';
 import { SHARE_VISIBLE_GATES, shareScopeAllows } from '../src/middleware/host-guard.ts';
+import { widgetDoorRoute } from '../src/middleware/widget-door.ts';
 import {
   ROUTE_ROLE_RULES,
+  WIDGET_DOOR_ROLE_RULES,
   roleMeets,
   roleNeedFor,
   staleRules,
@@ -78,6 +80,31 @@ describe('every HTTP route has a role rule', () => {
         expect(roleMeets(undefined, need), pattern).toBe(false);
         expect(roleMeets('owner', need), pattern).toBe(true);
       }
+    }
+  });
+});
+
+describe('every address the widget door admits has a role rule', () => {
+  it('rules each kind of request the door lets past its allowlist', () => {
+    const doc = '/workspaces/w-1/docs/d-1';
+    const admitted: Array<[string, string]> = [
+      ['GET', '/api/auth/session'],
+      ['GET', '/api/auth/widget-session'],
+      ['GET', `${doc}/y`],
+      ['GET', `${doc}/voice`],
+      ['GET', `${doc}/voice-feedback/seg-12.wav`],
+      ['GET', `${doc}/threads`],
+      ['POST', `${doc}/threads`],
+      ...['comments', 'answer', 'resolve', 'reopen', 'edit-comment', 'reanchor'].map(
+        (verb): [string, string] => ['POST', `${doc}/threads/t-1/${verb}`],
+      ),
+    ];
+    for (const [method, path] of admitted) {
+      // The door admits it (the list above is not stale), and a rule names it.
+      expect(widgetDoorRoute(path, method), `${method} ${path}`).not.toBeNull();
+      expect(roleNeedFor(path, method, WIDGET_DOOR_ROLE_RULES), `${method} ${path}`).not.toBe(
+        'deny',
+      );
     }
   });
 });

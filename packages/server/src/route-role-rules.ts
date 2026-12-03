@@ -158,8 +158,10 @@ export const ROUTE_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
   '/workspaces/:ws/docs/:docId/threads/:threadId/comments': { POST: 'comment' },
   '/workspaces/:ws/docs/:docId/threads/:threadId/edit-comment': { POST: 'comment' },
   '/workspaces/:ws/docs/:docId/threads/:threadId/reanchor': { POST: 'comment' },
-  '/workspaces/:ws/docs/:docId/threads/:threadId/resolve': { POST: 'comment' },
-  '/workspaces/:ws/docs/:docId/threads/:threadId/reopen': { POST: 'comment' },
+  // Resolving retires the thread's review items and wakes the agents
+  // watching it; reopening sends the work back. Both steer agents.
+  '/workspaces/:ws/docs/:docId/threads/:threadId/resolve': EDIT_POST,
+  '/workspaces/:ws/docs/:docId/threads/:threadId/reopen': EDIT_POST,
   // Answering an ask is a decision an agent acts on, not a comment.
   '/workspaces/:ws/docs/:docId/threads/:threadId/answer': EDIT_POST,
   '/workspaces/:ws/docs/:docId/threads/:threadId/answer/undo': EDIT_POST,
@@ -209,6 +211,21 @@ export const ROUTE_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
   '/workspaces/:ws/tasks/:taskId/review-items/:itemId/revise': EDIT_POST,
   '/workspaces/:ws/tasks/:taskId/review-items/:itemId/withdraw': EDIT_POST,
   '/workspaces/:ws/tasks/:taskId/review-items/:itemId/withdraw/undo': EDIT_POST,
+};
+
+/**
+ * The widget door's own addresses (`middleware/widget-door.ts`) that no
+ * share-visible row answers: the token probes, the voice recorder's socket and
+ * one recording. The door admits only these and the doc and thread routes
+ * above, so the two tables together rule every request the door lets in.
+ */
+export const WIDGET_DOOR_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
+  ...ROUTE_ROLE_RULES,
+  '/api/auth/session': READ,
+  '/api/auth/widget-session': READ,
+  // Speaking a comment: the words land as a comment.
+  '/workspaces/:ws/docs/:docId/voice': { GET: 'comment' },
+  '/workspaces/:ws/docs/:docId/voice-feedback/*': READ,
 };
 
 const RANK: Readonly<Record<AccessRole, number>> = { view: 0, comment: 1, edit: 2, owner: 3 };
@@ -272,6 +289,10 @@ export function roleNeedFor(
   }
   return found ?? 'deny';
 }
+
+/** Stamped on a refusal the admission gate gives, so a caller (and the
+ *  enforcement test) can tell it from a handler's own check. */
+export const ROLE_GATE = 'role-rules';
 
 /** The refusal a member below `need` gets: the error code and a sentence. */
 export function roleRefusalOf(

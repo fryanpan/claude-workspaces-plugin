@@ -87,7 +87,7 @@ describe('every route answers each role as its rule says', () => {
     role: Role,
     method: string,
     path: string,
-  ): Promise<{ status: number; error: string | null }> => {
+  ): Promise<{ status: number; error: string | null; gate: string | null }> => {
     const abort = new AbortController();
     const writes = method !== 'GET' && method !== 'HEAD';
     const res = await req(path, SHARE_HOST, {
@@ -103,15 +103,20 @@ describe('every route answers each role as its rule says', () => {
       ...(writes ? { body: '{}' } : {}),
     });
     let error: string | null = null;
+    let gate: string | null = null;
     const type = res.headers.get('content-type') ?? '';
     if (type.startsWith('application/json') && method !== 'HEAD') {
-      const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+      const body = (await res.json().catch(() => null)) as {
+        error?: unknown;
+        gate?: unknown;
+      } | null;
       error = typeof body?.error === 'string' ? body.error : null;
+      gate = typeof body?.gate === 'string' ? body.gate : null;
     } else {
       // A stream answers 200 and never ends: stop reading at the headers.
       abort.abort();
     }
-    return { status: res.status, error };
+    return { status: res.status, error, gate };
   };
 
   /** A board with a doc filed on it, a task, a goal, a review item and a thread. */
@@ -242,7 +247,13 @@ describe('every route answers each role as its rule says', () => {
         if (roleMeets(role, need)) continue;
         const got = await asMember(role, method, pathOf(row, shared));
         refused += 1;
-        if (got.status !== 403 || !ROLE_REFUSALS.has(got.error ?? '')) {
+        // Refused by the admission gate itself, not by a handler that
+        // happens to check for itself: only admission stamps `gate`.
+        if (
+          got.status !== 403 ||
+          !ROLE_REFUSALS.has(got.error ?? '') ||
+          got.gate !== 'role-rules'
+        ) {
           wrong.push(`${role} ${method} ${row.pattern} → ${got.status} ${got.error}`);
         }
       }
@@ -264,7 +275,13 @@ describe('every route answers each role as its rule says', () => {
         const at = writes && role === 'edit' ? await seed() : shared;
         const got = await asMember(role, method, pathOf(row, at));
         allowed += 1;
-        if (ROLE_REFUSALS.has(got.error ?? '') || got.error === 'out_of_share_scope') {
+        // Not refused, and not a crash either: a 500 would pass a refusal
+        // check while proving nothing about the route.
+        if (
+          ROLE_REFUSALS.has(got.error ?? '') ||
+          got.error === 'out_of_share_scope' ||
+          got.status >= 500
+        ) {
           wrong.push(`${role} ${method} ${row.pattern} → ${got.status} ${got.error}`);
         }
       }
