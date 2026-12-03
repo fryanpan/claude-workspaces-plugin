@@ -642,6 +642,9 @@ const PARAM_SCOPE: Readonly<Record<string, ParamScope>> = {
   sid: 'unchecked',
   meetingId: 'unchecked',
   email: 'unchecked',
+  // A member whose connected agent the owner revokes; the route refuses
+  // everyone but the owner (`routes/agent-connect.ts`).
+  personId: 'unchecked',
 };
 
 /** One share-visible row, split once so a request is matched without re-parsing. */
