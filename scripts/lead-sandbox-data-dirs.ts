@@ -19,15 +19,21 @@
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 /** The launchd agent's keys this reads, as `plutil -convert json` gives them. */
 export interface LaunchAgent {
   EnvironmentVariables?: Record<string, unknown>;
   ProgramArguments?: unknown[];
+  WorkingDirectory?: unknown;
 }
 
-/** The data dirs one agent names: its `CW_DATA_DIR` and its `--data-dir`, absolute only. */
+/**
+ * The data dirs one agent names: its `CW_DATA_DIR` and its `--data-dir`. A
+ * relative one is resolved the way the server sees it, from the agent's
+ * `WorkingDirectory`, or `/` where launchd is given none. One that comes out
+ * as `/` is refused: denying it would wall the lead out of everything.
+ */
 export function dataDirsOfAgent(agent: LaunchAgent): string[] {
   const out: string[] = [];
   const env = agent.EnvironmentVariables?.CW_DATA_DIR;
@@ -38,7 +44,10 @@ export function dataDirsOfAgent(agent: LaunchAgent): string[] {
       out.push((args[i + 1] as string).trim());
     else if (typeof a === 'string' && a.startsWith('--data-dir=')) out.push(a.slice(11).trim());
   });
-  return [...new Set(out.filter((p) => isAbsolute(p) && p !== '/'))];
+  const cwd = typeof agent.WorkingDirectory === 'string' ? agent.WorkingDirectory : '/';
+  const dirs = out.filter((p) => p !== '').map((p) => resolve(cwd, p));
+  if (dirs.includes('/')) throw new Error('a launch agent names / as its data dir');
+  return [...new Set(dirs)];
 }
 
 /** `plutil`, which reads the XML and binary forms alike; `null` when it cannot. */

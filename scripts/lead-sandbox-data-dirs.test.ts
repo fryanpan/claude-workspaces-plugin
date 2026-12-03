@@ -18,14 +18,24 @@ describe('dataDirsOfAgent', () => {
     ).toEqual(['/srv/riverbend-data', '/srv/a', '/srv/b']);
   });
 
-  it('ignores an empty, relative or root value, and an agent that names none', () => {
+  it('resolves a relative one from the working directory, or from / when there is none', () => {
     expect(
       dataDirsOfAgent({
-        EnvironmentVariables: { CW_DATA_DIR: ' ' },
-        ProgramArguments: ['--data-dir', 'data', '--data-dir=/'],
+        WorkingDirectory: '/srv/harborlight/repo',
+        EnvironmentVariables: { CW_DATA_DIR: '../shared-data' },
+        ProgramArguments: ['--data-dir', 'data'],
       }),
-    ).toEqual([]);
+    ).toEqual(['/srv/harborlight/shared-data', '/srv/harborlight/repo/data']);
+    expect(dataDirsOfAgent({ EnvironmentVariables: { CW_DATA_DIR: 'data' } })).toEqual(['/data']);
+  });
+
+  it('ignores an empty value and an agent that names none, and refuses one that is /', () => {
+    expect(dataDirsOfAgent({ EnvironmentVariables: { CW_DATA_DIR: ' ' } })).toEqual([]);
     expect(dataDirsOfAgent({ ProgramArguments: ['/usr/bin/true'] })).toEqual([]);
+    expect(() => dataDirsOfAgent({ ProgramArguments: ['--data-dir=/'] })).toThrow(/names \//);
+    expect(() =>
+      dataDirsOfAgent({ WorkingDirectory: '/srv', EnvironmentVariables: { CW_DATA_DIR: '..' } }),
+    ).toThrow(/names \//);
   });
 });
 
