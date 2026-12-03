@@ -13,6 +13,7 @@ import { resolveGoogleMapsKey } from './google-maps-key.ts';
 import { homeRemotesFromEnv } from './home-remotes.ts';
 import { cacheDiscoveryReads } from './liveness.ts';
 import { installLogSquelch } from './log-squelch.ts';
+import { startMachineBurnTimer } from './machine-burn-timer.ts';
 import * as bind from './port-bind.ts';
 import { lanHostnames, tailscaleHost } from './public-host.ts';
 import { reservedPortError } from './reserved-ports.ts';
@@ -126,6 +127,7 @@ const {
   recallCallbackHost,
   meetingBotWebhookSecret,
   pluginRefreshIntervalMs,
+  machineBurnIntervalMs,
   authGlobalStartsPerHour,
   authPeerStartsPerHour,
   readyNudgeIdleMs,
@@ -550,6 +552,10 @@ if (pluginRefresher) {
       '(cache only — peers pick it up on their next restart)',
   );
 }
+
+// Project machine leads' token counts for budget watch, in prod alone; once
+// now and every interval after (machine-burn-timer.ts).
+void startMachineBurnTimer(machineBurnIntervalMs, repoRoot)?.tick();
 
 // Graceful shutdown
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {

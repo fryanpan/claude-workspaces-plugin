@@ -14,7 +14,7 @@
  * Nothing reaches Fly: `fly` is the token harness's stand-in, and the
  * machine's side runs here under stand-ins for `setpriv` and `timeout`.
  */
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
@@ -38,6 +38,7 @@ import {
   pullProjectBurn,
 } from '../../../infra/project-machine/machine-burn.ts';
 import { runTokens } from '../../../infra/project-machine/tokens.ts';
+import { parseBurnRows } from '../src/machine-burn-timer.ts';
 import { repoRoot } from './project-machine-harness.ts';
 import {
   appDir,
@@ -347,6 +348,19 @@ describe('the Mac side', () => {
         tokens: 7,
         turns: 1,
       });
+      // --json, as prod's timer reads it: the second pull adds nothing new.
+      const printed: string[] = [];
+      const spy = spyOn(console, 'log').mockImplementation((l: string) => {
+        printed.push(l);
+      });
+      try {
+        expect(await runTokens(['burn', '--project', 'harborlight', '--json'])).toBe(0);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(parseBurnRows(printed.join('\n'))).toEqual([
+        { project: 'harborlight', added: 0, lastFiveHours: 7 },
+      ]);
       expect(await runTokens(['burn', '--every', '5'])).toBe(2);
     } finally {
       Reflect.deleteProperty(process.env, 'CW_BUDGET_PROJECTS_DIR');

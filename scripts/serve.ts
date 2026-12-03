@@ -315,6 +315,17 @@ const pluginRefreshArgs =
     ? ['--plugin-refresh-interval-ms', String(Math.round(pluginRefreshMinutes * 60_000))]
     : [];
 
+// PROD only: copy each project machine lead's token counts to where budget
+// watch reads them (packages/server/src/machine-burn-timer.ts). 0 turns it off.
+const machineBurnMinutes = (() => {
+  const raw = Number(process.env.CW_MACHINE_BURN_MINUTES ?? '15');
+  return Number.isFinite(raw) && raw >= 0 ? raw : 15;
+})();
+const machineBurnArgs =
+  noWatch && machineBurnMinutes > 0
+    ? ['--machine-burn-interval-ms', String(Math.round(machineBurnMinutes * 60_000))]
+    : [];
+
 const serverArgs = [
   'run',
   join(repoRoot, 'packages', 'server', 'src', 'bin.ts'),
@@ -343,6 +354,7 @@ const serverArgs = [
   // same class of accident as building bundles in the primary checkout.
   // Override the cadence with CW_PLUGIN_REFRESH_MINUTES; 0 turns it off.
   ...pluginRefreshArgs,
+  ...machineBurnArgs,
   // PROD only: let this server pull its own deploy source and restart
   // itself, so shipping stops needing a person with a shell in the primary
   // checkout. Dev and staging must NOT — they are copies of that checkout,

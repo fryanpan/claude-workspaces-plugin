@@ -668,8 +668,11 @@ label, never a value:
   subagents under `subagents/`), so budget watch shows a `cw-machine-<project>`
   row beside the Mac's projects with no change to budget watch. Each pull
   takes what is new since an hour before the newest turn already copied; the
-  files keep eight days. `--every 900` repeats it, in a tmux session beside
-  budget watch's own loop. Budget watch adds the row to its fleet total, which
+  files keep eight days. Prod's server runs it every 15 minutes
+  (`packages/server/src/machine-burn-timer.ts`, `CW_MACHINE_BURN_MINUTES`,
+  `0` for off), as a child process, and logs one `machine-burn:` line per
+  round; with no machine answering it says so once and stays quiet.
+  `--every 900` repeats it by hand. Budget watch adds the row to its fleet total, which
   it compares with the Mac account's limit, so a lead on a token from another
   account makes that total high by the lead's share.
 - **Unproven: whether `rate_limits` appears for a session signed in with
