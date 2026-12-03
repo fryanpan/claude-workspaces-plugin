@@ -1,12 +1,14 @@
-import { type Thread, type User, readDocMeta } from '@claude-workspaces/core';
+import { type Thread, type User, YKey, readDocMeta } from '@claude-workspaces/core';
 import type * as Y from 'yjs';
 import { applyPlacement, inlineCardsVisible, onPlacementChange } from './card-placement.ts';
 import { type SeenTracker, createSeenTracker } from './comment-seen.ts';
+import { docAccessOf } from './doc-access.ts';
 import type { ChromeSelection } from './doc/anchor-body.ts';
 import { el } from './doc/chrome-dom.ts';
 import { wireResizeHandle } from './doc/chrome-panels.ts';
 import type { ComposerSlot } from './doc/composer-slot.ts';
 import { labelDirection, wireDocRename } from './doc/doc-rename.ts';
+import { createHeldRelease } from './doc/held-release.ts';
 import { openThreadChanged, setOpenThreadReader } from './doc/open-thread.ts';
 import { wireReviewComposer } from './doc/review-composer.ts';
 import { createThreadActions } from './doc/thread-actions.ts';
@@ -493,6 +495,13 @@ export function mountReviewChrome(opts: ChromeOpts): ReviewChrome {
     watchRole: true,
     threadLineLabel,
     canWrite: opts.canWrite,
+    held: createHeldRelease({
+      docId,
+      ydoc,
+      user,
+      canWrite: opts.canWrite,
+      access: () => docAccessOf(ydoc),
+    }),
     // The anchor highlight follows the panel's selection from here, once,
     // instead of at each of the half-dozen places that change it. Folding an
     // open card had no such place — it selects nothing, from inside the card's
@@ -724,6 +733,13 @@ export function mountReviewChrome(opts: ChromeOpts): ReviewChrome {
   };
   ydoc.getMap('threads').observeDeep(threadsObserver);
   opts.scope?.onCleanup(() => ydoc.getMap('threads').unobserveDeep(threadsObserver));
+  // A commenter's held comments ride their own root (`held-threads.ts`), and
+  // whether this reader is offered their release rides the socket's level.
+  const held = ydoc.getMap(YKey.heldThreads);
+  held.observeDeep(threadsObserver);
+  opts.scope?.onCleanup(() => held.unobserveDeep(threadsObserver));
+  const offAccess = docAccessOf(ydoc)?.onChange(() => redrawThreads());
+  if (offAccess) opts.scope?.onCleanup(() => void offAccess());
 
   // --- hotkeys ------------------------------------------------------------------
   on(document, 'keydown', (ev) => {

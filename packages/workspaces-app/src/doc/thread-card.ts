@@ -41,6 +41,7 @@ import { reviewItemSeen } from '../review-item-seen.ts';
 import { threadGlyph, threadKind } from '../thread-kind.ts';
 import { isFoldingTap, sizeThreadSlots, syncFaceVisibility } from '../thread-morph.ts';
 import type { ThreadPanelOpts } from '../threads.ts';
+import { heldLabel, heldReleaseRow } from './held-release.ts';
 import { markGlyph } from './thread-mark.ts';
 import { voiceFoot } from './voice-note-foot.ts';
 
@@ -162,6 +163,9 @@ export function renderThreadCard(
   el.appendChild(
     slotB(host, t, summary, status, { pending, itemComment, withdrawn, stale, pendingReply }),
   );
+  // Outside both slots, like the head: the release is offered folded or open.
+  const release = t.comments.some((c) => c.held) ? heldReleaseRow(host.opts.held) : null;
+  if (release) el.appendChild(release);
   syncFaceVisibility(el, host.activeId() === t.id && !shownElsewhere);
 
   // The whole card is the tap target; the caret is a hint, not the hit
@@ -317,9 +321,12 @@ function slotA(
   const opening = t.comments[0];
   const header = opening && opening.id !== itemCommentId ? reviewHeader(opening.review) : null;
   const detail = header ? [header, msg] : [msg];
+  // A held opening message says so on both faces (`held-release.ts`).
+  const summary = opening?.held ? [topicEl, heldLabel()] : [topicEl];
+  if (opening?.held) detail.push(heldLabel());
   return voice
-    ? slot('slot-a', [topicEl, voice()], [...detail, voice()])
-    : slot('slot-a', [topicEl], detail);
+    ? slot('slot-a', [...summary, voice()], [...detail, voice()])
+    : slot('slot-a', summary, detail);
 }
 
 /** Slot B: who spoke + where it got to becomes the replies + the reply box. */
@@ -353,6 +360,8 @@ function slotB(
   // B's summary face on a fresh question is just the answer field: the
   // control, and nothing restating it.
   if (summary.participants) summaryFace.push(participantsRow(summary.participants));
+  // A folded card still says a reply on it waits for an editor.
+  if (t.comments.slice(1).some((c) => c.held)) summaryFace.push(heldLabel());
   if (summary.discussionKind !== 'none') {
     const discussion = div('thread-discussion clip');
     if (summary.discussionKind === 'pending') discussion.classList.add('pending');
@@ -966,7 +975,7 @@ function commentRow(
   const header = carriedByItemCard ? null : reviewHeader(c.review);
   // Above the words, not instead of them: the text is what the agent said,
   // the declaration is what it is asking for.
-  row.append(authorRow, ...(header ? [header] : []), body);
+  row.append(authorRow, ...(header ? [header] : []), body, ...(c.held ? [heldLabel()] : []));
   return row;
 }
 

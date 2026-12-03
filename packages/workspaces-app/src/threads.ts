@@ -7,6 +7,7 @@ import {
   restoreComposerFocus,
   restoreScrollTops,
 } from './composer-keep.ts';
+import type { HeldRelease } from './doc/held-release.ts';
 import { type ThreadCardHost, renderThreadCard } from './doc/thread-card.ts';
 import { reviewItemSeen } from './review-item-seen.ts';
 import {
@@ -103,6 +104,12 @@ export interface ThreadPanelOpts {
    * reason.
    */
   canWrite?: boolean;
+  /**
+   * The doc's held comments (`doc/held-release.ts`): how many wait for an
+   * editor, and the release a card offers a reader who may give it. Absent
+   * on surfaces that hold nothing.
+   */
+  held?: HeldRelease;
 }
 
 export class ThreadPanel {
@@ -344,7 +351,11 @@ export class ThreadPanel {
     // wording forever.
     // So does a Can view reader's (`doc-gates.ts`), whose empty state offers no comment.
     const view = document.body.classList.contains('role-view') ? 'v' : '';
-    return `${this.tab}|${this.synced ? 's' : 'u'}${view}|${this.activeId ?? ''}|${parts.join('|')}`;
+    // The release button's count and whether it is offered: a comment held
+    // on ANOTHER thread changes every held card's button.
+    const held = this.opts.held;
+    const release = held ? `${held.count()}${held.canRelease() ? 'r' : ''}` : '';
+    return `${this.tab}|${this.synced ? 's' : 'u'}${view}${release}|${this.activeId ?? ''}|${parts.join('|')}`;
   }
 
   private filtered(): Thread[] {

@@ -20,15 +20,18 @@
  * request. Nothing here reaches back into `mountReviewChrome`.
  */
 import {
+  type HeldThread,
   PROGRESS_KEY,
   SUMMARY_PENDING_WINDOW_MS,
   type Thread,
   type User,
+  YKey,
   readReviewPayload,
   readStoredSummary,
   readThreadProgress,
   readVoiceNote,
   summaryPending,
+  withHeld,
 } from '@claude-workspaces/core';
 import type * as Y from 'yjs';
 import type { SeenTracker } from '../comment-seen.ts';
@@ -38,7 +41,8 @@ import { threadCards } from '../thread-morph.ts';
 import { anchoredThreads } from './resolved-visibility.ts';
 
 export interface ThreadProjectionDeps {
-  /** This document's CRDT. Its `threads` map is the only source read here. */
+  /** This document's CRDT. Its `threads` map, and the `heldThreads` map a
+   *  commenter's comments wait in, are the only sources read here. */
   ydoc: Y.Doc;
   /** Position resolution and the decoration sink — the editor surface. */
   surface: Pick<ReviewSurface, 'resolveRel' | 'setThreadRanges' | 'lineForPos'>;
@@ -101,7 +105,10 @@ export function createThreadProjection(deps: ThreadProjectionDeps): ThreadProjec
   const { ydoc, surface, seen } = deps;
 
   function resolveRange(threadId: string): { from: number; to: number } | null {
-    const doc = ydoc.getMap('threads').get(threadId) as Y.Map<unknown> | undefined;
+    // A held thread (`held-threads.ts`) is anchored like a posted one, so a
+    // person's page highlights it where it was written.
+    const doc = (ydoc.getMap('threads').get(threadId) ??
+      ydoc.getMap(YKey.heldThreads).get(threadId)) as Y.Map<unknown> | undefined;
     if (!doc) return null;
     const anchor = doc.get('anchor') as
       | { kind: 'text-range'; startRel: Uint8Array | number[]; endRel: Uint8Array | number[] }
@@ -116,94 +123,107 @@ export function createThreadProjection(deps: ThreadProjectionDeps): ThreadProjec
   }
 
   function collect(): Thread[] {
-    const threadsMap = ydoc.getMap('threads');
     const out: Thread[] = [];
-    threadsMap.forEach((entry, id) => {
+    ydoc.getMap('threads').forEach((entry, id) => {
+      const t = build(entry as Y.Map<unknown>, id);
+      if (t) out.push(t);
+    });
+    // A commenter's held comments (`held-threads.ts`) sync to every person's
+    // page: the commenter keeps seeing their own words, and an editor reads
+    // them before releasing them to agents. Built by the same reader, then
+    // folded in — a held reply joins the posted thread it answers.
+    const held: HeldThread[] = [];
+    ydoc.getMap(YKey.heldThreads).forEach((entry, id) => {
       const threadMap = entry as Y.Map<unknown>;
-      const anchorRaw = threadMap.get('anchor') as Thread['anchor'] | undefined;
-      const status = threadMap.get('status') as Thread['status'] | undefined;
-      const createdBy = threadMap.get('createdBy') as User | undefined;
-      const commentsArr = threadMap.get('comments') as Y.Array<Y.Map<unknown>> | undefined;
-      if (!anchorRaw || !status || !createdBy) return;
-      const comments = [];
-      if (commentsArr) {
-        for (const c of commentsArr) {
-          const cid = c.get('id') as string | undefined;
-          const author = c.get('author') as User | undefined;
-          const text = c.get('text') as string | undefined;
-          const ts = c.get('ts') as number | undefined;
-          if (cid && author && text != null && ts != null) {
-            // The review payload is what makes a thread CARRY an item — drop
-            // it here and the panel renders a plain conversation: no item
-            // card, no Answer routing, no answered record. This reader is the
-            // panel's only source (see the summary note below), so the doc
-            // half of answering worked in every panel unit test and not at
-            // all through the mounted chrome until the glue tests posted
-            // through it.
-            const review = readReviewPayload(c.get('review'));
-            // `deliveredAt` is the receipt: absent, the author's comment is
-            // stuck on one tick forever on this surface while the board (which
-            // reads the REST projection) shows two. Exactly the class of bug
-            // the header of this file warns about.
-            const deliveredAt = c.get('deliveredAt');
-            // A spoken comment's clip and raw words: without them its card
-            // loses the play, raw-words and Undo controls.
-            const voice = readVoiceNote(c.get('voice'));
-            comments.push({
-              id: cid,
-              author,
-              text,
-              ts,
-              ...(review ? { review } : {}),
-              ...(typeof deliveredAt === 'number' ? { deliveredAt } : {}),
-              ...(voice ? { voice } : {}),
-            });
-          }
+      const t = build(threadMap, id);
+      if (t) held.push({ ...t, replyTo: threadMap.get('replyTo') === true });
+    });
+    return held.length > 0 ? withHeld(out, held) : out;
+  }
+
+  function build(threadMap: Y.Map<unknown>, id: string): Thread | null {
+    const anchorRaw = threadMap.get('anchor') as Thread['anchor'] | undefined;
+    const status = threadMap.get('status') as Thread['status'] | undefined;
+    const createdBy = threadMap.get('createdBy') as User | undefined;
+    const commentsArr = threadMap.get('comments') as Y.Array<Y.Map<unknown>> | undefined;
+    if (!anchorRaw || !status || !createdBy) return null;
+    const comments = [];
+    if (commentsArr) {
+      for (const c of commentsArr) {
+        const cid = c.get('id') as string | undefined;
+        const author = c.get('author') as User | undefined;
+        const text = c.get('text') as string | undefined;
+        const ts = c.get('ts') as number | undefined;
+        if (cid && author && text != null && ts != null) {
+          // The review payload is what makes a thread CARRY an item — drop
+          // it here and the panel renders a plain conversation: no item
+          // card, no Answer routing, no answered record. This reader is the
+          // panel's only source (see the summary note below), so the doc
+          // half of answering worked in every panel unit test and not at
+          // all through the mounted chrome until the glue tests posted
+          // through it.
+          const review = readReviewPayload(c.get('review'));
+          // `deliveredAt` is the receipt: absent, the author's comment is
+          // stuck on one tick forever on this surface while the board (which
+          // reads the REST projection) shows two. Exactly the class of bug
+          // the header of this file warns about.
+          const deliveredAt = c.get('deliveredAt');
+          // A spoken comment's clip and raw words: without them its card
+          // loses the play, raw-words and Undo controls.
+          const voice = readVoiceNote(c.get('voice'));
+          comments.push({
+            id: cid,
+            author,
+            text,
+            ts,
+            ...(review ? { review } : {}),
+            ...(typeof deliveredAt === 'number' ? { deliveredAt } : {}),
+            ...(voice ? { voice } : {}),
+          });
         }
       }
-      // A text-range anchor that no longer resolves displays as orphaned so
-      // the panel offers the recover flow (the persisted anchor is untouched).
-      let displayAnchor: Thread['anchor'] = anchorRaw;
-      if (anchorRaw.kind === 'text-range') {
-        const r = resolveRange(id);
-        if (!r) displayAnchor = { kind: 'orphan', original: anchorRaw, lastSeenAt: Date.now() };
-      }
-      // The generated summary is part of the thread, not a decoration on top
-      // of it: `threadLines` reads `t.summary`, so a Thread built without it
-      // silently renders the deterministic lines forever. This reader is the
-      // ONLY source of threads for the panel, the balloons and the mobile
-      // cards — the widget gets the lift for free via core's `readThread`,
-      // this surface does not. Same shape as the "route layer silently drops
-      // params" class in docs/process/learnings.md.
-      const summary = readStoredSummary(threadMap.get('summary'));
-      const pendingTsRaw = threadMap.get('summaryPendingTs');
-      // An agent's mark: working on it, or done. Only an open thread wears
-      // one, as on the widget's pins (`comment-extras.ts`).
-      const progress =
-        status === 'open' ? readThreadProgress(threadMap.get(PROGRESS_KEY)) : undefined;
-      const t: Thread = {
-        id,
-        status,
-        anchor: displayAnchor,
-        createdBy,
-        commentCount: comments.length,
-        lastActivity: comments.length > 0 ? (comments[comments.length - 1]?.ts ?? 0) : 0,
-        comments,
-        ...(summary ? { summary } : {}),
-        ...(typeof pendingTsRaw === 'number' ? { summaryPendingTs: pendingTsRaw } : {}),
-        ...(progress ? { progress } : {}),
-      };
-      // "A summary is being generated" is a server-written fact, not a guess:
-      // `summaryPendingTs` is stamped when a generation is QUEUED (gated
-      // visitor writes never stamp), and `summaryPending` time-bounds it so a
-      // failed call degrades to the deterministic lines.
-      if (summaryPending(t, { now: Date.now() })) {
-        t.summaryPending = true;
-        schedulePendingExpiry((t.summaryPendingTs ?? 0) + SUMMARY_PENDING_WINDOW_MS);
-      }
-      out.push(t);
-    });
-    return out;
+    }
+    // A text-range anchor that no longer resolves displays as orphaned so
+    // the panel offers the recover flow (the persisted anchor is untouched).
+    let displayAnchor: Thread['anchor'] = anchorRaw;
+    if (anchorRaw.kind === 'text-range') {
+      const r = resolveRange(id);
+      if (!r) displayAnchor = { kind: 'orphan', original: anchorRaw, lastSeenAt: Date.now() };
+    }
+    // The generated summary is part of the thread, not a decoration on top
+    // of it: `threadLines` reads `t.summary`, so a Thread built without it
+    // silently renders the deterministic lines forever. This reader is the
+    // ONLY source of threads for the panel, the balloons and the mobile
+    // cards — the widget gets the lift for free via core's `readThread`,
+    // this surface does not. Same shape as the "route layer silently drops
+    // params" class in docs/process/learnings.md.
+    const summary = readStoredSummary(threadMap.get('summary'));
+    const pendingTsRaw = threadMap.get('summaryPendingTs');
+    // An agent's mark: working on it, or done. Only an open thread wears
+    // one, as on the widget's pins (`comment-extras.ts`).
+    const progress =
+      status === 'open' ? readThreadProgress(threadMap.get(PROGRESS_KEY)) : undefined;
+    const t: Thread = {
+      id,
+      status,
+      anchor: displayAnchor,
+      createdBy,
+      commentCount: comments.length,
+      lastActivity: comments.length > 0 ? (comments[comments.length - 1]?.ts ?? 0) : 0,
+      comments,
+      ...(summary ? { summary } : {}),
+      ...(typeof pendingTsRaw === 'number' ? { summaryPendingTs: pendingTsRaw } : {}),
+      ...(progress ? { progress } : {}),
+    };
+    // "A summary is being generated" is a server-written fact, not a guess:
+    // `summaryPendingTs` is stamped when a generation is QUEUED (gated
+    // visitor writes never stamp), and `summaryPending` time-bounds it so a
+    // failed call degrades to the deterministic lines.
+    if (summaryPending(t, { now: Date.now() })) {
+      t.summaryPending = true;
+      schedulePendingExpiry((t.summaryPendingTs ?? 0) + SUMMARY_PENDING_WINDOW_MS);
+    }
+    return t;
   }
 
   // One timer, always armed for the EARLIEST expiry seen: a later `collect`

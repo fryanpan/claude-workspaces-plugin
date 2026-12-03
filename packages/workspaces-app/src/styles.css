@@ -1508,6 +1508,24 @@ body.threads-resizing {
 .thread-foot .thread-resolve {
   margin-left: auto;
 }
+/* A commenter's held comment (`doc/held-release.ts`): one steady line of
+   plain muted text, no badge and nothing that moves. */
+.comment-held {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+/* The release, outside both slots so it is offered folded or open. Sized for
+   its widest count ("Release 99 comments to agents"), so it keeps its size
+   and place as comments arrive and leave. */
+.thread-held-release {
+  display: flex;
+  margin-top: 8px;
+}
+.thread-held-release .held-release {
+  min-width: 29ch;
+  font-variant-numeric: tabular-nums;
+}
 /* The same element with the same colour in both states — not icon-only, and
    not a control that only turns green once the thread is resolved. It reads
    as an action before you take it. */
