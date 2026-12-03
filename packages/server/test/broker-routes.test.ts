@@ -386,6 +386,20 @@ describe('a call outside its policy is refused before the service', () => {
     expect(sends()).toBe(before + 1);
   });
 
+  it('refuses an agent with its own token once the policy names boards, and answers it again when none are', async () => {
+    const before = sends();
+    expect(
+      (await ownerSets('gmail.send_message', { ...SEND_POLICY, boards: ['harborlight'] })).status,
+    ).toBe(200);
+    const res = await send([ALICE]);
+    expect(res.status).toBe(403);
+    expect(await errorOf(res)).toBe('outside-policy');
+    expect(sends()).toBe(before);
+    // Control: the same policy with no board list lets it send.
+    expect((await ownerSets('gmail.send_message', SEND_POLICY)).status).toBe(200);
+    expect((await send([ALICE])).status).toBe(200);
+  });
+
   it('refuses a verb with no policy, a calendar not listed, and a read over its cap', async () => {
     const before = upstream.length;
     const noPolicy = await agentCall({

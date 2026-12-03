@@ -8,6 +8,7 @@
  */
 import { ensureUserIdentity } from '../identity-prompt.ts';
 import { mountAccessPage } from './access-page.ts';
+import { type BrokerStatus, mountBrokerPage } from './broker-page.ts';
 import { createPromptsApi } from './prompts-api.ts';
 import { mountPromptsPage, parsePromptsRoute } from './prompts-page.ts';
 
@@ -35,6 +36,20 @@ async function sendJson(path: string, method: string, body: unknown) {
   }
 }
 
+/** Re-read on `event`, and once more when a dropped stream reopens. */
+function listen(path: string, event: string, changed: () => void): void {
+  const stream = new EventSource(path);
+  let dropped = false;
+  stream.addEventListener(event, changed);
+  stream.addEventListener('error', () => {
+    dropped = true;
+  });
+  stream.addEventListener('open', () => {
+    if (dropped) changed();
+    dropped = false;
+  });
+}
+
 /** `/access`: the owner's page of who can reach every board. */
 async function bootAccess(root: HTMLElement): Promise<void> {
   const narrow = window.matchMedia('(max-width: 1100px)');
@@ -53,16 +68,21 @@ async function bootAccess(root: HTMLElement): Promise<void> {
   narrow.addEventListener('change', () => void page.changed());
   // An agent's proposal, an answer or a removal anywhere redraws here
   // (`page-nudges.ts`); a dropped stream re-reads when it reopens.
-  const stream = new EventSource('/api/access/events:stream');
-  let dropped = false;
-  stream.addEventListener('access.changed', () => void page.changed());
-  stream.addEventListener('error', () => {
-    dropped = true;
+  listen('/api/access/events:stream', 'access.changed', () => void page.changed());
+  await page.render();
+}
+
+/** `/broker`: the owner signs the broker in to Google and sets each verb. */
+async function bootBroker(root: HTMLElement): Promise<void> {
+  const page = mountBrokerPage(root, {
+    document,
+    location,
+    history,
+    go: (url) => window.location.assign(url),
+    api: { read: () => fetchJson<BrokerStatus>('/broker/status'), send: sendJson },
   });
-  stream.addEventListener('open', () => {
-    if (dropped) void page.changed();
-    dropped = false;
-  });
+  // A switch turned, or a sign-in finished, in another tab (`page-nudges.ts`).
+  listen('/broker/events:stream', 'broker.changed', () => void page.changed());
   await page.render();
 }
 
@@ -71,6 +91,10 @@ async function boot(): Promise<void> {
   if (!root) return;
   if (/^\/access(?:\/|$)/.test(location.pathname)) {
     await bootAccess(root);
+    return;
+  }
+  if (/^\/broker\/?$/.test(location.pathname)) {
+    await bootBroker(root);
     return;
   }
   // No name prompt here. This page is the owner's own configuration, and a

@@ -38,6 +38,10 @@ const deps = (): FeatureDeps => ({
   personAccessOn: () => null,
   agentTokenKey: () => 'k'.repeat(64),
   cookieKey: () => 'c'.repeat(64),
+  boardTokenHeld: () => false,
+  settingsPage: () => new Response(''),
+  pageStream: () => new Response(''),
+  nudgePage: () => {},
   ownerNoticeBoards: () => [],
   isBoardLive: () => true,
   j,
@@ -54,6 +58,7 @@ const rq = (pathname: string, init?: RequestInit): FeatureRequest => ({
   req: new Request(`http://localhost${pathname}`, init),
   pathname,
   visitor: null,
+  anyoneProven: () => false,
   ownerProven: () => false,
   requestOrigin: () => undefined,
 });

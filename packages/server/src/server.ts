@@ -2751,10 +2751,11 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   // members, a review's sidebar, the voice page and the prompts settings
   // (page-nudges.ts). Wired after the stall wiring, whose `onAgentStreams`
   // is a plain assignment this chains onto.
+  const pageNudger = createPageNudger({
+    send: (channel, frame) => sse.broadcastTransient(channel, frame, { skipAgentStreams: true }),
+  });
   const pageNudges = wirePageNudges({
-    nudger: createPageNudger({
-      send: (channel, frame) => sse.broadcastTransient(channel, frame, { skipAgentStreams: true }),
-    }),
+    nudger: pageNudger,
     docStore,
     taskStore,
     // A task's or a board's own doc is never a Library row.
@@ -2885,6 +2886,13 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       return [first, ...ownerNoticeFallbacks().filter((b) => b !== first)];
     },
     isBoardLive,
+    boardTokenHeld: (tokenId) => boardAgentTokens.isHeld(tokenId),
+    settingsPage: (title) =>
+      new Response(renderAccessShell(browserSentry, readAppAssetManifest(markdownAppDist), title), {
+        headers: HTML_SHELL_HEADERS,
+      }),
+    pageStream: (channel) => openSseStream(sse, channel),
+    nudgePage: (channel, event) => pageNudger.nudge(channel, event),
     j,
     safeJson,
   });

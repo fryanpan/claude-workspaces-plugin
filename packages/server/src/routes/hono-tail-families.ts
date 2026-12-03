@@ -62,6 +62,7 @@ export function honoTailFamilies(ctx: HonoTailFamiliesContext): HonoBoardFamily[
         pathname: v.pathname,
         visitor: v.visitor,
         ownerProven: v.ownerProven,
+        anyoneProven: v.anyoneProven,
         requestOrigin: v.requestOrigin,
       }),
     ),

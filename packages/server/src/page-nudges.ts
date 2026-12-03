@@ -41,6 +41,10 @@ export const PROMPTS_CHANGED = 'prompts.changed';
  *  access proposal changed on some board. */
 export const ACCESS_CHANNEL = 'access~';
 export const ACCESS_CHANGED = 'access.changed';
+/** The `/broker` page's channel and frame: a verb's policy or the Google
+ *  grant changed. */
+export const BROKER_CHANNEL = 'broker~';
+export const BROKER_CHANGED = 'broker.changed';
 
 /** How long a burst gathers before its one frame goes out. */
 export const NUDGE_COALESCE_MS = 150;

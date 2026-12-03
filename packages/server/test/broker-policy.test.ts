@@ -75,27 +75,54 @@ describe('checkPolicy', () => {
   it('admits only listed recipients, by address or by domain; an empty list admits none', () => {
     const msg = (to: string[]) => args('gmail.create_draft', { to, subject: 'S', body: 'B' });
     const policy = { enabled: true, perHour: 5, recipients: ['@harborlight.test'] };
-    expect(checkPolicy(policy, msg([ALICE])).ok).toBe(true);
-    expect(checkPolicy(policy, msg([ALICE, BOB])).ok).toBe(false);
-    expect(checkPolicy({ enabled: true, perHour: 5 }, msg([ALICE])).ok).toBe(false);
+    expect(checkPolicy(policy, msg([ALICE]), null).ok).toBe(true);
+    expect(checkPolicy(policy, msg([ALICE, BOB]), null).ok).toBe(false);
+    expect(checkPolicy({ enabled: true, perHour: 5 }, msg([ALICE]), null).ok).toBe(false);
     // A look-alike domain and a subdomain are not the listed one.
-    expect(checkPolicy(policy, msg(['x@evilharborlight.test'])).ok).toBe(false);
-    expect(checkPolicy(policy, msg(['x@sub.harborlight.test'])).ok).toBe(false);
+    expect(checkPolicy(policy, msg(['x@evilharborlight.test']), null).ok).toBe(false);
+    expect(checkPolicy(policy, msg(['x@sub.harborlight.test']), null).ok).toBe(false);
     // Case does not matter, on either side.
-    expect(checkPolicy(policy, msg(['Alice@HarborLight.TEST'])).ok).toBe(true);
+    expect(checkPolicy(policy, msg(['Alice@HarborLight.TEST']), null).ok).toBe(true);
     const exact = { enabled: true, perHour: 5, recipients: [ALICE.toUpperCase()] };
     const parsed = parsePolicy('gmail.create_draft', exact);
     if (!parsed.ok) throw new Error(parsed.reason);
-    expect(checkPolicy(parsed.policy, msg([ALICE])).ok).toBe(true);
-    expect(checkPolicy(parsed.policy, msg([BOB])).ok).toBe(false);
+    expect(checkPolicy(parsed.policy, msg([ALICE]), null).ok).toBe(true);
+    expect(checkPolicy(parsed.policy, msg([BOB]), null).ok).toBe(false);
   });
 
   it('gives a read with no count the policy’s cap', () => {
     const verdict = checkPolicy(
       { enabled: true, perHour: 5, maxResults: 7 },
       args('gmail.search_threads', { query: 'q' }),
+      null,
     );
     expect(verdict).toMatchObject({ ok: true, args: { maxResults: 7 } });
+  });
+
+  it("answers a board's lead only when the policy names its board, and then no agent outside a wall", () => {
+    const read = args('gmail.get_thread', { threadId: 'abc123' });
+    const forHarborlight = { enabled: true, perHour: 5, boards: ['harborlight'] };
+    expect(checkPolicy(forHarborlight, read, 'harborlight').ok).toBe(true);
+    expect(checkPolicy(forHarborlight, read, 'riverbend')).toMatchObject({
+      ok: false,
+      error: 'outside-policy',
+    });
+    expect(checkPolicy(forHarborlight, read, null).ok).toBe(false);
+    // Without a board list: agents on this machine, and no walled lead.
+    expect(checkPolicy({ enabled: true, perHour: 5 }, read, null).ok).toBe(true);
+    expect(checkPolicy({ enabled: true, perHour: 5 }, read, 'harborlight').ok).toBe(false);
+  });
+
+  it('takes a board list on every verb, and refuses one that is not board ids', () => {
+    expect(
+      parsePolicy('gmail.get_thread', { enabled: true, perHour: 1, boards: ['w-a', 'w-a'] }),
+    ).toEqual({ ok: true, policy: { enabled: true, perHour: 1, boards: ['w-a'] } });
+    expect(
+      parsePolicy('gmail.get_thread', { enabled: true, perHour: 1, boards: ['../x'] }).ok,
+    ).toBe(false);
+    expect(parsePolicy('gmail.get_thread', { enabled: true, perHour: 1, boards: 'w-a' }).ok).toBe(
+      false,
+    );
   });
 });
 
@@ -136,7 +163,11 @@ describe('Broker', () => {
     };
     const lines: string[] = [];
     const broker = new Broker({ policies: store, transport, log: (l) => lines.push(l) });
-    const res = await broker.call('agent-harborlight', 'gmail.get_thread', { threadId: 'abc123' });
+    const res = await broker.call(
+      { agentId: 'agent-harborlight', board: null },
+      'gmail.get_thread',
+      { threadId: 'abc123' },
+    );
     expect(res.status).toBe(503);
     expect(performed).toBe(0);
     expect(lines).toEqual(['[broker] agent-harborlight gmail.get_thread: not-set-up']);

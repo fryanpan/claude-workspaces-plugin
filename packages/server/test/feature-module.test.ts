@@ -14,6 +14,7 @@ const rq = (pathname: string): FeatureRequest => ({
   req: new Request(`http://localhost${pathname}`),
   pathname,
   visitor: null,
+  anyoneProven: () => false,
   ownerProven: () => false,
   requestOrigin: () => undefined,
 });

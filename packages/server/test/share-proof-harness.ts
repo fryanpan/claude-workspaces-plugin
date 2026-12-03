@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
 import { resetOwnerIdentities } from '../src/actor-identity.ts';
 import type { LeadPaneDeps } from '../src/lead-chat/pane.ts';
+import type { ServerOptions } from '../src/server-options.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { ACCESS_SHARE_CONFIG, mockCfApi } from './access-share.ts';
 
@@ -77,6 +78,8 @@ export async function startShareProofServer(
     leadPane?: LeadPaneDeps;
     collabCore?: boolean;
     collabCoreDefault?: boolean;
+    /** The broker's seams, so no test reaches Google or the Keychain. */
+    broker?: Pick<ServerOptions, 'brokerTransport' | 'brokerSignin'>;
   } = {},
 ): Promise<ShareProofServer> {
   const { publicKey, privateKey } = await generateKeyPair('RS256');
@@ -108,6 +111,7 @@ export async function startShareProofServer(
     ...(opts.leadPane ? { leadPane: opts.leadPane } : {}),
     ...(opts.collabCore !== undefined ? { collabCore: opts.collabCore } : {}),
     ...(opts.collabCoreDefault !== undefined ? { collabCoreDefault: opts.collabCoreDefault } : {}),
+    ...(opts.broker ?? {}),
   });
   const base = `http://127.0.0.1:${handle.port}`;
   const req = (path: string, host: string, init: RequestInit = {}) =>

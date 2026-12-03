@@ -11,10 +11,14 @@
  */
 import { authorizeAgentCaller, refuseNonLocalAgentCaller } from '../auth/agent-token.ts';
 import { Broker } from '../broker/broker.ts';
+import { createBrokerSignin } from '../broker/google-signin.ts';
 import { brokerGoogleFetch, googleTransport } from '../broker/google.ts';
 import { BrokerPolicyStore } from '../broker/policy-store.ts';
 import type { FeatureModule } from '../feature-module.ts';
 import { systemKeychain } from '../inbox/send-keychain.ts';
+import { BROKER_CHANGED, BROKER_CHANNEL } from '../page-nudges.ts';
+import { storeSecret } from '../secret-store.ts';
+import { type BrokerOwnerContext, handleBrokerOwnerRoutes } from './broker-owner.ts';
 import { type BrokerRoutesContext, handleBrokerRoutes } from './broker.ts';
 import type { FeatureDeps } from './feature-routes-context.ts';
 
@@ -23,6 +27,7 @@ export const brokerFeature: FeatureModule<FeatureDeps> = {
   start: (deps) => {
     const { dataDir, opts, requestAddress, agentTokenKey, j } = deps;
     const policies = new BrokerPolicyStore(dataDir, deps.cookieKey());
+    const changed = () => deps.nudgePage(BROKER_CHANNEL, BROKER_CHANGED);
     const broker = new Broker({
       policies,
       transport:
@@ -43,8 +48,32 @@ export const brokerFeature: FeatureModule<FeatureDeps> = {
           key: agentTokenKey(),
           requireToken: true,
         }),
+      boardTokenHeld: deps.boardTokenHeld,
+      changed,
       j,
     };
-    return { routes: (rq) => handleBrokerRoutes(ctx, rq) };
+    const owner: BrokerOwnerContext = {
+      signin: createBrokerSignin(
+        opts.brokerSignin ?? {
+          keychain: systemKeychain(),
+          store: (service, value) => storeSecret(service, value),
+          fetch: brokerGoogleFetch(),
+        },
+      ),
+      policies,
+      boards: () =>
+        deps.taskStore
+          .listWorkspaces()
+          .filter((w) => deps.isBoardLive(w.id))
+          .map((w) => ({ id: w.id, name: w.name })),
+      page: () => deps.settingsPage('Agents on your Google account'),
+      stream: () => deps.pageStream(BROKER_CHANNEL),
+      changed,
+      j,
+    };
+    return {
+      routes: async (rq) =>
+        (await handleBrokerOwnerRoutes(owner, rq)) ?? handleBrokerRoutes(ctx, rq),
+    };
   },
 };

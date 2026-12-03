@@ -47,6 +47,15 @@ export interface FeatureDeps {
    * board, then live boards by `rankFallbackBoards` (`sharing-notice.ts`).
    */
   ownerNoticeBoards: () => string[];
+  /** Whether the server holds this board token for a session opened on a
+   *  board's own socket (`connector/board-token-lease.ts`). */
+  boardTokenHeld: (tokenId: string) => boolean;
+  /** The settings shell under `title`, as `/access` serves it. */
+  settingsPage: (title: string) => Response;
+  /** An open page's transient stream on `channel` (`sse.ts`). */
+  pageStream: (channel: string) => Response;
+  /** Tell open pages on `channel` a list is stale (`page-nudges.ts`). */
+  nudgePage: (channel: string, event: string) => void;
   /** Whether a board exists and is not retired. */
   isBoardLive: (workspaceId: string) => boolean;
   j: (status: number, body: unknown) => Response;

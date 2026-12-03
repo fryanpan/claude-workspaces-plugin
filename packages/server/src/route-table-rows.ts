@@ -263,6 +263,16 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
     ['loopback-only', '/broker/policies', 'GET'],
     ['trusted-local', '/broker/policies/:verb', 'PUT'],
   ]),
+  // The broker's owner page: the owner's own signed-in page reads and starts
+  // the Google sign-in; the callback needs the owner's proof and the one-use
+  // state the start handed out.
+  ...family('routes/broker-owner.ts', [
+    ['trusted-local', '/broker', 'GET'],
+    ['trusted-local', '/broker/status', 'GET'],
+    ['trusted-local', '/broker/events:stream', 'GET'],
+    ['trusted-local', '/broker/google/start', 'POST'],
+    ['trusted-local', '/broker/google/callback', 'GET'],
+  ]),
 
   // Home's and the review page's load reports take those pages' own gate; the
   // slowest-load read is the daily health check's, on the box.
