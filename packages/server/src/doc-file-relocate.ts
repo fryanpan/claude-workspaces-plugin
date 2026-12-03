@@ -28,7 +28,10 @@
  *
  * Where the new path may be: inside a git repository on this machine for a
  * doc that is not under a walled root, the same one or another; under a
- * registered root for one that is, and then only by repoint. No path is
+ * registered root for one that is. Under a walled root the server never
+ * renames: a move to another registered root is an exclusive create through
+ * the contained calls (`createNewSync`), and within one root only a repoint
+ * is taken. No path is
  * opened that a caller could not already bind: a walled lead is held to its
  * own board's roots for both paths (`leadWritable`, the check its markdown
  * bind meets), and every other caller of this trusted-local route may
@@ -242,7 +245,7 @@ export async function relocateDocFile(
       'Both the doc’s file and the new path must be inside the folders registered for this board.',
     );
   }
-  if (mode === 'move' && contained) {
+  if (mode === 'move' && contained && !crossRepo) {
     return refuse(
       'contained-move',
       'The server does not rename files inside a walled folder. Move it with git mv, then call this with mode "repoint".',
@@ -255,7 +258,8 @@ export async function relocateDocFile(
   if (holder !== undefined && holder !== docId) {
     return refuse('path-held', 'Another doc already holds this path in the repository.');
   }
-  if (mode === 'move' && exists(target)) {
+  const taken = (abs: string) => (contained ? guards.exists(abs) : exists(abs));
+  if (mode === 'move' && taken(target)) {
     return refuse('target-exists', 'A file is already at the new path. Nothing was moved.');
   }
 
@@ -300,13 +304,20 @@ export async function relocateDocFile(
       } catch {
         continue;
       }
-      if (exists(target)) {
+      if (taken(target)) {
         return refuse('target-exists', 'A file is already at the new path. Nothing was moved.');
       }
       try {
-        mkdirSync(dirname(target), { recursive: true });
-        if (crossRepo) writeFileSync(target, read.text, { flag: 'wx' });
-        else renameSync(old, target);
+        // Under a walled root, only the contained calls: an exclusive create,
+        // so a link at the name or on the way makes nothing.
+        if (contained) {
+          guards.mkdirSync(dirname(target));
+          guards.createNewSync(target, Buffer.from(read.text, 'utf8'));
+        } else {
+          mkdirSync(dirname(target), { recursive: true });
+          if (crossRepo) writeFileSync(target, read.text, { flag: 'wx' });
+          else renameSync(old, target);
+        }
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
           return refuse('target-exists', 'A file is already at the new path. Nothing was moved.');

@@ -3250,6 +3250,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       const c = boardSocketRoots.containedOf(path);
       return c !== null && boardSocketRoots.rootFor(boardId, c.root) !== null;
     },
+    boardOfSocket: (req) => boardSockets?.boardOf(req) ?? null,
     boardIsShared,
     docStore,
     taskStore,
