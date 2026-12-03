@@ -382,10 +382,8 @@ describe('board roles over the real server', () => {
     await sendAndSettle(owner, forged('t-owner'));
     await sendAndSettle(editor, forged('t-editor'));
     await sendAndSettle(commenter, forged('t-commenter'));
-    for (const id of ['t-owner', 't-editor']) expect(threads().has(id)).toBe(true);
-    // A commenter's comment is held by the thread routes until an editor
-    // releases it, so a threads write from their socket could only skip it.
-    expect(threads().has('t-commenter')).toBe(false);
+    const landed = ['t-owner', 't-editor', 't-commenter'].filter((id) => threads().has(id));
+    expect(landed).toEqual(['t-owner', 't-editor']); // a commenter's words are held by the routes
     await typeInto(commenter, 'commenter-probe', 'from a commenter');
     expect(live().getText('commenter-probe').toString()).toBe('');
     expect(commenter.frames.some((f) => kindOf(f) === MSG_RESET)).toBe(true);
