@@ -51,9 +51,18 @@ const fakeMachine: Machine = {
       : p,
 };
 
-/** Every data dir prod is installed with: `CW_DATA_DIR`, or `<repo>/data` when the repo is prod's own checkout. */
+/**
+ * Every data dir prod can be installed with: `CW_DATA_DIR` under the prod
+ * root, `<repo>/data` when the repo is prod's own checkout, and a
+ * `CW_DATA_DIR` anywhere else, which the wall learns from the installed
+ * launchd agent (`serverData`).
+ */
 function prodDataDirs(home: string): string[] {
-  return [`${home}/${PROD_ROOT}/data`, `${home}/${PROD_ROOT}/repo/data`];
+  return [`${home}/${PROD_ROOT}/data`, `${home}/${PROD_ROOT}/repo/data`, elsewhere(home)];
+}
+
+function elsewhere(home: string): string {
+  return `${home}/srv/cw-data`;
 }
 
 function brokerFiles(home: string): string[] {
@@ -122,17 +131,18 @@ function profileFor(config: LeadSandboxConfig, m: Machine): string {
   return buildProfile(lead, config, m);
 }
 
-/** The same profile with the prod-root deny taken out: the mutation the control runs. */
-function withoutProdDeny(profile: string): string {
+/** The same profile with the prod-root and data-dir denies taken out: the mutation the control runs. */
+function withoutDataDenies(profile: string): string {
   return profile
     .split('\n')
-    .filter((l) => !(l.startsWith('(deny') && l.includes(`${PROD_ROOT}"`)))
+    .filter((l) => !(l.endsWith(' ; prod') || l.endsWith(' ; a server data dir')))
     .join('\n');
 }
 
 describe('the generated profile keeps the broker key and policies from a walled lead', () => {
   const project = `${HOME}/dev/harborlight`;
-  const wide = profileFor(widestConfig(HOME, project), fakeMachine);
+  const installed: Machine = { ...fakeMachine, serverData: [elsewhere(HOME)] };
+  const wide = profileFor(widestConfig(HOME, project), installed);
 
   it('denies reading and writing both files, under the widest grants the config takes', () => {
     for (const file of brokerFiles(HOME))
@@ -143,7 +153,7 @@ describe('the generated profile keeps the broker key and policies from a walled 
   it('denies them under a lead with no grants at all', () => {
     const plain = parseConfig({ leads: [{ name: 'harborlight-lead', projects: [project] }] }, HOME);
     if (!plain.ok) throw new Error(plain.error);
-    const profile = profileFor(plain.config, fakeMachine);
+    const profile = profileFor(plain.config, installed);
     for (const file of brokerFiles(HOME))
       for (const op of ['read', 'write'] as const)
         expect(decide(profile, file, op), `${op} ${file}`).toBe('deny');
@@ -154,8 +164,14 @@ describe('the generated profile keeps the broker key and policies from a walled 
       expect(decide(wide, `${project}/README.md`, op)).toBe('allow');
   });
 
-  it('control: without the prod-root deny, the widest grants would reach both files', () => {
-    const open = withoutProdDeny(wide);
+  it('control: a data dir outside the prod root is open to a grant unless the wall was told of it', () => {
+    const untold = profileFor(widestConfig(HOME, project), fakeMachine);
+    for (const file of [cookieKeyPath(elsewhere(HOME)), brokerPolicyPath(elsewhere(HOME))])
+      expect(decide(untold, file, 'read'), file).toBe('allow');
+  });
+
+  it('control: without the data denies, the widest grants would reach every file', () => {
+    const open = withoutDataDenies(wide);
     expect(open).not.toBe(wide);
     for (const file of brokerFiles(HOME))
       for (const op of ['read', 'write'] as const)
@@ -181,6 +197,7 @@ describe.skipIf(!HAVE_SANDBOX)('the broker files under the real sandbox-exec', (
   const m: Machine = {
     home,
     uid: 99999,
+    serverData: [elsewhere(home)],
     realpath: (p) => {
       try {
         return realpathSync(p);
@@ -193,7 +210,7 @@ describe.skipIf(!HAVE_SANDBOX)('the broker files under the real sandbox-exec', (
   const walled = join(root, 'walled.sb');
   const opened = join(root, 'opened.sb');
   writeFileSync(walled, wide);
-  writeFileSync(opened, withoutProdDeny(wide));
+  writeFileSync(opened, withoutDataDenies(wide));
   const sh = (profile: string, script: string) =>
     spawnSync(SANDBOX_EXEC, ['-f', profile, '/bin/sh', '-c', script], {
       cwd: project,
@@ -210,7 +227,7 @@ describe.skipIf(!HAVE_SANDBOX)('the broker files under the real sandbox-exec', (
     }
   });
 
-  it('control: writes its own project, and reads both files once the prod-root deny is gone', () => {
+  it('control: writes its own project, and reads every file once the data denies are gone', () => {
     expect(sh(walled, `echo ok > '${project}/new.txt' && cat '${project}/new.txt'`).stdout).toBe(
       'ok\n',
     );

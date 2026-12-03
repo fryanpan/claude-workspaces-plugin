@@ -55,6 +55,10 @@ profile per lead. A profile allows everything, then:
 - **denies the config, the profiles and the prod root again** after every
   other rule, so no `allow` reopens prod and a lead cannot widen its next
   launch;
+- **denies every installed server's data dir** after every other rule,
+  wherever its launchd agent's `CW_DATA_DIR` or `--data-dir` puts it. The
+  data dir holds the server's signing key and the broker's policy file. The
+  launch stops when an agent that names a data dir cannot be read;
 - **refuses the ways a lead could start a process outside the wall**:
   connecting to, or moving, a socket in the tmux folder
   (`/private/tmp/tmux-<uid>`, also written as `/tmp/tmux-<uid>`), so it cannot

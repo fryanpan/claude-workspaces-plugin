@@ -69,6 +69,8 @@ export interface Machine {
   ownerBins?: readonly string[];
   /** Xcode's per-user cache and its folder (`xcrunCachePaths`), not writable by any lead. */
   xcrunCache?: readonly string[];
+  /** Every installed server's data dir (`lead-sandbox-data-dirs.ts`), denied to every lead after every other rule. */
+  serverData?: readonly string[];
 }
 
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

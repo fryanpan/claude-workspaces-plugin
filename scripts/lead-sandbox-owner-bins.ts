@@ -19,6 +19,7 @@ import { spawnSync } from 'node:child_process';
 import { constants, accessSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute } from 'node:path';
+import { findServerDataDirs } from './lead-sandbox-data-dirs.ts';
 
 /** Folders that are not on PATH but hold programs the owner starts. */
 export const APP_FOLDERS = ['/Applications'];
@@ -123,15 +124,25 @@ export function userTempDir(): string | null {
 
 const found = new WeakMap<object, string[]>();
 
-/** `machine` with `ownerBins` for `config`, found once per config object, and the Xcode cache. */
+let serverData: string[] | undefined;
+
+/**
+ * `machine` with `ownerBins` for `config`, found once per config object, the
+ * Xcode cache, and every installed server's data dir (`serverData`).
+ */
 export function withOwnerBins<M extends { home: string; realpath(p: string): string }>(
   machine: M,
   config: Parameters<typeof findOwnerBinFolders>[0],
-): M & { ownerBins: readonly string[]; xcrunCache: readonly string[] } {
+): M & {
+  ownerBins: readonly string[];
+  xcrunCache: readonly string[];
+  serverData: readonly string[];
+} {
   let bins = found.get(config);
   if (!bins) {
     bins = findOwnerBinFolders(config, machine.home, machine.realpath);
     found.set(config, bins);
   }
-  return { ...machine, ownerBins: bins, xcrunCache: xcrunCachePaths(userTempDir()) };
+  serverData ??= findServerDataDirs(machine.home);
+  return { ...machine, ownerBins: bins, xcrunCache: xcrunCachePaths(userTempDir()), serverData };
 }
