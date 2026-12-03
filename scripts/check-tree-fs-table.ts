@@ -144,6 +144,7 @@ export const TREE_FS_TABLE: Readonly<Record<string, TreeFsLabel>> = {
   'packages/server/src/lead-chat/pane.ts': 'no-path',
   'packages/server/src/library-folders.ts': 'data-dir',
   'packages/server/src/library-lister.ts': 'tree-fs',
+  'packages/server/src/machine-burn-timer.ts': 'owner-checkout',
   'packages/server/src/meeting-home.ts': 'never-covered',
   'packages/server/src/meeting-notes-target.ts': 'not-in-inventory',
   'packages/server/src/meeting-raw.ts': 'not-in-inventory',
