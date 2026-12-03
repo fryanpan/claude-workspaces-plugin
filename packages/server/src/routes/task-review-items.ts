@@ -80,7 +80,19 @@ export async function handleTaskReviewItems(
     // Unvalidated on purpose: `addReviewItem` runs `checkReviewPayload`,
     // and that IS the gate. A pre-check here would be a second copy of
     // the limits, free to drift from the one the card renders against.
-    const res = taskStore.addReviewItem(taskId, body?.review, { actor: author });
+    // The one assignee: an id, email or name the server resolves, or `all`.
+    // Its stored form is never taken off a body; absent reads as the team.
+    const rawReview = body?.review as Record<string, unknown> | undefined;
+    const assigned = ctx.assigneeFor(`task:${taskId}`, rawReview?.assignee);
+    if (!assigned.ok) return j(400, { error: assigned.error, message: assigned.message });
+    const review =
+      rawReview && typeof rawReview === 'object'
+        ? (({ assignee: _raw, ...rest }) => ({
+            ...rest,
+            ...(assigned.assignee ? { assignee: assigned.assignee } : {}),
+          }))(rawReview)
+        : rawReview;
+    const res = taskStore.addReviewItem(taskId, review, { actor: author });
     if (!res.ok) {
       return j(res.error === 'not-found' ? 404 : 400, {
         error: res.error,

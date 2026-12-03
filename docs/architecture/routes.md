@@ -314,6 +314,7 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/workspaces/:ws/home-feed/events:stream` | GET | `routes/home-feed.ts` | home-feed |  |
 | `/workspaces/:ws/home/instructions` | PUT | `routes/workspace-home.ts` | share-scope |  |
 | `/workspaces/:ws/home/read` | POST | `routes/workspace-home.ts` | share-scope |  |
+| `/workspaces/:ws/home/seen` | POST | `routes/workspace-home.ts` | share-scope |  |
 | `/workspaces/:ws/huddles` | POST | `routes/workspace-content.ts` | share-scope |  |
 | `/workspaces/:ws/import-tasks` | POST | `routes/workspace-content.ts` | trusted-local |  |
 | `/workspaces/:ws/keep-moving` | GET | `routes/workspace-keep-moving.ts` | trusted-local |  |

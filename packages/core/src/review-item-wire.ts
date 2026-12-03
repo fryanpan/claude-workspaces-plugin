@@ -3,6 +3,7 @@ import { readReviewBlocks } from './review-blocks.ts';
 import { applySecretShape } from './review-item-secret-wire.ts';
 import type {
   ReviewAnswerUndone,
+  ReviewAssignee,
   ReviewInfoRequest,
   ReviewItemAnswer,
   ReviewItemJudgement,
@@ -183,6 +184,34 @@ function readPartialAnswers(value: unknown): ReviewPartialAnswer[] | undefined {
 /** A step name: `push`, `jira`, `send`, `deploy-prod`. Anything else is dropped. */
 export const REVIEW_STEP = /^[a-z][a-z0-9-]{0,31}$/;
 
+/** A stored assignee, read defensively: anything malformed is absent, which
+ *  reads as the team (`reviewAssignee`). */
+function readAssignee(raw: unknown): ReviewAssignee | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const { id, kind, name } = raw;
+  if (typeof id !== 'string' || id === '' || typeof name !== 'string') return undefined;
+  if (kind !== 'person' && kind !== 'team') return undefined;
+  return kind === 'team' ? TEAM_ASSIGNEE : { id, kind, name };
+}
+
+/** The whole team as an assignee: every human member may take it. */
+export const TEAM_ASSIGNEE: ReviewAssignee = { id: 'all', kind: 'team', name: 'all' };
+
+/**
+ * Who a review item is for. An item with no stored assignee — every item
+ * filed before assignees existed — is the team's: this read IS the migration,
+ * applied wherever an item is read rather than by rewriting every stored doc.
+ */
+export function reviewAssignee(review: Pick<ReviewPayload, 'assignee'>): ReviewAssignee {
+  return review.assignee ?? TEAM_ASSIGNEE;
+}
+
+/** Is this item for this person: assigned to them, or to the team? */
+export function reviewIsFor(review: Pick<ReviewPayload, 'assignee'>, personId: string): boolean {
+  const a = reviewAssignee(review);
+  return a.kind === 'team' || a.id === personId;
+}
+
 export function readReviewPayload(value: unknown): ReviewPayload | undefined {
   if (!isPlainObject(value)) return undefined;
   const shape = normalizeReviewType(value.review_type ?? value.shape);
@@ -201,6 +230,8 @@ export function readReviewPayload(value: unknown): ReviewPayload | undefined {
   if (typeof value.step === 'string' && REVIEW_STEP.test(value.step)) out.step = value.step;
   const blocks = readReviewBlocks(value.blocks);
   if (blocks) out.blocks = blocks;
+  const assignee = readAssignee(value.assignee);
+  if (assignee) out.assignee = assignee;
   if (typeof value.answeredWith === 'string') out.answeredWith = value.answeredWith;
   // Read back defensively like the rest: a peer could sync anything here, and
   // an item whose answer stamp arrived as a string must not read as answered

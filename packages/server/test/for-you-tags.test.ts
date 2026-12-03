@@ -1,0 +1,278 @@
+/**
+ * Tags and "For you", end to end on a real server (the tags design, part 1):
+ *
+ *  - a tag picked from a composer's @ list is stored on the comment, and an
+ *    id that is nobody on the board is dropped while the comment still posts;
+ *  - a tagged agent is woken even when it is neither the lead nor a watcher;
+ *  - every review item has one assignee, a person or @all; an @all item is in
+ *    every human member's For you until one of them answers it; an item filed
+ *    with no assignee — every item that existed before this — reads as @all;
+ *  - a tag and a reply reach the person's For you, and leave as designed.
+ *
+ * Alice and Bob are board members proving themselves with Access tokens on
+ * the share host (`share-proof-harness.ts`).
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { TEAM_ADDRESSEE, emailIdentityId } from '@claude-workspaces/core';
+import { LEAD } from './doc-activity-stall-harness.ts';
+import {
+  SHARE_HOST,
+  type ShareProofServer,
+  post,
+  readJson,
+  startShareProofServer,
+} from './share-proof-harness.ts';
+
+const ALICE = 'alice@harborlight.example';
+const BOB = 'bob@riverbend.example';
+const OWNER = { id: 'known-owner', name: 'Saltmarsh', kind: 'known' };
+const HELPER = { id: 'agent-riverbend-helper', name: 'Riverbend Helper', kind: 'agent' };
+const aliceId = emailIdentityId(ALICE);
+const bobId = emailIdentityId(BOB);
+
+interface ForYouRead {
+  items: Array<{ threadId?: string; review?: { assignee?: { id: string } } }>;
+  forYou?: { viewer: { id: string }; rows: Array<{ kind: string; threadId: string; team?: true }> };
+}
+
+describe('tags and For you', () => {
+  let s: ShareProofServer;
+  let taskId = '';
+  const threads = () => `${s.scope}/docs/task:${taskId}/threads`;
+  const ask = (headline: string, extra: Record<string, unknown> = {}) => ({
+    review_type: 'question',
+    headline,
+    detail: 'The Harborlight intake form needs a default; say which and why.',
+    ...extra,
+  });
+  const threadIdOf = async (res: Response) => {
+    expect(res.status).toBe(200);
+    return (await readJson<{ thread: { id: string } }>(res)).thread.id;
+  };
+  const forYou = async (email: string) =>
+    readJson<ForYouRead>(await s.visitor(email, `${s.scope}/review-items`));
+  const asked = (r: ForYouRead, threadId: string) => r.items.some((i) => i.threadId === threadId);
+  const rowOf = (r: ForYouRead, threadId: string) =>
+    r.forYou?.rows.find((row) => row.threadId === threadId);
+
+  beforeAll(async () => {
+    s = await startShareProofServer('Harborlight tags');
+    s.handle.shareLinks.addToAudience(s.board, [ALICE, BOB], 'Saltmarsh');
+    expect(await s.join(ALICE)).toBe(302);
+    expect(await s.join(BOB)).toBe(302);
+    // A member is on the roster once they have signed in and made a request.
+    for (const who of [ALICE, BOB]) await s.visitor(who, `${s.scope}/review-items`);
+    for (const agent of [LEAD, HELPER]) {
+      await readJson(
+        await s.local(
+          `${s.scope}/agents`,
+          post({ agentId: agent.id, agentName: agent.name, runtime: 'claude-code-local' }),
+        ),
+      );
+    }
+    s.handle.tasks.setLeadAgent(s.board, LEAD.id, { actor: OWNER });
+    taskId = (
+      await readJson<{ task: { id: string } }>(
+        await s.local(
+          `${s.scope}/tasks`,
+          post({
+            title: 'Harborlight intake form',
+            body: 'Agent can file the intake form so that the first clinic can start.',
+            author: LEAD,
+          }),
+        ),
+      )
+    ).task.id;
+  });
+
+  afterAll(async () => {
+    await s.stop();
+  });
+
+  it('stores a tag picked from the @ list and drops an id that is nobody on the board', async () => {
+    const stranger = emailIdentityId('saltmarsh@nowhere.example');
+    const res = await s.visitor(
+      ALICE,
+      threads(),
+      post({
+        text: '@Bob can you check the country list?',
+        anchor: { kind: 'subject' },
+        mentions: [bobId, stranger, 'all'],
+      }),
+    );
+    const id = await threadIdOf(res);
+    const read = await readJson<{ thread: { comments: Array<{ addressedTo?: unknown }> } }>(
+      await s.local(`${threads()}/${id}`),
+    );
+    expect(read.thread.comments[0]?.addressedTo).toEqual([
+      { id: bobId, kind: 'person', name: expect.any(String) },
+      TEAM_ADDRESSEE,
+    ]);
+  });
+
+  it('wakes a tagged agent that is neither the lead nor a watcher, and not the lead', async () => {
+    const id = await threadIdOf(
+      await s.visitor(
+        ALICE,
+        threads(),
+        post({
+          text: '@Riverbend Helper take this',
+          anchor: { kind: 'subject' },
+          mentions: [HELPER.id],
+        }),
+      ),
+    );
+    const rows = s.handle.tasks.listQueuedComments(s.board).filter((r) => r.threadId === id);
+    expect(rows.map((r) => r.agentId)).toEqual([HELPER.id]);
+  });
+
+  it("a review item for Bob is in his For you and not in Alice's", async () => {
+    const id = await threadIdOf(
+      await s.local(
+        threads(),
+        post({
+          text: 'Bob, which country?',
+          anchor: { kind: 'subject' },
+          author: LEAD,
+          review: ask('Pick the intake form default country', { assignee: BOB }),
+        }),
+      ),
+    );
+    const bob = await forYou(BOB);
+    expect(asked(bob, id)).toBe(true);
+    expect(bob.items.find((i) => i.threadId === id)?.review?.assignee?.id).toBe(bobId);
+    expect(asked(await forYou(ALICE), id)).toBe(false);
+  });
+
+  it('refuses an assignee who is an agent or nobody on the board', async () => {
+    for (const assignee of [HELPER.id, 'saltmarsh@nowhere.example']) {
+      const res = await s.local(
+        threads(),
+        post({
+          text: 'Who answers?',
+          anchor: { kind: 'subject' },
+          author: LEAD,
+          review: ask('Pick the clinic hours', { assignee }),
+        }),
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: 'bad_assignee' });
+    }
+  });
+
+  it("an @all item is in every member's For you until one answers; an item with no assignee is @all", async () => {
+    const teamRes = await readJson<{ thread: { id: string; comments: Array<{ id: string }> } }>(
+      await s.local(
+        threads(),
+        post({
+          text: 'Anyone: which hours?',
+          anchor: { kind: 'subject' },
+          author: LEAD,
+          review: ask('Pick the clinic opening hours', { assignee: 'all' }),
+        }),
+      ),
+    );
+    const team = teamRes.thread.id;
+    // Filed the way every item before assignees existed was: no assignee.
+    const legacy = await threadIdOf(
+      await s.local(
+        threads(),
+        post({
+          text: 'Which signup copy?',
+          anchor: { kind: 'subject' },
+          author: LEAD,
+          review: ask('Pick the Riverbend signup copy'),
+        }),
+      ),
+    );
+    const stored = await readJson<{
+      thread: { comments: Array<{ review?: { assignee?: unknown } }> };
+    }>(await s.local(`${threads()}/${legacy}`));
+    expect(stored.thread.comments[0]?.review?.assignee).toBeUndefined();
+    for (const who of [ALICE, BOB]) {
+      const r = await forYou(who);
+      expect(asked(r, team)).toBe(true);
+      expect(asked(r, legacy)).toBe(true);
+    }
+    // Bob answers the @all item: it leaves Alice's For you too.
+    const answer = await s.visitor(BOB, `${threads()}/${team}/answer`, {
+      ...post({ text: 'Eight to six on weekdays.', commentId: teamRes.thread.comments[0]?.id }),
+      // From Bob's own page on the share host: a person's answer counts
+      // only from that person's own browser (`answer-proof.ts`).
+      headers: {
+        'content-type': 'application/json',
+        'x-forwarded-proto': 'https',
+        origin: `https://${SHARE_HOST}`,
+        'sec-fetch-site': 'same-origin',
+      },
+    });
+    expect(answer.status).toBe(200);
+    expect(asked(await forYou(ALICE), team)).toBe(false);
+    expect(asked(await forYou(BOB), team)).toBe(false);
+  });
+
+  it('a tag is in For you until the tagged person replies; a reply row leaves when they open it', async () => {
+    const id = await threadIdOf(
+      await s.visitor(
+        BOB,
+        threads(),
+        post({
+          text: '@Alice the hours page wraps',
+          anchor: { kind: 'subject' },
+          mentions: [aliceId],
+        }),
+      ),
+    );
+    expect(rowOf(await forYou(ALICE), id)).toMatchObject({ kind: 'tag' });
+    expect(rowOf(await forYou(BOB), id)).toBeUndefined();
+    // Opening a personal tag does not clear it…
+    const seen = await s.visitor(
+      ALICE,
+      `${s.scope}/home/seen`,
+      post({ docId: `task:${taskId}`, threadId: id }),
+    );
+    expect(seen.status).toBe(200);
+    expect(rowOf(await forYou(ALICE), id)).toMatchObject({ kind: 'tag' });
+    // …replying does.
+    expect(
+      (await s.visitor(ALICE, `${threads()}/${id}/comments`, post({ text: 'Fixing it.' }))).status,
+    ).toBe(200);
+    expect(rowOf(await forYou(ALICE), id)).toBeUndefined();
+    // Now Bob, who started the thread, has a reply waiting, until he opens it.
+    expect(rowOf(await forYou(BOB), id)).toMatchObject({ kind: 'reply' });
+    await s.visitor(BOB, `${s.scope}/home/seen`, post({ docId: `task:${taskId}`, threadId: id }));
+    expect(rowOf(await forYou(BOB), id)).toBeUndefined();
+  });
+
+  it('a team tag stays for each member until that member opens it', async () => {
+    const id = await threadIdOf(
+      await s.local(
+        threads(),
+        post({
+          text: '@all the launch moved',
+          anchor: { kind: 'subject' },
+          author: LEAD,
+          to: ['all'],
+        }),
+      ),
+    );
+    expect(rowOf(await forYou(ALICE), id)).toMatchObject({ kind: 'tag', team: true });
+    await s.visitor(ALICE, `${s.scope}/home/seen`, post({ docId: `task:${taskId}`, threadId: id }));
+    expect(rowOf(await forYou(ALICE), id)).toBeUndefined();
+    expect(rowOf(await forYou(BOB), id)).toMatchObject({ kind: 'tag', team: true });
+  });
+
+  it('marks only a thread on this board, and only for a signed-in person', async () => {
+    const other = await s.visitor(
+      ALICE,
+      `${s.scope}/home/seen`,
+      post({ docId: 'd-elsewhere', threadId: 'x' }),
+    );
+    expect(other.status).toBe(404);
+    const nobody = await s.local(
+      `${s.scope}/home/seen`,
+      post({ docId: `task:${taskId}`, threadId: 'x' }),
+    );
+    expect(nobody.status).toBe(403);
+  });
+});

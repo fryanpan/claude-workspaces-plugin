@@ -170,9 +170,13 @@ function reviewFromBody(
   // almost certainly a peer echoing back an item it read, not an attack,
   // and refusing would bounce an otherwise honest ask.
   // `partialAnswers` likewise: only the answer route records one.
+  // `assignee` arrives as an id or name and is resolved against the roster
+  // by `addressedOpt`; its stored form is never taken off a body.
   const raw =
-    typeof rawIn === 'object' && rawIn !== null && ('judge' in rawIn || 'partialAnswers' in rawIn)
-      ? (({ judge: _dropped, partialAnswers: _partial, ...rest }) => rest)(
+    typeof rawIn === 'object' &&
+    rawIn !== null &&
+    ('judge' in rawIn || 'partialAnswers' in rawIn || 'assignee' in rawIn)
+      ? (({ judge: _dropped, partialAnswers: _partial, assignee: _resolved, ...rest }) => rest)(
           rawIn as Record<string, unknown>,
         )
       : rawIn;
@@ -247,6 +251,7 @@ export async function handleDocThreadRoutes(
     safeJson,
     resolveWorkspaceForDoc,
     addresseesFor,
+    assigneeFor,
     threadUrl,
     judgeThreadReview,
     announceThreadReview,
@@ -265,12 +270,34 @@ export async function handleDocThreadRoutes(
    *  measurement rows leave `taskId` off rather than empty. */
   const rowOfDoc = taskIdOfBodyDoc(docId);
   const viaOpt = via ? { via } : {};
-  /** The body's `to`, resolved; a refusal is the 400 to answer with. */
+  /**
+   * The body's `to` and `mentions`, resolved; a refusal is the 400 to answer
+   * with. A review item riding on the comment gets its one assignee here
+   * too: the filer's `review.assignee`, else the one person the comment
+   * tags, else nobody stored — which reads as the team (`reviewAssignee`).
+   */
   const addressedOpt = (
-    to: unknown,
+    body: { to?: unknown; mentions?: unknown; review?: unknown } | null | undefined,
+    review: ReviewPayload | undefined,
   ): { opt: { addressedTo?: Addressee[] } } | { refusal: Response } => {
-    const got = addresseesFor(docId, to);
+    const got = addresseesFor(docId, body?.to, body?.mentions);
     if (!got.ok) return { refusal: j(400, { error: got.error, message: got.message }) };
+    if (review) {
+      const raw = (body?.review as { assignee?: unknown } | undefined)?.assignee;
+      const assigned = assigneeFor(docId, raw);
+      if (!assigned.ok) {
+        return { refusal: j(400, { error: assigned.error, message: assigned.message }) };
+      }
+      const people = (got.addressedTo ?? []).filter((a) => a.kind !== 'agent');
+      const who = assigned.assignee ?? (people.length === 1 ? people[0] : undefined);
+      if (who) {
+        review.assignee = {
+          id: who.id,
+          kind: who.kind === 'team' ? 'team' : 'person',
+          name: who.name,
+        };
+      }
+    }
     return { opt: got.addressedTo ? { addressedTo: got.addressedTo } : {} };
   };
   /** Record a thread the opener's own token opened, for the org relay: a
@@ -372,7 +399,7 @@ export async function handleDocThreadRoutes(
       if (isCategoryAuthor(user)) return refuseCategoryAuthor();
       const declared = withGoal(reviewFromBody(body?.review, text));
       if (!declared.ok) return j(400, { error: declared.error });
-      const addressed = addressedOpt(body?.to);
+      const addressed = addressedOpt(body, declared.review);
       if ('refusal' in addressed) return addressed.refusal;
       // A person's plain reply IS the answer to the ask it lands on.
       //
@@ -995,7 +1022,7 @@ export async function handleDocThreadRoutes(
     if (voice === false) return j(400, { error: 'voice must be { clip, raw } for this doc' });
     const declared = withGoal(reviewFromBody(body?.review, text));
     if (!declared.ok) return j(400, { error: declared.error });
-    const addressed = addressedOpt(body?.to);
+    const addressed = addressedOpt(body, declared.review);
     if ('refusal' in addressed) return addressed.refusal;
     // Identity for the dedup below — computed from the RAW anchor
     // (so a duplicate call matches regardless of how the
@@ -1180,7 +1207,7 @@ export async function handleDocThreadRoutes(
     }
     const declared = withGoal(reviewFromBody(body?.review, text));
     if (!declared.ok) return j(400, { error: declared.error });
-    const addressed = addressedOpt(body?.to);
+    const addressed = addressedOpt(body, declared.review);
     if ('refusal' in addressed) return addressed.refusal;
     // Visitor-authored text becomes the entire prompt on this route.
     const writeOpts = {
