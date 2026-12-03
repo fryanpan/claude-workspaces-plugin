@@ -21,6 +21,7 @@
  * each comment's id, author and timestamp, and empties the root.
  */
 import * as Y from 'yjs';
+import type { HeldThread } from './held-merge.ts';
 import { YKey, getThreads, readThread, setStatus } from './schema.ts';
 import type { Anchor, Comment, Thread, User } from './types.ts';
 
@@ -81,11 +82,6 @@ export function holdComment(
   const t = readThread(held.get(args.threadId) as Y.Map<unknown>, args.threadId);
   if (!t) throw new Error('holding the comment failed');
   return t;
-}
-
-/** A held thread, and whether it is replies to a posted thread. */
-export interface HeldThread extends Thread {
-  replyTo: boolean;
 }
 
 export function listHeldThreads(doc: Y.Doc): HeldThread[] {

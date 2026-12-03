@@ -456,6 +456,9 @@ export interface DocStoreConfig {
    * (`comment-hold.ts`)? Absent, nothing is held.
    */
   holdsComment?: (docId: string, author: unknown) => boolean;
+  /** A comment on this doc was just held: the doc's boards' open pages
+   *  re-read their review rows. Never an agent's news. */
+  onCommentHeld?: (docId: string) => void;
   /**
    * The clock the RESIDENCY policy reads — the idle/eviction window and the
    * file poll's fast lane, both of which are keyed on `lastTouchedAt`.
@@ -741,6 +744,7 @@ export class DocStore {
         this.activity.recordActivity(doc, type, author, threadId, opts),
       holds: (docId, author) => this.cfg.holdsComment?.(docId, author) ?? false,
       fireReleased: (doc, released, actor) => this.fanout.fireReleased(doc, released, actor),
+      fireHeld: (doc) => this.cfg.onCommentHeld?.(doc.docId),
     };
   }
 

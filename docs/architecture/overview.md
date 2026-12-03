@@ -93,6 +93,7 @@ vitest's `node` project runs their tests.
 
 - `core` is three tiers: wire types, the document model (`prose-*.ts`, `anchor/**`, `redline.ts`), then the rules both sides must compute identically (`review-item*.ts`, `effort-*.ts`, `goal-effort.ts`). `tag-props.ts` is one of those rules: the literal reader for an `.mdx` tag's props, which the page draws a component's preview with and the server reads a `<StreetMap src>` with to decide which data file a doc's visitor may fetch, so the two cannot disagree.
 - It imports no other workspace package. `safe-file.ts` and `discovery-file.ts` are the exceptions to its no-I/O rule ([server-edge.md](server-edge.md)).
+- `held-merge.ts` folds a commenter's held comments into the threads a page draws. It imports no Yjs, so the widget's off-budget chunk can use it; `held-threads.ts` is the Yjs half.
 - Module placement: [client-and-core.md](client-and-core.md).
 
 ### `mcp`, `widget`, `components`, `plugin`
@@ -103,6 +104,9 @@ vitest's `node` project runs their tests.
   reader's screen (`mock-host-view.ts`), and the widget inside places its
   controls within it (`widget-screen.ts`): a phone keyboard or a pinch resizes
   only the top-level visual viewport, which the frame cannot read.
+- `widget-held.ts` draws a commenter's held comments and the release button
+  on a mock or dev server. It loads with the comment view in `mic.js` and
+  `mockup-live.js`, never in the 40 KB bundle.
 
 ## The main data flows
 

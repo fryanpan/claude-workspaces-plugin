@@ -40,6 +40,7 @@
     "./thread-progress": "./src/thread-progress.ts",
     "./page-edits-text": "./src/page-edits-text.ts",
     "./page-thread-link": "./src/page-thread-link.ts",
+    "./held-merge": "./src/held-merge.ts",
     "./review-access": "./src/review-access.ts",
     "./show-estimates": "./src/show-estimates.ts",
     "./plot-spec": "./src/plot-spec.mjs",
