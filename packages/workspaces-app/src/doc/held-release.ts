@@ -11,22 +11,20 @@
  *
  * Calm by default: the label is one steady line of plain text, no badge and
  * nothing that moves. The button is sized for its widest count, so it keeps
- * its size and place as comments arrive and leave.
+ * its size and place as comments arrive and leave. It is on ONE card — the
+ * one `withHeld` names (`Thread.heldRelease`) — not repeated down the column.
  *
  * Who sees the button: a reader whose doc socket said `owner` or `edit`
- * (`doc-access.ts`), or whose socket has not said yet — the route is the
- * judge, and a refusal toasts rather than pretending. A reader who cannot
- * write (`canWrite` false) never sees it.
+ * (`doc-access.ts`). Until the socket says, nobody: the level arrives a beat
+ * after the page, and `syncHeldRelease` shows the button then. A reader who
+ * cannot write (`canWrite` false) never gets it.
  */
-import { HELD_LABEL, type User, heldCommentCount } from '@claude-workspaces/core';
-import type * as Y from 'yjs';
+import { HELD_LABEL, type User } from '@claude-workspaces/core';
 import type { DocAccessTracker } from '../doc-access.ts';
 import { api } from '../doc-path.ts';
 import { showToast } from './chrome-dom.ts';
 
 export interface HeldRelease {
-  /** How many comments on this doc wait for an editor. */
-  count(): number;
   /** Whether this reader is offered the release. */
   canRelease(): boolean;
   /** Release every held comment on the doc. Resolves whether it landed. */
@@ -35,17 +33,15 @@ export interface HeldRelease {
 
 export function createHeldRelease(deps: {
   docId: string;
-  ydoc: Y.Doc;
   user: User;
   canWrite: boolean;
   access: () => DocAccessTracker | undefined;
 }): HeldRelease {
   return {
-    count: () => heldCommentCount(deps.ydoc),
     canRelease() {
       if (!deps.canWrite) return false;
       const role = deps.access()?.current()?.role;
-      return role === undefined || role === 'owner' || role === 'edit';
+      return role === 'owner' || role === 'edit';
     },
     async release() {
       try {
@@ -82,16 +78,15 @@ export function releaseText(n: number): string {
 }
 
 /**
- * The row under a card that holds a held comment: the release button, for a
- * reader who may release. Null for anyone else — the label on the comment
- * already says what is happening.
+ * The doc's release control, for the card that carries it: `n` is the
+ * doc-wide count. Null for a reader who cannot write. Drawn hidden until this
+ * reader's level says they may release — `syncHeldRelease` shows it then.
  */
-export function heldReleaseRow(held: HeldRelease | undefined): HTMLElement | null {
-  if (!held?.canRelease()) return null;
-  const n = held.count();
-  if (n === 0) return null;
+export function heldReleaseRow(held: HeldRelease | undefined, n: number): HTMLElement | null {
+  if (!held || n === 0) return null;
   const row = document.createElement('div');
   row.className = 'thread-held-release';
+  row.hidden = !held.canRelease();
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'held-release';
@@ -107,4 +102,12 @@ export function heldReleaseRow(held: HeldRelease | undefined): HTMLElement | nul
   });
   row.append(b);
   return row;
+}
+
+/** Show or hide every drawn release control for this reader's level, in
+ *  place: the cards are memoized on what they display, and a level arriving
+ *  changes none of that. */
+export function syncHeldRelease(root: ParentNode, held: HeldRelease): void {
+  const show = held.canRelease();
+  for (const row of root.querySelectorAll<HTMLElement>('.thread-held-release')) row.hidden = !show;
 }

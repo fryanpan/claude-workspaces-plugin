@@ -8,7 +8,7 @@ import { el } from './doc/chrome-dom.ts';
 import { wireResizeHandle } from './doc/chrome-panels.ts';
 import type { ComposerSlot } from './doc/composer-slot.ts';
 import { labelDirection, wireDocRename } from './doc/doc-rename.ts';
-import { createHeldRelease } from './doc/held-release.ts';
+import { createHeldRelease, syncHeldRelease } from './doc/held-release.ts';
 import { openThreadChanged, setOpenThreadReader } from './doc/open-thread.ts';
 import { wireReviewComposer } from './doc/review-composer.ts';
 import { createThreadActions } from './doc/thread-actions.ts';
@@ -488,6 +488,13 @@ export function mountReviewChrome(opts: ChromeOpts): ReviewChrome {
     if (reply && !reply.disabled) focusMarkdownComposer(reply);
   }
 
+  // A commenter's held comments and their release (`doc/held-release.ts`).
+  const heldRelease = createHeldRelease({
+    docId,
+    user,
+    canWrite: opts.canWrite,
+    access: () => docAccessOf(ydoc),
+  });
   const threadsPanel = new ThreadPanel({
     container: threadsListEl,
     currentUser: user,
@@ -495,13 +502,7 @@ export function mountReviewChrome(opts: ChromeOpts): ReviewChrome {
     watchRole: true,
     threadLineLabel,
     canWrite: opts.canWrite,
-    held: createHeldRelease({
-      docId,
-      ydoc,
-      user,
-      canWrite: opts.canWrite,
-      access: () => docAccessOf(ydoc),
-    }),
+    held: heldRelease,
     // The anchor highlight follows the panel's selection from here, once,
     // instead of at each of the half-dozen places that change it. Folding an
     // open card had no such place — it selects nothing, from inside the card's
@@ -738,7 +739,9 @@ export function mountReviewChrome(opts: ChromeOpts): ReviewChrome {
   const held = ydoc.getMap(YKey.heldThreads);
   held.observeDeep(threadsObserver);
   opts.scope?.onCleanup(() => held.unobserveDeep(threadsObserver));
-  const offAccess = docAccessOf(ydoc)?.onChange(() => redrawThreads());
+  // The level arrives after the cards are drawn, and changes none of what
+  // they display, so the control is shown or hidden in place.
+  const offAccess = docAccessOf(ydoc)?.onChange(() => syncHeldRelease(document, heldRelease));
   if (offAccess) opts.scope?.onCleanup(() => void offAccess());
 
   // --- hotkeys ------------------------------------------------------------------
