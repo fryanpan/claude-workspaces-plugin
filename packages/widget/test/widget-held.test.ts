@@ -1,11 +1,11 @@
 import { holdComment } from '@claude-workspaces/core';
 import { createAnchor } from '@claude-workspaces/core/anchor/element';
-import type { User } from '@claude-workspaces/core/types';
+import type { Thread, User } from '@claude-workspaces/core/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { mountHeld } from '../src/widget-held.ts';
 import { mountPageList } from '../src/widget-page-list.ts';
-import { renderThreadsInto } from '../src/widget-threads.ts';
+import { renderThreadsInto, showThreadPopover } from '../src/widget-threads.ts';
 import type { FeedbackWidgetEl } from '../src/widget.ts';
 import { ALICE, pinOf, thread, widgetAt } from './page-fixture.ts';
 
@@ -61,7 +61,29 @@ function holdNew(ydoc: Y.Doc): void {
   });
 }
 
-function mounted(seed: (ydoc: Y.Doc) => void = () => {}) {
+/** The access frame the server sends a doc socket as it opens. */
+function levelFrame(role: string): ArrayBuffer {
+  const json = new TextEncoder().encode(JSON.stringify({ role, mode: 'enforce' }));
+  const frame = new Uint8Array(2 + json.length);
+  frame[0] = 4;
+  frame[1] = json.length;
+  frame.set(json, 2);
+  return frame.buffer;
+}
+
+/** The widget's doc socket, as far as the level is concerned. */
+function socket(ydoc: Y.Doc, status: 'connecting' | 'open') {
+  const ws = new EventTarget();
+  const client = { ydoc, ws, status, onStatus: () => {}, reconnect: vi.fn() };
+  const tell = (role: string) =>
+    ws.dispatchEvent(new MessageEvent('message', { data: levelFrame(role) }));
+  return { client, tell };
+}
+
+function mounted(
+  seed: (ydoc: Y.Doc) => void = () => {},
+  o: { role?: string | null; status?: 'connecting' | 'open' } = {},
+) {
   const ydoc = new Y.Doc();
   thread(ydoc, 't-seats', here('seats'), T0, 'Which side gets the sun?');
   seed(ydoc);
@@ -70,14 +92,18 @@ function mounted(seed: (ydoc: Y.Doc) => void = () => {}) {
     '<div class="panel"><header class="panel-header"><div class="title">Feedback</div></header>' +
     '<div class="panel-threads"></div></div>';
   el.scheduleRender = () => renderThreadsInto(el);
+  const sock = socket(ydoc, o.status ?? 'connecting');
   Object.assign(el, {
+    client: sock.client,
     opts: { serverUrl: 'https://board.test', workspaceId: 'w-harbor', docId: 'd-ferry' },
     authToken: null,
     kickPositions: () => {},
   });
   mountPageList(el);
   mountHeld(el);
-  return { el, ydoc };
+  const role = o.role === undefined ? 'edit' : o.role;
+  if (role) sock.tell(role);
+  return { el, ydoc, sock };
 }
 
 const row = (el: FeedbackWidgetEl, id: string) =>
@@ -142,5 +168,63 @@ describe('held comments on a mock', () => {
       expect(bar(el)?.textContent).toContain('Only an editor can release these.'),
     );
     expect(releaseButton(el)?.disabled).toBe(false);
+  });
+
+  it('offers the release only to an owner or editor, once the socket says', () => {
+    const before = mounted(holdNew, { role: null });
+    expect(bar(before.el)?.hidden, 'offered before the level was known').toBe(true);
+    before.sock.tell('edit');
+    expect(bar(before.el)?.hidden).toBe(false);
+    for (const role of ['comment', 'view']) {
+      const { el } = mounted(holdNew, { role });
+      expect(bar(el)?.hidden, role).toBe(true);
+      expect(row(el, 't-held'), role).not.toBeNull();
+    }
+  });
+
+  it('reopens an open socket once to hear the level it missed, only while comments wait', () => {
+    const waiting = mounted(holdNew, { role: null, status: 'open' });
+    expect(waiting.sock.client.reconnect).toHaveBeenCalledTimes(1);
+    waiting.el.scheduleRender();
+    expect(waiting.sock.client.reconnect).toHaveBeenCalledTimes(1);
+    const none = mounted(() => {}, { role: null, status: 'open' });
+    expect(none.sock.client.reconnect).not.toHaveBeenCalled();
+  });
+
+  it('a held new thread’s popover takes no reply or resolve', async () => {
+    const { el } = mounted(holdNew);
+    const t: Thread = {
+      id: 't-held',
+      anchor: here('pay'),
+      status: 'open',
+      createdBy: BOB,
+      commentCount: 1,
+      lastActivity: T0,
+      comments: [
+        { id: 'c-held-new', author: BOB, text: 'Show the Saltmarsh fee first', ts: T0, held: true },
+      ],
+    };
+    Object.assign(el, { activeThread: 't-held' });
+    showThreadPopover(el, t, 0, 0);
+    const pop = el.shadow.querySelector<HTMLElement>('.thread-popover');
+    await vi.waitFor(() => expect(pop?.querySelector<HTMLElement>('.actions')?.hidden).toBe(true));
+    expect(pop?.textContent).toContain(LABEL);
+  });
+
+  it('pins no held reply: it stands under its posted thread’s id', () => {
+    const { el } = mounted((ydoc) => {
+      holdComment(ydoc, {
+        threadId: 't-seats',
+        anchor: here('seats'),
+        author: BOB,
+        comment: { id: 'c-held-reply', text: 'The left, after noon' },
+        replyTo: true,
+      });
+      // The posted thread is not listed here, so the held reply stands as a
+      // row of its own, found on this page.
+      ydoc.getMap('threads').delete('t-seats');
+    });
+    expect(row(el, 't-seats')?.textContent).toContain('The left, after noon');
+    expect(pinOf(el, 't-seats')).toBeUndefined();
   });
 });
