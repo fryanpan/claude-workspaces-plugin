@@ -75,6 +75,9 @@ export interface AppSocketRequest {
   writer: AppWriter;
   /** Sign-in is required here and this browser proved nobody. */
   mustSignIn: boolean;
+  /** The member's role is below edit on this board, so the socket only
+   *  listens (`socket-role-rules.ts`). */
+  belowEdit: boolean;
   /** What authorized this request, carried so a revocation can find it. */
   shareId: string | null;
   shareMember: string | null;
@@ -127,7 +130,8 @@ export function openAppSocket(
   );
   if (!target) return j(400, { error: 'path_outside_app' });
 
-  const readOnly = rq.mustSignIn || appWriteRefusal({ writer, origin, boardOrigin }) !== null;
+  const readOnly =
+    rq.mustSignIn || rq.belowEdit || appWriteRefusal({ writer, origin, boardOrigin }) !== null;
   const offered = offeredSubprotocols(req.headers.get('sec-websocket-protocol'));
   return dialAppSocket(target, offered).then((link) => {
     if (!link) return j(503, { error: 'app_not_running' });

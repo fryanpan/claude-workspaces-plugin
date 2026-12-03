@@ -139,8 +139,9 @@ still hands you a value the compiler swears is defined. Check it yourself.
 
 ## Security review
 
-A diff that adds or changes a route, a token or signing scheme, a share
-surface, a webhook, or an auth default answers the seven-heading checklist in
+A diff that adds or changes a route, a socket operation, an agent tool, a
+token or signing scheme, a share surface, a webhook, or an auth default
+answers the eight-heading checklist in
 [.claude/rules/security-review.md](security-review.md) **in the PR body**,
 before the PR opens. An unanswered heading blocks the merge.
 

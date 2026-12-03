@@ -54,9 +54,15 @@ export function parseAccessRole(value: unknown): AccessRole | undefined {
     : undefined;
 }
 
-/** A stored access level as read back off disk; anything else is `edit`. */
+/**
+ * A stored access level as read back off disk. Absent (or `edit`) is `edit`, so every row
+ * written before levels existed keeps its access. A value that is present and
+ * not one this file knows reads as `view`, the narrowest: an unknown level
+ * refuses every write rather than granting the widest (default deny).
+ */
 export function normalizeMemberAccess(value: unknown): MemberAccess | undefined {
-  return value === 'comment' || value === 'view' ? value : undefined;
+  if (value === undefined || value === null || value === 'edit') return undefined;
+  return value === 'comment' || value === 'view' ? value : 'view';
 }
 
 /** The seat and the stored field a four-word role is written as. */
