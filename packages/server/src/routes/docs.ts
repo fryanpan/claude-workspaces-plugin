@@ -574,8 +574,9 @@ export async function handleDocPromoteRoute(
   if (promoteMatch && req.method === 'POST') {
     const docId = canonicalDocId(decodeURIComponent(promoteMatch[1] ?? ''));
     const threadId = decodeURIComponent(promoteMatch[2] ?? '');
-    // Matched before the doc resource block, so it asks for itself.
-    const short = rq.refuseBelow(scope?.workspaceId ?? '', 'comment');
+    // Matched before the doc resource block, so it asks for itself. Filing a
+    // task is an edit (`route-role-rules.ts`).
+    const short = rq.refuseBelow(scope?.workspaceId ?? '', 'edit');
     if (short) return short;
     const body = sent<ThreadPromoteBody>(await safeJson(req));
     /**

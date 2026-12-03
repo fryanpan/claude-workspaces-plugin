@@ -1,7 +1,8 @@
 # Per-release security review
 
 Run this **before opening any PR** whose diff adds or changes a route, a
-token or signing scheme, a share surface, a webhook, or an auth default. The
+socket operation, an agent (MCP) tool, a token or signing scheme, a share
+surface, a webhook, or an auth default. The
 `ship-it` skill decides that automatically from the changed-file list; run it
 by hand when you skip ship-it.
 
@@ -49,6 +50,17 @@ is unchanged, and every delivery id still passes through the guard.
 request carrying `cf-ray`. `POST /api/plugin/refresh` still refuses `cf-ray`;
 it checks no peer address, and never did. Both still refuse share visitors.
 
+### 8. Roles respected
+Every route, socket operation and agent tool the diff adds or changes: what
+may an editor, a commenter and a read-only member do with it, and where is
+that enforced? Name the rule: the row in
+`packages/server/src/route-role-rules.ts`, the entry in
+`socket-role-rules.ts`, or the name in `agent-tool-rules.ts`. A commenter's
+words reach no agent until an editor releases them, so a new path that hands
+comment text or a person's message to an agent says how it keeps held
+comments out. `test/role-rules-complete.test.ts` fails on a new one with no
+rule; this heading is for the rule being the right one.
+
 ## Copy this into the PR body
 
 ```markdown
@@ -60,4 +72,5 @@ it checks no peer address, and never did. Both still refuse share visitors.
 5. Token schemes:
 6. Webhook replay:
 7. Deploy/refresh:
+8. Roles respected:
 ```

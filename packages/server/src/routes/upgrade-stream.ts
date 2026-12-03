@@ -66,7 +66,12 @@ import { socketViaOf } from '../mockup-frame.ts';
 import { parseMuxCursor } from '../mux-cursor.ts';
 import { type PresenceRoster, type PresenceStamp, presenceUserFor } from '../presence-identity.ts';
 import type { RecallMeetingRelay } from '../recall-meeting.ts';
-import type { AccessRole, RolesMode, SocketAccess } from '../share/board-access.ts';
+import {
+  type AccessRole,
+  type RolesMode,
+  type SocketAccess,
+  mayEditDocs,
+} from '../share/board-access.ts';
 import { visitorBoardFrame } from '../share/redact-board-events.ts';
 import type { UpgradeData } from '../socket-handlers.ts';
 import { channelForWatchKey, openAgentMuxStream } from '../sse-mux.ts';
@@ -416,6 +421,13 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
       workspaceId,
       mode: () => rolesModeOf(workspaceId),
     });
+    /** A member below edit on the board this request was served as, on a
+     *  board that enforces roles: their write-only sockets only listen. */
+    const visitorBelowEdit = (): boolean => {
+      const board = visitor?.workspaceId;
+      if (board === undefined) return false;
+      return !mayEditDocs(socketAccess(board).role) && rolesModeOf(board) === 'enforce';
+    };
     // The run itself, unchanged from the position it held in `route()`:
     // a `Response` to send, `undefined` for a socket that took over, and
     // the trailing `null` for the fall-through. The wrapper below is the
@@ -472,7 +484,10 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
         // so the strip can render the reason (meeting-protocol.ts refuses
         // the `start` frame); an upgrade refused here reaches the page as
         // a bare error event with no body to show.
-        const audioReadOnly = requireSignInToWrite && provedNobody();
+        // And a commenter's or read-only member's: what is said in a meeting
+        // is transcribed for agents, so its frames are an edit
+        // (`socket-role-rules.ts`).
+        const audioReadOnly = (requireSignInToWrite && provedNobody()) || visitorBelowEdit();
         const upgraded = server.upgrade(req, {
           data: {
             docId,
@@ -621,6 +636,9 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
             pathname,
             writer: appWriterOf(visitor !== null, appMember ?? null),
             mustSignIn: requireSignInToWrite && provedNobody(),
+            // A frame sent to an app is an edit (`socket-role-rules.ts`), so
+            // a commenter or read-only member's app socket only listens.
+            belowEdit: visitorBelowEdit(),
             shareId: visitorShareId,
             shareMember: visitorMemberKey,
           },

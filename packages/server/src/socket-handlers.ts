@@ -94,9 +94,25 @@ export interface SocketHandlersContext {
  * type-checked against each other either way. `server.ts` imports it for
  * `Bun.serve<UpgradeData>`.
  */
+/**
+ * Every kind of socket this server opens. A const list rather than a bare
+ * union so `test/role-rules-complete.test.ts` can read it at run time: each
+ * kind needs a rule in `socket-role-rules.ts`.
+ */
+export const SOCKET_KINDS = [
+  'yjs',
+  'audio',
+  'recall',
+  'voice',
+  'spoken',
+  'app-voice',
+  'app',
+] as const;
+export type SocketKind = (typeof SOCKET_KINDS)[number];
+
 export type UpgradeData = {
   docId: string;
-  kind?: 'yjs' | 'audio' | 'recall' | 'voice' | 'spoken' | 'app-voice' | 'app';
+  kind?: SocketKind;
   /** The board a voice socket was addressed under — its clips' URLs need it. */
   workspaceId?: string;
   token?: string;

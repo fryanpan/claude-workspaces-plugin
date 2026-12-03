@@ -68,6 +68,7 @@ import type { SignInDoor } from './middleware/signin-door.ts';
 import { widgetDoorRoute, widgetDoorSignInBody } from './middleware/widget-door.ts';
 import { isPageDoc } from './page-thread.ts';
 import { localHostnames } from './public-host.ts';
+import { roleMeets, roleNeedFor, roleRefusalOf } from './route-role-rules.ts';
 import type { AccessRole, RolesMode } from './share/board-access.ts';
 import { type BoardRole } from './share/board-role.ts';
 import { collabMemberKey } from './share/collab-member-key.ts';
@@ -499,6 +500,14 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
     /** Where a refused visitor's page links for their list, or null on a door
      *  with none. Set by `memberDoor`, read by every visitor refusal. */
     let listHref: string | null = null;
+    /**
+     * Set when a MEMBERSHIP door admitted this request (`memberDoor`, or a
+     * Cloudflare share host): the request is then judged against the role
+     * rules (`route-role-rules.ts`) once the door has let it in. The board
+     * the member is asked about is the one the scope check served them as.
+     * For a path that names no board, every board the email is a member of.
+     */
+    let roleGate = null as { boards: () => readonly string[] } | null;
 
     /**
      * A visitor's refusal. A browser navigating gets the one page that says
@@ -509,6 +518,33 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
      */
     const refuseVisitor = (error: 'out_of_share_scope' | 'sharing_disabled'): Response =>
       wantsPage(req) ? notAMemberResponse(accessEmail, listHref) : j(403, { error });
+
+    /**
+     * The role rules (`route-role-rules.ts`), judged for a member a door has
+     * already admitted. `deny` (no rule) and `owner` refuse on every board;
+     * a narrow role's refusal follows the board's roles mode, as the socket
+     * gate's does. A path that names no board needs the role on EVERY board
+     * the member holds, so a commenter anywhere cannot write through it.
+     */
+    const refuseByRoleRule = (
+      path: string,
+      method: string,
+      boards: readonly string[],
+    ): Response | null => {
+      const need = roleNeedFor(path, method);
+      if (need === 'deny') return j(403, roleRefusalOf(null, need));
+      if (need !== 'view' && boards.length === 0) return j(403, roleRefusalOf('view', need));
+      for (const board of boards) {
+        const role = boardAccessOf(board, accessEmail, true);
+        if (roleMeets(role, need)) continue;
+        const enforced = need === 'owner' || boards.length > 1 || rolesModeOf(board) === 'enforce';
+        if (enforced) return j(403, roleRefusalOf(role, need));
+        console.warn(
+          `[roles] report-only, would refuse ${method} ${path} board=${board} role=${role} need=${need}`,
+        );
+      }
+      return null;
+    };
 
     /**
      * The three MEMBERSHIP doors — the share hostname, the collaboration
@@ -545,6 +581,11 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
       // metadata redacted, `visitor`-gated routes closed. No
       // `visitorShareId` — no ONE share admitted it.
       visitor = scope.target;
+      const servedAs = scope.target.workspaceId;
+      roleGate = {
+        boards: () =>
+          servedAs ? [servedAs] : listBoards().flatMap((b) => (isMember(b.id) ? [b.id] : [])),
+      };
       // The membership instead, stamped on whatever this request upgrades
       // so that ending it, or throwing the master switch, can hang it up.
       visitorMemberKey =
@@ -835,6 +876,8 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
         }
         visitor = decision.target;
         visitorShareId = shares?.findLiveByHostname(req.headers.get('host') ?? '')?.shareId ?? null;
+        const sharedBoard = decision.target.workspaceId;
+        roleGate = { boards: () => (sharedBoard ? [sharedBoard] : []) };
       } else if (decision.kind === 'share-link') {
         // THE SHARE HOSTNAME. One Cloudflare Access application covers
         // the whole host with an "everyone" policy and a one-time PIN
@@ -1112,6 +1155,10 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
       return null;
     })();
     if (answered) return { admitted: false, response: answered };
+    if (roleGate) {
+      const refused = refuseByRoleRule(pathname, req.method, roleGate.boards());
+      if (refused) return { admitted: false, response: refused };
+    }
 
     /**
      * Doc metadata as this caller may see it. On the tailnet that's all of
