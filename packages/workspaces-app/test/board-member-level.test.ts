@@ -102,6 +102,10 @@ describe('a level per person and per domain', () => {
     );
     expect(document.getElementById('legend')?.textContent).toBe(LEVEL_LEGEND);
     expect(document.getElementById('legend')?.classList.contains('hidden')).toBe(false);
+    // The owner choosing "Can comment" is told what it costs: agents wait.
+    expect(document.getElementById('legend')?.textContent).toContain(
+      'Can comment: comment and reply; agents see it once an editor releases it.',
+    );
   });
 
   it('sends the level chosen and says what it did in the list’s words', async () => {
