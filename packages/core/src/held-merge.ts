@@ -32,7 +32,8 @@ export const HELD_LABEL = 'Waiting for an editor';
 /**
  * Every thread a person's page draws: the posted ones, with each held
  * comment marked `held` and a held reply folded into the posted thread it
- * answers (its count and clock follow). A held new thread, or a held reply
+ * answers (its count and clock follow, and a resolved thread shows open,
+ * as the release will make it). A held new thread, or a held reply
  * whose thread has gone, is a thread of its own. Never for an agent's read.
  */
 export function withHeld(threads: Thread[], held: HeldThread[]): Thread[] {
@@ -45,11 +46,41 @@ export function withHeld(threads: Thread[], held: HeldThread[]): Thread[] {
       const all = [...posted.comments, ...comments];
       out[i] = {
         ...posted,
+        // A person's reply reopens a resolved thread, and the release will
+        // (`releaseHeld`); shown resolved, the reply would hide in Resolved.
+        status: posted.status === 'resolved' ? 'open' : posted.status,
         comments: all,
         commentCount: all.length,
         lastActivity: Math.max(posted.lastActivity, h.lastActivity),
       };
     } else out.push({ ...h, comments, commentCount: comments.length });
   }
+  return withReleaseOn(out);
+}
+
+/**
+ * Put the doc's one release control on one card: the thread holding the
+ * oldest waiting comment, so every surface that draws the cards agrees on
+ * which, and the control does not repeat down the column. It carries the
+ * doc-wide count.
+ */
+function withReleaseOn(threads: Thread[]): Thread[] {
+  let total = 0;
+  let at = -1;
+  let oldest = Number.POSITIVE_INFINITY;
+  threads.forEach((t, i) => {
+    for (const c of t.comments) {
+      if (!c.held) continue;
+      total++;
+      if (c.ts < oldest) {
+        oldest = c.ts;
+        at = i;
+      }
+    }
+  });
+  const carrier = threads[at];
+  if (!carrier) return threads;
+  const out = [...threads];
+  out[at] = { ...carrier, heldRelease: total };
   return out;
 }

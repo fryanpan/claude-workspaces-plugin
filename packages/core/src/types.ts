@@ -750,6 +750,10 @@ export interface Thread extends ThreadSummary {
   /** What an agent is doing with this thread, when it said: `thread-progress.ts`.
    *  Server payloads only; the widget reads the raw field. */
   progress?: ThreadProgress;
+  /** How many comments on the doc wait for an editor, set by a page's
+   *  `withHeld` on the ONE thread that carries the doc's release control.
+   *  Never stored, never served to an agent. */
+  heldRelease?: number;
 }
 
 /** An agent's mark on a thread: working on it, or done. See `thread-progress.ts`. */
