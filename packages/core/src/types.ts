@@ -927,9 +927,29 @@ export interface WhiteboardChangedPayload {
   eid?: string;
 }
 
+/**
+ * An editor released the comments a commenter's level held
+ * (`held-threads.ts`). One frame per release, naming the doc: the words are
+ * read with the doc's threads, where they now are. `threadIds` are the
+ * threads the release wrote to.
+ */
+export interface CommentsReleasedPayload {
+  event: 'comments.released';
+  docId: string;
+  doc: DocMeta;
+  docTitle?: string;
+  actor: User;
+  threadIds: string[];
+  /** How many comments were released. */
+  count: number;
+  seq: number;
+  eid?: string;
+}
+
 /** Payload POSTed to a host integration webhook. */
 export type WebhookPayload =
   | ThreadWebhookPayload
+  | CommentsReleasedPayload
   | SuggestionWebhookPayload
   | DocSyncErrorPayload
   | MockupUpdatedPayload

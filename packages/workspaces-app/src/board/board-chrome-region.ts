@@ -24,7 +24,8 @@ import type { FeedbackClient, User } from '@claude-workspaces/core';
 import { PERSON_SPOT_FIELD, parseSpot } from '@claude-workspaces/core/workspace-presence';
 import type { BootLocation } from '../boot-env.ts';
 import { placeChips, spotLabel } from '../presence/presence-places.ts';
-import type { BoardState } from './board-actions.ts';
+import { type AgentConnectBar, mountAgentConnectBar } from './agent-connect-bar.ts';
+import { type BoardState, fetchJson, send, showToast } from './board-actions.ts';
 import {
   type DriftNotice,
   type PresencePerson,
@@ -53,6 +54,8 @@ export interface BoardChromeDeps {
    *  rename — this module is inside the boot, so it takes the injected one
    *  rather than reaching past it for the global. */
   location: Pick<BootLocation, 'pathname' | 'search' | 'reload'>;
+  /** The board, for the Connect your agent bar's reads. */
+  workspaceId: string;
 }
 
 /** What `bootBoard` keeps: the three renders, plus the awareness read the live
@@ -62,10 +65,20 @@ export interface BoardChromeRegion {
   renderPresenceRegion(): void;
   renderMe(): void;
   renderSettingsPanel(): void;
+  /** The Connect your agent bar; the live wiring refreshes it. */
+  agentConnect: AgentConnectBar;
 }
 
 export function createBoardChromeRegion(deps: BoardChromeDeps): BoardChromeRegion {
   const { state, user, el, awareness, location } = deps;
+  // A member's own agent: the bar under the header, and its row in the menu.
+  const agentConnect = mountAgentConnectBar({
+    host: el('board-agent-connect'),
+    workspaceId: deps.workspaceId,
+    fetchJson,
+    send,
+    toast: (m) => showToast(m),
+  });
 
   function peopleFromAwareness(): PresencePerson[] {
     const people: PresencePerson[] = [];
@@ -173,6 +186,7 @@ export function createBoardChromeRegion(deps: BoardChromeDeps): BoardChromeRegio
     // or the old name.
     onSignedOut: () => location.reload(),
     onRenamed: () => location.reload(),
+    agent: agentConnect,
   });
 
   /** Settings is a page over the board, not a popover on its header: showing
@@ -182,5 +196,11 @@ export function createBoardChromeRegion(deps: BoardChromeDeps): BoardChromeRegio
     el('board-settings-view').classList.toggle('hidden', !state.settingsOpen);
   }
 
-  return { peopleFromAwareness, renderPresenceRegion, renderMe, renderSettingsPanel };
+  return {
+    peopleFromAwareness,
+    renderPresenceRegion,
+    renderMe,
+    renderSettingsPanel,
+    agentConnect,
+  };
 }

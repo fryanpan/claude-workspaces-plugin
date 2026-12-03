@@ -694,13 +694,15 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   const walkSources: WalkSources = { reviewItems: false, projection: false };
 
   // ── The chrome cluster ──────────────────────────────────────────────────
-  const { renderPresenceRegion, renderMe, renderSettingsPanel } = createBoardChromeRegion({
-    state,
-    user,
-    el,
-    awareness: client.awareness,
-    location,
-  });
+  const { renderPresenceRegion, renderMe, renderSettingsPanel, agentConnect } =
+    createBoardChromeRegion({
+      state,
+      user,
+      el,
+      awareness: client.awareness,
+      location,
+      workspaceId,
+    });
 
   function renderAll(): void {
     // Mounted, not rendered: `renderQuickActions` is a no-op after the first
@@ -809,6 +811,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
       if (state.nav === 'library') void library.refresh();
     },
     membersChanged: () => membersChanged?.(),
+    agentConnectChanged: () => void agentConnect.refresh(),
     estimatesChanged: () => estimatesChanged?.(),
     location,
     tabStorage: localStorage,

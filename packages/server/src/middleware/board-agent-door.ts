@@ -53,6 +53,7 @@
  */
 import type { BoardAgentClaims } from '../auth/board-agent-token.ts';
 import { boardAgentMemberKey } from '../auth/board-agent-token.ts';
+import { type GrantLimitClaims, grantLimitRefusal } from './agent-grant-limits.ts';
 import { boardDocEditAllows } from './board-doc-edit-scope.ts';
 import { boardTaskWriteAllows } from './board-task-scope.ts';
 import type { CfAccessResult } from './cf-access.ts';
@@ -132,7 +133,9 @@ export function boardAgentScopeAllows(
   if (pathname === '/api/board-tokens/refresh') return method.toUpperCase() === 'POST';
   // The hosted connector: a remote agent's session, which the route opens as
   // this token's agent, held to this token's board (`routes/mcp-connector.ts`).
-  if (pathname === '/mcp') return MCP_METHODS.has(method.toUpperCase());
+  if (pathname === '/mcp' || pathname === `/workspaces/${grant.boardId}/mcp`) {
+    return MCP_METHODS.has(method.toUpperCase());
+  }
   const watches = pathname.match(WATCHES_PATH);
   if (watches) {
     const m = method.toUpperCase();
@@ -151,17 +154,42 @@ export function boardAgentScopeAllows(
   return scope.allowed && scope.target.workspaceId === grant.boardId;
 }
 
+/**
+ * The next step for each refusal this door gives, in words an agent can pass
+ * to its person. A connected agent is told every refusal's next step
+ * (`docs/architecture/agent-connect.md`), so none answers a bare code.
+ */
+export const DOOR_NEXT_STEP: Readonly<Record<string, string>> = {
+  access_not_configured:
+    'This board’s server cannot check agent keys at this address yet. Tell the board’s owner.',
+  board_token_remote:
+    'This key works only at the board’s public address. Use the addresses your connect link gave you.',
+  board_token_host:
+    'This key does not work at this address. Use the addresses your connect link gave you.',
+  board_token_browser:
+    'A board key works only from an agent, not from a browser. Paste the connect link into Claude Code instead.',
+  out_of_board_token_scope:
+    'Your key reaches only its own board, and not this address on it. Use the addresses your connect link gave you, or ask your person to do this on the board.',
+  edge_refused:
+    'The sign-in in front of this board refused the request. Ask your person to press Connect your agent on the board again, then paste the new link here.',
+};
+
 export async function admitBoardAgent(input: BoardAgentDoorInput): Promise<BoardAgentDoorVerdict> {
   const { req, pathname, hostKind, j } = input;
   const refuse = (status: number, error: string): BoardAgentDoorVerdict => ({
     ok: false,
-    response: j(status, { error }),
+    response: j(status, { error, message: DOOR_NEXT_STEP[error] }),
   });
   if (hostKind === 'proxied-local') {
     if (input.accessInFront !== false) {
       if (!input.proxiedVerifier) return refuse(503, 'access_not_configured');
       const result = await input.proxiedVerifier(req);
-      if (!result.ok) return { ok: false, response: j(result.status, { error: result.error }) };
+      if (!result.ok) {
+        return {
+          ok: false,
+          response: j(result.status, { error: result.error, message: DOOR_NEXT_STEP.edge_refused }),
+        };
+      }
     }
   } else if (hostKind === 'local') {
     if (req.headers.has('cf-ray') || !isLoopbackAddress(input.address)) {
@@ -174,14 +202,36 @@ export async function admitBoardAgent(input: BoardAgentDoorInput): Promise<Board
   // Forged, tampered, never issued, revoked, or disagreeing with its record:
   // one answer, so a caller learns nothing about which check refused.
   const grant = input.grantFor(input.bearer, hostKind === 'proxied-local' ? 'edge' : 'loopback');
-  if (!grant) return refuse(401, 'board_token_invalid');
+  if (!grant) {
+    return {
+      ok: false,
+      response: j(401, {
+        error: 'board_token_invalid',
+        message:
+          'This board connection no longer works. Ask your person to press Connect your agent on the board again, then paste the new link here.',
+      }),
+    };
+  }
+  // A member's connected agent: never more than its member, never what only
+  // a person does (`agent-grant-limits.ts`). Before the scope check, so it
+  // only ever narrows.
+  const limited = grantLimitRefusal(pathname, req.method, req.headers, grant as GrantLimitClaims);
+  if (limited) {
+    return {
+      ok: false,
+      response: j(limited.status, { error: limited.error, message: limited.message }),
+    };
+  }
   // Off the tunnel, from loopback, a token the server holds: where the
   // server's own connector is. Otherwise, a token whose agent the board's
   // lead seat names — through the edge, or on loopback, which is where the
   // hosted connector's REST calls for an edge session arrive carrying the
   // token that session presented (`connector/session-factory.ts`).
-  const heldLead = hostKind === 'local' && input.held(grant.tokenId);
-  const seatLead = !heldLead && input.leadOf(grant.boardId) === grant.agentId;
+  // A member's connected agent is never a lead, even when the agent it names
+  // holds the seat: its ceiling is its member's access (`agent-grant-limits.ts`).
+  const connected = (grant as GrantLimitClaims).source === 'connect';
+  const heldLead = !connected && hostKind === 'local' && input.held(grant.tokenId);
+  const seatLead = !connected && !heldLead && input.leadOf(grant.boardId) === grant.agentId;
   const lead = heldLead || seatLead;
   if (!boardAgentScopeAllows(pathname, req.method, grant, input.workspacesOf, lead, heldLead)) {
     return refuse(403, 'out_of_board_token_scope');

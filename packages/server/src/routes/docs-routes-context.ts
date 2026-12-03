@@ -126,6 +126,9 @@ export interface DocRoutesContext {
   /** Whether `path` is under one of `boardId`'s registered roots
    *  (`board-socket-roots.ts`), for a lead's rewrite of a bound doc. */
   leadWritable: (boardId: string, path: string) => boolean;
+  /** The board whose own socket `req` arrived on, or null (TCP). A lead on
+   *  that socket is on this machine, which a lead by the seat may not be. */
+  boardOfSocket: (req: Request) => string | null;
   /** The board task store — doc↔board membership, and the rows a doc carries. */
   taskStore: TaskStore;
   /** The ydoc projection of the store, refreshed after writes that emit no

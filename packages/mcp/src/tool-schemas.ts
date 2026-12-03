@@ -3459,7 +3459,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'move_doc_file',
       description:
-        'Move the file of a bound markdown doc, or point the doc at a file that git already moved. The doc keeps its id, comments, anchors, links and front matter, and edits not yet saved to disk go to the new path. mode "move": the server renames the file. mode "repoint": the file is already at the new path, for example after git mv. The new path must stay inside the same repository. The server refuses a file that exists (move), a missing file (repoint), and a path another doc is bound to. In a walled folder, use git mv and then "repoint".',
+        'Move the file of a bound markdown doc, or point the doc at a file that git already moved. The doc keeps its id, comments, anchors, links and front matter, and edits not yet saved to disk go to the new path. mode "move": the server renames the file. mode "repoint": the file is already at the new path, for example after git mv. The new path may be in the same git repository or another one on this machine; into another repository, "move" writes the new file and leaves the old one where it was. The server refuses a file that exists (move), a missing file (repoint), and a path another doc is bound to. In a walled folder, use git mv and then "repoint".',
       inputSchema: {
         type: 'object',
         properties: {
@@ -3474,7 +3474,7 @@ export const TOOL_LIST: ListToolsResult = {
           path: {
             type: 'string',
             description:
-              'The new file: absolute, or relative to the repository root, ending in .md, .mdx or .markdown, e.g. "docs/plans/ferry.md".',
+              'The new file: absolute, or relative to the current repository root, ending in .md, .mdx or .markdown, e.g. "docs/plans/ferry.md". Use an absolute path for another repository.',
           },
           mode: {
             type: 'string',

@@ -204,7 +204,12 @@ describe('refuseSocketWrite', () => {
         expect(judgeSocketWrite(server, access(role), unplaced)).toBe('unresolved');
         for (const f of [text, thread, both, unplaced]) expect(drops(role, f)).toBe(false);
       }
-      expect(drops('comment', thread)).toBe(false);
+      // A commenter's comment is held by the thread routes, so a frame that
+      // writes `threads` — or the held root — could only skip the hold.
+      const held = frame(diff(client, (d) => d.getMap('heldThreads').set('t-6', new Y.Map())));
+      expect(judgeSocketWrite(server, access('comment'), held)).toBe('threads');
+      expect(drops('comment', thread)).toBe(true);
+      expect(drops('comment', held)).toBe(true);
       expect(drops('comment', text)).toBe(true);
       expect(drops('comment', both)).toBe(true);
       expect(drops('comment', unplaced)).toBe(true);
@@ -212,7 +217,7 @@ describe('refuseSocketWrite', () => {
       // No stamped access is never enforced.
       expect(refuseSocketWrite({}, 'd-1', server, undefined, thread)).toBe(false);
       const lines = warn.mock.calls.map((args) => String(args[0]));
-      expect(lines.filter((l) => l.includes('refused a threads write'))).toEqual([]);
+      expect(lines.some((l) => /refused a threads write .*role comment/.test(l))).toBe(true);
       expect(lines.some((l) => /allowed a threads write .*role owner/.test(l))).toBe(true);
     } finally {
       warn.mockRestore();

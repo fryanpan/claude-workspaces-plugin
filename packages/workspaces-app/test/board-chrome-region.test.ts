@@ -34,6 +34,7 @@ describe('createBoardChromeRegion', () => {
       user: { name: 'Alice Saltmarsh', color: '#123456' },
       el,
       location: fakeLocation('https://board.test/workspaces/w-1/tasks'),
+      workspaceId: 'w-1',
       awareness: fakeAwareness([]),
     });
     chrome.renderMe();
@@ -47,6 +48,7 @@ describe('createBoardChromeRegion', () => {
       user: { name: 'Bryan', color: '' },
       el,
       location: fakeLocation('https://board.test/workspaces/w-1/tasks'),
+      workspaceId: 'w-1',
       awareness: fakeAwareness([
         [1, { user: { id: 'u-1', name: 'Bryan' }, surface: 'board' }],
         [2, { surface: 'board' }],
@@ -61,6 +63,7 @@ describe('createBoardChromeRegion', () => {
       user: { name: 'Bryan', color: '' },
       el,
       location: fakeLocation('https://board.test/workspaces/w-1/tasks'),
+      workspaceId: 'w-1',
       awareness: fakeAwareness(
         [
           [7, { user: { id: 'u-1', name: 'Bryan' } }],
@@ -79,6 +82,7 @@ describe('createBoardChromeRegion', () => {
       user: { name: 'Bryan', color: '' },
       el,
       location: fakeLocation('https://board.test/workspaces/w-1/tasks'),
+      workspaceId: 'w-1',
       awareness: fakeAwareness([[1, { user: { id: 'u-1', name: 'Bryan' } }]]),
     });
     chrome.renderPresenceRegion();
@@ -95,6 +99,7 @@ describe('createBoardChromeRegion', () => {
       user: { name: 'Alice', color: '' },
       el,
       location: fakeLocation('https://board.test/workspaces/w-1/tasks'),
+      workspaceId: 'w-1',
       awareness: fakeAwareness([
         [1, { user: { id: 'u-1', name: 'Alice' }, spot: tasks }],
         [2, { user: { id: 'u-2', name: 'Bob' }, spot: { ...tasks, path: '/workspaces/w-1' } }],
@@ -124,6 +129,7 @@ describe('createBoardChromeRegion', () => {
       user: { name: 'Bryan', color: '' },
       el,
       location: fakeLocation('https://board.test/workspaces/w-1/tasks'),
+      workspaceId: 'w-1',
       awareness: fakeAwareness([]),
     });
     chrome.renderPresenceRegion();
@@ -144,6 +150,7 @@ describe('createBoardChromeRegion', () => {
       user: { name: 'Bryan', color: '' },
       el,
       location: fakeLocation('https://board.test/workspaces/w-1/tasks'),
+      workspaceId: 'w-1',
       awareness: fakeAwareness([]),
     });
     chrome.renderPresenceRegion();
@@ -158,6 +165,7 @@ describe('createBoardChromeRegion', () => {
       user: { name: 'Bryan', color: '' },
       el,
       location: fakeLocation('https://board.test/workspaces/w-1/tasks'),
+      workspaceId: 'w-1',
       awareness: fakeAwareness([]),
     });
     chrome.renderSettingsPanel();

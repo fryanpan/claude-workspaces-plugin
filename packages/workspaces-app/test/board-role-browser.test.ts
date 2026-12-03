@@ -87,9 +87,9 @@ describe.skipIf(CHROME === null)('Board Settings sets each member’s level', ()
   );
 
   it(
-    'a comment-only member’s comment lands (the control)',
+    'a comment-only member’s comment lands, held for an editor (the control)',
     () => {
-      expect(r.allowed).toEqual({ note: '', onServer: true, pill: true });
+      expect(r.allowed).toEqual({ note: '', held: true, onServer: false, pill: true });
     },
     CASE_MS,
   );

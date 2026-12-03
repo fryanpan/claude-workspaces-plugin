@@ -123,6 +123,12 @@
  *   only (`cf-ray`), an Access stamp for the host's own application naming no
  *   email and carrying a `common_name`, and a board the machine is for. No
  *   person, no loopback caller and no share or collab visitor reaches it.
+ * - `connect-code` — answered ABOVE the host guard by
+ *   `routes/agent-connect-redeem.ts`. The path carries a one-time code a
+ *   signed-in member made from the board's banner: 256 random bits, one
+ *   board, one person, 15 minutes, spent on the first POST. The GET is the
+ *   instructions page and spends nothing. A request with a cookie or an
+ *   `Authorization` header cannot redeem.
  * - `open` — answered ABOVE the host guard. A row claiming this must say in
  *   `reason` why reading it is free; `gated` refuses one that does not.
  */
@@ -136,6 +142,7 @@ export type RouteGate =
   | 'home-feed'
   | 'github-push'
   | 'board-import'
+  | 'connect-code'
   | 'open';
 
 /** One front-door path pattern. */
@@ -204,6 +211,7 @@ const EXAMPLE_PARAMS: Readonly<Record<string, string>> = {
   // document, and a rendered address there is a person's, invented or not.
   email: 'member-1',
   token: '0123456789abcdef0123456789abcdef',
+  code: 'cc1_0123456789abcdef0123456789abcdef0123456',
 };
 
 /** The concrete path a pattern's parameters, filled in, spell. */

@@ -69,6 +69,9 @@ export interface HomePaneContext {
   /** The summarizer seam, or null on a server with generation off. A server
    *  with no summarizer serves the deterministic brief and never calls out. */
   summarizer: ThreadSummarizer | null;
+  /** Does this board have a member whose comments are held
+   *  (`comment-hold.ts`)? Only then are its docs read for held comments. */
+  holdsComments?: (workspaceId: string) => boolean;
 }
 
 /** The brief half of `GET /home` — one of two sources, never both. */
@@ -206,6 +209,9 @@ export function createHomePane(ctx: HomePaneContext): HomePane {
           // Unfiltered, and only for the roster: who counts as a person
           // here must not depend on whether their thread is still open.
           allThreadsOf: (docId) => threads(docStore.peekThreads(docId), docId),
+          ...(ctx.holdsComments?.(workspace.id)
+            ? { heldOf: (docId: string) => docStore.peekHeld(docId) }
+            : {}),
         },
       }),
     );

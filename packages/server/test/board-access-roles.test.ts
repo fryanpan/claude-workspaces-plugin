@@ -356,7 +356,7 @@ describe('board roles over the real server', () => {
     }
   });
 
-  it('enforce drops only what the role does not allow: owner, editor and commenter thread writes land', async () => {
+  it('enforce drops only what the role does not allow: owner and editor thread writes land, a commenter’s do not', async () => {
     const forged = (id: string) =>
       updateFrame((d) => {
         const t = new Y.Map<unknown>();
@@ -382,7 +382,8 @@ describe('board roles over the real server', () => {
     await sendAndSettle(owner, forged('t-owner'));
     await sendAndSettle(editor, forged('t-editor'));
     await sendAndSettle(commenter, forged('t-commenter'));
-    for (const id of ['t-owner', 't-editor', 't-commenter']) expect(threads().has(id)).toBe(true);
+    const landed = ['t-owner', 't-editor', 't-commenter'].filter((id) => threads().has(id));
+    expect(landed).toEqual(['t-owner', 't-editor']); // a commenter's words are held by the routes
     await typeInto(commenter, 'commenter-probe', 'from a commenter');
     expect(live().getText('commenter-probe').toString()).toBe('');
     expect(commenter.frames.some((f) => kindOf(f) === MSG_RESET)).toBe(true);

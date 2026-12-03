@@ -91,6 +91,12 @@ export const ROUTE_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
   // Person-to-person messages; never queued for an agent (`direct-messages.ts`).
   '/workspaces/:ws/me/dm': { GET: 'view', POST: 'comment' },
   '/workspaces/:ws/me/events:stream': READ,
+  // A member's own agent (`routes/agent-connect.ts`): making its link and
+  // disconnecting it are the member's own, at any level; the agent's writes
+  // are limited by the door (`middleware/agent-grant-limits.ts`).
+  '/workspaces/:ws/me/agent-connect': { GET: 'view', POST: 'view', DELETE: 'view' },
+  '/workspaces/:ws/agent-connections': READ,
+  '/workspaces/:ws/agent-connections/:personId': { DELETE: 'owner' },
   '/workspaces/:ws/members': READ,
   '/workspaces/:ws/members/:email': { DELETE: 'owner' },
   '/workspaces/:ws/members/:email/role': OWNER_POST,
@@ -162,6 +168,8 @@ export const ROUTE_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
   // watching it; reopening sends the work back. Both steer agents.
   '/workspaces/:ws/docs/:docId/threads/:threadId/resolve': EDIT_POST,
   '/workspaces/:ws/docs/:docId/threads/:threadId/reopen': EDIT_POST,
+  // Releasing a commenter's held comments puts their words before agents.
+  '/workspaces/:ws/docs/:docId/held/release': EDIT_POST,
   // Answering an ask is a decision an agent acts on, not a comment.
   '/workspaces/:ws/docs/:docId/threads/:threadId/answer': EDIT_POST,
   '/workspaces/:ws/docs/:docId/threads/:threadId/answer/undo': EDIT_POST,
@@ -214,6 +222,49 @@ export const ROUTE_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
 };
 
 /**
+ * The writes only a person makes, whatever their role: answering an ask, its
+ * undo, and asking for more before answering. An agent acting for a member
+ * (`middleware/agent-grant-limits.ts`) is refused every one of them, because
+ * the agent that filed the ask would otherwise be answered by an agent.
+ * Each is a row of the route table, which `test/agent-connect-hardening.test.ts`
+ * checks; the review item's undo is trusted-local, so it has no rule above.
+ */
+export const PERSON_ONLY_ROUTES: readonly string[] = [
+  '/workspaces/:ws/docs/:docId/threads/:threadId/answer',
+  '/workspaces/:ws/docs/:docId/threads/:threadId/answer/undo',
+  '/workspaces/:ws/tasks/:taskId/answer',
+  '/workspaces/:ws/tasks/:taskId/answer/undo',
+  '/workspaces/:ws/tasks/:taskId/more-info',
+  '/workspaces/:ws/tasks/:taskId/review-items/:itemId/answer',
+  '/workspaces/:ws/tasks/:taskId/review-items/:itemId/answer/undo',
+  '/workspaces/:ws/tasks/:taskId/review-items/:itemId/more-info',
+];
+
+/**
+ * Is this path one of `PERSON_ONLY_ROUTES`? Judged on the path's decoded
+ * segments with empty ones dropped, so `answ%65r` or a doubled or trailing
+ * slash is the same address as the plain spelling. A segment that decodes
+ * to a slash stays one segment, as a router reading `:taskId` sees it.
+ */
+export function isPersonOnly(pathname: string): boolean {
+  const got = pathname
+    .split('/')
+    .filter((s) => s !== '')
+    .map((s) => {
+      try {
+        return decodeURIComponent(s);
+      } catch {
+        return s;
+      }
+    });
+  return PERSON_ONLY_ROUTES.some((pattern) => {
+    const pat = pattern.split('/').filter((s) => s !== '');
+    if (pat.length !== got.length) return false;
+    return pat.every((seg, i) => (seg.startsWith(':') ? got[i] !== '' : seg === got[i]));
+  });
+}
+
+/**
  * The widget door's own addresses (`middleware/widget-door.ts`) that no
  * share-visible row answers: the token probes, the voice recorder's socket and
  * one recording. The door admits only these and the doc and thread routes
@@ -223,8 +274,8 @@ export const WIDGET_DOOR_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
   ...ROUTE_ROLE_RULES,
   '/api/auth/session': READ,
   '/api/auth/widget-session': READ,
-  // Speaking a comment: the words land as a comment.
-  '/workspaces/:ws/docs/:docId/voice': { GET: 'comment' },
+  // Speaking to the page's agent: the words reach it as said, unheld.
+  '/workspaces/:ws/docs/:docId/voice': { GET: 'edit' },
   '/workspaces/:ws/docs/:docId/voice-feedback/*': READ,
 };
 
