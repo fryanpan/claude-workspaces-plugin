@@ -45,6 +45,8 @@ export interface BrokerRoutesContext {
   authorizeAgent: (req: Request, agentId: string) => AgentCallerVerdict;
   /** Whether the server holds this board token for a socket session. */
   boardTokenHeld: (tokenId: string) => boolean;
+  /** A policy changed: tell the owner's open page (`broker-owner.ts`). */
+  changed?: () => void;
   j: (status: number, body: unknown) => Response;
 }
 
@@ -134,6 +136,7 @@ async function writePolicy(
   const parsed = parsePolicy(verb, raw);
   if (!parsed.ok) return j(400, { error: 'policy', message: parsed.reason });
   const stored = ctx.policies.set(verb, parsed.policy, ctx.ownerLabel());
+  ctx.changed?.();
   return j(200, { verb, ...stored });
 }
 

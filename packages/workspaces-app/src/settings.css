@@ -397,6 +397,48 @@ body.settings-body {
   display: none;
 }
 
+/* ===== THE BROKER PAGE (/broker) =====
+   Its frame and rows are /access's and the board settings' (board.css):
+   `.acc-section`, `.board-settings-row--push`, `.board-check`. Only what
+   those do not cover sits here. */
+.broker-section + .broker-section {
+  margin-top: 20px;
+}
+.broker-section .acc-note {
+  margin: 4px 0 10px;
+}
+.broker-signin {
+  min-width: 18ch;
+}
+/* The row is the board settings' muted row; the verb's name is what the
+   owner reads, so it takes the body colour. */
+.broker-verb-head strong {
+  color: var(--fg);
+}
+.broker-verb {
+  border-top: 1px solid var(--border);
+  padding: 4px 0 8px;
+}
+.broker-boards summary {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.broker-board-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 4px 0;
+}
+.broker-board {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+}
+
 /* ===== MOBILE (<=1100) ===== */
 @media (max-width: 1100px) {
   .settings-rail,

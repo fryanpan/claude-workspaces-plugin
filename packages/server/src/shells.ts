@@ -25,7 +25,7 @@ import { extname, join } from 'node:path';
  *
  * Layer: HTTP. Imports services and domain, never a route.
  */
-import type { DocType } from '@claude-workspaces/core';
+import { type DocType, escapeHtml } from '@claude-workspaces/core';
 import {
   ASSET_MANIFEST_FILE,
   type AssetManifest,
@@ -514,6 +514,7 @@ export function renderSettingsShell(
 export function renderAccessShell(
   sentry: BrowserSentryConfig | null,
   assets: AssetManifest = {},
+  title = 'Who has access',
 ): string {
   const sentryTags = sentryHeadTags(sentry, 'settings', assets);
   const sentryMeta = sentryTags ? `\n    ${sentryTags}` : '';
@@ -522,7 +523,7 @@ export function renderAccessShell(
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
-    <title>Who has access · Settings</title>
+    <title>${escapeHtml(title)} · Settings</title>
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#2e7dd7" />${sentryMeta}
     <link rel="stylesheet" href="${assetHref(assets, 'board.css')}" />

@@ -388,8 +388,9 @@ export function honoFamilies(ctx: HonoFamiliesContext): HonoFamily[] {
       ),
     // routes/inbox.ts through its feature — its own test is `startsWith('/inbox/')`.
     (app) => claim(app, ctx, ['/inbox/*'], (v) => ctx.inboxRoutes(v)),
-    // routes/broker.ts through its feature — its own test is `startsWith('/broker/')`.
-    (app) => claim(app, ctx, ['/broker/*'], (v) => ctx.brokerRoutes(v)),
+    // routes/broker.ts and broker-owner.ts through their feature: `/broker` is
+    // the owner's page, everything under it the routes.
+    (app) => claim(app, ctx, ['/broker', '/broker/*'], (v) => ctx.brokerRoutes(v)),
     // routes/private-messages.ts — `/api/me/messages` and an agent's reply
     // to one person.
     (app) =>

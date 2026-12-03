@@ -22,6 +22,7 @@ import type { CallerAgent, PeerSocket } from './auth/agent-caller.ts';
 import type { PasswordSignIn } from './auth/board-signin-password.ts';
 import type { GoogleClient } from './auth/board-signin.ts';
 import type { CodeSender } from './auth/code-sender.ts';
+import type { BrokerSigninDeps } from './broker/google-signin.ts';
 import type { BrokerTransport } from './broker/google.ts';
 import type { CoachSummarizer } from './coach/summary.ts';
 import type { Deployer } from './deploy.ts';
@@ -649,6 +650,13 @@ export interface ServerOptions {
    * the Keychain by default (broker/google.ts). Tests inject a fake.
    */
   brokerTransport?: BrokerTransport;
+  /**
+   * The broker's Google sign-in: the Keychain its cards are read from and
+   * written to, and the fetch that trades a code for a grant
+   * (broker/google-signin.ts). The real Keychain and Google by default.
+   * Tests inject fakes.
+   */
+  brokerSignin?: BrokerSigninDeps;
   /** Where the broker's log lines go; stdout by default. Tests read them. */
   brokerLog?: (line: string) => void;
   /**

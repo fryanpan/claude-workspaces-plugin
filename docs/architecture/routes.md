@@ -126,9 +126,14 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/api/workspaces/*` | GET, POST, PUT, DELETE | `routes/stale-client.ts` | trusted-local |  |
 | `/app/*` | GET | `routes/shell-static.ts` | share-scope |  |
 | `/apple-touch-icon.png` | GET | `routes/shell-static.ts` | share-scope |  |
+| `/broker` | GET | `routes/broker-owner.ts` | trusted-local |  |
 | `/broker/call` | POST | `routes/broker.ts` | loopback-only |  |
+| `/broker/events:stream` | GET | `routes/broker-owner.ts` | trusted-local |  |
+| `/broker/google/callback` | GET | `routes/broker-owner.ts` | trusted-local |  |
+| `/broker/google/start` | POST | `routes/broker-owner.ts` | trusted-local |  |
 | `/broker/policies` | GET | `routes/broker.ts` | loopback-only |  |
 | `/broker/policies/:verb` | PUT | `routes/broker.ts` | trusted-local |  |
+| `/broker/status` | GET | `routes/broker-owner.ts` | trusted-local |  |
 | `/coach/boards` | POST | `routes/coach.ts` | trusted-local |  |
 | `/coach/coverage` | GET | `routes/coach.ts` | loopback-only |  |
 | `/coach/here` | POST | `routes/coach.ts` | trusted-local |  |
