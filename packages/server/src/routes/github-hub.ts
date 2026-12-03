@@ -12,7 +12,10 @@
  * The first two are for this machine: a loopback peer with no `cf-ray` and
  * no browser marks (`refuseNonLocalAgentCaller`), which is the board's own
  * agents and the person at its keyboard. Nothing through the edge, no
- * browser, no visitor.
+ * browser, no visitor, and no call carrying a board agent token (`at2` /
+ * `at3`): that is a remote agent's call relayed by the hosted connector,
+ * loopback though it arrives. A token the server holds for a session on a
+ * board's own socket (a walled lead here) is still admitted.
  *
  * The last two are the relay's, and each needs two things. The caller is the
  * one the home feed admits (`homeFeedCallerAllowed`): a loopback peer, or
@@ -36,6 +39,7 @@
  * addressed `workspace.github_event` frame. Pages never receive it.
  */
 import { refuseNonLocalAgentCaller } from '../auth/agent-token.ts';
+import { boardAgentBearerOf } from '../auth/board-agent-token.ts';
 import { githubPushBearerOf } from '../auth/github-push-key.ts';
 import {
   GITHUB_EVENT,
@@ -66,6 +70,12 @@ export interface GithubHubRoutesContext {
   >;
   /** Send the frame to every agent on the board; how many streams it reached. */
   deliver: (boardId: string, frame: Record<string, unknown> & { event: string }) => number;
+  /**
+   * Whether this bearer is a token the server holds for a session on a
+   * board's own socket (`connector/board-token-lease.ts`): a walled lead's
+   * process on this machine, which these routes keep admitting.
+   */
+  heldBoardToken: (bearer: string) => boolean;
   j: (status: number, body: unknown) => Response;
   safeJson: (req: Request) => Promise<Record<string, unknown> | null>;
   now?: () => number;
@@ -174,6 +184,19 @@ async function relayRoute(
 }
 
 function refuseLocal(ctx: GithubHubRoutesContext, req: Request): Response | null {
+  // A board agent token is a remote agent's, even when its call arrives over
+  // loopback (the one exception is a token this server holds for a walled
+  // lead's socket session, which is this machine's own process): the hosted MCP connector makes each tool call as a REST request
+  // from inside this process. These routes sit above the board-agent door, so
+  // that door's role limits never see the call, and a reader's agent could
+  // otherwise replace the board's list.
+  const bearer = boardAgentBearerOf(req.headers);
+  if (bearer !== null && !ctx.heldBoardToken(bearer)) {
+    return ctx.j(403, {
+      error: 'github-hub-board-token',
+      message: 'GitHub subscriptions and push keys are set on this machine only.',
+    });
+  }
   const notLocal = refuseNonLocalAgentCaller(req, ctx.caller.peerAddress(req));
   if (!notLocal) return null;
   return ctx.j(notLocal.status, {

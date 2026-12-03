@@ -1,3 +1,4 @@
+import { YKey } from '@claude-workspaces/core';
 import { MSG_PROBE } from '@claude-workspaces/core/ws-probe';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
@@ -200,7 +201,17 @@ const docBroadcasters = new WeakMap<LiveDoc, () => void>();
 
 function ensureBroadcaster(doc: LiveDoc): void {
   if (docBroadcasters.has(doc)) return;
-  const onUpdate = (update: Uint8Array, origin: unknown) => {
+  const held = doc.ydoc.getMap(YKey.heldThreads);
+  const onUpdate = (
+    update: Uint8Array,
+    origin: unknown,
+    _d: unknown,
+    tr: { changedParentTypes: Map<unknown, unknown> },
+  ) => {
+    // A held comment reaches no agent: its socket is hung up instead. The
+    // origin socket is skipped, so an agent's own write to the root keeps it
+    // open, but it sent that, and its next frame hangs it up (`hangUpHeldAgent`).
+    const holds = tr.changedParentTypes.has(held) && held.size > 0;
     const enc = encoding.createEncoder();
     encoding.writeVarUint(enc, MSG_SYNC);
     syncProtocol.writeUpdate(enc, update);
@@ -208,6 +219,10 @@ function ensureBroadcaster(doc: LiveDoc): void {
     for (const peer of doc.conns) {
       // A core socket hears the doc's changes from its room (`collab-core-path.ts`).
       if (peer === origin || peer.data.presenceOnly || peer.data.core) continue;
+      if (holds && peer.data.agent) {
+        peer.close(4403, 'held comments');
+        continue;
+      }
       try {
         peer.sendBinary(payload, true);
       } catch (e) {
@@ -243,6 +258,14 @@ function ensureBroadcaster(doc: LiveDoc): void {
   });
 }
 
+/** Hang up an agent's socket while the doc holds a comment for an editor:
+ *  checked on open and on each frame, so no sync reply reaches it then. */
+function hangUpHeldAgent(doc: LiveDoc, ws: FeedbackWs): boolean {
+  if (!ws.data.agent || doc.ydoc.getMap(YKey.heldThreads).size === 0) return false;
+  ws.close(4403, 'held comments');
+  return true;
+}
+
 /**
  * `core` is the collab core's sync for sockets stamped `core`
  * (`collab-core-path.ts`): it sends their sync step 1 and answers their sync
@@ -250,6 +273,8 @@ function ensureBroadcaster(doc: LiveDoc): void {
  * current code for its life.
  */
 export function onOpen(doc: LiveDoc, ws: FeedbackWs, core?: CoreSync): void {
+  // Catches a comment held between the upgrade's check and this open.
+  if (hangUpHeldAgent(doc, ws)) return;
   ensureBroadcaster(doc);
   doc.conns.add(ws);
   openSockets.set(ws, doc);
@@ -362,6 +387,7 @@ function sendReset(ws: FeedbackWs): void {
 }
 
 export function onMessage(doc: LiveDoc, ws: FeedbackWs, data: Uint8Array, core?: CoreSync): void {
+  if (hangUpHeldAgent(doc, ws)) return;
   try {
     const dec = decoding.createDecoder(data);
     const kind = decoding.readVarUint(dec);

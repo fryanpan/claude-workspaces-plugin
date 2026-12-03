@@ -778,6 +778,16 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
         // Who is behind a WRITABLE socket, read now because the request is
         // the only place it can be: an edit over the socket arrives long
         // after this handshake was answered (edit-sessions.ts).
+        // An agent's socket syncs the whole CRDT, `heldThreads` included, and
+        // a commenter's words reach no agent until an editor releases them
+        // (`comment-hold.ts`). So it is refused while any are held, and
+        // `yjs-protocol.ts` hangs it up the moment one is.
+        if (boardAgent && docStore.docThreads.heldCount(docId) > 0) {
+          return j(403, {
+            error: 'held_comments_pending',
+            message: 'comments on this doc wait for an editor; read it with get_doc',
+          });
+        }
         const editor = readOnly ? null : editorOf(socketAuthor());
         const upgraded = server.upgrade(req, {
           data: {
@@ -787,7 +797,9 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
             ...(readOnly ? { readOnly: true } : {}),
             ...(widgetDoorGrant ? { widgetDoorGrant } : {}),
             ...(editor ? { editor } : {}),
-            ...(usesCollabCore(workspaceId) ? { core: true } : {}),
+            // An agent's socket stays on this path, where held comments are
+            // kept from it (`yjs-protocol.ts`), never on the collab core.
+            ...(boardAgent ? { agent: true } : usesCollabCore(workspaceId) ? { core: true } : {}),
             access: socketAccess(workspaceId),
             presenceUser: presenceUser(readOnly),
           },

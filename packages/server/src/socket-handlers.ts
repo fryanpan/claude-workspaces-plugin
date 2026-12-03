@@ -126,6 +126,8 @@ export type UpgradeData = {
   access?: SocketAccess;
   /** The collab core serves this socket's sync (`collab-core-switch.ts`). */
   core?: boolean;
+  /** An agent's board token opened this socket: it never hears held comments. */
+  agent?: boolean;
   /** Who peers see this socket's presence as (`presence-identity.ts`). */
   presenceUser?: PresenceStamp;
   /** A voice socket's proven speaker, and its mark when a mock relayed it —

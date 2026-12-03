@@ -11,8 +11,12 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import * as encoding from 'lib0/encoding';
+import * as syncProtocol from 'y-protocols/sync';
+import * as Y from 'yjs';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { accessHarness } from './access-share.ts';
 import { type FrameListener, listenFrames } from './sse-frames.ts';
@@ -42,6 +46,47 @@ const ANCHOR = {
   },
   snippet: { text: 'Body.' },
 };
+
+let handlePort = 0;
+
+/** A websocket upgrade sent by hand, so the refusal's status and body can be read. */
+function upgradeAnswer(
+  path: string,
+  authorization: string,
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const sock = connect(handlePort, '127.0.0.1');
+    let raw = '';
+    const done = () => {
+      const [head = '', body = ''] = raw.split('\r\n\r\n');
+      resolve({ status: Number(head.split(' ')[1]), body });
+    };
+    sock.on('data', (chunk) => {
+      raw += chunk.toString('utf8');
+      const length = /content-length:\s*(\d+)/i.exec(raw)?.[1];
+      const split = raw.indexOf('\r\n\r\n');
+      if (length !== undefined && split >= 0 && raw.length - split - 4 >= Number(length)) {
+        sock.destroy();
+        done();
+      }
+    });
+    sock.on('end', done);
+    sock.on('error', reject);
+    sock.write(
+      [
+        `GET ${path} HTTP/1.1`,
+        `Host: localhost:${handlePort}`,
+        'Upgrade: websocket',
+        'Connection: Upgrade',
+        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+        'Sec-WebSocket-Version: 13',
+        `Authorization: ${authorization}`,
+        '',
+        '',
+      ].join('\r\n'),
+    );
+  });
+}
 
 describe('a commenter’s comments are held until an editor releases them', () => {
   let handle: ServerHandle;
@@ -104,6 +149,37 @@ describe('a commenter’s comments are held until an editor releases them', () =
     return body.items.filter((r) => r.docId === docId && r.threadId === 'held');
   };
 
+  /** A doc socket that asks for the whole doc, as a client's first sync does. */
+  const syncFor = async (headers: Record<string, string>) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${handle.port}${docPath()}/y`, {
+      headers,
+    } as unknown as string[]);
+    ws.binaryType = 'arraybuffer';
+    const frames: string[] = [];
+    const closed = new Promise<number>((resolve) =>
+      ws.addEventListener('close', (e) => resolve((e as CloseEvent).code)),
+    );
+    ws.addEventListener('message', (e) =>
+      frames.push(new TextDecoder().decode(e.data as ArrayBuffer)),
+    );
+    const opened = await new Promise<boolean>((resolve) => {
+      ws.addEventListener('open', () => resolve(true));
+      ws.addEventListener('error', () => resolve(false));
+      ws.addEventListener('close', () => resolve(false));
+    });
+    if (opened) {
+      const enc = encoding.createEncoder();
+      encoding.writeVarUint(enc, 0);
+      syncProtocol.writeSyncStep1(enc, new Y.Doc());
+      ws.send(encoding.toUint8Array(enc));
+      // The doc's state arrives in one sync answer, the editor's words in it.
+      await waitFor(() => frames.some((f) => f.includes(EDITOR_WORDS)), {
+        describe: 'the sync answer',
+      });
+    }
+    return { ws, frames, opened, closed };
+  };
+
   beforeAll(async () => {
     const access = await accessHarness(VIEWER);
     signJwt = access.signJwt;
@@ -116,6 +192,7 @@ describe('a commenter’s comments are held until an editor releases them', () =
       shareLinkAudience: SHARE_AUD,
     });
     base = `http://127.0.0.1:${handle.port}`;
+    handlePort = handle.port;
     const created = await local('/workspaces', { name: 'Harborlight' });
     board = ((await created.json()) as { workspace: { id: string } }).workspace.id;
     const path = join(dataDir, 'riverbend-notes.md');
@@ -189,6 +266,47 @@ describe('a commenter’s comments are held until an editor releases them', () =
     expect(JSON.stringify(rows)).toContain('2 comments wait');
   });
 
+  it('keeps them out of get_doc and off an agent’s live socket', async () => {
+    // get_doc's read: the editor's words are there, the held ones are not.
+    const content = await (await local(`${docPath()}/content`)).text();
+    expect(content).toContain(EDITOR_WORDS);
+    expect(content).not.toContain(HELD_NEW);
+    expect(content).not.toContain(HELD_REPLY);
+
+    // The doc's live socket hands over the whole CRDT on sync. Positive
+    // control: a person's socket on this machine does receive the held root,
+    // which is how their page shows it.
+    const person = await syncFor({ host: `localhost:${handle.port}` });
+    expect(person.frames.some((f) => f.includes(HELD_NEW))).toBe(true);
+    person.ws.close();
+
+    // An agent with a token for this board is refused the socket: it reads
+    // the doc through get_doc, which holds nothing back it should not.
+    const minted = await local('/api/board-tokens', {
+      agentId: 'agent-harborlight',
+      boardId: board,
+      label: 'held-comments',
+    });
+    expect(minted.status, await minted.clone().text()).toBe(201);
+    const { token } = (await minted.json()) as { token: string };
+    const agent = await syncFor({
+      host: `localhost:${handle.port}`,
+      authorization: `Bearer ${token}`,
+    });
+    agent.ws.close();
+    expect({
+      opened: agent.opened,
+      sawHeld: agent.frames.some((f) => f.includes(HELD_NEW)),
+    }).toEqual({
+      opened: false,
+      sawHeld: false,
+    });
+    // And refused for that reason: the upgrade's own answer, read off the wire.
+    const answer = await upgradeAnswer(`${docPath()}/y`, `Bearer ${token}`);
+    expect(answer.status).toBe(403);
+    expect(answer.body).toContain('held_comments_pending');
+  });
+
   it('lets only a proven editor release them', async () => {
     const release = `${docPath()}/held/release`;
     const viewer = await asMember(VIEWER, release, { author });
@@ -239,6 +357,36 @@ describe('a commenter’s comments are held until an editor releases them', () =
     expect(onEditors?.comments.map((c) => c.text)).toEqual([EDITOR_WORDS, HELD_REPLY]);
     expect(handle.docStore.docThreads.heldCount(docId)).toBe(0);
     expect(await heldRows()).toEqual([]);
+  });
+
+  it('hangs up an agent’s socket the moment a comment is held, before sending it', async () => {
+    expect(handle.docStore.docThreads.heldCount(docId)).toBe(0);
+    const minted = await local('/api/board-tokens', {
+      agentId: 'agent-riverbend',
+      boardId: board,
+      label: 'held-late',
+    });
+    const { token } = (await minted.json()) as { token: string };
+    const agentHeaders = { host: `localhost:${handle.port}`, authorization: `Bearer ${token}` };
+    // Control: with nothing held, an agent's socket opens and syncs.
+    const agent = await syncFor(agentHeaders);
+    const person = await syncFor({ host: `localhost:${handle.port}` });
+    expect(agent.opened).toBe(true);
+    const late = 'Harborlight wants the map bigger';
+    const posted = await asMember(COMMENTER, `${docPath()}/threads`, {
+      author,
+      text: late,
+      anchor: ANCHOR,
+    });
+    expect(posted.status, await posted.clone().text()).toBe(200);
+    await waitFor(() => person.frames.some((f) => f.includes(late)), {
+      describe: 'the held comment on a person’s open page',
+    });
+    expect(await agent.closed).toBe(4403);
+    expect(agent.frames.some((f) => f.includes(late))).toBe(false);
+    person.ws.close();
+    const release = await asMember(EDITOR, `${docPath()}/held/release`, { author });
+    expect(release.status).toBe(200);
   });
 
   it('lets a held reply answer no ask, and a held author edit no posted words', async () => {

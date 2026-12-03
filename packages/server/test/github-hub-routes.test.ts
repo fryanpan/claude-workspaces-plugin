@@ -173,6 +173,35 @@ describe('A. keys and subscriptions are set on this machine only', () => {
     expect(res.status).toBe(404);
   });
 
+  it('refuses a remote agent’s board token over loopback, and admits a walled lead’s', async () => {
+    // The hosted MCP connector relays a remote agent's tool call as a loopback
+    // REST request carrying its token, so loopback alone does not make it local.
+    // The list the suite already holds, so the write the lead makes changes nothing.
+    const subs = JSON.stringify({ subscriptions: [{ repo: REPO, kinds: ['merge', 'ci'] }] });
+    const minted = await local('/api/board-tokens', {
+      method: 'POST',
+      body: JSON.stringify({ agentId: AGENT.id, boardId: board, label: 'remote' }),
+    });
+    const { token } = (await minted.json()) as { token: string };
+    for (const [path, method, body] of [
+      [`/workspaces/${board}/github-subscriptions`, 'PUT', subs],
+      ['/api/github-push-keys', 'POST', JSON.stringify({ workspaceId: board })],
+    ] as const) {
+      const res = await local(path, { method, body, headers: bearer(token) });
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { error: string }).error).toBe('github-hub-board-token');
+    }
+    // A walled lead's session carries a token this server holds for it, and
+    // is this machine's own process.
+    const held = h.boardTokens.mintHeld(AGENT.id, board).token;
+    const lead = await local(`/workspaces/${board}/github-subscriptions`, {
+      method: 'PUT',
+      body: subs,
+      headers: bearer(held),
+    });
+    expect(lead.status, await lead.clone().text()).toBe(200);
+  });
+
   it('refuses a malformed subscription list with the reason', async () => {
     const res = await local(`/workspaces/${board}/github-subscriptions`, {
       method: 'PUT',
