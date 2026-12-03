@@ -27,6 +27,8 @@ scripts that stand it up. How to run them is
 | `bun run machine:move-board --board <id> --project <name>` | the Mac | Moves one board onto the machine with the same ids (`board-bundle.ts`, `board-print.ts`), and archives the Mac's copy only when both fingerprints match |
 | `board-probe.ts` | the machine | The move's importer and fingerprint, on loopback |
 | `bun run machine:tokens` (`tokens.ts`, `token-list.ts`, `token-move.ts`, `token-usage.ts`) | the Mac | The central list of long-lived Claude tokens, of accounts Bryan owns only: add one, read each token's usage, move a project to another (`docs/process/project-machine.md`) |
+| `lead-stuck.ts` | the machine | Whether the lead's session owes a reply past the window, from its transcript; `lead.sh` ends a stuck session |
+| `lead-ops.ts` | the Mac | `machine:lead`: each lead's health, and a restart through the Fly API |
 | `lead-usage.ts` | the machine | The lead's status line command: keeps the session's rate limits for `machine:tokens usage` |
 
 ## Why Tigris for the bucket

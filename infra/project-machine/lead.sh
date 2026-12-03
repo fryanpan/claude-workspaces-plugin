@@ -13,10 +13,26 @@
 #
 # A session that ends is started again, resuming its last conversation
 # (`--continue`) once there is one, after a wait that doubles from 5s up
-# to 50s, so with the 5s check a restart comes within a minute. Six quick
-# ends in a row (each under 5 minutes) mean the session cannot start, and
-# from then on it is tried every 10 minutes. A session that lasted 5 minutes
-# resets the count.
+# to 50s, so with the 5s check a restart comes within a minute. A session
+# that lasted 5 minutes resets the count of quick ends (each under 5
+# minutes); the sixth in a row means the session cannot start, and the
+# supervisor stops starting it (below).
+#
+# A stuck session is ended and started again at once. Stuck is judged by
+# lead-stuck.ts from the lead's own transcript, every 30s: the session was
+# handed something to answer (a prompt, a channel event, a tool's result) and
+# has written no reply for CW_LEAD_STUCK_AFTER seconds (default 1800). An
+# idle lead, or one waiting on a tool or on a person to allow one, is never
+# stuck. Three stuck ends in a row, with no reply in any of them, also stop
+# the supervisor starting it.
+#
+# Stopping is the bound on a crash loop, and it reports itself: the log says
+# `DOWN: <why>`, and $LEAD_ROOT/lead-health.json, which every start, restart
+# and stop rewrites, says `"state":"down"` with the reason
+# (`bun run machine:lead status` reads it from the Mac). The supervisor stays
+# up and answers only a restart requested through the relay (below); a
+# machine restart (`bun run machine:lead restart`, through the Fly API) or a
+# deploy starts a fresh supervisor, which tries again.
 #
 # Team Lead can restart the session through the org relay: every 30s the
 # supervisor runs lead-restart.ts, which prints `restart` only for a request
@@ -40,7 +56,12 @@ POLL=5
 QUICK=300
 CAP=50
 GIVE_UP_AFTER=6
-SLOW_RETRY=600
+STUCK_GIVE_UP=3
+# Seconds a reply may be owed before the session counts as stuck; 0 turns the
+# check off.
+STUCK_AFTER="${CW_LEAD_STUCK_AFTER:-1800}"
+STUCK_CHECK_TIMEOUT=20
+HEALTH="$LEAD_ROOT/lead-health.json"
 # Polls between two restart checks: 6 x 5s.
 RESTART_EVERY=6
 # Seconds; the test suite shortens it, which nothing on the machine does.
@@ -97,6 +118,11 @@ deploy_key() {
     "ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes$via" || return 1
 }
 
+# Where Claude Code keeps the conversations of the working folder: under
+# ~/.claude/projects, in a folder named for it with every character but
+# letters and digits turned to -.
+convo_dir() { printf '%s' "$HOME/.claude/projects/${WORK//[^a-zA-Z0-9]/-}"; }
+
 # Whether the relay asked for this lead to be restarted (lead-restart.ts).
 # Its errors go to this log; a failed check is never a restart.
 restart_requested() {
@@ -112,30 +138,92 @@ session() {
   # The plugin is the image's own copy, from the same commit as the server.
   local args=(--plugin-dir "$APP/packages/plugin")
   # A restart, a deploy included, resumes the last conversation in this
-  # folder rather than costing the lead its context. Claude Code keeps it
-  # under ~/.claude/projects, in a folder named for the working folder with
-  # every character but letters and digits turned to -; the first boot has
-  # none and starts fresh.
-  local convo="$HOME/.claude/projects/${WORK//[^a-zA-Z0-9]/-}"
+  # folder (convo_dir) rather than costing the lead its context; the first
+  # boot has none and starts fresh.
+  local convo
+  convo=$(convo_dir)
   if compgen -G "$convo/*.jsonl" >/dev/null; then args+=(--continue); fi
   if [ "${CW_LEAD_REMOTE_CONTROL:-}" = 1 ]; then args+=(--remote-control "$CW_AGENT_NAME"); fi
   exec claude "${args[@]}"
 }
 
+# Automatic restarts since this supervisor started, for lead-health.json.
+restarts=0
+
+# lead-health.json: running or down, when, why, and the restart count. Moved
+# into place, so a reader never sees half of it. The reasons are this
+# script's own words, so nothing in them needs escaping.
+health() {
+  local tmp="$HEALTH.$$"
+  printf '{"state":"%s","at":%s,"why":"%s","restarts":%s}\n' \
+    "$1" "$(date +%s)" "$2" "$restarts" >"$tmp" && mv -f "$tmp" "$HEALTH" ||
+    log "could not record the lead's health"
+}
+
+# What lead-stuck.ts says of the session that started at $1: stuck,
+# answered, waiting or quiet. Nothing when the check is off or fails, and
+# a failed check is never stuck. Cut off like the restart check.
+stuck_verdict() {
+  [[ $STUCK_AFTER =~ ^[0-9]+$ ]] && [ "$STUCK_AFTER" -gt 0 ] || return 0
+  timeout "$STUCK_CHECK_TIMEOUT" bun "$APP/infra/project-machine/lead-stuck.ts" \
+    "$(convo_dir)" "$1" "$(date +%s)" "$STUCK_AFTER" 2>/dev/null
+}
+
+# End the session, and its process with it: tmux's hangup is lost on a
+# process whose event loop is stuck, so one that outlives it by 5 seconds is
+# killed, with the process group it leads.
+end_session() {
+  local pid i
+  pid=$(tmux list-panes -t "$SESSION" -F '#{pane_pid}' 2>/dev/null | head -n 1)
+  tmux kill-session -t "$SESSION" 2>/dev/null
+  [[ $pid =~ ^[0-9]+$ ]] || return 0
+  for i in 1 2 3 4 5; do
+    kill -0 "$pid" 2>/dev/null || return 0
+    pause 1
+  done
+  log "the session's process outlived its session; killing it"
+  kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null
+}
+
+# Stop starting the session, and say so, until the relay asks for a restart.
+go_down() {
+  log "DOWN: $1; not starting the session again until a restart is requested through the relay or the machine restarts"
+  health down "$1"
+  local polls=0
+  while :; do
+    pause "$POLL"
+    polls=$((polls + 1))
+    if [ $((polls % RESTART_EVERY)) -eq 0 ] && restart_requested; then
+      log "restart requested through the relay; starting the session"
+      return
+    fi
+  done
+}
+
 supervise() {
-  trap 'tmux kill-server 2>/dev/null; exit 0' TERM INT
-  local fails=0 started now delay polls restarted
+  # end_session first, so a process that ignores tmux's hangup does not
+  # outlive its supervisor and run beside the next one's session.
+  trap 'end_session; tmux kill-server 2>/dev/null; exit 0' TERM INT
+  local fails=0 stuck_row=0 started now delay polls ended
+  mkdir -p "$LEAD_ROOT" 2>/dev/null
+  health running "supervisor started"
   while :; do
     started=$(date +%s)
     polls=0
-    restarted=0
+    ended=""
     # A session left by a supervisor that was killed is kept, not doubled.
     if tmux has-session -t "$SESSION" 2>/dev/null; then
       log "session already running; watching it"
+      # The stuck check counts records from when the session started, not
+      # from when this supervisor took it over.
+      local was
+      was=$(head -c 20 "$LEAD_ROOT/session-started" 2>/dev/null)
+      if [[ $was =~ ^[0-9]+$ ]] && [ "$was" -le "$started" ]; then started=$was; fi
     elif prepare &&
       # The command as separate words, so tmux runs it itself rather than
       # through a shell, and the lead's login shell (nologin) is never asked.
       tmux new-session -d -s "$SESSION" -x 200 -y 50 bash "$0" session; then
+      echo "$started" >"$LEAD_ROOT/session-started" 2>/dev/null
       log "session started"
     else
       log "the session could not be started"
@@ -143,27 +231,64 @@ supervise() {
     while tmux has-session -t "$SESSION" 2>/dev/null; do
       pause "$POLL"
       polls=$((polls + 1))
-      if [ $((polls % RESTART_EVERY)) -eq 0 ] && restart_requested; then
+      [ $((polls % RESTART_EVERY)) -eq 0 ] || continue
+      if restart_requested; then
         log "restart requested through the relay; ending the session"
-        tmux kill-session -t "$SESSION" 2>/dev/null
-        restarted=1
+        end_session
+        ended=requested
+        break
       fi
+      # A session that ended on its own since the last look is not stuck.
+      tmux has-session -t "$SESSION" 2>/dev/null || break
+      case $(stuck_verdict "$started") in
+        answered) stuck_row=0 ;;
+        stuck)
+          log "the session owes a reply and has written none for ${STUCK_AFTER}s; ending it"
+          end_session
+          ended=stuck
+          break
+          ;;
+      esac
     done
     now=$(date +%s)
-    if [ "$restarted" = 1 ]; then
-      fails=0
-      log "session ended for a requested restart; starting it again"
-      continue
-    fi
+    case $ended in
+      requested)
+        fails=0
+        stuck_row=0
+        restarts=$((restarts + 1))
+        log "session ended for a requested restart; starting it again"
+        health running "restarted on request"
+        continue
+        ;;
+      stuck)
+        fails=0
+        stuck_row=$((stuck_row + 1))
+        if [ "$stuck_row" -ge "$STUCK_GIVE_UP" ]; then
+          go_down "stuck $stuck_row times in a row"
+          stuck_row=0
+          health running "restarted on request"
+        else
+          restarts=$((restarts + 1))
+          log "session ended stuck; starting it again"
+          health running "restarted after it was stuck"
+        fi
+        continue
+        ;;
+    esac
     if [ $((now - started)) -ge "$QUICK" ]; then fails=0; fi
     fails=$((fails + 1))
     if [ "$fails" -ge "$GIVE_UP_AFTER" ]; then
-      delay=$SLOW_RETRY
-    else
-      delay=$((5 << (fails - 1)))
-      if [ "$delay" -gt "$CAP" ]; then delay=$CAP; fi
+      go_down "the session ended $fails times in a row, each within ${QUICK}s"
+      fails=0
+      stuck_row=0
+      health running "restarted on request"
+      continue
     fi
+    delay=$((5 << (fails - 1)))
+    if [ "$delay" -gt "$CAP" ]; then delay=$CAP; fi
+    restarts=$((restarts + 1))
     log "session ended after $((now - started))s; starting it again in ${delay}s"
+    health running "restarted after the session ended"
     pause "$delay"
   done
 }
