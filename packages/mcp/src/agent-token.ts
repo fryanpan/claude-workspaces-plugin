@@ -104,6 +104,7 @@ export function pathNeedsAgentToken(path: string): boolean {
     /^\/workspaces\/[^/?]+\/person\/(watch|show)$/.test(path) ||
     /^\/workspaces\/[^/?]+\/docs\/[^/?]+\/threads(\/by_find)?$/.test(path) ||
     path === '/inbox/rows' ||
+    path === '/broker/call' ||
     path === '/api/review-queue/rank'
   );
 }
