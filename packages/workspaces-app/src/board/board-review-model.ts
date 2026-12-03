@@ -1,4 +1,9 @@
-import type { ReviewGateNote, ReviewPayload, ReviewShape } from '@claude-workspaces/core';
+import {
+  HELD_ROW_THREAD,
+  type ReviewGateNote,
+  type ReviewPayload,
+  type ReviewShape,
+} from '@claude-workspaces/core';
 import type { ReviewAccessChange } from '@claude-workspaces/core/review-access';
 /**
  * The review queue and the walkthrough that walks it: everything waiting on a
@@ -843,7 +848,9 @@ export function reviewReplyRequest(
       return accessRequestFor(t.taskId, t.reviewItemId, t.access, optionId, t.workspaceId);
     return answer({ kind: 'task-review', taskId: t.taskId, reviewItemId: t.reviewItemId });
   }
-  if (!t.docId || !t.threadId) return null;
+  // A held-comments row has no thread to reply on: its words are released
+  // from the doc, not answered from the queue.
+  if (!t.docId || !t.threadId || t.threadId === HELD_ROW_THREAD) return null;
   if (item.review !== undefined && t.commentId !== undefined) {
     return answer({
       kind: 'doc-thread',
