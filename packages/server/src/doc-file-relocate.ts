@@ -8,7 +8,9 @@
  *
  * Two modes:
  * - `move`: the server renames the file. It refuses a target that exists and
- *   never copies-then-deletes.
+ *   never copies-then-deletes. Into ANOTHER git repository it writes the new
+ *   file and leaves the old one where it was: a rename there would be a
+ *   delete in the old repository, and user content is never hard-deleted.
  * - `repoint`: the file is already at the new path (after `git mv`); the doc
  *   follows it. Nothing is renamed.
  *
@@ -21,13 +23,21 @@
  * A repoint also accepts a doc whose binding dropped when its file vanished:
  * the old path is then the one its meta records.
  *
+ * Where the new path may be: inside a git repository on this machine for a
+ * doc that is not under a walled root, the same one or another; under a
+ * registered root for one that is, and then only by repoint. No path is
+ * opened that a caller could not already bind: a walled lead is held to its
+ * own board's roots for both paths (`leadWritable`, the check its markdown
+ * bind meets), and every other caller of this trusted-local route may
+ * already bind any file on the machine with `attach_markdown`.
+ *
  * Every refusal is decided before anything is written. The caller has
  * already refused share visitors and browsers.
  */
-import { lstatSync, mkdirSync, renameSync } from 'node:fs';
+import { lstatSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { attachmentIdOf } from '@claude-workspaces/core';
-import { docKeyForPath } from './doc-key.ts';
+import { type DocKeyParts, docKeyForPath } from './doc-key.ts';
 import { placementEscapesRoot } from './doc-origin-repo.ts';
 import type { DocStore } from './doc-store.ts';
 import { statStampSync } from './file-stamp.ts';
@@ -127,6 +137,39 @@ function relInside(root: string, abs: string): string | null {
   return segments.join('/');
 }
 
+type Destination =
+  | { ok: true; root: string; relPath: string; newKey: DocKeyParts | null }
+  | { ok: false; refusal: RelocateResult };
+
+/**
+ * The root the new path sits in, and its spelling there. A file under a
+ * walled root stays under one (`PathGuards` decides which, and the lead
+ * check after this decides whose); any other file stays out of every walled
+ * root and inside a git checkout, the same repository or another.
+ */
+function destinationOf(target: string, contained: boolean): Destination {
+  const guards = boundFiles.guards;
+  const no = (message: string): Destination => ({
+    ok: false,
+    refusal: refuse('outside-root', message),
+  });
+  if (contained) {
+    const c = guards.containedOf(target);
+    const relPath = c ? relInside(c.root, target) : null;
+    if (!c || relPath === null || !guards.allows(target)) {
+      return no('The new path must be inside a folder registered for a board.');
+    }
+    return { ok: true, root: c.root, relPath, newKey: null };
+  }
+  const newKey = guards.covers(target) ? null : docKeyForPath(target);
+  const relPath = newKey ? relInside(newKey.checkoutRoot, target) : null;
+  // Under a git checkout, a link on the way must not carry the file out of it.
+  if (!newKey || relPath === null || placementEscapesRoot(newKey.checkoutRoot, relPath)) {
+    return no('The new path must be inside a git repository on this machine.');
+  }
+  return { ok: true, root: newKey.checkoutRoot, relPath, newKey };
+}
+
 /** Move or repoint a bound doc's file. See the module header. */
 export async function relocateDocFile(
   deps: RelocateDeps,
@@ -161,8 +204,8 @@ export async function relocateDocFile(
     (mode === 'repoint' ? docStore.recordedPathOf(docId) : undefined);
   if (!old) return refuse('not-bound', 'This doc is not bound to a file.');
 
-  // The root the file must stay inside: a walled lead's registered root, or
-  // the git checkout that holds the file.
+  // The root the file is in now: a walled lead's registered root, or the git
+  // checkout that holds the file. A relative path is read from it.
   const guards = boundFiles.guards;
   const contained = guards.containedOf(old);
   const oldKey = contained ? null : docKeyForPath(old);
@@ -181,26 +224,12 @@ export async function relocateDocFile(
     );
   }
   if (target === old) return refuse('same-path', 'The doc is already bound to this path.');
-  const relPath = relInside(root, target);
-  // Under a walled root the containment is `containedOf` below, and the
-  // server reaches that root only through `PathGuards`: no realpath here.
-  if (relPath === null || (!contained && placementEscapesRoot(root, relPath))) {
-    return refuse(
-      'outside-root',
-      'The new path must stay inside the same repository as the old one.',
-    );
-  }
-  const newKey = contained ? null : docKeyForPath(target);
-  if (contained) {
-    if (guards.containedOf(target)?.root !== root || !guards.allows(target)) {
-      return refuse('outside-root', 'The new path must stay inside the same registered folder.');
-    }
-  } else if (guards.covers(target) || newKey?.checkoutRoot !== root) {
-    return refuse(
-      'outside-root',
-      'The new path must stay inside the same repository as the old one.',
-    );
-  }
+  const dest = destinationOf(target, contained !== null);
+  if (!dest.ok) return dest.refusal;
+  const { relPath, newKey } = dest;
+  // Another repository, or another registered folder: the old file is left
+  // where it was, never deleted (see the module header).
+  const crossRepo = dest.root !== root;
   if (rq.leadWritable && !(rq.leadWritable(old) && rq.leadWritable(target))) {
     return refuse(
       'out-of-lead-scope',
@@ -268,17 +297,23 @@ export async function relocateDocFile(
       }
       try {
         mkdirSync(dirname(target), { recursive: true });
-        renameSync(old, target);
+        if (crossRepo) writeFileSync(target, read.text, { flag: 'wx' });
+        else renameSync(old, target);
       } catch (err) {
-        console.error(`[doc-relocate] ${docId}: rename failed:`, err);
-        return refuse('move-failed', 'The file could not be renamed. The doc did not move.');
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+          return refuse('target-exists', 'A file is already at the new path. Nothing was moved.');
+        }
+        console.error(`[doc-relocate] ${docId}: move failed:`, err);
+        return refuse('move-failed', 'The file could not be moved. The doc did not move.');
       }
     }
+    // A cross-repo move wrote a new file: its own stamp, the same bytes.
+    const stamp = mode === 'move' && crossRepo ? statStampSync(target) : read;
     docStore.fileMoves.follow(doc, target, {
       exists: true,
       text: read.text,
-      mtimeMs: read.mtimeMs,
-      size: read.size,
+      mtimeMs: stamp.mtimeMs,
+      size: stamp.size,
     });
     claimAddress(deps, docId, newKey?.docKey);
     // Open pages re-read the doc's path off this (`doc-ready.ts`): the path
