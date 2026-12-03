@@ -69,7 +69,7 @@ export interface ScrollReturnRun {
   fastReload: ReturnReading;
   /** A scroll the reader did not make by hand — an agent pointing, a
    *  follow — while the restored line is still pinned: `left` is where that
-   *  scroll put the pane, `back` where it was once everything had loaded. */
+   *  scroll put the pane, `back` where it was after a frame above grew. */
   movedWhilePinned: ReturnReading;
 }
 
@@ -151,10 +151,12 @@ function docMarkdown(): string {
 }
 
 /** The pane's top block: the first block that begins on screen, as the
- *  reading hold picks it. */
+ *  reading hold picks it. Every read here is of the editor, never the text
+ *  painted ahead of it (`doc/prose-paint.ts`), which carries the same
+ *  `ProseMirror` class and the same images. */
 const TOP_BLOCK = `(() => {
   const pane = document.getElementById('editor');
-  const pm = pane && pane.querySelector('.ProseMirror');
+  const pm = pane && pane.querySelector('.ProseMirror:not(.doc-first-paint)');
   if (!pane || !pm) return null;
   const top = pane.getBoundingClientRect().top;
   for (const b of pm.children) {
@@ -168,7 +170,7 @@ const TOP_BLOCK = `(() => {
 /** How much late content is still to land: images without bytes and frames
  *  still at their default height. */
 const LATE = `(() => {
-  const pm = document.querySelector('#editor .ProseMirror');
+  const pm = document.querySelector('#editor .ProseMirror:not(.doc-first-paint)');
   if (!pm) return -1;
   const imgs = [...pm.querySelectorAll('img')];
   const frames = [...pm.querySelectorAll('iframe[data-embed-files]')];
@@ -293,7 +295,7 @@ async function main(): Promise<void> {
     const firstPaint = async (): Promise<number> => {
       await until('the doc text', async () =>
         cdp.evaluate(
-          `[...document.querySelectorAll('#editor .ProseMirror > *')].some((b) => (b.textContent || '').includes('section 16 closes'))`,
+          `[...document.querySelectorAll('#editor .ProseMirror:not(.doc-first-paint) > *')].some((b) => (b.textContent || '').includes('section 16 closes'))`,
         ),
       );
       // The editor's images, not the text painted ahead of it: until all
@@ -308,7 +310,7 @@ async function main(): Promise<void> {
     const scrollTo = (target: string, below: number): Promise<unknown> =>
       cdp.evaluate(`(() => {
         const pane = document.getElementById('editor');
-        const b = [...pane.querySelectorAll('.ProseMirror > *')].find((x) => (x.textContent || '').includes(${JSON.stringify(target)}));
+        const b = [...pane.querySelectorAll('.ProseMirror:not(.doc-first-paint) > *')].find((x) => (x.textContent || '').includes(${JSON.stringify(target)}));
         pane.scrollTop += b.getBoundingClientRect().top - pane.getBoundingClientRect().top - ${below};
       })()`);
     const readTo = async (target = TARGET, below = 0): Promise<TopBlock> => {
@@ -356,7 +358,7 @@ async function main(): Promise<void> {
     })()`);
     await until('the other doc', async () =>
       cdp.evaluate(
-        `(document.querySelector('#editor .ProseMirror')?.textContent || '').includes('Alice and Bob')`,
+        `(document.querySelector('#editor .ProseMirror:not(.doc-first-paint)')?.textContent || '').includes('Alice and Bob')`,
       ),
     );
     await sleep(800);
@@ -384,13 +386,25 @@ async function main(): Promise<void> {
     await cdp.send('Page.reload', {});
     await loaded;
     lateN = await firstPaint();
-    // The images are still held back: the restored line is pinned. Move the
-    // pane the way an agent's point does — by script, no pointer, no wheel.
+    // Everything loads first, well inside the pin's 20s: a script scroll in
+    // the same frame as a burst of image loads is a race the reading hold
+    // loses on its own (it re-reads the line against the grown layout), and
+    // CI's runner hit it. With nothing else moving, the scroll below is the
+    // only thing that can release the pin.
+    await settled('the reload to settle before the move');
+    // Move the pane the way an agent's point does: by script, with no
+    // pointer and no wheel.
     await scrollTo('Riverbend section 14 opens', 0);
     await cdp.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
     left = await top();
-    await settled('the moved pane to settle');
-    await sleep(500);
+    // Then something above grows, as a frame does when it posts a new
+    // height. A pin still holding would answer by pulling the pane back.
+    await cdp.evaluate(`(() => {
+      const f = document.querySelector('#editor iframe[data-embed-files]');
+      f.style.height = (parseFloat(f.style.height) + 100) + 'px';
+    })()`);
+    await cdp.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    await sleep(300);
     const movedWhilePinned: ReturnReading = { left, back: await top(), lateAtFirstPaint: lateN };
 
     cdp.close();
