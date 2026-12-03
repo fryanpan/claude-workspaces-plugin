@@ -1,13 +1,9 @@
 /**
  * The settings subsection that says who can sign in to this board, and how
- * each person got in.
- *
- * A board's audience is a list of exact addresses and `@domain`s (Bryan, 29
- * Oct: "share a board with named emails or a whole domain, and only he can
- * change who is in"). The list draws each exact address — signed in or not
- * yet — then each domain with the people it let in indented under it. Each
- * person and each domain shows what it may do: Owner, edit, comment or view
- * (`board-member-level.ts`).
+ * each person got in. A board's audience is exact addresses and `@domain`s
+ * (Bryan, 29 Oct). Each exact address is drawn, then each domain with its
+ * people under it, each with its level (`board-member-level.ts`), and a
+ * member's connected agent under that member (`board-agent-row.ts`).
  *
  * Two readers, one list. The owner gets a level select, Remove and the Add
  * form; a member gets the names and levels as text. **The missing controls
@@ -27,6 +23,7 @@ import {
   isDomain,
   shortDay,
 } from './board-access-rows.ts';
+import { drawAgentRow, revokedToast } from './board-agent-row.ts';
 import {
   type AccessRole,
   LEVEL_LEGEND,
@@ -57,6 +54,8 @@ export interface BoardMembersDeps {
   read: () => Promise<BoardMembersView | null>;
   /** Take an address or an `@domain` out. Resolves false when refused. */
   remove: (match: string) => Promise<boolean>;
+  /** End a member's connected agent (owner). Absent draws no Revoke. */
+  revoke?: (personId: string) => Promise<boolean>;
   /** Change what a person or everyone at a `@domain` may do. Absent draws
    *  each level as text, the way a member reads it. */
   setRole?: (match: string, role: AccessRole) => Promise<AccessWriteResult>;
@@ -147,27 +146,20 @@ export function mountBoardMembers(deps: BoardMembersDeps): BoardMembersHandle {
   const btnClass = deps.buttonClass ?? 'board-btn';
   let inFlight: Promise<void> | null = null;
   let view: BoardMembersView | null = null;
-  /** The row currently asking "are you sure" — one at a time, cleared by any
-   *  repaint. Held here rather than in the DOM so a re-read wipes it. */
+  /** The row asking "are you sure", one at a time; a re-read wipes it. */
   let confirming: string | null = null;
-  /** The row asking "make them an Owner?" — the one level that hands over
-   *  the board, so it is asked in the row first, like a removal. */
+  /** The row asking "make them an Owner?", asked in the row like a removal. */
   let promoting: string | null = null;
-  /** The row whose button takes focus after the next paint, so a keyboard or
-   *  screen-reader user stays where they were rather than back at the top. */
+  /** The row whose button takes focus after the next paint, so a keyboard
+   *  user stays where they were. */
   let focusAfter: string | null = null;
   /** Back on the level control rather than Remove: the reader was choosing a level. */
   let focusLevel = false;
 
-  /**
-   * Repaint on a LATER TURN, never inside the click that asked for it.
-   *
-   * `paint` replaces every row, so painting from a click handler detaches the
-   * button the event is still travelling up from. The settings panel reads
-   * "outside" off the tree as it is by the time the event reaches `document`,
-   * so a synchronous repaint here once closed the whole panel on the tap that
-   * opened this confirmation.
-   */
+  /** Repaint on a LATER TURN, never inside the click that asked for it:
+   *  `paint` detaches the button the event is still travelling up from, and
+   *  the settings panel, reading "outside" off the tree, once closed itself
+   *  on the tap that opened this confirmation. */
   function repaintSoon(): void {
     setTimeout(paint, 0);
   }
@@ -285,6 +277,14 @@ export function mountBoardMembers(deps: BoardMembersDeps): BoardMembersHandle {
   }
 
   function drawRow(row: Row, canEdit: boolean): HTMLElement {
+    const [id, r] = [row.revoke, canEdit ? deps.revoke : undefined];
+    if (id !== undefined) {
+      const go = async (end: (p: string) => Promise<boolean>) => {
+        deps.toast(revokedToast(row.title, await end(id)));
+        await refresh();
+      };
+      return drawAgentRow(doc, row, btnClass, r ? () => run(() => go(r)) : null);
+    }
     if (confirming === row.key && row.remove) return confirmRow(row, row.remove);
     if (promoting === row.key && row.setRole) return promoteRow(row, row.setRole);
     const out = el('div', `board-member${row.under ? ' acc-under' : ''}`);

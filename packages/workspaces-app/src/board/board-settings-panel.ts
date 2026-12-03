@@ -1,3 +1,4 @@
+import type { AgentConnection } from '@claude-workspaces/core/agent-connect';
 import { deviceStorage, readLeadChatMode, writeLeadChatMode } from '../lead-chat/lead-chat-mode.ts';
 import { letInRequest, resumeAccessWrite, roleRequest, sendAccessWrite } from './access-writes.ts';
 /**
@@ -249,7 +250,21 @@ export function wireBoardSettingsPanel(deps: BoardSettingsPanelDeps): {
         `/workspaces/${encodeURIComponent(workspaceId)}/members`,
       );
       if (!data || typeof data.you?.role !== 'string' || !Array.isArray(data.members)) return null;
-      return data;
+      // Members' own agents, each drawn under its person. A failed read
+      // draws the people alone rather than no list.
+      const agents = await fetchJson<{ connections?: AgentConnection[] }>(
+        `/workspaces/${encodeURIComponent(workspaceId)}/agent-connections`,
+      );
+      return { ...data, agents: agents?.connections ?? [] };
+    },
+    revoke: async (personId) => {
+      const ws = encodeURIComponent(workspaceId);
+      const res = await send(
+        `/workspaces/${ws}/agent-connections/${encodeURIComponent(personId)}`,
+        'DELETE',
+        null,
+      );
+      return res.ok;
     },
     remove: async (match) => {
       const res = await send(`/workspaces/${encodeURIComponent(workspaceId)}/audience`, 'POST', {
