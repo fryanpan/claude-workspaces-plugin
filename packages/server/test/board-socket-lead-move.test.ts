@@ -183,12 +183,15 @@ describe('a board token on loopback', () => {
       expect(res.status).toBe(403);
       expect(h.docStore.boundPathOf(docId)).toBe(oldFile);
     }
-    // CONTROL: the owner, on loopback with no token, moves the same doc.
+    // CONTROL: the owner, on loopback with no token, passes the gate the
+    // tokens did not.
     const owner = await tcp(movePath(harborlight, docId), {
       method: 'POST',
       body: JSON.stringify({ path: join(harborPublic, 'saltmarsh-notes.md'), mode: 'repoint' }),
     });
+    // Past the gate, the platform decides: `target-missing` where the folder
+    // is a contained root, `no-root` where the contained calls are absent.
     expect(owner.status).toBe(409);
-    expect(await errorOf(owner)).toBe('target-missing');
+    expect(['target-missing', 'no-root']).toContain(await errorOf(owner));
   });
 });
