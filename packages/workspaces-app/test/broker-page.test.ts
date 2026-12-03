@@ -113,6 +113,17 @@ describe('the broker page', () => {
     );
   });
 
+  it('two boards ticked before the first write lands are both sent', async () => {
+    const { page, send } = mount([STATUS]);
+    await page.render();
+    const verb = row('gmail.get_thread');
+    (verb.querySelector('input[value="hb"]') as HTMLInputElement).click();
+    (verb.querySelector('input[value="rb"]') as HTMLInputElement).click();
+    await page.settled();
+    const puts = send.mock.calls.filter((c) => c[0] === '/broker/policies/gmail.get_thread');
+    expect(puts.map((c) => (c[2] as { boards: string[] }).boards)).toEqual([['hb'], ['hb', 'rb']]);
+  });
+
   it('Sign in with Google asks the server for the consent URL and goes there', async () => {
     const { page, send, go } = mount([STATUS]);
     await page.render();

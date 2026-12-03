@@ -167,16 +167,26 @@ export function mountBrokerPage(root: HTMLElement, deps: BrokerPageDeps): Broker
     return data?.policies[verb]?.policy ?? defaultPolicy(verb);
   }
 
-  function write(verb: string, next: BrokerPolicy): void {
-    void track(
-      (async () => {
+  // Writes go out one at a time, each built from the page's own latest
+  // state, and the page re-reads only once none is waiting: two boxes ticked
+  // quickly must send both boards, not two lists that each miss the other.
+  let queue: Promise<void> = Promise.resolve();
+  let pending = 0;
+
+  function write(verb: string, change: (p: BrokerPolicy) => BrokerPolicy): void {
+    const next = change(policyOf(verb));
+    if (data) data.policies[verb] = { policy: next };
+    pending += 1;
+    queue = track(
+      queue.then(async () => {
         const res = await deps.api.send(`/broker/policies/${verb}`, 'PUT', next);
         if (!res.ok) {
           const said = res.data?.message;
           toast(typeof said === 'string' ? said : 'Could not change that switch.');
         }
-        await reload();
-      })(),
+        pending -= 1;
+        if (pending === 0) await reload();
+      }),
     );
   }
 
@@ -205,7 +215,7 @@ export function mountBrokerPage(root: HTMLElement, deps: BrokerPageDeps): Broker
     sw.setAttribute('role', 'switch');
     sw.checked = p.enabled;
     sw.disabled = data?.tampered.includes(verb) ?? false;
-    sw.addEventListener('change', () => write(verb, { ...p, enabled: sw.checked }));
+    sw.addEventListener('change', () => write(verb, (now) => ({ ...now, enabled: sw.checked })));
     head.appendChild(sw);
     row.appendChild(head);
     const boards = el('details', 'broker-boards') as HTMLDetailsElement;
@@ -217,12 +227,14 @@ export function mountBrokerPage(root: HTMLElement, deps: BrokerPageDeps): Broker
       box.type = 'checkbox';
       box.value = b.id;
       box.checked = (p.boards ?? []).includes(b.id);
-      box.addEventListener('change', () => {
-        const set = new Set(p.boards ?? []);
-        if (box.checked) set.add(b.id);
-        else set.delete(b.id);
-        write(verb, { ...p, boards: [...set] });
-      });
+      box.addEventListener('change', () =>
+        write(verb, (now) => {
+          const set = new Set(now.boards ?? []);
+          if (box.checked) set.add(b.id);
+          else set.delete(b.id);
+          return { ...now, boards: [...set] };
+        }),
+      );
       line.appendChild(box);
       line.appendChild(el('span', '', b.name));
       list.appendChild(line);
@@ -279,7 +291,10 @@ export function mountBrokerPage(root: HTMLElement, deps: BrokerPageDeps): Broker
         deps.history.replaceState(null, '', '/broker');
       }
     },
-    changed: reload,
+    // A change made elsewhere waits for this page's own writes to land.
+    changed: async () => {
+      if (pending === 0) await reload();
+    },
     async settled() {
       while (writes.size > 0) await Promise.all([...writes]);
     },
