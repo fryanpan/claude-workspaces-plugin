@@ -25,6 +25,7 @@ import type {
   AgentMachineContract,
   AgentNotesContract,
   AttachmentsContract,
+  BrokerContract,
   DispatchesContract,
   DocComponentsContract,
   DocEditsContract,
@@ -81,6 +82,7 @@ export const docComponentsClient = (http: Http) => typedClient<DocComponentsCont
 export const personClient = (http: Http) => typedClient<PersonContract>(http);
 export const whiteboardClient = (http: Http) => typedClient<WhiteboardContract>(http);
 export const inboxClient = (http: Http) => typedClient<InboxContract>(http);
+export const brokerClient = (http: Http) => typedClient<BrokerContract>(http);
 export const leadChatFilesClient = (http: Http) => typedClient<LeadChatFilesContract>(http);
 export const workspaceBoardClient = (http: Http) => typedClient<WorkspaceBoardContract>(http);
 export const workspaceAgentsClient = (http: Http) => typedClient<WorkspaceAgentsContract>(http);

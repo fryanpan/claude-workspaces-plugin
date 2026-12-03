@@ -119,6 +119,8 @@ export interface HonoFamiliesContext {
   /** Incoming Messages, one of the registered features (`features.ts`);
    *  git-push, the other, claims `/workspaces/` and stays on the chain. */
   inboxRoutes: FeatureRoutes;
+  /** The broker, another registered feature (`broker-feature.ts`). */
+  brokerRoutes: FeatureRoutes;
   promptRoutesCtx: PromptRoutesContext;
   reviewQueueRoutesCtx: ReviewQueueRoutesContext;
   voicePageRoutesCtx: VoicePageRoutesContext;
@@ -386,6 +388,8 @@ export function honoFamilies(ctx: HonoFamiliesContext): HonoFamily[] {
       ),
     // routes/inbox.ts through its feature — its own test is `startsWith('/inbox/')`.
     (app) => claim(app, ctx, ['/inbox/*'], (v) => ctx.inboxRoutes(v)),
+    // routes/broker.ts through its feature — its own test is `startsWith('/broker/')`.
+    (app) => claim(app, ctx, ['/broker/*'], (v) => ctx.brokerRoutes(v)),
     // routes/private-messages.ts — `/api/me/messages` and an agent's reply
     // to one person.
     (app) =>

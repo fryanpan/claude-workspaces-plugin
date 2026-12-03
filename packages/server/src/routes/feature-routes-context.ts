@@ -39,6 +39,9 @@ export interface FeatureDeps {
   ) => AccessRole | null;
   /** The key an agent-stream token is checked against. */
   agentTokenKey: () => string;
+  /** The server's one key file, from which each protocol derives its own
+   *  key under a domain (`auth/signed-token.ts` `tokenKey`). */
+  cookieKey: () => string;
   /**
    * Where the server files a notice for the owner, best first: the catch-all
    * board, then live boards by `rankFallbackBoards` (`sharing-notice.ts`).

@@ -414,6 +414,29 @@ export const TOOL_LIST: ListToolsResult = {
       },
     },
     {
+      name: 'broker_call',
+      description:
+        "Act on the owner's Gmail or Calendar through the server, which holds the credential and checks the verb's policy first. You never see the credential. Verbs: gmail.search_threads {query, maxResults?}, gmail.get_thread {threadId}, gmail.create_draft and gmail.send_message {to[], cc?[], subject, body, threadId?}, calendar.list_events {calendarId, timeMin, timeMax, maxResults?} (ISO times), calendar.create_event {calendarId, summary, start, end, description?, location?, attendees?[]}. A verb is refused until the owner sets its policy, and a call outside it (a recipient or calendar it does not list, too many results, too many calls this hour) is refused with the reason. Only the owner can change a policy, from their own page.",
+      inputSchema: {
+        type: 'object',
+        properties: {
+          verb: {
+            type: 'string',
+            enum: [
+              'gmail.search_threads',
+              'gmail.get_thread',
+              'gmail.create_draft',
+              'gmail.send_message',
+              'calendar.list_events',
+              'calendar.create_event',
+            ],
+          },
+          args: { type: 'object', description: "The verb's arguments, as listed above." },
+        },
+        required: ['verb', 'args'],
+      },
+    },
+    {
       name: 'post_status',
       description:
         'Share a major milestone update to the activity stream (e.g. build, test, review, or deploy done). Only the first sentence appears in the Home activity feed, cut at 200 characters. The full update may be up to 4000 chars in the task activity feed.',

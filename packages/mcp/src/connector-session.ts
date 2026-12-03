@@ -33,6 +33,7 @@ import { createHttp, err, ok } from './http-client.ts';
 import { createMuxLoop } from './mux-loop.ts';
 import { type Watcher, createSseLoops } from './sse-loop.ts';
 import { TOOL_LIST } from './tool-schemas.ts';
+import { handleBrokerTool } from './tools/broker.ts';
 import { handleComponentTool } from './tools/components.ts';
 import { handleDocsTool } from './tools/docs.ts';
 import { handleFolderTool } from './tools/folders.ts';
@@ -287,6 +288,7 @@ export function createConnectorSession(deps: ConnectorSessionDeps): ConnectorSes
       handleTaskTool,
       handleWorkspaceTool,
       handleInboxTool,
+      handleBrokerTool,
       handlePersonTool,
       handleWhiteboardTool,
       handleFolderTool,
