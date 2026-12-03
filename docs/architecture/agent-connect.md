@@ -41,9 +41,13 @@ agent on its next request, and the minute sweep (`lapsedMemberKeys`) hangs
 up what is still open. Inside that, `middleware/agent-grant-limits.ts` runs
 in the board-agent door for connect grants only:
 
-- A view or comment member's agent reads and makes no write. Every method
-  other than `GET` and `HEAD`, and every websocket upgrade, answers 403
-  `view_only` or `comment_only`, naming the owner as the person to ask.
+- A view member's agent reads and makes no write. Every method other than
+  `GET` and `HEAD`, and every websocket upgrade, answers 403 `view_only`,
+  naming the owner as the person to ask.
+- A comment member's agent makes only the writes the route role rules
+  (`route-role-rules.ts`) allow a commenter: a comment, a reply, a resolve.
+  Every other write, and every websocket upgrade, answers 403
+  `comment_only`.
 - An edit member's agent writes as its member can, except the answers only a
   person gives: a review item's or a task's decision, and a doc thread's
   answer, each with its undo (403 `people_only`).
@@ -51,10 +55,6 @@ in the board-agent door for connect grants only:
   watches and its messages.
 - Sharing, changing roles, and another board are out of a board token's
   scope already.
-
-A comment member's agent is held below its member on purpose: a comment write
-and a task write share methods and paths, and the door has no reading of
-which is which. The role-gating work on board tokens may widen this later.
 
 ## The MCP address
 
@@ -91,7 +91,8 @@ Every ending hangs up the grant's open connections at once.
 - `packages/server/test/agent-connect.test.ts`: the whole flow over a real
   server, including setup twice, disconnect, revoke and member removal.
 - `packages/server/test/agent-connect-writes.test.ts`: every write route in
-  the route table refused to a view and a comment member's agent, the MCP
+  the route table refused to a view member's agent, and every one above
+  comment refused to a comment member's, a comment allowed to it, the MCP
   write tools refused, and an edit member's agent's limits.
 - `packages/workspaces-app/test/agent-connect-bar.test.ts`: the bar, the
   menu, the access rows, and a change made elsewhere reaching an open page.

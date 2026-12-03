@@ -12,8 +12,10 @@
  *   websocket upgrade, whose frames are writes this door never sees. The
  *   board's roles mode does not soften it: a report-only board still refuses
  *   a reader's agent, because Bryan's rule for it is "no holes" (3 Dec).
- *   A comment member's agent is held to reads too, which is narrower than the
- *   member; comment-only writes can follow once the route role rules land.
+ *   A comment member's agent may make the writes the route role rules
+ *   (`route-role-rules.ts`) allow a commenter, read off the same table the
+ *   member's own requests are judged by: a comment, a reply, a resolve. A
+ *   view member's agent makes no write at all, its own bookkeeping included.
  * - **Never what only people do.** Answering a review item, a task's
  *   decision or a thread's ask is a person's act, whatever their level, so
  *   those writes are refused to every connect grant.
@@ -24,6 +26,7 @@
  * its own watch set, and its own side of its person link and private replies.
  * Each is held to the token's own agent by the door's scope check.
  */
+import { roleMeets, roleNeedFor } from '../route-role-rules.ts';
 import type { AccessRole } from '../share/board-access.ts';
 
 /** The claims this module reads off a verified grant. */
@@ -79,12 +82,16 @@ export function grantLimitRefusal(
   }
   const access = claims.access;
   if (access === 'edit' || access === 'owner') return null;
+  const upgrade = headers.get('upgrade')?.toLowerCase() === 'websocket';
+  if (access === 'comment' && !upgrade && roleMeets('comment', roleNeedFor(pathname, method))) {
+    return null;
+  }
   return {
     status: 403,
     error: access === 'comment' ? 'comment_only' : 'view_only',
     message:
       access === 'comment'
-        ? 'Your person can comment on this board, so their agent can only read it. Ask the board’s owner for edit access.'
+        ? 'Your person can comment on this board, so their agent can read, comment and reply but not change it. Ask the board’s owner for edit access.'
         : 'Your person can view this board, so their agent can only read it. Ask the board’s owner for edit access.',
   };
 }

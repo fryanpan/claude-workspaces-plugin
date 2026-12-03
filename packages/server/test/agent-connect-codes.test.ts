@@ -104,6 +104,16 @@ describe('what a connected agent may not do', () => {
     }
   });
 
+  it('a comment member’s agent comments and replies, and a view member’s does not', () => {
+    for (const path of [
+      '/workspaces/w-harbor/docs/d-1/threads',
+      '/workspaces/w-harbor/docs/d-1/threads/th-1/comments',
+    ]) {
+      expect(grantLimitRefusal(path, 'POST', h(), claims('comment'))).toBeNull();
+      expect(grantLimitRefusal(path, 'POST', h(), claims('view'))?.error).toBe('view_only');
+    }
+  });
+
   it('an edit member’s agent writes, but answers no ask that is a person’s', () => {
     expect(grantLimitRefusal('/workspaces/w-harbor/tasks', 'POST', h(), claims('edit'))).toBeNull();
     for (const path of [

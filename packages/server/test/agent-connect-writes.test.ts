@@ -2,7 +2,8 @@
  * A connected agent never has more than its member (bring your own agent).
  *
  * A. A view-only member's agent, and a comment member's: every write route the
- *    server answers below admission is refused with the member's level named,
+ *    server answers below admission is refused with the member's level named
+ *    (for the comment member's, every one the role rules put above comment),
  *    one test per route and method, read off the route table so a new write
  *    route is covered the day it is added. A websocket upgrade is refused
  *    too. The same agent still reads the board.
@@ -18,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { roleMeets, roleNeedFor } from '../src/route-role-rules.ts';
 import { ROUTE_TABLE } from '../src/route-table-rows.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { signedInPerson } from './signed-in-person.ts';
@@ -152,8 +154,23 @@ describe('A. a view or comment member’s agent makes no write', () => {
     expect(writes.length).toBeGreaterThan(250);
   });
 
+  /** A write the role rules allow a commenter: a comment, a reply, a resolve. */
+  const commenterMay = (example: string, method: string) =>
+    roleMeets('comment', roleNeedFor(example, method));
+
+  it('a comment member’s agent comments, as its member may', async () => {
+    const res = await asAgent(keys.comment, `/workspaces/${ws}/docs/task:${task}/threads`, {
+      method: 'POST',
+      body: JSON.stringify({ text: 'The harbour table reads hourly.', anchor: { kind: 'doc' } }),
+    });
+    const body = (await res.json()) as { error?: string };
+    expect(['view_only', 'comment_only', 'people_only']).not.toContain(body.error ?? '');
+    expect(res.status, JSON.stringify(body)).toBeLessThan(300);
+  });
+
   for (const access of ['view', 'comment'] as const) {
     for (const { row, method } of writes) {
+      if (access === 'comment' && commenterMay(row.example, method)) continue;
       it(`${access}: ${method} ${row.pattern} is refused`, async () => {
         const res = await asAgent(keys[access], concrete(row.example), {
           method,
