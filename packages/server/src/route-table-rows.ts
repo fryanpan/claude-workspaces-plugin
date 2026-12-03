@@ -269,6 +269,12 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
       'GET POST DELETE',
       "Also served to a board agent token (`at2`): a session as the token's own agent, held to its one board (`middleware/board-agent-door.ts`).",
     ],
+    [
+      'loopback-only',
+      '/workspaces/:ws/mcp',
+      'GET POST DELETE',
+      "The same connector under a board's own address, so the board router places it on the board's machine. A board agent token reaches it for its own board only (`middleware/board-agent-door.ts`); every other caller is answered as `/mcp` answers it.",
+    ],
   ]),
 
   ...family('routes/agent-identity.ts', [
@@ -409,6 +415,23 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
     ['trusted-local', '/workspaces/:ws/voice/timings', 'GET'],
   ]),
   ...family('routes/direct-messages.ts', [['share-scope', '/workspaces/:ws/me/dm', 'GET POST']]),
+  // A member's own agent (bring your own agent). The handler refuses any
+  // request an agent's token admitted, and the revoke to all but the owner.
+  ...family('routes/agent-connect.ts', [
+    ['share-scope', '/workspaces/:ws/me/agent-connect', 'GET POST DELETE'],
+    ['share-scope', '/workspaces/:ws/agent-connections', 'GET'],
+    [
+      'owner-in-handler',
+      '/workspaces/:ws/agent-connections/:personId',
+      'DELETE',
+      'the guard admits it to members; `agent-connect.ts` refuses every share visitor and every non-owner itself',
+    ],
+  ]),
+  // The connect link: read and redeemed by the member's agent, above
+  // admission, with the one-time code in the path as its only credential.
+  ...family('routes/agent-connect-redeem.ts', [
+    ['connect-code', '/workspaces/:ws/connect/:code', 'GET POST'],
+  ]),
   ...family('routes/workspace-lead-chat.ts', [
     ['trusted-local', '/workspaces/:ws/lead-chat', 'GET POST'],
     ['trusted-local', '/workspaces/:ws/lead-chat/meeting', 'POST'],
@@ -749,6 +772,10 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
     ['share-scope', '/workspaces/:ws/docs/:docId/threads/:threadId/rewrite_region', 'POST'],
     ['share-scope', '/workspaces/:ws/docs/:docId/threads/:threadId/insert_after', 'POST'],
     ['share-scope', '/workspaces/:ws/docs/:docId/threads/:threadId/insert_blocks_after', 'POST'],
+  ]),
+
+  ...family('routes/doc-held-routes.ts', [
+    ['share-scope', '/workspaces/:ws/docs/:docId/held/release', 'POST'],
   ]),
 
   ...family('routes/doc-thread-linked-item.ts', [

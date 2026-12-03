@@ -396,7 +396,9 @@ export async function handleDocThreadRoutes(
       const folded =
         pending?.review &&
         classifyActor(user) === 'person' &&
-        !unprovenPersonAnswer(user, rq.answerProof)
+        !unprovenPersonAnswer(user, rq.answerProof) &&
+        // A held author's reply is held, so it answers nothing until released.
+        !docStore.docThreads.holdsAuthor(docId, user)
           ? answerFromReply(pending.review, text)
           : null;
       let t: Thread | null = null;
@@ -627,6 +629,11 @@ export async function handleDocThreadRoutes(
       if (voice === false) return j(400, { error: 'voice must be { clip, raw } for this doc' });
       const editing = docStore.getThread(docId, threadId)?.comments.find((c) => c.id === commentId);
       if (!mayTouchFrom(via, editing)) return j(403, { error: 'mock_frame_edit_refused' });
+      // A held author may correct held words only: new words on a posted
+      // comment would reach agents with no editor having released them.
+      if (editing && docStore.docThreads.holdsAuthor(docId, user)) {
+        return j(403, { error: 'held_author', message: 'your comments wait for an editor' });
+      }
       const res = docStore.docThreads.editCommentText(docId, threadId, commentId, text, {
         actor: user,
         ...(voice ? { voice } : {}),

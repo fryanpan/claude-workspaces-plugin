@@ -57,7 +57,7 @@ export interface BoardRoleReading {
     formatBar: boolean;
   };
   /** The control: Saltmarsh, now comment-only, sends one and it lands. */
-  allowed: { note: string; onServer: boolean; pill: boolean };
+  allowed: { note: string; held: boolean; onServer: boolean; pill: boolean };
 }
 
 const SHARE_AUD = 'aud-board-role';
@@ -316,12 +316,9 @@ async function main(): Promise<void> {
       String(
         await member.evaluate(`document.querySelector('#composer .not-sent')?.textContent ?? ''`),
       );
-    const onServer = (text: string): boolean =>
-      (server.docStore.get(docId)?.ydoc.getMap('threads').toJSON() &&
-        JSON.stringify(server.docStore.get(docId)?.ydoc.getMap('threads').toJSON()).includes(
-          text,
-        )) ??
-      false;
+    const inRoot = (root: 'threads' | 'heldThreads', text: string): boolean =>
+      JSON.stringify(server.docStore.get(docId)?.ydoc.getMap(root).toJSON() ?? {}).includes(text);
+    const onServer = (text: string): boolean => inRoot('threads', text);
 
     step('Bob, now view-only, sends a comment');
     await openDoc(BOB, 'View only');
@@ -343,10 +340,11 @@ async function main(): Promise<void> {
     await openDoc(SALT, 'Comment only');
     const allowedText = 'Riverbend reply from Saltmarsh';
     await comment(allowedText);
-    const landed = await until('the comment to land', async () =>
-      onServer(allowedText) ? true : null,
+    // A commenter's comment lands held, for an editor to release to agents.
+    const held = await until('the comment to be held', async () =>
+      inRoot('heldThreads', allowedText) ? true : null,
     ).catch(() => false);
-    const allowed = { note: await note(), onServer: landed, pill: pillShown };
+    const allowed = { note: await note(), held, onServer: onServer(allowedText), pill: pillShown };
 
     member.close();
     owner.close();

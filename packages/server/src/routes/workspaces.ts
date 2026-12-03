@@ -17,6 +17,7 @@
  * the DELETE. Each entry point is called from the position its routes
  * occupied, so nothing overtakes anything.
  */
+import { handleAgentConnectRoutes } from './agent-connect.ts';
 import { handleDirectMessageRoutes } from './direct-messages.ts';
 import { handleWorkspaceAttachments } from './workspace-attachments.ts';
 import { handleWorkspaceContent } from './workspace-content.ts';
@@ -69,6 +70,9 @@ export async function handleWorkspaceRoutes(
     // One person's messages to another on this board. Anchored on its one
     // `me/dm` path; position carries no behaviour.
     (await handleDirectMessageRoutes(ctx.directMessages, rq)) ??
+    // A member's own agent. Anchored on `me/agent-connect` and
+    // `agent-connections`; position carries no behaviour.
+    (await handleAgentConnectRoutes(ctx.agentConnect, rq)) ??
     // An agent's pointer. Anchored on its one `point` segment; position
     // carries no behaviour.
     (await handleWorkspacePoint(ctx, rq)) ??

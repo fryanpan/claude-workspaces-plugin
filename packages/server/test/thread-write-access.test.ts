@@ -100,6 +100,12 @@ describe('thread writes follow the member’s access level', () => {
       .listThreads(docId)
       .map((t) => t.comments[0]?.text ?? '')
       .sort();
+  /** Every word a commenter wrote: held, not in the threads agents read. */
+  const heldTexts = (): string[] =>
+    handle.docStore.docThreads
+      .listHeld(docId)
+      .flatMap((t) => t.comments.map((c) => c.text))
+      .sort();
 
   beforeAll(async () => {
     const access = await accessHarness(VIEWER);
@@ -146,7 +152,9 @@ describe('thread writes follow the member’s access level', () => {
     const edited = await newThread(EDITOR, 'from the editor');
     expect(edited.status, await edited.clone().text()).toBe(200);
 
-    expect(threadTexts()).toEqual(['from the commenter', 'from the editor']);
+    // The commenter's is held for an editor to release; the editor's is posted.
+    expect(threadTexts()).toEqual(['from the editor']);
+    expect(heldTexts()).toContain('from the commenter');
   });
 
   it('refuses a view member’s reply and resolve on a thread a commenter opened', async () => {
@@ -168,8 +176,12 @@ describe('thread writes follow the member’s access level', () => {
       text: 'a commenter’s reply',
     });
     expect(control.status, await control.clone().text()).toBe(200);
-    const texts = handle.docStore.getThread(docId, threadId)?.comments.map((c) => c.text);
-    expect(texts).toEqual(['a thread to answer', 'a commenter’s reply']);
+    const held = handle.docStore.docThreads.listHeld(docId).find((t) => t.id === threadId);
+    expect(held?.comments.map((c) => c.text)).toEqual([
+      'a thread to answer',
+      'a commenter’s reply',
+    ]);
+    expect(handle.docStore.getThread(docId, threadId)).toBeNull();
   });
 
   it('refuses a comment member’s rewrite of a thread’s region, which changes the text', async () => {
@@ -200,7 +212,7 @@ describe('thread writes follow the member’s access level', () => {
     expect(res.status, await res.clone().text()).toBe(200);
   });
 
-  it('refuses a view member every other thread write: by_find, edit-comment, linked items, promote', async () => {
+  it('refuses a view member every other thread write, and a comment member the two that are not comments', async () => {
     const opened = await newThread(COMMENTER, 'a thread to promote');
     expect(opened.status).toBe(200);
     const thread = ((await opened.json()) as { thread: { id: string; comments: { id: string }[] } })
@@ -219,12 +231,16 @@ describe('thread writes follow the member’s access level', () => {
       expect(((await res.json()) as { error: string }).error, path).toBe('view_only');
     }
     expect(threadTexts()).not.toContain('by find');
-    // Control: the commenter is not refused by the level on the same writes
-    // (a share visitor's linked item is refused for its own reason).
+    expect(heldTexts()).not.toContain('by find');
+    // Control: the commenter is not refused by the level on the same writes,
+    // except two that are not comments (`route-role-rules.ts`): a linked item
+    // is an agent's verb, and promoting a thread files a task, an edit.
     for (const [path, body] of writes) {
-      expect(await levelRefusal(COMMENTER, path, body), path).toBeNull();
+      const notAComment = path.endsWith('/linked-items') || path.endsWith('/promote');
+      const expected = notAComment ? 'comment_only' : null;
+      expect(await levelRefusal(COMMENTER, path, body), path).toBe(expected);
     }
-    expect(threadTexts()).toContain('by find');
+    expect(heldTexts()).toContain('by find');
   });
 
   it('refuses a view or comment member every write to the doc’s text', async () => {

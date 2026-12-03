@@ -17,10 +17,16 @@ import {
   applyReviewRevision,
   contentKind,
   createThread,
+  getHeldThreads,
+  heldCommentCount,
+  holdComment,
+  listHeldThreads,
   listThreadsWithLinks,
   postLinkedReply,
   prose,
   reinstateReview,
+  releaseHeld,
+  replaceHeldAnchor,
   reviewAnswered,
   reviewPayloadVersion,
   postReply as schemaPostReply,
@@ -30,6 +36,7 @@ import {
   setCommentDelivered,
   setCommentReview,
   setCommentText,
+  setHeldCommentText,
   setThreadProgress,
   storedJudgement,
   withRevision,
@@ -120,6 +127,15 @@ export interface DocThreadPersistence {
     threadId: string,
     opts: { text?: string; tsMs: number },
   ): void;
+  /** Is this author's comment held until an editor releases it
+   *  (`comment-hold.ts`)? */
+  holds(docId: string, author: User): boolean;
+  /** Tell the doc's watchers that held comments were released. */
+  fireReleased(
+    doc: LiveDoc,
+    released: { threadIds: string[]; comments: number },
+    actor: User,
+  ): void;
 }
 
 /**
@@ -189,6 +205,7 @@ export class DocThreads {
   ): Promise<Thread | null> {
     const doc = this.p.doc(docId);
     if (!doc) return null;
+    if (this.p.holds(docId, author)) return this.hold(doc, threadId, author, text, anchor, opts);
     if (threadId == null) {
       if (!anchor) return null;
       const id = randomId();
@@ -266,6 +283,76 @@ export class DocThreads {
     }
     this.p.recordActivity(doc, 'reply', author, threadId, { text, tsMs: comment.ts });
     return thread;
+  }
+
+  /**
+   * A commenter's comment, held (`held-threads.ts`): written where people
+   * see it and no agent reads, with no event, no activity record and no
+   * summary. A new thread is held whole; a reply to a held thread joins it;
+   * a reply to a posted thread is held under that thread's id.
+   */
+  private hold(
+    doc: LiveDoc,
+    threadId: string | null,
+    author: User,
+    text: string,
+    anchor: Anchor | undefined,
+    opts: PostCommentOpts | undefined,
+  ): Thread | null {
+    const comment = {
+      id: randomId(),
+      text,
+      ...(opts?.voice ? { voice: opts.voice } : {}),
+      ...(opts?.review ? { review: opts.review } : {}),
+      ...(opts?.pageEdits ? { pageEdits: opts.pageEdits } : {}),
+      ...(opts?.pageSuggestion ? { pageSuggestion: opts.pageSuggestion } : {}),
+      ...(opts?.via ? { via: opts.via } : {}),
+      ...(opts?.addressedTo ? { addressedTo: opts.addressedTo } : {}),
+    };
+    if (threadId == null) {
+      if (!anchor) return null;
+      return holdComment(doc.ydoc, {
+        threadId: randomId(),
+        anchor,
+        author,
+        comment,
+        replyTo: false,
+      });
+    }
+    const heldThread = getHeldThreads(doc.ydoc).get(threadId);
+    const posted = heldThread ? null : this.getThread(doc.docId, threadId);
+    const at = heldThread ? (heldThread.get('anchor') as Anchor | undefined) : posted?.anchor;
+    if (!at) return null;
+    return holdComment(doc.ydoc, { threadId, anchor: at, author, comment, replyTo: !heldThread });
+  }
+
+  /** Whether this author's comments on this doc are held for an editor. */
+  holdsAuthor(docId: string, author: User): boolean {
+    return this.p.holds(docId, author);
+  }
+
+  /** How many comments on this doc wait for an editor's release. */
+  heldCount(docId: string): number {
+    const doc = this.p.docForRead(docId);
+    return doc ? heldCommentCount(doc.ydoc) : 0;
+  }
+
+  /** The held threads, for a person's page only — never an agent's read. */
+  listHeld(docId: string) {
+    const doc = this.p.docForRead(docId);
+    return doc ? listHeldThreads(doc.ydoc) : [];
+  }
+
+  /**
+   * Release every held comment on the doc into its threads, in one write,
+   * and tell the doc's watchers once. Null when the doc is not here.
+   */
+  release(docId: string, actor: User): { threadIds: string[]; comments: number } | null {
+    const doc = this.p.doc(docId);
+    if (!doc) return null;
+    const released = releaseHeld(doc.ydoc);
+    if (released.comments > 0) this.p.fireReleased(doc, released, actor);
+    return released;
   }
 
   /**
@@ -440,7 +527,14 @@ export class DocThreads {
     if (!doc) return { ok: false, error: 'no-doc' };
     const thread = this.getThread(docId, threadId);
     const target = thread?.comments.find((c) => c.id === commentId);
-    if (!target) return { ok: false, error: 'not-found' };
+    if (!target) {
+      // A held comment: a spoken one grows as its speaker talks.
+      if (!setHeldCommentText(doc.ydoc, threadId, commentId, text, opts.voice)) {
+        return { ok: false, error: 'not-found' };
+      }
+      const held = listHeldThreads(doc.ydoc).find((t) => t.id === threadId);
+      return held ? { ok: true, thread: held } : { ok: false, error: 'not-found' };
+    }
     // An edit that changes nothing would still push a trail entry, which
     // would read as a correction somebody made — so it is refused rather
     // than recorded. A sweep that re-runs is the caller that hits this. A
@@ -966,7 +1060,10 @@ export class DocThreads {
   reanchor(docId: string, threadId: string, anchor: Anchor): Thread | null {
     const doc = this.p.doc(docId);
     if (!doc) return null;
-    return schemaReplaceAnchor(doc.ydoc, threadId, anchor);
+    return (
+      schemaReplaceAnchor(doc.ydoc, threadId, anchor) ??
+      replaceHeldAnchor(doc.ydoc, threadId, anchor)
+    );
   }
 
   /** A page's report of what the thread's element says now; the first anchor

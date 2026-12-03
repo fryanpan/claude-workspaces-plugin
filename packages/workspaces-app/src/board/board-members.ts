@@ -7,7 +7,8 @@
  * change who is in"). The list draws each exact address — signed in or not
  * yet — then each domain with the people it let in indented under it. Each
  * person and each domain shows what it may do: Owner, edit, comment or view
- * (`board-member-level.ts`).
+ * (`board-member-level.ts`). A member's connected agent sits under that
+ * member (`board-agent-row.ts`).
  *
  * Two readers, one list. The owner gets a level select, Remove and the Add
  * form; a member gets the names and levels as text. **The missing controls
@@ -27,6 +28,7 @@ import {
   isDomain,
   shortDay,
 } from './board-access-rows.ts';
+import { drawAgentRow } from './board-agent-row.ts';
 import {
   type AccessRole,
   LEVEL_LEGEND,
@@ -35,18 +37,19 @@ import {
   levelToast,
   ownerAsk,
 } from './board-member-level.ts';
+import {
+  type AccessWriteResult,
+  accessLinkLabel,
+  accessWriteOf,
+  cloudflareStep,
+  roleLabel,
+} from './board-members-words.ts';
 
 export { accessMatchProblem, readAccessMatch };
 export type { AccessRole, BoardAudienceEntry, BoardMemberEntry, BoardMembersView, BoardRole };
 export { LEVEL_LEGEND, accessRows, shortDay };
-
-/** What a write came back with. `message` is the server's, when it said one. */
-export interface AccessWriteResult {
-  ok: boolean;
-  /** 202: filed for the owner's approval rather than applied. */
-  proposed?: boolean;
-  message?: string;
-}
+export { accessLinkLabel, accessWriteOf, cloudflareStep, roleLabel };
+export type { AccessWriteResult };
 
 export interface BoardMembersDeps {
   /** The container the rows are drawn into. Emptied on every repaint. */
@@ -57,6 +60,8 @@ export interface BoardMembersDeps {
   read: () => Promise<BoardMembersView | null>;
   /** Take an address or an `@domain` out. Resolves false when refused. */
   remove: (match: string) => Promise<boolean>;
+  /** End a member's connected agent (owner). Absent draws no Revoke. */
+  revoke?: (personId: string) => Promise<boolean>;
   /** Change what a person or everyone at a `@domain` may do. Absent draws
    *  each level as text, the way a member reads it. */
   setRole?: (match: string, role: AccessRole) => Promise<AccessWriteResult>;
@@ -102,44 +107,6 @@ export interface BoardMembersHandle {
   show(view: BoardMembersView | null): void;
   /** Resolves when any in-flight write has finished. Tests await it. */
   settled(): Promise<void>;
-}
-
-/**
- * What an applied add still needs. The board admits the person from their
- * next request, but a server behind Cloudflare Access lets nobody reach it
- * whom the Access policy does not name, and that policy is Terraform's.
- */
-export function cloudflareStep(match: string): string {
-  return `One more step if this board is behind Cloudflare Access: add ${match} to its Access policy, or they are stopped at sign-in.`;
-}
-
-/** Bryan's words for the two levels, and the only place they are spelled. */
-export function roleLabel(role: BoardRole): string {
-  return role === 'owner' ? 'Owner' : 'Regular User';
-}
-
-/** What a write's reply means for the Add form. */
-export function accessWriteOf(res: {
-  ok: boolean;
-  status?: number;
-  data?: Record<string, unknown> | null;
-}): AccessWriteResult {
-  if (res.ok) return res.status === 202 ? { ok: true, proposed: true } : { ok: true };
-  // An add from a browser that proved nobody is refused as if it were an
-  // agent's call, and that reply is written for an agent.
-  if (res.data?.error === 'task-required') {
-    return { ok: false, message: 'Only the board’s owner, signed in, can let someone new in.' };
-  }
-  const message = res.data?.message ?? res.data?.error;
-  return typeof message === 'string' ? { ok: false, message } : { ok: false };
-}
-
-/** The link's words: the board's waiting changes, or the page itself. */
-export function accessLinkLabel(openProposals: number): string {
-  if (openProposals <= 0) return 'Everyone with access, on every board';
-  return openProposals === 1
-    ? '1 change an agent proposed for this board'
-    : `${openProposals} changes an agent proposed for this board`;
 }
 
 export function mountBoardMembers(deps: BoardMembersDeps): BoardMembersHandle {
@@ -285,6 +252,10 @@ export function mountBoardMembers(deps: BoardMembersDeps): BoardMembersHandle {
   }
 
   function drawRow(row: Row, canEdit: boolean): HTMLElement {
+    if (row.revoke !== undefined) {
+      const host = { toast: deps.toast, refresh, run };
+      return drawAgentRow(doc, row, btnClass, canEdit ? deps.revoke : undefined, host);
+    }
     if (confirming === row.key && row.remove) return confirmRow(row, row.remove);
     if (promoting === row.key && row.setRole) return promoteRow(row, row.setRole);
     const out = el('div', `board-member${row.under ? ' acc-under' : ''}`);

@@ -324,4 +324,42 @@ describe('using a board token on the door', () => {
     await waitFor(() => closed.code !== null);
     expect(closed.code).toBe(1008);
   });
+  it('holds a member to their level: read-only holds no token, a commenter only comments', async () => {
+    const s = bootShared();
+    await redeem(s, s.riverbend, MEMBER);
+    const threads = `/workspaces/${s.riverbend}/docs/doc-door/threads`;
+    const owners = signedToken(s, OPERATOR, s.riverbend);
+    await openDoc(s, s.riverbend, owners);
+    const token = signedToken(s, MEMBER, s.riverbend);
+
+    // Read-only: neither minted nor honoured.
+    expect(s.handle.shareLinks.setMemberRole(s.riverbend, MEMBER, 'member', 'view')).toBe(true);
+    expect(
+      (await mintOn(s, SHARE_HOST, SHARE_AUD, MEMBER, s.riverbend)).status,
+    ).toBeGreaterThanOrEqual(400);
+    expect((await onDoor(s, threads, token)).status).toBe(401);
+    expect((await onDoor(s, threads, token, threadBody)).status).toBe(401);
+
+    // Commenter: comments, and is refused the answer and the resolve by the
+    // role rules at admission.
+    expect(s.handle.shareLinks.setMemberRole(s.riverbend, MEMBER, 'member', 'comment')).toBe(true);
+    const posted = await onDoor(s, threads, token, threadBody);
+    expect(posted.status).toBe(200);
+    const threadId = ((await posted.json()) as { thread: { id: string } }).thread.id;
+    for (const verb of ['resolve', 'answer']) {
+      const res = await onDoor(s, `${threads}/${threadId}/${verb}`, token, {});
+      const body = (await res.json()) as { error?: string; gate?: string };
+      expect([verb, res.status, body.error, body.gate]).toEqual([
+        verb,
+        403,
+        'comment_only',
+        'role-rules',
+      ]);
+    }
+    // Control: the owner's token resolves a thread of its own. (The
+    // commenter's is held for an editor's release, so no thread has its id.)
+    const own = await onDoor(s, threads, owners, threadBody);
+    const ownId = ((await own.json()) as { thread: { id: string } }).thread.id;
+    expect((await onDoor(s, `${threads}/${ownId}/resolve`, owners, {})).status).toBe(200);
+  });
 });

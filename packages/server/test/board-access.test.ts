@@ -48,11 +48,20 @@ describe('the four roles', () => {
     expect(store.accessRoleOf(ws, 'bob@harborlight.example')).toBeNull();
   });
 
-  it('a hand-edited level that is not comment or view reads as edit', () => {
+  it('a hand-edited level that is not edit, comment or view reads as view (default deny)', () => {
     const { store, ws } = storeWithAlice();
     store.setMemberRole(ws, ALICE, 'member', 'comment');
     const path = join(dir, 'share-links.json');
     writeFileSync(path, readFileSync(path, 'utf8').replace('"comment"', '"admin"'));
+    expect(new ShareLinks({ dataDir: dir }).accessRoleOf(ws, ALICE)).toBe('view');
+  });
+
+  it('a row with no level reads as edit, so members from before levels keep their access', () => {
+    const { store, ws } = storeWithAlice();
+    store.setMemberRole(ws, ALICE, 'member', 'comment');
+    const path = join(dir, 'share-links.json');
+    writeFileSync(path, readFileSync(path, 'utf8').replace(/,?\s*"access":\s*"comment"/, ''));
+    expect(readFileSync(path, 'utf8')).not.toContain('"access"');
     expect(new ShareLinks({ dataDir: dir }).accessRoleOf(ws, ALICE)).toBe('edit');
   });
 });

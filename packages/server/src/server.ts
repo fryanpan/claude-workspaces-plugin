@@ -11,6 +11,7 @@ import {
   parseThreadReviewItemId,
   pendingDeclaration,
 } from '@claude-workspaces/core';
+import { AGENT_CONNECT_EVENT } from '@claude-workspaces/core/agent-connect';
 import { COLLAB_CORE_CHANGED } from '@claude-workspaces/core/workspace-presence';
 import { createAccessDeps } from './access-deps.ts';
 import { releaseActivityLock } from './activity-lock.ts';
@@ -21,6 +22,8 @@ import {
   ownerIdentityIds,
 } from './actor-identity.ts';
 import { type AddresseeRoster, resolveAddressees } from './addressees.ts';
+import { ConnectCodes } from './agent-connect/connect-codes.ts';
+import { ConnectService, firstNameOf } from './agent-connect/connect-service.ts';
 import { AgentNoteLog } from './agent-note-log.ts';
 import { AgentNoteRing } from './agent-notes.ts';
 import { AgentWatches } from './agent-watches.ts';
@@ -73,6 +76,7 @@ import {
   parseCollabCoreEnv,
 } from './collab-core-switch.ts';
 import { CollabRooms } from './collab-rooms.ts';
+import { type CommentHoldFor, createCommentHold } from './comment-hold.ts';
 import { type CommentTrustFor, createCommentTrust } from './comment-trust.ts';
 import { boardTokenLease } from './connector/board-token-lease.ts';
 import { type ConnectorHost, createConnectorHost } from './connector/host.ts';
@@ -178,6 +182,7 @@ import type { ReviewThreadItem } from './review-queue.ts';
 import { ReviewSizePrefs } from './review-size-prefs.ts';
 import type { SizedReviewItemRow } from './review-sizing.ts';
 import { createStaleAskNotifier } from './review-stale-notify.ts';
+import { roleMeets } from './route-role-rules.ts';
 import { ROUTE_TABLE } from './route-table-rows.ts';
 import { mountRouteTable } from './route-table.ts';
 import { type AccessRoutesContext } from './routes/access.ts';
@@ -639,6 +644,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   // Late-bound for the same reason: it reads the roster and the board
   // membership, both built further down. Until then only the owner is trusted.
   let commentTrustFor: CommentTrustFor | null = null;
+  let commentHoldFor: CommentHoldFor | null = null;
   let trustBoardsFor: ((docId: string) => Set<string>) | null = null;
   // Late-bound too: a task body loaded after boot is armed by the projection
   // as it wires (`TaskProjection.armLoadedBody`), so the projection need not
@@ -676,6 +682,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     isRecording: (docId) => meetingStore.active(docId) !== undefined,
     commentTrust: (docId, author) => commentTrustFor?.(docId, author) ?? commentTrustOf(author),
     commentTrustBoards: (docId) => [...(trustBoardsFor?.(docId) ?? [])],
+    holdsComment: (docId, author) => commentHoldFor?.(docId, author) ?? false,
     ...(opts.editSessionIdleMs !== undefined ? { editSessionIdleMs: opts.editSessionIdleMs } : {}),
     ...(summarizer ? { summarizer } : {}),
     ...(opts.componentFetch ? { componentFetch: opts.componentFetch } : {}),
@@ -1376,6 +1383,8 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     taskStore,
     docStore,
     summarizer,
+    holdsComments: (ws) =>
+      shareLinks.membersOf(ws).some((m) => m.access === 'comment' || m.access === 'view'),
   });
   // Which boards and docs keep their files here, so a lead stream off this
   // machine gets none of their asks. Two of the stores it reads are built
@@ -2159,12 +2168,13 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
    * operator allowlist), or someone whose role on it lets them comment. Both
    * `BoardRole`s comment today, so a membership row of either kind — on the
    * collaboration hostname's shares or through a redeemed link — is the
-   * answer; a role that could not comment would be refused here. Asked when a
+   * answer, unless its level is read-only (`route-role-rules.ts`). Asked when a
    * token is minted and on every use (`boardWidgetGrantFor`), because a
    * membership can end inside the token's 24 hours.
    */
   const mayCommentOnBoard = (workspaceId: string, email: string): boolean =>
-    collabMemberOf(workspaceId, email) || shareLinkMemberOf(workspaceId, email);
+    (collabMemberOf(workspaceId, email) || shareLinkMemberOf(workspaceId, email)) &&
+    roleMeets(boardAccessOf(workspaceId, email, true), 'comment');
 
   /**
    * Does a board member still reach this agent: it is attached to a board
@@ -2242,6 +2252,11 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     memberOf: audienceMemberOf,
   });
   trustBoardsFor = boardsForDoc;
+  commentHoldFor = createCommentHold({
+    identityOf: (id) => identities.get(id),
+    boardsForDoc,
+    personAccessOn,
+  });
   /** Each person's one lead agent, linked when both sides agree. */
   const personAgentLinks = new PersonAgentLinks(dataDir, identities);
 
@@ -2314,8 +2329,32 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         return access === 'owner' ? 'owner' : access === 'edit' ? 'member' : null;
       },
       personActive: (personId) => identities.get(personId)?.status === 'active',
+      // A connect grant's ceiling: any access at all, read per verify.
+      accessOf: (boardId, personId) => {
+        const person = identities.get(personId);
+        return person ? personAccessOn(boardId, person) : null;
+      },
     },
   );
+  /** Bring your own agent: the banner's link, its redemption, and the
+   *  connections it makes (`agent-connect/connect-service.ts`). */
+  const connectCodes = new ConnectCodes();
+  const agentConnect = new ConnectService({
+    codes: connectCodes,
+    grants: agentGrantTokens,
+    links: personAgentLinks,
+    identity: (id) => identities.get(id),
+    upsertAgent: (agentId, name) => identities.upsertAgent(agentId, name),
+    accessOf: (boardId, person) => personAccessOn(boardId, person),
+    boardName: (boardId) => taskStore.getWorkspace(boardId)?.name ?? null,
+    boardOpen: (boardId) => sharingGate.isBoardOpen(boardId),
+    // Forward reference: called only during a request, after both exist.
+    closeConnections: (memberKey) => boardTokenRoutesCtx.closeConnections(memberKey),
+    announce: (boardId, personId) => {
+      const frame = { event: AGENT_CONNECT_EVENT, workspaceId: boardId, personId };
+      sse.broadcastTransient(`ws~${boardId}`, frame, { skipAgentStreams: true });
+    },
+  });
   /** The threads those tokens opened, which the org relay checks a sender by. */
   const threadOpenerProofs = new ThreadOpenerProofs(threadOpenerProofsPath(dataDir));
 
@@ -2366,6 +2405,8 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         ? agentGrantTokens.verify(bearer, via)
         : boardAgentTokens.verify(bearer),
     boardAgentHeld: (tokenId) => boardAgentTokens.isHeld(tokenId),
+    noteBoardAgentRequest: (grant, pathname, method) =>
+      agentConnect.noteRequest(grant, pathname, method),
     boardLeadOf: (boardId) => taskStore.getWorkspace(boardId)?.leadAgentId,
     // Forward references, as above: the board sockets are opened below, and
     // the agent-token key is derived further down.
@@ -3209,6 +3250,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       const c = boardSocketRoots.containedOf(path);
       return c !== null && boardSocketRoots.rootFor(boardId, c.root) !== null;
     },
+    boardOfSocket: (req) => boardSockets?.boardOf(req) ?? null,
     boardIsShared,
     docStore,
     taskStore,
@@ -3544,6 +3586,11 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     inflight: () => inflight.snapshot(),
   });
   const workspaceRoutesCtx: WorkspaceRoutesContext = {
+    agentConnect: {
+      service: agentConnect,
+      accessOf: (boardId, person) => personAccessOn(boardId, person),
+      j,
+    },
     directMessages: {
       store: new FileDirectMessageStore(dataDir),
       // Every active person this board admits, the owner included.
@@ -3687,7 +3734,22 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     j,
     requestAddress: (req) => server.requestIP(req)?.address,
     honoOpenFront: createHonoFront<HonoOpenAppEnv>(
-      honoOpenFamilies({ homeFeedCtx, boardImportCtx, githubHubCtx }),
+      honoOpenFamilies({
+        homeFeedCtx,
+        boardImportCtx,
+        githubHubCtx,
+        agentConnectRedeemCtx: {
+          service: agentConnect,
+          codes: connectCodes,
+          boardName: (boardId) => taskStore.getWorkspace(boardId)?.name ?? null,
+          personName: (personId) => {
+            const person = identities.get(personId);
+            return person ? firstNameOf(person) : null;
+          },
+          requestOrigin: (req) => policyFor(req).requestOrigin,
+          j,
+        },
+      }),
       { upgrades: 'enter' },
     ),
     admit: opts.observeAdmission ? observedAdmit(admit, opts.observeAdmission) : admit,

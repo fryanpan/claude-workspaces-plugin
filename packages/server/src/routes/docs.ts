@@ -87,6 +87,7 @@ import { handleDocComponentsRoute } from './doc-components.ts';
 import { handleDocEditRoutes } from './doc-edit-routes.ts';
 import { handleDocFileMoveRoute } from './doc-file-move.ts';
 import { handleDocFilesRoute } from './doc-files.ts';
+import { handleDocHeldRoute } from './doc-held-routes.ts';
 import type { DocCreateAnswer, DocCreateBody } from './doc-lifecycle-contract.ts';
 import { handleDocMapKeyRoute } from './doc-map-key.ts';
 import { handleDocMetadataRoute } from './doc-metadata.ts';
@@ -574,8 +575,9 @@ export async function handleDocPromoteRoute(
   if (promoteMatch && req.method === 'POST') {
     const docId = canonicalDocId(decodeURIComponent(promoteMatch[1] ?? ''));
     const threadId = decodeURIComponent(promoteMatch[2] ?? '');
-    // Matched before the doc resource block, so it asks for itself.
-    const short = rq.refuseBelow(scope?.workspaceId ?? '', 'comment');
+    // Matched before the doc resource block, so it asks for itself. Filing a
+    // task is an edit (`route-role-rules.ts`).
+    const short = rq.refuseBelow(scope?.workspaceId ?? '', 'edit');
     if (short) return short;
     const body = sent<ThreadPromoteBody>(await safeJson(req));
     /**
@@ -769,6 +771,7 @@ export async function handleDocResourceRoutes(
     (await handleDocFileMoveRoute(ctx, docRq)) ??
     (await handleDocMetadataRoute(ctx, docRq)) ??
     (await handleDocVoiceFeedbackRoute(ctx, docRq)) ??
+    (await handleDocHeldRoute(ctx, docRq)) ??
     (await handleDocThreadLinkedItemRoute(ctx, docRq)) ??
     (await handleDocThreadRoutes(ctx, docRq)) ??
     (await handleDocEditRoutes(ctx, docRq)) ??

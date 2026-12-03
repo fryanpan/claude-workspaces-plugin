@@ -11,6 +11,7 @@ import {
   type WebhookPayload,
   type WriteVia,
   contentKind,
+  heldSummary,
   initDocMeta,
   listThreads,
   listThreadsWithLinks,
@@ -451,6 +452,11 @@ export interface DocStoreConfig {
    *  `member` stamp as `trustBoards`. */
   commentTrustBoards?: (docId: string) => string[];
   /**
+   * Is this author's comment on this doc held until an editor releases it
+   * (`comment-hold.ts`)? Absent, nothing is held.
+   */
+  holdsComment?: (docId: string, author: unknown) => boolean;
+  /**
    * The clock the RESIDENCY policy reads — the idle/eviction window and the
    * file poll's fast lane, both of which are keyed on `lastTouchedAt`.
    *
@@ -733,6 +739,8 @@ export class DocStore {
         this.fanout.fireEvent(doc, event, thread, comment, opts, actor),
       recordActivity: (doc, type, author, threadId, opts) =>
         this.activity.recordActivity(doc, type, author, threadId, opts),
+      holds: (docId, author) => this.cfg.holdsComment?.(docId, author) ?? false,
+      fireReleased: (doc, released, actor) => this.fanout.fireReleased(doc, released, actor),
     };
   }
 
@@ -2973,6 +2981,18 @@ export class DocStore {
       all = this.readColdThreads(docId);
     }
     return filter?.status ? all.filter((t) => t.status === filter.status) : all;
+  }
+
+  /**
+   * How many comments on a doc wait for an editor's release
+   * (`held-threads.ts`). A cold doc is decoded from its saved state and left
+   * out of memory, as `peekThreads` does; callers ask only of boards that
+   * have a member whose comments are held.
+   */
+  peekHeld(docId: string): { count: number; since: number } | null {
+    const live = this.peek(docId);
+    if (live) return heldSummary(live.ydoc);
+    return this.readCold(docId, null, (ydoc) => heldSummary(ydoc));
   }
 
   /** What each walk's `readThreadsAhead` read, until that walk drops it.
