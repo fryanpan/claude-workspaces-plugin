@@ -54,6 +54,12 @@ export function showDocSpot(spot: PresenceSpot): void {
   }
 }
 
+/** Whether a followed spot is waiting for `docId` to mount — that doc opens
+ *  where the person followed is, not where this reader last left it. */
+export function hasPendingDocSpot(docId: string): boolean {
+  return pending !== null && pending.docId === docId;
+}
+
 /** The doc mounted registers itself. Answers the function that drops it. */
 export function setDocSpotHandle(next: DocSpotHandle): () => void {
   handle = next;
