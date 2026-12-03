@@ -2869,6 +2869,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     boardOfSocket: (req) => boardSockets?.boardOf(req) ?? null,
     personAccessOn,
     agentTokenKey: agentTokenKeyFor,
+    cookieKey,
     ownerNoticeBoards: () => {
       const first = defaultBoardWorkspaceId();
       return [first, ...ownerNoticeFallbacks().filter((b) => b !== first)];
@@ -3773,6 +3774,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         opsRoutesCtx,
         mountRoutesCtx,
         inboxRoutes: features.inboxRoutes,
+        brokerRoutes: features.brokerRoutes,
         promptRoutesCtx,
         reviewQueueRoutesCtx,
         voicePageRoutesCtx,

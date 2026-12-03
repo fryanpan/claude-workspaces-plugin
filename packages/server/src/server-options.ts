@@ -22,6 +22,7 @@ import type { CallerAgent, PeerSocket } from './auth/agent-caller.ts';
 import type { PasswordSignIn } from './auth/board-signin-password.ts';
 import type { GoogleClient } from './auth/board-signin.ts';
 import type { CodeSender } from './auth/code-sender.ts';
+import type { BrokerTransport } from './broker/google.ts';
 import type { CoachSummarizer } from './coach/summary.ts';
 import type { Deployer } from './deploy.ts';
 import type { WatchFactory } from './dispatch-registry.ts';
@@ -643,6 +644,13 @@ export interface ServerOptions {
    * Tests and staging walks inject a fake so nothing ever leaves the machine.
    */
   inboxTransport?: ReplyTransport;
+  /**
+   * How the broker reaches Gmail and Calendar: the owner's Google grant from
+   * the Keychain by default (broker/google.ts). Tests inject a fake.
+   */
+  brokerTransport?: BrokerTransport;
+  /** Where the broker's log lines go; stdout by default. Tests read them. */
+  brokerLog?: (line: string) => void;
   /**
    * Extra hostnames treated as LOCAL (bypass the host gate) beyond loopback,
    * the tailnet name, and this machine's LAN names. Requests arriving on any

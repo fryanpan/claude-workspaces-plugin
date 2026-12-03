@@ -342,6 +342,8 @@ export const VENDOR_HOSTS: readonly string[] = [
   'api.assemblyai.com',
   'oauth2.googleapis.com',
   'gmail.googleapis.com',
+  // The broker's Calendar verbs (`broker/google.ts`).
+  'www.googleapis.com',
   'slack.com',
   '.recall.ai',
 ];
