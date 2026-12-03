@@ -189,7 +189,7 @@ function render(): void {
   el.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
 }
 
-/** Under the caret on a wide page; across the box and above it on a narrow
+/** Over the caret on a wide page; across the box and above it on a narrow
  *  one, where the keyboard owns the bottom of the screen. */
 function place(el: HTMLElement, o: Open): void {
   const box = (o.ta.closest('.md-composer') ?? o.ta).getBoundingClientRect();
@@ -205,7 +205,9 @@ function place(el: HTMLElement, o: Open): void {
   // Decide the side on the list's TALLEST size and pin the edge nearest the
   // caret, so narrowing the list as the reader types never moves it.
   const tallest = MENTION_LIST_ROWS * 40 + 2 * 22 + 8;
-  const below = rc.bottom + 4 + tallest < window.innerHeight;
+  // Above the line when it fits, so the list never covers the box's own
+  // Send / Comment button under it; below only when the box is near the top.
+  const below = rc.top - 4 - tallest < 0 && rc.bottom + 4 + tallest < window.innerHeight;
   if (below) {
     el.style.bottom = '';
     el.style.top = `${rc.bottom + 4}px`;

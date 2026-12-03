@@ -2299,7 +2299,7 @@ body.composer-open #editor > .ProseMirror ::selection {
 }
 
 /* The @ list (mention-picker.ts): every comment box on a board takes @ to
-   tag a member, an agent or the whole team. Under the caret on a wide page;
+   tag a member, an agent or the whole team. Over the caret on a wide page;
    across the box and above it on a narrow one (placed in script). Six rows
    at most, then it scrolls. Every row is the same height whatever it holds. */
 .mention-list {
