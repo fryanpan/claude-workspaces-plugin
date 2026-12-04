@@ -57,6 +57,7 @@ import {
 } from './voice-action.ts';
 import { type VoiceClassifier, type VoiceComplete, jsonClassifier } from './voice-classifier.ts';
 import type { MeetingContext } from './voice-meeting-context.ts';
+import { type VoiceNearbyReader, voiceNearby } from './voice-nearby.ts';
 import {
   type VoiceClassification,
   type VoiceContext,
@@ -390,6 +391,10 @@ export class VoiceRouter {
    *  rules as `pendingChoices`. */
   private pendingFeedback = new Map<string, { at: number; anchor: string }>();
   private now: () => number;
+  /** What a doc shows the speaker, for the agent (`voice-nearby.ts`). */
+  private nearbyReader: VoiceNearbyReader | undefined;
+  /** Told when a request goes out to a live agent (`voice-latency.ts`). */
+  private onEmitted: ((workspaceId: string, queueId: string) => void) | undefined;
 
   constructor(opts: {
     tasks: TaskStore;
@@ -420,8 +425,13 @@ export class VoiceRouter {
     instructions?: () => string;
     /** The clock, for the "which one?" window. Tests move it. */
     now?: () => number;
+    /** Absent, a request reaches the agent with no `nearby`. */
+    nearby?: VoiceNearbyReader;
+    onEmitted?: (workspaceId: string, queueId: string) => void;
   }) {
     this.now = opts.now ?? Date.now;
+    this.nearbyReader = opts.nearby;
+    this.onEmitted = opts.onEmitted;
     this.tasks = opts.tasks;
     this.classify = opts.classify ?? (opts.complete ? jsonClassifier(opts.complete) : undefined);
     this.answerCoverage = opts.answerCoverage;
@@ -499,6 +509,30 @@ export class VoiceRouter {
       ...(context.reviewItemId !== undefined ? { reviewItemId: context.reviewItemId } : {}),
       ...(link !== undefined ? { link } : {}),
     };
+  }
+
+  /**
+   * `context` with what the speaker could see added as `nearby`, for an agent.
+   * Validated first and returned validated, so a doc or task on another
+   * board reads as none and never reaches the agent. Never throws: a failed
+   * read is a request with less context, not a lost one.
+   */
+  withNearby(workspaceId: string, context?: VoiceContext): VoiceContext | undefined {
+    const valid = this.validateContext(workspaceId, context);
+    if (!context || !valid) return undefined;
+    // The ids and link as validated (an id from another board is gone); the
+    // fields validation does not judge, such as the lead chat's `chatOpen`,
+    // carried as they came.
+    const { docId: _d, taskId: _t, link: _l, nearby: _n, ...others } = context;
+    const checked = { ...others, ...valid };
+    if (!this.nearbyReader) return checked;
+    try {
+      const nearby = voiceNearby(this.nearbyReader, valid);
+      return nearby ? { ...checked, nearby } : checked;
+    } catch (err) {
+      console.error('[voice] nearby read failed:', err instanceof Error ? err.message : err);
+      return checked;
+    }
   }
 
   /**
@@ -1121,6 +1155,8 @@ export class VoiceRouter {
     }
 
     let result: VoiceResult;
+    /** The context the agent is handed: with `nearby` when it is handed one. */
+    let told = context;
     /** The queue entry this utterance was written to, so the emit can name it
      *  and the receiving agent can acknowledge exactly one row. */
     let queueId: string | false = false;
@@ -1188,6 +1224,8 @@ export class VoiceRouter {
       // is the record; the emit below is an optimisation on top of it. It used
       // to be the other way round — the live branch kept nothing — which made
       // being live strictly worse for a message's odds than being away.
+      // The durable row keeps the plain context: `nearby` is a snapshot for
+      // the live frame, and a copy kept goes stale as the doc is edited.
       queueId = this.tasks.queueVoiceRequest(workspaceId, {
         transcript,
         ...(context !== undefined ? { context } : {}),
@@ -1199,6 +1237,9 @@ export class VoiceRouter {
           ? this.tasks.hasLiveLeadAttachment(workspaceId)
           : this.tasks.hasLiveAttachment(workspaceId);
       if (lookupMiss) detail.unshift('Nothing here matched.');
+      // Read only for a live agent: a request saved for later is drained from
+      // the queue row, which carries no `nearby`.
+      if (live) told = this.withNearby(workspaceId, context);
       result = {
         route: live ? 'agent' : 'agent-queued',
         ack: `${heard(transcript)} ${live ? AGENT_ACK : QUEUED_ACK}`,
@@ -1217,13 +1258,14 @@ export class VoiceRouter {
       transcript,
       route: result.route,
       ack: result.ack,
-      ...(context !== undefined ? { context } : {}),
+      ...(told !== undefined ? { context: told } : {}),
       ...(queueId !== false ? { queueId } : {}),
       ...(meeting !== undefined && queueId !== false ? { meeting } : {}),
       actor,
     });
     if (queueId !== false && result.route === 'agent') {
       this.tasks.markVoiceEmitted(workspaceId, queueId);
+      this.onEmitted?.(workspaceId, queueId);
     }
     return { ok: true, ...result };
   }

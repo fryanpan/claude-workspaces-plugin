@@ -90,6 +90,7 @@ export async function handleWorkspaceAttachments(
     safeJson,
     watchKeyExists,
     spokenRelay,
+    voiceLatency,
     leadChat,
     authorizeAgent,
     boardsForDoc,
@@ -422,6 +423,7 @@ export async function handleWorkspaceAttachments(
       if (text || body?.written || body?.minute)
         return j(400, { error: 'a silent answer takes no text, written or minute' });
       const said = spokenRelay.answerRequest(workspaceId, entryId, '', '', agentId, '', true);
+      voiceLatency.settledSilently(workspaceId, entryId);
       return j(200, { ok: true, ...answerAs<VoiceAnswerAnswer>({ delivered: said }) });
     }
     if (!text) return j(400, { error: 'text required' });
@@ -451,6 +453,7 @@ export async function handleWorkspaceAttachments(
     // answer lands however long the lead took. A spoken one is written to
     // the chat whether or not its socket is still open, and then said on it
     // or into the meeting that asked.
+    voiceLatency.answered(workspaceId, entryId, agentId);
     // The chat shows words: a tone cue (`[warm]`) is for the voice alone.
     const shown = withoutCues(text) || text;
     if (leadChat.answer(workspaceId, entryId, shown, agentId, written)) {

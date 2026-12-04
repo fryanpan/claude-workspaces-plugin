@@ -200,6 +200,10 @@ export interface AgentLineStores {
     agentId: string,
     frame: AgentVoiceFrame & { commentQueueId: string },
   ): number;
+  /** The context with what the speaker could see added (`VoiceRouter.withNearby`). */
+  withNearby?(workspaceId: string, context: VoiceContext): VoiceContext | undefined;
+  /** A turn reached the agent's stream (`voice-latency.ts`). */
+  emitted?(workspaceId: string, queueId: string): void;
 }
 
 /**
@@ -214,18 +218,31 @@ export function agentLine(s: AgentLineStores): AgentLine {
       if (!s.listAttachments(workspaceId).some((a) => a.agentId === agentId)) return undefined;
       return { name: s.displayName(agentId) ?? agentId };
     },
-    deliver(frame) {
+    deliver(asked) {
+      // Validated against the board, with what the speaker could see added.
+      const told =
+        asked.context && s.withNearby
+          ? s.withNearby(asked.workspaceId, asked.context)
+          : asked.context;
+      const { context: _asked, ...rest } = asked;
+      const frame = told ? { ...rest, context: told } : rest;
+      // The durable row keeps the context without `nearby`: that rides the
+      // live frame only, since a stored copy goes stale as the doc is edited.
+      const { nearby: _nearby, ...plain } = told ?? {};
       const rowId = s.queueComment(frame.workspaceId, {
         agentId: frame.to,
         docId: `ws:${frame.workspaceId}`,
         event: 'voice.request',
         author: { id: frame.actor.id, name: frame.actor.name },
         text: frame.transcript,
-        payload: frame,
+        payload: told ? { ...rest, context: plain } : rest,
       });
       if (rowId === false) return null;
       const sent = s.sendToAgent(frame.workspaceId, frame.to, { ...frame, commentQueueId: rowId });
-      if (sent > 0) s.markCommentEmitted(frame.workspaceId, rowId);
+      if (sent > 0) {
+        s.markCommentEmitted(frame.workspaceId, rowId);
+        s.emitted?.(frame.workspaceId, frame.queueId);
+      }
       return sent;
     },
   };

@@ -27,6 +27,7 @@ import {
   type MeetingContext,
   renderMeetingBlock,
 } from './voice-meeting-context.ts';
+import type { VoiceNearby } from './voice-nearby.ts';
 import type { QuickAction } from './voice-quick.ts';
 
 export type VoiceSurface = 'board' | 'doc' | 'task';
@@ -58,6 +59,10 @@ export interface VoiceContext {
   /** Whether the speaker had the lead chat panel open, so the lead knows a
    *  written answer will be read as well as the spoken one is heard. */
   chatOpen?: boolean;
+  /** What the speaker could see: the doc's title, its text near them and the
+   *  open thread under the cursor (`voice-nearby.ts`). Set by the server
+   *  alone, from a validated context; no parser copies one from a page. */
+  nearby?: VoiceNearby;
 }
 
 /**

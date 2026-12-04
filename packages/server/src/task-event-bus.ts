@@ -98,7 +98,7 @@ export class TaskEventBus {
     try {
       const dir = join(this.p.dataDir(), 'workspaces');
       if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-      const { type, ...rest } = event;
+      const { type, ...rest } = withoutNearby(event);
       appendFileSync(
         eventsLogPath(this.p.dataDir(), event.workspaceId),
         `${JSON.stringify(stampEventOrigin({ event: type, ...rest }))}\n`,
@@ -153,4 +153,15 @@ export class TaskEventBus {
       return;
     }
   }
+}
+
+/** A `voice.request` as the audit log keeps it: without `context.nearby`, the
+ *  doc text and comment the live frame carried (`voice-nearby.ts`). The log
+ *  records what was asked; a copy of the doc would go stale as it is edited. */
+export function withoutNearby(event: TaskStoreEvent): TaskStoreEvent {
+  if (event.type !== 'voice.request') return event;
+  const context = (event as { context?: unknown }).context;
+  if (!context || typeof context !== 'object' || !('nearby' in context)) return event;
+  const { nearby: _nearby, ...kept } = context as Record<string, unknown>;
+  return { ...event, context: kept } as TaskStoreEvent;
 }

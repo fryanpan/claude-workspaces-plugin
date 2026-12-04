@@ -286,6 +286,7 @@ import { workspacesVoiceAgents } from './voice-api/backend.ts';
 import { VoiceChat } from './voice-api/chat.ts';
 import { VoiceApiTokens, voiceApiTokenKey, voiceTokensPath } from './voice-api/tokens.ts';
 import { routerClassifier } from './voice-choice.ts';
+import { VoiceLatency } from './voice-latency.ts';
 import { meetingContext } from './voice-meeting-context.ts';
 import { VoiceRouter, parseVoiceContext } from './voice.ts';
 import { type WebhookLogEntry, createWebhookDispatcher } from './webhooks.ts';
@@ -1587,8 +1588,19 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   uptimeMonitor.start();
   // Voice routing (§3.8): lookups take the Haiku fast path when a completer
   // was injected; changes go to the attached agent (or the on-disk queue).
+  // How long each board's agents take to answer a spoken request
+  // (`voice-latency.ts`), read on the loopback `GET /api/voice/latency`.
+  const voiceLatency = new VoiceLatency();
   const voiceRouter = new VoiceRouter({
     tasks: taskStore,
+    onEmitted: (workspaceId, queueId) => voiceLatency.emitted(workspaceId, queueId),
+    // What the speaker could see, for the agent (`voice-nearby.ts`). Threads
+    // through the agent-facing reader, which never reads a held comment.
+    nearby: {
+      meta: (docId) => docStore.peekMeta(docId),
+      body: (docId) => docStore.readMarkdownBody(docId),
+      thread: (docId, threadId) => docStore.getThread(docId, threadId),
+    },
     ...(opts.answerCoverage ? { answerCoverage: opts.answerCoverage } : {}),
     // Read per utterance, so an edit on the settings page reaches the next
     // thing spoken without a restart.
@@ -1718,6 +1730,8 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     markCommentEmitted: (workspaceId, id) => taskStore.markCommentEmitted(workspaceId, id),
     sendToAgent: (workspaceId, agentId, frame) =>
       sse.sendToAgent(`ws~${workspaceId}`, agentId, frame),
+    withNearby: (workspaceId, context) => voiceRouter.withNearby(workspaceId, context),
+    emitted: (workspaceId, queueId) => voiceLatency.emitted(workspaceId, queueId),
   });
   // The board's lead chat (`lead-chat/`): typed and spoken turns to the lead,
   // one log per board, every change sent to the board's pages only.
@@ -3669,6 +3683,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     homeBriefs,
     agentWatches,
     voiceRouter,
+    voiceLatency,
     spokenRelay,
     spokenTimings,
     leadChat,
@@ -3850,6 +3865,11 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         repoRoutesCtx,
         loadReportRoutesCtx,
         landingStreamCtx: { sse, j },
+        voiceLatencyCtx: {
+          voiceLatency,
+          j,
+          requestAddress: (req) => server.requestIP(req)?.address,
+        },
         privateMessageRoutesCtx,
         requireSignInToWrite,
         policyFor,
