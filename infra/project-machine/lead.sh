@@ -72,14 +72,21 @@ CHANNEL_PLUGIN=claude-workspaces@inline
 # (seconds; the test suite shortens it, which nothing on the machine does).
 DIALOG_TEXT='Loading development channels'
 DIALOG_WAIT="${CW_LEAD_DIALOG_WAIT:-60}"
-# Board events the relay kept for the session (pane-wake.ts), the folder
-# they are moved to for the session to read, how many of those to keep, and
-# the one line typed to wake it. The line is fixed: board text never reaches
-# the terminal, only the file the session reads.
+# Board events the relay kept for the session (pane-wake.ts), and the folder
+# they are moved to for the session to read. The folder is outside the
+# working folder, so a repository checked out there never holds a comment's
+# words, and the session is given it with --add-dir, so it reads there with
+# no one to allow the read. The line typed to wake the session is fixed:
+# board text never reaches the terminal, only the files the session reads.
 INBOX="$LEAD_ROOT/board-inbox.md"
-EVENTS="$WORK/.board-events"
-EVENTS_KEPT=20
-WAKE_LINE='New board activity: read each file in .board-events/ you have not read yet, oldest first, and act on each event in it.'
+EVENTS="$LEAD_ROOT/board-events"
+WAKE_LINE="New board activity: read each file in $EVENTS you have not read yet, oldest first, and act on each event in it."
+# Text on the screen that means a menu is waiting for a person: a tool's
+# permission prompt, a question, or any numbered choice. A key typed there
+# would choose for them.
+MENU_TEXT='Do you want to|Esc to cancel|Enter to select|^ *❯ *[0-9]+\.'
+# Seconds after which a wake the transcript never showed is typed again.
+WAKE_RETYPE=120
 
 log() { echo "[lead] $(date -u +%FT%TZ) $*"; }
 # In the background, so a TERM is handled at once rather than after the sleep.
@@ -158,6 +165,8 @@ session() {
   convo=$(convo_dir)
   if compgen -G "$convo/*.jsonl" >/dev/null; then args+=(--continue); fi
   if [ "${CW_LEAD_REMOTE_CONTROL:-}" = 1 ]; then args+=(--remote-control "$CW_AGENT_NAME"); fi
+  # The board events folder (wake_if_news), readable with no prompt.
+  mkdir -m 700 -p "$EVENTS" && args+=(--add-dir "$EVENTS")
   # The board reaches the lead as channel events from the plugin's relay, and
   # Claude Code drops them unless the plugin is named here. A plugin loaded
   # with --plugin-dir has the id <name>@inline. Last, because the flag takes
@@ -226,39 +235,75 @@ stuck_verdict() {
 # Wake the session for board events. The Claude Code here may drop the
 # relay's channel frames (an account whose channel gate is off ignores the
 # flag), so an idle session would hear nothing. Once the relay's inbox has
-# stopped growing for one poll, so a burst is one wake, it is moved into the
-# working folder, where the session reads it with no one to allow the read,
-# and the fixed line is typed. Nothing is typed while the inbox is empty, so
-# no wake comes without an event. inbox_size is the last poll's reading.
+# read the same size on two polls, so a burst is one wake, it is moved into
+# $EVENTS and a wake is owed. The line is typed only when the session is idle
+# at its input: never while a menu waits for a person (typed keys would choose
+# for them) and never while the model's newest message is a tool call, which
+# is how a permission prompt or a question looks from the transcript. A wake
+# stays owed until the line shows in the transcript; one typed into a session
+# that never read it is typed again after WAKE_RETYPE seconds. Nothing is
+# typed without an event, and no events file is ever deleted.
 inbox_size=""
 wakes=0
-# 1 while events were moved for the session and the line typed for them has
-# not gone through: typed at the next poll, never lost with the inbox moved.
 wake_owed=0
+typed_at=0
+seen_lines=""
+
+# The newest transcript's last 8 MB: as far back as the checks below look.
+transcript_tail() {
+  local f
+  f=$(ls -t "$(convo_dir)"/*.jsonl 2>/dev/null | head -n 1)
+  [ -n "$f" ] && tail -c 8388608 "$f"
+}
+
+# How many times the wake line has reached the model.
+wake_lines_seen() { transcript_tail | grep -c -F "$WAKE_LINE"; }
+
+# Idle at its input: no menu on the screen, and the model's newest message is
+# not a tool call waiting on a tool or a person.
+session_idle() {
+  tmux has-session -t "$SESSION" 2>/dev/null || return 1
+  if tmux capture-pane -p -t "$SESSION" 2>/dev/null | grep -q -E "$DIALOG_TEXT|$MENU_TEXT"; then
+    return 1
+  fi
+  ! transcript_tail | grep -E '"type":"(user|assistant)"' | tail -n 1 |
+    grep -q '"type":"assistant".*"type":"tool_use"'
+}
+
 type_wake() {
-  tmux has-session -t "$SESSION" 2>/dev/null || return 0
-  # Keys typed into the channel prompt would answer it; wait for it to go.
-  if tmux capture-pane -p -t "$SESSION" 2>/dev/null | grep -q "$DIALOG_TEXT"; then return 0; fi
+  local now
+  now=$(date +%s)
+  if [ "$typed_at" -gt 0 ]; then
+    # Typed before: owed no longer once the transcript shows it arrived.
+    if [ "$(wake_lines_seen)" != "$seen_lines" ]; then
+      wake_owed=0
+      typed_at=0
+      return 0
+    fi
+    [ $((now - typed_at)) -ge "$WAKE_RETYPE" ] || return 0
+  fi
+  session_idle || return 0
+  seen_lines=$(wake_lines_seen)
   if tmux send-keys -t "$SESSION" -l "$WAKE_LINE" && tmux send-keys -t "$SESSION" Enter; then
-    wake_owed=0
+    typed_at=$now
     log "woke the session for new board events"
   else
     log "could not type the wake line; trying again at the next poll"
   fi
 }
+
 wake_if_news() {
-  local size name files i
+  local size name
   size=$(wc -c <"$INBOX" 2>/dev/null) || size=0
   size=${size//[^0-9]/}
-  if [ "${size:-0}" -gt 0 ] && [ "$size" = "$inbox_size" ] &&
-    tmux has-session -t "$SESSION" 2>/dev/null; then
+  if [ "${size:-0}" -gt 0 ] && [ "$size" = "$inbox_size" ]; then
     inbox_size=""
     wakes=$((wakes + 1))
     name="$EVENTS/$(date -u +%Y%m%dT%H%M%SZ)-$(printf '%06d' "$wakes").md"
-    if mkdir -p "$EVENTS" && mv -f "$INBOX" "$name"; then
+    if mkdir -m 700 -p "$EVENTS" && mv -f "$INBOX" "$name"; then
+      # A fresh wake for these events, even if an earlier one was typed.
       wake_owed=1
-      files=("$EVENTS"/*.md)
-      for ((i = 0; i < ${#files[@]} - EVENTS_KEPT; i++)); do rm -f -- "${files[i]}"; done
+      typed_at=0
     else
       log "could not move the board events for the session"
     fi

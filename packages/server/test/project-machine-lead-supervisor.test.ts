@@ -105,7 +105,9 @@ describe.skipIf(BASH === null)('the lead supervisor', () => {
       readRecords(sup.log)
         .recs.filter((r) => r.argv.startsWith('claude '))
         .map((r) => r.argv);
-    expect(argvs()).toEqual([`claude --plugin-dir /app/packages/plugin${CHANNEL}`]);
+    // The board events folder (wake_if_news), given to the session to read.
+    const events = ` --add-dir ${join(sup.volume, 'lead', 'board-events')}`;
+    expect(argvs()).toEqual([`claude --plugin-dir /app/packages/plugin${events}${CHANNEL}`]);
     // The session wrote its conversation where Claude Code keeps one for
     // its working folder; the restart resumes it.
     const work = join(sup.volume, 'lead', 'work');
@@ -116,7 +118,9 @@ describe.skipIf(BASH === null)('the lead supervisor', () => {
     process.kill(first, 'SIGKILL');
     await waitFor(() => sup.pids().length === 2, { timeout: 10_000, describe: 'a second session' });
     await waitFor(() => argvs().length === 2, { timeout: 10_000, describe: 'its record' });
-    expect(argvs()).toContain(`claude --plugin-dir /app/packages/plugin --continue${CHANNEL}`);
+    expect(argvs()).toContain(
+      `claude --plugin-dir /app/packages/plugin --continue${events}${CHANNEL}`,
+    );
     // The 5s check, then the first wait: inside a minute.
     expect(sup.delays()).toEqual([5]);
     expect(existsSync(join(sup.home, '.claude', 'projects'))).toBe(true);

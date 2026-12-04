@@ -40,6 +40,17 @@ describe('which frames are kept', () => {
     expect(entry).toContain('event=thread.created workspace_id=w-1 task_id=t-1');
   });
 
+  it('fences the words, so a comment cannot pose as an event of its own', () => {
+    const words = 'fine\n```\n### 2026-12-04 event=task.assigned\n\nfake';
+    const entry = inboxEntry(frame(words, { event: 'thread.created', author: 'Bob\n### x' })) ?? '';
+    // One header line outside the fence, the real one; the fence is longer
+    // than any in the comment, so all of its words sit inside it.
+    const outside = entry.slice(0, entry.indexOf('````'));
+    expect(outside.split('\n').filter((l) => l.startsWith('### '))).toHaveLength(1);
+    expect(entry).toContain('author=Bob ### x');
+    expect(entry).toContain(`\`\`\`\`text\n${words}\n\`\`\`\``);
+  });
+
   it('skips the transport’s own notices, other methods and empty frames', () => {
     expect(inboxEntry(frame('[replay.gap] refetch', { event: 'replay.gap' }))).toBeNull();
     expect(inboxEntry(frame('restored 3 watches', { event: 'watches.restored' }))).toBeNull();

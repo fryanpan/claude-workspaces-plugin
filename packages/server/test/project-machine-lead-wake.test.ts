@@ -3,7 +3,8 @@
  * fixed line into its terminal (`wake_if_news` in
  * infra/project-machine/lead.sh). The relay keeps the events in
  * `$CW_LEAD_ROOT/board-inbox.md` (packages/mcp/src/relay/pane-wake.ts); here
- * a test writes that file itself.
+ * a test writes that file itself, and plays the session by writing its
+ * screen (`.pane`) and its transcript.
  *
  * Nothing real runs: `claude` and `tmux` are stubs from
  * `project-machine-harness.ts`, the keys typed are recorded in `.keys`, and
@@ -11,7 +12,7 @@
  * `project-machine-lead-supervisor.test.ts`.
  */
 import { afterAll, describe, expect, it } from 'bun:test';
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import {
   appendFileSync,
   existsSync,
@@ -20,6 +21,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,9 +29,8 @@ import { join } from 'node:path';
 import { BASH, lines, machineDir, stubs } from './project-machine-harness.ts';
 import { waitFor } from './wait-for.ts';
 
-const WAKE_LINE =
-  'New board activity: read each file in .board-events/ you have not read yet, oldest first, and act on each event in it.';
 const WORDS = ['Alice: is the Saltmarsh survey filed?', 'Bob answered the Riverbend item'];
+const PERMISSION = 'Bash command\n  git push\n\nDo you want to proceed?\n❯ 1. Yes\n  2. No\n';
 
 const scratch = mkdtempSync(join(tmpdir(), 'machine-lead-wake-'));
 const children: ChildProcess[] = [];
@@ -65,102 +66,146 @@ function supervisor() {
   const out: string[] = [];
   child.stdout?.on('data', (d: Buffer) => out.push(d.toString()));
   child.stderr?.on('data', (d: Buffer) => out.push(d.toString()));
-  const polls = () => lines(s.log, '.clock.sleeps').filter((l) => l === '5').length;
-  const keys = () => lines(s.log, '.keys');
-  const events = join(lead, 'work', '.board-events');
-  const eventFiles = () => (existsSync(events) ? readdirSync(events).sort() : []);
+  const events = join(lead, 'board-events');
+  const work = join(lead, 'work');
+  const convo = join(lead, 'claude-projects', work.replace(/[^a-zA-Z0-9]/g, '-'));
+  const transcript = join(convo, 'session-riverbend.jsonl');
+  const wakeLine = `New board activity: read each file in ${events} you have not read yet, oldest first, and act on each event in it.`;
   return {
     ...s,
     inbox: join(lead, 'board-inbox.md'),
     events,
-    eventFiles,
-    keys,
-    polls,
+    wakeLine,
+    typedWake: [`-l ${wakeLine}`, 'Enter'],
+    eventFiles: () => (existsSync(events) ? readdirSync(events).sort() : []),
+    keys: () => lines(s.log, '.keys'),
+    polls: () => lines(s.log, '.clock.sleeps').filter((l) => l === '5').length,
+    now: () => Number(readFileSync(clock, 'utf8')),
     text: () => out.join(''),
     started: () => lines(s.log, '.claude-pids').length === 1,
+    /** One transcript record, as Claude Code appends it. */
+    record: (type: 'user' | 'assistant', content: unknown) => {
+      mkdirSync(convo, { recursive: true });
+      appendFileSync(transcript, `${JSON.stringify({ type, message: { role: type, content } })}\n`);
+    },
   };
 }
+type Sup = ReturnType<typeof supervisor>;
 
 const block = (words: string) => `### 2026-12-04T03:15:26Z event=thread.created\n\n${words}\n\n`;
+const pollsGo = async (sup: Sup, n: number) => {
+  const seen = sup.polls();
+  await waitFor(() => sup.polls() >= seen + n, { timeout: 15_000, describe: `${n} polls` });
+};
+/** The session takes the typed line: it reaches the model as a user record. */
+const takeWake = (sup: Sup) => sup.record('user', sup.wakeLine);
 
 describe.skipIf(BASH === null)('the supervisor wakes the lead for board events', () => {
-  it('types the one fixed line once for a burst, and never the board’s words', async () => {
+  it('waits for a burst to stop, types the fixed line once, and never the board’s words', async () => {
     const sup = supervisor();
     await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
-    // A burst: three events, written as the relay writes them, one append
-    // each. A wake needs two polls 5s apart to read the same size, so it
-    // cannot fall between them.
     writeFileSync(sup.inbox, block(WORDS[0] as string));
     appendFileSync(sup.inbox, block(WORDS[1] as string));
-    appendFileSync(sup.inbox, block('A third note'));
-    await waitFor(() => sup.text().includes('woke the session for new board events'), {
-      timeout: 10_000,
-      describe: 'the wake',
-    });
-    expect(sup.keys()).toEqual([`-l ${WAKE_LINE}`, 'Enter']);
-    // The words went to the file the session reads, and none to the terminal.
+    // The inbox keeps growing across many polls: no wake may come until it
+    // stops. A supervisor that woke on any non-empty reading would split
+    // this burst into several files and several wakes.
+    const grower = spawnSync(
+      '/bin/bash',
+      [
+        '-c',
+        'for i in $(seq 1 150); do echo "note $i" >> "$1"; /bin/sleep 0.003; done',
+        'grow',
+        sup.inbox,
+      ],
+      { timeout: 20_000 },
+    );
+    expect(grower.status).toBe(0);
+    await waitFor(() => sup.keys().length === 2, { timeout: 10_000, describe: 'the wake' });
+    expect(sup.keys()).toEqual(sup.typedWake);
     const files = sup.eventFiles();
     expect(files).toHaveLength(1);
     const moved = readFileSync(join(sup.events, files[0] as string), 'utf8');
-    for (const w of [...WORDS, 'A third note']) {
-      expect(moved).toContain(w);
-      expect(sup.keys().join('\n')).not.toContain(w);
-    }
+    for (const w of [...WORDS, 'note 1\n', 'note 150\n']) expect(moved).toContain(w);
+    for (const w of WORDS) expect(sup.keys().join('\n')).not.toContain(w);
     expect(existsSync(sup.inbox)).toBe(false);
+    expect(statSync(sup.events).mode & 0o777).toBe(0o700);
 
-    // Nothing new: polls go by and nothing more is typed.
-    const after = sup.polls();
-    await waitFor(() => sup.polls() >= after + 4, { timeout: 10_000, describe: 'four polls' });
+    // The session takes it: nothing more is typed, even past the retype window.
+    takeWake(sup);
+    const since = sup.now();
+    await waitFor(() => sup.now() - since >= 200, { timeout: 15_000, describe: '200s' });
     expect(sup.keys()).toHaveLength(2);
 
-    // A later event is a second wake, in a file of its own.
+    // A later event is a second wake, in a file of its own; the first file stays.
     writeFileSync(sup.inbox, block('Riverbend assigned the lead a task'));
     await waitFor(() => sup.keys().length === 4, { timeout: 10_000, describe: 'a second wake' });
-    expect(sup.keys().slice(2)).toEqual([`-l ${WAKE_LINE}`, 'Enter']);
     expect(sup.eventFiles()).toHaveLength(2);
-  }, 30_000);
+  }, 60_000);
 
-  it('types nothing while the inbox is empty or absent', async () => {
+  it('types nothing while the inbox is empty', async () => {
     const sup = supervisor();
     await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
     writeFileSync(sup.inbox, '');
-    const seen = sup.polls();
-    await waitFor(() => sup.polls() >= seen + 4, { timeout: 10_000, describe: 'four polls' });
+    await pollsGo(sup, 4);
     expect(sup.keys()).toEqual([]);
     expect(sup.eventFiles()).toEqual([]);
   }, 30_000);
 
-  it('types the line again at the next poll when tmux refuses it', async () => {
+  it('types nothing while a permission prompt is on screen', async () => {
     const sup = supervisor();
     await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
+    writeFileSync(join(sup.log, '.pane'), PERMISSION);
+    writeFileSync(sup.inbox, block(WORDS[0] as string));
+    await waitFor(() => sup.eventFiles().length === 1, { timeout: 10_000, describe: 'the move' });
+    await pollsGo(sup, 6);
+    // Enter here would have chosen "1. Yes" for the owner.
+    expect(sup.keys()).toEqual([]);
+    rmSync(join(sup.log, '.pane'));
+    await waitFor(() => sup.keys().length === 2, { timeout: 10_000, describe: 'the wake' });
+    expect(sup.keys()).toEqual(sup.typedWake);
+  }, 30_000);
+
+  it('types nothing while the model’s newest message is a tool call', async () => {
+    const sup = supervisor();
+    await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
+    // A tool call waiting on a person (or on the tool): the transcript's view
+    // of a permission prompt or a question, whatever the screen shows.
+    sup.record('assistant', [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: {} }]);
+    writeFileSync(sup.inbox, block(WORDS[0] as string));
+    await waitFor(() => sup.eventFiles().length === 1, { timeout: 10_000, describe: 'the move' });
+    await pollsGo(sup, 6);
+    expect(sup.keys()).toEqual([]);
+    sup.record('user', [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'done' }]);
+    sup.record('assistant', [{ type: 'text', text: 'Pushed.' }]);
+    await waitFor(() => sup.keys().length === 2, { timeout: 10_000, describe: 'the wake' });
+  }, 30_000);
+
+  it('keeps a wake owed until the transcript shows it, and never deletes a file', async () => {
+    const sup = supervisor();
+    await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
+    // tmux refuses, as for a session that just ended: the events stay moved.
     writeFileSync(join(sup.log, '.keys-fail'), '');
     writeFileSync(sup.inbox, block(WORDS[0] as string));
     await waitFor(() => sup.text().includes('could not type the wake line'), {
       timeout: 10_000,
       describe: 'a refused wake',
     });
-    // The events were moved and are not lost: the wake is still owed.
     expect(sup.eventFiles()).toHaveLength(1);
     rmSync(join(sup.log, '.keys-fail'));
-    await waitFor(() => sup.keys().length === 2, { timeout: 10_000, describe: 'the retried wake' });
-    expect(sup.keys()).toEqual([`-l ${WAKE_LINE}`, 'Enter']);
-    expect(sup.eventFiles()).toHaveLength(1);
-  }, 30_000);
-
-  it('waits while the channel prompt is on screen, then wakes', async () => {
-    const sup = supervisor();
-    await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
-    // A prompt that ignores its answer, so it stays until the test clears it.
-    writeFileSync(join(sup.log, '.pane-sticks'), '');
-    writeFileSync(join(sup.log, '.pane'), ' WARNING: Loading development channels\n');
-    writeFileSync(sup.inbox, block(WORDS[0] as string));
-    const seen = sup.polls();
-    await waitFor(() => sup.polls() >= seen + 4, { timeout: 10_000, describe: 'four polls' });
-    expect(sup.keys().filter((k) => k !== 'Enter')).toEqual([]);
-    rmSync(join(sup.log, '.pane'));
-    await waitFor(() => sup.keys().includes(`-l ${WAKE_LINE}`), {
-      timeout: 10_000,
-      describe: 'the wake once the prompt is gone',
-    });
-  }, 30_000);
+    await waitFor(() => sup.keys().length === 2, { timeout: 10_000, describe: 'the retry' });
+    // Typed, but never seen by the model (a session restarting, say): it is
+    // typed again after the retype window, and not before.
+    const typedAt = sup.now();
+    await waitFor(() => sup.keys().length === 4, { timeout: 15_000, describe: 'the retype' });
+    expect(sup.now() - typedAt).toBeGreaterThanOrEqual(120);
+    takeWake(sup);
+    // Many wakes later, every file is still there.
+    for (let n = 2; n <= 4; n++) {
+      writeFileSync(sup.inbox, block(`note ${n}`));
+      await waitFor(() => sup.eventFiles().length === n, {
+        timeout: 10_000,
+        describe: `file ${n}`,
+      });
+    }
+  }, 60_000);
 });

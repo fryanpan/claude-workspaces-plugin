@@ -606,11 +606,15 @@ function inboxEntry(msg) {
   const event = typeof m.event === "string" ? m.event : "";
   if (TRANSPORT_NOTICES.has(event))
     return null;
-  const ids = Object.entries(m).filter(([, v]) => typeof v === "string" || typeof v === "number").map(([k, v]) => `${k}=${v}`).join(" ");
-  const at = typeof sentAt === "string" ? sentAt : "";
+  const ids = Object.entries(m).filter(([, v]) => typeof v === "string" || typeof v === "number").map(([k, v]) => `${k}=${String(v).replace(/\s+/g, " ")}`).join(" ");
+  const at = typeof sentAt === "string" ? sentAt.replace(/\s+/g, " ") : "";
+  const longest = Math.max(0, ...(content.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(Math.max(3, longest + 1));
   return `### ${at}${ids ? ` ${ids}` : ""}
 
+${fence}text
 ${content}
+${fence}
 
 `;
 }

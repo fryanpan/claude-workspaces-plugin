@@ -52,10 +52,15 @@ export function inboxEntry(msg: Rpc): string | null {
   if (TRANSPORT_NOTICES.has(event)) return null;
   const ids = Object.entries(m)
     .filter(([, v]) => typeof v === 'string' || typeof v === 'number')
-    .map(([k, v]) => `${k}=${v}`)
+    // One line: a value with a line break in it cannot start a header.
+    .map(([k, v]) => `${k}=${String(v).replace(/\s+/g, ' ')}`)
     .join(' ');
-  const at = typeof sentAt === 'string' ? sentAt : '';
-  return `### ${at}${ids ? ` ${ids}` : ''}\n\n${content}\n\n`;
+  const at = typeof sentAt === 'string' ? sentAt.replace(/\s+/g, ' ') : '';
+  // Fenced, with a fence longer than any run of backticks in the words, so
+  // a comment cannot close it early or pose as an event of its own.
+  const longest = Math.max(0, ...(content.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = '`'.repeat(Math.max(3, longest + 1));
+  return `### ${at}${ids ? ` ${ids}` : ''}\n\n${fence}text\n${content}\n${fence}\n\n`;
 }
 
 export interface PaneWakeDeps {

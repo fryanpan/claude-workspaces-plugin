@@ -431,14 +431,22 @@ What the lead can reach:
   it is sent in `$CW_LEAD_ROOT/board-inbox.md`
   (`packages/mcp/src/relay/pane-wake.ts`). It keeps only frames the channel
   already passed (no held, self-authored or bookkeeping ones), minus the
-  transport's own notices. Once that file has stopped growing for one 5s
-  poll, the supervisor moves it into `work/.board-events/` and types one
-  fixed line into the terminal: "New board activity: read each file in
-  .board-events/ you have not read yet, oldest first, and act on each event
-  in it." A line tmux refuses is typed again at the next poll. Board text never reaches the
-  terminal, only the file, which the session reads with no one to allow the
-  read. Nothing is typed while the inbox is empty, nor while the channel
-  prompt is on screen. Only a session with `CW_LEAD=1` and `CW_LEAD_ROOT`
+  transport's own notices. Each event sits in a code fence longer than any
+  run of backticks in its text, so a comment cannot fake an event header.
+  Once that file has stopped growing for one 5s poll, the supervisor moves
+  it into `$CW_LEAD_ROOT/board-events/` (mode 700, outside the git work
+  tree, given to the session with `--add-dir` so reading it asks no one) and
+  types one fixed line into the terminal: "New board activity: read each
+  file in <that folder> you have not read yet, oldest first, and act on each
+  event in it." Board text never reaches the terminal, only the file. The
+  line is typed only while the session is idle at its input prompt: never
+  while a permission prompt, a question menu or the channel prompt is on
+  screen, nor while the model's newest transcript message is a tool call,
+  because Enter there would choose an answer for the owner. A wake stays
+  owed until the line shows in the transcript; one tmux refuses is tried at
+  the next poll, and one typed but never seen is typed again after 120s.
+  Nothing is typed while the inbox is empty, and no event file is ever
+  deleted. Only a session with `CW_LEAD=1` and `CW_LEAD_ROOT`
   keeps an inbox, so a Mac session is unchanged. Where channels do work, a
   lead hears an event twice: once on the channel and once in the file.
 - **Its board, and no other.** The server listens on one unix socket per
