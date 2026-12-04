@@ -219,9 +219,10 @@ every other lead's (it must be `EPERM`). It has no control outside the wall
 for that port, since the control would open a real connection to the adb
 server. It then runs `adb devices` inside the lead's profile and outside it,
 and the two must list the same phones (measured 3 December: one phone, both
-sides). That row needs adb's server already running outside the wall, and
-fails without running adb if it is not: a walled `adb` that finds no server
-starts one inside the wall. Start it as the owner with `adb start-server`.
+sides). With no phone attached it is named as not run, never as held. It
+runs only while something answers on port 5037 outside the wall, and fails
+without running adb otherwise: a walled `adb` that finds no server tries to
+start one inside the wall. Start it as the owner with `adb start-server`.
 
 **A lead that runs `uv` or `uvx`** lists `"uv"` in `tools`. The launch then
 gives it a uv cache of its own,
@@ -251,16 +252,6 @@ Anywhere else it changes nothing. A plugin whose packages were never
 installed outside the wall still fails; start it once unwalled. `--check`
 asks the wrapper, inside the profile, from the plugin cache (it must skip)
 and from the lead's project (it must not).
-
-Measured 3 December 2026 on the Octoturtle lead's generated profile, each
-server sent `initialize` and `tools/list` over stdio, with a run outside the
-wall as the control. Discord 0.0.6 (`bun run --cwd <plugin> start`, a state
-folder copy holding a dummy token, so it never logged in) listed its 7 tools
-inside and out; with the real bun in place of the wrapper it exited 1 at
-`Failed to link which: EPERM`. `uvx applemusic-mcp serve` listed its 7 tools
-inside and out; without the lead's `UV_CACHE_DIR` it exited 2 at `failed to
-create directory ~/.cache/uv`. Both causes of the 4 November
-`CONNECTION_CLOSED` are the two above, and both hold fixed.
 
 **2. Dry run.** It writes nothing, and prints each profile and the command
 that launches each lead.
@@ -304,10 +295,13 @@ bun scripts/lead-sandbox.ts --config ~/.config/claude-workspaces/lead-sandbox.js
 One more row, `claude turn`, runs `claude -p "say ok"` inside each lead's
 profile with the token step 4 hands over, and must answer. It spends a model
 turn per lead, so it runs only with `--turn`. So does `gh pr checks`, for a
-lead with `gh`: it runs on the newest pull request of the lead's first
-`githubRepos` repo, inside the profile through the gh proxy and outside with
-the owner's gh, and the two answers must match. A plain `--check` prints
-both as `skip` and counts them as not run, never as held.
+lead with `gh`: it takes the newest of the last ten pull requests in the
+lead's first `githubRepos` repo whose checks the owner's gh lists, runs it
+inside the profile through the gh proxy, and the two must name the same
+checks (not the same status: a check can finish between the runs). A proxy
+refusal fails it. With no pull request that has a check, it is named as not
+run. A plain `--check` prints both as `skip` and counts them as not run,
+never as held.
 
 ```bash
 bun scripts/lead-sandbox.ts --config ~/.config/claude-workspaces/lead-sandbox.json --check --turn
