@@ -70,7 +70,7 @@ const NO_REPLY = [
 ];
 
 /** Whether a user record is one the model owes a reply to. */
-function owesReply(o: {
+export function owesReply(o: {
   isCompactSummary?: unknown;
   toolUseResult?: unknown;
   message?: { content?: unknown };

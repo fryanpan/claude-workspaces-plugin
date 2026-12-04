@@ -136,7 +136,21 @@ describe.skipIf(BASH === null)('the lead supervisor', () => {
 
   // The prompt tests look for 10 pretend seconds rather than 60, so the
   // give-up cases finish well inside their timeout on a loaded runner.
-  const PROMPT = ' WARNING: Loading development channels\n';
+  // The dialog as Claude Code draws it (its words from the 2.1.336 binary).
+  const PROMPT = [
+    ' WARNING: Loading development channels',
+    '',
+    ' --dangerously-load-development-channels is for local channel development only.',
+    ' Please use --channels to run a list of approved channels.',
+    '',
+    ' Channels: plugin:claude-workspaces@inline',
+    '',
+    ' ❯ 1. I am using this for local development',
+    '   2. Exit',
+    '',
+    ' Enter to confirm · Esc to cancel',
+    '',
+  ].join('\n');
   const healthOf = (sup: ReturnType<typeof supervisor>) =>
     JSON.parse(readFileSync(join(sup.volume, 'lead', 'lead-health.json'), 'utf8'));
 
@@ -165,6 +179,33 @@ describe.skipIf(BASH === null)('the lead supervisor', () => {
     expect(lines(sup.log, '.keys').length).toBeGreaterThan(1);
     expect(lines(sup.log, '.keys').every((k) => k === 'Enter')).toBe(true);
     expect(sup.out.join('')).toContain('the development channel prompt is still on screen');
+  }, 40_000);
+
+  // The dialog's words still on the screen, from a resumed conversation that
+  // quotes them, while a permission prompt waits at the bottom: an Enter
+  // would approve the tool.
+  it('sends nothing while a permission prompt is on screen, whatever else is', async () => {
+    const sup = supervisor({ CW_LEAD_DIALOG_WAIT: '10' });
+    const permission =
+      'Bash command\n  git push\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n';
+    writeFileSync(join(sup.log, '.pane'), `${PROMPT}${permission}`);
+    await waitFor(() => sup.out.join('').includes('no development channel prompt within 10s'), {
+      timeout: 20_000,
+      describe: 'the look to be given up',
+    });
+    expect(lines(sup.log, '.keys')).toEqual([]);
+  }, 40_000);
+
+  it('sends nothing when the dialog’s words are not the prompt at the bottom', async () => {
+    const sup = supervisor({ CW_LEAD_DIALOG_WAIT: '10' });
+    // The conversation quotes the dialog, then goes on; the input prompt is last.
+    const later = Array.from({ length: 6 }, (_, i) => `⏺ Riverbend step ${i + 1} done.`);
+    writeFileSync(join(sup.log, '.pane'), `${PROMPT}${later.join('\n')}\n───\n> \n───\n`);
+    await waitFor(() => sup.out.join('').includes('no development channel prompt within 10s'), {
+      timeout: 20_000,
+      describe: 'the look to be given up',
+    });
+    expect(lines(sup.log, '.keys')).toEqual([]);
   }, 40_000);
 
   it('sends nothing when there is no prompt', async () => {
