@@ -45,15 +45,17 @@
  *   frame written between a tool call's request and response was never seen).
  */
 import { resolveBaseUrl } from '../http-client.ts';
+import { autoAttachPlan, runAutoAttach } from './auto-attach.ts';
 import type { BoardTokenSource } from './board-token-source.ts';
 import {
   type Rpc,
-  SUPPORTED_VERSIONS,
   isRecord,
+  localInitialize,
   neverSent,
   parse,
   refusalText,
   relayIdentityHeaders,
+  unavailable,
 } from './relay-wire.ts';
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -230,7 +232,7 @@ export function createRelay(deps: RelayDeps): Relay {
       initAnswer = r.body;
       if (clientInitialized) {
         await post(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }), true);
-        startStream();
+        sessionReady();
       }
       return true;
     })().finally(() => {
@@ -260,6 +262,21 @@ export function createRelay(deps: RelayDeps): Relay {
       }
       reconnecting = false;
     })();
+  }
+
+  const attachPlan = autoAttachPlan(deps.env);
+  /** The session is open and initialized: start its stream, then join its board. */
+  function sessionReady(): void {
+    startStream();
+    if (!attachPlan) {
+      deps.log('[relay] auto-attach: off (no CW_WORKSPACE_ID or agent name)');
+      return;
+    }
+    const call = async (body: string) => {
+      const r = await post(body, true);
+      return r.kind === 'answer' && r.status === 200 ? r.body : null;
+    };
+    void runAutoAttach(attachPlan, { call, write: deliver, log: (l) => deps.log(l) });
   }
 
   function startStream(): void {
@@ -346,44 +363,6 @@ export function createRelay(deps: RelayDeps): Relay {
     await reader.cancel().catch(() => {});
   }
 
-  /** What a request is answered with when the server cannot answer it. */
-  function unavailable(msg: Rpc, reason: string): string {
-    const id = msg.id ?? null;
-    const result = (r: unknown) => JSON.stringify({ jsonrpc: '2.0', id, result: r });
-    if (msg.method === 'tools/list') return result({ tools: [] });
-    if (msg.method === 'ping') return result({});
-    if (msg.method === 'tools/call') {
-      return result({
-        content: [
-          {
-            type: 'text',
-            text: `claude-workspaces relay: ${reason}. It keeps retrying; call the tool again shortly.`,
-          },
-        ],
-        isError: true,
-      });
-    }
-    return JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32603, message: reason } });
-  }
-
-  function localInitialize(msg: Rpc): string {
-    const params = isRecord(msg.params) ? msg.params : {};
-    const asked = params.protocolVersion;
-    return JSON.stringify({
-      jsonrpc: '2.0',
-      id: msg.id ?? null,
-      result: {
-        protocolVersion:
-          typeof asked === 'string' && SUPPORTED_VERSIONS.includes(asked)
-            ? asked
-            : SUPPORTED_VERSIONS[0],
-        capabilities: { tools: { listChanged: true }, experimental: { 'claude/channel': {} } },
-        serverInfo: { name: 'claude-workspaces', version },
-        instructions: `The claude-workspaces server did not answer when this session started (${lastReason}). Its tools appear here once it does.`,
-      },
-    });
-  }
-
   async function onInitialize(msg: Rpc, line: string): Promise<void> {
     initRequest = line;
     const deadline = Date.now() + (deps.initWaitMs ?? DEFAULT_INIT_WAIT_MS);
@@ -398,7 +377,7 @@ export function createRelay(deps: RelayDeps): Relay {
       delay = Math.min(delay * 2, 2000);
     }
     deps.log(`[relay] answering initialize locally: ${lastReason}`);
-    deps.write(localInitialize(msg));
+    deps.write(localInitialize(msg, version, lastReason));
     reconnectInBackground();
   }
 
@@ -454,7 +433,7 @@ export function createRelay(deps: RelayDeps): Relay {
       clientInitialized = true;
       if (sid !== null) {
         await post(line, true);
-        startStream();
+        sessionReady();
       }
       return;
     }

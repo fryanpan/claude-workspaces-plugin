@@ -376,7 +376,11 @@ else
         echo 1000 >"$PROC/$BASHPID/oom_score_adj" 2>/dev/null ||
           log "could not set the lead's oom_score_adj"
         app="${FLY_APP_NAME:-project}"
-        export CW_BOARD_SOCKET="$SOCKETS/$LEAD_BOARD.sock" CW_WORKSPACE_ID="$LEAD_BOARD" \
+        # CW_LEAD=1: the MCP relay attaches this session to its board and
+        # takes the lead seat itself at startup, with no model turn
+        # (packages/mcp/src/relay/auto-attach.ts). Without it a lead launched
+        # with no prompt is on no board, and nothing on the board can wake it.
+        export CW_BOARD_SOCKET="$SOCKETS/$LEAD_BOARD.sock" CW_WORKSPACE_ID="$LEAD_BOARD" CW_LEAD=1 \
           CW_AGENT_NAME="${CW_LEAD_AGENT_NAME:-${app#cw-}-lead}" \
           CW_LEAD_ROOT="$LEAD_ROOT" CW_LEAD_TOKEN_LABEL="$LEAD_TOKEN_LABEL" \
           DISABLE_AUTOUPDATER=1 TERM=xterm-256color SHELL=/bin/bash \
@@ -391,7 +395,7 @@ else
         # lead-egress.allow.
         proxy_env
         # shellcheck disable=SC2086
-        only_env PATH TERM SHELL CLAUDE_CODE_OAUTH_TOKEN CW_BOARD_SOCKET CW_WORKSPACE_ID \
+        only_env PATH TERM SHELL CLAUDE_CODE_OAUTH_TOKEN CW_BOARD_SOCKET CW_WORKSPACE_ID CW_LEAD \
           CW_AGENT_NAME CW_LEAD_ROOT CW_LEAD_TOKEN_LABEL CW_LEAD_REMOTE_CONTROL \
           CW_LEAD_GITHUB_DEPLOY_KEY CW_LEAD_INBOX_DOC CW_RELAY_AGENT_ID \
           DISABLE_AUTOUPDATER DISABLE_TELEMETRY ENABLE_CLAUDEAI_MCP_SERVERS \

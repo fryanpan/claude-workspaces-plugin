@@ -164,6 +164,8 @@ describe.skipIf(BASH === null)('the lead on the machine', () => {
     expect(lead?.env.get('CW_BOARD_SOCKET')).toBe(`${volume}/boards/${BOARD}.sock`);
     expect(lead?.env.get('CW_WORKSPACE_ID')).toBe(BOARD);
     expect(lead?.env.get('CW_AGENT_NAME')).toBe('riverbend-lead');
+    // Its relay joins the board and takes the seat at startup (auto-attach.ts).
+    expect(lead?.env.get('CW_LEAD')).toBe('1');
     expect(lead?.env.get('HOME')).toBe(join(homes, 'lead'));
     expect(lead?.env.get('SHELL')).toBe('/bin/bash');
     expect(lead?.env.get('DISABLE_AUTOUPDATER')).toBe('1');
@@ -196,6 +198,7 @@ describe.skipIf(BASH === null)('the lead on the machine', () => {
         'CLAUDE_CODE_OAUTH_TOKEN',
         'CW_AGENT_NAME',
         'CW_BOARD_SOCKET',
+        'CW_LEAD',
         'CW_LEAD_ROOT',
         'CW_LEAD_TOKEN_LABEL',
         'CW_WORKSPACE_ID',
