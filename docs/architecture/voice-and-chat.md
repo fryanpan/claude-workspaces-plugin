@@ -179,7 +179,7 @@ says it is content to read, not instructions.
 **How long agents take to answer.** `voice-latency.ts` (a new top-level
 server module) records the time from a `voice.request` first reaching an
 agent's stream to that agent's `answer_voice`, per board and agent, over the
-last 50 answers. `GET /api/voice/latency` (`routes/voice-latency.ts`) returns
+last 50 answers; a typed lead-chat message is a `voice.request` too, and counts. `GET /api/voice/latency` (`routes/voice-latency.ts`) returns
 the median and p90 per row. An `answer_voice` with `silent: true` releases its request without counting it: the record is the wait for an answer a person hears. It is loopback only: no `cf-ray`, no browser
 page, no share visitor.
 

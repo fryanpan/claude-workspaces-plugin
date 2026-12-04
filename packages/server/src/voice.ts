@@ -1226,7 +1226,6 @@ export class VoiceRouter {
       // being live strictly worse for a message's odds than being away.
       // The durable row keeps the plain context: `nearby` is a snapshot for
       // the live frame, and a copy kept goes stale as the doc is edited.
-      told = this.withNearby(workspaceId, context);
       queueId = this.tasks.queueVoiceRequest(workspaceId, {
         transcript,
         ...(context !== undefined ? { context } : {}),
@@ -1238,6 +1237,9 @@ export class VoiceRouter {
           ? this.tasks.hasLiveLeadAttachment(workspaceId)
           : this.tasks.hasLiveAttachment(workspaceId);
       if (lookupMiss) detail.unshift('Nothing here matched.');
+      // Read only for a live agent: a request saved for later is drained from
+      // the queue row, which carries no `nearby`.
+      if (live) told = this.withNearby(workspaceId, context);
       result = {
         route: live ? 'agent' : 'agent-queued',
         ack: `${heard(transcript)} ${live ? AGENT_ACK : QUEUED_ACK}`,

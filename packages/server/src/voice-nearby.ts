@@ -80,7 +80,11 @@ export function textNear(body: string, at: { quote?: string; heading?: string })
   if (q >= 0) {
     from = Math.max(0, q - Math.floor((NEARBY_TEXT_MAX - (quote?.length ?? 0)) / 2));
   } else if (at.heading) {
-    const h = flat.indexOf(at.heading.trim());
+    // The heading line first; its bare words, which prose may also use,
+    // only when no heading carries them.
+    const words = at.heading.trim();
+    const line = flat.search(new RegExp(`#+ ${words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+    const h = line >= 0 ? flat.indexOf(words, line) : flat.indexOf(words);
     // Back over the heading's own `## ` so the slice starts at the heading.
     if (h >= 0) for (from = h; from > 0 && /[# ]/.test(flat[from - 1] ?? ''); ) from--;
   }

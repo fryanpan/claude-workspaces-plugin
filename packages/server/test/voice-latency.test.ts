@@ -83,6 +83,15 @@ describe('VoiceLatency', () => {
     expect(l.answered('w1', `flood${PENDING_MAX}`, 'lead')).toBe(0);
   });
 
+  it('an answer after the pending window is not counted, pruned or not', () => {
+    let now = 0;
+    const l = new VoiceLatency(() => now);
+    l.emitted('w1', 'q1');
+    now = PENDING_TTL_MS + 1;
+    expect(l.answered('w1', 'q1', 'lead')).toBeUndefined();
+    expect(l.read()).toEqual([]);
+  });
+
   it('a request settled silently stops waiting and is not counted', () => {
     let now = 0;
     const l = new VoiceLatency(() => now);

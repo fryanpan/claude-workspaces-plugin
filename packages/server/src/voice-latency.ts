@@ -1,7 +1,9 @@
 /**
  * How long a board's agents take to answer a spoken request: the time from
  * the server putting a `voice.request` on an agent's stream to that agent's
- * `answer_voice` for it, kept per board and per answering agent.
+ * `answer_voice` for it, kept per board and per answering agent. A typed
+ * lead-chat message is a `voice.request` too and is counted with the spoken
+ * ones: both are a person waiting on the agent's answer.
  *
  * In memory only. It answers "how slow is the lead right now", which a
  * restart does not make wrong, and a file would be one more sidecar for a
@@ -71,6 +73,8 @@ export class VoiceLatency {
     if (at === undefined) return undefined;
     this.pending.delete(key);
     const now = this.now();
+    // Forgotten whether or not an emit since has pruned it.
+    if (now - at > PENDING_TTL_MS) return undefined;
     const ms = Math.max(0, now - at);
     const k = `${workspaceId}\0${agentId}`;
     const row = this.samples.get(k) ?? { ms: [], lastAt: now };

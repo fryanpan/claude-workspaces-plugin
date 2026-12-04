@@ -100,6 +100,12 @@ describe('voiceNearby', () => {
     ).toBeUndefined();
   });
 
+  it('starts at the heading line, not at the same words earlier in the prose', () => {
+    const body = `# Ferry plan\n\nSee Fares below for prices.\n\n${LONG}\n\n## Fares\n\nThe noon boat is twelve dollars.\n`;
+    const n = voiceNearby(reader({ body: () => body }), { docId: 'd', visibleHeading: 'Fares' });
+    expect(n?.text?.startsWith('…## Fares The noon boat is twelve dollars.')).toBe(true);
+  });
+
   it('finds an anchor in bold, a link or code, and gives the words without the marks', () => {
     const body = `# Ferry plan\n\n${LONG}\n\nThe **noon boat** leaves [Riverbend pier](https://example.test/pier) at \`12:00\`, see fare_table.\n\n${LONG}\n`;
     for (const quote of ['noon boat', 'Riverbend pier', '12:00']) {
