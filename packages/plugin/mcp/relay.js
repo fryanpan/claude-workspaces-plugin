@@ -523,6 +523,7 @@ function localInitialize(msg, version, reason) {
 }
 
 // packages/mcp/src/relay/auto-attach.ts
+var MIN_GAP_MS = 30000;
 var present3 = (v) => {
   const t = v?.trim();
   return t ? t : undefined;
@@ -534,60 +535,56 @@ function autoAttachPlan(env) {
     return null;
   return { workspaceId, lead: env.CW_LEAD?.trim() === "1" };
 }
-function resultObject(answer) {
+function autoAttachRequest(plan, n) {
+  return {
+    jsonrpc: "2.0",
+    id: `cw-relay-auto-attach-${n}`,
+    method: "tools/call",
+    params: {
+      name: "attach_agent",
+      arguments: { workspaceId: plan.workspaceId, claimSeat: plan.lead, backlog: "channel" }
+    }
+  };
+}
+function autoAttachOutcome(plan, answer) {
+  const where = `attach_agent on ${plan.workspaceId}`;
+  if (answer === null)
+    return `auto-attach: ${where} got no answer`;
   const j = parse(answer);
   const result = isRecord(j) && isRecord(j.result) ? j.result : null;
-  if (!result)
-    return { isError: true, body: null };
-  const content = Array.isArray(result.content) ? result.content : [];
-  const first = content[0];
-  const text = isRecord(first) && typeof first.text === "string" ? first.text : "";
-  const body = parse(text);
-  return { isError: result.isError === true, body: isRecord(body) ? body : null };
+  if (!result || result.isError === true)
+    return `auto-attach: ${where} was refused`;
+  const first = Array.isArray(result.content) ? result.content[0] : undefined;
+  const body = parse(isRecord(first) && typeof first.text === "string" ? first.text : "");
+  const seated = isRecord(body) && body.lead === true;
+  const line = `auto-attach: ${where} done (lead: ${seated})`;
+  return plan.lead && !seated ? `${line}; CW_LEAD=1 but another live agent holds the seat` : line;
 }
-var count = (v) => Array.isArray(v) ? v.length : 0;
-async function runAutoAttach(plan, deps) {
-  const request = {
-    jsonrpc: "2.0",
-    id: `cw-relay-auto-attach-${Date.now()}`,
-    method: "tools/call",
-    params: { name: "attach_agent", arguments: { workspaceId: plan.workspaceId } }
-  };
-  let answer;
-  try {
-    answer = await deps.call(JSON.stringify(request));
-  } catch (e) {
-    deps.log(`[relay] auto-attach: attach_agent on ${plan.workspaceId} failed: ${String(e)}`);
-    return;
-  }
-  if (answer === null) {
-    deps.log(`[relay] auto-attach: attach_agent on ${plan.workspaceId} got no answer`);
-    return;
-  }
-  const { isError, body } = resultObject(answer);
-  if (isError || !body) {
-    deps.log(`[relay] auto-attach: attach_agent on ${plan.workspaceId} was refused`);
-    return;
-  }
-  const seated = body.lead === true;
-  deps.log(`[relay] auto-attach: attach_agent on ${plan.workspaceId} done (lead: ${seated})`);
-  if (plan.lead && !seated) {
-    deps.log("[relay] auto-attach: CW_LEAD=1 but the seat was not taken: another live agent holds it");
-  }
-  const backlog = count(body.queuedComments) + count(body.queuedVoice);
-  if (backlog === 0)
-    return;
-  deps.write(JSON.stringify({
-    jsonrpc: "2.0",
-    method: "notifications/claude/channel",
-    params: {
-      source: "claude-workspaces",
-      sent_at: (deps.now?.() ?? new Date).toISOString(),
-      content: `This session joined board ${plan.workspaceId} at startup. ` + `${backlog} item(s) were waiting for you and are delivered only here; ` + `act on each where it lives:
-${JSON.stringify(body, null, 2)}`,
-      meta: { workspace_id: plan.workspaceId, event: "auto-attach" }
+function createAutoAttacher(deps) {
+  let last = Number.NEGATIVE_INFINITY;
+  let n = 0;
+  return {
+    async run() {
+      const { plan } = deps;
+      if (!plan) {
+        deps.log("auto-attach: off (no CW_WORKSPACE_ID or agent name)");
+        return;
+      }
+      if (deps.now() - last < MIN_GAP_MS) {
+        deps.log(`auto-attach: skipped, the last attach was under ${MIN_GAP_MS / 1000}s ago`);
+        return;
+      }
+      last = deps.now();
+      n += 1;
+      let answer = null;
+      try {
+        answer = await deps.call(JSON.stringify(autoAttachRequest(plan, n)));
+      } catch {
+        answer = null;
+      }
+      deps.log(autoAttachOutcome(plan, answer));
     }
-  }));
+  };
 }
 
 // packages/mcp/src/relay/relay-core.ts
@@ -753,18 +750,18 @@ function createRelay(deps) {
       reconnecting = false;
     })();
   }
-  const attachPlan = autoAttachPlan(deps.env);
-  function sessionReady() {
-    startStream();
-    if (!attachPlan) {
-      deps.log("[relay] auto-attach: off (no CW_WORKSPACE_ID or agent name)");
-      return;
-    }
-    const call = async (body) => {
+  const attacher = createAutoAttacher({
+    plan: autoAttachPlan(deps.env),
+    call: async (body) => {
       const r = await post(body, true);
       return r.kind === "answer" && r.status === 200 ? r.body : null;
-    };
-    runAutoAttach(attachPlan, { call, write: deliver, log: (l) => deps.log(l) });
+    },
+    log: (line) => deps.log(`[relay] ${line}`),
+    now: () => Date.now()
+  });
+  function sessionReady() {
+    startStream();
+    attacher.run();
   }
   function startStream() {
     stopStream();

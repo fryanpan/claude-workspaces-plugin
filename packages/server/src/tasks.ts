@@ -3698,6 +3698,7 @@ export class TaskStore {
       endpoint?: string;
       pluginVersion?: string;
       processId?: string;
+      claimSeat?: boolean;
     },
   ): AttachAgentResult {
     return this.agents.attachAgent(workspaceId, opts);

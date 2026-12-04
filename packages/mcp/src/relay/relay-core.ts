@@ -45,7 +45,7 @@
  *   frame written between a tool call's request and response was never seen).
  */
 import { resolveBaseUrl } from '../http-client.ts';
-import { autoAttachPlan, runAutoAttach } from './auto-attach.ts';
+import { autoAttachPlan, createAutoAttacher } from './auto-attach.ts';
 import type { BoardTokenSource } from './board-token-source.ts';
 import {
   type Rpc,
@@ -264,19 +264,19 @@ export function createRelay(deps: RelayDeps): Relay {
     })();
   }
 
-  const attachPlan = autoAttachPlan(deps.env);
+  const attacher = createAutoAttacher({
+    plan: autoAttachPlan(deps.env),
+    call: async (body) => {
+      const r = await post(body, true);
+      return r.kind === 'answer' && r.status === 200 ? r.body : null;
+    },
+    log: (line) => deps.log(`[relay] ${line}`),
+    now: () => Date.now(),
+  });
   /** The session is open and initialized: start its stream, then join its board. */
   function sessionReady(): void {
     startStream();
-    if (!attachPlan) {
-      deps.log('[relay] auto-attach: off (no CW_WORKSPACE_ID or agent name)');
-      return;
-    }
-    const call = async (body: string) => {
-      const r = await post(body, true);
-      return r.kind === 'answer' && r.status === 200 ? r.body : null;
-    };
-    void runAutoAttach(attachPlan, { call, write: deliver, log: (l) => deps.log(l) });
+    void attacher.run();
   }
 
   function startStream(): void {

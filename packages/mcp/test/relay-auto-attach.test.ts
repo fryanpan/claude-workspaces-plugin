@@ -1,12 +1,21 @@
 /**
- * The relay's startup attach (src/relay/auto-attach.ts): which environments
- * attach, and what reaches the session from the answer. The end-to-end half,
- * a real relay on a real board socket, is
+ * The relay's startup attach (src/relay/auto-attach.ts) and the channel
+ * delivery its answer's backlog takes (attach-backlog.ts). The end-to-end
+ * halves, real relays against a real server, are
+ * packages/server/test/relay-stdio.test.ts ("the startup attach") and
  * packages/server/test/board-socket-auto-attach.test.ts.
  */
 import { describe, expect, it } from 'vitest';
-import { autoAttachPlan, runAutoAttach } from '../src/relay/auto-attach.ts';
+import { channelBacklogDelivery } from '../src/attach-backlog.ts';
+import {
+  MIN_GAP_MS,
+  autoAttachOutcome,
+  autoAttachPlan,
+  autoAttachRequest,
+  createAutoAttacher,
+} from '../src/relay/auto-attach.ts';
 
+const ENV = { CW_WORKSPACE_ID: 'w-1', CW_AGENT_NAME: 'Riverbend Lead' };
 const answer = (body: unknown, isError = false) =>
   JSON.stringify({
     jsonrpc: '2.0',
@@ -14,86 +23,122 @@ const answer = (body: unknown, isError = false) =>
     result: { content: [{ type: 'text', text: JSON.stringify(body) }], isError },
   });
 
-function run(reply: string | null) {
-  const calls: unknown[] = [];
-  const written: Record<string, unknown>[] = [];
-  const logs: string[] = [];
-  const done = runAutoAttach(
-    { workspaceId: 'w-1', lead: true },
-    {
-      call: async (body) => {
-        calls.push(JSON.parse(body));
-        return reply;
-      },
-      write: (line) => written.push(JSON.parse(line) as Record<string, unknown>),
-      log: (l) => logs.push(l),
-      now: () => new Date('2026-12-03T00:00:00Z'),
-    },
-  );
-  return { done, calls, written, logs };
-}
-
 describe('autoAttachPlan', () => {
   it('attaches only when the environment names both a board and an agent', () => {
-    expect(autoAttachPlan({ CW_WORKSPACE_ID: 'w-1', CW_AGENT_NAME: 'Riverbend Lead' })).toEqual({
-      workspaceId: 'w-1',
-      lead: false,
-    });
+    expect(autoAttachPlan(ENV)).toEqual({ workspaceId: 'w-1', lead: false });
     expect(autoAttachPlan({ CW_AGENT_NAME: 'Riverbend Lead' })).toBeNull();
     expect(autoAttachPlan({ CW_WORKSPACE_ID: 'w-1' })).toBeNull();
-    expect(autoAttachPlan({ CW_WORKSPACE_ID: ' ', CW_AGENT_NAME: 'Riverbend Lead' })).toBeNull();
-    expect(autoAttachPlan({})).toBeNull();
+    expect(autoAttachPlan({ ...ENV, CW_WORKSPACE_ID: ' ' })).toBeNull();
   });
 
-  it('marks the session as the lead only for CW_LEAD=1', () => {
-    const env = { CW_WORKSPACE_ID: 'w-1', CW_AGENT_NAME: 'Riverbend Lead' };
-    expect(autoAttachPlan({ ...env, CW_LEAD: '1' })?.lead).toBe(true);
-    expect(autoAttachPlan({ ...env, CW_LEAD: 'yes' })?.lead).toBe(false);
+  it('claims the seat only for CW_LEAD=1, and always asks for the backlog on the channel', () => {
+    const args = (env: Record<string, string>) =>
+      autoAttachRequest(autoAttachPlan(env) ?? { workspaceId: '', lead: false }, 1).params as {
+        name: string;
+        arguments: Record<string, unknown>;
+      };
+    expect(args({ ...ENV, CW_LEAD: '1' })).toEqual({
+      name: 'attach_agent',
+      arguments: { workspaceId: 'w-1', claimSeat: true, backlog: 'channel' },
+    });
+    expect(args(ENV).arguments.claimSeat).toBe(false);
+    expect(args({ ...ENV, CW_LEAD: 'yes' }).arguments.claimSeat).toBe(false);
   });
 });
 
-describe('runAutoAttach', () => {
-  it('calls attach_agent on the board and writes nothing when nothing was waiting', async () => {
-    const r = run(answer({ lead: true, queuedComments: [], queuedVoice: [] }));
-    await r.done;
-    expect(r.calls).toEqual([
-      expect.objectContaining({
-        method: 'tools/call',
-        params: { name: 'attach_agent', arguments: { workspaceId: 'w-1' } },
-      }),
-    ]);
-    expect(r.written).toEqual([]);
-    expect(r.logs.join('\n')).toContain('done (lead: true)');
-  });
-
-  it('delivers a drained backlog as one channel frame, because the answer is its only delivery', async () => {
-    const r = run(
-      answer({
-        lead: true,
-        queuedComments: [{ docId: 'task:t-1', text: 'Alice asks: is the survey filed?' }],
-        queuedVoice: [],
-      }),
+describe('autoAttachOutcome', () => {
+  const lead = { workspaceId: 'w-1', lead: true };
+  it('names the seat, and says when a lead did not get it', () => {
+    expect(autoAttachOutcome(lead, answer({ lead: true }))).toBe(
+      'auto-attach: attach_agent on w-1 done (lead: true)',
     );
-    await r.done;
-    expect(r.written).toHaveLength(1);
-    const frame = r.written[0] as { method: string; params: { content: string } };
-    expect(frame.method).toBe('notifications/claude/channel');
-    expect(frame.params.content).toContain('is the survey filed?');
-    expect(frame.params.content).toContain('1 item(s)');
+    expect(autoAttachOutcome(lead, answer({ lead: false }))).toContain(
+      'another live agent holds the seat',
+    );
+  });
+  it('reads a refusal, garbage and silence as failures', () => {
+    expect(autoAttachOutcome(lead, answer({ error: 'nope' }, true))).toContain('was refused');
+    expect(autoAttachOutcome(lead, 'not json')).toContain('was refused');
+    expect(autoAttachOutcome(lead, null)).toContain('got no answer');
+  });
+});
+
+describe('createAutoAttacher', () => {
+  it('attaches at most once per MIN_GAP_MS, however often the session reopens', async () => {
+    let now = 0;
+    const calls: string[] = [];
+    const logs: string[] = [];
+    const a = createAutoAttacher({
+      plan: { workspaceId: 'w-1', lead: true },
+      call: async (body) => {
+        calls.push(body);
+        return answer({ lead: true });
+      },
+      log: (l) => logs.push(l),
+      now: () => now,
+    });
+    await a.run();
+    now = MIN_GAP_MS - 1;
+    await a.run();
+    await a.run();
+    expect(calls).toHaveLength(1);
+    expect(logs.filter((l) => l.includes('skipped'))).toHaveLength(2);
+    now = MIN_GAP_MS;
+    await a.run();
+    expect(calls).toHaveLength(2);
   });
 
-  it('says so when a lead did not get the seat', async () => {
-    const r = run(answer({ lead: false, queuedComments: [] }));
-    await r.done;
-    expect(r.logs.join('\n')).toContain('the seat was not taken');
+  it('never throws when the call does', async () => {
+    const logs: string[] = [];
+    const a = createAutoAttacher({
+      plan: { workspaceId: 'w-1', lead: false },
+      call: async () => {
+        throw new Error('socket gone');
+      },
+      log: (l) => logs.push(l),
+      now: () => 0,
+    });
+    await expect(a.run()).resolves.toBeUndefined();
+    expect(logs).toEqual(['auto-attach: attach_agent on w-1 got no answer']);
+  });
+});
+
+describe('channelBacklogDelivery', () => {
+  const row = { id: 'q-1', docId: 'task:t-1', event: 'thread.created', text: 'Alice asks.' };
+
+  function deliver(emit: () => Promise<void>) {
+    const acks: string[] = [];
+    const queued: (() => Promise<unknown>)[] = [];
+    const send = channelBacklogDelivery({
+      http: async (method, path) => {
+        acks.push(`${method} ${path}`);
+        return {};
+      },
+      emitChannelMessage: emit,
+      shouldForward: () => true,
+      deferredEmits: { emitOutsideToolCall: (fn) => queued.push(fn) },
+    });
+    send('w-1', { queuedComments: [row] });
+    return { acks, flush: () => Promise.all(queued.map((fn) => fn())) };
+  }
+
+  it('acks a row only after its frame went out', async () => {
+    const order: string[] = [];
+    const d = deliver(async () => {
+      order.push('emit');
+    });
+    expect(d.acks).toEqual([]); // deferred: nothing happens inside the tool call
+    await d.flush();
+    expect(order).toEqual(['emit']);
+    expect(d.acks).toHaveLength(1);
+    expect(d.acks[0]).toContain('/comment-queue/q-1/ack');
   });
 
-  it('logs a refusal or no answer, writes nothing, and never throws', async () => {
-    for (const reply of [answer({ error: 'nope' }, true), null, 'not json']) {
-      const r = run(reply);
-      await expect(r.done).resolves.toBeUndefined();
-      expect(r.written).toEqual([]);
-      expect(r.logs.join('\n')).toMatch(/refused|no answer/);
-    }
+  it('leaves the row queued when the frame could not be sent', async () => {
+    const d = deliver(async () => {
+      throw new Error('stream closed');
+    });
+    await d.flush();
+    expect(d.acks).toEqual([]);
   });
 });

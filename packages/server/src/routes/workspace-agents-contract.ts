@@ -19,6 +19,8 @@ export interface AttachAgentBody {
   endpoint?: string;
   pluginVersion?: string;
   processId?: string;
+  /** `false`: attach without claiming an empty or stale lead seat. */
+  claimSeat?: boolean;
 }
 export interface HeartbeatBody {
   toolCallAt?: number;

@@ -9,40 +9,38 @@
  * and billed no turn.
  *
  * So when the session's environment names a board (`CW_WORKSPACE_ID`) and an
- * agent (`CW_AGENT_NAME`), the relay calls `attach_agent` on that board as
- * soon as its upstream session is open, and again whenever it opens a new one
- * (a server restart). The attach subscribes the session to the board and, as
- * it does for any agent, takes the lead seat when the seat is empty or its
- * holder is gone (`attachAgent` in packages/server/src/task-agents.ts). A
- * seat a live agent holds is left alone.
+ * agent (`CW_AGENT_NAME`), the relay calls `attach_agent` on that board once
+ * its upstream session is open. It calls again when it opens a new session
+ * (a server restart), but never sooner than `MIN_GAP_MS` after the last call,
+ * so a session the server keeps refusing does not attach in a loop.
  *
- * `CW_LEAD=1`, which the project machine's entrypoint sets for the lead it
- * launches, says the session expects that seat. It changes the call to
- * nothing: it makes the relay log when the seat was NOT taken, so a lead that
- * cannot lead says so. It is not `set_workspace_lead`, because that tool's
- * seat write (`PUT /workspaces/:ws/lead`) is outside a board socket's lease,
- * and widening the lease is a server change this does not need.
+ * - **The seat only for the lead.** `claimSeat` is true only with
+ *   `CW_LEAD=1`, which the project machine's entrypoint sets for the lead it
+ *   launches. Then the attach takes an empty seat, or one whose holder is
+ *   gone; a seat a live agent holds is left alone. Any other session (a Mac
+ *   session that names a board and an agent) attaches and never takes the
+ *   seat. Not `set_workspace_lead`: its seat write is outside a board
+ *   socket's lease, and the attach's own claim is enough.
+ * - **The backlog on the channel.** An attach drains what was queued for the
+ *   agent while it was away. `backlog: 'channel'` has the server-side
+ *   connector send those rows as channel frames and ack each comment row
+ *   only after its frame went out (attach-backlog.ts), because nobody reads
+ *   this call's answer.
+ * - **The session's own credential.** The call is an ordinary `tools/call`
+ *   on the session the relay holds: the board socket's lease, or the agent's
+ *   own token over TCP. Nothing new is trusted.
  *
- * The call is an ordinary `tools/call` request on the session the relay
- * already holds, so they carry the session's own credential: the board
- * socket's lease, or the agent's own token over TCP. Nothing new is trusted
- * and the server's roster defaults are unchanged. A session without both
- * variables makes no call.
- *
- * The answer is read here, not shown to the model, except for one case: an
- * attach DRAINS what was queued for this agent while it was away (comments
- * addressed to it, voice requests) and acks each row, so that answer is the
- * only delivery those rows get. When it carries any, the relay writes it to
- * the session as one channel frame, which wakes the agent to act on it.
- *
- * Only the node relay does this. The compiled relay (relay.swift) does not
- * yet; the project machine runs the node relay.
+ * The compiled relay (relay.swift) does the same; relay-stdio.test.ts holds
+ * both to it.
  */
 import { type Rpc, isRecord, parse } from './relay-wire.ts';
 
+/** The shortest gap between two startup attaches from one relay. */
+export const MIN_GAP_MS = 30_000;
+
 export interface AutoAttachPlan {
   workspaceId: string;
-  /** `CW_LEAD=1`: the session expects the board's lead seat. */
+  /** `CW_LEAD=1`: the session may take the board's lead seat. */
   lead: boolean;
 }
 
@@ -51,7 +49,7 @@ const present = (v: string | undefined): string | undefined => {
   return t ? t : undefined;
 };
 
-/** What the relay calls at startup, or null when the environment names no board or agent. */
+/** What the relay attaches to, or null when the environment names no board or agent. */
 export function autoAttachPlan(env: Record<string, string | undefined>): AutoAttachPlan | null {
   const workspaceId = present(env.CW_WORKSPACE_ID) ?? present(env.FEEDBACK_WORKSPACE_ID);
   const agent = present(env.CW_AGENT_NAME) ?? present(env.FEEDBACK_AGENT_NAME);
@@ -59,76 +57,68 @@ export function autoAttachPlan(env: Record<string, string | undefined>): AutoAtt
   return { workspaceId, lead: env.CW_LEAD?.trim() === '1' };
 }
 
-/** The tool's own answer, as the object it encoded in its first text block. */
-function resultObject(answer: string): { isError: boolean; body: Record<string, unknown> | null } {
-  const j = parse(answer);
-  const result = isRecord(j) && isRecord(j.result) ? j.result : null;
-  if (!result) return { isError: true, body: null };
-  const content = Array.isArray(result.content) ? result.content : [];
-  const first = content[0];
-  const text = isRecord(first) && typeof first.text === 'string' ? first.text : '';
-  const body = parse(text);
-  return { isError: result.isError === true, body: isRecord(body) ? body : null };
-}
-
-const count = (v: unknown): number => (Array.isArray(v) ? v.length : 0);
-
-export interface AutoAttachDeps {
-  /** POSTs one JSON-RPC request on the open session; the answer's text, or null. */
-  call: (body: string) => Promise<string | null>;
-  /** Writes one message to the session's stdout. */
-  write: (line: string) => void;
-  log: (line: string) => void;
-  now?: () => Date;
-}
-
-/** Runs the plan once. Never throws. */
-export async function runAutoAttach(plan: AutoAttachPlan, deps: AutoAttachDeps): Promise<void> {
-  const request: Rpc = {
+/** The request the relay posts. */
+export function autoAttachRequest(plan: AutoAttachPlan, n: number): Rpc {
+  return {
     jsonrpc: '2.0',
     // A string id no client sends, so its answer cannot be mistaken for one.
-    id: `cw-relay-auto-attach-${Date.now()}`,
+    id: `cw-relay-auto-attach-${n}`,
     method: 'tools/call',
-    params: { name: 'attach_agent', arguments: { workspaceId: plan.workspaceId } },
+    params: {
+      name: 'attach_agent',
+      arguments: { workspaceId: plan.workspaceId, claimSeat: plan.lead, backlog: 'channel' },
+    },
   };
-  let answer: string | null;
-  try {
-    answer = await deps.call(JSON.stringify(request));
-  } catch (e) {
-    deps.log(`[relay] auto-attach: attach_agent on ${plan.workspaceId} failed: ${String(e)}`);
-    return;
-  }
-  if (answer === null) {
-    deps.log(`[relay] auto-attach: attach_agent on ${plan.workspaceId} got no answer`);
-    return;
-  }
-  const { isError, body } = resultObject(answer);
-  if (isError || !body) {
-    deps.log(`[relay] auto-attach: attach_agent on ${plan.workspaceId} was refused`);
-    return;
-  }
-  const seated = body.lead === true;
-  deps.log(`[relay] auto-attach: attach_agent on ${plan.workspaceId} done (lead: ${seated})`);
-  if (plan.lead && !seated) {
-    deps.log(
-      '[relay] auto-attach: CW_LEAD=1 but the seat was not taken: another live agent holds it',
-    );
-  }
-  const backlog = count(body.queuedComments) + count(body.queuedVoice);
-  if (backlog === 0) return;
-  deps.write(
-    JSON.stringify({
-      jsonrpc: '2.0',
-      method: 'notifications/claude/channel',
-      params: {
-        source: 'claude-workspaces',
-        sent_at: (deps.now?.() ?? new Date()).toISOString(),
-        content:
-          `This session joined board ${plan.workspaceId} at startup. ` +
-          `${backlog} item(s) were waiting for you and are delivered only here; ` +
-          `act on each where it lives:\n${JSON.stringify(body, null, 2)}`,
-        meta: { workspace_id: plan.workspaceId, event: 'auto-attach' },
-      },
-    }),
-  );
+}
+
+/** The log line for the answer: what happened, never the answer's contents. */
+export function autoAttachOutcome(plan: AutoAttachPlan, answer: string | null): string {
+  const where = `attach_agent on ${plan.workspaceId}`;
+  if (answer === null) return `auto-attach: ${where} got no answer`;
+  const j = parse(answer);
+  const result = isRecord(j) && isRecord(j.result) ? j.result : null;
+  if (!result || result.isError === true) return `auto-attach: ${where} was refused`;
+  const first = Array.isArray(result.content) ? result.content[0] : undefined;
+  const body = parse(isRecord(first) && typeof first.text === 'string' ? first.text : '');
+  const seated = isRecord(body) && body.lead === true;
+  const line = `auto-attach: ${where} done (lead: ${seated})`;
+  return plan.lead && !seated ? `${line}; CW_LEAD=1 but another live agent holds the seat` : line;
+}
+
+export interface AutoAttacher {
+  /** The session is open: attach, unless the last attach was too recent. Never throws. */
+  run(): Promise<void>;
+}
+
+export function createAutoAttacher(deps: {
+  plan: AutoAttachPlan | null;
+  /** POSTs one request on the open session; the answer's text, or null. */
+  call: (body: string) => Promise<string | null>;
+  log: (line: string) => void;
+  now: () => number;
+}): AutoAttacher {
+  let last = Number.NEGATIVE_INFINITY;
+  let n = 0;
+  return {
+    async run() {
+      const { plan } = deps;
+      if (!plan) {
+        deps.log('auto-attach: off (no CW_WORKSPACE_ID or agent name)');
+        return;
+      }
+      if (deps.now() - last < MIN_GAP_MS) {
+        deps.log(`auto-attach: skipped, the last attach was under ${MIN_GAP_MS / 1000}s ago`);
+        return;
+      }
+      last = deps.now();
+      n += 1;
+      let answer: string | null = null;
+      try {
+        answer = await deps.call(JSON.stringify(autoAttachRequest(plan, n)));
+      } catch {
+        answer = null;
+      }
+      deps.log(autoAttachOutcome(plan, answer));
+    },
+  };
 }

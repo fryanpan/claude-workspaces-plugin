@@ -231,6 +231,7 @@ export async function handleWorkspaceAttachments(
         typeof body?.processId === 'string' && body.processId.trim().length > 0
           ? body.processId.trim()
           : undefined,
+      ...(body?.claimSeat === false ? { claimSeat: false } : {}),
     });
     if (!res.ok) {
       // 409: the id is real but no longer the one to use — the body

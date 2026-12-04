@@ -615,6 +615,9 @@ export class AgentStore {
       endpoint?: string;
       pluginVersion?: string;
       processId?: string;
+      /** `false`: attach without claiming the seat. A relay's startup attach
+       *  for a session not launched as the lead (relay/auto-attach.ts). */
+      claimSeat?: boolean;
     },
   ): AttachAgentResult {
     const state = this.p.state(workspaceId);
@@ -686,7 +689,8 @@ export class AgentStore {
     // guess hands one agent's seat to another.
     const seatBefore = this.leadSeatHealth(workspaceId, now);
     const seatTakenFrom = seatBefore.stale ? seatBefore.leadAgentId : undefined;
-    if (state.workspace.leadAgentId === undefined || seatBefore.stale) {
+    const seatOpen = state.workspace.leadAgentId === undefined || seatBefore.stale;
+    if (opts.claimSeat !== false && seatOpen) {
       // `now`, not a fresh read: the seat claim is part of THIS attach, and
       // the `workspace.lead_changed` it emits is observed as this agent's
       // work. Re-reading here would stamp the work clock a millisecond past

@@ -376,10 +376,10 @@ else
         echo 1000 >"$PROC/$BASHPID/oom_score_adj" 2>/dev/null ||
           log "could not set the lead's oom_score_adj"
         app="${FLY_APP_NAME:-project}"
-        # CW_LEAD=1: the MCP relay attaches this session to its board and
-        # takes the lead seat itself at startup, with no model turn
-        # (packages/mcp/src/relay/auto-attach.ts). Without it a lead launched
-        # with no prompt is on no board, and nothing on the board can wake it.
+        # The MCP relay attaches this session to CW_WORKSPACE_ID at startup,
+        # with no model turn; CW_LEAD=1 lets that attach take an empty lead
+        # seat (packages/mcp/src/relay/auto-attach.ts). Without it a lead
+        # launched with no prompt is on no board, and nothing can wake it.
         export CW_BOARD_SOCKET="$SOCKETS/$LEAD_BOARD.sock" CW_WORKSPACE_ID="$LEAD_BOARD" CW_LEAD=1 \
           CW_AGENT_NAME="${CW_LEAD_AGENT_NAME:-${app#cw-}-lead}" \
           CW_LEAD_ROOT="$LEAD_ROOT" CW_LEAD_TOKEN_LABEL="$LEAD_TOKEN_LABEL" \

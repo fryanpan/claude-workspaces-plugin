@@ -21,7 +21,13 @@
  * Lives outside mcp.ts because that file is a bundle entry point and exports
  * nothing, so ordering (emit before ack) and skip rules would otherwise be
  * untestable. Fixtures in the test are synthetic; the repo is public.
+ *
+ * `attach_agent` with `backlog: 'channel'` (the relay's startup attach,
+ * relay/auto-attach.ts) is a fifth site whose answer no model reads, and
+ * takes the same path through `channelBacklogDelivery`.
  */
+import type { DeferredEmitter } from './deferred-emit.ts';
+import { workspaceAgentsClient } from './server-client.ts';
 
 /** A `queuedComments` row as the attach response carries it. Everything is
  *  `unknown`-tolerant: this renders whatever arrives on the wire, including
@@ -143,4 +149,37 @@ export async function deliverAttachBacklog(
     }
   }
   return { comments, voice };
+}
+
+/**
+ * Delivery on the session's channel, deferred past any tool call in flight
+ * as ONE unit so each receipt still follows the frame it acknowledges.
+ */
+export function channelBacklogDelivery(deps: {
+  http: (method: string, path: string, body?: unknown) => Promise<unknown>;
+  emitChannelMessage: (event: string, payload: unknown) => Promise<void>;
+  shouldForward: (event: string, payload: unknown) => boolean;
+  deferredEmits: Pick<DeferredEmitter, 'emitOutsideToolCall'>;
+}): (
+  workspaceId: string,
+  backlog: { queuedComments?: BacklogCommentRow[]; queuedVoice?: BacklogVoiceRow[] },
+) => void {
+  return (workspaceId, backlog) => {
+    const board = workspaceAgentsClient(deps.http).workspaces[':ws'];
+    const ws = encodeURIComponent(workspaceId);
+    deps.deferredEmits.emitOutsideToolCall(() =>
+      deliverAttachBacklog(workspaceId, backlog, {
+        emit: async (ev, payload) => {
+          if (deps.shouldForward(ev, payload)) await deps.emitChannelMessage(ev, payload);
+        },
+        ackComment: async (rowId) => {
+          await board['comment-queue'][':id'].ack.$post(
+            { param: { ws, id: encodeURIComponent(rowId) } },
+            // The receipt has always carried an empty JSON body.
+            { init: { body: '{}' } },
+          );
+        },
+      }),
+    );
+  };
 }

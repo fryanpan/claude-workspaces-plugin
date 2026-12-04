@@ -2983,6 +2983,17 @@ export const TOOL_LIST: ListToolsResult = {
             description: "e.g. ['tasks.write', 'docs.edit']",
           },
           subscribe: { type: 'boolean' },
+          claimSeat: {
+            type: 'boolean',
+            description:
+              'Default true: an empty lead seat, or one whose holder is gone, becomes yours. false attaches without it.',
+          },
+          backlog: {
+            type: 'string',
+            enum: ['result', 'channel'],
+            description:
+              "Default 'result': what was queued for you comes back in this answer. 'channel' sends it as channel messages instead; for a caller that does not read the answer.",
+          },
         },
         required: ['workspaceId'],
       },
