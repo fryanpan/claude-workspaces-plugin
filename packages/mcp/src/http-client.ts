@@ -144,10 +144,14 @@ export function createHttp(
   };
 }
 
-/** A successful tool result: the data, pretty-printed. */
+/**
+ * A successful tool result: the data as compact JSON. The model reads every
+ * byte of it on its next step, and indentation was 12–40% of a read's size
+ * for no reader's benefit (server-edge.md, "What a tool call costs").
+ */
 export function ok(data: unknown) {
   return {
-    content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }],
+    content: [{ type: 'text' as const, text: JSON.stringify(data) }],
   };
 }
 

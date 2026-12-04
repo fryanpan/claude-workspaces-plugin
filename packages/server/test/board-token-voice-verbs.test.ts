@@ -116,7 +116,7 @@ describe('a walled lead’s voice verbs', () => {
     const call = await session(harbor);
     const own = await call('answer_voice', { workspaceId: harbor, queueId: 'lc-1', text: 'Yes.' });
     expect(own.isError, own.text).toBe(false);
-    expect(own.text).toContain('"delivered": false');
+    expect(own.text).toContain('"delivered":false');
     const other = await call('answer_voice', { workspaceId: river, queueId: 'lc-1', text: 'Yes.' });
     expect(other.isError, other.text).toBe(true);
     expect(other.text).toContain('403');

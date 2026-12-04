@@ -271,12 +271,13 @@ describe('createHttp', () => {
 });
 
 describe('tool results', () => {
-  it('ok carries the data as pretty-printed JSON text', () => {
-    const r = ok({ docId: 'd-1', threads: 2 });
+  it('ok carries the data as compact JSON text', () => {
+    const r = ok({ docId: 'd-1', threads: [{ id: 't-1' }] });
     expect(r.content[0].type).toBe('text');
-    expect(JSON.parse(r.content[0].text)).toEqual({ docId: 'd-1', threads: 2 });
-    // Pretty-printed: an agent reads these, and one long line is unreadable.
-    expect(r.content[0].text.split('\n').length).toBeGreaterThan(1);
+    expect(JSON.parse(r.content[0].text)).toEqual({ docId: 'd-1', threads: [{ id: 't-1' }] });
+    // Compact: the model reads every byte on its next step, and indentation
+    // was 12–40% of a read (server-edge.md, "What a tool call costs").
+    expect(r.content[0].text).toBe('{"docId":"d-1","threads":[{"id":"t-1"}]}');
   });
 
   it('ok has no error flag, which is what a client branches on', () => {

@@ -138,6 +138,15 @@ only the node relay runs. The Swift side is checked by running that file on a
 Mac with `/usr/bin/swiftc`, which builds it; do that whenever `relay.swift`
 changes.
 
+### What a tool call costs
+
+This was measured on 4 December 2026 for a voice turn's three reads: `read_doc_outline`, `list_threads` and `list_tasks` on one task with fields. The fixture was a ~25 KB doc with 12 open threads.
+
+- **The call itself is a few milliseconds.** The time through a relay was 1.5–5 ms per call, and 6–11 ms for the three in sequence (25 runs each). The server's REST handling was under 2 ms of that. Three calls sent at once overlapped on the server in every run. The jitter between runs is larger than any change to the code.
+- **Sessions agree.** In 80 recent session transcripts (26.8k calls), a claude-workspaces call took 0.1 s median from its logged `tool_use` to its result. In messages carrying several read calls, each call ran while the model was still writing the next `tool_use` block, about 0.7 s later.
+- **So a batch tool saves almost nothing.** The time a turn spends is the model writing its calls and reading the results.
+- **The results are the lever.** They were 43 KB for the three reads. `ok()` (`mcp/src/http-client.ts`) now writes compact JSON, and a thread read drops each person's avatar `color`. Together these cut the turn to 31 KB, 29% less. Per read, `read_doc_outline` went from 26.6 to 21.3 KB, `list_threads` from 16.2 to 8.9 KB, and `get_doc` from 76.5 to 66.0 KB.
+
 **Where a route lives.** Everything that decides which URL paths it answers is
 under `routes/`, `server.ts` composes and delegates to it and matches nothing
 itself, and imports point one way: `server.ts` → `routes/` → everything else.
