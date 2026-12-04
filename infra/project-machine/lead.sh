@@ -66,6 +66,11 @@ HEALTH="$LEAD_ROOT/lead-health.json"
 RESTART_EVERY=6
 # Seconds; the test suite shortens it, which nothing on the machine does.
 RESTART_CHECK_TIMEOUT="${CW_LEAD_RESTART_CHECK_TIMEOUT:-20}"
+# The plugin whose channel the session listens on (session, below).
+CHANNEL_PLUGIN=claude-workspaces@inline
+# The development channel prompt: its title, and how long to look for it.
+DIALOG_TEXT='Loading development channels'
+DIALOG_WAIT=60
 
 log() { echo "[lead] $(date -u +%FT%TZ) $*"; }
 # In the background, so a TERM is handled at once rather than after the sleep.
@@ -144,7 +149,32 @@ session() {
   convo=$(convo_dir)
   if compgen -G "$convo/*.jsonl" >/dev/null; then args+=(--continue); fi
   if [ "${CW_LEAD_REMOTE_CONTROL:-}" = 1 ]; then args+=(--remote-control "$CW_AGENT_NAME"); fi
+  # The board reaches the lead as channel events from the plugin's relay, and
+  # Claude Code drops them unless the plugin is named here. A plugin loaded
+  # with --plugin-dir has the id <name>@inline. Last, because the flag takes
+  # every word after it.
+  args+=(--dangerously-load-development-channels "plugin:$CHANNEL_PLUGIN")
   exec claude "${args[@]}"
+}
+
+# That flag makes Claude Code ask, on every start, whether this is local
+# development, and nothing records the answer; the session sits on the
+# question until somebody answers it. So once a session is started, this
+# watches its screen for the question and confirms it, the first choice.
+# In the background, so the supervisor goes on watching the session, and
+# given up after DIALOG_WAIT seconds or when the session ends.
+answer_channel_prompt() {
+  local i
+  for ((i = 0; i < DIALOG_WAIT; i++)); do
+    tmux has-session -t "$SESSION" 2>/dev/null || return 0
+    if tmux capture-pane -p -t "$SESSION" 2>/dev/null | grep -q "$DIALOG_TEXT"; then
+      tmux send-keys -t "$SESSION" Enter
+      log "confirmed the development channel prompt"
+      return 0
+    fi
+    pause 1
+  done
+  log "no development channel prompt within ${DIALOG_WAIT}s; the board's events may not reach the session"
 }
 
 # Automatic restarts since this supervisor started, for lead-health.json.
@@ -225,6 +255,7 @@ supervise() {
       tmux new-session -d -s "$SESSION" -x 200 -y 50 bash "$0" session; then
       echo "$started" >"$LEAD_ROOT/session-started" 2>/dev/null
       log "session started"
+      answer_channel_prompt &
     else
       log "the session could not be started"
     fi

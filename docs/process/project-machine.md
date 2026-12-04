@@ -415,6 +415,15 @@ What the lead can reach:
   queued for the agent while it was away arrives as channel messages. Before
   this, a lead ran for a day with no attachment, so comments addressed to it
   were refused and nothing could wake it.
+- **Woken by its board's events.** Claude Code drops a plugin's channel
+  events unless the plugin is named at launch, so `lead.sh` starts the
+  session with `--dangerously-load-development-channels
+  plugin:claude-workspaces@inline` (`@inline` is the id Claude Code gives a
+  plugin loaded with `--plugin-dir`). That flag asks on every start whether
+  this is local development and keeps no answer, so the supervisor watches
+  the new session's screen for 60 seconds and confirms the question. Without
+  the flag, the lead attached and held the seat while a comment addressed to
+  it started no turn.
 - **Its board, and no other.** The server listens on one unix socket per
   board in `/data/boards`, which is `cw:cwboard` mode 710; the group
   `cwboard` holds `cw` and `lead` and nobody else. The lead may enter the

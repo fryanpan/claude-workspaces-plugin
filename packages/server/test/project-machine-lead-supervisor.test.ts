@@ -28,6 +28,8 @@ import { waitFor } from './wait-for.ts';
 
 const leadScript = join(machineDir, 'lead.sh');
 const LEAD_TOKEN = 'sk-ant-oat-fixture-riverbend-lead';
+// The board's events reach the session only on this channel.
+const CHANNEL = ' --dangerously-load-development-channels plugin:claude-workspaces@inline';
 
 const scratch = mkdtempSync(join(tmpdir(), 'machine-lead-sup-'));
 const children: ChildProcess[] = [];
@@ -102,7 +104,7 @@ describe.skipIf(BASH === null)('the lead supervisor', () => {
       readRecords(sup.log)
         .recs.filter((r) => r.argv.startsWith('claude '))
         .map((r) => r.argv);
-    expect(argvs()).toEqual(['claude --plugin-dir /app/packages/plugin']);
+    expect(argvs()).toEqual([`claude --plugin-dir /app/packages/plugin${CHANNEL}`]);
     // The session wrote its conversation where Claude Code keeps one for
     // its working folder; the restart resumes it.
     const work = join(sup.volume, 'lead', 'work');
@@ -113,7 +115,7 @@ describe.skipIf(BASH === null)('the lead supervisor', () => {
     process.kill(first, 'SIGKILL');
     await waitFor(() => sup.pids().length === 2, { timeout: 10_000, describe: 'a second session' });
     await waitFor(() => argvs().length === 2, { timeout: 10_000, describe: 'its record' });
-    expect(argvs()).toContain('claude --plugin-dir /app/packages/plugin --continue');
+    expect(argvs()).toContain(`claude --plugin-dir /app/packages/plugin --continue${CHANNEL}`);
     // The 5s check, then the first wait: inside a minute.
     expect(sup.delays()).toEqual([5]);
     expect(existsSync(join(sup.home, '.claude', 'projects'))).toBe(true);
@@ -125,6 +127,26 @@ describe.skipIf(BASH === null)('the lead supervisor', () => {
       timeout: 10_000,
       describe: 'the session to stop with it',
     });
+  }, 30_000);
+
+  it('confirms the development channel prompt, and sends nothing when there is none', async () => {
+    const sup = supervisor();
+    writeFileSync(join(sup.log, '.pane'), ' WARNING: Loading development channels\n');
+    await waitFor(() => sup.out.join('').includes('confirmed the development channel prompt'), {
+      timeout: 10_000,
+      describe: 'the prompt to be confirmed',
+    });
+    expect(lines(sup.log, '.keys')).toEqual(['Enter']);
+    expect(existsSync(join(sup.log, '.pane'))).toBe(false);
+
+    // No prompt on the screen: the look is given up, and no key is sent.
+    const quiet = supervisor();
+    await waitFor(() => quiet.out.join('').includes('no development channel prompt within 60s'), {
+      timeout: 10_000,
+      describe: 'the look to be given up',
+    });
+    expect(lines(quiet.log, '.keys')).toEqual([]);
+    expect(quiet.pids()).toHaveLength(1);
   }, 30_000);
 
   it('backs off a session that cannot start, then stops and says it is down', async () => {
