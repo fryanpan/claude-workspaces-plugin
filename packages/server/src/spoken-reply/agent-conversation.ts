@@ -202,6 +202,8 @@ export interface AgentLineStores {
   ): number;
   /** The context with what the speaker could see added (`VoiceRouter.withNearby`). */
   withNearby?(workspaceId: string, context: VoiceContext): VoiceContext | undefined;
+  /** A turn reached the agent's stream (`voice-latency.ts`). */
+  emitted?(workspaceId: string, queueId: string): void;
 }
 
 /**
@@ -230,7 +232,10 @@ export function agentLine(s: AgentLineStores): AgentLine {
       });
       if (rowId === false) return null;
       const sent = s.sendToAgent(frame.workspaceId, frame.to, { ...frame, commentQueueId: rowId });
-      if (sent > 0) s.markCommentEmitted(frame.workspaceId, rowId);
+      if (sent > 0) {
+        s.markCommentEmitted(frame.workspaceId, rowId);
+        s.emitted?.(frame.workspaceId, frame.queueId);
+      }
       return sent;
     },
   };

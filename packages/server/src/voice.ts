@@ -393,6 +393,8 @@ export class VoiceRouter {
   private now: () => number;
   /** What a doc shows the speaker, for the agent (`voice-nearby.ts`). */
   private nearbyReader: VoiceNearbyReader | undefined;
+  /** Told when a request goes out to a live agent (`voice-latency.ts`). */
+  private onEmitted: ((workspaceId: string, queueId: string) => void) | undefined;
 
   constructor(opts: {
     tasks: TaskStore;
@@ -425,9 +427,11 @@ export class VoiceRouter {
     now?: () => number;
     /** Absent, a request reaches the agent with no `nearby`. */
     nearby?: VoiceNearbyReader;
+    onEmitted?: (workspaceId: string, queueId: string) => void;
   }) {
     this.now = opts.now ?? Date.now;
     this.nearbyReader = opts.nearby;
+    this.onEmitted = opts.onEmitted;
     this.tasks = opts.tasks;
     this.classify = opts.classify ?? (opts.complete ? jsonClassifier(opts.complete) : undefined);
     this.answerCoverage = opts.answerCoverage;
@@ -1250,6 +1254,7 @@ export class VoiceRouter {
     });
     if (queueId !== false && result.route === 'agent') {
       this.tasks.markVoiceEmitted(workspaceId, queueId);
+      this.onEmitted?.(workspaceId, queueId);
     }
     return { ok: true, ...result };
   }

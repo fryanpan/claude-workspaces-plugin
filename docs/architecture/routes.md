@@ -118,6 +118,7 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/api/threads/*` | GET, POST, PUT, DELETE | `routes/wrong-prefix.ts` | trusted-local |  |
 | `/api/voice/agents` | GET | `routes/voice-page.ts` | trusted-local |  |
 | `/api/voice/events:stream` | GET | `routes/voice-page.ts` | trusted-local |  |
+| `/api/voice/latency` | GET | `routes/voice-latency.ts` | loopback-only |  |
 | `/api/voice/tokens` | GET | `routes/voice-api.ts` | trusted-local |  |
 | `/api/voice/tokens` | POST | `routes/voice-api.ts` | trusted-local |  |
 | `/api/voice/tokens/:id/revoke` | POST | `routes/voice-api.ts` | trusted-local |  |

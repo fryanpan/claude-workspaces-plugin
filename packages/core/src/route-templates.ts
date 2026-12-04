@@ -108,6 +108,7 @@ const FROM_ROUTE_TABLE: readonly (readonly string[])[] = [
   ['api', 'threads'],
   ['api', 'voice', 'agents'],
   ['api', 'voice', 'events:stream'],
+  ['api', 'voice', 'latency'],
   ['api', 'voice', 'tokens'],
   ['api', 'voice', 'tokens', ':id', 'revoke'],
   ['api', 'webhooks', 'log'],

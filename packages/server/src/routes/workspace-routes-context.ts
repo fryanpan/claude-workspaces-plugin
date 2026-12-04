@@ -38,6 +38,7 @@ import type { SseBus } from '../sse.ts';
 import type { TaskProjection } from '../task-projection.ts';
 import type { BoardWorkspace, TaskStore } from '../tasks.ts';
 import type { ThreadSeenStore } from '../thread-seen.ts';
+import type { VoiceLatency } from '../voice-latency.ts';
 import type { VoiceRouter } from '../voice.ts';
 import type { AgentConnectRoutesContext } from './agent-connect.ts';
 import type { DirectMessageRoutesContext } from './direct-messages.ts';
@@ -83,6 +84,8 @@ export interface WorkspaceRoutesContext {
   accessProposals: AccessProposals;
   /** Where a spoken request is routed and how its answer comes back. */
   voiceRouter: VoiceRouter;
+  /** Request-to-answer times per board and agent (`voice-latency.ts`). */
+  voiceLatency: VoiceLatency;
   /** The board mic's spoken reply: which setups run, and how long each
    *  made a person wait. */
   spokenRelay: SpokenReplyRelay;

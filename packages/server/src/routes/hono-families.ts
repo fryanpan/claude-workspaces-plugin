@@ -99,6 +99,7 @@ import {
 } from './row-dispatch.ts';
 import { type VoiceAgentLlmRoutesContext, handleVoiceAgentLlmRoute } from './voice-agent-llm.ts';
 import { type VoiceApiRoutesContext, handleVoiceApiRoutes } from './voice-api.ts';
+import { type VoiceLatencyRoutesContext, handleVoiceLatencyRoute } from './voice-latency.ts';
 import { type VoicePageRoutesContext, handleVoicePageRoutes } from './voice-page.ts';
 
 /** Everything long-lived the moved families read. Built once by `server.ts`. */
@@ -113,6 +114,7 @@ export interface HonoFamiliesContext {
   repoRoutesCtx: RepoRoutesContext;
   loadReportRoutesCtx: LoadReportRoutesContext;
   landingStreamCtx: LandingStreamRoutesContext;
+  voiceLatencyCtx: VoiceLatencyRoutesContext;
   privateMessageRoutesCtx: PrivateMessageRoutesContext;
   opsRoutesCtx: OpsRoutesContext;
   mountRoutesCtx: MountRoutesContext;
@@ -357,6 +359,11 @@ export function honoFamilies(ctx: HonoFamiliesContext): HonoFamily[] {
     (app) =>
       claimRows(app, ctx, 'landing-stream.ts', (v) =>
         handleLandingStreamRoute(ctx.landingStreamCtx, v),
+      ),
+    // routes/voice-latency.ts — one loopback read.
+    (app) =>
+      claimRows(app, ctx, 'voice-latency.ts', (v) =>
+        handleVoiceLatencyRoute(ctx.voiceLatencyCtx, v),
       ),
     // routes/prompts.ts — its own test is `startsWith('/api/prompts')`.
     (app) =>
