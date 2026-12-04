@@ -421,7 +421,12 @@ What the lead can reach:
   plugin:claude-workspaces@inline` (`@inline` is the id Claude Code gives a
   plugin loaded with `--plugin-dir`). That flag asks on every start whether
   this is local development and keeps no answer, so the supervisor watches
-  the new session's screen for 60 seconds and confirms the question. Without
+  the new session's screen for 60 seconds and confirms the question. It
+  presses Enter only while the dialog is the prompt at the bottom of the
+  screen, with its own choice selected, and never while any other numbered
+  choice or a permission prompt is on screen: the dialog's words alone can
+  be left on the screen by a resumed conversation above a live permission
+  prompt. Without
   the flag, the lead attached and held the seat while a comment addressed to
   it started no turn.
 - **Woken by typing when channels are off.** The flag is not enough on its
@@ -439,10 +444,14 @@ What the lead can reach:
   types one fixed line into the terminal: "New board activity: read each
   file in <that folder> you have not read yet, oldest first, and act on each
   event in it." Board text never reaches the terminal, only the file. The
-  line is typed only while the session is idle at its input prompt: never
-  while a permission prompt, a question menu or the channel prompt is on
-  screen, nor while the model's newest transcript message is a tool call,
-  because Enter there would choose an answer for the owner. A wake stays
+  line is typed only while the session is idle at its input prompt: the
+  model's newest transcript record is a reply with `stop_reason: "end_turn"`
+  (`lead-idle.ts`), and no permission prompt, question menu or channel
+  prompt is on screen, because Enter there would choose an answer for the
+  owner. The same check runs again between typing the line and pressing
+  Enter; if it fails, Ctrl-U clears the line unsent and the wake stays
+  owed. A wake still owed to a session that has not read idle for 120s
+  (a reply cut off at `max_tokens`, say) is reported in `lead-health.json`. A wake stays
   owed until the line shows in the transcript; one tmux refuses is tried at
   the next poll, and one typed but never seen is typed again after 120s.
   Nothing is typed while the inbox is empty, and no event file is ever

@@ -6,10 +6,11 @@
  * a test writes that file itself, and plays the session by writing its
  * screen (`.pane`) and its transcript.
  *
- * Nothing real runs: `claude` and `tmux` are stubs from
+ * Nothing real runs but the idle check: `claude` and `tmux` are stubs from
  * `project-machine-harness.ts`, the keys typed are recorded in `.keys`, and
  * `sleep` and `date` share a pretend clock, as in
- * `project-machine-lead-supervisor.test.ts`.
+ * `project-machine-lead-supervisor.test.ts`. The `bun` stub runs the real
+ * `lead-idle.ts`, which reads the transcript the test writes.
  */
 import { afterAll, describe, expect, it } from 'bun:test';
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
@@ -26,6 +27,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { turnState } from '../../../infra/project-machine/lead-idle.ts';
 import { BASH, lines, machineDir, stubs } from './project-machine-harness.ts';
 import { waitFor } from './wait-for.ts';
 
@@ -43,6 +45,16 @@ function supervisor() {
   const s = stubs(scratch, '0', ['mkdir', 'ln'], {
     sleep: `echo "$1" >> "$CLOCK.sleeps"; echo $(( $(cat "$CLOCK") + $1 )) > "$CLOCK.$$"; /bin/mv "$CLOCK.$$" "$CLOCK"; exec /bin/sleep 0.01`,
     date: `if [ "$1" = +%s ]; then cat "$CLOCK"; else exec /bin/date "$@"; fi`,
+    // The image's path, /app, is this checkout's on the test machine.
+    bun: `case "$1" in */lead-idle.ts) shift; exec "$REAL_BUN" "$MACHINE_DIR/lead-idle.ts" "$@";; esac
+exit 0`,
+    // coreutils timeout, as far as lead.sh uses it, on the real clock.
+    timeout: `t=$1; shift
+"$@" & p=$!
+( /bin/sleep "$t"; kill "$p" 2>/dev/null ) </dev/null >/dev/null 2>&1 & w=$!
+wait "$p"; s=$?
+kill "$w" 2>/dev/null
+exit $s`,
   });
   const clock = join(s.log, '.clock');
   writeFileSync(clock, '1000000\n');
@@ -58,6 +70,8 @@ function supervisor() {
       CW_AGENT_NAME: 'riverbend-lead',
       CW_LEAD_STUCK_AFTER: '0',
       CW_LEAD_DIALOG_WAIT: '1',
+      REAL_BUN: process.execPath,
+      MACHINE_DIR: machineDir,
     },
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -83,10 +97,11 @@ function supervisor() {
     now: () => Number(readFileSync(clock, 'utf8')),
     text: () => out.join(''),
     started: () => lines(s.log, '.claude-pids').length === 1,
-    /** One transcript record, as Claude Code appends it. */
-    record: (type: 'user' | 'assistant', content: unknown) => {
+    /** One transcript record, as Claude Code appends it; a reply carries its stop reason. */
+    record: (type: 'user' | 'assistant', content: unknown, stop_reason?: string) => {
       mkdirSync(convo, { recursive: true });
-      appendFileSync(transcript, `${JSON.stringify({ type, message: { role: type, content } })}\n`);
+      const message = { role: type, content, ...(stop_reason ? { stop_reason } : {}) };
+      appendFileSync(transcript, `${JSON.stringify({ type, message })}\n`);
     },
   };
 }
@@ -97,8 +112,11 @@ const pollsGo = async (sup: Sup, n: number) => {
   const seen = sup.polls();
   await waitFor(() => sup.polls() >= seen + n, { timeout: 15_000, describe: `${n} polls` });
 };
-/** The session takes the typed line: it reaches the model as a user record. */
-const takeWake = (sup: Sup) => sup.record('user', sup.wakeLine);
+/** The session takes the typed line: it reaches the model as a user record, and the model answers. */
+const takeWake = (sup: Sup) => {
+  sup.record('user', sup.wakeLine);
+  sup.record('assistant', [{ type: 'text', text: 'Read them.' }], 'end_turn');
+};
 
 describe.skipIf(BASH === null)('the supervisor wakes the lead for board events', () => {
   it('waits for a burst to stop, types the fixed line once, and never the board’s words', async () => {
@@ -165,19 +183,84 @@ describe.skipIf(BASH === null)('the supervisor wakes the lead for board events',
     expect(sup.keys()).toEqual(sup.typedWake);
   }, 30_000);
 
-  it('types nothing while the model’s newest message is a tool call', async () => {
+  it('types nothing until the model has ended its turn', async () => {
     const sup = supervisor();
     await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
     // A tool call waiting on a person (or on the tool): the transcript's view
     // of a permission prompt or a question, whatever the screen shows.
-    sup.record('assistant', [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: {} }]);
+    sup.record(
+      'assistant',
+      [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: {} }],
+      'tool_use',
+    );
     writeFileSync(sup.inbox, block(WORDS[0] as string));
     await waitFor(() => sup.eventFiles().length === 1, { timeout: 10_000, describe: 'the move' });
     await pollsGo(sup, 6);
     expect(sup.keys()).toEqual([]);
+    // The tool returned and the model is working on its next step: the
+    // screen is clear, and a permission prompt may open at any moment.
     sup.record('user', [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'done' }]);
-    sup.record('assistant', [{ type: 'text', text: 'Pushed.' }]);
+    await pollsGo(sup, 6);
+    expect(sup.keys()).toEqual([]);
+    // A block of the reply that is not its end is still working.
+    sup.record('assistant', [{ type: 'thinking', thinking: '' }], 'tool_use');
+    await pollsGo(sup, 6);
+    expect(sup.keys()).toEqual([]);
+    sup.record('assistant', [{ type: 'text', text: 'Pushed.' }], 'end_turn');
     await waitFor(() => sup.keys().length === 2, { timeout: 10_000, describe: 'the wake' });
+    expect(sup.keys()).toEqual(sup.typedWake);
+  }, 45_000);
+
+  it('says in its health when a wake waits on a session that never reads idle', async () => {
+    const sup = supervisor();
+    await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
+    // A reply cut off at its token limit: not an end_turn, so never idle.
+    sup.record('assistant', [{ type: 'text', text: 'Riverbend' }], 'max_tokens');
+    writeFileSync(sup.inbox, block(WORDS[0] as string));
+    await waitFor(() => sup.eventFiles().length === 1, { timeout: 10_000, describe: 'the move' });
+    const health = () => {
+      try {
+        return JSON.parse(readFileSync(join(sup.events, '..', 'lead-health.json'), 'utf8'));
+      } catch {
+        return null;
+      }
+    };
+    // Not at once: only past the retype window.
+    expect(health()?.why).not.toBe('a board wake is owed and the session is not idle');
+    await waitFor(() => health()?.why === 'a board wake is owed and the session is not idle', {
+      timeout: 15_000,
+      describe: 'the owed wake in lead-health.json',
+    });
+    expect(sup.keys()).toEqual([]);
+    // The session ends a turn: the wake is typed, and the health says so.
+    sup.record('assistant', [{ type: 'text', text: 'Done.' }], 'end_turn');
+    await waitFor(() => sup.keys().length === 2, { timeout: 10_000, describe: 'the wake' });
+    await waitFor(() => health()?.why === 'the owed board wake was typed', {
+      timeout: 10_000,
+      describe: 'the cleared health',
+    });
+  }, 45_000);
+
+  it('clears the line unsent when a menu opens while it is typed, and keeps the wake owed', async () => {
+    const sup = supervisor();
+    await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
+    writeFileSync(join(sup.log, '.pane-on-type'), PERMISSION);
+    writeFileSync(sup.inbox, block(WORDS[0] as string));
+    await waitFor(() => sup.text().includes('cleared it unsent, and the wake stays owed'), {
+      timeout: 10_000,
+      describe: 'the cleared line',
+    });
+    // Enter here would have chosen "1. Yes" for the owner.
+    expect(sup.keys()).toEqual([`-l ${sup.wakeLine}`, 'C-u']);
+    await pollsGo(sup, 4);
+    expect(sup.keys()).toHaveLength(2);
+    // The owner answers the prompt and the model ends its turn: the wake
+    // that was owed is typed, at once rather than after the retype window.
+    rmSync(join(sup.log, '.pane'));
+    sup.record('assistant', [{ type: 'text', text: 'Done.' }], 'end_turn');
+    await waitFor(() => sup.keys().length === 4, { timeout: 10_000, describe: 'the wake' });
+    expect(sup.keys().slice(2)).toEqual(sup.typedWake);
+    expect(sup.eventFiles()).toHaveLength(1);
   }, 30_000);
 
   it('keeps a wake owed until the transcript shows it, and never deletes a file', async () => {
@@ -195,9 +278,13 @@ describe.skipIf(BASH === null)('the supervisor wakes the lead for board events',
     await waitFor(() => sup.keys().length === 2, { timeout: 10_000, describe: 'the retry' });
     // Typed, but never seen by the model (a session restarting, say): it is
     // typed again after the retype window, and not before.
-    const typedAt = sup.now();
     await waitFor(() => sup.keys().length === 4, { timeout: 15_000, describe: 'the retype' });
-    expect(sup.now() - typedAt).toBeGreaterThanOrEqual(120);
+    // Read off the pretend clock as each Enter was sent, not when the test looked.
+    const enters = lines(sup.log, '.keys-at')
+      .filter((l) => l.endsWith(' Enter'))
+      .map((l) => Number(l.split(' ')[0]));
+    expect(enters).toHaveLength(2);
+    expect((enters[1] as number) - (enters[0] as number)).toBeGreaterThanOrEqual(120);
     takeWake(sup);
     // Many wakes later, every file is still there.
     for (let n = 2; n <= 4; n++) {
@@ -208,4 +295,57 @@ describe.skipIf(BASH === null)('the supervisor wakes the lead for board events',
       });
     }
   }, 60_000);
+});
+
+describe('whether the model has ended its turn (lead-idle.ts)', () => {
+  const line = (type: string, message: unknown, extra: Record<string, unknown> = {}) =>
+    JSON.stringify({ type, message, ...extra });
+  const reply = (stop_reason: string | null, content: unknown[] = [{ type: 'text', text: 'ok' }]) =>
+    line('assistant', { role: 'assistant', content, stop_reason });
+  const prompt = line('user', { role: 'user', content: 'Riverbend asked a question' });
+  const result = line('user', {
+    role: 'user',
+    content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'done' }],
+  });
+
+  it('is idle only on a reply that ended the turn', () => {
+    // POSITIVE CONTROL: the end of a turn reads idle.
+    expect(turnState([prompt, reply('end_turn')])).toBe('idle');
+    expect(turnState([prompt, reply('tool_use', [{ type: 'tool_use', id: 'toolu_1' }])])).toBe(
+      'busy',
+    );
+    expect(turnState([reply('end_turn'), prompt])).toBe('busy');
+    expect(turnState([reply('tool_use', [{ type: 'tool_use' }]), result])).toBe('busy');
+    expect(turnState([result, reply('tool_use', [{ type: 'thinking' }])])).toBe('busy');
+    expect(turnState([result, reply(null)])).toBe('busy');
+  });
+
+  it('is busy on a tool call whatever its stop reason says', () => {
+    expect(turnState([reply('end_turn', [{ type: 'tool_use', id: 'toolu_1' }])])).toBe('busy');
+    // A stop reason quoted inside a tool's input is not the message's.
+    const quoted = line('assistant', {
+      role: 'assistant',
+      content: [{ type: 'tool_use', input: { stop_reason: 'end_turn' } }],
+      stop_reason: 'tool_use',
+    });
+    expect(turnState([quoted])).toBe('busy');
+  });
+
+  it('reads the other ends of a turn as idle, and skips records that are not turns', () => {
+    // Unknown is busy: a tail with no turn records at all.
+    expect(turnState([])).toBe('busy');
+    expect(turnState(['{"type":"queue-operation"}', 'not json'])).toBe('busy');
+    const interrupt = line('user', { role: 'user', content: '[Request interrupted by user]' });
+    expect(turnState([result, interrupt])).toBe('idle');
+    const apiError = line(
+      'assistant',
+      { role: 'assistant', content: [] },
+      { isApiErrorMessage: true },
+    );
+    expect(turnState([prompt, apiError])).toBe('idle');
+    // A subagent's reply, a note, or a line that is not JSON leaves the session as it was.
+    const sub = line('assistant', { content: [], stop_reason: 'end_turn' }, { isSidechain: true });
+    const note = line('user', { content: 'note' }, { isMeta: true });
+    expect(turnState([result, sub, note, '{"type":"progress"}', 'not json'])).toBe('busy');
+  });
 });

@@ -28,6 +28,7 @@ scripts that stand it up. How to run them is
 | `board-probe.ts` | the machine | The move's importer and fingerprint, on loopback |
 | `bun run machine:tokens` (`tokens.ts`, `token-list.ts`, `token-move.ts`, `token-usage.ts`) | the Mac | The central list of long-lived Claude tokens, of accounts Bryan owns only: add one, read each token's usage, move a project to another (`docs/process/project-machine.md`) |
 | `lead-stuck.ts` | the machine | Whether the lead's session owes a reply past the window, from its transcript; `lead.sh` ends a stuck session |
+| `lead-idle.ts` | the machine | Whether the lead's model has ended its turn, from its transcript; `lead.sh` types the wake line only then |
 | `lead-ops.ts` | the Mac | `machine:lead`: each lead's health, and a restart through the Fly API |
 | `lead-usage.ts` | the machine | The lead's status line command: keeps the session's rate limits for `machine:tokens usage` |
 

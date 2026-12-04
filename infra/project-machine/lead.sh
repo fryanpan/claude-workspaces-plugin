@@ -68,9 +68,11 @@ RESTART_EVERY=6
 RESTART_CHECK_TIMEOUT="${CW_LEAD_RESTART_CHECK_TIMEOUT:-20}"
 # The plugin whose channel the session listens on (session, below).
 CHANNEL_PLUGIN=claude-workspaces@inline
-# The development channel prompt: its title, and how long to look for it
-# (seconds; the test suite shortens it, which nothing on the machine does).
+# The development channel prompt: its title, the choice Enter confirms, and
+# how long to look for it (seconds; the test suite shortens it, which nothing
+# on the machine does).
 DIALOG_TEXT='Loading development channels'
+DIALOG_CHOICE='I am using this for local development'
 DIALOG_WAIT="${CW_LEAD_DIALOG_WAIT:-60}"
 # Board events the relay kept for the session (pane-wake.ts), and the folder
 # they are moved to for the session to read. The folder is outside the
@@ -84,9 +86,14 @@ WAKE_LINE="New board activity: read each file in $EVENTS you have not read yet, 
 # Text on the screen that means a menu is waiting for a person: a tool's
 # permission prompt, a question, or any numbered choice. A key typed there
 # would choose for them.
-MENU_TEXT='Do you want to|Esc to cancel|Enter to select|^ *❯ *[0-9]+\.'
+# The selected line of a numbered choice, and the question a permission prompt
+# asks.
+CURSOR_TEXT='^ *❯ *[0-9]+[.]'
+ASK_TEXT='Do you want to'
+MENU_TEXT="$ASK_TEXT|Esc to cancel|Enter to select|$CURSOR_TEXT"
 # Seconds after which a wake the transcript never showed is typed again.
 WAKE_RETYPE=120
+IDLE_CHECK_TIMEOUT=10
 
 log() { echo "[lead] $(date -u +%FT%TZ) $*"; }
 # In the background, so a TERM is handled at once rather than after the sleep.
@@ -184,13 +191,32 @@ session() {
 # to the session's process: a session started again under the same name has
 # a watcher of its own, and an older one must not answer for it.
 pane_pid() { tmux list-panes -t "$SESSION" -F '#{pane_pid}' 2>/dev/null | head -n 1; }
+
+# Whether the question is the prompt waiting at the bottom of the screen, and
+# nothing else on the screen is a choice. Its words alone are not enough: a
+# resumed conversation (`--continue`) or a file the session shows can put them
+# on the screen above a live permission prompt, where Enter approves the tool.
+# So, counting non-blank lines: the selected choice is the dialog's own and is
+# within the last 4, its title is within the 12 above it, no other numbered
+# choice is selected anywhere on the screen, and no permission prompt asks.
+dialog_active() {
+  tmux capture-pane -p -t "$SESSION" 2>/dev/null | awk \
+    -v title="$DIALOG_TEXT" -v choice="$DIALOG_CHOICE" -v cursor="$CURSOR_TEXT" -v ask="$ASK_TEXT" '
+    /^[ \t]*$/ { next }
+    { n++ }
+    index($0, ask) { bad = 1 }
+    $0 ~ cursor { if (index($0, choice)) at = n; else bad = 1 }
+    index($0, title) { top = n }
+    END { exit !(!bad && at && top && top < at && at - top <= 12 && n - at < 4) }'
+}
+
 answer_channel_prompt() {
   local i pid sent=0
   pid=$(pane_pid)
   [ -n "$pid" ] || return 0
   for ((i = 0; i < DIALOG_WAIT; i++)); do
     [ "$(pane_pid)" = "$pid" ] || return 0
-    if tmux capture-pane -p -t "$SESSION" 2>/dev/null | grep -q "$DIALOG_TEXT"; then
+    if dialog_active; then
       # Again each round while the question stays: an answer sent before
       # Claude Code reads keys is lost.
       tmux send-keys -t "$SESSION" Enter
@@ -237,15 +263,19 @@ stuck_verdict() {
 # flag), so an idle session would hear nothing. Once the relay's inbox has
 # read the same size on two polls, so a burst is one wake, it is moved into
 # $EVENTS and a wake is owed. The line is typed only when the session is idle
-# at its input: never while a menu waits for a person (typed keys would choose
-# for them) and never while the model's newest message is a tool call, which
-# is how a permission prompt or a question looks from the transcript. A wake
-# stays owed until the line shows in the transcript; one typed into a session
-# that never read it is typed again after WAKE_RETYPE seconds. Nothing is
-# typed without an event, and no events file is ever deleted.
+# at its input (session_idle), and checked again between the typing and the
+# Enter that submits it. A wake stays owed until the line shows in the
+# transcript; one typed into a session that never read it is typed again
+# after WAKE_RETYPE seconds. Nothing is typed without an event, and no events
+# file is ever deleted.
+#
+# The line holds no digit on the machine (/data/lead/board-events), because a
+# digit typed into a numbered choice can select it.
 inbox_size=""
 wakes=0
 wake_owed=0
+owed_since=0
+owed_reported=0
 typed_at=0
 seen_lines=""
 
@@ -259,15 +289,16 @@ transcript_tail() {
 # How many times the wake line has reached the model.
 wake_lines_seen() { transcript_tail | grep -c -F "$WAKE_LINE"; }
 
-# Idle at its input: no menu on the screen, and the model's newest message is
-# not a tool call waiting on a tool or a person.
+# Idle at its input: the model ended its turn (lead-idle.ts: its newest
+# record is a reply with stop_reason end_turn, with no tool's result or
+# prompt after it), and the screen shows no menu and no development channel
+# prompt. The screen is read last, so it is the newest of the two readings.
+# A failed or slow check is not idle.
 session_idle() {
   tmux has-session -t "$SESSION" 2>/dev/null || return 1
-  if tmux capture-pane -p -t "$SESSION" 2>/dev/null | grep -q -E "$DIALOG_TEXT|$MENU_TEXT"; then
-    return 1
-  fi
-  ! transcript_tail | grep -E '"type":"(user|assistant)"' | tail -n 1 |
-    grep -q '"type":"assistant".*"type":"tool_use"'
+  [ "$(timeout "$IDLE_CHECK_TIMEOUT" bun "$APP/infra/project-machine/lead-idle.ts" \
+    "$(convo_dir)" 2>/dev/null)" = idle ] || return 1
+  ! tmux capture-pane -p -t "$SESSION" 2>/dev/null | grep -q -E "$DIALOG_TEXT|$MENU_TEXT"
 }
 
 type_wake() {
@@ -282,13 +313,38 @@ type_wake() {
     fi
     [ $((now - typed_at)) -ge "$WAKE_RETYPE" ] || return 0
   fi
-  session_idle || return 0
+  if ! session_idle; then
+    # A session that never reads idle (a stop reason other than end_turn, or
+    # a screen that keeps a menu) would hold the wake with no sign of it.
+    if [ "$owed_reported" = 0 ] && [ $((now - owed_since)) -ge "$WAKE_RETYPE" ]; then
+      owed_reported=1
+      log "a board wake has been owed for ${WAKE_RETYPE}s and the session has not been idle"
+      health running "a board wake is owed and the session is not idle"
+    fi
+    return 0
+  fi
   seen_lines=$(wake_lines_seen)
-  if tmux send-keys -t "$SESSION" -l "$WAKE_LINE" && tmux send-keys -t "$SESSION" Enter; then
+  if ! tmux send-keys -t "$SESSION" -l "$WAKE_LINE"; then
+    log "could not type the wake line; trying again at the next poll"
+    return 0
+  fi
+  # The session may have moved on while the line was typed: a channel event
+  # it took, or a menu that opened. Enter then would submit into a turn, or
+  # approve a tool. So the whole check runs again, and if it fails the line is
+  # cleared unsent with Ctrl-U, and the wake stays owed. Ctrl-U deletes the
+  # input line back to its start, and selects nothing in a menu. Not Escape:
+  # Escape interrupts a working model. Not Ctrl-C: Ctrl-C interrupts too, and
+  # on an empty prompt a second one exits the session.
+  if session_idle && tmux send-keys -t "$SESSION" Enter; then
     typed_at=$now
     log "woke the session for new board events"
+    if [ "$owed_reported" = 1 ]; then
+      owed_reported=0
+      health running "the owed board wake was typed"
+    fi
   else
-    log "could not type the wake line; trying again at the next poll"
+    tmux send-keys -t "$SESSION" C-u
+    log "the session was no longer idle after the wake line was typed; cleared it unsent, and the wake stays owed"
   fi
 }
 
@@ -302,6 +358,7 @@ wake_if_news() {
     name="$EVENTS/$(date -u +%Y%m%dT%H%M%SZ)-$(printf '%06d' "$wakes").md"
     if mkdir -m 700 -p "$EVENTS" && mv -f "$INBOX" "$name"; then
       # A fresh wake for these events, even if an earlier one was typed.
+      [ "$wake_owed" = 1 ] || owed_since=$(date +%s)
       wake_owed=1
       typed_at=0
     else

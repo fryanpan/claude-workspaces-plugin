@@ -158,13 +158,19 @@ case $cmd in
   # The screen is the file .pane, which a test writes; keys sent are
   # recorded in .keys, and Enter clears the screen, as answering a prompt
   # would, unless .pane-sticks exists (a prompt that ignores its answer).
+  # Typed text (-l) puts .pane-on-type on the screen, if a test left one: a
+  # menu that opens while a line is being typed.
   capture-pane)
     cat "${log}/.pane" 2>/dev/null; exit 0 ;;
   send-keys)
     # .keys-fail: tmux refuses, as it does for a session that just ended.
     [ -e "${log}/.keys-fail" ] && exit 1
     while [ $# -gt 0 ]; do case $1 in -t) shift 2;; *) break;; esac; done
+    # On a test's pretend clock, each key's time as well, written first so a
+    # test that has seen a key in .keys finds its time.
+    [ -n "$CLOCK" ] && echo "$(cat "$CLOCK") $*" >> "${log}/.keys-at"
     echo "$*" >> "${log}/.keys"
+    [ "$1" = -l ] && [ -e "${log}/.pane-on-type" ] && /bin/mv "${log}/.pane-on-type" "${log}/.pane"
     [ "$*" = Enter ] && [ ! -e "${log}/.pane-sticks" ] && /bin/rm -f "${log}/.pane"; exit 0 ;;
 esac`,
   );
