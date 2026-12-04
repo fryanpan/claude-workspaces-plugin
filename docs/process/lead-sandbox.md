@@ -217,7 +217,11 @@ binary is refused and a connect to 5037 answers `EPERM`. `--check` runs
 `adb version` inside the profile of a lead with adb, and probes 5037 inside
 every other lead's (it must be `EPERM`). It has no control outside the wall
 for that port, since the control would open a real connection to the adb
-server.
+server. It then runs `adb devices` inside the lead's profile and outside it,
+and the two must list the same phones (measured 3 December: one phone, both
+sides). That row needs adb's server already running outside the wall, and
+fails without running adb if it is not: a walled `adb` that finds no server
+starts one inside the wall. Start it as the owner with `adb start-server`.
 
 **A lead that runs `uv` or `uvx`** lists `"uv"` in `tools`. The launch then
 gives it a uv cache of its own,
@@ -247,6 +251,16 @@ Anywhere else it changes nothing. A plugin whose packages were never
 installed outside the wall still fails; start it once unwalled. `--check`
 asks the wrapper, inside the profile, from the plugin cache (it must skip)
 and from the lead's project (it must not).
+
+Measured 3 December 2026 on the Octoturtle lead's generated profile, each
+server sent `initialize` and `tools/list` over stdio, with a run outside the
+wall as the control. Discord 0.0.6 (`bun run --cwd <plugin> start`, a state
+folder copy holding a dummy token, so it never logged in) listed its 7 tools
+inside and out; with the real bun in place of the wrapper it exited 1 at
+`Failed to link which: EPERM`. `uvx applemusic-mcp serve` listed its 7 tools
+inside and out; without the lead's `UV_CACHE_DIR` it exited 2 at `failed to
+create directory ~/.cache/uv`. Both causes of the 4 November
+`CONNECTION_CLOSED` are the two above, and both hold fixed.
 
 **2. Dry run.** It writes nothing, and prints each profile and the command
 that launches each lead.
@@ -289,8 +303,11 @@ bun scripts/lead-sandbox.ts --config ~/.config/claude-workspaces/lead-sandbox.js
 
 One more row, `claude turn`, runs `claude -p "say ok"` inside each lead's
 profile with the token step 4 hands over, and must answer. It spends a model
-turn per lead, so it runs only with `--turn`. A plain `--check` prints it as
-`skip` and counts it as not run, never as held.
+turn per lead, so it runs only with `--turn`. So does `gh pr checks`, for a
+lead with `gh`: it runs on the newest pull request of the lead's first
+`githubRepos` repo, inside the profile through the gh proxy and outside with
+the owner's gh, and the two answers must match. A plain `--check` prints
+both as `skip` and counts them as not run, never as held.
 
 ```bash
 bun scripts/lead-sandbox.ts --config ~/.config/claude-workspaces/lead-sandbox.json --check --turn
@@ -567,7 +584,15 @@ A refusal is a 403 whose `message` starts `gh proxy:` and names what to add
 (the operation, the field path, the input field) if gh needs it. A newer gh
 that changes its queries is refused until its operations are added: capture
 them by pointing a gh at a stub socket, and add them to `OPERATIONS` and the
-fields file.
+fields file. **The stub must answer gh's field questions as GitHub does.**
+Before a checks query gh asks which fields exist (`PullRequest_fields`,
+`PullRequest_fields2`) and asks only for those named. The first capture's
+stub named none, so the list missed the check counts and a check run's
+`event`, and `gh pr checks` and `gh pr status` were refused inside the wall
+against real GitHub (3 December 2026). The stand-in in
+`scripts/gh-proxy-test-server.ts` answers them as GitHub does; capturing
+through a logging socket in front of the proxy, with real GitHub behind it,
+also works and is how the fix was found.
 
 **What it was proved against.** `scripts/gh-proxy-policy.test.ts` checks
 every operation gh 2.102 sent (`scripts/fixtures/gh-proxy/`) passes, and
@@ -577,11 +602,15 @@ of a stand-in for GitHub, with a fake credential: the upstream sees the
 credential and never the lead's token, an unlisted repo's node id is refused
 after one lookup, and neither a response nor a log line holds the
 credential. `scripts/gh-proxy-wall.test.ts` runs the real `gh` inside a
-generated profile: `gh pr view` and `gh api` answer from the stand-in, an
-unlisted repo gets the proxy's refusal, and a lead without `gh` gets `EPERM`
-on the socket. `--check` runs `gh api /` inside each gh lead's profile and
-needs the proxy's refusal back, so nothing goes to GitHub. Not run yet: gh
-through it against real GitHub.
+generated profile: `gh pr view`, `gh pr checks` and `gh api` answer from the
+stand-in, an unlisted repo gets the proxy's refusal, and a lead without `gh`
+gets `EPERM` on the socket. `--check` runs `gh api /` inside each gh lead's
+profile and needs the proxy's refusal back, so nothing goes to GitHub;
+`--check --turn` adds `gh pr checks` against real GitHub. Run against real
+GitHub on 3 December 2026 for the Android lead's repo: `pr view`, `pr list`
+and `gh pr diff` answered; `pr checks` and `pr status` were refused until the
+fields above were added. `scripts/fixtures/gh-proxy/gh-2.102-github-com-operations.json`
+holds those requests.
 
 ### Branches and pull requests from inside the wall
 
