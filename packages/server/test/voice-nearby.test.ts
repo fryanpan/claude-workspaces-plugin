@@ -6,12 +6,13 @@
  * board reads as no doc. Fake engines; every name is a house fixture.
  */
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Thread, holdComment, listHeldThreads } from '@claude-workspaces/core';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import type { SpokenVoice } from '../src/spoken-reply/tts.ts';
+import { eventsLogPath } from '../src/task-event-bus.ts';
 import type { TranscriptionEngine } from '../src/transcribe.ts';
 import {
   NEARBY_TEXT_MAX,
@@ -97,6 +98,20 @@ describe('voiceNearby', () => {
     expect(
       voiceNearby(reader({ thread: () => resolved }), { docId: 'd', threadId: 'th-1' })?.thread,
     ).toBeUndefined();
+  });
+
+  it('finds an anchor in bold, a link or code, and gives the words without the marks', () => {
+    const body = `# Ferry plan\n\n${LONG}\n\nThe **noon boat** leaves [Riverbend pier](https://example.test/pier) at \`12:00\`, see fare_table.\n\n${LONG}\n`;
+    for (const quote of ['noon boat', 'Riverbend pier', '12:00']) {
+      const t = thread({
+        anchor: { kind: 'element', snippet: { text: quote } } as unknown as Thread['anchor'],
+      });
+      const n = voiceNearby(reader({ body: () => body, thread: () => t }), {
+        docId: 'd',
+        threadId: 'th-1',
+      });
+      expect(n?.text).toContain('The noon boat leaves Riverbend pier at 12:00, see fare_table.');
+    }
   });
 
   it('on a mock, names the element and its address and reads no text', () => {
@@ -259,6 +274,16 @@ describe('a voice.request carries what the speaker could see', () => {
       describe: 'the lead got the request',
     });
     expectSeen(lead.voice.find((v) => v.transcript === 'is the Riverbend fare settled'));
+    // The live frame carries it; the durable queue row and the audit log do not.
+    const row = handle.tasks
+      .listQueuedVoice(boardId)
+      .find((q) => q.transcript === 'is the Riverbend fare settled');
+    expect(row?.context).toMatchObject({ docId, visibleHeading: 'Fares' });
+    expect(row?.context).not.toHaveProperty('nearby');
+    const log = readFileSync(eventsLogPath(dataDir, boardId), 'utf8');
+    expect(log).toContain('is the Riverbend fare settled');
+    expect(log).not.toContain('noon boat is twelve');
+    expect(log).not.toContain('Twelve is final for Riverbend');
   });
 
   it('on a turn said to the agent by name', async () => {
@@ -284,6 +309,41 @@ describe('a voice.request carries what the speaker could see', () => {
       describe: 'the lead got the turn',
     });
     expectSeen(lead.voice.find((v) => v.transcript === 'what did Bob say here'));
+    // The addressed row an absent agent would drain keeps the context only.
+    const row = handle.tasks
+      .listQueuedComments(boardId)
+      .find((q) => q.text === 'what did Bob say here');
+    expect(row).toBeDefined();
+    expect(JSON.stringify(row)).toContain(docId);
+    expect(JSON.stringify(row)).not.toContain('noon boat is twelve');
+    sock.close();
+  });
+
+  it('a turn to a named agent drops a doc on another board', async () => {
+    const sock = new WebSocket(
+      `ws://127.0.0.1:${handle.port}/workspaces/${boardId}/voice/converse`,
+    );
+    await new Promise<void>((resolve, reject) => {
+      sock.addEventListener('open', () => resolve());
+      sock.addEventListener('error', () => reject(new Error('converse socket refused')));
+    });
+    sock.send(
+      JSON.stringify({
+        type: 'start',
+        setup: 1,
+        mode: 'hold',
+        agent: 'harborlight-lead',
+        author: ALICE,
+        context: context(otherDocId),
+      }),
+    );
+    sock.send(JSON.stringify({ type: 'say', text: 'read me that ledger' }));
+    await waitFor(() => lead.voice.some((v) => v.transcript === 'read me that ledger'), {
+      describe: 'the lead got the turn',
+    });
+    const frame = lead.voice.find((v) => v.transcript === 'read me that ledger');
+    expect(JSON.stringify(frame)).not.toContain(otherDocId);
+    expect(JSON.stringify(frame)).not.toContain('owes ten');
     sock.close();
   });
 

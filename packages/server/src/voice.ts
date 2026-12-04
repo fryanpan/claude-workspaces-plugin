@@ -513,18 +513,25 @@ export class VoiceRouter {
 
   /**
    * `context` with what the speaker could see added as `nearby`, for an agent.
-   * Validated first, so a doc on another board reads as no doc. Never throws:
-   * a failed read is a request with less context, not a lost one.
+   * Validated first and returned validated, so a doc or task on another
+   * board reads as none and never reaches the agent. Never throws: a failed
+   * read is a request with less context, not a lost one.
    */
   withNearby(workspaceId: string, context?: VoiceContext): VoiceContext | undefined {
     const valid = this.validateContext(workspaceId, context);
-    if (!valid || !this.nearbyReader) return context;
+    if (!context || !valid) return undefined;
+    // The ids and link as validated (an id from another board is gone); the
+    // fields validation does not judge, such as the lead chat's `chatOpen`,
+    // carried as they came.
+    const { docId: _d, taskId: _t, link: _l, nearby: _n, ...others } = context;
+    const checked = { ...others, ...valid };
+    if (!this.nearbyReader) return checked;
     try {
       const nearby = voiceNearby(this.nearbyReader, valid);
-      return nearby ? { ...context, surface: valid.surface, nearby } : context;
+      return nearby ? { ...checked, nearby } : checked;
     } catch (err) {
       console.error('[voice] nearby read failed:', err instanceof Error ? err.message : err);
-      return context;
+      return checked;
     }
   }
 
@@ -1217,10 +1224,12 @@ export class VoiceRouter {
       // is the record; the emit below is an optimisation on top of it. It used
       // to be the other way round — the live branch kept nothing — which made
       // being live strictly worse for a message's odds than being away.
+      // The durable row keeps the plain context: `nearby` is a snapshot for
+      // the live frame, and a copy kept goes stale as the doc is edited.
       told = this.withNearby(workspaceId, context);
       queueId = this.tasks.queueVoiceRequest(workspaceId, {
         transcript,
-        ...(told !== undefined ? { context: told } : {}),
+        ...(context !== undefined ? { context } : {}),
         ...(meeting !== undefined ? { meeting } : {}),
         actor,
       });

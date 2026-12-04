@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bu
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { VOICE_LATENCY_PATH, handleVoiceLatencyRoute } from '../src/routes/voice-latency.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import type { TranscriptionEngine } from '../src/transcribe.ts';
 import {
@@ -184,6 +185,20 @@ describe('GET /api/voice/latency', () => {
       text: 'Eight.',
     });
     expect((await read())[0]?.count).toBe(2);
+  });
+
+  it('is refused to a peer that is not this machine', () => {
+    const ctx = {
+      voiceLatency: new VoiceLatency(),
+      j: (status: number, body: unknown) => Response.json(body, { status }),
+      requestAddress: () => '203.0.113.7',
+    };
+    const req = new Request('http://127.0.0.1/api/voice/latency');
+    const row = { pattern: VOICE_LATENCY_PATH, params: {} };
+    expect(handleVoiceLatencyRoute(ctx, { req, row, visitor: null })?.status).toBe(403);
+    // Positive control: the same request from loopback is answered.
+    const local = { ...ctx, requestAddress: () => '127.0.0.1' };
+    expect(handleVoiceLatencyRoute(local, { req, row, visitor: null })?.status).toBe(200);
   });
 
   it('is refused through the edge and to a browser page', async () => {

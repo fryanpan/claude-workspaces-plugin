@@ -72,7 +72,7 @@ function quoteOf(t: Thread): string | undefined {
 /** The text around the thread's words, else from the heading on screen,
  *  else from the top. */
 export function textNear(body: string, at: { quote?: string; heading?: string }): string {
-  const flat = body.replace(/\s+/g, ' ').trim();
+  const flat = plainInline(body).replace(/\s+/g, ' ').trim();
   if (!flat) return '';
   const quote = at.quote?.replace(/…$/, '').trim();
   let from = 0;
@@ -86,6 +86,19 @@ export function textNear(body: string, at: { quote?: string; heading?: string })
   }
   const slice = flat.slice(from, from + NEARBY_TEXT_MAX).trim();
   return `${from > 0 ? '…' : ''}${slice}${from + NEARBY_TEXT_MAX < flat.length ? '…' : ''}`;
+}
+
+/**
+ * Markdown's inline marks taken off, so an anchor's plain words are found in
+ * the text and the agent reads words rather than syntax: a link or image is
+ * its label, and code, bold, italic and strike marks go. A heading's `#`
+ * stays, since it says where a section starts. `snake_case` keeps its `_`.
+ */
+export function plainInline(md: string): string {
+  return md
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/`+|\*+|~~/g, '')
+    .replace(/(?<!\w)_+(?=\S)|(?<=\S)_+(?!\w)/g, '');
 }
 
 /** The parts of a voice context this reads (`VoiceContext`, voice-prompt.ts). */

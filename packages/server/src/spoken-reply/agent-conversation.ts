@@ -219,16 +219,23 @@ export function agentLine(s: AgentLineStores): AgentLine {
       return { name: s.displayName(agentId) ?? agentId };
     },
     deliver(asked) {
-      const context =
-        asked.context && s.withNearby ? s.withNearby(asked.workspaceId, asked.context) : undefined;
-      const frame = context ? { ...asked, context } : asked;
+      // Validated against the board, with what the speaker could see added.
+      const told =
+        asked.context && s.withNearby
+          ? s.withNearby(asked.workspaceId, asked.context)
+          : asked.context;
+      const { context: _asked, ...rest } = asked;
+      const frame = told ? { ...rest, context: told } : rest;
+      // The durable row keeps the context without `nearby`: that rides the
+      // live frame only, since a stored copy goes stale as the doc is edited.
+      const { nearby: _nearby, ...plain } = told ?? {};
       const rowId = s.queueComment(frame.workspaceId, {
         agentId: frame.to,
         docId: `ws:${frame.workspaceId}`,
         event: 'voice.request',
         author: { id: frame.actor.id, name: frame.actor.name },
         text: frame.transcript,
-        payload: frame,
+        payload: told ? { ...rest, context: plain } : rest,
       });
       if (rowId === false) return null;
       const sent = s.sendToAgent(frame.workspaceId, frame.to, { ...frame, commentQueueId: rowId });
