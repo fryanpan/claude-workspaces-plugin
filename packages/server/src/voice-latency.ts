@@ -81,6 +81,13 @@ export class VoiceLatency {
     return ms;
   }
 
+  /** `queueId` was settled with nothing said (`answer_voice` with
+   *  `silent: true`): no longer waiting, and not counted. The record is the
+   *  wait for an answer a person hears; a fragment let pass is not one. */
+  settledSilently(workspaceId: string, queueId: string): void {
+    this.pending.delete(`${workspaceId}\0${queueId}`);
+  }
+
   /** One row per board and answering agent, slowest median first. */
   read(): VoiceLatencyRow[] {
     const rows: VoiceLatencyRow[] = [];

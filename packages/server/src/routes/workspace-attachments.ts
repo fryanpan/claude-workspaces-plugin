@@ -423,6 +423,7 @@ export async function handleWorkspaceAttachments(
       if (text || body?.written || body?.minute)
         return j(400, { error: 'a silent answer takes no text, written or minute' });
       const said = spokenRelay.answerRequest(workspaceId, entryId, '', '', agentId, '', true);
+      voiceLatency.settledSilently(workspaceId, entryId);
       return j(200, { ok: true, ...answerAs<VoiceAnswerAnswer>({ delivered: said }) });
     }
     if (!text) return j(400, { error: 'text required' });

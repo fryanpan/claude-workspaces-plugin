@@ -82,6 +82,16 @@ describe('VoiceLatency', () => {
     expect(l.answered('w1', `flood${PENDING_MAX}`, 'lead')).toBe(0);
   });
 
+  it('a request settled silently stops waiting and is not counted', () => {
+    let now = 0;
+    const l = new VoiceLatency(() => now);
+    l.emitted('w1', 'q1');
+    now = 300;
+    l.settledSilently('w1', 'q1');
+    expect(l.answered('w1', 'q1', 'lead')).toBeUndefined();
+    expect(l.read()).toEqual([]);
+  });
+
   it('nearest-rank percentiles', () => {
     expect(percentile([], 0.5)).toBe(0);
     expect(percentile([7], 0.9)).toBe(7);
