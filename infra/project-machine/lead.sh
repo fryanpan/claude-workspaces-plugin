@@ -68,9 +68,10 @@ RESTART_EVERY=6
 RESTART_CHECK_TIMEOUT="${CW_LEAD_RESTART_CHECK_TIMEOUT:-20}"
 # The plugin whose channel the session listens on (session, below).
 CHANNEL_PLUGIN=claude-workspaces@inline
-# The development channel prompt: its title, and how long to look for it.
+# The development channel prompt: its title, and how long to look for it
+# (seconds; the test suite shortens it, which nothing on the machine does).
 DIALOG_TEXT='Loading development channels'
-DIALOG_WAIT=60
+DIALOG_WAIT="${CW_LEAD_DIALOG_WAIT:-60}"
 
 log() { echo "[lead] $(date -u +%FT%TZ) $*"; }
 # In the background, so a TERM is handled at once rather than after the sleep.
@@ -167,19 +168,29 @@ session() {
 # a watcher of its own, and an older one must not answer for it.
 pane_pid() { tmux list-panes -t "$SESSION" -F '#{pane_pid}' 2>/dev/null | head -n 1; }
 answer_channel_prompt() {
-  local i pid
+  local i pid sent=0
   pid=$(pane_pid)
   [ -n "$pid" ] || return 0
   for ((i = 0; i < DIALOG_WAIT; i++)); do
     [ "$(pane_pid)" = "$pid" ] || return 0
     if tmux capture-pane -p -t "$SESSION" 2>/dev/null | grep -q "$DIALOG_TEXT"; then
+      # Again each round while the question stays: an answer sent before
+      # Claude Code reads keys is lost.
       tmux send-keys -t "$SESSION" Enter
+      sent=$((sent + 1))
+    elif [ "$sent" -gt 0 ]; then
       log "confirmed the development channel prompt"
       return 0
     fi
     pause 1
   done
-  log "no development channel prompt within ${DIALOG_WAIT}s; the board's events may not reach the session"
+  if [ "$sent" -gt 0 ]; then
+    # It writes no transcript while it waits, so the stuck check cannot see it.
+    log "the development channel prompt is still on screen after $sent answers; the session is waiting on it"
+    health running "the development channel prompt was not answered"
+  else
+    log "no development channel prompt within ${DIALOG_WAIT}s; the board's events may not reach the session"
+  fi
 }
 
 # Automatic restarts since this supervisor started, for lead-health.json.
