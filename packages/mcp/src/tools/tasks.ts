@@ -40,6 +40,8 @@ import {
   taskStateClient,
 } from '../server-client.ts';
 import {
+  LIST_SWEEP_KEYS,
+  LIST_SWEEP_NOTE,
   LIST_TASK_FIELDS,
   NEXT_TASK_FIELDS,
   projectQueueRows,
@@ -520,8 +522,18 @@ export async function handleTaskTool(
       }
       // Trimmed handler-side, NOT at the route — an old bundle keeps
       // calling the REST route forever and must keep reading its shape.
-      // Default: no body snapshot, no transition history. With `fields`:
-      // exactly the picked keys per row.
+      // With `fields`: exactly the picked keys per row. With `taskIds`: the
+      // whole row less body and transitions. A board-wide sweep with
+      // neither: the sweep keys, and a sentence saying so.
+      const named = taskIds !== undefined && taskIds.length > 0;
+      const picked = fields !== undefined && fields.length > 0;
+      if (!named && !picked) {
+        return ok({
+          workspaceId,
+          note: LIST_SWEEP_NOTE,
+          tasks: projectTaskRows(rows, [...LIST_SWEEP_KEYS]),
+        });
+      }
       return ok({
         workspaceId,
         tasks: projectTaskRows(rows, fields),

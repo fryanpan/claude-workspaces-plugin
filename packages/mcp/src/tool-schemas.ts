@@ -2272,7 +2272,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'list_tasks',
       description:
-        'List a board\'s tasks, filtered by goal, status, assignee, needs, or named by taskIds. Every row comes back whole except for `body` and `transitions`, which are dropped, and `transitionCount`, which is added — so reviews, doneWhen lines, options and notes ride along unless you pass fields. A single board\'s default answer has run past 600,000 characters, so pass fields on anything wider than a few rows. Reading one task: taskIds plus fields, e.g. `taskIds: ["<id>"], fields: ["id","body"]`. Archived tasks need includeArchived: true.',
+        'List a board\'s tasks, filtered by goal, status, assignee, needs, or named by taskIds. With neither fields nor taskIds, each row carries only id, title, status, owner, needs, goal, dependencies, dates and `transitionCount`. With taskIds, each named row comes back whole except for `body` and `transitions`, so its reviews, doneWhen lines, options and notes ride along. With fields, each row carries exactly those keys. Reading one task: taskIds plus fields, e.g. `taskIds: ["<id>"], fields: ["id","body"]`. Archived tasks need includeArchived: true.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -2296,7 +2296,7 @@ export const TOOL_LIST: ListToolsResult = {
             type: 'array',
             items: { type: 'string' },
             description:
-              "Project each task to these keys, with `id` always included. Use it for board-wide sweeps, so that heavy fields such as reviews, infoRequests and options do not overflow the result. A name this verb has no key for is REFUSED and named, so a projection that comes back thin is the board and never a dropped entry: `goalTitle` and `ready` are the queue row's keys and belong to next_tasks.",
+              "Project each task to these keys, with `id` always included. A board-wide read without fields leaves out heavy keys such as `reviews`, `doneWhen`, `notes`, `infoRequests` and `options`, so name the ones you need here. A name this verb has no key for is REFUSED and named, so a projection that comes back thin is the board and never a dropped entry: `goalTitle` and `ready` are the queue row's keys and belong to next_tasks.",
           },
           includeArchived: {
             type: 'boolean',

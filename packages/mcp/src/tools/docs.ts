@@ -222,14 +222,14 @@ export async function handleDocsTool(
           query: status ? { status } : {},
         })
         .then((r) => r.json());
-      return ok(res);
+      return ok(withoutColors(res));
     }
     case 'get_thread': {
       const { docId, threadId } = a as { docId: string; threadId: string };
       const res = await threadsApi()
         .threads[':threadId'].$get({ param: threadParam(docId, threadId) })
         .then((r) => r.json());
-      return ok(res);
+      return ok(withoutColors(res));
     }
     case 'post_reply': {
       const { docId, threadId, text, review, to } = a as {
@@ -1265,4 +1265,15 @@ export async function handleDocsTool(
     }
   }
   return undefined;
+}
+
+/** A thread answer without each person's `color`: it paints the page's
+ *  avatars and tells an agent nothing, and it rode on every comment. Only a
+ *  person's (an object with an `id` and a `name`) is dropped. */
+export function withoutColors<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value), function (this: Record<string, unknown>, k, v) {
+    return k === 'color' && typeof this.id === 'string' && typeof this.name === 'string'
+      ? undefined
+      : v;
+  });
 }

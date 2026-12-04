@@ -287,9 +287,9 @@ describe('next_tasks declares what it takes and what it always returns', () => {
     expect(description).toMatch(/does NOT carry the task body/);
   });
 
-  it('list_tasks names the three keys its default does not pass through whole', async () => {
+  it('list_tasks names the three keys a taskIds read does not pass through whole', async () => {
     const description = mcp.tool('list_tasks')?.description ?? '';
-    const res = await mcp.call('list_tasks', { workspaceId: 'w-1' });
+    const res = await mcp.call('list_tasks', { workspaceId: 'w-1', taskIds: ['t-1'] });
     const out = res.json as { tasks: Array<Record<string, unknown>> };
     const returned = Object.keys(out.tasks[0] ?? {});
     const stored = Object.keys(STORED[0] ?? {});

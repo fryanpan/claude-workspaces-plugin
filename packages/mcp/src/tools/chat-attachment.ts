@@ -52,7 +52,7 @@ export async function readChatAttachment(
   const said = { name: file.name, type: file.type, size: file.size, path };
   return {
     content: [
-      { type: 'text', text: JSON.stringify(said, null, 2) },
+      { type: 'text', text: JSON.stringify(said) },
       ...(file.image && file.size <= INLINE_IMAGE_MAX_BYTES
         ? [{ type: 'image' as const, data: got.data, mimeType: file.type }]
         : []),

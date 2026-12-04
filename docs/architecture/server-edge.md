@@ -138,6 +138,22 @@ only the node relay runs. The Swift side is checked by running that file on a
 Mac with `/usr/bin/swiftc`, which builds it; do that whenever `relay.swift`
 changes.
 
+### What a tool call costs
+
+Measured on 4 December 2026 on a local server, on one synthetic board: 300 tasks (bodies, three done-when lines and four notes each, a review item on every third), and a ~27 KB doc with 12 open threads. A voice turn's three reads are `read_doc_outline`, `list_threads` and `list_tasks` on one task with fields. Each figure is the median of 25 runs through the board socket's `/mcp`, as a relay sends them.
+
+| Read | Total | Server (REST) | MCP layer | Result before | Result after |
+|---|---|---|---|---|---|
+| `read_doc_outline` | 2–3 ms | ~1 ms | ~1.5 ms | 40.6 KB | 31.9 KB |
+| `list_threads` | ~1 ms | 0.3 ms | 0.7 ms | 16.2 KB | 8.8 KB |
+| `list_tasks`, one task, fields | 7–8 ms | 4–5 ms | ~3 ms | 1.3 KB | 1.1 KB |
+| `list_tasks`, no fields | 7–17 ms | 4–5 ms | 3–12 ms | 983 KB | 69 KB |
+| The three-read turn | ~11 ms | | | 58.1 KB | 41.8 KB |
+
+- **The call itself is a few milliseconds**, and the jitter between runs is larger than any change to the code. In 80 session transcripts (26.8k calls), a claude-workspaces call took 0.1 s median from its `tool_use` to its result, and calls in one message ran while the model was still writing the next one. So a batch read tool would save almost nothing.
+- **The results are the lever**, because the model reads every byte on its next step. `ok()` (`mcp/src/http-client.ts`) writes compact JSON, and a thread read drops each person's avatar `color`.
+- **A board-wide `list_tasks` with no fields is a sweep.** It carries only the keys in `LIST_SWEEP_KEYS` (`mcp/src/task-projection.ts`). The whole-row answer was 983 KB here and 1.4 MB on a real board, past what a session takes as one tool result. A `taskIds` read still returns the whole row less `body` and `transitions`.
+
 **Where a route lives.** Everything that decides which URL paths it answers is
 under `routes/`, `server.ts` composes and delegates to it and matches nothing
 itself, and imports point one way: `server.ts` → `routes/` → everything else.
