@@ -155,6 +155,15 @@ case $cmd in
     p=$(cat "$state/$2.pid" 2>/dev/null) && kill "$p" 2>/dev/null; exit 0 ;;
   kill-server)
     for f in "$state"/*.pid; do kill "$(cat "$f")" 2>/dev/null; done; exit 0 ;;
+  # The screen is the file .pane, which a test writes; keys sent are
+  # recorded in .keys, and Enter clears the screen, as answering a prompt
+  # would, unless .pane-sticks exists (a prompt that ignores its answer).
+  capture-pane)
+    cat "${log}/.pane" 2>/dev/null; exit 0 ;;
+  send-keys)
+    while [ $# -gt 0 ]; do case $1 in -t) shift 2;; *) break;; esac; done
+    echo "$*" >> "${log}/.keys"
+    [ "$*" = Enter ] && [ ! -e "${log}/.pane-sticks" ] && /bin/rm -f "${log}/.pane"; exit 0 ;;
 esac`,
   );
   // The first backup waits an hour, and root's wait before it starts the

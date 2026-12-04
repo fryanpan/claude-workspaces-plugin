@@ -66,6 +66,12 @@ HEALTH="$LEAD_ROOT/lead-health.json"
 RESTART_EVERY=6
 # Seconds; the test suite shortens it, which nothing on the machine does.
 RESTART_CHECK_TIMEOUT="${CW_LEAD_RESTART_CHECK_TIMEOUT:-20}"
+# The plugin whose channel the session listens on (session, below).
+CHANNEL_PLUGIN=claude-workspaces@inline
+# The development channel prompt: its title, and how long to look for it
+# (seconds; the test suite shortens it, which nothing on the machine does).
+DIALOG_TEXT='Loading development channels'
+DIALOG_WAIT="${CW_LEAD_DIALOG_WAIT:-60}"
 
 log() { echo "[lead] $(date -u +%FT%TZ) $*"; }
 # In the background, so a TERM is handled at once rather than after the sleep.
@@ -144,7 +150,47 @@ session() {
   convo=$(convo_dir)
   if compgen -G "$convo/*.jsonl" >/dev/null; then args+=(--continue); fi
   if [ "${CW_LEAD_REMOTE_CONTROL:-}" = 1 ]; then args+=(--remote-control "$CW_AGENT_NAME"); fi
+  # The board reaches the lead as channel events from the plugin's relay, and
+  # Claude Code drops them unless the plugin is named here. A plugin loaded
+  # with --plugin-dir has the id <name>@inline. Last, because the flag takes
+  # every word after it.
+  args+=(--dangerously-load-development-channels "plugin:$CHANNEL_PLUGIN")
   exec claude "${args[@]}"
+}
+
+# That flag makes Claude Code ask, on every start, whether this is local
+# development, and nothing records the answer; the session sits on the
+# question until somebody answers it. So once a session is started, this
+# watches its screen for the question and confirms it, the first choice.
+# In the background, so the supervisor goes on watching the session, and
+# given up after DIALOG_WAIT seconds or when the session ends. It is bound
+# to the session's process: a session started again under the same name has
+# a watcher of its own, and an older one must not answer for it.
+pane_pid() { tmux list-panes -t "$SESSION" -F '#{pane_pid}' 2>/dev/null | head -n 1; }
+answer_channel_prompt() {
+  local i pid sent=0
+  pid=$(pane_pid)
+  [ -n "$pid" ] || return 0
+  for ((i = 0; i < DIALOG_WAIT; i++)); do
+    [ "$(pane_pid)" = "$pid" ] || return 0
+    if tmux capture-pane -p -t "$SESSION" 2>/dev/null | grep -q "$DIALOG_TEXT"; then
+      # Again each round while the question stays: an answer sent before
+      # Claude Code reads keys is lost.
+      tmux send-keys -t "$SESSION" Enter
+      sent=$((sent + 1))
+    elif [ "$sent" -gt 0 ]; then
+      log "confirmed the development channel prompt"
+      return 0
+    fi
+    pause 1
+  done
+  if [ "$sent" -gt 0 ]; then
+    # It writes no transcript while it waits, so the stuck check cannot see it.
+    log "the development channel prompt is still on screen after $sent answers; the session is waiting on it"
+    health running "the development channel prompt was not answered"
+  else
+    log "no development channel prompt within ${DIALOG_WAIT}s; the board's events may not reach the session"
+  fi
 }
 
 # Automatic restarts since this supervisor started, for lead-health.json.
@@ -174,7 +220,7 @@ stuck_verdict() {
 # killed, with the process group it leads.
 end_session() {
   local pid i
-  pid=$(tmux list-panes -t "$SESSION" -F '#{pane_pid}' 2>/dev/null | head -n 1)
+  pid=$(pane_pid)
   tmux kill-session -t "$SESSION" 2>/dev/null
   [[ $pid =~ ^[0-9]+$ ]] || return 0
   for i in 1 2 3 4 5; do
@@ -225,6 +271,7 @@ supervise() {
       tmux new-session -d -s "$SESSION" -x 200 -y 50 bash "$0" session; then
       echo "$started" >"$LEAD_ROOT/session-started" 2>/dev/null
       log "session started"
+      answer_channel_prompt &
     else
       log "the session could not be started"
     fi
