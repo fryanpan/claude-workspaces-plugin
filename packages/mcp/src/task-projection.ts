@@ -229,6 +229,42 @@ export function projectTaskRows<T extends { transitions?: unknown[] }>(
 }
 
 /**
+ * What a board-wide `list_tasks` row carries when the caller names neither
+ * `fields` nor `taskIds`: which row, its state, whose it is, where it sits.
+ *
+ * The whole-row default ran a 300-task fixture to 983 KB and a real board to
+ * 1.4 MB, past what a session takes as one tool result, so the answer arrived
+ * as a file to page through (server-edge.md, "What a tool call costs"). The
+ * heavy keys — `doneWhen`, `notes`, `reviews`, `options`, `infoRequests`,
+ * `titleHead` — come back when named in `fields`, or whole on a `taskIds`
+ * read, which is the one-task read and stays complete.
+ */
+export const LIST_SWEEP_KEYS: readonly string[] = [
+  'id',
+  'title',
+  'status',
+  'assignee',
+  'assigneeKind',
+  'ownerKind',
+  'ownerSession',
+  'needs',
+  'goal',
+  'after',
+  'afterEnforce',
+  'dueAt',
+  'updatedAt',
+  'archivedAt',
+  'archiveReason',
+  'transitionCount',
+];
+
+/** Said beside a trimmed sweep, so a row without `reviews` is never read as a
+ *  task that has none. */
+export const LIST_SWEEP_NOTE =
+  'Each row carries only id, title, status, owner, needs, goal, dependencies, dates and ' +
+  'transitionCount. Name fields (e.g. ["id","doneWhen","reviews"]) or pass taskIds for the rest.';
+
+/**
  * What a `next_tasks` row carries when the caller names no fields: enough to
  * PICK with, and nothing that has to be read to pick.
  *
