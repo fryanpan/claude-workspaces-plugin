@@ -24,6 +24,7 @@
  * level; no tool's arguments, behaviour or reply changed here.
  */
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { AttachAgentAnswer } from '../../../server/src/routes/contracts.ts';
 import type { AgentAuthor } from '../author.ts';
 import { boardIdOf } from '../board-path.ts';
 import { declareWorkspaceLead } from '../declare-lead.ts';
@@ -68,6 +69,9 @@ export interface WorkspaceToolContext {
     workspaceId: string,
     persist?: boolean,
   ) => Promise<{ open: boolean; persisted: boolean }>;
+  /** Send an attach answer's backlog as channel frames, acking each comment
+   *  row only after its frame went out (attach-backlog.ts). */
+  deliverBacklogOnChannel: (workspaceId: string, answer: AttachAgentAnswer) => void;
 }
 
 /**
@@ -354,13 +358,18 @@ export async function handleWorkspaceTool(
       });
     }
     case 'attach_agent': {
-      const { workspaceId, agentId, runtime, capabilities, subscribe } = a as {
+      const { workspaceId, agentId, runtime, capabilities, subscribe, claimSeat, backlog } = a as {
         workspaceId: string;
         agentId?: string;
         runtime?: string;
         capabilities?: string[];
         subscribe?: boolean;
+        claimSeat?: boolean;
+        backlog?: string;
       };
+      // `backlog: 'channel'` is the relay's startup attach (relay/auto-attach.ts):
+      // nobody reads its answer, so the backlog goes out as channel frames.
+      const onChannel = backlog === 'channel';
       const self = agentId === undefined || agentId === AUTHOR.id;
       const res = await (
         await roster().agents.$post({
@@ -380,6 +389,7 @@ export async function handleWorkspaceTool(
             // Same-process re-attaches must not re-hand rows still in
             // flight to this very process — see PROCESS_ID.
             processId: PROCESS_ID,
+            ...(claimSeat === false ? { claimSeat: false } : {}),
           },
         })
       ).json();
@@ -393,7 +403,8 @@ export async function handleWorkspaceTool(
       // NOT drain them: a row it holds until this ack is a row a crash
       // between the attach and here re-offers after the grace window,
       // instead of losing with the response body.
-      for (const q of res.queuedComments ?? []) {
+      if (onChannel) ctx.deliverBacklogOnChannel(workspaceId, res);
+      for (const q of onChannel ? [] : (res.queuedComments ?? [])) {
         if (typeof q?.id !== 'string') continue;
         try {
           await roster()['comment-queue'][':id'].ack.$post(
@@ -433,13 +444,13 @@ export async function handleWorkspaceTool(
         // `applied`, which the voice fast path already did to the board on
         // the speaker's behalf. Pick up only what the utterance asked for
         // beyond it; redoing it posts the same words twice.
-        queuedVoice: res.queuedVoice ?? [],
+        queuedVoice: onChannel ? [] : (res.queuedVoice ?? []),
         // Comments addressed to YOU that arrived while your stream was
         // down — a person (or peer) commented on a task or doc you watch or
         // lead, and nobody was listening. Read each and act on it where it
         // lives (post_reply on the thread / resolve when addressed). This
         // response is their delivery; the receipts are already sent.
-        queuedComments: (res.queuedComments ?? []).map((q) => ({
+        queuedComments: (onChannel ? [] : (res.queuedComments ?? [])).map((q) => ({
           docId: q.docId,
           ...(q.threadId !== undefined ? { threadId: q.threadId } : {}),
           event: q.event,

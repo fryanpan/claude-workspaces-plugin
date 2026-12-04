@@ -487,6 +487,105 @@ function refusalText(status, body) {
   const error = isRecord(j) && typeof j.error === "string" ? ` ${j.error}` : "";
   return `the claude-workspaces server refused this session (${status}${error}): ${message}`;
 }
+function unavailable(msg, reason) {
+  const id = msg.id ?? null;
+  const result = (r) => JSON.stringify({ jsonrpc: "2.0", id, result: r });
+  if (msg.method === "tools/list")
+    return result({ tools: [] });
+  if (msg.method === "ping")
+    return result({});
+  if (msg.method === "tools/call") {
+    return result({
+      content: [
+        {
+          type: "text",
+          text: `claude-workspaces relay: ${reason}. It keeps retrying; call the tool again shortly.`
+        }
+      ],
+      isError: true
+    });
+  }
+  return JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32603, message: reason } });
+}
+function localInitialize(msg, version, reason) {
+  const params = isRecord(msg.params) ? msg.params : {};
+  const asked = params.protocolVersion;
+  return JSON.stringify({
+    jsonrpc: "2.0",
+    id: msg.id ?? null,
+    result: {
+      protocolVersion: typeof asked === "string" && SUPPORTED_VERSIONS.includes(asked) ? asked : SUPPORTED_VERSIONS[0],
+      capabilities: { tools: { listChanged: true }, experimental: { "claude/channel": {} } },
+      serverInfo: { name: "claude-workspaces", version },
+      instructions: `The claude-workspaces server did not answer when this session started (${reason}). Its tools appear here once it does.`
+    }
+  });
+}
+
+// packages/mcp/src/relay/auto-attach.ts
+var MIN_GAP_MS = 30000;
+var present3 = (v) => {
+  const t = v?.trim();
+  return t ? t : undefined;
+};
+function autoAttachPlan(env) {
+  const workspaceId = present3(env.CW_WORKSPACE_ID) ?? present3(env.FEEDBACK_WORKSPACE_ID);
+  const agent = present3(env.CW_AGENT_NAME) ?? present3(env.FEEDBACK_AGENT_NAME);
+  if (!workspaceId || !agent)
+    return null;
+  return { workspaceId, lead: env.CW_LEAD?.trim() === "1" };
+}
+function autoAttachRequest(plan, n) {
+  return {
+    jsonrpc: "2.0",
+    id: `cw-relay-auto-attach-${n}`,
+    method: "tools/call",
+    params: {
+      name: "attach_agent",
+      arguments: { workspaceId: plan.workspaceId, claimSeat: plan.lead, backlog: "channel" }
+    }
+  };
+}
+function autoAttachOutcome(plan, answer) {
+  const where = `attach_agent on ${plan.workspaceId}`;
+  if (answer === null)
+    return `auto-attach: ${where} got no answer`;
+  const j = parse(answer);
+  const result = isRecord(j) && isRecord(j.result) ? j.result : null;
+  if (!result || result.isError === true)
+    return `auto-attach: ${where} was refused`;
+  const first = Array.isArray(result.content) ? result.content[0] : undefined;
+  const body = parse(isRecord(first) && typeof first.text === "string" ? first.text : "");
+  const seated = isRecord(body) && body.lead === true;
+  const line = `auto-attach: ${where} done (lead: ${seated})`;
+  return plan.lead && !seated ? `${line}; CW_LEAD=1 but another live agent holds the seat` : line;
+}
+function createAutoAttacher(deps) {
+  let last = Number.NEGATIVE_INFINITY;
+  let n = 0;
+  return {
+    async run() {
+      const { plan } = deps;
+      if (!plan) {
+        deps.log("auto-attach: off (no CW_WORKSPACE_ID or agent name)");
+        return;
+      }
+      if (deps.now() - last < MIN_GAP_MS) {
+        deps.log(`auto-attach: skipped, the last attach was under ${MIN_GAP_MS / 1000}s ago`);
+        return;
+      }
+      last = deps.now();
+      n += 1;
+      let answer = null;
+      try {
+        answer = await deps.call(JSON.stringify(autoAttachRequest(plan, n)));
+      } catch {
+        answer = null;
+      }
+      deps.log(autoAttachOutcome(plan, answer));
+    }
+  };
+}
 
 // packages/mcp/src/relay/relay-core.ts
 var DEFAULT_INIT_WAIT_MS = 1e4;
@@ -622,7 +721,7 @@ function createRelay(deps) {
       initAnswer = r.body;
       if (clientInitialized) {
         await post(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }), true);
-        startStream();
+        sessionReady();
       }
       return true;
     })().finally(() => {
@@ -650,6 +749,19 @@ function createRelay(deps) {
       }
       reconnecting = false;
     })();
+  }
+  const attacher = createAutoAttacher({
+    plan: autoAttachPlan(deps.env),
+    call: async (body) => {
+      const r = await post(body, true);
+      return r.kind === "answer" && r.status === 200 ? r.body : null;
+    },
+    log: (line) => deps.log(`[relay] ${line}`),
+    now: () => Date.now()
+  });
+  function sessionReady() {
+    startStream();
+    attacher.run();
   }
   function startStream() {
     stopStream();
@@ -739,40 +851,6 @@ function createRelay(deps) {
     }
     await reader.cancel().catch(() => {});
   }
-  function unavailable(msg, reason) {
-    const id = msg.id ?? null;
-    const result = (r) => JSON.stringify({ jsonrpc: "2.0", id, result: r });
-    if (msg.method === "tools/list")
-      return result({ tools: [] });
-    if (msg.method === "ping")
-      return result({});
-    if (msg.method === "tools/call") {
-      return result({
-        content: [
-          {
-            type: "text",
-            text: `claude-workspaces relay: ${reason}. It keeps retrying; call the tool again shortly.`
-          }
-        ],
-        isError: true
-      });
-    }
-    return JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32603, message: reason } });
-  }
-  function localInitialize(msg) {
-    const params = isRecord(msg.params) ? msg.params : {};
-    const asked = params.protocolVersion;
-    return JSON.stringify({
-      jsonrpc: "2.0",
-      id: msg.id ?? null,
-      result: {
-        protocolVersion: typeof asked === "string" && SUPPORTED_VERSIONS.includes(asked) ? asked : SUPPORTED_VERSIONS[0],
-        capabilities: { tools: { listChanged: true }, experimental: { "claude/channel": {} } },
-        serverInfo: { name: "claude-workspaces", version },
-        instructions: `The claude-workspaces server did not answer when this session started (${lastReason}). Its tools appear here once it does.`
-      }
-    });
-  }
   async function onInitialize(msg, line) {
     initRequest = line;
     const deadline = Date.now() + (deps.initWaitMs ?? DEFAULT_INIT_WAIT_MS);
@@ -788,7 +866,7 @@ function createRelay(deps) {
       delay = Math.min(delay * 2, 2000);
     }
     deps.log(`[relay] answering initialize locally: ${lastReason}`);
-    deps.write(localInitialize(msg));
+    deps.write(localInitialize(msg, version, lastReason));
     reconnectInBackground();
   }
   async function forward(msg, line) {
@@ -846,7 +924,7 @@ function createRelay(deps) {
       clientInitialized = true;
       if (sid !== null) {
         await post(line, true);
-        startStream();
+        sessionReady();
       }
       return;
     }

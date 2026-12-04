@@ -84,3 +84,42 @@ export function refusalText(status: number, body: string): string {
   const error = isRecord(j) && typeof j.error === 'string' ? ` ${j.error}` : '';
   return `the claude-workspaces server refused this session (${status}${error}): ${message}`;
 }
+
+/** What a request is answered with when the server cannot answer it. */
+export function unavailable(msg: Rpc, reason: string): string {
+  const id = msg.id ?? null;
+  const result = (r: unknown) => JSON.stringify({ jsonrpc: '2.0', id, result: r });
+  if (msg.method === 'tools/list') return result({ tools: [] });
+  if (msg.method === 'ping') return result({});
+  if (msg.method === 'tools/call') {
+    return result({
+      content: [
+        {
+          type: 'text',
+          text: `claude-workspaces relay: ${reason}. It keeps retrying; call the tool again shortly.`,
+        },
+      ],
+      isError: true,
+    });
+  }
+  return JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32603, message: reason } });
+}
+
+/** The relay's own answer to initialize, when the server did not answer in time. */
+export function localInitialize(msg: Rpc, version: string, reason: string): string {
+  const params = isRecord(msg.params) ? msg.params : {};
+  const asked = params.protocolVersion;
+  return JSON.stringify({
+    jsonrpc: '2.0',
+    id: msg.id ?? null,
+    result: {
+      protocolVersion:
+        typeof asked === 'string' && SUPPORTED_VERSIONS.includes(asked)
+          ? asked
+          : SUPPORTED_VERSIONS[0],
+      capabilities: { tools: { listChanged: true }, experimental: { 'claude/channel': {} } },
+      serverInfo: { name: 'claude-workspaces', version },
+      instructions: `The claude-workspaces server did not answer when this session started (${reason}). Its tools appear here once it does.`,
+    },
+  });
+}

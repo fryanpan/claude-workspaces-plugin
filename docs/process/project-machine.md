@@ -403,6 +403,18 @@ What the lead can reach:
   the updater turned off. It does not hold the server's Claude key, the
   tunnel token or the bucket credential, and no other user's process holds
   its sign-in or deploy key. The server's data dir is mode 700.
+- **On its board from the start.** The lead is launched with no prompt, so
+  nothing it does on its own puts it on the board. Its MCP relay does that:
+  with `CW_WORKSPACE_ID` and an agent name in the environment, the relay
+  calls `attach_agent` on that board as soon as its session opens, and again
+  after a server restart (at most once per 30 seconds), with no model turn
+  (`packages/mcp/src/relay/auto-attach.ts`; `relay.swift` does the same). The
+  attach subscribes the session to the board. It takes the lead seat, if the
+  seat is empty or its holder is gone, only with `CW_LEAD=1`, which the
+  entrypoint sets; any other session attaches without the seat. Anything
+  queued for the agent while it was away arrives as channel messages. Before
+  this, a lead ran for a day with no attachment, so comments addressed to it
+  were refused and nothing could wake it.
 - **Its board, and no other.** The server listens on one unix socket per
   board in `/data/boards`, which is `cw:cwboard` mode 710; the group
   `cwboard` holds `cw` and `lead` and nobody else. The lead may enter the

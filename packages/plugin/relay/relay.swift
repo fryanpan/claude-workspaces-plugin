@@ -255,7 +255,7 @@ actor Relay {
     if clientInitialized {
       _ = await post(
         Data(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#.utf8), withSession: true)
-      startStream()
+      sessionReady()
     }
     return true
   }
@@ -287,6 +287,59 @@ actor Relay {
   }
   func setLastEventId(_ id: String, gen: Int) { if gen == streamGen { lastEventId = id } }
   func isCurrent(_ gen: Int) -> Bool { !closed && gen == streamGen && sid != nil }
+
+  /// The session is open and initialized: start its stream, then join its
+  /// board. The node relay's twin is packages/mcp/src/relay/auto-attach.ts,
+  /// which says why; relay-stdio.test.ts holds both to the same behaviour.
+  func sessionReady() {
+    startStream()
+    Task { await self.autoAttach() }
+  }
+
+  var lastAutoAttach: Date?
+  var autoAttachCount = 0
+
+  func autoAttach() async {
+    let trim = { (v: String) in v.trimmingCharacters(in: .whitespacesAndNewlines) }
+    guard let ws = (present(env["CW_WORKSPACE_ID"]) ?? present(env["FEEDBACK_WORKSPACE_ID"])).map(trim),
+      (present(env["CW_AGENT_NAME"]) ?? present(env["FEEDBACK_AGENT_NAME"])) != nil
+    else {
+      log("auto-attach: off (no CW_WORKSPACE_ID or agent name)")
+      return
+    }
+    if let last = lastAutoAttach, Date().timeIntervalSince(last) < 30 {
+      log("auto-attach: skipped, the last attach was under 30s ago")
+      return
+    }
+    lastAutoAttach = Date()
+    autoAttachCount += 1
+    let lead = env["CW_LEAD"].map(trim) == "1"
+    let req: [String: Any] = [
+      "jsonrpc": "2.0", "id": "cw-relay-auto-attach-\(autoAttachCount)", "method": "tools/call",
+      "params": [
+        "name": "attach_agent",
+        "arguments": ["workspaceId": ws, "claimSeat": lead, "backlog": "channel"],
+      ],
+    ]
+    guard let body = try? JSONSerialization.data(withJSONObject: req) else { return }
+    let target = "attach_agent on \(ws)"
+    guard case .answer(let status, let d, _) = await post(body, withSession: true), status == 200
+    else {
+      log("auto-attach: \(target) got no answer")
+      return
+    }
+    guard let result = parseObject(d)?["result"] as? [String: Any],
+      (result["isError"] as? Bool) != true
+    else {
+      log("auto-attach: \(target) was refused")
+      return
+    }
+    let text = ((result["content"] as? [[String: Any]])?.first?["text"] as? String) ?? ""
+    let seated = (parseObject(Data(text.utf8))?["lead"] as? Bool) == true
+    var line = "auto-attach: \(target) done (lead: \(seated))"
+    if lead && !seated { line += "; CW_LEAD=1 but another live agent holds the seat" }
+    log(line)
+  }
 
   func startStream() {
     stopStream()
@@ -456,7 +509,7 @@ actor Relay {
       clientInitialized = true
       if sid != nil {
         _ = await post(line, withSession: true)
-        startStream()
+        sessionReady()
       }
       return
     }

@@ -334,6 +334,99 @@ describe.each(ARMS)('the $kind relay', (arm) => {
     const listed = await child.request('tools/list');
     expect((listed.result as { tools: unknown[] }).tools.length).toBe(TOOL_LIST.tools.length);
   }, 60_000);
+
+  // The startup attach (packages/mcp/src/relay/auto-attach.ts and its twin in
+  // relay.swift). Every case runs on both arms, so the two relays cannot
+  // diverge on it unnoticed.
+  describe('the startup attach', () => {
+    /** A board nobody leads: seedBoard's author takes the seat. */
+    const emptyBoard = async (base: string) => {
+      const res = await fetch(`${base}/workspaces`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Saltmarsh startup' }),
+      });
+      return ((await res.json()) as { workspace: { id: string } }).workspace.id;
+    };
+    const rosterOf = async (base: string, ws: string) =>
+      (await (await fetch(`${base}/workspaces/${ws}/agents`)).json()) as {
+        attachments: { agentId: string }[];
+      };
+    const leadOf = async (base: string, ws: string) =>
+      (
+        (await (await fetch(`${base}/workspaces/${ws}?format=json`)).json()) as {
+          workspace: { leadAgentId?: string };
+        }
+      ).workspace.leadAgentId;
+    const attached = async (base: string, ws: string) =>
+      (await rosterOf(base, ws)).attachments.some((a) => a.agentId === ALPHA_ID);
+
+    it('with CW_LEAD=1, attaches and takes the empty seat with no tool call from the client', async () => {
+      const { base } = boot();
+      const ws = await emptyBoard(base);
+      const child = start(arm, base, { CW_WORKSPACE_ID: ws, CW_LEAD: '1' });
+      await child.handshake();
+      await waitFor(() => child.stderr().includes(`attach_agent on ${ws} done (lead: true)`), {
+        timeout: 10_000,
+        describe: 'the startup attach',
+      });
+      expect(await attached(base, ws)).toBe(true);
+      expect(await leadOf(base, ws)).toBe(ALPHA_ID);
+    }, 30_000);
+
+    it('without CW_LEAD, attaches and leaves the empty seat empty', async () => {
+      const { base } = boot();
+      const ws = await emptyBoard(base);
+      const child = start(arm, base, { CW_WORKSPACE_ID: ws });
+      await child.handshake();
+      await waitFor(() => child.stderr().includes(`attach_agent on ${ws} done (lead: false)`), {
+        timeout: 10_000,
+        describe: 'the startup attach',
+      });
+      expect(await attached(base, ws)).toBe(true);
+      expect(await leadOf(base, ws)).toBeUndefined();
+    }, 30_000);
+
+    it('without CW_WORKSPACE_ID, attaches to nothing', async () => {
+      const { base } = boot();
+      const ws = await emptyBoard(base);
+      const child = start(arm, base);
+      await child.handshake();
+      await waitFor(() => child.stderr().includes('auto-attach: off'), {
+        timeout: 10_000,
+        describe: 'the relay deciding not to attach',
+      });
+      expect(await attached(base, ws)).toBe(false);
+    }, 30_000);
+
+    it('delivers a comment queued while it was away on the channel, then acks it', async () => {
+      const { handle, base } = boot();
+      const ws = await emptyBoard(base);
+      const docId = await makeDoc(base, ws, 'queued');
+      handle.tasks.attachAgent(ws, { agentId: ALPHA_ID, runtime: 'claude-code-local' });
+      handle.tasks.queueComment(ws, {
+        agentId: ALPHA_ID,
+        docId,
+        threadId: 'th-queued',
+        event: 'thread.created',
+        author: { id: PERSON.id, name: PERSON.name },
+        text: 'Queued while away: is the survey filed?',
+      });
+      expect(handle.tasks.listQueuedComments(ws)).toHaveLength(1);
+
+      const child = start(arm, base, { CW_WORKSPACE_ID: ws, CW_LEAD: '1' });
+      await child.handshake();
+      await waitFor(() => channelWith(child, 'is the survey filed?'), {
+        timeout: 10_000,
+        describe: 'the queued comment on the channel',
+      });
+      // Acked only after the frame went out, so the row leaves the queue.
+      await waitFor(() => handle.tasks.listQueuedComments(ws).length === 0, {
+        timeout: 10_000,
+        describe: 'the receipt',
+      });
+    }, 30_000);
+  });
 });
 
 describe('/mcp and the agent token', () => {

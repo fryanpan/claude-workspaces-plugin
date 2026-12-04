@@ -21,6 +21,7 @@
  */
 import type { CallToolRequest, CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { createAgentTokenStore } from './agent-token.ts';
+import { channelBacklogDelivery } from './attach-backlog.ts';
 import { createAttachmentKeepalive } from './attachment-keepalive.ts';
 import { createAttachments } from './attachments.ts';
 import type { AgentAuthor } from './author.ts';
@@ -248,6 +249,13 @@ export function createConnectorSession(deps: ConnectorSessionDeps): ConnectorSes
    * tool call: the restore state and the last persist error are snapshots as
    * of the start of the call, which is what `list_watched_docs` reports.
    */
+  const deliverBacklogOnChannel = channelBacklogDelivery({
+    http,
+    emitChannelMessage: (event, payload) => channel.emitChannelMessage(event, payload),
+    shouldForward: (event, payload) => shouldForwardFrame.shouldForward(event, payload),
+    deferredEmits,
+  });
+
   const toolContext = (): ToolContext => ({
     http,
     ok,
@@ -265,6 +273,7 @@ export function createConnectorSession(deps: ConnectorSessionDeps): ConnectorSes
     watchers,
     watchDoc: registry.watchDoc,
     watchWorkspace: registry.watchWorkspace,
+    deliverBacklogOnChannel,
     unwatchDoc: registry.unwatchDoc,
     refreshCoverage: registry.refreshCoverage,
     watchPersistenceMode: registry.watchPersistenceMode,

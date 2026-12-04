@@ -163,6 +163,7 @@ async function leave(ws: string, who: { id: string; name: string }) {
         return true;
       },
       watchWorkspace: async () => ({ open: true, persisted: true }),
+      deliverBacklogOnChannel: () => {},
     },
   );
   const text = (res?.content[0] as { text: string } | undefined)?.text ?? '';
