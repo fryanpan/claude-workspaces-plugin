@@ -12,8 +12,9 @@ const BOB = { id: 'known-bob', name: 'Bob', kind: 'known', color: '#d7722e' };
 const THREAD = {
   id: 'th-1',
   status: 'open',
-  // Not a person: a colour that means something stays.
-  anchor: { kind: 'shape', color: '#ff0000' },
+  // Not a person: a colour on an object without both an id and a name stays.
+  anchor: { kind: 'element', id: 'pin-1', color: '#ff0000' },
+  label: { name: 'Ticket prices', color: '#00ff00' },
   createdBy: ALICE,
   comments: [
     { id: 'c1', author: ALICE, text: 'Is the Riverbend fare right?' },
@@ -46,6 +47,7 @@ describe('thread reads', () => {
       expect(text).not.toContain('#2e7dd7');
       expect(text).not.toContain('#d7722e');
       expect(text).toContain('#ff0000');
+      expect(text).toContain('#00ff00');
       const read = JSON.parse(text) as Record<string, typeof THREAD | (typeof THREAD)[]>;
       const t = (
         tool === 'list_threads' ? (read.threads as (typeof THREAD)[])[0] : read.thread
