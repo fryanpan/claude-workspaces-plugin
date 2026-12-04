@@ -173,7 +173,7 @@ One line per subsystem. When you add a top-level module, add it to the diagram o
 
 **Voice and meetings**
 
-- [voice-and-chat.md](voice-and-chat.md) — the widget's mic, the spoken reply, the lead chat, the planning voice, editing a page's words.
+- [voice-and-chat.md](voice-and-chat.md) — the widget's mic, the spoken reply, the lead chat, the planning voice, editing a page's words; `voice-nearby.ts` (what the speaker could see, added to each `voice.request`) and `voice-latency.ts` (request-to-answer time per board and agent).
 - [app-voice.md](app-voice.md) — how a sandboxed mock or app proves it is one doc on one board, so it can speak, listen and write.
 - [voice-conversation-api.md](voice-conversation-api.md) — the OpenAI-format protocol any app uses to talk to one agent.
 - [meeting-assistant.md](meeting-assistant.md) — live transcription and notes on a pause-or-cadence clock.

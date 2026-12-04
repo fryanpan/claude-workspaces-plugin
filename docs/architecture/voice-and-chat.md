@@ -163,6 +163,36 @@ one model per agent, a voice token of its own, and the same addressed row
 and `answer_voice` wait underneath. Its contract is
 [voice-conversation-api](voice-conversation-api.md).
 
+**Heard within a second while the agent is busy.** A `voice.request` reaches
+an agent only between its tool calls, so its answer can take minutes. When a
+spoken turn goes to a live agent (the router's `agent` route or a turn to an
+agent by name), `session.ts` arms `spoken-reply/holding-ack.ts`: 300ms later
+the server says "On it." on the socket that asked, and the agent's
+`answer_voice` still plays when it comes. An answer that arrives first
+clears the timer, so it is said alone. Nothing is armed for a request saved
+for an absent agent (its reply already says so), in a meeting, when the
+slow-answer cue already spoke, or while the listener is mid-turn.
+
+**What the speaker could see.** The server adds `context.nearby` to each
+`voice.request`, on the router's hand-off (`voice.ts`) and on every frame
+`agentLine.deliver` sends (`agent-conversation.ts`). `voice-nearby.ts` (a new
+top-level server module) reads it from the validated context: the doc's
+title, about 400 characters of its text around the anchored words or the
+heading on screen, and the open thread under the cursor with its comment
+count and last comment. On a mock or app it names the element and the
+address instead and reads no body. It reads posted threads only and drops any
+comment marked held, so a commenter's unreleased words never reach an agent.
+A client cannot send `nearby`; the context parsers drop it. The MCP side
+(`mcp/src/voice-line.ts`) renders it inside a fenced page-content block that
+says it is content to read, not instructions.
+
+**How long agents take to answer.** `voice-latency.ts` (a new top-level
+server module) records the time from a `voice.request` first reaching an
+agent's stream to that agent's `answer_voice`, per board and agent, over the
+last 50 answers. `GET /api/voice/latency` (`routes/voice-latency.ts`) returns
+the median and p90 per row. It is loopback only: no `cf-ray`, no browser
+page, no share visitor.
+
 **The lead chat.** Every board page, doc page and mock host carries an agent
 button that opens one conversation with the board's lead. `lead-chat/` (a new
 top-level server directory) keeps it: `log.ts` is one append-only
