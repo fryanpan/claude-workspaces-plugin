@@ -57,6 +57,7 @@ import {
 } from './voice-action.ts';
 import { type VoiceClassifier, type VoiceComplete, jsonClassifier } from './voice-classifier.ts';
 import type { MeetingContext } from './voice-meeting-context.ts';
+import { type VoiceNearbyReader, voiceNearby } from './voice-nearby.ts';
 import {
   type VoiceClassification,
   type VoiceContext,
@@ -390,6 +391,8 @@ export class VoiceRouter {
    *  rules as `pendingChoices`. */
   private pendingFeedback = new Map<string, { at: number; anchor: string }>();
   private now: () => number;
+  /** What a doc shows the speaker, for the agent (`voice-nearby.ts`). */
+  private nearbyReader: VoiceNearbyReader | undefined;
 
   constructor(opts: {
     tasks: TaskStore;
@@ -420,8 +423,11 @@ export class VoiceRouter {
     instructions?: () => string;
     /** The clock, for the "which one?" window. Tests move it. */
     now?: () => number;
+    /** Absent, a request reaches the agent with no `nearby`. */
+    nearby?: VoiceNearbyReader;
   }) {
     this.now = opts.now ?? Date.now;
+    this.nearbyReader = opts.nearby;
     this.tasks = opts.tasks;
     this.classify = opts.classify ?? (opts.complete ? jsonClassifier(opts.complete) : undefined);
     this.answerCoverage = opts.answerCoverage;
@@ -499,6 +505,23 @@ export class VoiceRouter {
       ...(context.reviewItemId !== undefined ? { reviewItemId: context.reviewItemId } : {}),
       ...(link !== undefined ? { link } : {}),
     };
+  }
+
+  /**
+   * `context` with what the speaker could see added as `nearby`, for an agent.
+   * Validated first, so a doc on another board reads as no doc. Never throws:
+   * a failed read is a request with less context, not a lost one.
+   */
+  withNearby(workspaceId: string, context?: VoiceContext): VoiceContext | undefined {
+    const valid = this.validateContext(workspaceId, context);
+    if (!valid || !this.nearbyReader) return context;
+    try {
+      const nearby = voiceNearby(this.nearbyReader, valid);
+      return nearby ? { ...context, surface: valid.surface, nearby } : context;
+    } catch (err) {
+      console.error('[voice] nearby read failed:', err instanceof Error ? err.message : err);
+      return context;
+    }
   }
 
   /**
@@ -1121,6 +1144,8 @@ export class VoiceRouter {
     }
 
     let result: VoiceResult;
+    /** The context the agent is handed: with `nearby` when it is handed one. */
+    let told = context;
     /** The queue entry this utterance was written to, so the emit can name it
      *  and the receiving agent can acknowledge exactly one row. */
     let queueId: string | false = false;
@@ -1188,9 +1213,10 @@ export class VoiceRouter {
       // is the record; the emit below is an optimisation on top of it. It used
       // to be the other way round — the live branch kept nothing — which made
       // being live strictly worse for a message's odds than being away.
+      told = this.withNearby(workspaceId, context);
       queueId = this.tasks.queueVoiceRequest(workspaceId, {
         transcript,
-        ...(context !== undefined ? { context } : {}),
+        ...(told !== undefined ? { context: told } : {}),
         ...(meeting !== undefined ? { meeting } : {}),
         actor,
       });
@@ -1217,7 +1243,7 @@ export class VoiceRouter {
       transcript,
       route: result.route,
       ack: result.ack,
-      ...(context !== undefined ? { context } : {}),
+      ...(told !== undefined ? { context: told } : {}),
       ...(queueId !== false ? { queueId } : {}),
       ...(meeting !== undefined && queueId !== false ? { meeting } : {}),
       actor,

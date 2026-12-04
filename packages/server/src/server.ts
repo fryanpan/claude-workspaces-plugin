@@ -1589,6 +1589,13 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   // was injected; changes go to the attached agent (or the on-disk queue).
   const voiceRouter = new VoiceRouter({
     tasks: taskStore,
+    // What the speaker could see, for the agent (`voice-nearby.ts`). Threads
+    // through the agent-facing reader, which never reads a held comment.
+    nearby: {
+      meta: (docId) => docStore.peekMeta(docId),
+      body: (docId) => docStore.readMarkdownBody(docId),
+      thread: (docId, threadId) => docStore.getThread(docId, threadId),
+    },
     ...(opts.answerCoverage ? { answerCoverage: opts.answerCoverage } : {}),
     // Read per utterance, so an edit on the settings page reaches the next
     // thing spoken without a restart.
@@ -1718,6 +1725,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     markCommentEmitted: (workspaceId, id) => taskStore.markCommentEmitted(workspaceId, id),
     sendToAgent: (workspaceId, agentId, frame) =>
       sse.sendToAgent(`ws~${workspaceId}`, agentId, frame),
+    withNearby: (workspaceId, context) => voiceRouter.withNearby(workspaceId, context),
   });
   // The board's lead chat (`lead-chat/`): typed and spoken turns to the lead,
   // one log per board, every change sent to the board's pages only.

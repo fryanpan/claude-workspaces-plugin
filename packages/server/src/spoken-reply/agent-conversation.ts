@@ -200,6 +200,8 @@ export interface AgentLineStores {
     agentId: string,
     frame: AgentVoiceFrame & { commentQueueId: string },
   ): number;
+  /** The context with what the speaker could see added (`VoiceRouter.withNearby`). */
+  withNearby?(workspaceId: string, context: VoiceContext): VoiceContext | undefined;
 }
 
 /**
@@ -214,7 +216,10 @@ export function agentLine(s: AgentLineStores): AgentLine {
       if (!s.listAttachments(workspaceId).some((a) => a.agentId === agentId)) return undefined;
       return { name: s.displayName(agentId) ?? agentId };
     },
-    deliver(frame) {
+    deliver(asked) {
+      const context =
+        asked.context && s.withNearby ? s.withNearby(asked.workspaceId, asked.context) : undefined;
+      const frame = context ? { ...asked, context } : asked;
       const rowId = s.queueComment(frame.workspaceId, {
         agentId: frame.to,
         docId: `ws:${frame.workspaceId}`,
