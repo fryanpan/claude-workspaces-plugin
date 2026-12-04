@@ -162,11 +162,16 @@ session() {
 # question until somebody answers it. So once a session is started, this
 # watches its screen for the question and confirms it, the first choice.
 # In the background, so the supervisor goes on watching the session, and
-# given up after DIALOG_WAIT seconds or when the session ends.
+# given up after DIALOG_WAIT seconds or when the session ends. It is bound
+# to the session's process: a session started again under the same name has
+# a watcher of its own, and an older one must not answer for it.
+pane_pid() { tmux list-panes -t "$SESSION" -F '#{pane_pid}' 2>/dev/null | head -n 1; }
 answer_channel_prompt() {
-  local i
+  local i pid
+  pid=$(pane_pid)
+  [ -n "$pid" ] || return 0
   for ((i = 0; i < DIALOG_WAIT; i++)); do
-    tmux has-session -t "$SESSION" 2>/dev/null || return 0
+    [ "$(pane_pid)" = "$pid" ] || return 0
     if tmux capture-pane -p -t "$SESSION" 2>/dev/null | grep -q "$DIALOG_TEXT"; then
       tmux send-keys -t "$SESSION" Enter
       log "confirmed the development channel prompt"
@@ -204,7 +209,7 @@ stuck_verdict() {
 # killed, with the process group it leads.
 end_session() {
   local pid i
-  pid=$(tmux list-panes -t "$SESSION" -F '#{pane_pid}' 2>/dev/null | head -n 1)
+  pid=$(pane_pid)
   tmux kill-session -t "$SESSION" 2>/dev/null
   [[ $pid =~ ^[0-9]+$ ]] || return 0
   for i in 1 2 3 4 5; do
