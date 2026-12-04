@@ -47,6 +47,7 @@
 import { resolveBaseUrl } from '../http-client.ts';
 import { autoAttachPlan, createAutoAttacher } from './auto-attach.ts';
 import type { BoardTokenSource } from './board-token-source.ts';
+import { createPaneWake, paneWakeInbox } from './pane-wake.ts';
 import {
   type Rpc,
   isRecord,
@@ -82,6 +83,9 @@ export interface RelayDeps {
   boardSocket?: string;
   /** The board agent token `CW_BOARD_TOKEN_SERVICE` names; replaces the mint. */
   boardToken?: BoardTokenSource;
+  /** Appends to a file, creating it mode 600: a project machine lead's inbox
+   *  (pane-wake.ts). Without it, no inbox is kept. */
+  appendFile?: (path: string, text: string) => void;
 }
 
 export interface Relay {
@@ -139,7 +143,14 @@ export function createRelay(deps: RelayDeps): Relay {
     ...(withSession && sid ? { 'mcp-session-id': sid } : {}),
   });
 
+  const appendFile = deps.appendFile;
+  const paneWake = createPaneWake({
+    path: appendFile ? paneWakeInbox(deps.env) : null,
+    append: (path, text) => appendFile?.(path, text),
+    log: (line) => deps.log(`[relay] ${line}`),
+  });
   const deliver = (line: string) => {
+    paneWake(parse(line));
     if (toolCalls > 0) held.push(line);
     else deps.write(line);
   };

@@ -5,7 +5,7 @@
  * packages/plugin/bin/claude-workspaces-mcp.sh for when it runs instead of
  * the compiled relay.
  */
-import { existsSync } from 'node:fs';
+import { appendFileSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { readKeychainSecret, serverFetch } from '../access-headers.ts';
@@ -46,6 +46,7 @@ const relay = createRelay({
     process.stdout.write(`${line}\n`);
   },
   log: (...args) => console.error(...args),
+  appendFile: (path, text) => appendFileSync(path, text, { mode: 0o600 }),
   ...(process.env.CW_RELAY_INIT_WAIT_MS !== undefined
     ? { initWaitMs: Number(process.env.CW_RELAY_INIT_WAIT_MS) || 0 }
     : {}),

@@ -245,7 +245,7 @@ describe.skipIf(BASH === null)('the supervisor and a stuck session', () => {
     await waitFor(() => !alive(first), { timeout: 5_000, describe: 'the stuck process gone' });
     // The new session resumes the conversation.
     expect(lines(sup.log, '.claude-argv').at(-1)).toBe(
-      '--plugin-dir /app/packages/plugin --continue --dangerously-load-development-channels plugin:claude-workspaces@inline',
+      `--plugin-dir /app/packages/plugin --continue --add-dir ${join(sup.volume, 'lead', 'board-events')} --dangerously-load-development-channels plugin:claude-workspaces@inline`,
     );
     await waitFor(() => sup.health()?.why === 'restarted after it was stuck', {
       timeout: 5_000,

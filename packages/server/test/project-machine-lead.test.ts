@@ -158,7 +158,7 @@ describe.skipIf(BASH === null)('the lead on the machine', () => {
     // The network wall's probe, then the supervisor.
     expect(setprivArgv.filter((a) => a.includes('--reuid=lead'))).toHaveLength(2);
     expect(lead?.argv).toBe(
-      'claude --plugin-dir /app/packages/plugin --dangerously-load-development-channels plugin:claude-workspaces@inline',
+      `claude --plugin-dir /app/packages/plugin --add-dir ${lead?.env.get('CW_LEAD_ROOT')}/board-events --dangerously-load-development-channels plugin:claude-workspaces@inline`,
     );
     // POSITIVE CONTROL: the recorder sees the one secret the lead holds.
     expect(lead?.env.get('CLAUDE_CODE_OAUTH_TOKEN')).toBe(LEAD_TOKEN);

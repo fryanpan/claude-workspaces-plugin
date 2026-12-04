@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 // packages/mcp/src/relay/main.ts
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join as join4 } from "node:path";
 
@@ -587,6 +587,59 @@ function createAutoAttacher(deps) {
   };
 }
 
+// packages/mcp/src/relay/pane-wake.ts
+var TRANSPORT_NOTICES = new Set(["replay.gap", "watches.restored"]);
+var INBOX_FILE = "board-inbox.md";
+function paneWakeInbox(env) {
+  const root = env.CW_LEAD_ROOT?.trim();
+  if (env.CW_LEAD !== "1" || !root)
+    return null;
+  return `${root.replace(/\/+$/, "")}/${INBOX_FILE}`;
+}
+function inboxEntry(msg) {
+  if (msg.method !== "notifications/claude/channel" || !isRecord(msg.params))
+    return null;
+  const { content, meta, sent_at: sentAt } = msg.params;
+  if (typeof content !== "string" || content.trim() === "")
+    return null;
+  const m = isRecord(meta) ? meta : {};
+  const event = typeof m.event === "string" ? m.event : "";
+  if (TRANSPORT_NOTICES.has(event))
+    return null;
+  const ids = Object.entries(m).filter(([, v]) => typeof v === "string" || typeof v === "number").map(([k, v]) => `${k}=${String(v).replace(/\s+/g, " ")}`).join(" ");
+  const at = typeof sentAt === "string" ? sentAt.replace(/\s+/g, " ") : "";
+  const longest = Math.max(0, ...(content.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(Math.max(3, longest + 1));
+  return `### ${at}${ids ? ` ${ids}` : ""}
+
+${fence}text
+${content}
+${fence}
+
+`;
+}
+function createPaneWake(deps) {
+  if (deps.path === null)
+    return () => {};
+  const path = deps.path;
+  let failed = false;
+  return (msg) => {
+    if (!isRecord(msg))
+      return;
+    const entry = inboxEntry(msg);
+    if (entry === null)
+      return;
+    try {
+      deps.append(path, entry);
+      failed = false;
+    } catch (e) {
+      if (!failed)
+        deps.log(`pane-wake: could not write ${path}: ${e.message}`);
+      failed = true;
+    }
+  };
+}
+
 // packages/mcp/src/relay/relay-core.ts
 var DEFAULT_INIT_WAIT_MS = 1e4;
 var RETRY_MAX_MS = 15000;
@@ -627,7 +680,14 @@ function createRelay(deps) {
     ...token ? { authorization: `Bearer ${token}` } : {},
     ...withSession && sid ? { "mcp-session-id": sid } : {}
   });
+  const appendFile = deps.appendFile;
+  const paneWake = createPaneWake({
+    path: appendFile ? paneWakeInbox(deps.env) : null,
+    append: (path, text) => appendFile?.(path, text),
+    log: (line) => deps.log(`[relay] ${line}`)
+  });
   const deliver = (line) => {
+    paneWake(parse(line));
     if (toolCalls > 0)
       held.push(line);
     else
@@ -1059,6 +1119,7 @@ var relay = createRelay({
 `);
   },
   log: (...args) => console.error(...args),
+  appendFile: (path, text) => appendFileSync(path, text, { mode: 384 }),
   ...process.env.CW_RELAY_INIT_WAIT_MS !== undefined ? { initWaitMs: Number(process.env.CW_RELAY_INIT_WAIT_MS) || 0 } : {}
 });
 console.error(`[relay] node relay started${boardSocket ? " on a board socket" : ""}`);
