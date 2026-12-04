@@ -72,6 +72,14 @@ CHANNEL_PLUGIN=claude-workspaces@inline
 # (seconds; the test suite shortens it, which nothing on the machine does).
 DIALOG_TEXT='Loading development channels'
 DIALOG_WAIT="${CW_LEAD_DIALOG_WAIT:-60}"
+# Board events the relay kept for the session (pane-wake.ts), the folder
+# they are moved to for the session to read, how many of those to keep, and
+# the one line typed to wake it. The line is fixed: board text never reaches
+# the terminal, only the file the session reads.
+INBOX="$LEAD_ROOT/board-inbox.md"
+EVENTS="$WORK/.board-events"
+EVENTS_KEPT=20
+WAKE_LINE='New board activity: read the newest file in .board-events/ and act on each event in it.'
 
 log() { echo "[lead] $(date -u +%FT%TZ) $*"; }
 # In the background, so a TERM is handled at once rather than after the sleep.
@@ -215,6 +223,43 @@ stuck_verdict() {
     "$(convo_dir)" "$1" "$(date +%s)" "$STUCK_AFTER" 2>/dev/null
 }
 
+# Wake the session for board events. The Claude Code here may drop the
+# relay's channel frames (an account whose channel gate is off ignores the
+# flag), so an idle session would hear nothing. Once the relay's inbox has
+# stopped growing for one poll, so a burst is one wake, it is moved into the
+# working folder, where the session reads it with no one to allow the read,
+# and the fixed line is typed. Nothing is typed while the inbox is empty, so
+# no wake comes without an event. inbox_size is the last poll's reading.
+inbox_size=""
+wake_if_news() {
+  local size name files i
+  size=$(wc -c <"$INBOX" 2>/dev/null) || {
+    inbox_size=""
+    return 0
+  }
+  size=${size//[^0-9]/}
+  [ "${size:-0}" -gt 0 ] || return 0
+  if [ "$size" != "$inbox_size" ]; then
+    inbox_size=$size
+    return 0
+  fi
+  tmux has-session -t "$SESSION" 2>/dev/null || return 0
+  # Keys typed into the channel prompt would answer it; wait for it to go.
+  if tmux capture-pane -p -t "$SESSION" 2>/dev/null | grep -q "$DIALOG_TEXT"; then return 0; fi
+  inbox_size=""
+  wakes=$((wakes + 1))
+  name="$EVENTS/$(date -u +%Y%m%dT%H%M%SZ)-$wakes.md"
+  mkdir -p "$EVENTS" && mv -f "$INBOX" "$name" || {
+    log "could not move the board events for the session"
+    return 0
+  }
+  files=("$EVENTS"/*.md)
+  for ((i = 0; i < ${#files[@]} - EVENTS_KEPT; i++)); do rm -f -- "${files[i]}"; done
+  tmux send-keys -t "$SESSION" -l "$WAKE_LINE" && tmux send-keys -t "$SESSION" Enter
+  log "woke the session for new board events"
+}
+wakes=0
+
 # End the session, and its process with it: tmux's hangup is lost on a
 # process whose event loop is stuck, so one that outlives it by 5 seconds is
 # killed, with the process group it leads.
@@ -278,6 +323,7 @@ supervise() {
     while tmux has-session -t "$SESSION" 2>/dev/null; do
       pause "$POLL"
       polls=$((polls + 1))
+      wake_if_news
       [ $((polls % RESTART_EVERY)) -eq 0 ] || continue
       if restart_requested; then
         log "restart requested through the relay; ending the session"

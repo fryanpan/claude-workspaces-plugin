@@ -424,6 +424,22 @@ What the lead can reach:
   the new session's screen for 60 seconds and confirms the question. Without
   the flag, the lead attached and held the seat while a comment addressed to
   it started no turn.
+- **Woken by typing when channels are off.** The flag is not enough on its
+  own. On 4 December the Saltmarsh lead showed "Channels are not currently
+  available" and ignored it, because Claude Code turns channels off when the
+  account's channel gate is off. So the relay also keeps every channel frame
+  it is sent in `$CW_LEAD_ROOT/board-inbox.md`
+  (`packages/mcp/src/relay/pane-wake.ts`). It keeps only frames the channel
+  already passed (no held, self-authored or bookkeeping ones), minus the
+  transport's own notices. Once that file has stopped growing for one 5s
+  poll, the supervisor moves it into `work/.board-events/` and types one
+  fixed line into the terminal: "New board activity: read the newest file in
+  .board-events/ and act on each event in it." Board text never reaches the
+  terminal, only the file, which the session reads with no one to allow the
+  read. Nothing is typed while the inbox is empty, nor while the channel
+  prompt is on screen. Only a session with `CW_LEAD=1` and `CW_LEAD_ROOT`
+  keeps an inbox, so a Mac session is unchanged. Where channels do work, a
+  lead hears an event twice: once on the channel and once in the file.
 - **Its board, and no other.** The server listens on one unix socket per
   board in `/data/boards`, which is `cw:cwboard` mode 710; the group
   `cwboard` holds `cw` and `lead` and nobody else. The lead may enter the
