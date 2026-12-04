@@ -25,6 +25,9 @@ import type { TranscriptionEngine } from '../src/transcribe.ts';
 import { agentStream } from './agent-voice-stream.ts';
 import { waitFor } from './wait-for.ts';
 
+/** Longer than any test here runs. */
+const HOLD_ACK_OUT_OF_THE_WAY = 10 * 60_000;
+
 setDefaultTimeout(30_000);
 
 interface Frame {
@@ -120,6 +123,9 @@ describe('a spoken answer across a page change', () => {
       port: 0,
       dataDir,
       spokenReply: { listener, voices: { 1: voice, 2: null }, gemini: null },
+      // Its "On it." is pushed out of this suite's way; spoken-holding-ack.test.ts
+      // is where it is tested.
+      spokenHoldAckMs: HOLD_ACK_OUT_OF_THE_WAY,
     });
     base = `http://127.0.0.1:${handle.port}`;
     const ws = await post('/workspaces', { name: 'Harborlight' });

@@ -312,8 +312,9 @@ export class SpokenAnswerer {
     });
     if (!r.ok) return plain('I can’t find this board.');
     if (r.queueId) this.onAwaiting?.(r.queueId);
-    // A live lead took it: the page shows it working and only the lead's
-    // answer is said, never "On it." (Bryan, 2026-10-31). A call with no page
+    // A live lead took it: the page shows it working and the reply says
+    // nothing (Bryan, 2026-10-31). The session says a short "On it." a moment
+    // later unless the answer beat it (`holding-ack.ts`). A call with no page
     // says the ack itself (`meeting-claude.ts`). A hand-off that was never
     // queued has no answer coming, so it keeps its ack.
     const shaped = shapedAnswer(r.ack, r.route, r.detail);
