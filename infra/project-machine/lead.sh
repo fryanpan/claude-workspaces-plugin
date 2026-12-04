@@ -274,6 +274,8 @@ stuck_verdict() {
 inbox_size=""
 wakes=0
 wake_owed=0
+owed_since=0
+owed_reported=0
 typed_at=0
 seen_lines=""
 
@@ -311,7 +313,16 @@ type_wake() {
     fi
     [ $((now - typed_at)) -ge "$WAKE_RETYPE" ] || return 0
   fi
-  session_idle || return 0
+  if ! session_idle; then
+    # A session that never reads idle (a stop reason other than end_turn, or
+    # a screen that keeps a menu) would hold the wake with no sign of it.
+    if [ "$owed_reported" = 0 ] && [ $((now - owed_since)) -ge "$WAKE_RETYPE" ]; then
+      owed_reported=1
+      log "a board wake has been owed for ${WAKE_RETYPE}s and the session has not been idle"
+      health running "a board wake is owed and the session is not idle"
+    fi
+    return 0
+  fi
   seen_lines=$(wake_lines_seen)
   if ! tmux send-keys -t "$SESSION" -l "$WAKE_LINE"; then
     log "could not type the wake line; trying again at the next poll"
@@ -327,6 +338,10 @@ type_wake() {
   if session_idle && tmux send-keys -t "$SESSION" Enter; then
     typed_at=$now
     log "woke the session for new board events"
+    if [ "$owed_reported" = 1 ]; then
+      owed_reported=0
+      health running "the owed board wake was typed"
+    fi
   else
     tmux send-keys -t "$SESSION" C-u
     log "the session was no longer idle after the wake line was typed; cleared it unsent, and the wake stays owed"
@@ -343,6 +358,7 @@ wake_if_news() {
     name="$EVENTS/$(date -u +%Y%m%dT%H%M%SZ)-$(printf '%06d' "$wakes").md"
     if mkdir -m 700 -p "$EVENTS" && mv -f "$INBOX" "$name"; then
       # A fresh wake for these events, even if an earlier one was typed.
+      [ "$wake_owed" = 1 ] || owed_since=$(date +%s)
       wake_owed=1
       typed_at=0
     else

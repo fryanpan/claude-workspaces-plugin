@@ -166,6 +166,9 @@ case $cmd in
     # .keys-fail: tmux refuses, as it does for a session that just ended.
     [ -e "${log}/.keys-fail" ] && exit 1
     while [ $# -gt 0 ]; do case $1 in -t) shift 2;; *) break;; esac; done
+    # On a test's pretend clock, each key's time as well, written first so a
+    # test that has seen a key in .keys finds its time.
+    [ -n "$CLOCK" ] && echo "$(cat "$CLOCK") $*" >> "${log}/.keys-at"
     echo "$*" >> "${log}/.keys"
     [ "$1" = -l ] && [ -e "${log}/.pane-on-type" ] && /bin/mv "${log}/.pane-on-type" "${log}/.pane"
     [ "$*" = Enter ] && [ ! -e "${log}/.pane-sticks" ] && /bin/rm -f "${log}/.pane"; exit 0 ;;

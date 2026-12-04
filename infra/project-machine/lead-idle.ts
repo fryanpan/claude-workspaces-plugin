@@ -18,9 +18,11 @@
  * follows (an interrupt, a refused tool, a slash command's own output; the
  * same list lead-stuck.ts uses) and an API error record. A folder with no
  * transcript is idle (a fresh session at its first prompt). Anything else,
- * including an unreadable transcript or a stop reason this does not know,
- * is busy: a wrong busy delays a wake, and a wrong idle could type into a
- * permission prompt.
+ * including an unreadable transcript, one with no turn records in its tail,
+ * or a stop reason other than end_turn (max_tokens, refusal, pause_turn), is
+ * busy: a wrong busy delays a wake, and a wrong idle could type into a
+ * permission prompt. lead.sh says so in lead-health.json when a wake has
+ * waited on a busy session past its retype window.
  */
 import { newestTranscript, owesReply, tailLines } from './lead-stuck.ts';
 
@@ -55,9 +57,9 @@ function stateOf(line: string): TurnState | null {
   return o.message?.stop_reason === 'end_turn' ? 'idle' : 'busy';
 }
 
-/** The state the newest of a transcript's lines leaves the session in. */
+/** The state the newest of a transcript's lines leaves the session in; none is busy. */
 export function turnState(lines: readonly string[]): TurnState {
-  let last: TurnState = 'idle';
+  let last: TurnState = 'busy';
   for (const line of lines) last = stateOf(line) ?? last;
   return last;
 }

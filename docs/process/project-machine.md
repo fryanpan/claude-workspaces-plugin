@@ -450,7 +450,8 @@ What the lead can reach:
   prompt is on screen, because Enter there would choose an answer for the
   owner. The same check runs again between typing the line and pressing
   Enter; if it fails, Ctrl-U clears the line unsent and the wake stays
-  owed. A wake stays
+  owed. A wake still owed to a session that has not read idle for 120s
+  (a reply cut off at `max_tokens`, say) is reported in `lead-health.json`. A wake stays
   owed until the line shows in the transcript; one tmux refuses is tried at
   the next poll, and one typed but never seen is typed again after 120s.
   Nothing is typed while the inbox is empty, and no event file is ever

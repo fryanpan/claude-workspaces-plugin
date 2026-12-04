@@ -211,15 +211,47 @@ describe.skipIf(BASH === null)('the supervisor wakes the lead for board events',
     expect(sup.keys()).toEqual(sup.typedWake);
   }, 45_000);
 
+  it('says in its health when a wake waits on a session that never reads idle', async () => {
+    const sup = supervisor();
+    await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
+    // A reply cut off at its token limit: not an end_turn, so never idle.
+    sup.record('assistant', [{ type: 'text', text: 'Riverbend' }], 'max_tokens');
+    writeFileSync(sup.inbox, block(WORDS[0] as string));
+    await waitFor(() => sup.eventFiles().length === 1, { timeout: 10_000, describe: 'the move' });
+    const health = () => {
+      try {
+        return JSON.parse(readFileSync(join(sup.events, '..', 'lead-health.json'), 'utf8'));
+      } catch {
+        return null;
+      }
+    };
+    // Not at once: only past the retype window.
+    expect(health()?.why).not.toBe('a board wake is owed and the session is not idle');
+    await waitFor(() => health()?.why === 'a board wake is owed and the session is not idle', {
+      timeout: 15_000,
+      describe: 'the owed wake in lead-health.json',
+    });
+    expect(sup.keys()).toEqual([]);
+    // The session ends a turn: the wake is typed, and the health says so.
+    sup.record('assistant', [{ type: 'text', text: 'Done.' }], 'end_turn');
+    await waitFor(() => sup.keys().length === 2, { timeout: 10_000, describe: 'the wake' });
+    await waitFor(() => health()?.why === 'the owed board wake was typed', {
+      timeout: 10_000,
+      describe: 'the cleared health',
+    });
+  }, 45_000);
+
   it('clears the line unsent when a menu opens while it is typed, and keeps the wake owed', async () => {
     const sup = supervisor();
     await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
     writeFileSync(join(sup.log, '.pane-on-type'), PERMISSION);
     writeFileSync(sup.inbox, block(WORDS[0] as string));
-    await waitFor(() => sup.keys().length === 2, { timeout: 10_000, describe: 'the typed line' });
+    await waitFor(() => sup.text().includes('cleared it unsent, and the wake stays owed'), {
+      timeout: 10_000,
+      describe: 'the cleared line',
+    });
     // Enter here would have chosen "1. Yes" for the owner.
     expect(sup.keys()).toEqual([`-l ${sup.wakeLine}`, 'C-u']);
-    expect(sup.text()).toContain('cleared it unsent, and the wake stays owed');
     await pollsGo(sup, 4);
     expect(sup.keys()).toHaveLength(2);
     // The owner answers the prompt and the model ends its turn: the wake
@@ -246,9 +278,13 @@ describe.skipIf(BASH === null)('the supervisor wakes the lead for board events',
     await waitFor(() => sup.keys().length === 2, { timeout: 10_000, describe: 'the retry' });
     // Typed, but never seen by the model (a session restarting, say): it is
     // typed again after the retype window, and not before.
-    const typedAt = sup.now();
     await waitFor(() => sup.keys().length === 4, { timeout: 15_000, describe: 'the retype' });
-    expect(sup.now() - typedAt).toBeGreaterThanOrEqual(120);
+    // Read off the pretend clock as each Enter was sent, not when the test looked.
+    const enters = lines(sup.log, '.keys-at')
+      .filter((l) => l.endsWith(' Enter'))
+      .map((l) => Number(l.split(' ')[0]));
+    expect(enters).toHaveLength(2);
+    expect((enters[1] as number) - (enters[0] as number)).toBeGreaterThanOrEqual(120);
     takeWake(sup);
     // Many wakes later, every file is still there.
     for (let n = 2; n <= 4; n++) {
@@ -296,7 +332,9 @@ describe('whether the model has ended its turn (lead-idle.ts)', () => {
   });
 
   it('reads the other ends of a turn as idle, and skips records that are not turns', () => {
-    expect(turnState([])).toBe('idle');
+    // Unknown is busy: a tail with no turn records at all.
+    expect(turnState([])).toBe('busy');
+    expect(turnState(['{"type":"queue-operation"}', 'not json'])).toBe('busy');
     const interrupt = line('user', { role: 'user', content: '[Request interrupted by user]' });
     expect(turnState([result, interrupt])).toBe('idle');
     const apiError = line(
