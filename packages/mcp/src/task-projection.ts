@@ -239,7 +239,7 @@ export function projectTaskRows<T extends { transitions?: unknown[] }>(
  * `titleHead` — come back when named in `fields`, or whole on a `taskIds`
  * read, which is the one-task read and stays complete.
  */
-export const LIST_SWEEP_KEYS: readonly string[] = [
+export const LIST_SWEEP_KEYS: ReadonlyArray<keyof typeof LIST_TASK_FIELD_TABLE> = [
   'id',
   'title',
   'status',

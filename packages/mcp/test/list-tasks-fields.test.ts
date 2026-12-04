@@ -121,20 +121,20 @@ describe('list_tasks wiring', () => {
   it('a board-wide read with no fields carries the sweep keys, and says so', async () => {
     const res = await mcp.call('list_tasks', { workspaceId: 'w-1' });
     expect(res.isError).toBe(false);
-    const out = res.json as { rows: string; tasks: Array<Record<string, unknown>> };
+    const out = res.json as { note: string; tasks: Array<Record<string, unknown>> };
     expect(out.tasks).toEqual([
       { id: 't-1', title: 'First task', status: 'todo', transitionCount: 2 },
       { id: 't-2', title: 'Second task', status: 'done', transitionCount: 0 },
     ]);
     // A row without `reviews` must not read as a task that has none.
-    expect(out.rows).toContain('reviews');
+    expect(out.note).toContain('reviews');
   });
 
   it('a taskIds read with no fields keeps the whole row less body and transitions', async () => {
     const res = await mcp.call('list_tasks', { workspaceId: 'w-1', taskIds: ['t-1'] });
     expect(res.isError).toBe(false);
-    const out = res.json as { rows?: string; tasks: Array<Record<string, unknown>> };
-    expect(out.rows).toBeUndefined();
+    const out = res.json as { note?: string; tasks: Array<Record<string, unknown>> };
+    expect(out.note).toBeUndefined();
     expect(out.tasks).toEqual([
       {
         id: 't-1',

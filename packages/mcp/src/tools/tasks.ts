@@ -530,7 +530,7 @@ export async function handleTaskTool(
       if (!named && !picked) {
         return ok({
           workspaceId,
-          rows: LIST_SWEEP_NOTE,
+          note: LIST_SWEEP_NOTE,
           tasks: projectTaskRows(rows, [...LIST_SWEEP_KEYS]),
         });
       }
