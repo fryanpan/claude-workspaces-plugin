@@ -78,8 +78,6 @@ export interface SpokenReplyRelayDeps {
   now?: () => number;
   /** Each session's pause-gate timers; a test passes a fake clock. */
   timers?: GateTimers;
-  /** When a request a live agent took gets its "On it." (`holding-ack.ts`). */
-  holdAckMs?: number;
 }
 
 /**
@@ -214,7 +212,6 @@ export class SpokenReplyRelay {
       parseContext: (raw) => this.deps.parseContext(raw, workspaceId),
       ...(this.deps.meetingEars ? { meetingEars: this.deps.meetingEars } : {}),
       ...(this.deps.timers ? { timers: this.deps.timers } : {}),
-      ...(this.deps.holdAckMs !== undefined ? { holdAckMs: this.deps.holdAckMs } : {}),
       ...(this.deps.now ? { now: this.deps.now } : {}),
       ownerOnPage: ws.data.ownerProven === true,
       sendJson: send,

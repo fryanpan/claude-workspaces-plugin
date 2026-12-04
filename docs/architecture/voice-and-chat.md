@@ -163,16 +163,6 @@ one model per agent, a voice token of its own, and the same addressed row
 and `answer_voice` wait underneath. Its contract is
 [voice-conversation-api](voice-conversation-api.md).
 
-**Heard within a second while the agent is busy.** A `voice.request` reaches
-an agent only between its tool calls, so its answer can take minutes. When a
-spoken turn goes to a live agent (the router's `agent` route or a turn to an
-agent by name), `session.ts` arms `spoken-reply/holding-ack.ts`: 300ms later
-the server says "On it." on the socket that asked, and the agent's
-`answer_voice` still plays when it comes. An answer that arrives first
-clears the timer, so it is said alone. Nothing is armed for a request saved
-for an absent agent (its reply already says so), in a meeting, when the
-slow-answer cue already spoke, or while the listener is mid-turn.
-
 **What the speaker could see.** The server adds `context.nearby` to each
 `voice.request`, on the router's hand-off (`voice.ts`) and on every frame
 `agentLine.deliver` sends (`agent-conversation.ts`). `voice-nearby.ts` (a new

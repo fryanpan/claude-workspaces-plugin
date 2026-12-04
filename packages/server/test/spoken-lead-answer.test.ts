@@ -2,12 +2,11 @@
  * The lead's answer to a spoken request, said on the page that asked.
  *
  * "What's the status", "go research ferry fares": the router queues these for
- * the board's lead and the reply says nothing: the page shows it working. The
- * lead answers with `answer_voice`, which posts to
+ * the board's lead and says nothing: the page shows it working. The lead
+ * answers with `answer_voice`, which posts to
  * `/workspaces/<ws>/voice-queue/<id>/answer`, and the socket the question
- * came from says the answer. The server's own "On it." in between is
- * `spoken-holding-ack.test.ts`'s, and pushed out of this suite's way. Fake
- * engines; nothing reaches a vendor. Fixture names are the house ones.
+ * came from says the answer — the only words spoken for the request. Fake engines; nothing reaches a
+ * vendor. Fixture names are the house ones.
  */
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -27,9 +26,6 @@ import type { TranscriptionEngine, TranscriptionOpenOpts } from '../src/transcri
 import { ANSWER_VOICE_SINCE } from '../src/voice-quick.ts';
 import { type AgentStream, openWorkspaceStream } from './agent-stream.ts';
 import { waitFor } from './wait-for.ts';
-
-/** Longer than any test here runs. */
-const HOLD_ACK_OUT_OF_THE_WAY = 10 * 60_000;
 
 setDefaultTimeout(30_000);
 
@@ -122,9 +118,6 @@ describe('the lead’s answer through the real server', () => {
       port: 0,
       dataDir,
       spokenReply: { listener, voices: { 1: voice, 2: null }, gemini: null },
-      // Its "On it." is pushed out of this suite's way; spoken-holding-ack.test.ts
-      // is where it is tested.
-      spokenHoldAckMs: HOLD_ACK_OUT_OF_THE_WAY,
     });
     base = `http://127.0.0.1:${handle.port}`;
     const ws = await post('/workspaces', { name: 'Harborlight' });
@@ -181,7 +174,7 @@ describe('the lead’s answer through the real server', () => {
     const other = await connect();
     const saidBefore = said.length;
     const reply = await ask(asker.ws, asker.frames, 'go research ferry fares to Riverbend');
-    // The reply itself says nothing: the page is told the lead is working.
+    // No "On it.": the page is told the lead is working, and nothing is said.
     expect(reply?.spoken).toBe('');
     expect(reply).not.toHaveProperty('awaiting');
     const turnEnd = asker.frames.findIndex((f) => f.type === 'turn-end');
@@ -202,7 +195,7 @@ describe('the lead’s answer through the real server', () => {
     const spoken = asker.frames.find((f) => f.route === LEAD_ANSWER_ROUTE);
     expect(spoken?.spoken).toBe(answer);
     await waitFor(() => said.slice(-2).join(' ') === answer, { describe: 'voice said it' });
-    // With the "On it." pushed out, the answer is all that is said.
+    // The reply is the only thing spoken for the request.
     expect(said.slice(saidBefore).join(' ')).toBe(answer);
     // The other page on the same board is not told.
     expect(other.frames.some((f) => f.route === LEAD_ANSWER_ROUTE)).toBe(false);

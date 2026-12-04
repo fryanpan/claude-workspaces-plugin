@@ -1,8 +1,7 @@
 /**
- * A request the lead took gets no acknowledgement in its reply (Bryan,
- * 2026-10-31): the page is told `working` and the reply says nothing. The
- * one thing said before the lead answers is the server's own short "On it."
- * (`holding-ack.ts`), so a busy lead is not silence. Driven through a reply socket on a fake clock with a board
+ * A request the lead took is not acknowledged aloud: no "On it." (Bryan,
+ * 2026-10-31). The page is told `working`, and the lead's answer is the only
+ * speech for it. Driven through a reply socket on a fake clock with a board
  * whose answer the test releases, and through setup 4's custom-LLM answer.
  * The slow-answer cue (`filler-cue.ts`) is unchanged and has its own test.
  */
@@ -13,13 +12,11 @@ import { AgentTurns } from '../src/spoken-reply/agent-turns.ts';
 import { SpokenAnswerer, type SpokenBoard } from '../src/spoken-reply/answer.ts';
 import { createElevenLabsAgent } from '../src/spoken-reply/elevenlabs-agent.ts';
 import { FILLER_CUE_AFTER_MS } from '../src/spoken-reply/filler-cue.ts';
-import { HOLD_ACK_ROUTE } from '../src/spoken-reply/holding-ack.ts';
 import type { GateTimers } from '../src/spoken-reply/pause-gate.ts';
 import { SpokenSession } from '../src/spoken-reply/session.ts';
 import { SpokenTimings } from '../src/spoken-reply/timings.ts';
 import type { SpokenVoice } from '../src/spoken-reply/tts.ts';
 import type { TranscriptionEngine, TranscriptionOpenOpts } from '../src/transcribe.ts';
-import { AGENT_ACK } from '../src/voice-quick.ts';
 import type { VoiceHandleResult } from '../src/voice.ts';
 import { waitFor } from './wait-for.ts';
 
@@ -105,7 +102,7 @@ function rig(result: (transcript: string) => VoiceHandleResult) {
 }
 
 describe('a hand-off to the lead on a reply socket', () => {
-  it('a request the lead took: the page is told working, and only the holding "On it." is said', async () => {
+  it('a request the lead took: the page is told working, and nothing is said', async () => {
     const r = rig(() => ({ ok: true, route: 'agent', ack: 'Heard: "x". On it.', queueId: 'q-1' }));
     await r.ask('go research ferry fares to Riverbend');
     // Routed inside the cue's threshold, so the cue never fires either.
@@ -116,11 +113,8 @@ describe('a hand-off to the lead on a reply socket', () => {
     r.clock.advance(FILLER_CUE_AFTER_MS * 10);
     const reply = r.json.find((m) => m.type === 'reply');
     expect(reply).toMatchObject({ spoken: '', route: 'agent' });
-    await waitFor(() => r.said.length > 0, { describe: 'the holding acknowledgement' });
-    expect(r.said).toEqual([AGENT_ACK]);
-    expect(
-      r.json.filter((m) => m.type === 'reply').map((m) => (m as { route: string }).route),
-    ).toEqual(['agent', HOLD_ACK_ROUTE]);
+    expect(r.said).toEqual([]);
+    expect(r.types()).not.toContain('audio-start');
   });
 });
 

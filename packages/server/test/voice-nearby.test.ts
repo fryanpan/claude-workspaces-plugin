@@ -176,7 +176,6 @@ describe('a voice.request carries what the speaker could see', () => {
       port: 0,
       dataDir,
       spokenReply: { listener, voices: { 1: voice, 2: null }, gemini: null },
-      spokenHoldAckMs: 10 * 60_000,
     });
     base = `http://127.0.0.1:${handle.port}`;
     const ws = await post('/workspaces', { name: 'Harborlight' });

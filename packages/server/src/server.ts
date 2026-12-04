@@ -1805,7 +1805,6 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     agentCallbacks,
     parseContext: parseVoiceContext,
     ...(opts.spokenKeepaliveMs !== undefined ? { keepaliveMs: opts.spokenKeepaliveMs } : {}),
-    ...(opts.spokenHoldAckMs !== undefined ? { holdAckMs: opts.spokenHoldAckMs } : {}),
     // The planning voice: a plan read at each pause, answers written in.
     interview: {
       // Its cursor is also its spot in the board's presence room.

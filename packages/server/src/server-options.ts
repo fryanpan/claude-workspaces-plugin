@@ -946,9 +946,6 @@ export interface ServerOptions {
   /** How often a converse socket gets a keepalive frame. Tests shorten it;
    *  the default is `SPOKEN_KEEPALIVE_MS` (30s, inside Cloudflare's 100s). */
   spokenKeepaliveMs?: number;
-  /** How long after a request reaches a live agent its "On it." is said
-   *  (`HOLD_ACK_AFTER_MS`). A suite about something else pushes it out. */
-  spokenHoldAckMs?: number;
   /**
    * The features this server's profile turned off, as the lines the pages
    * show (`project-profile.ts`). Built by `server-deps.ts`; absent on the Mac

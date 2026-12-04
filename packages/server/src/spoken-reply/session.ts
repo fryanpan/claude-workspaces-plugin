@@ -63,7 +63,6 @@ import { cutsIn, unheard } from './cut-in.ts';
 import type { ElevenLabsAgent } from './elevenlabs-agent.ts';
 import { FillerCue, cueFor } from './filler-cue.ts';
 import type { GeminiLive, GeminiLiveSession } from './gemini-live.ts';
-import { HoldingAcks, awaitsLiveAgent, holdingAnswer } from './holding-ack.ts';
 import { type MeetingAnswer, type MeetingRoom, SILENT, meetingAnswer } from './meeting-ask.ts';
 import { MeetingErrands, withHeld } from './meeting-errands.ts';
 import type { HeardSpan } from './one-voice.ts';
@@ -141,8 +140,6 @@ export interface SpokenSessionDeps {
   sendAudio(pcm: Uint8Array): void;
   /** The pause gate's clock; a test passes a fake one. */
   timers?: GateTimers;
-  /** `HOLD_ACK_AFTER_MS` unless a test moves it. */
-  holdAckMs?: number;
   /** When each turn's words were heard (`one-voice.ts`); `Date.now` absent. */
   now?: () => number;
   /** The meeting recording on `docId`, or null when none is. */
@@ -205,8 +202,6 @@ export class SpokenSession {
   private startAfter: Extract<SpokenClientMessage, { type: 'start' }> | null = null;
   /** The latest turn's slow-answer cue (`filler-cue.ts`), kept for its timing row. */
   private cue: FillerCue | null = null;
-  /** "On it." for each request a live agent took (`holding-ack.ts`). */
-  private readonly holds: HoldingAcks;
 
   // Setup 3: one Gemini session per socket, reopened only if the mode changes.
   private gemini: GeminiLiveSession | null = null;
@@ -233,7 +228,6 @@ export class SpokenSession {
   private agentTurns: AgentTurns | null;
 
   constructor(private readonly deps: SpokenSessionDeps) {
-    this.holds = new HoldingAcks(() => this.sayHolding(), deps.timers, deps.holdAckMs);
     // Read at call time: the speaker and context of the latest start.
     this.agentTurns = agentTurnsFor(deps, (t) => {
       deps.sendJson({ type: 'working' });
@@ -660,9 +654,6 @@ export class SpokenSession {
     this.deps.sendJson(replyMessage(answer));
     const opened = (await cue?.ready()) === true;
     if (turn !== this.turn) return;
-    // Heard, said back within a second while the agent works — unless the
-    // cue already said something, or a meeting holds answers for a pause.
-    if (!room && !opened && awaitsLiveAgent(answer)) this.holds.arm(answer.awaiting);
     if (!answer.spoken || !voice) {
       if (opened) this.deps.sendJson({ type: 'audio-end' });
       return;
@@ -734,19 +725,8 @@ export class SpokenSession {
     });
   }
 
-  /** "On it." for a request a live agent took, only if nothing else is being
-   *  said or heard: a moment later it would answer nothing. */
-  private sayHolding(): void {
-    if (this.aside || this.speaking || this.asides.length > 0 || this.answering !== null) return;
-    if (!this.asideVoice()) return;
-    const listening = this.stt !== null || this.sttOpening !== null;
-    if (listening && !this.idleEars()) return;
-    this.sayAside(holdingAnswer());
-  }
-
   /** The reader stopped voice, or left: what waits to be said is not said. */
   private dropAsides(): void {
-    this.holds.cancelAll();
     this.asides = [];
     this.startAfter = null;
   }
@@ -761,8 +741,6 @@ export class SpokenSession {
    *  noted now and is said at the next pause (`meeting-errands.ts`); any
    *  other is an aside. */
   sayLead(queueId: string, a: SpokenAnswer): void {
-    // The answer came before its "On it." was said: the answer alone.
-    this.holds.answered(queueId);
     const done = this.room ? this.errands.answered(queueId, a) : null;
     if (!done || !this.room) {
       this.sayAside(a);
