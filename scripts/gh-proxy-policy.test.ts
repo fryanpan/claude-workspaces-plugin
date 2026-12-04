@@ -43,6 +43,39 @@ describe('checkGraphql: what gh itself sends', () => {
     expect(comment.ok && comment.nodes).toEqual([{ id: 'PR_stub', type: 'PullRequest' }]);
   });
 
+  // gh asks the server which fields exist (PullRequest_fields, _fields2) and
+  // the stub's answer named neither the check counts nor a check run's
+  // event, so the capture left them out. GitHub names both, so
+  // `gh pr checks` and `gh pr status` were refused inside a wall (3 December
+  // 2026). These are gh 2.102's requests to github.com, with the repo as a/b.
+  it('allows what gh sends to github.com for pr checks, status, view and list', () => {
+    const real: Sample[] = JSON.parse(
+      readFileSync(
+        new URL('./fixtures/gh-proxy/gh-2.102-github-com-operations.json', import.meta.url),
+        'utf8',
+      ),
+    );
+    expect(real.map((s) => s.op).sort()).toEqual([
+      'PullRequestByNumber',
+      'PullRequestForBranch',
+      'PullRequestList',
+      'PullRequestStatus',
+      'PullRequestStatusChecks',
+    ]);
+    for (const s of real) expect(refusal(s), s.op).toBe('allowed');
+  });
+
+  it('still refuses a walk out of the check counts it now allows', () => {
+    const query = `query PullRequestStatusChecks($id: ID!) { node(id: $id) { ... on PullRequest {
+      commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 1) {
+        checkRunCount checkRunCountsByState { state count }
+        nodes { ... on CheckRun { checkSuite { workflowRun { event repository { nameWithOwner } } } } }
+      } } } } } } } }`;
+    expect(refusal({ query, variables: { id: 'PR_stub' } })).toContain(
+      'checkSuite.workflowRun.repository',
+    );
+  });
+
   it('matches a listed repo without case, as GitHub does', () => {
     const s = sample('RepositoryInfo');
     expect(refusal({ ...s, variables: { owner: 'A', name: 'B' } })).toBe('allowed');

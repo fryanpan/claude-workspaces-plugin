@@ -16,21 +16,15 @@
  * `--profiles <dir>`. A config path or profile folder given relative is
  * taken from the current folder.
  *
- * `--check` lists each lead's own projects (they must list: the control)
- * and each protected folder (it must refuse) from inside that lead's
- * profile, asks `bun` there for its environment (it must not be empty),
- * tries each way out of the wall (`lead-sandbox-escapes.ts`: tmux, `open`,
- * `osascript`, `shortcuts`, launchd), reads a dummy keychain item it made
- * (it must be refused), plants a file beside the `claude` binary (it must
- * be refused), connects to each board server's port at each of this
- * machine's addresses for a lead with `boardWall` (it must be refused with
- * EPERM; the control is the same profile without the wall), connects to its
- * own board's socket (it must not be refused) and to each other board's
- * socket in the folder (it must be, and must connect without the wall), and
- * exits 1 on any failure. The socket rows need a server with board sockets
- * on; with no other board's socket to try, that row fails rather than pass
- * on nothing. With `--turn` it also has `claude -p` answer once inside each
- * profile; without it that row is named as not run.
+ * `--check` proves each wall from inside it and exits 1 on any failure:
+ * the lead's projects list and protected folders refuse, `bun` sees an
+ * environment, each way out (`lead-sandbox-escapes.ts`) and a dummy
+ * keychain item are refused, the `claude` install refuses a write, a lead
+ * with `boardWall` is refused every board port (the control is its profile
+ * without the wall) and every board socket but its own, and the tools its
+ * config names run (`lead-sandbox-tool-rows.ts`). No other board's socket
+ * to try fails that row. `--turn` adds one `claude -p` answer, and the rows
+ * that reach GitHub; without it they are named as not run.
  *
  * A launch reads the lead's Claude Code token from the keychain, outside the
  * wall, and hands it over as `CLAUDE_CODE_OAUTH_TOKEN`
@@ -95,6 +89,7 @@ import {
   tokenService,
   turnCheck,
 } from './lead-sandbox-token.ts';
+import { toolJobRows } from './lead-sandbox-tool-rows.ts';
 import { ADB_SDK, ensureLeadTools, leadToolsDir, pluginDirs } from './lead-sandbox-tools.ts';
 import { defaultBoardSocketDir, wallHosts } from './lead-sandbox-wall.ts';
 import { shellQuote } from './mac-lead-users-lib.ts';
@@ -413,11 +408,15 @@ export function main(argv: string[], deps: LaunchDeps = realDeps): number {
         cwd,
         dirname(machine.realpath(join(machine.home, CLAUDE_LAUNCHER))),
       );
+      const sdk = join(machine.home, ADB_SDK);
+      const jobs = toolJobRows(lead, profile, cwd, { sdk, env: toolsEnv, turn });
+      for (const says of jobs.notRun) say(`skip ${lead.name}  ${says}`);
+      notRun += jobs.notRun.length;
       for (const row of [
         ...escapeRows(profile, cwd, machine.uid, lead.allowTmux),
         keychain,
         install,
-        adbRow(profile, cwd, lead.tools.includes('adb'), join(machine.home, ADB_SDK)),
+        adbRow(profile, cwd, lead.tools.includes('adb'), sdk),
         bunWrapperRow(
           profile,
           cwd,
@@ -428,6 +427,7 @@ export function main(argv: string[], deps: LaunchDeps = realDeps): number {
         ...ghRows(profile, cwd, lead.tools.includes('gh'), ghProxySocket(machine.uid), toolsEnv),
         ...wallRows(lead, config, guard, profile, cwd),
         ...ownerMachine(config).ownerBins.map((d) => installRow(profile, cwd, d, 'programs')),
+        ...jobs.rows,
       ]) {
         total++;
         if (!row.ok) bad++;
@@ -453,7 +453,7 @@ export function main(argv: string[], deps: LaunchDeps = realDeps): number {
         say(`${row.ok ? 'ok  ' : 'FAIL'} ${lead.name}  ${row.says}`);
       }
     }
-    const skipped = notRun > 0 ? ` ${notRun} not run (claude turn; add --turn).` : '';
+    const skipped = notRun > 0 ? ` ${notRun} not run (add --turn).` : '';
     say(
       `${bad === 0 ? `All ${total} checks hold.` : `${bad} of ${total} checks failed.`}${skipped}`,
     );

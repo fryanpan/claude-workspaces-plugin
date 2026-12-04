@@ -159,6 +159,15 @@ describe.skipIf(!RUN)('gh under the real sandbox-exec', () => {
     expect(env.GH_TOKEN).toBe(token);
   }, 60_000);
 
+  // The installed gh's own query, not a captured one: refused on 3 December
+  // 2026 because the field list lacked the check run's `event`.
+  it("runs gh's own pr checks on a listed repo's pull request", () => {
+    const r = gh('riverbend', ['pr', 'checks', '5', '-R', 'a/b']);
+    expect(r.stderr).not.toContain('gh proxy:');
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('gates');
+  }, 60_000);
+
   it('gets the proxy refusal for an unlisted repo, with nothing sent upstream', () => {
     rmSync(seenFile, { force: true });
     const r = gh('riverbend', ['api', 'repos/other/x']);

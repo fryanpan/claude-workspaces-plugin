@@ -217,7 +217,12 @@ binary is refused and a connect to 5037 answers `EPERM`. `--check` runs
 `adb version` inside the profile of a lead with adb, and probes 5037 inside
 every other lead's (it must be `EPERM`). It has no control outside the wall
 for that port, since the control would open a real connection to the adb
-server.
+server. It then runs `adb devices` inside the lead's profile and outside it,
+and the two must list the same phones (measured 3 December: one phone, both
+sides). With no phone attached it is named as not run, never as held. It
+runs only while something answers on port 5037 outside the wall, and fails
+without running adb otherwise: a walled `adb` that finds no server tries to
+start one inside the wall. Start it as the owner with `adb start-server`.
 
 **A lead that runs `uv` or `uvx`** lists `"uv"` in `tools`. The launch then
 gives it a uv cache of its own,
@@ -289,8 +294,14 @@ bun scripts/lead-sandbox.ts --config ~/.config/claude-workspaces/lead-sandbox.js
 
 One more row, `claude turn`, runs `claude -p "say ok"` inside each lead's
 profile with the token step 4 hands over, and must answer. It spends a model
-turn per lead, so it runs only with `--turn`. A plain `--check` prints it as
-`skip` and counts it as not run, never as held.
+turn per lead, so it runs only with `--turn`. So does `gh pr checks`, for a
+lead with `gh`: it takes the newest of the last ten pull requests in the
+lead's first `githubRepos` repo whose checks the owner's gh lists, runs it
+inside the profile through the gh proxy, and the two must name the same
+checks (not the same status: a check can finish between the runs). A proxy
+refusal fails it. With no pull request that has a check, it is named as not
+run. A plain `--check` prints both as `skip` and counts them as not run,
+never as held.
 
 ```bash
 bun scripts/lead-sandbox.ts --config ~/.config/claude-workspaces/lead-sandbox.json --check --turn
@@ -567,7 +578,15 @@ A refusal is a 403 whose `message` starts `gh proxy:` and names what to add
 (the operation, the field path, the input field) if gh needs it. A newer gh
 that changes its queries is refused until its operations are added: capture
 them by pointing a gh at a stub socket, and add them to `OPERATIONS` and the
-fields file.
+fields file. **The stub must answer gh's field questions as GitHub does.**
+Before a checks query gh asks which fields exist (`PullRequest_fields`,
+`PullRequest_fields2`) and asks only for those named. The first capture's
+stub named none, so the list missed the check counts and a check run's
+`event`, and `gh pr checks` and `gh pr status` were refused inside the wall
+against real GitHub (3 December 2026). The stand-in in
+`scripts/gh-proxy-test-server.ts` answers them as GitHub does; capturing
+through a logging socket in front of the proxy, with real GitHub behind it,
+also works and is how the fix was found.
 
 **What it was proved against.** `scripts/gh-proxy-policy.test.ts` checks
 every operation gh 2.102 sent (`scripts/fixtures/gh-proxy/`) passes, and
@@ -577,11 +596,15 @@ of a stand-in for GitHub, with a fake credential: the upstream sees the
 credential and never the lead's token, an unlisted repo's node id is refused
 after one lookup, and neither a response nor a log line holds the
 credential. `scripts/gh-proxy-wall.test.ts` runs the real `gh` inside a
-generated profile: `gh pr view` and `gh api` answer from the stand-in, an
-unlisted repo gets the proxy's refusal, and a lead without `gh` gets `EPERM`
-on the socket. `--check` runs `gh api /` inside each gh lead's profile and
-needs the proxy's refusal back, so nothing goes to GitHub. Not run yet: gh
-through it against real GitHub.
+generated profile: `gh pr view`, `gh pr checks` and `gh api` answer from the
+stand-in, an unlisted repo gets the proxy's refusal, and a lead without `gh`
+gets `EPERM` on the socket. `--check` runs `gh api /` inside each gh lead's
+profile and needs the proxy's refusal back, so nothing goes to GitHub;
+`--check --turn` adds `gh pr checks` against real GitHub. Run against real
+GitHub on 3 December 2026 for the Android lead's repo: `pr view`, `pr list`
+and `gh pr diff` answered; `pr checks` and `pr status` were refused until the
+fields above were added. `scripts/fixtures/gh-proxy/gh-2.102-github-com-operations.json`
+holds those requests.
 
 ### Branches and pull requests from inside the wall
 
