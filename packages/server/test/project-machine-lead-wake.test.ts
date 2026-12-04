@@ -28,7 +28,7 @@ import { BASH, lines, machineDir, stubs } from './project-machine-harness.ts';
 import { waitFor } from './wait-for.ts';
 
 const WAKE_LINE =
-  'New board activity: read the newest file in .board-events/ and act on each event in it.';
+  'New board activity: read each file in .board-events/ you have not read yet, oldest first, and act on each event in it.';
 const WORDS = ['Alice: is the Saltmarsh survey filed?', 'Bob answered the Riverbend item'];
 
 const scratch = mkdtempSync(join(tmpdir(), 'machine-lead-wake-'));
@@ -128,6 +128,23 @@ describe.skipIf(BASH === null)('the supervisor wakes the lead for board events',
     await waitFor(() => sup.polls() >= seen + 4, { timeout: 10_000, describe: 'four polls' });
     expect(sup.keys()).toEqual([]);
     expect(sup.eventFiles()).toEqual([]);
+  }, 30_000);
+
+  it('types the line again at the next poll when tmux refuses it', async () => {
+    const sup = supervisor();
+    await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
+    writeFileSync(join(sup.log, '.keys-fail'), '');
+    writeFileSync(sup.inbox, block(WORDS[0] as string));
+    await waitFor(() => sup.text().includes('could not type the wake line'), {
+      timeout: 10_000,
+      describe: 'a refused wake',
+    });
+    // The events were moved and are not lost: the wake is still owed.
+    expect(sup.eventFiles()).toHaveLength(1);
+    rmSync(join(sup.log, '.keys-fail'));
+    await waitFor(() => sup.keys().length === 2, { timeout: 10_000, describe: 'the retried wake' });
+    expect(sup.keys()).toEqual([`-l ${WAKE_LINE}`, 'Enter']);
+    expect(sup.eventFiles()).toHaveLength(1);
   }, 30_000);
 
   it('waits while the channel prompt is on screen, then wakes', async () => {

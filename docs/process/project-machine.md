@@ -433,8 +433,9 @@ What the lead can reach:
   already passed (no held, self-authored or bookkeeping ones), minus the
   transport's own notices. Once that file has stopped growing for one 5s
   poll, the supervisor moves it into `work/.board-events/` and types one
-  fixed line into the terminal: "New board activity: read the newest file in
-  .board-events/ and act on each event in it." Board text never reaches the
+  fixed line into the terminal: "New board activity: read each file in
+  .board-events/ you have not read yet, oldest first, and act on each event
+  in it." A line tmux refuses is typed again at the next poll. Board text never reaches the
   terminal, only the file, which the session reads with no one to allow the
   read. Nothing is typed while the inbox is empty, nor while the channel
   prompt is on screen. Only a session with `CW_LEAD=1` and `CW_LEAD_ROOT`

@@ -79,7 +79,7 @@ DIALOG_WAIT="${CW_LEAD_DIALOG_WAIT:-60}"
 INBOX="$LEAD_ROOT/board-inbox.md"
 EVENTS="$WORK/.board-events"
 EVENTS_KEPT=20
-WAKE_LINE='New board activity: read the newest file in .board-events/ and act on each event in it.'
+WAKE_LINE='New board activity: read each file in .board-events/ you have not read yet, oldest first, and act on each event in it.'
 
 log() { echo "[lead] $(date -u +%FT%TZ) $*"; }
 # In the background, so a TERM is handled at once rather than after the sleep.
@@ -231,34 +231,45 @@ stuck_verdict() {
 # and the fixed line is typed. Nothing is typed while the inbox is empty, so
 # no wake comes without an event. inbox_size is the last poll's reading.
 inbox_size=""
-wake_if_news() {
-  local size name files i
-  size=$(wc -c <"$INBOX" 2>/dev/null) || {
-    inbox_size=""
-    return 0
-  }
-  size=${size//[^0-9]/}
-  [ "${size:-0}" -gt 0 ] || return 0
-  if [ "$size" != "$inbox_size" ]; then
-    inbox_size=$size
-    return 0
-  fi
+wakes=0
+# 1 while events were moved for the session and the line typed for them has
+# not gone through: typed at the next poll, never lost with the inbox moved.
+wake_owed=0
+type_wake() {
   tmux has-session -t "$SESSION" 2>/dev/null || return 0
   # Keys typed into the channel prompt would answer it; wait for it to go.
   if tmux capture-pane -p -t "$SESSION" 2>/dev/null | grep -q "$DIALOG_TEXT"; then return 0; fi
-  inbox_size=""
-  wakes=$((wakes + 1))
-  name="$EVENTS/$(date -u +%Y%m%dT%H%M%SZ)-$wakes.md"
-  mkdir -p "$EVENTS" && mv -f "$INBOX" "$name" || {
-    log "could not move the board events for the session"
-    return 0
-  }
-  files=("$EVENTS"/*.md)
-  for ((i = 0; i < ${#files[@]} - EVENTS_KEPT; i++)); do rm -f -- "${files[i]}"; done
-  tmux send-keys -t "$SESSION" -l "$WAKE_LINE" && tmux send-keys -t "$SESSION" Enter
-  log "woke the session for new board events"
+  if tmux send-keys -t "$SESSION" -l "$WAKE_LINE" && tmux send-keys -t "$SESSION" Enter; then
+    wake_owed=0
+    log "woke the session for new board events"
+  else
+    log "could not type the wake line; trying again at the next poll"
+  fi
 }
-wakes=0
+wake_if_news() {
+  local size name files i
+  size=$(wc -c <"$INBOX" 2>/dev/null) || size=0
+  size=${size//[^0-9]/}
+  if [ "${size:-0}" -gt 0 ] && [ "$size" = "$inbox_size" ] &&
+    tmux has-session -t "$SESSION" 2>/dev/null; then
+    inbox_size=""
+    wakes=$((wakes + 1))
+    name="$EVENTS/$(date -u +%Y%m%dT%H%M%SZ)-$(printf '%06d' "$wakes").md"
+    if mkdir -p "$EVENTS" && mv -f "$INBOX" "$name"; then
+      wake_owed=1
+      files=("$EVENTS"/*.md)
+      for ((i = 0; i < ${#files[@]} - EVENTS_KEPT; i++)); do rm -f -- "${files[i]}"; done
+    else
+      log "could not move the board events for the session"
+    fi
+  elif [ "${size:-0}" -gt 0 ]; then
+    inbox_size=$size
+  else
+    inbox_size=""
+  fi
+  [ "$wake_owed" = 1 ] && type_wake
+  return 0
+}
 
 # End the session, and its process with it: tmux's hangup is lost on a
 # process whose event loop is stuck, so one that outlives it by 5 seconds is

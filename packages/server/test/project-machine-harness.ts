@@ -161,6 +161,8 @@ case $cmd in
   capture-pane)
     cat "${log}/.pane" 2>/dev/null; exit 0 ;;
   send-keys)
+    # .keys-fail: tmux refuses, as it does for a session that just ended.
+    [ -e "${log}/.keys-fail" ] && exit 1
     while [ $# -gt 0 ]; do case $1 in -t) shift 2;; *) break;; esac; done
     echo "$*" >> "${log}/.keys"
     [ "$*" = Enter ] && [ ! -e "${log}/.pane-sticks" ] && /bin/rm -f "${log}/.pane"; exit 0 ;;
