@@ -357,13 +357,12 @@ export class ThreadPanel {
     return `${this.tab}|${this.synced ? 's' : 'u'}${view}|${this.activeId ?? ''}|${parts.join('|')}`;
   }
 
-  /** A card's thread plus the panel state the card reads. Same key, same card.
-   *  Not the active or expanded-elsewhere thread: `setActive` folds cards in
-   *  place without a render, so a key holding them would rebuild the card the
-   *  reader just opened at the next agent reply, reply box and all. */
+  /** Same key, same card. Fold and new-dot state are left out: both change
+   *  in place without a render, so keying on them rebuilt the card the reader
+   *  was typing in at the next agent reply (`card-reuse.ts`). */
   private cardKey(t: Thread): string {
     const view = document.body.classList.contains('role-view');
-    return `${threadRenderKey(t)}|${this.statusMap.get(t.id)}|${this.opts.isNew?.(t)}|${view}`;
+    return `${threadRenderKey(t)}|${this.statusMap.get(t.id)}|${view}`;
   }
 
   private filtered(): Thread[] {

@@ -99,6 +99,28 @@ interface State {
 const INLINE_CARD_SPEC = { side: 1, stopEvent: () => true, ignoreSelection: true };
 
 /**
+ * One widget type per card element, kept for as long as the element lives.
+ *
+ * `eq` is not enough for ProseMirror to leave a card where it is: a widget
+ * whose `toDOM` is a node is reused only when it is the very same
+ * decoration, or when that node is out of the page — and a live card never
+ * is. So every rebuild here, which is every keystroke, made a new view for
+ * all 40 inline cards and put each one back, and typing on a phone took
+ * seconds a letter. A function `toDOM` with a `key` is reused by key; the key
+ * changes when the card is rebuilt, so a new card still replaces the old one.
+ */
+let nextCardKey = 0;
+const cardWidgets = new WeakMap<HTMLElement, { toDOM: () => HTMLElement; spec: object }>();
+function cardWidget(card: HTMLElement): { toDOM: () => HTMLElement; spec: object } {
+  let w = cardWidgets.get(card);
+  if (!w) {
+    w = { toDOM: () => card, spec: { ...INLINE_CARD_SPEC, key: `inline-card-${nextCardKey++}` } };
+    cardWidgets.set(card, w);
+  }
+  return w;
+}
+
+/**
  * The position just after the top-level block containing `pos` — where an
  * in-flow card belongs, the way a GitHub PR comment sits under its hunk.
  * Inside the block would put the card in the middle of a paragraph's text.
@@ -209,11 +231,12 @@ function buildDecos(
 
     const card = cardFor.get(r.id);
     if (!card) continue;
-    // The NODE is the widget, not a factory: ProseMirror compares widgets by
-    // their toDOM identity, so handing it the same element again leaves the
-    // live card in place — which is what lets an expanded card keep animating
-    // through an unrelated transaction instead of being rebuilt mid-morph.
-    decos.push(Decoration.widget(afterBlockAt(doc, to), card, INLINE_CARD_SPEC));
+    // The same card keeps the same widget (`cardWidget`), so ProseMirror
+    // leaves the live card in place — which is what lets an expanded card keep
+    // animating through an unrelated transaction instead of being rebuilt
+    // mid-morph.
+    const w = cardWidget(card);
+    decos.push(Decoration.widget(afterBlockAt(doc, to), w.toDOM, w.spec));
   }
   return DecorationSet.create(doc, decos);
 }
