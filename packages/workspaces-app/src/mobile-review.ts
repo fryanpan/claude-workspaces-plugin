@@ -159,6 +159,7 @@ export function mountMobileReview(opts: MobileReviewOpts): MobileReview {
     // to `body`: the words already typed stayed, and every key after them went
     // nowhere (a reply cut off at "And then", 2026-11-04).
     let keptFocus: { el: HTMLElement; kept: KeptComposerFocus } | null = null;
+    const fresh: HTMLElement[] = [];
     for (const t of list) {
       const r = opts.resolveRange(t.id);
       if (!r) continue;
@@ -190,6 +191,7 @@ export function mountMobileReview(opts: MobileReviewOpts): MobileReview {
         });
         entry = { key, el };
         built.set(t.id, entry);
+        fresh.push(el);
       }
       cards.push({ id: t.id, from: r.from, to: r.to, el: entry.el });
     }
@@ -198,8 +200,10 @@ export function mountMobileReview(opts: MobileReviewOpts): MobileReview {
     for (const { el, kept } of keptAnswers) restoreAnswerFields(el, kept);
     // A card's folding slots hold a height we MEASURE — do it now the nodes
     // are actually in the document, or every inline card renders as a header
-    // and a footer with nothing between them.
-    for (const c of cards) if (c.el.isConnected) sizeThreadSlots(c.el);
+    // and a footer with nothing between them. Only the cards built here: a
+    // kept card's content did not change, and measuring all 40 on every agent
+    // edit was a forced layout per card.
+    for (const el of fresh) if (el.isConnected) sizeThreadSlots(el);
     if (keptFocus?.el.isConnected) restoreComposerFocus(keptFocus.el, keptFocus.kept);
   }
 

@@ -253,7 +253,11 @@ function threadIsLaidOut(card: HTMLElement | null): boolean {
  */
 export function sizeThreadSlots(root: ParentNode): void {
   for (let pass = 0; pass < 3; pass++) {
-    let changed = false;
+    // Every height is read before any is written. A write between two reads
+    // makes the next read lay the page out again, so interleaving them cost
+    // one layout per card: on a phone, with 40 cards and agents posting, that
+    // held typed letters back by seconds.
+    const writes: Array<[HTMLElement, string]> = [];
     for (const slot of Array.from(root.querySelectorAll<HTMLElement>('.thread-slot'))) {
       const card = slot.closest<HTMLElement>('.thread');
       const expanded = card?.classList.contains('expanded') ?? false;
@@ -264,12 +268,10 @@ export function sizeThreadSlots(root: ParentNode): void {
       // that is genuinely being laid out. Anything else means the subtree is
       // not being laid out and the number is not a height.
       if (h === 0 && !(faceIsEmpty(face) && threadIsLaidOut(card))) continue;
-      if (slot.style.height !== `${h}px`) {
-        slot.style.height = `${h}px`;
-        changed = true;
-      }
+      if (slot.style.height !== `${h}px`) writes.push([slot, `${h}px`]);
     }
-    if (!changed) break;
+    if (writes.length === 0) break;
+    for (const [slot, h] of writes) slot.style.height = h;
   }
 }
 

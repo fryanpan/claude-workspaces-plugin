@@ -1,5 +1,5 @@
 import { type Comment, type Thread, type User, createThread, prose } from '@claude-workspaces/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { placeInOrder } from '../src/doc/card-reuse.ts';
@@ -167,7 +167,7 @@ describe('the comment drawer', () => {
 });
 
 describe('the balloon margin', () => {
-  it('rebuilds only the balloon of the thread that got a reply', () => {
+  it('rebuilds only the balloon of the thread that got a reply', async () => {
     // The chrome's own DOM contract (the shell answer-field-keep.test.ts mounts).
     document.body.innerHTML = `
       <div id="shell">
@@ -248,13 +248,16 @@ describe('the balloon margin', () => {
       chrome,
       scope,
     });
-    margin.relayout();
     const column = margin.marginEl;
+    // The threads observer redraws once per frame: wait for that frame.
+    await vi.waitFor(() => {
+      margin.relayout();
+      expect(
+        ids.every((id) => card(column, id) !== null),
+        'no balloons drawn',
+      ).toBe(true);
+    });
     const before = new Map(ids.map((id) => [id, card(column, id)]));
-    expect(
-      [...before.values()].every((el) => el !== null),
-      'no balloons drawn',
-    ).toBe(true);
     const mountsBefore = mounts;
 
     const comments = (ydoc.getMap('threads').get('t2') as Y.Map<unknown>).get(
@@ -266,7 +269,11 @@ describe('the balloon margin', () => {
     reply.set('text', 'Riverbend checked.');
     reply.set('ts', Date.now());
     comments.push([reply]);
-    margin.relayout();
+    const t2Before = before.get('t2');
+    await vi.waitFor(() => {
+      margin.relayout();
+      expect(card(column, 't2'), 't2 was not redrawn').not.toBe(t2Before);
+    });
 
     // Three surfaces draw a copy of each card — the drawer, the margin and
     // the inline card below 1100px — so a reply on t2 may cost t2's three
