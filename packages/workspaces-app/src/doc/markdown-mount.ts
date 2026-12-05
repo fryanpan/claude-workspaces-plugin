@@ -113,13 +113,29 @@ export async function mountMarkdown(ctx: MountContext): Promise<void> {
   const docLink = ctx.workspaceId
     ? { workspaceId: ctx.workspaceId, relPath: ctx.relPath, navigate: navigateTo }
     : undefined;
+  // A doc change re-reads every thread's anchor and redraws the inline cards,
+  // at the next frame and once however many changes arrive before it. Run
+  // per change it went with every keystroke and every agent edit, and with
+  // three agents editing a phone fell further behind with each one. The frame
+  // runs before paint, so nothing is drawn with stale anchors.
+  let redrawFrame: number | null = null;
+  function redrawOncePerFrame(): void {
+    if (redrawFrame !== null) return;
+    redrawFrame = requestAnimationFrame(() => {
+      redrawFrame = null;
+      if (!scope.disposed) chrome?.redrawThreads();
+    });
+  }
+  scope.onCleanup(() => {
+    if (redrawFrame !== null) cancelAnimationFrame(redrawFrame);
+  });
   setComponentDoc(ydoc, isMdxPath(ctx.relPath) || isMdxPath(ctx.sourceUrl), canWrite);
   const editor: EditorHandle = createEditor({
     parent: editorMount,
     ydoc,
     awareness,
     onSelectionChange: () => pill?.refreshSelection(),
-    onUpdate: () => chrome?.redrawThreads(),
+    onUpdate: redrawOncePerFrame,
     user: { name: user.name, color: user.color },
     docLink,
     imageDocId: docId,

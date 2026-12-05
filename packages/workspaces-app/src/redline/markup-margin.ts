@@ -1,6 +1,6 @@
 import { type Thread, suggestOps, threadRenderKey } from '@claude-workspaces/core';
 import type { EditorView } from '@tiptap/pm/view';
-import { balloonMarginVisible } from '../card-placement.ts';
+import { balloonMarginVisible, onPlacementChange } from '../card-placement.ts';
 import {
   keptAnswerFields,
   keptComposerFocus,
@@ -14,7 +14,7 @@ import { COMPOSER_MOUNTED_EVENT } from '../md-composer.ts';
 import type { MountScope } from '../mount-scope.ts';
 import type { NoteCard } from '../recent-note-cards.ts';
 import type { ReviewChrome } from '../review-chrome.ts';
-import { MORPH_MS, isFoldingTap, sizeThreadSlots } from '../thread-morph.ts';
+import { MORPH_MS, SIZES_OWN_SLOTS, isFoldingTap, sizeThreadSlots } from '../thread-morph.ts';
 import { createBalloonCards } from './balloon-cards.ts';
 import { foldWithStrips, placeCards } from './balloon-layout.ts';
 import {
@@ -492,7 +492,8 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
     // A card's folding slots have no intrinsic height — measure them now the
     // balloons are in the document, BEFORE layoutBalloons reads `offsetHeight`
     // off the cards, or every comment balloon stacks as a header and a footer.
-    sizeThreadSlots(marginEl);
+    // Only the balloons built in this pass: a kept one did not change.
+    sizeThreadSlots(rendered.map((r) => r.el).filter((el) => !comments.kept.has(el)));
     if (keptFocus) restoreComposerFocus(marginEl, keptFocus);
     restoreAnswerFields(marginEl, keptAnswers);
   }
@@ -522,6 +523,7 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
   }
 
   function positionBalloons(): void {
+    if (marginHidden()) return;
     const editorRect = editorEl.getBoundingClientRect();
     const marginRect = marginEl.getBoundingClientRect();
     const overlayRect = overlay.getBoundingClientRect();
@@ -608,9 +610,14 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
         : {}),
     });
 
-    // Size the overlay to the scrolled content so lines aren't clipped.
-    overlay.setAttribute('width', String(Math.max(0, editorEl.scrollWidth)));
-    overlay.setAttribute('height', String(Math.max(0, editorEl.scrollHeight)));
+    // The overlay is sized to the scrolled content at the end of this pass,
+    // after the margin's own height is written. Collapsed first: it sits in
+    // the scroller, so a size taken from `scrollHeight` while it still held
+    // its old size included itself, and could never shrink. One inflated pass
+    // (the margin laid out before the thread marks existed) then held the
+    // pane thousands of pixels taller than its content for good.
+    overlay.setAttribute('width', '0');
+    overlay.setAttribute('height', '0');
     overlay.textContent = '';
     const overlayOffsetY = contentY(overlayRect.top, editorRect);
     const overlayOffsetX = overlayRect.left - editorRect.left;
@@ -663,10 +670,23 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
     // Balloons are absolutely positioned and add no flow height; stretch the
     // margin so the shared scroll container reaches the last balloon.
     marginEl.style.minHeight = `${Math.max(0, maxBottom - marginOffsetY)}px`;
+    // Size the overlay to the scrolled content so lines aren't clipped.
+    overlay.setAttribute('width', String(Math.max(0, editorEl.scrollWidth)));
+    overlay.setAttribute('height', String(Math.max(0, editorEl.scrollHeight)));
   }
 
+  // Below the breakpoint the column is `display: none`, and building 40
+  // balloons there (then reading their layout) was a third copy of every
+  // card, paid on every agent edit by a phone that never shows one. The
+  // column is built when it next shows (`onPlacementChange`, below).
+  let staleWhileHidden = false;
   function relayout(): void {
     if (scope.disposed) return;
+    if (marginHidden()) {
+      staleWhileHidden = true;
+      return;
+    }
+    staleWhileHidden = false;
     renderBalloons(
       groupDeletions(getDeletions(), blockKeyForPos),
       eligibleThreads(),
@@ -844,19 +864,27 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
   // height and `overflow: hidden` eats the reply box. Re-measure the subtree
   // and restack — the cards below the grown one all move.
   // Once per batch of mounts, as `thread-morph.ts` does.
-  let restackQueued = false;
-  scope.listen(marginEl, COMPOSER_MOUNTED_EVENT, () => {
-    if (restackQueued) return;
-    restackQueued = true;
-    queueMicrotask(() => {
-      restackQueued = false;
-      if (scope.disposed) return;
-      sizeThreadSlots(marginEl);
-      restackThroughMorph();
-    });
+  // Only the balloons that mounted one are measured.
+  marginEl.setAttribute(SIZES_OWN_SLOTS, '');
+  const mountedIn = new Set<HTMLElement>();
+  scope.listen(marginEl, COMPOSER_MOUNTED_EVENT, (e) => {
+    const card = e.target instanceof Element ? e.target.closest<HTMLElement>('.thread') : null;
+    if (mountedIn.size === 0) {
+      queueMicrotask(() => {
+        const cards = [...mountedIn].filter((c) => c.isConnected);
+        mountedIn.clear();
+        if (scope.disposed) return;
+        sizeThreadSlots(cards);
+        restackThroughMorph();
+      });
+    }
+    mountedIn.add(card ?? marginEl);
   });
 
   scope.listen(window, 'resize', scheduleRelayout);
+  onPlacementChange(scope.listen.bind(scope), () => {
+    if (staleWhileHidden && !marginHidden()) relayout();
+  });
 
   // The fit-to-fold bound moves with the scroll position, and nothing else
   // re-runs on scroll — restack (positions only, no rebuild, so drafts and

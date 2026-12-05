@@ -477,6 +477,7 @@ describe('the boot hands back an end for what it started', () => {
 
   it('hands back a teardown, and a stopped mount stops reading `document` on a timer', async () => {
     const spy = vi.spyOn(document, 'getElementById');
+    window.happyDOM?.setInnerWidth(1440); // the margin lays out only while it shows
     try {
       // Control: left running, the debounce lands and makes the read.
       await boot('https://docs.test/workspaces/w-1/docs/d-notes');
