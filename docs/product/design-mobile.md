@@ -94,7 +94,7 @@ This is a recurring footgun. Search this repo for `1fr` before adding new grid l
 ## Navigation patterns
 
 - **Sidebars are opt-in above the mobile tier, and unavailable inside it.** On mobile a sidebar would take the whole screen above the content (vertical stack in a single-column grid), so the topbar dropdown replaces it outright. Above 1100px the sidebar is offered as a toggle and defaults closed below 4K — the reviewer's choice is stored, not re-derived from the viewport on every load.
-- **Auto-open the dropdown on first paint when there's something to discover.** If the doc has a `setId` and the user is on mobile, open the set dropdown by default — don't make them discover the tap target.
+- **The set dropdown stays shut until the reader opens it.** A reader who arrives at a doc asked for that doc. Opening the set's file list on first paint dropped it over the prose, and on a phone it read as the link landing on a folder listing instead of the doc (reported from an iPhone, December 2026).
 - **Dropdown auto-closes on scroll.** Reaching the content is the strongest "done with the nav" signal — don't make the user tap-to-dismiss before reading. Listen on both `#editor` scroll and window scroll, passive.
 - **Outside-click and Escape also close.** Standard expectations.
 
@@ -155,7 +155,7 @@ produces a mid-flow screenshot, not just a cold load.
 
 1. `--preset phone` (430×932, the iPhone 16 Pro Max viewport, with touch emulation on). A page with no `<meta name="viewport">` lays out at 980px here exactly as it does on a real phone — that reading is a finding about the page, not a tool fault.
 2. Open a markdown doc with a `setId` (so the dropdown logic is exercised) and inline code or long file paths in the content (so wrap behavior is exercised). Currently `a partner project-2433-plan` works.
-3. Check: no horizontal overflow at any scroll position, dropdown opens by default, scrolling closes it, headings fit within viewport. The summary's `page.innerWidth` is the overflow check: with touch emulation on, content wider than the viewport makes the visual viewport zoom out exactly as a phone does, so a reading above 430 (an 8px body margin plus a `100vw` box reads 438) means the page overflowed, and `page.scrollWidth` says by how much.
+3. Check: no horizontal overflow at any scroll position, the dropdown stays shut on arrival and opens from the doc's name, scrolling closes it, headings fit within viewport. The summary's `page.innerWidth` is the overflow check: with touch emulation on, content wider than the viewport makes the visual viewport zoom out exactly as a phone does, so a reading above 430 (an 8px body margin plus a `100vw` box reads 438) means the page overflowed, and `page.scrollWidth` says by how much.
 4. Every run is a fresh profile, so there is no cached bundle to hard-reload past — but the SERVER may still be serving an old build (grep learnings.md "restart reloads server code but NOT the served app bundle").
 
 A real iPhone is still the last word for touch feel and Safari-only behavior; ship-then-confirm for the real-device case.

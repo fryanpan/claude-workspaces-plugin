@@ -54,7 +54,6 @@ export function mountDocSetNav(opts: DocSetNavOptions): DocSetNav {
   const setPaneList = document.getElementById('set-pane-list');
   const docMenu = document.getElementById('doc-menu');
   const docSwitcher = document.getElementById('doc-switcher') as HTMLButtonElement | null;
-  let openedOnce = false;
   /** The set whose push this mount holds, and how to let it go. */
   let watching: string | null = null;
   let stopWatching: (() => void) | null = null;
@@ -143,17 +142,10 @@ export function mountDocSetNav(opts: DocSetNavOptions): DocSetNav {
       if (setPaneList) setPaneList.innerHTML = items;
       if (docMenu) docMenu.innerHTML = `<ol>${items}</ol>`;
       setSidebarSignature(sig);
-      // On mobile, the desktop sidebar is hidden — the dropdown is the ONLY
-      // surface that shows the attachment set. Open it on first render so the
-      // reviewer sees siblings without discovering the doc-switcher tap
-      // target. The scroll-to-close handler dismisses it once they engage.
-      const isMobile = window.matchMedia('(max-width: 1100px)').matches;
-      if (isMobile && docMenu && docSwitcher && !openedOnce) {
-        openedOnce = true;
-        docMenu.classList.remove('hidden');
-        docMenu.setAttribute('aria-hidden', 'false');
-        docSwitcher.setAttribute('aria-expanded', 'true');
-      }
+      // On a phone the dropdown is the only place the set is listed, and it
+      // stays shut until the reader taps the doc's name. It used to open
+      // itself on arrival, which dropped a list of files over the doc a link
+      // had just brought the reader to.
     } catch {
       // Fetch failure — skip; not load-bearing for the editor itself.
     }
