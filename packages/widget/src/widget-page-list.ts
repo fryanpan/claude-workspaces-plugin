@@ -1,5 +1,5 @@
 import { contextMatches } from '@claude-workspaces/core/anchor/context';
-import type { AnchorContext, Thread } from '@claude-workspaces/core/types';
+import type { Thread } from '@claude-workspaces/core/types';
 import { escapeHtml as esc } from '@claude-workspaces/core/ui-shared';
 import { markPins, withExtras } from './comment-extras.ts';
 import { seenStore } from './comment-seen-store.ts';
@@ -17,7 +17,7 @@ import {
 } from './comment-view-model.ts';
 import { mountBadges, pageLinks } from './link-badges.ts';
 import { refreshAnchors } from './widget-anchor-refresh.ts';
-import { goTo, takeGoTo } from './widget-goto.ts';
+import { goTo, offerItsState, takeGoTo } from './widget-goto.ts';
 import { IGNORE_ATTR } from './widget-picker.ts';
 import type { ThreadRow } from './widget-threads.ts';
 import type { FeedbackWidgetEl } from './widget.ts';
@@ -236,9 +236,17 @@ export function mountPageList(el: FeedbackWidgetEl): void {
     else if (/^\/(?![/\\])/.test(url)) location.assign(url);
   }
 
+  /** A thread on another page is a move there. One on this page, in any
+   *  state of it, opens where the reader is: a mock that keeps its map view
+   *  in its query moves the address with every pan, and a load back to the
+   *  thread's address threw that view away. `offerItsState` asks for it. */
   function go(t: Thread): void {
-    const url = contextOf(t)?.url;
-    if (url && url !== el.currentContext?.url && t.anchor.kind !== 'subject') goToUrl(url, t.id);
+    const ctx = contextOf(t);
+    const url = ctx?.url;
+    const cur = el.currentContext;
+    // The same address in another declared view has nowhere to move to.
+    if (url && url !== cur?.url && t.anchor.kind !== 'subject' && pageKey(ctx) !== pageKey(cur))
+      goToUrl(url, t.id);
     else show(t);
   }
 
@@ -401,7 +409,7 @@ export function mountPageList(el: FeedbackWidgetEl): void {
         slot.appendChild(pop);
         decorateLinked(pop, active);
         wirePopover(pop, active);
-        offerItsState(pop, active, cur);
+        offerItsState(el, pop, active, cur);
         const ta = pop.querySelector('textarea');
         if (ta && draft) {
           ta.value = draft.v;
@@ -413,18 +421,6 @@ export function mountPageList(el: FeedbackWidgetEl): void {
       }
     }
     tellHost();
-  }
-
-  /** A thread made in another state of this page: one plain action that
-   *  loads that state. Asked for, never done by the tap that opened it. */
-  function offerItsState(pop: HTMLElement, t: Thread, cur: AnchorContext): void {
-    const url = contextOf(t)?.url;
-    if (!url || contextMatches(contextOf(t), cur)) return;
-    const b = document.createElement('button');
-    b.className = 'goto';
-    b.textContent = 'Show where this was made';
-    b.addEventListener('click', () => goTo(url, t.id));
-    pop.querySelector('.actions')?.append(b);
   }
 
   /** The popover closes itself after a reply or a resolve; in the view the

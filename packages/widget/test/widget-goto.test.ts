@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { goTo, takeGoTo } from '../src/widget-goto.ts';
+import { goTo, madeAt, takeGoTo } from '../src/widget-goto.ts';
 
 /**
  * The thread id rides on the end of the address and comes off again leaving
@@ -42,5 +42,18 @@ describe('going to a thread', () => {
     history.replaceState(null, '', '/case/harborlight/');
     goTo(url, 't-1');
     expect(location.href).toBe(`${location.origin}/case/harborlight/`);
+  });
+});
+
+describe('where a thread was made, as its note says it', () => {
+  it.each([
+    ['/m/riverbend?inj=1&view=-122.41%2C37.76&cw-frame=1', '?inj=1&view=-122.41,37.76'],
+    ['/m/riverbend?cw-frame=1&o=ss#tides', '?o=ss#tides'],
+    ['/m/riverbend?cw-frame=1', '/m/riverbend'],
+    ['/m/riverbend?a=1&cw-frame=1&b=2', '?a=1&b=2'],
+    ['/m/riverbend?cw-frame=1&cw-goto=t-1&a=1', '?a=1'],
+    ['/m/riverbend?o=%E0%A4', '?o=%E0%A4'],
+  ])('reads %s as %s', (url, said) => {
+    expect(madeAt(url)).toBe(said);
   });
 });

@@ -96,11 +96,72 @@ describe('the page list', () => {
     expect(view?.querySelector('.where')?.textContent).toBe('Another view of this page');
   });
 
-  it('restores the page state a thread was made in, then shows its spot once', async () => {
+  it('shows a thread made in another state of this page where the reader is, without a load', async () => {
+    // A mock that keeps its map view in its query moves the address with
+    // every pan, so its threads were all "another state". A tap loaded the
+    // address the thread was made at and threw away the page's state.
     const el = seeded();
     const spy = vi.fn();
     byId('p').scrollIntoView = spy;
     el.shadow.querySelector<HTMLElement>('.thread[data-thread-id="t-view"]')?.click();
+    expect(location.pathname + location.search).toBe(`${PAGE}?all=1`);
+    expect(el.activeThread).toBe('t-view');
+    await frame();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(pinOf(el, 't-view')?.hasAttribute('data-hl')).toBe(true);
+    // Its spot is on the page, so nothing says where it was made.
+    expect(el.shadow.querySelector('.thread-popover .cw-made-at')).toBeNull();
+  });
+
+  it('says where a thread was made when its spot is not on the page in this state', () => {
+    const ydoc = new Y.Doc();
+    thread(ydoc, 't-gone', on('p', `${PAGE}?o=ss&cw-frame=1`), T0, 'Made with stations shown');
+    byId('p').remove();
+    const el = widgetAt(ydoc, `${PAGE}?all=1`);
+    el.scheduleRender = () => renderThreadsInto(el);
+    mountPageList(el);
+    el.shadow.querySelector<HTMLElement>('.thread[data-thread-id="t-gone"]')?.click();
+    expect(location.pathname + location.search).toBe(`${PAGE}?all=1`);
+    expect(el.activeThread).toBe('t-gone');
+    const pop = el.shadow.querySelector('.thread[data-thread-id="t-gone"] .thread-popover');
+    // The address it was made at, less the board's own frame flag.
+    expect(pop?.querySelector('.cw-made-at')?.textContent).toBe('Made at ?o=ss');
+    expect(pop?.querySelector('.goto')?.textContent).toBe('Show where this was made');
+  });
+
+  it('opens a thread made at this address in another view, and loads nothing', () => {
+    const ydoc = new Y.Doc();
+    thread(
+      ydoc,
+      't-modal',
+      { ...on('h', `${PAGE}?all=1`), context: { url: `${PAGE}?all=1`, view: 'modal' } },
+      T0,
+      'In the modal',
+    );
+    const el = widgetAt(ydoc, `${PAGE}?all=1`);
+    el.scheduleRender = () => renderThreadsInto(el);
+    mountPageList(el);
+    el.shadow.querySelector<HTMLElement>('.thread[data-thread-id="t-modal"]')?.click();
+    expect(location.pathname + location.search).toBe(`${PAGE}?all=1`);
+    expect(el.activeThread).toBe('t-modal');
+  });
+
+  it('still goes to a thread on another page', () => {
+    const el = seeded();
+    el.shadow.querySelector<HTMLElement>('.thread[data-thread-id="t-away"]')?.click();
+    expect(location.pathname + location.search).toBe('/case/riverbend/?cw-goto=t-away');
+  });
+
+  it('restores the page state a thread was made in when asked, then shows its spot once', async () => {
+    const el = seeded();
+    const spy = vi.fn();
+    byId('p').scrollIntoView = spy;
+    el.shadow.querySelector<HTMLElement>('.thread[data-thread-id="t-view"]')?.click();
+    await frame();
+    spy.mockClear();
+    // A tap on the page clears the ring the card's tap put on its pin.
+    byId('h').dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    el.shadow.querySelector<HTMLButtonElement>('.thread-popover .actions .goto')?.click();
     // The address the thread was made at, carrying which thread to show.
     expect(location.pathname + location.search).toBe(`${PAGE}?o=ss&cw-goto=t-view`);
 
