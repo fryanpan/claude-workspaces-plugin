@@ -10,6 +10,7 @@ import type { EditorView } from '@tiptap/pm/view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
+import { ROOM_CHANGE_EVENT } from '../src/card-placement.ts';
 import { wireThreadRangeClicks } from '../src/doc/chrome-panels.ts';
 import { type EditorHandle, createEditor } from '../src/editor.ts';
 import { type ComposerEditorModule, setComposerEditorLoader } from '../src/md-composer.ts';
@@ -258,6 +259,9 @@ function setViewportWidth(w: number): void {
     window as unknown as { happyDOM: { setInnerWidth: (w: number) => void } }
   ).happyDOM.setInnerWidth(w);
 }
+// The column is built only while it shows, so every case starts wide; a case
+// about the hidden column narrows the window itself.
+beforeEach(() => setViewportWidth(1440));
 afterEach(() => setViewportWidth(1024));
 
 describe('groupDeletions — consecutive same-paragraph deletions collapse', () => {
@@ -1163,6 +1167,39 @@ describe('mountMarkupMargin — revealThreadBalloon', () => {
     // but the balloon column is hidden — the width the original bug ate.
     setViewportWidth(1000);
     expect(margin.revealThreadBalloon(thread.id)).toBe(false);
+  });
+
+  /* A phone never shows the column, and building it there was a third copy
+     of every card, laid out again on every agent edit. */
+  it('builds no balloons while the column is hidden, and builds them when it shows', async () => {
+    setViewportWidth(430);
+    const { parent, surface, ydoc, chrome, scope } = mountRedlineWithChrome(
+      '',
+      'Alpha bravo gamma.\n',
+    );
+    await tick();
+    await openThreadAt(
+      ydoc,
+      surface.handle.editor,
+      () => surface.getSelectionRel(),
+      { from: 1, to: 6 },
+      'Only on a wide screen.',
+    );
+    const margin = mountMarkupMargin({
+      editorEl: parent,
+      view: surface.handle.editor.view,
+      getDeletions: () => [],
+      threads: () => chrome.collectThreads(),
+      chrome,
+      scope,
+    });
+    margin.relayout();
+    expect(margin.marginEl.querySelector('.cw-balloon-comment')).toBeNull();
+
+    // POSITIVE CONTROL: the same mount, once the window is wide, draws it.
+    setViewportWidth(1440);
+    window.dispatchEvent(new Event(ROOM_CHANGE_EVENT));
+    expect(margin.marginEl.querySelector('.cw-balloon-comment')).not.toBeNull();
   });
 
   it('click on a highlight in the 901–1100px gap falls through to the drawer instead of dead-ending', async () => {

@@ -1,6 +1,6 @@
 import { type Thread, suggestOps, threadRenderKey } from '@claude-workspaces/core';
 import type { EditorView } from '@tiptap/pm/view';
-import { balloonMarginVisible } from '../card-placement.ts';
+import { balloonMarginVisible, onPlacementChange } from '../card-placement.ts';
 import {
   keptAnswerFields,
   keptComposerFocus,
@@ -523,6 +523,7 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
   }
 
   function positionBalloons(): void {
+    if (marginHidden()) return;
     const editorRect = editorEl.getBoundingClientRect();
     const marginRect = marginEl.getBoundingClientRect();
     const overlayRect = overlay.getBoundingClientRect();
@@ -666,8 +667,18 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
     marginEl.style.minHeight = `${Math.max(0, maxBottom - marginOffsetY)}px`;
   }
 
+  // Below the breakpoint the column is `display: none`, and building 40
+  // balloons there (then reading their layout) was a third copy of every
+  // card, paid on every agent edit by a phone that never shows one. The
+  // column is built when it next shows (`onPlacementChange`, below).
+  let staleWhileHidden = false;
   function relayout(): void {
     if (scope.disposed) return;
+    if (marginHidden()) {
+      staleWhileHidden = true;
+      return;
+    }
+    staleWhileHidden = false;
     renderBalloons(
       groupDeletions(getDeletions(), blockKeyForPos),
       eligibleThreads(),
@@ -863,6 +874,9 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
   });
 
   scope.listen(window, 'resize', scheduleRelayout);
+  onPlacementChange(scope.listen.bind(scope), () => {
+    if (staleWhileHidden && !marginHidden()) relayout();
+  });
 
   // The fit-to-fold bound moves with the scroll position, and nothing else
   // re-runs on scroll — restack (positions only, no rebuild, so drafts and

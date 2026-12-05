@@ -18,6 +18,15 @@ import { mountReviewChrome } from '../src/review-chrome.ts';
 import type { InlineThreadCard } from '../src/review-surface.ts';
 import { ThreadPanel } from '../src/threads.ts';
 
+/** The balloon column is built only while it shows (above 1100px). */
+function setViewportWidth(w: number): void {
+  (
+    window as unknown as { happyDOM: { setInnerWidth: (w: number) => void } }
+  ).happyDOM.setInnerWidth(w);
+}
+beforeEach(() => setViewportWidth(1440));
+afterEach(() => setViewportWidth(1024));
+
 /**
  * A half-typed answer to a question survives other threads changing.
  *

@@ -477,6 +477,9 @@ describe('the boot hands back an end for what it started', () => {
 
   it('hands back a teardown, and a stopped mount stops reading `document` on a timer', async () => {
     const spy = vi.spyOn(document, 'getElementById');
+    // The margin's relayout only runs while its column shows (above 1100px).
+    const hd = (window as unknown as { happyDOM: { setInnerWidth: (w: number) => void } }).happyDOM;
+    hd.setInnerWidth(1440);
     try {
       // Control: left running, the debounce lands and makes the read.
       await boot('https://docs.test/workspaces/w-1/docs/d-notes');
@@ -494,6 +497,7 @@ describe('the boot hands back an end for what it started', () => {
       expect(spy.mock.calls.flat()).not.toContain(READ);
     } finally {
       spy.mockRestore();
+      hd.setInnerWidth(1024);
     }
   });
 });
