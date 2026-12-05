@@ -2225,7 +2225,7 @@ body.doc-heading-in-view:not(.doc-renaming) #doc-title {
    balloon margin beside the text on a layout wide enough to have one, where
    it covers nothing and this runway would be 104px of dead surface under an
    iPad's transcript. float-dock.ts mirrors both conditions onto `<body>`. */
-body.plan-float-shown:not(.plan-float-in-margin) #editor {
+body.plan-float-shown:not(.plan-float-in-margin) #editor-pane #editor {
   --lz-runway: 104px;
 }
 body.is-reading-width #editor > .live-zone {

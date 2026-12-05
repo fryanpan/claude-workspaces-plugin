@@ -13,7 +13,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { FLOAT_IN_MARGIN_CLASS, FLOAT_SHOWN_CLASS, floatDock } from '../src/float-dock.ts';
 import { HAS_LIVE_ZONE_CLASS, createMeetingLiveZone } from '../src/meeting-live-zone.ts';
-import { installSheets } from './css-harness.ts';
+import { IPAD, PHONE, installSheets, setViewport, styleOf } from './css-harness.ts';
 
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
@@ -143,5 +143,37 @@ describe('the classes follow the state the rules read', () => {
     zone.onTurn({ turn: 1, text: 'Saltmarsh', final: false });
     zone.destroy();
     expect(parent.classList.contains(HAS_LIVE_ZONE_CLASS)).toBe(false);
+  });
+});
+
+describe('the body classes lift the voice button as the :has() rules did', () => {
+  let removeSheets = () => {};
+  beforeEach(() => {
+    removeSheets = installSheets('tokens.css', 'styles.css', 'doc.css');
+    document.body.replaceChildren();
+    document.body.className = '';
+  });
+  afterEach(() => {
+    removeSheets();
+    setViewport(IPAD);
+  });
+  const lift = () => styleOf(document.body).getPropertyValue('--voice-rail-lift').trim();
+
+  it('136px while a float shows in the comment column', () => {
+    setViewport(IPAD);
+    document.body.classList.add(FLOAT_SHOWN_CLASS, FLOAT_IN_MARGIN_CLASS);
+    expect(lift()).toBe('136px');
+  });
+
+  it('60px on a phone whenever a float shows', () => {
+    setViewport(PHONE);
+    document.body.classList.add(FLOAT_SHOWN_CLASS);
+    expect(lift()).toBe('60px');
+  });
+
+  it('control: nothing while no float shows', () => {
+    setViewport(IPAD);
+    document.body.classList.add(FLOAT_IN_MARGIN_CLASS);
+    expect(lift()).toBe('');
   });
 });

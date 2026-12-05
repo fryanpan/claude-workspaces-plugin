@@ -216,6 +216,10 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
    * insertion one more reason for the browser to re-check the page's styles.
    */
   const leaders: SVGLineElement[] = [];
+  /** The last `top` / `min-height` this pass wrote per element. Compared
+   *  against this rather than read back: CSSOM rounds a fractional px on
+   *  read, so a read-back comparison never matches and writes every pass. */
+  const written = new WeakMap<HTMLElement, string>();
 
   let rendered: RenderedBalloon[] = [];
 
@@ -654,7 +658,10 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
       // is not about. Above zero the scroller clips it, which is the point.
       const y = ys[i] as number;
       const top = `${y - marginOffsetY}px`;
-      if (rendered[i].el.style.top !== top) rendered[i].el.style.top = top;
+      if (written.get(rendered[i].el) !== top) {
+        rendered[i].el.style.top = top;
+        written.set(rendered[i].el, top);
+      }
       maxBottom = Math.max(maxBottom, y + items[i].height);
 
       const card = rendered[i];
@@ -690,7 +697,10 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
     // Balloons are absolutely positioned and add no flow height; stretch the
     // margin so the shared scroll container reaches the last balloon.
     const minHeight = `${Math.max(0, maxBottom - marginOffsetY)}px`;
-    if (marginEl.style.minHeight !== minHeight) marginEl.style.minHeight = minHeight;
+    if (written.get(marginEl) !== minHeight) {
+      marginEl.style.minHeight = minHeight;
+      written.set(marginEl, minHeight);
+    }
     // The overlay spans its own lines, from geometry this pass already read.
     // It was sized from the scroller's scrollWidth/Height after the writes
     // above, which made the browser recompute the page's styles and layout a
