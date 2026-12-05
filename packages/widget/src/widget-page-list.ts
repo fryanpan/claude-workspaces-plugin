@@ -243,7 +243,9 @@ export function mountPageList(el: FeedbackWidgetEl): void {
   function go(t: Thread): void {
     const ctx = contextOf(t);
     const url = ctx?.url;
-    if (url && t.anchor.kind !== 'subject' && pageKey(ctx) !== pageKey(el.currentContext))
+    const cur = el.currentContext;
+    // The same address in another declared view has nowhere to move to.
+    if (url && url !== cur?.url && t.anchor.kind !== 'subject' && pageKey(ctx) !== pageKey(cur))
       goToUrl(url, t.id);
     else show(t);
   }

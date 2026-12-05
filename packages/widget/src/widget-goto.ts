@@ -61,7 +61,9 @@ export function offerItsState(
 ): void {
   const url = contextOf(t)?.url;
   if (!url || contextMatches(contextOf(t), cur)) return;
-  if (!el.threadPositions.get(t.id)?.el?.isConnected) {
+  // A resolved thread is not pinned while resolved ones are hidden, so its
+  // missing spot says nothing about this state.
+  if (t.status !== 'resolved' && !el.threadPositions.get(t.id)?.el?.isConnected) {
     const note = document.createElement('div');
     note.className = 'cw-made-at';
     note.textContent = `Made at ${madeAt(url)}`;
@@ -78,7 +80,12 @@ export function offerItsState(
  *  own flags, decoded to read: the path is this page's. */
 export function madeAt(url: string): string {
   const [path = '', rest = ''] = url.split(/([?#].*)/s);
-  const state = rest.replace(/([?&])cw-(?:frame|goto)=[^&#]*&?/g, '$1').replace(/[?&]+(?=#|$)/, '');
+  const [query = '', hash] = rest.split(/#(.*)/s);
+  const kept = query
+    .replace(/^\?/, '')
+    .split('&')
+    .filter((part) => part !== '' && !/^cw-(?:frame|goto)=/.test(part));
+  const state = `${kept.length ? `?${kept.join('&')}` : ''}${hash === undefined ? '' : `#${hash}`}`;
   try {
     return decodeURIComponent(state) || path;
   } catch {

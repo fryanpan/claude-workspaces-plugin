@@ -131,6 +131,29 @@ describe('the page list', () => {
     expect(pop?.querySelector('.goto')?.textContent).toBe('Show where this was made');
   });
 
+  it('opens a thread made at this address in another view, and loads nothing', () => {
+    const ydoc = new Y.Doc();
+    thread(
+      ydoc,
+      't-modal',
+      { ...on('h', `${PAGE}?all=1`), context: { url: `${PAGE}?all=1`, view: 'modal' } },
+      T0,
+      'In the modal',
+    );
+    const el = widgetAt(ydoc, `${PAGE}?all=1`);
+    el.scheduleRender = () => renderThreadsInto(el);
+    mountPageList(el);
+    el.shadow.querySelector<HTMLElement>('.thread[data-thread-id="t-modal"]')?.click();
+    expect(location.pathname + location.search).toBe(`${PAGE}?all=1`);
+    expect(el.activeThread).toBe('t-modal');
+  });
+
+  it('still goes to a thread on another page', () => {
+    const el = seeded();
+    el.shadow.querySelector<HTMLElement>('.thread[data-thread-id="t-away"]')?.click();
+    expect(location.pathname + location.search).toBe('/case/riverbend/?cw-goto=t-away');
+  });
+
   it('restores the page state a thread was made in when asked, then shows its spot once', async () => {
     const el = seeded();
     const spy = vi.fn();
