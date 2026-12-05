@@ -119,6 +119,29 @@ describe('the comment drawer', () => {
     panel.setThreads(threads.map((t) => (t.id === 't2' ? withReply(t) : t)));
     expectOnlyRebuilt(container, before, 't2', mountsBefore);
   });
+  it('keeps the card the reader opened when another thread gets a reply', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const panel = new ThreadPanel({
+      container,
+      currentUser: alice,
+      onThreadClick: () => {},
+      onReply: () => {},
+      onResolve: () => {},
+      onReopen: () => {},
+      onReanchor: () => {},
+    });
+    const threads = ['t1', 't2', 't3'].map(thread);
+    panel.setThreads(threads);
+    // Opening a card folds it in place, without a render.
+    panel.setActive('t1');
+    const before = new Map(threads.map((t) => [t.id, card(container, t.id)]));
+    const mountsBefore = mounts;
+
+    panel.setThreads(threads.map((t) => (t.id === 't2' ? withReply(t) : t)));
+    expectOnlyRebuilt(container, before, 't2', mountsBefore);
+    expect(card(container, 't1')?.classList.contains('active')).toBe(true);
+  });
 });
 
 describe('the balloon margin', () => {

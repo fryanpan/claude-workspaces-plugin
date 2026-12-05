@@ -111,12 +111,14 @@ describe('a background refresh while typing a reply (plain textarea)', () => {
 
     panel.setThreads([t1, withReply(t2)]);
 
-    const rebuilt = taFor('t1');
-    expect(rebuilt).not.toBe(ta); // positive control: the card WAS rebuilt
-    expect(rebuilt.value).toBe('half a thought');
-    expect(document.activeElement).toBe(rebuilt);
-    expect(rebuilt.selectionStart).toBe(6);
-    expect(rebuilt.selectionEnd).toBe(6);
+    // Another thread's reply leaves this card alone (card-reuse.ts): the same
+    // box, never taken out of the page, so focus is never lost to restore.
+    const kept = taFor('t1');
+    expect(kept, 't1 was rebuilt for a reply on t2').toBe(ta);
+    expect(kept.value).toBe('half a thought');
+    expect(document.activeElement).toBe(kept);
+    expect(kept.selectionStart).toBe(6);
+    expect(kept.selectionEnd).toBe(6);
   });
 
   it('does not steal focus that was never in the panel', () => {
@@ -240,7 +242,9 @@ describe('a background refresh while typing a reply (live composer)', () => {
     focusMarkdownComposer(ta, { from: 3, to: 5 });
     expect(isComposerFocused(ta), 'editor focus never landed — vacuous').toBe(true);
 
-    panel.setThreads([t1, withReply(t2)]);
+    // A reply on the reader's OWN thread is what rebuilds this card now; a
+    // reply elsewhere keeps it (card-reuse.ts).
+    panel.setThreads([withReply(t1), t2]);
 
     const rebuilt = taFor('t1');
     expect(rebuilt).not.toBe(ta); // positive control: the card WAS rebuilt
