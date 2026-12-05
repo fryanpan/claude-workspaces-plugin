@@ -111,15 +111,20 @@ budgeted bundle and the reader does not fit under its ceiling.
 
 **The widget's panel lists the threads on the page the reader is on.**
 `widget-page-list.ts` draws the list, this page's threads newest first, then
-the ones with no spot left, then other pages. A tap on a row takes the reader
-to the thread's page state and shows its spot. Like `widget-ask.ts`, it ships
+the ones with no spot left, then other pages. A tap on a row for another page
+goes there; a tap on a row for this page, in any state of it, opens the thread
+where the reader is and never loads the page, because a page that keeps its
+state in its query (a map writing its view on every pan) would lose that state
+and everything the address does not hold. Like `widget-ask.ts`, it ships
 in `mic.js` and `mockup-live.js`, and the board mounts it beside its mic. The
 budgeted bundle no longer draws a list. Each render hands the threads it read
 to the element's `listHook`. A pin now matches on the path
 (`samePage` in `core/anchor/context.ts`), and a thread made with other query
-controls set gets a dimmed pin. Tapping it loads that address through
-`widget-goto.ts`, which leaves the thread's id in session storage for the next
-render to show. `widget-thread-text.ts` holds the snippet and receipt markup
+controls set gets a dimmed pin. Tapping it opens the thread too. Only the
+thread's own "Show where this was made" action loads that address, through
+`widget-goto.ts`, which leaves the thread's id in the address for the next
+render to show; when this state does not draw the thread's element, the thread
+also says the address it was made at. `widget-thread-text.ts` holds the snippet and receipt markup
 that the popover and the list share. No new route and no new fetch.
 
 **On a served mock the list is the comment view.** It shows every open

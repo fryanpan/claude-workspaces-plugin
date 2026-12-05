@@ -44,6 +44,8 @@ export const VIEW_CSS = [
   '.section-heading .go{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:500;color:#2e7dd7;background:none;border:0;font-size:11px;cursor:pointer;min-height:32px}',
   '.thread .where{font-size:11px;color:#6e7781;margin-top:4px}',
   '.cw-none{font-size:11px;color:#6e7781;padding:0 6px 6px}',
+  // A thread whose spot this state of the page does not draw: the state it was made in.
+  '.cw-made-at{font-size:11px;color:#6e7781;padding:6px 0;overflow-wrap:anywhere}',
   `.thread .dot{background:${MARK}}`,
   '.thread{padding:10px 12px;margin-bottom:8px}',
   '.thread .snippet{max-height:none}',

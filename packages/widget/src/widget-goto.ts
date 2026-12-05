@@ -1,3 +1,8 @@
+import { contextMatches } from '@claude-workspaces/core/anchor/context';
+import type { AnchorContext, Thread } from '@claude-workspaces/core/types';
+import { contextOf } from './comment-view-model.ts';
+import type { FeedbackWidgetEl } from './widget.ts';
+
 /**
  * Going to the page state a thread was made in.
  *
@@ -38,5 +43,45 @@ export function takeGoTo(url: string): { id: string; rest: string } | null {
     return { id: decodeURIComponent(m[1] ?? ''), rest };
   } catch {
     return { id: '', rest };
+  }
+}
+
+/**
+ * A thread made in another state of this page, opened in the comment view
+ * (`widget-page-list.ts`): one plain action that loads that state. Asked for,
+ * never done by the tap that opened it, because the load throws away the
+ * state the reader is in. When this state does not draw its element, a note
+ * says which state it was made in.
+ */
+export function offerItsState(
+  el: FeedbackWidgetEl,
+  pop: HTMLElement,
+  t: Thread,
+  cur: AnchorContext,
+): void {
+  const url = contextOf(t)?.url;
+  if (!url || contextMatches(contextOf(t), cur)) return;
+  if (!el.threadPositions.get(t.id)?.el?.isConnected) {
+    const note = document.createElement('div');
+    note.className = 'cw-made-at';
+    note.textContent = `Made at ${madeAt(url)}`;
+    pop.querySelector('.actions')?.before(note);
+  }
+  const b = document.createElement('button');
+  b.className = 'goto';
+  b.textContent = 'Show where this was made';
+  b.addEventListener('click', () => goTo(url, t.id));
+  pop.querySelector('.actions')?.append(b);
+}
+
+/** The part of a thread's address that names its state, less the board's
+ *  own flags, decoded to read: the path is this page's. */
+export function madeAt(url: string): string {
+  const [path = '', rest = ''] = url.split(/([?#].*)/s);
+  const state = rest.replace(/([?&])cw-(?:frame|goto)=[^&#]*&?/g, '$1').replace(/[?&]+(?=#|$)/, '');
+  try {
+    return decodeURIComponent(state) || path;
+  } catch {
+    return state || path;
   }
 }
