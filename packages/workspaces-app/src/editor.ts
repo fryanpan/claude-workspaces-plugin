@@ -28,16 +28,10 @@ import { docImagePaste, pickDocImages } from './doc-image-upload.ts';
 import { workspaceIdFromPath } from './doc-path.ts';
 import { boardEmbedFramesFor } from './doc/board-embed-frames.ts';
 import { FootnoteDecorations } from './doc/footnote-decorations.ts';
+import { wireLinkClicks } from './doc/link-click.ts';
 import { FIRST_PAINT_CLASS } from './doc/prose-paint.ts';
 import { RemoteEditsKeepScroll } from './doc/remote-edit-scroll.ts';
-import {
-  currentPageHref,
-  followedLinkHref,
-  isAppPageHref,
-  isSchemelessHref,
-  relativeTargetHref,
-  resolveDocLink,
-} from './link-open.ts';
+import { isSchemelessHref } from './link-open.ts';
 import { ListBehavior } from './list-behavior.ts';
 import { MassDeleteUndo } from './mass-delete-undo.ts';
 import { MathInline } from './math-inline.ts';
@@ -306,78 +300,7 @@ export function createEditor(opts: CreateEditorOpts): EditorHandle {
   // bound .md file). The editor never seeds locally — that would race the
   // server's authoritative content.
 
-  /**
-   * A single tap or click opens the link — on a phone and under a mouse
-   * alike.
-   *
-   * Tiptap's own opener is off (`openOnClick: false`) and this replaces it,
-   * because the doc is now EDITABLE for everyone who can write it: the
-   * Cmd/Ctrl-click this used to require is a gesture a touch screen does not
-   * have, and a reader on a phone had no way at all to follow a link in their
-   * own notes. The href is still filtered by `safeLinkHref`, so a
-   * script-bearing scheme opens nothing.
-   *
-   * Three gestures are NOT this one:
-   *
-   * - Alt/Option-click, the deliberate "put the caret in here". This is the
-   *   way to edit a link's own words now that a plain click leaves the page,
-   *   and it is the only one: a browser sends the FIRST click of a double
-   *   click with `detail === 1`, so by the time a second arrives the link has
-   *   already opened. Double-click-to-select and click-to-open cannot both
-   *   have the plain gesture, and the spec gives it to opening.
-   * - Shift-click, which extends a selection across it.
-   * - anything but the primary button, which belongs to the context menu.
-   *
-   * `ev.detail > 1` is still refused, and it is not that missing fourth
-   * gesture: it stops the SECOND click of a double click from opening the
-   * same link a second time, in a second tab.
-   *
-   * Bound at the DOM level so it works whether or not the view is editable.
-   */
-  const onLinkClick = (ev: MouseEvent) => {
-    if (ev.button !== 0 || ev.detail > 1 || ev.altKey || ev.shiftKey) return;
-    const target = ev.target as HTMLElement | null;
-    const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null;
-    if (!anchor) return;
-    // A link the reader has ALREADY commented on belongs to the comment
-    // first. Its words carry a highlight, and that highlight is the only way
-    // into the thread from the prose — take the plain click for the link and
-    // the reader can never reopen their own comment by pointing at what it is
-    // about. So a highlighted link opens its thread on a plain click, and
-    // opens the page on a Cmd/Ctrl-click, which is the gesture a mouse user
-    // already has for "open this link, but not here". Returning leaves the
-    // event to bubble to the `.thread-range` handler on the mount above.
-    // Asked of the CLICK TARGET, not of the anchor: a highlight over a link
-    // may render as a span inside the `<a>` or as one around it, depending on
-    // where the comment's range starts and ends, and only the target is
-    // inside both spellings.
-    if (!ev.metaKey && !ev.ctrlKey && target?.closest?.('.thread-range')) return;
-    const href = followedLinkHref(anchor.getAttribute('href'));
-    if (!href) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    const newTab = ev.metaKey || ev.ctrlKey;
-    // A member of a diff review or folder browse names its siblings by path
-    // (`resolveDocLink`), and they open in-app. Any other relative path names
-    // a FILE only the server can match to a doc on the board: the board's
-    // open route answers with its page or a not-found page, the two ends a
-    // board link has.
-    const inApp = opts.docLink
-      ? resolveDocLink({
-          href,
-          reviewId: opts.docLink.workspaceId,
-          relPath: opts.docLink.relPath,
-          workspaceId: workspaceIdFromPath(location.pathname),
-        })
-      : null;
-    if (inApp && opts.docLink && !newTab) return opts.docLink.navigate(inApp);
-    const to = inApp ?? relativeTargetHref(href, location.pathname) ?? href;
-    // An app page opens in this tab, keeping chat and voice; Cmd/Ctrl-click
-    // still asks for a new one.
-    if (!newTab && isAppPageHref(to, currentPageHref())) return window.location.assign(to);
-    window.open(to, '_blank', 'noopener,noreferrer');
-  };
-  editor.view.dom.addEventListener('click', onLinkClick);
+  const unwireLinkClicks = wireLinkClicks(editor.view.dom, opts.docLink);
   keepComposerFocusThroughEdits(editor);
 
   function syncState() {
@@ -487,7 +410,7 @@ export function createEditor(opts: CreateEditorOpts): EditorHandle {
       ? { attachImage: () => pickDocImages(editor, opts.imageDocId as string) }
       : {}),
     destroy() {
-      editor.view.dom.removeEventListener('click', onLinkClick);
+      unwireLinkClicks();
       editor.destroy();
       // A mounted-on root is left in place, empty, by ProseMirror.
       painted?.remove();
