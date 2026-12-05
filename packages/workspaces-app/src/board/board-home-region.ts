@@ -29,6 +29,7 @@ import type { User } from '@claude-workspaces/core';
 import { asksOf } from './activity-model.ts';
 import { type AgentNotesWire, parseAgentNotes } from './agent-notes-model.ts';
 import { type BoardState, fetchJson, send, showToast } from './board-actions.ts';
+import { type Coalesced, EVENT_READ_GAP_MS, coalesced } from './board-data-loads.ts';
 import type { BoardTask } from './board-model.ts';
 import { type HomePayload, shouldPollHome } from './board-presence-model.ts';
 import { renderHomeBrief } from './board-render.ts';
@@ -67,10 +68,11 @@ export interface BoardHomeDeps {
  *  them, and the render already carries them to the pane as handlers. */
 export interface BoardHomeRegion {
   renderHomeRegion(): void;
-  loadHome(): Promise<void>;
+  /** `.paced()` is the one an event calls (`coalesced`). */
+  loadHome: Coalesced;
   /** Re-read only the notes no task took — what an `agent.noted` push asks
    *  for. Not `loadHome`: that one can queue a model call for the brief. */
-  loadAgentNotes(): Promise<void>;
+  loadAgentNotes: Coalesced;
 }
 
 export function createBoardHomeRegion(deps: BoardHomeDeps): BoardHomeRegion {
@@ -139,7 +141,7 @@ export function createBoardHomeRegion(deps: BoardHomeDeps): BoardHomeRegion {
   // A burst of pushes starts overlapping reads; only the latest one sent may
   // write, so an older answer that resolves last cannot replace a newer one.
   let agentNotesSeq = 0;
-  async function loadAgentNotes(): Promise<void> {
+  async function readAgentNotes(): Promise<void> {
     const seq = ++agentNotesSeq;
     const res = await fetchJson<unknown>(
       `/workspaces/${encodeURIComponent(workspaceId)}/agent-notes`,
@@ -151,9 +153,14 @@ export function createBoardHomeRegion(deps: BoardHomeDeps): BoardHomeRegion {
 
   /** Beside the brief, not inside it: its own route and its own failure, and
    *  not on the brief's 1.5s generating poll. */
-  async function loadHome(): Promise<void> {
-    await Promise.all([loadAgentNotes(), loadBrief()]);
-  }
+  const loadAgentNotes = coalesced(readAgentNotes, EVENT_READ_GAP_MS);
+  const briefRead = coalesced(() => loadBrief(), EVENT_READ_GAP_MS);
+  const loadHome = (async () => {
+    await Promise.all([loadAgentNotes(), briefRead()]);
+  }) as Coalesced;
+  loadHome.paced = async () => {
+    await Promise.all([loadAgentNotes.paced(), briefRead.paced()]);
+  };
 
   let homePollTimer: ReturnType<typeof setTimeout> | null = null;
   async function loadBrief(): Promise<void> {

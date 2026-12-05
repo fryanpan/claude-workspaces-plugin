@@ -801,11 +801,12 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
     renderHomeRegion,
     renderDetail,
     renderPresenceRegion,
-    loadAgents,
+    // Paced: every agent event asks for these, and a phone pays for each read.
+    loadAgents: loadAgents.paced,
     loadEvents,
-    loadHome,
-    loadAgentNotes,
-    loadReviewItems,
+    loadHome: loadHome.paced,
+    loadAgentNotes: loadAgentNotes.paced,
+    loadReviewItems: loadReviewItems.paced,
     loadDiscussion,
     libraryChanged: () => {
       if (state.nav === 'library') void library.refresh();

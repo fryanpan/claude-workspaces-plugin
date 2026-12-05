@@ -98,8 +98,11 @@ export function mountReadingHold(opts: {
   scope: MountScope;
   locator?: BlockLocator;
   workingLine?: WorkingLine;
+  /** The node the working line is read from, found without layout. Without
+   *  it, every change measures while the reader works on a line. */
+  workingNode?: () => Node | null;
 }): ReadingHold {
-  const { scroller, scope, locator, workingLine } = opts;
+  const { scroller, scope, locator, workingLine, workingNode } = opts;
   // We are the hold; the browser must not also be one. See the header.
   const priorAnchor = scroller.style.overflowAnchor;
   scroller.style.overflowAnchor = 'none';
@@ -325,7 +328,11 @@ export function mountReadingHold(opts: {
    * A `ResizeObserver` is delivered after layout and before paint, so a
    * correction from here still lands in the frame that resized.
    */
-  const sizes = new ResizeObserver(hold);
+  const sizes = new ResizeObserver((entries) => {
+    // A block resizing below every line held cannot move them.
+    const pivot = lastReading();
+    if (!pivot || !entries.every((e) => follows(pivot, e.target))) hold();
+  });
   /** Observed already — a live transcript retypes its last turn dozens of
    *  times a minute, and re-walking the whole doc on each of those would make
    *  the hold cost grow with the length of the meeting. */
@@ -347,8 +354,56 @@ export function mountReadingHold(opts: {
   }
   scope.onCleanup(() => sizes.disconnect());
 
+  /** `n` sits wholly after `pivot` in the document: not inside it, not
+   *  around it, and not detached. */
+  function follows(pivot: Node, n: Node): boolean {
+    const p = pivot.compareDocumentPosition(n);
+    return (
+      (p & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
+      (p & (Node.DOCUMENT_POSITION_CONTAINED_BY | Node.DOCUMENT_POSITION_DISCONNECTED)) === 0
+    );
+  }
+
+  /**
+   * The last node, in document order, that the hold has a reading for: the
+   * held lines and the working line. Null when any of them has left the
+   * document or cannot be named, so nothing is skipped.
+   */
+  function lastReading(): Node | null {
+    // Through the locator, as `hold()` reads them: an element the editor
+    // reused for another line is not where the held line is now.
+    const nodes: Array<Node | null> = held.map((h) => current(h));
+    if (workingY !== null) nodes.push(workingNode?.() ?? null);
+    let last: Node | null = null;
+    for (const n of nodes) {
+      if (!n?.isConnected) return null;
+      if (!last || last.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) last = n;
+    }
+    return last;
+  }
+
+  /**
+   * True when a change landed wholly after `pivot`, so it cannot move it or
+   * anything above it. This uses only document order, never a measure: an
+   * agent writing below the reader's screen happens many times a second, and
+   * each measure is a forced layout on the reader's typing thread.
+   */
+  function landedAfter(pivot: Node, rec: MutationRecord): boolean {
+    const after = (n: Node): boolean => follows(pivot, n);
+    if (rec.type === 'childList') {
+      // Where the nodes went in: after the sibling before them, or where the
+      // first one still in the document now sits.
+      const prev = rec.previousSibling;
+      if (prev?.isConnected) return prev === pivot || prev.contains(pivot) || after(prev);
+      const added = Array.from(rec.addedNodes).find((n) => n.isConnected);
+      if (added) return after(added);
+    }
+    return after(rec.target);
+  }
+
   const observer = new MutationObserver((records) => {
-    hold();
+    const pivot = lastReading();
+    if (!pivot || !records.every((rec) => landedAfter(pivot, rec))) hold();
     let structural = false;
     for (const rec of records) {
       if (rec.addedNodes.length > 0) structural = true;

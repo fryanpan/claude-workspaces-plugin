@@ -101,6 +101,8 @@ export function _resetLinkTitlesForTest(): void {
   cache.clear();
   inFlight.clear();
   stale.clear();
+  lastHydration = Number.NEGATIVE_INFINITY;
+  scheduled = false;
 }
 
 /** Chip words, mirroring board-model's STATUS_LABEL — copied rather than
@@ -350,6 +352,9 @@ export async function hydrateLinkTitles(
 }
 
 let scheduled = false;
+/** The least time between two document-wide hydration passes. */
+const HYDRATION_GAP_MS = 1000;
+let lastHydration = Number.NEGATIVE_INFINITY;
 
 /**
  * Ask for a document-wide hydration pass on the next macrotask. Called by the
@@ -357,13 +362,18 @@ let scheduled = false;
  * (a thread list, a board of cards) costs one request. A macrotask rather
  * than a microtask so the caller's `innerHTML =` assignment has landed.
  */
-export function scheduleLinkTitleHydration(): void {
+export function scheduleLinkTitleHydration(paced = false): void {
   if (scheduled || typeof document === 'undefined') return;
   scheduled = true;
+  // An event's pass runs at most once a second: every review event marks the
+  // cache stale, and an agent fleet sent 1.4-5.5 of these POSTs a second to a
+  // phone on Home. A render's pass for new links is not held.
+  const wait = paced ? Math.max(0, lastHydration + HYDRATION_GAP_MS - Date.now()) : 0;
   setTimeout(() => {
     scheduled = false;
+    if (paced) lastHydration = Date.now();
     void hydrateLinkTitles(document);
-  }, 0);
+  }, wait);
 }
 
 /**
@@ -395,7 +405,7 @@ function staleLinks(root: ParentNode | null, which: 'status' | 'review'): void {
   for (const a of scope.querySelectorAll<HTMLAnchorElement>('a[data-ws-link]')) {
     if (staleUrls.has(a.getAttribute('data-ws-link') ?? '')) a.setAttribute('data-ws-pending', '');
   }
-  scheduleLinkTitleHydration();
+  scheduleLinkTitleHydration(true);
 }
 
 /**
