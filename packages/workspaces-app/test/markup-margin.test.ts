@@ -385,6 +385,33 @@ describe('mountMarkupMargin — balloon DOM', () => {
     expect(lines()[0]).toBe(before[0]);
   });
 
+  it('sizes the leader overlay from its lines, never by asking the scroller how tall it is', async () => {
+    const { parent, surface } = mountSurface('One.\n', 'One.\n');
+    await tick();
+    // An inflated scroller: what the overlay read when it was sized from
+    // scrollHeight, and could then never shrink below, since it is inside it.
+    let reads = 0;
+    for (const key of ['scrollHeight', 'scrollWidth'] as const) {
+      Object.defineProperty(parent, key, {
+        configurable: true,
+        get: () => {
+          reads++;
+          return 6708;
+        },
+      });
+    }
+    const { margin } = mountMargin(parent, surface, () => [{ pos: 1, deletedMarkdown: 'gone' }]);
+    margin.relayout();
+    const overlay = parent.querySelector('svg.cw-leader-overlay') as SVGSVGElement;
+    const line = overlay.querySelector('.cw-leader') as SVGLineElement;
+    const lineBottom = Math.max(Number(line.getAttribute('y1')), Number(line.getAttribute('y2')));
+    expect(Number(overlay.getAttribute('height'))).toBeGreaterThanOrEqual(lineBottom);
+    expect(Number(overlay.getAttribute('height'))).toBeLessThan(6708);
+    // Reading either after the pass's writes made the browser recompute the
+    // page's styles and layout a second time on every keystroke.
+    expect(reads).toBe(0);
+  });
+
   it('re-renders balloons when the deletions list changes', async () => {
     const { parent, surface } = mountSurface('Kept.\n', 'Kept.\n');
     await tick();

@@ -634,14 +634,6 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
         : {}),
     });
 
-    // The overlay is sized to the scrolled content at the end of this pass,
-    // after the margin's own height is written. Collapsed first: it sits in
-    // the scroller, so a size taken from `scrollHeight` while it still held
-    // its old size included itself, and could never shrink. One inflated pass
-    // (the margin laid out before the thread marks existed) then held the
-    // pane thousands of pixels taller than its content for good.
-    overlay.setAttribute('width', '0');
-    overlay.setAttribute('height', '0');
     const overlayOffsetY = contentY(overlayRect.top, editorRect);
     const overlayOffsetX = overlayRect.left - editorRect.left;
     const anchorX = proseRect.right - editorRect.left - overlayOffsetX;
@@ -653,6 +645,7 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
     const selectedId = opts.chrome?.threadsPanel.getActive() ?? null;
 
     let maxBottom = 0;
+    let linesBottom = 0;
     for (let i = 0; i < rendered.length; i++) {
       // Never clamped to the document top. Only a card whose text is off the
       // top of the screen can come back negative, and a clamp is what dragged
@@ -685,19 +678,27 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
       // is the right edge of `view.dom`, so a connector runs out of the text
       // block and across the gutter rather than over a word. The one geometry
       // rule this column has, and the reason the line is straight.
+      const y1 = items[i].anchorY - overlayOffsetY;
+      const y2 = y - overlayOffsetY + 12;
+      linesBottom = Math.max(linesBottom, y1, y2);
       setAttr(line, 'x1', String(anchorX));
-      setAttr(line, 'y1', String(items[i].anchorY - overlayOffsetY));
+      setAttr(line, 'y1', String(y1));
       setAttr(line, 'x2', String(balloonX));
-      setAttr(line, 'y2', String(y - overlayOffsetY + 12));
+      setAttr(line, 'y2', String(y2));
     }
     for (const extra of leaders.splice(rendered.length)) extra.remove();
     // Balloons are absolutely positioned and add no flow height; stretch the
     // margin so the shared scroll container reaches the last balloon.
     const minHeight = `${Math.max(0, maxBottom - marginOffsetY)}px`;
     if (marginEl.style.minHeight !== minHeight) marginEl.style.minHeight = minHeight;
-    // Size the overlay to the scrolled content so lines aren't clipped.
-    overlay.setAttribute('width', String(Math.max(0, editorEl.scrollWidth)));
-    overlay.setAttribute('height', String(Math.max(0, editorEl.scrollHeight)));
+    // The overlay spans its own lines, from geometry this pass already read.
+    // It was sized from the scroller's scrollWidth/Height after the writes
+    // above, which made the browser recompute the page's styles and layout a
+    // second time on every keystroke; and since the overlay is inside that
+    // scroller, the size it read counted itself (the overlay once held the
+    // pane thousands of pixels taller than its content that way).
+    setAttr(overlay, 'width', String(Math.ceil(Math.max(0, anchorX, balloonX)) + 2));
+    setAttr(overlay, 'height', String(Math.ceil(Math.max(0, linesBottom)) + 2));
   }
 
   // Below the breakpoint the column is `display: none`, and building 40
