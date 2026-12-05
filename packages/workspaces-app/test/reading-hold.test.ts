@@ -21,7 +21,7 @@ import { mountReadingHold } from '../src/reading-hold.ts';
 
 interface FakeObserver {
   watching: () => Element[];
-  fire: () => void;
+  fire: (targets: Element[]) => void;
 }
 
 let observers: FakeObserver[] = [];
@@ -32,8 +32,11 @@ beforeEach(() => {
   realResizeObserver = globalThis.ResizeObserver;
   class Recording {
     private readonly targets = new Set<Element>();
-    constructor(private readonly cb: () => void) {
-      observers.push({ watching: () => [...this.targets], fire: () => this.cb() });
+    constructor(private readonly cb: (entries: Array<{ target: Element }>) => void) {
+      observers.push({
+        watching: () => [...this.targets],
+        fire: (targets) => this.cb(targets.map((target) => ({ target }))),
+      });
     }
     observe(el: Element): void {
       this.targets.add(el);
@@ -368,6 +371,21 @@ describe('a change below every line the hold reads is not measured', () => {
     caretAt += 30;
     line('e').textContent = 'e, longer now';
     await vi.waitFor(() => expect(pane().scrollTop).toBe(1030));
+    scope.dispose();
+  });
+
+  it('takes no measure for a block resizing under the held lines', () => {
+    // An image loading below the reader resizes a block with the DOM
+    // untouched: the resize half must skip it the same way.
+    layout();
+    const scope = new MountScope();
+    mountReadingHold({ scroller: pane(), scope });
+    measures = 0;
+    observers[0]?.fire([line('g')]);
+    expect(measures).toBe(0);
+    // The control: a block above the reader's line resizing is measured.
+    observers[0]?.fire([line('a')]);
+    expect(measures).toBeGreaterThan(0);
     scope.dispose();
   });
 

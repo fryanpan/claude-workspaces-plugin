@@ -328,7 +328,11 @@ export function mountReadingHold(opts: {
    * A `ResizeObserver` is delivered after layout and before paint, so a
    * correction from here still lands in the frame that resized.
    */
-  const sizes = new ResizeObserver(hold);
+  const sizes = new ResizeObserver((entries) => {
+    // A block resizing below every line held cannot move them.
+    const pivot = lastReading();
+    if (!pivot || !entries.every((e) => follows(pivot, e.target))) hold();
+  });
   /** Observed already — a live transcript retypes its last turn dozens of
    *  times a minute, and re-walking the whole doc on each of those would make
    *  the hold cost grow with the length of the meeting. */
@@ -350,13 +354,25 @@ export function mountReadingHold(opts: {
   }
   scope.onCleanup(() => sizes.disconnect());
 
+  /** `n` sits wholly after `pivot` in the document: not inside it, not
+   *  around it, and not detached. */
+  function follows(pivot: Node, n: Node): boolean {
+    const p = pivot.compareDocumentPosition(n);
+    return (
+      (p & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
+      (p & (Node.DOCUMENT_POSITION_CONTAINED_BY | Node.DOCUMENT_POSITION_DISCONNECTED)) === 0
+    );
+  }
+
   /**
    * The last node, in document order, that the hold has a reading for: the
    * held lines and the working line. Null when any of them has left the
    * document or cannot be named, so nothing is skipped.
    */
   function lastReading(): Node | null {
-    const nodes: Array<Node | null> = held.map((h) => h.el);
+    // Through the locator, as `hold()` reads them: an element the editor
+    // reused for another line is not where the held line is now.
+    const nodes: Array<Node | null> = held.map((h) => current(h));
     if (workingY !== null) nodes.push(workingNode?.() ?? null);
     let last: Node | null = null;
     for (const n of nodes) {
@@ -373,13 +389,7 @@ export function mountReadingHold(opts: {
    * each measure is a forced layout on the reader's typing thread.
    */
   function landedAfter(pivot: Node, rec: MutationRecord): boolean {
-    const after = (n: Node): boolean => {
-      const p = pivot.compareDocumentPosition(n);
-      return (
-        (p & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
-        (p & (Node.DOCUMENT_POSITION_CONTAINED_BY | Node.DOCUMENT_POSITION_DISCONNECTED)) === 0
-      );
-    };
+    const after = (n: Node): boolean => follows(pivot, n);
     if (rec.type === 'childList') {
       // Where the nodes went in: after the sibling before them, or where the
       // first one still in the document now sits.
