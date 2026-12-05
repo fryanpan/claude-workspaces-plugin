@@ -344,7 +344,7 @@ function mount(
       chrome.refreshThreadDecorations(chrome.threadsPanel.getActive());
     }
     margin.scheduleRelayout();
-    hints.refresh();
+    hints.scheduleRefresh();
   };
   tiptap.on('transaction', onTransaction);
   scope.onCleanup(() => tiptap.off('transaction', onTransaction));

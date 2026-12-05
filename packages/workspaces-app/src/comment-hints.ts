@@ -190,6 +190,10 @@ export interface CommentHintsOpts {
 export interface CommentHintsHandle {
   /** Re-measure and re-render — call when threads change. */
   refresh: () => void;
+  /** `refresh` at the next frame, once however many times it is asked for.
+   *  For the editor's transactions: one remote update dispatches several, and
+   *  a synchronous measure after each forced a layout per keystroke. */
+  scheduleRefresh: () => void;
   /** The band each strip covers, for the column to reserve. */
   insets: () => StripInsets;
   /** The last split, for tests. */
@@ -368,5 +372,10 @@ export function mountCommentHints(opts: CommentHintsOpts): CommentHintsHandle {
   });
 
   refresh();
-  return { refresh, insets: () => indicator.insets(), last: () => last };
+  return {
+    refresh,
+    scheduleRefresh: onScroll,
+    insets: () => indicator.insets(),
+    last: () => last,
+  };
 }
