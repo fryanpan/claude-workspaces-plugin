@@ -40,3 +40,26 @@ export function docWorkingLine(view: EditorView): WorkingLine {
     }
   };
 }
+
+/** The node `docWorkingLine` reads its line from, found without layout, so
+ *  the hold can tell a change below it from one above (`reading-hold.ts`). */
+export function docWorkingNode(view: EditorView): () => Node | null {
+  return () => {
+    const active = document.activeElement;
+    const box = active instanceof Element ? active.closest('.thread, #composer') : null;
+    if (box) {
+      const id = box.getAttribute('data-thread-id');
+      return id
+        ? view.dom.querySelector(`.thread-range[data-thread-id="${CSS.escape(id)}"]`)
+        : box.id === 'composer'
+          ? view.dom.querySelector('.comment-pending')
+          : null;
+    }
+    if (!view.hasFocus()) return null;
+    try {
+      return view.domAtPos(view.state.selection.head).node;
+    } catch {
+      return null;
+    }
+  };
+}

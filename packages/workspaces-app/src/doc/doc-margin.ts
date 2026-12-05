@@ -28,7 +28,7 @@ import { mountSuggestionsSummary } from '../suggestions/suggestions-summary.ts';
 import { threadCards } from '../thread-morph.ts';
 import { type FootnoteNotesHandle, mountFootnoteNotes } from './footnote-notes.ts';
 import { isRemoteSync } from './remote-edit-scroll.ts';
-import { docWorkingLine } from './working-line.ts';
+import { docWorkingLine, docWorkingNode } from './working-line.ts';
 
 export interface DocMarginOptions {
   docId: string;
@@ -116,6 +116,7 @@ export function mountDocMargin(opts: DocMarginOptions): DocMarginHandle {
     scope,
     locator: proseBlockLocator(editor),
     workingLine: docWorkingLine(view),
+    workingNode: docWorkingNode(view),
   });
   const onLocalMove = (props: {
     transaction: Parameters<typeof isRemoteSync>[0];
