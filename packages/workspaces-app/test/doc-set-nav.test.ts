@@ -129,6 +129,22 @@ describe('a legacy hand-grouped set', () => {
     expect(list().querySelector('a')?.textContent).toBe('<img src=x>Alpha');
   });
 
+  it('on a phone, arriving at a member leaves its doc on screen, not the file list', async () => {
+    // A phone has no sidebar, so the list lives in the topbar dropdown. A
+    // reader who followed a link here asked for this doc: the dropdown stays
+    // shut until they open it, rather than dropping over the prose.
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('max-width') }));
+    stubDocs([
+      { docId: 'd1', setId: 's1', type: 'markdown', title: 'Alpha' },
+      { docId: 'd2', setId: 's1', type: 'markdown', title: 'Beta' },
+    ]);
+    const { nav } = mount({ setId: 's1' });
+    await nav.render();
+    expect(menu().querySelectorAll('a')).toHaveLength(2);
+    expect(menu().classList.contains('hidden')).toBe(true);
+    expect(document.getElementById('doc-switcher')?.getAttribute('aria-expanded')).not.toBe('true');
+  });
+
   it('leaves the sidebar alone when the mount was torn down mid-fetch', async () => {
     stubDocs([{ docId: 'd1', setId: 's1', type: 'markdown', title: 'Alpha' }]);
     const { nav, scope } = mount({ setId: 's1' });
