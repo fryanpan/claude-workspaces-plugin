@@ -142,7 +142,7 @@ export function createFollower(deps: FollowerDeps): Follower {
     // it ends too. Treating that as a reload sent a tab whose follow had
     // landed back to the followed person on every page the reader opened.
     const address = deps.address();
-    if ((stored.arriving ?? stored.at) === address) {
+    if (address === stored.arriving || address === stored.at) {
       current = stored.key;
       write({ key: stored.key, at: address });
     } else {
@@ -166,8 +166,10 @@ export function createFollower(deps: FollowerDeps): Follower {
     // and loading the address already open would repeat on every load.
     if (same || href === deps.address()) {
       deps.show(spot);
-      // Showing a board spot can change this page's address in place.
-      if (following) write({ key: following, at: deps.address() });
+      // Showing a spot can change this page's address in place (a board
+      // panel) or load the spot's own address (a mock's thread), so both
+      // count as where the follow landed.
+      if (following) write({ key: following, at: deps.address(), arriving: href });
       return;
     }
     if (following) write({ key: following, arriving: href });

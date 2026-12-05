@@ -313,7 +313,7 @@ async function main(): Promise<void> {
       });
       await navigate(secondPerson, `${base}${onDoc}`);
       await firstPerson.evaluate(
-        `sessionStorage.setItem('cw-follow:${ws}', JSON.stringify({ key: 'p-${personIdOf(`second-person-targets${width}`)}' }))`,
+        `sessionStorage.setItem('cw-follow:${ws}', JSON.stringify({ key: 'p-${personIdOf(`second-person-targets${width}`)}', arriving: '${B}' }))`,
       );
       await navigate(firstPerson, `${base}${B}`);
       await until('the doc under secondPerson', async () =>

@@ -19,7 +19,7 @@ export function carriedFollowBoard(storage: Storage, address: string): string | 
         arriving?: string;
         at?: string;
       } | null;
-      if (v && (v.arriving ?? v.at) === address) return board;
+      if (v && (address === v.arriving || address === v.at)) return board;
     } catch {
       // Not ours to read.
     }
