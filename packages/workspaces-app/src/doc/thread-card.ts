@@ -39,7 +39,12 @@ import { attachMarkdownComposer } from '../md-composer.ts';
 import { clearNotSent, isRefused, markFailed } from '../not-sent.ts';
 import { reviewItemSeen } from '../review-item-seen.ts';
 import { threadGlyph, threadKind } from '../thread-kind.ts';
-import { isFoldingTap, sizeThreadSlots, syncFaceVisibility } from '../thread-morph.ts';
+import {
+  announceCardGrew,
+  isFoldingTap,
+  sizeThreadSlots,
+  syncFaceVisibility,
+} from '../thread-morph.ts';
 import type { ThreadPanelOpts } from '../threads.ts';
 import { appendReplies } from './earlier-replies.ts';
 import { heldLabel, heldReleaseRow } from './held-release.ts';
@@ -477,6 +482,7 @@ function slotB(
       .then((ok) => {
         if (ok !== false && !isRefused(ok)) {
           clearNotSent(reply);
+          announceCardGrew(reply);
           return;
         }
         if (ta.value === '') {
@@ -484,6 +490,7 @@ function slotB(
           refreshComposer();
         }
         markFailed(ok, { near: actions, field: ta, retry: () => postReply(text) });
+        announceCardGrew(reply);
       });
   };
   const submitReply = () => postReply(ta.value.trim());
@@ -646,12 +653,14 @@ function compactAnswerField(
       .then((ok) => {
         if (ok !== false && !isRefused(ok)) {
           clearNotSent(wrap.parentElement ?? wrap);
+          announceCardGrew(wrap);
           return;
         }
         if (input.value === '') input.value = text;
         // Beside the field, not inside it: `.thread-answer-field` is a one-row
         // flex, and a note in it would take the field's width away.
         markFailed(ok, { near: wrap, field: input, retry: () => sendText(text) });
+        announceCardGrew(wrap);
       });
   };
   const send = () => sendText(input.value.trim());

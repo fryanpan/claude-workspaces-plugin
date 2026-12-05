@@ -293,6 +293,16 @@ export function sizeThreadSlots(root: ParentNode | readonly ParentNode[]): void 
  * own width changes too. Deliberately width-only — a height change is what
  * this function CAUSES, and reacting to it would be a feedback loop.
  */
+/**
+ * Tell every surface that a card's content changed height after it was
+ * measured: the card is measured again (and the margin restacks under it).
+ * Each surface now measures only the cards it rebuilt, so a change made in
+ * place, with no rebuild, has to say so or stay clipped by its slot.
+ */
+export function announceCardGrew(inside: Element): void {
+  inside.dispatchEvent(new CustomEvent(COMPOSER_MOUNTED_EVENT, { bubbles: true }));
+}
+
 /** Marks a column that re-measures its own cards when a composer mounts in
  *  one, so the document-wide listener leaves them alone. */
 export const SIZES_OWN_SLOTS = 'data-sizes-own-slots';

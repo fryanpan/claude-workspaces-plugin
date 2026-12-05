@@ -1,6 +1,8 @@
 import type { Comment, Thread, User } from '@claude-workspaces/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SHOWN_REPLIES, _resetEarlierRepliesForTest } from '../src/doc/earlier-replies.ts';
+import { COMPOSER_MOUNTED_EVENT } from '../src/md-composer.ts';
+import { isFoldingTap, syncFaceVisibility } from '../src/thread-morph.ts';
 import { ThreadPanel } from '../src/threads.ts';
 
 /**
@@ -91,10 +93,22 @@ describe('earlier replies', () => {
     expect(more(el)).toBeNull();
   });
 
-  it('opening the replies does not fold the card shut', () => {
+  it('opening them asks every surface to measure the card again, and keeps focus on the card', () => {
     const el = card(thread('t3', 6));
+    // Unfolded, as a reader sees it: a folded card's detail face is inert.
     el.classList.add('expanded');
-    more(el)?.click();
-    expect(el.classList.contains('expanded')).toBe(true);
+    syncFaceVisibility(el, true);
+    const announced: EventTarget[] = [];
+    document.addEventListener(COMPOSER_MOUNTED_EVENT, (e) =>
+      announced.push(e.target as EventTarget),
+    );
+    const button = more(el) as HTMLButtonElement;
+    // The control is a button, so a tap on it is not a tap that folds the card.
+    expect(isFoldingTap(button)).toBe(false);
+    button.focus();
+    button.click();
+    expect(announced).toHaveLength(1);
+    expect(el.contains(announced[0] as Node)).toBe(true);
+    expect(document.activeElement?.querySelector('.body')?.textContent?.trim()).toBe('message 1');
   });
 });

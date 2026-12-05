@@ -9,6 +9,7 @@
  * same place.
  */
 import { type VoiceNote, clipLength } from '@claude-workspaces/core';
+import { announceCardGrew } from '../thread-morph.ts';
 
 export interface VoiceFootActions {
   resolve: () => void;
@@ -53,6 +54,7 @@ export function voiceFoot(
   words.addEventListener('click', () => {
     raw.hidden = !raw.hidden;
     words.setAttribute('aria-expanded', String(!raw.hidden));
+    announceCardGrew(wrap);
   });
   const undo = button(resolved ? 'Redo' : 'Undo', 'voice-undo');
   undo.addEventListener('click', () => (resolved ? on.reopen() : on.resolve()));

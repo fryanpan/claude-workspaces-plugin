@@ -1,5 +1,5 @@
 import type { Comment } from '@claude-workspaces/core';
-import { COMPOSER_MOUNTED_EVENT } from '../md-composer.ts';
+import { announceCardGrew } from '../thread-morph.ts';
 
 /**
  * A long thread shows its newest replies and folds the rest behind one
@@ -49,11 +49,18 @@ export function appendReplies(
   more.textContent = `${hidden} earlier replies`;
   more.addEventListener('click', () => {
     opened.add(threadId);
-    more.replaceWith(...replies.slice(0, hidden).map(row));
-    // The card's slots hold a height measured without these rows. The
-    // composer-mounted event is the one every surface already answers by
-    // measuring this card again (and restacking the margin under it).
-    list.dispatchEvent(new CustomEvent(COMPOSER_MOUNTED_EVENT, { bubbles: true }));
+    const rows = replies.slice(0, hidden).map(row);
+    const hadFocus = document.activeElement === more;
+    more.replaceWith(...rows);
+    // The button is gone, so focus goes to the first row it opened rather
+    // than falling to the page.
+    const first = rows[0];
+    if (hadFocus && first) {
+      first.tabIndex = -1;
+      first.focus({ preventScroll: true });
+    }
+    // The card's slots hold a height measured without these rows.
+    announceCardGrew(list);
   });
   list.appendChild(more);
   for (const c of replies.slice(hidden)) list.appendChild(row(c));
