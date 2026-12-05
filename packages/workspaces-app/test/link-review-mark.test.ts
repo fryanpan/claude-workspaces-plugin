@@ -213,6 +213,10 @@ describe('the document-wide pass is paced', () => {
   });
 
   it('asks the server at most once a second while review events keep landing', async () => {
+    // A pass an earlier test scheduled on a real timer would land inside this
+    // one and start the pace in fake time: let it run first.
+    await new Promise((r) => setTimeout(r, 10));
+    _resetLinkTitlesForTest();
     vi.useFakeTimers();
     const posts = vi.fn(
       async () =>
@@ -226,15 +230,20 @@ describe('the document-wide pass is paced', () => {
     vi.stubGlobal('fetch', posts);
     anchor(TASK);
     scheduleLinkTitleHydration();
-    await vi.advanceTimersByTimeAsync(1);
+    // The render's own lookup lands first.
+    await vi.waitFor(() => expect(isLinkInfoStale(TASK)).toBe(false));
+    await vi.waitFor(() => expect(document.querySelector('a[data-ws-pending]')).toBeNull());
     expect(posts).toHaveBeenCalledTimes(1);
-    // Eight review events over 800ms: each marks the link stale again.
+    // Eight review events over 800ms: each marks the link stale again. The
+    // first is asked about at once; the rest share one pass a second later.
     for (let i = 0; i < 8; i++) {
       staleLinkReviewMarks(document);
       await vi.advanceTimersByTimeAsync(100);
     }
-    expect(posts).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(300);
     expect(posts).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(posts).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(posts).toHaveBeenCalledTimes(3);
   });
 });

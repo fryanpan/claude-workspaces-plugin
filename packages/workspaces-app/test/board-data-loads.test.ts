@@ -257,6 +257,17 @@ describe('an event-driven read is paced to one a second', () => {
     expect(reads()).toBe(2);
   });
 
+  it('reads at once for a lone event just after the reader’s own read', async () => {
+    // The boot read, or an answer the reader just sent, is not an event: the
+    // next agent event still reaches the page without waiting out a gap.
+    vi.useFakeTimers();
+    const { load, reads } = counted();
+    await load();
+    void load.paced();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(reads()).toBe(2);
+  });
+
   it('reads at once for the reader, even inside the gap', async () => {
     // The control: the reader's own action (an answer, a withdraw) waits on
     // this read to show its result, so the pace must not hold it.

@@ -241,9 +241,10 @@ export interface Coalesced {
  * that postdates it. Every caller waiting on either run gets the promise of
  * the run that answers it.
  *
- * `paced()` also waits until `minGapMs` after the last read started, so a
- * steady stream of events costs at most one read a gap. A plain call during
- * that wait ends it: the reader's own action is never held behind the pace.
+ * `paced()` also waits until `minGapMs` after the last event-driven read
+ * started, so a steady stream of events costs at most one read a gap, while a
+ * lone event still reads at once. A plain call during that wait ends it: the
+ * reader's own action is never held behind the pace.
  */
 export function coalesced(run: () => Promise<void>, minGapMs = 0): Coalesced {
   let inFlight: Promise<void> | null = null;
@@ -261,8 +262,10 @@ export function coalesced(run: () => Promise<void>, minGapMs = 0): Coalesced {
           });
           wake = null;
         }
+        // Only an event's read starts the gap: a reader's own read, or the
+        // boot read, must not delay the next event's answer.
+        if (pending === 'paced') lastStart = Date.now();
         pending = 'none';
-        lastStart = Date.now();
         await run();
       }
     } finally {

@@ -362,15 +362,16 @@ let lastHydration = Number.NEGATIVE_INFINITY;
  * (a thread list, a board of cards) costs one request. A macrotask rather
  * than a microtask so the caller's `innerHTML =` assignment has landed.
  */
-export function scheduleLinkTitleHydration(): void {
+export function scheduleLinkTitleHydration(paced = false): void {
   if (scheduled || typeof document === 'undefined') return;
   scheduled = true;
-  // At most one pass a second: every review event marks the cache stale, and
-  // an agent fleet sent 1.4-5.5 of these POSTs a second to a phone on Home.
-  const wait = Math.max(0, lastHydration + HYDRATION_GAP_MS - Date.now());
+  // An event's pass runs at most once a second: every review event marks the
+  // cache stale, and an agent fleet sent 1.4-5.5 of these POSTs a second to a
+  // phone on Home. A render's pass for new links is not held.
+  const wait = paced ? Math.max(0, lastHydration + HYDRATION_GAP_MS - Date.now()) : 0;
   setTimeout(() => {
     scheduled = false;
-    lastHydration = Date.now();
+    if (paced) lastHydration = Date.now();
     void hydrateLinkTitles(document);
   }, wait);
 }
@@ -404,7 +405,7 @@ function staleLinks(root: ParentNode | null, which: 'status' | 'review'): void {
   for (const a of scope.querySelectorAll<HTMLAnchorElement>('a[data-ws-link]')) {
     if (staleUrls.has(a.getAttribute('data-ws-link') ?? '')) a.setAttribute('data-ws-pending', '');
   }
-  scheduleLinkTitleHydration();
+  scheduleLinkTitleHydration(true);
 }
 
 /**
