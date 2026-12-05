@@ -107,6 +107,10 @@ const mockPage = `<!doctype html><html><head><meta charset="utf-8">
  document.getElementById('layer').addEventListener('change', (e) => {
    document.body.classList.toggle('ferry', e.target.checked);
  });
+ // A stop this map draws only in the view the third thread was made in.
+ if (new URLSearchParams(location.search).get('view') === decodeURIComponent('${OTHER_VIEW}')) {
+   document.getElementById('map').insertAdjacentHTML('beforeend', '<div class="stop" id="stop-saltmarsh" style="left:60px;top:600px">Saltmarsh stop</div>');
+ }
  // As a map library writes its view: into the address, in place.
  document.getElementById('pan').addEventListener('click', () => {
    const u = new URL(location.href);

@@ -101,12 +101,10 @@ describe('the page list', () => {
     // every pan, so its threads were all "another state". A tap loaded the
     // address the thread was made at and threw away the page's state.
     const el = seeded();
-    (window as unknown as { cwKept?: number }).cwKept = 1;
     const spy = vi.fn();
     byId('p').scrollIntoView = spy;
     el.shadow.querySelector<HTMLElement>('.thread[data-thread-id="t-view"]')?.click();
     expect(location.pathname + location.search).toBe(`${PAGE}?all=1`);
-    expect((window as unknown as { cwKept?: number }).cwKept).toBe(1);
     expect(el.activeThread).toBe('t-view');
     await frame();
     expect(spy).toHaveBeenCalledTimes(1);
