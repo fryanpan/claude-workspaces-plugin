@@ -2,6 +2,7 @@ import { initDocMeta } from '@claude-workspaces/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import {
+  HAS_HEADING_CLASS,
   HEADING_IN_VIEW_CLASS,
   formatHeadingWhen,
   isMeetingMeta,
@@ -85,6 +86,14 @@ describe('the meeting heading', () => {
     expect(editor.firstElementChild?.classList.contains('doc-heading')).toBe(true);
     expect(titleEl()?.tagName).toBe('H1');
     expect(titleEl()?.textContent).toBe('Meeting');
+  });
+
+  it('marks the editor while it holds the heading, so the notes can close up under it', () => {
+    seed('Meeting', 'default');
+    mount().onSynced();
+    expect(editor.classList.contains(HAS_HEADING_CLASS)).toBe(true);
+    for (const fn of cleanups.splice(0)) fn();
+    expect(editor.classList.contains(HAS_HEADING_CLASS)).toBe(false);
   });
 
   it('shows the default title as a placeholder, and the topic as a name once it lands', () => {

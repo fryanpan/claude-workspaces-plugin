@@ -35,6 +35,10 @@ export function isMeetingMeta(meta: { huddle?: boolean; alias?: string }): boole
 
 /** The body class that says the heading is on screen — the crumb reads it. */
 export const HEADING_IN_VIEW_CLASS = 'doc-heading-in-view';
+/** On `#editor` while it holds the heading. The stylesheet keys the notes'
+ *  top margin on it; a `:has()` there re-styled the whole editor on every
+ *  keystroke (see float-dock.ts). */
+export const HAS_HEADING_CLASS = 'has-doc-heading';
 
 export interface DocHeadingDeps {
   /** `#editor`: the scroller, and the heading's parent. */
@@ -131,6 +135,7 @@ export function mountDocHeading(deps: DocHeadingDeps): DocHeadingHandle {
   when.className = 'doc-heading-when';
   header.append(title, when);
   editorMount.prepend(header);
+  editorMount.classList.add(HAS_HEADING_CLASS);
 
   let modifiedAt = deps.lastActivityAt;
 
@@ -175,6 +180,7 @@ export function mountDocHeading(deps: DocHeadingDeps): DocHeadingHandle {
   deps.onCleanup(() => {
     stopObserving();
     body.classList.remove(HEADING_IN_VIEW_CLASS);
+    editorMount.classList.remove(HAS_HEADING_CLASS);
     header.remove();
   });
 
