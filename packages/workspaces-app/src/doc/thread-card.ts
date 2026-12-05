@@ -41,6 +41,7 @@ import { reviewItemSeen } from '../review-item-seen.ts';
 import { threadGlyph, threadKind } from '../thread-kind.ts';
 import { isFoldingTap, sizeThreadSlots, syncFaceVisibility } from '../thread-morph.ts';
 import type { ThreadPanelOpts } from '../threads.ts';
+import { appendReplies } from './earlier-replies.ts';
 import { heldLabel, heldReleaseRow } from './held-release.ts';
 import { markGlyph } from './thread-mark.ts';
 import { voiceFoot } from './voice-note-foot.ts';
@@ -420,10 +421,9 @@ function slotB(
   // Same suppression as slot A, one row further down: a reply that declared
   // the ask the item card is carrying must not repeat its chip, headline and
   // why in the history directly beneath the card that just said them.
-  for (const c of t.comments.slice(1))
-    comments.appendChild(
-      commentRow(c, t.comments, host.opts.currentUser, c.id === itemComment?.id),
-    );
+  appendReplies(comments, t.id, t.comments.slice(1), (c) =>
+    commentRow(c, t.comments, host.opts.currentUser, c.id === itemComment?.id),
+  );
   // A held thread is read here and released whole; the label says why it
   // takes nothing else.
   if (heldOnly) return slot('slot-b', summaryFace, [comments]);

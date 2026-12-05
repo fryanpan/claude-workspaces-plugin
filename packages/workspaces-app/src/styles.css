@@ -1582,6 +1582,21 @@ body.threads-resizing {
   font-size: 14.5px;
   line-height: 1.55;
 }
+/* "N earlier replies": a long thread's older replies, folded
+   (doc/earlier-replies.ts). A quiet text button, left-aligned with the rows. */
+.thread .thread-earlier-replies {
+  align-self: flex-start;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--accent, #2e7dd7);
+  cursor: pointer;
+}
+.thread .thread-earlier-replies:hover {
+  text-decoration: underline;
+}
 /* The declared header, in the threads pane. Same vocabulary as the board's
    version — one accent rule and an uppercase kind — so a review item does not
    look like two different components depending on which surface found it. */
