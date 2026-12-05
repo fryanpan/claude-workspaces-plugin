@@ -44,6 +44,8 @@
  * split.
  *
  *   bun run verify                  every member, ~4 min, all failures reported
+ *   bun run verify --fast           the seconds-long gates, plus the registry
+ *                                   tests: what to run before a push
  *   bun run verify --bail           stop at the first failure
  *   bun run verify --only lint,typecheck
  *   bun run verify --list           print the members and exit
@@ -72,6 +74,8 @@ export interface Member {
   ci: string | null;
   /** Launches a real browser, so it runs only when the gate is opened. */
   browser?: true;
+  /** Seconds, not minutes, and needs no build: `--fast` runs it before a push. */
+  fast?: true;
 }
 
 /**
@@ -79,48 +83,61 @@ export interface Member {
  * or in CI_ONLY below — `--parity` is what makes that sentence checkable.
  */
 export const MEMBERS: Member[] = [
-  { id: 'parity', title: 'this list still matches ci.yml', argv: [], ci: 'verify:parity' },
+  {
+    id: 'parity',
+    title: 'this list still matches ci.yml',
+    argv: [],
+    ci: 'verify:parity',
+    fast: true,
+  },
   {
     id: 'loc:audit',
     title: 'files over 500 lines have a written verdict',
     argv: ['loc:audit'],
     ci: 'loc:audit',
+    fast: true,
   },
   {
     id: 'check:imports',
     title: 'server.ts → routes/ → everything else',
     argv: ['check:imports'],
     ci: 'check:imports',
+    fast: true,
   },
   {
     id: 'check:outbound-fetch',
     title: 'every server request goes through the outbound guard',
     argv: ['check:outbound-fetch'],
     ci: 'check:outbound-fetch',
+    fast: true,
   },
   {
     id: 'check:tree-fs',
     title: 'every module that reaches a file has a lead-tree row',
     argv: ['check:tree-fs'],
     ci: 'check:tree-fs',
+    fast: true,
   },
   {
     id: 'check:import-cycles',
     title: 'no runtime import cycles in the code a browser loads',
     argv: ['check:import-cycles'],
     ci: 'check:import-cycles',
+    fast: true,
   },
   {
     id: 'check:architecture',
     title: 'the overview diagram matches the modules',
     argv: ['check:architecture', '--base', '{base}'],
     ci: 'check:architecture',
+    fast: true,
   },
   {
     id: 'check:plugin-version',
     title: 'a packages/plugin change bumped the version',
     argv: ['check:plugin-version', '--base', '{base}'],
     ci: 'check:plugin-version',
+    fast: true,
   },
   {
     id: 'check:cloudflare-tf',
@@ -133,8 +150,15 @@ export const MEMBERS: Member[] = [
     title: 'the mechanical half of testing-standards.md',
     argv: ['test:audit'],
     ci: 'test:audit',
+    fast: true,
   },
-  { id: 'lint', title: 'biome — formatting, any, unused imports', argv: ['lint'], ci: 'lint' },
+  {
+    id: 'lint',
+    title: 'biome — formatting, any, unused imports',
+    argv: ['lint'],
+    ci: 'lint',
+    fast: true,
+  },
   {
     id: 'build:widget',
     title: 'the widget bundle builds',
@@ -164,12 +188,14 @@ export const MEMBERS: Member[] = [
     title: 'the committed MCP bundle matches its source',
     argv: ['check:mcp-bundle'],
     ci: 'check:mcp-bundle',
+    fast: true,
   },
   {
     id: 'typecheck',
     title: 'tsc --noEmit; no test runner typechecks',
     argv: ['typecheck'],
     ci: 'typecheck',
+    fast: true,
   },
   {
     id: 'check:client-boot',
@@ -213,6 +239,28 @@ export const MEMBERS: Member[] = [
     ci: 'coverage',
   },
 ];
+
+/**
+ * What `--fast` runs that a full run does not, because `test:server` already
+ * covers it there. These are the registries a new route, socket operation or
+ * file-reaching module has to join — a role rule, a recorded route answer.
+ * Of the 185 commits pushed to already-open PRs between 7 Nov and 5 Dec 2026,
+ * 13 added a row CI had found missing: 9 `check:tree-fs` rows (a member
+ * above), 3 recorded route answers and 1 role rule. Both files take ~6s.
+ */
+export const FAST_EXTRA: Member[] = [
+  {
+    id: 'test:registries',
+    title: 'every route and tool has a role rule, and every route its recorded answer',
+    argv: ['test:registries'],
+    ci: null,
+  },
+];
+
+/** The `--fast` set: the members marked fast, in their order, then FAST_EXTRA. */
+export function fastMembers(members: Member[] = MEMBERS): Member[] {
+  return [...members.filter((m) => m.fast), ...FAST_EXTRA];
+}
 
 /**
  * Jobs in ci.yml that are not part of the verdict, and why. Everything else
@@ -460,7 +508,7 @@ export function overallExit(results: Result[]): number {
   return results.some((r) => r.exitCode !== 0) ? 1 : 0;
 }
 
-function printSummary(results: Result[], total: number, held: Member[] = []): void {
+function printSummary(results: Result[], total: number, held: Member[] = [], whole = true): void {
   const failed = results.filter((r) => r.exitCode !== 0);
   console.log(`\n${'─'.repeat(72)}`);
   for (const r of results) {
@@ -482,7 +530,11 @@ function printSummary(results: Result[], total: number, held: Member[] = []): vo
       console.log(`   Run them here with: ${BROWSER_TESTS_ENV}=1 bun run verify`);
       return;
     }
-    console.log(`✅ ${ran} gate(s) passed. This is the set CI runs.`);
+    console.log(
+      whole
+        ? `✅ ${ran} gate(s) passed. This is the set CI runs.`
+        : `✅ ${ran} gate(s) passed. CI runs ${MEMBERS.length}; a full \`bun run verify\` is its set.`,
+    );
     return;
   }
   console.log(
@@ -505,8 +557,11 @@ async function main(): Promise<void> {
 
   if (argv.includes('--list')) {
     for (const m of MEMBERS) {
-      const tag = m.browser ? '  [needs a browser]' : '';
+      const tag = `${m.fast ? '  [fast]' : ''}${m.browser ? '  [needs a browser]' : ''}`;
       console.log(`  ${m.id.padEnd(22)} ${m.title}${tag}`);
+    }
+    for (const m of FAST_EXTRA) {
+      console.log(`  ${m.id.padEnd(22)} ${m.title}  [--fast only; test:server runs it]`);
     }
     if (!browserTestsEnabled()) {
       console.log(`\n  ${BROWSER_TESTS_ENV} is not set, so the browser members would not run.`);
@@ -521,10 +576,18 @@ async function main(): Promise<void> {
   }
 
   const only = flagValue(argv, '--only');
+  const fast = argv.includes('--fast');
+  if (fast && only) {
+    console.error('--fast and --only each choose the members; pass one of them.');
+    process.exit(2);
+  }
   const wanted = only ? new Set(only.split(',').map((s) => s.trim())) : null;
-  const members = wanted ? MEMBERS.filter((m) => wanted.has(m.id)) : MEMBERS;
+  // FAST_EXTRA ids are accepted too, so a failed --fast member can be re-run
+  // with the --only line the summary prints.
+  const known = [...MEMBERS, ...FAST_EXTRA];
+  const members = fast ? fastMembers() : wanted ? known.filter((m) => wanted.has(m.id)) : MEMBERS;
   if (wanted) {
-    const unknown = [...wanted].filter((id) => !MEMBERS.some((m) => m.id === id));
+    const unknown = [...wanted].filter((id) => !known.some((m) => m.id === id));
     if (unknown.length > 0) {
       console.error(`unknown member(s): ${unknown.join(', ')} — see bun run verify --list`);
       process.exit(2);
@@ -571,6 +634,8 @@ async function main(): Promise<void> {
       `Running ${run.length} of ${members.length} gate(s) — ${held.length} need a browser and ` +
         `${BROWSER_TESTS_ENV} is not set.\n`,
     );
+  } else if (fast) {
+    console.log(`Running the ${run.length} fast gate(s). CI runs more: this is not its verdict.\n`);
   } else {
     console.log(`Running ${run.length} gate(s) — the set .github/workflows/ci.yml runs.\n`);
   }
@@ -591,7 +656,7 @@ async function main(): Promise<void> {
     { bail: argv.includes('--bail') },
   );
 
-  printSummary(results, run.length, held);
+  printSummary(results, run.length, held, !fast && !wanted);
   finish(overallExit(results));
 }
 
