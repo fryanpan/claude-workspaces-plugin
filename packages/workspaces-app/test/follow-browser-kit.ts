@@ -302,7 +302,9 @@ export async function openPerson(
   const set = (k: string, v: string) =>
     `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)});`;
   const follow = who.follow
-    ? `if (!sessionStorage.getItem('cw-follow:${who.ws}')) sessionStorage.setItem('cw-follow:${who.ws}', ${JSON.stringify(JSON.stringify({ key: who.follow }))});`
+    ? // Seeded as a follow arriving at the first page this person loads, the
+      // record a follow writes as it opens a page (presence/follower.ts).
+      `if (!sessionStorage.getItem('cw-follow:${who.ws}')) sessionStorage.setItem('cw-follow:${who.ws}', JSON.stringify({ key: ${JSON.stringify(who.follow)}, arriving: location.pathname + location.search }));`
     : '';
   if (who.signIn) {
     if (!handle) throw new Error('openPerson signIn: bootBoard first');

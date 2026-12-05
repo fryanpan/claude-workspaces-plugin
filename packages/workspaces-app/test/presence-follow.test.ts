@@ -204,6 +204,39 @@ describe('following', () => {
     expect(storage.map.has(followStorageKey(WS))).toBe(false);
   });
 
+  it('ends a follow that already landed when the reader opens another page', () => {
+    // The follow brought this tab to a doc and landed there. The reader then
+    // opened a different doc themselves (a link tapped before this page's
+    // presence had joined, so no press ended the follow). That page must
+    // stay put, not bounce back to where the followed person is.
+    const storage = memoryStorage();
+    const first = page({ surface: 'board' }, storage, `/workspaces/${WS}`);
+    participant(first.room)(person('u-peer', 'Bob', { surface: 'doc', docId: 'd-pier' }, 1));
+    first.follower.follow('p-u-peer');
+    const href = `/workspaces/${WS}/docs/d-pier`;
+    const landed = page({ surface: 'doc', docId: 'd-pier' }, storage, href);
+    expect(landed.follower.key()).toBe('p-u-peer');
+
+    const tapped = page(
+      { surface: 'doc', docId: 'd-other' },
+      storage,
+      `/workspaces/${WS}/docs/d-other`,
+    );
+    participant(tapped.room)(person('u-peer', 'Bob', { surface: 'board' }, 2));
+    tapped.follower.refresh();
+    expect(tapped.went).toEqual([]);
+    expect(tapped.follower.key()).toBeNull();
+
+    // A reload of the page the follow landed on still keeps following.
+    const storage2 = memoryStorage();
+    const a = page({ surface: 'board' }, storage2, `/workspaces/${WS}`);
+    participant(a.room)(person('u-peer', 'Bob', { surface: 'doc', docId: 'd-pier' }, 1));
+    a.follower.follow('p-u-peer');
+    page({ surface: 'doc', docId: 'd-pier' }, storage2, href);
+    const reloaded = page({ surface: 'doc', docId: 'd-pier' }, storage2, href);
+    expect(reloaded.follower.key()).toBe('p-u-peer');
+  });
+
   it.each(['/review', '/'])('does not reload %s when the spot followed is that page', (path) => {
     const p = page({ surface: 'board', path }, memoryStorage(), path);
     participant(p.room)(person('u-peer', 'Bob', { surface: 'board', path }, 1));

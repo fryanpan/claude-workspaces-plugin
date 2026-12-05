@@ -189,7 +189,7 @@ async function main(): Promise<void> {
       );
       // Alice follows Bob from the board.
       await firstPerson.evaluate(
-        `sessionStorage.setItem('cw-follow:${ws}', JSON.stringify({ key: 'p-${personIdOf(`second-person${width}`)}' }))`,
+        `sessionStorage.setItem('cw-follow:${ws}', JSON.stringify({ key: 'p-${personIdOf(`second-person${width}`)}', arriving: '${B}' }))`,
       );
       await navigate(firstPerson, `${base}${B}`);
       await until('the board', async () => ((await firstPerson.evaluate(BOARD_UP)) ? true : null));

@@ -93,6 +93,9 @@ interface Stored {
   key: string;
   /** The address the follow is sending this tab to, until it lands. */
   arriving?: string;
+  /** The address the follow landed on, so a reload there keeps following
+   *  and any other page this tab loads ends it. */
+  at?: string;
 }
 
 export const followStorageKey = (workspaceId: string): string => `cw-follow:${workspaceId}`;
@@ -133,11 +136,15 @@ export function createFollower(deps: FollowerDeps): Follower {
   let applied: string | null = null;
   const stored = read();
   if (stored) {
-    // Landed where the follow sent us, or reloaded mid-follow: keep going.
-    // Anywhere else, the reader navigated themselves.
-    if (!stored.arriving || stored.arriving === deps.address()) {
+    // Landed where the follow sent us, or reloaded the page it landed on:
+    // keep going. Anywhere else, the reader navigated themselves — and a
+    // record naming neither address says nothing about where it landed, so
+    // it ends too. Treating that as a reload sent a tab whose follow had
+    // landed back to the followed person on every page the reader opened.
+    const address = deps.address();
+    if (address === stored.arriving || address === stored.at) {
       current = stored.key;
-      write({ key: stored.key });
+      write({ key: stored.key, at: address });
     } else {
       write(null);
     }
@@ -159,6 +166,10 @@ export function createFollower(deps: FollowerDeps): Follower {
     // and loading the address already open would repeat on every load.
     if (same || href === deps.address()) {
       deps.show(spot);
+      // Showing a spot can change this page's address in place (a board
+      // panel) or load the spot's own address (a mock's thread), so both
+      // count as where the follow landed.
+      if (following) write({ key: following, at: deps.address(), arriving: href });
       return;
     }
     if (following) write({ key: following, arriving: href });
@@ -200,7 +211,7 @@ export function createFollower(deps: FollowerDeps): Follower {
     follow(key) {
       current = key;
       applied = null;
-      write(key ? { key } : null);
+      write(key ? { key, at: deps.address() } : null);
       deps.onChange?.(key);
       refresh();
     },
