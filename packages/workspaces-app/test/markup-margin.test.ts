@@ -10,6 +10,7 @@ import type { EditorView } from '@tiptap/pm/view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
+import { ROOM_CHANGE_EVENT } from '../src/card-placement.ts';
 import { wireThreadRangeClicks } from '../src/doc/chrome-panels.ts';
 import { type EditorHandle, createEditor } from '../src/editor.ts';
 import { type ComposerEditorModule, setComposerEditorLoader } from '../src/md-composer.ts';
@@ -189,18 +190,18 @@ function mountPlainWithChrome(md: string) {
 /** Select a range, then create a real open thread anchored to it (same shape
  *  the server's REST route builds) — synchronously updates the ThreadPanel
  *  and the ThreadDecorations DOM via the ydoc's threads-map observer. */
-function openThreadAt(
+async function openThreadAt(
   ydoc: Y.Doc,
   tiptapEditor: { commands: { setTextSelection: (range: { from: number; to: number }) => void } },
   getSelectionRel: () => { start: Uint8Array; end: Uint8Array; snippet: string } | null,
   range: { from: number; to: number },
   text: string,
   threadId = `t-${Math.random().toString(36).slice(2)}`,
-): Thread {
+): Promise<Thread> {
   tiptapEditor.commands.setTextSelection(range);
   const sel = getSelectionRel();
   if (!sel) throw new Error('selection did not resolve — check the range');
-  return createThread(ydoc, {
+  const thread = createThread(ydoc, {
     threadId,
     anchor: {
       kind: 'text-range',
@@ -211,6 +212,11 @@ function openThreadAt(
     createdBy: { id: 'u2', name: 'Bob', kind: 'known', color: '#c0392b' },
     firstComment: { id: `${threadId}-c1`, text },
   });
+  // The chrome redraws threads once a frame: wait for that frame to draw it.
+  await vi.waitFor(() =>
+    expect(document.querySelector(`[data-thread-id="${CSS.escape(threadId)}"]`)).not.toBeNull(),
+  );
+  return thread;
 }
 
 /** Let the (0ms in tests) markup debounce fire and the view repaint. */
@@ -253,6 +259,9 @@ function setViewportWidth(w: number): void {
     window as unknown as { happyDOM: { setInnerWidth: (w: number) => void } }
   ).happyDOM.setInnerWidth(w);
 }
+// The column is built only while it shows, so every case starts wide; a case
+// about the hidden column narrows the window itself.
+beforeEach(() => setViewportWidth(1440));
 afterEach(() => setViewportWidth(1024));
 
 describe('groupDeletions — consecutive same-paragraph deletions collapse', () => {
@@ -517,7 +526,7 @@ describe('mountMarkupMargin — comment balloons', () => {
       'Alpha bravo gamma.\n',
     );
     await tick();
-    const thread = openThreadAt(
+    const thread = await openThreadAt(
       ydoc,
       surface.handle.editor,
       () => surface.getSelectionRel(),
@@ -585,7 +594,7 @@ describe('mountMarkupMargin — comment balloons', () => {
       'Alpha bravo gamma.\n',
     );
     await tick();
-    const thread = openThreadAt(
+    const thread = await openThreadAt(
       ydoc,
       surface.handle.editor,
       () => surface.getSelectionRel(),
@@ -632,7 +641,7 @@ describe('mountMarkupMargin — comment balloons', () => {
       'Alpha bravo gamma delta echo.\n',
     );
     await tick();
-    const thread = openThreadAt(
+    const thread = await openThreadAt(
       ydoc,
       surface.handle.editor,
       () => surface.getSelectionRel(),
@@ -680,7 +689,7 @@ describe('mountMarkupMargin — comment balloons', () => {
       'Alpha bravo gamma.\n',
     );
     await tick();
-    const thread = openThreadAt(
+    const thread = await openThreadAt(
       ydoc,
       surface.handle.editor,
       () => surface.getSelectionRel(),
@@ -732,7 +741,7 @@ describe('mountMarkupMargin — comment balloons', () => {
       'Alpha bravo gamma.\n',
     );
     await tick();
-    const thread = openThreadAt(
+    const thread = await openThreadAt(
       ydoc,
       surface.handle.editor,
       () => surface.getSelectionRel(),
@@ -761,17 +770,17 @@ describe('mountMarkupMargin — comment balloons', () => {
 });
 
 describe('mountMarkupMargin — collapsed balloons (Word-style)', () => {
-  function mountTwoThreads() {
+  async function mountTwoThreads() {
     const fixture = mountRedlineWithChrome('', 'Alpha bravo gamma delta echo.\n');
     const { parent, surface, ydoc, chrome, scope } = fixture;
-    const t1 = openThreadAt(
+    const t1 = await openThreadAt(
       ydoc,
       surface.handle.editor,
       () => surface.getSelectionRel(),
       { from: 1, to: 6 },
       'First thread comment.',
     );
-    const t2 = openThreadAt(
+    const t2 = await openThreadAt(
       ydoc,
       surface.handle.editor,
       () => surface.getSelectionRel(),
@@ -799,7 +808,7 @@ describe('mountMarkupMargin — collapsed balloons (Word-style)', () => {
   };
 
   it('expanding one balloon collapses the previously expanded one, in place', async () => {
-    const { parent, t1, t2 } = mountTwoThreads();
+    const { parent, t1, t2 } = await mountTwoThreads();
     await tick();
 
     const b1 = balloonFor(parent, t1.id) as HTMLElement;
@@ -820,7 +829,7 @@ describe('mountMarkupMargin — collapsed balloons (Word-style)', () => {
   });
 
   it('tapping an expanded balloon again folds it back into its two lines', async () => {
-    const { parent, chrome, t1 } = mountTwoThreads();
+    const { parent, chrome, t1 } = await mountTwoThreads();
     await tick();
 
     const card = balloonFor(parent, t1.id) as HTMLElement;
@@ -836,7 +845,7 @@ describe('mountMarkupMargin — collapsed balloons (Word-style)', () => {
   });
 
   it('expanding a comment balloon makes it the active thread', async () => {
-    const { parent, chrome, t1 } = mountTwoThreads();
+    const { parent, chrome, t1 } = await mountTwoThreads();
     await tick();
 
     expect(chrome.threadsPanel.getActive()).not.toBe(t1.id);
@@ -855,7 +864,7 @@ describe('mountMarkupMargin — collapsed balloons (Word-style)', () => {
      Simulated here because happy-dom has no layout and no animations: the
      card's height is driven by hand exactly as the animation would drive it. */
   it('re-stacks the column after the fold finishes, not only when it starts', async () => {
-    const { parent, t1, t2 } = mountTwoThreads();
+    const { parent, t1, t2 } = await mountTwoThreads();
     await tick();
 
     const b1 = balloonFor(parent, t1.id) as HTMLElement;
@@ -914,7 +923,7 @@ describe('mountMarkupMargin — collapsed balloons (Word-style)', () => {
   it('a collapsed comment shows its reply count in the foot, beside the one resolve control', async () => {
     const fixture = mountRedlineWithChrome('', 'Alpha bravo gamma.\n');
     const { parent, surface, ydoc, chrome, scope } = fixture;
-    const t = openThreadAt(
+    const t = await openThreadAt(
       ydoc,
       surface.handle.editor,
       () => surface.getSelectionRel(),
@@ -961,7 +970,7 @@ describe('mountMarkupMargin — mixed deletion + comment ordering', () => {
       'Alpha.\n\nBravo.\n',
     );
     await tick();
-    const thread = openThreadAt(
+    const thread = await openThreadAt(
       ydoc,
       surface.handle.editor,
       () => surface.getSelectionRel(),
@@ -1018,7 +1027,7 @@ describe('mountMarkupMargin — plain markdown doc (comments only, no deletions)
   it('shows comment balloons but never deletion balloons when there is no diff base', async () => {
     const { parent, editor, ydoc, chrome, scope } = mountPlainWithChrome('Alpha bravo gamma.\n');
     await tick();
-    openThreadAt(
+    await openThreadAt(
       ydoc,
       editor.editor,
       () => editor.getSelectionRel(),
@@ -1090,7 +1099,7 @@ describe('mountMarkupMargin — revealThreadBalloon', () => {
       'Alpha bravo gamma.\n',
     );
     await tick();
-    const thread = openThreadAt(
+    const thread = await openThreadAt(
       ydoc,
       surface.handle.editor,
       () => surface.getSelectionRel(),
@@ -1132,7 +1141,7 @@ describe('mountMarkupMargin — revealThreadBalloon', () => {
       'Alpha bravo gamma.\n',
     );
     await tick();
-    const thread = openThreadAt(
+    const thread = await openThreadAt(
       ydoc,
       surface.handle.editor,
       () => surface.getSelectionRel(),
@@ -1160,6 +1169,39 @@ describe('mountMarkupMargin — revealThreadBalloon', () => {
     expect(margin.revealThreadBalloon(thread.id)).toBe(false);
   });
 
+  /* A phone never shows the column, and building it there was a third copy
+     of every card, laid out again on every agent edit. */
+  it('builds no balloons while the column is hidden, and builds them when it shows', async () => {
+    setViewportWidth(430);
+    const { parent, surface, ydoc, chrome, scope } = mountRedlineWithChrome(
+      '',
+      'Alpha bravo gamma.\n',
+    );
+    await tick();
+    await openThreadAt(
+      ydoc,
+      surface.handle.editor,
+      () => surface.getSelectionRel(),
+      { from: 1, to: 6 },
+      'Only on a wide screen.',
+    );
+    const margin = mountMarkupMargin({
+      editorEl: parent,
+      view: surface.handle.editor.view,
+      getDeletions: () => [],
+      threads: () => chrome.collectThreads(),
+      chrome,
+      scope,
+    });
+    margin.relayout();
+    expect(margin.marginEl.querySelector('.cw-balloon-comment')).toBeNull();
+
+    // POSITIVE CONTROL: the same mount, once the window is wide, draws it.
+    setViewportWidth(1440);
+    window.dispatchEvent(new Event(ROOM_CHANGE_EVENT));
+    expect(margin.marginEl.querySelector('.cw-balloon-comment')).not.toBeNull();
+  });
+
   it('click on a highlight in the 901–1100px gap falls through to the drawer instead of dead-ending', async () => {
     setViewportWidth(1000); // column hidden, but not chrome.isMobile()
     const { parent, surface, ydoc, chrome, scope } = mountRedlineWithChrome(
@@ -1167,7 +1209,7 @@ describe('mountMarkupMargin — revealThreadBalloon', () => {
       'Alpha bravo gamma.\n',
     );
     await tick();
-    const thread = openThreadAt(
+    const thread = await openThreadAt(
       ydoc,
       surface.handle.editor,
       () => surface.getSelectionRel(),
@@ -1672,14 +1714,14 @@ describe('mountMarkupMargin — a rebuild does not interrupt typing', () => {
         'Alpha bravo gamma delta echo.\n',
       );
       await tick();
-      const t1 = openThreadAt(
+      const t1 = await openThreadAt(
         ydoc,
         surface.handle.editor,
         () => surface.getSelectionRel(),
         { from: 1, to: 6 },
         'First thread comment.',
       );
-      const t2 = openThreadAt(
+      const t2 = await openThreadAt(
         ydoc,
         surface.handle.editor,
         () => surface.getSelectionRel(),
@@ -1747,7 +1789,7 @@ describe('mountMarkupMargin — a composer mounting re-measures the balloon that
       'Alpha bravo gamma.\n',
     );
     await tick();
-    openThreadAt(
+    await openThreadAt(
       ydoc,
       surface.handle.editor,
       () => surface.getSelectionRel(),
@@ -1790,7 +1832,7 @@ describe('mountMarkupMargin — fit-to-fold keeps the composer reachable', () =>
       'Alpha.\n\nBravo.\n',
     );
     await tick();
-    const thread = openThreadAt(
+    const thread = await openThreadAt(
       ydoc,
       surface.handle.editor,
       () => surface.getSelectionRel(),
@@ -1843,7 +1885,7 @@ describe('mountMarkupMargin — fit-to-fold keeps the composer reachable', () =>
       'Alpha.\n\nBravo.\n',
     );
     await tick();
-    const thread = openThreadAt(
+    const thread = await openThreadAt(
       ydoc,
       surface.handle.editor,
       () => surface.getSelectionRel(),
@@ -1902,7 +1944,7 @@ describe('mountMarkupMargin — the leader never crosses a word', () => {
       'A sentence with a phrase somebody commented on, and more text after it.\n',
     );
     await tick();
-    const thread = openThreadAt(
+    const thread = await openThreadAt(
       ydoc,
       editor.editor,
       () => editor.getSelectionRel(),
@@ -1972,7 +2014,7 @@ describe('mountMarkupMargin — tapping a bubble brings it forward', () => {
       'First sentence here. Second sentence here. Third sentence here.\n',
     );
     await tick();
-    const a = openThreadAt(
+    const a = await openThreadAt(
       ydoc,
       editor.editor,
       () => editor.getSelectionRel(),
@@ -1980,7 +2022,7 @@ describe('mountMarkupMargin — tapping a bubble brings it forward', () => {
       'On the first.',
       't-a',
     );
-    const b = openThreadAt(
+    const b = await openThreadAt(
       ydoc,
       editor.editor,
       () => editor.getSelectionRel(),

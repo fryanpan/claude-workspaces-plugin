@@ -6,7 +6,7 @@ import {
   prose,
   setCommentReview,
 } from '@claude-workspaces/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { createEditor } from '../src/editor.ts';
@@ -17,6 +17,15 @@ import { mountMarkupMargin } from '../src/redline/markup-margin.ts';
 import { mountReviewChrome } from '../src/review-chrome.ts';
 import type { InlineThreadCard } from '../src/review-surface.ts';
 import { ThreadPanel } from '../src/threads.ts';
+
+/** The balloon column is built only while it shows (above 1100px). */
+function setViewportWidth(w: number): void {
+  (
+    window as unknown as { happyDOM: { setInnerWidth: (w: number) => void } }
+  ).happyDOM.setInnerWidth(w);
+}
+beforeEach(() => setViewportWidth(1440));
+afterEach(() => setViewportWidth(1024));
 
 /**
  * A half-typed answer to a question survives other threads changing.
@@ -180,7 +189,11 @@ describe('the balloon margin', () => {
     threadAt(8, 15, 't2');
     threadAt(16, 24, 't3');
     setCommentReview(ydoc, 'q1', 'q1-c1', { shape: 'review', headline: 'Which apples to stock?' });
-    margin.relayout();
+    // The threads observer redraws once per frame: wait for that frame.
+    await vi.waitFor(() => {
+      margin.relayout();
+      expect(answerField(column, 'q1')).not.toBeNull();
+    });
 
     const events: Array<[string, () => void]> = [
       ['a reply on another thread', () => replyOn(ydoc, 't2')],
@@ -195,6 +208,9 @@ describe('the balloon margin', () => {
       if (!input) throw new Error(`no answer field before ${what}`);
       typeInto(input);
       happen();
+      // Let the frame-coalesced redraw run (it was queued first, so it runs
+      // before this one), or the field would be "kept" by nothing happening.
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
       await new Promise((r) => setTimeout(r, 0));
       margin.relayout();
       expectKept(input, answerField(column, 'q1'), what);

@@ -259,7 +259,7 @@ describe('mountReviewChrome onUndoAnswer — /answer/undo and the race swallow',
    * repainted (it refetches), the doc kept saying "Answered by you: …" until
    * a reload — the one surface where the reader had just pressed the button.
    */
-  it('repaints the card as pending when the undo lands over the socket', () => {
+  it('repaints the card as pending when the undo lands over the socket', async () => {
     const { ydoc } = harness(settled());
     expect(document.querySelector('#threads-list .thread-answered')).not.toBeNull();
     // What the server writes on /answer/undo: the four stamps move into
@@ -276,7 +276,10 @@ describe('mountReviewChrome onUndoAnswer — /answer/undo and the race swallow',
         },
       ],
     });
-    expect(document.querySelector('#threads-list .thread-answered')).toBeNull();
+    // The threads observer redraws once per frame: wait for that frame.
+    await vi.waitFor(() =>
+      expect(document.querySelector('#threads-list .thread-answered')).toBeNull(),
+    );
     const control = document.querySelector<HTMLElement>('#threads-list .thread-actions button');
     expect((control?.textContent ?? '').trim()).toBe('Answer');
   });

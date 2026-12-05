@@ -728,10 +728,22 @@ export function mountReviewChrome(opts: ChromeOpts): ReviewChrome {
   // --- live wiring -------------------------------------------------------------
   // Bound to this document's ydoc, which is destroyed when its client closes on
   // navigation (see ws-client close()), so this observer is released with it.
+  // Once a frame, however many thread changes arrive before it: while agents
+  // post, a slow device falls behind, and redrawing per change made it fall
+  // further behind with each one. The frame runs before paint.
+  let threadsFrame: number | null = null;
   const threadsObserver = () => {
-    redrawThreads();
-    refreshThreadView();
+    if (threadsFrame !== null) return;
+    threadsFrame = requestAnimationFrame(() => {
+      threadsFrame = null;
+      if (opts.scope?.disposed) return;
+      redrawThreads();
+      refreshThreadView();
+    });
   };
+  opts.scope?.onCleanup(() => {
+    if (threadsFrame !== null) cancelAnimationFrame(threadsFrame);
+  });
   ydoc.getMap('threads').observeDeep(threadsObserver);
   opts.scope?.onCleanup(() => ydoc.getMap('threads').unobserveDeep(threadsObserver));
   // A commenter's held comments ride their own root (`held-threads.ts`), and
