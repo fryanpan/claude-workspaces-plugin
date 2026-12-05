@@ -20,7 +20,11 @@ import {
   type LiveRedlineSurface,
   createLiveRedlineEditor,
 } from '../src/redline/live-redline-editor.ts';
-import { groupDeletions, mountMarkupMargin } from '../src/redline/markup-margin.ts';
+import {
+  MARGIN_PASS_EVENT,
+  groupDeletions,
+  mountMarkupMargin,
+} from '../src/redline/markup-margin.ts';
 import { mountReviewChrome } from '../src/review-chrome.ts';
 import { MORPH_MS } from '../src/thread-morph.ts';
 
@@ -383,6 +387,22 @@ describe('mountMarkupMargin — balloon DOM', () => {
     margin.relayout();
     expect(lines()).toHaveLength(1);
     expect(lines()[0]).toBe(before[0]);
+  });
+
+  it('announces every pass on the overlay, including one that moved nothing', async () => {
+    const { parent, surface } = mountSurface('One.\n', 'One.\n');
+    await tick();
+    const { margin } = mountMargin(parent, surface, () => [{ pos: 1, deletedMarkdown: 'gone' }]);
+    const overlay = parent.querySelector('svg.cw-leader-overlay') as SVGSVGElement;
+    let passes = 0;
+    overlay.addEventListener(MARGIN_PASS_EVENT, () => passes++);
+    margin.relayout();
+    const after = passes;
+    // The second pass writes nothing, so only the event can say it ran:
+    // a scroll waits on this to know the column restacked.
+    margin.relayout();
+    expect(after).toBeGreaterThan(0);
+    expect(passes).toBeGreaterThan(after);
   });
 
   it('sizes the leader overlay from its lines, never by asking the scroller how tall it is', async () => {

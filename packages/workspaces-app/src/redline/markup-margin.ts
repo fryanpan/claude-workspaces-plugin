@@ -133,6 +133,9 @@ const GAP = 8;
 const RELAYOUT_DEBOUNCE_MS = 100;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+/** Fired on `.cw-leader-overlay` at the end of every margin pass. */
+export const MARGIN_PASS_EVENT = 'cw-margin-pass';
+
 /** Is the margin actually on screen? `rendered[]` is populated regardless of
  *  the surface in force, so anything answering "is this balloon visible?" must
  *  consult the placement, not the DOM. It used to mirror a `max-width` query
@@ -709,6 +712,9 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
     // pane thousands of pixels taller than its content that way).
     setAttr(overlay, 'width', String(Math.ceil(Math.max(0, anchorX, balloonX)) + 2));
     setAttr(overlay, 'height', String(Math.ceil(Math.max(0, linesBottom)) + 2));
+    // A pass that moved nothing changes no DOM, so a watcher cannot see it as
+    // a mutation; it hears this event instead. An event costs no style work.
+    overlay.dispatchEvent(new Event(MARGIN_PASS_EVENT));
   }
 
   // Below the breakpoint the column is `display: none`, and building 40

@@ -222,12 +222,12 @@ async function openPage(
         diagramHeight: diagram ? Math.round(diagram.getBoundingClientRect().height) : null,
       };
     };
-    // The margin redraws every leader line each time it restacks, and it
-    // restacks 100ms after a scroll stops, so this counts its passes.
+    // The margin restacks 100ms after a scroll stops, and every pass fires
+    // 'cw-margin-pass' (MARGIN_PASS_EVENT) on the leader overlay.
     window.__restacks = 0;
-    new MutationObserver(() => {
+    document.querySelector('.cw-leader-overlay').addEventListener('cw-margin-pass', () => {
       window.__restacks += 1;
-    }).observe(document.querySelector('.cw-leader-overlay'), { childList: true });
+    });
     return true;
   })()`);
   const read = async () => (await cdp.evaluate('__read()')) as LeadVerbsReading;

@@ -18,6 +18,7 @@ import { mountDocMargin } from '../src/doc/doc-margin.ts';
 import { footnoteRuns } from '../src/doc/footnote-decorations.ts';
 import { createEditor } from '../src/editor.ts';
 import { MountScope } from '../src/mount-scope.ts';
+import { MARGIN_PASS_EVENT } from '../src/redline/markup-margin.ts';
 import { mountReviewChrome } from '../src/review-chrome.ts';
 import {
   type CompactReading,
@@ -214,16 +215,17 @@ const RESTACK_MS = 5_000;
 
 /**
  * Move the pane and wait for the column to stack against the new position.
- * It restacks 100ms after a scroll stops and redraws every leader line when
- * it does, so the overlay's children changing is the restack. Nothing moves
+ * It restacks 100ms after a scroll stops, and every pass fires
+ * MARGIN_PASS_EVENT on the leader overlay. Nothing moves
  * on a move to where the pane already is, and no column is drawn at 430.
  */
 async function scrollAndRestack(editorEl: HTMLElement, y: number): Promise<void> {
   let passes = 0;
-  const seen = new MutationObserver(() => {
+  const overlay = document.querySelector('.cw-leader-overlay') as Element;
+  const seen = (): void => {
     passes += 1;
-  });
-  seen.observe(document.querySelector('.cw-leader-overlay') as Element, { childList: true });
+  };
+  overlay.addEventListener(MARGIN_PASS_EVENT, seen);
   const from = editorEl.scrollTop;
   editorEl.scrollTop = y;
   const end = performance.now() + RESTACK_MS;
@@ -231,7 +233,7 @@ async function scrollAndRestack(editorEl: HTMLElement, y: number): Promise<void>
     if (performance.now() > end) throw new Error(`no restack after a scroll to ${y}`);
     await new Promise<void>((r) => requestAnimationFrame(() => r()));
   }
-  seen.disconnect();
+  overlay.removeEventListener(MARGIN_PASS_EVENT, seen);
   await frame();
 }
 
