@@ -8,6 +8,7 @@ import {
   restoreComposerFocus,
 } from '../composer-keep.ts';
 import { api } from '../doc-path.ts';
+import { placeInOrder, reuseCards } from '../doc/card-reuse.ts';
 import { showToast } from '../doc/chrome-dom.ts';
 import { COMPOSER_MOUNTED_EVENT } from '../md-composer.ts';
 import type { MountScope } from '../mount-scope.ts';
@@ -429,50 +430,64 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
       const ta = r.el.querySelector<HTMLTextAreaElement>('textarea');
       if (ta?.value) pendingReplies.set(r.thread.id, ta.value);
     }
-    // …and the caret with them: a peer's reply landing on ANY thread rebuilds
-    // every balloon, and losing focus mid-word dismisses the iPad keyboard
-    // and yanks the viewport with it.
+    // …and the caret with them: a kept balloon stays where it is, but one
+    // that is rebuilt, or moved because the order changed, loses focus, and
+    // losing focus mid-word dismisses the iPad keyboard and yanks the
+    // viewport with it.
     const keptFocus = keptComposerFocus(marginEl);
     // …and a folded question's answer field, which is an input, not a reply
     // textarea, so neither snapshot above reaches it.
     const keptAnswers = keptAnswerFields(marginEl);
 
-    // Only the balloons go — the off-screen hints live in this column too
-    // and must survive every rebuild.
-    for (const r of rendered) r.el.remove();
+    // A comment balloon whose key is unchanged is kept, editor and all; only
+    // the changed ones are built (`card-reuse.ts`). Built BEFORE anything
+    // leaves the column, so no kept reply box is ever out of the page while a
+    // new one attaches.
+    const priorComments = new Map<string, HTMLElement>();
+    for (const r of rendered) if (r.kind === 'comment') priorComments.set(r.key, r.el);
     const nextDel: RenderedDelBalloon[] = delGroups.map((group, i) => {
       const expanded = isExpanded(`d:${group.blockKey}`);
       const el = expanded ? buildDelBalloon(group) : buildCollapsedDel(group);
       if (expanded) addCollapseButton(el);
-      marginEl.appendChild(el);
       return { kind: 'del', key: delKeys[i], group, el };
     });
-    const nextComments: RenderedCommentBalloon[] = openThreads.map((thread, i) => {
-      // No collapse button: the whole card is the tap target now, and
-      // `✓ Resolve` is the only control in the footer.
-      const el = buildCommentBalloon(thread, pendingReplies.get(thread.id));
-      marginEl.appendChild(el);
-      return { kind: 'comment', key: commentKeys[i], thread, el };
-    });
+    // No collapse button: the whole card is the tap target now, and
+    // `✓ Resolve` is the only control in the footer.
+    const comments = reuseCards(
+      openThreads,
+      (t) => `comment|${threadRenderKey(t)}`,
+      priorComments,
+      (thread) => buildCommentBalloon(thread, pendingReplies.get(thread.id)),
+    );
+    const nextComments: RenderedCommentBalloon[] = openThreads.map((thread, i) => ({
+      kind: 'comment',
+      key: commentKeys[i],
+      thread,
+      el: comments.els[i] as HTMLElement,
+    }));
     const nextSuggestions: RenderedSuggestionBalloon[] = suggestions.map((summary, i) => {
       const expanded = isExpanded(`s:${summary.sid}`);
       const el = expanded ? buildSuggestionBalloon(summary) : buildCollapsedSuggestion(summary);
       if (expanded) addCollapseButton(el);
-      marginEl.appendChild(el);
       return { kind: 'suggestion', key: suggestionKeys[i], summary, el };
     });
     // Placed, never built: the element belongs to `recent-note-cards.ts`.
-    const nextNotes: RenderedNoteCard[] = notes.map((n, i) => {
-      marginEl.appendChild(n.el);
-      return {
-        kind: 'note',
-        key: noteKeys[i],
-        anchor: n.anchor,
-        el: n.el,
-        leaderClass: n.leaderClass,
-        fixed: n.fixed,
-      };
-    });
+    const nextNotes: RenderedNoteCard[] = notes.map((n, i) => ({
+      kind: 'note',
+      key: noteKeys[i],
+      anchor: n.anchor,
+      el: n.el,
+      leaderClass: n.leaderClass,
+      fixed: n.fixed,
+    }));
+    // Only the balloons go — the off-screen hints live in this column too
+    // and must survive every rebuild.
+    for (const r of rendered) if (!comments.kept.has(r.el)) r.el.remove();
+    placeInOrder(
+      marginEl,
+      [...nextDel, ...nextComments, ...nextSuggestions, ...nextNotes].map((r) => r.el),
+      comments.kept,
+    );
     rendered = [...nextDel, ...nextComments, ...nextSuggestions, ...nextNotes];
     // A card's folding slots have no intrinsic height — measure them now the
     // balloons are in the document, BEFORE layoutBalloons reads `offsetHeight`
@@ -828,9 +843,17 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
   // measured the card it lives in: the detail face grows under a written slot
   // height and `overflow: hidden` eats the reply box. Re-measure the subtree
   // and restack — the cards below the grown one all move.
+  // Once per batch of mounts, as `thread-morph.ts` does.
+  let restackQueued = false;
   scope.listen(marginEl, COMPOSER_MOUNTED_EVENT, () => {
-    sizeThreadSlots(marginEl);
-    restackThroughMorph();
+    if (restackQueued) return;
+    restackQueued = true;
+    queueMicrotask(() => {
+      restackQueued = false;
+      if (scope.disposed) return;
+      sizeThreadSlots(marginEl);
+      restackThroughMorph();
+    });
   });
 
   scope.listen(window, 'resize', scheduleRelayout);

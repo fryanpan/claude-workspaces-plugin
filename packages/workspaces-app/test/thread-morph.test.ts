@@ -637,7 +637,7 @@ describe('installSlotRemeasure', () => {
      written against the bare textarea and `overflow: hidden` eats the reply
      box — the clipped-reply defect, as reported in the field. The mount
      announces itself with a bubbling event; the remeasure listens for it. */
-  it('re-measures when a composer editor mounts inside a card', () => {
+  it('re-measures when a composer editor mounts inside a card', async () => {
     const { card } = mountCard();
     const slotA = card.querySelector<HTMLElement>('.slot-a') as HTMLElement;
     installSlotRemeasure(scopeSpy());
@@ -648,6 +648,8 @@ describe('installSlotRemeasure', () => {
     expect(slotA.style.height).toBe('22px');
 
     card.dispatchEvent(new CustomEvent('cw-composer-mounted', { bubbles: true }));
+    // Mounts in one turn are measured once, in a microtask.
+    await Promise.resolve();
     expect(slotA.style.height).toBe('55px');
   });
 });

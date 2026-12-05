@@ -1721,8 +1721,10 @@ describe('mountMarkupMargin — a rebuild does not interrupt typing', () => {
       comments.push([reply]);
       margin.relayout();
 
+      // The balloon is kept rather than rebuilt (card-reuse.ts), so the box
+      // the reader is typing in is the same node.
       const rebuilt = balloonTa(t1.id) as HTMLTextAreaElement;
-      expect(rebuilt).not.toBe(ta); // positive control: the balloon WAS rebuilt
+      expect(rebuilt).toBe(ta);
       expect(rebuilt.value).toBe('half a thought');
       expect(document.activeElement).toBe(rebuilt);
       expect(rebuilt.selectionStart).toBe(6);
@@ -1775,6 +1777,8 @@ describe('mountMarkupMargin — a composer mounting re-measures the balloon that
 
     const ta = balloon.querySelector('.slot-b .face-detail textarea') as HTMLElement;
     ta.dispatchEvent(new CustomEvent('cw-composer-mounted', { bubbles: true }));
+    // Mounts in one turn are measured once, in a microtask.
+    await Promise.resolve();
     expect(slotB.style.height).toBe('80px');
   });
 });

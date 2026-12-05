@@ -303,8 +303,18 @@ export function installSlotRemeasure(
   scope.listen(window, 'resize', () => sizeThreadSlots(document));
   // A composer's editor chunk mounts in a microtask — after the card holding
   // it was measured. The mount announces itself (md-composer.ts); this is
-  // the measurement following.
-  scope.listen(document, COMPOSER_MOUNTED_EVENT, () => sizeThreadSlots(document));
+  // the measurement following. Once per batch: a list of cards mounts its
+  // editors in one run of microtasks, and measuring every card once per mount
+  // made a 40-card list cost 40 full measurements.
+  let measureQueued = false;
+  scope.listen(document, COMPOSER_MOUNTED_EVENT, () => {
+    if (measureQueued) return;
+    measureQueued = true;
+    queueMicrotask(() => {
+      measureQueued = false;
+      if (!scope.disposed) sizeThreadSlots(document);
+    });
+  });
   document.fonts?.ready.then(() => {
     if (scope.disposed) return;
     sizeThreadSlots(document);

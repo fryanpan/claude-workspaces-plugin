@@ -7,6 +7,7 @@ import {
   restoreComposerFocus,
   restoreScrollTops,
 } from './composer-keep.ts';
+import { keyedChildren, placeInOrder, reuseCards } from './doc/card-reuse.ts';
 import type { HeldRelease } from './doc/held-release.ts';
 import { type ThreadCardHost, renderThreadCard } from './doc/thread-card.ts';
 import { reviewItemSeen } from './review-item-seen.ts';
@@ -144,6 +145,8 @@ export class ThreadPanel {
   private synced = false;
   /** Hash of what we last rendered. Skip re-render when nothing display-relevant changed. */
   private lastRenderKey = '';
+  /** What each card on screen was drawn from (`cardKey`). */
+  private cardKeys = new WeakMap<Element, string>();
 
   private roleWatch: MutationObserver | null = null;
 
@@ -354,6 +357,13 @@ export class ThreadPanel {
     return `${this.tab}|${this.synced ? 's' : 'u'}${view}|${this.activeId ?? ''}|${parts.join('|')}`;
   }
 
+  /** A card's thread plus the panel state the card reads. Same key, same card. */
+  private cardKey(t: Thread): string {
+    const flags = [t.id === this.activeId, t.id === this.expandedElsewhere, this.opts.isNew?.(t)];
+    const view = document.body.classList.contains('role-view');
+    return `${threadRenderKey(t)}|${this.statusMap.get(t.id)}|${flags.join()}|${view}`;
+  }
+
   private filtered(): Thread[] {
     if (this.tab === 'open') {
       return this.threads.filter(
@@ -386,9 +396,9 @@ export class ThreadPanel {
     const keptAnswers = keptAnswerFields(c);
     const keptScroll = keptScrollTops(c);
 
-    c.innerHTML = '';
     const visible = this.filtered();
     if (visible.length === 0) {
+      c.innerHTML = '';
       const empty = document.createElement('div');
       empty.className = 'threads-empty';
       // Before the first sync every one of these sentences would be a claim
@@ -407,6 +417,17 @@ export class ThreadPanel {
       return;
     }
 
+    // A card whose own key is unchanged is kept, reply box and editor with
+    // it; only the threads that changed are built again (`card-reuse.ts`).
+    const prior = keyedChildren(c, this.cardKeys);
+    const nodes: HTMLElement[] = [];
+    const kept = new Set<HTMLElement>();
+    const cards = (ts: Thread[]): void => {
+      const build = (t: Thread) => this.renderThread(t, pendingReplies.get(t.id));
+      const r = reuseCards(ts, (t) => this.cardKey(t), prior, build, this.cardKeys);
+      for (const el of r.kept) kept.add(el);
+      nodes.push(...r.els);
+    };
     // Open and All group by status. Orphaned is the group that demands an
     // action, and on mobile this list IS the over-doc sheet — the only place
     // an orphaned or resolved thread appears at all, because neither has a
@@ -420,20 +441,20 @@ export class ThreadPanel {
       ];
       for (const [name, ts] of groups) {
         if (ts.length === 0) continue;
-        c.appendChild(
+        nodes.push(
           this.heading(
             name === 'Orphaned'
               ? `Orphaned (${ts.length}) — re-anchor needed`
               : `${name} (${ts.length})`,
           ),
         );
-        for (const t of sortByActivity(ts))
-          c.appendChild(this.renderThread(t, pendingReplies.get(t.id)));
+        cards(sortByActivity(ts));
       }
     } else {
-      for (const t of sortByActivity(visible))
-        c.appendChild(this.renderThread(t, pendingReplies.get(t.id)));
+      cards(sortByActivity(visible));
     }
+    for (const el of Array.from(c.children)) if (!kept.has(el as HTMLElement)) el.remove();
+    placeInOrder(c, nodes, kept);
     sizeThreadSlots(c);
     if (keptFocus) restoreComposerFocus(c, keptFocus);
     restoreAnswerFields(c, keptAnswers);
