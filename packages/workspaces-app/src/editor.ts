@@ -64,6 +64,8 @@ export interface EditorHandle {
     to: number,
   ) => { start: Uint8Array; end: Uint8Array; snippet: string } | null;
   resolveRel: (startRel: Uint8Array, endRel: Uint8Array) => { from: number; to: number } | null;
+  /** See `ReviewSurface.docToken`: the current ProseMirror document. */
+  docToken: () => unknown;
   scrollToPos: (pos: number, opts?: { focus?: boolean }) => void;
   /** Brief highlight pulse on a text range — used when clicking a thread in the panel. */
   pulseRange: (from: number, to: number) => void;
@@ -337,6 +339,7 @@ export function createEditor(opts: CreateEditorOpts): EditorHandle {
       const dom = domSelectionRange(editor.view, window.getSelection());
       return dom ? toRel(dom.from, dom.to) : null;
     },
+    docToken: () => editor.state.doc,
     resolveRel(startRel, endRel) {
       const sync = syncState();
       if (!sync?.binding) return null;

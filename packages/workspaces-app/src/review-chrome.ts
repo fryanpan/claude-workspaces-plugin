@@ -812,6 +812,7 @@ export function mountReviewChrome(opts: ChromeOpts): ReviewChrome {
       // repainting the previous doc's threads over the next mount, which
       // reuses the same DOM.
       projection.clearPendingExpiry();
+      projection.dispose();
       threadsListEl.innerHTML = '';
       hideComposer();
       closeThreadView();

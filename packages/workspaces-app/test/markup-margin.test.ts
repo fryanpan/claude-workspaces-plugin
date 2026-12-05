@@ -20,7 +20,11 @@ import {
   type LiveRedlineSurface,
   createLiveRedlineEditor,
 } from '../src/redline/live-redline-editor.ts';
-import { groupDeletions, mountMarkupMargin } from '../src/redline/markup-margin.ts';
+import {
+  MARGIN_PASS_EVENT,
+  groupDeletions,
+  mountMarkupMargin,
+} from '../src/redline/markup-margin.ts';
 import { mountReviewChrome } from '../src/review-chrome.ts';
 import { MORPH_MS } from '../src/thread-morph.ts';
 
@@ -358,6 +362,74 @@ describe('mountMarkupMargin — balloon DOM', () => {
     const balloons = parent.querySelectorAll('.cw-balloon');
     expect(balloons).toHaveLength(2);
     expect(parent.querySelectorAll('svg.cw-leader-overlay .cw-leader')).toHaveLength(2);
+  });
+
+  it('keeps its leader lines from pass to pass, and drops only the ones it no longer needs', async () => {
+    const { parent, surface } = mountSurface('One.\n\nTwo.\n', 'One.\n\nTwo.\n');
+    await tick();
+    const deletions: RedlineDeletion[] = [
+      { pos: 1, deletedMarkdown: 'first gone' },
+      { pos: 7, deletedMarkdown: 'second gone' },
+    ];
+    const { margin } = mountMargin(parent, surface, () => deletions);
+    margin.relayout();
+    const lines = () => [...parent.querySelectorAll('svg.cw-leader-overlay .cw-leader')];
+    const before = lines();
+    expect(before).toHaveLength(2);
+    // A pass runs on the frame after every keystroke; a line drawn again on
+    // each one is ~100 nodes inserted into the editor per key.
+    margin.relayout();
+    margin.relayout();
+    expect(lines()[0]).toBe(before[0]);
+    expect(lines()[1]).toBe(before[1]);
+
+    deletions.pop();
+    margin.relayout();
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0]).toBe(before[0]);
+  });
+
+  it('announces every pass on the overlay, including one that moved nothing', async () => {
+    const { parent, surface } = mountSurface('One.\n', 'One.\n');
+    await tick();
+    const { margin } = mountMargin(parent, surface, () => [{ pos: 1, deletedMarkdown: 'gone' }]);
+    const overlay = parent.querySelector('svg.cw-leader-overlay') as SVGSVGElement;
+    let passes = 0;
+    overlay.addEventListener(MARGIN_PASS_EVENT, () => passes++);
+    margin.relayout();
+    const after = passes;
+    // The second pass writes nothing, so only the event can say it ran:
+    // a scroll waits on this to know the column restacked.
+    margin.relayout();
+    expect(after).toBeGreaterThan(0);
+    expect(passes).toBeGreaterThan(after);
+  });
+
+  it('sizes the leader overlay from its lines, never by asking the scroller how tall it is', async () => {
+    const { parent, surface } = mountSurface('One.\n', 'One.\n');
+    await tick();
+    // An inflated scroller: what the overlay read when it was sized from
+    // scrollHeight, and could then never shrink below, since it is inside it.
+    let reads = 0;
+    for (const key of ['scrollHeight', 'scrollWidth'] as const) {
+      Object.defineProperty(parent, key, {
+        configurable: true,
+        get: () => {
+          reads++;
+          return 6708;
+        },
+      });
+    }
+    const { margin } = mountMargin(parent, surface, () => [{ pos: 1, deletedMarkdown: 'gone' }]);
+    margin.relayout();
+    const overlay = parent.querySelector('svg.cw-leader-overlay') as SVGSVGElement;
+    const line = overlay.querySelector('.cw-leader') as SVGLineElement;
+    const lineBottom = Math.max(Number(line.getAttribute('y1')), Number(line.getAttribute('y2')));
+    expect(Number(overlay.getAttribute('height'))).toBeGreaterThanOrEqual(lineBottom);
+    expect(Number(overlay.getAttribute('height'))).toBeLessThan(6708);
+    // Reading either after the pass's writes made the browser recompute the
+    // page's styles and layout a second time on every keystroke.
+    expect(reads).toBe(0);
   });
 
   it('re-renders balloons when the deletions list changes', async () => {

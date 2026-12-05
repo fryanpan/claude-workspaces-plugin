@@ -1877,7 +1877,7 @@ body[data-cards="inline"]:not(.is-reading-width) #editor > .doc-heading {
 }
 /* The notes open right under the dates rather than a heading's margin
    further down. */
-#editor:has(> .doc-heading) > .ProseMirror > :first-child {
+#editor.has-doc-heading > .ProseMirror > :first-child {
   margin-top: 0;
 }
 /* The page already names the meeting; the bar takes the name over once the
@@ -2198,7 +2198,11 @@ body.doc-heading-in-view:not(.doc-renaming) #doc-title {
    that runway is the only thing keeping the last line off the keyboard.
    `--lz-runway` is the one exception, and it is zero on every doc that has no
    float dock over that pane — see below. */
-#editor:has(> .live-zone:not([hidden])) {
+/* `.has-live-zone` is set by meeting-live-zone.ts while the zone shows, and
+   written twice: the `:has(> .live-zone:not([hidden]))` it replaced weighed
+   (1,2,0), and `body.code-mode #editor` (1,1,1) must not start winning. A
+   `:has()` here re-styled the whole editor on every keystroke (float-dock.ts). */
+#editor.has-live-zone.has-live-zone {
   padding-bottom: calc(var(--safe-bottom) + var(--lz-runway, 0px) + max(8px, var(--kb-bottom, 0px)));
 }
 /* THE DOCK IS OVER THE LAST LINE, so the scroller has to be able to push the
@@ -2220,8 +2224,8 @@ body.doc-heading-in-view:not(.doc-renaming) #doc-title {
    `.doc-floats.is-floating` (new-indicator.ts) moves the row into the
    balloon margin beside the text on a layout wide enough to have one, where
    it covers nothing and this runway would be 104px of dead surface under an
-   iPad's transcript. */
-#editor-pane:has(> .doc-floats:not(.is-floating) > .plan-float:not([hidden])) #editor {
+   iPad's transcript. float-dock.ts mirrors both conditions onto `<body>`. */
+body.plan-float-shown:not(.plan-float-in-margin) #editor-pane #editor {
   --lz-runway: 104px;
 }
 body.is-reading-width #editor > .live-zone {
@@ -2235,7 +2239,7 @@ body.is-reading-width #editor > .live-zone {
    60vh or 0 — becomes the prose ROW's size and the prose overflows it,
    which put the zone at a fixed 60vh over the notes; `auto` sizes the row
    to the content, so the zone follows the last line. */
-#editor:has(> .live-zone:not([hidden])) > .ProseMirror {
+#editor.has-live-zone.has-live-zone > .ProseMirror {
   min-height: auto;
 }
 .lz-head {
@@ -2666,11 +2670,11 @@ body.composer-open .composer-scrim.composer-scrim--clear {
    alone): in the margin column on a wide layout, where the row's two-line
    cards reach 139px up at 1180, and edge to edge at phone width, 58px up. The button rises
    clear of the row while the row shows, and only then. */
-body:has(.doc-floats.is-floating > .plan-float:not([hidden])) {
+body.plan-float-shown.plan-float-in-margin {
   --voice-rail-lift: 136px;
 }
 @media (max-width: 640px) {
-  body:has(.doc-floats > .plan-float:not([hidden])) {
+  body.plan-float-shown {
     --voice-rail-lift: 60px;
   }
 }
@@ -3738,7 +3742,7 @@ body.redline-mode .ProseMirror del.cw-del {
    shrink-wrapped in this grid for the same reason the prose did, and takes
    the same definite width to stop. Both surfaces now compute the column, so
    the JS width it copies is the one CSS would have given it anyway. */
-#editor.redline-layout:has(> .live-zone:not([hidden])) {
+#editor.redline-layout.has-live-zone.has-live-zone {
   align-content: start;
 }
 #editor.redline-layout > .live-zone {
@@ -4061,8 +4065,8 @@ body.redline-mode .ProseMirror del.cw-del {
    `:has()` rather than a class the margin writes, because the selection moves
    from four places (a balloon tap, a drawer row, a highlight in the prose, a
    click through the modal's scrim) and every one of them folds the card in
-   place without telling the column. The stylesheet already uses `:has()` for
-   the live zone's grid. */
+   place without telling the column. Scoped to the margin, so only a change
+   inside the column re-checks it. */
 .markup-margin:has(.thread.active) .cw-balloon-comment:not(.active) {
   opacity: 0.42;
 }

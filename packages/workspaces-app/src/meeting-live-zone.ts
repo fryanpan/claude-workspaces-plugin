@@ -126,6 +126,8 @@ export const WASH_GRACE_MS = 30_000;
  * because the transitions are CSS; these are what the JS waits for between
  * beats. live-zone-css.test.ts fails if the pair ever disagrees.
  */
+/** On the zone's parent (`#editor`) while the zone shows. */
+export const HAS_LIVE_ZONE_CLASS = 'has-live-zone';
 export const FADE_MS = 260;
 export const COLLAPSE_MS = 440;
 
@@ -183,6 +185,14 @@ export function createMeetingLiveZone(opts: {
   root.className = 'live-zone';
   root.hidden = true;
   root.setAttribute('aria-live', 'off');
+  /** Shows or hides the zone, and says so on its parent: the stylesheet
+   *  shortens `#editor`'s runway on `.has-live-zone`. That was a `:has()` on
+   *  `#editor`, re-checked on every node the editor inserted — a keystroke
+   *  re-styled the whole doc (see float-dock.ts). */
+  const setShown = (shown: boolean): void => {
+    root.hidden = !shown;
+    opts.parent.classList.toggle(HAS_LIVE_ZONE_CLASS, shown);
+  };
 
   const head = document.createElement('div');
   head.className = 'lz-head';
@@ -459,13 +469,13 @@ export function createMeetingLiveZone(opts: {
 
   function render(): void {
     if (!live) {
-      root.hidden = true;
+      setShown(false);
       return;
     }
     const all = ordered();
     const splitting = all.filter((t) => t.composing);
     // A chunk mid-settle still has words on screen after its turns are gone.
-    root.hidden = all.length === 0 && settling.size === 0;
+    setShown(!(all.length === 0 && settling.size === 0));
     if (splitting.length > 0 && liftable()) {
       openChunk ??= mountChunk();
       openChunk.body.replaceChildren(...runOf(splitting));
@@ -717,6 +727,7 @@ export function createMeetingLiveZone(opts: {
       live = false;
       clearChunks();
       resize?.disconnect();
+      opts.parent.classList.remove(HAS_LIVE_ZONE_CLASS);
       root.remove();
     },
   };

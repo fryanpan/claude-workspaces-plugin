@@ -9,7 +9,14 @@
  * first shipped broken (docs/process/learnings.md). Every assertion below
  * drives `createThreadProjection` directly and reads what came out.
  */
-import { createThread, postReply, setCommentDelivered, summaryHash } from '@claude-workspaces/core';
+import {
+  createThread,
+  holdComment,
+  postReply,
+  setCommentDelivered,
+  setHeldCommentText,
+  summaryHash,
+} from '@claude-workspaces/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { createSeenTracker } from '../src/comment-seen.ts';
@@ -349,6 +356,140 @@ describe('the ydoc → Thread[] projection', () => {
       vi.advanceTimersByTime(60_000);
 
       expect(onPendingExpiry).not.toHaveBeenCalled();
+    });
+  });
+});
+
+/**
+ * Every surface asks for the threads on every change, and each ask rebuilt all
+ * of them: four builds per keystroke in the doc editor at 1180x820. A surface
+ * that can say when its anchors could move (`docToken`) gets one build per
+ * change, and every change still shows on the next ask.
+ */
+describe('one build per change, not per ask', () => {
+  function counted(ydoc: Y.Doc) {
+    let token = {};
+    let resolves = 0;
+    const surface = {
+      resolveRel: (start: Uint8Array, end: Uint8Array) => {
+        resolves++;
+        return { from: start[0] as number, to: end[0] as number };
+      },
+      setThreadRanges: () => {},
+      docToken: () => token,
+    } as unknown as Pick<ReviewSurface, 'resolveRel' | 'setThreadRanges' | 'docToken'>;
+    const onPendingExpiry = vi.fn();
+    const projection = createThreadProjection({
+      ydoc,
+      surface,
+      seen: returningReader(),
+      onPendingExpiry,
+    });
+    return {
+      projection,
+      onPendingExpiry,
+      resolves: () => resolves,
+      moveAnchors: () => {
+        token = {};
+      },
+    };
+  }
+  function oneThread(): Y.Doc {
+    const ydoc = new Y.Doc();
+    createThread(ydoc, {
+      threadId: 't1',
+      anchor: range(2, 6),
+      createdBy: AUTHOR,
+      firstComment: { id: 'c1', text: 'Is the Riverbend total right?' },
+    });
+    return ydoc;
+  }
+
+  it('asks the editor where each anchor is once, however many surfaces ask for the list', () => {
+    const { projection, resolves } = counted(oneThread());
+    projection.collect();
+    projection.collect();
+    projection.collect();
+    projection.collect();
+    expect(resolves()).toBe(1);
+  });
+
+  it('a reply shows on the next ask, and so does a move of the editor’s text', () => {
+    const ydoc = oneThread();
+    const { projection, resolves, moveAnchors } = counted(ydoc);
+    expect(projection.collect()[0]?.commentCount).toBe(1);
+
+    postReply(ydoc, 't1', { id: 'c2', author: AUTHOR, text: 'Checked against Saltmarsh.' });
+    expect(projection.collect()[0]?.commentCount).toBe(2);
+    expect(resolves()).toBe(2);
+
+    moveAnchors();
+    projection.collect();
+    expect(resolves()).toBe(3);
+  });
+
+  it('a held comment shows on the next ask, and so does its words changing', () => {
+    const ydoc = oneThread();
+    const { projection } = counted(ydoc);
+    expect(projection.collect().map((t) => t.id)).toEqual(['t1']);
+
+    holdComment(ydoc, {
+      threadId: 't-held',
+      anchor: range(8, 9),
+      author: AUTHOR,
+      comment: { id: 'c-held', text: 'Move the Saltmarsh table up.' },
+      replyTo: false,
+    });
+    const held = () => projection.collect().find((t) => t.id === 't-held');
+    expect(held()?.comments[0]?.text).toBe('Move the Saltmarsh table up.');
+
+    expect(setHeldCommentText(ydoc, 't-held', 'c-held', 'Move the Riverbend table up.')).toBe(true);
+    expect(held()?.comments[0]?.text).toBe('Move the Riverbend table up.');
+  });
+
+  it('an observer of the ydoc that asks during the change sees the change', () => {
+    const ydoc = oneThread();
+    const { projection } = counted(ydoc);
+    projection.collect();
+    const seenInObserver: number[] = [];
+    ydoc.getMap('threads').observeDeep(() => {
+      seenInObserver.push(projection.collect()[0]?.commentCount ?? -1);
+    });
+    postReply(ydoc, 't1', { id: 'c2', author: AUTHOR, text: 'Alice agrees.' });
+    expect(seenInObserver).toEqual([2]);
+  });
+
+  it('a caller sorting its copy does not reorder the next caller’s', () => {
+    const ydoc = oneThread();
+    createThread(ydoc, {
+      threadId: 't2',
+      anchor: range(8, 9),
+      createdBy: AUTHOR,
+      firstComment: { id: 'c9', text: 'And the Harborlight line?' },
+    });
+    const { projection } = counted(ydoc);
+    const first = projection.collect().map((t) => t.id);
+    projection.collect().reverse();
+    expect(projection.collect().map((t) => t.id)).toEqual(first);
+  });
+
+  describe('with the clock', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('a summary window running out shows on the next ask', () => {
+      const ydoc = oneThread();
+      postReply(ydoc, 't1', { id: 'c2', author: AUTHOR, text: 'Bob is checking.' });
+      (ydoc.getMap('threads').get('t1') as Y.Map<unknown>).set('summaryPendingTs', Date.now());
+      const { projection, onPendingExpiry } = counted(ydoc);
+      expect(projection.collect()[0]?.summaryPending).toBe(true);
+      vi.advanceTimersByTime(60_000);
+      expect(onPendingExpiry).toHaveBeenCalledTimes(1);
+      expect(projection.collect()[0]?.summaryPending).toBeUndefined();
     });
   });
 });

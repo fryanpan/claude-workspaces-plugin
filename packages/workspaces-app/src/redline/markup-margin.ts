@@ -133,6 +133,9 @@ const GAP = 8;
 const RELAYOUT_DEBOUNCE_MS = 100;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+/** Fired on `.cw-leader-overlay` at the end of every margin pass. */
+export const MARGIN_PASS_EVENT = 'cw-margin-pass';
+
 /** Is the margin actually on screen? `rendered[]` is populated regardless of
  *  the surface in force, so anything answering "is this balloon visible?" must
  *  consult the placement, not the DOM. It used to mirror a `max-width` query
@@ -209,6 +212,17 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
   overlay.setAttribute('class', 'cw-leader-overlay');
   overlay.setAttribute('aria-hidden', 'true');
   editorEl.appendChild(overlay);
+  /**
+   * The leader lines, kept from pass to pass and moved by attribute. They
+   * were deleted and drawn again on every pass, and a pass runs on the frame
+   * after every keystroke: ~100 nodes inserted into the editor per key, each
+   * insertion one more reason for the browser to re-check the page's styles.
+   */
+  const leaders: SVGLineElement[] = [];
+  /** The last `top` / `min-height` this pass wrote per element. Compared
+   *  against this rather than read back: CSSOM rounds a fractional px on
+   *  read, so a read-back comparison never matches and writes every pass. */
+  const written = new WeakMap<HTMLElement, string>();
 
   let rendered: RenderedBalloon[] = [];
 
@@ -522,6 +536,23 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
     return r.bottom - editorRect.top + GAP;
   }
 
+  /** The i-th leader line, drawn once and kept. */
+  function leaderAt(i: number): SVGLineElement {
+    let line = leaders[i];
+    if (!line) {
+      line = document.createElementNS(SVG_NS, 'line');
+      overlay.appendChild(line);
+      leaders.push(line);
+    }
+    return line;
+  }
+
+  /** Writes an attribute only when it changes: an unchanged leader is not
+   *  touched, so the browser has nothing of it to recompute. */
+  function setAttr(el: Element, name: string, value: string): void {
+    if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+  }
+
   function positionBalloons(): void {
     if (marginHidden()) return;
     const editorRect = editorEl.getBoundingClientRect();
@@ -610,15 +641,6 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
         : {}),
     });
 
-    // The overlay is sized to the scrolled content at the end of this pass,
-    // after the margin's own height is written. Collapsed first: it sits in
-    // the scroller, so a size taken from `scrollHeight` while it still held
-    // its old size included itself, and could never shrink. One inflated pass
-    // (the margin laid out before the thread marks existed) then held the
-    // pane thousands of pixels taller than its content for good.
-    overlay.setAttribute('width', '0');
-    overlay.setAttribute('height', '0');
-    overlay.textContent = '';
     const overlayOffsetY = contentY(overlayRect.top, editorRect);
     const overlayOffsetX = overlayRect.left - editorRect.left;
     const anchorX = proseRect.right - editorRect.left - overlayOffsetX;
@@ -630,6 +652,7 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
     const selectedId = opts.chrome?.threadsPanel.getActive() ?? null;
 
     let maxBottom = 0;
+    let linesBottom = 0;
     for (let i = 0; i < rendered.length; i++) {
       // Never clamped to the document top. Only a card whose text is off the
       // top of the screen can come back negative, and a clamp is what dragged
@@ -637,11 +660,15 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
       // painted its last 36px at the top of the column, beside a paragraph it
       // is not about. Above zero the scroller clips it, which is the point.
       const y = ys[i] as number;
-      rendered[i].el.style.top = `${y - marginOffsetY}px`;
+      const top = `${y - marginOffsetY}px`;
+      if (written.get(rendered[i].el) !== top) {
+        rendered[i].el.style.top = top;
+        written.set(rendered[i].el, top);
+      }
       maxBottom = Math.max(maxBottom, y + items[i].height);
 
       const card = rendered[i];
-      const line = document.createElementNS(SVG_NS, 'line');
+      const line = leaderAt(i);
       const classes = ['cw-leader'];
       // A placed card may ask for a stroke of its own — an unconfirmed
       // footnote draws a dotted line to match its dotted underline.
@@ -656,23 +683,38 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
       if (selectedId !== null && card.kind === 'comment') {
         classes.push(card.thread.id === selectedId ? 'cw-leader-on' : 'cw-leader-dim');
       }
-      line.setAttribute('class', classes.join(' '));
+      setAttr(line, 'class', classes.join(' '));
       // The visible leg starts where the PROSE ends, never inside it: `anchorX`
       // is the right edge of `view.dom`, so a connector runs out of the text
       // block and across the gutter rather than over a word. The one geometry
       // rule this column has, and the reason the line is straight.
-      line.setAttribute('x1', String(anchorX));
-      line.setAttribute('y1', String(items[i].anchorY - overlayOffsetY));
-      line.setAttribute('x2', String(balloonX));
-      line.setAttribute('y2', String(y - overlayOffsetY + 12));
-      overlay.appendChild(line);
+      const y1 = items[i].anchorY - overlayOffsetY;
+      const y2 = y - overlayOffsetY + 12;
+      linesBottom = Math.max(linesBottom, y1, y2);
+      setAttr(line, 'x1', String(anchorX));
+      setAttr(line, 'y1', String(y1));
+      setAttr(line, 'x2', String(balloonX));
+      setAttr(line, 'y2', String(y2));
     }
+    for (const extra of leaders.splice(rendered.length)) extra.remove();
     // Balloons are absolutely positioned and add no flow height; stretch the
     // margin so the shared scroll container reaches the last balloon.
-    marginEl.style.minHeight = `${Math.max(0, maxBottom - marginOffsetY)}px`;
-    // Size the overlay to the scrolled content so lines aren't clipped.
-    overlay.setAttribute('width', String(Math.max(0, editorEl.scrollWidth)));
-    overlay.setAttribute('height', String(Math.max(0, editorEl.scrollHeight)));
+    const minHeight = `${Math.max(0, maxBottom - marginOffsetY)}px`;
+    if (written.get(marginEl) !== minHeight) {
+      marginEl.style.minHeight = minHeight;
+      written.set(marginEl, minHeight);
+    }
+    // The overlay spans its own lines, from geometry this pass already read.
+    // It was sized from the scroller's scrollWidth/Height after the writes
+    // above, which made the browser recompute the page's styles and layout a
+    // second time on every keystroke; and since the overlay is inside that
+    // scroller, the size it read counted itself (the overlay once held the
+    // pane thousands of pixels taller than its content that way).
+    setAttr(overlay, 'width', String(Math.ceil(Math.max(0, anchorX, balloonX)) + 2));
+    setAttr(overlay, 'height', String(Math.ceil(Math.max(0, linesBottom)) + 2));
+    // A pass that moved nothing changes no DOM, so a watcher cannot see it as
+    // a mutation; it hears this event instead. An event costs no style work.
+    overlay.dispatchEvent(new Event(MARGIN_PASS_EVENT));
   }
 
   // Below the breakpoint the column is `display: none`, and building 40

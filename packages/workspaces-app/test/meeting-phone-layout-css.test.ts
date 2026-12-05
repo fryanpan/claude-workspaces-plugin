@@ -23,12 +23,15 @@
  * everywhere cannot pass by satisfying a negative on its own.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { floatDock } from '../src/float-dock.ts';
+import { HAS_LIVE_ZONE_CLASS } from '../src/meeting-live-zone.ts';
 import { IPAD, PHONE, attach, installSheets, setViewport, styleOf } from './css-harness.ts';
 
 let removeSheets = () => {};
 beforeEach(() => {
   removeSheets = installSheets('tokens.css', 'styles.css', 'doc.css');
   document.body.replaceChildren();
+  document.body.className = '';
 });
 afterEach(() => {
   removeSheets();
@@ -36,12 +39,14 @@ afterEach(() => {
 });
 
 /** The pane as the editor builds it: the scroller, the zone in it, the dock
- *  beside it. `floating` is the wide-layout seat in the balloon margin. */
-function pane(opts: { zone?: boolean; float?: boolean; floating?: boolean } = {}): {
+ *  beside it. `floating` is the wide-layout seat in the balloon margin. The
+ *  dock comes from `floatDock`, whose observer tells `<body>` what it holds,
+ *  so the wait is for that observer. */
+async function pane(opts: { zone?: boolean; float?: boolean; floating?: boolean } = {}): Promise<{
   editor: HTMLElement;
   dock: HTMLElement | null;
   float: HTMLElement | null;
-} {
+}> {
   const section = document.createElement('section');
   section.id = 'editor-pane';
   document.body.appendChild(section);
@@ -55,42 +60,43 @@ function pane(opts: { zone?: boolean; float?: boolean; floating?: boolean } = {}
     const zone = document.createElement('div');
     zone.className = 'live-zone';
     editor.appendChild(zone);
+    editor.classList.add(HAS_LIVE_ZONE_CLASS);
   }
   let dock: HTMLElement | null = null;
   let float: HTMLElement | null = null;
   if (opts.float !== false) {
-    dock = document.createElement('div');
-    dock.className = opts.floating ? 'doc-floats is-floating' : 'doc-floats';
-    section.appendChild(dock);
+    dock = floatDock(section);
+    if (opts.floating) dock.classList.add('is-floating');
     float = document.createElement('button');
     float.className = 'plan-float plan-float--approve';
     dock.appendChild(float);
   }
+  await new Promise((r) => setTimeout(r, 0));
   return { editor, dock, float };
 }
 
 describe('the transcript clears the floats (rule 1)', () => {
-  it('a phone meeting reserves the dock’s footprint under the transcript', () => {
+  it('a phone meeting reserves the dock’s footprint under the transcript', async () => {
     setViewport(PHONE);
-    const { editor } = pane();
+    const { editor } = await pane();
     expect(styleOf(editor).getPropertyValue('--lz-runway').trim()).toBe('104px');
   });
 
-  it('control — a doc with no dock over its pane reserves nothing', () => {
+  it('control — a doc with no dock over its pane reserves nothing', async () => {
     setViewport(PHONE);
-    const { editor } = pane({ float: false });
+    const { editor } = await pane({ float: false });
     expect(styleOf(editor).getPropertyValue('--lz-runway').trim()).toBe('');
   });
 
-  it('control — a dock seated in the balloon margin covers no prose, so it reserves nothing', () => {
+  it('control — a dock seated in the balloon margin covers no prose, so it reserves nothing', async () => {
     setViewport(IPAD);
-    const { editor } = pane({ floating: true });
+    const { editor } = await pane({ floating: true });
     expect(styleOf(editor).getPropertyValue('--lz-runway').trim()).toBe('');
   });
 
-  it('control — the same pane at the same width DOES reserve it once the dock is over the prose', () => {
+  it('control — the same pane at the same width DOES reserve it once the dock is over the prose', async () => {
     setViewport(IPAD);
-    const { editor } = pane({ floating: false });
+    const { editor } = await pane({ floating: false });
     expect(styleOf(editor).getPropertyValue('--lz-runway').trim()).toBe('104px');
   });
 });
