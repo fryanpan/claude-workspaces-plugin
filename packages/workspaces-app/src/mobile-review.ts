@@ -203,7 +203,7 @@ export function mountMobileReview(opts: MobileReviewOpts): MobileReview {
     // and a footer with nothing between them. Only the cards built here: a
     // kept card's content did not change, and measuring all 40 on every agent
     // edit was a forced layout per card.
-    for (const el of fresh) if (el.isConnected) sizeThreadSlots(el);
+    sizeThreadSlots(fresh.filter((el) => el.isConnected));
     if (keptFocus?.el.isConnected) restoreComposerFocus(keptFocus.el, keptFocus.kept);
   }
 

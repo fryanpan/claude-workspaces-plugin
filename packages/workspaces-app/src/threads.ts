@@ -456,7 +456,7 @@ export class ThreadPanel {
     }
     for (const el of Array.from(c.children)) if (!kept.has(el as HTMLElement)) el.remove();
     placeInOrder(c, nodes, kept);
-    sizeThreadSlots(c);
+    sizeThreadSlots(nodes.filter((el) => !kept.has(el)));
     if (keptFocus) restoreComposerFocus(c, keptFocus);
     restoreAnswerFields(c, keptAnswers);
     restoreScrollTops(keptScroll);

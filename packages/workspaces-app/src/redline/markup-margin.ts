@@ -14,7 +14,7 @@ import { COMPOSER_MOUNTED_EVENT } from '../md-composer.ts';
 import type { MountScope } from '../mount-scope.ts';
 import type { NoteCard } from '../recent-note-cards.ts';
 import type { ReviewChrome } from '../review-chrome.ts';
-import { MORPH_MS, isFoldingTap, sizeThreadSlots } from '../thread-morph.ts';
+import { MORPH_MS, SIZES_OWN_SLOTS, isFoldingTap, sizeThreadSlots } from '../thread-morph.ts';
 import { createBalloonCards } from './balloon-cards.ts';
 import { foldWithStrips, placeCards } from './balloon-layout.ts';
 import {
@@ -492,7 +492,8 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
     // A card's folding slots have no intrinsic height — measure them now the
     // balloons are in the document, BEFORE layoutBalloons reads `offsetHeight`
     // off the cards, or every comment balloon stacks as a header and a footer.
-    sizeThreadSlots(marginEl);
+    // Only the balloons built in this pass: a kept one did not change.
+    sizeThreadSlots(rendered.map((r) => r.el).filter((el) => !comments.kept.has(el)));
     if (keptFocus) restoreComposerFocus(marginEl, keptFocus);
     restoreAnswerFields(marginEl, keptAnswers);
   }
@@ -844,16 +845,21 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
   // height and `overflow: hidden` eats the reply box. Re-measure the subtree
   // and restack — the cards below the grown one all move.
   // Once per batch of mounts, as `thread-morph.ts` does.
-  let restackQueued = false;
-  scope.listen(marginEl, COMPOSER_MOUNTED_EVENT, () => {
-    if (restackQueued) return;
-    restackQueued = true;
-    queueMicrotask(() => {
-      restackQueued = false;
-      if (scope.disposed) return;
-      sizeThreadSlots(marginEl);
-      restackThroughMorph();
-    });
+  // Only the balloons that mounted one are measured.
+  marginEl.setAttribute(SIZES_OWN_SLOTS, '');
+  const mountedIn = new Set<HTMLElement>();
+  scope.listen(marginEl, COMPOSER_MOUNTED_EVENT, (e) => {
+    const card = e.target instanceof Element ? e.target.closest<HTMLElement>('.thread') : null;
+    if (mountedIn.size === 0) {
+      queueMicrotask(() => {
+        const cards = [...mountedIn].filter((c) => c.isConnected);
+        mountedIn.clear();
+        if (scope.disposed) return;
+        sizeThreadSlots(cards);
+        restackThroughMorph();
+      });
+    }
+    mountedIn.add(card ?? marginEl);
   });
 
   scope.listen(window, 'resize', scheduleRelayout);

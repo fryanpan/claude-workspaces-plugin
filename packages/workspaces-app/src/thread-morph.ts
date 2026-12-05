@@ -251,14 +251,17 @@ function threadIsLaidOut(card: HTMLElement | null): boolean {
  * scrolling can reach it. Convergence is natural (a scrollbar appears at most
  * once), but the pass count is capped so a pathological feedback cannot loop.
  */
-export function sizeThreadSlots(root: ParentNode): void {
+export function sizeThreadSlots(root: ParentNode | readonly ParentNode[]): void {
+  const roots: readonly ParentNode[] = 'querySelectorAll' in root ? [root] : root;
+  if (roots.length === 0) return;
   for (let pass = 0; pass < 3; pass++) {
-    // Every height is read before any is written. A write between two reads
-    // makes the next read lay the page out again, so interleaving them cost
-    // one layout per card: on a phone, with 40 cards and agents posting, that
-    // held typed letters back by seconds.
+    // Every height is read before any is written, across every root passed.
+    // A write between two reads makes the next read lay the page out again,
+    // so interleaving them cost one layout per card: on a phone, with 40
+    // cards and agents posting, that held typed letters back by seconds.
     const writes: Array<[HTMLElement, string]> = [];
-    for (const slot of Array.from(root.querySelectorAll<HTMLElement>('.thread-slot'))) {
+    const slots = roots.flatMap((r) => Array.from(r.querySelectorAll<HTMLElement>('.thread-slot')));
+    for (const slot of slots) {
       const card = slot.closest<HTMLElement>('.thread');
       const expanded = card?.classList.contains('expanded') ?? false;
       const face = faceOf(slot, expanded);
@@ -290,6 +293,10 @@ export function sizeThreadSlots(root: ParentNode): void {
  * own width changes too. Deliberately width-only — a height change is what
  * this function CAUSES, and reacting to it would be a feedback loop.
  */
+/** Marks a column that re-measures its own cards when a composer mounts in
+ *  one, so the document-wide listener leaves them alone. */
+export const SIZES_OWN_SLOTS = 'data-sizes-own-slots';
+
 export function installSlotRemeasure(
   scope: {
     listen: (
@@ -307,15 +314,23 @@ export function installSlotRemeasure(
   // it was measured. The mount announces itself (md-composer.ts); this is
   // the measurement following. Once per batch: a list of cards mounts its
   // editors in one run of microtasks, and measuring every card once per mount
-  // made a 40-card list cost 40 full measurements.
-  let measureQueued = false;
-  scope.listen(document, COMPOSER_MOUNTED_EVENT, () => {
-    if (measureQueued) return;
-    measureQueued = true;
-    queueMicrotask(() => {
-      measureQueued = false;
-      if (!scope.disposed) sizeThreadSlots(document);
-    });
+  // made a 40-card list cost 40 full measurements. Only the cards that
+  // mounted a composer are measured, not every card on the page, and not a
+  // card inside a column that measures its own (`SIZES_OWN_SLOTS`).
+  const mounted = new Set<HTMLElement>();
+  scope.listen(document, COMPOSER_MOUNTED_EVENT, (e) => {
+    const target = e.target instanceof Element ? e.target : null;
+    if (target?.closest(`[${SIZES_OWN_SLOTS}]`)) return;
+    const card = target?.closest<HTMLElement>('.thread');
+    if (!card) return;
+    if (mounted.size === 0) {
+      queueMicrotask(() => {
+        const cards = [...mounted].filter((c) => c.isConnected);
+        mounted.clear();
+        if (!scope.disposed) sizeThreadSlots(cards);
+      });
+    }
+    mounted.add(card);
   });
   document.fonts?.ready.then(() => {
     if (scope.disposed) return;
