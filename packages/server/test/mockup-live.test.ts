@@ -174,6 +174,16 @@ describe('a bound mockup updates in place and keeps its rounds', () => {
       expect(res.headers.get('x-mockup-source')).toBe('live');
       expect(await res.text()).toContain('Round one');
     }
+    // The address a person opens answers the host page, whose frame keeps the
+    // mock's own `v` byte for byte.
+    const host = await fetch(
+      `${base}/workspaces/${WS}/mockups/${encodeURIComponent(docId)}?inj=1&v=-122.4287,37.7548,12.00`,
+    );
+    expect(host.status).toBe(200);
+    expect(host.headers.get('x-mockup-source')).toBe('live');
+    expect(await host.text()).toContain(
+      'data-src="?inj=1&amp;v=-122.4287,37.7548,12.00&amp;cw-frame=1"',
+    );
   });
 
   it('re-binding the same mockup id keeps the threads AND the page they were left on', async () => {

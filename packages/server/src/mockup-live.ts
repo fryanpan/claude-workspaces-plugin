@@ -50,7 +50,9 @@ export interface MockupLiveInfo {
  * there (`?v=-122.42,37.75,12.00`) on every pan, and refusing it as a bad
  * round made every reload after a pan a 400. A round that does not exist is
  * still a 404 at the route, so a reader who followed `?v=4` is never shown
- * another round under a 200.
+ * another round under a 200. A whole positive `v` is still read as a round
+ * even when the mock means it as its own (`?v=2` as a tab index): such a mock
+ * gets that round, or a 404, rather than the live page.
  */
 export function parseVersionParam(raw: string | null): number | null {
   if (raw === null || !/^[0-9]{1,9}$/.test(raw)) return null;
