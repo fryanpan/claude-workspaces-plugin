@@ -184,6 +184,21 @@ describe('the one transaction listener', () => {
     expect(document.getElementById('toggle-suggestions')?.classList.contains('hidden')).toBe(false);
   });
 
+  it('measures the off-screen hints once a frame, not once per transaction', async () => {
+    // One remote update dispatches several transactions, and typing one more.
+    // Measuring the page after each forced a layout every time: with three
+    // agents editing, that was most of the doc page's main thread and a typed
+    // letter took seconds to show (card-reuse.ts has the measurements).
+    const { ydoc, editor, editorMount } = mount();
+    openThreadAt(ydoc, editor, { from: 1, to: 6 }, 't-1');
+    const measure = vi.spyOn(editorMount, 'getBoundingClientRect');
+    for (let i = 0; i < 5; i++) transaction(editor);
+    expect(measure, 'the hints measured inside a transaction').not.toHaveBeenCalled();
+    // Positive control: the hints still re-measure, at the next frame.
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    expect(measure).toHaveBeenCalled();
+  });
+
   it('is detached on teardown, so the next document is not redrawn by this one', async () => {
     vi.useFakeTimers();
     const { ydoc, editor, scope } = mount();

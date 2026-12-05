@@ -269,7 +269,10 @@ export function mountDocMargin(opts: DocMarginOptions): DocMarginHandle {
     footnotesHandle.refresh();
     margin.scheduleRelayout();
     suggestionsSummary.scheduleRefresh();
-    hintsHandle.refresh();
+    // Measured, not just drawn: one per frame. Run on every transaction it
+    // forced a layout per keystroke and per remote update, and with three
+    // agents editing that was most of the doc page's main thread.
+    hintsHandle.scheduleRefresh();
   };
   editor.editor.on('transaction', onMarginTransaction);
   scope.onCleanup(() => editor.editor.off('transaction', onMarginTransaction));

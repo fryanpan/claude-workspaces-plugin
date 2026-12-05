@@ -56,9 +56,20 @@ function typeInto(input: HTMLInputElement): void {
   expect(document.activeElement, 'focus never landed — the rest is vacuous').toBe(input);
 }
 
-function expectKept(before: HTMLInputElement, after: HTMLInputElement | null, what = ''): void {
-  expect(after, `${what}: the rebuilt card lost its answer field`).not.toBeNull();
-  expect(after, `${what}: the card was not rebuilt — the case proves nothing`).not.toBe(before);
+/** Another thread's change leaves this card alone: the same field, untouched
+ *  (card-reuse.ts — rebuilding every card made typing lag while agents
+ *  replied). A change to the card's own thread rebuilds it (`rebuilt`), and
+ *  the draft, caret and focus are carried across. */
+function expectKept(
+  before: HTMLInputElement,
+  after: HTMLInputElement | null,
+  what = '',
+  rebuilt = false,
+): void {
+  expect(after, `${what}: the card lost its answer field`).not.toBeNull();
+  if (rebuilt)
+    expect(after, `${what}: the card was not rebuilt — the case proves nothing`).not.toBe(before);
+  else expect(after, `${what}: the card was rebuilt for another thread's change`).toBe(before);
   expect(after?.value).toBe('the honeycrisp');
   expect(document.activeElement).toBe(after);
   expect(after?.selectionStart).toBe(4);
@@ -298,6 +309,6 @@ describe('the inline cards below 1100px', () => {
     // A reply that is not the answer changes the card's key, so it rebuilds.
     threads = [withReply(threads[0] as Thread)];
     mobile.refresh();
-    expectKept(input, answerField(editor, 'q1'));
+    expectKept(input, answerField(editor, 'q1'), 'own reply', true);
   });
 });
