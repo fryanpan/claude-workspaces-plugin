@@ -13,7 +13,7 @@ export function floatDock(anchor: Element): HTMLElement {
   const dock = document.createElement('div');
   dock.className = 'doc-floats';
   anchor.append(dock);
-  mirrorDockState(dock);
+  mirrorDockState(dock, anchor);
   return dock;
 }
 
@@ -34,20 +34,26 @@ export const FLOAT_IN_MARGIN_CLASS = 'plan-float-in-margin';
  * small row replaces them: it fires when a float shows or hides and when the
  * row moves into the column, and on nothing the editor does.
  */
-function mirrorDockState(dock: HTMLElement): void {
+function mirrorDockState(dock: HTMLElement, anchor: Element): void {
   const sync = (): void => {
-    const shown = dock.querySelector('.plan-float:not([hidden])') !== null;
+    // A dock taken off the page shows nothing, whatever it still holds.
+    const shown = dock.isConnected && dock.querySelector('.plan-float:not([hidden])') !== null;
     const body = dock.ownerDocument.body;
     body.classList.toggle(FLOAT_SHOWN_CLASS, shown);
     body.classList.toggle(FLOAT_IN_MARGIN_CLASS, shown && dock.classList.contains('is-floating'));
   };
   if (typeof MutationObserver === 'function') {
-    new MutationObserver(sync).observe(dock, {
+    const observer = new MutationObserver(sync);
+    observer.observe(dock, {
       subtree: true,
       childList: true,
       attributes: true,
       attributeFilter: ['class', 'hidden'],
     });
+    // An observer hears nothing when the element it watches is itself
+    // removed, so the pane's own children are watched too — the pane's, not
+    // its subtree, so typing in the editor beside the dock never fires it.
+    observer.observe(anchor, { childList: true });
   }
   sync();
 }

@@ -9,7 +9,14 @@
  * first shipped broken (docs/process/learnings.md). Every assertion below
  * drives `createThreadProjection` directly and reads what came out.
  */
-import { createThread, postReply, setCommentDelivered, summaryHash } from '@claude-workspaces/core';
+import {
+  createThread,
+  holdComment,
+  postReply,
+  setCommentDelivered,
+  setHeldCommentText,
+  summaryHash,
+} from '@claude-workspaces/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { createSeenTracker } from '../src/comment-seen.ts';
@@ -419,6 +426,25 @@ describe('one build per change, not per ask', () => {
     moveAnchors();
     projection.collect();
     expect(resolves()).toBe(3);
+  });
+
+  it('a held comment shows on the next ask, and so does its words changing', () => {
+    const ydoc = oneThread();
+    const { projection } = counted(ydoc);
+    expect(projection.collect().map((t) => t.id)).toEqual(['t1']);
+
+    holdComment(ydoc, {
+      threadId: 't-held',
+      anchor: range(8, 9),
+      author: AUTHOR,
+      comment: { id: 'c-held', text: 'Move the Saltmarsh table up.' },
+      replyTo: false,
+    });
+    const held = () => projection.collect().find((t) => t.id === 't-held');
+    expect(held()?.comments[0]?.text).toBe('Move the Saltmarsh table up.');
+
+    expect(setHeldCommentText(ydoc, 't-held', 'c-held', 'Move the Riverbend table up.')).toBe(true);
+    expect(held()?.comments[0]?.text).toBe('Move the Riverbend table up.');
   });
 
   it('an observer of the ydoc that asks during the change sees the change', () => {

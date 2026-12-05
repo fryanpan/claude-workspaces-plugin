@@ -128,6 +128,23 @@ describe('the classes follow the state the rules read', () => {
     expect(document.body.classList.contains(FLOAT_IN_MARGIN_CLASS)).toBe(false);
   });
 
+  it('a dock taken off the page with its float still showing clears <body>', async () => {
+    const pane = document.createElement('section');
+    document.body.append(pane);
+    const dock = floatDock(pane);
+    const float = document.createElement('button');
+    float.className = 'plan-float';
+    dock.append(float);
+    dock.classList.add('is-floating');
+    await flush();
+    expect(document.body.classList.contains(FLOAT_SHOWN_CLASS)).toBe(true);
+
+    dock.remove();
+    await flush();
+    expect(document.body.classList.contains(FLOAT_SHOWN_CLASS)).toBe(false);
+    expect(document.body.classList.contains(FLOAT_IN_MARGIN_CLASS)).toBe(false);
+  });
+
   it('the live zone marks its parent while it shows, and only then', () => {
     const parent = document.createElement('div');
     document.body.append(parent);
