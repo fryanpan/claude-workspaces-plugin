@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createBoardLoads } from '../src/board/board-data-loads.ts';
+import { coalesced, createBoardLoads } from '../src/board/board-data-loads.ts';
 import { boardState } from './support/board-region-harness.ts';
 
 /**
@@ -225,5 +225,49 @@ describe('createBoardLoads', () => {
     await server.answer();
     await two;
     expect(server.requests()).toBe(2);
+  });
+});
+
+describe('an event-driven read is paced to one a second', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A read that answers at once and counts itself. */
+  function counted() {
+    let reads = 0;
+    const load = coalesced(async () => {
+      reads++;
+    }, 1000);
+    return { load, reads: () => reads };
+  }
+
+  it('answers ten events spread over half a second with two reads', async () => {
+    vi.useFakeTimers();
+    const { load, reads } = counted();
+    for (let i = 0; i < 10; i++) {
+      void load.paced();
+      await vi.advanceTimersByTimeAsync(50);
+    }
+    expect(reads()).toBe(1);
+    // The last events still get a read that postdates them, a gap later.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(reads()).toBe(2);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(reads()).toBe(2);
+  });
+
+  it('reads at once for the reader, even inside the gap', async () => {
+    // The control: the reader's own action (an answer, a withdraw) waits on
+    // this read to show its result, so the pace must not hold it.
+    vi.useFakeTimers();
+    const { load, reads } = counted();
+    await load.paced();
+    expect(reads()).toBe(1);
+    void load.paced();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(reads()).toBe(1);
+    await load();
+    expect(reads()).toBe(2);
   });
 });
