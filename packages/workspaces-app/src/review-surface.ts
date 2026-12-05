@@ -40,6 +40,11 @@ export interface ReviewSurface {
   /** Resolve a serialized anchor to absolute editor positions, or null when
    *  the anchor no longer resolves (orphaned). */
   resolveRel: (startRel: Uint8Array, endRel: Uint8Array) => { from: number; to: number } | null;
+  /** A value that changes whenever `resolveRel` could answer differently,
+   *  and is the same object while it cannot (the editor's current document).
+   *  With it, the thread projection builds its list once per change instead
+   *  of once per surface that asks; without it, it builds on every ask. */
+  docToken?: () => unknown;
   /** Bring `pos` into view. `focus: false` leaves the caret out of the doc:
    *  a doc under the phone's comment sheet must not take the keyboard. */
   scrollToPos: (pos: number, opts?: { focus?: boolean }) => void;

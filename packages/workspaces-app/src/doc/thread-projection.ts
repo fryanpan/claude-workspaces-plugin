@@ -45,7 +45,7 @@ export interface ThreadProjectionDeps {
    *  commenter's comments wait in, are the only sources read here. */
   ydoc: Y.Doc;
   /** Position resolution and the decoration sink — the editor surface. */
-  surface: Pick<ReviewSurface, 'resolveRel' | 'setThreadRanges' | 'lineForPos'>;
+  surface: Pick<ReviewSurface, 'resolveRel' | 'setThreadRanges' | 'lineForPos' | 'docToken'>;
   /** What this reader has already looked at (`comment-seen.ts`). */
   seen: SeenTracker;
   /**
@@ -99,6 +99,8 @@ export interface ThreadProjection {
    * previous doc's threads over the next mount, which reuses the same DOM.
    */
   clearPendingExpiry: () => void;
+  /** Stop listening to the ydoc. */
+  dispose: () => void;
 }
 
 export function createThreadProjection(deps: ThreadProjectionDeps): ThreadProjection {
@@ -122,7 +124,38 @@ export function createThreadProjection(deps: ThreadProjectionDeps): ThreadProjec
     return surface.resolveRel(startRel, endRel);
   }
 
+  /**
+   * The last list built, and what it was built from.
+   *
+   * Every surface asks for the threads on every change — the drawer's
+   * redraw, the decorations, the off-screen hints, the margin — and each ask
+   * rebuilt all of them from the ydoc: four builds per keystroke in the doc
+   * editor, ~13 ms of ~31 ms at 1180x820. The list depends on the ydoc and on
+   * where the editor resolves anchors, so it is reused while neither has
+   * moved. `version` steps before a transaction's observers run (they may
+   * ask, and must see the new state) and again after it; the surface's
+   * `docToken` covers the editor's mapping, which the sync plugin rebuilds
+   * in an observer of its own. A surface without a token is never cached.
+   */
+  let version = 0;
+  let cache: { version: number; token: unknown; threads: Thread[] } | null = null;
+  const bump = (): void => {
+    version++;
+  };
+  ydoc.on('beforeObserverCalls', bump);
+  ydoc.on('afterTransaction', bump);
+
   function collect(): Thread[] {
+    const token = surface.docToken?.();
+    if (token !== undefined && cache?.version === version && cache.token === token) {
+      return cache.threads.slice();
+    }
+    const threads = collectFresh();
+    cache = token === undefined ? null : { version, token, threads };
+    return threads.slice();
+  }
+
+  function collectFresh(): Thread[] {
     const out: Thread[] = [];
     ydoc.getMap('threads').forEach((entry, id) => {
       const t = build(entry as Y.Map<unknown>, id);
@@ -239,6 +272,7 @@ export function createThreadProjection(deps: ThreadProjectionDeps): ThreadProjec
     pendingExpiryTimer = setTimeout(
       () => {
         clearPendingExpiry();
+        bump(); // a clock event: the cached list still says "generating"
         deps.onPendingExpiry();
       },
       Math.max(0, fireAt - Date.now()),
@@ -309,5 +343,10 @@ export function createThreadProjection(deps: ThreadProjectionDeps): ThreadProjec
     refreshDecorations,
     markSeen,
     clearPendingExpiry,
+    dispose() {
+      ydoc.off('beforeObserverCalls', bump);
+      ydoc.off('afterTransaction', bump);
+      cache = null;
+    },
   };
 }
