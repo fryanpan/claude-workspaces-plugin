@@ -154,14 +154,16 @@ that way and add new subsystem docs to the list here.
 
 ```bash
 bun run verify                        # every gate CI runs. ~2 min, cheapest first.
+bun run verify --fast                 # before a push: the seconds-long gates
 bun run verify --list                 # the members, and the one hole
 bun run verify --only lint,typecheck  # re-run what failed
 bun run verify --bail                 # stop at the first failure
 ```
 
 **CI is the gate** (the owner, 2026-11-14). Before you push, run the fast
-gates and the tests you touched: `bun run verify --only
-typecheck,lint,loc:audit,test:audit`, plus `check:widget-size` if the diff
+gates and the tests you touched: `bun run verify --fast` (every member
+marked `[fast]` in `--list`, plus the role-rule and route-answer registry
+tests), plus `check:widget-size` if the diff
 touches the widget, plus `bun test <file>` / `bunx vitest run <file>` for each
 test file you changed. Then push and open the PR. CI runs every member on
 GitHub's runners; when it goes red, read it with one `gh pr checks` call, fix

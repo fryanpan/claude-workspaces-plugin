@@ -1,14 +1,17 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   CI_ONLY,
   CI_WORKFLOW,
+  FAST_EXTRA,
   MEMBERS,
   type Member,
   NON_GATE_JOBS,
   ciGateTokens,
   ciJobIds,
   ciRunTokens,
+  fastMembers,
   overallExit,
   parityProblems,
   requiredCheckProblems,
@@ -249,5 +252,59 @@ describe('MEMBERS', () => {
       if (m.id === 'parity') expect(m.argv).toEqual([]);
       else expect(m.argv.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('--fast', () => {
+  const ids = fastMembers().map((m) => m.id);
+
+  it('holds every static gate a push used to be told to run by hand', () => {
+    for (const id of [
+      'typecheck',
+      'lint',
+      'loc:audit',
+      'test:audit',
+      'check:imports',
+      'check:architecture',
+    ]) {
+      expect(ids).toContain(id);
+    }
+  });
+
+  it('holds the registry checks CI kept finding rows missing from', () => {
+    expect(ids).toContain('check:tree-fs');
+    expect(ids).toContain('test:registries');
+  });
+
+  it('launches no browser, builds nothing and runs neither whole suite', () => {
+    for (const m of fastMembers()) expect(m.browser).toBeUndefined();
+    for (const slow of [
+      'build:widget',
+      'check:widget-size',
+      'test:vitest',
+      'test:server',
+      'coverage',
+    ]) {
+      expect(ids).not.toContain(slow);
+    }
+  });
+
+  it('runs a FAST_EXTRA script that exists and names test files that exist', () => {
+    const root = join(CI_WORKFLOW, '..', '..', '..');
+    const scripts = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts as Record<
+      string,
+      string
+    >;
+    for (const m of FAST_EXTRA) {
+      const script = scripts[m.argv[0] ?? ''];
+      expect(script).toBeDefined();
+      const files = (script ?? '').match(/test\/[\w.-]+\.test\.ts/g) ?? [];
+      expect(files.length).toBeGreaterThan(0);
+      for (const f of files) expect(existsSync(join(root, 'packages', 'server', f))).toBe(true);
+    }
+  });
+
+  it('keeps FAST_EXTRA out of the full run, where test:server already covers it', () => {
+    for (const m of FAST_EXTRA) expect(MEMBERS.some((x) => x.id === m.id)).toBe(false);
   });
 });
