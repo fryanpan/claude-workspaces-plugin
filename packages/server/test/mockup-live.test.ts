@@ -159,7 +159,31 @@ describe('a bound mockup updates in place and keeps its rounds', () => {
     // 200 — a reader who followed a version link must never be shown a
     // different one without being told.
     expect((await fetch(mockUrl(docId, '?v=99'))).status).toBe(404);
-    expect((await fetch(mockUrl(docId, '?v=abc'))).status).toBe(400);
+  });
+
+  it("serves the live mock when `v` is the mock's own state rather than a round", async () => {
+    // A map mock writes its view into `?v=` on every pan. Read as a round it
+    // was a 400 `bad version`, so any reload after a pan showed that instead.
+    const docId = 'mock-live-own-v';
+    const src = join(dataDir, 'live-own-v.html');
+    writeFileSync(src, ROUND_ONE);
+    await bind(docId, src);
+    for (const query of ['?inj=1&v=-122.4287,37.7548,12.00', '?v=abc', '?v=0', '?v=']) {
+      const res = await fetch(mockUrl(docId, query));
+      expect([query, res.status]).toEqual([query, 200]);
+      expect(res.headers.get('x-mockup-source')).toBe('live');
+      expect(await res.text()).toContain('Round one');
+    }
+    // The address a person opens answers the host page, whose frame keeps the
+    // mock's own `v` byte for byte.
+    const host = await fetch(
+      `${base}/workspaces/${WS}/mockups/${encodeURIComponent(docId)}?inj=1&v=-122.4287,37.7548,12.00`,
+    );
+    expect(host.status).toBe(200);
+    expect(host.headers.get('x-mockup-source')).toBe('live');
+    expect(await host.text()).toContain(
+      'data-src="?inj=1&amp;v=-122.4287,37.7548,12.00&amp;cw-frame=1"',
+    );
   });
 
   it('re-binding the same mockup id keeps the threads AND the page they were left on', async () => {

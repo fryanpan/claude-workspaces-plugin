@@ -350,9 +350,9 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
     // An explicit round. `?v=` is a query on the mockup's own address rather
     // than a second address, so nothing about which visitors may read a
     // mockup changes: whoever can open the page can open its history, and
-    // whoever cannot, still cannot.
+    // whoever cannot, still cannot. Only a whole positive number names a
+    // round; any other `v` is the mock's own state, served live.
     const askedVersion = parseVersionParam(url.searchParams.get('v'));
-    if (askedVersion === 'bad') return j(400, { error: 'bad version' });
     // Watch the source, so an edit reaches the page this reader is about to
     // have open. Idempotent, and watch-only: nothing here writes to the file.
     docStore.bindings.attachMockupFile(doc.docId, source);

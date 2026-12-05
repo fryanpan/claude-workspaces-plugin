@@ -44,16 +44,20 @@ export interface MockupLiveInfo {
 /**
  * The `?v=` parameter, as a round number.
  *
- * `null` means "no round asked for" — serve the live file, as this route
- * always has. `'bad'` is a value that was supplied and is not a round: a
- * refusal, not a fallback, because silently serving the current page to
- * someone who asked for round 4 shows them the wrong thing under a 200.
+ * Only a whole positive number names a round. `null` means no round was asked
+ * for: serve the live file. That includes any other value, because `v` is
+ * also a name a mock may use for its own state; a map mock writes its view
+ * there (`?v=-122.42,37.75,12.00`) on every pan, and refusing it as a bad
+ * round made every reload after a pan a 400. A round that does not exist is
+ * still a 404 at the route, so a reader who followed `?v=4` is never shown
+ * another round under a 200. A whole positive `v` is still read as a round
+ * even when the mock means it as its own (`?v=2` as a tab index): such a mock
+ * gets that round, or a 404, rather than the live page.
  */
-export function parseVersionParam(raw: string | null): number | 'bad' | null {
-  if (raw === null) return null;
-  if (!/^[0-9]{1,9}$/.test(raw)) return 'bad';
+export function parseVersionParam(raw: string | null): number | null {
+  if (raw === null || !/^[0-9]{1,9}$/.test(raw)) return null;
   const n = Number(raw);
-  return n >= 1 ? n : 'bad';
+  return n >= 1 ? n : null;
 }
 
 /** The script tag itself, so a test can assert what a page is handed. */
