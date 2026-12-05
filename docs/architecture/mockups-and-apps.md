@@ -48,7 +48,9 @@ the app's root page, fetched once, and warns about links outside
 still keeps the single fallback copy that lets a link outlive its scratch
 directory; `mockup-versions.ts` keeps the history beside it, so the page a
 reviewer was looking at when he commented is still readable at `?v=<n>` after
-the next round replaces it. Same link, every round — which is what a rebind
+the next round replaces it. Only a whole positive `v` names a round, and one
+that does not exist is a 404; any other `v` is the mock's own state (a map
+writes its view there on every pan) and gets the live page. Same link, every round — which is what a rebind
 under an existing id has meant since it started destroying the page underneath
 the comments.
 

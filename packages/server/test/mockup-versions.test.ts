@@ -79,14 +79,12 @@ describe('mockup rounds', () => {
 });
 
 describe('the mockup live embed', () => {
-  it('reads a round off ?v= and refuses anything that is not one', () => {
+  it('reads a round off ?v=, and leaves any other value to the mock', () => {
     expect(parseVersionParam(null)).toBeNull();
     expect(parseVersionParam('3')).toBe(3);
-    expect(parseVersionParam('0')).toBe('bad');
-    expect(parseVersionParam('-1')).toBe('bad');
-    expect(parseVersionParam('1.5')).toBe('bad');
-    expect(parseVersionParam('abc')).toBe('bad');
-    expect(parseVersionParam('')).toBe('bad');
+    for (const own of ['0', '-1', '1.5', 'abc', '', '-122.4287,37.7548,12.00']) {
+      expect([own, parseVersionParam(own)]).toEqual([own, null]);
+    }
   });
 
   it('carries the board, the doc and the rounds, with the quotes escaped', () => {
