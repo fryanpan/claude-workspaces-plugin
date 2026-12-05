@@ -5,7 +5,13 @@ import * as Y from 'yjs';
 import { placeInOrder } from '../src/doc/card-reuse.ts';
 import { createEditor } from '../src/editor.ts';
 import * as realChunk from '../src/md-composer-chunk.ts';
-import { destroyLiveComposers, setComposerEditorLoader } from '../src/md-composer.ts';
+import {
+  composerSelection,
+  destroyLiveComposers,
+  focusMarkdownComposer,
+  isComposerFocused,
+  setComposerEditorLoader,
+} from '../src/md-composer.ts';
 import { MountScope } from '../src/mount-scope.ts';
 import { mountMarkupMargin } from '../src/redline/markup-margin.ts';
 import { mountReviewChrome } from '../src/review-chrome.ts';
@@ -119,9 +125,13 @@ describe('the comment drawer', () => {
     panel.setThreads(threads.map((t) => (t.id === 't2' ? withReply(t) : t)));
     expectOnlyRebuilt(container, before, 't2', mountsBefore);
   });
-  it('keeps the card the reader opened when another thread gets a reply', () => {
+  it('keeps the box the reader is typing in when another thread gets a reply', () => {
+    // The drawer is the only reply surface at 430px, so this is a phone
+    // reader typing in an open, newly seen thread while an agent replies on
+    // another one.
     const container = document.createElement('div');
     document.body.appendChild(container);
+    const fresh = new Set(['t1']);
     const panel = new ThreadPanel({
       container,
       currentUser: alice,
@@ -130,17 +140,29 @@ describe('the comment drawer', () => {
       onResolve: () => {},
       onReopen: () => {},
       onReanchor: () => {},
+      isNew: (t) => fresh.has(t.id),
     });
     const threads = ['t1', 't2', 't3'].map(thread);
     panel.setThreads(threads);
-    // Opening a card folds it in place, without a render.
+    // Opening the card folds it in place, and reading it clears its dot in
+    // place: neither renders the list.
     panel.setActive('t1');
+    fresh.delete('t1');
+    const box = card(container, 't1')?.querySelector('textarea') as HTMLTextAreaElement;
+    focusMarkdownComposer(box, { from: 1, to: 1 });
+    const typingIn = document.activeElement;
+    expect(isComposerFocused(box), 'focus never landed — the rest is vacuous').toBe(true);
+    const caret = composerSelection(box);
     const before = new Map(threads.map((t) => [t.id, card(container, t.id)]));
     const mountsBefore = mounts;
 
     panel.setThreads(threads.map((t) => (t.id === 't2' ? withReply(t) : t)));
     expectOnlyRebuilt(container, before, 't2', mountsBefore);
-    expect(card(container, 't1')?.classList.contains('active')).toBe(true);
+    expect(card(container, 't1')?.querySelector('textarea'), 'the reply box was replaced').toBe(
+      box,
+    );
+    expect(document.activeElement, 'focus moved out of the editor').toBe(typingIn);
+    expect(composerSelection(box)).toEqual(caret);
   });
 });
 
