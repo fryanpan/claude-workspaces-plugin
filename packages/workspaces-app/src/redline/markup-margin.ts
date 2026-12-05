@@ -610,9 +610,14 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
         : {}),
     });
 
-    // Size the overlay to the scrolled content so lines aren't clipped.
-    overlay.setAttribute('width', String(Math.max(0, editorEl.scrollWidth)));
-    overlay.setAttribute('height', String(Math.max(0, editorEl.scrollHeight)));
+    // The overlay is sized to the scrolled content at the end of this pass,
+    // after the margin's own height is written. Collapsed first: it sits in
+    // the scroller, so a size taken from `scrollHeight` while it still held
+    // its old size included itself, and could never shrink. One inflated pass
+    // (the margin laid out before the thread marks existed) then held the
+    // pane thousands of pixels taller than its content for good.
+    overlay.setAttribute('width', '0');
+    overlay.setAttribute('height', '0');
     overlay.textContent = '';
     const overlayOffsetY = contentY(overlayRect.top, editorRect);
     const overlayOffsetX = overlayRect.left - editorRect.left;
@@ -665,6 +670,9 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
     // Balloons are absolutely positioned and add no flow height; stretch the
     // margin so the shared scroll container reaches the last balloon.
     marginEl.style.minHeight = `${Math.max(0, maxBottom - marginOffsetY)}px`;
+    // Size the overlay to the scrolled content so lines aren't clipped.
+    overlay.setAttribute('width', String(Math.max(0, editorEl.scrollWidth)));
+    overlay.setAttribute('height', String(Math.max(0, editorEl.scrollHeight)));
   }
 
   // Below the breakpoint the column is `display: none`, and building 40
