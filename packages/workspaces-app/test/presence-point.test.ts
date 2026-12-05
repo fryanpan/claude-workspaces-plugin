@@ -43,9 +43,18 @@ describe('a follow carried off the board', () => {
   it('names the board whose follow arrives at this address, or holds on', () => {
     const arriving = JSON.stringify({ key: 'a-lead', arriving: '/review' });
     expect(carriedFollowBoard(storage({ [slot]: arriving }), '/review')).toBe(WS);
-    expect(carriedFollowBoard(storage({ [slot]: JSON.stringify({ key: 'a-lead' }) }), '/')).toBe(
-      WS,
-    );
+    // Landed here earlier, and this is a reload of the same page.
+    const landed = JSON.stringify({ key: 'a-lead', at: '/' });
+    expect(carriedFollowBoard(storage({ [slot]: landed }), '/')).toBe(WS);
+  });
+
+  it('is nobody on a page the reader opened after the follow landed elsewhere', () => {
+    const landed = JSON.stringify({ key: 'a-lead', at: `/workspaces/${WS}` });
+    expect(carriedFollowBoard(storage({ [slot]: landed }), '/review')).toBeNull();
+    // A record naming no address says nothing about where it landed.
+    expect(
+      carriedFollowBoard(storage({ [slot]: JSON.stringify({ key: 'a-lead' }) }), '/'),
+    ).toBeNull();
   });
 
   it('is nobody when the reader went somewhere else, or nothing is stored', () => {

@@ -15,8 +15,11 @@ export function carriedFollowBoard(storage: Storage, address: string): string | 
     const board = slot ? SLOT.exec(slot)?.[1] : undefined;
     if (!slot || !board) continue;
     try {
-      const v = JSON.parse(storage.getItem(slot) ?? 'null') as { arriving?: string } | null;
-      if (v && (!v.arriving || v.arriving === address)) return board;
+      const v = JSON.parse(storage.getItem(slot) ?? 'null') as {
+        arriving?: string;
+        at?: string;
+      } | null;
+      if (v && (v.arriving ?? v.at) === address) return board;
     } catch {
       // Not ours to read.
     }
