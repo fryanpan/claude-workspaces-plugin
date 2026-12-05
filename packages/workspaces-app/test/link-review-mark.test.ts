@@ -19,6 +19,7 @@ import {
   isLinkInfoStale,
   primeLinkTitle,
   reviewLandingHref,
+  scheduleLinkTitleHydration,
   staleLinkReviewMarks,
 } from '../src/link-titles.ts';
 import { TaskLinkChips, refreshTaskLinkChips, taskLinkChipsKey } from '../src/task-link-chips.ts';
@@ -202,5 +203,38 @@ describe('reviewFocusOf', () => {
     // Closing and reopening the task opens it as usual.
     expect(fresh.takeReviewFocus('t-ferry')).toBe(false);
     window.history.replaceState(null, '', before);
+  });
+});
+
+describe('the document-wide pass is paced', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('asks the server at most once a second while review events keep landing', async () => {
+    vi.useFakeTimers();
+    const posts = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ titles: { [TASK]: 'Check' }, statuses: { [TASK]: 'todo' } }),
+          {
+            status: 200,
+          },
+        ),
+    );
+    vi.stubGlobal('fetch', posts);
+    anchor(TASK);
+    scheduleLinkTitleHydration();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(posts).toHaveBeenCalledTimes(1);
+    // Eight review events over 800ms: each marks the link stale again.
+    for (let i = 0; i < 8; i++) {
+      staleLinkReviewMarks(document);
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(posts).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(posts).toHaveBeenCalledTimes(2);
   });
 });

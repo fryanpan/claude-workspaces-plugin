@@ -101,6 +101,8 @@ export function _resetLinkTitlesForTest(): void {
   cache.clear();
   inFlight.clear();
   stale.clear();
+  lastHydration = Number.NEGATIVE_INFINITY;
+  scheduled = false;
 }
 
 /** Chip words, mirroring board-model's STATUS_LABEL — copied rather than
@@ -350,6 +352,9 @@ export async function hydrateLinkTitles(
 }
 
 let scheduled = false;
+/** The least time between two document-wide hydration passes. */
+const HYDRATION_GAP_MS = 1000;
+let lastHydration = Number.NEGATIVE_INFINITY;
 
 /**
  * Ask for a document-wide hydration pass on the next macrotask. Called by the
@@ -360,10 +365,14 @@ let scheduled = false;
 export function scheduleLinkTitleHydration(): void {
   if (scheduled || typeof document === 'undefined') return;
   scheduled = true;
+  // At most one pass a second: every review event marks the cache stale, and
+  // an agent fleet sent 1.4-5.5 of these POSTs a second to a phone on Home.
+  const wait = Math.max(0, lastHydration + HYDRATION_GAP_MS - Date.now());
   setTimeout(() => {
     scheduled = false;
+    lastHydration = Date.now();
     void hydrateLinkTitles(document);
-  }, 0);
+  }, wait);
 }
 
 /**

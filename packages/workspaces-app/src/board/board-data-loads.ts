@@ -63,8 +63,9 @@ export interface BoardLoadDeps {
 /** What `bootBoard` keeps: the three loads, plus the one repaint closure the
  *  live wiring schedules on its own. */
 export interface BoardLoads {
-  loadReviewItems(): Promise<void>;
-  loadAgents(): Promise<void>;
+  /** `.paced()` is the one an event calls (`coalesced`). */
+  loadReviewItems: Coalesced;
+  loadAgents: Coalesced;
   loadEvents(): Promise<void>;
   /** The three regions the tasks projection and the review-items list feed.
    *  Handed to `wireBoardLive`, which schedules it on every ydoc move. */
@@ -208,11 +209,24 @@ export function createBoardLoads(deps: BoardLoadDeps): BoardLoads {
   };
 
   return {
-    loadReviewItems: coalesced(fetchReviewItems),
-    loadAgents: coalesced(fetchAgents),
+    loadReviewItems: coalesced(fetchReviewItems, EVENT_READ_GAP_MS),
+    loadAgents: coalesced(fetchAgents, EVENT_READ_GAP_MS),
     loadEvents,
     repaintQueueRegions,
   };
+}
+
+/** The least time between two event-driven reads of one resource. An agent
+ *  fleet sends several events a second, and each read the board answered it
+ *  with was a request on a phone's battery and data: measured at 430x932 with
+ *  three agents running, `/review-items` 3-5.5 a second. */
+export const EVENT_READ_GAP_MS = 1000;
+
+/** A coalesced read: call it for a read the reader is waiting on, `paced()`
+ *  for one an event asked for. */
+export interface Coalesced {
+  (): Promise<void>;
+  paced(): Promise<void>;
 }
 
 /**
@@ -226,25 +240,46 @@ export function createBoardLoads(deps: BoardLoadDeps): BoardLoads {
  * read runs once more after it lands, so the last event still gets an answer
  * that postdates it. Every caller waiting on either run gets the promise of
  * the run that answers it.
+ *
+ * `paced()` also waits until `minGapMs` after the last read started, so a
+ * steady stream of events costs at most one read a gap. A plain call during
+ * that wait ends it: the reader's own action is never held behind the pace.
  */
-export function coalesced(run: () => Promise<void>): () => Promise<void> {
+export function coalesced(run: () => Promise<void>, minGapMs = 0): Coalesced {
   let inFlight: Promise<void> | null = null;
-  let again = false;
-  return () => {
-    if (inFlight) {
-      again = true;
-      return inFlight;
-    }
-    inFlight = (async () => {
-      try {
-        do {
-          again = false;
-          await run();
-        } while (again);
-      } finally {
-        inFlight = null;
+  let pending: 'none' | 'paced' | 'now' = 'none';
+  let lastStart = Number.NEGATIVE_INFINITY;
+  let wake: (() => void) | null = null;
+  const loop = async (): Promise<void> => {
+    try {
+      while (pending !== 'none') {
+        const wait = lastStart + minGapMs - Date.now();
+        if (pending === 'paced' && wait > 0) {
+          await new Promise<void>((resolve) => {
+            wake = resolve;
+            setTimeout(resolve, wait);
+          });
+          wake = null;
+        }
+        pending = 'none';
+        lastStart = Date.now();
+        await run();
       }
-    })();
+    } finally {
+      inFlight = null;
+    }
+  };
+  const ask = (mode: 'now' | 'paced'): Promise<void> => {
+    if (mode === 'now') {
+      pending = 'now';
+      wake?.();
+    } else if (pending === 'none') {
+      pending = 'paced';
+    }
+    inFlight ??= loop();
     return inFlight;
   };
+  const load = (() => ask('now')) as Coalesced;
+  load.paced = () => ask('paced');
+  return load;
 }
