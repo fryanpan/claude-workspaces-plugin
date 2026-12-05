@@ -166,6 +166,18 @@ describe('inline comment cards', () => {
     editor.destroy();
   });
 
+  it('keeps the same widget view through typing, so the card is never put back', () => {
+    // A rebuilt widget view re-inserts its card: on a phone, with 40 inline
+    // cards, every keystroke did that 40 times and a letter took seconds to
+    // show. The view ProseMirror hangs on the card's node is the observable.
+    const { editor, el } = mountWithCard();
+    const view = (el as unknown as { pmViewDesc?: object }).pmViewDesc;
+    expect(view, 'ProseMirror drew no widget view for the card').toBeDefined();
+    for (const ch of 'abc') editor.chain().insertContentAt(1, ch).run();
+    expect((el as unknown as { pmViewDesc?: object }).pmViewDesc).toBe(view);
+    editor.destroy();
+  });
+
   it('travels with its anchor when the anchor moves to another block', () => {
     const { editor, el } = mountWithCard();
     // Re-point the thread at the SECOND paragraph.
