@@ -191,9 +191,10 @@ describe('the gestures that are not the opening one', () => {
  * them can have the plain click. The highlight is the ONLY way into that
  * thread from the prose — the card in the margin is the other, and on a phone
  * there is no margin — so taking the plain click for the link leaves a reader
- * unable to reopen their own comment by pointing at what it is about. The link
- * keeps Cmd/Ctrl-click, which is already the mouse gesture for "open this, but
- * not here".
+ * unable to reopen their own comment by pointing at what it is about. Under a
+ * mouse the link keeps Cmd/Ctrl-click, which is already the mouse gesture for
+ * "open this, but not here". A touch tap has no such modifier, so it opens the
+ * link: giving it to the thread left the page out of reach on a phone.
  *
  * The decoration is the real one: `setThreadRanges` is what the doc's thread
  * projection calls, and the span these cases click is the span it renders.
@@ -248,6 +249,57 @@ describe('a link the reader has commented on', () => {
     expect(opened.calls).toEqual([
       ['https://example.invalid/riverbend', '_blank', 'noopener,noreferrer'],
     ]);
+  });
+
+  /** A tap as a phone reports one: the pointerdown that starts it, then the
+   *  click, which Chrome and Safari 17+ send as a PointerEvent naming the
+   *  pointer. `asPointer: false` is an older Safari, whose click is a plain
+   *  MouseEvent and leaves the pointerdown as the only witness. */
+  function tap(el: Element, pointerType: string, asPointer = true): void {
+    el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType }));
+    const init = { bubbles: true, cancelable: true, button: 0, detail: 1 };
+    el.dispatchEvent(
+      asPointer
+        ? new PointerEvent('click', { ...init, pointerType })
+        : new MouseEvent('click', init),
+    );
+  }
+
+  // A phone has no Cmd or Ctrl, so a tap that went to the thread left the
+  // page out of reach for good: the owner's two comments on a heading link.
+  for (const width of WIDTHS) {
+    it(`opens the page on a touch tap at ${width}, because a phone has no Cmd-click`, () => {
+      setViewportWidth(width);
+      const opened = watchOpen();
+      const editor = mount(LINKED);
+      highlightTheLink(editor);
+      tap(inHighlight(), 'touch');
+      expect(opened.calls).toEqual([
+        ['https://example.invalid/riverbend', '_blank', 'noopener,noreferrer'],
+      ]);
+    });
+  }
+
+  it('opens the page on a touch tap whose click names no pointer', () => {
+    const opened = watchOpen();
+    const editor = mount(LINKED);
+    highlightTheLink(editor);
+    tap(inHighlight(), 'touch', false);
+    expect(opened.calls.length).toBe(1);
+  });
+
+  /** The control for both: the same gesture from a mouse still opens the
+   *  thread, so the cases above are about touch and not about PointerEvent. */
+  it('a mouse click on the same link still goes to the thread', () => {
+    const opened = watchOpen();
+    const editor = mount(LINKED);
+    highlightTheLink(editor);
+    const reached: string[] = [];
+    document.body.addEventListener('click', () => reached.push('mount'));
+    tap(inHighlight(), 'mouse');
+    tap(inHighlight(), 'mouse', false);
+    expect(opened.calls).toEqual([]);
+    expect(reached).toEqual(['mount', 'mount']);
   });
 
   /** THE CONTROL: the same link with no comment on it still opens on a plain
