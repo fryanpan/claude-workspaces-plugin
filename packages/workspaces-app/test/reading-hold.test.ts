@@ -280,3 +280,104 @@ describe('while the reader types, the hold keeps their caret still', () => {
     scope.dispose();
   });
 });
+
+describe('a change below every line the hold reads is not measured', () => {
+  const LINE_PX = 50;
+  let top = 1000;
+  let measures = 0;
+
+  /** Eight lines; the pane shows the first four from offset 1000. */
+  function layout(): void {
+    top = 1000;
+    measures = 0;
+    document.body.innerHTML = `<div id="pane"><div id="prose">${[
+      'a',
+      'b',
+      'c',
+      'd',
+      'e',
+      'f',
+      'g',
+      'h',
+    ]
+      .map((line, i) => `<p id="${line}" data-y="${1000 + i * LINE_PX}">${line}</p>`)
+      .join('')}</div></div>`;
+    const scroller = pane();
+    Object.defineProperty(scroller, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (v: number) => {
+        top = v;
+      },
+    });
+    scroller.getBoundingClientRect = () => {
+      measures++;
+      return new DOMRect(0, 0, 400, 200);
+    };
+    for (const p of Array.from(scroller.querySelectorAll<HTMLElement>('p'))) {
+      p.getBoundingClientRect = () => {
+        measures++;
+        return new DOMRect(0, Number(p.dataset.y) - top, 400, LINE_PX);
+      };
+    }
+  }
+  const line = (id: string) => document.getElementById(id) as HTMLElement;
+
+  it('takes no measure for an agent writing under the held lines', async () => {
+    layout();
+    const scope = new MountScope();
+    mountReadingHold({ scroller: pane(), scope });
+    measures = 0;
+    line('g').textContent = 'g, an agent wrote here';
+    const added = document.createElement('p');
+    added.textContent = 'a new line at the foot';
+    line('prose').append(added);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(measures).toBe(0);
+    expect(pane().scrollTop).toBe(1000);
+    scope.dispose();
+  });
+
+  it('still measures, and corrects, a change above the held line', async () => {
+    // The control: the same kind of write, landing before the reader's line.
+    layout();
+    const scope = new MountScope();
+    mountReadingHold({ scroller: pane(), scope });
+    measures = 0;
+    for (const p of Array.from(pane().querySelectorAll<HTMLElement>('p'))) {
+      p.dataset.y = String(Number(p.dataset.y) + 40);
+    }
+    line('prose').prepend(document.createElement('p'));
+    await vi.waitFor(() => expect(pane().scrollTop).toBe(1040));
+    expect(measures).toBeGreaterThan(0);
+    scope.dispose();
+  });
+
+  it('measures a change between the held lines and the working line', async () => {
+    // The working line is below the held lines here: a change after the held
+    // lines can still move it, so it is not skipped.
+    layout();
+    let caretAt = 1150;
+    const scope = new MountScope();
+    mountReadingHold({
+      scroller: pane(),
+      scope,
+      workingLine: () => caretAt - top,
+      workingNode: () => line('f'),
+    });
+    caretAt += 30;
+    line('e').textContent = 'e, longer now';
+    await vi.waitFor(() => expect(pane().scrollTop).toBe(1030));
+    scope.dispose();
+  });
+
+  it('measures every change while the working line cannot be named', async () => {
+    layout();
+    const scope = new MountScope();
+    mountReadingHold({ scroller: pane(), scope, workingLine: () => 1150 - top });
+    measures = 0;
+    line('g').textContent = 'g, an agent wrote here';
+    await vi.waitFor(() => expect(measures).toBeGreaterThan(0));
+    scope.dispose();
+  });
+});
