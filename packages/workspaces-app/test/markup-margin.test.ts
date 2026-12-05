@@ -360,6 +360,31 @@ describe('mountMarkupMargin — balloon DOM', () => {
     expect(parent.querySelectorAll('svg.cw-leader-overlay .cw-leader')).toHaveLength(2);
   });
 
+  it('keeps its leader lines from pass to pass, and drops only the ones it no longer needs', async () => {
+    const { parent, surface } = mountSurface('One.\n\nTwo.\n', 'One.\n\nTwo.\n');
+    await tick();
+    const deletions: RedlineDeletion[] = [
+      { pos: 1, deletedMarkdown: 'first gone' },
+      { pos: 7, deletedMarkdown: 'second gone' },
+    ];
+    const { margin } = mountMargin(parent, surface, () => deletions);
+    margin.relayout();
+    const lines = () => [...parent.querySelectorAll('svg.cw-leader-overlay .cw-leader')];
+    const before = lines();
+    expect(before).toHaveLength(2);
+    // A pass runs on the frame after every keystroke; a line drawn again on
+    // each one is ~100 nodes inserted into the editor per key.
+    margin.relayout();
+    margin.relayout();
+    expect(lines()[0]).toBe(before[0]);
+    expect(lines()[1]).toBe(before[1]);
+
+    deletions.pop();
+    margin.relayout();
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0]).toBe(before[0]);
+  });
+
   it('re-renders balloons when the deletions list changes', async () => {
     const { parent, surface } = mountSurface('Kept.\n', 'Kept.\n');
     await tick();

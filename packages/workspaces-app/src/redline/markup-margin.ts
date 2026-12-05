@@ -209,6 +209,13 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
   overlay.setAttribute('class', 'cw-leader-overlay');
   overlay.setAttribute('aria-hidden', 'true');
   editorEl.appendChild(overlay);
+  /**
+   * The leader lines, kept from pass to pass and moved by attribute. They
+   * were deleted and drawn again on every pass, and a pass runs on the frame
+   * after every keystroke: ~100 nodes inserted into the editor per key, each
+   * insertion one more reason for the browser to re-check the page's styles.
+   */
+  const leaders: SVGLineElement[] = [];
 
   let rendered: RenderedBalloon[] = [];
 
@@ -522,6 +529,23 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
     return r.bottom - editorRect.top + GAP;
   }
 
+  /** The i-th leader line, drawn once and kept. */
+  function leaderAt(i: number): SVGLineElement {
+    let line = leaders[i];
+    if (!line) {
+      line = document.createElementNS(SVG_NS, 'line');
+      overlay.appendChild(line);
+      leaders.push(line);
+    }
+    return line;
+  }
+
+  /** Writes an attribute only when it changes: an unchanged leader is not
+   *  touched, so the browser has nothing of it to recompute. */
+  function setAttr(el: Element, name: string, value: string): void {
+    if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+  }
+
   function positionBalloons(): void {
     if (marginHidden()) return;
     const editorRect = editorEl.getBoundingClientRect();
@@ -618,7 +642,6 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
     // pane thousands of pixels taller than its content for good.
     overlay.setAttribute('width', '0');
     overlay.setAttribute('height', '0');
-    overlay.textContent = '';
     const overlayOffsetY = contentY(overlayRect.top, editorRect);
     const overlayOffsetX = overlayRect.left - editorRect.left;
     const anchorX = proseRect.right - editorRect.left - overlayOffsetX;
@@ -637,11 +660,12 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
       // painted its last 36px at the top of the column, beside a paragraph it
       // is not about. Above zero the scroller clips it, which is the point.
       const y = ys[i] as number;
-      rendered[i].el.style.top = `${y - marginOffsetY}px`;
+      const top = `${y - marginOffsetY}px`;
+      if (rendered[i].el.style.top !== top) rendered[i].el.style.top = top;
       maxBottom = Math.max(maxBottom, y + items[i].height);
 
       const card = rendered[i];
-      const line = document.createElementNS(SVG_NS, 'line');
+      const line = leaderAt(i);
       const classes = ['cw-leader'];
       // A placed card may ask for a stroke of its own — an unconfirmed
       // footnote draws a dotted line to match its dotted underline.
@@ -656,20 +680,21 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
       if (selectedId !== null && card.kind === 'comment') {
         classes.push(card.thread.id === selectedId ? 'cw-leader-on' : 'cw-leader-dim');
       }
-      line.setAttribute('class', classes.join(' '));
+      setAttr(line, 'class', classes.join(' '));
       // The visible leg starts where the PROSE ends, never inside it: `anchorX`
       // is the right edge of `view.dom`, so a connector runs out of the text
       // block and across the gutter rather than over a word. The one geometry
       // rule this column has, and the reason the line is straight.
-      line.setAttribute('x1', String(anchorX));
-      line.setAttribute('y1', String(items[i].anchorY - overlayOffsetY));
-      line.setAttribute('x2', String(balloonX));
-      line.setAttribute('y2', String(y - overlayOffsetY + 12));
-      overlay.appendChild(line);
+      setAttr(line, 'x1', String(anchorX));
+      setAttr(line, 'y1', String(items[i].anchorY - overlayOffsetY));
+      setAttr(line, 'x2', String(balloonX));
+      setAttr(line, 'y2', String(y - overlayOffsetY + 12));
     }
+    for (const extra of leaders.splice(rendered.length)) extra.remove();
     // Balloons are absolutely positioned and add no flow height; stretch the
     // margin so the shared scroll container reaches the last balloon.
-    marginEl.style.minHeight = `${Math.max(0, maxBottom - marginOffsetY)}px`;
+    const minHeight = `${Math.max(0, maxBottom - marginOffsetY)}px`;
+    if (marginEl.style.minHeight !== minHeight) marginEl.style.minHeight = minHeight;
     // Size the overlay to the scrolled content so lines aren't clipped.
     overlay.setAttribute('width', String(Math.max(0, editorEl.scrollWidth)));
     overlay.setAttribute('height', String(Math.max(0, editorEl.scrollHeight)));
