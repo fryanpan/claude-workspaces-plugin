@@ -682,7 +682,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'set_thread_progress',
       description:
-        "Show a person what you are doing with their comment. Send 'working' when you start on it and 'done' when the change is made. The thread stays open and on their page, so they check the work and resolve it themselves. 'open' clears the mark. Their reply on a done thread clears it too, because that reply sends the work back. Refused on a resolved thread.",
+        "Show a person what you are doing with their comment. Send 'working' when you start on it and 'done' when the change is made. The thread stays open and on their page, so they check the work and resolve it themselves. 'open' clears the mark. Their reply on a done thread clears it too, because that reply sends the work back. Refused on a resolved thread. A comment on a mock or app should be done within 2 minutes; when the work will take longer (a rerun, a build), send 'working' with estimateMinutes as you start, and the thread is judged against your estimate instead.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -694,6 +694,12 @@ export const TOOL_LIST: ListToolsResult = {
           docId: { type: 'string' },
           threadId: { type: 'string' },
           state: { type: 'string', enum: ['working', 'done', 'open'] },
+          estimateMinutes: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 1440,
+            description: "With 'working' only: how many minutes you expect the work to take.",
+          },
         },
         required: ['workspaceId', 'docId', 'threadId', 'state'],
       },

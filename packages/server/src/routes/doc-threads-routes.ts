@@ -53,6 +53,7 @@ import { isPageDoc, pageThreadLink, planPageThread } from '../page-thread.ts';
 import { reviewItemAnsweredEvent } from '../review-items/analytics.ts';
 import { PERSON_PROOF_REQUIRED, unprovenPersonAnswer } from '../review-items/answer-proof.ts';
 import { refuseOwnerOnlyWrite } from '../share/board-role.ts';
+import { MAX_ESTIMATE_MINUTES } from '../slow-comments.ts';
 import { isCategoryAuthor } from '../task-owner.ts';
 import { taskIdOfBodyDoc } from '../task-row.ts';
 import type {
@@ -898,13 +899,29 @@ export async function handleDocThreadRoutes(
       if (state !== 'working' && state !== 'done' && state !== 'open') {
         return j(400, { error: "state must be 'working', 'done' or 'open'" });
       }
+      // With 'working' only: how long the agent expects the work to take
+      // (`slow-comments.ts` judges the thread against it).
+      const rawEstimate: unknown = body?.estimateMinutes;
+      const estimate =
+        typeof rawEstimate === 'number' &&
+        state === 'working' &&
+        Number.isInteger(rawEstimate) &&
+        rawEstimate >= 1 &&
+        rawEstimate <= MAX_ESTIMATE_MINUTES
+          ? rawEstimate
+          : undefined;
+      if (rawEstimate !== undefined && estimate === undefined) {
+        return j(400, {
+          error: `estimateMinutes goes with 'working' and is a whole number from 1 to ${MAX_ESTIMATE_MINUTES}`,
+        });
+      }
       const author = authorFor(body?.author);
       if (!author) return j(400, { error: 'author required' });
       if (isCategoryAuthor(author)) return refuseCategoryAuthor();
       const t = docStore.docThreads.setProgress(docId, threadId, state, author);
       if (t === 'not-found') return j(404, { error: 'thread not found' });
       if (t === 'resolved') return j(409, { error: 'thread is resolved; reopen it first' });
-      ctx.onThreadProgress(threadId, state, author);
+      ctx.onThreadProgress(threadId, state, author, estimate);
       return j(200, { thread: t });
     }
     if (threadRest === '/reopen' && req.method === 'POST') {

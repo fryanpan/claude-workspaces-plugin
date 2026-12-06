@@ -2,8 +2,10 @@
  * The slow-comment wake end to end (`slow-comments.ts`): a person comments on
  * a mock over the real thread route, an agent marks each thread done over the
  * real progress route after more than two minutes on the stall pass's
- * injected clock, and the board's lead, holding its stream, receives one
- * `workspace.slow_comments` frame naming the slow threads and their times.
+ * injected clock, and once the board's ten most recent requests run slow its
+ * lead, holding its stream, receives one `workspace.slow_comments` frame
+ * naming the slow threads and their times. An estimate given on the
+ * progress route moves a thread's limit.
  *
  * All fixtures synthetic.
  */
@@ -13,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { User } from '@claude-workspaces/core';
 import { type ServerHandle, createServer } from '../src/server.ts';
-import { SLOW_COMMENTS_EVENT, SLOW_COMMENT_MS } from '../src/slow-comments.ts';
+import { RECENT_REQUESTS, SLOW_COMMENTS_EVENT, SLOW_COMMENT_MS } from '../src/slow-comments.ts';
 import { type Frame, listenFrames, waitForFrames } from './doc-activity-stall-harness.ts';
 import { signedInPerson } from './signed-in-person.ts';
 
@@ -99,23 +101,25 @@ describe('slow mock comments wake the lead', () => {
     return thread.id;
   }
 
-  const done = (ws: string, docId: string, threadId: string) =>
+  const mark = (ws: string, docId: string, threadId: string, body: object) =>
     post(`/workspaces/${ws}/docs/${encodeURIComponent(docId)}/threads/${threadId}/progress`, {
-      state: 'done',
       author: LEAD,
+      ...body,
     });
+  const done = (ws: string, docId: string, threadId: string) =>
+    mark(ws, docId, threadId, { state: 'done' });
 
-  it('three comments done after more than 2 minutes send the lead one wake naming them', async () => {
+  it('ten person comments on a mock done after more than 2 minutes send the lead one wake', async () => {
     const { ws, frames, stop } = await boardWithLead();
     try {
       const mock = await doc(ws, 'tides-mock', 'mockup');
-      const ids = [
-        await comment(ws, mock, person),
-        await comment(ws, mock, person),
-        await comment(ws, mock, person),
-      ];
-      clock += SLOW_COMMENT_MS + 30_000;
-      for (const id of ids) await jj(await done(ws, mock, id));
+      const ids: string[] = [];
+      for (let i = 0; i < RECENT_REQUESTS; i++) {
+        const id = await comment(ws, mock, person);
+        ids.push(id);
+        clock += SLOW_COMMENT_MS + 30_000;
+        await jj(await done(ws, mock, id));
+      }
       const got = await waitForFrames(frames, SLOW_COMMENTS_EVENT, 1);
       expect(got).toHaveLength(1);
       const data = got[0]?.data as {
@@ -123,11 +127,48 @@ describe('slow mock comments wake the lead', () => {
         threads: Array<{ threadId: string; ms: number }>;
       };
       expect(data.workspaceId).toBe(ws);
-      expect(data.threads.map((t) => t.threadId).sort()).toEqual([...ids].sort());
+      // The median is over as soon as the tenth comment arrives, while it is
+      // still fresh, so the wake names the nine that ran slow.
+      expect(data.threads.map((t) => t.threadId).sort()).toEqual(ids.slice(0, 9).sort());
       expect(data.threads.every((t) => t.ms === SLOW_COMMENT_MS + 30_000)).toBe(true);
-      // A tick on the stall pass inside the hour sends nothing more.
+      // A stall tick inside the hour sends nothing more.
       handle.nudgeStalls();
       expect(frames.filter((f) => f.event === SLOW_COMMENTS_EVENT)).toHaveLength(1);
+    } finally {
+      stop();
+    }
+  });
+
+  it('an estimate given over the progress route judges the thread against it', async () => {
+    const { ws, frames, stop } = await boardWithLead();
+    try {
+      const mock = await doc(ws, 'tides-mock', 'mockup');
+      // Refused: an estimate goes with 'working' only, in whole minutes.
+      const probe = await comment(ws, mock, person);
+      expect((await mark(ws, mock, probe, { state: 'done', estimateMinutes: 5 })).status).toBe(400);
+      expect((await mark(ws, mock, probe, { state: 'working', estimateMinutes: 0 })).status).toBe(
+        400,
+      );
+      await jj(await mark(ws, mock, probe, { state: 'working', estimateMinutes: 20 }));
+      clock += 10 * 60_000;
+      await jj(await done(ws, mock, probe));
+      for (let i = 1; i < RECENT_REQUESTS; i++) {
+        const id = await comment(ws, mock, person);
+        await jj(await mark(ws, mock, id, { state: 'working', estimateMinutes: 20 }));
+        clock += 10 * 60_000;
+        await jj(await done(ws, mock, id));
+      }
+      handle.nudgeStalls();
+      // Positive control on the same board: ten more without an estimate wake.
+      for (let i = 0; i < RECENT_REQUESTS; i++) await comment(ws, mock, person);
+      expect(frames.filter((f) => f.event === SLOW_COMMENTS_EVENT)).toHaveLength(0);
+      clock += 10 * 60_000;
+      handle.nudgeStalls();
+      const got = await waitForFrames(frames, SLOW_COMMENTS_EVENT, 1);
+      expect(got).toHaveLength(1);
+      const threads = (got[0]?.data as { threads: Array<{ waiting: boolean }> }).threads;
+      expect(threads).toHaveLength(RECENT_REQUESTS);
+      expect(threads.every((t) => t.waiting)).toBe(true);
     } finally {
       stop();
     }
@@ -139,14 +180,14 @@ describe('slow mock comments wake the lead', () => {
       const mock = await doc(ws, 'tides-mock', 'mockup');
       const md = await doc(ws, 'tides-notes', 'markdown');
       const ids: Array<[string, string]> = [];
-      for (let i = 0; i < 3; i++) ids.push([mock, await comment(ws, mock, LEAD)]);
-      for (let i = 0; i < 3; i++) ids.push([md, await comment(ws, md, person)]);
+      for (let i = 0; i < RECENT_REQUESTS; i++) ids.push([mock, await comment(ws, mock, LEAD)]);
+      for (let i = 0; i < RECENT_REQUESTS; i++) ids.push([md, await comment(ws, md, person)]);
       clock += 10 * 60_000;
       for (const [d, id] of ids) await jj(await done(ws, d, id));
       handle.nudgeStalls();
-      // Positive control on the same board: a person's mock comment left
-      // waiting does wake, so the silence above is the filter's.
-      for (let i = 0; i < 3; i++) await comment(ws, mock, person);
+      // Positive control on the same board: person mock comments left
+      // waiting do wake, so the silence above is the filter's.
+      for (let i = 0; i < RECENT_REQUESTS; i++) await comment(ws, mock, person);
       expect(frames.filter((f) => f.event === SLOW_COMMENTS_EVENT)).toHaveLength(0);
       clock += SLOW_COMMENT_MS + 1;
       handle.nudgeStalls();
@@ -154,7 +195,7 @@ describe('slow mock comments wake the lead', () => {
       expect(got).toHaveLength(1);
       const threads = (got[0]?.data as { threads: Array<{ docId: string; waiting: boolean }> })
         .threads;
-      expect(threads).toHaveLength(3);
+      expect(threads).toHaveLength(RECENT_REQUESTS);
       expect(threads.every((t) => t.docId === mock && t.waiting)).toBe(true);
     } finally {
       stop();

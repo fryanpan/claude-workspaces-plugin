@@ -125,7 +125,12 @@ export interface DocRoutesContext {
   agentSpots: AgentSpots;
   /** An agent's progress mark landed on a thread (`slow-comments.ts` times
    *  a person's mock comment to its done mark). */
-  onThreadProgress: (threadId: string, state: 'working' | 'done' | 'open', author: unknown) => void;
+  onThreadProgress: (
+    threadId: string,
+    state: 'working' | 'done' | 'open',
+    author: unknown,
+    estimateMinutes?: number,
+  ) => void;
   /** Whether `path` is under one of `boardId`'s registered roots
    *  (`board-socket-roots.ts`), for a lead's rewrite of a bound doc. */
   leadWritable: (boardId: string, path: string) => boolean;

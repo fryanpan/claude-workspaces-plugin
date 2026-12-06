@@ -354,14 +354,23 @@ export async function handleDocsTool(
       return ok(res);
     }
     case 'set_thread_progress': {
-      const { docId, threadId, state } = a as { docId: string; threadId: string; state: unknown };
+      const { docId, threadId, state, estimateMinutes } = a as {
+        docId: string;
+        threadId: string;
+        state: unknown;
+        estimateMinutes?: number;
+      };
       if (state !== 'working' && state !== 'done' && state !== 'open') {
         return err("state must be 'working', 'done' or 'open'");
       }
       const res = await threadsApi()
         .threads[':threadId'].progress.$post({
           param: threadParam(docId, threadId),
-          json: { state, author: AUTHOR },
+          json: {
+            state,
+            author: AUTHOR,
+            ...(estimateMinutes !== undefined ? { estimateMinutes } : {}),
+          },
         })
         .then((r) => r.json());
       return ok(res);

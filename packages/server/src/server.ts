@@ -3297,8 +3297,8 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
    */
   const docRoutesCtx: DocRoutesContext = {
     agentSpots,
-    onThreadProgress: (threadId, state, author) =>
-      stallWiring.slowComments.onProgress(threadId, state, author),
+    onThreadProgress: (threadId, state, author, estimateMinutes) =>
+      stallWiring.slowComments.onProgress(threadId, state, author, estimateMinutes),
     leadWritable: (boardId, path) => {
       const c = boardSocketRoots.containedOf(path);
       return c !== null && boardSocketRoots.rootFor(boardId, c.root) !== null;

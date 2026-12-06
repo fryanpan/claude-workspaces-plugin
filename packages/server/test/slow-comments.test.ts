@@ -1,285 +1,304 @@
 /**
- * `slow-comments.ts` on an injected clock: which comments are measured, the
- * two rules that wake a lead, and the once-an-hour bound. No timers.
+ * `slow-comments.ts` on an injected clock: what opens a request, the
+ * median-of-ten rule, estimates, and the once-an-hour bound. No timers.
  *
  * All fixtures synthetic.
  */
 import { describe, expect, it } from 'bun:test';
 import type { WebhookPayload } from '@claude-workspaces/core';
 import {
+  RECENT_REQUESTS,
   SLOW_COMMENTS_EVENT,
   SLOW_COMMENT_MS,
   SLOW_WAKE_REPEAT_MS,
   SlowCommentWatch,
   type SlowCommentsFrame,
+  isAcknowledgement,
   slowFinding,
 } from '../src/slow-comments.ts';
 
 const BOARD = 'w-riverbend';
 const LEAD = 'agent-harborlight';
 const PERSON = { id: 'known-alice', name: 'Alice', kind: 'known' };
+const BOB = { id: 'known-bob', name: 'Bob', kind: 'person' };
 const AGENT = { id: 'agent-saltmarsh', name: 'Saltmarsh', kind: 'agent' };
 const MIN = 60_000;
 
-function rig(opts: { reachable?: boolean } = {}) {
+interface CommentOpts {
+  type?: string;
+  author?: object;
+  threadId?: string;
+  reply?: boolean;
+  text?: string;
+  extra?: object;
+  opener?: object;
+}
+
+function rig() {
   let t = 1_000_000_000;
   const sent: SlowCommentsFrame[] = [];
+  const logs: string[] = [];
+  let boardsForDoc: (docId: string) => string[] = () => [BOARD];
   const watch = new SlowCommentWatch({
     now: () => t,
-    boardsForDoc: () => [BOARD],
+    boardsForDoc: (d) => boardsForDoc(d),
     leadOf: () => LEAD,
-    canReach: () => opts.reachable ?? true,
+    canReach: () => true,
     send: (_ws, agentId, frame) => {
       expect(agentId).toBe(LEAD);
       sent.push(frame);
       return 1;
     },
+    log: (line) => logs.push(line),
   });
   let n = 0;
-  const comment = (
-    opts: { type?: string; author?: object; threadId?: string; event?: string } = {},
-  ): string => {
+  const comment = (o: CommentOpts = {}): string => {
     n += 1;
-    const threadId = opts.threadId ?? `t${n}`;
-    const c = { id: `c${n}`, author: opts.author ?? PERSON, text: 'Make this bold', ts: t };
+    const threadId = o.threadId ?? `t${n}`;
+    const c = {
+      id: `c${n}`,
+      author: o.author ?? PERSON,
+      text: o.text ?? 'Make the heading bold',
+      ts: t,
+      ...o.extra,
+    };
     watch.onDocEvent('mock-tides', {
-      event: opts.event ?? 'thread.created',
+      event: o.reply ? 'thread.replied' : 'thread.created',
       docId: 'mock-tides',
       threadId,
-      thread: { comments: [c] },
-      doc: { docId: 'mock-tides', type: opts.type ?? 'mockup', title: 'Tide table' },
-      ...(opts.event === 'thread.replied' ? { comment: c } : {}),
-      seq: n,
+      thread: { comments: [o.opener ?? c] },
+      doc: { docId: 'mock-tides', type: o.type ?? 'mockup', title: 'Tide table' },
+      ...(o.reply ? { comment: c } : {}),
     } as unknown as WebhookPayload);
     return threadId;
+  };
+  /** `count` requests, each handled after `ms`, one minute apart. */
+  const handledAfter = (count: number, ms: number): string[] => {
+    const ids: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const id = comment();
+      ids.push(id);
+      t += ms;
+      watch.onProgress(id, 'done', AGENT);
+      t += MIN;
+    }
+    return ids;
   };
   return {
     watch,
     sent,
+    logs,
     comment,
+    handledAfter,
     advance: (ms: number) => {
       t += ms;
+    },
+    setBoards: (f: (docId: string) => string[]) => {
+      boardsForDoc = f;
     },
   };
 }
 
-describe('slow comments on mocks and apps', () => {
-  it('three comments done after more than 2 minutes wake the lead once, naming each', () => {
+describe('slow requests on mocks and apps', () => {
+  it('ten recent requests with a slow median wake the lead once, naming the slow ones', () => {
     const r = rig();
-    const ids = [r.comment(), r.comment(), r.comment()] as [string, string, string];
-    r.advance(90_000);
-    r.watch.onProgress(ids[0], 'working', AGENT);
+    r.handledAfter(4, 30_000);
+    const slowIds = r.handledAfter(5, 3 * MIN);
     expect(r.sent).toHaveLength(0);
-    r.advance(90_000);
-    r.watch.onProgress(ids[0], 'done', AGENT);
-    r.watch.onProgress(ids[1], 'done', AGENT);
-    r.watch.onProgress(ids[2], 'done', AGENT);
+    const last = r.comment();
+    r.advance(3 * MIN);
+    r.watch.onProgress(last, 'done', AGENT);
     expect(r.sent).toHaveLength(1);
     const frame = r.sent[0] as SlowCommentsFrame;
     expect(frame.event).toBe(SLOW_COMMENTS_EVENT);
     expect(frame.workspaceId).toBe(BOARD);
-    expect(frame.rule).toBe('count');
-    expect(frame.threads.map((x) => x.threadId).sort()).toEqual([...ids].sort());
-    expect(frame.threads.every((x) => x.ms === 3 * MIN)).toBe(true);
+    expect(frame.slowCount).toBe(6);
+    expect(frame.threads.map((x) => x.threadId).sort()).toEqual([...slowIds, last].sort());
+    expect(frame.threads.every((x) => x.ms === 3 * MIN && !x.waiting)).toBe(true);
     expect(frame.threads[0]?.title).toBe('Tide table');
   });
 
-  it('comments still waiting past 2 minutes count, so the tick wakes without a done mark', () => {
+  it('requests still waiting past 2 minutes count, so the tick wakes without a done mark', () => {
     const r = rig();
-    r.comment();
-    r.comment();
-    r.comment();
+    for (let i = 0; i < RECENT_REQUESTS; i++) r.comment();
     r.advance(SLOW_COMMENT_MS + 1);
+    expect(r.sent).toHaveLength(0);
     r.watch.tick();
     expect(r.sent).toHaveLength(1);
     expect(r.sent[0]?.threads.every((x) => x.waiting)).toBe(true);
   });
 
-  it('comments handled within 2 minutes send nothing', () => {
+  it('requests handled within 2 minutes send nothing, nor do fewer than ten', () => {
     const r = rig();
-    for (let i = 0; i < 6; i++) {
-      const id = r.comment();
-      r.advance(90_000);
-      r.watch.onProgress(id, 'done', AGENT);
-    }
-    r.advance(30 * MIN);
+    r.handledAfter(RECENT_REQUESTS, 90_000);
     r.watch.tick();
     expect(r.sent).toHaveLength(0);
-    // Positive control: the same rig does wake once comments go slow.
-    for (let i = 0; i < 3; i++) r.comment();
-    r.advance(SLOW_COMMENT_MS + 1);
-    r.watch.tick();
-    expect(r.sent).toHaveLength(1);
+    const q = rig();
+    q.handledAfter(RECENT_REQUESTS - 1, 10 * MIN);
+    q.watch.tick();
+    expect(q.sent).toHaveLength(0);
+    // Positive control: the tenth slow one wakes.
+    q.handledAfter(1, 10 * MIN);
+    expect(q.sent).toHaveLength(1);
   });
 
-  it("agents' comments and comments on markdown docs are not measured", () => {
+  it("agents' comments and comments on markdown docs are not requests", () => {
     const r = rig();
     for (let i = 0; i < 4; i++) r.comment({ author: AGENT });
     for (let i = 0; i < 4; i++) r.comment({ type: 'markdown' });
-    r.advance(10 * MIN);
-    r.watch.tick();
-    expect(r.sent).toHaveLength(0);
     expect(r.watch.measured(BOARD)).toHaveLength(0);
-    // Positive control: an app doc's person comments are measured.
+    // Positive control: an app doc's person comments are.
     for (let i = 0; i < 3; i++) r.comment({ type: 'app' });
     expect(r.watch.measured(BOARD)).toHaveLength(3);
   });
 
-  it("a person's reply is measured from the reply, on the same thread", () => {
+  it('answers to an agent, comments addressed only to people, and linked items are not requests', () => {
+    const r = rig();
+    const ask = { id: 'a1', author: AGENT, text: 'Which layout?', ts: 0, review: { shape: 'q' } };
+    r.comment({ reply: true, threadId: 'ask', opener: ask });
+    r.comment({ extra: { addressedTo: [{ id: BOB.id, kind: 'person', name: 'Bob' }] } });
+    r.comment({ extra: { linkedItem: { id: 'ri' } } });
+    expect(r.watch.measured(BOARD)).toHaveLength(0);
+    // Positive control: addressed to an agent is a request.
+    r.comment({ extra: { addressedTo: [{ id: AGENT.id, kind: 'agent', name: 'Saltmarsh' }] } });
+    expect(r.watch.measured(BOARD)).toHaveLength(1);
+  });
+
+  it('a thread is one request until done; an acknowledgement after does not open another', () => {
     const r = rig();
     const id = r.comment();
+    r.comment({ reply: true, threadId: id, text: 'Also the subtitle' });
+    expect(r.watch.measured(BOARD)).toHaveLength(1);
     r.advance(30_000);
     r.watch.onProgress(id, 'done', AGENT);
-    r.advance(10 * MIN);
-    r.comment({ event: 'thread.replied', threadId: id });
-    r.comment({ event: 'thread.replied', threadId: id, author: AGENT });
-    const measured = r.watch.measured(BOARD);
-    expect(measured).toHaveLength(2);
-    expect(measured[0]?.handledAt).toBeDefined();
-    expect(measured[1]?.handledAt).toBeUndefined();
+    r.comment({ reply: true, threadId: id, text: 'Thanks, looks good!' });
+    r.comment({ reply: true, threadId: id, text: '👍' });
+    expect(r.watch.measured(BOARD)).toHaveLength(1);
+    // A real follow-up after done is a new request.
+    r.comment({ reply: true, threadId: id, text: 'Now make it blue' });
+    expect(r.watch.measured(BOARD)).toHaveLength(2);
   });
 
-  it("a person's own done mark does not end the wait; an agent's does", () => {
+  it("a person's own done mark does not end a request; an agent's does", () => {
     const r = rig();
-    const ids = [r.comment(), r.comment(), r.comment()];
-    r.advance(30_000);
-    for (const id of ids) r.watch.onProgress(id, 'done', PERSON);
-    r.advance(SLOW_COMMENT_MS);
+    const id = r.comment();
+    r.watch.onProgress(id, 'done', PERSON);
+    expect(r.watch.measured(BOARD)[0]?.handledAt).toBeUndefined();
+    r.watch.onProgress(id, 'done', AGENT);
+    expect(r.watch.measured(BOARD)[0]?.handledAt).toBeDefined();
+  });
+
+  it('a thread whose agent gave an estimate is judged against the estimate', () => {
+    const r = rig();
+    // Ten requests of 10 minutes each, every one announced as a 15-minute rerun.
+    for (let i = 0; i < RECENT_REQUESTS; i++) {
+      const id = r.comment();
+      r.watch.onProgress(id, 'working', AGENT, 15);
+      r.advance(10 * MIN);
+      r.watch.onProgress(id, 'done', AGENT);
+    }
+    expect(r.sent).toHaveLength(0);
+    // Control: the same ten minutes with no estimate wakes the lead.
+    const q = rig();
+    q.handledAfter(RECENT_REQUESTS, 10 * MIN);
+    expect(q.sent).toHaveLength(1);
+    // And an estimate that is overrun counts as slow.
+    const o = rig();
+    for (let i = 0; i < RECENT_REQUESTS; i++) {
+      const id = o.comment();
+      o.watch.onProgress(id, 'working', AGENT, 5);
+      o.advance(10 * MIN);
+      o.watch.onProgress(id, 'done', AGENT);
+    }
+    expect(o.sent).toHaveLength(1);
+    expect(o.sent[0]?.threads[0]?.limitMs).toBe(5 * MIN);
+  });
+
+  it('a second wake within the hour is not sent, nor one about the same ten', () => {
+    const r = rig();
+    r.handledAfter(RECENT_REQUESTS, 3 * MIN);
+    expect(r.sent).toHaveLength(1);
+    r.handledAfter(3, 3 * MIN);
+    r.advance(10 * MIN);
     r.watch.tick();
     expect(r.sent).toHaveLength(1);
-    expect(r.sent[0]?.threads.every((x) => x.waiting)).toBe(true);
+    // Past the hour with no new request: the ten are the last wake's set
+    // plus the three above, so the new ones carry it.
+    r.advance(SLOW_WAKE_REPEAT_MS);
+    r.watch.tick();
+    expect(r.sent).toHaveLength(2);
+    r.advance(SLOW_WAKE_REPEAT_MS);
+    r.watch.tick();
+    expect(r.sent).toHaveLength(2);
   });
 
-  it('released held comments are measured from their release', () => {
+  it('released held comments open requests from their release', () => {
     const r = rig();
-    r.advance(30 * MIN);
     r.watch.onDocEvent('mock-tides', {
       event: 'comments.released',
       docId: 'mock-tides',
       doc: { docId: 'mock-tides', type: 'mockup' },
       actor: PERSON,
-      threadIds: ['h1', 'h2', 'h3'],
-      count: 4,
+      threadIds: ['h1', 'h2'],
+      count: 3,
       seq: 9,
     } as unknown as WebhookPayload);
-    expect(r.watch.measured(BOARD).map((c) => c.threadId)).toEqual(['h1', 'h2', 'h3']);
-    r.advance(SLOW_COMMENT_MS + 1);
-    r.watch.tick();
-    expect(r.sent).toHaveLength(1);
+    expect(r.watch.measured(BOARD).map((c) => c.threadId)).toEqual(['h1', 'h2']);
   });
 
-  it('wakes at most once an hour per board', () => {
+  it('a resolve ends a request like a done mark', () => {
     const r = rig();
-    for (let i = 0; i < 3; i++) r.comment();
-    r.advance(3 * MIN);
-    r.watch.tick();
-    expect(r.sent).toHaveLength(1);
-    // More slow comments inside the hour: no second wake.
-    for (let i = 0; i < 3; i++) r.comment();
-    r.advance(3 * MIN);
-    r.watch.tick();
-    r.advance(SLOW_WAKE_REPEAT_MS - 7 * MIN);
-    r.watch.tick();
-    expect(r.sent).toHaveLength(1);
-    // Past the hour, new slow comments wake again.
-    r.advance(2 * MIN);
-    for (let i = 0; i < 3; i++) r.comment();
-    r.advance(3 * MIN);
-    r.watch.tick();
-    expect(r.sent).toHaveLength(2);
+    const id = r.comment();
+    r.watch.onDocEvent('mock-tides', {
+      event: 'thread.resolved',
+      docId: 'mock-tides',
+      threadId: id,
+    } as unknown as WebhookPayload);
+    expect(r.watch.measured(BOARD)[0]?.handledAt).toBeDefined();
   });
 
-  it('a past hour with no new slow comments sends no repeat', () => {
+  it('a throwing dependency is logged, never thrown into the caller', () => {
     const r = rig();
-    for (let i = 0; i < 3; i++) r.comment();
-    r.advance(3 * MIN);
-    r.watch.tick();
-    r.advance(SLOW_WAKE_REPEAT_MS);
-    r.watch.tick();
-    expect(r.sent).toHaveLength(1);
-  });
-
-  it('a resolve ends the wait like a done mark', () => {
-    const r = rig();
-    const ids = [r.comment(), r.comment(), r.comment()];
-    r.advance(MIN);
-    for (const id of ids) {
-      r.watch.onDocEvent('mock-tides', {
-        event: 'thread.resolved',
-        docId: 'mock-tides',
-        threadId: id,
-      } as unknown as WebhookPayload);
-    }
-    r.advance(10 * MIN);
-    r.watch.tick();
-    expect(r.sent).toHaveLength(0);
-  });
-
-  it('a lead with no stream is not sent to, and is tried again once it has one', () => {
-    let reachable = false;
-    const sent: SlowCommentsFrame[] = [];
-    let t = 0;
-    const watch = new SlowCommentWatch({
-      now: () => t,
-      boardsForDoc: () => [BOARD],
-      leadOf: () => LEAD,
-      canReach: () => reachable,
-      send: (_w, _a, f) => {
-        sent.push(f);
-        return 1;
-      },
+    r.setBoards(() => {
+      throw new Error('membership unreadable');
     });
-    for (let i = 0; i < 3; i++) {
-      watch.onDocEvent('m', {
-        event: 'thread.created',
-        docId: 'm',
-        threadId: `t${i}`,
-        doc: { docId: 'm', type: 'mockup' },
-        thread: { comments: [{ id: `c${i}`, author: PERSON, text: 'x', ts: 0 }] },
-      } as unknown as WebhookPayload);
+    expect(() => r.comment()).not.toThrow();
+    expect(r.logs.some((l) => l.includes('membership unreadable'))).toBe(true);
+  });
+});
+
+describe('isAcknowledgement', () => {
+  it('reads thanks and approvals as acknowledgements, and asks as not', () => {
+    for (const t of ['Thanks!', 'thank you', 'LGTM', 'Looks good 👍', '👍', 'perfect, thx']) {
+      expect(isAcknowledgement(t)).toBe(true);
     }
-    t = 3 * MIN;
-    watch.tick();
-    expect(sent).toHaveLength(0);
-    reachable = true;
-    watch.tick();
-    expect(sent).toHaveLength(1);
+    for (const t of ['Make it blue', 'Thanks, but the heading is still wrong on mobile', 'why?']) {
+      expect(isAcknowledgement(t)).toBe(false);
+    }
   });
 });
 
 describe('slowFinding', () => {
-  const at = (postedAt: number, ms?: number) => ({
-    docId: 'd',
-    threadId: `t${postedAt}`,
-    commentId: `c${postedAt}`,
-    postedAt,
-    ...(ms !== undefined ? { handledAt: postedAt + ms } : {}),
-  });
   const now = 100 * MIN;
-
-  it('reports the median of the latest five, and exactly 2 minutes is not over', () => {
-    const slow = [1, 2, 3, 4, 5].map((i) => at(now - i * MIN, 3 * MIN));
-    const f = slowFinding(slow, now);
-    expect(f?.rule).toBe('count');
-    expect(f?.medianMs).toBe(3 * MIN);
-    expect(f?.measured).toBe(5);
-    const onTheLine = [1, 2, 3, 4, 5].map((i) => at(now - i * MIN, 2 * MIN));
-    expect(slowFinding(onTheLine, now)).toBeNull();
+  const req = (i: number, ms: number, limitMs = SLOW_COMMENT_MS) => ({
+    docId: 'd',
+    threadId: `t${i}`,
+    startedAt: now - 50 * MIN + i * MIN,
+    limitMs,
+    handledAt: now - 50 * MIN + i * MIN + ms,
   });
 
-  it('two slow comments among five with a fast median send nothing', () => {
-    const comments = [
-      at(now - 50 * MIN, 30_000),
-      at(now - 40 * MIN, 30_000),
-      at(now - 30 * MIN, 30_000),
-      at(now - 20 * MIN, 5 * MIN),
-      at(now - 10 * MIN, 5 * MIN),
-    ];
-    expect(slowFinding(comments, now)).toBeNull();
+  it('a median of exactly the limit is not over', () => {
+    const ten = Array.from({ length: 10 }, (_, i) => req(i, i < 5 ? MIN : 3 * MIN));
+    // Sorted ratios: five at 0.5, five at 1.5, median 1.0.
+    expect(slowFinding(ten, now)).toBeNull();
+    const over = Array.from({ length: 10 }, (_, i) => req(i, i < 4 ? MIN : 3 * MIN));
+    expect(slowFinding(over, now)?.slow).toHaveLength(6);
   });
 
-  it('ignores comments posted more than an hour ago', () => {
-    const comments = [1, 2, 3].map((i) => at(now - 61 * MIN - i, 10 * MIN));
-    expect(slowFinding(comments, now)).toBeNull();
+  it('reads only the ten most recent', () => {
+    const old = Array.from({ length: 10 }, (_, i) => req(i - 20, 30 * MIN));
+    const recent = Array.from({ length: 10 }, (_, i) => req(i, 30_000));
+    expect(slowFinding([...old, ...recent], now)).toBeNull();
   });
 });
