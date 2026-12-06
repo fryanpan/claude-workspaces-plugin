@@ -86,6 +86,7 @@ import { noteClocks as buildNoteClocks, ownerNamesFrom } from './waiting-unfiled
  * `EVENT_TICK_EPSILON_MS` in `keep-moving.ts`.
  */
 const NOTE_STAMP_EPSILON_MS = 5_000;
+import { SlowCommentWatch } from './slow-comments.ts';
 import {
   type AskedBackRow,
   HELD_ITEM_DEFAULT_MS,
@@ -279,6 +280,10 @@ export interface StallWiring {
   /** The comment-queue bridge, for the late-bound hook `DocStore` was built
    *  with — `DocStore` is constructed before the stores this needs. */
   onLiveDocEvent: (docId: string, payload: WebhookPayload) => void;
+  /** How long a person's comment on a mock or app waits to be handled
+   *  (`slow-comments.ts`). It hears doc events through `onLiveDocEvent` and
+   *  ticks on the stall pass; the progress route tells it of a done mark. */
+  slowComments: Pick<SlowCommentWatch, 'onProgress'>;
   /** The keep-moving verdicts, for the one route that reads them. Read-only
    *  by type: recording happens on the stall tick and nowhere else. */
   keepMoving: Pick<KeepMovingRecorder, 'latest' | 'history'>;
@@ -1351,6 +1356,18 @@ export function createStallWiring(ctx: StallWiringContext): StallWiring {
       return n;
     },
   });
+  // Rides the stall pass's clock and the same addressed delivery: a board
+  // whose agents keep taking over two minutes on a person's mock comment
+  // wakes its lead once an hour at most.
+  const slowComments = new SlowCommentWatch({
+    now: stallNow,
+    boardsForDoc,
+    leadOf: (workspaceId) => taskStore.getWorkspace(workspaceId)?.leadAgentId,
+    canReach: (workspaceId, agentId) => sse.agentsOn(`ws~${workspaceId}`).has(agentId),
+    send: (workspaceId, agentId, frame) =>
+      sse.sendToAgent(`ws~${workspaceId}`, agentId, { ...frame }),
+    log: (line) => console.error(line),
+  });
   // A line written as needing a person, with everything else met and the
   // builder yet to say it is ready (`review-items/done-when-ready.ts`). On the
   // stall tick because it is the same question — why is this task not
@@ -1445,6 +1462,7 @@ export function createStallWiring(ctx: StallWiringContext): StallWiring {
       }
       keepMoving.observe(snapshots, stallNow());
       doneWhenReady.tick(stallNow());
+      slowComments.tick();
       return snapshots;
     },
     // Addressed, never broadcast, and `agentsOn` rather than `count` for the
@@ -1756,6 +1774,7 @@ export function createStallWiring(ctx: StallWiringContext): StallWiring {
   };
 
   const onLiveDocEvent = (docId: string, payload: WebhookPayload): void => {
+    slowComments.onDocEvent(docId, payload);
     const rowId = taskIdOfBodyDoc(docId);
     if (rowId) {
       // A `task:` doc belongs to a task OR to a goal — one prefix, two kinds
@@ -1829,6 +1848,7 @@ export function createStallWiring(ctx: StallWiringContext): StallWiring {
     readyNudger,
     stallNudger,
     onLiveDocEvent,
+    slowComments,
     keepMoving,
     stopListeningAnnouncer: () => listeningAnnouncer.stop(),
     deadBoard: (workspaceId) => escalations.deadBoard(workspaceId),

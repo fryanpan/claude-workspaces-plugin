@@ -59,6 +59,10 @@ export interface ThreadAuthorBody {
 export interface ThreadProgressBody {
   author?: unknown;
   state: 'working' | 'done' | 'open';
+  /** With `working`: how long the agent expects the work to take. The
+   *  thread is judged against this instead of two minutes
+   *  (`slow-comments.ts`). Whole minutes, 1 to 1440. */
+  estimateMinutes?: number;
 }
 export interface ThreadSummaryBody {
   force?: boolean;
