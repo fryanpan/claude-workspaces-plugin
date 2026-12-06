@@ -6,7 +6,8 @@
  * Above the 1100px mobile tier the pane takes half the width beside the
  * editor; at or below it the pane covers the editor and the same button puts
  * the editor back. Which page and whether it was open are kept per doc on
- * this device (`doc-preview-model.ts`).
+ * this device (`doc-preview-model.ts`); at or below 1100px a load always
+ * starts closed, so the doc comes first.
  *
  * The frame is the board embed's: an app-door address with `?cw-frame=1`,
  * `sandbox="allow-scripts"` and never `allow-same-origin`, because the app
@@ -106,7 +107,7 @@ export function mountDocPreview(opts: DocPreviewOptions): DocPreview | null {
     }
   }
 
-  function setOpen(open: boolean): void {
+  function setOpen(open: boolean, remember = true): void {
     const was = document.body.classList.contains(PREVIEW_OPEN_CLASS);
     document.body.classList.toggle(PREVIEW_OPEN_CLASS, open);
     // Half a window leaves no room for the balloon column: hand the cards
@@ -114,7 +115,7 @@ export function mountDocPreview(opts: DocPreviewOptions): DocPreview | null {
     if (was !== open) window.dispatchEvent(new Event(ROOM_CHANGE_EVENT));
     toggle.setAttribute('aria-pressed', String(open));
     toggle.title = open ? 'Hide app preview' : 'Show app preview';
-    writePreviewPref(docId, { path: input.value.trim(), open });
+    if (remember) writePreviewPref(docId, { path: input.value.trim(), open });
     if (open) load();
   }
 
@@ -151,7 +152,12 @@ export function mountDocPreview(opts: DocPreviewOptions): DocPreview | null {
       if (document.body.classList.contains(PREVIEW_OPEN_CLASS)) load();
     });
   }
-  setOpen(pref.open);
+  // At 1100px or less the open pane covers the editor, so a saved open state
+  // would greet the reader with an app instead of the doc. Width cannot name a
+  // device, but this asks about the layout, which doc.css picks by this query.
+  const narrow = window.matchMedia?.('(max-width: 1100px)').matches === true;
+  // Closing for a narrow load leaves the saved state for a wide one.
+  setOpen(pref.open && !narrow, !narrow);
   scope.onCleanup(() => {
     fragment.unobserveDeep(onProse);
     scheduler.dispose();
