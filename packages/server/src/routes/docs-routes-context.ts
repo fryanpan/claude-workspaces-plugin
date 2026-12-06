@@ -123,6 +123,9 @@ export interface DocRoutesContext {
   docStore: DocStore;
   /** Where an agent points, in its boards' presence rooms. */
   agentSpots: AgentSpots;
+  /** An agent's progress mark landed on a thread (`slow-comments.ts` times
+   *  a person's mock comment to its done mark). */
+  onThreadProgress: (threadId: string, state: 'working' | 'done' | 'open') => void;
   /** Whether `path` is under one of `boardId`'s registered roots
    *  (`board-socket-roots.ts`), for a lead's rewrite of a bound doc. */
   leadWritable: (boardId: string, path: string) => boolean;

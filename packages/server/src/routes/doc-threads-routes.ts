@@ -904,6 +904,7 @@ export async function handleDocThreadRoutes(
       const t = docStore.docThreads.setProgress(docId, threadId, state, author);
       if (t === 'not-found') return j(404, { error: 'thread not found' });
       if (t === 'resolved') return j(409, { error: 'thread is resolved; reopen it first' });
+      ctx.onThreadProgress(threadId, state);
       return j(200, { thread: t });
     }
     if (threadRest === '/reopen' && req.method === 'POST') {

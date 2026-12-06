@@ -51,6 +51,7 @@ import { type ReviewItemStalePayload, reviewItemStaleLine } from './review-stale
 import { scheduledRunLine, spawnRequestedLine } from './scheduled-line.ts';
 import { isSelfAuthoredEvent } from './self-authored.ts';
 import { workspaceAgentsClient } from './server-client.ts';
+import { type SlowCommentsPayload, slowCommentsLine } from './slow-comments-line.ts';
 import {
   UNTRUSTED_LABEL,
   collapseLines,
@@ -448,6 +449,11 @@ async function emitBoardChannelMessage(
     // addressed to whoever can start it again.
     case 'workspace.app_unreachable':
       body = appUnreachableLine(rawPayload as Parameters<typeof appUnreachableLine>[0]);
+      break;
+    // People's mock and app comments on this board keep taking over two
+    // minutes. Addressed to the lead, at most once an hour per board.
+    case 'workspace.slow_comments':
+      body = slowCommentsLine(rawPayload as SlowCommentsPayload);
       break;
     // A GitHub event the board subscribed to, pushed by the Mac's relay.
     case 'workspace.github_event':
