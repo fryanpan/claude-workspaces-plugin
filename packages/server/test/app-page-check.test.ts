@@ -29,6 +29,8 @@ describe('isDirectoryListing', () => {
   it('leaves a page whose words only mention an index alone', () => {
     expect(isDirectoryListing('<title>Muni wait times</title><p>Index of routes</p>')).toBe(false);
     expect(isDirectoryListing('<title>Indexing the Riverbend line</title>')).toBe(false);
+    expect(isDirectoryListing('<title>Index of Recipes</title>')).toBe(false);
+    expect(isDirectoryListing('<title>Files within /muni-ewt/</title>')).toBe(true);
   });
 });
 

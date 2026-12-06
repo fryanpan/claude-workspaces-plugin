@@ -27,8 +27,12 @@ const MAX_REDIRECTS = 3;
 /** A listing page is small; a page past this size is not read. */
 const MAX_HTML = 512 * 1024;
 
-/** The titles the common static servers give a folder listing. */
-const LISTING_TITLE = /<title[^>]*>\s*(?:Directory listing for|Index of)\s/i;
+/**
+ * The titles the common static servers give a folder listing: Python's
+ * http.server, nginx and Apache, and `serve`. Each names the folder's path, so
+ * a slash must follow, and a page titled "Index of Recipes" is not one.
+ */
+const LISTING_TITLE = /<title[^>]*>\s*(?:Directory listing for|Index of|Files within)\s+\//i;
 
 /** Whether `html` is a static server's listing of a folder. */
 export function isDirectoryListing(html: string): boolean {
@@ -36,10 +40,10 @@ export function isDirectoryListing(html: string): boolean {
 }
 
 export interface AppPageCheckDeps {
-  /** The app doc's meta, never hydrating it. */
+  /** The app doc's meta, never hydrating it; undefined for a doc not on this board. */
   peekMeta: (
     docId: string,
-  ) => { type?: string; sourceUrl?: string; appServesPrefix?: boolean } | undefined;
+  ) => { docId?: string; type?: string; sourceUrl?: string; appServesPrefix?: boolean } | undefined;
   /** A loopback fetch, as the app door uses. */
   fetch: (url: URL, init: RequestInit) => Promise<Response>;
   timeoutMs?: number;
@@ -71,7 +75,7 @@ export function appUpstreamFor(
     meta.sourceUrl,
     rest.slice(slash + 1),
     query ? `?${query}` : '',
-    upstreamBase(meta, workspaceId, docId),
+    upstreamBase(meta, workspaceId, meta.docId ?? docId),
   );
 }
 

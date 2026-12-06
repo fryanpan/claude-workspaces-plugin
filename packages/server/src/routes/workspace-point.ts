@@ -182,7 +182,13 @@ export async function handleWorkspacePoint(
   if (
     address &&
     (await isAppListingAt(workspaceId, address, {
-      peekMeta: (id) => ctx.docStore.peekMeta(id),
+      // The door's own lookup, and only an app on this board.
+      peekMeta: (id) => {
+        const resolved = ctx.docStore.resolveDocId(id);
+        return ctx.boardsForDoc(resolved).has(workspaceId)
+          ? ctx.docStore.peekMeta(resolved)
+          : undefined;
+      },
       fetch: (url, init) => appFetch(url, init),
     }))
   ) {
