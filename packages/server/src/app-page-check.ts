@@ -21,6 +21,9 @@ import { isHtmlResponse, upstreamBase, upstreamUrl } from './app-proxy.ts';
 /** How long the check waits on the app's server before letting the point through. */
 export const APP_PAGE_CHECK_MS = 1500;
 
+/** Redirects followed on the app's own server, as a folder's missing slash makes. */
+const MAX_REDIRECTS = 3;
+
 /** A listing page is small; a page past this size is not read. */
 const MAX_HTML = 512 * 1024;
 
@@ -78,17 +81,33 @@ export async function isAppListingAt(
   address: string,
   deps: AppPageCheckDeps,
 ): Promise<boolean> {
-  const url = appUpstreamFor(workspaceId, address, deps);
+  let url = appUpstreamFor(workspaceId, address, deps);
   if (!url) return false;
-  let res: Response;
-  try {
-    res = await deps.fetch(url, {
-      redirect: 'manual',
-      signal: AbortSignal.timeout(deps.timeoutMs ?? APP_PAGE_CHECK_MS),
-    });
-  } catch {
-    return false;
+  const origin = url.origin;
+  const signal = AbortSignal.timeout(deps.timeoutMs ?? APP_PAGE_CHECK_MS);
+  let res: Response | null = null;
+  // A folder asked for without its slash is redirected to it, and the door
+  // relays that redirect, so the reader lands where the redirect leads. The
+  // hops are followed only while they stay on the app's own server.
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    try {
+      res = await deps.fetch(url, { redirect: 'manual', signal });
+    } catch {
+      return false;
+    }
+    const location = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+    if (!location) break;
+    await res.body?.cancel().catch(() => {});
+    let next: URL;
+    try {
+      next = new URL(location, url);
+    } catch {
+      return false;
+    }
+    if (next.origin !== origin || hop === MAX_REDIRECTS) return false;
+    url = next;
   }
+  if (!res) return false;
   const length = Number(res.headers.get('content-length') ?? 0);
   if (!res.ok || !isHtmlResponse(res.headers) || length > MAX_HTML) {
     await res.body?.cancel().catch(() => {});

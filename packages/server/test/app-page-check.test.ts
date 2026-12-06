@@ -92,6 +92,39 @@ describe('isAppListingAt', () => {
     ).toBe(false);
   });
 
+  it("follows a folder's slash redirect on the app's own server, and no other", async () => {
+    const answers: Record<string, () => Response> = {
+      'http://127.0.0.1:4100/muni-ewt': () =>
+        new Response(null, { status: 301, headers: { location: '/muni-ewt/' } }),
+      'http://127.0.0.1:4100/muni-ewt/': () =>
+        html('<title>Directory listing for /muni-ewt/</title>'),
+      'http://127.0.0.1:4100/away': () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: 'http://127.0.0.1:4200/muni-ewt/' },
+        }),
+      'http://127.0.0.1:4100/loop': () =>
+        new Response(null, { status: 302, headers: { location: '/loop' } }),
+    };
+    const seen: string[] = [];
+    const at = (tail: string) =>
+      isAppListingAt(WS, door('riverbend-site', tail), {
+        peekMeta,
+        fetch: async (url) => {
+          seen.push(url.href);
+          return (answers[url.href] ?? (() => html('<title>Muni</title>')))();
+        },
+      });
+    expect(await at('muni-ewt')).toBe(true);
+    expect(seen).toEqual(['http://127.0.0.1:4100/muni-ewt', 'http://127.0.0.1:4100/muni-ewt/']);
+    seen.length = 0;
+    expect(await at('away')).toBe(false);
+    expect(seen).toEqual(['http://127.0.0.1:4100/away']);
+    seen.length = 0;
+    expect(await at('loop')).toBe(false);
+    expect(seen.length).toBe(4);
+  });
+
   it('asks nothing for an address that is not an app page', async () => {
     asked.length = 0;
     expect(
