@@ -86,6 +86,16 @@ describe('mountDocPreview', () => {
     document.body.innerHTML = '';
   });
 
+  /** A window this wide, as `(max-width: 1100px)` sees it. */
+  function stubWidth(width: number): void {
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      matches: q === '(max-width: 1100px)' ? width <= 1100 : false,
+      media: q,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+  }
+
   function openOn(path: string, ydoc: Y.Doc) {
     const p = mountDocPreview({ docId: 'd-1', ydoc, scope, workspaceId: WS, reloadMs: 2000 });
     if (!p) throw new Error('not mounted');
@@ -137,6 +147,7 @@ describe('mountDocPreview', () => {
   });
 
   it('reopens on the same page after the doc remounts, and removes itself on teardown', () => {
+    stubWidth(1180);
     openOn('/workspaces/harborlight/apps/site/', new Y.Doc());
     scope.dispose();
     expect(document.getElementById('preview-pane')).toBeNull();
@@ -168,6 +179,38 @@ describe('mountDocPreview', () => {
     expect(document.body.dataset.cards).toBe('inline');
     p?.toggle.click();
     expect(document.body.dataset.cards).toBe('balloon');
+  });
+
+  it('loads closed at 1100px or less, so the doc shows first, and open above it', () => {
+    const saved = { path: '/workspaces/harborlight/apps/site/', open: true };
+    function mountAt(width: number) {
+      localStorage.setItem('cw:doc-preview:d-1', JSON.stringify(saved));
+      stubWidth(width);
+      const p = mountDocPreview({ docId: 'd-1', ydoc: new Y.Doc(), scope, workspaceId: WS });
+      if (!p) throw new Error('not mounted');
+      return p;
+    }
+
+    const phone = mountAt(430);
+    expect(document.body.classList.contains('preview-open')).toBe(false);
+    expect(phone.toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(phone.frame.getAttribute('src')).toBeNull();
+    // The saved state is left for the next wide load.
+    expect(JSON.parse(localStorage.getItem('cw:doc-preview:d-1') ?? '{}')).toEqual(saved);
+    // The toggle still opens it for this visit.
+    phone.toggle.click();
+    expect(document.body.classList.contains('preview-open')).toBe(true);
+    expect(phone.frame.getAttribute('src')).toBe(
+      '/workspaces/harborlight/apps/site/?cw-frame=1&cw-embed=1',
+    );
+
+    scope.dispose();
+    scope = new MountScope();
+    const wide = mountAt(1180);
+    expect(document.body.classList.contains('preview-open')).toBe(true);
+    expect(wide.frame.getAttribute('src')).toBe(
+      '/workspaces/harborlight/apps/site/?cw-frame=1&cw-embed=1',
+    );
   });
 
   it('mounts nothing off a board', () => {
