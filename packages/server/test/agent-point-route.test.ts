@@ -110,6 +110,61 @@ describe('an agent pointing its followers', () => {
     expect(spot()).toMatchObject({ surface: 'mock', docId: appId, scroll: 0.5 });
   });
 
+  it('refuses an app address that answers with a directory listing, and moves nobody', async () => {
+    // A static file server over a site's source: a folder with no index.html
+    // answers with a listing of its files, as Python's http.server does.
+    const site = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch(req) {
+        const path = new URL(req.url).pathname;
+        const page = (body: string) =>
+          new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+        if (path === '/muni-ewt/') {
+          return page(
+            '<!DOCTYPE HTML><html><head><title>Directory listing for /muni-ewt/</title></head><body><h1>Directory listing for /muni-ewt/</h1><ul><li><a href="page.mdx">page.mdx</a></li></ul></body></html>',
+          );
+        }
+        if (path === '/saltmarsh/')
+          return page('<!doctype html><title>Index of /saltmarsh/</title>');
+        if (path === '/muni-ewt/index.html') {
+          return page('<!doctype html><title>Muni wait times</title><p>Riverbend line</p>');
+        }
+        return new Response('not found', { status: 404 });
+      },
+    });
+    try {
+      const made = await post(`/workspaces/${ws}/apps`, {
+        docId: 'harborlight-site',
+        origin: `http://127.0.0.1:${site.port}`,
+        title: 'Harborlight site',
+      });
+      expect(made.status, await made.clone().text()).toBe(200);
+      const { docId: appId } = (await made.json()) as { docId: string };
+      expect((await point({ path: 'home' })).status).toBe(200);
+      const home = `/workspaces/${ws}/home`;
+      await waitFor(() => spot()?.path === home, { describe: 'the room points at home' });
+
+      for (const folder of ['muni-ewt/', 'saltmarsh/']) {
+        const refused = await point({ path: `apps/${appId}/${folder}` });
+        expect(refused.status).toBe(422);
+        const body = (await refused.json()) as { error: string; message: string };
+        expect(body.error).toBe('directory-listing');
+        expect(body.message).toContain(`/apps/${appId}/${folder}`);
+        // Nobody following was moved: the room still points where it did.
+        expect(spot()?.path).toBe(home);
+      }
+
+      // A page under the same folder still opens.
+      const ok = await point({ path: `apps/${appId}/muni-ewt/index.html` });
+      expect(ok.status, await ok.clone().text()).toBe(200);
+      const page = `/workspaces/${ws}/apps/${appId}/muni-ewt/index.html`;
+      await waitFor(() => spot()?.path === page, { describe: 'the room points at the page' });
+    } finally {
+      site.stop(true);
+    }
+  });
+
   it('points at a board tab, a review item, a task panel and its thread', async () => {
     for (const [body, path] of [
       [{ path: 'home' }, `/workspaces/${ws}/home`],

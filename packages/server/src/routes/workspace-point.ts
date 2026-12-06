@@ -28,6 +28,8 @@
  */
 import { type PresenceSpot, parseSpot } from '@claude-workspaces/core/workspace-presence';
 import { isValidAgentId } from '../agent-watches.ts';
+import { isAppListingAt } from '../app-page-check.ts';
+import { loopbackFetch } from '../outbound-fetch.ts';
 import type {
   PersonShowAnswer,
   PersonShowBody,
@@ -44,6 +46,9 @@ const ID = /^[A-Za-z0-9:_.~-]{1,200}$/;
 /** Board-relative page names: a tab or a page under the board, with a query. */
 const RELATIVE = /^(?:[A-Za-z0-9_.~:-]+(?:\/[A-Za-z0-9_.~:-]*)*)?(?:\?[A-Za-z0-9_.~:=&%+-]*)?$/;
 const ABSOLUTE = /^\/(?:review(?:[/?].*)?)?$/;
+
+/** The app door's own fetch: loopback only (`app-page-check.ts`). */
+const appFetch = loopbackFetch('attached-app');
 
 type Built = { ok: true; spot: PresenceSpot } | { ok: false; status: number; error: string };
 
@@ -171,6 +176,21 @@ export async function handleWorkspacePoint(
   }
   const built = buildSpot(ctx, workspaceId, body);
   if (!built.ok) return ctx.j(built.status, { error: built.error });
+  // An app address its own server answers with a list of files is not a
+  // place to take anybody: a follower would leave their doc for that list.
+  const address = built.spot.path;
+  if (
+    address &&
+    (await isAppListingAt(workspaceId, address, {
+      peekMeta: (id) => ctx.docStore.peekMeta(id),
+      fetch: (url, init) => appFetch(url, init),
+    }))
+  ) {
+    return ctx.j(422, {
+      error: 'directory-listing',
+      message: `${address} shows the app server's list of the files in that folder, not a page, so nobody was moved. Point at a page that renders (its index.html, or the doc itself).`,
+    });
+  }
   // The chip's label: the agent's own name for itself, as its comments carry.
   const named = typeof body.agentName === 'string' ? body.agentName.trim() : '';
   const name = (named || agentId).slice(0, 80);

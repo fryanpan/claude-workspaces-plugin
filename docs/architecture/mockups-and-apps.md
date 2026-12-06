@@ -167,7 +167,13 @@ a board page, a panel, a thread, the review queue, the workspaces list, or a
 thread, block, phrase or scroll in a doc, mock, app, diff or folder file), a
 whiteboard `point` is set, or the planning voice moves its cursor
 (`agentFocus`, through `voicePointer` in `spoken-reply/interview-docs.ts`), and
-never by a comment or an edit. The voice holds no event stream, so its entry is drawn while
+never by a comment or an edit. A `point_at` or `person/show` at an app
+address is first asked of the app's own server, and refused (422
+`directory-listing`) when that server answers with its list of a folder's
+files (`app-page-check.ts`, beside `app-proxy.ts`). A static server over a
+site's source folder answers a folder with no `index.html` that way, and
+following the agent there took the owner off the doc they were reading and onto a list of
+`page.mdx` files. The voice holds no event stream, so its entry is drawn while
 its cursor is on a doc rather than while a stream is open. In the app, `presence/` holds
 the shared half: `follow-model.ts` resolves a chip's key to a spot,
 `follower.ts` takes the view there (scrolls on the same page, opens another,
