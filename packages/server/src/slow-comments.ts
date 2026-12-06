@@ -176,35 +176,38 @@ export class SlowCommentWatch {
       this.handled(payload.threadId);
       return;
     }
-    if (payload.event !== 'thread.created' && payload.event !== 'thread.replied') return;
+    if (
+      payload.event !== 'comments.released' &&
+      payload.event !== 'thread.created' &&
+      payload.event !== 'thread.replied'
+    ) {
+      return;
+    }
+    if (!MEASURED_TYPES.has(payload.doc?.type)) return;
+    const title = payload.docTitle ?? payload.doc.title;
+    if (payload.event === 'comments.released') {
+      // A commenter's held comments reach agents only now, when an editor
+      // releases them (`held-threads.ts`), so the wait starts here. Only a
+      // person's comment is ever held; the frame names threads, not
+      // comments, so each released thread counts once.
+      for (const threadId of payload.threadIds) {
+        this.record(docId, threadId, `released-${payload.seq}-${threadId}`, title);
+      }
+      return;
+    }
     // A reply carries its comment; a new thread's first comment is on the
     // thread itself.
     const comment =
       payload.event === 'thread.replied' ? payload.comment : payload.thread?.comments?.[0];
-    if (!comment || !MEASURED_TYPES.has(payload.doc?.type)) return;
-    if (classifyActor(comment.author) !== 'person') return;
-    const now = this.deps.now();
-    const title = payload.docTitle ?? payload.doc.title;
-    const boards = [...this.deps.boardsForDoc(docId)];
-    for (const workspaceId of boards) {
-      const list = this.prune(workspaceId, now);
-      list.push({
-        docId,
-        threadId: payload.threadId,
-        commentId: comment.id,
-        ...(title ? { title } : {}),
-        postedAt: now,
-      });
-      if (list.length > BOARD_CAP) list.splice(0, list.length - BOARD_CAP);
-      this.byBoard.set(workspaceId, list);
-    }
-    for (const workspaceId of boards) this.consider(workspaceId, now);
+    if (!comment || classifyActor(comment.author) !== 'person') return;
+    this.record(docId, payload.threadId, comment.id, title);
   }
 
-  /** An agent's mark on a thread. `done` ends the wait of every comment on
-   *  it; `working` and `open` change nothing. */
-  onProgress(threadId: string, state: 'working' | 'done' | 'open'): void {
-    if (state === 'done') this.handled(threadId);
+  /** A mark on a thread. An AGENT's `done` ends the wait of every comment on
+   *  it; a person marking their own thread is not the agent handling it, and
+   *  `working` and `open` change nothing. */
+  onProgress(threadId: string, state: 'working' | 'done' | 'open', author: unknown): void {
+    if (state === 'done' && classifyActor(author) === 'agent') this.handled(threadId);
   }
 
   /** The stall loop's tick: forget what left the window, judge every board. */
@@ -222,6 +225,18 @@ export class SlowCommentWatch {
   /** What one board holds, for a test. */
   measured(workspaceId: string): readonly MeasuredComment[] {
     return this.byBoard.get(workspaceId) ?? [];
+  }
+
+  private record(docId: string, threadId: string, commentId: string, title?: string): void {
+    const now = this.deps.now();
+    const boards = [...this.deps.boardsForDoc(docId)];
+    for (const workspaceId of boards) {
+      const list = this.prune(workspaceId, now);
+      list.push({ docId, threadId, commentId, ...(title ? { title } : {}), postedAt: now });
+      if (list.length > BOARD_CAP) list.splice(0, list.length - BOARD_CAP);
+      this.byBoard.set(workspaceId, list);
+    }
+    for (const workspaceId of boards) this.consider(workspaceId, now);
   }
 
   private handled(threadId: string): void {

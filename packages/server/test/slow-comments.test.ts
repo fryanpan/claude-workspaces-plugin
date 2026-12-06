@@ -68,12 +68,12 @@ describe('slow comments on mocks and apps', () => {
     const r = rig();
     const ids = [r.comment(), r.comment(), r.comment()] as [string, string, string];
     r.advance(90_000);
-    r.watch.onProgress(ids[0], 'working');
+    r.watch.onProgress(ids[0], 'working', AGENT);
     expect(r.sent).toHaveLength(0);
     r.advance(90_000);
-    r.watch.onProgress(ids[0], 'done');
-    r.watch.onProgress(ids[1], 'done');
-    r.watch.onProgress(ids[2], 'done');
+    r.watch.onProgress(ids[0], 'done', AGENT);
+    r.watch.onProgress(ids[1], 'done', AGENT);
+    r.watch.onProgress(ids[2], 'done', AGENT);
     expect(r.sent).toHaveLength(1);
     const frame = r.sent[0] as SlowCommentsFrame;
     expect(frame.event).toBe(SLOW_COMMENTS_EVENT);
@@ -100,7 +100,7 @@ describe('slow comments on mocks and apps', () => {
     for (let i = 0; i < 6; i++) {
       const id = r.comment();
       r.advance(90_000);
-      r.watch.onProgress(id, 'done');
+      r.watch.onProgress(id, 'done', AGENT);
     }
     r.advance(30 * MIN);
     r.watch.tick();
@@ -129,7 +129,7 @@ describe('slow comments on mocks and apps', () => {
     const r = rig();
     const id = r.comment();
     r.advance(30_000);
-    r.watch.onProgress(id, 'done');
+    r.watch.onProgress(id, 'done', AGENT);
     r.advance(10 * MIN);
     r.comment({ event: 'thread.replied', threadId: id });
     r.comment({ event: 'thread.replied', threadId: id, author: AGENT });
@@ -137,6 +137,35 @@ describe('slow comments on mocks and apps', () => {
     expect(measured).toHaveLength(2);
     expect(measured[0]?.handledAt).toBeDefined();
     expect(measured[1]?.handledAt).toBeUndefined();
+  });
+
+  it("a person's own done mark does not end the wait; an agent's does", () => {
+    const r = rig();
+    const ids = [r.comment(), r.comment(), r.comment()];
+    r.advance(30_000);
+    for (const id of ids) r.watch.onProgress(id, 'done', PERSON);
+    r.advance(SLOW_COMMENT_MS);
+    r.watch.tick();
+    expect(r.sent).toHaveLength(1);
+    expect(r.sent[0]?.threads.every((x) => x.waiting)).toBe(true);
+  });
+
+  it('released held comments are measured from their release', () => {
+    const r = rig();
+    r.advance(30 * MIN);
+    r.watch.onDocEvent('mock-tides', {
+      event: 'comments.released',
+      docId: 'mock-tides',
+      doc: { docId: 'mock-tides', type: 'mockup' },
+      actor: PERSON,
+      threadIds: ['h1', 'h2', 'h3'],
+      count: 4,
+      seq: 9,
+    } as unknown as WebhookPayload);
+    expect(r.watch.measured(BOARD).map((c) => c.threadId)).toEqual(['h1', 'h2', 'h3']);
+    r.advance(SLOW_COMMENT_MS + 1);
+    r.watch.tick();
+    expect(r.sent).toHaveLength(1);
   });
 
   it('wakes at most once an hour per board', () => {
