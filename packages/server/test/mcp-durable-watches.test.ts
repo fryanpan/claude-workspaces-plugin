@@ -923,6 +923,11 @@ describe('a restore that could not reach the server fails loudly, then recovers'
       (n) =>
         n.params?.meta?.doc_id === mintedId &&
         (n.params?.content ?? '').includes('Does the retried watch hear this?'),
+      // The pin also holds the stream's reconnect jitter at the top of its
+      // window, so its retries after the dead-port spawn land near 0, 1.5,
+      // 4.5 and 10.5s. A server back after 4.5s on a loaded runner is heard
+      // only at 10.5s, past the 10s default.
+      20_000,
     );
     expect(delivered.params?.meta?.event).toBe('thread.created');
     second.kill();
