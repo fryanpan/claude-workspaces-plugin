@@ -19,6 +19,8 @@ const SUITE_MS = 200_000;
 const SPAWN_MS = 180_000;
 const CASE_MS = 60_000;
 const ROUNDING_PX = 1;
+/** The block card's 14px side padding plus its 1px border (doc.css). */
+const BLOCK_INSET_PX = 15;
 
 let r: ComponentReading;
 
@@ -53,6 +55,27 @@ describe.skipIf(CHROME === null)('a component tag on the doc page', () => {
         expect(at.width).toBeLessThanOrEqual(at.column + ROUNDING_PX);
         expect(at.width).toBeGreaterThan(0);
       }
+    },
+    CASE_MS,
+  );
+
+  it(
+    'spans the text column edge to edge on a phone, at 430 and at 390',
+    () => {
+      for (const at of [r.narrow, r.phone390]) {
+        expect(Math.abs(at.live.left - at.columnBox.left)).toBeLessThanOrEqual(ROUNDING_PX);
+        expect(Math.abs(at.live.right - at.columnBox.right)).toBeLessThanOrEqual(ROUNDING_PX);
+      }
+      expect(r.phone390.viewport).toBe(390);
+    },
+    CASE_MS,
+  );
+
+  it(
+    'keeps the card’s 15px side inset at 1180',
+    () => {
+      expect(Math.round(r.wide.live.left - r.wide.columnBox.left)).toBe(BLOCK_INSET_PX);
+      expect(Math.round(r.wide.columnBox.right - r.wide.live.right)).toBe(BLOCK_INSET_PX);
     },
     CASE_MS,
   );

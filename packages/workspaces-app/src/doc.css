@@ -1439,6 +1439,20 @@ body.view-mode .format-bar {
   min-width: 0;
   user-select: text;
 }
+/* On a phone the component spans the text column edge to edge, as a board
+   embed does: the block card's side padding and border (14px + 1px) would
+   cost a component 30px of a 390px screen. The mobile tier is the one the
+   doc page already uses for its phone and tablet layouts; above it the card
+   keeps its inset, since the column there has width to spare. Prose blocks
+   keep their padding, and so does the status line under the component.
+   `max-width: none` beats the phone tier's catch-all `max-width: 100%`
+   (styles.css), which would hold the box at the card's inner width. */
+@media (max-width: 1100px) {
+  #editor > .ProseMirror .mdx-block.has-component .mdx-live {
+    max-width: none;
+    margin-inline: -15px;
+  }
+}
 /* A built-in drawn inside a component (a <PlotChart> slide) takes the width
    of whatever holds it: a chart is drawn at its box's width, so a box that
    shrank to fit its content would keep the chart at its first, narrow size. */
