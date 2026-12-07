@@ -35,6 +35,8 @@ describe('parseEmbedDirective', () => {
     expect(parseEmbedDirective('::scratch{block="wide"}')?.wide).toBe(false);
     expect(parseEmbedDirective('::scratch{block="a" widen}')?.wide).toBe(false);
     expect(parseEmbedDirective('::scratch{block="a" note="so wide"}')?.wide).toBe(false);
+    expect(parseEmbedDirective('::scratch{block="a" note="so wide}')?.wide).toBe(false);
+    expect(parseEmbedDirective('::scratch{block="a" wide=true}')?.wide).toBe(false);
   });
   it('refuses a block outside the safe alphabet, and any prose around it', () => {
     expect(parseEmbedDirective('::sfworks{block="../x"}')).toBeNull();

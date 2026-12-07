@@ -277,22 +277,32 @@ export const BoardEmbedFrames = Extension.create<BoardEmbedFramesOptions>({
 });
 
 /**
- * A `wide` frame spans the editor's whole content box rather than the text
- * column (doc.css, board embeds): the column plus the comment margin beside
- * it, where the margin shows. The column is the editor surface, which a
- * max-width narrows and centres (the 36rem reading width, the 1200px
- * ceiling, the 900px measure beside inline cards) and which the margin's grid
- * track sits beside. The box's width goes on the surface's parent as
- * `--doc-area-w`, and how far its left edge sits from the surface's as
- * `--doc-wide-shift`; the surface inherits both. The parent and not the
- * surface, whose own attributes ProseMirror rewrites. Re-measured whenever
- * either box is resized. Comment balloons beside a wide frame move below it
- * (`clearBands`, redline/balloon-layout.ts).
+ * A `wide` frame spans the editor's whole content box (doc.css, board
+ * embeds): the text column plus the comment margin beside it, where the
+ * margin shows.
+ *
+ * The column is the editor surface. A max-width narrows it and centres it:
+ * the 36rem reading width, the 1200px ceiling, the 900px measure beside
+ * inline cards. In the balloon layout it sits in the grid track beside the
+ * margin.
+ *
+ * Two values go on the surface's parent, which the surface inherits: the
+ * box's width as `--doc-area-w`, and the distance from the surface's left
+ * edge to the box's as `--doc-wide-shift`. They go on the parent because
+ * ProseMirror rewrites the surface's own attributes.
+ *
+ * Re-measured when either box is resized, and when a class or `data-cards`
+ * changes on the parent or the body. Those switch the layout between grid
+ * and block, which moves the surface without resizing anything. Comment
+ * balloons beside a wide frame move below it (`clearBands`,
+ * redline/balloon-layout.ts). Only the doc editor (`#editor`) is tracked.
  */
 function trackDocArea(surface: HTMLElement): (() => void) | null {
   const parent = surface.parentElement;
   if (typeof ResizeObserver === 'undefined') return () => {};
   if (!parent) return null;
+  if (parent.id !== 'editor') return () => {};
+  let last = '';
   const measure = (): void => {
     const cs = getComputedStyle(parent);
     const padLeft = Number.parseFloat(cs.paddingLeft) || 0;
@@ -300,15 +310,22 @@ function trackDocArea(surface: HTMLElement): (() => void) | null {
     if (!(w > 0)) return;
     const left = parent.getBoundingClientRect().left + parent.clientLeft + padLeft;
     const shift = left - surface.getBoundingClientRect().left;
+    const next = `${w}px ${shift}px`;
+    if (next === last) return;
+    last = next;
     parent.style.setProperty('--doc-area-w', `${w}px`);
     parent.style.setProperty('--doc-wide-shift', `${shift}px`);
   };
+  const mo = new MutationObserver(measure);
+  mo.observe(parent, { attributes: true, attributeFilter: ['class'] });
+  mo.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-cards'] });
   const ro = new ResizeObserver(measure);
   ro.observe(parent);
   ro.observe(surface);
   measure();
   return () => {
     ro.disconnect();
+    mo.disconnect();
     parent.style.removeProperty('--doc-area-w');
     parent.style.removeProperty('--doc-wide-shift');
   };

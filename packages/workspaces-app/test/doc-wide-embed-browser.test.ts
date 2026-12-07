@@ -3,7 +3,8 @@
  * margin included, and the comment balloon that would sit beside it moves
  * below it; a line without `wide` keeps the text column's width. Read off the
  * real doc page in a real browser against a real server, at 1180x820 (as it
- * opens and in reading-width mode), 1920x1080 and 430 wide.
+ * opens, in reading-width mode, and after the editor's layout class changes
+ * with no resize), 1920x1080 and 430 wide.
  */
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -15,7 +16,7 @@ import type { Box, WideEmbedReading, WideEmbedViewport } from './doc-wide-embed-
  *  The gate, and why it defaults off, is `scripts/browser-tests.ts`. */
 const CHROME = chromeForSuite();
 
-/** A doc bundle build, one launch and four tabs. */
+/** A doc bundle build, one launch and five tabs. */
 const SUITE_MS = 200_000;
 const SPAWN_MS = 180_000;
 const CASE_MS = 60_000;
@@ -76,9 +77,22 @@ describe.skipIf(CHROME === null)('a wide embed spans the doc area', () => {
   );
 
   it(
+    'follows the layout when the editor switches from grid to block without a resize',
+    () => {
+      const v = r.tabletSwitched;
+      // The column re-centred in the whole box, at the same width.
+      expect(Math.abs(v.column.width - r.tabletReading.column.width)).toBeLessThanOrEqual(1);
+      expect(v.column.left).not.toBeCloseTo(r.tabletReading.column.left, 0);
+      expectSameBox(v.wide, v.area);
+      expectSameBox(v.wideFrame, v.area);
+    },
+    CASE_MS,
+  );
+
+  it(
     'keeps the text column width without `wide`',
     () => {
-      for (const v of [r.tablet, r.tabletReading, r.laptop, r.phone]) {
+      for (const v of [r.tablet, r.tabletReading, r.laptop, r.tabletSwitched, r.phone]) {
         expectSameBox(v.plain, v.column);
         expectSameBox(v.plainFrame, v.column);
       }
