@@ -18,7 +18,7 @@ import { DocStore } from '../src/doc-store.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { SseBus } from '../src/sse.ts';
 import { createWebhookDispatcher } from '../src/webhooks.ts';
-import { insideWriteBack, pastWriteBack, waitFor, waitForFile } from './wait-for.ts';
+import { pastWriteBack, waitFor, waitForFile } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 /**
@@ -223,12 +223,14 @@ describe('sync-clobber regressions', () => {
           replace: 'Live edit racing the external write.',
         }).ok,
       ).toBe(true);
-      // Land the external write just before the 800ms write-back fires, in
-      // the window after the poll's last tick. Pre-fix the writer overwrites
-      // it with zero trace.
-      // timed: the write has to land INSIDE the 800ms window, after the
-      // poll's last tick — the delay is the thing being set up, not a wait.
-      await sleep(insideWriteBack());
+      // An external write inside the write-back window that the poll never
+      // saw: stop the poll, so the stat the writer takes before writing is
+      // the only thing that can catch it. Pre-fix the writer overwrites it
+      // with zero trace. Written synchronously after the edit, so it is on
+      // disk before the write-back timer can fire. This used to sleep to
+      // seven-eighths of the window instead, and a runner that overslept the
+      // last tenth let the write-back go first (server (1), 7 Dec).
+      docStore.bindings.stopPolling();
       writeFileSync(path, EXT_ONE);
 
       const backupDir = join(dataDir, 'clobber-backups');
