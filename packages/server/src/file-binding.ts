@@ -1525,7 +1525,9 @@ export class FileBindings {
    * used to fire while the move read the old file, and wrote it. A move that
    * lands replaces the binding, and `followMovedFile` carries the edits to the
    * new path. Release re-arms the save only if this binding is still the
-   * doc's, so a refused move loses nothing.
+   * doc's, so a refused move loses nothing. A shutdown during a hold does
+   * not write the held edit (`flush()` sweeps armed timers only); the index
+   * row still carries `pendingFileWrite`, so the next boot writes it.
    */
   holdWrites(docId: string): () => void {
     const binding = this.bindings.get(docId);

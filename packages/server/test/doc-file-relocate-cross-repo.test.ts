@@ -239,6 +239,8 @@ describe('move_doc_file into another git repository', () => {
     expect(readFileSync(oldFile, 'utf8')).toBe(ORIGINAL);
   });
 
+  // Guards the hold against losing an edit; it passes on main too, so it is
+  // not the proof of the fix (the two "edit not yet on disk" cases are).
   it('move: a move refused after an edit still saves the edit to the old file', async () => {
     const oldFile = join(drafts, 'dock-notes.md');
     const docId = await bind('dock-notes', oldFile);
