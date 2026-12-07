@@ -40,13 +40,22 @@
  * Every refusal is decided before anything is written. The caller has
  * already refused share visitors and browsers.
  */
-import { lstatSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import {
+  type BigIntStats,
+  closeSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  renameSync,
+  writeSync,
+} from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { attachmentIdOf } from '@claude-workspaces/core';
 import { type DocKeyParts, docKeyForPath } from './doc-key.ts';
 import { placementEscapesRoot } from './doc-origin-repo.ts';
 import type { DocStore } from './doc-store.ts';
-import { statStampSync } from './file-stamp.ts';
+import { stampOf, statStampSync } from './file-stamp.ts';
 import { boundFiles } from './slow-fs.ts';
 
 export type RelocateMode = 'move' | 'repoint';
@@ -297,6 +306,7 @@ export async function relocateDocFile(
     // Anything that changed during the read starts the attempt over.
     if (docStore.fileMoves.inFlight(docId)) continue;
     if (renames && docStore.fileMoves.pendingWrite(docId)) continue;
+    let written: BigIntStats | undefined;
     if (mode === 'move') {
       try {
         const st = statStampSync(old);
@@ -312,10 +322,10 @@ export async function relocateDocFile(
         // so a link at the name or on the way makes nothing.
         if (contained) {
           guards.mkdirSync(dirname(target));
-          guards.createNewSync(target, Buffer.from(read.text, 'utf8'));
+          written = guards.createNewSync(target, Buffer.from(read.text, 'utf8'));
         } else {
           mkdirSync(dirname(target), { recursive: true });
-          if (crossRepo) writeFileSync(target, read.text, { flag: 'wx' });
+          if (crossRepo) written = createNewFileSync(target, read.text);
           else renameSync(old, target);
         }
       } catch (err) {
@@ -326,16 +336,10 @@ export async function relocateDocFile(
         return refuse('move-failed', 'The file could not be moved. The doc did not move.');
       }
     }
-    // A copy wrote a new file: its own stamp, the same bytes.
-    let stamp: { mtimeMs: number; size: number } = read;
-    if (mode === 'move' && crossRepo) {
-      try {
-        stamp = statStampSync(target);
-      } catch (err) {
-        console.error(`[doc-relocate] ${docId}: the copy could not be read back:`, err);
-        return refuse('move-failed', 'The new file could not be read back. The doc did not move.');
-      }
-    }
+    // A rename keeps the old file's stamp. A copy wrote a new file with its
+    // own stamp, taken from the descriptor that wrote it: a stat of the path
+    // afterwards would record an outside write landing in between as ours.
+    const stamp: { mtimeMs: number; size: number } = written ? stampOf(written) : read;
     docStore.fileMoves.follow(doc, target, {
       exists: true,
       text: read.text,
@@ -349,6 +353,20 @@ export async function relocateDocFile(
     return { ok: true, docId, mode, path: target, previousPath: old, relPath };
   }
   return refuse('busy', 'The doc kept changing while it was being moved. Try again.');
+}
+
+/** A new file at `path` holding `text`, refused with `EEXIST` when the name
+ *  is taken. Returns the stat of the bytes written, from the descriptor. */
+function createNewFileSync(path: string, text: string): BigIntStats {
+  const fd = openSync(path, 'wx', 0o666);
+  try {
+    const bytes = Buffer.from(text, 'utf8');
+    let at = 0;
+    while (at < bytes.length) at += writeSync(fd, bytes, at, bytes.length - at);
+    return fstatSync(fd, { bigint: true });
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** The new repo+path address, with the old one kept as an alias. */

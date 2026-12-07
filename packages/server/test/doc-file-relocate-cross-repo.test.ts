@@ -28,6 +28,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prose } from '@claude-workspaces/core';
+import { rootView } from '../src/bound-root-view.ts';
 import { relocateDocFile } from '../src/doc-file-relocate.ts';
 import { docKeyForPath } from '../src/doc-key.ts';
 import { DEFAULT_DOC_STORE_TIMINGS, DOC_STORE_TIMINGS } from '../src/doc-store-timings.ts';
@@ -211,6 +212,52 @@ describe('move_doc_file into another git repository', () => {
     // timed: past the write-back window, nothing reached the old file.
     await sleep(pastWriteBack());
     expect(readFileSync(oldFile, 'utf8')).toBe(ORIGINAL);
+  });
+
+  // The copy's stamp is taken from the descriptor that wrote it. It used to
+  // be a stat of the new path afterwards, which recorded an outside write
+  // landing in between as the server's own: the poll never read it in. The
+  // outside write goes in at the first point after the copy is on disk: the
+  // guard's `covers` check that a stat of the new path starts with, or, when
+  // nothing stats it, the hand-off to the binding.
+  it('move: an outside write right after the copy is read in, not recorded as the copy', async () => {
+    const oldFile = join(drafts, 'dock-notes.md');
+    const docId = await bind('dock-notes', oldFile);
+    const newFile = join(published, 'dock-notes.md');
+    let injected = false;
+    const inject = () => {
+      if (injected || !existsSync(newFile)) return;
+      injected = true;
+      writeFileSync(newFile, `${ORIGINAL}\nRiverbend saved this paragraph after the copy.\n`);
+    };
+    const guards = boundFiles.guards;
+    // CONTROL: a stat of the new path asks `rootView()`, and the hook below
+    // only sees it while that IS the guards object. Split the two and the
+    // old code's gap goes unprobed while the `follow` hook still passes.
+    expect(rootView()).toBe(guards);
+    const moves = handle.docStore.fileMoves;
+    const realCovers = guards.covers;
+    const realFollow = moves.follow;
+    guards.covers = function (this: typeof guards, p: string) {
+      if (p === newFile) inject();
+      return realCovers.call(this, p);
+    };
+    moves.follow = (doc, absPath, preread) => {
+      inject();
+      realFollow(doc, absPath, preread);
+    };
+    try {
+      await ok(await moveFile(docId, newFile, 'move'));
+    } finally {
+      guards.covers = realCovers;
+      moves.follow = realFollow;
+    }
+    // CONTROL: the outside write went in.
+    expect(injected).toBe(true);
+    await waitFor(
+      () => handle.docStore.getDoc(docId)?.plainText.includes('Riverbend saved this paragraph'),
+      { describe: 'the poll to read the outside write into the moved doc' },
+    );
   });
 
   it('repoint: follows a copy already placed in the other repository', async () => {
