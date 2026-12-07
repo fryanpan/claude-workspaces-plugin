@@ -121,4 +121,38 @@ describe('the synchronous write-back and an outside write after its rename', () 
     expect(store.getDoc('d1')?.plainText).toContain('sodium lamps');
     expect(readFileSync(path, 'utf8')).toContain('sodium lamps');
   });
+
+  // The same overlap on the way out: eviction runs the sync flush and drops
+  // the binding, and the older pool write lands after both.
+  it('a pool write landing after an eviction flush is written over', async () => {
+    expect(
+      store.docEdits.findAndReplace('d1', { find: 'needs lamps', replace: 'needs amber lamps' }).ok,
+    ).toBe(true);
+    let olderLanded = false;
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text) {
+      if (!(p === path && text.includes('amber'))) return realWrite.call(this, p, text);
+      await gate;
+      const res = await realWrite.call(this, p, text);
+      olderLanded = true;
+      return res;
+    };
+    await waitFor(() => store.bindings.writeInFlight('d1') || undefined, {
+      describe: 'the pool write to be held on the pool',
+    });
+    expect(
+      store.docEdits.findAndReplace('d1', { find: 'amber lamps', replace: 'sodium lamps' }).ok,
+    ).toBe(true);
+    expect(store.evictDoc('d1')).toBe(true);
+    expect(readFileSync(path, 'utf8')).toContain('sodium lamps');
+    release();
+    await waitFor(() => olderLanded || undefined, { describe: 'the older pool write to land' });
+    await waitForFile(path, (t) => t.includes('sodium lamps'));
+    // timed: a late landing of the older bytes would show inside this window.
+    await sleep(pastWriteBack());
+    expect(readFileSync(path, 'utf8')).toContain('sodium lamps');
+  });
 });

@@ -236,6 +236,82 @@ describe('two doc-sets over one path', () => {
     expect(store.getDoc('held-today')?.plainText).not.toContain('was cancelled');
   });
 
+  /** The older set bound and edited, its write held on the pool, and the
+   *  newer set bound over it. `release` lets the held write land. */
+  async function heldContest(name: string): Promise<{
+    path: string;
+    store: DocStore;
+    older: string;
+    newer: string;
+    release: () => void;
+  }> {
+    const path = join(root, `${name}.md`);
+    writeFileSync(path, DOC);
+    const store = makeStore();
+    const older = `${name}-august`;
+    const newer = `${name}-today`;
+    store.getOrCreate(older, { type: 'markdown', sourceUrl: path }).meta.createdAt =
+      Date.now() - 14 * 24 * 60 * 60 * 1000;
+    expect((await store.attachFileAsync(older, path)).ok).toBe(true);
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text) {
+      if (p === path && text.includes('was cancelled')) await gate;
+      return realWrite.call(this, p, text);
+    };
+    expect(
+      store.docEdits.findAndReplace(older, { find: 'leaves at dawn', replace: 'was cancelled' }).ok,
+    ).toBe(true);
+    await waitFor(() => store.bindings.writeInFlight(older) || undefined, {
+      describe: "the older set's write to reach the pool",
+    });
+    store.getOrCreate(newer, { type: 'markdown', sourceUrl: path }).meta.createdAt = Date.now();
+    expect((await store.attachFileAsync(newer, path)).ok).toBe(true);
+    return { path, store, older, newer, release };
+  }
+
+  it('an outside edit right after a retired write lands is applied, not a conflict', async () => {
+    const { path, store, older, newer, release } = await heldContest('edited');
+    release();
+    // The moment the newer set has armed its write over the retired bytes,
+    // somebody saves the file.
+    await waitFor(
+      () => {
+        if (store.bindings.writeInFlight(older) || !store.bindings.hasPendingWrite(newer)) {
+          return undefined;
+        }
+        writeFileSync(path, `${DOC}\nThe Riverbend ferry runs at noon.\n`);
+        return true;
+      },
+      { describe: 'the newer set to arm its write over the retired bytes' },
+    );
+    await waitFor(() => store.getDoc(newer)?.plainText.includes('Riverbend ferry') || undefined, {
+      describe: 'the outside edit to be read into the newer doc',
+    });
+    expect(store.getSyncError(newer)).toBeUndefined();
+    await waitForSettled(store, older, newer);
+    expect(readFileSync(path, 'utf8')).toContain('Riverbend ferry');
+  });
+
+  it('a retired write that lands after its doc was evicted is still written over', async () => {
+    const { path, store, older, newer, release } = await heldContest('evicted');
+    expect(store.evictDoc(older)).toBe(true);
+    release();
+    const onDisk = await waitFor(
+      () => {
+        const t = readFileSync(path, 'utf8');
+        return t.includes('leaves at dawn') && !store.bindings.hasPendingWrite(newer)
+          ? t
+          : undefined;
+      },
+      { describe: "the newer set's content to be written over the evicted doc's write" },
+    );
+    expect(onDisk).not.toContain('was cancelled');
+    expect(store.getDoc(newer)?.plainText).not.toContain('was cancelled');
+  });
+
   it('flushes what the suspended set wrote while it was out, once it is back', async () => {
     // Codex's case: while suspended, every edit returns from the scheduler
     // having armed nothing. Simply clearing the flag on resume leaves those
