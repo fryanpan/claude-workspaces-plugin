@@ -150,21 +150,21 @@ async function shoot(name: string): Promise<void> {
   writeFileSync(join(dir, `app-comment-tap-${name}.png`), Buffer.from(shot.data, 'base64'));
 }
 
-/** Let any load a tap started begin, then read both documents. */
+/** Loads any frame of the page has started since the reader's first tap:
+ *  a load starts the moment a tap assigns an address, so no wait is needed
+ *  for one to show here. */
+let loads = 0;
+
+/** Read both documents once the tapped thread is open, or once the poll
+ *  gives up on a frame that loaded instead. */
 async function readAfter(top: Surface, frame: Surface, want: string): Promise<AfterTap> {
   await poll('the thread open', () =>
     frame.eval(AFTER).then((a) => ((a as AfterTap | null)?.active === want ? true : null)),
   ).catch(() => null);
-  await frame.eval(
-    'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))',
-  );
-  await new Promise((r) => setTimeout(r, 300));
-  const hostKept = (await top.eval('window.__cwHostBefore === 1')) === true;
+  const hostKept = loads === 0 && (await top.eval('window.__cwHostBefore === 1')) === true;
   const inFrame = (await frame.eval(AFTER)) as Omit<AfterTap, 'hostKept'> | null;
-  return {
-    hostKept,
-    ...(inFrame ?? { frameKept: false, search: '', layerOn: false, active: null }),
-  };
+  const got = inFrame ?? { frameKept: false, search: '', layerOn: false, active: null };
+  return { hostKept, ...got, frameKept: got.frameKept && loads === 0 };
 }
 
 /** Tap a thread's card in the comment view, opening the view first. */
@@ -248,6 +248,9 @@ async function main(): Promise<void> {
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
       source: `try { localStorage.setItem('feedback-user-name', 'Alice'); } catch {}`,
     });
+    cdp.on('Page.frameStartedLoading', () => {
+      loads += 1;
+    });
     const sessions = await frameSessions(cdp);
     const frame = frameSurface(cdp, sessions, "document.getElementById('map')");
     const top = pageSurface(cdp);
@@ -329,6 +332,7 @@ async function main(): Promise<void> {
       ).catch(() => step('the link did not open its thread'));
       await frame.eval('(window.__cwBefore = 1)');
       await top.eval('(window.__cwHostBefore = 1)');
+      loads = 0;
       await frame.eval(`document.getElementById('layer').click()`);
       await frame.eval(`document.getElementById('pan').click()`);
       const panned = String(await frame.eval('location.search'));
@@ -341,8 +345,18 @@ async function main(): Promise<void> {
       // Off the linked thread first, so the pin's tap is what opens it.
       await frame.eval(`${SHADOW}?.querySelector('.thread-popover .close')?.click()`);
       const pin = `document.querySelector('.cfw-pin[data-thread-id="${ids.linked}"]')`;
-      // A frame that reloaded to another address may draw no pin for it.
-      await tap(cdp, frame, pin, `the pin of ${ids.linked}`).catch(() => step('no pin to tap'));
+      // A frame that reloaded to another address may draw no pin for it. On a
+      // phone the closing sheet can take the first tap (1 run in 4), so tap
+      // again until the thread opens; a load still counts in `loads`.
+      for (let i = 0; i < 3; i++) {
+        await tap(cdp, frame, pin, `the pin of ${ids.linked}`).catch(() => step('no pin to tap'));
+        const open = await poll('the pin opened its thread', () =>
+          frame
+            .eval(AFTER)
+            .then((a) => ((a as AfterTap | null)?.active === ids.linked ? true : null)),
+        ).catch(() => false);
+        if (open) break;
+      }
       const pinAfter = await readAfter(top, frame, ids.linked);
       await shoot(`${width}-pin`);
       step('tap the thread an agent made at the address without its slash');
