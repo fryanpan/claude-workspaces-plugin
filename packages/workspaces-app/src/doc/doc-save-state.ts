@@ -48,39 +48,49 @@ export function mountDocSaveState(opts: DocSaveStateOptions): void {
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   let wsOnline = false;
   let reconnecting = false;
+  const STATES = [
+    'save-state--saved',
+    'save-state--dirty',
+    'save-state--offline',
+    'save-state--role',
+  ];
+  /** Write the words and the one state class, unless the element already
+   *  shows them. Every keystroke renders, and a rewrite of the same words is
+   *  still a DOM mutation the corner buttons' widget answers with a measure.
+   *  Read off the element rather than remembered, because the write gate
+   *  (signin/write-gate.ts) blanks it too. */
+  function show(text: string, cls: string | null): void {
+    const list = saveStateEl.classList;
+    const same =
+      saveStateEl.textContent === text && STATES.every((c) => list.contains(c) === (c === cls));
+    if (same) return;
+    list.remove(...STATES);
+    saveStateEl.textContent = text;
+    if (cls) list.add(cls);
+  }
   function renderSaveState(): void {
-    saveStateEl.classList.remove(
-      'save-state--saved',
-      'save-state--dirty',
-      'save-state--offline',
-      'save-state--role',
-    );
     // Nothing to report about saving on a surface that cannot save. "All
     // changes saved" beside a locked editor is a true sentence describing a
     // thing that is not happening, which is worse than silence.
     if (!canWrite) {
-      saveStateEl.textContent = '';
+      show('', null);
       return;
     }
     const locked = roleLabel(opts.access?.current() ?? null);
     if (locked !== null) {
-      saveStateEl.textContent = locked;
-      saveStateEl.classList.add('save-state--role');
+      show(locked, 'save-state--role');
       return;
     }
     switch (saveStateView({ reconnecting, pendingEdits: pendingLocalEdits })) {
       case 'reconnecting':
         // Not "Offline": a restart is the usual cause and it is coming back.
-        saveStateEl.textContent = 'Reconnecting…';
-        saveStateEl.classList.add('save-state--offline');
+        show('Reconnecting…', 'save-state--offline');
         return;
       case 'dirty':
-        saveStateEl.textContent = 'Unsaved changes';
-        saveStateEl.classList.add('save-state--dirty');
+        show('Unsaved changes', 'save-state--dirty');
         return;
       default:
-        saveStateEl.textContent = 'All changes saved';
-        saveStateEl.classList.add('save-state--saved');
+        show('All changes saved', 'save-state--saved');
     }
   }
   // ydoc.on('update') is released when the client destroys the ydoc on close.
@@ -141,12 +151,7 @@ export function mountDocSaveState(opts: DocSaveStateOptions): void {
   // (findings #3, #9), and code/diff surfaces have no save state to show.
   scope.onCleanup(() => {
     if (saveTimer) clearTimeout(saveTimer);
-    saveStateEl.classList.remove(
-      'save-state--saved',
-      'save-state--dirty',
-      'save-state--offline',
-      'save-state--role',
-    );
+    saveStateEl.classList.remove(...STATES);
     saveStateEl.textContent = '';
   });
 }

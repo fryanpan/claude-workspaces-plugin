@@ -136,6 +136,13 @@ function buildStrip(dir: NewDirection, pill: HTMLElement): HTMLElement {
 /** Paint one pill; hide it — and the strip around it — at zero. */
 export function renderNewPill(pill: HTMLElement, c: NewCount, dir: NewDirection): void {
   const total = newCountTotal(c);
+  // The hints refresh on every keystroke. A pill already showing these
+  // counts is left alone: a rebuild of the same words, or `hidden` set to what
+  // it was, is a DOM mutation the corner buttons' widget answers with a
+  // measure. `dataset` is unset until the first paint, so that one always runs.
+  if (pill.dataset.questions === String(c.questions) && pill.dataset.fresh === String(c.fresh)) {
+    return;
+  }
   pill.dataset.questions = String(c.questions);
   pill.dataset.fresh = String(c.fresh);
   pill.hidden = total === 0;
@@ -212,15 +219,17 @@ export function mountNewIndicator(opts: NewIndicatorOpts): NewIndicatorHandle {
       // goes with the insets, so a strip is never floated with nothing to
       // float against — and the dock goes back to the centred pill the phone
       // layout wants.
+      // toggle(…, force), not add/remove: those rewrite the class attribute
+      // even when it holds the token already, and place() runs per keystroke.
       for (const s of [topStrip, botStrip]) {
-        s.classList.remove('is-floating');
+        s.classList.toggle('is-floating', false);
         s.style.left = '';
         s.style.width = '';
         s.style.top = '';
         s.style.bottom = '';
       }
       if (row) {
-        row.classList.remove('is-floating');
+        row.classList.toggle('is-floating', false);
         row.style.left = '';
         row.style.width = '';
       }
@@ -231,7 +240,7 @@ export function mountNewIndicator(opts: NewIndicatorOpts): NewIndicatorHandle {
     const scrollRect = scroller.getBoundingClientRect();
     botStrip.style.marginBottom = '';
     for (const s of [topStrip, botStrip]) {
-      s.classList.add('is-floating');
+      s.classList.toggle('is-floating', true);
       s.style.left = `${Math.round(column.left - paneRect.left)}px`;
       s.style.width = `${Math.round(column.width)}px`;
     }
@@ -240,7 +249,7 @@ export function mountNewIndicator(opts: NewIndicatorOpts): NewIndicatorHandle {
     // The dock joins them in the column rather than centring on the pane,
     // where it lay over the prose.
     if (row) {
-      row.classList.add('is-floating');
+      row.classList.toggle('is-floating', true);
       row.style.left = `${Math.round(column.left - paneRect.left)}px`;
       row.style.width = `${Math.round(column.width)}px`;
     }
