@@ -56,6 +56,24 @@ function git(repo: string, ...args: string[]): string {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Make the move's read of `path` answer only after `before` resolves, the
+ *  way a slow disk would, or answer that no file is there. Returns the undo. */
+function holdReadOf(path: string, before: () => Promise<unknown> | 'missing'): () => void {
+  const guards = boundFiles.guards;
+  const real = guards.read;
+  guards.read = async function (this: typeof guards, p: string) {
+    if (p === path) {
+      const wait = before();
+      if (wait === 'missing') throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      await wait;
+    }
+    return real.call(this, p);
+  } as typeof guards.read;
+  return () => {
+    guards.read = real;
+  };
+}
+
 type ThreadRow = {
   id: string;
   status?: string;
@@ -206,12 +224,76 @@ describe('move_doc_file into another git repository', () => {
     // CONTROL: the edit is armed, not yet written.
     expect(handle.docStore.fileMoves.pendingWrite(docId)).toBe(true);
 
+    // The read of the old file outlasts the save's debounce, as a slow disk
+    // makes it do. The armed save used to fire then and write the old file.
     const newFile = join(published, 'dock-notes.md');
-    await ok(await moveFile(docId, newFile, 'move'));
+    const undo = holdReadOf(oldFile, () => sleep(pastWriteBack()));
+    try {
+      await ok(await moveFile(docId, newFile, 'move'));
+    } finally {
+      undo();
+    }
     expect(readFileSync(newFile, 'utf8')).toContain('second pier');
     // timed: past the write-back window, nothing reached the old file.
     await sleep(pastWriteBack());
     expect(readFileSync(oldFile, 'utf8')).toBe(ORIGINAL);
+  });
+
+  it('move: a move refused after an edit still saves the edit to the old file', async () => {
+    const oldFile = join(drafts, 'dock-notes.md');
+    const docId = await bind('dock-notes', oldFile);
+    const doc = handle.docStore.get(docId);
+    if (!doc) throw new Error('no doc');
+    const fragment = prose.getProseFragment(doc.ydoc);
+    const md = prose.serializeFragmentToMarkdown(fragment);
+    doc.ydoc.transact(() =>
+      prose.applyMarkdownToFragment(fragment, `${md}\nSaltmarsh moves the ferry.\n`),
+    );
+    expect(handle.docStore.fileMoves.pendingWrite(docId)).toBe(true);
+
+    const newFile = join(published, 'dock-notes.md');
+    const undo = holdReadOf(oldFile, () => 'missing');
+    let res: Response;
+    try {
+      res = await moveFile(docId, newFile, 'move');
+    } finally {
+      undo();
+    }
+    // CONTROL: the move was refused at the read, after the save was held.
+    expect(res.status).not.toBe(200);
+    expect(await res.text()).toContain('source-missing');
+    expect(existsSync(newFile)).toBe(false);
+    await waitFor(() => readFileSync(oldFile, 'utf8').includes('ferry'), {
+      describe: 'the held save reaching the old file once the move gave up',
+    });
+  });
+
+  it('repoint: an edit not yet on disk does not put the moved-away file back', async () => {
+    const oldFile = join(drafts, 'dock-notes.md');
+    const docId = await bind('dock-notes', oldFile);
+    const newFile = join(published, 'dock-notes.md');
+    writeFileSync(newFile, ORIGINAL);
+    rmSync(oldFile);
+    const doc = handle.docStore.get(docId);
+    if (!doc) throw new Error('no doc');
+    const fragment = prose.getProseFragment(doc.ydoc);
+    const md = prose.serializeFragmentToMarkdown(fragment);
+    doc.ydoc.transact(() =>
+      prose.applyMarkdownToFragment(fragment, `${md}\nRiverbend tars the hull.\n`),
+    );
+    // CONTROL: the edit is armed against the old path.
+    expect(handle.docStore.fileMoves.pendingWrite(docId)).toBe(true);
+
+    const undo = holdReadOf(newFile, () => sleep(pastWriteBack()));
+    try {
+      await ok(await moveFile(docId, newFile, 'repoint'));
+    } finally {
+      undo();
+    }
+    await waitFor(() => readFileSync(newFile, 'utf8').includes('tars the hull'), {
+      describe: 'the edit reaching the repointed file',
+    });
+    expect(existsSync(oldFile)).toBe(false);
   });
 
   // The copy's stamp is taken from the descriptor that wrote it. It used to

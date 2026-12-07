@@ -119,6 +119,13 @@ function refusedWrite(): { message: string; at: number } {
 interface FileBinding {
   path: string;
   writeTimer?: ReturnType<typeof setTimeout> | null;
+  /**
+   * A move is leaving this path without writing it (`holdWrites`): no flush
+   * is armed, and `heldOwed` records that one was wanted, so a move that is
+   * refused can put the save back.
+   */
+  writeHeld?: boolean;
+  heldOwed?: boolean;
   readTimer?: ReturnType<typeof setTimeout> | null;
   /**
    * Whether this binding takes part in the shared mtime sweep (see
@@ -1510,6 +1517,33 @@ export class FileBindings {
     this.p.schedulePersist(doc);
   }
 
+  /**
+   * Stop this doc's binding writing its file until the returned release runs:
+   * an armed save is dropped and later edits arm none. For a move that must
+   * leave the old file as it was (`doc-file-relocate.ts`); the debounced save
+   * used to fire while the move read the old file, and wrote it. A move that
+   * lands replaces the binding, and `followMovedFile` carries the edits to the
+   * new path. Release re-arms the save only if this binding is still the
+   * doc's, so a refused move loses nothing.
+   */
+  holdWrites(docId: string): () => void {
+    const binding = this.bindings.get(docId);
+    if (!binding) return () => {};
+    binding.writeHeld = true;
+    if (binding.writeTimer) {
+      clearTimeout(binding.writeTimer);
+      binding.writeTimer = null;
+      binding.heldOwed = true;
+    }
+    return () => {
+      binding.writeHeld = false;
+      const owed = binding.heldOwed === true;
+      binding.heldOwed = false;
+      const doc = this.p.residentDoc(docId);
+      if (owed && doc && this.bindings.get(docId) === binding) this.scheduleFileWrite(doc, binding);
+    };
+  }
+
   /** A write-back for this doc is on the thread pool right now. */
   writeInFlight(docId: string): boolean {
     return this.bindings.get(docId)?.writeInFlight === true;
@@ -2355,6 +2389,10 @@ export class FileBindings {
     // than at each caller so every doc→disk route — the observer, the
     // attach-time reassert, a retarget — is covered by one line.
     if (binding.writeBackSuspended) return;
+    if (binding.writeHeld) {
+      binding.heldOwed = true;
+      return;
+    }
     // A pending flush makes the binding active (see `bindingIsActive`), so the
     // sweep must be running to see it — it may have stopped itself while the
     // doc was idle.
@@ -3252,6 +3290,7 @@ export class FileBindings {
     // A suspended doc owes nothing: its armed flush was dropped, and a write
     // of its already on the pool is retired (`overwriteRetiredWrite`).
     if (binding.writeBackSuspended) return false;
+    if (binding.heldOwed) return true;
     return binding.writeTimer != null || binding.writeInFlight === true;
   }
 

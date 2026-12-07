@@ -3602,6 +3602,7 @@ export class DocStore {
     inFlight: (docId: string): boolean => this.bindings.writeInFlight(docId),
     pendingWrite: (docId: string): boolean => this.bindings.hasPendingWrite(docId),
     flushNow: (docId: string): void => this.bindings.flushWrite(docId, this.get(docId)),
+    holdWrites: (docId: string): (() => void) => this.bindings.holdWrites(docId),
     boundAt: (absPath: string): string[] => this.bindings.docsBoundAt(absPath),
     follow: (doc: LiveDoc, absPath: string, preread: PrereadFile): void =>
       this.bindings.followMovedFile(doc, absPath, preread),
