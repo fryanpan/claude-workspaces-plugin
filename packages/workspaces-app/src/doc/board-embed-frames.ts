@@ -46,8 +46,8 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
  * they panned, what they opened), and reloading it under them on every save
  * would throw that away.
  *
- * A line with a bare `wide` attribute draws its frame across the doc's
- * content area instead of the text column (`trackDocArea`, below, and the
+ * A line with a bare `wide` attribute draws its frame across the editor's
+ * full width, comment margin included, instead of the text column (`trackDocArea`, below, and the
  * board embeds section of doc.css).
  *
  * Click to activate: a frame starts inert under a "Tap to interact" hint so
@@ -277,16 +277,17 @@ export const BoardEmbedFrames = Extension.create<BoardEmbedFramesOptions>({
 });
 
 /**
- * A `wide` frame spans the doc's content area rather than the text column
- * (doc.css, board embeds). The text column is the editor surface, which a
- * max-width narrows and centres inside that area: the 900px measure beside
- * inline cards, the 36rem reading width, the 1200px ceiling. So the area is
- * the surface's parent: its first grid track when the comment margin sits
- * beside the prose (`#editor.redline-layout`), else its content box. Its
- * width is published on that parent as `--doc-area-w`, which the surface
- * inherits, re-measured whenever either box is resized. The parent and not
- * the surface, whose own attributes ProseMirror rewrites. Never past the comment margin: that is a separate
- * track.
+ * A `wide` frame spans the editor's whole content box rather than the text
+ * column (doc.css, board embeds): the column plus the comment margin beside
+ * it, where the margin shows. The column is the editor surface, which a
+ * max-width narrows and centres (the 36rem reading width, the 1200px
+ * ceiling, the 900px measure beside inline cards) and which the margin's grid
+ * track sits beside. The box's width goes on the surface's parent as
+ * `--doc-area-w`, and how far its left edge sits from the surface's as
+ * `--doc-wide-shift`; the surface inherits both. The parent and not the
+ * surface, whose own attributes ProseMirror rewrites. Re-measured whenever
+ * either box is resized. Comment balloons beside a wide frame move below it
+ * (`clearBands`, redline/balloon-layout.ts).
  */
 function trackDocArea(surface: HTMLElement): (() => void) | null {
   const parent = surface.parentElement;
@@ -294,14 +295,13 @@ function trackDocArea(surface: HTMLElement): (() => void) | null {
   if (!parent) return null;
   const measure = (): void => {
     const cs = getComputedStyle(parent);
-    const track =
-      cs.display === 'grid'
-        ? Number.parseFloat(cs.gridTemplateColumns.split(' ')[0] ?? '')
-        : Number.NaN;
-    const w = Number.isFinite(track)
-      ? track
-      : parent.clientWidth - Number.parseFloat(cs.paddingLeft) - Number.parseFloat(cs.paddingRight);
-    if (Number.isFinite(w) && w > 0) parent.style.setProperty('--doc-area-w', `${w}px`);
+    const padLeft = Number.parseFloat(cs.paddingLeft) || 0;
+    const w = parent.clientWidth - padLeft - (Number.parseFloat(cs.paddingRight) || 0);
+    if (!(w > 0)) return;
+    const left = parent.getBoundingClientRect().left + parent.clientLeft + padLeft;
+    const shift = left - surface.getBoundingClientRect().left;
+    parent.style.setProperty('--doc-area-w', `${w}px`);
+    parent.style.setProperty('--doc-wide-shift', `${shift}px`);
   };
   const ro = new ResizeObserver(measure);
   ro.observe(parent);
@@ -310,6 +310,7 @@ function trackDocArea(surface: HTMLElement): (() => void) | null {
   return () => {
     ro.disconnect();
     parent.style.removeProperty('--doc-area-w');
+    parent.style.removeProperty('--doc-wide-shift');
   };
 }
 

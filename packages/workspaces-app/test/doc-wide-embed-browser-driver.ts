@@ -6,17 +6,14 @@
  * 1180x820 as it opens, 1180x820 in reading-width mode, 1920x1080, and 430
  * wide.
  *
- * At 1180x820 as it opens, the text column already fills the content area
- * beside the comment margin, so both embeds are the same width there. The
- * column is narrower than the area in reading-width mode (36rem) and on a
- * screen wide enough for the 1200px ceiling to bind, which is where `wide`
- * shows.
+ * The doc carries one comment, on the wide line's own text, so its balloon
+ * would sit level with the top of the wide frame.
  *
  * For each viewport it reads the boxes the browser laid out: both embeds,
- * the text column (the editor surface), and the doc's content area, which it
- * derives from the editor's own box rather than from the variable the code
- * under test writes: the editor's content box, ending where the comment
- * margin starts when the margin is showing.
+ * the text column (the editor surface), the editor's full width (its content
+ * box, derived from the editor's own box rather than from the variables the
+ * code under test writes), the comment margin when it shows, and every
+ * comment balloon.
  *
  * Spawned by `doc-wide-embed-browser.test.ts`, which reads the JSON it prints.
  *
@@ -26,6 +23,8 @@ import { type ChildProcess, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { prose } from '@claude-workspaces/core';
+import * as Y from 'yjs';
 import { Cdp, launchChrome, sleep, stopBrowser } from '../../../scripts/headless-chrome.ts';
 import {
   STARTUP_TIMEOUT_MS,
@@ -51,8 +50,14 @@ export interface WideEmbedViewport {
   plainFrame: Box;
   /** The text column: the editor surface. */
   column: Box;
-  /** The doc's content area, from the editor's box. */
+  /** The editor's full width: its content box. */
   area: Box;
+  /** The comment margin, or null when it is not showing. */
+  margin: Box | null;
+  /** Every comment balloon's top and bottom, and its left edge. */
+  balloons: Array<{ top: number; bottom: number; left: number }>;
+  /** The wide frame's top and bottom. */
+  wideSpan: { top: number; bottom: number };
   /** The page's own scroll width, which exceeds the viewport if anything overflows. */
   scrollWidth: number;
 }
@@ -93,6 +98,9 @@ Between the two.
 Closing words.
 `;
 
+/** The text the comment is on: part of the wide line itself. */
+const PHRASE = 'map/index.html';
+
 /** Reads every box once the editor has drawn both frames and measured its area. */
 const READ = `(() => {
   const ed = document.querySelector('#editor');
@@ -110,11 +118,18 @@ const READ = `(() => {
   const cs = getComputedStyle(ed);
   const er = ed.getBoundingClientRect();
   const left = er.left + ed.clientLeft + parseFloat(cs.paddingLeft);
-  let right = er.left + ed.clientLeft + ed.clientWidth - parseFloat(cs.paddingRight);
-  const margin = document.querySelector('#editor > .markup-margin');
-  if (margin && getComputedStyle(margin).display !== 'none') {
-    right = margin.getBoundingClientRect().left - parseFloat(cs.columnGap || '0');
-  }
+  const right = er.left + ed.clientLeft + ed.clientWidth - parseFloat(cs.paddingRight);
+  const m = document.querySelector('#editor > .markup-margin');
+  const margin = m && getComputedStyle(m).display !== 'none' ? box(m) : null;
+  const balloons = margin
+    ? [...m.querySelectorAll('.cw-balloon')].map((b) => {
+        const r = b.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left };
+      })
+    : [];
+  // With the margin showing, wait for the comment's balloon to be drawn.
+  if (margin && balloons.length === 0) return null;
+  const wr = wide.getBoundingClientRect();
   return {
     width: innerWidth,
     height: innerHeight,
@@ -124,6 +139,9 @@ const READ = `(() => {
     plainFrame: box(plain.querySelector('iframe')),
     column: box(pm),
     area: { left, right, width: right - left },
+    margin,
+    balloons,
+    wideSpan: { top: wr.top, bottom: wr.bottom },
     scrollWidth: document.documentElement.scrollWidth,
   };
 })()`;
@@ -223,6 +241,32 @@ async function main(): Promise<void> {
       ).docId,
     );
     const url = `${base}/workspaces/${ws}/docs/${docId}`;
+    // A comment on the wide line's own text, anchored as the editor anchors one.
+    await fetch(url);
+    const ydoc = await until(
+      'the doc in memory',
+      async () => handle?.docStore.get(docId)?.ydoc ?? null,
+    );
+    const walk = prose.walkProse(prose.getProseFragment(ydoc));
+    const at = walk.plainText.indexOf(PHRASE);
+    const seg = walk.segments.find((g) => at >= g.docOffset && at < g.docOffset + g.length);
+    if (at < 0 || !seg) throw new Error(`no text segment holds ${PHRASE}`);
+    const rel = (i: number) =>
+      Array.from(
+        Y.encodeRelativePosition(
+          Y.createRelativePositionFromTypeIndex(seg.node, i - seg.docOffset),
+        ),
+      );
+    await post(`/workspaces/${ws}/docs/${docId}/threads`, {
+      author: { id: 'known-alice', name: 'Alice', color: '#3366cc' },
+      text: 'Can the map show the Saltmarsh detour too?',
+      anchor: {
+        kind: 'text-range',
+        startRel: rel(at),
+        endRel: rel(at + PHRASE.length),
+        snippet: { text: PHRASE },
+      },
+    });
 
     const b = await launchChrome(
       resolveChromeBin(undefined),

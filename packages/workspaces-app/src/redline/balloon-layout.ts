@@ -254,3 +254,35 @@ export function placeCards(
   }
   return result;
 }
+
+/**
+ * A wide embed (`doc/board-embed-frames.ts`) is drawn across the margin
+ * column too, so a card cannot sit beside it. Every card whose box would
+ * overlap a band (a wide frame's top and bottom, in content space) moves to
+ * just below it, and the cards after it move down as far as needed to stay
+ * `gap` apart. A card clear of every band, with nothing moved above it,
+ * keeps its place. Index-aligned with `ys`, like `placeCards`.
+ */
+export function clearBands(
+  ys: readonly number[],
+  heights: readonly number[],
+  bands: ReadonlyArray<{ top: number; bottom: number }>,
+  gap: number,
+): number[] {
+  const out = [...ys];
+  if (bands.length === 0) return out;
+  const order = ys.map((_, i) => i).sort((a, b) => (ys[a] as number) - (ys[b] as number));
+  let floor = Number.NEGATIVE_INFINITY;
+  for (const i of order) {
+    const h = heights[i] ?? 0;
+    let y = Math.max(out[i] as number, floor);
+    for (;;) {
+      const hit = bands.find((b) => y < b.bottom + gap && y + h + gap > b.top);
+      if (!hit) break;
+      y = hit.bottom + gap;
+    }
+    out[i] = y;
+    floor = y + h + gap;
+  }
+  return out;
+}

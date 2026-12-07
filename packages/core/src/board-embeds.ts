@@ -19,7 +19,8 @@
  * from the doc's own folder (`parseFileEmbedDirective`, below).
  *
  * Any of them may add a bare `wide` (`::name{block="x" wide}`), which the
- * editor draws across the doc's content area rather than the text column
+ * editor draws across its full width, comment margin included, rather than
+ * the text column
  * (`directiveIsWide`).
  */
 import { MOCK_FRAME_PARAM } from './page-thread-link.ts';
@@ -191,7 +192,7 @@ export function fileEmbedSegments(src: string): string[] | null {
 
 /**
  * Whether a directive's attributes hold the bare word `wide`, which draws its
- * frame across the doc's whole content area rather than the text column. Only
+ * frame across the editor's full width rather than the text column. Only
  * a word standing on its own outside any quoted value counts, so
  * `block="wide"` and `src="a wide map.html"` do not.
  */

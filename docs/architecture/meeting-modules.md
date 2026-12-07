@@ -231,8 +231,9 @@ a field on the board record) and the editor decoration that draws the frame
 (`workspaces-app/doc/board-embed-frames.ts`). The frame is a view decoration,
 never a node, so the doc's text is the line as typed. A bare `wide` among
 the attributes (`::sfworks{block="x" wide}`, and the same on `::html{src}`)
-draws the frame across the doc's content area instead of the text column,
-stopping at the comment margin; it is text on the line like the rest, so the
+draws the frame across the editor's full width instead of the text column,
+comment margin included, and a comment balloon beside it moves below it
+(`clearBands`, `redline/balloon-layout.ts`); it is text on the line like the rest, so the
 write-back keeps it. An
 entry names an app door or an allowlisted https origin; the allowlist lives
 as `<dataDir>/embed-origins.json`, read per request by the route.

@@ -1,18 +1,15 @@
 /**
- * An embed line that says `wide` spans the doc's content area; one that does
- * not keeps the text column's width. Read off the real doc page in a real
- * browser against a real server, at the tablet and phone sizes.
- *
- * The content area stops at the comment margin, so at 1180x820 as the page
- * opens the column already fills it and both embeds match. The cases that
- * tell the two apart are the ones where the column is narrower than the area:
- * reading-width mode and a 1920px screen, where the 1200px ceiling binds.
+ * An embed line that says `wide` spans the editor's full width, the comment
+ * margin included, and the comment balloon that would sit beside it moves
+ * below it; a line without `wide` keeps the text column's width. Read off the
+ * real doc page in a real browser against a real server, at 1180x820 (as it
+ * opens and in reading-width mode), 1920x1080 and 430 wide.
  */
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { chromeForSuite } from '../../../scripts/browser-tests.ts';
-import type { Box, WideEmbedReading } from './doc-wide-embed-browser-driver.ts';
+import type { Box, WideEmbedReading, WideEmbedViewport } from './doc-wide-embed-browser-driver.ts';
 
 /** The browser these cases may launch, or null to skip them.
  *  The gate, and why it defaults off, is `scripts/browser-tests.ts`. */
@@ -31,6 +28,18 @@ function expectSameBox(actual: Box, expected: Box): void {
   expect(Math.abs(actual.width - expected.width)).toBeLessThanOrEqual(1);
 }
 
+/** The wide frame spans the margin too, and no balloon sits beside it. */
+function expectOverMargin(v: WideEmbedViewport): void {
+  expect(v.margin).not.toBeNull();
+  const margin = v.margin as Box;
+  expect(v.wideFrame.right).toBeGreaterThanOrEqual(margin.right - 1);
+  expect(v.balloons.length).toBeGreaterThan(0);
+  for (const b of v.balloons) {
+    const overlaps = b.top < v.wideSpan.bottom && b.bottom > v.wideSpan.top;
+    expect(overlaps, JSON.stringify({ balloon: b, frame: v.wideSpan })).toBe(false);
+  }
+}
+
 describe.skipIf(CHROME === null)('a wide embed spans the doc area', () => {
   beforeAll(() => {
     const run = spawnSync('bun', [join(import.meta.dirname, 'doc-wide-embed-browser-driver.ts')], {
@@ -42,22 +51,24 @@ describe.skipIf(CHROME === null)('a wide embed spans the doc area', () => {
   }, SUITE_MS);
 
   it(
-    'spans the full doc area at 1180x820, frame included',
+    'spans the full editor width at 1180x820, comment margin included, with no balloon beside it',
     () => {
       for (const v of [r.tablet, r.tabletReading]) {
         expectSameBox(v.wide, v.area);
         expectSameBox(v.wideFrame, v.area);
+        expectOverMargin(v);
+        // Wider than the text column by at least the 260px margin.
+        expect(v.wide.width).toBeGreaterThanOrEqual(v.column.width + 260);
       }
-      // Where the column is narrower than the area, the wide frame is wider than it.
-      expect(r.tabletReading.wide.width).toBeGreaterThan(r.tabletReading.column.width + 100);
     },
     CASE_MS,
   );
 
   it(
-    'spans the full doc area at 1920x1080, past the 1200px column',
+    'spans the full editor width at 1920x1080, past the 1200px column',
     () => {
       expectSameBox(r.laptop.wide, r.laptop.area);
+      expectOverMargin(r.laptop);
       expect(r.laptop.column.width).toBeLessThanOrEqual(1200);
       expect(r.laptop.wide.width).toBeGreaterThan(1200);
     },
