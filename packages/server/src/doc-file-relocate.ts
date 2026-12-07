@@ -273,86 +273,94 @@ export async function relocateDocFile(
   }
 
   const readFrom = mode === 'move' ? old : target;
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    // A pool write landing after the flush below would put older bytes back
-    // on the old path, so wait for it first.
-    for (let waited = 0; docStore.fileMoves.inFlight(docId); waited += IN_FLIGHT_POLL_MS) {
-      if (waited >= IN_FLIGHT_WAIT_MS) {
-        return refuse('busy', 'A save of this doc did not finish. Try again.');
-      }
-      await sleep(IN_FLIGHT_POLL_MS);
-    }
-    // A rename: the old file takes the live content before it is renamed. A
-    // repoint must not flush, because the old path may be gone and a flush
-    // would put the file back there. A copy into another checkout must not
-    // either, because the old file is left as it was: edits not yet on disk
-    // reach the new file through `follow`, as a repoint's do.
-    if (renames) docStore.fileMoves.flushNow(docId);
-    const read = await boundFiles.read(readFrom, { keep: false });
-    if (read.status !== 'ok') {
-      return refuse('unreadable', 'The file could not be read. Nothing was moved.');
-    }
-    if (!read.exists) {
-      return mode === 'move'
-        ? refuse(
-            'source-missing',
-            'The bound file is not on disk. If git moved it, use mode "repoint".',
-          )
-        : refuse(
-            'target-missing',
-            'No file is at the new path. Move it first, or use mode "move".',
-          );
-    }
-    // Anything that changed during the read starts the attempt over.
-    if (docStore.fileMoves.inFlight(docId)) continue;
-    if (renames && docStore.fileMoves.pendingWrite(docId)) continue;
-    let written: BigIntStats | undefined;
-    if (mode === 'move') {
-      try {
-        const st = statStampSync(old);
-        if (st.mtimeMs !== read.mtimeMs || st.size !== read.size) continue;
-      } catch {
-        continue;
-      }
-      if (taken(target)) {
-        return refuse('target-exists', 'A file is already at the new path. Nothing was moved.');
-      }
-      try {
-        // Under a walled root, only the contained calls: an exclusive create,
-        // so a link at the name or on the way makes nothing.
-        if (contained) {
-          guards.mkdirSync(dirname(target));
-          written = guards.createNewSync(target, Buffer.from(read.text, 'utf8'));
-        } else {
-          mkdirSync(dirname(target), { recursive: true });
-          if (crossRepo) written = createNewFileSync(target, read.text);
-          else renameSync(old, target);
+  // Every move but a rename leaves the old file as it was, so the old binding
+  // must not save there while this runs: its debounced save used to fire
+  // during the read below and write the old file.
+  const release = renames ? undefined : docStore.fileMoves.holdWrites(docId);
+  try {
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      // A pool write landing after the flush below would put older bytes back
+      // on the old path, so wait for it first.
+      for (let waited = 0; docStore.fileMoves.inFlight(docId); waited += IN_FLIGHT_POLL_MS) {
+        if (waited >= IN_FLIGHT_WAIT_MS) {
+          return refuse('busy', 'A save of this doc did not finish. Try again.');
         }
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+        await sleep(IN_FLIGHT_POLL_MS);
+      }
+      // A rename: the old file takes the live content before it is renamed. A
+      // repoint must not flush, because the old path may be gone and a flush
+      // would put the file back there. A copy into another checkout must not
+      // either, because the old file is left as it was: edits not yet on disk
+      // reach the new file through `follow`, as a repoint's do.
+      if (renames) docStore.fileMoves.flushNow(docId);
+      const read = await boundFiles.read(readFrom, { keep: false });
+      if (read.status !== 'ok') {
+        return refuse('unreadable', 'The file could not be read. Nothing was moved.');
+      }
+      if (!read.exists) {
+        return mode === 'move'
+          ? refuse(
+              'source-missing',
+              'The bound file is not on disk. If git moved it, use mode "repoint".',
+            )
+          : refuse(
+              'target-missing',
+              'No file is at the new path. Move it first, or use mode "move".',
+            );
+      }
+      // Anything that changed during the read starts the attempt over.
+      if (docStore.fileMoves.inFlight(docId)) continue;
+      if (renames && docStore.fileMoves.pendingWrite(docId)) continue;
+      let written: BigIntStats | undefined;
+      if (mode === 'move') {
+        try {
+          const st = statStampSync(old);
+          if (st.mtimeMs !== read.mtimeMs || st.size !== read.size) continue;
+        } catch {
+          continue;
+        }
+        if (taken(target)) {
           return refuse('target-exists', 'A file is already at the new path. Nothing was moved.');
         }
-        console.error(`[doc-relocate] ${docId}: move failed:`, err);
-        return refuse('move-failed', 'The file could not be moved. The doc did not move.');
+        try {
+          // Under a walled root, only the contained calls: an exclusive create,
+          // so a link at the name or on the way makes nothing.
+          if (contained) {
+            guards.mkdirSync(dirname(target));
+            written = guards.createNewSync(target, Buffer.from(read.text, 'utf8'));
+          } else {
+            mkdirSync(dirname(target), { recursive: true });
+            if (crossRepo) written = createNewFileSync(target, read.text);
+            else renameSync(old, target);
+          }
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+            return refuse('target-exists', 'A file is already at the new path. Nothing was moved.');
+          }
+          console.error(`[doc-relocate] ${docId}: move failed:`, err);
+          return refuse('move-failed', 'The file could not be moved. The doc did not move.');
+        }
       }
+      // A rename keeps the old file's stamp. A copy wrote a new file with its
+      // own stamp, taken from the descriptor that wrote it: a stat of the path
+      // afterwards would record an outside write landing in between as ours.
+      const stamp: { mtimeMs: number; size: number } = written ? stampOf(written) : read;
+      docStore.fileMoves.follow(doc, target, {
+        exists: true,
+        text: read.text,
+        mtimeMs: stamp.mtimeMs,
+        size: stamp.size,
+      });
+      claimAddress(deps, docId, newKey?.docKey);
+      // Open pages re-read the doc's path off this (`doc-ready.ts`): the path
+      // itself never enters the CRDT, which share visitors sync.
+      doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('fileMovedAt', Date.now()));
+      return { ok: true, docId, mode, path: target, previousPath: old, relPath };
     }
-    // A rename keeps the old file's stamp. A copy wrote a new file with its
-    // own stamp, taken from the descriptor that wrote it: a stat of the path
-    // afterwards would record an outside write landing in between as ours.
-    const stamp: { mtimeMs: number; size: number } = written ? stampOf(written) : read;
-    docStore.fileMoves.follow(doc, target, {
-      exists: true,
-      text: read.text,
-      mtimeMs: stamp.mtimeMs,
-      size: stamp.size,
-    });
-    claimAddress(deps, docId, newKey?.docKey);
-    // Open pages re-read the doc's path off this (`doc-ready.ts`): the path
-    // itself never enters the CRDT, which share visitors sync.
-    doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('fileMovedAt', Date.now()));
-    return { ok: true, docId, mode, path: target, previousPath: old, relPath };
+    return refuse('busy', 'The doc kept changing while it was being moved. Try again.');
+  } finally {
+    release?.();
   }
-  return refuse('busy', 'The doc kept changing while it was being moved. Try again.');
 }
 
 /** A new file at `path` holding `text`, refused with `EEXIST` when the name
