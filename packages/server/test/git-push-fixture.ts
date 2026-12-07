@@ -17,6 +17,12 @@ import type { ServerOptions } from '../src/server-options.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 
 /** Not a credential: a marker whose every appearance the tests look for. */
+/**
+ * The per-case and per-hook timeout for a test that runs real git pushes. A
+ * push is several git subprocesses: about 0.5s here, and past bun's 5s default
+ * on a loaded CI runner. Each push test file passes it to `setDefaultTimeout`.
+ */
+export const PUSH_TEST_TIMEOUT_MS = 30_000;
 export const FAKE_TOKEN = 'fake-push-credential-for-tests-only';
 
 const GIT_ENV = {

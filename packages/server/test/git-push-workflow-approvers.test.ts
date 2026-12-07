@@ -16,12 +16,19 @@
  * controls. That an editor still approves a push that leaves `.github/`
  * alone is `git-push-access-level.test.ts`.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { registerOwnerIdentity, resetOwnerIdentities } from '../src/actor-identity.ts';
 import type { Task } from '../src/tasks.ts';
-import { type PushWorld, pushPath, startPushWorld } from './git-push-fixture.ts';
+import {
+  PUSH_TEST_TIMEOUT_MS,
+  type PushWorld,
+  pushPath,
+  startPushWorld,
+} from './git-push-fixture.ts';
 import { type SignedInPerson, signedInPerson } from './signed-in-person.ts';
 import { waitFor } from './wait-for.ts';
+
+setDefaultTimeout(PUSH_TEST_TIMEOUT_MS);
 
 /** A repo with no `workflowApprovers` field: the owner's, by default. */
 const OWNED = 'Harborlight/notes';
