@@ -212,9 +212,15 @@ export async function writeChecked(
   const tmp = tempBeside(target, 'pool-write');
   // Read-write: /dev/fd/<n> refuses an lstat on a write-only descriptor.
   const fh = await open(tmp, TEMP_FLAGS, 0o644);
+  // The stamp of OUR bytes, taken before the rename (a rename keeps the
+  // mtime). A stat of the target after the rename could read an outside
+  // write that landed in between, and the caller would then record it as
+  // its own and never reconcile it. `writeTree` does the same.
+  let st: BigIntStats;
   try {
     if (lands && !lands(await realpathOfOpen(fh.fd))) throw new GuardRefused(path);
     await fh.writeFile(text);
+    st = await fh.stat({ bigint: true });
   } catch (err) {
     await fh.close();
     await unlink(tmp).catch(() => {});
@@ -227,7 +233,7 @@ export async function writeChecked(
     await unlink(tmp).catch(() => {});
     throw err;
   }
-  return stat(target, { bigint: true });
+  return st;
 }
 
 /** The temp file's name beside `target`, for one writer's lane: random,

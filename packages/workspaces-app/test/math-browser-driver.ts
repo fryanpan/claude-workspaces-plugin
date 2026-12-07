@@ -140,6 +140,14 @@ try {
         : null,
     'KaTeX to draw',
   );
+  // The fonts are fetched later than the drawing: Chrome asks for a face only
+  // when it lays out text that uses it, after the nodes above exist. On a
+  // loaded CI runner the reading below was taken before that request reached
+  // this server (client-browser (11), 7 Dec), so wait for it here.
+  await poll(
+    async () => (katexRequests.some((p) => p.endsWith('.woff2')) ? true : null),
+    'a KaTeX font request',
+  );
   const after = (await c.evaluate(`(() => {
     const all = Array.from(document.querySelectorAll('.ProseMirror *'));
     return {

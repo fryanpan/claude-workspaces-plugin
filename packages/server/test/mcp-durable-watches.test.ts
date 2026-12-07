@@ -20,7 +20,7 @@
  * Fixtures are synthetic. The repo is public.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { connect as netConnect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -704,10 +704,16 @@ describe('a restore that could not reach the server fails loudly, then recovers'
   /**
    * Pins the respawned child's `Math.random` — the only draw the restore's
    * backoff takes — at the top of the window: `floor(0.999 * 2_000)` = 1998ms
-   * of hold after the first failure. The child is the shipped bundle run by
-   * `node`, so the pin goes in through `NODE_OPTIONS`, not a code change.
+   * of hold after the first failure. The child is the MCP source run by
+   * bun, so the pin goes in through `BUN_OPTIONS=--preload`, not a code
+   * change. It used to go in through `NODE_OPTIONS=--require`, which bun
+   * ignores: the draw was never pinned after the child moved off node, and a
+   * small one let the "immediate" call retry (server-core (2), 7 Dec).
    */
   let jitterPin: string;
+  /** The child's `BUN_OPTIONS`, with the pin preloaded. */
+  const pinOptions = () =>
+    [process.env.BUN_OPTIONS, `--preload=${jitterPin}`].filter(Boolean).join(' ');
   let handle: ServerHandle | undefined;
   let dataDir: string;
   let port: number;
@@ -804,13 +810,24 @@ describe('a restore that could not reach the server fails loudly, then recovers'
     // accepting, while the child about to spawn must dial in and cannot.
     expect(await waitForPortRefused(port)).toBe(true);
 
+    // CONTROL: the pin reaches a bun child. Without this the assertion on
+    // `attempts` below rests on a pin nobody checked, which is how it ran
+    // unpinned for as long as the child has been bun.
+    const probe = spawnSync(
+      process.execPath,
+      ['-e', 'process.stdout.write(String(Math.random()))'],
+      {
+        env: { ...process.env, BUN_OPTIONS: pinOptions() },
+        encoding: 'utf8',
+      },
+    );
+    expect(probe.stdout).toBe('0.999');
+
     // The respawn, against a dead port. `oninitialized` drives the first
     // attempt, so the failure is already recorded by the time a tool runs.
     const second = await spawnChild({
       CW_AGENT_NAME: NAME,
-      NODE_OPTIONS: [process.env.NODE_OPTIONS, `--require=${JSON.stringify(jitterPin)}`]
-        .filter(Boolean)
-        .join(' '),
+      BUN_OPTIONS: pinOptions(),
     });
     const failed = (await second.tool('list_watched_docs')) as {
       watching: string[];
@@ -906,6 +923,11 @@ describe('a restore that could not reach the server fails loudly, then recovers'
       (n) =>
         n.params?.meta?.doc_id === mintedId &&
         (n.params?.content ?? '').includes('Does the retried watch hear this?'),
+      // The pin also holds the stream's reconnect jitter at the top of its
+      // window, so its retries after the dead-port spawn land near 0, 1.5,
+      // 4.5 and 10.5s. A server back after 4.5s on a loaded runner is heard
+      // only at 10.5s, past the 10s default.
+      20_000,
     );
     expect(delivered.params?.meta?.event).toBe('thread.created');
     second.kill();

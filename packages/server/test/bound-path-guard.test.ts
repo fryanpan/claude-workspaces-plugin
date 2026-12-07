@@ -13,6 +13,7 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -99,6 +100,27 @@ describe('writeChecked', () => {
     await expect(write).rejects.toBeInstanceOf(GuardRefused);
     expect(existsSync(join(outside, 'new.md'))).toBe(false);
     expect(readdirSync(outside)).toEqual(['keys.md']);
+  });
+
+  // The caller records the returned stamp as its own write, so the poll
+  // skips that mtime. Before the fix the stamp came from a stat AFTER the
+  // rename, and an editor saving in between had its edit recorded as the
+  // server's: 294 of 300 tries with this exact sequence on the unfixed code.
+  it('returns the stamp of its own bytes, not of a write that lands after the rename', async () => {
+    const ours = '# harborlight plan\n\nServer write.\n';
+    for (let i = 0; i < 5; i++) {
+      const path = join(inside, 'sub', `race-${i}.md`);
+      writeFileSync(path, 'before\n');
+      const write = writeChecked(path, ours, under(inside));
+      // Yield until the rename has landed, then save over it at once.
+      while (readFileSync(path, 'utf8') !== ours) await new Promise((r) => setImmediate(r));
+      writeFileSync(path, '# harborlight plan\n\nAn editor saved this longer version.\n');
+      const st = await write;
+      // Size, not mtime: Linux stamps mtime at the kernel tick, so the two
+      // writes can share one.
+      expect(Number(st.size)).toBe(Buffer.byteLength(ours));
+      expect(Number(statSync(path).size)).not.toBe(Buffer.byteLength(ours));
+    }
   });
 });
 

@@ -35,9 +35,10 @@ import { join } from 'node:path';
 import { type DocMeta, type WebhookPayload, prose } from '@claude-workspaces/core';
 import * as Y from 'yjs';
 import { DiskDocStateStore } from '../src/doc-state/disk.ts';
-import { DOC_STORE_TIMINGS } from '../src/doc-store-timings.ts';
+import { DEFAULT_DOC_STORE_TIMINGS, DOC_STORE_TIMINGS } from '../src/doc-store-timings.ts';
 import type { LiveDoc } from '../src/doc-store.ts';
 import { type FileBindingHost, FileBindings } from '../src/file-binding.ts';
+import { boundFiles } from '../src/slow-fs.ts';
 import { waitFor } from './wait-for.ts';
 
 const DOC_ID = 'bound-doc';
@@ -159,6 +160,11 @@ describe('a binding drives its doc only through the host', () => {
   let bindings: FileBindings;
 
   beforeEach(() => {
+    // The pool write-back races the scaled 300ms deadline. A loaded CI runner
+    // overran it, the write was quarantined as a hung file, and the host was
+    // never told it landed (server (1), 7 Dec). No case here is about slow
+    // files, so pool calls get the production deadline.
+    boundFiles.deadlineMs = DEFAULT_DOC_STORE_TIMINGS.boundReadDeadlineMs;
     dataDir = mkdtempSync(join(tmpdir(), 'fb-data-'));
     srcDir = mkdtempSync(join(tmpdir(), 'fb-src-'));
     filePath = join(srcDir, 'doc.md');
@@ -169,6 +175,7 @@ describe('a binding drives its doc only through the host', () => {
   });
 
   afterEach(() => {
+    boundFiles.deadlineMs = DOC_STORE_TIMINGS.boundReadDeadlineMs;
     bindings.discard(DOC_ID);
     bindings.stopPolling();
     rmSync(dataDir, { recursive: true, force: true });
