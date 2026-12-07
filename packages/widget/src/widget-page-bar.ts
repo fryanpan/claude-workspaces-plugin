@@ -42,6 +42,20 @@ export function pageBarHeight(vv: Screen): number {
 }
 
 /**
+ * Whether one mutation could have brought, moved or taken away a page bar.
+ *
+ * Measuring hit-tests three points, which forces a layout, so it runs only for
+ * a change that did something. An attribute written again with the value it
+ * already had did nothing, and a doc page writes several on every keystroke:
+ * the editor's own class, the save-state class, the off-screen strips'
+ * `hidden`. Each cost a measure per key, the largest single piece of a key's
+ * script on a doc with a hundred threads.
+ */
+const couldMoveBar = (r: MutationRecord): unknown =>
+  !isInOwnChrome(r.target) &&
+  (!r.attributeName || r.oldValue !== (r.target as Element).getAttribute(r.attributeName));
+
+/**
  * Re-run `update` in the next frame whenever the bar could have come or gone:
  * the window resizing, anything scrolling (a sticky footer sticks on scroll),
  * a transition ending (a bar that slid into place), and the page's DOM
@@ -59,12 +73,13 @@ export function watchPageBar(update: () => void): () => void {
     });
   };
   const mo = new MutationObserver((records) => {
-    if (records.some((r) => !isInOwnChrome(r.target))) soon();
+    if (records.some(couldMoveBar)) soon();
   });
   mo.observe(document.documentElement, {
     subtree: true,
     childList: true,
-    attributes: true,
+    // Implies `attributes: true`, as attributeFilter does.
+    attributeOldValue: true,
     attributeFilter: ['class', 'style', 'hidden'],
   });
   // A bar that slides in is measured mid-slide by the mutation that starts

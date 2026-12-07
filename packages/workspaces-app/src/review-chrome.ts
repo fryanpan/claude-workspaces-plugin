@@ -331,8 +331,13 @@ export function mountReviewChrome(opts: ChromeOpts): ReviewChrome {
     refreshThreadDecorations(projection.activeThreadId());
     const counts = threadsPanel.countByStatus();
     const openCount = counts.open + counts.orphan;
-    threadsCount.textContent = String(openCount);
-    threadsCount.classList.toggle('has-count', openCount > 0);
+    // Only when it moved: this runs on every keystroke, and rewriting the
+    // same number is a DOM mutation the corner buttons' widget re-renders for.
+    if (threadsCount.textContent !== String(openCount))
+      threadsCount.textContent = String(openCount);
+    if (threadsCount.classList.contains('has-count') !== openCount > 0) {
+      threadsCount.classList.toggle('has-count', openCount > 0);
+    }
     // The inline cards are a second rendering of the same threads. They go
     // stale exactly when the drawer would, so they refresh from the same
     // signal rather than a listener of their own.

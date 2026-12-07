@@ -153,8 +153,13 @@ const BUNDLE_ORIGIN: string | null = (() => {
 })();
 
 function defaultServerUrl(): string {
-  if (BUNDLE_ORIGIN) return BUNDLE_ORIGIN.replace(/^http/, 'ws');
-  return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
+  // Built from protocol and host, never `location.origin`: a served mock runs
+  // this inline in a frame sandboxed without allow-same-origin, whose origin
+  // is "null" while its protocol and host still name the board's server.
+  // `slice(4)` of "http:" is ":" and of "https:" is "s:", so ws: or wss:.
+  return (
+    BUNDLE_ORIGIN?.replace(/^http/, 'ws') ?? `ws${location.protocol.slice(4)}//${location.host}`
+  );
 }
 
 /** The widgets connected on this page, and how many have asked for the history patch (it runs on the first). */
@@ -460,7 +465,6 @@ export class FeedbackWidgetEl extends HTMLElement {
       `claude-workspaces widget: missing \`${attribute}\`. ` +
       'Add it to the <claude-feedback-widget> tag or the init() call: a doc is found by its board.';
     this.shadow.appendChild(box);
-    console.error(`[claude-workspaces] widget embed is missing \`${attribute}\``);
   }
 
   // --- Connect ---
