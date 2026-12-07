@@ -56,7 +56,7 @@ describe.skipIf(CHROME === null)('typing into a doc with maps and a hundred thre
     () => {
       // A few for the changes the burst really makes (the save state turning
       // dirty, a pill appearing); before, about six per key.
-      expect(r.hitTests, JSON.stringify(r.topMutations)).toBeLessThan(KEYS / 2);
+      expect(r.hitTests, JSON.stringify(r.mutations)).toBeLessThan(KEYS / 2);
     },
     CASE_MS,
   );
@@ -67,10 +67,18 @@ describe.skipIf(CHROME === null)('typing into a doc with maps and a hundred thre
       // The margin cards are placed once after the first edit, one style
       // write per open thread; everything else may change a few times in the
       // burst, never once a key.
-      for (const [what, count] of r.topMutations) {
+      for (const [what, count] of r.mutations) {
         if (what === 'attributes:style div.thread') continue;
         expect(count, what).toBeLessThanOrEqual(5);
       }
+    },
+    CASE_MS,
+  );
+
+  it(
+    "does not re-render the corner widget's threads on every key",
+    () => {
+      expect(r.threadRenders, JSON.stringify(r.mutations)).toBeLessThanOrEqual(5);
     },
     CASE_MS,
   );

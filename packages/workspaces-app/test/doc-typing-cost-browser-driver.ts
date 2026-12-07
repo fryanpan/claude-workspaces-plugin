@@ -57,10 +57,12 @@ export interface TypingReading {
   dock: boolean;
   /** Calls to `document.elementsFromPoint` while the keys were typed. */
   hitTests: number;
-  /** DOM mutations outside the editor's text and the widget's chrome, and
-   *  the most frequent of them by kind and element, for a failure message. */
+  /** DOM mutations outside the editor's text and the widget's chrome: the
+   *  total, and every kind and element with its count, most frequent first. */
   chromeMutations: number;
-  topMutations: Array<[string, number]>;
+  mutations: Array<[string, number]>;
+  /** Times the widget re-rendered its threads while the keys were typed. */
+  threadRenders: number;
   recalcStyleCount: number;
   layoutCount: number;
   /** Each key's time to the first frame after it, in ms, sorted. */
@@ -122,6 +124,10 @@ const PROBE = `(() => {
   window.__cwHits = 0;
   window.__cwMut = {};
   window.__cwFrames = [];
+  window.__cwRenders = 0;
+  // When the page last changed its chrome, counting or not: the driver waits
+  // for a quiet spell after load before it starts the keys.
+  window.__cwLast = 0;
   const hit = Document.prototype.elementsFromPoint;
   Document.prototype.elementsFromPoint = function (...a) {
     if (window.__cwOn) window.__cwHits++;
@@ -130,10 +136,11 @@ const PROBE = `(() => {
   const own = (el) => !!el?.closest('claude-feedback-widget, [data-feedback-widget]');
   addEventListener('DOMContentLoaded', () => {
     new MutationObserver((recs) => {
-      if (!window.__cwOn) return;
       for (const r of recs) {
         const el = r.target.nodeType === 1 ? r.target : r.target.parentElement;
         if (!el || el.isContentEditable || own(el)) continue;
+        window.__cwLast = performance.now();
+        if (!window.__cwOn) continue;
         const k = r.type + ':' + (r.attributeName || '') + ' ' + el.tagName.toLowerCase() +
           (el.id ? '#' + el.id : '') + (el.classList.length ? '.' + el.classList[0] : '');
         window.__cwMut[k] = (window.__cwMut[k] || 0) + 1;
@@ -340,9 +347,22 @@ async function main(): Promise<void> {
         : null,
     );
     await until('the caret placed', async () => ((await cdp.evaluate(PLACE_CARET)) ? true : null));
-    // Let the load's own work finish: maps, margin, a first save-state.
-    await sleep(1500);
-    await cdp.evaluate('window.__cwOn = true;');
+    // Let the load's own work finish (maps, margin, a first save-state): wait
+    // for half a second with no change to the page's chrome.
+    await until('the page quiet after load', async () =>
+      (await cdp.evaluate('performance.now() - window.__cwLast > 500')) ? true : null,
+    );
+    // Count the widget's thread renders from here on. The element is defined
+    // by now, so its prototype can be wrapped.
+    await cdp.evaluate(`(() => {
+      const proto = customElements.get('claude-feedback-widget').prototype;
+      const render = proto.renderThreads;
+      proto.renderThreads = function (...a) {
+        if (window.__cwOn) window.__cwRenders++;
+        return render.apply(this, a);
+      };
+      window.__cwOn = true;
+    })()`);
     const before = (await cdp.send('Performance.getMetrics')) as Metrics;
     if (profileOut) {
       await cdp.send('Profiler.enable');
@@ -354,12 +374,15 @@ async function main(): Promise<void> {
       const ch = TYPED[i % TYPED.length] ?? 'a';
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', text: ch, key: ch });
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch });
-      // About eleven keys a second, a steady typist.
+      // About eleven keys a second, a steady typist. The cadence is the
+      // input, not a wait for something to happen.
       await sleep(90);
     }
-    // The typing burst ends inside the save-state's 500ms window; read before
-    // it settles, so its one flip to "saved" is not counted against the keys.
-    await sleep(200);
+    // Read once every key has drawn its frame: the burst ends inside the
+    // save-state's 500ms window, so its one flip to "saved" is not counted.
+    await until('a frame after every key', async () =>
+      (await cdp.evaluate(`window.__cwFrames.length >= ${keys}`)) ? true : null,
+    );
     if (profileOut) {
       const prof = (await cdp.send('Profiler.stop')) as { profile: unknown };
       writeFileSync(profileOut, JSON.stringify(prof.profile));
@@ -371,6 +394,7 @@ async function main(): Promise<void> {
         hits: window.__cwHits,
         mut: window.__cwMut,
         frames: window.__cwFrames.slice(),
+        renders: window.__cwRenders,
         dock: !!document.querySelector('claude-feedback-widget')?.shadowRoot?.querySelector('.cw-dock'),
         typed: document.querySelector('#editor').textContent.includes(${JSON.stringify(TYPED.slice(0, 12))}),
       };
@@ -378,6 +402,7 @@ async function main(): Promise<void> {
       hits: number;
       mut: Record<string, number>;
       frames: number[];
+      renders: number;
       dock: boolean;
       typed: boolean;
     };
@@ -389,7 +414,8 @@ async function main(): Promise<void> {
       dock: page.dock,
       hitTests: page.hits,
       chromeMutations: mutations.reduce((n, [, c]) => n + c, 0),
-      topMutations: mutations.slice(0, 8),
+      mutations,
+      threadRenders: page.renders,
       recalcStyleCount: d('RecalcStyleCount'),
       layoutCount: d('LayoutCount'),
       keyToFrameMs: page.frames.map(Math.round).sort((x, y) => x - y),
