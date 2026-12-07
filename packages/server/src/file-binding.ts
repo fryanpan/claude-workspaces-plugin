@@ -42,7 +42,7 @@ import {
 import { DOC_STORE_TIMINGS } from './doc-store-timings.ts';
 import type { LiveDoc } from './doc-store.ts';
 import { backgroundPasses } from './event-loop.ts';
-import { stampOf, statStampSync } from './file-stamp.ts';
+import { type FileStamp, stampOf, statStampSync } from './file-stamp.ts';
 import { patchFlatText } from './flat-text-patch.ts';
 import { showFile } from './git-diff.ts';
 import { gitBarred, repoOf } from './git-hardening.ts';
@@ -2500,7 +2500,14 @@ export class FileBindings {
         void boundFiles
           .write(binding.path, bytes)
           .then((res) => {
-            if (this.bindings.get(doc.docId) !== binding) return;
+            if (this.bindings.get(doc.docId) !== binding) {
+              // A superseded doc evicted while its write was on the pool: the
+              // write still landed, and the doc that owns the path rewrites.
+              if (binding.writeBackSuspended && res.status === 'ok' && res.exists) {
+                this.overwriteRetiredWrite(binding, res);
+              }
+              return;
+            }
             // A synchronous flush ran while this write was still on the pool.
             // Both renames target the same file and the order is the pool's
             // to choose, so disk may hold either version and we cannot say
@@ -2509,8 +2516,18 @@ export class FileBindings {
             // boot there is nothing to reassert. Keep the doc marked instead:
             // the `.ydoc` holds the newer content either way, and a restart
             // puts it back on disk.
+            //
+            // Or the doc was suspended (a newer doc took the path) while this
+            // write was on the pool. That write is retired, not owed: marking
+            // it failed would put `pendingFileWrite` back on the index row at
+            // the next `.ydoc` save, and a later boot would write it out.
+            //
+            // Either way the bytes that landed are not an outside edit, and
+            // they may be the last on disk; `overwriteRetiredWrite` has the
+            // path's owner write over them.
             if (binding.writeSeq !== seq) {
-              this.failedWrites.add(doc.docId);
+              if (!binding.writeBackSuspended) this.failedWrites.add(doc.docId);
+              if (res.status === 'ok' && res.exists) this.overwriteRetiredWrite(binding, res);
               return;
             }
             if (res.status !== 'ok') {
@@ -2959,13 +2976,44 @@ export class FileBindings {
    *
    * Bumping the loser's sequence stops its bookkeeping but not its rename, so
    * without this the last bytes on disk can be the superseded doc's — the
-   * exact failure this arbitration exists to end. Scheduling is enough: the
-   * write-back debounce is longer than a pool write's turnaround, and a
-   * second identical write is a no-op the reconcile treats as in-sync.
+   * exact failure this arbitration exists to end. This covers a loser's
+   * write that lands inside the debounce; one that lands later (a slow pool)
+   * is written over when it completes, by `overwriteRetiredWrite`.
    */
   private reassertAfterContest(docId: string, binding: FileBinding): void {
     const doc = this.p.residentDoc(docId);
     if (doc) this.scheduleFileWrite(doc, binding);
+  }
+
+  /**
+   * A retired pool write landed: one whose sequence was bumped while it was
+   * on the pool, by a synchronous flush of the same doc or by a newer doc
+   * taking the path. Its bytes carry `landed`'s stamp and are this server's,
+   * not an outside edit, so the doc that owns the path writes its own
+   * content over them.
+   *
+   * The owner records `landed` as the disk's stamp and forgets what it last
+   * wrote. If those bytes are the last on disk, its stat-before-write guard
+   * then sees nothing changed and the write goes ahead; read as an outside
+   * edit instead, the owner would take on the retired content. If a newer
+   * write landed after them, the guard sees that one, reconciles, and finds
+   * disk already equal to the doc, so nothing is lost either way.
+   */
+  private overwriteRetiredWrite(retired: FileBinding, landed: FileStamp): void {
+    let ownerId: string | undefined;
+    let owner: FileBinding | undefined;
+    for (const [id, b] of this.bindings) {
+      if (b.path !== retired.path || b.writeBackSuspended || !bindingWrites(b)) continue;
+      ownerId = id;
+      owner = b;
+      break;
+    }
+    const doc = ownerId === undefined ? undefined : this.p.residentDoc(ownerId);
+    if (!owner || !doc) return;
+    owner.lastMtimeMs = landed.mtimeMs;
+    owner.lastSize = landed.size;
+    owner.lastWritten = undefined;
+    this.scheduleFileWrite(doc, owner);
   }
 
   private claimPathOwnership(docId: string, abs: string): PathClaim {
@@ -3155,6 +3203,9 @@ export class FileBindings {
     const binding = this.bindings.get(docId);
     if (!binding) return false;
     if (binding.unreadAtAttach && this.failedWrites.has(docId)) return true;
+    // A suspended doc owes nothing: its armed flush was dropped, and a write
+    // of its already on the pool is retired (`overwriteRetiredWrite`).
+    if (binding.writeBackSuspended) return false;
     return binding.writeTimer != null || binding.writeInFlight === true;
   }
 

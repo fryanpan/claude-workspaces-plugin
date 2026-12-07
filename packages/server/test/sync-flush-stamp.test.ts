@@ -12,14 +12,16 @@
  * Fixtures synthetic (Harborlight notes).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DocStore } from '../src/doc-store.ts';
 import { boundFiles } from '../src/slow-fs.ts';
 import { SseBus } from '../src/sse.ts';
 import { createWebhookDispatcher } from '../src/webhooks.ts';
-import { waitFor, waitForFile } from './wait-for.ts';
+import { pastWriteBack, waitFor, waitForFile } from './wait-for.ts';
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const DOC = '# Harborlight notes\n\nThe pier needs lamps.\n';
 // Longer than anything the flush writes, so the stamp's size half differs
@@ -32,6 +34,7 @@ describe('the synchronous write-back and an outside write after its rename', () 
   let path: string;
   let store: DocStore;
   const realWriteSync = boundFiles.guards.writeSync;
+  const realWrite = boundFiles.guards.write;
 
   beforeEach(() => {
     dataDir = mkdtempSync(join(tmpdir(), 'cw-sync-stamp-'));
@@ -48,6 +51,7 @@ describe('the synchronous write-back and an outside write after its rename', () 
 
   afterEach(() => {
     boundFiles.guards.writeSync = realWriteSync;
+    boundFiles.guards.write = realWrite;
     store.stop();
     rmSync(dataDir, { recursive: true, force: true });
   });
@@ -79,5 +83,42 @@ describe('the synchronous write-back and an outside write after its rename', () 
     ).toBe(true);
     const onDisk = await waitForFile(path, (t) => t.includes('sodium lamps'));
     expect(onDisk).toContain('An editor saved this paragraph');
+  });
+
+  // A sync flush while a pool write of the same doc is still on the pool. The
+  // pool's older bytes can land AFTER the flush's newer ones; read back as an
+  // outside edit, they reverted the live doc to the older content.
+  it('a pool write landing after the sync flush is written over, not read back in', async () => {
+    expect(
+      store.docEdits.findAndReplace('d1', { find: 'needs lamps', replace: 'needs amber lamps' }).ok,
+    ).toBe(true);
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text) {
+      if (p === path) await gate;
+      return realWrite.call(this, p, text);
+    };
+    await waitFor(() => store.bindings.writeInFlight('d1') || undefined, {
+      describe: 'the pool write to be held on the pool',
+    });
+    expect(
+      store.docEdits.findAndReplace('d1', { find: 'amber lamps', replace: 'sodium lamps' }).ok,
+    ).toBe(true);
+    store.bindings.flushWrite('d1', store.get('d1'));
+    await waitForFile(path, (t) => t.includes('sodium lamps'));
+    boundFiles.guards.write = realWrite;
+    // The older pool write lands last.
+    release();
+    await waitFor(() => !store.bindings.writeInFlight('d1') || undefined, {
+      describe: 'the held pool write to land',
+    });
+    const onDisk = await waitForFile(path, (t) => t.includes('sodium lamps'));
+    expect(onDisk).not.toContain('amber lamps');
+    // timed: a read-back of the older bytes would land inside this window.
+    await sleep(pastWriteBack());
+    expect(store.getDoc('d1')?.plainText).toContain('sodium lamps');
+    expect(readFileSync(path, 'utf8')).toContain('sodium lamps');
   });
 });
