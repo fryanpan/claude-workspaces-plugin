@@ -239,7 +239,13 @@ async function readFoot(port: number, url: string, width: number, height: number
 async function readFloat(port: number): Promise<{ bottom: number; height: number }> {
   const tab = await openTab(port, 'about:blank', 430, 932);
   try {
-    return (await tab.evaluate(`(() => {
+    return (await tab.evaluate(`(async () => {
+      // A phone-width viewport, as the app's pages declare one.
+      const meta = document.createElement('meta');
+      meta.name = 'viewport';
+      meta.content = 'width=device-width, initial-scale=1';
+      document.head.append(meta);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       document.documentElement.style.setProperty('--doc-dock-h', '56px');
       const host = document.createElement('div');
       host.dataset.placement = 'float';
