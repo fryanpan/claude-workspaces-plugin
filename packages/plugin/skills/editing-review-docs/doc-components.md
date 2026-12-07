@@ -13,7 +13,8 @@ Every prop is a literal: a string in quotes, or `{…}` holding JSON (numbers,
 strings, booleans, null, arrays, objects). A variable, a call or a spread is
 not read, and the block shows an error box naming the prop. A tag that does
 not read shows the reason in place of the drawing, so read the doc back with
-`get_doc` or look at the page after writing one.
+`get_doc` after writing one: a `<PlotChart>` block that will not draw carries
+a `chartError`.
 
 ## `<PlotChart>`
 
@@ -31,7 +32,8 @@ around it.
 
 A spec names only what these lists allow. Any other name, for example a
 mark Observable Plot has but this list does not, draws an error box in place
-of the chart.
+of the chart, and `get_doc` returns the same message as `chartError` on that
+chart's block.
 
 | A spec's | may name |
 | --- | --- |

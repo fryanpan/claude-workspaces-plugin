@@ -32,6 +32,7 @@ import {
 import { ComponentGrants } from './component-grants.ts';
 import { DocActivityRecorder } from './doc-activity-recorder.ts';
 import { DocCatalog, type DocCatalogHost } from './doc-catalog.ts';
+import { plotChartError } from './doc-chart-errors.ts';
 import { DocComponentBuilds } from './doc-component-builds.ts';
 import { DocEditOps, type DocEditPersistence } from './doc-edit-ops.ts';
 import { DocImageVersions } from './doc-image-versions.ts';
@@ -3178,6 +3179,8 @@ export class DocStore {
       text: string;
       startOffset: number;
       endOffset: number;
+      /** Why this `<PlotChart>` block draws an error box, not a chart. */
+      chartError?: string;
     }>;
     threads: Thread[];
     syncError?: { message: string; at: number };
@@ -3217,6 +3220,7 @@ export class DocStore {
       startOffset: number;
       endOffset: number;
       headingLevel?: number;
+      chartError?: string;
     }> = [];
     const rawText = (node: Y.XmlText): string => {
       let out = '';
@@ -3252,6 +3256,10 @@ export class DocStore {
       if (g.top) {
         const md = prose.serializeBlockToMarkdown(g.top);
         if (md) g.text = md;
+        // A refused chart reads like a working one as a code block.
+        const flow = g.top.getAttribute('language') === prose.MDX_FLOW_LANGUAGE;
+        const chartError = flow ? plotChartError(md) : null;
+        if (chartError) g.chartError = chartError;
       }
     }
     const blocks = grouped.map(({ top, ...rest }) => {
