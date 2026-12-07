@@ -3,7 +3,7 @@
  * A bound `.mdx` whose carousel tag imports a declared folder's `.tsx`, which
  * imports an exact-version esm.sh module, holding two `<PlotChart>` slides —
  * opened on the real doc page in headless Chromium against a real server and
- * the real doc bundle, at 1180x820 and at 430 wide. Then the component file
+ * the real doc bundle, at 1180x820, 430 and 390 wide. Then the component file
  * is saved with new words and the open page is timed until it shows them.
  *
  * No request leaves the machine: the server's esm.sh fetch is a fake that
@@ -41,11 +41,17 @@ export interface CarouselReading {
   /** The carousel's width against the text column's. */
   width: number;
   column: number;
+  /** The component's box (.mdx-live) and the text column's content box, as
+   *  left and right edges in CSS px. */
+  live: { left: number; right: number };
+  columnBox: { left: number; right: number };
 }
 
 export interface ComponentReading {
   wide: CarouselReading;
   narrow: CarouselReading;
+  /** A 390-wide phone, the narrowest the doc page is laid out for. */
+  phone390: CarouselReading;
   /** The caption after the component file was saved, and how long it took
    *  from the save to the page showing it. */
   afterSave: string;
@@ -115,6 +121,8 @@ const READ = `(() => {
   if (charts.length < slides.length) return null;
   const col = host.closest('.ProseMirror');
   const cs = getComputedStyle(col);
+  const box = col.getBoundingClientRect();
+  const hr = host.getBoundingClientRect();
   return {
     viewport: window.innerWidth,
     slides: slides.length,
@@ -122,6 +130,11 @@ const READ = `(() => {
     caption: host.querySelector('.caption')?.textContent ?? '',
     width: carousel.getBoundingClientRect().width,
     column: col.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
+    live: { left: hr.left, right: hr.right },
+    columnBox: {
+      left: box.left + col.clientLeft + parseFloat(cs.paddingLeft),
+      right: box.left + col.clientLeft + col.clientWidth - parseFloat(cs.paddingRight),
+    },
   };
 })()`;
 
@@ -210,6 +223,7 @@ async function main(): Promise<void> {
         cdp.evaluate(READ),
       )) as CarouselReading;
     };
+    const phone390 = await readAt(390, 844);
     const narrow = await readAt(430, 932);
     const wide = await readAt(1180, 820);
 
@@ -225,7 +239,7 @@ async function main(): Promise<void> {
     })) as string;
     const saveToPageMs = Math.round(performance.now() - savedAt);
     cdp.close();
-    const reading: ComponentReading = { wide, narrow, afterSave, saveToPageMs };
+    const reading: ComponentReading = { wide, narrow, phone390, afterSave, saveToPageMs };
     process.stdout.write(`\n${JSON.stringify(reading)}\n`);
   } finally {
     if (browser) await stopBrowser(browser.proc, browser.profile);
