@@ -20,7 +20,21 @@ describe('parseEmbedDirective', () => {
     expect(parseEmbedDirective('::sfworks{block="goal-chart"}')).toEqual({
       name: 'sfworks',
       block: 'goal-chart',
+      wide: false,
     });
+  });
+  it('reads a bare `wide` attribute in any position', () => {
+    expect(parseEmbedDirective('::scratch{block="side-street" wide}')).toEqual({
+      name: 'scratch',
+      block: 'side-street',
+      wide: true,
+    });
+    expect(parseEmbedDirective('::scratch{wide block="side-street"}')?.wide).toBe(true);
+  });
+  it('takes `wide` only as a bare word, never inside a value or as part of one', () => {
+    expect(parseEmbedDirective('::scratch{block="wide"}')?.wide).toBe(false);
+    expect(parseEmbedDirective('::scratch{block="a" widen}')?.wide).toBe(false);
+    expect(parseEmbedDirective('::scratch{block="a" note="so wide"}')?.wide).toBe(false);
   });
   it('refuses a block outside the safe alphabet, and any prose around it', () => {
     expect(parseEmbedDirective('::sfworks{block="../x"}')).toBeNull();
@@ -124,8 +138,18 @@ describe('parseFileEmbedDirective', () => {
     expect(parseFileEmbedDirective('::html{src="map/index.html"}')).toEqual({
       src: 'map/index.html',
       segments: ['map', 'index.html'],
+      wide: false,
     });
     expect(parseFileEmbedDirective('::html{src="./map.html"}')?.segments).toEqual(['map.html']);
+  });
+
+  it('reads a bare `wide` attribute, and never one inside the path', () => {
+    expect(parseFileEmbedDirective('::html{src="map/index.html" wide}')).toEqual({
+      src: 'map/index.html',
+      segments: ['map', 'index.html'],
+      wide: true,
+    });
+    expect(parseFileEmbedDirective('::html{src="a wide map.html"}')?.wide).toBe(false);
   });
 
   it('refuses a path that could leave the folder, a dotfile, or anything but html', () => {

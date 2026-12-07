@@ -17,6 +17,10 @@
  *
  * A third kind needs no mapping: `::html{src="map/index.html"}` frames a page
  * from the doc's own folder (`parseFileEmbedDirective`, below).
+ *
+ * Any of them may add a bare `wide` (`::name{block="x" wide}`), which the
+ * editor draws across the doc's content area rather than the text column
+ * (`directiveIsWide`).
  */
 import { MOCK_FRAME_PARAM } from './page-thread-link.ts';
 
@@ -185,13 +189,29 @@ export function fileEmbedSegments(src: string): string[] | null {
   return /\.html$/i.test(segs[segs.length - 1] ?? '') ? segs : null;
 }
 
+/**
+ * Whether a directive's attributes hold the bare word `wide`, which draws its
+ * frame across the doc's whole content area rather than the text column. Only
+ * a word standing on its own outside any quoted value counts, so
+ * `block="wide"` and `src="a wide map.html"` do not.
+ */
+export function directiveIsWide(attrs: string): boolean {
+  return attrs
+    .replace(/"[^"]*"/g, ' ')
+    .split(/\s+/)
+    .includes('wide');
+}
+
 /** The file directive a paragraph's whole text spells, or null. */
-export function parseFileEmbedDirective(text: string): { src: string; segments: string[] } | null {
+export function parseFileEmbedDirective(
+  text: string,
+): { src: string; segments: string[]; wide: boolean } | null {
   const m = text.match(/^::html\{([^{}\n]*)\}$/);
   if (!m) return null;
-  const src = (m[1] ?? '').match(/(?:^|\s)src="([^"]*)"(?:\s|$)/)?.[1];
+  const attrs = m[1] ?? '';
+  const src = attrs.match(/(?:^|\s)src="([^"]*)"(?:\s|$)/)?.[1];
   const segments = src === undefined ? null : fileEmbedSegments(src);
-  return src !== undefined && segments ? { src, segments } : null;
+  return src !== undefined && segments ? { src, segments, wide: directiveIsWide(attrs) } : null;
 }
 
 /** Where a doc's folder is served: `/workspaces/<ws>/docs/<doc>/files/`. */
@@ -215,12 +235,15 @@ export function docFileUrl(workspaceId: string, docId: string, segments: string[
 }
 
 /** The directive a paragraph's whole text spells, or null. */
-export function parseEmbedDirective(text: string): { name: string; block: string } | null {
+export function parseEmbedDirective(
+  text: string,
+): { name: string; block: string; wide: boolean } | null {
   const m = text.match(/^::([a-z][a-z0-9-]{0,31})\{([^{}\n]*)\}$/);
   if (!m) return null;
-  const block = (m[2] ?? '').match(/(?:^|\s)block="([^"]*)"(?:\s|$)/)?.[1];
+  const attrs = m[2] ?? '';
+  const block = attrs.match(/(?:^|\s)block="([^"]*)"(?:\s|$)/)?.[1];
   if (block === undefined || !BLOCK_RE.test(block)) return null;
-  return { name: m[1] ?? '', block };
+  return { name: m[1] ?? '', block, wide: directiveIsWide(attrs) };
 }
 
 /**
