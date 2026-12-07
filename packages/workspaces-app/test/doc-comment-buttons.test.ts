@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
+  WIDGET_DOCK_HEIGHT_VAR,
   WIDGET_TAG,
   mountCommentButtons,
   wantsCommentButtons,
@@ -99,5 +100,27 @@ describe('the round comment buttons on a doc page', () => {
     });
     await Promise.resolve();
     expect(el?.isConnected).toBe(true);
+  });
+
+  it('copies the height of the widget’s own dock onto the page while the dock shows', async () => {
+    const { el, scope } = mount();
+    const root = document.documentElement;
+    const reserved = () => root.style.getPropertyValue(WIDGET_DOCK_HEIGHT_VAR);
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    expect(reserved()).toBe('');
+    // What widget-dock.ts writes as its bar appears, rewraps and goes.
+    el?.style.setProperty('--cw-dock-h', '53px');
+    await settle();
+    expect(reserved()).toBe('53px');
+    el?.style.setProperty('--cw-dock-h', '71px');
+    await settle();
+    expect(reserved()).toBe('71px');
+    el?.style.setProperty('--cw-dock-h', '0px');
+    await settle();
+    expect(reserved()).toBe('');
+    el?.style.setProperty('--cw-dock-h', '53px');
+    await settle();
+    scope.dispose();
+    expect(reserved()).toBe('');
   });
 });

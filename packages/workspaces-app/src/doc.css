@@ -161,9 +161,16 @@
    own lift (THE NEW-COMMENT COMPOSER, PLACED); the toast has no section here,
    so its lift is below. The phone's comment sheet (z 950) opens over the bar
    like the dock's own sheet, so it keeps no lift. Unset when nothing is docked, which is every page but one a ticket's
-   open ask links. */
+   open ask links.
+   The widget's corner buttons bring a second bar of the same shape, for an
+   ask on one of this doc's own threads; doc/doc-comment-buttons.ts copies its
+   height into --doc-widget-dock-h. Both bars sit at the bottom edge, so the
+   page gives back the taller of the two, as --doc-foot-h. */
+:root {
+  --doc-foot-h: max(var(--doc-dock-h, 0px), var(--doc-widget-dock-h, 0px));
+}
 #shell {
-  height: calc(100dvh - var(--doc-dock-h, 0px));
+  height: calc(100dvh - var(--doc-foot-h));
 }
 /* The lead chat docked on the right (lead-chat/lead-chat-dock.ts publishes
    `data-lc-docked` and `--lc-dock-w`) takes its width from the page rather
@@ -175,7 +182,7 @@ html[data-lc-docked] #shell {
   margin-right: var(--lc-dock-w, 0px);
 }
 #toast {
-  bottom: calc(var(--kb-bottom, 0px) + 24px + var(--safe-bottom) + var(--doc-dock-h, 0px));
+  bottom: calc(var(--kb-bottom, 0px) + 24px + var(--safe-bottom) + var(--doc-foot-h));
 }
 
 /* ================= ATTACHMENT-SET SIDEBAR + DROPDOWN ================= */
@@ -2591,7 +2598,7 @@ button.lz-speaker:hover .lz-speaker-pill {
    docked ask never sits over the box being typed into. The margin placement
    below sets `bottom: auto` and is unaffected. */
 #composer {
-  bottom: calc(var(--kb-bottom, 0px) + 12px + var(--safe-bottom) + var(--doc-dock-h, 0px));
+  bottom: calc(var(--kb-bottom, 0px) + 12px + var(--safe-bottom) + var(--doc-foot-h));
 }
 #composer.composer--margin {
   right: auto;
@@ -3699,6 +3706,14 @@ body.redline-mode .ProseMirror del.cw-del {
   /* 260px: balloons collapse to one-line summaries by default (Word-style),
      so the column no longer needs full-card width at rest. */
   grid-template-columns: minmax(0, 1fr) 260px;
+  /* A row is as tall as what it holds. An `auto` row in this fixed-height
+     scroller stopped at the prose's min-height plus whatever height was left
+     over, and the prose overflowed it: the grid then ended a screen above the
+     doc's last line, so the bottom padding (the 160px runway, styles.css) sat
+     inside the overflow and never scrolled. At 1180x820 the doc stopped with
+     a full-height embed's foot 18px above the pane's bottom edge, under the
+     corner buttons. */
+  grid-auto-rows: max-content;
   column-gap: 16px;
   align-items: start;
 }
