@@ -29,6 +29,21 @@ around it.
   marks={[{ "mark": "lineY", "data": "rows", "options": { "x": "year", "y": "n" } }]} />
 ```
 
+A spec names only what these lists allow. Any other name, for example a
+mark Observable Plot has but this list does not, draws an error box in place
+of the chart.
+
+| A spec's | may name |
+| --- | --- |
+| `mark` | `areaY` `areaX` `lineY` `lineX` `barY` `barX` `dot` `ruleY` `ruleX` `text` `tip` `rectY` `rectX` `rect` `cell` `tickX` `tickY` |
+| `transform` | `stackY` `stackY1` `stackY2` `stackX` `stackX1` `stackX2` `binX` `groupX` `groupY` |
+| `pointer` | `pointerX` `pointerY` |
+| `outputs` reducer | `count` `sum` `mean` `median` `min` `max` `first` `last` (only with `groupX`, `groupY` or `binX`) |
+| `preset.type` | `stackedArea` `lines` `barsH` |
+| format | `int` `pct` `usd` `comma` `schoolYear` |
+
+A mark's options may not set `href` or `target`.
+
 ## `<StreetMap>`
 
 A street map with markers, popups, radius rings around each marker, small
