@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readDocIndex } from '../src/doc-index.ts';
 import { DocStore } from '../src/doc-store.ts';
 import { boundFiles } from '../src/slow-fs.ts';
 import { SseBus } from '../src/sse.ts';
@@ -106,14 +107,28 @@ describe('the synchronous write-back and an outside write after its rename', () 
     expect(
       store.docEdits.findAndReplace('d1', { find: 'amber lamps', replace: 'sodium lamps' }).ok,
     ).toBe(true);
+    // The edit's own `.ydoc` save runs first, so after the flush nothing but
+    // the repair writes the index row again before the rewrite lands.
+    await waitFor(
+      () => readFileSync(join(dataDir, 'd1.ydoc')).includes(Buffer.from('sodium')) || undefined,
+      { describe: "the edit's .ydoc save" },
+    );
     store.bindings.flushWrite('d1', store.get('d1'));
     await waitForFile(path, (t) => t.includes('sodium lamps'));
     boundFiles.guards.write = realWrite;
-    // The older pool write lands last.
+    // CONTROL: the sync flush cleared the owed-write flag on the index row.
+    expect(readDocIndex(dataDir, 'd1')?.pendingFileWrite).toBeUndefined();
+    // The older pool write lands last. The moment it does, the rewrite is
+    // owed on the row again, so a restart before it still carries it out.
     release();
-    await waitFor(() => !store.bindings.writeInFlight('d1') || undefined, {
-      describe: 'the held pool write to land',
-    });
+    const atLanding = await waitFor(
+      () =>
+        store.bindings.writeInFlight('d1')
+          ? undefined
+          : { owed: readDocIndex(dataDir, 'd1')?.pendingFileWrite === true },
+      { describe: 'the held pool write to land' },
+    );
+    expect(atLanding.owed).toBe(true);
     const onDisk = await waitForFile(path, (t) => t.includes('sodium lamps'));
     expect(onDisk).not.toContain('amber lamps');
     // timed: a read-back of the older bytes would land inside this window.

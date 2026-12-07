@@ -3035,6 +3035,10 @@ export class FileBindings {
       owner.lastSize = landed.size;
       owner.rewriteOwed = owner.writeSeq ?? 0;
       this.scheduleFileWrite(doc, owner);
+      // Durably, now: the flush that wrote these bytes over may have cleared
+      // `pendingFileWrite`, and a restart inside the debounce would take the
+      // retired bytes as the file's content. The armed write sets the flag.
+      this.p.persistNow(doc);
       return;
     }
     // On this thread, right after the stamp check, as the stat-before-write
