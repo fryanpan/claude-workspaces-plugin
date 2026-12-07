@@ -28,6 +28,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prose } from '@claude-workspaces/core';
+import { rootView } from '../src/bound-root-view.ts';
 import { relocateDocFile } from '../src/doc-file-relocate.ts';
 import { docKeyForPath } from '../src/doc-key.ts';
 import { DEFAULT_DOC_STORE_TIMINGS, DOC_STORE_TIMINGS } from '../src/doc-store-timings.ts';
@@ -230,6 +231,10 @@ describe('move_doc_file into another git repository', () => {
       writeFileSync(newFile, `${ORIGINAL}\nRiverbend saved this paragraph after the copy.\n`);
     };
     const guards = boundFiles.guards;
+    // CONTROL: a stat of the new path asks `rootView()`, and the hook below
+    // only sees it while that IS the guards object. Split the two and the
+    // old code's gap goes unprobed while the `follow` hook still passes.
+    expect(rootView()).toBe(guards);
     const moves = handle.docStore.fileMoves;
     const realCovers = guards.covers;
     const realFollow = moves.follow;
