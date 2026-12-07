@@ -194,11 +194,12 @@ export function fileEmbedSegments(src: string): string[] | null {
  * Whether a directive's attributes hold the bare word `wide`, which draws its
  * frame across the editor's full width rather than the text column. Only
  * a word standing on its own outside any quoted value counts, so
- * `block="wide"` and `src="a wide map.html"` do not.
+ * `block="wide"`, `src="a wide map.html"` and a value left unclosed
+ * (`note="so wide`) do not. `wide=true` is not the bare word either.
  */
 export function directiveIsWide(attrs: string): boolean {
   return attrs
-    .replace(/"[^"]*"/g, ' ')
+    .replace(/"[^"]*(?:"|$)/g, ' ')
     .split(/\s+/)
     .includes('wide');
 }

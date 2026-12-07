@@ -3,8 +3,8 @@
  * A doc holding two embed lines for the same page, one with `wide` and one
  * without, opened on the real doc page in headless Chromium against a real
  * server and the real doc bundle, each reading in a fresh tab of one browser:
- * 1180x820 as it opens, 1180x820 in reading-width mode, 1920x1080, and 430
- * wide.
+ * 1180x820 as it opens, 1180x820 in reading-width mode (and again after the
+ * editor's layout class changes with no resize), 1920x1080, and 430 wide.
  *
  * The doc carries one comment, on the wide line's own text, so its balloon
  * would sit level with the top of the wide frame.
@@ -66,6 +66,11 @@ export interface WideEmbedReading {
   tablet: WideEmbedViewport;
   tabletReading: WideEmbedViewport;
   laptop: WideEmbedViewport;
+  /** 1180x820 in reading width, after `#editor` loses its `redline-layout`
+   *  class with no resize, as when the margin mounts or unmounts
+   *  (markup-margin.ts): the layout goes from grid to block, which moves the
+   *  column without changing the size of anything observed. */
+  tabletSwitched: WideEmbedViewport;
   phone: WideEmbedViewport;
 }
 
@@ -148,13 +153,18 @@ const READ = `(() => {
 
 let browser: { proc: ChildProcess; profile: string; port: number } | undefined;
 
-/** A fresh tab at `url`, sized to the viewport, read once its boxes settle. */
+/**
+ * A fresh tab at `url`, sized to the viewport, read once its boxes settle.
+ * With `then`, that script runs in the page after the first settled read,
+ * and the reading returned is the one taken once the boxes settle again.
+ */
 async function readAt(
   port: number,
   url: string,
   width: number,
   height: number,
   readingWidth = false,
+  then?: string,
 ): Promise<WideEmbedViewport> {
   const made = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' });
   const target = (await made.json()) as { webSocketDebuggerUrl: string };
@@ -178,16 +188,22 @@ async function readAt(
     await tab.send('Page.navigate', { url });
     await loaded;
     // Two equal reads 300ms apart: the layout has stopped moving.
-    let last = '';
-    return (await until(`the boxes at ${width}x${height}`, async () => {
-      const r = (await tab.evaluate(READ)) as WideEmbedViewport | null;
-      if (!r) return null;
-      const now = JSON.stringify(r);
-      const settled = now === last;
-      last = now;
-      if (!settled) await sleep(300);
-      return settled ? r : null;
-    })) as WideEmbedViewport;
+    const settle = async (what: string): Promise<WideEmbedViewport> => {
+      let last = '';
+      return (await until(`the boxes at ${width}x${height}${what}`, async () => {
+        const r = (await tab.evaluate(READ)) as WideEmbedViewport | null;
+        if (!r) return null;
+        const now = JSON.stringify(r);
+        const settled = now === last;
+        last = now;
+        if (!settled) await sleep(300);
+        return settled ? r : null;
+      })) as WideEmbedViewport;
+    };
+    const first = await settle('');
+    if (!then) return first;
+    await tab.evaluate(then);
+    return await settle(' after the switch');
   } finally {
     tab.close();
   }
@@ -281,11 +297,20 @@ async function main(): Promise<void> {
     const tablet = await readAt(b.port, url, 1180, 820);
     step('read at 1180x820, reading width');
     const tabletReading = await readAt(b.port, url, 1180, 820, true);
+    step('read at 1180x820, reading width, margin layout class removed');
+    const tabletSwitched = await readAt(
+      b.port,
+      url,
+      1180,
+      820,
+      true,
+      `document.querySelector('#editor').classList.remove('redline-layout')`,
+    );
     step('read at 1920x1080');
     const laptop = await readAt(b.port, url, 1920, 1080);
     step('read at 430x932');
     const phone = await readAt(b.port, url, 430, 932);
-    const reading: WideEmbedReading = { tablet, tabletReading, laptop, phone };
+    const reading: WideEmbedReading = { tablet, tabletReading, laptop, tabletSwitched, phone };
     process.stdout.write(`\n${JSON.stringify(reading)}\n`);
   } finally {
     if (browser) await stopBrowser(browser.proc, browser.profile);
