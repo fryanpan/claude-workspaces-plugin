@@ -29,6 +29,17 @@ import { pastWriteBack, waitFor } from './wait-for.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** No write on the pool for either doc, and none armed. */
+async function waitForSettled(store: DocStore, ...docIds: string[]): Promise<void> {
+  await waitFor(
+    () =>
+      docIds.every(
+        (id) => !store.bindings.writeInFlight(id) && !store.bindings.hasPendingWrite(id),
+      ) || undefined,
+    { describe: `no write in flight or armed for ${docIds.join(', ')}` },
+  );
+}
+
 const DOC = `# Harborlight ferry
 
 The first crossing leaves at dawn.
@@ -146,6 +157,10 @@ describe('two doc-sets over one path', () => {
     expect(readDocIndex(dataDir, 'owed-august')?.pendingFileWrite).toBeUndefined();
     // timed: the cancelled flush would have landed inside this window.
     await sleep(pastWriteBack());
+    // On a slow runner the older set's write was already on the pool when
+    // the newer set took the path, and lands late; the newer set then
+    // writes over it. Wait for both to settle before reading the file.
+    await waitForSettled(store, 'owed-august', 'owed-today');
     expect(readFileSync(path, 'utf8')).not.toContain('was cancelled');
   });
 

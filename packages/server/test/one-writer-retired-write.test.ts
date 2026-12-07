@@ -1,0 +1,274 @@
+/**
+ * One writer per path, when the superseded writer's write is already on the
+ * pool: it lands after the newer doc owns the path, or after its own binding
+ * has gone. Those bytes are this server's, never an outside edit, and are
+ * never owed: the doc that owns the path writes over them.
+ *
+ * Each case holds the write on the pool through a wrapped `guards.write` and
+ * releases it at the point under test. Split out of
+ * `one-writer-per-path.test.ts`; the fixtures are fictional and live under
+ * temp dirs.
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readDocIndex } from '../src/doc-index.ts';
+import { DocStore } from '../src/doc-store.ts';
+import { boundFiles } from '../src/slow-fs.ts';
+import { SseBus } from '../src/sse.ts';
+import { createWebhookDispatcher } from '../src/webhooks.ts';
+import { pastWriteBack, waitFor } from './wait-for.ts';
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const realWrite = boundFiles.guards.write;
+
+/** No write on the pool for either doc, and none armed. */
+async function waitForSettled(store: DocStore, ...docIds: string[]): Promise<void> {
+  await waitFor(
+    () =>
+      docIds.every(
+        (id) => !store.bindings.writeInFlight(id) && !store.bindings.hasPendingWrite(id),
+      ) || undefined,
+    { describe: `no write in flight or armed for ${docIds.join(', ')}` },
+  );
+}
+
+const DOC = `# Harborlight ferry
+
+The first crossing leaves at dawn.
+`;
+
+describe('a superseded write that lands late', () => {
+  const stores: DocStore[] = [];
+  let root = '';
+  let dataDir = '';
+
+  function makeStore(): DocStore {
+    const store = new DocStore({
+      dataDir,
+      sse: new SseBus(),
+      webhooks: createWebhookDispatcher({ onLog: () => {} }),
+      decorateDocMeta: (m) => ({ ...m, reviewUrl: `http://test/review/${m.docId}` }),
+    });
+    stores.push(store);
+    return store;
+  }
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'cw-two-sets-'));
+    dataDir = mkdtempSync(join(tmpdir(), 'cw-two-sets-data-'));
+  });
+
+  afterEach(() => {
+    // `simulateCrash` rather than `stop`: a stopped store still holds its
+    // debounced `.ydoc` persist, which fires into a data dir this teardown
+    // has already removed and prints a failure nobody caused.
+    boundFiles.guards.write = realWrite;
+    for (const store of stores.splice(0)) store.simulateCrash();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  it('retires a write already on the pool: no owed marker, and the newer content stays on disk', async () => {
+    // The race the case above only meets on a slow runner, built on purpose:
+    // the older set's write is held on the pool while the newer set binds.
+    // Before the fix the retired write was marked failed when it landed, the
+    // next `.ydoc` save put `pendingFileWrite` back on its row, and the newer
+    // set read the landed bytes back in as an outside edit.
+    const path = join(root, 'held.md');
+    writeFileSync(path, DOC);
+    const store = makeStore();
+    const older = store.getOrCreate('held-august', { type: 'markdown', sourceUrl: path });
+    older.meta.createdAt = Date.now() - 14 * 24 * 60 * 60 * 1000;
+    expect((await store.attachFileAsync('held-august', path)).ok).toBe(true);
+
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text) {
+      if (p === path && text.includes('was cancelled')) await gate;
+      return realWrite.call(this, p, text);
+    };
+    expect(
+      store.docEdits.findAndReplace('held-august', {
+        find: 'leaves at dawn',
+        replace: 'was cancelled',
+      }).ok,
+    ).toBe(true);
+    await waitFor(() => store.bindings.writeInFlight('held-august') || undefined, {
+      describe: "the older set's write to reach the pool",
+    });
+
+    const newer = store.getOrCreate('held-today', { type: 'markdown', sourceUrl: path });
+    newer.meta.createdAt = Date.now();
+    expect((await store.attachFileAsync('held-today', path)).ok).toBe(true);
+    expect(store.bindings.pendingFileWrites().map((p) => p.docId)).not.toContain('held-august');
+
+    // The held write lands now, over the newer set's file.
+    release();
+    await waitFor(() => !store.bindings.writeInFlight('held-august') || undefined, {
+      describe: 'the retired write to land',
+    });
+    // A later `.ydoc` save of the older doc must not mark it as owing a write.
+    expect(
+      store.docEdits.findAndReplace('held-august', { find: 'cancelled', replace: 'postponed' }).ok,
+    ).toBe(true);
+    const ydoc = join(dataDir, 'held-august.ydoc');
+    await waitFor(() => readFileSync(ydoc).includes(Buffer.from('postponed')) || undefined, {
+      describe: "the older doc's .ydoc save",
+    });
+    expect(readDocIndex(dataDir, 'held-august')?.pendingFileWrite).toBeUndefined();
+
+    // And disk ends on the newer set's content, not the retired write's.
+    await waitForSettled(store, 'held-august', 'held-today');
+    const onDisk = await waitFor(
+      () => {
+        const t = readFileSync(path, 'utf8');
+        return t.includes('leaves at dawn') ? t : undefined;
+      },
+      { describe: "the newer set's content to be written back over the retired write" },
+    );
+    expect(onDisk).not.toContain('was cancelled');
+    expect(store.getDoc('held-today')?.plainText).toContain('leaves at dawn');
+    // timed: a read-back of the retired bytes would land inside this window.
+    await sleep(pastWriteBack());
+    expect(readFileSync(path, 'utf8')).toContain('leaves at dawn');
+    expect(store.getDoc('held-today')?.plainText).not.toContain('was cancelled');
+  });
+
+  /** The older set bound and edited, its write held on the pool, and the
+   *  newer set bound over it. `release` lets the held write land. */
+  async function heldContest(name: string): Promise<{
+    path: string;
+    store: DocStore;
+    older: string;
+    newer: string;
+    release: () => void;
+  }> {
+    const path = join(root, `${name}.md`);
+    writeFileSync(path, DOC);
+    const store = makeStore();
+    const older = `${name}-august`;
+    const newer = `${name}-today`;
+    store.getOrCreate(older, { type: 'markdown', sourceUrl: path }).meta.createdAt =
+      Date.now() - 14 * 24 * 60 * 60 * 1000;
+    expect((await store.attachFileAsync(older, path)).ok).toBe(true);
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text) {
+      if (p === path && text.includes('was cancelled')) await gate;
+      return realWrite.call(this, p, text);
+    };
+    expect(
+      store.docEdits.findAndReplace(older, { find: 'leaves at dawn', replace: 'was cancelled' }).ok,
+    ).toBe(true);
+    await waitFor(() => store.bindings.writeInFlight(older) || undefined, {
+      describe: "the older set's write to reach the pool",
+    });
+    store.getOrCreate(newer, { type: 'markdown', sourceUrl: path }).meta.createdAt = Date.now();
+    expect((await store.attachFileAsync(newer, path)).ok).toBe(true);
+    return { path, store, older, newer, release };
+  }
+
+  it('an outside edit right after a retired write lands is applied, not a conflict', async () => {
+    const { path, store, older, newer, release } = await heldContest('edited');
+    release();
+    // The moment the newer set has armed its write over the retired bytes,
+    // somebody saves the file.
+    await waitFor(
+      () => {
+        if (store.bindings.writeInFlight(older) || !store.bindings.hasPendingWrite(newer)) {
+          return undefined;
+        }
+        writeFileSync(path, `${DOC}\nThe Riverbend ferry runs at noon.\n`);
+        return true;
+      },
+      { describe: 'the newer set to arm its write over the retired bytes' },
+    );
+    await waitFor(() => store.getDoc(newer)?.plainText.includes('Riverbend ferry') || undefined, {
+      describe: 'the outside edit to be read into the newer doc',
+    });
+    expect(store.getSyncError(newer)).toBeUndefined();
+    await waitForSettled(store, older, newer);
+    expect(readFileSync(path, 'utf8')).toContain('Riverbend ferry');
+  });
+
+  it('a retired write that lands after its doc was evicted is still written over', async () => {
+    const { path, store, older, newer, release } = await heldContest('evicted');
+    expect(store.evictDoc(older)).toBe(true);
+    release();
+    const onDisk = await waitFor(
+      () => {
+        const t = readFileSync(path, 'utf8');
+        return t.includes('leaves at dawn') && !store.bindings.hasPendingWrite(newer)
+          ? t
+          : undefined;
+      },
+      { describe: "the newer set's content to be written over the evicted doc's write" },
+    );
+    expect(onDisk).not.toContain('was cancelled');
+    expect(store.getDoc(newer)?.plainText).not.toContain('was cancelled');
+  });
+
+  it('a write still on the pool when its doc rebinds elsewhere is written over by the resumed owner', async () => {
+    const path = join(root, 'moving.md');
+    const elsewhere = join(root, 'moved.md');
+    writeFileSync(path, DOC);
+    writeFileSync(elsewhere, DOC);
+    const store = makeStore();
+    store.getOrCreate('mov-older', { type: 'markdown', sourceUrl: path }).meta.createdAt =
+      Date.now() - 14 * 24 * 60 * 60 * 1000;
+    expect((await store.attachFileAsync('mov-older', path)).ok).toBe(true);
+    store.getOrCreate('mov-newer', { type: 'markdown', sourceUrl: path }).meta.createdAt =
+      Date.now();
+    expect((await store.attachFileAsync('mov-newer', path)).ok).toBe(true);
+
+    // The newer set's write is held on the pool while it rebinds elsewhere.
+    let landed = false;
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text) {
+      if (!(p === path && text.includes('leaves at noon'))) return realWrite.call(this, p, text);
+      await gate;
+      const res = await realWrite.call(this, p, text);
+      landed = true;
+      return res;
+    };
+    expect(
+      store.docEdits.findAndReplace('mov-newer', {
+        find: 'leaves at dawn',
+        replace: 'leaves at noon',
+      }).ok,
+    ).toBe(true);
+    await waitFor(() => store.bindings.writeInFlight('mov-newer') || undefined, {
+      describe: "the newer set's write to reach the pool",
+    });
+    expect((await store.attachFileAsync('mov-newer', elsewhere)).ok).toBe(true);
+
+    // The older set has the path back and writes to it first.
+    expect(
+      store.docEdits.findAndReplace('mov-older', {
+        find: 'leaves at dawn',
+        replace: 'leaves at ten',
+      }).ok,
+    ).toBe(true);
+    await waitFor(() => readFileSync(path, 'utf8').includes('leaves at ten') || undefined, {
+      describe: "the resumed owner's write to reach the file",
+    });
+    // Then the held write lands over it.
+    release();
+    await waitFor(() => landed || undefined, { describe: 'the held write to land' });
+    await waitFor(() => readFileSync(path, 'utf8').includes('leaves at ten') || undefined, {
+      describe: "the resumed owner's content to be written back over the held write",
+    });
+    expect(store.getDoc('mov-older')?.plainText).toContain('leaves at ten');
+    expect(store.getDoc('mov-older')?.plainText).not.toContain('leaves at noon');
+  });
+});
