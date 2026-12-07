@@ -650,6 +650,7 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
       items.map((it) => it.height),
       wide,
       GAP,
+      editorEl.clientHeight > 0 ? editorEl.scrollTop : undefined,
     );
 
     const overlayOffsetY = contentY(overlayRect.top, editorRect);

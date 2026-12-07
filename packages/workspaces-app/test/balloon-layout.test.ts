@@ -425,6 +425,16 @@ describe('clearBands', () => {
     expect(clearBands([400, 100], [40, 92], [band], 8)).toEqual([528, 100]);
   });
 
+  it('moves only the cards a moved card would overlap', () => {
+    // Card 1 sits clear below the moved card's new place and stays put.
+    expect(clearBands([210, 700], [40, 40], [band], 8)).toEqual([528, 700]);
+  });
+
+  it('leaves a card above the visible top alone, so it cannot push an on-screen card', () => {
+    // The frame and card 0 are above the screen (top 600); card 1 is on it.
+    expect(clearBands([210, 610], [40, 40], [band], 8, 600)).toEqual([210, 610]);
+  });
+
   it('clears every band a moved card would land in', () => {
     const second = { top: 530, bottom: 700 };
     expect(clearBands([210], [40], [band, second], 8)).toEqual([708]);

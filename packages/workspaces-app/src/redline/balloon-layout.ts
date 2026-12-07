@@ -259,30 +259,36 @@ export function placeCards(
  * A wide embed (`doc/board-embed-frames.ts`) is drawn across the margin
  * column too, so a card cannot sit beside it. Every card whose box would
  * overlap a band (a wide frame's top and bottom, in content space) moves to
- * just below it, and the cards after it move down as far as needed to stay
- * `gap` apart. A card clear of every band, with nothing moved above it,
- * keeps its place. Index-aligned with `ys`, like `placeCards`.
+ * just below it, and a card that the move would then overlap moves down
+ * just far enough to stay `gap` clear. Nothing else moves. A card wholly
+ * above `visibleTop` is left where `placeCards` put it: it takes no part in
+ * the visible stack, and moving it down could carry it into view and push an
+ * on-screen card. Index-aligned with `ys`, like `placeCards`.
  */
 export function clearBands(
   ys: readonly number[],
   heights: readonly number[],
   bands: ReadonlyArray<{ top: number; bottom: number }>,
   gap: number,
+  visibleTop = Number.NEGATIVE_INFINITY,
 ): number[] {
   const out = [...ys];
   if (bands.length === 0) return out;
   const order = ys.map((_, i) => i).sort((a, b) => (ys[a] as number) - (ys[b] as number));
-  let floor = Number.NEGATIVE_INFINITY;
+  const moved: Array<{ top: number; bottom: number }> = [];
   for (const i of order) {
     const h = heights[i] ?? 0;
-    let y = Math.max(out[i] as number, floor);
+    let y = out[i] as number;
+    if (y + h <= visibleTop) continue;
     for (;;) {
-      const hit = bands.find((b) => y < b.bottom + gap && y + h + gap > b.top);
+      const hit = [...bands, ...moved].find((b) => y < b.bottom + gap && y + h + gap > b.top);
       if (!hit) break;
       y = hit.bottom + gap;
     }
-    out[i] = y;
-    floor = y + h + gap;
+    if (y !== out[i]) {
+      out[i] = y;
+      moved.push({ top: y, bottom: y + h });
+    }
   }
   return out;
 }
