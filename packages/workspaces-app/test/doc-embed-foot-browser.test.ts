@@ -2,10 +2,13 @@
  * The bar the corner buttons dock across the bottom of a doc page, for an ask
  * on one of the doc's threads, covers none of the doc: scrolled to its end,
  * the card at the foot of a tall `wide` embed has its buttons and its last
- * line clear of the bar and of the round corner buttons, at 1180x820 and at
- * 390x844. The space the page gives back follows the bar on a page already
- * open, as the bar appears, grows and goes. A wide frame at 390 spans the
- * screen less the editor's own side padding, and at 1180 is 1099px.
+ * line clear of the bar and of the round corner buttons, at 1180x820, 430x932
+ * and 390x844. The space the page gives back follows the bar on a page
+ * already open, as the bar appears, grows and goes. A wide frame at 430 and
+ * 390 spans the
+ * screen less the editor's own side padding, and at 1180 is 1099px. On a
+ * page with no doc.css (the whiteboard), the floating lead chat still sits
+ * above the board nav bar.
  *
  * Read off the real doc page in a real browser against a real server.
  */
@@ -61,10 +64,12 @@ describe.skipIf(CHROME === null)("the doc's foot clears the docked ask", () => {
   );
 
   it(
-    'keeps the embed card clear of the bar and the corner buttons at 390x844',
+    'keeps the embed card clear of the bar and the corner buttons at 430x932 and 390x844',
     () => {
-      expect(r.phone.corner.length).toBeGreaterThan(0);
-      expectClear(r.phone);
+      for (const v of [r.phone, r.phone390]) {
+        expect(v.corner.length).toBeGreaterThan(0);
+        expectClear(v);
+      }
     },
     CASE_MS,
   );
@@ -85,15 +90,26 @@ describe.skipIf(CHROME === null)("the doc's foot clears the docked ask", () => {
   );
 
   it(
-    'spans the screen less the side padding at 390, and 1099px at 1180',
+    'spans the screen less the side padding at 430 and 390, and 1099px at 1180',
     () => {
-      const phone = r.phone;
-      const frameW = phone.frame.right - phone.frame.left;
-      // One pixel for the scroller's edge.
-      expect(frameW).toBeGreaterThanOrEqual(phone.width - phone.padLeft - phone.padRight - 1);
-      expect(phone.frame.left).toBeGreaterThanOrEqual(0);
-      expect(phone.frame.right).toBeLessThanOrEqual(phone.width);
+      for (const phone of [r.phone, r.phone390]) {
+        const frameW = phone.frame.right - phone.frame.left;
+        // One pixel for the scroller's edge.
+        expect(frameW).toBeGreaterThanOrEqual(phone.width - phone.padLeft - phone.padRight - 1);
+        expect(phone.frame.left).toBeGreaterThanOrEqual(0);
+        expect(phone.frame.right).toBeLessThanOrEqual(phone.width);
+      }
       expect(Math.round(r.tablet.frame.right - r.tablet.frame.left)).toBe(1099);
+    },
+    CASE_MS,
+  );
+
+  it(
+    'keeps the floating lead chat above the board nav bar on a page with no doc.css',
+    () => {
+      // 56px of nav bar and the button's own 16px gap.
+      const { bottom, height } = r.floatNoDocCss;
+      expect(bottom).toBe(height - 56 - 16);
     },
     CASE_MS,
   );

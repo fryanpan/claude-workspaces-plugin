@@ -123,4 +123,24 @@ describe('the round comment buttons on a doc page', () => {
     scope.dispose();
     expect(reserved()).toBe('');
   });
+
+  it('keeps the next doc’s dock height when the last doc is torn down after it mounts', async () => {
+    const root = document.documentElement;
+    const reserved = () => root.style.getPropertyValue(WIDGET_DOCK_HEIGHT_VAR);
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    const first = mount({ docId: 'd-riverbend' });
+    first.el?.style.setProperty('--cw-dock-h', '53px');
+    await settle();
+    expect(reserved()).toBe('53px');
+    // The page swaps docs: the next widget mounts, then the last scope goes.
+    const next = mount({ docId: 'd-saltmarsh' });
+    next.el?.style.setProperty('--cw-dock-h', '71px');
+    await settle();
+    first.el?.style.setProperty('--cw-dock-h', '40px');
+    first.scope.dispose();
+    await settle();
+    expect(reserved()).toBe('71px');
+    next.scope.dispose();
+    expect(reserved()).toBe('');
+  });
 });

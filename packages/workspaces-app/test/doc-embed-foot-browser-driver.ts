@@ -5,11 +5,16 @@
  * against a real server and the real doc bundle.
  *
  * The doc carries an ask on one of its own threads, which the corner
- * buttons' widget docks as a bar across the bottom of the screen. At 1180x820
- * and 390x844, each in a fresh tab, the doc is scrolled to its end and the
- * driver reads the bar, the corner buttons, the frame, and the card's buttons
- * and last line. The card's boxes come from the framed page itself: it
- * answers a `probe` message with its own rects, and the frame's box is added.
+ * buttons' widget docks as a bar across the bottom of the screen. At
+ * 1180x820, 430x932 and 390x844, each in a fresh tab, the doc is scrolled to
+ * its end and the driver reads the bar, the corner buttons, the frame, and
+ * the card's buttons and last line. The card's boxes come from the framed
+ * page itself: it answers a `probe` message with its own rects, and the
+ * frame's box is added.
+ *
+ * It also reads the floating lead chat button on a blank page holding only
+ * that button's stylesheet and the board nav bar's `--doc-dock-h`, as on the
+ * whiteboard, which loads no doc.css.
  *
  * Then, on one tab opened at 390x844 before any ask exists, it reads where
  * the scroll area ends as the bar appears, as the bar grows with no render of
@@ -32,6 +37,7 @@ import {
   resolveChromeBin,
 } from '../../../scripts/ui-shot-lib.ts';
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
+import { BUTTON_STYLES } from '../src/lead-chat/lead-chat-styles.ts';
 
 export interface Rect {
   left: number;
@@ -67,7 +73,13 @@ export interface LiveStep {
 
 export interface FootResult {
   tablet: FootReading;
+  /** 430x932, the house phone width, and 390x844. */
   phone: FootReading;
+  phone390: FootReading;
+  /** The floating lead chat button on a page with no doc.css (the
+   *  whiteboard's), 430 wide, with the board nav bar's 56px reserved as
+   *  `--doc-dock-h`: the button's bottom edge and the viewport height. */
+  floatNoDocCss: { bottom: number; height: number };
   live: { before: LiveStep; shown: LiveStep; wrapped: LiveStep; gone: LiveStep };
 }
 
@@ -218,6 +230,32 @@ async function readFoot(port: number, url: string, width: number, height: number
   }
 }
 
+/**
+ * The lead chat button floated at the foot of a page that loads styles.css
+ * alone, as the whiteboard does, where the board nav bar's height is
+ * `--doc-dock-h` (server/src/board-host-nav.ts) and `--doc-foot-h` is never
+ * defined. The button's own stylesheet, in its own shadow root.
+ */
+async function readFloat(port: number): Promise<{ bottom: number; height: number }> {
+  const tab = await openTab(port, 'about:blank', 430, 932);
+  try {
+    return (await tab.evaluate(`(() => {
+      document.documentElement.style.setProperty('--doc-dock-h', '56px');
+      const host = document.createElement('div');
+      host.dataset.placement = 'float';
+      const root = host.attachShadow({ mode: 'open' });
+      const style = document.createElement('style');
+      style.textContent = ${JSON.stringify(BUTTON_STYLES)};
+      const button = document.createElement('button');
+      root.append(style, button);
+      document.body.append(host);
+      return { bottom: host.getBoundingClientRect().bottom, height: innerHeight };
+    })()`)) as { bottom: number; height: number };
+  } finally {
+    tab.close();
+  }
+}
+
 async function main(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'doc-embed-foot-'));
   let handle: ServerHandle | undefined;
@@ -323,8 +361,12 @@ async function main(): Promise<void> {
     );
     step('read at 1180x820');
     const tablet = await readFoot(b.port, read.url, 1180, 820);
+    step('read at 430x932');
+    const phone = await readFoot(b.port, read.url, 430, 932);
     step('read at 390x844');
-    const phone = await readFoot(b.port, read.url, 390, 844);
+    const phone390 = await readFoot(b.port, read.url, 390, 844);
+    step('the floating lead chat on a page with no doc.css');
+    const floatNoDocCss = await readFloat(b.port);
 
     step('live: open with no ask, then file it, grow its bar and resolve it');
     const tab = await openTab(b.port, live.url, 390, 844);
@@ -362,7 +404,13 @@ async function main(): Promise<void> {
         const s = await readLive();
         return s.stripTop === null ? s : null;
       });
-      const result: FootResult = { tablet, phone, live: { before, shown, wrapped, gone } };
+      const result: FootResult = {
+        tablet,
+        phone,
+        phone390,
+        floatNoDocCss,
+        live: { before, shown, wrapped, gone },
+      };
       process.stdout.write(`\n${JSON.stringify(result)}\n`);
     } finally {
       tab.close();
