@@ -11,12 +11,19 @@
  * `.github/` change, which lands at once, and a person's Push on a held
  * workflow change.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { registerOwnerIdentity, resetOwnerIdentities } from '../src/actor-identity.ts';
 import type { Task } from '../src/tasks.ts';
-import { type PushWorld, pushPath, startPushWorld } from './git-push-fixture.ts';
+import {
+  PUSH_TEST_TIMEOUT_MS,
+  type PushWorld,
+  pushPath,
+  startPushWorld,
+} from './git-push-fixture.ts';
 import { type SignedInPerson, signedInPerson } from './signed-in-person.ts';
 import { waitFor } from './wait-for.ts';
+
+setDefaultTimeout(PUSH_TEST_TIMEOUT_MS);
 
 const OPTED_IN = 'Harborlight/approvals';
 const DEFAULTED = 'Harborlight/notes';

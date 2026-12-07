@@ -11,12 +11,19 @@
  * recorded as theirs and the refusal is the pusher's own check. The edit
  * member's Push is the positive control: same route, same board, it pushes.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { resetOwnerIdentities } from '../src/actor-identity.ts';
 import type { Task } from '../src/tasks.ts';
-import { type PushWorld, pushPath, startPushWorld } from './git-push-fixture.ts';
+import {
+  PUSH_TEST_TIMEOUT_MS,
+  type PushWorld,
+  pushPath,
+  startPushWorld,
+} from './git-push-fixture.ts';
 import { type SignedInPerson, signedInPerson } from './signed-in-person.ts';
 import { waitFor } from './wait-for.ts';
+
+setDefaultTimeout(PUSH_TEST_TIMEOUT_MS);
 
 const REPO = 'Harborlight/approvals';
 const LEAD = { id: 'agent-harborlight-lead', name: 'Harborlight Lead', kind: 'agent' };

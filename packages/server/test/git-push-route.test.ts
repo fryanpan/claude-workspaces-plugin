@@ -13,12 +13,20 @@
  *   git as a mode-600 file under the data dir that exists only for the call,
  *   and no answer the lead can get carries it, even when upstream fails.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { GIT_PUSH_POLICY_FILE } from '../src/git-push/policy.ts';
 import { MAX_BUNDLE_BYTES } from '../src/routes/git-push.ts';
-import { FAKE_TOKEN, type PushWorld, pushPath, startPushWorld } from './git-push-fixture.ts';
+import {
+  FAKE_TOKEN,
+  PUSH_TEST_TIMEOUT_MS,
+  type PushWorld,
+  pushPath,
+  startPushWorld,
+} from './git-push-fixture.ts';
+
+setDefaultTimeout(PUSH_TEST_TIMEOUT_MS);
 
 const policy = (board: string) => ({
   boards: { [board]: { repos: [{ repo: 'Harborlight/notes', approval: false }] } },

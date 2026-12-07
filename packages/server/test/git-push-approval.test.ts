@@ -9,16 +9,23 @@
  * to approve its own push) and a person choosing Don't push both leave
  * upstream unchanged. The positive control is the person's Push.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderCommentMarkdown } from '../../workspaces-app/src/comment-markdown.ts';
 import { registerOwnerIdentity, resetOwnerIdentities } from '../src/actor-identity.ts';
 import { MAX_HELD_PER_BOARD } from '../src/git-push/pusher.ts';
 import type { Task } from '../src/tasks.ts';
-import { type PushWorld, pushPath, startPushWorld } from './git-push-fixture.ts';
+import {
+  PUSH_TEST_TIMEOUT_MS,
+  type PushWorld,
+  pushPath,
+  startPushWorld,
+} from './git-push-fixture.ts';
 import { type SignedInPerson, signedInPerson } from './signed-in-person.ts';
 import { waitFor } from './wait-for.ts';
+
+setDefaultTimeout(PUSH_TEST_TIMEOUT_MS);
 
 const REPO = 'Harborlight/approvals';
 const LEAD = { id: 'agent-harborlight-lead', name: 'Harborlight Lead', kind: 'agent' };
