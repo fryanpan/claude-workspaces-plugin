@@ -3061,7 +3061,12 @@ export class FileBindings {
       this.p.persistNow(doc);
       return;
     }
-    if (quarantined) return;
+    // No owner, and no stat here until the quarantine ends: the restore
+    // waits for it, so the stamp check can run first.
+    if (quarantined) {
+      if (retired.syncWritten !== undefined) this.restoreAfterQuarantine(retired, landed);
+      return;
+    }
     // On this thread, right after the stamp check, as the stat-before-write
     // guard does: a pool write would queue, and an editor's save landing
     // while it waited would be written over. A pool that is already backed
@@ -3073,6 +3078,21 @@ export class FileBindings {
     } catch (err) {
       console.error(`[doc-store] could not restore ${path}:`, err);
     }
+  }
+
+  /** Retry `overwriteRetiredWrite` on the first poll tick the path is out of
+   *  quarantine, giving up after two quarantine lengths. Nothing else polls a
+   *  path with no binding. */
+  private restoreAfterQuarantine(
+    retired: FileBinding,
+    landed: FileStamp,
+    until = Date.now() + 2 * DOC_STORE_TIMINGS.boundReadRetryMs,
+  ): void {
+    const timer = setTimeout(() => {
+      if (!boundFiles.quarantined(retired.path)) this.overwriteRetiredWrite(retired, landed);
+      else if (Date.now() < until) this.restoreAfterQuarantine(retired, landed, until);
+    }, FILE_POLL_MS);
+    (timer as { unref?: () => void }).unref?.();
   }
 
   /** Does the file at `path` still carry `stamp`? No for one that cannot be

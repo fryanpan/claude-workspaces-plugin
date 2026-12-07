@@ -36,8 +36,12 @@ describe('the synchronous write-back and an outside write after its rename', () 
   let store: DocStore;
   const realWriteSync = boundFiles.guards.writeSync;
   const realWrite = boundFiles.guards.write;
+  const realDeadline = boundFiles.deadlineMs;
 
   beforeEach(() => {
+    // Writes are held on the pool here for as long as a case needs; on a
+    // loaded runner that outlasts the suite's scaled deadline (300ms).
+    boundFiles.deadlineMs = 60_000;
     dataDir = mkdtempSync(join(tmpdir(), 'cw-sync-stamp-'));
     path = join(dataDir, 'notes.md');
     writeFileSync(path, DOC);
@@ -53,6 +57,8 @@ describe('the synchronous write-back and an outside write after its rename', () 
   afterEach(() => {
     boundFiles.guards.writeSync = realWriteSync;
     boundFiles.guards.write = realWrite;
+    boundFiles.deadlineMs = realDeadline;
+    boundFiles.reset();
     store.stop();
     rmSync(dataDir, { recursive: true, force: true });
   });
@@ -169,5 +175,48 @@ describe('the synchronous write-back and an outside write after its rename', () 
     // timed: a late landing of the older bytes would show inside this window.
     await sleep(pastWriteBack());
     expect(readFileSync(path, 'utf8')).toContain('sodium lamps');
+  });
+
+  it('a pool write that misses its deadline and lands after an eviction flush is written over', async () => {
+    // The flush ran inside the held write's deadline; the write then missed
+    // it, quarantining the path, and landed. No doc owns the path any more,
+    // so nothing polls it: the restore waits out the quarantine itself.
+    expect(
+      store.docEdits.findAndReplace('d1', { find: 'needs lamps', replace: 'needs amber lamps' }).ok,
+    ).toBe(true);
+    let entered = false;
+    let olderLanded = false;
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text) {
+      if (!(p === path && text.includes('amber'))) return realWrite.call(this, p, text);
+      entered = true;
+      // `race` reads the deadline right after this call returns.
+      boundFiles.deadlineMs = 1_000;
+      queueMicrotask(() => {
+        boundFiles.deadlineMs = 60_000;
+      });
+      await gate;
+      const res = await realWrite.call(this, p, text);
+      olderLanded = true;
+      return res;
+    };
+    await waitFor(() => entered || undefined, { describe: 'the pool write to be held' });
+    expect(
+      store.docEdits.findAndReplace('d1', { find: 'amber lamps', replace: 'sodium lamps' }).ok,
+    ).toBe(true);
+    expect(store.evictDoc('d1')).toBe(true);
+    // CONTROL: the flush ran before the deadline, so there is a flush to restore.
+    expect(readFileSync(path, 'utf8')).toContain('sodium lamps');
+    await waitFor(() => boundFiles.quarantined(path) || undefined, {
+      describe: 'the held write to miss its deadline',
+    });
+    release();
+    await waitFor(() => olderLanded || undefined, { describe: 'the older pool write to land' });
+    expect(readFileSync(path, 'utf8')).toContain('amber lamps');
+    boundFiles.reset();
+    await waitForFile(path, (t) => t.includes('sodium lamps'));
   });
 });
