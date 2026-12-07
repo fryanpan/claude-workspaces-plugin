@@ -355,23 +355,21 @@ export class PathGuards {
    * `EEXIST` when the name is taken, and `GuardRefused` for a path no root
    * holds, which has no contained create.
    */
-  createNewSync(path: string, bytes: Uint8Array): void {
+  createNewSync(path: string, bytes: Uint8Array): BigIntStats {
     if (!this.allows(path)) throw new GuardRefused(path);
     const c = this.containedOf(path);
     if (!c) throw new GuardRefused(path, 'no root holds it');
-    createTree(c, bytes);
+    return createTree(c, bytes);
   }
 
-  /** `write` on the calling thread, through `lane`'s own temp file. */
-  writeSync(path: string, text: string, lane: 'flush' | 'export'): void {
+  /** `write` on the calling thread, through `lane`'s own temp file. Returns
+   *  the stat of the bytes written, taken before the rename. */
+  writeSync(path: string, text: string, lane: 'flush' | 'export'): BigIntStats {
     if (!this.allows(path)) throw new GuardRefused(path);
     const c = this.containedOf(path);
-    if (c) {
-      writeTreeSync(c, Buffer.from(text, 'utf8'), lane);
-      return;
-    }
+    if (c) return writeTreeSync(c, Buffer.from(text, 'utf8'), lane);
     const lands = (real: string) => this.landsAll(path, real);
-    writeCheckedSync(path, text, lane, this.covers(path) ? lands : null);
+    return writeCheckedSync(path, text, lane, this.covers(path) ? lands : null);
   }
 
   /** Write a bound file, checked where a guard covers it. */

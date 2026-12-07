@@ -1,0 +1,83 @@
+/**
+ * The synchronous write-back (shutdown and eviction) records the stamp of its
+ * OWN bytes, not whatever the file holds when it gets round to a stat.
+ *
+ * It used to stat the target after the rename. An outside write landing
+ * between the rename and that stat was then recorded as the server's own, so
+ * the poll never read it in and the next flush wrote over it. The write is
+ * synchronous, so nothing can land in between on its own; the test puts the
+ * outside write exactly there by wrapping the guard's `writeSync`, which runs
+ * the real write and then writes the file as an editor would.
+ *
+ * Fixtures synthetic (Harborlight notes).
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DocStore } from '../src/doc-store.ts';
+import { boundFiles } from '../src/slow-fs.ts';
+import { SseBus } from '../src/sse.ts';
+import { createWebhookDispatcher } from '../src/webhooks.ts';
+import { waitFor, waitForFile } from './wait-for.ts';
+
+const DOC = '# Harborlight notes\n\nThe pier needs lamps.\n';
+// Longer than anything the flush writes, so the stamp's size half differs
+// even where the kernel gives both writes one mtime tick.
+const OUTSIDE =
+  '# Harborlight notes\n\nThe pier needs lamps.\n\nAn editor saved this paragraph right after the flush.\n';
+
+describe('the synchronous write-back and an outside write after its rename', () => {
+  let dataDir: string;
+  let path: string;
+  let store: DocStore;
+  const realWriteSync = boundFiles.guards.writeSync;
+
+  beforeEach(() => {
+    dataDir = mkdtempSync(join(tmpdir(), 'cw-sync-stamp-'));
+    path = join(dataDir, 'notes.md');
+    writeFileSync(path, DOC);
+    store = new DocStore({
+      dataDir,
+      sse: new SseBus(),
+      webhooks: createWebhookDispatcher({ onLog: () => {} }),
+    });
+    store.getOrCreate('d1', { type: 'markdown', sourceUrl: path });
+    expect(store.attachFile('d1', path).ok).toBe(true);
+  });
+
+  afterEach(() => {
+    boundFiles.guards.writeSync = realWriteSync;
+    store.stop();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  it('reads the outside write in, and the next flush keeps it', async () => {
+    expect(
+      store.docEdits.findAndReplace('d1', { find: 'needs lamps', replace: 'needs amber lamps' }).ok,
+    ).toBe(true);
+    let injected = false;
+    boundFiles.guards.writeSync = function (this: typeof boundFiles.guards, p, text, lane) {
+      const st = realWriteSync.call(this, p, text, lane);
+      if (p === path && lane === 'flush') {
+        writeFileSync(path, OUTSIDE.replace('needs lamps', 'needs amber lamps'));
+        injected = true;
+      }
+      return st;
+    };
+    store.bindings.flushWrite('d1', store.get('d1'));
+    boundFiles.guards.writeSync = realWriteSync;
+    // CONTROL: the sync path ran, and the outside write went in after its rename.
+    expect(injected).toBe(true);
+
+    await waitFor(() => store.getDoc('d1')?.plainText.includes('An editor saved this paragraph'), {
+      describe: 'the poll to read the outside write into the doc',
+    });
+    // A later edit's flush carries the outside paragraph instead of erasing it.
+    expect(
+      store.docEdits.findAndReplace('d1', { find: 'amber lamps', replace: 'sodium lamps' }).ok,
+    ).toBe(true);
+    const onDisk = await waitForFile(path, (t) => t.includes('sodium lamps'));
+    expect(onDisk).toContain('An editor saved this paragraph');
+  });
+});

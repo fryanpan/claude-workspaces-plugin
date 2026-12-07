@@ -213,6 +213,48 @@ describe('move_doc_file into another git repository', () => {
     expect(readFileSync(oldFile, 'utf8')).toBe(ORIGINAL);
   });
 
+  // The copy's stamp is taken from the descriptor that wrote it. It used to
+  // be a stat of the new path afterwards, which recorded an outside write
+  // landing in between as the server's own: the poll never read it in. The
+  // outside write goes in at the first point after the copy is on disk: the
+  // guard's `covers` check that a stat of the new path starts with, or, when
+  // nothing stats it, the hand-off to the binding.
+  it('move: an outside write right after the copy is read in, not recorded as the copy', async () => {
+    const oldFile = join(drafts, 'dock-notes.md');
+    const docId = await bind('dock-notes', oldFile);
+    const newFile = join(published, 'dock-notes.md');
+    let injected = false;
+    const inject = () => {
+      if (injected || !existsSync(newFile)) return;
+      injected = true;
+      writeFileSync(newFile, `${ORIGINAL}\nRiverbend saved this paragraph after the copy.\n`);
+    };
+    const guards = boundFiles.guards;
+    const moves = handle.docStore.fileMoves;
+    const realCovers = guards.covers;
+    const realFollow = moves.follow;
+    guards.covers = function (this: typeof guards, p: string) {
+      if (p === newFile) inject();
+      return realCovers.call(this, p);
+    };
+    moves.follow = (doc, absPath, preread) => {
+      inject();
+      realFollow(doc, absPath, preread);
+    };
+    try {
+      await ok(await moveFile(docId, newFile, 'move'));
+    } finally {
+      guards.covers = realCovers;
+      moves.follow = realFollow;
+    }
+    // CONTROL: the outside write went in.
+    expect(injected).toBe(true);
+    await waitFor(
+      () => handle.docStore.getDoc(docId)?.plainText.includes('Riverbend saved this paragraph'),
+      { describe: 'the poll to read the outside write into the moved doc' },
+    );
+  });
+
   it('repoint: follows a copy already placed in the other repository', async () => {
     const oldFile = join(drafts, 'dock-notes.md');
     const docId = await bind('dock-notes', oldFile);

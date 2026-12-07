@@ -273,13 +273,14 @@ export function readCheckedSync(path: string, lands: ((real: string) => boolean)
 }
 
 /** `writeChecked` on the calling thread, through a temp file of `lane`'s
- *  own: the shutdown flush and the export of a file not there yet. */
+ *  own: the shutdown flush and the export of a file not there yet. Returns
+ *  the temp file's stat before the rename, as `writeChecked` does. */
 export function writeCheckedSync(
   path: string,
   text: string,
   lane: 'flush' | 'export',
   lands: ((real: string) => boolean) | null,
-): void {
+): BigIntStats {
   refuseRootPath(path, lands !== null);
   let target = path;
   try {
@@ -295,8 +296,10 @@ export function writeCheckedSync(
     const bytes = Buffer.from(text, 'utf8');
     let at = 0;
     while (at < bytes.length) at += writeSync(fd, bytes, at, bytes.length - at);
+    const st = fstatSync(fd, { bigint: true });
     closeSync(fd);
     renameSync(tmp, target);
+    return st;
   } catch (err) {
     try {
       closeSync(fd);

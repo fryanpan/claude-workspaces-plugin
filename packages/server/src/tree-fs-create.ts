@@ -5,7 +5,7 @@
  * `O_NOFOLLOW_ANY`, every descriptor is judged, and nothing after the open
  * goes by path.
  */
-import { closeSync, fstatSync, writeSync } from 'node:fs';
+import { type BigIntStats, closeSync, fstatSync, writeSync } from 'node:fs';
 import { GuardRefused } from './guard-refused.ts';
 import { SF_DATALESS } from './tree-fs-native.ts';
 import { type Contained, namesOf, treeInternals as t } from './tree-fs.ts';
@@ -73,9 +73,10 @@ export function kindTree(c: Contained): 'dir' | 'file' | 'missing' | 'other' {
  * file is opened `O_CREAT|O_EXCL|O_NOFOLLOW_ANY` and judged before a byte
  * goes in. Throws `EEXIST` when the name is taken (by anything, a link
  * included), and `GuardRefused` when the judged file is not where it was
- * asked; that file is then removed through the judged folder.
+ * asked; that file is then removed through the judged folder. Returns the
+ * new file's stat, taken through its descriptor after the last byte.
  */
-export function createTree(c: Contained, bytes: Uint8Array, mode = 0o644): void {
+export function createTree(c: Contained, bytes: Uint8Array, mode = 0o644): BigIntStats {
   const n = t.native(c.abs);
   const dev = t.rootDev(c.root);
   const names = namesOf(c);
@@ -85,16 +86,19 @@ export function createTree(c: Contained, bytes: Uint8Array, mode = 0o644): void 
   const dirFd = t.openDir({ root: c.root, abs: dir }, dev);
   try {
     const fd = t.openNoLink(c.abs, t.TEMP_OPEN, mode);
+    let st: BigIntStats;
     try {
       t.judge(fd, c, dev, 'file');
       let at = 0;
       while (at < bytes.length) at += writeSync(fd, bytes, at, bytes.length - at);
+      st = fstatSync(fd, { bigint: true });
     } catch (err) {
       closeSync(fd);
       n.unlinkat(dirFd, name);
       throw err;
     }
     closeSync(fd);
+    return st;
   } finally {
     closeSync(dirFd);
   }

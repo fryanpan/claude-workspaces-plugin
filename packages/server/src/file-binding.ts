@@ -42,7 +42,7 @@ import {
 import { DOC_STORE_TIMINGS } from './doc-store-timings.ts';
 import type { LiveDoc } from './doc-store.ts';
 import { backgroundPasses } from './event-loop.ts';
-import { statStampSync } from './file-stamp.ts';
+import { stampOf, statStampSync } from './file-stamp.ts';
 import { patchFlatText } from './flat-text-patch.ts';
 import { showFile } from './git-diff.ts';
 import { gitBarred, repoOf } from './git-hardening.ts';
@@ -2582,16 +2582,15 @@ export class FileBindings {
       // two writers filling one temp file interleave their bytes into it,
       // which the rename then publishes as the user's document. Every temp
       // name is random and created new (`bound-path-guard.ts`).
-      boundFiles.guards.writeSync(binding.path, bytes, 'flush');
+      const st = stampOf(boundFiles.guards.writeSync(binding.path, bytes, 'flush'));
       binding.lastWritten = md;
       binding.diskSource = written;
-      // Record our own write's mtime so the poll doesn't treat the
-      // write-back as an external edit and schedule a redundant reconcile.
-      try {
-        const st = statStampSync(binding.path);
-        binding.lastMtimeMs = st.mtimeMs;
-        binding.lastSize = st.size;
-      } catch {}
+      // Record our own write's stamp so the poll doesn't treat the
+      // write-back as an external edit. It is the temp file's, taken before
+      // the rename: a stat of the target after it would record an outside
+      // write landing in between as ours, and that write would never be read.
+      binding.lastMtimeMs = st.mtimeMs;
+      binding.lastSize = st.size;
       // The edit is on disk now, so a restart has nothing to repair. Note
       // this is NOT in a `finally`: a write that THREW must keep the flag,
       // because that is exactly the doc a restart still has to reassert.
