@@ -116,8 +116,10 @@ describe('writeChecked', () => {
       while (readFileSync(path, 'utf8') !== ours) await new Promise((r) => setImmediate(r));
       writeFileSync(path, '# harborlight plan\n\nAn editor saved this longer version.\n');
       const st = await write;
+      // Size, not mtime: Linux stamps mtime at the kernel tick, so the two
+      // writes can share one.
       expect(Number(st.size)).toBe(Buffer.byteLength(ours));
-      expect(st.mtimeNs).not.toBe(statSync(path, { bigint: true }).mtimeNs);
+      expect(Number(statSync(path).size)).not.toBe(Buffer.byteLength(ours));
     }
   });
 });

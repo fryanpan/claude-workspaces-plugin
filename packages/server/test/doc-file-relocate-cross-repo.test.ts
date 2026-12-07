@@ -126,8 +126,8 @@ describe('move_doc_file into another git repository', () => {
   });
 
   afterEach(async () => {
-    await handle.stop();
     boundFiles.deadlineMs = DOC_STORE_TIMINGS.boundReadDeadlineMs;
+    await handle.stop();
     for (const dir of [dataDir, drafts, published, plain])
       rmSync(dir, { recursive: true, force: true });
   });
