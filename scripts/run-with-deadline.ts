@@ -30,6 +30,9 @@ export interface DeadlineResult {
 /** Arms a timer and returns its cancel. Injectable so a test fires it on cue. */
 export type ArmTimer = (fire: () => void, ms: number) => () => void;
 
+/** How long a killed chunk's pipes may stay open before reading stops. */
+const DRAIN_MS = 5_000;
+
 const realTimer: ArmTimer = (fire, ms) => {
   const t = setTimeout(fire, ms);
   return () => clearTimeout(t);
@@ -78,13 +81,14 @@ export function runWithDeadline(cmd: string[], opts: DeadlineOptions): Promise<D
     });
 
     let settled = false;
-    let exited = false;
     let killed = false;
     let exitCode: number | null = null;
+    let drainTimer: ReturnType<typeof setTimeout> | undefined;
     const finish = (timedOut: boolean): void => {
       if (settled) return;
       settled = true;
       cancel();
+      clearTimeout(drainTimer);
       resolvePromise({
         exitCode: timedOut ? 1 : (exitCode ?? 1),
         output: `${out}${err}`,
@@ -98,23 +102,22 @@ export function runWithDeadline(cmd: string[], opts: DeadlineOptions): Promise<D
     const cancel = (opts.armTimer ?? realTimer)(() => {
       killed = true;
       killGroup(child.pid);
-      const done = (): void => {
+      // `close` normally follows once the group is dead and the pipes have
+      // drained, keeping the last lines it wrote. Only a descendant that left
+      // the group can hold a pipe past that; stop reading after DRAIN_MS.
+      drainTimer = setTimeout(() => {
         child.stdout?.destroy();
         child.stderr?.destroy();
         finish(true);
-      };
-      if (exited) done();
-      else child.once('exit', done);
+      }, DRAIN_MS);
     }, opts.deadlineMs);
 
     child.on('exit', (code) => {
-      exited = true;
       exitCode = code;
     });
     child.on('close', () => finish(killed));
     child.on('error', (e) => {
       err += `${String(e)}\n`;
-      exited = true;
       finish(false);
     });
   });

@@ -33,7 +33,7 @@
  * and the run fails. Without it one hung file held a CI job for six hours and
  * the log could not say which file. Each chunk runs in its own process group,
  * so an interrupt to this runner kills the running chunks and names their
- * files the same way: that is what a step's `timeout-minutes` sends.
+ * files the same way (SIGINT, SIGTERM, SIGHUP).
  *
  * SHARDING vs JOBS. `--jobs` splits across processes on THIS machine and is
  * how the wall clock comes down. `--shard i/n` takes a slice of the files and
@@ -59,7 +59,15 @@
  * downloaded and parsed on the path every CI verdict waits for. Merged, it is
  * about 1.6 MB and parses to the same numbers.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { killGroup, runWithDeadline } from './run-with-deadline.ts';
@@ -263,7 +271,9 @@ async function main(): Promise<void> {
   const bail = argv.includes('--bail');
   const core = argv.includes('--core');
   const timeoutFlag = flagValue(argv, '--chunk-timeout') ?? process.env.CW_TEST_CHUNK_TIMEOUT;
-  const chunkTimeoutS = Number(timeoutFlag) > 0 ? Number(timeoutFlag) : CHUNK_TIMEOUT_S;
+  // Capped at a day: past ~24.8 days setTimeout overflows and fires at once.
+  const chunkTimeoutS =
+    Number(timeoutFlag) > 0 ? Math.min(Number(timeoutFlag), 86_400) : CHUNK_TIMEOUT_S;
 
   const filters = filterArgs(argv);
 
@@ -315,12 +325,14 @@ async function main(): Promise<void> {
   const onSignal = (signal: NodeJS.Signals): void => {
     for (const [files, { pid, partial }] of running) {
       killGroup(pid);
-      process.stdout.write(unfinishedReport(files, partial(), `this runner got ${signal}`));
+      // Synchronous: process.exit below would cut an async pipe write short.
+      writeSync(1, unfinishedReport(files, partial(), `this runner got ${signal}`));
     }
     process.exit(1);
   };
   process.once('SIGINT', onSignal);
   process.once('SIGTERM', onSignal);
+  process.once('SIGHUP', onSignal);
 
   const worker = async (): Promise<void> => {
     for (;;) {
