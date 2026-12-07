@@ -25,6 +25,15 @@
  *   bun run test:server --shard 2/3          this third of the files only
  *   bun run test:server --core               every test board on the collab core
  *                                            (scripts/server-core-mode.ts)
+ *   bun run test:server --chunk-timeout 120  kill a chunk still running after 120s
+ *
+ * THE CHUNK DEADLINE. A chunk still running after `--chunk-timeout` seconds
+ * (default CHUNK_TIMEOUT_S, or CW_TEST_CHUNK_TIMEOUT) is killed with every
+ * process it started, its files and whatever it had printed are written out,
+ * and the run fails. Without it one hung file held a CI job for six hours and
+ * the log could not say which file. Each chunk runs in its own process group,
+ * so an interrupt to this runner kills the running chunks and names their
+ * files the same way: that is what a step's `timeout-minutes` sends.
  *
  * SHARDING vs JOBS. `--jobs` splits across processes on THIS machine and is
  * how the wall clock comes down. `--shard i/n` takes a slice of the files and
@@ -53,6 +62,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { killGroup, runWithDeadline } from './run-with-deadline.ts';
 import { CORE_MODE_ENV, CORE_MODE_SKIPS, coreModeFiles } from './server-core-mode.ts';
 import { loadServerDurations, serverShard } from './server-durations.ts';
 
@@ -127,15 +137,44 @@ export function planChunks(files: string[], jobs: number): string[][] {
   return chunks;
 }
 
+/**
+ * Seconds a chunk may run before it is killed. The slowest healthy chunk in
+ * CI shard 3 of run 47870089846 took 58.6s (20 files, under coverage, eight
+ * processes on one runner); locally `--jobs 1` makes the first chunk half the
+ * suite, about 90s. Ten minutes is ten times the first and still turns a
+ * six-hour hang into a red run with the files named.
+ */
+export const CHUNK_TIMEOUT_S = 600;
+
 export interface ChunkResult {
   files: string[];
   exitCode: number;
   output: string;
   ms: number;
+  timedOut: boolean;
+}
+
+/**
+ * What to print for a chunk that did not finish: which files it held, then
+ * whatever it had written. bun prints each file's results as it finishes it,
+ * so the hung file is one of those the partial output does not name.
+ */
+export function unfinishedReport(files: string[], output: string, why: string): string {
+  const lines = [
+    '',
+    `⏱  chunk did not finish: ${why}. Its process group was killed.`,
+    `   It held ${files.length} file(s):`,
+    ...files.map((f) => `     ${f}`),
+    output.trim() === ''
+      ? '   It printed nothing before it was killed.'
+      : '   Its output up to the kill follows.',
+    '',
+  ];
+  return `${lines.join('\n')}${output}${output.endsWith('\n') || output === '' ? '' : '\n'}`;
 }
 
 /** Flags that swallow the argument after them, when written apart from it. */
-const TAKES_VALUE = new Set(['--jobs', '--shard', '--coverage-dir']);
+const TAKES_VALUE = new Set(['--jobs', '--shard', '--coverage-dir', '--chunk-timeout']);
 
 /**
  * The positional arguments: substring filters over the file list, as
@@ -223,6 +262,8 @@ async function main(): Promise<void> {
   const coverageDir = flagValue(argv, '--coverage-dir');
   const bail = argv.includes('--bail');
   const core = argv.includes('--core');
+  const timeoutFlag = flagValue(argv, '--chunk-timeout') ?? process.env.CW_TEST_CHUNK_TIMEOUT;
+  const chunkTimeoutS = Number(timeoutFlag) > 0 ? Number(timeoutFlag) : CHUNK_TIMEOUT_S;
 
   const filters = filterArgs(argv);
 
@@ -267,6 +308,20 @@ async function main(): Promise<void> {
   const results: ChunkResult[] = [];
   const chunkDirs = covRoot ? plan.map((_, i) => join(covRoot, `chunk-${i + 1}`)) : [];
 
+  // Chunks run in process groups of their own, so a Ctrl-C or the SIGTERM a
+  // CI step timeout sends no longer reaches them. Kill them here and say
+  // which files each one held, so even the backstop names the hung file.
+  const running = new Map<string[], { pid: number | undefined; partial: () => string }>();
+  const onSignal = (signal: NodeJS.Signals): void => {
+    for (const [files, { pid, partial }] of running) {
+      killGroup(pid);
+      process.stdout.write(unfinishedReport(files, partial(), `this runner got ${signal}`));
+    }
+    process.exit(1);
+  };
+  process.once('SIGINT', onSignal);
+  process.once('SIGTERM', onSignal);
+
   const worker = async (): Promise<void> => {
     for (;;) {
       if (bail && failed) return;
@@ -280,25 +335,24 @@ async function main(): Promise<void> {
         if (dir) args.push(`--coverage-dir=${dir}`);
       }
       const started = Date.now();
-      const proc = Bun.spawn(['bun', ...args, ...chunk], {
+      const run = await runWithDeadline(['bun', ...args, ...chunk], {
         cwd: REPO_ROOT,
-        ...(core ? { env: { ...process.env, ...CORE_MODE_ENV } } : {}),
-        stdout: 'pipe',
-        stderr: 'pipe',
+        env: core ? { ...process.env, ...CORE_MODE_ENV } : process.env,
+        deadlineMs: chunkTimeoutS * 1000,
+        onSpawn: (child, partial) => running.set(chunk, { pid: child.pid, partial }),
       });
-      const [out, err, code] = await Promise.all([
-        new Response(proc.stdout).text(),
-        new Response(proc.stderr).text(),
-        proc.exited,
-      ]);
+      running.delete(chunk);
       const result: ChunkResult = {
         files: chunk,
         // A chunk the OOM killer stopped exits with no code at all. That is a
         // failure, not a zero — the whole value of this runner is that it
         // cannot report a pass over files that did not finish.
-        exitCode: code ?? 1,
-        output: `${out}${err}`,
+        exitCode: run.exitCode,
+        output: run.timedOut
+          ? unfinishedReport(chunk, run.output, `still running after ${chunkTimeoutS}s`)
+          : run.output,
         ms: Date.now() - started,
+        timedOut: run.timedOut,
       };
       results.push(result);
       if (result.exitCode !== 0) failed = true;
@@ -342,7 +396,8 @@ async function main(): Promise<void> {
   }
   console.log(`❌ ${bad.length} chunk(s) failed. Their output is above, in full.`);
   for (const r of bad) {
-    console.log(`   exit ${r.exitCode}: bun test ${r.files.join(' ')}`);
+    const how = r.timedOut ? `timed out after ${chunkTimeoutS}s` : `exit ${r.exitCode}`;
+    console.log(`   ${how}: bun test ${r.files.join(' ')}`);
   }
   process.exit(1);
 }

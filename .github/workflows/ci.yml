@@ -464,6 +464,10 @@ jobs:
         timeout-minutes: 3
         run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
       - name: Test (server)
+        # A backstop above test-server.ts's 10-minute chunk deadline, which is
+        # what names a hung file. A healthy shard takes about two minutes;
+        # without either, one hung chunk held this job for six hours.
+        timeout-minutes: 20
         run: |
           bun run test:server --shard ${{ matrix.shard }}/${{ strategy.job-total }} --jobs 8 \
             --coverage --coverage-dir .coverage/server
@@ -498,6 +502,8 @@ jobs:
         timeout-minutes: 3
         run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
       - name: Test (server, every board on the collab core)
+        # Same backstop as the server job's test step.
+        timeout-minutes: 20
         run: bun run test:server --core --shard ${{ matrix.shard }}/${{ strategy.job-total }} --jobs 8
 
   # CORE MODE for the browser files: the drivers boot real servers and drive
