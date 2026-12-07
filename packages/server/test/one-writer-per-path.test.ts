@@ -380,6 +380,63 @@ describe('two doc-sets over one path', () => {
     });
   });
 
+  it('a write still on the pool when its doc rebinds elsewhere is written over by the resumed owner', async () => {
+    const path = join(root, 'moving.md');
+    const elsewhere = join(root, 'moved.md');
+    writeFileSync(path, DOC);
+    writeFileSync(elsewhere, DOC);
+    const store = makeStore();
+    store.getOrCreate('mov-older', { type: 'markdown', sourceUrl: path }).meta.createdAt =
+      Date.now() - 14 * 24 * 60 * 60 * 1000;
+    expect((await store.attachFileAsync('mov-older', path)).ok).toBe(true);
+    store.getOrCreate('mov-newer', { type: 'markdown', sourceUrl: path }).meta.createdAt =
+      Date.now();
+    expect((await store.attachFileAsync('mov-newer', path)).ok).toBe(true);
+
+    // The newer set's write is held on the pool while it rebinds elsewhere.
+    let landed = false;
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text) {
+      if (!(p === path && text.includes('leaves at noon'))) return realWrite.call(this, p, text);
+      await gate;
+      const res = await realWrite.call(this, p, text);
+      landed = true;
+      return res;
+    };
+    expect(
+      store.docEdits.findAndReplace('mov-newer', {
+        find: 'leaves at dawn',
+        replace: 'leaves at noon',
+      }).ok,
+    ).toBe(true);
+    await waitFor(() => store.bindings.writeInFlight('mov-newer') || undefined, {
+      describe: "the newer set's write to reach the pool",
+    });
+    expect((await store.attachFileAsync('mov-newer', elsewhere)).ok).toBe(true);
+
+    // The older set has the path back and writes to it first.
+    expect(
+      store.docEdits.findAndReplace('mov-older', {
+        find: 'leaves at dawn',
+        replace: 'leaves at ten',
+      }).ok,
+    ).toBe(true);
+    await waitFor(() => readFileSync(path, 'utf8').includes('leaves at ten') || undefined, {
+      describe: "the resumed owner's write to reach the file",
+    });
+    // Then the held write lands over it.
+    release();
+    await waitFor(() => landed || undefined, { describe: 'the held write to land' });
+    await waitFor(() => readFileSync(path, 'utf8').includes('leaves at ten') || undefined, {
+      describe: "the resumed owner's content to be written back over the held write",
+    });
+    expect(store.getDoc('mov-older')?.plainText).toContain('leaves at ten');
+    expect(store.getDoc('mov-older')?.plainText).not.toContain('leaves at noon');
+  });
+
   it('picks the newest WRITER when a path is settled again, not a read-only watcher', async () => {
     // The re-arbitration half of the rule above: a newer read-only binding
     // must not be chosen as the path's owner when the writer that held it

@@ -2516,15 +2516,11 @@ export class FileBindings {
           .then((res) => {
             if (this.bindings.get(doc.docId) !== binding) {
               // The binding went (evicted, retargeted) while this write was
-              // on the pool. If it was retired first, by a newer doc taking
-              // the path or by the sync flush that ran on the way out, the
-              // bytes still landed and may be the last on disk.
-              const retired =
-                binding.writeBackSuspended !== undefined ||
-                (binding.writeSeq !== seq && binding.syncWritten !== undefined);
-              if (retired && res.status === 'ok' && res.exists) {
-                this.overwriteRetiredWrite(binding, res);
-              }
+              // on the pool, and the bytes still landed. Whoever owns the
+              // path now writes over them: a newer doc that took it, an older
+              // one that resumed, or, with no owner, the sync flush this
+              // write was overtaken by (`overwriteRetiredWrite`).
+              if (res.status === 'ok' && res.exists) this.overwriteRetiredWrite(binding, res);
               return;
             }
             // A synchronous flush ran while this write was still on the pool.
