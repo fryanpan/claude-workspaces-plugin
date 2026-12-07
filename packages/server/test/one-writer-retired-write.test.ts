@@ -23,6 +23,7 @@ import { pastWriteBack, waitFor } from './wait-for.ts';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const realWrite = boundFiles.guards.write;
+const realDeadline = boundFiles.deadlineMs;
 
 /** No write on the pool for either doc, and none armed. */
 async function waitForSettled(store: DocStore, ...docIds: string[]): Promise<void> {
@@ -57,6 +58,10 @@ describe('a superseded write that lands late', () => {
   }
 
   beforeEach(() => {
+    // Every case holds a write on the pool for as long as it needs, which on
+    // a loaded runner outlasts the suite's scaled deadline (300ms). A held
+    // write that times out is a different case, built on purpose below.
+    boundFiles.deadlineMs = 60_000;
     root = mkdtempSync(join(tmpdir(), 'cw-two-sets-'));
     dataDir = mkdtempSync(join(tmpdir(), 'cw-two-sets-data-'));
   });
@@ -66,6 +71,8 @@ describe('a superseded write that lands late', () => {
     // debounced `.ydoc` persist, which fires into a data dir this teardown
     // has already removed and prints a failure nobody caused.
     boundFiles.guards.write = realWrite;
+    boundFiles.deadlineMs = realDeadline;
+    boundFiles.reset();
     for (const store of stores.splice(0)) store.simulateCrash();
     rmSync(root, { recursive: true, force: true });
     rmSync(dataDir, { recursive: true, force: true });
@@ -215,7 +222,9 @@ describe('a superseded write that lands late', () => {
     expect(store.getDoc(newer)?.plainText).not.toContain('was cancelled');
   });
 
-  it('a write still on the pool when its doc rebinds elsewhere is written over by the resumed owner', async () => {
+  /** The newer set's write held on the pool while that doc rebinds elsewhere,
+   *  so the older set has the path back. Only the held write gets `heldDeadlineMs`. */
+  async function heldRebind(heldDeadlineMs: number) {
     const path = join(root, 'moving.md');
     const elsewhere = join(root, 'moved.md');
     writeFileSync(path, DOC);
@@ -229,6 +238,7 @@ describe('a superseded write that lands late', () => {
     expect((await store.attachFileAsync('mov-newer', path)).ok).toBe(true);
 
     // The newer set's write is held on the pool while it rebinds elsewhere.
+    let entered = false;
     let landed = false;
     let release = () => {};
     const gate = new Promise<void>((r) => {
@@ -236,6 +246,13 @@ describe('a superseded write that lands late', () => {
     });
     boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text) {
       if (!(p === path && text.includes('leaves at noon'))) return realWrite.call(this, p, text);
+      entered = true;
+      // `race` reads the deadline right after this call returns, so only
+      // this write gets it; every other pool call keeps the long one.
+      boundFiles.deadlineMs = heldDeadlineMs;
+      queueMicrotask(() => {
+        boundFiles.deadlineMs = 60_000;
+      });
       await gate;
       const res = await realWrite.call(this, p, text);
       landed = true;
@@ -247,11 +264,15 @@ describe('a superseded write that lands late', () => {
         replace: 'leaves at noon',
       }).ok,
     ).toBe(true);
-    await waitFor(() => store.bindings.writeInFlight('mov-newer') || undefined, {
+    await waitFor(() => entered || undefined, {
       describe: "the newer set's write to reach the pool",
     });
     expect((await store.attachFileAsync('mov-newer', elsewhere)).ok).toBe(true);
+    return { path, store, release, landed: () => landed };
+  }
 
+  it('a write still on the pool when its doc rebinds elsewhere is written over by the resumed owner', async () => {
+    const { path, store, release, landed } = await heldRebind(60_000);
     // The older set has the path back and writes to it first.
     expect(
       store.docEdits.findAndReplace('mov-older', {
@@ -264,11 +285,57 @@ describe('a superseded write that lands late', () => {
     });
     // Then the held write lands over it.
     release();
-    await waitFor(() => landed || undefined, { describe: 'the held write to land' });
+    await waitFor(() => landed() || undefined, { describe: 'the held write to land' });
     await waitFor(() => readFileSync(path, 'utf8').includes('leaves at ten') || undefined, {
       describe: "the resumed owner's content to be written back over the held write",
     });
     expect(store.getDoc('mov-older')?.plainText).toContain('leaves at ten');
     expect(store.getDoc('mov-older')?.plainText).not.toContain('leaves at noon');
+  });
+
+  it('a held write that misses the deadline and lands late is still written over by the resumed owner', async () => {
+    // The CI shape: the held write blew the pool deadline, which quarantines
+    // the path, and landed afterwards. Before the fix nothing followed a
+    // write past its deadline: its bytes stayed on disk, and once the
+    // quarantine lifted the poll read them as an outside edit to the older
+    // set.
+    const { path, store, release, landed } = await heldRebind(50);
+    await waitFor(() => boundFiles.quarantined(path) || undefined, {
+      describe: 'the held write to miss its deadline',
+    });
+    expect(
+      store.docEdits.findAndReplace('mov-older', {
+        find: 'leaves at dawn',
+        replace: 'leaves at ten',
+      }).ok,
+    ).toBe(true);
+    release();
+    await waitFor(() => landed() || undefined, { describe: 'the held write to land' });
+    // CONTROL: the late bytes are on disk, so what follows is a repair.
+    expect(readFileSync(path, 'utf8')).toContain('leaves at noon');
+    // The owner's write over them is refused while the path is quarantined…
+    await waitFor(
+      () =>
+        (!store.bindings.hasPendingWrite('mov-older') &&
+          store.bindings.hasFailedWrite('mov-older')) ||
+        undefined,
+      { describe: "the owner's write to be refused by the quarantine" },
+    );
+    expect(readFileSync(path, 'utf8')).toContain('leaves at noon');
+    // …and goes out on the first stat after the quarantine ends.
+    boundFiles.reset();
+    await waitFor(
+      () => {
+        const t = readFileSync(path, 'utf8');
+        return t.includes('leaves at ten') && !store.bindings.hasPendingWrite('mov-older')
+          ? t
+          : undefined;
+      },
+      { describe: "the resumed owner's content written over the late write" },
+    );
+    expect(store.getDoc('mov-older')?.plainText).toContain('leaves at ten');
+    expect(store.getDoc('mov-older')?.plainText).not.toContain('leaves at noon');
+    // Our own bytes, so no conflict and no backup of them as somebody's edit.
+    expect(store.bindings.getSyncError('mov-older')?.message ?? '').not.toContain('collided');
   });
 });

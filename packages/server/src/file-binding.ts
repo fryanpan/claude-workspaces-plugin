@@ -1824,6 +1824,17 @@ export class FileBindings {
     const changed = mtimeMs !== binding.lastMtimeMs || size !== binding.lastSize;
     // A file the attach could not read is read again whatever the stat says:
     // downloading it changes neither half (see `unreadAtAttach`).
+    // Unchanged, but a write over a retired one is still owed: it was refused
+    // while the path sat in quarantine, and this stat is the path answering.
+    if (
+      !changed &&
+      !binding.unreadAtAttach &&
+      binding.rewriteOwed !== undefined &&
+      !binding.writeTimer
+    ) {
+      if (this.failedWrites.has(docId)) this.scheduleFileWrite(doc, binding);
+      return;
+    }
     if (!changed && !binding.unreadAtAttach) return;
     // A reconcile for this exact stamp is already on the debounce; re-arming
     // it on every tick would push the read further away the longer the file
@@ -2514,6 +2525,15 @@ export class FileBindings {
         void boundFiles
           .write(binding.path, bytes)
           .then((res) => {
+            // Past the deadline, the write may still land: a retired one is
+            // then written over exactly as if it had landed in time.
+            if ('landing' in res) {
+              void res.landing.then((st) => {
+                const retired =
+                  this.bindings.get(doc.docId) !== binding || binding.writeSeq !== seq;
+                if (st && retired) this.overwriteRetiredWrite(binding, st);
+              });
+            }
             if (this.bindings.get(doc.docId) !== binding) {
               // The binding went (evicted, retargeted) while this write was
               // on the pool, and the bytes still landed. Whoever owns the
@@ -2996,9 +3016,8 @@ export class FileBindings {
    * without this the last bytes on disk can be the superseded doc's — the
    * exact failure this arbitration exists to end. This covers a loser's
    * write that lands inside the debounce; one that lands later (a slow pool)
-   * and still answers inside the pool deadline is written over when it
-   * completes, by `overwriteRetiredWrite`. One that misses the deadline is
-   * not: its completion never reports where it landed.
+   * is written over when it completes, by `overwriteRetiredWrite`, and so is
+   * one that lands after the pool deadline, through slow-fs's `landing`.
    */
   private reassertAfterContest(docId: string, binding: FileBinding): void {
     const doc = this.p.residentDoc(docId);
@@ -3022,7 +3041,12 @@ export class FileBindings {
    */
   private overwriteRetiredWrite(retired: FileBinding, landed: FileStamp): void {
     const path = retired.path;
-    if (!this.stampStillOnDisk(path, landed)) return;
+    // A quarantined path is never stat'd on this thread, and a write that
+    // missed the deadline always leaves one. Its owner takes `landed`
+    // unchecked: a file that has moved on since reads as a change to the
+    // poll and to the stat-before-write guard, which handle it as any other.
+    const quarantined = boundFiles.quarantined(path);
+    if (!quarantined && !this.stampStillOnDisk(path, landed)) return;
     for (const [id, owner] of this.bindings) {
       if (owner.path !== path || owner.writeBackSuspended || !bindingWrites(owner)) continue;
       const doc = this.p.residentDoc(id);
@@ -3037,6 +3061,7 @@ export class FileBindings {
       this.p.persistNow(doc);
       return;
     }
+    if (quarantined) return;
     // On this thread, right after the stamp check, as the stat-before-write
     // guard does: a pool write would queue, and an editor's save landing
     // while it waited would be written over. A pool that is already backed
@@ -3050,10 +3075,9 @@ export class FileBindings {
     }
   }
 
-  /** Does the file at `path` still carry `stamp`? No for a quarantined path,
-   *  which is never stat'd on this thread, and for one that cannot be read. */
+  /** Does the file at `path` still carry `stamp`? No for one that cannot be
+   *  read. The caller keeps a quarantined path off this thread. */
   private stampStillOnDisk(path: string, stamp: FileStamp): boolean {
-    if (boundFiles.quarantined(path)) return false;
     try {
       const st = statStampSync(path);
       return st.mtimeMs === stamp.mtimeMs && st.size === stamp.size;
