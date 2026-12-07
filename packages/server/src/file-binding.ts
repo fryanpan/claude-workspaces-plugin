@@ -236,6 +236,10 @@ interface FileBinding {
    * write that started before then and lands after does not clear it.
    */
   rewriteOwed?: number;
+  /** The last write was turned away because the path was quarantined or
+   *  the pool was full, not because it failed. The first poll stat that
+   *  answers retries an owed rewrite once (`applyPolledStat`). */
+  retryWhenAnswering?: boolean;
   /**
    * The bytes the last synchronous flush wrote, kept until the next pool
    * write starts. A pool write the flush overtook can land after it; if this
@@ -658,6 +662,10 @@ export class FileBindings {
    */
   private homeRebindAttemptAt = new Map<string, number>();
   private pollTicker: ReturnType<typeof setInterval> | null = null;
+  /** A late write's restore waiting out its path's quarantine, per path. */
+  private readonly lateRestores = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Set by `stopPolling`: a write that lands after this changes nothing. */
+  private stopped = false;
   /** Where the idle rotation of the shared sweep left off. */
   private idleCursor = 0;
   /** When the last slow-stat line went out, and how many slow stats since. */
@@ -1824,6 +1832,15 @@ export class FileBindings {
     const changed = mtimeMs !== binding.lastMtimeMs || size !== binding.lastSize;
     // A file the attach could not read is read again whatever the stat says:
     // downloading it changes neither half (see `unreadAtAttach`).
+    // Unchanged, but a write over a retired one is still owed: it was turned
+    // away while the path sat in quarantine, and this stat is the path
+    // answering. Once per refusal: a write that FAILED waits for the next
+    // edit or a restart, as every failed write does.
+    if (!changed && binding.retryWhenAnswering && binding.rewriteOwed !== undefined) {
+      binding.retryWhenAnswering = false;
+      if (this.failedWrites.has(docId) && !binding.writeTimer) this.scheduleFileWrite(doc, binding);
+      return;
+    }
     if (!changed && !binding.unreadAtAttach) return;
     // A reconcile for this exact stamp is already on the debounce; re-arming
     // it on every tick would push the read further away the longer the file
@@ -2514,6 +2531,19 @@ export class FileBindings {
         void boundFiles
           .write(binding.path, bytes)
           .then((res) => {
+            // Past the deadline, the write may still land: a retired one is
+            // then written over exactly as if it had landed in time.
+            // One that is still this binding's newest write is recorded as
+            // saved, or the poll would read the doc's own bytes as an edit.
+            if ('landing' in res) {
+              void res.landing.then((st) => {
+                if (!st || this.stopped) return;
+                if (this.bindings.get(doc.docId) !== binding || binding.writeSeq !== seq)
+                  this.overwriteRetiredWrite(binding, st);
+                else if (!binding.writeBackSuspended)
+                  this.recordLanded(doc.docId, binding, seq, md, written, st);
+              });
+            }
             if (this.bindings.get(doc.docId) !== binding) {
               // The binding went (evicted, retargeted) while this write was
               // on the pool, and the bytes still landed. Whoever owns the
@@ -2548,25 +2578,10 @@ export class FileBindings {
             if (res.status !== 'ok') {
               this.failedWrites.add(doc.docId);
               if (res.reason === 'refused') binding.lastSyncError = refusedWrite();
+              binding.retryWhenAnswering = res.reason === 'backoff' || res.reason === 'busy';
               return;
             }
-            binding.lastWritten = md;
-            binding.diskSource = written;
-            if ((binding.rewriteOwed ?? seq) < seq) binding.rewriteOwed = undefined;
-            // Record our own write's mtime so the poll doesn't treat the
-            // write-back as an external edit and schedule a redundant reconcile.
-            if (res.exists) {
-              binding.lastMtimeMs = res.mtimeMs;
-              // Our own write, as opposed to the mtimes we merely READ. The
-              // live-copy rule needs the difference: a `git checkout` in
-              // another worktree bumps an mtime with nobody having edited
-              // anything, and the copy we ourselves last wrote should not
-              // lose to it.
-              this.writeBackAt.set(doc.docId, res.mtimeMs);
-              binding.lastSize = res.size;
-            }
-            this.failedWrites.delete(doc.docId);
-            this.p.clearPendingFileWrite(doc.docId);
+            this.recordLanded(doc.docId, binding, seq, md, written, res.exists ? res : undefined);
           })
           .finally(() => {
             // Always reached, and the flag's correctness depends on it: a
@@ -2996,9 +3011,8 @@ export class FileBindings {
    * without this the last bytes on disk can be the superseded doc's — the
    * exact failure this arbitration exists to end. This covers a loser's
    * write that lands inside the debounce; one that lands later (a slow pool)
-   * and still answers inside the pool deadline is written over when it
-   * completes, by `overwriteRetiredWrite`. One that misses the deadline is
-   * not: its completion never reports where it landed.
+   * is written over when it completes, by `overwriteRetiredWrite`, and so is
+   * one that lands after the pool deadline, through slow-fs's `landing`.
    */
   private reassertAfterContest(docId: string, binding: FileBinding): void {
     const doc = this.p.residentDoc(docId);
@@ -3021,8 +3035,15 @@ export class FileBindings {
    * written in the same turn as the check.
    */
   private overwriteRetiredWrite(retired: FileBinding, landed: FileStamp): void {
+    if (this.stopped) return;
     const path = retired.path;
-    if (!this.stampStillOnDisk(path, landed)) return;
+    // A quarantined path is never stat'd on this thread, and a write that
+    // missed the deadline usually lands while its own quarantine holds. Its
+    // owner then takes `landed` unchecked: a file that has moved on since
+    // reads as a change to the poll and to the stat-before-write guard,
+    // which handle it as any other.
+    const quarantined = boundFiles.quarantined(path);
+    if (!quarantined && !this.stampStillOnDisk(path, landed)) return;
     for (const [id, owner] of this.bindings) {
       if (owner.path !== path || owner.writeBackSuspended || !bindingWrites(owner)) continue;
       const doc = this.p.residentDoc(id);
@@ -3035,6 +3056,12 @@ export class FileBindings {
       // `pendingFileWrite`, and a restart inside the debounce would take the
       // retired bytes as the file's content. The armed write sets the flag.
       this.p.persistNow(doc);
+      return;
+    }
+    // No owner, and no stat here until the quarantine ends: the restore
+    // waits for it, so the stamp check can run first.
+    if (quarantined) {
+      if (retired.syncWritten !== undefined) this.restoreAfterQuarantine(retired, landed);
       return;
     }
     // On this thread, right after the stamp check, as the stat-before-write
@@ -3050,10 +3077,61 @@ export class FileBindings {
     }
   }
 
-  /** Does the file at `path` still carry `stamp`? No for a quarantined path,
-   *  which is never stat'd on this thread, and for one that cannot be read. */
+  /** A pool write of `binding`'s newest content landed: record it as saved. */
+  private recordLanded(
+    docId: string,
+    binding: FileBinding,
+    seq: number,
+    md: string,
+    written: FileBinding['diskSource'],
+    st: FileStamp | undefined,
+  ): void {
+    binding.lastWritten = md;
+    binding.diskSource = written;
+    binding.retryWhenAnswering = false;
+    if ((binding.rewriteOwed ?? seq) < seq) binding.rewriteOwed = undefined;
+    // Record our own write's mtime so the poll doesn't treat the
+    // write-back as an external edit and schedule a redundant reconcile.
+    if (st) {
+      binding.lastMtimeMs = st.mtimeMs;
+      // Our own write, as opposed to the mtimes we merely READ. The
+      // live-copy rule needs the difference: a `git checkout` in
+      // another worktree bumps an mtime with nobody having edited
+      // anything, and the copy we ourselves last wrote should not
+      // lose to it.
+      this.writeBackAt.set(docId, st.mtimeMs);
+      binding.lastSize = st.size;
+    }
+    this.failedWrites.delete(docId);
+    this.p.clearPendingFileWrite(docId);
+  }
+
+  /** Retry `overwriteRetiredWrite` on the first poll tick the path is out of
+   *  quarantine, giving up after two quarantine lengths. Nothing else polls a
+   *  path with no binding. One pending restore per path: a newer landing
+   *  replaces it. `stopPolling` cancels them all. */
+  private restoreAfterQuarantine(
+    retired: FileBinding,
+    landed: FileStamp,
+    until = this.p.now() + 2 * DOC_STORE_TIMINGS.boundReadRetryMs,
+  ): void {
+    const path = retired.path;
+    const prior = this.lateRestores.get(path);
+    if (prior) clearTimeout(prior);
+    const timer = setTimeout(() => {
+      if (this.lateRestores.get(path) !== timer) return;
+      this.lateRestores.delete(path);
+      if (!boundFiles.quarantined(path)) this.overwriteRetiredWrite(retired, landed);
+      else if (this.p.now() < until) this.restoreAfterQuarantine(retired, landed, until);
+      else console.error(`[doc-store] gave up restoring ${path}: still quarantined`);
+    }, FILE_POLL_MS);
+    (timer as { unref?: () => void }).unref?.();
+    this.lateRestores.set(path, timer);
+  }
+
+  /** Does the file at `path` still carry `stamp`? No for one that cannot be
+   *  read. The caller keeps a quarantined path off this thread. */
   private stampStillOnDisk(path: string, stamp: FileStamp): boolean {
-    if (boundFiles.quarantined(path)) return false;
     try {
       const st = statStampSync(path);
       return st.mtimeMs === stamp.mtimeMs && st.size === stamp.size;
@@ -3388,11 +3466,15 @@ export class FileBindings {
   stopPolling(): void {
     if (this.pollTicker) clearInterval(this.pollTicker);
     this.pollTicker = null;
+    this.stopped = true;
+    for (const timer of this.lateRestores.values()) clearTimeout(timer);
+    this.lateRestores.clear();
   }
 
   /**
    * What `DocStore.stats()` reports about the bindings: how many exist, how many
-   * the sweep would stat on this tick, how many debounce timers they hold,
+   * the sweep would stat on this tick, how many timers they hold (debounces
+   * and late-write restores),
    * and who has been promoting them into the fast lane.
    */
   stats(now: number): {
@@ -3411,6 +3493,7 @@ export class FileBindings {
       if (binding.writeTimer) timers++;
       if (binding.readTimer) timers++;
     }
+    timers += this.lateRestores.size;
     return {
       count: this.bindings.size,
       active,

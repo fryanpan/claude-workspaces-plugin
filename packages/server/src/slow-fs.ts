@@ -39,7 +39,7 @@ import type { BigIntStats } from 'node:fs';
 import { GuardRefused, PathGuards, isEnoent, redactBoundPath } from './bound-path-guard.ts';
 import { setRootView } from './bound-root-view.ts';
 import { DOC_STORE_TIMINGS } from './doc-store-timings.ts';
-import { stampOf } from './file-stamp.ts';
+import { type FileStamp, stampOf } from './file-stamp.ts';
 
 export { redactBoundPath };
 
@@ -103,6 +103,13 @@ export type BoundStatResult =
   | { status: 'ok'; exists: true; mtimeMs: number; size: number }
   | { status: 'unavailable'; reason: 'timeout' | 'busy' | 'backoff' | 'error' | 'refused' };
 
+/** A write that missed the deadline may land after all: `landing` gives its stamp. */
+export type BoundWriteResult =
+  | BoundStatResult
+  | { status: 'unavailable'; reason: 'timeout'; landing: Promise<FileStamp | undefined> };
+
+const landed = (w: Promise<BigIntStats>) => w.then(stampOf, () => undefined);
+
 /** The errno of a failed syscall, for the quarantine line's reason. */
 function errnoOf(err: unknown): string | undefined {
   return (err as NodeJS.ErrnoException | undefined)?.code;
@@ -124,7 +131,10 @@ export function isDataless(err: unknown): boolean {
   return (err as NodeJS.ErrnoException | undefined)?.code === 'EDEADLK';
 }
 
-type Raced<T> = { kind: 'settled'; value: T } | { kind: 'failed'; err: unknown } | { kind: 'late' };
+type Raced<T> =
+  | { kind: 'settled'; value: T }
+  | { kind: 'failed'; err: unknown }
+  | { kind: 'late'; running: Promise<T> };
 
 class BoundFileReader {
   /** Paths that blew the deadline, and the time they may be tried again. */
@@ -289,26 +299,17 @@ class BoundFileReader {
    * Returns the mtime the file ended up with, so the caller can record its
    * own write and keep the poll from reading it back as an external edit.
    */
-  async write(path: string, text: string): Promise<BoundStatResult> {
+  async write(path: string, text: string): Promise<BoundWriteResult> {
     const blocked = this.gate(path);
     if (blocked) return blocked;
     const raced = await this.race('read', path, () => this.guards.write(path, text));
-    if (raced.kind === 'late') return { status: 'unavailable', reason: 'timeout' };
+    if (raced.kind === 'late')
+      return { status: 'unavailable', reason: 'timeout', landing: landed(raced.running) };
     if (raced.kind === 'failed') {
-      // No backoff here, and this is where the write differs from the read.
-      // A read that fails with something other than ENOENT says the FILE is
-      // in trouble, so the next caller is right to stay away from it. A write
-      // fails for a whole family of reasons that say nothing about reading:
-      // EACCES on a file the server may still read, EROFS after a volume
-      // remounts read-only, ENOSPC, ENOENT when the parent directory has been
-      // renamed out from under a bound doc. Quarantining on those would park
-      // every READ of a perfectly healthy file for the whole backoff, which
-      // is the opposite of what a failing write should cost.
-      //
-      // The one write failure that does earn the backoff is the one that
-      // never came back, and `race` has already recorded it on the `late`
-      // branch above — a wedged write holds a pool thread exactly like a
-      // wedged read.
+      // No backoff, unlike the read: a write fails for reasons that say nothing
+      // about reading (EACCES on a readable file, EROFS, ENOSPC, ENOENT under a
+      // renamed parent), and quarantining would park every READ of a healthy
+      // file. Only a write that never came back earns it, recorded by `race`.
       this.noteUnusable(path, raced.err, 'written');
       return {
         status: 'unavailable',
@@ -466,7 +467,7 @@ class BoundFileReader {
     void running.then(settle, settle);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<Raced<T>>((resolve) => {
-      timer = setTimeout(() => resolve({ kind: 'late' }), this.deadlineMs);
+      timer = setTimeout(() => resolve({ kind: 'late', running }), this.deadlineMs);
       // Never a reason to hold the process open; a stalled read must not be
       // able to stop the server exiting.
       (timer as unknown as { unref?: () => void }).unref?.();

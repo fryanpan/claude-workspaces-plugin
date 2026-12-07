@@ -16,6 +16,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readDocIndex } from '../src/doc-index.ts';
+import { DOC_STORE_TIMINGS } from '../src/doc-store-timings.ts';
 import { DocStore } from '../src/doc-store.ts';
 import { boundFiles } from '../src/slow-fs.ts';
 import { SseBus } from '../src/sse.ts';
@@ -36,8 +37,12 @@ describe('the synchronous write-back and an outside write after its rename', () 
   let store: DocStore;
   const realWriteSync = boundFiles.guards.writeSync;
   const realWrite = boundFiles.guards.write;
+  const realDeadline = boundFiles.deadlineMs;
 
   beforeEach(() => {
+    // Writes are held on the pool here for as long as a case needs; on a
+    // loaded runner that outlasts the suite's scaled deadline (300ms).
+    boundFiles.deadlineMs = 60_000;
     dataDir = mkdtempSync(join(tmpdir(), 'cw-sync-stamp-'));
     path = join(dataDir, 'notes.md');
     writeFileSync(path, DOC);
@@ -53,6 +58,8 @@ describe('the synchronous write-back and an outside write after its rename', () 
   afterEach(() => {
     boundFiles.guards.writeSync = realWriteSync;
     boundFiles.guards.write = realWrite;
+    boundFiles.deadlineMs = realDeadline;
+    boundFiles.reset();
     store.stop();
     rmSync(dataDir, { recursive: true, force: true });
   });
@@ -169,5 +176,136 @@ describe('the synchronous write-back and an outside write after its rename', () 
     // timed: a late landing of the older bytes would show inside this window.
     await sleep(pastWriteBack());
     expect(readFileSync(path, 'utf8')).toContain('sodium lamps');
+  });
+
+  /**
+   * Hold every pool write of `path` whose text holds `word` until `release`,
+   * with `deadlineMs` as that write's own deadline (`race` reads the deadline
+   * right after the call returns; every other pool call keeps the long one).
+   */
+  function hold(word: string, deadlineMs: number) {
+    const h = { entered: false, landed: false, release: () => {} };
+    const gate = new Promise<void>((r) => {
+      h.release = r;
+    });
+    const prior = boundFiles.guards.write;
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text) {
+      if (!(p === path && text.includes(word))) return prior.call(this, p, text);
+      h.entered = true;
+      boundFiles.deadlineMs = deadlineMs;
+      queueMicrotask(() => {
+        boundFiles.deadlineMs = 60_000;
+      });
+      await gate;
+      const res = await realWrite.call(this, p, text);
+      h.landed = true;
+      return res;
+    };
+    return h;
+  }
+
+  /** `d1` edited to `word`, its pool write held with `deadlineMs`, then edited
+   *  to `flushed` and evicted: the eviction flush writes `flushed` inside the
+   *  held write's deadline, and no doc owns the path afterwards. */
+  async function evictWithHeldWrite(word: string, flushed: string, deadlineMs: number) {
+    const before = store.getDoc('d1')?.plainText.match(/needs (\w+ )?lamps/)?.[0] ?? '';
+    expect(
+      store.docEdits.findAndReplace('d1', { find: before, replace: `needs ${word} lamps` }).ok,
+    ).toBe(true);
+    const h = hold(word, deadlineMs);
+    await waitFor(() => h.entered || undefined, { describe: `the ${word} write to be held` });
+    expect(
+      store.docEdits.findAndReplace('d1', { find: `${word} lamps`, replace: `${flushed} lamps` })
+        .ok,
+    ).toBe(true);
+    expect(store.evictDoc('d1')).toBe(true);
+    // CONTROL: the flush ran before the deadline, so there is a flush to restore.
+    expect(readFileSync(path, 'utf8')).toContain(`${flushed} lamps`);
+    return h;
+  }
+
+  /** Timers the bindings hold; with no doc bound, only late restores. */
+  const restoreTimers = () => store.bindings.stats(Date.now()).timers;
+
+  /** Release `h` once its deadline has passed, and wait for it to land. */
+  async function landLate(h: ReturnType<typeof hold>) {
+    await waitFor(() => boundFiles.quarantined(path) || undefined, {
+      describe: 'the held write to miss its deadline',
+    });
+    h.release();
+    await waitFor(() => h.landed || undefined, { describe: 'the held write to land' });
+  }
+
+  it('a pool write that misses its deadline and lands after an eviction flush is written over', async () => {
+    // No doc owns the path any more, so nothing polls it: the restore waits
+    // out the quarantine itself.
+    const h = await evictWithHeldWrite('amber', 'sodium', 1_000);
+    await landLate(h);
+    expect(readFileSync(path, 'utf8')).toContain('amber lamps');
+    boundFiles.reset();
+    await waitForFile(path, (t) => t.includes('sodium lamps'));
+  });
+
+  it('a stopped store cancels a late restore still waiting on the quarantine', async () => {
+    const h = await evictWithHeldWrite('amber', 'sodium', 1_000);
+    await landLate(h);
+    // CONTROL: the restore is waiting, the one timer the bindings hold (no
+    // doc is bound any more).
+    expect(restoreTimers()).toBe(1);
+    store.stop();
+    expect(restoreTimers()).toBe(0);
+    boundFiles.reset();
+    // timed: a restore left running writes inside these poll ticks.
+    await sleep(pastWriteBack() + 4 * DOC_STORE_TIMINGS.filePollMs);
+    expect(readFileSync(path, 'utf8')).toContain('amber lamps');
+  });
+
+  it('a late restore that outlives the quarantine window gives up, says so, and writes nothing', async () => {
+    store.stop();
+    let now = Date.now();
+    store = new DocStore({
+      dataDir,
+      sse: new SseBus(),
+      webhooks: createWebhookDispatcher({ onLog: () => {} }),
+      now: () => now,
+    });
+    store.getOrCreate('d1', { type: 'markdown', sourceUrl: path });
+    expect(store.attachFile('d1', path).ok).toBe(true);
+    const h = await evictWithHeldWrite('amber', 'sodium', 1_000);
+    await landLate(h);
+    const logged: string[] = [];
+    const realError = console.error;
+    console.error = (...a: unknown[]) => {
+      logged.push(a.map(String).join(' '));
+    };
+    try {
+      // The store's clock, not the wall's: past two quarantine lengths.
+      now += 3 * DOC_STORE_TIMINGS.boundReadRetryMs;
+      await waitFor(() => logged.find((l) => l.includes('gave up restoring')), {
+        describe: 'the give-up line',
+      });
+    } finally {
+      console.error = realError;
+    }
+    boundFiles.reset();
+    // timed: a restore still running would write inside these poll ticks.
+    await sleep(pastWriteBack() + 4 * DOC_STORE_TIMINGS.filePollMs);
+    expect(readFileSync(path, 'utf8')).toContain('amber lamps');
+  });
+
+  it('keeps one pending restore per path: a newer late landing replaces the older', async () => {
+    const first = await evictWithHeldWrite('amber', 'sodium', 2_000);
+    // Back in memory and bound again before the first write's deadline.
+    store.getOrCreate('d1', { type: 'markdown', sourceUrl: path });
+    expect(store.attachFile('d1', path).ok).toBe(true);
+    const second = await evictWithHeldWrite('copper', 'neon', 60_000);
+    await landLate(first);
+    expect(restoreTimers()).toBe(1);
+    second.release();
+    await waitFor(() => second.landed || undefined, { describe: 'the second write to land' });
+    expect(readFileSync(path, 'utf8')).toContain('copper lamps');
+    expect(restoreTimers()).toBe(1);
+    boundFiles.reset();
+    await waitForFile(path, (t) => t.includes('neon lamps'));
   });
 });
