@@ -92,15 +92,28 @@ describe('a live dashboard', { timeout: 20_000 }, () => {
   });
 
   it('still pushes when the object is evicted inside the debounce', async () => {
-    const alice = await dashboardPage('harborlight-evict', 'alice');
-    const first = await (await fetch(`${dash.http}/rooms/harborlight-evict/instance`)).text();
-    await post(`${dash.http}/rooms/harborlight-evict/readings`, { value: 4 });
-    await hibernate(dash, 'DashboardRoom', 'harborlight-evict');
-    expect(alice.last()).toEqual({});
-    await until('the push', () => 'readings' in alice.last());
-    expect(figures(alice.last())).toBe(JSON.stringify({ count: 1, mean: 4, pushes: 1 }));
-    // Made by an instance the alarm woke, not by the evicted one.
-    expect((alice.last().readings as { by: string }).by).not.toBe(first);
+    // The eviction is a round trip into workerd that can outlast the
+    // debounce on a loaded runner, and then the evicted instance pushes
+    // before it goes. A push that names the evicted instance is that case:
+    // it did not test an eviction inside the debounce, so try again on a
+    // fresh room with a longer debounce. A push is never lost or doubled in
+    // any attempt.
+    let woken = false;
+    for (const [attempt, debounceMs] of [300, 1200, 4800].entries()) {
+      const room = `harborlight-evict-${attempt}`;
+      const alice = await dashboardPage(room, 'alice');
+      const first = await (await fetch(`${dash.http}/rooms/${room}/instance`)).text();
+      await post(`${dash.http}/rooms/${room}/readings`, { value: 4, debounceMs });
+      await hibernate(dash, 'DashboardRoom', room);
+      await until('the push', () => 'readings' in alice.last());
+      expect(figures(alice.last())).toBe(JSON.stringify({ count: 1, mean: 4, pushes: 1 }));
+      // Made by an instance the alarm woke, not by the evicted one.
+      if ((alice.last().readings as { by: string }).by !== first) {
+        woken = true;
+        break;
+      }
+    }
+    expect(woken).toBe(true);
   });
 
   it('lets an agent write a tile of its own, and refuses one too large', async () => {

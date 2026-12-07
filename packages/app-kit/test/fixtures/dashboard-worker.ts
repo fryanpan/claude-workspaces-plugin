@@ -5,7 +5,8 @@
  *
  * `POST /rooms/<room>/readings` stands in for the app's database write. It
  * records the row and moves the object's alarm out by `PUSH_DEBOUNCE_MS`,
- * so a burst of writes becomes one push. `alarm()` stands in for the app's
+ * so a burst of writes becomes one push; a body's `debounceMs` overrides
+ * that delay for one write. `alarm()` stands in for the app's
  * analysis module: it recomputes from every row and writes the result as
  * one tile through `setTile`, as the server. The alarm wakes an evicted
  * object, so a push is not lost to hibernation.
@@ -95,9 +96,9 @@ export class DashboardRoom {
     const [, roomId, verb] = match;
     if (verb === 'instance') return new Response(this.instance);
     if (verb === 'readings') {
-      const { value } = (await req.json()) as { value: number };
+      const { value, debounceMs } = (await req.json()) as { value: number; debounceMs?: number };
       this.state.storage.sql.exec('INSERT INTO readings (value) VALUES (?)', value);
-      this.schedule(PUSH_DEBOUNCE_MS);
+      this.schedule(debounceMs ?? PUSH_DEBOUNCE_MS);
       return new Response('ok');
     }
     if (verb === 'agent') {
