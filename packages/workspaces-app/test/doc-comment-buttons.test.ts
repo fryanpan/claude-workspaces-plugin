@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
+  WIDGET_DOCK_HEIGHT_VAR,
   WIDGET_TAG,
   mountCommentButtons,
   wantsCommentButtons,
@@ -99,5 +100,47 @@ describe('the round comment buttons on a doc page', () => {
     });
     await Promise.resolve();
     expect(el?.isConnected).toBe(true);
+  });
+
+  it('copies the height of the widget’s own dock onto the page while the dock shows', async () => {
+    const { el, scope } = mount();
+    const root = document.documentElement;
+    const reserved = () => root.style.getPropertyValue(WIDGET_DOCK_HEIGHT_VAR);
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    expect(reserved()).toBe('');
+    // What widget-dock.ts writes as its bar appears, rewraps and goes.
+    el?.style.setProperty('--cw-dock-h', '53px');
+    await settle();
+    expect(reserved()).toBe('53px');
+    el?.style.setProperty('--cw-dock-h', '71px');
+    await settle();
+    expect(reserved()).toBe('71px');
+    el?.style.setProperty('--cw-dock-h', '0px');
+    await settle();
+    expect(reserved()).toBe('');
+    el?.style.setProperty('--cw-dock-h', '53px');
+    await settle();
+    scope.dispose();
+    expect(reserved()).toBe('');
+  });
+
+  it('keeps the next doc’s dock height when the last doc is torn down after it mounts', async () => {
+    const root = document.documentElement;
+    const reserved = () => root.style.getPropertyValue(WIDGET_DOCK_HEIGHT_VAR);
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    const first = mount({ docId: 'd-riverbend' });
+    first.el?.style.setProperty('--cw-dock-h', '53px');
+    await settle();
+    expect(reserved()).toBe('53px');
+    // The page swaps docs: the next widget mounts, then the last scope goes.
+    const next = mount({ docId: 'd-saltmarsh' });
+    next.el?.style.setProperty('--cw-dock-h', '71px');
+    await settle();
+    first.el?.style.setProperty('--cw-dock-h', '40px');
+    first.scope.dispose();
+    await settle();
+    expect(reserved()).toBe('71px');
+    next.scope.dispose();
+    expect(reserved()).toBe('');
   });
 });

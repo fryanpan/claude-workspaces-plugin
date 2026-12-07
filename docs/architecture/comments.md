@@ -66,8 +66,12 @@ same doc-record read, in a shadow root so the sheet applies unchanged. The
 items ride the doc record the page already reads — `linkedItems` on
 `GET …/docs/<id>?format=json`, from `mockup-linked-items.ts`'s
 `boardLinkedItems`, left out for a share visitor and when empty — so this too
-adds no fetch. The bar's measured height is `--doc-dock-h`, which `doc.css`
-takes out of `#shell` and adds to the composer, toast and phone comment sheet.
+adds no fetch. The bar's measured height is `--doc-dock-h`. The doc page's
+corner buttons are the widget, which docks its own bar for an ask on one of
+the doc's threads; `doc/doc-comment-buttons.ts` copies that bar's
+`--cw-dock-h` to `--doc-widget-dock-h`. `doc.css` takes the taller of the two
+(`--doc-foot-h`) out of `#shell` and adds it to the composer, the toast and
+the phone comment sheet.
 
 **A meeting's notes take comments like any other doc.** `doc-floats.ts`
 mounts one float, the plan gate's Approve (`plan-gate.ts`), on a doc an agent

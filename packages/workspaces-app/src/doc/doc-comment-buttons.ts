@@ -48,6 +48,63 @@ export interface CommentButtonsOpts {
   load?: (el: HTMLElement) => Promise<unknown>;
 }
 
+/** The variable doc.css reserves the widget's own dock with. */
+export const WIDGET_DOCK_HEIGHT_VAR = '--doc-widget-dock-h';
+
+/**
+ * The widget draws its own review-item dock for an ask on one of this doc's
+ * threads: a bar fixed across the bottom of the screen. It publishes the
+ * bar's height as `--cw-dock-h` on its element (widget-dock.ts) and lifts
+ * its own buttons by it, but the doc under the bar knew nothing of it, so
+ * the bar covered the doc's last 53px: the foot of a full-height embed at
+ * 1180, an embed card's buttons at 390.
+ *
+ * Copied onto the root as `--doc-widget-dock-h`, which doc.css gives back
+ * the way it gives back the doc page's own dock (doc/linked-dock.ts). The
+ * widget rewrites its value on every render, so the copy follows the bar as
+ * it appears or goes, with no reload. While a bar shows, the bar itself is
+ * measured and watched too: the widget does not render again when only the
+ * window changes, so a headline that rewraps on a rotation would otherwise
+ * leave the old height reserved.
+ *
+ * The page swaps docs in place, and the next doc's widget can mount before
+ * the last doc's scope is torn down. The newest mount owns the variable: an
+ * older one, or one whose widget has left the page, never writes it, and its
+ * teardown never clears it.
+ */
+let dockOwner: object | null = null;
+
+function mirrorWidgetDock(el: HTMLElement, root: HTMLElement): () => void {
+  const me = {};
+  dockOwner = me;
+  let watched: Element | null = null;
+  const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => sync());
+  function sync(): void {
+    if (dockOwner !== me || !el.isConnected) return;
+    const published = Number.parseFloat(el.style.getPropertyValue('--cw-dock-h')) || 0;
+    const bar = published > 0 ? (el.shadowRoot?.querySelector('.cw-dock') ?? null) : null;
+    if (bar !== watched) {
+      if (watched) resize?.unobserve(watched);
+      if (bar) resize?.observe(bar);
+      watched = bar;
+    }
+    const measured = bar ? Math.round(bar.getBoundingClientRect().height) : 0;
+    const h = measured > 0 ? measured : published;
+    if (h > 0) root.style.setProperty(WIDGET_DOCK_HEIGHT_VAR, `${h}px`);
+    else root.style.removeProperty(WIDGET_DOCK_HEIGHT_VAR);
+  }
+  const observer = new MutationObserver(sync);
+  observer.observe(el, { attributes: true, attributeFilter: ['style'] });
+  sync();
+  return () => {
+    observer.disconnect();
+    resize?.disconnect();
+    if (dockOwner !== me) return;
+    dockOwner = null;
+    root.style.removeProperty(WIDGET_DOCK_HEIGHT_VAR);
+  };
+}
+
 const loadChunk = (el: HTMLElement): Promise<unknown> =>
   import('./doc-comment-buttons-chunk.ts').then((m) => m.mountDocWidget(el));
 
@@ -69,7 +126,11 @@ export function mountCommentButtons(opts: CommentButtonsOpts): HTMLElement | nul
   // explains the attribute).
   el.setAttribute('identity-scope', 'host');
   doc.body.append(el);
-  scope.onCleanup(() => el.remove());
+  const stopMirror = mirrorWidgetDock(el, doc.documentElement);
+  scope.onCleanup(() => {
+    stopMirror();
+    el.remove();
+  });
   void (opts.load ?? loadChunk)(el).catch(() => {
     // A chunk that failed to load leaves the doc as it was without the
     // buttons; the element with no definition draws nothing.
