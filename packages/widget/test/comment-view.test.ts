@@ -122,6 +122,23 @@ describe('the comment view', () => {
     expect(sections(el).map((s) => s[0])).not.toContain('new');
   });
 
+  it("goes to a page whose only thread is under New at that thread's own address", () => {
+    // The page's key is not an address (`pageKey` drops the query and a
+    // trailing slash), so the heading goes where its thread was made.
+    const { el, ydoc } = seeded();
+    vi.setSystemTime(T0 + 5000);
+    postReply(ydoc, 't-pay', { id: 'c-agent', author: AGENT, text: 'Moved the bike fee up.' });
+    renderThreadsInto(el);
+    const go = [...el.shadow.querySelectorAll<HTMLElement>('[data-goto-page]')].find(
+      (b) => b.textContent === 'Go to Pay',
+    );
+    expect(
+      el.shadow.querySelectorAll('[data-section=away] .thread[data-thread-id="t-pay"]'),
+    ).toHaveLength(0);
+    go?.click();
+    expect(location.pathname + location.search + location.hash).toBe(`${MOCK}?cw-frame=1#pay`);
+  });
+
   it('shows a linked review item with its headline and a link that opens it', () => {
     const { el, ydoc } = seeded();
     const item: LinkedReviewItem = {
