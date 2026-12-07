@@ -25,6 +25,17 @@ describe('a thread’s page', () => {
     expect(pageKey(undefined)).toBe('');
   });
 
+  it('is one page with or without its trailing slash or index.html', () => {
+    const app = '/workspaces/w-harbor/apps/d-map/transportation/convenience-map';
+    const frame = pageKey({ url: `${app}/?cw-frame=1&view=-122.4,37.7,12` });
+    expect(frame).toBe(app);
+    expect(pageKey({ url: `${app}?cw-frame=1` })).toBe(frame);
+    expect(pageKey({ url: `${app}/index.html?cw-frame=1` })).toBe(frame);
+    expect(pageKey({ url: `${app}/timetable/?cw-frame=1` })).not.toBe(frame);
+    expect(pageKey({ url: `${app}/#book` })).toBe(`${app}#book`);
+    expect(pageName(pageKey({ url: '/?x=1' }))).toBe('Home');
+  });
+
   it('is named by the link to it, else its fragment, else its path', () => {
     expect(pageName(`${MOCK}#book`, '  Book \n a crossing ')).toBe('Book a crossing');
     expect(pageName(`${MOCK}#return-trip`)).toBe('return trip');

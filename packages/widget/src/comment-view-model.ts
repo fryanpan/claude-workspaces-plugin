@@ -1,3 +1,4 @@
+import { pagePath } from '@claude-workspaces/core/anchor/context';
 import type { AnchorContext, Thread } from '@claude-workspaces/core/types';
 
 /**
@@ -11,7 +12,8 @@ import type { AnchorContext, Thread } from '@claude-workspaces/core/types';
  * place whichever page the reader is on.
  *
  * A page is the address's path plus its fragment: a one-file mock moves
- * between its pages by `#book`, `#pay`, and an app by its path. The query is
+ * between its pages by `#book`, `#pay`, and an app by its path, which reads
+ * `/map`, `/map/` and `/map/index.html` as one (`pagePath` in core). The query is
  * the state a page keeps its controls in (`samePage` in core), so two threads
  * made with different controls set are on one page. A `view` the app
  * declared is part of the page too, since it is how an app says which screen
@@ -21,9 +23,8 @@ import type { AnchorContext, Thread } from '@claude-workspaces/core/types';
 /** The page an address is on: its path and fragment, without the query. */
 export function pageKey(ctx: AnchorContext | undefined | null): string {
   const url = ctx?.url ?? '';
-  const [beforeHash = '', hash] = url.split(/#(.*)/s);
-  const path = beforeHash.split('?')[0] ?? '';
-  return `${path}${hash ? `#${hash}` : ''}${ctx?.view ? ` ${ctx.view}` : ''}`;
+  const hash = url.split(/#(.*)/s)[1];
+  return `${url && pagePath(url)}${hash ? `#${hash}` : ''}${ctx?.view ? ` ${ctx.view}` : ''}`;
 }
 
 /** A page's name: what a link to it on this page says, else its fragment,

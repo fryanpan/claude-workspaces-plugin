@@ -447,7 +447,10 @@ export function mountPageList(el: FeedbackWidgetEl): void {
     const gp = t.closest<HTMLElement>('[data-goto-page]');
     if (gp) {
       const key = gp.dataset.gotoPage ?? '';
-      const r = model?.pages.find((g) => g.key === key)?.rows[0];
+      // A page whose threads are all under New has no rows of its own; its
+      // key is not an address (`pageKey` drops a trailing slash).
+      const r =
+        model?.pages.find((g) => g.key === key)?.rows[0] ?? model?.fresh.find((f) => f.key === key);
       const url = r && contextOf(threads.get(r.id) as Thread)?.url;
       el.activeThread = null;
       goToUrl(url ?? key.split(' ')[0] ?? '', null);

@@ -25,16 +25,17 @@ export function contextMatches(
   anchor: AnchorContext | undefined | null,
   current: AnchorContext,
 ): boolean {
-  if (!anchor) return true;
-  if (anchor.url && anchor.url !== current.url) return false;
-  if (anchor.view && anchor.view !== current.view) return false;
-  return true;
+  return (
+    !anchor ||
+    ((!anchor.url || anchor.url === current.url) && (!anchor.view || anchor.view === current.view))
+  );
 }
 
 /**
  * Was the anchor made on this page, in another state of it?
  *
- * The address's path is the page; its query and hash are the state a site
+ * The address's path is the page (`pagePath`, so `/map`, `/map/` and
+ * `/map/index.html` are one); its query and hash are the state a site
  * keeps its controls in (`?o=ss`, `?all=1`). A thread made with other
  * controls set is still on this page, so the widget pins it, dimmed, rather
  * than dropping it the moment a control moves the address. A `view` the app
@@ -42,12 +43,27 @@ export function contextMatches(
  */
 export function samePage(
   anchor: AnchorContext | undefined | null,
-  current: AnchorContext | undefined | null,
+  current: AnchorContext,
 ): boolean {
-  const path = (u?: string) => u?.split(/[?#]/)[0];
+  // `pagePath`, written out: calling it costs the widget bytes it does not have.
+  const path = (u?: string) => u?.split(/(\/(index.html)?)?([?#]|$)/)[0];
   return (
     !!anchor?.url &&
-    (!anchor.view || anchor.view === current?.view) &&
-    path(anchor.url) === path(current?.url)
+    path(anchor.url) === path(current.url) &&
+    (!anchor.view || anchor.view === current.view)
   );
 }
+
+/**
+ * The page an address names: its path, less a trailing `/` or `/index.html`.
+ * A server answers `/map`, `/map/` and `/map/index.html` with one page, and
+ * an agent naming the page (`threads/by_find`) may write any of them while
+ * the frame reads another. Read as two pages, a tap on the thread loaded the
+ * frame and lost the app's state. The root is `''`.
+ *
+ * The dot is unescaped, so `/indexXhtml` reads as `/` too: that byte is what
+ * kept the widget's bundle under its ceiling (`scripts/check-widget-size.ts`).
+ * `samePage` holds the same expression; `context.test.ts` holds them equal.
+ */
+export const pagePath = (url?: string): string | undefined =>
+  url?.split(/(\/(index.html)?)?([?#]|$)/)[0];
