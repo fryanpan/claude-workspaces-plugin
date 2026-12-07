@@ -46,6 +46,10 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
  * they panned, what they opened), and reloading it under them on every save
  * would throw that away.
  *
+ * A line with a bare `wide` attribute draws its frame across the doc's
+ * content area instead of the text column (`trackDocArea`, below, and the
+ * board embeds section of doc.css).
+ *
  * Click to activate: a frame starts inert under a "Tap to interact" hint so
  * the doc scrolls past it; a tap activates it, and a tap outside it or Escape
  * puts it back.
@@ -75,10 +79,11 @@ function frameEl(
   url: string,
   origin: string | null,
   block: string,
+  wide: boolean,
   filesBase?: string,
 ): HTMLElement {
   const wrap = document.createElement('div');
-  wrap.className = 'board-embed';
+  wrap.className = wide ? 'board-embed is-wide' : 'board-embed';
   wrap.contentEditable = 'false';
   const frame = document.createElement('iframe');
   if (origin) {
@@ -126,14 +131,15 @@ function build(
 ): DecorationSet {
   const decos: Decoration[] = [];
   const seen = new Map<string, number>();
-  const widget = (pos: number, url: string, make: () => HTMLElement): void => {
+  const widget = (pos: number, url: string, wide: boolean, make: () => HTMLElement): void => {
     // Keyed on the address and its count, so an edit elsewhere keeps the
-    // frame (and its loaded page) rather than reloading it.
+    // frame (and its loaded page) rather than reloading it; adding or taking
+    // off `wide` redraws it.
     const n = (seen.get(url) ?? 0) + 1;
     seen.set(url, n);
     decos.push(
       Decoration.widget(pos, make, {
-        key: `embed:${url}#${n}`,
+        key: `embed:${url}#${n}${wide ? ':wide' : ''}`,
         side: -1,
         ignoreSelection: true,
         stopEvent: () => true,
@@ -146,7 +152,9 @@ function build(
     if (file && docId) {
       const url = docFileUrl(workspaceId, docId, file.segments);
       const base = docFileFolderBase(workspaceId, docId, file.segments);
-      widget(pos + node.nodeSize, url, () => frameEl(url, null, file.src, base));
+      widget(pos + node.nodeSize, url, file.wide, () =>
+        frameEl(url, null, file.src, file.wide, base),
+      );
       return false;
     }
     if (!embeds) return false;
@@ -154,7 +162,7 @@ function build(
     const spec = d ? embedFrameSpec(embeds, workspaceId, d.name, d.block) : null;
     if (d && spec) {
       const { url, origin } = spec;
-      widget(pos + node.nodeSize, url, () => frameEl(url, origin, d.block));
+      widget(pos + node.nodeSize, url, d.wide, () => frameEl(url, origin, d.block, d.wide));
     }
     return false;
   });
@@ -236,6 +244,8 @@ export const BoardEmbedFrames = Extension.create<BoardEmbedFramesOptions>({
             }
           };
           window.addEventListener('message', onMessage);
+          // Started once the surface sits in its parent, which may be after this view.
+          let stopArea: (() => void) | null = trackDocArea(view.dom);
           const deactivate = (keep: EventTarget | null): void => {
             for (const w of view.dom.querySelectorAll('.board-embed.is-active')) {
               if (!(keep instanceof Node && w.contains(keep))) setActive(w, false);
@@ -249,10 +259,12 @@ export const BoardEmbedFrames = Extension.create<BoardEmbedFramesOptions>({
           document.addEventListener('keydown', onKey);
           return {
             update(v) {
+              stopArea ??= trackDocArea(v.dom);
               ensureLoaded(v.state.doc);
             },
             destroy() {
               live = false;
+              stopArea?.();
               window.removeEventListener('message', onMessage);
               document.removeEventListener('pointerdown', onPointerDown, true);
               document.removeEventListener('keydown', onKey);
@@ -263,6 +275,43 @@ export const BoardEmbedFrames = Extension.create<BoardEmbedFramesOptions>({
     ];
   },
 });
+
+/**
+ * A `wide` frame spans the doc's content area rather than the text column
+ * (doc.css, board embeds). The text column is the editor surface, which a
+ * max-width narrows and centres inside that area: the 900px measure beside
+ * inline cards, the 36rem reading width, the 1200px ceiling. So the area is
+ * the surface's parent: its first grid track when the comment margin sits
+ * beside the prose (`#editor.redline-layout`), else its content box. Its
+ * width is published on that parent as `--doc-area-w`, which the surface
+ * inherits, re-measured whenever either box is resized. The parent and not
+ * the surface, whose own attributes ProseMirror rewrites. Never past the comment margin: that is a separate
+ * track.
+ */
+function trackDocArea(surface: HTMLElement): (() => void) | null {
+  const parent = surface.parentElement;
+  if (typeof ResizeObserver === 'undefined') return () => {};
+  if (!parent) return null;
+  const measure = (): void => {
+    const cs = getComputedStyle(parent);
+    const track =
+      cs.display === 'grid'
+        ? Number.parseFloat(cs.gridTemplateColumns.split(' ')[0] ?? '')
+        : Number.NaN;
+    const w = Number.isFinite(track)
+      ? track
+      : parent.clientWidth - Number.parseFloat(cs.paddingLeft) - Number.parseFloat(cs.paddingRight);
+    if (Number.isFinite(w) && w > 0) parent.style.setProperty('--doc-area-w', `${w}px`);
+  };
+  const ro = new ResizeObserver(measure);
+  ro.observe(parent);
+  ro.observe(surface);
+  measure();
+  return () => {
+    ro.disconnect();
+    parent.style.removeProperty('--doc-area-w');
+  };
+}
 
 /** What a file frame's relay asks this page for (`server/src/doc-file-frame.ts`). */
 const FILE_FETCH = 'cw-file-fetch';

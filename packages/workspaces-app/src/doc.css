@@ -1575,6 +1575,18 @@ body.view-mode .format-bar {
   background: var(--bg);
   pointer-events: none; /* inert until tapped: the doc scrolls over it */
 }
+/* A line that says `wide` (`::name{block="…" wide}`) spans the doc's content
+   area rather than the text column. The column is centred in that area, so
+   half the difference goes out to each side. `--doc-area-w` is measured by
+   board-embed-frames.ts; until it is, the frame keeps the column's width.
+   `max-width: none` beats the phone tier's catch-all `max-width: 100%`
+   (styles.css), which would otherwise pull it back to the column. */
+#editor > .ProseMirror .board-embed.is-wide {
+  width: var(--doc-area-w, 100%);
+  max-width: none;
+  margin-left: calc((100% - var(--doc-area-w, 100%)) / 2);
+  margin-right: 0;
+}
 #editor > .ProseMirror .board-embed.is-active {
   cursor: auto;
 }

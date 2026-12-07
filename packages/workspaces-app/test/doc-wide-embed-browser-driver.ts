@@ -1,0 +1,259 @@
+#!/usr/bin/env bun
+/**
+ * A doc holding two embed lines for the same page, one with `wide` and one
+ * without, opened on the real doc page in headless Chromium against a real
+ * server and the real doc bundle, each reading in a fresh tab of one browser:
+ * 1180x820 as it opens, 1180x820 in reading-width mode, 1920x1080, and 430
+ * wide.
+ *
+ * At 1180x820 as it opens, the text column already fills the content area
+ * beside the comment margin, so both embeds are the same width there. The
+ * column is narrower than the area in reading-width mode (36rem) and on a
+ * screen wide enough for the 1200px ceiling to bind, which is where `wide`
+ * shows.
+ *
+ * For each viewport it reads the boxes the browser laid out: both embeds,
+ * the text column (the editor surface), and the doc's content area, which it
+ * derives from the editor's own box rather than from the variable the code
+ * under test writes: the editor's content box, ending where the comment
+ * margin starts when the margin is showing.
+ *
+ * Spawned by `doc-wide-embed-browser.test.ts`, which reads the JSON it prints.
+ *
+ * audit: no-text — every value returned comes from the running page.
+ */
+import { type ChildProcess, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Cdp, launchChrome, sleep, stopBrowser } from '../../../scripts/headless-chrome.ts';
+import {
+  STARTUP_TIMEOUT_MS,
+  chromeLaunchArgs,
+  resolveChromeBin,
+} from '../../../scripts/ui-shot-lib.ts';
+import { type ServerHandle, createServer } from '../../server/src/server.ts';
+
+export interface Box {
+  left: number;
+  right: number;
+  width: number;
+}
+
+export interface WideEmbedViewport {
+  width: number;
+  height: number;
+  /** The `wide` embed's box, and its frame's. */
+  wide: Box;
+  wideFrame: Box;
+  /** The embed without `wide`, and its frame's. */
+  plain: Box;
+  plainFrame: Box;
+  /** The text column: the editor surface. */
+  column: Box;
+  /** The doc's content area, from the editor's box. */
+  area: Box;
+  /** The page's own scroll width, which exceeds the viewport if anything overflows. */
+  scrollWidth: number;
+}
+
+export interface WideEmbedReading {
+  tablet: WideEmbedViewport;
+  tabletReading: WideEmbedViewport;
+  laptop: WideEmbedViewport;
+  phone: WideEmbedViewport;
+}
+
+const step = (what: string): void => {
+  process.stderr.write(`[doc-wide-embed-driver] ${what}\n`);
+};
+
+async function until<T>(what: string, read: () => Promise<T | null>, ms = 40_000): Promise<T> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const v = await read();
+    if (v !== null && v !== undefined) return v;
+    await sleep(100);
+  }
+  throw new Error(`never happened: ${what}`);
+}
+
+const PAGE = '<!doctype html><html><body><h1>Riverbend side streets</h1></body></html>';
+
+const DOC = `# Riverbend traffic
+
+A short note.
+
+::html{src="map/index.html" wide}
+
+Between the two.
+
+::html{src="map/index.html"}
+
+Closing words.
+`;
+
+/** Reads every box once the editor has drawn both frames and measured its area. */
+const READ = `(() => {
+  const ed = document.querySelector('#editor');
+  const pm = document.querySelector('#editor > .ProseMirror');
+  const wraps = [...document.querySelectorAll('#editor > .ProseMirror .board-embed')];
+  if (!ed || !pm || wraps.length !== 2) return null;
+  if (!ed.style.getPropertyValue('--doc-area-w')) return null;
+  const box = (el) => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, right: r.right, width: r.width };
+  };
+  const wide = wraps.find((w) => w.classList.contains('is-wide'));
+  const plain = wraps.find((w) => !w.classList.contains('is-wide'));
+  if (!wide || !plain) return null;
+  const cs = getComputedStyle(ed);
+  const er = ed.getBoundingClientRect();
+  const left = er.left + ed.clientLeft + parseFloat(cs.paddingLeft);
+  let right = er.left + ed.clientLeft + ed.clientWidth - parseFloat(cs.paddingRight);
+  const margin = document.querySelector('#editor > .markup-margin');
+  if (margin && getComputedStyle(margin).display !== 'none') {
+    right = margin.getBoundingClientRect().left - parseFloat(cs.columnGap || '0');
+  }
+  return {
+    width: innerWidth,
+    height: innerHeight,
+    wide: box(wide),
+    wideFrame: box(wide.querySelector('iframe')),
+    plain: box(plain),
+    plainFrame: box(plain.querySelector('iframe')),
+    column: box(pm),
+    area: { left, right, width: right - left },
+    scrollWidth: document.documentElement.scrollWidth,
+  };
+})()`;
+
+let browser: { proc: ChildProcess; profile: string; port: number } | undefined;
+
+/** A fresh tab at `url`, sized to the viewport, read once its boxes settle. */
+async function readAt(
+  port: number,
+  url: string,
+  width: number,
+  height: number,
+  readingWidth = false,
+): Promise<WideEmbedViewport> {
+  const made = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' });
+  const target = (await made.json()) as { webSocketDebuggerUrl: string };
+  const tab = await Cdp.connect(target.webSocketDebuggerUrl);
+  try {
+    await tab.send('Page.enable');
+    await tab.send('Runtime.enable');
+    await tab.send('Emulation.setDeviceMetricsOverride', {
+      width,
+      height,
+      deviceScaleFactor: 1,
+      mobile: width <= 500,
+    });
+    await tab.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `try {
+        localStorage.setItem('feedback-user-name', 'Alice');
+        localStorage.setItem('lfb.editor.width', ${JSON.stringify(readingWidth ? 'reading' : 'full')});
+      } catch {}`,
+    });
+    const loaded = tab.once('Page.loadEventFired');
+    await tab.send('Page.navigate', { url });
+    await loaded;
+    // Two equal reads 300ms apart: the layout has stopped moving.
+    let last = '';
+    return (await until(`the boxes at ${width}x${height}`, async () => {
+      const r = (await tab.evaluate(READ)) as WideEmbedViewport | null;
+      if (!r) return null;
+      const now = JSON.stringify(r);
+      const settled = now === last;
+      last = now;
+      if (!settled) await sleep(300);
+      return settled ? r : null;
+    })) as WideEmbedViewport;
+  } finally {
+    tab.close();
+  }
+}
+
+async function main(): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'doc-wide-embed-'));
+  let handle: ServerHandle | undefined;
+  try {
+    step('build the doc bundle');
+    const appDist = join(dir, 'app');
+    const built = spawnSync(
+      'bun',
+      ['run', join(import.meta.dirname, '..', 'scripts', 'build.ts'), '--outdir', appDist],
+      { encoding: 'utf8', timeout: 120_000 },
+    );
+    if (built.status !== 0) throw new Error(`doc bundle build failed:\n${built.stderr}`);
+    const docDir = join(dir, 'riverbend');
+    mkdirSync(join(docDir, 'map'), { recursive: true });
+    // The files route serves only what git lists, so the doc sits in a work tree.
+    spawnSync('git', ['init', '-q'], { cwd: docDir });
+    writeFileSync(join(docDir, 'traffic.md'), DOC);
+    writeFileSync(join(docDir, 'map', 'index.html'), PAGE);
+    handle = createServer({
+      port: 0,
+      dataDir: join(dir, 'data'),
+      markdownAppDistDir: appDist,
+      requireSignInToWrite: false,
+    });
+    const base = `http://127.0.0.1:${handle.port}`;
+    const post = async (path: string, payload: unknown) => {
+      const res = await fetch(`${base}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
+      return (await res.json()) as Record<string, unknown>;
+    };
+    const author = { id: 'agent-riverbend', name: 'Riverbend notes', kind: 'agent' };
+    const ws = (
+      (await post('/workspaces', { name: 'Riverbend', author })) as { workspace: { id: string } }
+    ).workspace.id;
+    const docId = String(
+      (
+        await post(`/workspaces/${ws}/docs`, {
+          docId: 'traffic',
+          type: 'markdown',
+          sourceUrl: join(docDir, 'traffic.md'),
+        })
+      ).docId,
+    );
+    const url = `${base}/workspaces/${ws}/docs/${docId}`;
+
+    const b = await launchChrome(
+      resolveChromeBin(undefined),
+      (profile) => chromeLaunchArgs({ width: 1180, height: 820 }, profile),
+      STARTUP_TIMEOUT_MS,
+      `doc-wide-embed-${process.pid}`,
+      (started) => {
+        browser = started;
+      },
+    );
+    step('read at 1180x820');
+    const tablet = await readAt(b.port, url, 1180, 820);
+    step('read at 1180x820, reading width');
+    const tabletReading = await readAt(b.port, url, 1180, 820, true);
+    step('read at 1920x1080');
+    const laptop = await readAt(b.port, url, 1920, 1080);
+    step('read at 430x932');
+    const phone = await readAt(b.port, url, 430, 932);
+    const reading: WideEmbedReading = { tablet, tabletReading, laptop, phone };
+    process.stdout.write(`\n${JSON.stringify(reading)}\n`);
+  } finally {
+    if (browser) await stopBrowser(browser.proc, browser.profile);
+    await handle?.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+setTimeout(() => {
+  step('gave up after 170s');
+  const b = browser;
+  void (b ? stopBrowser(b.proc, b.profile) : Promise.resolve()).finally(() => process.exit(3));
+}, 170_000).unref();
+await main();
+process.exit(0);
