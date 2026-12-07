@@ -135,36 +135,23 @@ describe('the file poll while one bound file’s stat is pending', () => {
     writeFileSync(river, doc('Riverbend edited meanwhile.'));
     await waitFor(() => seam?.calls() === 1, { describe: 'the poll to stat the held file' });
 
-    let turns = 0;
-    let spinning = true;
-    const spin = () => {
-      turns++;
-      if (spinning) setImmediate(spin);
-    };
-    setImmediate(spin);
     const otherBefore = seam.otherCalls();
     let quarantinedFirst = false;
-    try {
-      // Two more sweeps over the healthy file BEFORE the held one hits the
-      // slow-fs deadline (six poll ticks at any timing scale). A sweep that
-      // waited on the held stat would resume only once the deadline freed it,
-      // by which time the held path is quarantined.
-      await waitFor(
-        () => {
-          quarantinedFirst = boundFiles.quarantined(harbor);
-          return quarantinedFirst || (seam?.otherCalls() ?? 0) >= otherBefore + 2;
-        },
-        { describe: 'two more sweeps, or the held file’s deadline' },
-      );
-      await untilLive('d-priv', 'Riverbend edited meanwhile.');
-    } finally {
-      spinning = false;
-    }
+    // Two more sweeps over the healthy file BEFORE the held one hits the
+    // slow-fs deadline (six poll ticks at any timing scale). A sweep that
+    // waited on the held stat would resume only once the deadline freed it,
+    // by which time the held path is quarantined. That ordering is the
+    // assertion; a count of event-loop turns would measure the runner's speed.
+    await waitFor(
+      () => {
+        quarantinedFirst = boundFiles.quarantined(harbor);
+        return quarantinedFirst || (seam?.otherCalls() ?? 0) >= otherBefore + 2;
+      },
+      { describe: 'two more sweeps, or the held file’s deadline' },
+    );
     expect(quarantinedFirst).toBe(false);
+    await untilLive('d-priv', 'Riverbend edited meanwhile.');
 
-    // The loop turned freely while the stat was out. A sweep blocked on it
-    // would allow none of these.
-    expect(turns).toBeGreaterThan(10);
     // One stat outstanding for the held file, however many ticks went by.
     // Past the slow-fs deadline the path is quarantined, so later ticks are
     // refused at the gate and still issue no second stat.
