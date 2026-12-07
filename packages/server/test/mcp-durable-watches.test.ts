@@ -552,12 +552,16 @@ describe('a declared lead comes back live after a respawn', () => {
     return c;
   };
 
-  const stateOf = async (workspaceId: string): Promise<string | undefined> => {
+  const attachmentOf = async (
+    workspaceId: string,
+  ): Promise<{ state: string; lastHeartbeat: number } | undefined> => {
     const res = (await (await rest(`/workspaces/${workspaceId}/agents`, 'GET')).json()) as {
-      attachments: Array<{ agentId: string; state: string }>;
+      attachments: Array<{ agentId: string; state: string; lastHeartbeat: number }>;
     };
-    return res.attachments.find((a) => a.agentId === AGENT_ID)?.state;
+    return res.attachments.find((a) => a.agentId === AGENT_ID);
   };
+  const stateOf = async (workspaceId: string): Promise<string | undefined> =>
+    (await attachmentOf(workspaceId))?.state;
 
   it('is re-ATTACHED, not merely re-subscribed, and its lead-addressed asks arrive', async () => {
     const w = await rest('/workspaces', 'POST', { name: 'declared-board' });
@@ -592,15 +596,28 @@ describe('a declared lead comes back live after a respawn', () => {
     // always says the same thing.
     expect(await speak('park the export work until next week')).toBe('agent-queued');
 
+    // The server runs in this process, so this is the clock it stamps with.
+    const respawnedAt = Date.now();
     const second = await spawnChild({ CW_AGENT_NAME: NAME });
     // Any tool call drives the restore; this is one an agent would run.
     await second.tool('list_watched_docs');
-    expect(await stateOf(workspaceId)).not.toBe('away');
+    // Re-ATTACHED: the respawn itself stamped the attachment, which a
+    // re-subscribe alone never does. Asserted on the stamp, not on the
+    // derived `active`: that label lapses one heartbeat window (1s here)
+    // after the stamp, and on a loaded runner the restore's remaining
+    // requests and this read take longer than that. It failed CI that way
+    // twice, with the re-attach working.
+    expect((await attachmentOf(workspaceId))?.lastHeartbeat ?? 0).toBeGreaterThanOrEqual(
+      respawnedAt,
+    );
 
-    // The end-to-end consequence, and the only assertion that would have
-    // caught this: a lead-addressed ask is DELIVERED rather than stored for a
-    // lead the server cannot see. `agent-queued` here is the incident.
-    expect(await speak('make cutting token usage the top goal')).toBe('agent');
+    // The end-to-end consequence, and the assertion that catches the
+    // incident: the ask that queued while the lead was away is DELIVERED to
+    // the respawned session, drained into its re-attach. Without the
+    // re-attach it stays stored for a lead the server cannot see.
+    await second.waitForChannel((n) =>
+      String(n.params?.content ?? '').includes('park the export work until next week'),
+    );
     second.kill();
   }, 40_000);
 
