@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { foldWithStrips, layoutBalloons, placeCards } from '../src/redline/balloon-layout.ts';
+import {
+  clearBands,
+  foldWithStrips,
+  layoutBalloons,
+  placeCards,
+} from '../src/redline/balloon-layout.ts';
 
 describe('layoutBalloons', () => {
   it('returns an empty array for an empty list', () => {
@@ -400,5 +405,38 @@ describe('placeCards with fixed cards (footnote notes)', () => {
       ),
     ).toBe(false);
     expect(ys[0]).toBe(1405);
+  });
+});
+
+describe('clearBands', () => {
+  const band = { top: 200, bottom: 520 };
+
+  it('leaves every card in place when there is no wide frame', () => {
+    expect(clearBands([100, 300], [40, 40], [], 8)).toEqual([100, 300]);
+  });
+
+  it('moves a card beside a wide frame to just below it, and pushes the next one down', () => {
+    // Card 0 overlaps the frame's top edge; card 1 sits beside its middle;
+    // card 2 is far below and clear of both once they have moved.
+    expect(clearBands([170, 300, 1000], [60, 40, 40], [band], 8)).toEqual([528, 596, 1000]);
+  });
+
+  it('keeps a card that ends a gap above the frame, and returns in input order', () => {
+    expect(clearBands([400, 100], [40, 92], [band], 8)).toEqual([528, 100]);
+  });
+
+  it('moves only the cards a moved card would overlap', () => {
+    // Card 1 sits clear below the moved card's new place and stays put.
+    expect(clearBands([210, 700], [40, 40], [band], 8)).toEqual([528, 700]);
+  });
+
+  it('leaves a card above the visible top alone, so it cannot push an on-screen card', () => {
+    // The frame and card 0 are above the screen (top 600); card 1 is on it.
+    expect(clearBands([210, 610], [40, 40], [band], 8, 600)).toEqual([210, 610]);
+  });
+
+  it('clears every band a moved card would land in', () => {
+    const second = { top: 530, bottom: 700 };
+    expect(clearBands([210], [40], [band, second], 8)).toEqual([708]);
   });
 });

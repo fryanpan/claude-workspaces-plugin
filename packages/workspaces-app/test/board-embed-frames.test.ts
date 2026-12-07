@@ -160,6 +160,27 @@ describe('board embed frames', () => {
     cleanup();
   });
 
+  it('marks a frame wide only when its line says `wide`, and keeps the line as typed', async () => {
+    const wideLine = '::sfworks{block="goal-chart" wide}';
+    const md = `# Riverbend\n\n${wideLine}\n\n${LINE}`;
+    const { editor, el } = await mount(md);
+    const [wide, plain] = frames(el).map((f) => f.parentElement as HTMLElement);
+    expect(wide?.classList.contains('is-wide')).toBe(true);
+    expect(plain?.classList.contains('is-wide')).toBe(false);
+    expect(markdownOf(editor)).toBe(md);
+    // Taking the word off the line draws the frame at the text column again.
+    let at = -1;
+    editor.state.doc.descendants((n, pos) => {
+      if (n.isText && n.text === wideLine) at = pos + wideLine.indexOf(' wide');
+    });
+    editor.commands.deleteRange({ from: at, to: at + ' wide'.length });
+    expect(frames(el).map((f) => f.parentElement?.classList.contains('is-wide'))).toEqual([
+      false,
+      false,
+    ]);
+    editor.destroy();
+  });
+
   it('reads the mapping only once a directive line exists', async () => {
     let reads = 0;
     const el = document.createElement('div');

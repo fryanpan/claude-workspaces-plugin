@@ -1575,6 +1575,21 @@ body.view-mode .format-bar {
   background: var(--bg);
   pointer-events: none; /* inert until tapped: the doc scrolls over it */
 }
+/* A line that says `wide` (`::name{block="…" wide}`) spans the editor's
+   whole content box: the text column and, where it shows, the comment margin
+   beside it. board-embed-frames.ts measures the box's width (--doc-area-w)
+   and how far its left edge sits from the column's (--doc-wide-shift); until
+   it has, the frame keeps the column. Balloons that would sit beside it move
+   below it (markup-margin.ts), and it paints above the margin so the part
+   over the column still takes a tap. `max-width: none` beats the phone
+   tier's catch-all `max-width: 100%` (styles.css). */
+#editor > .ProseMirror .board-embed.is-wide {
+  z-index: 1;
+  width: var(--doc-area-w, 100%);
+  max-width: none;
+  margin-left: var(--doc-wide-shift, 0px);
+  margin-right: 0;
+}
 #editor > .ProseMirror .board-embed.is-active {
   cursor: auto;
 }

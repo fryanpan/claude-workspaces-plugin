@@ -16,7 +16,7 @@ import type { NoteCard } from '../recent-note-cards.ts';
 import type { ReviewChrome } from '../review-chrome.ts';
 import { MORPH_MS, SIZES_OWN_SLOTS, isFoldingTap, sizeThreadSlots } from '../thread-morph.ts';
 import { createBalloonCards } from './balloon-cards.ts';
-import { foldWithStrips, placeCards } from './balloon-layout.ts';
+import { clearBands, foldWithStrips, placeCards } from './balloon-layout.ts';
 import {
   type DeletionGroup,
   type RedlineDeletion,
@@ -627,7 +627,7 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
     // The fold is about the cards the reader can SEE. A card whose sentence is
     // off screen keeps its own anchor and takes no part in the visible stack —
     // see `placeCards`, which is where that rule and its measurement live.
-    const ys = placeCards(items, GAP, {
+    const placed = placeCards(items, GAP, {
       floorY,
       minY,
       ...(reserved ? { viewport: reserved.viewport } : {}),
@@ -640,6 +640,18 @@ export function mountMarkupMargin(opts: MarkupMarginOpts): MarkupMarginHandle {
           }
         : {}),
     });
+    // A wide embed spans this column as well; a card beside one goes below it.
+    const wide = [...view.dom.querySelectorAll('.board-embed.is-wide')].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: contentY(r.top, editorRect), bottom: contentY(r.bottom, editorRect) };
+    });
+    const ys = clearBands(
+      placed,
+      items.map((it) => it.height),
+      wide,
+      GAP,
+      editorEl.clientHeight > 0 ? editorEl.scrollTop : undefined,
+    );
 
     const overlayOffsetY = contentY(overlayRect.top, editorRect);
     const overlayOffsetX = overlayRect.left - editorRect.left;
