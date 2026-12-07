@@ -120,11 +120,12 @@ interface FileBinding {
   path: string;
   writeTimer?: ReturnType<typeof setTimeout> | null;
   /**
-   * A move is leaving this path without writing it (`holdWrites`): no flush
-   * is armed, and `heldOwed` records that one was wanted, so a move that is
-   * refused can put the save back.
+   * Moves leaving this path without writing it (`holdWrites`), counted so
+   * that two overlapping moves each keep their own hold: no flush is armed
+   * while any holds, and `heldOwed` records that one was wanted, so a move
+   * that is refused can put the save back.
    */
-  writeHeld?: boolean;
+  writeHolds?: number;
   heldOwed?: boolean;
   readTimer?: ReturnType<typeof setTimeout> | null;
   /**
@@ -1529,14 +1530,18 @@ export class FileBindings {
   holdWrites(docId: string): () => void {
     const binding = this.bindings.get(docId);
     if (!binding) return () => {};
-    binding.writeHeld = true;
+    binding.writeHolds = (binding.writeHolds ?? 0) + 1;
     if (binding.writeTimer) {
       clearTimeout(binding.writeTimer);
       binding.writeTimer = null;
       binding.heldOwed = true;
     }
+    let released = false;
     return () => {
-      binding.writeHeld = false;
+      if (released) return;
+      released = true;
+      binding.writeHolds = (binding.writeHolds ?? 1) - 1;
+      if (binding.writeHolds > 0) return;
       const owed = binding.heldOwed === true;
       binding.heldOwed = false;
       const doc = this.p.residentDoc(docId);
@@ -2389,7 +2394,7 @@ export class FileBindings {
     // than at each caller so every doc→disk route — the observer, the
     // attach-time reassert, a retarget — is covered by one line.
     if (binding.writeBackSuspended) return;
-    if (binding.writeHeld) {
+    if (binding.writeHolds) {
       binding.heldOwed = true;
       return;
     }

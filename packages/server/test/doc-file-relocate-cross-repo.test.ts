@@ -296,6 +296,32 @@ describe('move_doc_file into another git repository', () => {
     expect(existsSync(oldFile)).toBe(false);
   });
 
+  it('two overlapping moves: the first to finish does not lift the other’s hold', async () => {
+    const oldFile = join(drafts, 'dock-notes.md');
+    const docId = await bind('dock-notes', oldFile);
+    const doc = handle.docStore.get(docId);
+    if (!doc) throw new Error('no doc');
+    const moves = handle.docStore.fileMoves;
+    const first = moves.holdWrites(docId);
+    const second = moves.holdWrites(docId);
+    first();
+    first();
+    const fragment = prose.getProseFragment(doc.ydoc);
+    const md = prose.serializeFragmentToMarkdown(fragment);
+    doc.ydoc.transact(() =>
+      prose.applyMarkdownToFragment(fragment, `${md}\nHarborlight dredges the channel.\n`),
+    );
+    // CONTROL: the edit is owed while the second hold stands.
+    expect(moves.pendingWrite(docId)).toBe(true);
+    // timed: past the write-back window, the old file was not written.
+    await sleep(pastWriteBack());
+    expect(readFileSync(oldFile, 'utf8')).toBe(ORIGINAL);
+    second();
+    await waitFor(() => readFileSync(oldFile, 'utf8').includes('dredges'), {
+      describe: 'the owed save once the last hold lifted',
+    });
+  });
+
   // The copy's stamp is taken from the descriptor that wrote it. It used to
   // be a stat of the new path afterwards, which recorded an outside write
   // landing in between as the server's own: the poll never read it in. The
