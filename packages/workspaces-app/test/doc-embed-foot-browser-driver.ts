@@ -12,8 +12,8 @@
  * answers a `probe` message with its own rects, and the frame's box is added.
  *
  * Then, on one tab opened at 390x844 before any ask exists, it reads where
- * the scroll area ends as the bar appears, as the bar is drawn taller, and as
- * the thread is resolved and the bar goes.
+ * the scroll area ends as the bar appears, as the bar grows with no render of
+ * the widget, and as the thread is resolved and the bar goes.
  *
  * Spawned by `doc-embed-foot-browser.test.ts`, which reads the JSON it prints.
  *
@@ -303,10 +303,7 @@ async function main(): Promise<void> {
             ],
           },
         })) as { thread: { id: string } };
-        const threadId = made.thread.id;
-        const commentId = handle?.docStore.getThread(docId, threadId)?.comments?.[0]?.id;
-        if (!commentId) throw new Error('the ask has no comment');
-        return { threadId, commentId };
+        return { threadId: made.thread.id };
       };
       return { docId, url, ask };
     };
@@ -329,7 +326,7 @@ async function main(): Promise<void> {
     step('read at 390x844');
     const phone = await readFoot(b.port, read.url, 390, 844);
 
-    step('live: open with no ask, then file, revise and resolve it');
+    step('live: open with no ask, then file it, grow its bar and resolve it');
     const tab = await openTab(b.port, live.url, 390, 844);
     try {
       const readLive = async () => (await tab.evaluate(LIVE)) as LiveStep;
@@ -347,20 +344,13 @@ async function main(): Promise<void> {
         const s = await readLive();
         return s.stripTop === null ? null : s;
       });
-      // The bar clamps its headline to two lines inside a 52px floor, so a
-      // longer headline alone does not change its height. A taller floor
-      // does, and the revision is what makes the widget draw and measure
-      // the bar again, as a rewrap would.
+      // The bar grows with no render of the widget, as a headline that
+      // rewraps on a rotation does: a taller floor drawn into its shadow root.
       await tab.evaluate(`(() => {
         const s = document.createElement('style');
         s.textContent = '.cw-dock-item { min-height: 96px; }';
         document.querySelector('claude-feedback-widget').shadowRoot.append(s);
       })()`);
-      await send(`/workspaces/${ws}/docs/${live.docId}/threads/${filed.threadId}/revise`, {
-        author,
-        commentId: filed.commentId,
-        headline: LONG,
-      });
       const wrapped = await settled('the bar drawn taller', async () => {
         const s = await readLive();
         return s.stripHeight !== null && s.stripHeight !== shown.stripHeight ? s : null;
