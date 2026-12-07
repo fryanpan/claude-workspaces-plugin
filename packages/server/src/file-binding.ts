@@ -3021,7 +3021,8 @@ export class FileBindings {
    * poll. When it does, the doc that owns the path takes `landed` as the
    * disk's stamp, so its stat-before-write guard sees no change, and writes
    * its own content over those bytes. With no owner left (the doc was
-   * evicted or retargeted after its sync flush), the flush's bytes go back.
+   * evicted or retargeted after its sync flush), the flush's bytes go back,
+   * written in the same turn as the check.
    */
   private overwriteRetiredWrite(retired: FileBinding, landed: FileStamp): void {
     const path = retired.path;
@@ -3036,12 +3037,17 @@ export class FileBindings {
       this.scheduleFileWrite(doc, owner);
       return;
     }
+    // On this thread, right after the stamp check, as the stat-before-write
+    // guard does: a pool write would queue, and an editor's save landing
+    // while it waited would be written over. A pool that is already backed
+    // up gets no blocking write here, as the sync flush skips it too.
     const bytes = retired.syncWritten;
-    if (bytes === undefined) return;
-    void boundFiles.write(path, bytes).then((res) => {
-      if (res.status !== 'ok')
-        console.error(`[doc-store] could not restore ${path}: ${res.reason}`);
-    });
+    if (bytes === undefined || boundFiles.busy()) return;
+    try {
+      boundFiles.guards.writeSync(path, bytes, 'flush');
+    } catch (err) {
+      console.error(`[doc-store] could not restore ${path}:`, err);
+    }
   }
 
   /** Does the file at `path` still carry `stamp`? No for a quarantined path,
