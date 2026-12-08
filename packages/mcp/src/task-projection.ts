@@ -51,6 +51,7 @@ const LIST_TASK_FIELD_TABLE: Record<
   archivedAt: true,
   archivedBy: true,
   archivedWithGoal: true,
+  restoredAt: true,
   artifactCheck: true,
   assignee: true,
   assigneeId: true,

@@ -263,6 +263,7 @@ import { claimReplayMarks, saveReplayMarks } from './sse-marks.ts';
 import { channelForWatchKey, openAgentMuxStream } from './sse-mux.ts';
 import { HTTP_IDLE_TIMEOUT_SEC, SseBus, openSseStream } from './sse.ts';
 import { createStallWiring } from './stall-wiring.ts';
+import { AUTO_ARCHIVE_ACTOR, DoneTaskArchiver } from './task-auto-archive.ts';
 import { cryptoId } from './task-fields.ts';
 import { isReservedGoalId } from './task-goals.ts';
 import { TaskProjection, taskBodyDocId, workspaceDocId } from './task-projection.ts';
@@ -456,6 +457,9 @@ export interface ServerHandle {
    *  occurrences it fired. Runs on a 30s interval; exposed for the same
    *  reason the two wakes are — a test drives the real pass. */
   runScheduler: () => FiredOccurrence[];
+  /** One pass of the done-task archive (task-auto-archive.ts), returning the
+   *  ids it archived. Runs every ten minutes; exposed so a test drives it. */
+  archiveDoneTasks: () => Promise<string[]>;
   /**
    * The wake's own falsifiability counter — what it suppressed, by condition,
    * against what it actually delivered.
@@ -1075,6 +1079,21 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     if (ev.type === 'task.noted' || ev.type === 'dispatch.requested') return;
     if (isAnalyticsOnlyEvent(ev.type)) return;
     const { type, ...rest } = ev;
+    // An automatic archive of done work tells no agent anything it can act
+    // on, and a pass archives up to fifty rows: pages hear it, agent streams
+    // do not, and it skips the replay buffer so a pass cannot push the
+    // board's last 200 real events out of it. A page that missed one reads
+    // the row off the projection anyway.
+    if (ev.type === 'task.archived' && ev.actor.id === AUTO_ARCHIVE_ACTOR.id) {
+      sse.broadcastTransient(
+        `ws~${ev.workspaceId}`,
+        { event: type, ...rest },
+        {
+          skipAgentStreams: true,
+        },
+      );
+      return;
+    }
     sse.broadcast(`ws~${ev.workspaceId}`, { event: type, ...rest });
   });
   // The second half of the liveness gate, and the half a time window cannot
@@ -1380,6 +1399,19 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         (message) => console.error(message),
       ),
     ],
+  });
+  // Done tasks archive themselves after a day (task-auto-archive.ts). A fourth
+  // clock loop; it reads a row's threads through `peekThreads`, which loads
+  // no doc.
+  const doneArchiver = new DoneTaskArchiver({
+    listWorkspaces: () => taskStore.listWorkspaces(),
+    listTasks: (ws) => taskStore.listTasks(ws),
+    reviewState: (id) => taskStore.reviewState(id),
+    listReviewItems: (id) => taskStore.listReviewItems(id),
+    archiveTask: (id, o) => taskStore.archiveTask(id, o),
+    openThreadCount: (id) => docStore.peekThreads(`task:${id}`, { status: 'open' }).length,
+    ...(opts.doneArchive?.now !== undefined ? { now: opts.doneArchive.now } : {}),
+    ...(opts.doneArchive?.delayMs !== undefined ? { delayMs: opts.doneArchive.delayMs } : {}),
   });
   // The late binding `DocStore` was constructed with: the bridge needs the task
   // store and the projection, which are built after `DocStore` is.
@@ -4219,6 +4251,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   readyNudger.start();
   stallNudger.start();
   taskScheduler.start(opts.schedulerTickMs ?? undefined);
+  doneArchiver.start(opts.doneArchive?.tickMs);
   // Home's first read after a boot finds its threads already decoded
   // (`cold-threads-cache.ts`); every later one does anyway, while nothing changed.
   const homeWarmMs = opts.homeWarmMs === undefined ? 15_000 : opts.homeWarmMs;
@@ -4343,6 +4376,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     // Same contract again: a test drives the real scheduler pass and reads
     // back what it fired, rather than re-implementing the loop.
     runScheduler: () => taskScheduler.tick(),
+    archiveDoneTasks: () => doneArchiver.tick(),
     readyNudgeTally: () => readyNudger.tally(),
     sharingGate,
     webhookLog,
@@ -4367,6 +4401,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       loopLag.stop();
       const signInClosed = boardSignIn?.close();
       taskScheduler.stop();
+      doneArchiver.stop();
       features.stop();
       landingChanges.dispose();
       homeRemotes?.dispose();

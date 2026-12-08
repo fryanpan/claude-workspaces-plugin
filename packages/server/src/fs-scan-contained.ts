@@ -25,7 +25,8 @@ export const CONTAINED_WALK = { max: 200_000 };
  *  An object so a test can lower it. */
 export const WALK_SLICE = { entries: 1_000 };
 
-type Walk<T> = Generator<number, T>;
+/** A walk that yields how many entries it read since its last yield. */
+export type Walk<T> = Generator<number, T>;
 
 /** `items.map(fn)` minus the nulls, giving the event loop a turn between slices. */
 export async function mapSliced<T, U>(
@@ -41,11 +42,13 @@ export async function mapSliced<T, U>(
   return out;
 }
 
-function runSync<T>(walk: Walk<T>): T {
+/** Run a walk to its end in one turn. */
+export function runSync<T>(walk: Walk<T>): T {
   for (let step = walk.next(); ; step = walk.next()) if (step.done) return step.value;
 }
 
-async function runSliced<T>(walk: Walk<T>): Promise<T> {
+/** Run a walk, giving the event loop a turn every `WALK_SLICE.entries`. */
+export async function runSliced<T>(walk: Walk<T>): Promise<T> {
   let since = 0;
   for (let step = walk.next(); ; step = walk.next()) {
     if (step.done) return step.value;

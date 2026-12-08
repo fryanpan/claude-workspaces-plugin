@@ -4,7 +4,12 @@ import type { PathGuards } from './bound-path-guard.ts';
 import { repoIdentityAt } from './doc-key.ts';
 import { findWorktreeRoot } from './doc-origin-repo.ts';
 import type { MeetingHomeChoice, MeetingRetention } from './meeting-home.ts';
-import { type MountedDir, reconcileProject } from './mount-reconcile.ts';
+import {
+  type MountedDir,
+  type ScanResult,
+  reconcileProject,
+  reconcileProjectAsync,
+} from './mount-reconcile.ts';
 import {
   type FileEntry,
   type MountRecord,
@@ -13,6 +18,7 @@ import {
   type ProjectRecord,
   parseFileKey,
 } from './mount-registry.ts';
+import { MountScanCache } from './mount-scan-cache.ts';
 import { MAX_FILES_PER_MOUNT, isMountableRelPath, isServableRelPath } from './mount-scan.ts';
 import type { RepoRegistry } from './repo-registry.ts';
 import { isWithinRoot } from './safe-path.ts';
@@ -30,9 +36,6 @@ import { boundFiles } from './slow-fs.ts';
  * folder mounted from a worktree and the same folder in the main checkout are
  * one mount holding one set of addresses.
  */
-
-/** How long a reconcile's verdict is trusted before the walk runs again. */
-const RECONCILE_TTL_MS = 5_000;
 
 /** A conventions index is prose. Anything past this is not one, and reading it
  *  into a response would be a way to pull an arbitrary file through a verb
@@ -80,11 +83,8 @@ export type MountError =
 export class MountStore {
   readonly registry: MountRegistry;
   private readonly repos: RepoRegistry;
-  private readonly reconciledAt = new Map<string, number>();
-  /** What the last walk of each project actually saw, and whether it was
-   *  capped. Read by the listing inside the reconcile TTL, so a rate-limited
-   *  answer is the same answer rather than the whole history. */
-  private readonly lastScan = new Map<string, { present: Set<string>; truncated: boolean }>();
+  /** When each project was last walked, and what that walk saw. */
+  private readonly scans: MountScanCache;
 
   /** The per-mount file ceiling this store walks under. Injected rather than
    *  read off the constant so the capped path is testable without building a
@@ -99,8 +99,9 @@ export class MountStore {
   constructor(
     dataDir: string,
     repos: RepoRegistry,
-    opts: { maxFilesPerMount?: number; guards?: PathGuards } = {},
+    opts: { maxFilesPerMount?: number; guards?: PathGuards; now?: () => number } = {},
   ) {
+    this.scans = new MountScanCache(opts.now);
     this.registry = new MountRegistry(dataDir);
     this.repos = repos;
     this.maxFilesPerMount = opts.maxFilesPerMount ?? MAX_FILES_PER_MOUNT;
@@ -215,8 +216,7 @@ export class MountStore {
     }
     if (this.refuses(absPath)) return { ok: false, error: 'refused-path' };
     const { mount, created } = this.registry.mount(at.repoKey, at.relPath, at.checkoutRoot);
-    this.reconciledAt.delete(at.repoKey);
-    this.lastScan.delete(at.repoKey);
+    this.scans.forget(at.repoKey);
     return { ok: true, mount, project: at, created };
   }
 
@@ -231,10 +231,7 @@ export class MountStore {
    *  mount's files hold keeps resolving through the registry. */
   unmount(repoKey: string, mountId: string): boolean {
     const done = this.registry.unmount(repoKey, mountId);
-    if (done) {
-      this.reconciledAt.delete(repoKey);
-      this.lastScan.delete(repoKey);
-    }
+    if (done) this.scans.forget(repoKey);
     return done;
   }
 
@@ -261,22 +258,38 @@ export class MountStore {
    * fresh mount, and a serve that found its file missing.
    */
   reconcile(repoKey: string, force = false): MountListing {
-    const last = this.reconciledAt.get(repoKey) ?? 0;
-    const now = Date.now();
-    const cached = this.lastScan.get(repoKey);
-    if (!force && cached && now - last < RECONCILE_TTL_MS) {
-      return { files: this.recordedFiles(repoKey, cached.present), truncated: cached.truncated };
-    }
-    this.reconciledAt.set(repoKey, now);
+    const scan =
+      (force ? undefined : this.scans.fresh(repoKey)) ??
+      this.scans.walkSync(repoKey, () =>
+        reconcileProject(this.registry, repoKey, this.dirsOf(repoKey), this.maxFilesPerMount),
+      );
+    return this.listingOf(repoKey, scan);
+  }
 
-    const dirs: MountedDir[] = this.registry.liveMounts(repoKey).map((mount) => ({
+  /** `reconcile` for a page read, walked in slices (`MountScanCache.ready`). */
+  async listingReady(repoKey: string): Promise<MountListing> {
+    const scan = await this.scans.ready(repoKey, (current) =>
+      reconcileProjectAsync(
+        this.registry,
+        repoKey,
+        this.dirsOf(repoKey),
+        this.maxFilesPerMount,
+        current,
+      ),
+    );
+    return this.listingOf(repoKey, scan);
+  }
+
+  private dirsOf(repoKey: string): MountedDir[] {
+    return this.registry.liveMounts(repoKey).map((mount) => ({
       mountId: mount.mountId,
       relPath: mount.relPath,
       abs: this.absOfMount(repoKey, mount),
     }));
-    const scanned = reconcileProject(this.registry, repoKey, dirs, this.maxFilesPerMount);
-    this.lastScan.set(repoKey, scanned);
-    return { files: this.recordedFiles(repoKey, scanned.present), truncated: scanned.truncated };
+  }
+
+  private listingOf(repoKey: string, scan: ScanResult): MountListing {
+    return { files: this.recordedFiles(repoKey, scan.present), truncated: scan.truncated };
   }
 
   /**
@@ -294,8 +307,10 @@ export class MountStore {
    */
   private recordedFiles(repoKey: string, present: ReadonlySet<string>): MountedFile[] {
     const out: MountedFile[] = [];
+    // A retired mount's files are never listed, whatever the scan in hand saw.
+    const live = new Set(this.registry.liveMounts(repoKey).map((m) => m.mountId));
     for (const { key, entry } of this.registry.keysUnderRepo(repoKey)) {
-      if (!present.has(key)) continue;
+      if (!present.has(key) || !live.has(entry.mountId)) continue;
       const parsed = parseFileKey(key);
       if (!parsed) continue;
       out.push({

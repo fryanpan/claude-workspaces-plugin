@@ -411,6 +411,9 @@ export function wireBoardLive(deps: BoardLiveDeps): {
   es.addEventListener(COMMENTS_HELD_EVENT, () => void loadReviewItems());
   es.addEventListener('comments.released', () => void loadReviewItems());
   es.addEventListener('review_item.withdrawn', () => void loadReviewItems());
+  // A reader opened a thread on another tab or device: their For you row
+  // leaves there too. The frame names nobody, so every page re-reads its own.
+  es.addEventListener('thread.seen', () => void loadReviewItems());
   // …and stales every status chip and needs-review mark a pasted link is
   // wearing, so they re-ask on the same push instead of going stale forever.
   for (const name of LINK_REVIEW_EVENTS) es.addEventListener(name, () => staleLinkReviewMarks());
