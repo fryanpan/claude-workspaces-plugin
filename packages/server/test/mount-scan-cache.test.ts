@@ -13,13 +13,20 @@ const scan = (...keys: string[]): ScanResult => ({ present: new Set(keys), trunc
 function heldWalk() {
   let calls = 0;
   let finish: (s: ScanResult) => void = () => {};
-  const walk = () => {
+  let current: () => boolean = () => true;
+  const walk = (isCurrent: () => boolean) => {
     calls++;
+    current = isCurrent;
     return new Promise<ScanResult>((resolve) => {
       finish = resolve;
     });
   };
-  return { walk, calls: () => calls, finish: (s: ScanResult) => finish(s) };
+  return {
+    walk,
+    calls: () => calls,
+    finish: (s: ScanResult) => finish(s),
+    current: () => current(),
+  };
 }
 
 describe('MountScanCache', () => {
@@ -64,7 +71,10 @@ describe('MountScanCache', () => {
     const cache = new MountScanCache(() => 0);
     const w = heldWalk();
     const before = cache.ready('saltmarsh', w.walk);
+    expect(w.current()).toBe(true);
     cache.forget('saltmarsh');
+    // The walk is told, so it stops writing the registry.
+    expect(w.current()).toBe(false);
     w.finish(scan('pre-mount.txt'));
     await before;
     expect(cache.fresh('saltmarsh')).toBeUndefined();
@@ -74,5 +84,17 @@ describe('MountScanCache', () => {
     after.finish(scan('post-mount.txt'));
     await next;
     expect(cache.fresh('saltmarsh')?.present.has('post-mount.txt')).toBe(true);
+  });
+
+  it('supersedes a sliced walk when a walk in a turn runs', async () => {
+    const cache = new MountScanCache(() => 0);
+    const w = heldWalk();
+    const read = cache.ready('harborlight', w.walk);
+    cache.walkSync('harborlight', () => scan('newer.txt'));
+    expect(w.current()).toBe(false);
+    w.finish(scan('older.txt'));
+    // The reader gets the newer walk, and so does the cache.
+    expect((await read).present.has('newer.txt')).toBe(true);
+    expect(cache.fresh('harborlight')?.present.has('newer.txt')).toBe(true);
   });
 });

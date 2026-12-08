@@ -59,8 +59,11 @@ export function reconcileProjectAsync(
   repoKey: string,
   mounts: readonly MountedDir[],
   maxFiles: number,
+  /** False once a mount changed or a newer walk ran: the walk then writes
+   *  nothing more to the registry and answers what it saw as truncated. */
+  current: () => boolean = () => true,
 ): Promise<ScanResult> {
-  return runSliced(reconcileWalk(registry, repoKey, mounts, maxFiles));
+  return runSliced(reconcileWalk(registry, repoKey, mounts, maxFiles, current));
 }
 
 function* reconcileWalk(
@@ -68,6 +71,7 @@ function* reconcileWalk(
   repoKey: string,
   mounts: readonly MountedDir[],
   maxFiles: number,
+  current: () => boolean = () => true,
 ): Walk<ScanResult> {
   const live = new Map<string, { file: ScannedFile; mountId: string; abs: string }>();
   let truncated = false;
@@ -101,11 +105,13 @@ function* reconcileWalk(
     }
   }
 
+  const present = new Set<string>();
+  if (!current()) return { present, truncated: true };
   if (complete) followMoves(registry, repoKey, live);
 
-  const present = new Set<string>();
   for (const [repoRel, found] of live) {
     yield 1;
+    if (!current()) return { present, truncated: true };
     const key = makeFileKey(repoKey, repoRel);
     const held = registry.entryFor(key);
     // Only a file whose bytes may have changed is fingerprinted again. A

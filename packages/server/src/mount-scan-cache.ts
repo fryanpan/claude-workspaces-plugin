@@ -29,8 +29,9 @@ export class MountScanCache {
   /** The sliced walk in progress per project: one at a time. */
   private readonly walking = new Map<string, Promise<ScanResult>>();
 
-  /** Bumped by `forget`, so a walk that began before a mount changed does
-   *  not land its answer after it. */
+  /** Bumped by `forget` and by every walk in a turn, so a sliced walk that
+   *  began before a mount changed, or before a newer walk, stops writing the
+   *  registry and does not land its answer. */
   private epoch = 0;
 
   constructor(private readonly now: () => number = Date.now) {}
@@ -52,6 +53,7 @@ export class MountScanCache {
 
   /** Walk in this turn and keep the answer. */
   walkSync(repoKey: string, walk: () => ScanResult): ScanResult {
+    this.epoch++;
     this.walkedAt.set(repoKey, this.now());
     const scan = walk();
     this.last.set(repoKey, scan);
@@ -59,16 +61,23 @@ export class MountScanCache {
   }
 
   /** The scan a page read answers with, walking behind it when stale. */
-  async ready(repoKey: string, walk: () => Promise<ScanResult>): Promise<ScanResult> {
+  async ready(
+    repoKey: string,
+    /** `current` turns false once the walk is superseded; the walk checks it
+     *  before each registry write and stops. */
+    walk: (current: () => boolean) => Promise<ScanResult>,
+  ): Promise<ScanResult> {
     const hit = this.fresh(repoKey);
     if (hit) return hit;
     let running = this.walking.get(repoKey);
     if (!running) {
       this.walkedAt.set(repoKey, this.now());
       const epoch = this.epoch;
-      const mine: Promise<ScanResult> = walk()
+      const current = () => epoch === this.epoch;
+      const mine: Promise<ScanResult> = walk(current)
         .then((scan) => {
-          if (epoch === this.epoch) this.last.set(repoKey, scan);
+          if (!current()) return this.last.get(repoKey) ?? scan;
+          this.last.set(repoKey, scan);
           return scan;
         })
         .finally(() => {

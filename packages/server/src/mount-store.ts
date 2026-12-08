@@ -268,8 +268,14 @@ export class MountStore {
 
   /** `reconcile` for a page read, walked in slices (`MountScanCache.ready`). */
   async listingReady(repoKey: string): Promise<MountListing> {
-    const scan = await this.scans.ready(repoKey, () =>
-      reconcileProjectAsync(this.registry, repoKey, this.dirsOf(repoKey), this.maxFilesPerMount),
+    const scan = await this.scans.ready(repoKey, (current) =>
+      reconcileProjectAsync(
+        this.registry,
+        repoKey,
+        this.dirsOf(repoKey),
+        this.maxFilesPerMount,
+        current,
+      ),
     );
     return this.listingOf(repoKey, scan);
   }
