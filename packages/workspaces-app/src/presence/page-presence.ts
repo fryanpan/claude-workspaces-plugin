@@ -15,6 +15,7 @@ import {
   LEADS_FIELD,
   PERSON_SPOT_FIELD,
   type PresenceSpot,
+  RECORDER_FIELD,
 } from '@claude-workspaces/core/workspace-presence';
 import { mountPresenceIsland, presenceData } from '../board/presence-island.tsx';
 import { boardSocketUrl } from '../doc-path.ts';
@@ -52,6 +53,9 @@ export interface PagePresenceDeps {
   title?: () => string | undefined;
   /** The workspace's name, for the strip's second group. */
   app?: () => string | undefined;
+  /** This tab's lead-chat recorder token, on a page that mounts the lead
+   *  chat: where a meeting the lead starts is recorded (`RECORDER_FIELD`). */
+  recorder?: string;
 }
 
 export interface PagePresence {
@@ -87,6 +91,7 @@ export function joinPagePresence(deps: PagePresenceDeps): PagePresence {
       ...(title ? { [PAGE_TITLE_FIELD]: title } : {}),
       ...(following ? { [FOLLOWING_FIELD]: following } : {}),
       [LEADS_FIELD]: leads,
+      ...(deps.recorder ? { [RECORDER_FIELD]: deps.recorder } : {}),
       lastActive: Date.now(),
     });
   };

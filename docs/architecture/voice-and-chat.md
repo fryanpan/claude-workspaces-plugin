@@ -282,6 +282,17 @@ written whole on every change and sent to the board's pages as
 `lead-chat.meeting` / `lead-chat.meeting-line` frames. It is driven by
 `POST /workspaces/<ws>/lead-chat/meeting` in the same route file; a fresh
 line that opens with "Lead," goes to the lead as a voice turn, once per turn.
+The board's lead can start the same meeting when the owner asks for one by
+voice: `start_meeting` (MCP, `mcp/src/tools/meeting-start.ts`) mints a notes
+doc through `/huddles` when it names none, as the chat's Start does, then
+posts to `POST /workspaces/<ws>/lead-chat/meeting/start`
+(`routes/workspace-lead-chat-start.ts`, lead only, gated as `say` is). Every
+page with a lead chat announces its tab's recorder token in the board's
+presence room (`RECORDER_FIELD`, minted by `lead-chat/recorder-token.ts`); the
+route names the token of the tab the owner is attending to
+(`PersonPresence.attendedRecorder`), and that tab picks the meeting up as a
+fresh start: it opens the chat, records, and goes to the notes doc. With no
+attended tab the route refuses `not-here`, because nothing could record.
 The recording itself is the doc meeting every other surface runs. In the
 app, `meeting-link.ts` (a new top-level module, lifted out of
 the doc page's retired `meeting-strip.ts`) is the meeting socket, its

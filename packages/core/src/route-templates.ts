@@ -309,6 +309,7 @@ const FROM_ROUTE_TABLE: readonly (readonly string[])[] = [
   ['workspaces', ':id', 'lead-chat', 'files', ':id'],
   ['workspaces', ':id', 'lead-chat', 'meeting'],
   ['workspaces', ':id', 'lead-chat', 'meeting', 'say'],
+  ['workspaces', ':id', 'lead-chat', 'meeting', 'start'],
   ['workspaces', ':id', 'lead-chat', 'model'],
   ['workspaces', ':id', 'library'],
   ['workspaces', ':id', 'library', 'docs', ':id', 'folder'],

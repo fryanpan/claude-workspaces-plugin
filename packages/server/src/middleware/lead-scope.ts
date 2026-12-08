@@ -40,8 +40,13 @@
  * - `POST /workspaces/<board>/comment-queue/<id>/ack` — the MCP child's
  *   receipt for a queued comment; the route clears only a row addressed to
  *   the agent the board token names;
- * - `POST /workspaces/<board>/lead-chat/meeting/say` — `say_in_meeting`; the
- *   route checks the agent is the board's lead;
+ * - `POST /workspaces/<board>/lead-chat/meeting/say` and `…/start` —
+ *   `say_in_meeting` and `start_meeting`; both routes check the agent is the
+ *   board's lead;
+ * - `POST /workspaces/<board>/person/show` and `…/person/watch` —
+ *   `show_person` and `watch_person`: take the owner's attended tab on that
+ *   board somewhere, and hear where it lands. The room is the board's own,
+ *   so neither reaches a tab on another board (`person-presence.ts`);
  * - `GET /workspaces/<board>/lead-chat/files/<id>` — `read_chat_attachment`:
  *   a photo or file a person sent this board's lead, which the lead's own
  *   walls keep it from reading on the server's disk;
@@ -112,6 +117,7 @@ export function leadScopeAllows(
   if (rest === 'git/push') return machineVerbs && m === 'POST';
   if (/^git\/pushes\/[a-f0-9]{24}$/.test(rest)) return machineVerbs && m === 'GET';
   if (/^lead-chat\/files\/[^/]+$/.test(rest)) return m === 'GET';
+  if (rest === 'person/show' || rest === 'person/watch') return m === 'POST';
   const parts = rest.split('/').map(decoded);
   if (parts.length !== 3 || m !== 'POST') return false;
   const [collection, id = '', verb] = parts;
@@ -122,7 +128,7 @@ export function leadScopeAllows(
   if (collection === 'agents') return AGENT_VERBS.includes(verb ?? '') && id !== '';
   if (collection === 'voice-queue') return VOICE_VERBS.includes(verb ?? '') && id !== '';
   if (collection === 'comment-queue') return verb === 'ack' && id !== '';
-  if (collection === 'lead-chat') return id === 'meeting' && verb === 'say';
+  if (collection === 'lead-chat') return id === 'meeting' && (verb === 'say' || verb === 'start');
   return false;
 }
 

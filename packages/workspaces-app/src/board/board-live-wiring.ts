@@ -24,10 +24,12 @@ import {
   LEADS_FIELD,
   PERSON_SPOT_FIELD,
   type PresenceSpot,
+  RECORDER_FIELD,
 } from '@claude-workspaces/core/workspace-presence';
 import type { BootLocation } from '../boot-env.ts';
 import { renderLiveStaleNotice, watchConnection, watchLiveSync } from '../connection-state.ts';
 import { messageLinkOf } from '../lead-chat/lead-chat-link.ts';
+import { recorderToken } from '../lead-chat/recorder-token.ts';
 import { LINK_REVIEW_EVENTS, staleLinkReviewMarks } from '../link-titles.ts';
 import { watchAttention } from '../presence/attention.ts';
 import {
@@ -233,6 +235,8 @@ export function wireBoardLive(deps: BoardLiveDeps): {
     [ATTENDING_FIELD]: attention.attending(),
     // Not yet: `bring-along.ts` decides once the room has synced.
     [LEADS_FIELD]: false,
+    // Where a meeting the lead starts records: this tab's lead chat.
+    [RECORDER_FIELD]: recorderToken(deps.followStorage ?? sessionStorage),
     lastActive: Date.now(),
   });
   /** One field of this tab's presence, or none with `undefined`. */

@@ -19,6 +19,7 @@
  */
 import type { FeedbackClient } from '@claude-workspaces/core';
 import type { PresenceSpot } from '@claude-workspaces/core/workspace-presence';
+import { recorderToken } from '../lead-chat/recorder-token.ts';
 import { spotHref } from './follow-model.ts';
 import { type PagePresence, joinPagePresence } from './page-presence.ts';
 
@@ -113,6 +114,8 @@ export function joinMockPresence(deps: MockPresenceDeps): PagePresence {
     },
     storage: deps.win.sessionStorage,
     inputTarget: deps.win,
+    // The host page mounts the lead chat (`lead-chat-page.ts`).
+    recorder: recorderToken(deps.win.sessionStorage),
   });
   deps.win.addEventListener('message', (ev) => {
     if (ev.source !== deps.frame()?.contentWindow) return;
