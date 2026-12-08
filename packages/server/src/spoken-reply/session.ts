@@ -236,10 +236,10 @@ export class SpokenSession {
     // Read at call time: the speaker and context of the latest start.
     // A said turn shows "working" only once it is taken as said to the
     // assistant (`addressed.ts`); a tapped one at once.
-    this.agentTurns = agentTurnsFor(deps, (t, mic) => {
+    this.agentTurns = agentTurnsFor(deps, (t, mic, span) => {
       const working = (): void => deps.sendJson({ type: 'working' });
       if (!mic) working();
-      const heardBy = mic ? { mic, onAddressed: working } : undefined;
+      const heardBy = mic ? { mic, span, onAddressed: working } : undefined;
       return deps.answerer.answer(t, this.actor, this.context, false, heardBy);
     });
   }
