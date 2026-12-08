@@ -216,7 +216,8 @@ export class AgentTurns {
     const t = text.trim();
     if (!t) return;
     this.heardText = t;
-    this.heardAt = this.now();
+    // A transcript after its callback dates nothing: that turn is answered.
+    if (!this.turnEnded) this.heardAt = this.now();
     this.deps.sendJson({ type: 'heard', text: t });
     this.callOver(t);
   }
@@ -244,6 +245,8 @@ export class AgentTurns {
    */
   private heardSpan(): HeardSpan {
     const at = this.heardAt ?? this.now();
+    // Each transcript dates one callback: a later one never reuses it.
+    this.heardAt = null;
     return { from: at, to: at };
   }
 

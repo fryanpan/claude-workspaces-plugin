@@ -19,7 +19,7 @@ import { waitFor } from './wait-for.ts';
 const ROOM_TALK = 'Riverbend, put your shoes on.';
 const REQUEST = 'Move the Harborlight review to the top of the list.';
 
-function rig() {
+function rig(now?: () => number) {
   const routed: string[] = [];
   const asked: string[] = [];
   const board: SpokenBoard = {
@@ -87,6 +87,7 @@ function rig() {
     parseContext: () => undefined,
     sendJson: (m) => json.push(m),
     sendAudio: () => {},
+    ...(now ? { now } : {}),
   });
   const send = (m: unknown) => s.onText(JSON.stringify(m));
   const working = () => json.filter((m) => m.type === 'working').length;
@@ -166,6 +167,32 @@ describe('setup 3 ignores people in the room', () => {
 });
 
 describe('setup 4 ignores people in the room', () => {
+  // The span is what matches another page's copy of the same speech
+  // (`one-voice.ts`): each said turn is dated by its own transcript, and a
+  // tapped one, which no microphone heard, carries none.
+  it('a said turn is judged with when its transcript came; a tapped one has no span', async () => {
+    let clock = 1_000;
+    const h = rig(() => clock);
+    const spans: unknown[] = [];
+    const answer = h.answerer.answer.bind(h.answerer);
+    h.answerer.answer = (...a) => {
+      spans.push(a[4]?.span);
+      return answer(...a);
+    };
+    h.send({ type: 'start', setup: 4, mode: 'tap' });
+    await waitFor(() => h.token !== '', { describe: 'the agent opened' });
+    h.agentEvents.onUserTranscript(REQUEST);
+    clock = 1_400;
+    await h.callbacks.answer(h.token, REQUEST);
+    h.send({ type: 'say', text: REQUEST });
+    await h.callbacks.answer(h.token, REQUEST);
+    h.send({ type: 'start', setup: 4, mode: 'tap' });
+    clock = 9_000;
+    h.agentEvents.onUserTranscript(REQUEST);
+    await h.callbacks.answer(h.token, REQUEST);
+    expect(spans).toEqual([{ from: 1_000, to: 1_000 }, undefined, { from: 9_000, to: 9_000 }]);
+  });
+
   it('a question the agent heard is judged; a tapped one is not', async () => {
     const h = rig();
     h.send({ type: 'start', setup: 4, mode: 'tap' });
