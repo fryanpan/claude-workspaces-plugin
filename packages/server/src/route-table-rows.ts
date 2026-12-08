@@ -194,8 +194,8 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
   ...family('routes/landing-stream.ts', [['trusted-local', '/landing/events:stream', 'GET']]),
   // Every board's agents' answer times: this machine's fact, read on it.
   ...family('routes/voice-latency.ts', [['loopback-only', '/api/voice/latency', 'GET']]),
-  // The rank is the plan lead's alone and checks its peer address and token
-  // (`authorizeAgentCaller`), then that it is the plan board's lead.
+  // The rank checks its peer address and token (`authorizeAgentCaller`), then
+  // that the caller is the plan board's lead, or the lead of the item's board.
   ...family('routes/review-queue.ts', [
     ['trusted-local', '/api/review-queue', 'GET'],
     ['loopback-only', '/api/review-queue/rank', 'POST'],
