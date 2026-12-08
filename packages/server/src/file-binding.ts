@@ -2515,7 +2515,12 @@ export class FileBindings {
         // 'in-sync' means the bytes never actually changed — an mtime touch,
         // or a formatting-variant of our own last write. This flush's content
         // still has to reach disk, so fall through instead of dropping it.
-        if (outcome !== 'in-sync') return;
+        // So does 'missing': the file went (or a guard now refuses it), and
+        // the reconcile read nothing and armed nothing. Returning here lost
+        // the edit silently. The write below either puts the file back or
+        // marks the failure with a syncError, as it does with no read pending.
+        if (outcome === 'missing' && this.bindings.get(doc.docId) !== binding) return;
+        if (outcome !== 'in-sync' && outcome !== 'missing') return;
       }
       // Guard (RC2b): if disk moved since we last read or wrote it, we'd be
       // overwriting bytes we have never seen — the poll just hasn't caught
