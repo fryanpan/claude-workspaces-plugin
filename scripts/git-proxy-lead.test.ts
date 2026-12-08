@@ -27,6 +27,7 @@ import {
   parseRepoRequest,
 } from './git-proxy-lib.ts';
 import { type Machine, SANDBOX_EXEC, buildProfile, parseConfig } from './lead-sandbox-lib.ts';
+import { REAL_GIT } from './real-git-budget.ts';
 
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
@@ -175,7 +176,7 @@ describe('the config and the profile', () => {
   });
 });
 
-describe('the files the wrapper writes', () => {
+describe('the files the wrapper writes', REAL_GIT, () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'git-proxy-lead-')));
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 

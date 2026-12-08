@@ -23,6 +23,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { ProxyLead } from './git-proxy-lead.ts';
 import { createGitProxy } from './git-proxy-server.ts';
 import { WORKTREE_PATH, addLeadWorktree, parseWorktreeForm } from './git-proxy-worktree.ts';
+import { REAL_GIT } from './real-git-budget.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'git-proxy-worktree-')));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -75,7 +76,7 @@ describe('parseWorktreeForm', () => {
   });
 });
 
-describe('addLeadWorktree', () => {
+describe('addLeadWorktree', REAL_GIT, () => {
   it('makes the fixed shape, set to push to origin/<branch>, and runs no hook', () => {
     const p = repo(join(root, 'harborlight'));
     expect(git(p, ['remote', 'add', 'origin', 'https://github.com/Harborlight/notes']).status).toBe(
@@ -151,7 +152,7 @@ describe('addLeadWorktree', () => {
   });
 });
 
-describe('POST /-/worktree on the git proxy', () => {
+describe('POST /-/worktree on the git proxy', REAL_GIT, () => {
   const token = 'a'.repeat(43);
   const project = join(root, 'routed');
   let server: http.Server;

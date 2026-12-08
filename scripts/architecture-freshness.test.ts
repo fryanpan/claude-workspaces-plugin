@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   OVERVIEW_DOC,
   checkRepo,
@@ -10,6 +10,7 @@ import {
   moduleOf,
   topLevelModules,
 } from './architecture-freshness';
+import { REAL_GIT, REAL_GIT_TIMEOUT_MS } from './real-git-budget.ts';
 
 describe('moduleOf', () => {
   it('records a source file sitting directly in a package src', () => {
@@ -139,13 +140,11 @@ describe('judge', () => {
   });
 });
 
-describe('checkRepo, against a real git history', () => {
-  const dirs: string[] = [];
-  afterEach(() => {
-    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
-  });
+describe('checkRepo, against a real git history', REAL_GIT, () => {
+  let root = '';
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  function git(root: string, ...a: string[]): void {
+  function git(...a: string[]): void {
     execFileSync(
       'git',
       [
@@ -163,38 +162,40 @@ describe('checkRepo, against a real git history', () => {
     );
   }
 
-  function write(root: string, rel: string, text: string): void {
+  function write(rel: string, text: string): void {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), text);
   }
 
-  /** A repo whose `main` has one module and the overview's map table. */
-  function repo(): string {
-    const root = mkdtempSync(join(tmpdir(), 'arch-freshness-'));
-    dirs.push(root);
-    git(root, 'init', '-q', '-b', 'main');
-    write(root, 'packages/server/src/tasks.ts', 'export {};\n');
+  // One repo whose `main` has one module and the overview's map table, made
+  // once: each case branches off `main` rather than building its own.
+  beforeAll(() => {
+    root = mkdtempSync(join(tmpdir(), 'arch-freshness-'));
+    git('init', '-q', '-b', 'main');
+    write('packages/server/src/tasks.ts', 'export {};\n');
     write(
-      root,
       OVERVIEW_DOC,
       '| Module | What it is |\n| --- | --- |\n| `tasks.ts` | The task store. |\n',
     );
-    git(root, 'add', '-A');
-    git(root, 'commit', '-q', '-m', 'base');
-    git(root, 'checkout', '-q', '-b', 'feature');
-    write(root, 'packages/server/src/harborlight.ts', 'export {};\n');
-    return root;
+    git('add', '-A');
+    git('commit', '-q', '-m', 'base');
+  }, REAL_GIT_TIMEOUT_MS);
+
+  /** A branch off `main` with a new top-level module written, not yet committed. */
+  function feature(name: string): void {
+    git('checkout', '-q', '-b', name, 'main');
+    write('packages/server/src/harborlight.ts', 'export {};\n');
   }
 
   it('passes a new top-level module once the overview gains one row for it', () => {
-    const root = repo();
+    feature('with-row');
     const overview = join(root, OVERVIEW_DOC);
     writeFileSync(
       overview,
       `${readFileSync(overview, 'utf8')}| \`harborlight.ts\` | The new module. |\n`,
     );
-    git(root, 'add', '-A');
-    git(root, 'commit', '-q', '-m', 'add module and its row');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'add module and its row');
 
     const v = checkRepo(root, 'main');
     expect(v).toEqual({
@@ -206,9 +207,9 @@ describe('checkRepo, against a real git history', () => {
   });
 
   it('fails the same module when the overview is left alone', () => {
-    const root = repo();
-    git(root, 'add', '-A');
-    git(root, 'commit', '-q', '-m', 'add module only');
+    feature('without-row');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'add module only');
 
     const v = checkRepo(root, 'main');
     expect(v.ok).toBe(false);
