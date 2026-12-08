@@ -46,17 +46,23 @@ async function turnsDuring<T>(work: () => Promise<T>): Promise<{ turns: number; 
     setImmediate(tick);
   };
   setImmediate(tick);
-  const value = await work();
-  done = true;
-  return { turns, value };
+  // In a `finally`: a `work` that throws must still stop the tick, or it
+  // re-arms forever and the test process never exits.
+  try {
+    const value = await work();
+    return { turns, value };
+  } finally {
+    done = true;
+  }
 }
 
 /**
  * One case's own server, data dir, project and mount store. Every helper
  * closes over THIS case's state, never a variable the next case reassigns: a
  * case that ran past its timeout once kept binding docs into the next case's
- * server and failed that case's setup with a 404. Once closed, `bind` is a
- * no-op, so a straggler writes nothing anywhere.
+ * server and failed that case's setup with a 404. Closing waits out the case's
+ * request in flight and makes `bind` throw, so a straggler stops instead of writing
+ * anywhere or hanging.
  */
 async function openCase() {
   const dataDir = mkdtempSync(join(tmpdir(), 'library-items-data-'));
@@ -65,10 +71,16 @@ async function openCase() {
   const handle = createServer({ port: 0, dataDir });
   let clock = 0;
   let closed = false;
+  // The bind in flight, which closing waits for before it stops the server.
+  // Stopping it under a request still being handled left the test process
+  // unable to exit: a case forced past its timeout held it 150s+ until
+  // killed, and the same file held a CI chunk to its 600s deadline.
+  let inflight: Promise<unknown> = Promise.resolve();
   // A store of its own, as after a restart: nothing walked yet.
   const mounts = new MountStore(dataDir, new RepoRegistry(dataDir), { now: () => clock });
   const drop = async () => {
     closed = true;
+    await inflight;
     await handle.stop();
     rmSync(dataDir, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
@@ -80,15 +92,17 @@ async function openCase() {
   });
 
   const bind = async (docId: string, rel: string) => {
-    if (closed) return;
+    if (closed) throw new Error('case closed');
     const abs = join(root, rel);
     mkdirSync(join(abs, '..'), { recursive: true });
     writeFileSync(abs, `# Riverbend ${docId}\n`);
-    const res = await fetch(`http://127.0.0.1:${handle.port}/workspaces/${WS}/docs`, {
+    const req = fetch(`http://127.0.0.1:${handle.port}/workspaces/${WS}/docs`, {
       method: 'POST',
       headers: { host: `localhost:${handle.port}`, 'content-type': 'application/json' },
       body: JSON.stringify({ docId, type: 'markdown', sourceUrl: abs, title: docId }),
     });
+    inflight = req.catch(() => undefined);
+    const res = await req;
     expect(res.status).toBe(200);
   };
 
