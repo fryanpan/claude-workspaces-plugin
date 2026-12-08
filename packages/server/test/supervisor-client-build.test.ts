@@ -79,6 +79,19 @@ describe('a finished client build survives the server being killed', () => {
     expect(readPublishLedger(m.root)?.consecutiveFailures).toBe(0);
   });
 
+  it('a reuse after a recorded build failure clears the stale-client alarm', async () => {
+    const m = machine();
+    await m.boot(AT);
+    // A later attempt failed and was recorded, e.g. a forced rebuild that broke.
+    m.failNext('widget');
+    await m.boot(AT, true);
+    expect(readPublishLedger(m.root)?.consecutiveFailures).toBe(1);
+    m.failNext(null);
+    const reused = await m.boot(AT);
+    expect(reused.reused).toBe(true);
+    expect(readPublishLedger(m.root)?.consecutiveFailures).toBe(0);
+  });
+
   it('three restarts in a row cost one build', async () => {
     const m = machine();
     for (let i = 0; i < 4; i++) await m.boot(AT);

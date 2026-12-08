@@ -376,7 +376,8 @@ export function createHealthWatchdog(opts: HealthWatchdogOptions): {
     try {
       result = await opts.probe();
       // Read inside the grace too, so the first tick past it has a baseline.
-      if (progress && !everBound && result.verdict === 'not-listening') cpu = await progress.read();
+      if (progress && firstBindGraceMs > 0 && !everBound && result.verdict === 'not-listening')
+        cpu = await progress.read();
     } finally {
       inFlight = false;
     }

@@ -172,7 +172,15 @@ core.
 
 What it cannot see is a child spinning in a loop forever. The 60-minute
 ceiling (`FIRST_BIND_PROGRESS_CEILING_MS`) is for that case, and the
-three-per-hour limit still bounds everything. A bound server that stops
+three-per-hour limit still bounds everything.
+
+A check that shows progress sets the count back to 0 rather than holding it,
+so a boot that stalls for one check between bursts of work is not restarted.
+The cost: a hung server that still burns 0.5s of CPU now and then survives
+until the 60-minute ceiling instead of being restarted after two checks. That
+is accepted because restarting a slow boot is what kept prod down on
+8 December, while a hung boot that occasionally uses CPU has not been seen,
+and if it happens the ceiling still restarts it. A bound server that stops
 answering is not affected: the CPU reading is taken only before the first
 bind.
 

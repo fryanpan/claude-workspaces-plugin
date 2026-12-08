@@ -134,6 +134,67 @@ describe('a hung first bind is still restarted', () => {
     expect(restarts[0]).toBeLessThanOrEqual(FIRST_BIND_PROGRESS_CEILING_MS + 2 * TICK);
   });
 
+  it('with the grace off, a CPU reading changes nothing and ps is never run', async () => {
+    let clock = 0;
+    let reads = 0;
+    const restarts: number[] = [];
+    const dog = createHealthWatchdog({
+      probe: async () => ({ verdict: 'not-listening' }),
+      maxFails: 2,
+      ledger: memoryLedger(),
+      now: () => clock,
+      log: () => {},
+      restart: () => restarts.push(clock),
+      label: ':8796',
+      firstBindGraceMs: 0,
+      bootProgress: async () => {
+        reads += 1;
+        return slow(clock);
+      },
+    });
+    for (let i = 0; i < 3; i++) {
+      clock += TICK;
+      await dog.tick();
+    }
+    expect(restarts).toEqual([2 * TICK]);
+    expect(reads).toBe(0);
+  });
+
+  it('a probe with no socket between two CPU readings neither counts nor breaks the comparison', async () => {
+    // Past the grace: not-listening, inconclusive, not-listening, repeating.
+    const run = async (cpuAt: (t: number) => number) => {
+      let clock = 0;
+      const restarts: number[] = [];
+      const outcomes: string[] = [];
+      const dog = createHealthWatchdog({
+        probe: async () => ({
+          verdict: (clock > GRACE && (clock / TICK) % 2 === 1
+            ? 'inconclusive'
+            : 'not-listening') as HealthVerdict,
+        }),
+        maxFails: 2,
+        ledger: memoryLedger(),
+        now: () => clock,
+        log: () => {},
+        restart: () => restarts.push(clock),
+        label: ':8796',
+        firstBindGraceMs: GRACE,
+        bootProgress: async () => cpuAt(clock),
+      });
+      while (clock < 20 * MIN && restarts.length === 0) {
+        clock += TICK;
+        outcomes.push(await dog.tick());
+      }
+      return { restarts, outcomes };
+    };
+    const moving = await run(slow);
+    expect(moving.restarts).toEqual([]);
+    expect(moving.outcomes).toContain('wait');
+    // CONTROL: flat CPU across the same pattern restarts on the second counted probe.
+    const flat = await run((t) => slow(Math.min(t, GRACE - TICK)));
+    expect(flat.restarts).toEqual([GRACE + 2 * TICK]);
+  });
+
   it('a server that bound and then lost its port gets no progress pass', async () => {
     let clock = 0;
     const restarts: number[] = [];
