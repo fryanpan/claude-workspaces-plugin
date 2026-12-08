@@ -138,10 +138,10 @@ export function createLeadVoice(opts: LeadVoiceOpts): LeadVoice {
     mic.stop();
     player.release();
   };
-  /** Back from the bfcache with no socket: voice is off. Not a first load: its socket may be opening. */
+  /** Back from the bfcache with no socket: voice is off; a paused, listening tab needs none. */
   const onPageShow = (ev: Event): void => {
     leaving = false;
-    if (!(ev as PageTransitionEvent).persisted) return;
+    if (!(ev as PageTransitionEvent).persisted) return; // a first load's socket may be opening
     if (on && !socket && !(st.paused && st.phase === 'listening')) halt(CLOSED, '', true);
   };
   window.addEventListener('pagehide', onPageHide);
