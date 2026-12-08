@@ -424,6 +424,11 @@ async function main(): Promise<void> {
                   conversationId: frame.conversationId ?? null,
                   to: frame.to ?? null,
                   route: (frame as { route?: string }).route ?? null,
+                  // Every frame the lead got for this question: two would
+                  // mean the answer went to a queue id nothing waits on.
+                  all: stream.voice
+                    .filter((v) => v.transcript === said)
+                    .map((v) => `${v.queueId}:${(v as { route?: string }).route ?? ''}`),
                 },
                 // The chat as the server holds it, which the page's copy may
                 // lag: whether the question and the answer were ever written.
