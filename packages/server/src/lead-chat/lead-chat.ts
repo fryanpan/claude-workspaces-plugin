@@ -41,13 +41,12 @@ import {
   type LeadChatSnapshot,
   compareLeadChatEntries,
 } from '@claude-workspaces/core/lead-chat';
-import type { VoiceTurnState } from '../spoken-reply/agent-conversation.ts';
+import type { HeardBy, VoiceTurnState } from '../spoken-reply/agent-conversation.ts';
 import {
   type AgentLine,
   type AgentVoiceFrame,
   sentAck,
 } from '../spoken-reply/agent-conversation.ts';
-import type { HeardSpan } from '../spoken-reply/one-voice.ts';
 import type { VoiceContext } from '../voice-prompt.ts';
 import { HeardTurns } from './heard-turns.ts';
 import { LEAD_CHAT_KEEP, type LeadChatLog } from './log.ts';
@@ -228,13 +227,13 @@ export class LeadChat {
     transcript: string,
     queueId: string,
     state: VoiceTurnState,
-    span?: HeardSpan,
+    heard?: HeardBy,
   ): void {
     if (this.deps.leadOf(workspaceId)?.agentId !== agentId) return;
     // Another page of the speaker's heard the same sentence (`heard-turns.ts`).
     const person = `${workspaceId}\0${actor.id}`;
     const sent = state !== 'not-for-agent';
-    const same = span ? this.heardTurns.same(person, span) : undefined;
+    const same = heard ? this.heardTurns.same(person, heard) : undefined;
     if (same && !sent) return;
     const prev =
       same && !same.sent
@@ -252,7 +251,7 @@ export class LeadChat {
           state,
         };
     if (!this.record(workspaceId, message)) return;
-    if (span) this.heardTurns.keep(person, message.id, span, sent);
+    if (heard) this.heardTurns.keep(person, message.id, heard, sent);
     // A turn nobody was sent waits for no answer.
     if (sent) this.spoken.set(queueId, { workspaceId, messageId: message.id, agentId });
   }

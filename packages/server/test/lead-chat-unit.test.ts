@@ -173,25 +173,20 @@ describe('LeadChat', () => {
   // Two of the speaker's pages heard one sentence: one page's judge turned it
   // down while the other page sent it. One row, showing what became of it.
   it('one sentence heard by two pages is one row, whichever page writes first', () => {
-    const span = { from: 1_000, to: 3_000 };
-    const later = { from: 1_200, to: 3_300 };
+    const [doc, app] = [{}, {}];
+    const docHeard = { span: { from: 1_000, to: 3_000 }, page: doc };
+    const appHeard = { span: { from: 1_200, to: 3_300 }, page: app };
     const turnedDownFirst = setup();
-    turnedDownFirst.chat.voiceTurn(
-      WS,
-      'riverbend-lead',
-      BRYAN,
-      'yes go',
-      '',
-      'not-for-agent',
-      span,
-    );
-    turnedDownFirst.chat.voiceTurn(WS, 'riverbend-lead', BRYAN, 'Yes, go.', 'vt-1', 'sent', later);
-    turnedDownFirst.chat.voiceReply(WS, 'vt-1', 'Merging now.');
+    const a = turnedDownFirst.chat;
+    a.voiceTurn(WS, 'riverbend-lead', BRYAN, 'yes go', '', 'not-for-agent', appHeard);
+    a.voiceTurn(WS, 'riverbend-lead', BRYAN, 'Yes, go.', 'vt-1', 'sent', docHeard);
+    a.voiceReply(WS, 'vt-1', 'Merging now.');
     const sentFirst = setup();
-    sentFirst.chat.voiceTurn(WS, 'riverbend-lead', BRYAN, 'Yes, go.', 'vt-1', 'sent', span);
-    sentFirst.chat.voiceTurn(WS, 'riverbend-lead', BRYAN, 'yes go', '', 'not-for-agent', later);
-    sentFirst.chat.voiceReply(WS, 'vt-1', 'Merging now.');
-    for (const { chat } of [turnedDownFirst, sentFirst]) {
+    const b = sentFirst.chat;
+    b.voiceTurn(WS, 'riverbend-lead', BRYAN, 'Yes, go.', 'vt-1', 'sent', docHeard);
+    b.voiceTurn(WS, 'riverbend-lead', BRYAN, 'yes go', '', 'not-for-agent', appHeard);
+    b.voiceReply(WS, 'vt-1', 'Merging now.');
+    for (const chat of [a, b]) {
       expect(chat.snapshot(WS).messages.map((m) => [m.role, m.text, m.state])).toEqual([
         ['person', 'Yes, go.', 'answered'],
         ['agent', 'Merging now.', undefined],
@@ -199,25 +194,37 @@ describe('LeadChat', () => {
     }
   });
 
-  it('keeps a turned-down row heard at another time, or from another person', () => {
+  it('keeps every row of one page, and rows heard at another time or from another person', () => {
     const { chat } = setup();
     const ALICE = { id: 'known-alice', name: 'Alice' };
-    chat.voiceTurn(WS, 'riverbend-lead', BRYAN, 'Merge it.', 'vt-1', 'sent', {
-      from: 0,
-      to: 2_000,
-    });
-    chat.voiceTurn(WS, 'riverbend-lead', BRYAN, 'Can I go?', '', 'not-for-agent', {
-      from: 6_000,
-      to: 7_000,
-    });
-    chat.voiceTurn(WS, 'riverbend-lead', ALICE, 'Where are your shoes?', '', 'not-for-agent', {
-      from: 500,
-      to: 1_500,
-    });
+    const [doc, app] = [{}, {}];
+    const at = (from: number, to: number, page: object) => ({ span: { from, to }, page });
+    chat.voiceTurn(
+      WS,
+      'riverbend-lead',
+      BRYAN,
+      'Can I go?',
+      '',
+      'not-for-agent',
+      at(0, 1_000, doc),
+    );
+    // The same page again within the slack: its own next turn, not a copy.
+    chat.voiceTurn(WS, 'riverbend-lead', BRYAN, 'Merge it.', 'vt-1', 'sent', at(1_500, 2_500, doc));
+    chat.voiceTurn(
+      WS,
+      'riverbend-lead',
+      BRYAN,
+      'Shoes on.',
+      '',
+      'not-for-agent',
+      at(6_000, 7_000, app),
+    );
+    chat.voiceTurn(WS, 'riverbend-lead', ALICE, 'Where?', '', 'not-for-agent', at(500, 1_500, app));
     expect(chat.snapshot(WS).messages.map((m) => [m.text, m.state])).toEqual([
-      ['Merge it.', 'sent'],
       ['Can I go?', 'not-for-agent'],
-      ['Where are your shoes?', 'not-for-agent'],
+      ['Merge it.', 'sent'],
+      ['Shoes on.', 'not-for-agent'],
+      ['Where?', 'not-for-agent'],
     ]);
   });
 

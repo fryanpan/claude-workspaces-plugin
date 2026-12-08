@@ -12,6 +12,7 @@
  * first. The test for "same sentence" is the one `OneVoice` uses: the same
  * person, over the same seconds.
  */
+import type { HeardBy } from '../spoken-reply/agent-conversation.ts';
 import { type HeardSpan, SAME_VOICE_SLACK_MS } from '../spoken-reply/one-voice.ts';
 
 /** How long a row is remembered after its last word, as `OneVoice` does. */
@@ -20,28 +21,32 @@ const KEEP_MS = 60_000;
 interface HeardRow {
   messageId: string;
   span: HeardSpan;
+  page: object;
   sent: boolean;
 }
 
 export class HeardTurns {
   private rows = new Map<string, HeardRow[]>();
 
-  /** The row already written for speech `person` made over `span`, if any. */
-  same(person: string, span: HeardSpan): { messageId: string; sent: boolean } | undefined {
+  /** The row another page already wrote for speech `person` made over the
+   *  same time, if any. A page's own turns are never one sentence. */
+  same(person: string, { span, page }: HeardBy): { messageId: string; sent: boolean } | undefined {
     const kept = (this.rows.get(person) ?? []).filter((r) => r.span.to > span.from - KEEP_MS);
     if (kept.length > 0) this.rows.set(person, kept);
     else this.rows.delete(person);
     const hit = kept.find(
       (r) =>
-        r.span.from - SAME_VOICE_SLACK_MS < span.to && span.from < r.span.to + SAME_VOICE_SLACK_MS,
+        r.page !== page &&
+        r.span.from - SAME_VOICE_SLACK_MS < span.to &&
+        span.from < r.span.to + SAME_VOICE_SLACK_MS,
     );
     return hit ? { messageId: hit.messageId, sent: hit.sent } : undefined;
   }
 
-  /** Row `messageId` now holds `person`'s speech over `span`. */
-  keep(person: string, messageId: string, span: HeardSpan, sent: boolean): void {
+  /** Row `messageId` now holds `person`'s speech, heard over `span` on `page`. */
+  keep(person: string, messageId: string, { span, page }: HeardBy, sent: boolean): void {
     const kept = (this.rows.get(person) ?? []).filter((r) => r.messageId !== messageId);
-    kept.push({ messageId, span: { from: span.from, to: span.to }, sent });
+    kept.push({ messageId, span: { from: span.from, to: span.to }, page, sent });
     this.rows.set(person, kept);
   }
 }

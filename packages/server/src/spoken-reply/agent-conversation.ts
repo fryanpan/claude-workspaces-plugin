@@ -77,10 +77,19 @@ export interface AgentConversationLog {
     transcript: string,
     queueId: string,
     state: VoiceTurnState,
-    /** When the listener heard it; a typed or tapped turn has none. */
-    span?: HeardSpan,
+    /** When the listener heard it, and on which page; a typed or tapped
+     *  turn has none. */
+    heard?: HeardBy,
   ): void;
   replied(workspaceId: string, queueId: string, text: string): void;
+}
+
+/** A heard turn's span, and the page (this socket's conversation) that heard
+ *  it: two pages' copies of one sentence share a span, one page's turns never
+ *  do (`lead-chat/heard-turns.ts`). */
+export interface HeardBy {
+  span: HeardSpan;
+  page: object;
 }
 
 export type AgentTurn =
@@ -134,7 +143,15 @@ export class AgentConversation {
     if (span && this.passedOn?.(span)) return 'echo';
     if (this.agent === undefined) return 'overheard';
     const who = { id: actor.id, name: actor.name };
-    this.log?.turn(this.workspaceId, this.agent, who, transcript, '', 'not-for-agent', span);
+    this.log?.turn(
+      this.workspaceId,
+      this.agent,
+      who,
+      transcript,
+      '',
+      'not-for-agent',
+      this.heardBy(span),
+    );
     return 'overheard';
   }
 
@@ -195,7 +212,7 @@ export class AgentConversation {
       transcript,
       queueId,
       sent === 0 ? 'queued' : 'sent',
-      span,
+      this.heardBy(span),
     );
     return { kind: sent > 0 ? 'sent' : 'queued', name: who.name, queueId, agentId };
   }
@@ -205,6 +222,10 @@ export class AgentConversation {
     if (!this.asked.delete(queueId)) return;
     this.remember({ from: 'agent', text });
     this.log?.replied(this.workspaceId, queueId, text);
+  }
+
+  private heardBy(span: HeardSpan | undefined): HeardBy | undefined {
+    return span ? { span, page: this } : undefined;
   }
 
   private remember(t: ConversationTurn): void {
