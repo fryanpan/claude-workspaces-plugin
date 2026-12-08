@@ -1602,6 +1602,17 @@ three hour-long AMI meetings on 2026-09-10: ALL eleven failed writes in 535
 ticks were pure-`nest_blocks` batches answering `nothing-to-nest`, and not one
 was a note that failed to arrive.
 
+**Whether an edit carried words is read from the edit, not its op name.**
+`editCarriesWords` (`notes-edit-address.ts`) answers yes for any edit with a
+`markdown` field. Three checks once kept their own op lists, and the two that
+left out `insert_before_block` let a refused placement whose note nothing
+re-homed answer `null`: the summary counted its turn as composed and the log
+said it "carried no words". The repair, `failedCarryingWords`, the
+words-landed verdict and the dropped-edit record (`words` on
+`NotesDroppedEdit`) all read the one function, so the log line names a lost
+note as "carried words that reached no note" and its turn carries into the
+next compose, and into `turnsLost` if no compose ever lands it.
+
 **And the skip line names the cause.** The applier's per-edit verdicts reach
 the log through `onOutcomes`, so `notesWriteSkipDetail` can say
 `nest_blocks/nothing-to-nest x4` rather than the old catch-all "every edit

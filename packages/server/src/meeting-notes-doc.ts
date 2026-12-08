@@ -100,7 +100,7 @@ import {
   readNotesOutline,
   releaseNotesAuthorship,
 } from './notes-doc-access.ts';
-import { repairNotesEditAddresses } from './notes-edit-address.ts';
+import { editCarriesWords, repairNotesEditAddresses } from './notes-edit-address.ts';
 import { bulletNotesEdits } from './notes-edit-bullets.ts';
 import { dedupeNotesEdits } from './notes-edit-dedupe.ts';
 import { guardNotesEdits } from './notes-edit-guard.ts';
@@ -935,7 +935,7 @@ export function applyNotesUpdate(
   // and the fifth is nearly always the tick's correction or removal, because
   // those are the only edits that name a block. Reported to the meeting's own
   // record, and logged once for the tick (`NotesDroppedEdit`).
-  reportDroppedEdits(update, res.outcomes, rehomed);
+  reportDroppedEdits(update, linked.edits, res.outcomes, rehomed);
   // A TOPIC OPENED TWICE IS FOLDED IN THE TICK THAT OPENED IT. A tick is
   // shown a slice of the doc, so it can open a `### ` heading the section
   // already carries a little further up — which is what put `Note-taker
@@ -1019,12 +1019,12 @@ export function applyNotesUpdate(
   if (
     recovered > 0 ||
     deduped.alreadyWritten + boundary.dropped > 0 ||
-    res.outcomes.some((o) => o.status !== 'failed' && carriesWords(o))
+    res.outcomes.some((o, i) => o.status !== 'failed' && editCarriesWords(linked.edits[i]))
   ) {
     opts.onWordsLanded?.();
   }
   if (res.applied + res.suggested + recovered > 0) return null;
-  return failedCarryingWords(res.outcomes) ? 'all-edits-failed' : null;
+  return failedCarryingWords(linked.edits, res.outcomes) ? 'all-edits-failed' : null;
 }
 
 /**
@@ -1042,43 +1042,66 @@ export function applyNotesUpdate(
  */
 function reportDroppedEdits(
   update: NotesUpdate,
+  edits: readonly prose.BlockEdit[],
   outcomes: readonly prose.BlockEditOutcome[],
   rehomed: ReadonlySet<number>,
 ): void {
   const dropped: NotesDroppedEdit[] = [];
   for (const [i, out] of outcomes.entries()) {
     if (out.status !== 'failed') continue;
-    dropped.push({ op: out.op, why: out.error ?? 'unknown', recovered: rehomed.has(i) });
+    dropped.push({
+      op: out.op,
+      why: out.error ?? 'unknown',
+      recovered: rehomed.has(i),
+      words: failedEditCarriedWords(edits, outcomes, i),
+    });
   }
   if (dropped.length === 0) return;
   update.onDropped?.(dropped);
-  const lost = dropped.filter((d) => !d.recovered);
+  // Split by what the edit CARRIED, because the two are different losses: a
+  // note in no note, and a move or removal that did not happen. One sentence
+  // for both once told the log that a lost note "carried no words".
+  const lostWords = dropped.filter((d) => !d.recovered && d.words).length;
+  const lostMoves = dropped.filter((d) => !d.recovered && !d.words).length;
+  const label = (d: NotesDroppedEdit): string =>
+    `${d.op}/${d.why}${d.recovered ? ' (re-homed)' : d.words ? ' (words lost)' : ''}`;
   console.warn(
     `[meeting-notes] ${update.docId} meeting ${update.meetingId} tick ${update.tick.tick}: ` +
       `${dropped.length} edit${dropped.length === 1 ? '' : 's'} the doc would not take where ` +
       `${dropped.length === 1 ? 'it was' : 'they were'} addressed — ` +
-      `${dropped.map((d) => `${d.op}/${d.why}${d.recovered ? ' (re-homed)' : ''}`).join(', ')}` +
-      (lost.length > 0
-        ? `; ${lost.length} carried no words this pipeline could put back, so ${
-            lost.length === 1 ? 'that change' : 'those changes'
+      `${dropped.map(label).join(', ')}` +
+      (lostWords > 0 ? `; ${lostWords} carried words that reached no note` : '') +
+      (lostMoves > 0
+        ? `; ${lostMoves} carried no words, so ${
+            lostMoves === 1 ? 'that change' : 'those changes'
           } did not happen`
         : ''),
   );
 }
 
 /** Whether any edit that failed was one that would have PUT WORDS in the doc. */
-function failedCarryingWords(outcomes: readonly prose.BlockEditOutcome[]): boolean {
-  return outcomes.some((o) => o.status === 'failed' && carriesWords(o));
+function failedCarryingWords(
+  edits: readonly prose.BlockEdit[],
+  outcomes: readonly prose.BlockEditOutcome[],
+): boolean {
+  return outcomes.some(
+    (o, i) => o.status === 'failed' && failedEditCarriedWords(edits, outcomes, i),
+  );
 }
 
-/** Whether an edit is one that PUTS WORDS in the doc. An insert or a replace
- *  carries text; a move and a delete do not. */
-function carriesWords(outcome: prose.BlockEditOutcome): boolean {
-  return (
-    outcome.op === 'insert_at_end' ||
-    outcome.op === 'insert_under_heading' ||
-    outcome.op === 'replace_block'
-  );
+/**
+ * Whether the failed edit at `i` carried words. Read from the edit's own
+ * markdown (`editCarriesWords`). A verdict list that does not pair one-to-one
+ * with the edits cannot say which edit failed, so it is read as words: a loss
+ * reported that was not one costs a retry, and a loss hidden costs a note.
+ */
+function failedEditCarriedWords(
+  edits: readonly prose.BlockEdit[],
+  outcomes: readonly prose.BlockEditOutcome[],
+  i: number,
+): boolean {
+  if (outcomes.length !== edits.length) return true;
+  return editCarriesWords(edits[i]);
 }
 
 /**
