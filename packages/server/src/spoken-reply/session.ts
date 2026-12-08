@@ -56,6 +56,7 @@ import { markUnprovenActor } from '../review-items/answer-proof.ts';
 import type { EngineTurn, TranscriptionEngine, TranscriptionSession } from '../transcribe.ts';
 import type { VoiceActor } from '../voice-action.ts';
 import type { VoiceContext } from '../voice-prompt.ts';
+import { TurnLanguage } from './addressed.ts';
 import type { AgentCallbacks } from './agent-llm.ts';
 import { type AgentTurns, agentTurnsFor } from './agent-turns.ts';
 import { type SpokenAnswer, type SpokenAnswerer, replyMessage } from './answer.ts';
@@ -186,6 +187,8 @@ export class SpokenSession {
   /** Audio held while the listener connects, apart from Gemini's own. */
   private sttBuffered: Uint8Array[] = [];
   private finals: string[] = [];
+  /** The languages those words were tagged, for `addressed.ts`. */
+  private tongues = new TurnLanguage();
   /** When this turn's first word and its last new word were heard. */
   private span: (HeardSpan & { text: string }) | null = null;
   private finishing = false;
@@ -403,6 +406,7 @@ export class SpokenSession {
     this.buffered = [];
     this.sttBuffered = [];
     this.finals = [];
+    this.tongues.clear();
     this.span = null;
     this.own = [];
     this.tail = null;
@@ -505,6 +509,7 @@ export class SpokenSession {
     }
     this.tail = t.final ? null : t;
     if (t.final) this.finals.push(t.text);
+    if (t.final) this.tongues.add(t.text, t.language);
     if (t.final && t.stream !== 'system') this.own.push(t.text);
     const text = [...this.finals, ...(t.final ? [] : [t.text])].join(' ').trim();
     if (text) this.deps.sendJson({ type: 'heard', text });
@@ -636,7 +641,14 @@ export class SpokenSession {
             own: this.own.join(' '),
           })
         : SILENT
-      : await answerer.answer(text, this.actor, this.context, false, this.heardSpan());
+      : await answerer.answer(
+          text,
+          this.actor,
+          this.context,
+          false,
+          this.heardSpan(),
+          this.tongues.top(),
+        );
     if (own.awaiting && own.request) {
       this.deps.sendJson({ type: 'doing', label: this.errands.started(own.awaiting, own.request) });
     }

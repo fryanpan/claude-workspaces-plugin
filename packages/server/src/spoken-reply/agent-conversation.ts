@@ -116,6 +116,18 @@ export class AgentConversation {
     return this.agent;
   }
 
+  /** The turns so far, oldest first. */
+  recent(): readonly ConversationTurn[] {
+    return this.turns;
+  }
+
+  /** The addressed agent's display name, when it is on this board. */
+  agentName(): string | undefined {
+    return this.agent === undefined
+      ? undefined
+      : this.line.attached(this.workspaceId, this.agent)?.name;
+  }
+
   /** Name the agent. A different one starts a new conversation. */
   address(agentId: string | undefined): void {
     if (agentId === this.agent) return;

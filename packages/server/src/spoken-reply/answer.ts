@@ -26,6 +26,7 @@ import { capWords } from '../voice-status.ts';
  */
 import type { VoiceHandleResult, VoiceResult } from '../voice.ts';
 import { parseOrdinal, pickByLabel } from '../voice.ts';
+import { type AddressJudge, saidToAssistant } from './addressed.ts';
 import { type AgentConversation, awayAck } from './agent-conversation.ts';
 import { withoutCues } from './cues.ts';
 import type { SpokenInterview } from './interview.ts';
@@ -141,6 +142,10 @@ export function shapedAnswer(ack: string, route: string, detail: string[] = []):
   return { ...rest, detail: [...rest.detail, ...detail], points: withNotes(says, route), route };
 }
 
+/** The route of a heard turn judged said to someone else in the room: the
+ *  page shows and says nothing, and no request is filed. */
+export const NOT_ADDRESSED = 'not-addressed';
+
 /** A one-line answer of the answerer's own, with no note. */
 function plain(spoken: string, route = 'none'): SpokenAnswer {
   return { spoken, points: spoken ? [{ say: spoken }] : [], detail: [], asking: false, route };
@@ -167,6 +172,11 @@ export class SpokenAnswerer {
     private readonly onAwaiting?: (queueId: string, from?: string) => void,
     /** A talk with one named agent; absent, this socket may not name one. */
     private readonly conversation?: AgentConversation,
+    /** Reads whether a heard turn was said to the assistant
+     *  (`addressed.ts`); absent, only the free rule runs. */
+    private readonly judge?: AddressJudge,
+    /** The language the speaker uses with the assistant. */
+    private readonly language = 'en',
   ) {
     const queue = board.reviewQueue?.bind(board);
     this.walk = queue
@@ -226,24 +236,49 @@ export class SpokenAnswerer {
   /** `meeting`: heard in a planning meeting (`meeting-ears.ts`), where only
    *  the planning voice answers and everything else is left unsaid. `span`:
    *  when the listener heard it, so a turn another page of the speaker's
-   *  already passed on is not passed on twice (`one-voice.ts`). */
+   *  already passed on is not passed on twice (`one-voice.ts`). A span also
+   *  marks a turn the microphone heard, which may be people in the room
+   *  talking to each other (`addressed.ts`): one judged so files nothing.
+   *  `language`: the one most of its words were tagged. */
   async answer(
     heard: string,
     actor: VoiceActor,
     context: VoiceContext | undefined,
     meeting = false,
     span?: HeardSpan,
+    language?: string,
   ): Promise<SpokenAnswer> {
     const transcript = stripWake(heard);
-    if (this.addressed !== undefined && !meeting)
+    if (this.addressed !== undefined && !meeting) {
+      if (span && !(await this.meantForAssistant(heard, language))) return plain('', NOT_ADDRESSED);
       return this.toAgent(transcript, actor, context, span);
+    }
     const interviewed = await this.interview?.answer(transcript, context, meeting);
     if (interviewed) {
       const points = interviewed.spoken ? [{ say: interviewed.spoken }] : [];
       return { ...interviewed, points };
     }
     if (!transcript || meeting) return plain('');
+    // An answer to the goal question or a review read aloud is a reply to
+    // the assistant's own question, whatever it sounds like.
+    const replying = this.pendingGoals !== null || this.walk?.active === true;
+    if (span && !replying && !(await this.meantForAssistant(heard, language)))
+      return plain('', NOT_ADDRESSED);
     return this.route(transcript, actor, context);
+  }
+
+  private meantForAssistant(heard: string, language: string | undefined): Promise<boolean> {
+    const name = this.addressed !== undefined ? this.conversation?.agentName() : undefined;
+    return saidToAssistant(
+      {
+        heard,
+        expected: this.language,
+        recent: this.addressed !== undefined ? (this.conversation?.recent() ?? []) : [],
+        ...(language ? { language } : {}),
+        ...(name ? { agentName: name } : {}),
+      },
+      this.judge,
+    );
   }
 
   /** "Claude, any questions?" in a planning meeting (`meeting-ask.ts`): the

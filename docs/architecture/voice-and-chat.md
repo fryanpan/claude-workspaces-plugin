@@ -163,6 +163,19 @@ one model per agent, a voice token of its own, and the same addressed row
 and `answer_voice` wait underneath. Its contract is
 [voice-conversation-api](voice-conversation-api.md).
 
+**Speech not meant for the agent.** The panel stays open while people near
+the speaker talk to each other, and their words used to become requests.
+`spoken-reply/addressed.ts` decides, for a turn the microphone heard (a typed
+or tapped turn is never judged), whether it was said to the assistant. A turn
+that opens with "Claude" or names the addressed agent passes free; any other
+is read by Haiku once (`ADDRESSED_SYSTEM`), with the last four turns of the
+conversation and the language the listener tagged, before
+`SpokenAnswerer.answer` writes the agent's row or hands the turn to the
+router. A turn judged NOT gets the route `not-addressed`: nothing is filed,
+nothing is said, and the page ends the wait quietly. A failed, unreadable or
+slower-than-1.5s call lets the turn through. A server with no model key judges
+nothing. A reply to the goal question or a review read aloud is never judged.
+
 **What the speaker could see.** The server adds `context.nearby` to each
 `voice.request`, on the router's hand-off (`voice.ts`) and on every frame
 `agentLine.deliver` sends (`agent-conversation.ts`). `voice-nearby.ts` (a new
