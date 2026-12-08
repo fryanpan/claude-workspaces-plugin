@@ -11,9 +11,6 @@
  * on CI, and vitest runs a file's suites one after the other, so that file
  * alone set the slowest browser shard's time. As three files the shards run
  * them side by side.
- *
- * audit: no-text — the driver reads a running page; nothing here reads a
- * source file, a bundle or a stylesheet.
  */
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
