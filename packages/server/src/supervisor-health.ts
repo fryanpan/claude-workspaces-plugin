@@ -46,7 +46,8 @@
  */
 import { connect as netConnect } from 'node:net';
 import { classifyConnectError } from './port-bind.ts';
-import { HANG_CAPTURE_BUDGET_MS } from './supervisor-hang-capture.ts';
+import { FIRST_BIND_PROGRESS_CEILING_MS, createBootProgress } from './supervisor-boot-progress.ts';
+import { boundedCapture } from './supervisor-hang-capture.ts';
 import {
   FIRST_BIND_GRACE_MS,
   type RestartLedger,
@@ -225,6 +226,12 @@ export interface HealthStepContext {
    * still hydrating, not a server that lost its port.
    */
   bootingFirstBind?: boolean;
+  /**
+   * Nothing has bound yet, the grace has run out, and the child used CPU since
+   * the last check (`supervisor-boot-progress.ts`): still booting, so the
+   * count goes back to zero rather than being held.
+   */
+  bootProgressing?: boolean;
 }
 
 /**
@@ -250,6 +257,7 @@ export function healthStep(
   if (verdict === 'answering' || verdict === 'refused') return { fails: 0, action: 'ok' };
   if (verdict === 'inconclusive') return { fails, action: 'wait' };
   if (verdict === 'not-listening' && ctx.bootingFirstBind) return { fails, action: 'booting' };
+  if (verdict === 'not-listening' && ctx.bootProgressing) return { fails: 0, action: 'booting' };
   const next = fails + 1;
   return { fails: next, action: next >= maxFails ? 'restart' : 'wait' };
 }
@@ -281,6 +289,18 @@ export interface HealthWatchdogOptions {
    * the restart that budget at most, and never the restart itself.
    */
   captureBeforeRestart?: () => Promise<void>;
+  /**
+   * The child's CPU time in ms, or null when unread (`childCpuTime` in prod).
+   * Past the first-bind grace, a not-listening probe counts against the
+   * server only when this did not advance since the last check. Absent: the
+   * grace alone decides, as before.
+   */
+  bootProgress?: () => Promise<number | null>;
+  /** Defaults to `FIRST_BIND_MIN_CPU_PROGRESS_MS`. */
+  minBootProgressMs?: number;
+  /** No progress extends a first bind past this. Defaults to
+   *  `FIRST_BIND_PROGRESS_CEILING_MS`. */
+  bootProgressCeilingMs?: number;
   /** Defaults to `HANG_CAPTURE_BUDGET_MS`. */
   captureBudgetMs?: number;
   /** Resolves after `ms`. Injected so a test can bound a capture without
@@ -293,35 +313,6 @@ export type WatchdogTick = 'ok' | 'wait' | 'booting' | 'held' | 'restart' | 'ski
 function describe(result: HealthProbeResult): string {
   const why = result.detail ? ` (${result.detail})` : '';
   return result.verdict === 'no-answer' ? `not answering${why}` : `not listening${why}`;
-}
-
-const defaultWait = (ms: number) =>
-  new Promise<void>((resolve) => {
-    const t = setTimeout(resolve, ms);
-    t.unref?.();
-  });
-
-/** The capture, or its budget, whichever ends first. Never rejects. */
-async function boundedCapture(
-  capture: () => Promise<void>,
-  opts: Pick<HealthWatchdogOptions, 'captureBudgetMs' | 'wait'>,
-  log: (line: string) => void,
-): Promise<void> {
-  const budgetMs = opts.captureBudgetMs ?? HANG_CAPTURE_BUDGET_MS;
-  const running = (async () => capture())().then(
-    () => 'done' as const,
-    (err) => {
-      log(`[supervisor] hang capture failed (${codeOf(err)}); restarting anyway`);
-      return 'done' as const;
-    },
-  );
-  const outcome = await Promise.race([
-    running,
-    (opts.wait ?? defaultWait)(budgetMs).then(() => 'late' as const),
-  ]);
-  if (outcome === 'late') {
-    log(`[supervisor] hang capture still running after ${budgetMs}ms; restarting without it`);
-  }
 }
 
 /**
@@ -359,6 +350,9 @@ export function createHealthWatchdog(opts: HealthWatchdogOptions): {
         'than the usual — restarting a boot that is still hydrating is what made the last one slow',
     );
   }
+  const progress =
+    opts.bootProgress && createBootProgress(opts.bootProgress, opts.minBootProgressMs);
+  const ceilingMs = opts.bootProgressCeilingMs ?? FIRST_BIND_PROGRESS_CEILING_MS;
   let fails = 0;
   let inFlight = false;
   let done = false;
@@ -378,20 +372,35 @@ export function createHealthWatchdog(opts: HealthWatchdogOptions): {
     if (done || inFlight) return 'skipped';
     inFlight = true;
     let result: HealthProbeResult;
+    let cpu: { advanced: boolean; gainedMs: number | null } | null = null;
     try {
       result = await opts.probe();
+      // Read inside the grace too, so the first tick past it has a baseline.
+      if (progress && firstBindGraceMs > 0 && !everBound && result.verdict === 'not-listening')
+        cpu = await progress.read();
     } finally {
       inFlight = false;
     }
     const sinceArmed = now() - armedAt;
     const bootingFirstBind = !everBound && sinceArmed < firstBindGraceMs;
+    const bootProgressing =
+      !bootingFirstBind && firstBindGraceMs > 0 && sinceArmed < ceilingMs && !!cpu?.advanced;
     // Every verdict but `not-listening` reached a listening socket, so any of
     // them ends the grace for good — including `no-answer`, where the reply
     // never came but the handshake did.
     if (result.verdict !== 'not-listening' && result.verdict !== 'inconclusive') everBound = true;
-    const step = healthStep(fails, result.verdict, maxFails, { bootingFirstBind });
+    const step = healthStep(fails, result.verdict, maxFails, { bootingFirstBind, bootProgressing });
     fails = step.fails;
 
+    if (step.action === 'booting' && bootProgressing) {
+      log(
+        `[supervisor] health: ${label} not listening ${Math.round(sinceArmed / 1000)}s into ` +
+          `boot, past the ${Math.round(firstBindGraceMs / 1000)}s first-bind grace, but the ` +
+          `server used ${((cpu?.gainedMs ?? 0) / 1000).toFixed(1)}s of CPU since the last check — ` +
+          'a slow boot, not a hung one; not restarting',
+      );
+      return 'booting';
+    }
     if (step.action === 'booting') {
       // Logged every tick, not once: the elapsed seconds are the diagnostic,
       // and they are what says afterwards whether the grace was generous or
@@ -426,7 +435,9 @@ export function createHealthWatchdog(opts: HealthWatchdogOptions): {
       );
       return 'wait';
     }
-    log(`[supervisor] health: ${label} ${describe(result)} (${fails}/${maxFails})`);
+    // Past the grace, name the CPU the child gained: under the bar, or past the ceiling.
+    const flat = cpu ? `, CPU gained since the last check: ${cpu.gainedMs ?? 'unread'}ms` : '';
+    log(`[supervisor] health: ${label} ${describe(result)}${flat} (${fails}/${maxFails})`);
     if (step.action !== 'restart') return 'wait';
 
     const at = now();
@@ -465,17 +476,10 @@ export function createHealthWatchdog(opts: HealthWatchdogOptions): {
     if (result.verdict === 'no-answer' && opts.captureBeforeRestart) {
       await boundedCapture(opts.captureBeforeRestart, opts, log);
     }
-    // An unbound port means two different faults, and the log should say
-    // which: a server that bound and then LOST the port (the --watch reload
-    // wedge this watchdog was built for), or a first bind that never arrived
-    // inside the whole grace. Only the second is a boot, and it is the one
-    // worth measuring against `server-starts.json` afterwards.
-    //
-    // Both keep the words `alive-but-unbound`, because that phrase is what
-    // the 24h restart criterion counts (see the note in `scripts/serve.ts`).
-    // Splitting the message into two strings without a shared stem would have
-    // made the more serious of the two faults invisible to the grep that
-    // measures it.
+    // An unbound port is two faults, and the log says which: a server that
+    // bound and then LOST the port (the --watch reload wedge), or a first bind
+    // that never arrived. Both keep the stem `alive-but-unbound`, which the
+    // 24h restart criterion greps for (supervisor.md, "One phrase").
     log(
       result.verdict === 'no-answer'
         ? '[supervisor] server alive but not answering — restarting via launchd'
