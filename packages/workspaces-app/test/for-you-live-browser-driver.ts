@@ -12,8 +12,10 @@
  *    read (the "within 1s" line — reported, never asserted on);
  *  - the reply row is tapped, which opens its thread and records it opened;
  *    the row leaves the list;
- *  - the tag row is tapped; it stays, because a tag leaves only when its
- *    reader replies.
+ *  - a second Home tab is opened on the same board, and the tag row is
+ *    tapped in the first; the tag leaves both, the second without a reload;
+ *  - the lead replies on that thread, and the tag comes back on the second
+ *    tab.
  *
  * At 430 the page is reloaded, a fresh tag is posted and read the same way,
  * and every row is measured against the viewport.
@@ -62,6 +64,8 @@ export interface ForYouLiveReading {
   afterReplyOpened: ForYouRowRead[];
   /** The rows after the tag row was tapped. */
   afterTagOpened: ForYouRowRead[];
+  /** The second tab's rows once the tap's clear reached it, and how long that took. */
+  otherTab: { cleared: ForYouRowRead[]; clearMs: number; retagged: ForYouRowRead[] };
   /** At 430: the rows, the new tag's time, and whether the page scrolls sideways. */
   narrow: { rows: ForYouRowRead[]; tagMs: number; sideways: boolean };
   /** Every read came off the page opened before the first post. */
@@ -231,7 +235,7 @@ async function main(): Promise<void> {
     const REPLY = 'Yes, every mark from the last survey is on it.';
     const TAG = 'Can you confirm the Saltmarsh buoy positions?';
     await call(`${threads}/${ownThread}/comments`, { text: REPLY, author: LEAD });
-    await thread(TAG, { author: LEAD, mentions: [owner.id] });
+    const tagThread = await thread(TAG, { author: LEAD, mentions: [owner.id] });
     await thread('Which survey should the chart follow?', {
       author: LEAD,
       review: {
@@ -254,18 +258,54 @@ async function main(): Promise<void> {
       const r = await rows();
       return r.some((x) => x.kind === 'reply') ? null : r;
     });
-    step('open the tag row');
-    const reads = () =>
-      ev<number>(
-        `performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/review-items') && e.responseEnd > 0).length`,
-      );
-    const readsBefore = await reads();
-    await tap('tag', TAG);
-    // A tag leaves only on a reply: wait for the re-read the tap causes, then read.
-    await until('the review queue to be re-read after the tap', async () =>
-      (await reads()) > readsBefore ? true : null,
+    step('open a second Home tab');
+    const made = await fetch(`http://127.0.0.1:${b.port}/json/new?about:blank`, { method: 'PUT' });
+    const other = await Cdp.connect(
+      ((await made.json()) as { webSocketDebuggerUrl: string }).webSocketDebuggerUrl,
     );
-    const afterTagOpened = await rows();
+    await other.send('Page.enable');
+    await other.send('Runtime.enable');
+    const otherRows = () => other.evaluate(READ_ROWS) as Promise<ForYouRowRead[]>;
+    const otherLoaded = other.once('Page.loadEventFired');
+    await other.send('Page.navigate', { url: `${base}/workspaces/${ws}/home` });
+    await withTimeout(otherLoaded, 30_000, 'the second Home to load');
+    await until('the tag on the second tab', async () =>
+      (await otherRows()).some((r) => r.kind === 'tag' && r.title === TAG) ? true : null,
+    );
+    await other.evaluate(`window.__forYouLive = 'second-tab'`);
+
+    step('open the tag row');
+    await tap('tag', TAG);
+    const afterTagOpened = await until('the tag row to leave', async () => {
+      const r = await rows();
+      return r.some((x) => x.kind === 'tag' && x.title === TAG) ? null : r;
+    });
+    const t1 = Date.now();
+    const cleared = await until('the tag to leave the second tab', async () => {
+      const r = await otherRows();
+      return r.some((x) => x.kind === 'tag' && x.title === TAG) ? null : r;
+    });
+    const clearMs = Date.now() - t1;
+    step('reply on the opened tag');
+    const AGAIN = 'The north buoy moved last week, so please check it again.';
+    await call(`${threads}/${tagThread}/comments`, { text: AGAIN, author: LEAD });
+    const retagged = await until('the tag to come back on the second tab', async () => {
+      const r = await otherRows();
+      return r.some((x) => x.kind === 'tag' && x.title === TAG) ? r : null;
+    });
+    if ((await other.evaluate('window.__forYouLive')) !== 'second-tab') {
+      throw new Error('the second tab reloaded');
+    }
+    if (process.env.CW_SHOT_DIR) {
+      const png = (await other.send('Page.captureScreenshot', { format: 'png' })) as {
+        data: string;
+      };
+      writeFileSync(
+        join(process.env.CW_SHOT_DIR, 'for-you-1180-second-tab.png'),
+        Buffer.from(png.data, 'base64'),
+      );
+    }
+    other.close();
     const samePage = (await ev<string | undefined>('window.__forYouLive')) === 'open-before-posts';
     const shotDir = process.env.CW_SHOT_DIR;
     const shot = async (name: string) => {
@@ -298,6 +338,7 @@ async function main(): Promise<void> {
       tagMs,
       afterReplyOpened,
       afterTagOpened,
+      otherTab: { cleared, clearMs, retagged },
       narrow: { rows: narrowRows, tagMs: narrowTagMs, sideways },
       samePage,
       errors,

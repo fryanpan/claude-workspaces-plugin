@@ -4,9 +4,8 @@
  * and are the queue's own rows; these follow them in the same list: tags,
  * then replies, newest first within each.
  *
- * A row leaves on the server's say-so. A personal tag stays until its reader
- * replies; a reply row and a reader's copy of an @all tag leave when that
- * reader opens the thread, which `markForYouSeen` records.
+ * A row leaves on the server's say-so: when its reader opens the thread,
+ * which `markForYouSeen` records, or replies. A newer comment brings it back.
  */
 import { api } from '../doc-path.ts';
 import type { ReviewItem } from './board-review-model.ts';

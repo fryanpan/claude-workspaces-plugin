@@ -7,8 +7,10 @@
  *  1. Asks — review items whose one assignee is this person or the team
  *     (`reviewIsFor`). They leave when somebody answers, as before.
  *  2. Tags — an open thread where somebody else tagged this person after
- *     this person last wrote on it. A personal tag leaves when they reply or
- *     the thread is resolved. A tag of the whole team (@all) reaches every
+ *     this person last wrote on it. A tag leaves when they open the thread,
+ *     reply, or the thread is resolved, and comes back when somebody else
+ *     writes on it after they opened it, until they reply (8 Dec: "opening a
+ *     thread clears the tag"). A tag of the whole team (@all) reaches every
  *     human member, and each copy leaves when THAT person opens the thread
  *     or replies; one person reading it clears it for nobody else.
  *  3. Replies — an open thread this person wrote on or was tagged in, where
@@ -96,19 +98,22 @@ export function forYouRowOf(
     ...thread.comments.filter((c) => c.author.id === viewer).map((c) => c.ts),
   );
   const last = (keep: (c: Comment) => boolean): Comment | undefined => others.filter(keep).at(-1);
-  // A personal tag stays until the reader writes on the thread; a team tag's
-  // copy also leaves when this reader opens it.
-  const mine = last((c) => tags(c, viewer) === 'you' && c.ts > own);
-  const teamTag = mine
+  const latest = others.reduce((m, c) => (c.ts > m.ts ? c : m));
+  // A personal tag the reader has not answered shows while anything in the
+  // thread is newer than their last open: the tag itself, or a later comment.
+  const unanswered = last((c) => tags(c, viewer) === 'you' && c.ts > own);
+  const mine = unanswered && latest.ts > seen ? unanswered : undefined;
+  const teamTag = unanswered
     ? undefined
     : last((c) => tags(c, viewer) === 'team' && c.ts > own && c.ts > seen);
   const tag = mine ?? teamTag ?? null;
   const team = teamTag !== undefined;
-  const latest = others.reduce((m, c) => (c.ts > m.ts ? c : m));
   const inThread =
     own > 0 || thread.comments.some((c) => c.author.id !== viewer && tags(c, viewer) !== null);
   const reply = inThread && latest.ts > own && latest.ts > seen;
   if (!tag && !reply) return null;
+  // A tag that came back for a newer comment still cites the tag, so the
+  // row's "tagged you" names the person who did.
   const about = tag ?? latest;
   return {
     kind: tag ? 'tag' : 'reply',

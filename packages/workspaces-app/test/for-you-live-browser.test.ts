@@ -38,9 +38,18 @@ describe.skipIf(CHROME === null)('For you, on a Home page already open', () => {
     expect(r.samePage).toBe(true);
   }, 60_000);
 
-  it('takes a reply row off once it is opened, and keeps a tag until it is answered', () => {
+  it('takes a reply row off once it is opened, and a tag row too', () => {
     expect(r.afterReplyOpened.some((x) => x.kind === 'reply')).toBe(false);
-    expect(r.afterTagOpened.filter((x) => x.kind === 'tag')).toHaveLength(2);
+    // Two tags were up; the one opened leaves and the other stays.
+    expect(r.afterTagOpened.filter((x) => x.kind === 'tag')).toHaveLength(1);
+  }, 60_000);
+
+  it('clears the opened tag on a second open tab, and a new reply brings it back there', () => {
+    process.stderr.write(
+      `[for-you-live] second tab cleared ${r.otherTab.clearMs}ms after the first\n`,
+    );
+    expect(r.otherTab.cleared.filter((x) => x.kind === 'tag')).toHaveLength(1);
+    expect(r.otherTab.retagged.filter((x) => x.kind === 'tag')).toHaveLength(2);
   }, 60_000);
 
   it('fits 430 wide: a new tag arrives, every row fits, nothing scrolls sideways', () => {

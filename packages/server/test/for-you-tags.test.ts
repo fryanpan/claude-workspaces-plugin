@@ -7,7 +7,9 @@
  *  - every review item has one assignee, a person or @all; an @all item is in
  *    every human member's For you until one of them answers it; an item filed
  *    with no assignee — every item that existed before this — reads as @all;
- *  - a tag and a reply reach the person's For you, and leave as designed.
+ *  - a tag and a reply reach the person's For you, and leave as designed:
+ *    opening the thread clears its tag for that reader alone, every open
+ *    page hears it, and a newer comment brings the tag back.
  *
  * Alice and Bob are board members proving themselves with Access tokens on
  * the share host (`share-proof-harness.ts`).
@@ -22,6 +24,8 @@ import {
   readJson,
   startShareProofServer,
 } from './share-proof-harness.ts';
+import { listenFrames } from './sse-frames.ts';
+import { waitFor } from './wait-for.ts';
 
 const ALICE = 'alice@harborlight.example';
 const BOB = 'bob@riverbend.example';
@@ -257,34 +261,73 @@ describe('tags and For you', () => {
     expect(asked(await forYou(BOB), team)).toBe(false);
   });
 
-  it('a tag is in For you until the tagged person replies; a reply row leaves when they open it', async () => {
+  it('opening a tag clears it for its reader alone, on every open page, until somebody writes again', async () => {
+    const SSE = { headers: { accept: 'text/event-stream' } };
+    const page = listenFrames(await s.local(`${s.scope}/events:stream`, SSE));
+    const agent = listenFrames(
+      await s.local(`${s.scope}/events:stream?agentId=${encodeURIComponent(LEAD.id)}`, SSE),
+    );
+    try {
+      const id = await threadIdOf(
+        await s.local(
+          threads(),
+          post({
+            text: '@Alice @Bob the hours page wraps',
+            anchor: { kind: 'subject' },
+            author: LEAD,
+            mentions: [aliceId, bobId],
+          }),
+        ),
+      );
+      expect(rowOf(await forYou(ALICE), id)).toMatchObject({ kind: 'tag' });
+      expect(rowOf(await forYou(BOB), id)).toMatchObject({ kind: 'tag' });
+      // Positive control: the page stream is live before the mark.
+      await waitFor(() => page.frames.some((f) => f.event === 'thread.created'), {
+        describe: 'the new thread on the page stream',
+      });
+      const seen = await s.visitor(
+        ALICE,
+        `${s.scope}/home/seen`,
+        post({ docId: `task:${taskId}`, threadId: id }),
+      );
+      expect(seen.status).toBe(200);
+      expect(rowOf(await forYou(ALICE), id)).toBeUndefined();
+      // Bob's copy is his own, and stays until he opens it.
+      expect(rowOf(await forYou(BOB), id)).toMatchObject({ kind: 'tag' });
+      // A page already open hears the mark and re-reads; it names nobody.
+      const frame = await waitFor(() => page.frames.find((f) => f.event === 'thread.seen'), {
+        describe: 'thread.seen on the open page',
+      });
+      expect(JSON.stringify(frame)).not.toContain(aliceId);
+      expect(JSON.stringify(frame)).not.toContain(id);
+      expect(agent.frames.some((f) => f.event === 'thread.seen')).toBe(false);
+      // A newer comment brings Alice's tag back.
+      const res = await s.visitor(BOB, `${threads()}/${id}/comments`, post({ text: 'Mine too.' }));
+      expect(res.status).toBe(200);
+      expect(rowOf(await forYou(ALICE), id)).toMatchObject({ kind: 'tag' });
+      // Replying ends it for good.
+      expect(
+        (await s.visitor(ALICE, `${threads()}/${id}/comments`, post({ text: 'Fixing it.' })))
+          .status,
+      ).toBe(200);
+      expect(rowOf(await forYou(ALICE), id)).toBeUndefined();
+    } finally {
+      await page.stop();
+      await agent.stop();
+    }
+  });
+
+  it('a reply row leaves when its reader opens the thread', async () => {
     const id = await threadIdOf(
       await s.visitor(
         BOB,
         threads(),
-        post({
-          text: '@Alice the hours page wraps',
-          anchor: { kind: 'subject' },
-          mentions: [aliceId],
-        }),
+        post({ text: 'The footer overlaps', anchor: { kind: 'subject' } }),
       ),
     );
-    expect(rowOf(await forYou(ALICE), id)).toMatchObject({ kind: 'tag' });
-    expect(rowOf(await forYou(BOB), id)).toBeUndefined();
-    // Opening a personal tag does not clear it…
-    const seen = await s.visitor(
-      ALICE,
-      `${s.scope}/home/seen`,
-      post({ docId: `task:${taskId}`, threadId: id }),
-    );
-    expect(seen.status).toBe(200);
-    expect(rowOf(await forYou(ALICE), id)).toMatchObject({ kind: 'tag' });
-    // …replying does.
     expect(
-      (await s.visitor(ALICE, `${threads()}/${id}/comments`, post({ text: 'Fixing it.' }))).status,
+      (await s.visitor(ALICE, `${threads()}/${id}/comments`, post({ text: 'Looking.' }))).status,
     ).toBe(200);
-    expect(rowOf(await forYou(ALICE), id)).toBeUndefined();
-    // Now Bob, who started the thread, has a reply waiting, until he opens it.
     expect(rowOf(await forYou(BOB), id)).toMatchObject({ kind: 'reply' });
     await s.visitor(BOB, `${s.scope}/home/seen`, post({ docId: `task:${taskId}`, threadId: id }));
     expect(rowOf(await forYou(BOB), id)).toBeUndefined();

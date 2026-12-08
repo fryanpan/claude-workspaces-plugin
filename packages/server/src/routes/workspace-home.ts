@@ -32,6 +32,7 @@ export async function handleWorkspaceHome(
     reviewItemsFor,
     forYouFor,
     threadSeen,
+    sse,
     mentionTargetsFor,
     resolveWorkspaceForDoc,
     boardsForDoc,
@@ -289,8 +290,8 @@ export async function handleWorkspaceHome(
       ),
     });
   }
-  // "For you" (`for-you.ts`): the reader opened a thread. A reply row and
-  // their copy of a team tag leave once they have. Recorded per proven
+  // "For you" (`for-you.ts`): the reader opened a thread. Its tag or reply
+  // row leaves once they have, until somebody writes on it again. Recorded per proven
   // person, so the row clears on every device they read from.
   if (restIs(scope, 'home/seen') && req.method === 'POST') {
     const viewer = forYouViewer();
@@ -311,7 +312,16 @@ export async function handleWorkspaceHome(
     if (!onBoard || !docStore.peekThreads(docId).some((t) => t.id === threadId)) {
       return j(404, { error: 'no such thread on this board' });
     }
-    threadSeen.markSeen(viewer.id, docId, threadId, Date.now());
+    // Every page on the board re-reads its own For you, so this reader's
+    // other tabs and devices drop the row too. Wordless and pages only: it
+    // names no reader and no thread, and wakes no agent.
+    if (threadSeen.markSeen(viewer.id, docId, threadId, Date.now())) {
+      sse.broadcastTransient(
+        `ws~${scope.workspaceId}`,
+        { event: 'thread.seen' },
+        { skipAgentStreams: true },
+      );
+    }
     return j(200, { ok: true });
   }
   // A composer's @ list: who on this board may be tagged. The same people a

@@ -54,10 +54,25 @@ describe('For you — tags', () => {
       { kind: 'tag', threadId: 't1', commentId: 'c1', by: 'Bob', where: 'Riverbend launch plan' },
     ]);
     expect(rowsFor('user-saltmarsh', [tagged])).toEqual([]);
-    // Opening it is not enough for a personal tag.
-    expect(rowsFor(ALICE.id, [tagged], { t1: 20 })).toHaveLength(1);
     const replied = thread('t1', [c('c1', BOB, 10, [toAlice]), c('c2', ALICE, 20)]);
     expect(rowsFor(ALICE.id, [replied])).toEqual([]);
+  });
+
+  it('a tag leaves when its reader opens the thread, and only for that reader', () => {
+    const tagsBoth = thread('t1', [
+      c('c1', LEAD, 10, [toAlice, { id: BOB.id, kind: 'person', name: 'Bob' }]),
+    ]);
+    expect(rowsFor(ALICE.id, [tagsBoth], { t1: 20 })).toEqual([]);
+    expect(rowsFor(BOB.id, [tagsBoth], { t1: 0 })).toMatchObject([{ kind: 'tag' }]);
+  });
+
+  it('a tag opened and then replied to by somebody else comes back, still citing the tag', () => {
+    const later = thread('t1', [c('c1', BOB, 10, [toAlice]), c('c2', LEAD, 30)]);
+    expect(rowsFor(ALICE.id, [later], { t1: 20 })).toMatchObject([
+      { kind: 'tag', commentId: 'c1', by: 'Bob' },
+    ]);
+    // Opening it again clears it again; her own reply ends it for good.
+    expect(rowsFor(ALICE.id, [later], { t1: 35 })).toEqual([]);
   });
 
   it('a tag on a resolved thread is gone', () => {
