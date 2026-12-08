@@ -90,6 +90,31 @@ describe('mountSuggestionsSummary — badge visibility + count', () => {
   });
 });
 
+describe('mountSuggestionsSummary — a recount that changed nothing', () => {
+  // The recount runs 150ms after each edit, so a typist who pauses runs it
+  // mid-burst. Rewriting the same count is a DOM mutation, and the corner
+  // widget answers each one with a hit-test of the page and a re-render of
+  // its threads (doc-typing-cost-browser.test.ts).
+  it('writes nothing to the page, with or without suggestions, and still writes a change', () => {
+    const ydoc = docFrom('Alpha bravo gamma.\n');
+    const { handle } = mount(ydoc);
+    const seen = new MutationObserver(() => {});
+    seen.observe(document.body, { subtree: true, childList: true, attributes: true });
+    const writes = () => seen.takeRecords().map((r) => `${r.type} ${r.attributeName ?? ''}`);
+
+    handle.refresh();
+    expect(writes()).toEqual([]);
+
+    suggestOps.suggestReplace(ydoc, { find: 'gamma', replace: 'GAMMA', author });
+    handle.refresh();
+    expect(writes()).not.toEqual([]);
+    expect(document.getElementById('suggestions-count')?.textContent).toBe('1');
+    handle.refresh();
+    expect(writes()).toEqual([]);
+    seen.disconnect();
+  });
+});
+
 describe('mountSuggestionsSummary — the menu', () => {
   it('opens on click, closes on an outside click', () => {
     const ydoc = docFrom('Alpha bravo gamma.\n');
