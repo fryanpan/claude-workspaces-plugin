@@ -1900,6 +1900,18 @@ html[data-lc-full] .board-nav-dock {
   .board-walk-question-form .board-btn {
     margin-right: 48px;
   }
+  /* Since the widget's buttons stand above the bottom bar (`--cw-dock-h`,
+     the RESPONSIVE ≤1100px block), the "≡" chip left of the bubble is in the
+     reading area too, not down on the bar, so a scroll can put a button
+     beside it. The chip is anchored 76px from the right edge and is 44px
+     wide, more with a count, so the gutter clears 76 + 64 + 8px from the
+     screen's edge: 120px back from the card's. */
+  body:has(claude-feedback-widget) .board-walk-cred-send,
+  body:has(claude-feedback-widget) .board-walk-answer .board-btn,
+  body:has(claude-feedback-widget) .board-walk-thread-form .board-btn,
+  body:has(claude-feedback-widget) .board-walk-question-form .board-btn {
+    margin-right: 120px;
+  }
   .board-walk-body-clamp {
     /* ~8 lines at 1.55 line-height, then a fade that says "there is more". */
     max-height: 12.4em;
