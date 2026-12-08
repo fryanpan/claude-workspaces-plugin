@@ -21,6 +21,24 @@ export const MARK = STATUS_COLORS.open;
 export const DONE = '#0a7b83';
 
 export const VIEW_CSS = [
+  // The list's base rules, moved here from the budgeted bundle (`styles.ts`):
+  // only this chunk draws the list. First, so the rules below still win.
+  '.resolved-toggle{display:block;width:calc(100% - 12px);margin:8px 6px;padding:6px 8px;background:transparent;border:1px dashed #d1d5da;border-radius:6px;color:#6e7781;font-size:11px;cursor:pointer;text-align:center;min-height:44px}',
+  '.resolved-toggle:hover{color:#1b1f23;border-color:#afb8c1}',
+  '.section-heading{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.8px;color:#6e7781;padding:10px 6px 4px}',
+  '.thread{border:1px solid #eaeef2;border-radius:6px;padding:8px 10px;margin-bottom:6px;cursor:pointer;background:#fff}',
+  '.thread:hover{border-color:#d1d5da}',
+  '.thread.active{border-color:#2e7dd7;box-shadow:0 0 0 2px rgba(46,125,215,.15)}',
+  '.thread .meta{font-size:11px;color:#6e7781;display:flex;align-items:center;gap:6px;margin-bottom:4px}',
+  `.thread .dot{width:7px;height:7px;border-radius:50%;background:${STATUS_COLORS.open};display:inline-block}`,
+  `.thread.status-resolved .dot{background:${STATUS_COLORS.resolved}}`,
+  `.thread.status-orphan .dot{background:${STATUS_COLORS.orphan}}`,
+  '.thread .time{margin-left:auto;color:#afb8c1}',
+  '.thread .snippet{font-size:11px;color:#6e7781;font-style:italic;border-left:2px solid #eaeef2;padding:2px 6px;margin-bottom:4px;max-height:2em;overflow:hidden}',
+  // A full summary line even on a narrow panel: it wraps rather than
+  // ellipsizing, as the workspaces-app card lines do; its length is bounded upstream.
+  '.thread .last{font-size:12px;color:#1b1f23;overflow-wrap:anywhere}',
+  '.empty{padding:16px 12px;color:#6e7781;font-size:12px;text-align:center}',
   '.panel{top:0;right:0;bottom:0;width:420px;max-height:none;border-radius:0;border-width:0 0 0 1px;margin-right:0;box-shadow:-8px 0 28px rgba(0,0,0,.10)}',
   '@media (max-width:1100px){.panel{top:auto;left:0;width:auto;height:82%;border-width:1px 0 0;border-radius:12px 12px 0 0;box-shadow:0 -8px 28px rgba(0,0,0,.16)}.panel.cw-detail{height:50%}}',
   '.panel-header .cw-sub{font-size:12px;color:#6e7781;flex:1;font-weight:400}',
