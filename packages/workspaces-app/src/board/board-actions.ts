@@ -204,6 +204,23 @@ export async function fetchJson<T>(path: string): Promise<T | null> {
   }
 }
 
+/** `fetchJson`, but a request that never got an answer — or lost its body
+ *  partway — is `'dropped'` rather than null, so a caller can ask again. */
+export async function fetchJsonOrDropped<T>(path: string): Promise<T | null | 'dropped'> {
+  let res: Response;
+  try {
+    res = await fetch(path);
+  } catch {
+    return 'dropped';
+  }
+  if (!res.ok) return null;
+  try {
+    return (await res.json()) as T;
+  } catch {
+    return 'dropped';
+  }
+}
+
 export async function send(
   path: string,
   method: string,
