@@ -139,7 +139,8 @@ export function createLeadChatClient(opts: LeadChatClientOpts): LeadChatClient {
     if (retry === null) {
       retry = setTimeout(() => {
         retry = null;
-        void load();
+        // A reconnect's read (or a 403) may have settled it meanwhile.
+        if (!state.loaded && !closed) void load();
       }, opts.retryMs ?? 10_000);
     }
   };
