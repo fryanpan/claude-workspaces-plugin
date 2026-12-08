@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { imageStem, sniffImage, storeImageBeside } from '../src/doc-image-store.ts';
+import { climbRootOf, imageStem, sniffImage, storeImageBeside } from '../src/doc-image-store.ts';
 import { tinyPng } from './tiny-png.ts';
 
 describe('sniffImage', () => {
@@ -63,5 +63,42 @@ describe('storeImageBeside', () => {
     const out = storeImageBeside(join(dir, 'doc.md'), tinyPng(), '.png', 'chart');
     expect(out).toEqual({ ok: false, reason: 'not-a-folder' });
     rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe('climbRootOf', () => {
+  const md = '/work/riverbend/docs/sub/doc.mdx';
+  const place = { mountedFolder: null, checkoutRoot: null, home: '/home/alice' };
+
+  it('stops at the outermost exposed folder before any checkout', () => {
+    expect(
+      climbRootOf(md, {
+        ...place,
+        workspaceRoot: '/work/riverbend/docs/sub',
+        mountedFolder: '/work/riverbend/docs',
+        checkoutRoot: '/work/riverbend',
+      }),
+    ).toBe('/work/riverbend/docs');
+  });
+
+  it('climbs a doc bound alone to its git checkout', () => {
+    expect(climbRootOf(md, { ...place, checkoutRoot: '/work/riverbend' })).toBe('/work/riverbend');
+  });
+
+  it('never climbs to a checkout at the home directory or above it', () => {
+    const inHome = '/home/alice/notes/sub/doc.md';
+    for (const checkoutRoot of ['/home/alice', '/home', '/']) {
+      expect(climbRootOf(inHome, { ...place, checkoutRoot }), checkoutRoot).toBe(
+        '/home/alice/notes/sub',
+      );
+    }
+    // Control: a checkout below home is still a project.
+    expect(climbRootOf(inHome, { ...place, checkoutRoot: '/home/alice/notes' })).toBe(
+      '/home/alice/notes',
+    );
+  });
+
+  it('keeps a doc in nothing to its own folder', () => {
+    expect(climbRootOf(md, place)).toBe('/work/riverbend/docs/sub');
   });
 });

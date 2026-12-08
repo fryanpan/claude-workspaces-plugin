@@ -9,7 +9,7 @@ import {
   unlinkSync,
   writeSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 /**
  * Where a pasted, dropped or picked image is kept: `images/` beside the
@@ -231,24 +231,47 @@ const holds = (folder: string, path: string): boolean => {
   return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 };
 
+/** Where a `.md` sits, as `climbRootOf` judges how far its images may climb. */
+export interface ClimbPlace {
+  /** The attached folder the doc is a member of (`attach_folder`, a folder browse). */
+  workspaceRoot?: string;
+  /** A mounted project folder holding the `.md`. */
+  mountedFolder: string | null;
+  /** The git checkout holding the `.md` (`findWorktreeRoot`), for a doc bound alone. */
+  checkoutRoot: string | null;
+  /** The owner's home directory. */
+  home: string;
+}
+
 /**
- * How far a `.md`'s `../` images may climb: the outermost folder the board
- * already exposes that holds the `.md`. That is the attached folder the doc
- * is a member of (`workspaceRoot`, from `attach_folder` or a folder browse),
- * or a mounted project folder holding it (`mountedFolder`). Everything under
- * either is already readable on the board, so a climb inside it shows a
- * reader nothing new. With neither, the `.md`'s own folder: no climb.
+ * How far a `.md`'s `../` images may climb.
+ *
+ * A doc in a folder the board exposes climbs to the outermost such folder
+ * holding it: the attached folder it is a member of, or a mounted project
+ * folder. Everything under either is already readable on the board.
+ *
+ * A doc bound alone (`attach_markdown`) climbs to the root of the git checkout
+ * holding it: the project the owner bound it from, and how a docs site lays
+ * out `sub/doc.mdx` beside `images/`. This widens reach: an editor can name
+ * any image file in that checkout and read it. Never when that root is the
+ * home directory or a folder above it, where "the project" would be every
+ * file the owner has.
+ *
+ * With none of these, the `.md`'s own folder: no climb.
  */
-export function climbRootOf(
-  md: string,
-  workspaceRoot: string | undefined,
-  mountedFolder: string | null,
-): string {
-  const exposed = [workspaceRoot, mountedFolder].filter(
+export function climbRootOf(md: string, place: ClimbPlace): string {
+  const exposed = [place.workspaceRoot, place.mountedFolder].filter(
     (f): f is string => typeof f === 'string' && isAbsolute(f) && holds(f, md),
   );
   exposed.sort((a, b) => a.length - b.length);
-  return exposed[0] ?? dirname(md);
+  if (exposed[0]) return exposed[0];
+  const checkout = place.checkoutRoot;
+  if (checkout && isAbsolute(checkout) && holds(checkout, md)) {
+    const home = resolve(place.home);
+    const atOrAboveHome = resolve(checkout) === home || holds(resolve(checkout), home);
+    if (!atOrAboveHome) return checkout;
+  }
+  return dirname(md);
 }
 
 /** The minimum of a mount table `mountedFolderHolding` reads. */

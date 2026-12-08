@@ -1,4 +1,6 @@
 import { existsSync, mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname } from 'node:path';
 import {
   type Anchor,
   type Comment,
@@ -104,7 +106,7 @@ import {
 } from './doc-index.ts';
 import { docKeyForPath } from './doc-key.ts';
 import { type LiveCopyResult, type ResolveOpts, resolveLiveCopy } from './doc-live-copy.ts';
-import { resolveOriginRepoCheckout } from './doc-origin-repo.ts';
+import { findWorktreeRoot, resolveOriginRepoCheckout } from './doc-origin-repo.ts';
 import { DOC_STORE_TIMINGS } from './doc-store-timings.ts';
 import { EditSessionTracker, type SocketEditor } from './edit-sessions.ts';
 import { type TimeSlice, backgroundPasses, timeSlice } from './event-loop.ts';
@@ -2524,7 +2526,12 @@ export class DocStore {
   imageClimbRoot(docId: string): string | undefined {
     const md = this.boundPathOf(docId);
     if (!md) return undefined;
-    return climbRootOf(md, this.peek(docId)?.meta.workspaceRoot, this.mountedFolderOf(md));
+    return climbRootOf(md, {
+      workspaceRoot: this.peek(docId)?.meta.workspaceRoot,
+      mountedFolder: this.mountedFolderOf(md),
+      checkoutRoot: findWorktreeRoot(dirname(md)),
+      home: homedir(),
+    });
   }
 
   /**

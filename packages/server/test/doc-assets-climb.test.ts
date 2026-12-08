@@ -13,7 +13,8 @@ import { seedBoard } from './workspace-seed.ts';
  * `![](../images/x.png)` in a doc kept in `sub/` renders the image one folder
  * above the `.md`, as GitHub does, as far as the outermost folder the board
  * already exposes: the attached folder the doc is a member of, or a mounted
- * project folder. A doc in neither keeps the old rule, its own folder only.
+ * project folder. A doc bound alone climbs to the git checkout holding it;
+ * a doc in none of these keeps the old rule, its own folder only.
  *
  * The page sends the climb as `?up=<n>`: a browser folds a `..` segment of an
  * address before the request leaves it, `%2E%2E` included.
@@ -89,11 +90,13 @@ describe('GET …/docs/<id>/assets/<path>?up=<n>', () => {
     mkdirSync(join(folder, 'guarded'));
     writeFileSync(join(folder, 'guarded', 'a.png'), guardedBytes);
 
-    // A doc in a repository, bound on its own: the repository is not a
-    // folder the board exposes.
-    const loose = join(root, 'riverbend');
+    // A doc in a git checkout, bound on its own: it climbs to the checkout.
+    const checkout = join(root, 'riverbend');
+    layout(checkout, DOC);
+    mkdirSync(join(checkout, '.git'));
+    // The same doc in no checkout and no exposed folder: it climbs nowhere.
+    const loose = join(root, 'loose');
     layout(loose, DOC);
-    mkdirSync(join(loose, '.git'));
 
     // A mounted folder of a real repository, holding the doc's folder.
     const repo = join(root, 'saltmarsh');
@@ -126,7 +129,8 @@ describe('GET …/docs/<id>/assets/<path>?up=<n>', () => {
     expect(opened.status, await opened.clone().text()).toBe(200);
     attached = ((await opened.json()) as { docId: string }).docId;
 
-    await bindFile('riverbend', join(loose, 'sub', 'doc.md'));
+    await bindFile('riverbend', join(checkout, 'sub', 'doc.md'));
+    await bindFile('loose', join(loose, 'sub', 'doc.md'));
     await bindFile('saltmarsh', join(repo, 'docs', 'sub', 'doc.md'));
     const mounted = await at('/api/mounts', {
       method: 'POST',
@@ -184,8 +188,17 @@ describe('GET …/docs/<id>/assets/<path>?up=<n>', () => {
     expect(new Uint8Array(await res.arrayBuffer())).not.toEqual(guardedBytes);
   });
 
-  it('keeps the old rule for a doc in a repository it was bound from alone', async () => {
-    expect((await get('riverbend', 'images/image-f7ba9c8c.png?up=1')).status).toBe(404);
+  it('climbs to the git checkout of a doc bound alone, and not past it', async () => {
+    const ok = await get('riverbend', 'images/image-f7ba9c8c.png?up=1');
+    expect(ok.status).toBe(200);
+    expect(new Uint8Array(await ok.arrayBuffer())).toEqual(sibling);
+    const out = await get('riverbend', 'past-root.png?up=2');
+    expect(out.status).toBe(404);
+    expect(new Uint8Array(await out.arrayBuffer())).not.toEqual(pastRoot);
+  });
+
+  it('keeps the old rule for a doc bound alone in no checkout', async () => {
+    expect((await get('loose', 'images/image-f7ba9c8c.png?up=1')).status).toBe(404);
   });
 
   it('climbs inside a mounted folder, and not past it', async () => {
