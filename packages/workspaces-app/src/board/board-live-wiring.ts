@@ -1,5 +1,6 @@
 import { COMMENTS_HELD_EVENT, connect } from '@claude-workspaces/core';
 import { AGENT_CONNECT_EVENT } from '@claude-workspaces/core/agent-connect';
+import { REVIEW_QUEUE_RANKED_EVENT } from '@claude-workspaces/core/review-blocks';
 import { estimatesShown } from '@claude-workspaces/core/show-estimates';
 /**
  * Everything that makes the board move without anybody touching it: the two
@@ -415,6 +416,8 @@ export function wireBoardLive(deps: BoardLiveDeps): {
   es.addEventListener(COMMENTS_HELD_EVENT, () => void loadReviewItems());
   es.addEventListener('comments.released', () => void loadReviewItems());
   es.addEventListener('review_item.withdrawn', () => void loadReviewItems());
+  // The board's lead ranked one of its items: the queue's order moved.
+  es.addEventListener(REVIEW_QUEUE_RANKED_EVENT, () => void loadReviewItems());
   // A reader opened a thread on another tab or device: their For you row
   // leaves there too. The frame names nobody, so every page re-reads its own.
   es.addEventListener('thread.seen', () => void loadReviewItems());

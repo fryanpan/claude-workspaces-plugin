@@ -232,6 +232,10 @@ export interface ReviewThreadItem {
   ask: string;
   askedBy: string;
   since: number;
+  /** The board lead's rank on this row (`rank_review_item`), when one
+   *  counts: the queue puts ranked rows first, lowest rank first. Absent from
+   *  an unranked row and from an older server. */
+  boardRank?: number;
   /** The run contains a question addressed to a person by name. Ranks the item
    *  to the top of its band and changes the line the row reads. Absent on a
    *  payload from a server older than this field, which reads as false — the
@@ -790,13 +794,27 @@ export function reviewQueue(
     ranked.push(entry);
   }
 
-  // The board's order is the lead's rank, and an ask that STOPS work never
-  // jumps it (Bryan, 2026-10-08: "team lead should still rank"). It leads
-  // only among asks with the same place: one task's asks, or the asks no
-  // task places (`review-blocks.ts`).
+  // The board lead's own ranks come first, lowest rank first
+  // (`rank_review_item`). Then every unranked ask that STOPS work, then the
+  // rest (Bryan, 2026-10-08: "team lead should still rank" — a blocking ask
+  // outranks only what the lead has not placed, as on the owner's Home,
+  // `blockingFirst` on the server). Inside each part the board's own order.
+  // The derived legacy row is not drawn, but its rank is its decision's.
+  const boardRank = new Map<string, number>();
+  for (const t of threadItems) {
+    if (t.boardRank === undefined) continue;
+    const key =
+      t.kind === 'task-review'
+        ? t.reviewItemId === LEGACY_REVIEW_ITEM_ID
+          ? `decision:${t.taskId}`
+          : `task-review:${t.taskId}:${t.reviewItemId}`
+        : `${t.kind}:${t.docId}:${t.threadId}`;
+    boardRank.set(key, t.boardRank);
+  }
+  const rankOfItem = (item: ReviewItem) => boardRank.get(item.key) ?? Number.POSITIVE_INFINITY;
   ranked.sort(
     (a, b) =>
-      compareTaskPlace(a.rank, b.rank) ||
+      rankOfItem(a.item) - rankOfItem(b.item) ||
       Number(isBlockingAsk(b.item.review)) - Number(isBlockingAsk(a.item.review)) ||
       compareAsk(a.rank, b.rank),
   );
