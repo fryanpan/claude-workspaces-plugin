@@ -54,10 +54,50 @@ describe('For you — tags', () => {
       { kind: 'tag', threadId: 't1', commentId: 'c1', by: 'Bob', where: 'Riverbend launch plan' },
     ]);
     expect(rowsFor('user-saltmarsh', [tagged])).toEqual([]);
-    // Opening it is not enough for a personal tag.
-    expect(rowsFor(ALICE.id, [tagged], { t1: 20 })).toHaveLength(1);
     const replied = thread('t1', [c('c1', BOB, 10, [toAlice]), c('c2', ALICE, 20)]);
     expect(rowsFor(ALICE.id, [replied])).toEqual([]);
+  });
+
+  it('a tag leaves when its reader opens the thread, and only for that reader', () => {
+    const tagsBoth = thread('t1', [
+      c('c1', LEAD, 10, [toAlice, { id: BOB.id, kind: 'person', name: 'Bob' }]),
+    ]);
+    expect(rowsFor(ALICE.id, [tagsBoth], { t1: 20 })).toEqual([]);
+    expect(rowsFor(BOB.id, [tagsBoth], { t1: 0 })).toMatchObject([{ kind: 'tag' }]);
+  });
+
+  it('a tag opened and then replied to by somebody else comes back, citing the reply', () => {
+    const later = thread('t1', [c('c1', BOB, 10, [toAlice]), c('c2', LEAD, 30)]);
+    expect(rowsFor(ALICE.id, [later], { t1: 20 })).toMatchObject([
+      {
+        kind: 'tag',
+        commentId: 'c2',
+        by: 'Workspaces',
+        at: 30,
+        text: 'comment c2',
+        followUp: true,
+      },
+    ]);
+    expect(rowsFor(ALICE.id, [later])[0]).not.toHaveProperty('followUp');
+    // Opening it again clears it again; her own reply ends it for good.
+    expect(rowsFor(ALICE.id, [later], { t1: 35 })).toEqual([]);
+  });
+
+  it('an open at the same moment as the tag clears it', () => {
+    expect(rowsFor(ALICE.id, [thread('t1', [c('c1', BOB, 10, [toAlice])])], { t1: 10 })).toEqual(
+      [],
+    );
+  });
+
+  it('a personal tag and an @all tag on one thread: one row, cleared by one open, back for a later @all', () => {
+    const both = thread('t1', [c('c1', LEAD, 10, [toAlice, TEAM_ADDRESSEE])]);
+    expect(rowsFor(ALICE.id, [both])).toMatchObject([{ kind: 'tag', commentId: 'c1' }]);
+    expect(rowsFor(ALICE.id, [both])[0]).not.toHaveProperty('team');
+    expect(rowsFor(ALICE.id, [both], { t1: 15 })).toEqual([]);
+    const later = thread('t1', [...both.comments, c('c2', BOB, 30, [TEAM_ADDRESSEE])]);
+    expect(rowsFor(ALICE.id, [later], { t1: 15 })).toMatchObject([
+      { kind: 'tag', commentId: 'c2', followUp: true },
+    ]);
   });
 
   it('a tag on a resolved thread is gone', () => {

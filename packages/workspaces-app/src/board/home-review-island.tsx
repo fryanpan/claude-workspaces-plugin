@@ -209,7 +209,8 @@ function ReviewRow(props: {
  */
 function ForYouItem(props: { row: ForYouRow; now: number; handlers: ReviewStripHandlers }) {
   const { row, now, handlers } = props;
-  const verb = row.kind === 'reply' ? 'replied' : row.team ? 'tagged @all' : 'tagged you';
+  const verb =
+    row.kind === 'reply' || row.followUp ? 'replied' : row.team ? 'tagged @all' : 'tagged you';
   return (
     <button
       type="button"
