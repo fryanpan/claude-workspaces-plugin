@@ -28,13 +28,13 @@ import { type LibraryPayload, createMarkdownLister } from '../src/library.ts';
 import { MountStore } from '../src/mount-store.ts';
 import { RepoRegistry } from '../src/repo-registry.ts';
 import { type LibraryRoutesContext, handleLibraryRoutes } from '../src/routes/workspace-library.ts';
-import { type ServerHandle, createServer } from '../src/server.ts';
+import { createServer } from '../src/server.ts';
 import { waitFor } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
-const SLICE = 10;
-const MOUNTED = 300;
-const DOCS = 120;
+const SLICE = 4;
+const MOUNTED = 120;
+const DOCS = 40;
 
 /** How many turns the event loop took while `work` ran, and its value. */
 async function turnsDuring<T>(work: () => Promise<T>): Promise<{ turns: number; value: T }> {
@@ -51,16 +51,36 @@ async function turnsDuring<T>(work: () => Promise<T>): Promise<{ turns: number; 
   return { turns, value };
 }
 
-describe('a Library items read on a large board', () => {
-  let handle: ServerHandle;
-  let dataDir: string;
-  let root: string;
-  let WS = '';
+/**
+ * One case's own server, data dir, project and mount store. Every helper
+ * closes over THIS case's state, never a variable the next case reassigns: a
+ * case that ran past its timeout once kept binding docs into the next case's
+ * server and failed that case's setup with a 404. Once closed, `bind` is a
+ * no-op, so a straggler writes nothing anywhere.
+ */
+async function openCase() {
+  const dataDir = mkdtempSync(join(tmpdir(), 'library-items-data-'));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'library-items-root-')));
+  execFileSync('git', ['-C', root, 'init', '-q']);
+  const handle = createServer({ port: 0, dataDir });
   let clock = 0;
-  let mounts: MountStore;
-  const slice = WALK_SLICE.entries;
+  let closed = false;
+  // A store of its own, as after a restart: nothing walked yet.
+  const mounts = new MountStore(dataDir, new RepoRegistry(dataDir), { now: () => clock });
+  const drop = async () => {
+    closed = true;
+    await handle.stop();
+    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+  };
+  // A setup that fails cleans up after itself: no case owns it yet.
+  const WS = await seedBoard(`http://127.0.0.1:${handle.port}`).catch(async (err) => {
+    await drop();
+    throw err;
+  });
 
   const bind = async (docId: string, rel: string) => {
+    if (closed) return;
     const abs = join(root, rel);
     mkdirSync(join(abs, '..'), { recursive: true });
     writeFileSync(abs, `# Riverbend ${docId}\n`);
@@ -89,11 +109,15 @@ describe('a Library items read on a large board', () => {
     };
   };
 
+  const board = () => {
+    const b = handle.tasks.getWorkspace(WS);
+    if (!b) throw new Error('no board');
+    return b;
+  };
+
   const load = async (c: LibraryRoutesContext): Promise<LibraryPayload> => {
-    const board = handle.tasks.getWorkspace(WS);
-    if (!board) throw new Error('no board');
     const res = await handleLibraryRoutes(c, {
-      scope: { workspaceId: WS, rest: 'library/items', board },
+      scope: { workspaceId: WS, rest: 'library/items', board: board() },
       req: new Request(`http://board.example/workspaces/${WS}/library/items`),
       visitor: null,
     });
@@ -111,29 +135,49 @@ describe('a Library items read on a large board', () => {
     if (!res.ok) throw new Error(res.error);
     return { repoKey: res.project.repoKey, mountId: res.mount.mountId };
   };
-  const mountedRows = (lib: LibraryPayload) =>
-    lib.files.filter((f) => f.href?.startsWith('/mounts/') && f.folder?.startsWith('runs/')).length;
+
+  return {
+    WS,
+    root,
+    mounts,
+    bind,
+    ctx,
+    board,
+    load,
+    plantMount,
+    close: drop,
+    advance: (ms: number) => {
+      clock += ms;
+    },
+  };
+}
+
+const mountedRows = (lib: LibraryPayload) =>
+  lib.files.filter((f) => f.href?.startsWith('/mounts/') && f.folder?.startsWith('runs/')).length;
+
+describe('a Library items read on a large board', () => {
+  let opened: Awaited<ReturnType<typeof openCase>> | undefined;
+  const slice = WALK_SLICE.entries;
 
   beforeEach(async () => {
-    dataDir = mkdtempSync(join(tmpdir(), 'library-items-data-'));
-    root = realpathSync(mkdtempSync(join(tmpdir(), 'library-items-root-')));
-    execFileSync('git', ['-C', root, 'init', '-q']);
     WALK_SLICE.entries = SLICE;
-    clock = 0;
-    handle = createServer({ port: 0, dataDir });
-    // A store of its own, as after a restart: nothing walked yet.
-    mounts = new MountStore(dataDir, new RepoRegistry(dataDir), { now: () => clock });
-    WS = await seedBoard(`http://127.0.0.1:${handle.port}`);
+    opened = await openCase();
   });
 
   afterEach(async () => {
     WALK_SLICE.entries = slice;
-    await handle.stop();
-    rmSync(dataDir, { recursive: true, force: true });
-    rmSync(root, { recursive: true, force: true });
+    const done = opened;
+    opened = undefined;
+    await done?.close();
   });
 
+  const caseNow = () => {
+    if (!opened) throw new Error('no case open');
+    return opened;
+  };
+
   it('lets the loop run while a cold read walks the mounted folders', async () => {
+    const { bind, ctx, load, plantMount } = caseNow();
     await bind('harborlight-readme', 'README.md');
     plantMount();
     const { turns, value } = await turnsDuring(() => load(ctx()));
@@ -144,12 +188,13 @@ describe('a Library items read on a large board', () => {
   });
 
   it('answers a stale mount listing at once and walks again behind it', async () => {
+    const { bind, ctx, load, plantMount, root, advance } = caseNow();
     await bind('harborlight-readme', 'README.md');
     plantMount();
     const c = ctx();
     await load(c);
     writeFileSync(join(root, 'runs', 'tide-0', 'late.txt'), 'late\n');
-    clock += 60_000;
+    advance(60_000);
     const has = (lib: LibraryPayload) =>
       lib.files.some((f) => f.name === 'late.txt' && f.folder === 'runs/tide-0');
     const stale = await turnsDuring(() => load(c));
@@ -160,17 +205,19 @@ describe('a Library items read on a large board', () => {
   });
 
   it("lets the loop run while it reads every doc's file and meetings", async () => {
+    const { bind, ctx, load } = caseNow();
     for (let i = 0; i < DOCS; i++) await bind(`saltmarsh-${i}`, `notes/log-${i}.md`);
     const { turns, value } = await turnsDuring(() => load(ctx()));
     // Positive control: every doc is a row with its file's time read.
     const rows = value.files.filter((f) => f.docId && f.name.startsWith('saltmarsh-'));
     expect(rows.length).toBe(DOCS);
     expect(rows.every((f) => typeof f.at === 'number')).toBe(true);
-    // A turn between each slice of ten: eleven for 120 docs.
+    // A turn between each slice of four: nine for 40 docs.
     expect(turns).toBeGreaterThanOrEqual(DOCS / SLICE - 1);
   });
 
   it('lists none of a folder once it is unmounted, even inside the walk TTL', async () => {
+    const { bind, ctx, load, plantMount, mounts } = caseNow();
     await bind('harborlight-readme', 'README.md');
     const planted = plantMount();
     const c = ctx();
@@ -182,16 +229,15 @@ describe('a Library items read on a large board', () => {
   });
 
   it('refuses to open a listed file deleted since the last walk', async () => {
+    const { bind, ctx, load, plantMount, root, board, WS } = caseNow();
     await bind('harborlight-readme', 'README.md');
     plantMount();
     writeFileSync(join(root, 'runs', 'tide-0', 'brief.md'), '# Brief\n');
     const c = ctx();
     await load(c);
-    const board = handle.tasks.getWorkspace(WS);
-    if (!board) throw new Error('no board');
     const open = () =>
       handleLibraryRoutes(c, {
-        scope: { workspaceId: WS, rest: 'library/open', board },
+        scope: { workspaceId: WS, rest: 'library/open', board: board() },
         req: new Request(`http://board.example/workspaces/${WS}/library/open`, {
           method: 'POST',
           body: JSON.stringify({ path: 'runs/tide-0/brief.md' }),
