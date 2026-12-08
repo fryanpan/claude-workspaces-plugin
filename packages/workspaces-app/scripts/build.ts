@@ -15,6 +15,7 @@ import { OPEN_PROPS_FILES } from '../src/tokens-manifest.ts';
 import { buildWaTheme } from './build-wa-theme.ts';
 import { buildWhiteboard, copyWhiteboardAssets } from './build-whiteboard.ts';
 import { injectModulePreloads, staticChunkClosure } from './module-preload.ts';
+import { buildShared } from './shared-test-bundle.ts';
 import { stripCssComments } from './strip-css-comments.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -476,7 +477,8 @@ async function buildOnce(): Promise<void> {
   console.log(`[workspaces-app] built to ${dist} (${buildId})`);
 }
 
-await buildOnce();
+// One build per CI browser job, when it asks: `shared-test-bundle.ts`.
+await buildShared(dist, outdirArg !== undefined, isWatch, buildOnce);
 
 if (isWatch) {
   // Rebuild on any change under src/ or the html shell. Debounce

@@ -420,10 +420,17 @@ jobs:
         # same readings. A page served over HTTP/2 shares one connection and
         # does not stall, but a person on plain http (localhost, a LAN or
         # tailnet address) would; that is a product issue, not this flag's.
+        #
+        # CW_TEST_APP_BUNDLE: every browser driver builds the same app bundle
+        # from the same source, two passes each, several per shard. The first
+        # build in the job is kept there and the rest link to it
+        # (packages/workspaces-app/scripts/shared-test-bundle.ts). Set only in
+        # CI, where the source cannot change mid-job.
         env:
           CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
           CW_BROWSER_TESTS: '1'
           CW_VITEST_KIND: browser
+          CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
         run: |
           bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }} --maxWorkers=2 \
             --coverage.enabled --coverage.reporter=lcovonly \
@@ -548,6 +555,8 @@ jobs:
           CW_BROWSER_TESTS: '1'
           CW_VITEST_KIND: browser
           CW_COLLAB_CORE_DEFAULT: 'on'
+          # One app build per job, as in `client-browser` above.
+          CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
         run: bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }} --maxWorkers=2
 
   # The one check branch protection on main requires. It fails unless every
