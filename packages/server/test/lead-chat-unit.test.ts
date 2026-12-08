@@ -146,9 +146,26 @@ describe('LeadChat', () => {
     ]);
   });
 
+  it('shows words judged not for the lead, sent to nobody, and keeps them across a restart', () => {
+    const first = setup();
+    let n = 0;
+    const talk = new AgentConversation(first.line, WS, () => `vt-${++n}`, Date.now, {
+      turn: (...a) => first.chat.voiceTurn(...a),
+      replied: (...a) => first.chat.voiceReply(...a),
+    });
+    talk.address('riverbend-lead');
+    talk.overheard('Can I go?', { ...BRYAN, kind: 'known' });
+    expect(talk.recent()).toEqual([]);
+    expect(first.chat.snapshot(WS).messages.map((m) => [m.via, m.text, m.state])).toEqual([
+      ['voice', 'Can I go?', 'not-for-agent'],
+    ]);
+    const again = setup({ dataDir: first.dataDir });
+    expect(again.chat.snapshot(WS).messages.map((m) => m.state)).toEqual(['not-for-agent']);
+  });
+
   it('does not write a spoken talk with an agent other than the lead', () => {
     const { chat } = setup();
-    chat.voiceTurn(WS, 'saltmarsh-helper', BRYAN, 'hi', 'vt-1', false);
+    chat.voiceTurn(WS, 'saltmarsh-helper', BRYAN, 'hi', 'vt-1', 'sent');
     chat.voiceReply(WS, 'vt-1', 'hello');
     expect(chat.snapshot(WS).messages).toEqual([]);
   });

@@ -46,6 +46,9 @@ import { type SpokenPanel, createSpokenPanel } from './spoken-reply-panel.ts';
 import { wireSpokenTap } from './spoken-reply-tap.ts';
 import { type Turn, newTurn, timingAt } from './spoken-reply-turn.ts';
 
+/** Routes of a reply that ends the wait with nothing said. */
+const QUIET_ROUTES = new Set(['lead-answer', 'echo', 'not-addressed']);
+
 /** A tap this soon after the listener ended the question was meant to end
  *  it, not to ask another. */
 export const LATE_STOP_MS = 1000;
@@ -403,10 +406,12 @@ export function createSpokenReply(opts: SpokenReplyOpts): SpokenReply {
         }
         return;
       case 'reply':
-        // The lead settled it silently, or another page of this person's
-        // passed the turn on: nothing to show or say, and no "didn't catch".
-        if (!m.spoken && (m.route === 'lead-answer' || m.route === 'echo')) {
+        // The lead settled it silently, another page of this person's passed
+        // the turn on, or it was people in the room talking to each other:
+        // nothing to show or say, and no "didn't catch".
+        if (!m.spoken && QUIET_ROUTES.has(m.route)) {
           if (panel.state() === 'working' || panel.state() === 'sending') panel.setState('done');
+          if (m.route === 'not-addressed') panel.note('Not for the agent');
           return;
         }
         turn.replyAt = now();

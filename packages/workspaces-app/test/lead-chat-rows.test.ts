@@ -8,6 +8,7 @@
  */
 import type { LeadChatMessage } from '@claude-workspaces/core/lead-chat';
 import { afterEach, describe, expect, it } from 'vitest';
+import { barLines } from '../src/lead-chat/lead-chat-lines.ts';
 import type { ModeStorage } from '../src/lead-chat/lead-chat-mode.ts';
 import { drawMessage, messageState } from '../src/lead-chat/lead-chat-rows.ts';
 import {
@@ -216,6 +217,36 @@ describe('where a person’s message got to', () => {
     const line = root.querySelector('.lc-state');
     expect(line?.textContent).toBe('Sent');
     expect((line as HTMLElement | null)?.dataset.s).toBe('sent');
+  });
+});
+
+describe('words judged not for the agent', () => {
+  const overheard = msg({
+    id: 'p20',
+    role: 'person',
+    author: BRYAN,
+    text: 'Can I go?',
+    via: 'voice',
+    state: 'not-for-agent',
+  });
+
+  it('show as quiet grey words marked "Not for the agent", with no state dot', () => {
+    const { root } = open([overheard, { ...overheard, id: 'p21', text: 'Sent', state: 'sent' }]);
+    const row = root.querySelector<HTMLElement>('[data-message-id="p20"]');
+    const sent = root.querySelector<HTMLElement>('[data-message-id="p21"]');
+    expect(row?.querySelector('.lc-msg-text')?.textContent).toBe('Can I go?');
+    expect(row?.querySelector('.lc-note')?.textContent).toBe('Not for the agent');
+    expect(row?.querySelector('.lc-state')).toBeNull();
+    const text = (r: HTMLElement | null) =>
+      getComputedStyle(r?.querySelector('.lc-msg-text') as HTMLElement);
+    expect(text(row).backgroundColor).not.toBe(text(sent).backgroundColor);
+    expect(text(row).color).not.toBe(text(sent).color);
+  });
+
+  it('stay dim in the closed chat’s bar', () => {
+    const { model } = open([]);
+    const lines = barLines({ ...model, messages: [overheard] });
+    expect(lines).toEqual([{ who: 'You', text: 'Can I go?', dim: true }]);
   });
 });
 

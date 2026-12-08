@@ -106,6 +106,7 @@ export const LAYER_STYLES = `
 .lc-md th { font-weight: 600; }
 .lc-note { display: block; margin: 3px 2px 0; font-size: 12px; color: var(--fg-muted, #57606a); }
 .lc-you .lc-note { text-align: right; }
+.lc-msg[data-filtered] .lc-msg-text { background: transparent; color: var(--fg-muted, #57606a); box-shadow: none; }
 .lc-status { flex: none; min-height: 22px; padding: 2px 16px 0; font-size: 12.5px; line-height: 20px; color: var(--fg-muted, #57606a); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Words being heard grow at the end, so their end stays in view: the text
    sits against the clip's right edge and runs off its left, and the empty
