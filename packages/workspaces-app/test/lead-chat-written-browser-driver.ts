@@ -417,6 +417,29 @@ async function main(): Promise<void> {
                   chat: await dump('the chat', cdp.evaluate(CHAT)),
                 },
                 listeners: opened.length,
+                // Which path the question took: a turn to the lead carries a
+                // conversation id and is written into the chat; a turn the
+                // board's router took carries neither.
+                frame: {
+                  conversationId: frame.conversationId ?? null,
+                  to: frame.to ?? null,
+                  route: (frame as { route?: string }).route ?? null,
+                },
+                // The chat as the server holds it, which the page's copy may
+                // lag: whether the question and the answer were ever written.
+                server: await dump(
+                  'the chat on the server',
+                  fetch(`${base}/workspaces/${ws}/lead-chat`)
+                    .then((r) => r.json() as Promise<{ messages: Array<Record<string, unknown>> }>)
+                    .then((r) =>
+                      r.messages
+                        .slice(-4)
+                        .map(
+                          (m) =>
+                            `${m.role}/${m.via ?? ''}/${m.state ?? ''}: ${String(m.text).slice(0, 60)}`,
+                        ),
+                    ),
+                ),
               };
         if (trace) step(`  trace ${JSON.stringify(trace)}`);
         cases.push({
