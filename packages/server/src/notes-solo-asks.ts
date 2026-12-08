@@ -15,21 +15,31 @@
  * few ticks (`notes-reason-ask.ts`, `notes-dictation.ts`): the sentence is
  * quoted back on its own tick, with what to do about it.
  *
- * WHAT COUNTS AS A REQUEST. A sentence that opens by addressing Claude, one
- * that opens "for the notes" or "in the notes", and an imperative — "add",
- * "put", "mark", "keep", "write", "move" and their kin, opening the sentence
- * after at most a "can you", "please", "and" or "also" — whose object is the
- * notes' own furniture: a named or placed heading or section, a bullet, an
- * own list, or "as a decision". "Remove the plan buttons from the header" is
- * not one: its object is the product, not the notes. Nor is "add a section on
- * permits to the onboarding guide", nor "make a decision on the fence".
+ * WHAT COUNTS AS A REQUEST. A sentence that opens "for the notes" or "in the
+ * notes", and an imperative — "add", "put", "mark", "keep", "write", "move"
+ * and their kin, opening the sentence after at most a "can you", "please",
+ * "and" or "also" — whose object is the notes' own furniture: a named or
+ * placed heading or section, a bullet, an own list, or "as a decision".
+ * "Remove the plan buttons from the header" is not one: its object is the
+ * product, not the notes. Nor is "add a section on permits to the onboarding
+ * guide", nor "make a decision on the fence". Either may open by calling
+ * Claude or the lead ("Claude, add a heading called Risks").
  *
- * SOLO ONLY. In a meeting of several people, "Claude, …" reaches the board's
- * lead (`meeting-claude.ts`) and an imperative is usually one person asking
- * another.
+ * WHO CARRIES OUT A NAMED ASK. A turn calling Claude or the lead by name goes
+ * to the board's lead (`addressesLead`, `routes/workspace-lead-chat.ts`). In a
+ * solo meeting the clauses that ask for the notes' furniture are the
+ * note-taker's, and the lead is sent the rest of the turn (`leadPartOf`); a
+ * turn that is all such clauses is not sent at all. "Claude, file a task for
+ * the fence" is the lead's, and the note-taker writes it down as a point like
+ * any other. Both sides split and judge clauses here, so each clause is
+ * carried out once and none is dropped.
+ *
+ * SOLO ONLY. In a meeting of several people an imperative is usually one
+ * person asking another, and every named ask goes to the lead.
  */
 
 import { contentWords, type prose, sentencesOf } from '@claude-workspaces/core';
+import { leadAddressOf } from '@claude-workspaces/core/lead-chat';
 import type { NotesComposeInput } from './meeting-notes.ts';
 import { restates } from './notes-boundary-repeat.ts';
 
@@ -39,10 +49,21 @@ export interface SoloAsk {
   heading?: string;
 }
 
-// "Claude, …" or "Claude can you …": the name as a vocative. "Claude Code
-// crashes when the iPad sleeps" names a product and is a point to note.
-const ADDRESS =
-  /^(?:(?:ok(?:ay)?|hey|so|and|right)[,\s]+)*claude(?:\s*[,:]|\s+(?:can|could|would|will|please)\b)/i;
+// A name called before the request, taken off so the request itself is
+// judged: the lead's address as the route reads it ("Claude add …", "Team
+// Lead can you …", `leadAddressOf`), or any name of up to three words that a
+// comma or colon follows ("Harborlight Lead, …"), which covers a lead's own
+// display name without this file being told it. "Claude Code crashes when
+// the iPad sleeps" names a product and is a point.
+const VOCATIVE =
+  /^(?:(?:ok(?:ay)?|hey|hi|so|and|right)[,\s]+)*(?:[\p{L}\p{N}'-]+\s+){0,2}[\p{L}\p{N}'-]+\s*[,:]\s*/iu;
+const LEADING = /^(?:(?:so|and|right)[,\s]+)+/i;
+
+function withoutAddress(clause: string): string {
+  const lead = leadAddressOf(clause.replace(LEADING, ''));
+  if (lead) return clause.replace(LEADING, '').slice(lead.length);
+  return clause.replace(VOCATIVE, '');
+}
 const FOR_THE_NOTES = /^(?:(?:ok(?:ay)?|so|and|also)[,\s]+)*(?:for|in) the notes\b/i;
 const IMPERATIVE =
   /^(?:(?:ok(?:ay)?|so|and|also|please|can you|could you|would you)[,\s]+)*(?:add|make|start|create|open|put|move|write|mark|keep|turn|rename|label)\b/i;
@@ -69,16 +90,35 @@ function clausesOf(sentence: string): string[] {
     .filter(Boolean);
 }
 
+/** Whether one clause asks the note-taker to change the notes. */
+function isAsk(clause: string): boolean {
+  const request = withoutAddress(clause);
+  return (
+    FOR_THE_NOTES.test(request) ||
+    (IMPERATIVE.test(request) && (FURNITURE.test(request) || NAMED.test(request)))
+  );
+}
+
+/**
+ * What of a named turn is the lead's in a solo meeting: the turn without the
+ * clauses that ask for the notes' furniture, which the note-taker carries out
+ * (`soloAsks`, the same clauses judged the same way). Null when every clause
+ * is the note-taker's; the turn itself when none is.
+ */
+export function leadPartOf(text: string): string | null {
+  const clauses = sentencesOf(text).flatMap(clausesOf);
+  const rest = clauses.filter((c) => !isAsk(c));
+  if (rest.length === clauses.length) return text;
+  if (rest.length === 0) return null;
+  return rest.map((c) => c.replace(/^(?:and|but|so|also)\b[,\s]*/i, '')).join(' ');
+}
+
 /** Every request to the note-taker in this speech, in order, one per clause. */
 export function soloAsks(turns: readonly { text: string }[]): SoloAsk[] {
   const out: SoloAsk[] = [];
   for (const turn of turns) {
     for (const sentence of sentencesOf(turn.text).flatMap(clausesOf)) {
-      const asks =
-        ADDRESS.test(sentence) ||
-        FOR_THE_NOTES.test(sentence) ||
-        (IMPERATIVE.test(sentence) && (FURNITURE.test(sentence) || NAMED.test(sentence)));
-      if (!asks) continue;
+      if (!isAsk(sentence)) continue;
       const named = sentence.match(NAMED)?.[1]?.trim();
       out.push({ sentence, ...(named ? { heading: named } : {}) });
     }

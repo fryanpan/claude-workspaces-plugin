@@ -11,6 +11,7 @@ import {
   askedHeadingEdits,
   decisionClause,
   dropAskNotes,
+  leadPartOf,
   soloAskDirective,
   soloAsks,
 } from '../src/notes-solo-asks.ts';
@@ -79,6 +80,38 @@ describe('soloAsks: dictation that is not a request', () => {
     expect(soloAsks(said('Claude, add a heading called Risks.'))).toHaveLength(1);
     expect(soloAsks(said('Add a section called Permits.'))).toHaveLength(1);
     expect(soloAsks(said('Write the fence point as a decision.'))).toHaveLength(1);
+  });
+});
+
+describe('a named ask: the note-taker’s or the lead’s', () => {
+  test.each([
+    'Claude, file a task to price the Riverbend slipway.',
+    'Claude, can you add some notes to the meeting too?',
+    'Team Lead, what is left on the Harborlight task?',
+  ])('the lead’s, and a point to note: %s', (text) => {
+    expect(leadPartOf(text)).toBe(text);
+    expect(soloAsks(said(text))).toEqual([]);
+  });
+
+  test.each([
+    'Claude, add a heading called Risks.',
+    'Claude add a heading called Risks.',
+    'Hi Claude, add a heading called Risks.',
+    'Team Lead, write the survey point as a decision.',
+    'Claude can you put the fence point in its own list?',
+    'Harborlight Lead, add a heading called Risks.',
+  ])('the note-taker’s, and not the lead’s: %s', (text) => {
+    expect(leadPartOf(text)).toBeNull();
+    expect(soloAsks(said(text))).toHaveLength(1);
+  });
+
+  test('a turn with both: each clause goes to one side', () => {
+    const first = 'Claude, add a heading called Risks, and file a task for the fence.';
+    expect(leadPartOf(first)).toBe('file a task for the fence.');
+    expect(soloAsks(said(first)).map((a) => a.heading)).toEqual(['Risks']);
+    const second = 'Claude, file a task for the fence. Also add a heading called Risks.';
+    expect(leadPartOf(second)).toBe('Claude, file a task for the fence.');
+    expect(soloAsks(said(second)).map((a) => a.heading)).toEqual(['Risks']);
   });
 });
 
