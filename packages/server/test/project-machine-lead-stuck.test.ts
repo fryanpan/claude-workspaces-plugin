@@ -305,7 +305,11 @@ describe.skipIf(BASH === null)('the supervisor and a stuck session', () => {
     });
     expect(sup.health()).toMatchObject({ why: 'stuck 3 times in a row', restarts: 2 });
     expect(parseHealth(`cw-lead-health-start\n${sup.raw()}`)?.state).toBe('down');
-    expect(sup.text()).toContain('DOWN: stuck 3 times in a row');
+    // The health file can be read before the log line's pipe is.
+    await waitFor(() => sup.text().includes('DOWN: stuck 3 times in a row'), {
+      timeout: 5_000,
+      describe: 'the DOWN log line',
+    });
     const since = sup.now();
     await waitFor(() => sup.now() - since >= 300, {
       timeout: 15_000,
