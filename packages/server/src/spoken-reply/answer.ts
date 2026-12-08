@@ -247,12 +247,28 @@ export class SpokenAnswerer {
     meeting = false,
     span?: HeardSpan,
     language?: string,
+    /** Called once the turn is taken as said to the assistant, before it is
+     *  answered: the session arms its "Checking the board." cue there, so a
+     *  turn the judge is still reading, or turns down, says nothing. */
+    onAddressed?: () => void,
   ): Promise<SpokenAnswer> {
     const transcript = stripWake(heard);
-    if (this.addressed !== undefined && !meeting) {
-      if (span && !(await this.meantForAssistant(heard, language))) return plain('', NOT_ADDRESSED);
+    const agent = this.addressed;
+    if (agent !== undefined && !meeting) {
+      if (span && !(await this.meantForAssistant(heard, language))) {
+        if (this.addressed === agent) this.conversation?.overheard(heard, actor);
+        return plain('', NOT_ADDRESSED);
+      }
+      // The page named another agent, or none, while the judge read it: the
+      // words were for the one it named before, so they go nowhere.
+      if (this.addressed !== agent) return plain('', NOT_ADDRESSED);
+      onAddressed?.();
       return this.toAgent(transcript, actor, context, span);
     }
+    // The planning voice is never judged (its answers are written into the
+    // doc), so a turn on a doc it listens on is taken at once.
+    const unjudged = !span || this.converses(context);
+    if (!meeting && unjudged) onAddressed?.();
     const interviewed = await this.interview?.answer(transcript, context, meeting);
     if (interviewed) {
       const points = interviewed.spoken ? [{ say: interviewed.spoken }] : [];
@@ -264,6 +280,7 @@ export class SpokenAnswerer {
     const replying = this.pendingGoals !== null || this.walk?.active === true;
     if (span && !replying && !(await this.meantForAssistant(heard, language)))
       return plain('', NOT_ADDRESSED);
+    if (!unjudged) onAddressed?.();
     return this.route(transcript, actor, context);
   }
 

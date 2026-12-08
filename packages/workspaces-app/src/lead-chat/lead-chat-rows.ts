@@ -115,6 +115,7 @@ export function deliveryNote(msg: LeadChatMessage, lead: LeadChatLead | null): s
   if (msg.role !== 'person') return '';
   if (msg.state === 'queued') return `${lead?.name ?? 'Your lead'} reads it when it is back`;
   if (msg.state === 'no-lead') return 'This board has no lead to read it';
+  if (msg.state === 'not-for-agent') return 'Not for the agent';
   return '';
 }
 
@@ -248,6 +249,9 @@ export function drawMessage(ctx: RowContext, msg: LeadChatMessage): HTMLElement 
   const mine = msg.role === 'person';
   const item = el(doc, 'div', `lc-msg ${mine ? 'lc-you' : 'lc-agent'}`);
   item.dataset.messageId = msg.id;
+  // Heard, but judged said to someone else in the room: quiet grey words, so
+  // a wrong call can be spotted without drawing the eye (`addressed.ts`).
+  if (msg.state === 'not-for-agent') item.dataset.filtered = 'true';
   let body: HTMLElement;
   if (mine) {
     body = el(doc, 'span', 'lc-msg-text', msg.text);

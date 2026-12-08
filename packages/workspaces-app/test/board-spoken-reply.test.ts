@@ -149,6 +149,8 @@ describe('spoken reply', () => {
       expect(h.text()).not.toContain('Didn’t catch anything.');
       expect(h.label()).not.toBe('Sent · working on it');
       expect(h.text()).toContain('in each section they basically have');
+      if (late.route === 'not-addressed') expect(h.text()).toContain('Not for the agent');
+      else expect(h.text()).not.toContain('Not for the agent');
     }
   });
 

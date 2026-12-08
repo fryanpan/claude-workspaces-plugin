@@ -165,16 +165,24 @@ and `answer_voice` wait underneath. Its contract is
 
 **Speech not meant for the agent.** The panel stays open while people near
 the speaker talk to each other, and their words used to become requests.
-`spoken-reply/addressed.ts` decides, for a turn the microphone heard (a typed
-or tapped turn is never judged), whether it was said to the assistant. A turn
-that opens with "Claude" or names the addressed agent passes free; any other
-is read by Haiku once (`ADDRESSED_SYSTEM`), with the last four turns of the
-conversation and the language the listener tagged, before
-`SpokenAnswerer.answer` writes the agent's row or hands the turn to the
-router. A turn judged NOT gets the route `not-addressed`: nothing is filed,
-nothing is said, and the page ends the wait quietly. A failed, unreadable or
-slower-than-1.5s call lets the turn through. A server with no model key judges
-nothing. A reply to the goal question or a review read aloud is never judged.
+`spoken-reply/addressed.ts` decides, for a turn the microphone heard in
+setups 1 and 2, whether it was said to the assistant. A typed or tapped turn
+is never judged, and neither are setups 3 and 4, which hear through their own
+vendors. A turn that opens with "Claude", or starts or ends with the
+addressed agent's name, passes free. Any other is read by Haiku once
+(`ADDRESSED_SYSTEM`) before `SpokenAnswerer.answer` writes the agent's row or
+hands the turn to the router. The judge sees the last four turns of the talk
+with the agent (the router path has none) and the language the listener
+tagged. A turn in another language is evidence for the judge, never a drop on
+its own, because the owner may speak to the agent in one. A turn judged NOT
+gets the route `not-addressed`. Nothing is filed and nothing is said, and the
+slow-answer cue is armed only once a turn passes. The lead chat shows the
+words as quiet grey text marked "Not for the agent" (state `not-for-agent`),
+so a wrong call can be spotted, and the board panel says the same under the
+heard words. A failed, unreadable or slower-than-1.5s call lets the turn
+through. A server with no model key judges nothing. A reply to the goal
+question, a review read aloud and the planning voice's answers are never
+judged.
 
 **What the speaker could see.** The server adds `context.nearby` to each
 `voice.request`, on the router's hand-off (`voice.ts`) and on every frame

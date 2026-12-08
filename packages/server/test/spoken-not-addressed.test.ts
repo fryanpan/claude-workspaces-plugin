@@ -22,6 +22,7 @@ import {
   type AgentVoiceFrame,
 } from '../src/spoken-reply/agent-conversation.ts';
 import { NOT_ADDRESSED, SpokenAnswerer, type SpokenBoard } from '../src/spoken-reply/answer.ts';
+import { FILLER_CUE_AFTER_MS, cueFor } from '../src/spoken-reply/filler-cue.ts';
 import { AGENT_TURN_PAUSE, SPOKEN_TAP_PAUSE, SpokenSession } from '../src/spoken-reply/session.ts';
 import { SpokenTimings } from '../src/spoken-reply/timings.ts';
 import type { SpokenVoice } from '../src/spoken-reply/tts.ts';
@@ -30,7 +31,7 @@ import { fakeClock } from './meeting-session-harness.ts';
 import { waitFor } from './wait-for.ts';
 
 const LEAD = 'riverbend-lead';
-const MUTE: SpokenVoice = { name: 'mute', async speak() {} };
+const HELPER = 'saltmarsh-helper';
 
 /** People in the room talking to each other (as on 10 Nov). */
 const ROOM_TALK = [
@@ -60,11 +61,32 @@ function stubJudge() {
   return { judge, asked };
 }
 
-async function heardSession(opts: { agent: boolean }) {
+interface SessionOpts {
+  agent: boolean;
+  /** In place of the stub judge. */
+  judge?: AddressJudge;
+  /** In place of the board's instant answer. */
+  handle?: () => Promise<void>;
+}
+
+async function heardSession(opts: SessionOpts) {
   const clock = fakeClock();
+  const spoken: string[] = [];
+  const voice: SpokenVoice = {
+    name: 'recording',
+    async speak(text) {
+      spoken.push(text);
+    },
+  };
+  const logged: Array<[string, string]> = [];
   const frames: AgentVoiceFrame[] = [];
   const line: AgentLine = {
-    attached: (_ws, id) => (id === LEAD ? { name: 'Riverbend lead' } : undefined),
+    attached: (_ws, id) =>
+      id === LEAD
+        ? { name: 'Riverbend lead' }
+        : id === HELPER
+          ? { name: 'Saltmarsh helper' }
+          : undefined,
     deliver: (f) => {
       frames.push(f);
       return 1;
@@ -74,14 +96,20 @@ async function heardSession(opts: { agent: boolean }) {
   const board: SpokenBoard = {
     async handle(_ws, req) {
       routed.push(req.transcript);
+      await opts.handle?.();
       return { ok: true, route: 'fast-path', ack: 'The board answered.' };
     },
     goalStatus: () => undefined,
     goals: () => [],
   };
   let n = 0;
-  const conversation = new AgentConversation(line, 'w1', () => `id-${++n}`);
-  const { judge, asked } = stubJudge();
+  const conversation = new AgentConversation(line, 'w1', () => `id-${++n}`, Date.now, {
+    turn: (_ws, _agent, _actor, text, _queueId, state) => logged.push([text, state]),
+    replied: () => {},
+  });
+  const stub = stubJudge();
+  const { asked } = stub;
+  const judge = opts.judge ?? stub.judge;
   const answerer = new SpokenAnswerer(board, 'w1', undefined, undefined, conversation, judge);
   const opened: TranscriptionOpenOpts[] = [];
   const json: SpokenServerMessage[] = [];
@@ -94,7 +122,7 @@ async function heardSession(opts: { agent: boolean }) {
           return { send: () => {}, close: async () => {} };
         },
       },
-      voices: { 1: MUTE, 2: null },
+      voices: { 1: voice, 2: null },
       gemini: null,
     },
     answerer,
@@ -109,16 +137,17 @@ async function heardSession(opts: { agent: boolean }) {
   const pause = opts.agent ? AGENT_TURN_PAUSE : SPOKEN_TAP_PAUSE;
   let at = 0;
   /** One utterance heard by the microphone, then the pause that ends it. */
-  const utter = async (text: string, language = 'en') => {
-    const before = opened.length;
+  /** `agent`: true names the lead; a string names that agent. */
+  const start = (agent: boolean | string) => {
+    const id = agent === true ? LEAD : agent || undefined;
     s.onText(
-      JSON.stringify({
-        type: 'start',
-        setup: 1,
-        mode: 'tap',
-        ...(opts.agent ? { agent: LEAD } : {}),
-      }),
+      JSON.stringify({ type: 'start', setup: 1, mode: 'tap', ...(id ? { agent: id } : {}) }),
     );
+  };
+  /** `wait` false: return once the pause has ended the turn. */
+  const utter = async (text: string, language = 'en', wait = true) => {
+    const before = opened.length;
+    start(opts.agent);
     await waitFor(() => opened.length === before + 1, { describe: 'listener opened' });
     const o = opened[before];
     if (!o) throw new Error('no listener');
@@ -127,7 +156,7 @@ async function heardSession(opts: { agent: boolean }) {
     clock.advanceTo(at);
     // A short foreign turn is dropped as a noise before it is heard at all
     // (`foreignNoise`); a Chinese sentence has no spaces, so it reads as one word.
-    if (!json.some((m) => m.type === 'heard')) return;
+    if (!json.some((m) => m.type === 'heard') || !wait) return;
     await waitFor(() => json.some((m) => m.type === 'reply' && m.route !== 'working'), {
       describe: `a reply to "${text}"`,
     });
@@ -137,7 +166,10 @@ async function heardSession(opts: { agent: boolean }) {
   const reset = () => {
     json.length = 0;
   };
-  return { s, frames, routed, asked, utter, replies, reset, conversation };
+  return {
+    ...{ s, frames, routed, asked, utter, replies, reset, conversation },
+    ...{ clock, spoken, json, logged, start, at: () => at },
+  };
 }
 
 describe('the voice panel ignores people in the room', () => {
@@ -162,6 +194,68 @@ describe('the voice panel ignores people in the room', () => {
     await h.utter(REQUEST);
     expect(h.frames.map((f) => f.transcript)).toEqual([REQUEST]);
     expect(h.replies().map((r) => r.route)).toEqual(['agent']);
+    // The lead chat shows the filtered words, marked, so a wrong call shows.
+    expect(h.logged).toEqual([
+      ...ROOM_TALK.map((t): [string, string] => [t, 'not-for-agent']),
+      ['Hast du den Schlüssel gesehen?', 'not-for-agent'],
+      [REQUEST, 'sent'],
+    ]);
+  });
+
+  it('a judge still reading when the cue is due plays no cue, and its NOT says nothing', async () => {
+    let answer: (v: string) => void = () => {};
+    let called = false;
+    const judge: AddressJudge = () =>
+      new Promise((r) => {
+        called = true;
+        answer = r;
+      });
+    const h = await heardSession({ agent: false, judge });
+    await h.utter('Can I go?', 'en', false);
+    await waitFor(() => called, { describe: 'the judge was asked' });
+    h.clock.advanceTo(h.at() + FILLER_CUE_AFTER_MS + 100);
+    answer('NOT');
+    await waitFor(() => h.replies().length === 1, { describe: 'the quiet reply' });
+    expect(h.replies()[0]?.route).toBe(NOT_ADDRESSED);
+    expect(h.spoken).toEqual([]);
+    expect(h.json.filter((m) => m.type === 'audio-start' || m.type === 'working')).toEqual([]);
+  });
+
+  it('a turn the judge passes still gets the cue when the board is slow', async () => {
+    let release: () => void = () => {};
+    const handle = () =>
+      new Promise<void>((r) => {
+        release = r;
+      });
+    const h = await heardSession({ agent: false, handle });
+    await h.utter(REQUEST, 'en', false);
+    await waitFor(() => h.routed.length === 1, { describe: 'the board was asked' });
+    h.clock.advanceTo(h.at() + FILLER_CUE_AFTER_MS + 100);
+    await waitFor(() => h.spoken.length === 1, { describe: 'the cue was said' });
+    expect(h.spoken[0]).toBe(cueFor(REQUEST));
+    release();
+  });
+
+  it('words heard for the lead go nowhere when the page names another agent while the judge reads them', async () => {
+    let answer: (v: string) => void = () => {};
+    let called = false;
+    let settled = false;
+    const judge: AddressJudge = () =>
+      new Promise<string>((r) => {
+        called = true;
+        answer = r;
+      }).finally(() => {
+        settled = true;
+      });
+    const h = await heardSession({ agent: true, judge });
+    await h.utter(REQUEST, 'en', false);
+    await waitFor(() => called, { describe: 'the judge was asked' });
+    h.start(HELPER);
+    answer('ADDRESSED');
+    await waitFor(() => settled, { describe: 'the judge answered' });
+    // Let the answerer finish with the verdict it was handed.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.frames).toEqual([]);
   });
 
   it('the judge is told the language a foreign turn was heard as', async () => {

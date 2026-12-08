@@ -631,8 +631,14 @@ export class SpokenSession {
     const room = this.ears ? this.room : null;
     // A pause made only to say the lead's answers hears nothing to answer.
     const held = room ? this.errands.take() : [];
-    const cue = room && !text ? null : this.armCue(voice, text, turn);
-    if (text) this.deps.sendJson({ type: 'working' });
+    // Armed once the turn is taken as said to the assistant: room talk the
+    // judge turns down hears no cue (`addressed.ts`).
+    const armed: { cue: FillerCue | null } = { cue: null };
+    const addressed = (): void => {
+      armed.cue = room && !text ? null : this.armCue(voice, text, turn);
+      if (text) this.deps.sendJson({ type: 'working' });
+    };
+    if (room) addressed();
     const own: MeetingAnswer = room
       ? text || held.length === 0
         ? await meetingAnswer(answerer, text, this.actor, this.context, {
@@ -648,6 +654,7 @@ export class SpokenSession {
           false,
           this.heardSpan(),
           this.tongues.top(),
+          addressed,
         );
     if (own.awaiting && own.request) {
       this.deps.sendJson({ type: 'doing', label: this.errands.started(own.awaiting, own.request) });
@@ -664,7 +671,7 @@ export class SpokenSession {
       this.saying = { turn, text: `${this.saying.text} ${answer.spoken}`, asks };
     }
     this.deps.sendJson(replyMessage(answer));
-    const opened = (await cue?.ready()) === true;
+    const opened = (await armed.cue?.ready()) === true;
     if (turn !== this.turn) return;
     if (!answer.spoken || !voice) {
       if (opened) this.deps.sendJson({ type: 'audio-end' });

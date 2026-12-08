@@ -69,11 +69,18 @@ function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** "Claude, …", "hey Claude …", or the agent's own name anywhere. */
+/** "Claude, …", "hey Claude …", or the agent's own name said first or last
+ *  ("Riverbend lead, look at this"): a name inside a sentence ("lead the
+ *  way") is not someone being called. */
 export function namesAssistant(heard: string, agentName?: string): boolean {
-  if (/^\s*(?:(?:hey|hi|ok|okay|so)[\s,]+)?claude\b/i.test(heard)) return true;
+  if (/^\s*(?:(?:hey|hi|ok|okay|so)[\s,]+)?claude(?![\w'])/i.test(heard)) return true;
   const name = agentName?.trim();
-  return !!name && new RegExp(`\\b${escapeRe(name)}\\b`, 'i').test(heard);
+  if (!name) return false;
+  const n = escapeRe(name);
+  return new RegExp(
+    `^\\s*(?:(?:hey|hi|ok|okay|so)[\\s,]+)?${n}(?![\\w'])|(?<![\\w'])${n}[\\s.!?,]*$`,
+    'i',
+  ).test(heard);
 }
 
 export function addressedPrompt(t: HeardTurn): string {
