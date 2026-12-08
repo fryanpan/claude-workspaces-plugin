@@ -65,6 +65,9 @@ export interface TabsRead {
   /** On a mock or an app: the widget's comment view in the frame is open,
    *  as the host bar's Comments button reports it. */
   frameView: boolean;
+  /** The doc's comments drawer has moved into the panel: the doc's script
+   *  has wired its Comments button and the chat has built the panel. */
+  adopted: boolean;
   /** The doc's stored drawer choice (`doc/view-prefs.ts`), which the
    *  panel's Close sets as the drawer's own Close does. */
   drawerPref: string | null;
@@ -125,6 +128,7 @@ export const TABS_READ = `(() => {
       close: box(sr && sr.querySelector('.rp-close')),
     },
     docked: document.documentElement.hasAttribute('data-lc-docked'),
+    adopted: !!document.querySelector('#shell[data-rp-comments]'),
   };
 })()`;
 

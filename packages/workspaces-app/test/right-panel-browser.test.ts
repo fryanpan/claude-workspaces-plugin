@@ -27,13 +27,29 @@ const result = (): RightPanelRun => {
   return run;
 };
 
+/**
+ * Why the driver failed, in the message's first line, which is all a CI log
+ * shows: its error and the step it was on, then its whole log. The first line
+ * of the log alone named the bundle build, the first step, whatever failed.
+ */
+function driverFailure(stderr: string, signal: string | null): string {
+  const lines = stderr.trim().split('\n');
+  const err =
+    lines.filter((l) => /^error:|never happened|gave up/.test(l)).at(-1) ??
+    (signal ? `killed by ${signal} at the suite's time budget` : 'the driver failed');
+  const steps = lines.filter(
+    (l) => l.startsWith('[right-panel-driver] ') && !l.includes('[chrome]'),
+  );
+  return `${err.trim()} (at: ${steps.at(-1)?.slice(21) ?? 'no step'})\n${stderr}`;
+}
+
 const right = (r: { left: number; width: number }): number => r.left + r.width;
 const bottom = (r: { top: number; height: number }): number => r.top + r.height;
 
 describe.skipIf(CHROME === null)('the right panel in a browser', () => {
   beforeAll(() => {
     const r = spawnSync('bun', [DRIVER], { encoding: 'utf8', timeout: SPAWN_MS });
-    expect(r.status, r.stderr).toBe(0);
+    expect(r.status, driverFailure(r.stderr, r.signal)).toBe(0);
     run = JSON.parse(r.stdout.trim().split('\n').pop() ?? '') as RightPanelRun;
   }, SUITE_MS);
 

@@ -104,9 +104,11 @@ async function tabsOnDoc(
   const loaded = onceWithin(cdp, 'Page.loadEventFired', step);
   await cdp.send('Page.navigate', { url });
   await loaded;
-  const first = await until('the doc with its Comments button and the agent button', async () => {
+  // The Comments button is in the served page before the doc's script wires
+  // it; a tap before then does nothing, so wait for the drawer to be adopted.
+  const first = await until('the doc with its comments in the panel, closed', async () => {
     const r = await read();
-    return r.at.toggle && r.at.agent && !r.open ? r : null;
+    return r.at.toggle && r.at.agent && r.adopted && !r.open ? r : null;
   });
   const after = async (what: string, at: Rect | null, done: (r: TabsRead) => boolean) => {
     if (!at) throw new Error(`nothing to tap for ${what}`);
