@@ -36,7 +36,10 @@
  *
  * A pushed event is checked against the board's list here, whatever the
  * relay thought, and reaches each agent holding a stream on the board as one
- * addressed `workspace.github_event` frame. Pages never receive it.
+ * addressed `workspace.github_event` frame. Pages never receive it. A line
+ * saying a pull request merged also moves, or notes, each task on the board
+ * that links that pull request (`github-merge-tasks.ts`); the answer lists
+ * them.
  */
 import { refuseNonLocalAgentCaller } from '../auth/agent-token.ts';
 import { boardAgentBearerOf } from '../auth/board-agent-token.ts';
@@ -47,6 +50,8 @@ import {
   parseGithubEventPush,
   parseGithubSubscriptions,
 } from '../github-hub.ts';
+import type { MergeTaskOutcome, MergedPr } from '../github-merge-tasks.ts';
+import { mergedPrOf } from '../github-merge-tasks.ts';
 import {
   type HomeFeedRoutesContext,
   homeFeedCallerAllowed,
@@ -76,6 +81,12 @@ export interface GithubHubRoutesContext {
    * process on this machine, which these routes keep admitting.
    */
   heldBoardToken: (bearer: string) => boolean;
+  /**
+   * Act on the tasks on the board that link a pull request the pushed line
+   * says merged (`github-merge-tasks.ts`). Runs after the subscription and
+   * retry checks, so a stale relay or a retried push moves nothing.
+   */
+  onMerge?: (boardId: string, pr: MergedPr) => MergeTaskOutcome[];
   j: (status: number, body: unknown) => Response;
   safeJson: (req: Request) => Promise<Record<string, unknown> | null>;
   now?: () => number;
@@ -171,6 +182,8 @@ async function relayRoute(
   if (!ctx.hub.firstSight(boardId, push.id)) {
     return j(200, { delivered: false, reason: 'duplicate' });
   }
+  const merged = mergedPrOf(push);
+  const tasks = merged && ctx.onMerge ? ctx.onMerge(boardId, merged) : [];
   const reached = ctx.deliver(boardId, {
     event: GITHUB_EVENT,
     workspaceId: boardId,
@@ -180,7 +193,7 @@ async function relayRoute(
     text: push.text,
     ts: (ctx.now ?? Date.now)(),
   });
-  return j(200, { delivered: true, reached });
+  return j(200, { delivered: true, reached, ...(tasks.length > 0 ? { tasks } : {}) });
 }
 
 function refuseLocal(ctx: GithubHubRoutesContext, req: Request): Response | null {

@@ -334,3 +334,84 @@ describe('B. the relay routes take the push key and nothing else', () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe('C. a merged pull request moves the tasks that link it', () => {
+  let key = '';
+  const PR = 'https://github.com/riverbend/site/pull/40';
+  const ACTOR = { id: 'known-alice', name: 'Alice', kind: 'person' };
+  const eventsPath = () => `/workspaces/${board}/github/events`;
+  const mergedLine = (n: number) =>
+    `🔀 PR #${n} merged on \`riverbend/site\`: **Index the Harborlight pages**\nhttps://github.com/riverbend/site/pull/${n}`;
+  beforeAll(async () => {
+    key = await mintKey(board);
+  });
+
+  /** A task on the board, in progress, linking `url`, with these done-when lines. */
+  function linkedTask(url: string, lines: string[] = []): string {
+    const made = h.tasks.createTask(board, {
+      title: 'Index the Harborlight pages',
+      body: 'Agent can index the Harborlight pages so that search finds them.',
+    });
+    if (!made.ok) throw new Error('task not created');
+    const id = made.task.id;
+    expect(h.tasks.transition(id, 'in-progress', { actor: ACTOR }).ok).toBe(true);
+    h.tasks.linkRef(id, { kind: 'url', url });
+    if (lines.length > 0) {
+      const set = h.tasks.setDoneWhen(
+        id,
+        lines.map((text) => ({ text })),
+        { actor: ACTOR },
+      );
+      expect(set.ok).toBe(true);
+    }
+    return id;
+  }
+  const notesOf = (id: string) => (h.tasks.getTask(id)?.notes ?? []).map((n) => n.text);
+  const push = (text: string, headers: Record<string, string>) =>
+    local(eventsPath(), { method: 'POST', body: event({ text }), headers });
+
+  it('moves a task with no done-when lines to done, with a note naming the pull request', async () => {
+    const id = linkedTask(`${PR}/files`);
+    const res = await push(mergedLine(40), bearer(key));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      delivered: true,
+      tasks: [{ taskId: id, outcome: 'done' }],
+    });
+    expect(h.tasks.getTask(id)?.status).toBe('done');
+    expect(notesOf(id)).toContain(`Moved to done: PR #40 merged: ${PR}`);
+  });
+
+  it('leaves a task with an open done-when line open, and notes the merge', async () => {
+    const id = linkedTask('https://github.com/riverbend/site/pull/41', ['Search finds the pages']);
+    const res = await push(mergedLine(41), bearer(key));
+    expect(await res.json()).toMatchObject({ tasks: [{ taskId: id, outcome: 'noted' }] });
+    expect(h.tasks.getTask(id)?.status).toBe('in-progress');
+    expect(notesOf(id).join('\n')).toContain(
+      'PR #41 merged: https://github.com/riverbend/site/pull/41. Not moved to done: "Search finds the pages" is not met yet.',
+    );
+  });
+
+  it('does nothing for a pull request closed without merging', async () => {
+    const url = 'https://github.com/riverbend/site/pull/42';
+    const id = linkedTask(url);
+    const closed = '🚫 PR #42 closed on `riverbend/site`: **Index the Harborlight pages**';
+    const res = await push(closed, bearer(key));
+    expect(await res.json()).toEqual({ delivered: true, reached: 1 });
+    expect(h.tasks.getTask(id)?.status).toBe('in-progress');
+    expect(notesOf(id)).toEqual([]);
+    // POSITIVE CONTROL: the same task moves on the merged line.
+    await push(mergedLine(42), bearer(key));
+    expect(h.tasks.getTask(id)?.status).toBe('done');
+  });
+
+  it('refuses a merge push without the push key, and moves nothing', async () => {
+    const id = linkedTask('https://github.com/riverbend/site/pull/43');
+    const res = await push(mergedLine(43), {});
+    expect(res.status).toBe(401);
+    const forged = await push(mergedLine(43), bearer(`${key.slice(0, -2)}xx`));
+    expect(forged.status).toBe(401);
+    expect(h.tasks.getTask(id)?.status).toBe('in-progress');
+    expect(notesOf(id)).toEqual([]);
+  });
+});

@@ -106,6 +106,7 @@ import { createFrameHost } from './frame-host.ts';
 import { frameKeys } from './frame-ticket.ts';
 import { personProofOf, refuseStaleSignIn } from './fresh-signin.ts';
 import { GithubHub, githubHubPath } from './github-hub.ts';
+import { moveTasksForMergedPr } from './github-merge-tasks.ts';
 import { taskDeepLink } from './home-brief.ts';
 import { HomeFeedFollowers } from './home-feed-followers.ts';
 import { homeFeedOf } from './home-feed.ts';
@@ -2666,6 +2667,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       }
       return reached;
     },
+    onMerge: (boardId, pr) => moveTasksForMergedPr(taskStore, boardId, pr),
     j,
     safeJson,
   };
