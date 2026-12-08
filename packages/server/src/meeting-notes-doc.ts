@@ -89,6 +89,7 @@ import {
 } from './meeting-task-capture.ts';
 import { type MeetingTitleStore, createMeetingTitler } from './meeting-titler.ts';
 import { meetingTimingPath, readTranscript } from './meetings.ts';
+import { dropBoundaryRepeats } from './notes-boundary-repeat.ts';
 import { commentedBlockIds, sectionIds } from './notes-cleanup-scope.ts';
 import { recordMeetingCost } from './notes-cost-store.ts';
 import { foldDetailsIntoItem, itemFirstLine } from './notes-dictation.ts';
@@ -116,6 +117,7 @@ import {
   dropLegacyTranscriptSection,
 } from './notes-legacy-transcript.ts';
 import { readNotesMethod } from './notes-method-store.ts';
+import { guardNestEdits } from './notes-nest-guard.ts';
 import { stripPendingClauses } from './notes-pending-clauses.ts';
 import { createNotesQualityFiledFileStore } from './notes-quality-filed-store.ts';
 import { type NotesQualityFiler, createNotesQualityFiler } from './notes-quality-filing.ts';
@@ -131,6 +133,8 @@ import { appendResearchPlaceholder } from './notes-research-placeholder.ts';
 import { resolveSchemeLinks } from './notes-scheme-links.ts';
 import { lastClaimedHeadingIndex, notesSectionFits } from './notes-section-fit.ts';
 import { tidyNotesSection } from './notes-section-tidy.ts';
+import { dropAskNotes, sameHeading } from './notes-solo-asks.ts';
+import { addVoiceToNote, tagUntaggedNotes } from './notes-speaker-backfill.ts';
 import {
   reattributeNotesSection,
   relabelNotesSection,
@@ -668,6 +672,19 @@ export function applyNotesUpdate(
   opts: {
     dataDir?: string;
     /**
+     * The notes each meeting's previous write added, by `docId|meetingId` —
+     * what a restatement across the tick boundary is compared against
+     * (`notes-boundary-repeat.ts`). Absent, no such comparison is made.
+     */
+    recentWrites?: Map<string, ReadonlySet<string>>;
+    /** The headings a solo speaker asked for, by `docId|meetingId`, kept
+     *  for the tidy at the meeting's end (`notes-solo-asks.ts`). */
+    askedHeadings?: Map<string, readonly string[]>;
+    /** Every list item each meeting has added, by `docId|meetingId`: the
+     *  notes a speaker backfill may tag (`notes-speaker-backfill.ts`).
+     *  Recorded only alongside `recentWrites`. */
+    meetingWrites?: Map<string, Set<string>>;
+    /**
      * The applier's per-edit verdicts, handed back for the log.
      *
      * `all-edits-failed` used to be the whole answer, and it names a symptom
@@ -709,6 +726,21 @@ export function applyNotesUpdate(
     dataDir: opts.dataDir,
   });
   if (legacy === 'kept') noteLegacyKept(update.docId);
+  // THE NOTES WRITTEN WHILE ONE VOICE WAS HEARD GET THAT VOICE'S TAG, on the
+  // first tick that hears a second (`notes-speaker-backfill.ts`). Only the
+  // notes THIS meeting wrote, before this batch: another meeting's notes in
+  // the same doc carry the same author and are not this voice's.
+  const meetingKey = `${update.docId}|${update.meetingId}`;
+  if (update.untaggedVoice) {
+    const mine = opts.meetingWrites?.get(meetingKey) ?? new Set<string>();
+    const n = tagUntaggedNotes(doc.ydoc, update.untaggedVoice, NOTES_AUTHOR_ID, mine);
+    if (n > 0) {
+      console.log(
+        `[meeting-notes] ${update.docId}/${update.meetingId}: ${n} note${n === 1 ? '' : 's'} ` +
+          'written before a second voice tagged with the first',
+      );
+    }
+  }
   if (update.edits.length === 0) return null;
   // Headings before and after, so the memory can tell the section this batch
   // OPENED from the topic headings it also wrote. Cheap: `headingsOnly` walks
@@ -735,7 +767,11 @@ export function applyNotesUpdate(
   const shaped = foldDetailsIntoItem(bulleted, full, update.dictation, NOTES_AUTHOR_ID, (id) =>
     itemFirstLine(doc.ydoc, id),
   ).edits;
-  const guarded = guardNotesEdits(shaped, {
+  // A bullet moves only under a lead above it, and a full point gathers only
+  // bullets that share a word with it (`notes-nest-guard.ts`).
+  const nested = guardNestEdits(shaped, full);
+  for (const why of nested.refused) noteGuardKept(update.docId, update.meetingId, why);
+  const guarded = guardNotesEdits(nested.edits, {
     notesHeadingId,
     outline: full,
     speech: update.tick.turns.map((t) => t.text),
@@ -773,6 +809,39 @@ export function applyNotesUpdate(
     prior: heading.priorIn({ docId: update.docId, meetingId: update.meetingId }),
   });
   for (const why of deduped.notes) noteGuardKept(update.docId, update.meetingId, why);
+  // A POINT SAID AGAIN ACROSS THE TICK BOUNDARY is compared against what the
+  // previous write added, at a looser bar than the whole-doc dedupe can use
+  // (`notes-boundary-repeat.ts`). The voice that repeated it joins the note.
+  const repeats = dropBoundaryRepeats(
+    deduped.edits,
+    full,
+    opts.recentWrites?.get(meetingKey) ?? new Set(),
+  );
+  for (const v of repeats.voices) addVoiceToNote(doc.ydoc, v.blockId, v, NOTES_AUTHOR_ID);
+  if (repeats.dropped > 0) {
+    noteGuardKept(
+      update.docId,
+      update.meetingId,
+      `dropped ${repeats.dropped} note${repeats.dropped === 1 ? '' : 's'} the previous tick wrote`,
+    );
+  }
+  // A SOLO SPEAKER'S REQUEST TO THE NOTE-TAKER IS NOT A NOTE
+  // (`notes-solo-asks.ts`). Counted with the repeats: both are words the
+  // speech held that the doc rightly does not repeat.
+  const asked = dropAskNotes(repeats.edits, update.soloAsks?.sentences ?? []);
+  if (update.soloAsks?.headings.length && opts.askedHeadings) {
+    opts.askedHeadings.set(meetingKey, update.soloAsks.headings);
+    const oldest = opts.askedHeadings.keys().next().value;
+    if (opts.askedHeadings.size > 64 && oldest !== undefined) opts.askedHeadings.delete(oldest);
+  }
+  if (asked.dropped > 0) {
+    noteGuardKept(
+      update.docId,
+      update.meetingId,
+      `dropped ${asked.dropped} note${asked.dropped === 1 ? '' : 's'} restating a request to the note-taker`,
+    );
+  }
+  const boundary = { edits: asked.edits, dropped: repeats.dropped + asked.dropped };
   // THE SECOND DETERMINISTIC REFUSAL ON THIS PATH, and it runs after the
   // guard for the same reason the guard runs before the store: an edit that
   // is not going to be applied does not need its links judged.
@@ -790,8 +859,8 @@ export function applyNotesUpdate(
   // tick's own; unresolved it is gone before the check sees it.
   const schemed =
     update.linkSources === undefined
-      ? { edits: deduped.edits, linked: [] as string[], dropped: [] as string[] }
-      : resolveSchemeLinks(deduped.edits, update.linkSources.named ?? []);
+      ? { edits: boundary.edits, linked: [] as string[], dropped: [] as string[] }
+      : resolveSchemeLinks(boundary.edits, update.linkSources.named ?? []);
   if (schemed.dropped.length > 0) noteSchemeCitations(update.docId, update.meetingId, schemed);
   const linked =
     update.linkSources === undefined
@@ -821,12 +890,33 @@ export function applyNotesUpdate(
   // A batch whose every note was already written wrote nothing and lost
   // nothing: the words are in the doc, so the tick is not carried. Keyed on
   // what DEDUPE left, so a batch another pass emptied still fails as before.
-  if (deduped.edits.length === 0) {
-    if (deduped.alreadyWritten > 0) opts.onWordsLanded?.();
+  if (boundary.edits.length === 0) {
+    if (deduped.alreadyWritten + boundary.dropped > 0) opts.onWordsLanded?.();
     return null;
   }
   const res = applyNotesBlockEdits(docStore, update.docId, linked.edits);
   if (!res.ok) return 'store-refused';
+  if (opts.recentWrites) {
+    const had = new Set(full.map((e) => e.id));
+    const added = readNotesOutline(docStore, update.docId)
+      .filter((e) => e.kind === 'listItem' && !had.has(e.id))
+      .map((e) => e.id);
+    opts.recentWrites.delete(meetingKey);
+    opts.recentWrites.set(meetingKey, new Set(added));
+    if (opts.meetingWrites) {
+      const all = opts.meetingWrites.get(meetingKey) ?? new Set<string>();
+      for (const id of added) if (all.size < 4096) all.add(id);
+      opts.meetingWrites.delete(meetingKey);
+      opts.meetingWrites.set(meetingKey, all);
+      const oldest = opts.meetingWrites.keys().next().value;
+      if (opts.meetingWrites.size > 64 && oldest !== undefined) opts.meetingWrites.delete(oldest);
+    }
+    // One entry per live meeting; the oldest goes once there are many.
+    if (opts.recentWrites.size > 64) {
+      const oldest = opts.recentWrites.keys().next().value;
+      if (oldest !== undefined) opts.recentWrites.delete(oldest);
+    }
+  }
   opts.onOutcomes?.(res.outcomes);
   const ids = { docId: update.docId, meetingId: update.meetingId };
   const after = readNotesOutline(docStore, update.docId, { headingsOnly: true });
@@ -883,6 +973,8 @@ export function applyNotesUpdate(
     const tidied = tidyNotesSection(doc.ydoc, section, () => commentedBlockIds(doc.ydoc), {
       blanks: false,
       bulletsAuthoredBy: NOTES_AUTHOR_ID,
+      // A heading a solo speaker asked for stays while it waits for notes.
+      ...(update.soloAsks?.headings.length ? { keepHeadings: update.soloAsks.headings } : {}),
     });
     if (tidied.merged > 0) {
       console.log(
@@ -940,7 +1032,7 @@ export function applyNotesUpdate(
   // already written up, and the next compose would note them a second time.
   if (
     recovered > 0 ||
-    deduped.alreadyWritten > 0 ||
+    deduped.alreadyWritten + boundary.dropped > 0 ||
     res.outcomes.some((o, i) => o.status !== 'failed' && editCarriesWords(linked.edits[i]))
   ) {
     opts.onWordsLanded?.();
@@ -1333,6 +1425,10 @@ export function withServerNotesSinks(
   // Every block each meeting wrote, across its legs: the notes check reads
   // it because every leg releases the authorship marks when it starts.
   const written = createNotesWrittenBlocks(deps.dataDir);
+  // The notes each meeting's last write added (`notes-boundary-repeat.ts`).
+  const recentWrites = new Map<string, ReadonlySet<string>>();
+  const askedHeadings = new Map<string, readonly string[]>();
+  const meetingWrites = new Map<string, Set<string>>();
   // Where each meeting's notes go: the doc it started on, or a notes doc of
   // its own when that doc holds a person's writing. Every doc read and write
   // below goes through `docStore()`, which maps the one onto the other.
@@ -1459,10 +1555,13 @@ export function withServerNotesSinks(
       const ids = { docId: summary.docId, meetingId: summary.meetingId };
       const section = heading.headingId(ids, readNotesOutline(docStore(), summary.docId));
       if (!doc || section === undefined) return;
+      const key = `${summary.docId}|${summary.meetingId}`;
+      const keepHeadings = askedHeadings.get(key);
       tidyNotesSection(doc.ydoc, section, () => commentedBlockIds(doc.ydoc), {
         blanks: false,
         bulletsAuthoredBy: NOTES_AUTHOR_ID,
         lastTopic: true,
+        ...(keepHeadings ? { keepHeadings } : {}),
       });
     } catch (err) {
       console.error('[meeting-notes] last-topic tidy failed:', err);
@@ -1478,10 +1577,38 @@ export function withServerNotesSinks(
         deps.dataDir !== undefined
           ? readTranscript(deps.dataDir, summary.docId, summary.meetingId).map((t) => t.text)
           : [];
+      // A heading a solo speaker asked for and the recap had no point to put
+      // under goes back at the end: the speaker asked for it by name.
+      const key = `${summary.docId}|${summary.meetingId}`;
+      const asked = askedHeadings.get(key) ?? [];
+      askedHeadings.delete(key);
+      // The meeting is over: nothing compares against its writes again.
+      recentWrites.delete(key);
+      meetingWrites.delete(key);
+      const headingsNow = () =>
+        readNotesOutline(docStore(), summary.docId, { headingsOnly: true }).filter(
+          (e) => e.kind === 'heading',
+        );
+      const before = headingsNow().filter((e) => asked.some((h) => sameHeading(h, e.text)));
       const shaped = applyRecapShape(doc.ydoc, section, spoken, {
         author: NOTES_AUTHOR_ID,
         commented: () => commentedBlockIds(doc.ydoc),
       });
+      const after = headingsNow();
+      const lost = before.filter((b) => !after.some((e) => sameHeading(b.text, e.text)));
+      if (lost.length > 0) {
+        applyNotesBlockEdits(
+          docStore(),
+          summary.docId,
+          // Under the meeting's own heading, so it lands at the end of these
+          // notes and never after a transcript at the bottom of the doc.
+          lost.map((e) => ({
+            op: 'insert_under_heading',
+            headingId: section,
+            markdown: `${'#'.repeat(e.level ?? 2)} ${e.text}`,
+          })),
+        );
+      }
       console.log(
         `[meeting-notes] ${summary.docId} meeting ${summary.meetingId} recap ` +
           (shaped.applied ? `shaped ${JSON.stringify(shaped.counts)}` : `left: ${shaped.reason}`),
@@ -1817,6 +1944,9 @@ export function withServerNotesSinks(
       try {
         const skip = applyNotesUpdate(docStore(), update, heading, {
           ...(deps.dataDir ? { dataDir: deps.dataDir } : {}),
+          recentWrites,
+          askedHeadings,
+          meetingWrites,
           onOutcomes: (o) => {
             outcomes = o;
           },

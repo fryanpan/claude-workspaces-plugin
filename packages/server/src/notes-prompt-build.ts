@@ -68,10 +68,12 @@ import { dictationDirective, dictationTickOf } from './notes-dictation.ts';
 import { NOTES_AUTHOR_ID } from './notes-doc-access.ts';
 import { topicHeadingLine, topicRoutingLines } from './notes-heading-level.ts';
 import { missedBlock } from './notes-missed-words.ts';
-import { DEFAULT_NOTES_INSTRUCTIONS, withoutSpeakerAttribution } from './notes-prompt-store.ts';
+import { respellBlock } from './notes-name-spelling.ts';
+import { DEFAULT_NOTES_INSTRUCTIONS, notesSystemFor } from './notes-prompt-store.ts';
 import { reasonDirective } from './notes-reason-ask.ts';
 import { recentBlock } from './notes-recent-speech.ts';
 import { regroupDirective } from './notes-regroup-ask.ts';
+import { soloAskBlock } from './notes-solo-asks.ts';
 
 /**
  * How many blocks at the live end of the doc stay OUT of the cached half.
@@ -200,14 +202,10 @@ export function buildNotesPrompt(
   input: NotesComposeInput,
   instructions: string = DEFAULT_NOTES_INSTRUCTIONS,
 ): NotesPrompt {
-  // A SOLO MEETING IS SENT NO ATTRIBUTION RULES. Its transcript lines carry
-  // no name — the session strips them until a second voice is heard — so
-  // rules demanding a speaker tag on every note, and spelling "Speaker B" as
-  // what such a name looks like, are asking for something the model can only
-  // supply by inventing it. That is the phantom, named in the prompt before
-  // the composer ever wrote it.
-  const system =
-    input.multiSpeaker === false ? withoutSpeakerAttribution(instructions) : instructions;
+  // Solo and several-speaker meetings are each sent only their own rules
+  // (`notesSystemFor`): a name the model was never given is how a solo
+  // huddle came out written as Speaker A and Speaker B.
+  const system = notesSystemFor(instructions, input.multiSpeaker);
 
   const parts: string[] = [];
   const ctx = input.context;
@@ -253,6 +251,8 @@ export function buildNotesPrompt(
   if (dictation) parts.push(dictation);
   const reason = reasonDirective(input.tick.turns);
   if (reason) parts.push(reason);
+  // A misheard name, and what a solo speaker asked the note-taker to do.
+  for (const block of [respellBlock(input), soloAskBlock(input)]) if (block) parts.push(block);
 
   if (input.taskLinks?.length) {
     parts.push(

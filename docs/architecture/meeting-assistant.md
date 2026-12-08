@@ -2990,6 +2990,58 @@ about $0.035 to $0.04:
 | Before the change | 0 of 6 | 5 of 9 | $0.10 |
 | After the change | 6 of 6 | 9 of 9 | $0.11 |
 
+### Can the notes be sent as they are? `bun run notes:huddle`
+
+Bryan's goal: notes from a meeting, solo or not, can go to other people
+without being rewritten by hand. Two meetings in November failed it. A solo
+huddle's notes were in the third person, wrote requests to the assistant down
+as content, kept a misheard name the doc title spelled correctly, swapped who
+does the work, filled a heading the speaker had only asked for, and dropped
+two clauses of a long sentence. A two-person meeting's notes nested an
+unrelated ask under another, made a reply the parent of its question, wrote
+one point twice across a tick boundary, and left the first bullet without a
+speaker link.
+
+`bun run notes:huddle` plays two invented meetings of those shapes
+(`scripts/notes-huddle-fixtures.ts`) through the real session, sinks and
+composer, on the eval key, and decides each fault in code over the finished
+notes (`scripts/notes-huddle-score.ts`). Each fault is either fixed in code,
+where code can decide it, or by the prompt with a code-detected directive:
+
+| Fault | Fixed by | Before (3 runs) | After (3 runs) |
+| --- | --- | --- | --- |
+| 1 Nothing invented under a heading only asked for | prompt (`### One speaker`) | 3 of 3 | 3 of 3 |
+| 2 Who does the work is kept | prompt (Accuracy) | 0 of 3 | 3 of 3 |
+| 3 A request to the note-taker is not a note | directive and `dropAskNotes` | 1 of 3 | 3 of 3 |
+| 3b The requests changed the notes | directive, `askedHeadingEdits`, Decision licence | 0 of 3 | 1 of 3 |
+| 4 A name spelled as the doc title spells it | `notes-name-spelling.ts` | 1 of 3 | 3 of 3 |
+| 5 Every clause of a long sentence kept | prompt | 3 of 3 | 3 of 3 |
+| 6 A solo note in the speaker's own voice | prompt (`### One speaker`) | 0 of 3 | 3 of 3 |
+| B1 No unrelated ask nested under another | `notes-nest-guard.ts` | 0 of 3 | 3 of 3 |
+| B2 A reply under or after its question | `notes-nest-guard.ts` | 3 of 3 | 3 of 3 |
+| B3 A point written once | `notes-boundary-repeat.ts` | 2 of 3 | 3 of 3 |
+| B4 Every bullet has a speaker link | `notes-speaker-backfill.ts` | 0 of 3 | 3 of 3 |
+
+Faults 1, 5 and B2 never reproduced on the shipped composer with any fixture
+tried, so their "after" shows only that the change did not break them; the
+replayed meeting in `notes-huddle-replay.test.ts` reproduces B2 with a
+scripted composer and fails on the code before the change. The 3b misses are
+the composer filing the Harborlight action under the topic rather than in the
+action list the speaker asked for; the heading itself is now made on every
+run. Each run of both meetings costs about $0.06 on Haiku.
+
+A solo meeting is now sent the `### One speaker` section and not
+`### Speakers and links`; a meeting of several is sent the opposite
+(`notesSystemFor`). A misheard name is told to the composer on the tick and
+rewritten in its edits after. While the meeting is solo the session keeps
+every request it heard: a note restating one is dropped, a heading asked for
+by name is added when the composer did not add it, and that heading is kept
+through the empty-heading tidy and the recap shaping at the stop. "Write that
+as a decision" licenses a `Decision:` label on a note sharing one word with
+it. Voices the meeting never had, which the quality line reports for the pair
+meeting here, are the harness's: it keeps no meeting record naming Alice and
+Bob.
+
 ### Does a recorded meeting meet the goal? `bun run notes:replay`
 
 `notes:eval` runs AMI excerpts. A real meeting is checked by replaying it:

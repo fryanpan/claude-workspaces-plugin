@@ -81,6 +81,7 @@ vitest's `node` project runs their tests.
 
 - **Imports point one way: `server.ts` → `routes/` → everything else.** A module that names a URL path lives under `routes/`. The rule is [.claude/rules/code-health.md](../../.claude/rules/code-health.md), "A route lives in `routes/`", and `bun run check:imports` enforces it. Another package reads `routes/` only through `routes/contracts.ts`, the typed route contracts as types.
 - Where each module sits, module by module: [server-layers.md](server-layers.md), [meeting-modules.md](meeting-modules.md), [ops.md](ops.md) and [doc-store.md](doc-store.md).
+- The notes passes `notes-nest-guard.ts`, `notes-boundary-repeat.ts`, `notes-speaker-backfill.ts`, `notes-name-spelling.ts` and `notes-solo-asks.ts` join the `notes-*` family the Meetings box already draws, and add no arrow. [meeting-modules.md](meeting-modules.md) says where each runs.
 
 ### `workspaces-app`
 

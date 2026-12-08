@@ -343,6 +343,22 @@ speaker taking back one already there, judged on the tick's speech. The guard
 asks it of a replace, and of an insert, which it turns into a replace of the
 one note the insert withdraws. Pure, and no boundary moves.
 
+Five passes joined the same tier on 2026-12-08, after one solo huddle and one
+two-person meeting needed their notes rewritten by hand. All five are pure
+over a tick's edits, the outline and the session's speech, and no boundary
+moves. `notes-nest-guard.ts` runs before the guard and takes a bullet out of a
+`nest_blocks` that would put it under a lead written after it, or under an ask
+it shares no word with. `notes-boundary-repeat.ts` runs after the dedupe and
+drops a note that restates one the previous write added, handing back the
+voice that repeated it. `notes-speaker-backfill.ts` tags the notes written
+while one voice was heard with that voice, on the tick a second voice
+arrives. `notes-name-spelling.ts` rewrites a name the transcript misheard to
+the spelling in the doc title or a task title. `notes-solo-asks.ts` finds what
+a solo speaker asks of the note-taker: it is quoted back on the tick, a note
+restating it is dropped, and a heading asked for by name is made and kept.
+`bun run notes:huddle` (`scripts/notes-eval-huddle.ts`) measures them, with the
+prompt changes, on an invented huddle of each shape.
+
 `notes-idea-coverage.ts` joins the DOMAIN tier below, not this one, and it
 changes no boundary: it is functions over values — sentences in, a verdict on
 whether the notes carry them out — plus a per-meeting ledger the notes session
