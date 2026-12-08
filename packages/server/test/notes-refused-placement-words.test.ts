@@ -18,7 +18,7 @@
  * model, the real write path, fixture speakers Alice and Bob.
  */
 
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import type { prose } from '@claude-workspaces/core';
 import type { NotesComposeInput } from '../src/meeting-notes.ts';
 import { notesSubTopicHashes } from '../src/notes-heading-level.ts';
@@ -107,5 +107,44 @@ describe('a note carried by a refused placement', () => {
     expect(h.notes()).toContain(TAIL);
     expect(h.notes()).not.toContain('Shipping the fix');
     expect(h.errors).toEqual([]);
+  });
+
+  it('a refused placement nothing re-homed counts its turn as lost, and the log says it carried words', async () => {
+    // The placement opens a subheading and carries nothing under it, so the
+    // repair has no note to re-home: the doc refuses it, and the heading's
+    // words reach no note. It is the turn's only edit.
+    const h = createNotesTickHarness({
+      compose: (input, tick) =>
+        tick === 1
+          ? opening(input)
+          : [
+              {
+                op: 'insert_before_block',
+                blockId: nestedId(input),
+                markdown: `${notesSubTopicHashes(input.outline)} Harborlight rollout`,
+              },
+            ],
+    });
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await h.speak({ speaker: 'A', text: `${LEAD}.` }, { speaker: 'B', text: `${SUB}.` });
+      await h.speak({ speaker: 'A', text: 'Riverbend takes the Harborlight rollout.' });
+      await h.end();
+      const lines = warn.mock.calls.map((c) => String(c[0]));
+      const dropped = lines.find((l) => l.includes('insert_before_block/nested-item'));
+      expect(dropped).toContain('carried words');
+      expect(dropped).not.toContain('carried no words');
+    } finally {
+      warn.mockRestore();
+    }
+    expect(h.notes()).not.toContain('Harborlight rollout');
+    expect(h.summary()?.turnsLost).toBe(1);
+    const row = h
+      .timing()
+      .rows()
+      .find((r) => r.dropped.length > 0);
+    expect(row?.dropped).toEqual([
+      { op: 'insert_before_block', why: 'nested-item', recovered: false, words: true },
+    ]);
   });
 });
