@@ -175,7 +175,12 @@ describe.skipIf(BASH === null)('the lead supervisor', () => {
     expect(healthOf(sup).state).toBe('running');
     expect(lines(sup.log, '.keys').length).toBeGreaterThan(1);
     expect(lines(sup.log, '.keys').every((k) => k === 'Enter')).toBe(true);
-    expect(sup.out.join('')).toContain('the development channel prompt is still on screen');
+    // The script logs before it writes the health file, but the log reaches
+    // this process through a pipe, which can be read after the file is.
+    await waitFor(
+      () => sup.out.join('').includes('the development channel prompt is still on screen'),
+      { timeout: 5_000, describe: 'the log line saying the prompt is still on screen' },
+    );
   }, 40_000);
 
   // The dialog's words still on the screen, from a resumed conversation that
@@ -231,10 +236,12 @@ describe.skipIf(BASH === null)('the lead supervisor', () => {
     });
     // Doubling to a 50s cap, then no seventh start: the sixth quick end in a
     // row is the bound.
-    expect(sup.delays()).toEqual([5, 10, 20, 40, 50]);
-    expect(sup.out.join('')).toContain(
-      'DOWN: the session ended 6 times in a row, each within 300s',
+    // The health file can be read before the log line's pipe is.
+    await waitFor(
+      () => sup.out.join('').includes('DOWN: the session ended 6 times in a row, each within 300s'),
+      { timeout: 5_000, describe: 'the DOWN log line' },
     );
+    expect(sup.delays()).toEqual([5, 10, 20, 40, 50]);
     expect(health()).toMatchObject({
       state: 'down',
       why: 'the session ended 6 times in a row, each within 300s',
