@@ -98,7 +98,9 @@ that instruction back.
 **Done work archives itself.** `task-auto-archive.ts` runs every ten minutes
 and archives a task that has been done for `DONE_ARCHIVE_DELAY_MS` (a day,
 dated from its last move to done), through the same `archiveTask` a person
-uses, with the reason `auto: done`. `unarchive_task` restores it. It keeps a
+uses, with the reason `auto: done`. `unarchive_task` restores it, and stamps
+`restoredAt`, which keeps the row on the board until its next transition
+clears the stamp; otherwise the next pass would archive it again. It keeps a
 done task that still has an unanswered review item (held ones included) or an
 open thread on its `task:<id>` doc, because an item on a done task is off the
 owner's queue and the row is the only place it shows; it also keeps a

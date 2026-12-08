@@ -297,6 +297,9 @@ export class TaskLifecycleStore {
     };
     task.transitions.push(entry);
     task.status = to;
+    // A restore holds a done row on the board only until it moves again
+    // (task-auto-archive.ts); after that its next close dates it afresh.
+    if (!isGoalRow(task)) task.restoredAt = undefined;
     task.updatedAt = entry.ts;
     this.p.scheduleSave(task.workspaceId);
 

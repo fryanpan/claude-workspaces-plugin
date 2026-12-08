@@ -598,6 +598,12 @@ export interface Task {
    * stops belonging to the cascade.
    */
   archivedWithGoal?: string;
+  /**
+   * When a person last put this row back with `unarchiveTask`. The done-task
+   * archive (`task-auto-archive.ts`) reads it: a restored row stays on the
+   * board until its next transition, which clears this.
+   */
+  restoredAt?: number;
   links: Ref[];
   /**
    * What the done-artifact check found in this row's `links` the last time it

@@ -141,6 +141,9 @@ export class TaskArchiveStore {
     // part of the band's archive, so restoring that band later must not claim
     // it a second time — and archiving the band again re-stamps it anyway.
     task.archivedWithGoal = undefined;
+    // Kept, unlike the fields above: the done-task archive must not take back
+    // a row a person just put back (task-auto-archive.ts).
+    task.restoredAt = ts;
     task.updatedAt = ts;
     this.p.scheduleSave(task.workspaceId);
     this.p.emit({

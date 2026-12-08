@@ -11,7 +11,10 @@
  * extra and a reopen inside the delay simply means the row is no longer a
  * candidate. The clock reads `transitions` for when the row last went done.
  *
- * Three kinds of done row stay where they are:
+ * A done row a person restored stays too, until it goes done again: the
+ * restore is the decision, and the next pass must not undo it.
+ *
+ * Three more kinds of done row stay where they are:
  *
  *  - one with a review item nobody has answered, held ones included. An item
  *    on a done task is already off the owner's queue, so the row on the board
@@ -85,6 +88,9 @@ export function keepReason(
   if (task.status !== 'done' || isArchived(task)) return 'not done';
   if (isGoalRow(task)) return 'goal row';
   if (task.schedule) return 'schedule';
+  // A person restored it and it has not moved since (a transition clears the
+  // mark): that is their call to keep it.
+  if (task.restoredAt !== undefined) return 'restored';
   if (now - doneSince(task) < delayMs) return 'too recent';
   const review = deps.reviewState(task.id);
   if (!review) return 'not found';

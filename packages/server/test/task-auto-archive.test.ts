@@ -157,6 +157,18 @@ describe('done tasks archive themselves', () => {
     expect(restored.ok && restored.changed).toBe(true);
     expect(task(id).archivedAt).toBeUndefined();
     expect(h.tasks.listTasks(ws).map((t) => t.id)).toContain(id);
+
+    // The next passes leave it alone: the restore was a person's decision.
+    now += DONE_ARCHIVE_DELAY_MS * 3;
+    expect(h.archiveDoneTasks()).not.toContain(id);
+    expect(task(id).archivedAt).toBeUndefined();
+
+    // Going done again makes it a candidate again, a day later.
+    expect(h.tasks.transition(id, 'in-progress', { actor: AGENT }).ok).toBe(true);
+    expect(h.tasks.transition(id, 'done', { actor: AGENT }).ok).toBe(true);
+    const doneAgain = doneSince(task(id));
+    now = doneAgain + DONE_ARCHIVE_DELAY_MS + 60_000;
+    expect(h.archiveDoneTasks()).toContain(id);
   });
 
   it('an open board sees the row archived without a reload', async () => {
