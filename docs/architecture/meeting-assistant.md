@@ -234,23 +234,29 @@ lead, and the lead is not told that a meeting started. In a microphone meeting,
 a line from a request that proves the owner still reaches the lead as a
 lead-chat message when it opens with a wake word: "Lead," or "Team Lead,"
 (or with a colon), "Claude" or "lead agent" with or without a comma, or the
-lead's own display name followed by a comma or "can", "could", "would",
-"will" or "please" (`addressesLead`, `core/src/lead-address.ts`). A mention
-mid-sentence does not count. That is how the room asks the lead something.
-Before 8 Dec "Team Lead," and the lead's own name were not wake words, so in
-the 4 Nov meeting two asks to Team Lead by name reached nobody.
+lead's own display name followed by a comma, a colon, "please", or "can",
+"could", "would" or "will" before "you" (`addressesLead`,
+`core/src/lead-address.ts`). "Claude Code …" and "Harborlight Lead will be
+out Friday" do not count, nor does a mention mid-sentence. That is how the
+room asks the lead something. Before 8 Dec "Team Lead," and the lead's own
+name were not wake words, so in the 4 Nov meeting two asks to Team Lead by
+name reached nobody.
 
 **Who carries out a named ask.** The note-taker hears every line, named or
-not, and writes it down as a point. In a solo meeting one kind of named ask
-is the note-taker's alone: a request about the notes themselves ("Claude, add
-a heading called Risks", "Harborlight Lead, write the survey point as a
-decision": any name a comma follows).
-The note-taker carries it out and keeps it out of the notes, and the line
-route does not also send it to the lead (`asksNoteTaker`,
-`notes-solo-asks.ts`, which both sides call). Every other named ask, and
-every named ask in a meeting of several people, goes to the lead. Proof:
-`meeting-named-ask.test.ts` (the real server, the lead's answer joining the
-meeting) and the solo case in `notes-huddle-replay.test.ts`.
+not, and writes it down as a point. While only one voice has been heard (the
+note-taker's own test of a solo meeting, read off the speaker labels the
+page posts), one kind of request is the note-taker's alone: a clause about
+the notes themselves ("Claude, add a heading called Risks", "Harborlight
+Lead, write the survey point as a decision": the address is any name a comma
+follows, or a wake word above). The note-taker carries it out and keeps it
+out of the notes. The line route sends the lead the rest of the turn, or
+nothing when that clause was all of it: "Claude, add a heading called Risks,
+and file a task for the fence" sends the lead "file a task for the fence."
+(`leadPartOf`, `notes-solo-asks.ts`, which splits and judges clauses for both
+sides). Once two voices are heard, every named ask goes to the lead whole.
+Proof: `meeting-named-ask.test.ts` (the real server, the lead's answer
+joining the meeting, both halves of a mixed turn) and the solo case in
+`notes-huddle-replay.test.ts`.
 
 **The lead feed is off since 4 Nov, pending the meeting redesign.**
 `CW_MEETING_LEAD_FEED=1` (or the `meetingLeadFeed` server option) turns it back

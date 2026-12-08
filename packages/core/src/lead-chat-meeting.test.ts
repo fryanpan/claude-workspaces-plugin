@@ -38,6 +38,10 @@ describe('a line said in a meeting', () => {
     expect(addressesLead('The team lead role rotates.')).toBe(false);
     expect(addressesLead('Harborlight Lead said it was filed.', 'Harborlight Lead')).toBe(false);
     expect(addressesLead('So Claude said the ferry was late.')).toBe(false);
+    expect(addressesLead('Harborlight Lead will be out Friday.', 'Harborlight Lead')).toBe(false);
+    expect(addressesLead('Claude Code crashes when the iPad sleeps.')).toBe(false);
+    expect(addressesLead('Harborlight Lead will you price it?', 'Harborlight Lead')).toBe(true);
+    expect(addressesLead('Harborlight Lead please price it.', 'Harborlight Lead')).toBe(true);
     // CONTROL: the name counts only for the board whose lead it is.
     expect(addressesLead('Harborlight Lead, price the slipway.')).toBe(false);
   });

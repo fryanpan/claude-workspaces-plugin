@@ -25,7 +25,7 @@ import {
 import { SPOKEN_OUTPUT_RATE } from '@claude-workspaces/core/spoken-reply';
 import { isValidAgentId } from '../agent-watches.ts';
 import { leadHearsLine } from '../lead-chat/meeting.ts';
-import { asksNoteTaker } from '../notes-solo-asks.ts';
+import { leadPartOf } from '../notes-solo-asks.ts';
 import { hasOwnerProof } from '../share/owner-proof.ts';
 import { parseVoiceContext } from '../voice.ts';
 import type { MeetingSayAnswer, MeetingSayBody } from './lead-meeting-contract.ts';
@@ -273,14 +273,21 @@ async function meetingAction(
     }
     const running = meetings.current(workspaceId);
     const source = running?.source;
-    // Named: "Claude, …", "Team Lead, …" or the lead's own name. In a solo
-    // meeting a request about the notes is the note-taker's, not also the
-    // lead's (`asksNoteTaker`).
-    const leadName = ctx.taskStore.getWorkspace(workspaceId)?.leadAgentId
-      ? ctx.leadChat.leadAuthor(workspaceId, '').name
-      : undefined;
-    const named =
-      addressesLead(text, leadName) && !(running?.speakers === 'solo' && asksNoteTaker(text));
+    // Named: "Claude, …", "Team Lead, …" or the lead's own name. While one
+    // voice has been heard, the note-taker carries out a request about the
+    // notes (`soloAsks`), so the lead is sent the rest of the turn, or
+    // nothing when that is all it asked (`leadPartOf`). One voice is the
+    // note-taker's own test of a solo meeting (`seen.size < 2`), read off the
+    // same speaker labels the page posts as `who`.
+    const voices = new Set([
+      ...(running?.lines ?? []).filter((l) => !l.lead).map((l) => l.who),
+      who,
+    ]);
+    const ask = !addressesLead(text, ctx.leadChat.leadAuthor(workspaceId, '').name)
+      ? null
+      : voices.size < 2
+        ? leadPartOf(text)
+        : text;
     const r = meetings.line(workspaceId, meetingId, { turn, who, text });
     if (!r.ok) return answer(r, {});
     // The lead's own voice heard back: not shown, not fed, not an ask.
@@ -289,10 +296,10 @@ async function meetingAction(
     // revision of a turn the meeting already holds is not a second ask.
     let toLead: string | undefined;
     let refused: 'sign-in' | undefined;
-    if (r.fresh && named && source) {
+    if (r.fresh && ask !== null && source) {
       const proven = hasOwnerProof(rq.req, rq.provenIdentityFor, rq.requestOriginFor);
       if (leadHearsLine(source, proven)) {
-        const sent = ctx.leadChat.post(workspaceId, person, text, undefined, 'voice');
+        const sent = ctx.leadChat.post(workspaceId, person, ask, undefined, 'voice');
         if (sent.ok) toLead = sent.message.id;
         // The room asked the lead: its answer is not held.
         const m = meetings.current(workspaceId);

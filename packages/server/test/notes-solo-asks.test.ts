@@ -9,9 +9,9 @@ import { contentWords, type prose } from '@claude-workspaces/core';
 import { buildNotesPrompt } from '../src/notes-prompt-build.ts';
 import {
   askedHeadingEdits,
-  asksNoteTaker,
   decisionClause,
   dropAskNotes,
+  leadPartOf,
   soloAskDirective,
   soloAsks,
 } from '../src/notes-solo-asks.ts';
@@ -89,18 +89,29 @@ describe('a named ask: the note-taker’s or the lead’s', () => {
     'Claude, can you add some notes to the meeting too?',
     'Team Lead, what is left on the Harborlight task?',
   ])('the lead’s, and a point to note: %s', (text) => {
-    expect(asksNoteTaker(text)).toBe(false);
+    expect(leadPartOf(text)).toBe(text);
     expect(soloAsks(said(text))).toEqual([]);
   });
 
   test.each([
     'Claude, add a heading called Risks.',
+    'Claude add a heading called Risks.',
+    'Hi Claude, add a heading called Risks.',
     'Team Lead, write the survey point as a decision.',
     'Claude can you put the fence point in its own list?',
     'Harborlight Lead, add a heading called Risks.',
   ])('the note-taker’s, and not the lead’s: %s', (text) => {
-    expect(asksNoteTaker(text)).toBe(true);
+    expect(leadPartOf(text)).toBeNull();
     expect(soloAsks(said(text))).toHaveLength(1);
+  });
+
+  test('a turn with both: each clause goes to one side', () => {
+    const first = 'Claude, add a heading called Risks, and file a task for the fence.';
+    expect(leadPartOf(first)).toBe('file a task for the fence.');
+    expect(soloAsks(said(first)).map((a) => a.heading)).toEqual(['Risks']);
+    const second = 'Claude, file a task for the fence. Also add a heading called Risks.';
+    expect(leadPartOf(second)).toBe('Claude, file a task for the fence.');
+    expect(soloAsks(said(second)).map((a) => a.heading)).toEqual(['Risks']);
   });
 });
 

@@ -327,7 +327,7 @@ export function leadLineTurn(lines: readonly LeadChatMeetingLine[]): number | nu
   return gap < LEAD_LINE_MIN_GAP ? null : top + gap;
 }
 
-export { addressesLead } from './lead-address.ts';
+export { addressesLead, leadAddressOf } from './lead-address.ts';
 
 /** How many messages one read hands a page: the first read, and each page
  *  back through the history. */
