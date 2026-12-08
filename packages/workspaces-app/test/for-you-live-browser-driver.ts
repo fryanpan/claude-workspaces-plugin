@@ -15,7 +15,10 @@
  *  - a second Home tab is opened on the same board, and the tag row is
  *    tapped in the first; the tag leaves both, the second without a reload;
  *  - the lead replies on that thread, and the tag comes back on the second
- *    tab, citing the reply.
+ *    tab, citing the reply;
+ *  - the lead tags the owner on a second task, and the first tab opens that
+ *    task's panel by its link, not from Home; the tag leaves the second tab,
+ *    and the tags on the first task stay.
  *
  * At 430 the page is reloaded, a fresh tag is posted and read the same way,
  * and every row is measured against the viewport.
@@ -64,8 +67,25 @@ export interface ForYouLiveReading {
   afterReplyOpened: ForYouRowRead[];
   /** The rows after the tag row was tapped. */
   afterTagOpened: ForYouRowRead[];
+  /** What each step read, by row title, so the cases need no fixture text. */
+  seen: {
+    /** The tapped tag is off the first tab, and off the second without a reload. */
+    tagOffBoth: boolean;
+    /** The lead's reply brought it back on the second tab, citing the reply. */
+    backWithReply: boolean;
+    /** Opening the second task's panel took its tag off the second tab… */
+    panelTagOff: boolean;
+    /** …and left the first task's returned tag where it was. */
+    otherTaskKept: boolean;
+  };
   /** The second tab's rows once the tap's clear reached it, and how long that took. */
-  otherTab: { cleared: ForYouRowRead[]; clearMs: number; retagged: ForYouRowRead[] };
+  otherTab: {
+    cleared: ForYouRowRead[];
+    clearMs: number;
+    retagged: ForYouRowRead[];
+    /** After the first tab opened the second task's panel by its link. */
+    afterPanel: ForYouRowRead[];
+  };
   /** At 430: the rows, the new tag's time, and whether the page scrolls sideways. */
   narrow: { rows: ForYouRowRead[]; tagMs: number; sideways: boolean };
   /** Every read came off the page opened before the first post. */
@@ -293,6 +313,30 @@ async function main(): Promise<void> {
       const r = await otherRows();
       return r.some((x) => x.kind === 'tag' && x.title === AGAIN) ? r : null;
     });
+    const samePage = (await ev<string | undefined>('window.__forYouLive')) === 'open-before-posts';
+    step('open a task panel by its link');
+    const { task: task2 } = (await call(`/workspaces/${ws}/tasks`, {
+      title: 'Survey the Saltmarsh shoals',
+      body: 'Agent can survey the shoals so that the chart stays current.',
+      author: LEAD,
+    })) as { task: { id: string } };
+    const PANEL_TAG = 'Are the Saltmarsh shoal depths still right?';
+    await call(`/workspaces/${ws}/docs/${encodeURIComponent(`task:${task2.id}`)}/threads`, {
+      text: PANEL_TAG,
+      anchor: { kind: 'subject' },
+      author: LEAD,
+      mentions: [owner.id],
+    });
+    await until('the panel tag on the second tab', async () =>
+      (await otherRows()).some((r) => r.title === PANEL_TAG) ? true : null,
+    );
+    const panelLoaded = cdp.once('Page.loadEventFired');
+    await cdp.send('Page.navigate', { url: `${base}/workspaces/${ws}?task=${task2.id}` });
+    await withTimeout(panelLoaded, 30_000, 'the task panel to load');
+    const afterPanel = await until('the panel tag to leave the second tab', async () => {
+      const r = await otherRows();
+      return r.some((x) => x.title === PANEL_TAG) ? null : r;
+    });
     if ((await other.evaluate('window.__forYouLive')) !== 'second-tab') {
       throw new Error('the second tab reloaded');
     }
@@ -306,7 +350,6 @@ async function main(): Promise<void> {
       );
     }
     other.close();
-    const samePage = (await ev<string | undefined>('window.__forYouLive')) === 'open-before-posts';
     const shotDir = process.env.CW_SHOT_DIR;
     const shot = async (name: string) => {
       if (!shotDir) return;
@@ -338,7 +381,14 @@ async function main(): Promise<void> {
       tagMs,
       afterReplyOpened,
       afterTagOpened,
-      otherTab: { cleared, clearMs, retagged },
+      seen: {
+        tagOffBoth:
+          !afterTagOpened.some((x) => x.title === TAG) && !cleared.some((x) => x.title === TAG),
+        backWithReply: retagged.some((x) => x.kind === 'tag' && x.title === AGAIN),
+        panelTagOff: !afterPanel.some((x) => x.title === PANEL_TAG),
+        otherTaskKept: afterPanel.some((x) => x.kind === 'tag' && x.title === AGAIN),
+      },
+      otherTab: { cleared, clearMs, retagged, afterPanel },
       narrow: { rows: narrowRows, tagMs: narrowTagMs, sideways },
       samePage,
       errors,
