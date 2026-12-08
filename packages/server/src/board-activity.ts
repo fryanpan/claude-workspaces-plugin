@@ -32,6 +32,7 @@
  * emit choke point, and kept on the board record. One rule, two readers, and a
  * new event type cannot be counted by one half and ignored by the other.
  */
+import { AUTO_ARCHIVE_ACTOR } from './task-auto-archive.ts';
 import type { BoardWorkspace, Task } from './tasks.ts';
 
 /**
@@ -50,9 +51,20 @@ import type { BoardWorkspace, Task } from './tasks.ts';
  * precisely the situation the wake exists to end. Its twin
  * `review_item.answered` is deliberately NOT excluded: an answer is the board
  * moving, and `decision.answered` beside it already counts.
+ *
+ * Nor does the done-task archive (`task-auto-archive.ts`), named by its actor:
+ * it tidies finished rows, and counting it would re-arm the ready-work wake on
+ * every board after each sweep. `actorId` is the event's `actor.id`.
  */
-export function isBoardActivity(type: string): boolean {
+export function isBoardActivity(type: string, actorId?: string): boolean {
+  if (actorId === AUTO_ARCHIVE_ACTOR.id) return false;
   return !type.startsWith('agent.') && type !== 'task.noted' && type !== 'review_item.viewed';
+}
+
+/** The `actor.id` an event carries, for `isBoardActivity`. */
+export function eventActorId(event: object): string | undefined {
+  const actor = (event as { actor?: { id?: unknown } }).actor;
+  return typeof actor?.id === 'string' ? actor.id : undefined;
 }
 
 /**

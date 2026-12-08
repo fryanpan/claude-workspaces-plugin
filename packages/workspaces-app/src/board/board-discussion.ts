@@ -26,6 +26,7 @@ import { api } from '../doc-path.ts';
 import { mentionsField } from '../mention-picker.ts';
 import { type BoardState, fetchJson, send, showToast } from './board-actions.ts';
 import type { TaskThread } from './board-detail-render.ts';
+import { OPEN_MARK_DELAY_MS, forYouRowKey, markForYouSeen } from './for-you-rows.ts';
 
 /**
  * A row and its live body doc — the only two things the discussion and the
@@ -125,6 +126,30 @@ export function createBoardDiscussion(deps: BoardDiscussionDeps): BoardDiscussio
     }));
     state.discussion = { loading: false, threads };
     renderDetail();
+    if (!quiet) markOpenedRows(task);
+  }
+
+  /**
+   * Opening a task's or goal's panel opens every thread in its discussion, so
+   * each one holding a For you row for this reader is marked opened, once the
+   * panel has stayed on this row for a moment. A refresh of a panel already
+   * open marks nothing, and a thread with no row costs no request.
+   */
+  function markOpenedRows(task: DiscussionRow, tries = 0): void {
+    setTimeout(() => {
+      if (state.discussionTaskId !== task.id) return;
+      // A panel opened by a link can land before Home's first read of the
+      // queue; wait for it, a bounded number of times, rather than mark nothing.
+      if (state.forYou === undefined) {
+        if (tries < 10) markOpenedRows(task, tries + 1);
+        return;
+      }
+      const rows = state.forYou.filter((r) => r.docId === task.bodyDocId);
+      if (rows.length === 0) return;
+      const gone = new Set(rows.map(forYouRowKey));
+      state.forYou = state.forYou.filter((r) => !gone.has(forYouRowKey(r)));
+      for (const r of rows) void markForYouSeen(r);
+    }, OPEN_MARK_DELAY_MS);
   }
 
   /** Resolves to whether the comment actually landed — the composer keeps the

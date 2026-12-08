@@ -38,9 +38,25 @@ describe.skipIf(CHROME === null)('For you, on a Home page already open', () => {
     expect(r.samePage).toBe(true);
   }, 60_000);
 
-  it('takes a reply row off once it is opened, and keeps a tag until it is answered', () => {
+  it('takes a reply row off once it is opened, and a tag row too', () => {
     expect(r.afterReplyOpened.some((x) => x.kind === 'reply')).toBe(false);
-    expect(r.afterTagOpened.filter((x) => x.kind === 'tag')).toHaveLength(2);
+    expect(r.seen.tagOffBoth).toBe(true);
+  }, 60_000);
+
+  it('clears the opened tag on a second open tab, and a new reply brings it back there', () => {
+    process.stderr.write(
+      `[for-you-live] second tab cleared ${r.otherTab.clearMs}ms after the first\n`,
+    );
+    expect(r.seen.tagOffBoth).toBe(true);
+    // The panel the tap opened shows every thread on its task, so it marks them all.
+    expect(r.seen.siblingGone).toBe(true);
+    expect(r.seen.backWithReply).toBe(true);
+  }, 60_000);
+
+  it('opening a task panel, not a Home row, takes its tag off a second open tab', () => {
+    expect(r.seen.panelTagOff).toBe(true);
+    // Only that panel's threads: the first task's returned tag is still up.
+    expect(r.seen.otherTaskKept).toBe(true);
   }, 60_000);
 
   it('fits 430 wide: a new tag arrives, every row fits, nothing scrolls sideways', () => {

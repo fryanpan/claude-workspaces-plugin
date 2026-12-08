@@ -108,13 +108,10 @@ export function mountBoardIslands(deps: BoardIslandDeps): void {
       ? { onUndoAnswer: (a: RecentAnswer) => undoTicketAnswer(a.taskId, a.reviewItemId) }
       : {}),
     onOpenForYou: (row: ForYouRow) => {
-      // A tag stays until its reader replies, so only a reply row (or this
-      // reader's copy of an @all tag) leaves here; the read that follows the
-      // mark is what takes it off, on every page this reader has open.
+      // Opening the thread takes its row off here at once; the mark's
+      // `thread.seen` frame takes it off every other page this reader has open.
       void markForYouSeen(row).then(() => deps.reloadReviewItems?.());
-      if (row.kind === 'reply' || row.team) {
-        state.forYou = (state.forYou ?? []).filter((r) => forYouRowKey(r) !== forYouRowKey(row));
-      }
+      state.forYou = (state.forYou ?? []).filter((r) => forYouRowKey(r) !== forYouRowKey(row));
       openReviewItem(forYouAsItem(row));
     },
   });

@@ -98,6 +98,27 @@ template says why the reader is holding it, and `review-gate.ts` drops a hold
 that would tell the agent to obtain the fact another way rather than handing
 that instruction back.
 
+**Done work archives itself.** `task-auto-archive.ts` runs every ten minutes
+and archives a task that has been done for `DONE_ARCHIVE_DELAY_MS` (a day,
+dated from its last move to done), through the same `archiveTask` a person
+uses, with the reason `auto: done`. `unarchive_task` restores it, and stamps
+`restoredAt`, which keeps the row on the board until its next transition
+clears the stamp; otherwise the next pass would archive it again. It keeps a
+done task with any unanswered review item (on the queue, held, still being
+judged, or waiting on its filer) or an open thread on its `task:<id>` doc,
+because an item on a done task is off the owner's queue and the row is the
+only place it shows. It also keeps a schedule rule, a schedule instance (the
+rule dates an after-completion run and its run record from the instance) and
+a goal row. Threads are read through `peekThreads`, so the pass makes no doc
+resident. A pass archives at most `AUTO_ARCHIVE_MAX_PER_TICK` (50) rows and
+yields the loop through `timeSlice`, so the first pass on an old board is
+spread over many ticks. Its `task.archived` frames go to pages only and skip
+the replay buffer (`broadcastTransient` in `server.ts`'s fan-out), so they
+neither wake an agent nor push real events out of the 200-event buffer; and
+`isBoardActivity` does not count them, so a sweep does not re-arm the
+ready-work wake. The open board sees each row leave through the projection,
+like any archive.
+
 **A rebuild changes every clientID, so a tab that was away is told to start
 over.** Sync is a state-vector exchange, and after a rebuild a reconnecting
 tab's vector covers none of the doc — so the protocol asks it for everything

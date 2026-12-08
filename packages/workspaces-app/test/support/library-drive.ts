@@ -13,6 +13,10 @@ import { type FakeStorage, fakeHistory, fakeStorage } from '../boot-harness.ts';
 
 export interface DriveOptions {
   payload?: LibraryPayload | null | (LibraryPayload | null)[];
+  /** The first read's answers in order, a lost connection as `'dropped'`. */
+  items?: (LibraryPayload | null | 'dropped')[];
+  /** Every wait the page asked for before a retry, in ms. */
+  waits?: number[];
   openAnswer?: { ok: boolean; status: number; data: Record<string, unknown> | null };
   requestedOpen?: string;
   /** Who is reading; omitted, an anonymous reader who cannot star. */
@@ -55,6 +59,14 @@ export function driveLibrary(
       if (Array.isArray(opts.payload)) return (opts.payload.shift() ?? null) as T | null;
       return opts.payload as T | null;
     },
+    ...(opts.items
+      ? {
+          fetchItems: async () => opts.items?.shift() ?? null,
+          wait: async (ms: number) => {
+            opts.waits?.push(ms);
+          },
+        }
+      : {}),
     send: async (path, method, body) => {
       sent.push({ path, method, body });
       return (

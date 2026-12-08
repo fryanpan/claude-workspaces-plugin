@@ -1,5 +1,6 @@
 import { type Thread, type User, YKey, readDocMeta } from '@claude-workspaces/core';
 import type * as Y from 'yjs';
+import { createOpenThreadMarker, markThreadOpened } from './board/for-you-rows.ts';
 import { applyPlacement, inlineCardsVisible, onPlacementChange } from './card-placement.ts';
 import { type SeenTracker, createSeenTracker } from './comment-seen.ts';
 import { docAccessOf } from './doc-access.ts';
@@ -500,6 +501,10 @@ export function mountReviewChrome(opts: ChromeOpts): ReviewChrome {
     canWrite: opts.canWrite,
     access: () => docAccessOf(ydoc),
   });
+  // Opening a thread here takes its tag or reply row off the reader's For
+  // you (`board/for-you-rows.ts`), once per open rather than per repaint.
+  const openMark = createOpenThreadMarker((d, t) => void markThreadOpened(d, t));
+  opts.scope?.onCleanup(() => openMark.closed());
   const threadsPanel = new ThreadPanel({
     container: threadsListEl,
     currentUser: user,
@@ -518,6 +523,8 @@ export function mountReviewChrome(opts: ChromeOpts): ReviewChrome {
       // thread, or nothing. The modal is a view of ONE thread and the panel's
       // selection is the authority, so it follows rather than argues.
       if (id !== threadModal.openThreadId()) threadModal.close();
+      if (id) openMark.opened(docId, id);
+      else openMark.closed();
       openThreadChanged();
     },
     onThreadClick: (id) => engageThread(id),

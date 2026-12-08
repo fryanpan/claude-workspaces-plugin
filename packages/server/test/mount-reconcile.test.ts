@@ -9,7 +9,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type MountedDir, reconcileProject } from '../src/mount-reconcile.ts';
+import {
+  type MountedDir,
+  reconcileProject,
+  reconcileProjectAsync,
+} from '../src/mount-reconcile.ts';
 import { MountRegistry, makeFileKey } from '../src/mount-registry.ts';
 
 const REPO = 'dir:widgets-abc1234';
@@ -107,5 +111,17 @@ describe('reconcileProject', () => {
     const res = run();
     expect([...res.present]).toEqual([]);
     expect(res.truncated).toBe(false);
+  });
+
+  it('walked in slices, records what a walk in one turn records', async () => {
+    const res = await reconcileProjectAsync(registry, REPO, dirs(), 100);
+    expect([...res.present]).toEqual([makeFileKey(REPO, 'docs/mocks/home.png')]);
+    expect(idAt('docs/mocks/home.png')).toBeTruthy();
+  });
+
+  it('writes nothing to the registry once the walk is superseded', async () => {
+    const res = await reconcileProjectAsync(registry, REPO, dirs(), 100, () => false);
+    expect(res.truncated).toBe(true);
+    expect(idAt('docs/mocks/home.png')).toBeFalsy();
   });
 });

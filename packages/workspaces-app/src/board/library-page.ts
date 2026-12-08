@@ -47,6 +47,9 @@ import { type StarViewer, createLibraryStars, starredSectionHtml } from './libra
 import { createLibraryTree } from './library-tree.ts';
 import { whereHtml } from './library-where.ts';
 
+/** How long the first read waits before asking again after a dropped connection. */
+const RETRY_AFTER_MS = 750;
+
 export interface LibraryPageDeps {
   /** `#board-library`. */
   root: HTMLElement;
@@ -54,6 +57,11 @@ export interface LibraryPageDeps {
   /** The board's name, for the header when no project repo backs the board. */
   boardName: () => string;
   fetchJson: <T>(path: string) => Promise<T | null>;
+  /** The first read of the list, telling a lost connection (`'dropped'`)
+   *  from a refusal (`fetchJsonOrDropped`). Absent: `fetchJson`, never retried. */
+  fetchItems?: (path: string) => Promise<LibraryPayload | null | 'dropped'>;
+  /** Waits before the one retry; `setTimeout` in the browser. */
+  wait?: (ms: number) => Promise<void>;
   send: (
     path: string,
     method: string,
@@ -465,7 +473,15 @@ export function createLibraryPage(deps: LibraryPageDeps): LibraryPage {
       list = at.list === 'files' || at.list === 'meetings' ? 'files' : 'main';
       place = at.place;
       render();
-      const next = await deps.fetchJson<LibraryPayload>(itemsUrl());
+      // A read that lost its connection (a server restart, a dropped socket)
+      // is asked once more after a short wait; a refusal is not.
+      const read = deps.fetchItems ?? ((p: string) => deps.fetchJson<LibraryPayload>(p));
+      let got = await read(itemsUrl());
+      if (got === 'dropped') {
+        await (deps.wait ?? ((ms) => new Promise((r) => setTimeout(r, ms))))(RETRY_AFTER_MS);
+        got = await read(itemsUrl());
+      }
+      const next = got === 'dropped' ? null : got;
       failed = next === null;
       // The last list is DROPPED on a failure rather than left up. Rows here
       // are an invitation to tap, and a list the server can no longer vouch

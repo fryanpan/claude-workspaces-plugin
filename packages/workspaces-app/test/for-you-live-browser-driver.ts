@@ -12,8 +12,13 @@
  *    read (the "within 1s" line — reported, never asserted on);
  *  - the reply row is tapped, which opens its thread and records it opened;
  *    the row leaves the list;
- *  - the tag row is tapped; it stays, because a tag leaves only when its
- *    reader replies.
+ *  - a second Home tab is opened on the same board, and the tag row is
+ *    tapped in the first; the tag leaves both, the second without a reload;
+ *  - the lead replies on that thread, and the tag comes back on the second
+ *    tab, citing the reply;
+ *  - the lead tags the owner on a second task, and the first tab opens that
+ *    task's panel by its link, not from Home; the tag leaves the second tab,
+ *    and the tags on the first task stay.
  *
  * At 430 the page is reloaded, a fresh tag is posted and read the same way,
  * and every row is measured against the viewport.
@@ -62,6 +67,27 @@ export interface ForYouLiveReading {
   afterReplyOpened: ForYouRowRead[];
   /** The rows after the tag row was tapped. */
   afterTagOpened: ForYouRowRead[];
+  /** What each step read, by row title, so the cases need no fixture text. */
+  seen: {
+    /** The panel the tap opened marked the other tag on its task too. */
+    siblingGone: boolean;
+    /** The tapped tag is off the first tab, and off the second without a reload. */
+    tagOffBoth: boolean;
+    /** The lead's reply brought it back on the second tab, citing the reply. */
+    backWithReply: boolean;
+    /** Opening the second task's panel took its tag off the second tab… */
+    panelTagOff: boolean;
+    /** …and left the first task's returned tag where it was. */
+    otherTaskKept: boolean;
+  };
+  /** The second tab's rows once the tap's clear reached it, and how long that took. */
+  otherTab: {
+    cleared: ForYouRowRead[];
+    clearMs: number;
+    retagged: ForYouRowRead[];
+    /** After the first tab opened the second task's panel by its link. */
+    afterPanel: ForYouRowRead[];
+  };
   /** At 430: the rows, the new tag's time, and whether the page scrolls sideways. */
   narrow: { rows: ForYouRowRead[]; tagMs: number; sideways: boolean };
   /** Every read came off the page opened before the first post. */
@@ -145,10 +171,24 @@ async function main(): Promise<void> {
           thread: { id: string };
         }
       ).thread.id;
-    // The owner's own thread, written before Home opens: the reply lands on it.
-    const ownThread = await thread('Does the channel chart include the tide marks?', {
-      author: { id: owner.id, name: owner.name, kind: 'known' },
-    });
+    // The owner's own thread, written before Home opens: the reply lands on
+    // it. It sits on a task of its own because tapping its row opens that
+    // task's panel, and opening a panel marks every thread on the task opened
+    // (`board-discussion.ts`); on the first task it would take the tags the
+    // later steps read, as soon as the panel had been open 400ms.
+    const { task: replyTask } = (await call(`/workspaces/${ws}/tasks`, {
+      title: 'Log the Riverbend tide marks',
+      body: 'Agent can log the tide marks so that the chart can show them.',
+      author: LEAD,
+    })) as { task: { id: string } };
+    const replyThreads = `/workspaces/${ws}/docs/${encodeURIComponent(`task:${replyTask.id}`)}/threads`;
+    const ownThread = (
+      (await call(replyThreads, {
+        text: 'Does the channel chart include the tide marks?',
+        anchor: { kind: 'subject' },
+        author: { id: owner.id, name: owner.name, kind: 'known' },
+      })) as { thread: { id: string } }
+    ).thread.id;
 
     step('launch Chrome');
     const b = await launchChrome(
@@ -230,8 +270,8 @@ async function main(): Promise<void> {
     step('reply, tag, ask');
     const REPLY = 'Yes, every mark from the last survey is on it.';
     const TAG = 'Can you confirm the Saltmarsh buoy positions?';
-    await call(`${threads}/${ownThread}/comments`, { text: REPLY, author: LEAD });
-    await thread(TAG, { author: LEAD, mentions: [owner.id] });
+    await call(`${replyThreads}/${ownThread}/comments`, { text: REPLY, author: LEAD });
+    const tagThread = await thread(TAG, { author: LEAD, mentions: [owner.id] });
     await thread('Which survey should the chart follow?', {
       author: LEAD,
       review: {
@@ -246,7 +286,8 @@ async function main(): Promise<void> {
       return r.length >= 3 ? r : null;
     });
     const oneList = await ev<boolean>(ONE_LIST);
-    const tagMs = await timedTag('Is the Harborlight light on the chart?');
+    const LIGHT = 'Is the Harborlight light on the chart?';
+    const tagMs = await timedTag(LIGHT);
 
     step('open the reply row');
     await tap('reply', REPLY);
@@ -254,19 +295,85 @@ async function main(): Promise<void> {
       const r = await rows();
       return r.some((x) => x.kind === 'reply') ? null : r;
     });
-    step('open the tag row');
-    const reads = () =>
-      ev<number>(
-        `performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/review-items') && e.responseEnd > 0).length`,
-      );
-    const readsBefore = await reads();
-    await tap('tag', TAG);
-    // A tag leaves only on a reply: wait for the re-read the tap causes, then read.
-    await until('the review queue to be re-read after the tap', async () =>
-      (await reads()) > readsBefore ? true : null,
+    step('open a second Home tab');
+    const made = await fetch(`http://127.0.0.1:${b.port}/json/new?about:blank`, { method: 'PUT' });
+    const other = await Cdp.connect(
+      ((await made.json()) as { webSocketDebuggerUrl: string }).webSocketDebuggerUrl,
     );
-    const afterTagOpened = await rows();
+    await other.send('Page.enable');
+    await other.send('Runtime.enable');
+    const otherRows = () => other.evaluate(READ_ROWS) as Promise<ForYouRowRead[]>;
+    const otherLoaded = other.once('Page.loadEventFired');
+    await other.send('Page.navigate', { url: `${base}/workspaces/${ws}/home` });
+    await withTimeout(otherLoaded, 30_000, 'the second Home to load');
+    await until('the tag on the second tab', async () =>
+      (await otherRows()).some((r) => r.kind === 'tag' && r.title === TAG) ? true : null,
+    );
+    await other.evaluate(`window.__forYouLive = 'second-tab'`);
+
+    step('open the tag row');
+    await tap('tag', TAG);
+    const afterTagOpened = await until('the tag row to leave', async () => {
+      const r = await rows();
+      return r.some((x) => x.kind === 'tag' && x.title === TAG) ? null : r;
+    });
+    const t1 = Date.now();
+    const cleared = await until('the tag to leave the second tab', async () => {
+      const r = await otherRows();
+      return r.some((x) => x.kind === 'tag' && x.title === TAG) ? null : r;
+    });
+    const clearMs = Date.now() - t1;
+    // The tap opened the first task's panel, which marks every thread on it
+    // once it has been open 400ms; the other tag on that task leaving the
+    // second tab is that mark landing. Only after it does the lead reply, so
+    // the reply cannot fall inside the window and be marked with the rest.
+    const siblingGone = await until('the panel to mark the other tag on its task', async () =>
+      (await otherRows()).some((x) => x.title === LIGHT) ? null : true,
+    );
+    step('reply on the opened tag');
+    const AGAIN = 'The north buoy moved last week, so please check it again.';
+    await call(`${threads}/${tagThread}/comments`, { text: AGAIN, author: LEAD });
+    const retagged = await until('the tag to come back on the second tab', async () => {
+      const r = await otherRows();
+      return r.some((x) => x.kind === 'tag' && x.title === AGAIN) ? r : null;
+    });
     const samePage = (await ev<string | undefined>('window.__forYouLive')) === 'open-before-posts';
+    step('open a task panel by its link');
+    const { task: task2 } = (await call(`/workspaces/${ws}/tasks`, {
+      title: 'Survey the Saltmarsh shoals',
+      body: 'Agent can survey the shoals so that the chart stays current.',
+      author: LEAD,
+    })) as { task: { id: string } };
+    const PANEL_TAG = 'Are the Saltmarsh shoal depths still right?';
+    await call(`/workspaces/${ws}/docs/${encodeURIComponent(`task:${task2.id}`)}/threads`, {
+      text: PANEL_TAG,
+      anchor: { kind: 'subject' },
+      author: LEAD,
+      mentions: [owner.id],
+    });
+    await until('the panel tag on the second tab', async () =>
+      (await otherRows()).some((r) => r.title === PANEL_TAG) ? true : null,
+    );
+    const panelLoaded = cdp.once('Page.loadEventFired');
+    await cdp.send('Page.navigate', { url: `${base}/workspaces/${ws}?task=${task2.id}` });
+    await withTimeout(panelLoaded, 30_000, 'the task panel to load');
+    const afterPanel = await until('the panel tag to leave the second tab', async () => {
+      const r = await otherRows();
+      return r.some((x) => x.title === PANEL_TAG) ? null : r;
+    });
+    if ((await other.evaluate('window.__forYouLive')) !== 'second-tab') {
+      throw new Error('the second tab reloaded');
+    }
+    if (process.env.CW_SHOT_DIR) {
+      const png = (await other.send('Page.captureScreenshot', { format: 'png' })) as {
+        data: string;
+      };
+      writeFileSync(
+        join(process.env.CW_SHOT_DIR, 'for-you-1180-second-tab.png'),
+        Buffer.from(png.data, 'base64'),
+      );
+    }
+    other.close();
     const shotDir = process.env.CW_SHOT_DIR;
     const shot = async (name: string) => {
       if (!shotDir) return;
@@ -298,6 +405,15 @@ async function main(): Promise<void> {
       tagMs,
       afterReplyOpened,
       afterTagOpened,
+      seen: {
+        siblingGone,
+        tagOffBoth:
+          !afterTagOpened.some((x) => x.title === TAG) && !cleared.some((x) => x.title === TAG),
+        backWithReply: retagged.some((x) => x.kind === 'tag' && x.title === AGAIN),
+        panelTagOff: !afterPanel.some((x) => x.title === PANEL_TAG),
+        otherTaskKept: afterPanel.some((x) => x.kind === 'tag' && x.title === AGAIN),
+      },
+      otherTab: { cleared, clearMs, retagged, afterPanel },
       narrow: { rows: narrowRows, tagMs: narrowTagMs, sideways },
       samePage,
       errors,
