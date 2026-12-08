@@ -73,6 +73,7 @@ export function fromDisplaySrc(src: string, base: string | undefined): string {
     .split('/')
     .map((s) => decodeSafe(s));
   const up = Number(new URLSearchParams(climbQuery(src)).get(UP_PARAM) ?? 0);
-  const climb = Number.isInteger(up) && up > 0 ? Array<string>(up).fill('..') : [];
+  // The server's own bound (`MAX_IMAGE_CLIMB`): a pasted address may carry any number.
+  const climb = Number.isInteger(up) && up > 0 && up <= 32 ? Array<string>(up).fill('..') : [];
   return [...climb, ...names].join('/');
 }

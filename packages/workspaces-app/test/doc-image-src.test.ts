@@ -74,6 +74,8 @@ describe('toDisplaySrc / fromDisplaySrc', () => {
     expect(fromDisplaySrc(shown, BASE)).toBe('../images/image-f7ba9c8c.png');
     // An inner climb folds into the name before it; only a leading one is sent.
     expect(toDisplaySrc('img/../../a.png', BASE)).toBe(`${BASE}a.png?up=1`);
+    // A pasted address with an absurd climb reads as none rather than throwing.
+    expect(fromDisplaySrc(`${BASE}a.png?up=4294967295`, BASE)).toBe('a.png');
   });
 
   it('passes schemes, root paths and anchors through', () => {
