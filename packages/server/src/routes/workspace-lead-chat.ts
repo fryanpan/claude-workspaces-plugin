@@ -25,6 +25,7 @@ import {
 import { SPOKEN_OUTPUT_RATE } from '@claude-workspaces/core/spoken-reply';
 import { isValidAgentId } from '../agent-watches.ts';
 import { leadHearsLine } from '../lead-chat/meeting.ts';
+import { asksNoteTaker } from '../notes-solo-asks.ts';
 import { hasOwnerProof } from '../share/owner-proof.ts';
 import { parseVoiceContext } from '../voice.ts';
 import type { MeetingSayAnswer, MeetingSayBody } from './lead-meeting-contract.ts';
@@ -270,7 +271,16 @@ async function meetingAction(
     if (typeof turn !== 'number' || !Number.isInteger(turn) || turn < 0 || !who || !text) {
       return ctx.j(400, { error: 'turn, who and text required' });
     }
-    const source = meetings.current(workspaceId)?.source;
+    const running = meetings.current(workspaceId);
+    const source = running?.source;
+    // Named: "Claude, …", "Team Lead, …" or the lead's own name. In a solo
+    // meeting a request about the notes is the note-taker's, not also the
+    // lead's (`asksNoteTaker`).
+    const leadName = ctx.taskStore.getWorkspace(workspaceId)?.leadAgentId
+      ? ctx.leadChat.leadAuthor(workspaceId, '').name
+      : undefined;
+    const named =
+      addressesLead(text, leadName) && !(running?.speakers === 'solo' && asksNoteTaker(text));
     const r = meetings.line(workspaceId, meetingId, { turn, who, text });
     if (!r.ok) return answer(r, {});
     // The lead's own voice heard back: not shown, not fed, not an ask.
@@ -279,7 +289,7 @@ async function meetingAction(
     // revision of a turn the meeting already holds is not a second ask.
     let toLead: string | undefined;
     let refused: 'sign-in' | undefined;
-    if (r.fresh && addressesLead(text) && source) {
+    if (r.fresh && named && source) {
       const proven = hasOwnerProof(rq.req, rq.provenIdentityFor, rq.requestOriginFor);
       if (leadHearsLine(source, proven)) {
         const sent = ctx.leadChat.post(workspaceId, person, text, undefined, 'voice');

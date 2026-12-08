@@ -255,3 +255,29 @@ describe('a solo huddle replayed with the faults the note-taker made', () => {
     expect((await played).doc).toMatch(/\*\*Decision:\*\*\s*Saltmarsh office/);
   });
 });
+
+describe('a solo huddle that asks the lead by name', () => {
+  // The lead carries out "Claude, file a task…" (meeting-named-ask.test.ts);
+  // the note-taker writes it down, as it writes every point.
+  test('the ask is in the notes, and the request about the notes is not', async () => {
+    const harness = createNotesTickHarness({
+      compose: (input, tick): readonly prose.BlockEdit[] =>
+        tick === 1
+          ? addNotes(input, '- File a task to price the Riverbend slipway')
+          : tick === 2
+            ? addNotes(input, '- Add a heading called Risks')
+            : [],
+    });
+    await harness.speak({
+      speaker: 'A',
+      text: 'Claude, file a task to price the Riverbend slipway.',
+    });
+    await harness.speak({ speaker: 'A', text: 'Claude, add a heading called Risks.' });
+    await harness.end();
+    const doc = harness.markdown();
+    expect(doc).toContain('File a task to price the Riverbend slipway');
+    // CONTROL: a request to the note-taker is still kept out of the notes.
+    expect(doc).not.toContain('Add a heading called Risks');
+    expect(harness.headings()).toContain('Risks');
+  });
+});

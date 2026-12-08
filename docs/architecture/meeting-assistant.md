@@ -232,10 +232,24 @@ A running meeting takes notes on its own. What the room says goes to the
 meeting's notes and to every page showing the meeting. It is not sent to the
 lead, and the lead is not told that a meeting started. In a microphone meeting,
 a line from a request that proves the owner still reaches the lead as a
-lead-chat message when it opens with a wake word: "Lead," or "Lead:", or
-"Claude" or "lead agent" with or without a comma (`addressesLead`,
-`core/src/lead-chat.ts`). A mention mid-sentence does not count. That is how
-the room asks the lead something.
+lead-chat message when it opens with a wake word: "Lead," or "Team Lead,"
+(or with a colon), "Claude" or "lead agent" with or without a comma, or the
+lead's own display name followed by a comma or "can", "could", "would",
+"will" or "please" (`addressesLead`, `core/src/lead-address.ts`). A mention
+mid-sentence does not count. That is how the room asks the lead something.
+Before 8 Dec "Team Lead," and the lead's own name were not wake words, so in
+the 4 Nov meeting two asks to Team Lead by name reached nobody.
+
+**Who carries out a named ask.** The note-taker hears every line, named or
+not, and writes it down as a point. In a solo meeting one kind of named ask
+is the note-taker's alone: a request about the notes themselves ("Claude, add
+a heading called Risks", "Team Lead, write the survey point as a decision").
+The note-taker carries it out and keeps it out of the notes, and the line
+route does not also send it to the lead (`asksNoteTaker`,
+`notes-solo-asks.ts`, which both sides call). Every other named ask, and
+every named ask in a meeting of several people, goes to the lead. Proof:
+`meeting-named-ask.test.ts` (the real server, the lead's answer joining the
+meeting) and the solo case in `notes-huddle-replay.test.ts`.
 
 **The lead feed is off since 4 Nov, pending the meeting redesign.**
 `CW_MEETING_LEAD_FEED=1` (or the `meetingLeadFeed` server option) turns it back

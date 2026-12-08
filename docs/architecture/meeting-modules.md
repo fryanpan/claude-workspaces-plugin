@@ -356,6 +356,9 @@ arrives. `notes-name-spelling.ts` rewrites a name the transcript misheard to
 the spelling in the doc title or a task title. `notes-solo-asks.ts` finds what
 a solo speaker asks of the note-taker: it is quoted back on the tick, a note
 restating it is dropped, and a heading asked for by name is made and kept.
+Only a request about the notes' own furniture counts, named or not; any other
+"Claude, …" is the lead's and a point to note (meeting-assistant.md, "Who
+carries out a named ask").
 `bun run notes:huddle` (`scripts/notes-eval-huddle.ts`) measures them, with the
 prompt changes, on an invented huddle of each shape.
 

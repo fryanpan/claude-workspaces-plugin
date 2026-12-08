@@ -9,6 +9,7 @@ import { contentWords, type prose } from '@claude-workspaces/core';
 import { buildNotesPrompt } from '../src/notes-prompt-build.ts';
 import {
   askedHeadingEdits,
+  asksNoteTaker,
   decisionClause,
   dropAskNotes,
   soloAskDirective,
@@ -79,6 +80,26 @@ describe('soloAsks: dictation that is not a request', () => {
     expect(soloAsks(said('Claude, add a heading called Risks.'))).toHaveLength(1);
     expect(soloAsks(said('Add a section called Permits.'))).toHaveLength(1);
     expect(soloAsks(said('Write the fence point as a decision.'))).toHaveLength(1);
+  });
+});
+
+describe('a named ask: the note-taker’s or the lead’s', () => {
+  test.each([
+    'Claude, file a task to price the Riverbend slipway.',
+    'Claude, can you add some notes to the meeting too?',
+    'Team Lead, what is left on the Harborlight task?',
+  ])('the lead’s, and a point to note: %s', (text) => {
+    expect(asksNoteTaker(text)).toBe(false);
+    expect(soloAsks(said(text))).toEqual([]);
+  });
+
+  test.each([
+    'Claude, add a heading called Risks.',
+    'Team Lead, write the survey point as a decision.',
+    'Claude can you put the fence point in its own list?',
+  ])('the note-taker’s, and not the lead’s: %s', (text) => {
+    expect(asksNoteTaker(text)).toBe(true);
+    expect(soloAsks(said(text))).toHaveLength(1);
   });
 });
 
