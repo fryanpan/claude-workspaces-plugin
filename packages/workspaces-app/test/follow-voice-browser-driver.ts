@@ -20,7 +20,7 @@
  * `follow-voice-{exact,pages,handover}-browser.test.ts` through
  * `follow-voice-cases.ts`, which read the JSON it prints.
  */
-import type { Cdp } from '../../../scripts/headless-chrome.ts';
+import { type Cdp, withTimeout } from '../../../scripts/headless-chrome.ts';
 import { frameSessions, frameSurface } from '../../widget/test/frame-driver-kit.ts';
 import { VOICE_ON_KEY } from '../src/lead-chat/lead-chat-mount.ts';
 import {
@@ -36,6 +36,7 @@ import {
   navigate,
   openPerson,
   personIdOf,
+  phase,
   shutdown,
   tap,
   until,
@@ -71,6 +72,9 @@ export interface HandoverCase {
   heardOnNewPage: boolean;
   /** Whether the new page needed a tap to listen again. */
   tapped: boolean;
+  /** Recorded only when the answer was not heard on the new page: what the
+   *  route said, the sockets the tab opened and the last frames each got. */
+  trace?: unknown;
 }
 
 export interface FollowVoiceRun {
@@ -83,9 +87,12 @@ export interface FollowVoiceRun {
   handovers: HandoverCase[];
 }
 
-const step = (what: string): void => {
-  process.stderr.write(`[follow-voice-driver] ${what}\n`);
-};
+const step = (what: string): void => phase('follow-voice-driver', what);
+
+/** One evaluate, bounded and named, for a read outside `until`. */
+const ASK_MS = 15_000;
+const ask = (cdp: Cdp, what: string, expr: string): Promise<unknown> =>
+  withTimeout(cdp.evaluate(expr), ASK_MS, `reading ${what}`);
 
 const BUTTON = `(() => {
   const host = document.querySelector('[data-lead-chat="button"]');
@@ -99,6 +106,20 @@ const LISTENING = `(() => {
   const host = document.querySelector('[data-lead-chat="button"]');
   const b = host && host.shadowRoot && host.shadowRoot.querySelector('button');
   return !!b && b.dataset.listening === 'true';
+})()`;
+
+/** What `LISTENING` read, and what decides it, for a listen that never came. */
+const VOICE_STATE = `(() => {
+  const host = document.querySelector('[data-lead-chat="button"]');
+  const b = host && host.shadowRoot && host.shadowRoot.querySelector('button');
+  return {
+    address: location.pathname + location.search,
+    readyState: document.readyState,
+    visible: document.visibilityState,
+    host: !!host,
+    button: b ? { ...b.dataset, label: b.getAttribute('aria-label'), pressed: b.getAttribute('aria-pressed') } : null,
+    voiceOn: sessionStorage.getItem(${JSON.stringify(VOICE_ON_KEY)}),
+  };
 })()`;
 
 /** Puts a heading of the doc in the middle of its scroller. */
@@ -153,6 +174,7 @@ function watchSockets(cdp: Cdp): Sockets {
  * back by itself; returns whether it had to.
  */
 async function listen(board: Board, cdp: Cdp, since: number): Promise<boolean> {
+  step('waiting for the agent button');
   const btn = await until(
     'the agent button',
     async () => (await cdp.evaluate(BUTTON)) as { x: number; y: number } | null,
@@ -162,12 +184,28 @@ async function listen(board: Board, cdp: Cdp, since: number): Promise<boolean> {
   // voice is still starting turns it off: the driver used to wait 3s for
   // voice and then tap, and on a loaded runner a resume slower than that was
   // switched off by the tap meant to help it.
-  const kept = (await cdp.evaluate(
+  const kept = (await ask(
+    cdp,
+    'whether voice was kept',
     `sessionStorage.getItem(${JSON.stringify(VOICE_ON_KEY)}) === '1'`,
   )) as boolean;
-  if (!kept) await tap(cdp, btn);
-  await until('listening', async () => ((await cdp.evaluate(LISTENING)) ? true : null));
-  await until('the listener opened', () => (board.opened.length > since ? true : null));
+  if (!kept) {
+    step('tapping the agent button');
+    await tap(cdp, btn);
+  }
+  step(`waiting for listening (kept=${kept})`);
+  await until('listening', async () => ((await cdp.evaluate(LISTENING)) ? true : null)).catch(
+    async (e: Error) => {
+      const page = await ask(cdp, 'the voice state', VOICE_STATE).catch((x: Error) => x.message);
+      throw new Error(`${e.message} (kept ${kept}; page ${JSON.stringify(page)})`);
+    },
+  );
+  step(`waiting for a listener past ${since}`);
+  await until('the listener opened', () => (board.opened.length > since ? true : null)).catch(
+    (e: Error) => {
+      throw new Error(`${e.message} (listeners ${board.opened.length}, wanted more than ${since})`);
+    },
+  );
   return !kept;
 }
 
@@ -176,12 +214,20 @@ async function say(board: Board, text: string) {
   // Again after a while: a listener that has only just opened can miss a
   // turn, which is the fake listener's timing and not what this tests.
   let last = 0;
+  let said = 0;
+  step(`saying "${text}" through listener ${board.opened.length - 1}`);
   return until('the lead heard it', () => {
     if (Date.now() - last > SAY_AGAIN_MS) {
       last = Date.now();
+      said++;
       board.opened.at(-1)?.onTurn({ turn: 0, text, final: true });
     }
     return board.lead.voice.find((v) => v.transcript === text) ?? null;
+  }).catch((e: Error) => {
+    const heard = board.lead.voice.slice(-3).map((v) => v.transcript);
+    throw new Error(
+      `${e.message} (said ${said} times; listeners ${board.opened.length}; the lead last heard ${JSON.stringify(heard)})`,
+    );
   });
 }
 
@@ -230,7 +276,9 @@ async function main(part: FollowVoicePart): Promise<void> {
         );
         for (const [where, path] of places) {
           const since = board.opened.length;
+          step(`${width} ${where}: loading ${path}`);
           await navigate(firstPerson, `${base}${path}`);
+          step(`${width} ${where}: listening`);
           await listen(board, firstPerson, since);
           if (where === 'doc section') {
             // The doc reads its section when the scroll settles, in the same
@@ -240,6 +288,7 @@ async function main(part: FollowVoicePart): Promise<void> {
             let last = 0;
             let centred: unknown = null;
             const who = personIdOf(`first-person-voice${width}`);
+            step(`${width} ${where}: waiting for the scroll read`);
             await until('the scroll read', async () => {
               const spot = board.spotOf(who);
               if (spot?.docId === board.docId && (spot.scroll ?? 0) > 0.1) return true;
@@ -249,22 +298,30 @@ async function main(part: FollowVoicePart): Promise<void> {
               }
               return null;
             }).catch(async (e: Error) => {
-              const page = JSON.stringify(await firstPerson.evaluate(SCROLL_STATE));
+              const page = JSON.stringify(
+                await ask(firstPerson, 'the scroll state', SCROLL_STATE).catch(
+                  (x: Error) => x.message,
+                ),
+              );
               const spot = JSON.stringify(board.spotOf(who));
               throw new Error(`${e.message} (spot ${spot}; centred ${centred}; page ${page})`);
             });
           }
           if (where === 'mock section') {
             const frame = frameSurface(firstPerson, sessions, `!!document.getElementById('ferry')`);
+            step(`${width} ${where}: waiting for the frame to say where`);
             await until('the frame said where', async () => {
               await frame.eval(
                 `document.getElementById('ferry').scrollIntoView({ block: 'start' })`,
               );
               const spot = board.spotOf(personIdOf(`first-person-voice${width}`));
               return spot?.docId === board.mockId && (spot.scroll ?? 0) > 0.1 ? true : null;
+            }).catch((e: Error) => {
+              const spot = JSON.stringify(board.spotOf(personIdOf(`first-person-voice${width}`)));
+              throw new Error(`${e.message} (spot ${spot})`);
             });
           }
-          const address = (await firstPerson.evaluate(ADDRESS)) as string;
+          const address = (await ask(firstPerson, 'the address', ADDRESS)) as string;
           const heard = await say(board, `What is here, from the ${where} at ${width}?`);
           contexts.push({
             width,
@@ -293,22 +350,32 @@ async function main(part: FollowVoicePart): Promise<void> {
       const sockets = watchSockets(secondPerson);
       await secondPerson.send('Network.enable');
       const since = board.opened.length;
+      step(`handover at ${width}: loading the library`);
       await navigate(secondPerson, `${base}${B}/library`);
       await listen(board, secondPerson, since);
       const asked = await say(board, `Is the Riverbend ferry running, at ${width}?`);
       const firstSocket = Math.max(...sockets.opened.values());
       const beforeMove = board.opened.length;
       const moved = `${B}/docs/${board.docId}`;
+      step(`handover at ${width}: pointing at the doc`);
       await board.point({ docId: board.docId, quote: DOC_PHRASE });
-      await until('the follow moved the tab', async () =>
-        (await secondPerson.evaluate(ADDRESS).catch(() => null)) === moved ? true : null,
-      );
+      step(`handover at ${width}: waiting for the follow to move the tab`);
+      let at: unknown = null;
+      await until('the follow moved the tab', async () => {
+        at = await secondPerson.evaluate(ADDRESS).catch((x: Error) => `(${x.message})`);
+        return at === moved ? true : null;
+      }).catch((e: Error) => {
+        throw new Error(`${e.message} (the tab is at ${JSON.stringify(at)})`);
+      });
+      step(`handover at ${width}: listening on the doc`);
       const tapped = await listen(board, secondPerson, beforeMove);
       const text = `It runs at noon, at ${width}.`;
+      step(`handover at ${width}: answering ${asked.queueId}`);
       const res = await board.post(`/workspaces/${ws}/voice-queue/${asked.queueId}/answer`, {
         agentId: LEAD.agentId,
         text,
       });
+      step(`handover at ${width}: answered, delivered=${res.delivered}; waiting on the new page`);
       const heardOnNewPage = await until('the answer on the new page', () =>
         sockets.received.some(
           (f) =>
@@ -317,12 +384,29 @@ async function main(part: FollowVoicePart): Promise<void> {
           ? true
           : null,
       ).catch(() => false);
+      const delivered = res.delivered === true;
       handovers.push({
         width,
         movedTo: moved,
-        delivered: res.delivered === true,
+        delivered,
         heardOnNewPage,
         tapped,
+        ...(heardOnNewPage && delivered && !tapped
+          ? {}
+          : {
+              trace: {
+                answer: res,
+                firstSocket,
+                sockets: sockets.opened.size,
+                lastFrames: sockets.received.slice(-4).map((f) => ({
+                  socket: f.socket,
+                  data: f.data.slice(0, 200),
+                })),
+                page: await ask(secondPerson, 'the voice state', VOICE_STATE).catch(
+                  (x: Error) => x.message,
+                ),
+              },
+            }),
       });
       await closePerson(secondPerson);
     }

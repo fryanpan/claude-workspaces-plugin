@@ -94,7 +94,13 @@ const CASES: Record<FollowVoicePart, Case[]> = {
     [
       'says the answer on the page a follow moved the asker to, without a tap',
       ({ workspaceId, docId, handovers }) => {
-        expect(handovers).toEqual(
+        // The driver records a trace only for a handover that went wrong;
+        // compare without it and print it as the failure's message.
+        const traces = handovers.filter((h) => h.trace !== undefined);
+        expect(
+          handovers.map(({ trace: _trace, ...h }) => h),
+          traces.length > 0 ? JSON.stringify(traces) : undefined,
+        ).toEqual(
           [1180, 430].map((width) => ({
             width,
             movedTo: `/workspaces/${workspaceId}/docs/${docId}`,
