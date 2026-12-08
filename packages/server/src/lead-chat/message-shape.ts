@@ -3,6 +3,7 @@
  * handed of one, and how a message's files read to the lead.
  */
 import type { LeadChatAttachment, LeadChatMessage } from '@claude-workspaces/core/lead-chat';
+import { CONVERSATION_KEEP, type ConversationTurn } from '../spoken-reply/agent-conversation.ts';
 import type { StoredLeadChatMessage } from './log.ts';
 
 export type StoredMessage = StoredLeadChatMessage;
@@ -51,6 +52,22 @@ export function withoutStreaming(m: StoredMessage): StoredMessage {
  *  back as conversation. */
 export function isMirrored(m: LeadChatMessage): boolean {
   return m.via === 'terminal' || m.via === 'channel' || m.turnEnd === true;
+}
+
+/** The longest turn the lead is handed as history, in characters. */
+const HISTORY_TURN_MAX = 1000;
+
+/** The turns before the next message, as the lead is handed them. Neither its
+ *  own session's rows nor words judged said to someone else in the room: those
+ *  were never said to the lead. */
+export function handedHistory(list: readonly StoredMessage[]): ConversationTurn[] {
+  return list
+    .filter((m) => !isMirrored(m) && m.state !== 'not-for-agent')
+    .slice(-CONVERSATION_KEEP)
+    .map((m) => ({
+      from: m.role === 'agent' ? 'agent' : 'owner',
+      text: m.text.slice(0, HISTORY_TURN_MAX),
+    }));
 }
 
 /** What a page is handed: never the queue id, which only the lead answers by. */

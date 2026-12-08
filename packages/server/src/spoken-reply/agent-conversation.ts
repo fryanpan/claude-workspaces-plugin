@@ -77,6 +77,8 @@ export interface AgentConversationLog {
     transcript: string,
     queueId: string,
     state: VoiceTurnState,
+    /** When the listener heard it; a typed or tapped turn has none. */
+    span?: HeardSpan,
   ): void;
   replied(workspaceId: string, queueId: string, text: string): void;
 }
@@ -113,6 +115,9 @@ export class AgentConversation {
      *  the claim back, or null when another page already passed it on.
      *  Absent, every turn is new. */
     private readonly fresh?: (span: HeardSpan, transcript: string) => (() => void) | null,
+    /** Whether another page of the speaker's already passed on a turn heard
+     *  over this span (`OneVoice.passedOn`). Absent, none has. */
+    private readonly passedOn?: (span: HeardSpan) => boolean,
   ) {}
 
   /** The agent this socket talks to, or undefined for the board's router. */
@@ -122,11 +127,15 @@ export class AgentConversation {
 
   /** Words heard but judged said to someone else in the room: shown in the
    *  chat so the speaker can spot a wrong call, sent to no agent, and kept
-   *  out of the conversation's history. */
-  overheard(transcript: string, actor: VoiceActor): void {
-    if (this.agent === undefined) return;
+   *  out of the conversation's history. `echo` when another page of the
+   *  speaker's already sent the same speech to the agent: this page's verdict
+   *  is moot, and nothing is written. */
+  overheard(transcript: string, actor: VoiceActor, span?: HeardSpan): 'echo' | 'overheard' {
+    if (span && this.passedOn?.(span)) return 'echo';
+    if (this.agent === undefined) return 'overheard';
     const who = { id: actor.id, name: actor.name };
-    this.log?.turn(this.workspaceId, this.agent, who, transcript, '', 'not-for-agent');
+    this.log?.turn(this.workspaceId, this.agent, who, transcript, '', 'not-for-agent', span);
+    return 'overheard';
   }
 
   /** The turns so far, oldest first. */
@@ -186,6 +195,7 @@ export class AgentConversation {
       transcript,
       queueId,
       sent === 0 ? 'queued' : 'sent',
+      span,
     );
     return { kind: sent > 0 ? 'sent' : 'queued', name: who.name, queueId, agentId };
   }

@@ -163,6 +163,64 @@ describe('LeadChat', () => {
     expect(again.chat.snapshot(WS).messages.map((m) => m.state)).toEqual(['not-for-agent']);
   });
 
+  it('never hands the lead words judged not for it as part of the conversation', () => {
+    const { chat, frames } = setup();
+    chat.voiceTurn(WS, 'riverbend-lead', BRYAN, 'Can I go?', '', 'not-for-agent');
+    chat.post(WS, BRYAN, 'status?', undefined);
+    expect(frames[0]?.conversation).toEqual([]);
+  });
+
+  // Two of the speaker's pages heard one sentence: one page's judge turned it
+  // down while the other page sent it. One row, showing what became of it.
+  it('one sentence heard by two pages is one row, whichever page writes first', () => {
+    const span = { from: 1_000, to: 3_000 };
+    const later = { from: 1_200, to: 3_300 };
+    const turnedDownFirst = setup();
+    turnedDownFirst.chat.voiceTurn(
+      WS,
+      'riverbend-lead',
+      BRYAN,
+      'yes go',
+      '',
+      'not-for-agent',
+      span,
+    );
+    turnedDownFirst.chat.voiceTurn(WS, 'riverbend-lead', BRYAN, 'Yes, go.', 'vt-1', 'sent', later);
+    turnedDownFirst.chat.voiceReply(WS, 'vt-1', 'Merging now.');
+    const sentFirst = setup();
+    sentFirst.chat.voiceTurn(WS, 'riverbend-lead', BRYAN, 'Yes, go.', 'vt-1', 'sent', span);
+    sentFirst.chat.voiceTurn(WS, 'riverbend-lead', BRYAN, 'yes go', '', 'not-for-agent', later);
+    sentFirst.chat.voiceReply(WS, 'vt-1', 'Merging now.');
+    for (const { chat } of [turnedDownFirst, sentFirst]) {
+      expect(chat.snapshot(WS).messages.map((m) => [m.role, m.text, m.state])).toEqual([
+        ['person', 'Yes, go.', 'answered'],
+        ['agent', 'Merging now.', undefined],
+      ]);
+    }
+  });
+
+  it('keeps a turned-down row heard at another time, or from another person', () => {
+    const { chat } = setup();
+    const ALICE = { id: 'known-alice', name: 'Alice' };
+    chat.voiceTurn(WS, 'riverbend-lead', BRYAN, 'Merge it.', 'vt-1', 'sent', {
+      from: 0,
+      to: 2_000,
+    });
+    chat.voiceTurn(WS, 'riverbend-lead', BRYAN, 'Can I go?', '', 'not-for-agent', {
+      from: 6_000,
+      to: 7_000,
+    });
+    chat.voiceTurn(WS, 'riverbend-lead', ALICE, 'Where are your shoes?', '', 'not-for-agent', {
+      from: 500,
+      to: 1_500,
+    });
+    expect(chat.snapshot(WS).messages.map((m) => [m.text, m.state])).toEqual([
+      ['Merge it.', 'sent'],
+      ['Can I go?', 'not-for-agent'],
+      ['Where are your shoes?', 'not-for-agent'],
+    ]);
+  });
+
   it('does not write a spoken talk with an agent other than the lead', () => {
     const { chat } = setup();
     chat.voiceTurn(WS, 'saltmarsh-helper', BRYAN, 'hi', 'vt-1', 'sent');

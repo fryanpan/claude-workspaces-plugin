@@ -209,6 +209,22 @@ describe('OneVoice', () => {
     expect(v.claim('bob', b, { from: 0, to: 2_000 })).toBe(true);
   });
 
+  it('says whether another socket passed on the same speech, and records nothing', () => {
+    const v = new OneVoice();
+    const a = {};
+    const b = {};
+    expect(v.claim('alice', a, { from: 0, to: 2_000 })).toBe(true);
+    expect(v.passedOn('alice', b, { from: 300, to: 2_400 })).toBe(true);
+    // Its own turn, a later turn, and another person's are not.
+    expect(v.passedOn('alice', a, { from: 300, to: 2_400 })).toBe(false);
+    expect(v.passedOn('alice', b, { from: 2_000 + SAME_VOICE_SLACK_MS, to: 6_000 })).toBe(false);
+    expect(v.passedOn('bob', b, { from: 300, to: 2_400 })).toBe(false);
+    // Asking claimed nothing: the socket's own copy can still be passed on
+    // once the first is released.
+    v.release('alice', a, { from: 0, to: 2_000 });
+    expect(v.claim('alice', b, { from: 300, to: 2_400 })).toBe(true);
+  });
+
   it('a released claim lets another socket’s copy through', () => {
     const v = new OneVoice();
     const a = {};

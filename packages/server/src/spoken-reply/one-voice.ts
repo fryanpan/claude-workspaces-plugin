@@ -75,6 +75,16 @@ interface Passed {
   span: HeardSpan;
 }
 
+/** Whether a socket other than `owner` passed on a turn over the same time. */
+function byOther(passed: readonly Passed[], owner: object, span: HeardSpan): boolean {
+  return passed.some(
+    (p) =>
+      p.owner !== owner &&
+      p.span.from - SAME_VOICE_SLACK_MS < span.to &&
+      span.from < p.span.to + SAME_VOICE_SLACK_MS,
+  );
+}
+
 export class OneVoice {
   private passed = new Map<string, Passed[]>();
   /** Answers said to each person, newest last. */
@@ -102,16 +112,18 @@ export class OneVoice {
   claim(person: string, owner: object, span: HeardSpan, text = ''): boolean {
     if (text && this.heardBack(person, span, text)) return false;
     const kept = (this.passed.get(person) ?? []).filter((p) => p.span.to > span.from - KEEP_MS);
-    const echo = kept.some(
-      (p) =>
-        p.owner !== owner &&
-        p.span.from - SAME_VOICE_SLACK_MS < span.to &&
-        span.from < p.span.to + SAME_VOICE_SLACK_MS,
-    );
+    const echo = byOther(kept, owner, span);
     if (!echo) kept.push({ owner, span: { from: span.from, to: span.to } });
     if (kept.length > 0) this.passed.set(person, kept);
     else this.passed.delete(person);
     return !echo;
+  }
+
+  /** Whether another socket under `person` passed on a turn heard over the
+   *  same time as `span`. Records nothing: a page whose judge turned the turn
+   *  down asks this, so it does not call the other page's request room talk. */
+  passedOn(person: string, owner: object, span: HeardSpan): boolean {
+    return byOther(this.passed.get(person) ?? [], owner, span);
   }
 
   /** Take back a claim whose turn never reached the agent, so another
