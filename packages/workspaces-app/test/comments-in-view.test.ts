@@ -40,7 +40,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromeForSuite } from '../../../scripts/browser-tests.ts';
 import { RUN_ID_ENV, profilesOfRun } from '../../../scripts/ui-shot-lib.ts';
 import type { Probe } from './comments-in-view-driver.ts';
@@ -164,6 +164,13 @@ async function measure(html: string, preset: 'ipad' | 'phone'): Promise<Probe> {
   return JSON.parse((JSON.parse(r.stdout) as { result: string }).result) as Probe;
 }
 
+/** One build, shared by both widths: the page is the same file at either. */
+let built: string | undefined;
+function pageOnce(): string {
+  built ??= buildPage();
+  return built;
+}
+
 /** One launch per width, shared by every case below: the probe runs all its
  *  arms in one page, and a second launch would pay for all of them again. The
  *  PROMISE is what is kept, so two cases asking at once still launch once. */
@@ -171,10 +178,18 @@ const probes = new Map<'ipad' | 'phone', Promise<Probe>>();
 function probeFor(preset: 'ipad' | 'phone'): Promise<Probe> {
   const hit = probes.get(preset);
   if (hit) return hit;
-  const got = measure(buildPage(), preset);
+  const got = measure(pageOnce(), preset);
   probes.set(preset, got);
   return got;
 }
+
+/** Both widths at once: the file's time was the two launches added together.
+ *  A failed launch still fails the case that awaits it; this catch only keeps
+ *  an early rejection from counting as unhandled. */
+beforeAll(() => {
+  if (CHROME === null) return;
+  for (const preset of ['ipad', 'phone'] as const) void probeFor(preset).catch(() => {});
+});
 
 afterAll(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });

@@ -12,7 +12,7 @@
  * `project-machine-lead-supervisor.test.ts`. The `bun` stub runs the real
  * `lead-idle.ts`, which reads the transcript the test writes.
  */
-import { afterAll, describe, expect, it } from 'bun:test';
+import { afterAll, afterEach, describe, expect, it } from 'bun:test';
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import {
   appendFileSync,
@@ -28,7 +28,15 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { turnState } from '../../../infra/project-machine/lead-idle.ts';
-import { BASH, lines, machineDir, stubs } from './project-machine-harness.ts';
+import {
+  BASH,
+  PRETEND_DATE,
+  PRETEND_SLEEP,
+  killGroups,
+  lines,
+  machineDir,
+  stubs,
+} from './project-machine-harness.ts';
 import { waitFor } from './wait-for.ts';
 
 const WORDS = ['Alice: is the Saltmarsh survey filed?', 'Bob answered the Riverbend item'];
@@ -36,15 +44,15 @@ const PERMISSION = 'Bash command\n  git push\n\nDo you want to proceed?\n❯ 1. 
 
 const scratch = mkdtempSync(join(tmpdir(), 'machine-lead-wake-'));
 const children: ChildProcess[] = [];
-afterAll(() => {
-  for (const c of children) if (c.pid && c.exitCode === null) process.kill(-c.pid, 'SIGKILL');
-  rmSync(scratch, { recursive: true, force: true });
-});
+afterEach(() => killGroups(children));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 function supervisor() {
   const s = stubs(scratch, '0', ['mkdir', 'ln'], {
-    sleep: `echo "$1" >> "$CLOCK.sleeps"; echo $(( $(cat "$CLOCK") + $1 )) > "$CLOCK.$$"; /bin/mv "$CLOCK.$$" "$CLOCK"; exec /bin/sleep 0.01`,
-    date: `if [ "$1" = +%s ]; then cat "$CLOCK"; else exec /bin/date "$@"; fi`,
+    // While the file .paced exists, each poll also waits 10ms of real time,
+    // for a case that races a writer on the real clock.
+    sleep: `${PRETEND_SLEEP}; [ -e "$CLOCK.paced" ] && exec /bin/sleep 0.01; exit 0`,
+    date: PRETEND_DATE,
     // The image's path, /app, is this checkout's on the test machine.
     bun: `case "$1" in */lead-idle.ts) shift; exec "$REAL_BUN" "$MACHINE_DIR/lead-idle.ts" "$@";; esac
 exit 0`,
@@ -121,6 +129,10 @@ const takeWake = (sup: Sup) => {
 describe.skipIf(BASH === null)('the supervisor wakes the lead for board events', () => {
   it('waits for a burst to stop, types the fixed line once, and never the board’s words', async () => {
     const sup = supervisor();
+    // Paced, so two polls span more real time than one gap in the writer
+    // below; unpaced, they can fall inside one gap and split the burst.
+    const paced = join(sup.log, '.clock.paced');
+    writeFileSync(paced, '');
     await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
     writeFileSync(sup.inbox, block(WORDS[0] as string));
     appendFileSync(sup.inbox, block(WORDS[1] as string));
@@ -147,6 +159,7 @@ describe.skipIf(BASH === null)('the supervisor wakes the lead for board events',
     for (const w of WORDS) expect(sup.keys().join('\n')).not.toContain(w);
     expect(existsSync(sup.inbox)).toBe(false);
     expect(statSync(sup.events).mode & 0o777).toBe(0o700);
+    rmSync(paced);
 
     // The session takes it: nothing more is typed, even past the retype window.
     takeWake(sup);

@@ -10,7 +10,7 @@
  * process killed when it ignores the hangup, and started again resuming its
  * conversation; three stuck ends in a row, with no reply between, stop it.
  */
-import { afterAll, describe, expect, it } from 'bun:test';
+import { afterAll, afterEach, describe, expect, it } from 'bun:test';
 import { type ChildProcess, spawn } from 'node:child_process';
 import {
   appendFileSync,
@@ -25,21 +25,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseHealth } from '../../../infra/project-machine/lead-ops.ts';
 import { checkFolder, judge } from '../../../infra/project-machine/lead-stuck.ts';
-import { BASH, lines, machineDir, stubs } from './project-machine-harness.ts';
+import {
+  BASH,
+  PRETEND_DATE,
+  PRETEND_SLEEP,
+  killGroups,
+  lines,
+  machineDir,
+  stubs,
+} from './project-machine-harness.ts';
 import { waitFor } from './wait-for.ts';
 
 const leadScript = join(machineDir, 'lead.sh');
 const scratch = mkdtempSync(join(tmpdir(), 'machine-lead-stuck-'));
 const children: ChildProcess[] = [];
-afterAll(() => {
-  for (const c of children) {
-    try {
-      // A group whose every process has gone answers ESRCH.
-      if (c.pid) process.kill(-c.pid, 'SIGKILL');
-    } catch {}
-  }
-  rmSync(scratch, { recursive: true, force: true });
-});
+afterEach(() => killGroups(children));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const iso = (s: number) => new Date(s * 1000).toISOString();
 const rec = (type: string, s: number, extra: Record<string, unknown> = {}) =>
@@ -141,8 +142,8 @@ describe('the verdict on a transcript', () => {
 /** The supervisor on the pretend clock, with the real stuck check behind the bun stub. */
 function supervisor() {
   const s = stubs(scratch, '0', ['mkdir', 'ln'], {
-    sleep: `echo "$1" >> "$CLOCK.sleeps"; echo $(( $(cat "$CLOCK") + $1 )) > "$CLOCK.$$"; /bin/mv "$CLOCK.$$" "$CLOCK"; exec /bin/sleep 0.01`,
-    date: `if [ "$1" = +%s ]; then cat "$CLOCK"; else exec /bin/date "$@"; fi`,
+    sleep: PRETEND_SLEEP,
+    date: PRETEND_DATE,
     // The image's path, /app, is this checkout's on the test machine.
     bun: `case "$1" in */lead-stuck.ts) shift; exec "$REAL_BUN" "$MACHINE_DIR/lead-stuck.ts" "$@";; esac
 exit 0`,
