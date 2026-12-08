@@ -21,8 +21,14 @@ import { UNREADABLE, readOpenTag } from '@claude-workspaces/core/tag-props';
 const SPEC_PROPS = ['data', 'options', 'marks', 'preset'] as const;
 
 /** The message the page shows in place of this block's chart, or null when
- *  the block is not a `<PlotChart>` or its spec draws. */
-export function plotChartError(source: string): string | null {
+ *  the block is not a `<PlotChart>` or its spec draws. A tag in
+ *  `componentTags` (`componentInputs` over the doc's blocks: it uses an
+ *  imported name) is drawn as a component, not a chart, so it is not judged. */
+export function plotChartError(
+  source: string,
+  componentTags: ReadonlySet<string> = new Set(),
+): string | null {
+  if (componentTags.has(source)) return null;
   const text = source.trim();
   if (!text.startsWith('<')) return null;
   const tag = readOpenTag(text);

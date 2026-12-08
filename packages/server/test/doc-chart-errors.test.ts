@@ -39,6 +39,21 @@ describe('plotChartError', () => {
     );
   });
 
+  it('refuses a preset missing a field, and a mark option the page refuses', () => {
+    expect(
+      plotChartError(`<PlotChart data={${ROWS}} preset={{ "type": "lines", "data": "w" }} />`),
+    ).toMatch(/^The lines preset/);
+    expect(
+      plotChartError(
+        `<PlotChart data={${ROWS}} marks={[{ "mark": "dot", "data": "w", "options": { "href": "x" } }]} />`,
+      ),
+    ).toBe('Mark 1: the href option is not allowed');
+  });
+
+  it('leaves a tag the doc imports as a component to the component', () => {
+    expect(plotChartError(BAD, new Set([BAD]))).toBeNull();
+  });
+
   it('names a prop that is not a literal, and a tag that does not close', () => {
     expect(plotChartError('<PlotChart data={rows} marks={marks} />')).toBe(
       'Not a literal, so not drawn: data, marks',

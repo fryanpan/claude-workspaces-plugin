@@ -13,8 +13,8 @@ Every prop is a literal: a string in quotes, or `{…}` holding JSON (numbers,
 strings, booleans, null, arrays, objects). A variable, a call or a spread is
 not read, and the block shows an error box naming the prop. A tag that does
 not read shows the reason in place of the drawing, so read the doc back with
-`get_doc` after writing one: a `<PlotChart>` block that will not draw carries
-a `chartError`.
+`get_doc` after writing one: a `<PlotChart>` block whose spec the page refuses
+carries a `chartError`.
 
 ## `<PlotChart>`
 

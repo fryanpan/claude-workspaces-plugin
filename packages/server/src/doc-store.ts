@@ -20,6 +20,7 @@ import {
   suggestOps,
   titleIsUnnamed,
 } from '@claude-workspaces/core';
+import { componentInputs, mdxFlowSources } from '@claude-workspaces/core/mdx-components';
 import type { ServerWebSocket } from 'bun';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as Y from 'yjs';
@@ -3252,13 +3253,14 @@ export class DocStore {
     // Without this, agents reading get_doc lose all formatting cues
     // because the raw-toDelta concat we use for offset-aligned
     // plainText strips marks deliberately.
+    const componentTags = new Set(componentInputs(mdxFlowSources(fragment)).map((i) => i.tag));
     for (const g of grouped) {
       if (g.top) {
         const md = prose.serializeBlockToMarkdown(g.top);
         if (md) g.text = md;
         // A refused chart reads like a working one as a code block.
         const flow = g.top.getAttribute('language') === prose.MDX_FLOW_LANGUAGE;
-        const chartError = flow ? plotChartError(md) : null;
+        const chartError = flow ? plotChartError(md, componentTags) : null;
         if (chartError) g.chartError = chartError;
       }
     }
