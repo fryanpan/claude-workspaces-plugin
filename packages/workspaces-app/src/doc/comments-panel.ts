@@ -63,9 +63,10 @@ function adopt(
   page: { cur: CommentsDrawer; panel: RightPanel | null },
   rp: RightPanel,
   host: HTMLElement,
-): void {
+): () => void {
   const o = page.cur;
   page.panel = rp;
+  const from = { parent: o.pane.parentNode, next: o.pane.nextSibling };
   o.pane.slot = 'comments';
   host.append(o.pane);
   o.shell.dataset.rpComments = '';
@@ -77,14 +78,11 @@ function adopt(
     rank: 1,
   });
   const count = (): void => rp.setCount('comments', o.count.textContent?.trim() ?? '');
-  new MutationObserver(count).observe(o.count, {
-    childList: true,
-    characterData: true,
-    subtree: true,
-  });
+  const counting = new MutationObserver(count);
+  counting.observe(o.count, { childList: true, characterData: true, subtree: true });
   count();
   let shown = false;
-  rp.onChange(() => {
+  const off = rp.onChange(() => {
     if (!rp.isOn('comments') && page.cur.isOpen()) page.cur.close();
     const now = rp.showing('comments');
     o.toggle.setAttribute('aria-pressed', String(now));
@@ -93,16 +91,25 @@ function adopt(
   });
   // Open behind the chat's tab, the button brings the comments forward
   // rather than closing them.
-  o.toggle.addEventListener(
-    'click',
-    (e) => {
-      if (!rp.isOn('comments') || rp.showing('comments')) return;
-      e.stopImmediatePropagation();
-      rp.select('comments');
-    },
-    true,
-  );
+  const forward = (e: Event): void => {
+    if (!rp.isOn('comments') || rp.showing('comments')) return;
+    e.stopImmediatePropagation();
+    rp.select('comments');
+  };
+  o.toggle.addEventListener('click', forward, true);
   settle(rp, o);
+  // The chat went away: the drawer goes back into the doc's grid, closed
+  // only if it was, and takes its column back.
+  return () => {
+    off();
+    counting.disconnect();
+    o.toggle.removeEventListener('click', forward, true);
+    page.panel = null;
+    o.pane.removeAttribute('slot');
+    const next = from.next?.parentNode === from.parent ? from.next : null;
+    from.parent?.insertBefore(o.pane, next);
+    delete o.shell.dataset.rpComments;
+  };
 }
 
 /** A drawer open by default stays open where the panel docks beside the
