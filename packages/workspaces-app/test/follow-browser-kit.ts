@@ -323,6 +323,9 @@ export async function openPerson(
     deviceScaleFactor: 1,
     mobile: width <= 1100,
   });
+  // `CW_CPU_THROTTLE=4` runs the page on a slower CPU, as a loaded CI runner is.
+  const throttle = Number(process.env.CW_CPU_THROTTLE ?? '');
+  if (throttle > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
   const set = (k: string, v: string) =>
     `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)});`;
   const follow = who.follow
