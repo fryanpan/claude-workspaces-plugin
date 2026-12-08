@@ -23,6 +23,7 @@ import {
 } from '../src/spoken-reply/agent-conversation.ts';
 import { NOT_ADDRESSED, SpokenAnswerer, type SpokenBoard } from '../src/spoken-reply/answer.ts';
 import { FILLER_CUE_AFTER_MS, cueFor } from '../src/spoken-reply/filler-cue.ts';
+import { foreignNoise } from '../src/spoken-reply/pause-gate.ts';
 import { AGENT_TURN_PAUSE, SPOKEN_TAP_PAUSE, SpokenSession } from '../src/spoken-reply/session.ts';
 import { SpokenTimings } from '../src/spoken-reply/timings.ts';
 import type { SpokenVoice } from '../src/spoken-reply/tts.ts';
@@ -154,9 +155,7 @@ async function heardSession(opts: SessionOpts) {
     o.onTurn({ turn: 0, text, final: true, language });
     at += pause.unfinishedMs + 1000;
     clock.advanceTo(at);
-    // A short foreign turn is dropped as a noise before it is heard at all
-    // (`foreignNoise`); a Chinese sentence has no spaces, so it reads as one word.
-    if (!json.some((m) => m.type === 'heard') || !wait) return;
+    if (!wait) return;
     await waitFor(() => json.some((m) => m.type === 'reply' && m.route !== 'working'), {
       describe: `a reply to "${text}"`,
     });
@@ -183,12 +182,14 @@ describe('the voice panel ignores people in the room', () => {
     for (const [t, lang] of FOREIGN) {
       h.reset();
       await h.utter(t, lang);
-      for (const r of h.replies()) expect([r.route, r.spoken]).toEqual([NOT_ADDRESSED, '']);
+      expect(h.replies().map((r) => [r.route, r.spoken])).toEqual([[NOT_ADDRESSED, '']]);
     }
     expect(h.frames).toEqual([]);
-    // Chinese and Thai carry no spaces, so the noise rule drops them as one
-    // word; the German sentence was heard and the judge said NOT.
-    expect(h.asked.filter((a) => a.includes('Schlüssel'))).toHaveLength(1);
+    // Each foreign sentence reached the judge, which said NOT: none was
+    // dropped unread for its language, since the owner may speak it.
+    for (const [t, lang] of FOREIGN) {
+      expect(h.asked.filter((a) => a.includes(t) && a.includes(`"${lang}"`))).toHaveLength(1);
+    }
 
     h.reset();
     await h.utter(REQUEST);
@@ -197,7 +198,7 @@ describe('the voice panel ignores people in the room', () => {
     // The lead chat shows the filtered words, marked, so a wrong call shows.
     expect(h.logged).toEqual([
       ...ROOM_TALK.map((t): [string, string] => [t, 'not-for-agent']),
-      ['Hast du den Schlüssel gesehen?', 'not-for-agent'],
+      ...FOREIGN.map(([t]): [string, string] => [t, 'not-for-agent']),
       [REQUEST, 'sent'],
     ]);
   });
@@ -219,6 +220,23 @@ describe('the voice panel ignores people in the room', () => {
     expect(h.replies()[0]?.route).toBe(NOT_ADDRESSED);
     expect(h.spoken).toEqual([]);
     expect(h.json.filter((m) => m.type === 'audio-start' || m.type === 'working')).toEqual([]);
+  });
+
+  it('a verdict that lands after the speaker went on arms nothing for the new turn', async () => {
+    let answer: (v: string) => void = () => {};
+    let called = false;
+    const judge: AddressJudge = () =>
+      new Promise((r) => {
+        called = true;
+        answer = r;
+      });
+    const h = await heardSession({ agent: false, judge });
+    await h.utter(REQUEST, 'en', false);
+    await waitFor(() => called, { describe: 'the judge was asked' });
+    h.start(false);
+    answer('ADDRESSED');
+    await waitFor(() => h.routed.length === 1, { describe: 'the board was asked' });
+    expect(h.json.filter((m) => m.type === 'working')).toEqual([]);
   });
 
   it('a turn the judge passes still gets the cue when the board is slow', async () => {
@@ -333,6 +351,10 @@ describe('namesAssistant / readAddressed / addressedPrompt', () => {
     expect(namesAssistant('Hey Claude, what is next?')).toBe(true);
     expect(namesAssistant('Riverbend lead, look at this', 'Riverbend lead')).toBe(true);
     expect(namesAssistant('Can I go?', 'Riverbend lead')).toBe(false);
+    // A word that only starts with a name, or a name owned, is not the name.
+    expect(namesAssistant("Claude's phone is ringing")).toBe(false);
+    expect(namesAssistant('Claudette, come here')).toBe(false);
+    expect(namesAssistant('Ask the Riverbend leader', 'Riverbend lead')).toBe(false);
   });
 
   it('reads one word, NOT before ADDRESSED', () => {
@@ -349,5 +371,24 @@ describe('namesAssistant / readAddressed / addressedPrompt', () => {
     const p = addressedPrompt({ heard: 'yes', expected: 'en', recent });
     expect(p).not.toContain('Person: one');
     expect(p).toContain('Person: five');
+  });
+});
+
+describe('foreignNoise', () => {
+  const said = (text: string, language: string) => ({ text, final: true, language });
+
+  it('drops a short sound tagged another language, in any script', () => {
+    for (const [t, lang] of [
+      ['嗯', 'zh'],
+      ['はい', 'ja'],
+      ['ครับ', 'th'],
+      ['Ja.', 'sv'],
+    ] as const) {
+      expect(foreignNoise(said(t, lang), 'en')).toBe(true);
+    }
+  });
+
+  it('passes on a sentence in a script with no spaces, for the judge to read', () => {
+    for (const [t, lang] of FOREIGN) expect(foreignNoise(said(t, lang), 'en')).toBe(false);
   });
 });

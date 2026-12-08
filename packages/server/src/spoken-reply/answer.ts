@@ -146,6 +146,24 @@ export function shapedAnswer(ack: string, route: string, detail: string[] = []):
  *  page shows and says nothing, and no request is filed. */
 export const NOT_ADDRESSED = 'not-addressed';
 
+/** How the microphone heard a turn. A turn the microphone heard may be
+ *  people in the room talking to each other (`addressed.ts`), so it is
+ *  judged, and one judged not said to the assistant files nothing. */
+export interface HeardTurnMarks {
+  /** When the listener heard it, so a turn another page of the speaker's
+   *  already passed on is not passed on twice (`one-voice.ts`). */
+  span?: HeardSpan;
+  /** Heard by a microphone. Defaults to whether a span is given: setup 3
+   *  hears through Soniox but keeps no span. */
+  mic?: boolean;
+  /** The language most of its words were tagged. */
+  language?: string;
+  /** Called once the turn is taken as said to the assistant, before it is
+   *  answered: the session arms its "Checking the board." cue there, so a
+   *  turn the judge is still reading, or turns down, says nothing. */
+  onAddressed?: () => void;
+}
+
 /** A one-line answer of the answerer's own, with no note. */
 function plain(spoken: string, route = 'none'): SpokenAnswer {
   return { spoken, points: spoken ? [{ say: spoken }] : [], detail: [], asking: false, route };
@@ -234,28 +252,23 @@ export class SpokenAnswerer {
   }
 
   /** `meeting`: heard in a planning meeting (`meeting-ears.ts`), where only
-   *  the planning voice answers and everything else is left unsaid. `span`:
-   *  when the listener heard it, so a turn another page of the speaker's
-   *  already passed on is not passed on twice (`one-voice.ts`). A span also
-   *  marks a turn the microphone heard, which may be people in the room
-   *  talking to each other (`addressed.ts`): one judged so files nothing.
-   *  `language`: the one most of its words were tagged. */
+   *  the planning voice answers and everything else is left unsaid. `heardBy`:
+   *  how the microphone heard it (`HeardTurnMarks`); a typed turn has none. */
   async answer(
     heard: string,
     actor: VoiceActor,
     context: VoiceContext | undefined,
     meeting = false,
-    span?: HeardSpan,
-    language?: string,
-    /** Called once the turn is taken as said to the assistant, before it is
-     *  answered: the session arms its "Checking the board." cue there, so a
-     *  turn the judge is still reading, or turns down, says nothing. */
-    onAddressed?: () => void,
+    heardBy?: HeardTurnMarks,
   ): Promise<SpokenAnswer> {
+    const span = heardBy?.span;
+    const judged = heardBy?.mic ?? span !== undefined;
+    const language = heardBy?.language;
+    const onAddressed = heardBy?.onAddressed;
     const transcript = stripWake(heard);
     const agent = this.addressed;
     if (agent !== undefined && !meeting) {
-      if (span && !(await this.meantForAssistant(heard, language))) {
+      if (judged && !(await this.meantForAssistant(heard, language))) {
         if (this.addressed === agent) this.conversation?.overheard(heard, actor);
         return plain('', NOT_ADDRESSED);
       }
@@ -267,7 +280,7 @@ export class SpokenAnswerer {
     }
     // The planning voice is never judged (its answers are written into the
     // doc), so a turn on a doc it listens on is taken at once.
-    const unjudged = !span || this.converses(context);
+    const unjudged = !judged || this.converses(context);
     if (!meeting && unjudged) onAddressed?.();
     const interviewed = await this.interview?.answer(transcript, context, meeting);
     if (interviewed) {
@@ -278,7 +291,7 @@ export class SpokenAnswerer {
     // An answer to the goal question or a review read aloud is a reply to
     // the assistant's own question, whatever it sounds like.
     const replying = this.pendingGoals !== null || this.walk?.active === true;
-    if (span && !replying && !(await this.meantForAssistant(heard, language)))
+    if (judged && !replying && !(await this.meantForAssistant(heard, language)))
       return plain('', NOT_ADDRESSED);
     if (!unjudged) onAddressed?.();
     return this.route(transcript, actor, context);

@@ -32,8 +32,9 @@ const SILENCE_FRAME = new Uint8Array(3200);
 export interface AgentTurnsDeps {
   agent: ElevenLabsAgent;
   callbacks: AgentCallbacks;
-  /** The socket's answerer, with the speaker and context of the last start. */
-  answer(text: string): Promise<SpokenAnswer>;
+  /** The socket's answerer, with the speaker and context of the last start.
+   *  `mic`: the agent heard it said, not tapped, so it may be room talk. */
+  answer(text: string, mic: boolean): Promise<SpokenAnswer>;
   sendJson(msg: SpokenServerMessage): void;
   sendAudio(pcm: Uint8Array): void;
   audioQuietMs?: number;
@@ -47,7 +48,7 @@ export function agentTurnsFor(
     sendJson(msg: SpokenServerMessage): void;
     sendAudio(pcm: Uint8Array): void;
   },
-  answer: (text: string) => Promise<SpokenAnswer>,
+  answer: AgentTurnsDeps['answer'],
 ): AgentTurns | null {
   const agent = deps.engines.agent;
   if (!agent || !deps.agentCallbacks) return null;
@@ -70,6 +71,8 @@ export class AgentTurns {
   private replied = false;
   private audioOpen = false;
   private dropAudio = false;
+  // This turn's words were tapped, not said: nobody else in the room said them.
+  private tapped = false;
   private quiet: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
 
@@ -102,6 +105,7 @@ export class AgentTurns {
   say(text: string): void {
     this.resetTurn();
     this.turnEnded = true;
+    this.tapped = true;
     const s = this.session;
     if (!s) {
       this.deps.sendJson({
@@ -136,6 +140,7 @@ export class AgentTurns {
     this.turnEnded = false;
     this.replied = false;
     this.dropAudio = false;
+    this.tapped = false;
   }
 
   private open(): void {
@@ -209,7 +214,7 @@ export class AgentTurns {
   /** The route's call: answer it as every other setup answers. */
   private async onLlm(question: string): Promise<string> {
     this.callOver(this.heardText || question);
-    const answer = await this.deps.answer(question);
+    const answer = await this.deps.answer(question, !this.tapped);
     this.replied = true;
     this.deps.sendJson(replyMessage(answer));
     return answer.spoken;

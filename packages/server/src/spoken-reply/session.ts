@@ -223,18 +223,24 @@ export class SpokenSession {
   private geminiEars = false;
   private early: {
     turn: number;
-    cue: FillerCue | null;
+    armed: { cue: FillerCue | null };
     answer: Promise<SpokenAnswer>;
   } | null = null;
+  /** The setup-3 turn whose question was tapped, not said (`say`). */
+  private tappedTurn = -1;
 
   // Setup 4: its conversation opens at the first setup-4 start.
   private agentTurns: AgentTurns | null;
 
   constructor(private readonly deps: SpokenSessionDeps) {
     // Read at call time: the speaker and context of the latest start.
-    this.agentTurns = agentTurnsFor(deps, (t) => {
-      deps.sendJson({ type: 'working' });
-      return deps.answerer.answer(t, this.actor, this.context);
+    // A said turn shows "working" only once it is taken as said to the
+    // assistant (`addressed.ts`); a tapped one at once.
+    this.agentTurns = agentTurnsFor(deps, (t, mic) => {
+      const working = (): void => deps.sendJson({ type: 'working' });
+      if (!mic) working();
+      const heardBy = mic ? { mic, onAddressed: working } : undefined;
+      return deps.answerer.answer(t, this.actor, this.context, false, heardBy);
     });
   }
 
@@ -604,6 +610,7 @@ export class SpokenSession {
       this.saidText = '';
       this.replied = false;
       this.dropAudio = false;
+      this.tappedTurn = this.turn;
       const g = this.gemini;
       if (g) g.sendText(text);
       else
@@ -635,6 +642,8 @@ export class SpokenSession {
     // judge turns down hears no cue (`addressed.ts`).
     const armed: { cue: FillerCue | null } = { cue: null };
     const addressed = (): void => {
+      // A verdict that lands after the speaker went on belongs to no turn.
+      if (turn !== this.turn) return;
       armed.cue = room && !text ? null : this.armCue(voice, text, turn);
       if (text) this.deps.sendJson({ type: 'working' });
     };
@@ -647,15 +656,11 @@ export class SpokenSession {
             own: this.own.join(' '),
           })
         : SILENT
-      : await answerer.answer(
-          text,
-          this.actor,
-          this.context,
-          false,
-          this.heardSpan(),
-          this.tongues.top(),
-          addressed,
-        );
+      : await answerer.answer(text, this.actor, this.context, false, {
+          span: this.heardSpan(),
+          language: this.tongues.top(),
+          onAddressed: addressed,
+        });
     if (own.awaiting && own.request) {
       this.deps.sendJson({ type: 'doing', label: this.errands.started(own.awaiting, own.request) });
     }
@@ -896,12 +901,33 @@ export class SpokenSession {
       if (turn === this.turn) g?.activityEnd();
     });
     if (!text) return;
+    const armed = this.armedOnAddress(text, turn);
     this.early = {
       turn,
-      cue: this.armCue(this.cueVoice(), text, turn),
-      answer: this.deps.answerer.answer(text, this.actor, this.context),
+      armed,
+      answer: this.deps.answerer.answer(text, this.actor, this.context, false, {
+        mic: true,
+        language: this.tongues.top(),
+        onAddressed: armed.addressed,
+      }),
     };
-    this.deps.sendJson({ type: 'working' });
+  }
+
+  /** The cue and "working" of a setup-3 turn, held until the turn is taken
+   *  as said to the assistant (`addressed.ts`). */
+  private armedOnAddress(
+    text: string,
+    turn: number,
+  ): { cue: FillerCue | null; addressed: () => void } {
+    const armed = {
+      cue: null as FillerCue | null,
+      addressed: (): void => {
+        if (turn !== this.turn) return;
+        armed.cue = this.armCue(this.cueVoice(), text, turn);
+        this.deps.sendJson({ type: 'working' });
+      },
+    };
+    return armed;
   }
 
   /** Gemini says nothing while the board answers, so the cue is said in
@@ -914,7 +940,7 @@ export class SpokenSession {
     const turn = this.turn;
     const early = this.early?.turn === turn ? this.early : null;
     this.early = null;
-    let cue = early?.cue ?? null;
+    let armed = early?.armed ?? null;
     let pending = early?.answer;
     if (!pending) {
       // Gemini called the question over first: Soniox's turn is moot.
@@ -922,9 +948,14 @@ export class SpokenSession {
       const text = this.heardText.trim() || request;
       this.deps.sendJson({ type: 'turn-end', text });
       const asked = this.deps.answerer.verbatim ? text : request || text;
-      cue = this.armCue(this.cueVoice(), text, turn);
-      this.deps.sendJson({ type: 'working' });
-      pending = this.deps.answerer.answer(asked, this.actor, this.context);
+      const onAsk = this.armedOnAddress(text, turn);
+      armed = onAsk;
+      // Gemini asks for a tapped question too; only a said one is judged.
+      const heardBy =
+        this.tappedTurn === turn
+          ? { onAddressed: onAsk.addressed }
+          : { mic: true, language: this.tongues.top(), onAddressed: onAsk.addressed };
+      pending = this.deps.answerer.answer(asked, this.actor, this.context, false, heardBy);
     }
     const answer = await pending;
     if (turn !== this.turn) return;
@@ -936,7 +967,7 @@ export class SpokenSession {
     answer.points.forEach((p, i) => {
       if (p.note) this.deps.sendJson({ type: 'note', point: i, text: p.note });
     });
-    if (await cue?.ready()) this.audioOpen = true;
+    if (await armed?.cue?.ready()) this.audioOpen = true;
     const session = this.gemini ?? (await this.geminiOpening);
     session?.answerTool(id, { spoken: answer.spoken, asking: answer.asking });
   }
