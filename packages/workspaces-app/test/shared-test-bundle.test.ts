@@ -24,13 +24,16 @@ import {
 let root = '';
 let shared = '';
 const env = () => ({ [SHARED_BUNDLE_ENV]: shared });
-/** A stand-in for build.ts's build: writes an app.js naming who built it. */
+/** A stand-in for build.ts's build: the app.js a finished build has, and a
+ *  note of who built it. */
 const fakeBuild = (dist: string, who: string, calls: string[]) => async () => {
   calls.push(who);
   mkdirSync(dist, { recursive: true });
-  writeFileSync(join(dist, 'app.js'), who);
+  writeFileSync(join(dist, 'app.js'), '');
+  writeFileSync(join(dist, BY), who);
 };
-const appOf = (dist: string) => readFileSync(join(dist, 'app.js'), 'utf8');
+const BY = 'built-by.txt';
+const builtBy = (dist: string) => readFileSync(join(dist, BY), 'utf8');
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'shared-bundle-'));
@@ -70,7 +73,7 @@ describe('buildShared', () => {
     expect(existsSync(join(shared, READY))).toBe(true);
     for (const dist of [first, second]) {
       expect(lstatSync(dist).isSymbolicLink()).toBe(true);
-      expect(appOf(dist)).toBe('first');
+      expect(builtBy(dist)).toBe('first');
     }
   });
 
@@ -81,14 +84,14 @@ describe('buildShared', () => {
     const build = async () => {
       await fakeBuild(late, 'late', calls)();
       mkdirSync(shared, { recursive: true });
-      writeFileSync(join(shared, 'app.js'), 'early');
+      writeFileSync(join(shared, BY), 'early');
       writeFileSync(join(shared, READY), '');
     };
     await buildShared(late, true, false, build, env());
     expect(calls).toEqual(['late']);
     expect(lstatSync(late).isSymbolicLink()).toBe(false);
-    expect(appOf(late)).toBe('late');
-    expect(appOf(shared)).toBe('early');
+    expect(builtBy(late)).toBe('late');
+    expect(builtBy(shared)).toBe('early');
   });
 
   it('keeps its own build when the shared folder fills between its check and its rename', async () => {
@@ -98,12 +101,12 @@ describe('buildShared', () => {
     const build = async () => {
       await fakeBuild(racer, 'racer', calls)();
       mkdirSync(shared, { recursive: true });
-      writeFileSync(join(shared, 'app.js'), 'other');
+      writeFileSync(join(shared, BY), 'other');
     };
     await buildShared(racer, true, false, build, env());
     expect(lstatSync(racer).isSymbolicLink()).toBe(false);
-    expect(appOf(racer)).toBe('racer');
-    expect(appOf(shared)).toBe('other');
+    expect(builtBy(racer)).toBe('racer');
+    expect(builtBy(shared)).toBe('other');
   });
 
   it('publishes nothing from a build that emitted no app.js', async () => {
