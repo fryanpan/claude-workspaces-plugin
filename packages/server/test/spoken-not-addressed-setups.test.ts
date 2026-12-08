@@ -91,7 +91,7 @@ function rig() {
   const send = (m: unknown) => s.onText(JSON.stringify(m));
   const working = () => json.filter((m) => m.type === 'working').length;
   return {
-    ...{ s, send, routed, asked, opened, tools, json, callbacks, working },
+    ...{ s, send, routed, asked, opened, tools, json, callbacks, working, answerer },
     get geminiOpen() {
       return gemini !== null;
     },
@@ -128,6 +128,23 @@ describe('setup 3 ignores people in the room', () => {
     await waitFor(() => h.routed.length === 1, { describe: 'the board was asked' });
     expect(h.routed).toEqual([REQUEST]);
     expect(h.working()).toBe(1);
+  });
+
+  // The span is what lets another page of the speaker's match the same
+  // speech (`one-voice.ts`), so a turn this page turns down can be taken back.
+  it('a turn Soniox hears is judged with when it was heard', async () => {
+    const h = rig();
+    const spans: unknown[] = [];
+    const answer = h.answerer.answer.bind(h.answerer);
+    h.answerer.answer = (...a) => {
+      spans.push(a[4]?.span);
+      return answer(...a);
+    };
+    h.send({ type: 'start', setup: 3, mode: 'tap' });
+    await waitFor(() => h.opened.length === 1, { describe: 'Soniox open' });
+    h.opened[0]?.onTurn({ turn: 0, text: REQUEST, final: true });
+    await waitFor(() => spans.length === 1, { describe: 'the turn was answered' });
+    expect(spans[0]).toEqual({ from: expect.any(Number), to: expect.any(Number) });
   });
 
   it('a question Gemini calls over first is judged; a tapped one is not', async () => {

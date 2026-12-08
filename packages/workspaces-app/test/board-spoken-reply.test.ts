@@ -154,6 +154,24 @@ describe('spoken reply', () => {
     }
   });
 
+  it('takes back "Not for the agent" when another page of the speaker’s sent the words', async () => {
+    const h = harness();
+    h.mic.dispatchEvent(new Event('pointerdown'));
+    h.socket.open();
+    h.socket.reply({ type: 'turn-end', text: 'yes go ahead' });
+    h.socket.reply({
+      type: 'reply',
+      spoken: '',
+      detail: [],
+      asking: false,
+      route: 'not-addressed',
+    });
+    expect(h.text()).toContain('Not for the agent');
+    h.socket.reply({ type: 'passed-on' });
+    expect(h.text()).not.toContain('Not for the agent');
+    expect(h.text()).toContain('Sent from your other page');
+  });
+
   it('a tap just after the listener ended the question is taken as the stop it was meant to be', async () => {
     const h = harness();
     h.mic.dispatchEvent(new Event('pointerdown'));

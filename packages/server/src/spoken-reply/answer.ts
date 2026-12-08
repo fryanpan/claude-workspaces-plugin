@@ -269,8 +269,11 @@ export class SpokenAnswerer {
     const agent = this.addressed;
     if (agent !== undefined && !meeting) {
       if (judged && !(await this.meantForAssistant(heard, language))) {
-        if (this.addressed === agent) this.conversation?.overheard(heard, actor);
-        return plain('', NOT_ADDRESSED);
+        // Another page of the speaker's sent the same speech: this one's
+        // "not for the agent" would be wrong, so it says nothing, as for echo.
+        const kept =
+          this.addressed === agent ? this.conversation?.overheard(heard, actor, span) : undefined;
+        return plain('', kept === 'echo' ? 'echo' : NOT_ADDRESSED);
       }
       // The page named another agent, or none, while the judge read it: the
       // words were for the one it named before, so they go nowhere.

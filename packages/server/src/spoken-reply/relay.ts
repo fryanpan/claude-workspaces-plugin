@@ -182,6 +182,12 @@ export class SpokenReplyRelay {
                   if (!this.voices.claim(key, ws, span, transcript)) return null;
                   return () => this.voices.release(key, ws, span);
                 },
+            person === null
+              ? undefined
+              : (span) =>
+                  this.voices.turnDown(`${workspaceId}\0${person}`, ws, span, () =>
+                    send({ type: 'passed-on' }),
+                  ),
           )
         : undefined;
     const session: SpokenSession = new SpokenSession({

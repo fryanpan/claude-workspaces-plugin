@@ -185,7 +185,19 @@ that lands after the speaker started another turn arms neither. So a wrong call 
 panel marks the heard words "Not for the agent" on every path, and when the
 talk is with a named agent the lead chat shows them too, as quiet grey text
 (state `not-for-agent`). The router path writes no lead-chat row for any turn,
-so it writes none for a dropped one. A failed, unreadable or slower-than-1.5s call lets the turn
+so it writes none for a dropped one. Those rows are never handed to the lead
+as conversation (`handedHistory` in `lead-chat/message-shape.ts`). With two of
+the speaker's pages listening, each judges its own copy, and the page that is
+not sending has no talk of its own to show the judge, so a short reply can
+read to it as room talk while the other page sends it. A NOT on speech
+another page already sent becomes route `echo`, which shows nothing
+(`OneVoice.turnDown`). A NOT that lands first is remembered, and when the
+other page sends the same speech the turned-down page is sent `passed-on`,
+which changes its note to "Sent from your other page". The chat keeps one row
+per sentence, the sent one winning whichever page wrote first
+(`lead-chat/heard-turns.ts`). Pages match on when the words were heard, which
+setups 1 to 3 carry; setup 4's turns carry no span, so none of this applies
+there. A failed, unreadable or slower-than-1.5s call lets the turn
 through. A server with no model key judges nothing. A reply to the goal
 question, a review read aloud and the planning voice's answers are never
 judged.
