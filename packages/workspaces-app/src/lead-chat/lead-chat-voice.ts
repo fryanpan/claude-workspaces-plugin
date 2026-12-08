@@ -138,9 +138,14 @@ export function createLeadVoice(opts: LeadVoiceOpts): LeadVoice {
     mic.stop();
     player.release();
   };
-  /** Back from the back-forward cache with the socket gone: voice is off. */
-  const onPageShow = (): void => {
+  /** Back from the back-forward cache with the socket gone: voice is off.
+   *  Only then: a first load fires `pageshow` too, after `load`, and a mock's
+   *  page loads only once its frame has. By then the voice carried from the
+   *  last page has started and is still fetching its setups, with no socket
+   *  yet, and stopping it there turned carried voice off on a slow mock load. */
+  const onPageShow = (ev: Event): void => {
     leaving = false;
+    if (!(ev as PageTransitionEvent).persisted) return;
     // A paused tab waiting to listen holds no socket, and needs none.
     if (on && !socket && !(st.paused && st.phase === 'listening')) halt(CLOSED, '', true);
   };

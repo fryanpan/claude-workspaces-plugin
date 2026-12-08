@@ -148,7 +148,7 @@ describe('the lead chat voice, in a tab the reader is not on', () => {
     const { voice, tabs } = await listening();
     tabs.set(false);
     window.dispatchEvent(new Event('pagehide'));
-    window.dispatchEvent(new Event('pageshow'));
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
     expect(voice.state()).toMatchObject({ phase: 'listening', paused: true, notice: '' });
   });
 });
