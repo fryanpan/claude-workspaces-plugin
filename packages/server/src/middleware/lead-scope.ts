@@ -42,6 +42,10 @@
  *   the agent the board token names;
  * - `POST /workspaces/<board>/lead-chat/meeting/say` — `say_in_meeting`; the
  *   route checks the agent is the board's lead;
+ * - `POST /workspaces/<board>/person/show` and `…/person/watch` —
+ *   `show_person` and `watch_person`: take the owner's attended tab on that
+ *   board somewhere, and hear where it lands. The room is the board's own,
+ *   so neither reaches a tab on another board (`person-presence.ts`);
  * - `GET /workspaces/<board>/lead-chat/files/<id>` — `read_chat_attachment`:
  *   a photo or file a person sent this board's lead, which the lead's own
  *   walls keep it from reading on the server's disk;
@@ -112,6 +116,7 @@ export function leadScopeAllows(
   if (rest === 'git/push') return machineVerbs && m === 'POST';
   if (/^git\/pushes\/[a-f0-9]{24}$/.test(rest)) return machineVerbs && m === 'GET';
   if (/^lead-chat\/files\/[^/]+$/.test(rest)) return m === 'GET';
+  if (rest === 'person/show' || rest === 'person/watch') return m === 'POST';
   const parts = rest.split('/').map(decoded);
   if (parts.length !== 3 || m !== 'POST') return false;
   const [collection, id = '', verb] = parts;

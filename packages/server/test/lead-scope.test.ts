@@ -80,6 +80,10 @@ const CASES: Array<[string, string, string]> = [
     `/workspaces/${HARBORLIGHT}/lead-chat/meeting/say`,
     `/workspaces/${RIVERBEND}/lead-chat/meeting/say`,
   ],
+  // The lead moves and hears the owner's attended tab on its board
+  // (`show_person`, `watch_person`).
+  ['POST', `/workspaces/${HARBORLIGHT}/person/show`, `/workspaces/${RIVERBEND}/person/show`],
+  ['POST', `/workspaces/${HARBORLIGHT}/person/watch`, `/workspaces/${RIVERBEND}/person/watch`],
   // `attach_agent`, and the receipt for a comment queued for the lead; the
   // routes hold both to the agent the board token names.
   ['POST', `/workspaces/${HARBORLIGHT}/agents`, `/workspaces/${RIVERBEND}/agents`],
