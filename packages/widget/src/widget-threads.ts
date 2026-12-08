@@ -42,6 +42,16 @@ export interface ThreadRow {
   el: HTMLElement | null;
 }
 
+/**
+ * The element each anchor last resolved to, reused while it is still on the
+ * page. Resolving scores every element of the anchor's tag, and a render
+ * resolves every thread: under a hundred threads on a long doc, rendering
+ * held the main thread for whole seconds. Keyed on the anchor object the
+ * thread's map holds, so an anchor replaced (`replaceAnchor`) is resolved
+ * afresh.
+ */
+const found = new WeakMap<object, HTMLElement>();
+
 export function renderThreadsInto(el: FeedbackWidgetEl): void {
   if (!el.client) return;
   const threads = listThreads(el.client.ydoc);
@@ -85,14 +95,18 @@ export function renderThreadsInto(el: FeedbackWidgetEl): void {
       annotated.push({ thread: t, status: statusBase, el: null });
       continue;
     }
-    const res = resolveElement(t.anchor, { root: document });
-    if (!res.ok) {
-      // Only a thread made in this very state has lost its spot; one made in
-      // another may simply not be drawn in this one.
-      annotated.push({ thread: t, status: exact ? lost : statusBase, el: null });
-      continue;
+    let spot = found.get(t.anchor);
+    if (!spot?.isConnected) {
+      const res = resolveElement(t.anchor, { root: document });
+      if (!res.ok) {
+        // Only a thread made in this very state has lost its spot; one made in
+        // another may simply not be drawn in this one.
+        annotated.push({ thread: t, status: exact ? lost : statusBase, el: null });
+        continue;
+      }
+      found.set(t.anchor, (spot = res.element));
     }
-    annotated.push({ thread: t, status: statusBase, el: res.element });
+    annotated.push({ thread: t, status: statusBase, el: spot });
     // A resolved thread is pinned only while the panel shows resolved ones:
     // done work left on the page reads as work still waiting. Its look says
     // which it is (the light styles in `widget.ts`).
@@ -107,7 +121,7 @@ export function renderThreadsInto(el: FeedbackWidgetEl): void {
     if (!exact && t.anchor.context?.url) pin.dataset.dim = '';
     pin.addEventListener('click', (ev) => showThreadPopover(el, t, ev.clientX, ev.clientY));
     pinLayer.appendChild(pin);
-    el.threadPositions.set(t.id, { el: res.element, status: statusBase, at: t.anchor.at });
+    el.threadPositions.set(t.id, { el: spot, status: statusBase, at: t.anchor.at });
   }
   positionPins(el);
   el.listHook?.(annotated, (t) => showThreadPopoverForThread(el, t));

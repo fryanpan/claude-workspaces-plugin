@@ -167,10 +167,10 @@ async function drive(cdp: Cdp, dir: string, bundle: string): Promise<Reading> {
     await sleep(500);
   };
   const looks: Record<string, Look> = {};
-  const look = async (name: string) => {
+  const look = async (name: string, wait = 400) => {
     // Two frames for the render the page's change scheduled, then the rAF
     // loop that places pins.
-    await sleep(400);
+    await sleep(wait);
     looks[name] = (await cdp.evaluate(LOOK)) as Look;
   };
   // The anchors are made on the first version and kept as the server keeps
@@ -203,7 +203,9 @@ async function drive(cdp: Cdp, dir: string, bundle: string): Promise<Reading> {
     cell.parentElement.replaceWith(cell.parentElement.cloneNode(true));
     return { label: !label.isConnected, cell: !cell.isConnected };
   })()`)) as Reading['replaced'];
-  await look('redrawn');
+  // A page's own added and removed nodes render at most every 500ms
+  // (RENDER_GAP_MS in widget.ts), so this one waits that out as well.
+  await look('redrawn', 1000);
 
   // The author revises the mock in place; the reader reloads it.
   await load(true);
