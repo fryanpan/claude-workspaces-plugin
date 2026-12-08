@@ -131,5 +131,13 @@ describe('a render after the first', () => {
     main.firstElementChild?.remove();
     renderThreadsInto(el);
     expect(search.mock.calls.length).toBe(1);
+
+    // An element still on the page but saying other words is looked for
+    // again too: the page may have reused it for other content.
+    const reused = main.firstElementChild as HTMLElement;
+    reused.textContent = 'Riverbend opening hours.';
+    renderThreadsInto(el);
+    expect(search.mock.calls.length).toBeGreaterThan(1);
+    expect(el.threadPositions.get('t-1')?.el).not.toBe(reused);
   });
 });

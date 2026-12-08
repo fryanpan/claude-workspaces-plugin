@@ -43,14 +43,16 @@ export interface ThreadRow {
 }
 
 /**
- * The element each anchor last resolved to, reused while it is still on the
- * page. Resolving scores every element of the anchor's tag, and a render
- * resolves every thread: under a hundred threads on a long doc, rendering
+ * The element each anchor last resolved to and its words then, reused while
+ * it is still on the page saying the same words: a page that reuses an
+ * element for other content gets the anchor resolved afresh. Resolving
+ * scores every element of the anchor's tag, and a render resolves every
+ * thread: under a hundred threads on a long doc, rendering
  * held the main thread for whole seconds. Keyed on the anchor object the
  * thread's map holds, so an anchor replaced (`replaceAnchor`) is resolved
  * afresh.
  */
-const found = new WeakMap<object, HTMLElement>();
+const found = new WeakMap<object, [HTMLElement, string | null]>();
 
 export function renderThreadsInto(el: FeedbackWidgetEl): void {
   if (!el.client) return;
@@ -95,8 +97,9 @@ export function renderThreadsInto(el: FeedbackWidgetEl): void {
       annotated.push({ thread: t, status: statusBase, el: null });
       continue;
     }
-    let spot = found.get(t.anchor);
-    if (!spot?.isConnected) {
+    const hit = found.get(t.anchor);
+    let spot = hit?.[0];
+    if (!spot?.isConnected || spot.textContent !== hit?.[1]) {
       const res = resolveElement(t.anchor, { root: document });
       if (!res.ok) {
         // Only a thread made in this very state has lost its spot; one made in
@@ -104,7 +107,7 @@ export function renderThreadsInto(el: FeedbackWidgetEl): void {
         annotated.push({ thread: t, status: exact ? lost : statusBase, el: null });
         continue;
       }
-      found.set(t.anchor, (spot = res.element));
+      found.set(t.anchor, [(spot = res.element), spot.textContent]);
     }
     annotated.push({ thread: t, status: statusBase, el: spot });
     // A resolved thread is pinned only while the panel shows resolved ones:
