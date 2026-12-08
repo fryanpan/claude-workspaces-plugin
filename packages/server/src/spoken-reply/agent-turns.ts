@@ -29,6 +29,10 @@ export const AGENT_AUDIO_QUIET_MS = 700;
 /** Silence sent on a hold's release: 1.5s of 16 kHz PCM16, in 100ms frames. */
 const RELEASE_SILENCE_FRAMES = 15;
 const SILENCE_FRAME = new Uint8Array(3200);
+/** How long a transcript dates the callbacks after it. ElevenLabs calls back
+ *  within milliseconds of its transcript, and may call again for the same
+ *  turn; one person's next turn ends at a later pause, after a reply. */
+export const HEARD_FRESH_MS = 3_000;
 
 export interface AgentTurnsDeps {
   agent: ElevenLabsAgent;
@@ -216,8 +220,7 @@ export class AgentTurns {
     const t = text.trim();
     if (!t) return;
     this.heardText = t;
-    // A transcript after its callback dates nothing: that turn is answered.
-    if (!this.turnEnded) this.heardAt = this.now();
+    this.heardAt = this.now();
     this.deps.sendJson({ type: 'heard', text: t });
     this.callOver(t);
   }
@@ -238,15 +241,17 @@ export class AgentTurns {
    * heard the same speech through its own conversation is matched to it
    * (`one-voice.ts`, `lead-chat/heard-turns.ts`). ElevenLabs reports a turn
    * once, at its end, with no time for the first word, so the span is the one
-   * instant its transcript arrived (or the callback, if none came first).
+   * instant its transcript arrived, while that is `HEARD_FRESH_MS` recent
+   * (the callback's own time otherwise).
    * Two conversations on one microphone are assumed to call the same speech
    * over within `SAME_VOICE_SLACK_MS` of each other (not yet measured); one
    * person's distinct turns are further apart, since each ends at a pause.
    */
   private heardSpan(): HeardSpan {
-    const at = this.heardAt ?? this.now();
-    // Each transcript dates one callback: a later one never reuses it.
-    this.heardAt = null;
+    const now = this.now();
+    // A stale time would match another page's earlier sentence and drop
+    // this one as its echo, so a callback with no recent transcript is now.
+    const at = this.heardAt !== null && now - this.heardAt <= HEARD_FRESH_MS ? this.heardAt : now;
     return { from: at, to: at };
   }
 

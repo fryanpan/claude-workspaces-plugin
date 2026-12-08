@@ -153,8 +153,8 @@ export interface HeardTurnMarks {
   /** When the listener heard it, so a turn another page of the speaker's
    *  already passed on is not passed on twice (`one-voice.ts`). */
   span?: HeardSpan;
-  /** Heard by a microphone. Defaults to whether a span is given: setup 3
-   *  hears through Soniox but keeps no span. */
+  /** Heard by a microphone. Defaults to whether a span is given; setup 3
+   *  passes it, since a turn Gemini hears without Soniox carries no span. */
   mic?: boolean;
   /** The language most of its words were tagged. */
   language?: string;

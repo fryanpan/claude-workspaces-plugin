@@ -29,6 +29,7 @@ const LEAD = 'harborlight-lead';
 const ALICE = { id: 'known-alice', name: 'Alice' };
 const REQUEST = 'Merge the Saltmarsh PR.';
 const REPLY = 'Yes, go ahead.';
+const NEXT = 'Then merge the Riverbend one as well.';
 const dirs: string[] = [];
 
 afterEach(() => {
@@ -122,9 +123,12 @@ function board(hold: { verdict: 'NOT' | 'ADDRESSED'; until: () => Promise<unknow
       conversation.events.onUserTranscript(text);
       return callbacks.answer(conversation.token, text);
     };
+    /** ElevenLabs calls back again with no new transcript and no start. */
+    const callsBack = (text: string): Promise<string> | null =>
+      callbacks.answer(conversation.token, text);
     const replies = () => sent.filter((m) => m.type === 'reply');
     const passedOn = () => sent.filter((m) => m.type === 'passed-on').length;
-    return { hears, replies, passedOn };
+    return { hears, callsBack, replies, passedOn };
   }
 
   /** Both pages hear the request, then both hear the short reply to it. */
@@ -143,7 +147,7 @@ function board(hold: { verdict: 'NOT' | 'ADDRESSED'; until: () => Promise<unknow
       .snapshot(WS)
       .messages.filter((m) => m.role === 'person')
       .map((m) => [m.text, m.state]);
-  return { frames, relay, talk, rows, verdicts, chat };
+  return { frames, relay, talk, rows, verdicts, chat, page, clock };
 }
 
 describe('setup 4: a sentence two of the speaker’s pages hear', () => {
@@ -196,5 +200,46 @@ describe('setup 4: a sentence two of the speaker’s pages hear', () => {
       [REQUEST, 'sent'],
       [REPLY, 'answered'],
     ]);
+  });
+
+  // Each page's conversation calls the sentence over at its own time; the
+  // pages match within `SAME_VOICE_SLACK_MS`, and further apart they are two.
+  it('heard 0.5s apart: sent once; 1.5s apart: sent from both', async () => {
+    for (const [gap, sends] of [
+      [500, 1],
+      [1_500, 2],
+    ] as const) {
+      const b = board(null);
+      const doc = await b.page();
+      const app = await b.page();
+      b.clock.advanceTo(1_000);
+      const first = doc.hears(REQUEST);
+      b.clock.advanceTo(1_000 + gap);
+      await Promise.all([first, app.hears(REQUEST)]);
+      expect(b.frames.map((f) => f.transcript)).toEqual(Array(sends).fill(REQUEST));
+    }
+  });
+
+  it('a second callback for one turn is still one send', async () => {
+    const b = board(null);
+    const doc = await b.page();
+    const app = await b.page();
+    b.clock.advanceTo(1_000);
+    await Promise.all([doc.hears(REQUEST), app.hears(REQUEST)]);
+    b.clock.advanceTo(3_000);
+    await app.callsBack(REQUEST);
+    expect(b.frames.map((f) => f.transcript)).toEqual([REQUEST]);
+  });
+
+  it('a later callback with no transcript of its own is not taken for an echo', async () => {
+    const b = board(null);
+    const doc = await b.page();
+    const app = await b.page();
+    b.clock.advanceTo(1_000);
+    await Promise.all([doc.hears(REQUEST), app.hears(REQUEST)]);
+    // The next sentence reaches only the app page, with no transcript first.
+    b.clock.advanceTo(20_000);
+    await app.callsBack(NEXT);
+    expect(b.frames.map((f) => f.transcript)).toEqual([REQUEST, NEXT]);
   });
 });
