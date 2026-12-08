@@ -43,7 +43,9 @@ import {
 import {
   FOLLOW_VOICE_PARTS,
   FOLLOW_VOICE_PART_NAMES,
+  FOLLOW_VOICE_PLACES,
   type FollowVoicePart,
+  type FollowVoicePlace,
   isFollowVoicePart,
 } from './follow-voice-parts.ts';
 
@@ -210,19 +212,21 @@ async function main(part: FollowVoicePart): Promise<void> {
           anchor: { kind: 'subject' },
         })
       ).thread as { id: string };
-      const everyPlace = [
-        ['board tab', `${B}/library`],
-        ['task panel', `${B}?task=${board.taskId}`],
-        ['task activity tab', `${B}?task=${board.taskId}&tab=activity`],
-        ['task thread', `${B}?task=${board.taskId}&thread=${taskThread.id}`],
-        ['goal panel', `${B}?goal=${board.goalId}`],
-        ['settings pane', `${B}?settings=notifications`],
-        ['library list', `${B}/library?list=files`],
-        ['doc section', `${B}/docs/${board.docId}`],
-        ['mock section', `${B}/mockups/${board.mockId}`],
-      ] as const;
-      const wanted: readonly string[] = plays.places;
-      const places = everyPlace.filter(([where]) => wanted.includes(where));
+      const pathOf: Record<FollowVoicePlace, string> = {
+        'board tab': `${B}/library`,
+        'task panel': `${B}?task=${board.taskId}`,
+        'task activity tab': `${B}?task=${board.taskId}&tab=activity`,
+        'task thread': `${B}?task=${board.taskId}&thread=${taskThread.id}`,
+        'goal panel': `${B}?goal=${board.goalId}`,
+        'settings pane': `${B}?settings=notifications`,
+        'library list': `${B}/library?list=files`,
+        'doc section': `${B}/docs/${board.docId}`,
+        'mock section': `${B}/mockups/${board.mockId}`,
+      };
+      const wanted: readonly FollowVoicePlace[] = plays.places;
+      const places = FOLLOW_VOICE_PLACES.filter((where) => wanted.includes(where)).map(
+        (where) => [where, pathOf[where]] as const,
+      );
       for (const [where, path] of places) {
         const since = board.opened.length;
         await navigate(firstPerson, `${base}${path}`);

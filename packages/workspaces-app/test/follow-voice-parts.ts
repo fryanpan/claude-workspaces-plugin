@@ -14,6 +14,21 @@
  * `follow-voice-<part>-browser.test.ts`; that test fails for a part added here
  * without one.
  */
+/** Every place a question is said on, in the order the driver visits them. */
+export const FOLLOW_VOICE_PLACES = [
+  'board tab',
+  'task panel',
+  'task activity tab',
+  'task thread',
+  'goal panel',
+  'settings pane',
+  'library list',
+  'doc section',
+  'mock section',
+] as const;
+
+export type FollowVoicePlace = (typeof FOLLOW_VOICE_PLACES)[number];
+
 export const FOLLOW_VOICE_PARTS = {
   exact: {
     places: ['task activity tab', 'task thread', 'goal panel', 'settings pane', 'library list'],
@@ -23,7 +38,7 @@ export const FOLLOW_VOICE_PARTS = {
     places: ['board tab', 'task panel', 'doc section', 'mock section'],
     handover: true,
   },
-} as const;
+} as const satisfies Record<string, { places: readonly FollowVoicePlace[]; handover: boolean }>;
 
 export type FollowVoicePart = keyof typeof FOLLOW_VOICE_PARTS;
 

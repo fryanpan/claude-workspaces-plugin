@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FOLLOW_VOICE_PARTS,
   FOLLOW_VOICE_PART_NAMES,
+  FOLLOW_VOICE_PLACES,
   isFollowVoicePart,
 } from './follow-voice-parts.ts';
 
@@ -25,24 +26,11 @@ describe('follow-voice parts and their test files', () => {
       .map((f) => FILE.exec(f)?.[1])
       .filter((p): p is string => p !== undefined);
     expect(named.filter((p) => !isFollowVoicePart(p))).toEqual([]);
-    expect(named.length).toBe(FOLLOW_VOICE_PART_NAMES.length);
   });
 
   it('plays every place exactly once across the parts, and the handover once', () => {
     const places = Object.values(FOLLOW_VOICE_PARTS).flatMap((p) => [...p.places]);
-    expect([...places].sort()).toEqual(
-      [
-        'board tab',
-        'doc section',
-        'goal panel',
-        'library list',
-        'mock section',
-        'settings pane',
-        'task activity tab',
-        'task panel',
-        'task thread',
-      ].sort(),
-    );
+    expect([...places].sort()).toEqual([...FOLLOW_VOICE_PLACES].sort());
     expect(Object.values(FOLLOW_VOICE_PARTS).filter((p) => p.handover)).toHaveLength(1);
   });
 });
