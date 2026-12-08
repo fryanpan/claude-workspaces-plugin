@@ -258,6 +258,7 @@ export function panelReviewQueue(
         // ordinary answer furniture and offered a verbatim box for a value.
         ...(r.secrets ? { secrets: r.secrets } : {}),
         ...(r.allowRules ? { allowRules: r.allowRules } : {}),
+        ...(r.excerpt ? { excerpt: r.excerpt } : {}),
         ...(a.access ? { access: a.access } : {}),
         askedBy: a.askedBy,
         since: a.askedAt ?? a.since,
@@ -297,6 +298,7 @@ export function panelReviewQueue(
       // render a form it has no route for — but a shape that reaches this
       // surface must reach it WITH its fields, or the fallback is the box.
       ...(r?.secrets ? { secrets: r.secrets } : {}),
+      ...(r?.excerpt ? { excerpt: r.excerpt } : {}),
       askedBy: a.askedBy,
       since: a.askedAt ?? a.since,
       ...(a.direct !== undefined ? { direct: a.direct } : {}),

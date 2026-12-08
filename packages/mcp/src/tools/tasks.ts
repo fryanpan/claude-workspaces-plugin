@@ -982,6 +982,7 @@ export async function handleTaskTool(
         headline,
         detail,
         options,
+        excerpt,
         reply,
         revisedRange,
         lessSpecific,
@@ -994,6 +995,7 @@ export async function handleTaskTool(
         headline?: string;
         detail?: string;
         options?: unknown;
+        excerpt?: unknown;
         reply?: string;
         revisedRange?: { start: number; end: number };
         lessSpecific?: string;
@@ -1036,6 +1038,7 @@ export async function handleTaskTool(
               headline,
               detail,
               options,
+              excerpt,
               revisedRange,
               lessSpecific,
               author: AUTHOR,
@@ -1078,6 +1081,7 @@ export async function handleTaskTool(
                 headline,
                 detail,
                 options,
+                excerpt,
                 revisedRange,
                 lessSpecific,
                 author: AUTHOR,
@@ -1112,7 +1116,16 @@ export async function handleTaskTool(
       const res = await (
         await itemApi()['review-items'][':itemId'].revise.$post({
           param: itemParam(effectiveTaskId, targetItemId),
-          json: { headline, detail, options, revisedRange, lessSpecific, author: AUTHOR, reply },
+          json: {
+            headline,
+            detail,
+            options,
+            excerpt,
+            revisedRange,
+            lessSpecific,
+            author: AUTHOR,
+            reply,
+          },
         })
       ).json();
       return ok({

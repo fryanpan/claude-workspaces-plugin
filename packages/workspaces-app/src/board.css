@@ -1879,6 +1879,25 @@ html[data-lc-full] .board-nav-dock {
 .board-walk-body-empty {
   color: var(--fg-muted);
 }
+/* The part of a mock an ask is about (`ReviewExcerptFrame`), under the body on
+   the Home card and the task card alike. The frame is sandboxed and its height
+   comes from the filer, so nothing here sizes it to its content. */
+.review-excerpt {
+  margin: 10px 0 12px;
+  padding: 0;
+}
+.review-excerpt-frame {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+}
+.review-excerpt-cap {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
 /* A long detail (the API stopped refusing them) clamps on the MOBILE TIER
    ONLY — at 430px an unbounded body buries the options and the composer,
    while wider screens render everything and never see the affordance. The

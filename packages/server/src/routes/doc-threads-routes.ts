@@ -717,6 +717,7 @@ export async function handleDocThreadRoutes(
           ...(body?.headline !== undefined ? { headline: body.headline } : {}),
           ...(body?.detail !== undefined ? { detail: body.detail } : {}),
           ...(body?.options !== undefined ? { options: body.options } : {}),
+          ...(body?.excerpt !== undefined ? { excerpt: body.excerpt } : {}),
         },
         {
           actor: user,

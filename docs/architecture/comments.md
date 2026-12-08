@@ -42,6 +42,15 @@ and adds no fetch of its own. The Home-queue entry for such an item deep-links
 to `/workspaces/<ws>/mockups/<doc>?thread=<id>`, which is why a queue entry now
 carries the doc's `type`.
 
+**A UX ask can carry the part of the mock it is about.** `review.excerpt` is
+`{ html, height? }`: the HTML of one form, row or header with its styles
+inline. Home's card and the task card draw it under the ask's words, in a
+sandboxed frame that runs no script and loads nothing
+(`board/review-excerpt.tsx`, rules in core's `review-item-excerpt.ts`;
+containment in [security](security.md)). A revision may replace it, and the
+old one stays in the item's revisions. The widget's dock on the mock does not
+draw it, because the reader is already looking at the mock there.
+
 An ask filed on a TICKET is docked on the mock it links, too. Those items live
 in `task.reviews`, not in the mock's threads, so the server resolves them
 instead: `mockup-linked-items.ts` (server, beside the other `mockup-*.ts`

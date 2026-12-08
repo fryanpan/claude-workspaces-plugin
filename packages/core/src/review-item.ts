@@ -24,6 +24,7 @@
  */
 
 import { type ReviewCheck, checkReviewPayload, reviewPayloadMessage } from './review-item-check.ts';
+import { sameExcerpt } from './review-item-excerpt.ts';
 import { withoutHoldHistory } from './review-item-gate.ts';
 import { reviewAnswered, reviewWithdrawn } from './review-item-retired.ts';
 import type {
@@ -82,6 +83,7 @@ export type {
   ReviewAnswerUndone,
   ReviewAssignee,
   ReviewBlocks,
+  ReviewExcerpt,
   ReviewInfoRequest,
   ReviewItemAnswer,
   ReviewItemJudgement,
@@ -172,7 +174,7 @@ export function sameJudgedContent(a: ReviewPayload, b: ReviewPayload): boolean {
 
 export function applyReviewRevision(
   current: ReviewPayload,
-  patch: { headline?: unknown; detail?: unknown; options?: unknown },
+  patch: { headline?: unknown; detail?: unknown; options?: unknown; excerpt?: unknown },
   opts: {
     by: string;
     at: number;
@@ -206,7 +208,7 @@ export function applyReviewRevision(
       message: 'this review item was withdrawn — reinstate it before revising, or raise a new item',
     };
   }
-  const touches = (['headline', 'detail', 'options'] as const).filter(
+  const touches = (['headline', 'detail', 'options', 'excerpt'] as const).filter(
     (k) => patch[k] !== undefined,
   );
   if (touches.length === 0) return { ok: false, error: 'empty-patch' };
@@ -217,12 +219,12 @@ export function applyReviewRevision(
   if (!check.ok) return { ok: false, error: 'bad-review', message: reviewPayloadMessage(check) };
   const next = readReviewPayload(merged);
   if (!next) return { ok: false, error: 'bad-review', message: reviewPayloadMessage(check) };
-  if (sameJudgedContent(current, next)) {
+  if (sameJudgedContent(current, next) && sameExcerpt(current.excerpt, next.excerpt)) {
     return {
       ok: false,
       error: 'no-change',
       message:
-        'this revision leaves the headline, detail and options exactly as they are — say what changed, or the gate judges the same words again',
+        'this revision leaves the headline, detail, options and excerpt exactly as they are — say what changed, or the gate judges the same words again',
     };
   }
 
@@ -248,6 +250,7 @@ export function applyReviewRevision(
     headline: current.headline,
     ...(current.detail !== undefined ? { detail: current.detail } : {}),
     ...(current.options !== undefined ? { options: current.options } : {}),
+    ...(current.excerpt !== undefined ? { excerpt: current.excerpt } : {}),
     ...(opts.threadId !== undefined ? { threadId: opts.threadId } : {}),
     ...(range !== undefined ? { revisedRange: range } : {}),
   };
