@@ -66,6 +66,29 @@ describe('respellText and the prompt', () => {
     expect(respellText('- Saltmarshes stay', pairs)).toBe('- Saltmarshes stay');
   });
 
+  test('a speaker tag and a link keep their text', () => {
+    expect(
+      respellText(
+        '- [@Salt Marsh](speaker:B?t=3) The Salt Marsh office, see [Salt Marsh](https://example.com/Salt Marsh)',
+        pairs,
+      ),
+    ).toBe(
+      '- [@Salt Marsh](speaker:B?t=3) The Saltmarsh office, see [Salt Marsh](https://example.com/Salt Marsh)',
+    );
+  });
+
+  test('a task title is not a source of spellings', () => {
+    const tick = {
+      ...input,
+      context: { ...input.context, docTitle: 'Weekly huddle', taskTitles: ['Riverbend can renew'] },
+      tick: { ...input.tick, turns: [{ turn: 1, text: 'We met the Riverbed team.' }] },
+    };
+    expect(respellingsFor(tick)).toEqual([]);
+    // CONTROL: the same name in the doc title is one.
+    const titled = { ...tick, context: { ...tick.context, docTitle: 'Riverbend renewal' } };
+    expect(respellingsFor(titled)).toEqual([{ heard: 'Riverbed', spelled: 'Riverbend' }]);
+  });
+
   test('the tick that hears a mishearing is told the title spelling', () => {
     const tick = {
       ...input,

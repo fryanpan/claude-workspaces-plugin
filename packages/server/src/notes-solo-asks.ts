@@ -19,16 +19,17 @@
  * that opens "for the notes" or "in the notes", and an imperative — "add",
  * "put", "mark", "keep", "write", "move" and their kin, opening the sentence
  * after at most a "can you", "please", "and" or "also" — whose object is the
- * notes' own furniture: a heading, a section, a bullet, an own list, or "as
- * a decision". "Remove the plan buttons from the header" is not one: its
- * object is the product, not the notes.
+ * notes' own furniture: a named or placed heading or section, a bullet, an
+ * own list, or "as a decision". "Remove the plan buttons from the header" is
+ * not one: its object is the product, not the notes. Nor is "add a section on
+ * permits to the onboarding guide", nor "make a decision on the fence".
  *
  * SOLO ONLY. In a meeting of several people, "Claude, …" reaches the board's
  * lead (`meeting-claude.ts`) and an imperative is usually one person asking
  * another.
  */
 
-import { type prose, sentencesOf } from '@claude-workspaces/core';
+import { contentWords, type prose, sentencesOf } from '@claude-workspaces/core';
 import type { NotesComposeInput } from './meeting-notes.ts';
 import { restates } from './notes-boundary-repeat.ts';
 
@@ -38,16 +39,22 @@ export interface SoloAsk {
   heading?: string;
 }
 
-const ADDRESS = /^(?:(?:ok(?:ay)?|hey|so|and|right)[,\s]+)*claude\b/i;
+// "Claude, …" or "Claude can you …": the name as a vocative. "Claude Code
+// crashes when the iPad sleeps" names a product and is a point to note.
+const ADDRESS =
+  /^(?:(?:ok(?:ay)?|hey|so|and|right)[,\s]+)*claude(?:\s*[,:]|\s+(?:can|could|would|will|please)\b)/i;
 const FOR_THE_NOTES = /^(?:(?:ok(?:ay)?|so|and|also)[,\s]+)*(?:for|in) the notes\b/i;
 const IMPERATIVE =
   /^(?:(?:ok(?:ay)?|so|and|also|please|can you|could you|would you)[,\s]+)*(?:add|make|start|create|open|put|move|write|mark|keep|turn|rename|label)\b/i;
 // "A decision" alone is work, not furniture: "make a decision on the fence"
 // is a point to note. Only "AS a decision" asks for a label.
+// A heading or section is the notes' own only when it is named or placed in
+// them: "add a section on permits to the onboarding guide" is work on another
+// doc. `NAMED` below covers "a heading called …".
 const FURNITURE =
-  /\b(?:heading|headings|section|sections|bullet|bullets|sub-?bullet|own list|the notes|as an? (?:decision|action item|open question))\b/i;
+  /\b(?:bullet|bullets|sub-?bullet|own list|the notes|as an? (?:decision|action item|open question)|(?:heading|section)s?\s+(?:here|at the (?:end|top|bottom)))\b/i;
 const NAMED =
-  /\b(?:heading|section|list)\s+(?:called|named|titled|for)\s+["“']?(.+?)["”']?(?=\s+at the\b|\s+(?:first|last|here|now)\b|[,.;]|$)/i;
+  /\b(?:(?:heading|section)\s+(?:called|named|titled|for)|list\s+(?:called|named|titled))\s+["“']?(.+?)["”']?(?=\s+at the\b|\s+(?:first|last|here|now)\b|[,.;]|$)/i;
 
 /**
  * A sentence's clauses: split at a comma or semicolon that opens "and", "but",
@@ -70,7 +77,7 @@ export function soloAsks(turns: readonly { text: string }[]): SoloAsk[] {
       const asks =
         ADDRESS.test(sentence) ||
         FOR_THE_NOTES.test(sentence) ||
-        (IMPERATIVE.test(sentence) && FURNITURE.test(sentence));
+        (IMPERATIVE.test(sentence) && (FURNITURE.test(sentence) || NAMED.test(sentence)));
       if (!asks) continue;
       const named = sentence.match(NAMED)?.[1]?.trim();
       out.push({ sentence, ...(named ? { heading: named } : {}) });
@@ -147,7 +154,7 @@ export function sameHeading(a: string, b: string): boolean {
 
 /**
  * The heading a solo speaker asked for this tick, added at the end of the
- * notes when the composer did not add it and the doc does not have it. "Add a
+ * meeting's notes when the composer did not add it and the doc does not have it. "Add a
  * heading called Next steps" names its edit exactly, so code makes it; the
  * composer added it on some runs and not others. Only this tick's asks: a
  * heading the speaker later deletes is not put back.
@@ -168,7 +175,29 @@ export function askedHeadingEdits(
   for (const a of asks) {
     if (!a.heading || have.has(key(a.heading))) continue;
     have.add(key(a.heading));
-    out.push({ op: 'insert_at_end', markdown: `${'#'.repeat(level)} ${a.heading}` });
+    const markdown = `${'#'.repeat(level)} ${a.heading}`;
+    // At the end of these notes: the end of the doc can be past a transcript.
+    out.push(
+      notesHeadingId === undefined
+        ? { op: 'insert_at_end', markdown }
+        : { op: 'insert_under_heading', headingId: notesHeadingId, markdown },
+    );
   }
   return out;
+}
+
+const ASK_WORDS = new Set(
+  contentWords('write mark make put label keep note notes point item decision'),
+);
+
+/**
+ * A deciding clause's words, for whether it licenses a note's Decision label.
+ * `one` marks "write the survey point as a decision": a request for the label,
+ * so one shared word licenses it, and the request's own words ("write",
+ * "point", "decision") are left out so that only its subject can.
+ */
+export function decisionClause(clause: string): { one: boolean; words: Set<string> } {
+  const one = /\bas a decision\b/i.test(clause);
+  const words = contentWords(clause).filter((w) => !one || !ASK_WORDS.has(w));
+  return { one, words: new Set(words) };
 }

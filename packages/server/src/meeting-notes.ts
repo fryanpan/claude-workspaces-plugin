@@ -1264,7 +1264,7 @@ export function beginNotesSession(
   /** The first voice heard, the turns it spoke while alone, and whether the
    *  notes it got with no tag have been tagged (`notes-speaker-backfill.ts`). */
   let firstVoice: string | undefined;
-  const soloTurns: number[] = [];
+  const soloTurns = new Set<number>();
   let backfilled = false;
   const askLog: SoloAsk[] = [];
   const withNames = (turn: NotesTurn): NotesTurn =>
@@ -1742,14 +1742,14 @@ export function beginNotesSession(
       // THE FIRST TICK TO HEAR A SECOND VOICE names the first one for the
       // notes the solo ticks wrote. They came from that voice alone.
       const untaggedVoice =
-        multi && !backfilled && firstVoice !== undefined && soloTurns.length > 0
+        multi && !backfilled && firstVoice !== undefined && soloTurns.size > 0
           ? {
               label: firstVoice,
               name: speakerDisplayName(firstVoice, names),
               turns: [...soloTurns],
             }
           : undefined;
-      if (!multi) for (const t of raw) if (!soloTurns.includes(t.turn)) soloTurns.push(t.turn);
+      if (!multi) for (const t of raw) soloTurns.add(t.turn);
       // Logged once each: a carried turn is in `raw` on the next tick too.
       for (const a of multi ? [] : soloAsks(raw)) {
         if (askLog.length < 24 && !askLog.some((x) => x.sentence === a.sentence)) askLog.push(a);

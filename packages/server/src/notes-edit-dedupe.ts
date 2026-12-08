@@ -39,6 +39,7 @@ import type { prose } from '@claude-workspaces/core';
 import { sectionIds } from './notes-cleanup-scope.ts';
 import { contentWords, negates, sentencesOf } from './notes-idea-coverage.ts';
 import { topicKey } from './notes-quality.ts';
+import { decisionClause } from './notes-solo-asks.ts';
 
 export interface NotesDedupeContext {
   /** This meeting's own section heading, when it has one. */
@@ -237,11 +238,11 @@ export function dedupeNotesEdits(
   // PER NOTE, NOT PER TICK: one "we decided" in a tick must not license a
   // label on everything else said beside it. A label stands when a deciding
   // clause shares the note's words — two of them, or all of a shorter note,
-  // or one for "write the survey point as a decision" (a solo ask).
+  // or one subject word for "write the survey point as a decision" (a solo ask).
   const decisions = ctx.speech
     .flatMap((s) => sentencesOf(s).flatMap((c) => c.split(/;\s*/)))
     .filter((c) => DECISION_CUE.test(c))
-    .map((c) => ({ words: new Set(contentWords(c)), one: /\bas a decision\b/i.test(c) }));
+    .map(decisionClause);
   const decided = (line: string): boolean => {
     if (unheard) return true;
     const words = contentWords(noteKey(line));

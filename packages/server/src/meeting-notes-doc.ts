@@ -1582,6 +1582,9 @@ export function withServerNotesSinks(
       const key = `${summary.docId}|${summary.meetingId}`;
       const asked = askedHeadings.get(key) ?? [];
       askedHeadings.delete(key);
+      // The meeting is over: nothing compares against its writes again.
+      recentWrites.delete(key);
+      meetingWrites.delete(key);
       const headingsNow = () =>
         readNotesOutline(docStore(), summary.docId, { headingsOnly: true }).filter(
           (e) => e.kind === 'heading',
@@ -1597,8 +1600,11 @@ export function withServerNotesSinks(
         applyNotesBlockEdits(
           docStore(),
           summary.docId,
+          // Under the meeting's own heading, so it lands at the end of these
+          // notes and never after a transcript at the bottom of the doc.
           lost.map((e) => ({
-            op: 'insert_at_end',
+            op: 'insert_under_heading',
+            headingId: section,
             markdown: `${'#'.repeat(e.level ?? 2)} ${e.text}`,
           })),
         );

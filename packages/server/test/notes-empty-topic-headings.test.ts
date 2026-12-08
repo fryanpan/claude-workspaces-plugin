@@ -166,3 +166,40 @@ describe('where the walk stops', () => {
     expect(headingsOf(doc)).toContain('Slipway costs');
   });
 });
+
+describe('a heading a solo speaker asked for', () => {
+  /** A meeting's topics with an empty one between two that have notes. */
+  function docWithAnEmptyTopic(): { doc: Y.Doc; headingId: string } {
+    const doc = new Y.Doc();
+    prose.applyMarkdownToFragment(prose.getProseFragment(doc), '# Harbour review\n');
+    prose.ensureBlockIds(doc);
+    prose.applyBlockEdits(
+      doc,
+      [
+        {
+          op: 'insert_at_end',
+          markdown:
+            '## Ferry timetable\n\n- the 07:10 sailing is kept\n\n## Next steps\n\n## Crew rota\n\n- the rota changes every Monday\n',
+        },
+      ],
+      WHO,
+    );
+    const heading = prose.readOutline(doc).find((e) => e.text.trim() === 'Ferry timetable');
+    if (!heading) throw new Error('fixture opened no section');
+    return { doc, headingId: heading.id };
+  }
+  const opts = { blanks: false, bulletsAuthoredBy: AUTHOR, lastTopic: true };
+
+  it('stays although nothing is under it', () => {
+    const { doc, headingId } = docWithAnEmptyTopic();
+    tidyNotesSection(doc, headingId, new Set(), { ...opts, keepHeadings: ['next steps'] });
+    expect(headingsOf(doc)).toContain('Next steps');
+  });
+
+  it('CONTROL: the same empty heading, not asked for, goes', () => {
+    const { doc, headingId } = docWithAnEmptyTopic();
+    tidyNotesSection(doc, headingId, new Set(), opts);
+    expect(headingsOf(doc)).not.toContain('Next steps');
+    expect(headingsOf(doc)).toContain('Crew rota');
+  });
+});

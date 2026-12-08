@@ -5,10 +5,11 @@
  * All fixtures are synthetic. The repo is public.
  */
 import { describe, expect, test } from 'bun:test';
-import type { prose } from '@claude-workspaces/core';
+import { contentWords, type prose } from '@claude-workspaces/core';
 import { buildNotesPrompt } from '../src/notes-prompt-build.ts';
 import {
   askedHeadingEdits,
+  decisionClause,
   dropAskNotes,
   soloAskDirective,
   soloAsks,
@@ -63,6 +64,38 @@ describe('soloAsks', () => {
   });
 });
 
+describe('soloAsks: dictation that is not a request', () => {
+  test.each([
+    'Claude Code crashes when the iPad sleeps.',
+    'Make a decision on the fence vendor by Friday.',
+    'Keep the decision log updated every week.',
+    'Add a section on permits to the onboarding guide.',
+    'Write the open questions down for the county.',
+  ])('%s', (text) => {
+    expect(soloAsks(said(text))).toEqual([]);
+  });
+
+  test('CONTROL: the same openings asking the notes are requests', () => {
+    expect(soloAsks(said('Claude, add a heading called Risks.'))).toHaveLength(1);
+    expect(soloAsks(said('Add a section called Permits.'))).toHaveLength(1);
+    expect(soloAsks(said('Write the fence point as a decision.'))).toHaveLength(1);
+  });
+});
+
+describe('decisionClause', () => {
+  test('a label request licenses by its subject, not by its own words', () => {
+    const d = decisionClause('Write the survey point as a decision.');
+    expect(d.one).toBe(true);
+    expect([...d.words]).toEqual(contentWords('survey'));
+  });
+
+  test('CONTROL: an ordinary deciding clause keeps every word', () => {
+    const d = decisionClause('We decided the survey point goes first.');
+    expect(d.one).toBe(false);
+    expect(d.words.size).toBeGreaterThan(2);
+  });
+});
+
 describe('dropAskNotes', () => {
   const asks = [
     'For the notes, keep the action items in their own list at the end.',
@@ -114,7 +147,13 @@ describe('askedHeadingEdits', () => {
 
   test('adds the asked-for heading at the notes level when nothing else did', () => {
     expect(askedHeadingEdits(asks, [], outline, 'h')).toEqual([
-      { op: 'insert_at_end', markdown: '### Next steps' },
+      { op: 'insert_under_heading', headingId: 'h', markdown: '### Next steps' },
+    ]);
+  });
+
+  test('without a notes heading it goes at the end of the doc', () => {
+    expect(askedHeadingEdits(asks, [], outline, undefined)).toEqual([
+      { op: 'insert_at_end', markdown: '## Next steps' },
     ]);
   });
 
@@ -127,5 +166,16 @@ describe('askedHeadingEdits', () => {
       { id: 'n', kind: 'heading', nodeName: 'heading', level: 3, text: 'Next steps' },
     ];
     expect(askedHeadingEdits(asks, [], has as prose.OutlineEntry[], 'h')).toEqual([]);
+  });
+});
+
+describe("dropAskNotes: a note that shares a request's words", () => {
+  test('a note naming who acts is kept', () => {
+    const insert: prose.BlockEdit = {
+      op: 'insert_at_end',
+      markdown: '- Action items: Bob to send the list',
+    };
+    const asks = ['For the notes, keep the action items in their own list at the end.'];
+    expect(dropAskNotes([insert], asks)).toEqual({ edits: [insert], dropped: 0 });
   });
 });

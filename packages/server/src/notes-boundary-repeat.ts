@@ -49,25 +49,60 @@ export interface BoundaryRepeatResult {
   voices: BoundaryVoice[];
 }
 
-/** A note's words with its tags, link syntax, emphasis and label taken off. */
+/** A note's text with its bullet, tags, link syntax, emphasis and label taken off. */
+function plain(line: string): string {
+  return line
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')
+    .replace(TAG, ' ')
+    .replace(/@[\p{L}][\p{L}'’-]*:?/gu, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`]/g, '')
+    .replace(/^\s*(decision|question|action items?|next steps?)\s*:/i, '')
+    .trim();
+}
+
 function wordsOf(line: string): string[] {
-  return contentWords(
-    line
-      .replace(TAG, ' ')
-      .replace(/@[\p{L}][\p{L}'’-]*:?/gu, ' ')
-      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-      .replace(/[*_`]/g, '')
-      .replace(/^\s*(decision|question|action|next step)\s*:/i, ''),
-  );
+  return contentWords(plain(line));
+}
+
+const WHEN =
+  /^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|tonight|yesterday|january|february|march|april|may|june|july|august|september|october|november|december)$/i;
+const OWNER_VERB = /^(?:will|to|can|should|must|owns|takes|is|has|'ll|’ll)$/i;
+
+/**
+ * The words that say WHO and WHEN: a day or month anywhere, a capitalised word
+ * that does not open a sentence, and a sentence-opening name that a verb of
+ * ownership follows ("Alice will …", "Bob to …"). Lower-cased.
+ */
+function marks(line: string): Set<string> {
+  const out = new Set<string>();
+  for (const sentence of plain(line).split(/(?<=[.!?:;])\s+/)) {
+    const words = sentence
+      .split(/\s+/)
+      .map((w) => w.replace(/['’]s$/, '').replace(/[^\p{L}'’]/gu, ''));
+    words.forEach((w, i) => {
+      if (w === '') return;
+      if (WHEN.test(w)) out.add(w.toLowerCase());
+      else if (/^\p{Lu}\p{Ll}+$/u.test(w) && (i > 0 || OWNER_VERB.test(words[1] ?? ''))) {
+        out.add(w.toLowerCase());
+      }
+    });
+  }
+  return out;
 }
 
 /**
  * Whether the new note `a` restates `b`: same polarity, enough words shared,
- * few words added, and no number `b` does not carry ("consideration 5" after
- * "consideration 4" is the next point, not the same one).
+ * few words added, no number `b` does not carry ("consideration 5" after
+ * "consideration 4" is the next point, not the same one), and no person or day
+ * `b` does not name. "… on Friday" after "… on Monday" is a correction, and
+ * "Alice will review the survey" after "Bob will draft the survey" is a new
+ * owner; dropping either as a repeat loses it.
  */
 export function restates(a: string, b: string): boolean {
   if (negates(a) !== negates(b)) return false;
+  const mb = marks(b);
+  for (const m of marks(a)) if (!mb.has(m)) return false;
   const wa = new Set(wordsOf(a));
   const wb = new Set(wordsOf(b));
   let shared = 0;

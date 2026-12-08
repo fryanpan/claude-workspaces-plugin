@@ -46,6 +46,33 @@ describe('restates', () => {
     ).toBe(false);
   });
 
+  test('a corrected day is not a repeat', () => {
+    expect(
+      restates(
+        '- Ship the permit survey to the county on Friday',
+        'Ship the permit survey to the county on Monday',
+      ),
+    ).toBe(false);
+  });
+
+  test('a new owner is not a repeat', () => {
+    expect(
+      restates(
+        '- [@Alice](speaker:A?t=9) Alice will review the draft survey questions',
+        'Bob will draft the survey questions',
+      ),
+    ).toBe(false);
+  });
+
+  test('CONTROL: the same day and owner said again is a repeat', () => {
+    expect(
+      restates(
+        '- Bob will draft the survey questions by Friday',
+        'Bob will draft the survey questions on Friday',
+      ),
+    ).toBe(true);
+  });
+
   test('a new point sharing two words is not a repeat', () => {
     expect(restates('- Open questions get their own heading', outline[0]?.text ?? '')).toBe(false);
   });
