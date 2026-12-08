@@ -17,8 +17,9 @@
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { type Walk, runSliced, runSync } from './fs-scan-contained.ts';
 import { type MountRegistry, makeFileKey, parseFileKey } from './mount-registry.ts';
-import { type ScannedFile, matchMoves, sampleHash, scanMount } from './mount-scan.ts';
+import { type ScannedFile, matchMoves, sampleHash, scanMountWalk } from './mount-scan.ts';
 
 /** One live mount, already resolved to a place on disk. */
 export interface MountedDir {
@@ -46,6 +47,28 @@ export function reconcileProject(
   mounts: readonly MountedDir[],
   maxFiles: number,
 ): ScanResult {
+  return runSync(reconcileWalk(registry, repoKey, mounts, maxFiles));
+}
+
+/** `reconcileProject`, giving the event loop a turn between slices of the
+ *  walk and of the fingerprint pass. The moves pass runs in one turn: it
+ *  pairs what left with what arrived, and a pairing split across turns
+ *  could read a half-written table. */
+export function reconcileProjectAsync(
+  registry: MountRegistry,
+  repoKey: string,
+  mounts: readonly MountedDir[],
+  maxFiles: number,
+): Promise<ScanResult> {
+  return runSliced(reconcileWalk(registry, repoKey, mounts, maxFiles));
+}
+
+function* reconcileWalk(
+  registry: MountRegistry,
+  repoKey: string,
+  mounts: readonly MountedDir[],
+  maxFiles: number,
+): Walk<ScanResult> {
   const live = new Map<string, { file: ScannedFile; mountId: string; abs: string }>();
   let truncated = false;
   // COMPLETE only when every live mount was walked to its end. A capped walk,
@@ -57,7 +80,7 @@ export function reconcileProject(
       complete = false;
       continue;
     }
-    const scan = scanMount(mount.abs, maxFiles);
+    const scan = yield* scanMountWalk(mount.abs, maxFiles);
     if (scan.unreadable) complete = false;
     if (scan.truncated) {
       truncated = true;
@@ -82,6 +105,7 @@ export function reconcileProject(
 
   const present = new Set<string>();
   for (const [repoRel, found] of live) {
+    yield 1;
     const key = makeFileKey(repoKey, repoRel);
     const held = registry.entryFor(key);
     // Only a file whose bytes may have changed is fingerprinted again. A

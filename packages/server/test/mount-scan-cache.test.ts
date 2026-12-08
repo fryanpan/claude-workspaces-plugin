@@ -1,0 +1,78 @@
+/**
+ * When a project's mounts are walked again, and what a read answers between
+ * walks (`mount-scan-cache.ts`). The clock is injected; the walks are stubs
+ * that count their calls and resolve when the test says so.
+ */
+import { describe, expect, it } from 'bun:test';
+import type { ScanResult } from '../src/mount-reconcile.ts';
+import { MountScanCache, RECONCILE_TTL_MS } from '../src/mount-scan-cache.ts';
+
+const scan = (...keys: string[]): ScanResult => ({ present: new Set(keys), truncated: false });
+
+/** A walk the test finishes by hand, counting how often it was started. */
+function heldWalk() {
+  let calls = 0;
+  let finish: (s: ScanResult) => void = () => {};
+  const walk = () => {
+    calls++;
+    return new Promise<ScanResult>((resolve) => {
+      finish = resolve;
+    });
+  };
+  return { walk, calls: () => calls, finish: (s: ScanResult) => finish(s) };
+}
+
+describe('MountScanCache', () => {
+  it('trusts a walk for the TTL and no longer', () => {
+    let clock = 0;
+    const cache = new MountScanCache(() => clock);
+    expect(cache.fresh('harborlight')).toBeUndefined();
+    cache.walkSync('harborlight', () => scan('a'));
+    expect(cache.fresh('harborlight')?.present.has('a')).toBe(true);
+    clock += RECONCILE_TTL_MS;
+    expect(cache.fresh('harborlight')).toBeUndefined();
+  });
+
+  it('makes a cold read wait for one walk, shared by every reader', async () => {
+    const cache = new MountScanCache(() => 0);
+    const w = heldWalk();
+    const first = cache.ready('riverbend', w.walk);
+    const second = cache.ready('riverbend', w.walk);
+    w.finish(scan('tide.txt'));
+    expect((await first).present.has('tide.txt')).toBe(true);
+    expect((await second).present.has('tide.txt')).toBe(true);
+    expect(w.calls()).toBe(1);
+  });
+
+  it('answers a stale read with the last walk and walks once behind it', async () => {
+    let clock = 0;
+    const cache = new MountScanCache(() => clock);
+    cache.walkSync('riverbend', () => scan('old.txt'));
+    clock += RECONCILE_TTL_MS;
+    const w = heldWalk();
+    // The walk has not finished, and both reads answer anyway.
+    expect((await cache.ready('riverbend', w.walk)).present.has('old.txt')).toBe(true);
+    expect((await cache.ready('riverbend', w.walk)).present.has('old.txt')).toBe(true);
+    expect(w.calls()).toBe(1);
+    w.finish(scan('new.txt'));
+    await new Promise((r) => setImmediate(r));
+    // Control: once it lands, a read inside the TTL answers the new walk.
+    expect(cache.fresh('riverbend')?.present.has('new.txt')).toBe(true);
+  });
+
+  it('drops a walk that began before the mounts changed', async () => {
+    const cache = new MountScanCache(() => 0);
+    const w = heldWalk();
+    const before = cache.ready('saltmarsh', w.walk);
+    cache.forget('saltmarsh');
+    w.finish(scan('pre-mount.txt'));
+    await before;
+    expect(cache.fresh('saltmarsh')).toBeUndefined();
+    // Control: a walk begun after the change does land.
+    const after = heldWalk();
+    const next = cache.ready('saltmarsh', after.walk);
+    after.finish(scan('post-mount.txt'));
+    await next;
+    expect(cache.fresh('saltmarsh')?.present.has('post-mount.txt')).toBe(true);
+  });
+});

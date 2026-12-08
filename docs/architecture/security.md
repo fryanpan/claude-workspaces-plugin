@@ -241,7 +241,7 @@ nobody marked follows the project exactly as every mount did before folders
 had a setting of their own. It is decided in two places, both against the
 combined answer: the address a file answers at (`routes/mounts.ts`) and the
 Library listing that would carry its NAME off the machine first
-(`routes/workspace-library.ts`, which drops a hidden folder from both the
+(`routes/library-routes-context.ts` `sourcesFor`, which drops a hidden folder from both the
 mount listing and the project's own git listing).
 
 **An attached folder can be local-only too.** A folder bound with

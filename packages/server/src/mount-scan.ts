@@ -14,6 +14,7 @@
 import { createHash } from 'node:crypto';
 import { closeSync, openSync, readSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import { type Walk, runSync } from './fs-scan-contained.ts';
 import { isSecretShapedName } from './fs-scan.ts';
 
 /** One file in a mount, as the walk found it. */
@@ -71,13 +72,22 @@ export interface MountScan {
  * twice would cost a `realpath` per entry on a walk of hundreds of thousands.
  */
 export function scanMount(root: string, maxFiles: number = MAX_FILES_PER_MOUNT): MountScan {
+  return runSync(scanMountWalk(root, maxFiles));
+}
+
+/** `scanMount` as a walk a caller can run in slices (`runSliced`): a read
+ *  that walked 20,000 files in one turn held prod's loop for seconds. */
+export function* scanMountWalk(
+  root: string,
+  maxFiles: number = MAX_FILES_PER_MOUNT,
+): Walk<MountScan> {
   const st: WalkState = {
     files: [],
     truncated: false,
     unreadable: false,
     maxFiles: Math.max(1, maxFiles),
   };
-  walk(root, root, st);
+  yield* walk(root, root, st);
   st.files.sort((a, b) => (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0));
   return { files: st.files, truncated: st.truncated, unreadable: st.unreadable };
 }
@@ -93,7 +103,7 @@ interface WalkState {
 }
 
 /** Returns true when the walk should stop: the ceiling was hit. */
-function walk(root: string, dir: string, st: WalkState): boolean {
+function* walk(root: string, dir: string, st: WalkState): Walk<boolean> {
   let entries: import('node:fs').Dirent[];
   try {
     entries = readdirSync(dir, { withFileTypes: true });
@@ -115,10 +125,11 @@ function walk(root: string, dir: string, st: WalkState): boolean {
       st.truncated = true;
       return true;
     }
+    yield 1;
     const abs = join(dir, entry.name);
     if (entry.isDirectory()) {
       if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue;
-      if (walk(root, abs, st)) return true;
+      if (yield* walk(root, abs, st)) return true;
       continue;
     }
     if (!entry.isFile() && !entry.isSymbolicLink()) continue;

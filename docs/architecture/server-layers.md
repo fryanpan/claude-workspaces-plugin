@@ -46,7 +46,11 @@ sessions, and records counts and times only — never the edited text.
 Library — the meetings and files a person opens it to find — from the board's
 docs, its project repo's markdown files (`fs-scan.ts`) and its mounts. It owns
 no state; `routes/workspace-library.ts` answers the list and the one verb that
-binds a listed file, through `doc-store.ts` like every other bind.
+binds a listed file, through `doc-store.ts` like every other bind. Its slow
+reads — the git listing, the mounts' walk (`mount-scan-cache.ts` decides when a
+project's mounts are walked again) and each doc's stat — run in
+`routes/library-routes-context.ts` before the build, yielding the event loop
+between slices.
 `library-location.ts` sits beside it and changes none of the picture: a pure
 reading of where each board doc really lives by type — the project folder, a
 project it may name, or the server's own storage — compared with the folders
