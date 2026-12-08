@@ -69,6 +69,8 @@ export interface ForYouLiveReading {
   afterTagOpened: ForYouRowRead[];
   /** What each step read, by row title, so the cases need no fixture text. */
   seen: {
+    /** The panel the tap opened marked the other tag on its task too. */
+    siblingGone: boolean;
     /** The tapped tag is off the first tab, and off the second without a reload. */
     tagOffBoth: boolean;
     /** The lead's reply brought it back on the second tab, citing the reply. */
@@ -169,10 +171,24 @@ async function main(): Promise<void> {
           thread: { id: string };
         }
       ).thread.id;
-    // The owner's own thread, written before Home opens: the reply lands on it.
-    const ownThread = await thread('Does the channel chart include the tide marks?', {
-      author: { id: owner.id, name: owner.name, kind: 'known' },
-    });
+    // The owner's own thread, written before Home opens: the reply lands on
+    // it. It sits on a task of its own because tapping its row opens that
+    // task's panel, and opening a panel marks every thread on the task opened
+    // (`board-discussion.ts`); on the first task it would take the tags the
+    // later steps read, as soon as the panel had been open 400ms.
+    const { task: replyTask } = (await call(`/workspaces/${ws}/tasks`, {
+      title: 'Log the Riverbend tide marks',
+      body: 'Agent can log the tide marks so that the chart can show them.',
+      author: LEAD,
+    })) as { task: { id: string } };
+    const replyThreads = `/workspaces/${ws}/docs/${encodeURIComponent(`task:${replyTask.id}`)}/threads`;
+    const ownThread = (
+      (await call(replyThreads, {
+        text: 'Does the channel chart include the tide marks?',
+        anchor: { kind: 'subject' },
+        author: { id: owner.id, name: owner.name, kind: 'known' },
+      })) as { thread: { id: string } }
+    ).thread.id;
 
     step('launch Chrome');
     const b = await launchChrome(
@@ -254,7 +270,7 @@ async function main(): Promise<void> {
     step('reply, tag, ask');
     const REPLY = 'Yes, every mark from the last survey is on it.';
     const TAG = 'Can you confirm the Saltmarsh buoy positions?';
-    await call(`${threads}/${ownThread}/comments`, { text: REPLY, author: LEAD });
+    await call(`${replyThreads}/${ownThread}/comments`, { text: REPLY, author: LEAD });
     const tagThread = await thread(TAG, { author: LEAD, mentions: [owner.id] });
     await thread('Which survey should the chart follow?', {
       author: LEAD,
@@ -270,7 +286,8 @@ async function main(): Promise<void> {
       return r.length >= 3 ? r : null;
     });
     const oneList = await ev<boolean>(ONE_LIST);
-    const tagMs = await timedTag('Is the Harborlight light on the chart?');
+    const LIGHT = 'Is the Harborlight light on the chart?';
+    const tagMs = await timedTag(LIGHT);
 
     step('open the reply row');
     await tap('reply', REPLY);
@@ -306,6 +323,13 @@ async function main(): Promise<void> {
       return r.some((x) => x.kind === 'tag' && x.title === TAG) ? null : r;
     });
     const clearMs = Date.now() - t1;
+    // The tap opened the first task's panel, which marks every thread on it
+    // once it has been open 400ms; the other tag on that task leaving the
+    // second tab is that mark landing. Only after it does the lead reply, so
+    // the reply cannot fall inside the window and be marked with the rest.
+    const siblingGone = await until('the panel to mark the other tag on its task', async () =>
+      (await otherRows()).some((x) => x.title === LIGHT) ? null : true,
+    );
     step('reply on the opened tag');
     const AGAIN = 'The north buoy moved last week, so please check it again.';
     await call(`${threads}/${tagThread}/comments`, { text: AGAIN, author: LEAD });
@@ -382,6 +406,7 @@ async function main(): Promise<void> {
       afterReplyOpened,
       afterTagOpened,
       seen: {
+        siblingGone,
         tagOffBoth:
           !afterTagOpened.some((x) => x.title === TAG) && !cleared.some((x) => x.title === TAG),
         backWithReply: retagged.some((x) => x.kind === 'tag' && x.title === AGAIN),

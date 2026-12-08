@@ -48,6 +48,8 @@ describe.skipIf(CHROME === null)('For you, on a Home page already open', () => {
       `[for-you-live] second tab cleared ${r.otherTab.clearMs}ms after the first\n`,
     );
     expect(r.seen.tagOffBoth).toBe(true);
+    // The panel the tap opened shows every thread on its task, so it marks them all.
+    expect(r.seen.siblingGone).toBe(true);
     expect(r.seen.backWithReply).toBe(true);
   }, 60_000);
 
