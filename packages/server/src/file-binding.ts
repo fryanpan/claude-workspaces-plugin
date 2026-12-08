@@ -3134,10 +3134,15 @@ export class FileBindings {
     binding.lastWritten = md;
     binding.diskSource = written;
     binding.retryWhenAnswering = false;
+    // A retired write that landed over this one while it was on the pool was
+    // adopted (`overwriteRetiredWrite`): the disk stamp is ITS bytes', and the
+    // rewrite it owes checks the file against that. Recording ours instead
+    // made the owner read the retired bytes as an outside edit and take them.
+    const adopted = (binding.rewriteOwed ?? -1) >= seq;
     if ((binding.rewriteOwed ?? seq) < seq) binding.rewriteOwed = undefined;
     // Record our own write's mtime so the poll doesn't treat the
     // write-back as an external edit and schedule a redundant reconcile.
-    if (st) {
+    if (st && !adopted) {
       binding.lastMtimeMs = st.mtimeMs;
       // Our own write, as opposed to the mtimes we merely READ. The
       // live-copy rule needs the difference: a `git checkout` in

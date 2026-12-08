@@ -294,6 +294,53 @@ describe('a superseded write that lands late', () => {
     expect(store.getDoc('mov-older')?.plainText).not.toContain('leaves at noon');
   });
 
+  it('the resumed owner still writes over a held write that lands while its own write is on the pool', async () => {
+    // The CI shape of the case above: the owner's rename has landed but its
+    // callback has not run when the held write lands over it and is adopted.
+    // The callback then recorded its own stamp over the adopted one, and the
+    // owed rewrite read the held bytes as an outside edit and took them.
+    const { path, store, release, landed } = await heldRebind(60_000);
+    const held = boundFiles.guards.write;
+    let ownerOut = () => {};
+    const ownerGate = new Promise<void>((r) => {
+      ownerOut = r;
+    });
+    let ownerHeld = false;
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text) {
+      const res = await held.call(this, p, text);
+      if (p === path && text.includes('leaves at ten') && !ownerHeld) {
+        ownerHeld = true;
+        await ownerGate;
+      }
+      return res;
+    };
+    expect(
+      store.docEdits.findAndReplace('mov-older', {
+        find: 'leaves at dawn',
+        replace: 'leaves at ten',
+      }).ok,
+    ).toBe(true);
+    await waitFor(
+      () => (ownerHeld && readFileSync(path, 'utf8').includes('leaves at ten')) || undefined,
+      {
+        describe: "the owner's rename to land with its callback held",
+      },
+    );
+    release();
+    await waitFor(() => landed() || undefined, { describe: 'the held write to land' });
+    // CONTROL: the held bytes are on disk while the owner's write is still out.
+    expect(readFileSync(path, 'utf8')).toContain('leaves at noon');
+    expect(store.bindings.writeInFlight('mov-older')).toBe(true);
+    ownerOut();
+    await waitFor(() => readFileSync(path, 'utf8').includes('leaves at ten') || undefined, {
+      describe: "the resumed owner's content written back over the held write",
+    });
+    await waitForSettled(store, 'mov-older');
+    expect(readFileSync(path, 'utf8')).not.toContain('leaves at noon');
+    expect(store.getDoc('mov-older')?.plainText).toContain('leaves at ten');
+    expect(store.getDoc('mov-older')?.plainText).not.toContain('leaves at noon');
+  });
+
   it('a held write that misses the deadline and lands late is still written over by the resumed owner', async () => {
     // The CI shape: the held write blew the pool deadline, which quarantines
     // the path, and landed afterwards. Before the fix nothing followed a
