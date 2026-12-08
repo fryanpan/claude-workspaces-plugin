@@ -106,6 +106,18 @@ describe('a page that changes every frame', () => {
     expect(renders.mock.calls.length).toBeGreaterThan(0);
   });
 
+  it('drops a waiting render when the widget leaves the page', async () => {
+    const { el, renders } = await liveWidget();
+    const foreign = document.createElement('grammarly-desktop-integration');
+    document.body.append(foreign);
+    foreign.replaceChildren(document.createElement('span'));
+    await new Promise((r) => setTimeout(r, 0));
+    el.remove();
+    await new Promise((r) => setTimeout(r, 650));
+    await new Promise((r) => requestAnimationFrame(r));
+    expect(renders.mock.calls.length).toBe(0);
+  });
+
   it('does not render the threads on every key typed into an editor', async () => {
     const { main, renders } = await liveWidget();
     const editor = document.createElement('div');

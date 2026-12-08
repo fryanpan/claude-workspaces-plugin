@@ -415,6 +415,11 @@ export class FeedbackWidgetEl extends HTMLElement {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    // A page change's render waits 500ms; one still waiting would fire after
+    // the widget left the page, and after a test's window was torn down.
+    clearTimeout(this.renderTimer);
+    this.renderTimer = 0;
+    this.pendingRender = false;
     for (const t of MOVE_EVENTS) window.removeEventListener(t, this.kickPositions, true);
     if (this.authMsgHandler) {
       window.removeEventListener('message', this.authMsgHandler);
