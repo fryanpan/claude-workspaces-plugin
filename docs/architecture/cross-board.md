@@ -59,7 +59,9 @@ the board's pages a wordless `review_queue.ranked` frame, so an open board
 re-reads its queue. On Home a board lead's rank orders that board's items
 inside the board's place (`applyBoardRanks`) and never sets `leadRank`, so it
 cannot reach the Top 10 or pass another board's items; Team Lead's rank on the
-same item is applied after it and wins.
+same item is applied after it and wins. When `blockingFirst` lifts a board's
+blocking asks, that board's ranked items rise with them, so they stay ahead of
+its blockers on Home as on the board.
 
 The same verb also files an item under a goal tag: a plan-board goal id,
 `urgent`, `not-this-week` or `drop`. The tag is stored beside the rank and a

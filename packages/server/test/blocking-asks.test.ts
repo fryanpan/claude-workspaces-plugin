@@ -176,4 +176,22 @@ describe('the cross-board order', () => {
     ];
     expect(blockingFirst(items).map((i) => i.key)).toEqual(['b', 'd', 'a', 'c']);
   });
+
+  it('keeps a board lead’s ranked item ahead of its own board’s blocking item', () => {
+    const blocks = { shape: 'review' as const, headline: 'Saltmarsh', blocks: { what: 'x' } };
+    const items = [
+      { key: 'river-plain', workspaceId: 'w-river' },
+      { key: 'harbor-ranked', workspaceId: 'w-harbor', boardRank: 1 },
+      { key: 'harbor-blocking', workspaceId: 'w-harbor', review: blocks },
+      { key: 'salt-ranked', workspaceId: 'w-salt', boardRank: 1 },
+    ];
+    // Harborlight's ranked item rises with its blocker; Saltmarsh has no
+    // blocker, so its ranked item passes nobody.
+    expect(blockingFirst(items).map((i) => i.key)).toEqual([
+      'harbor-ranked',
+      'harbor-blocking',
+      'river-plain',
+      'salt-ranked',
+    ]);
+  });
 });

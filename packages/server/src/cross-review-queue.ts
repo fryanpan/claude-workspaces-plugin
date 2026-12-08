@@ -331,15 +331,25 @@ function orderByRank(
  * order it already had. Bryan, 2026-10-08: "team lead should still rank" — a
  * blocking ask tells the lead what the wait costs (`review-blocks.ts`), and
  * outranks only what the lead has not placed.
+ *
+ * A board lead's rank (`boardRank`) is a placement too, inside its board: a
+ * board's ranked items rise with that board's blocking items, so on Home as
+ * on the board itself they stay ahead of them. A board with no blocking item
+ * lifts nothing, so a board lead's rank never passes another board's items.
  */
-export function blockingFirst<T extends { review?: ReviewPayload; leadRank?: number }>(
-  items: T[],
-): T[] {
+export function blockingFirst<
+  T extends { review?: ReviewPayload; leadRank?: number; boardRank?: number; workspaceId?: string },
+>(items: T[]): T[] {
   const unranked = items.filter((i) => i.leadRank === undefined);
+  const blockingBoards = new Set(
+    unranked.filter((i) => isBlockingAsk(i.review)).map((i) => i.workspaceId),
+  );
+  const rises = (i: T) =>
+    isBlockingAsk(i.review) || (i.boardRank !== undefined && blockingBoards.has(i.workspaceId));
   return [
     ...items.filter((i) => i.leadRank !== undefined),
-    ...unranked.filter((i) => isBlockingAsk(i.review)),
-    ...unranked.filter((i) => !isBlockingAsk(i.review)),
+    ...unranked.filter(rises),
+    ...unranked.filter((i) => !rises(i)),
   ];
 }
 
