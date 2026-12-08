@@ -1,13 +1,15 @@
 /**
- * Which half of the follow-voice run a driver process plays. All of it in one
+ * Which part of the follow-voice run a driver process plays. All of it in one
  * process took 82s on CI (91s with the collab core on, runs 48039297015 and
- * 48038234653) and set the slowest browser shard's time by itself; each half
- * is about half of that, and the shards run them side by side.
+ * 48038234653) and set the slowest browser shard's time by itself; split into
+ * parts, the shards run them side by side.
  *
  * - `exact`: the task activity tab, a task thread, the goal panel, the
  *   settings pane and a library list.
- * - `pages`: the board tab, the task panel, the doc and the mock, then the
- *   handover a follow makes.
+ * - `pages`: the board tab, the task panel, the doc and the mock.
+ * - `handover`: no places; a follow moves the asker's page before the
+ *   answer. Its own part because `pages` with it took 63.9s on the core job
+ *   (PR run 48051462286).
  *
  * A module of its own so `follow-voice-parts.test.ts` can read it without
  * running the driver, whose top level starts a run. Each part has a test file,
@@ -36,6 +38,10 @@ export const FOLLOW_VOICE_PARTS = {
   },
   pages: {
     places: ['board tab', 'task panel', 'doc section', 'mock section'],
+    handover: false,
+  },
+  handover: {
+    places: [],
     handover: true,
   },
 } as const satisfies Record<string, { places: readonly FollowVoicePlace[]; handover: boolean }>;

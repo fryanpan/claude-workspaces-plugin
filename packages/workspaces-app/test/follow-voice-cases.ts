@@ -5,7 +5,8 @@
  * bundles for one part; these cases assert on its JSON.
  *
  * One test file per part (`follow-voice-exact-browser.test.ts`,
- * `follow-voice-pages-browser.test.ts`), not one file for both: the whole run
+ * `follow-voice-pages-browser.test.ts`, `follow-voice-handover-browser.test.ts`),
+ * not one file for all of them: the whole run
  * took 82-91s on CI and vitest runs a file's suites one after the other, so
  * that file alone set the slowest browser shard's time. Each case moved
  * whole; none of them changed.
@@ -88,6 +89,8 @@ const CASES: Record<FollowVoicePart, Case[]> = {
         }
       },
     ],
+  ],
+  handover: [
     [
       'says the answer on the page a follow moved the asker to, without a tap',
       ({ workspaceId, docId, handovers }) => {

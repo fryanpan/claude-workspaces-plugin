@@ -17,8 +17,8 @@
  *
  * Plays ONE part, named as its only argument (`bun <driver> exact`), at both
  * sizes; the parts are `follow-voice-parts.ts`. Spawned by
- * `follow-voice-{exact,pages}-browser.test.ts` through `follow-voice-cases.ts`,
- * which read the JSON it prints.
+ * `follow-voice-{exact,pages,handover}-browser.test.ts` through
+ * `follow-voice-cases.ts`, which read the JSON it prints.
  */
 import type { Cdp } from '../../../scripts/headless-chrome.ts';
 import { frameSessions, frameSurface } from '../../widget/test/frame-driver-kit.ts';
@@ -195,85 +195,89 @@ async function main(part: FollowVoicePart): Promise<void> {
   const handovers: HandoverCase[] = [];
   try {
     for (const [width, height] of SIZES) {
-      step(`${part} context at ${width}`);
-      const firstPerson = await openPerson(width, height, {
-        anonId: `first-person-voice${width}`,
-        name: 'Alice',
-        signIn: 'owner',
-        ws,
-        voice: true,
-      });
-      await firstPerson.send('Network.enable');
-      const sessions = await frameSessions(firstPerson);
-      const taskThread = (
-        await board.post(`${B}/docs/task:${board.taskId}/threads`, {
-          author: { id: LEAD.agentId, name: LEAD.agentName, kind: 'agent' },
-          text: `Are the tides right, at ${width}?`,
-          anchor: { kind: 'subject' },
-        })
-      ).thread as { id: string };
-      const pathOf: Record<FollowVoicePlace, string> = {
-        'board tab': `${B}/library`,
-        'task panel': `${B}?task=${board.taskId}`,
-        'task activity tab': `${B}?task=${board.taskId}&tab=activity`,
-        'task thread': `${B}?task=${board.taskId}&thread=${taskThread.id}`,
-        'goal panel': `${B}?goal=${board.goalId}`,
-        'settings pane': `${B}?settings=notifications`,
-        'library list': `${B}/library?list=files`,
-        'doc section': `${B}/docs/${board.docId}`,
-        'mock section': `${B}/mockups/${board.mockId}`,
-      };
-      const wanted: readonly FollowVoicePlace[] = plays.places;
-      const places = FOLLOW_VOICE_PLACES.filter((where) => wanted.includes(where)).map(
-        (where) => [where, pathOf[where]] as const,
-      );
-      for (const [where, path] of places) {
-        const since = board.opened.length;
-        await navigate(firstPerson, `${base}${path}`);
-        await listen(board, firstPerson, since);
-        if (where === 'doc section') {
-          // The doc reads its section when the scroll settles, in the same
-          // callback that moves this person's spot: wait for the spot. A
-          // scroll made while the doc is still drawing can be undone by it,
-          // so centre the heading again until the spot shows it held.
-          let last = 0;
-          let centred: unknown = null;
-          const who = personIdOf(`first-person-voice${width}`);
-          await until('the scroll read', async () => {
-            const spot = board.spotOf(who);
-            if (spot?.docId === board.docId && (spot.scroll ?? 0) > 0.1) return true;
-            if (Date.now() - last > 500) {
-              last = Date.now();
-              centred = await firstPerson.evaluate(centre('Tides'));
-            }
-            return null;
-          }).catch(async (e: Error) => {
-            const page = JSON.stringify(await firstPerson.evaluate(SCROLL_STATE));
-            const spot = JSON.stringify(board.spotOf(who));
-            throw new Error(`${e.message} (spot ${spot}; centred ${centred}; page ${page})`);
-          });
-        }
-        if (where === 'mock section') {
-          const frame = frameSurface(firstPerson, sessions, `!!document.getElementById('ferry')`);
-          await until('the frame said where', async () => {
-            await frame.eval(`document.getElementById('ferry').scrollIntoView({ block: 'start' })`);
-            const spot = board.spotOf(personIdOf(`first-person-voice${width}`));
-            return spot?.docId === board.mockId && (spot.scroll ?? 0) > 0.1 ? true : null;
-          });
-        }
-        const address = (await firstPerson.evaluate(ADDRESS)) as string;
-        const heard = await say(board, `What is here, from the ${where} at ${width}?`);
-        contexts.push({
-          width,
-          where,
-          address,
-          link: heard.context?.link ?? null,
-          surface: heard.context?.surface ?? null,
-          threadId: taskThread.id,
-          visibleHeading: heard.context?.visibleHeading ?? null,
+      if (plays.places.length > 0) {
+        step(`${part} context at ${width}`);
+        const firstPerson = await openPerson(width, height, {
+          anonId: `first-person-voice${width}`,
+          name: 'Alice',
+          signIn: 'owner',
+          ws,
+          voice: true,
         });
+        await firstPerson.send('Network.enable');
+        const sessions = await frameSessions(firstPerson);
+        const taskThread = (
+          await board.post(`${B}/docs/task:${board.taskId}/threads`, {
+            author: { id: LEAD.agentId, name: LEAD.agentName, kind: 'agent' },
+            text: `Are the tides right, at ${width}?`,
+            anchor: { kind: 'subject' },
+          })
+        ).thread as { id: string };
+        const pathOf: Record<FollowVoicePlace, string> = {
+          'board tab': `${B}/library`,
+          'task panel': `${B}?task=${board.taskId}`,
+          'task activity tab': `${B}?task=${board.taskId}&tab=activity`,
+          'task thread': `${B}?task=${board.taskId}&thread=${taskThread.id}`,
+          'goal panel': `${B}?goal=${board.goalId}`,
+          'settings pane': `${B}?settings=notifications`,
+          'library list': `${B}/library?list=files`,
+          'doc section': `${B}/docs/${board.docId}`,
+          'mock section': `${B}/mockups/${board.mockId}`,
+        };
+        const wanted: readonly FollowVoicePlace[] = plays.places;
+        const places = FOLLOW_VOICE_PLACES.filter((where) => wanted.includes(where)).map(
+          (where) => [where, pathOf[where]] as const,
+        );
+        for (const [where, path] of places) {
+          const since = board.opened.length;
+          await navigate(firstPerson, `${base}${path}`);
+          await listen(board, firstPerson, since);
+          if (where === 'doc section') {
+            // The doc reads its section when the scroll settles, in the same
+            // callback that moves this person's spot: wait for the spot. A
+            // scroll made while the doc is still drawing can be undone by it,
+            // so centre the heading again until the spot shows it held.
+            let last = 0;
+            let centred: unknown = null;
+            const who = personIdOf(`first-person-voice${width}`);
+            await until('the scroll read', async () => {
+              const spot = board.spotOf(who);
+              if (spot?.docId === board.docId && (spot.scroll ?? 0) > 0.1) return true;
+              if (Date.now() - last > 500) {
+                last = Date.now();
+                centred = await firstPerson.evaluate(centre('Tides'));
+              }
+              return null;
+            }).catch(async (e: Error) => {
+              const page = JSON.stringify(await firstPerson.evaluate(SCROLL_STATE));
+              const spot = JSON.stringify(board.spotOf(who));
+              throw new Error(`${e.message} (spot ${spot}; centred ${centred}; page ${page})`);
+            });
+          }
+          if (where === 'mock section') {
+            const frame = frameSurface(firstPerson, sessions, `!!document.getElementById('ferry')`);
+            await until('the frame said where', async () => {
+              await frame.eval(
+                `document.getElementById('ferry').scrollIntoView({ block: 'start' })`,
+              );
+              const spot = board.spotOf(personIdOf(`first-person-voice${width}`));
+              return spot?.docId === board.mockId && (spot.scroll ?? 0) > 0.1 ? true : null;
+            });
+          }
+          const address = (await firstPerson.evaluate(ADDRESS)) as string;
+          const heard = await say(board, `What is here, from the ${where} at ${width}?`);
+          contexts.push({
+            width,
+            where,
+            address,
+            link: heard.context?.link ?? null,
+            surface: heard.context?.surface ?? null,
+            threadId: taskThread.id,
+            visibleHeading: heard.context?.visibleHeading ?? null,
+          });
+        }
+        await closePerson(firstPerson);
       }
-      await closePerson(firstPerson);
       if (!plays.handover) continue;
 
       step(`handover at ${width}`);
