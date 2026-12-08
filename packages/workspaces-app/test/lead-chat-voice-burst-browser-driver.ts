@@ -22,8 +22,12 @@
  * engine: Chrome's fake microphone, muted output, a listener the driver
  * speaks through.
  *
- * Spawned by `lead-chat-voice-burst-browser.test.ts`, which reads the JSON it
- * prints.
+ * Runs ONE way, named as its only argument (`bun <driver> quiet`), at both
+ * sizes. Spawned by `lead-chat-voice-burst-{quiet,slow,talking}-browser.test.ts`
+ * through `lead-chat-voice-burst-cases.ts`, which read the JSON it prints. All
+ * three ways in one run took 98-114s on CI and set the slowest browser
+ * shard's time on its own (runs 47950626431, 47827918808); one way per file
+ * lets the shards run them side by side.
  */
 import { type ChildProcess, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -47,6 +51,12 @@ import type { TranscriptionEngine, TranscriptionOpenOpts } from '../../server/sr
 import { agentStream } from '../../server/test/agent-voice-stream.ts';
 import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
 import { bounded } from './lead-chat-meeting-page.ts';
+import {
+  BURST_WAYS,
+  type BurstWay,
+  CHUNK_GAP_MS,
+  isBurstWay,
+} from './lead-chat-voice-burst-ways.ts';
 
 const LEAD = { agentId: 'harborlight-lead', agentName: 'Harborlight Lead' };
 const ALICE = { id: 'known-alice', name: 'Alice', kind: 'known' };
@@ -55,8 +65,6 @@ const ANSWER_GAP_MS = 400;
 /** The fake voice's delay before its first audio, as a real voice connects. */
 const VOICE_CONNECT_MS = 150;
 const CHUNKS = 3;
-/** The gap between a voice's chunks, by way: `slow` outlasts `ANSWER_GAP_MS`. */
-const CHUNK_GAP_MS = { quiet: 10, slow: 200, talking: 10 } as const;
 /** 0.2s of PCM at the spoken output rate. */
 const CHUNK_SAMPLES = 4800;
 /** PCM level of answer `n` is `n * LEVEL_STEP`. */
@@ -64,7 +72,7 @@ const LEVEL_STEP = 3000;
 /** How long the four answers may take to finish once sent. */
 const PLAY_MS = 10_000;
 
-export type BurstWay = keyof typeof CHUNK_GAP_MS;
+export type { BurstWay };
 
 export interface BurstChunk {
   /** Which answer this chunk belongs to, 1 to 4. */
@@ -279,95 +287,96 @@ interface Burst {
  * finished", then "read what played did not finish"). A scope a call creates
  * is a new scope each call. The meeting driver hit it first.
  */
-async function casesAt(width: number, height: number, burst: Burst): Promise<BurstCase[]> {
+async function caseAt(
+  width: number,
+  height: number,
+  way: BurstWay,
+  burst: Burst,
+): Promise<BurstCase> {
   const { opened, stream, docUrl, ws, post } = burst;
-  const cases: BurstCase[] = [];
   const cdp = await openBrowser(width, height);
   const state = async () =>
     (await evaluate(cdp, STATE, 'listening and the panel')) as {
       listening: boolean;
       paneOpen: boolean;
     };
-  for (const way of ['quiet', 'slow', 'talking'] as const) {
-    step(`${way} at ${width}`);
-    chunkGapMs = CHUNK_GAP_MS[way];
-    const loaded = cdp.once('Page.loadEventFired');
-    await bounded(cdp.send('Page.navigate', { url: docUrl }), 'Page.navigate');
-    await bounded(loaded, 'the page load', LOAD_MS);
-    const button = await until(
-      'the agent button',
-      async () => (await evaluate(cdp, BUTTON, 'the agent button')) as XY | null,
-    );
-    const before = opened.length;
-    await tap(cdp, button);
-    await until('listening', async () => ((await state()).listening ? true : null));
-    await until('the listener opened', () => (opened.length > before ? true : null));
-    const bar = await until(
-      'the bar',
-      async () => (await evaluate(cdp, BAR, 'the bar')) as XY | null,
-    );
-    await tap(cdp, bar);
-    await until('the panel open', async () => ((await state()).paneOpen ? true : null));
+  step(`${way} at ${width}`);
+  chunkGapMs = CHUNK_GAP_MS[way];
+  const loaded = cdp.once('Page.loadEventFired');
+  await bounded(cdp.send('Page.navigate', { url: docUrl }), 'Page.navigate');
+  await bounded(loaded, 'the page load', LOAD_MS);
+  const button = await until(
+    'the agent button',
+    async () => (await evaluate(cdp, BUTTON, 'the agent button')) as XY | null,
+  );
+  const before = opened.length;
+  await tap(cdp, button);
+  await until('listening', async () => ((await state()).listening ? true : null));
+  await until('the listener opened', () => (opened.length > before ? true : null));
+  const bar = await until(
+    'the bar',
+    async () => (await evaluate(cdp, BAR, 'the bar')) as XY | null,
+  );
+  await tap(cdp, bar);
+  await until('the panel open', async () => ((await state()).paneOpen ? true : null));
 
-    const queueIds: string[] = [];
-    for (let n = 1; n <= 4; n++) {
-      const asked = `Question ${n}, ${way} at ${width}?`;
-      const listeners = opened.length;
-      opened.at(-1)?.onTurn({ turn: 0, text: asked, final: true });
-      const frame = await until(
-        'the lead heard it',
-        () => stream.voice.find((v) => v.transcript === asked) ?? null,
-      );
-      queueIds.push(String(frame.queueId));
-      await until('the next listener', () => (opened.length > listeners ? true : null));
-    }
-    const ears = opened.at(-1);
-    if (way === 'talking') ears?.onTurn({ turn: 0, text: 'and while you are', final: false });
-
-    const delivered: boolean[] = [];
-    const t0 = Date.now();
-    let sentWithinMs = 0;
-    for (const [i, queueId] of queueIds.entries()) {
-      if (i > 0) await sleep(ANSWER_GAP_MS);
-      const res = await post(`/workspaces/${ws}/voice-queue/${queueId}/answer`, {
-        agentId: LEAD.agentId,
-        text: `Answer ${i + 1}.`,
-      });
-      if (!res.ok) throw new Error(`answer: ${res.status} ${await res.text()}`);
-      delivered.push(((await res.json()) as { delivered: boolean }).delivered);
-      sentWithinMs = Date.now() - t0;
-    }
+  const queueIds: string[] = [];
+  for (let n = 1; n <= 4; n++) {
+    const asked = `Question ${n}, ${way} at ${width}?`;
     const listeners = opened.length;
-    if (way === 'talking') {
-      ears?.onTurn({ turn: 0, text: 'and while you are at it, thanks.', final: true });
-    }
-    const readChunks = async (): Promise<BurstChunk[]> =>
-      (await evaluate(
-        cdp,
-        'JSON.parse(JSON.stringify(window.__said))',
-        'what played',
-      )) as BurstChunk[];
-    await until(
-      'all four answers to finish',
-      async () => {
-        const rows = await readChunks();
-        return rows.length >= 4 * CHUNKS && rows.every((r) => r.ended) ? true : null;
-      },
-      PLAY_MS,
-    ).catch(() => step(`${way} at ${width}: not all four finished`));
-    const chunks = await readChunks();
-    const listensAgain = await until(
-      'a listener after the last answer',
-      async () => ((await state()).listening && opened.length > listeners ? true : null),
-      4000,
-    ).catch(() => false);
-    cases.push({ width, way, delivered, sentWithinMs, chunks, listensAgain });
+    opened.at(-1)?.onTurn({ turn: 0, text: asked, final: true });
+    const frame = await until(
+      'the lead heard it',
+      () => stream.voice.find((v) => v.transcript === asked) ?? null,
+    );
+    queueIds.push(String(frame.queueId));
+    await until('the next listener', () => (opened.length > listeners ? true : null));
   }
+  const ears = opened.at(-1);
+  if (way === 'talking') ears?.onTurn({ turn: 0, text: 'and while you are', final: false });
+
+  const delivered: boolean[] = [];
+  const t0 = Date.now();
+  let sentWithinMs = 0;
+  for (const [i, queueId] of queueIds.entries()) {
+    if (i > 0) await sleep(ANSWER_GAP_MS);
+    const res = await post(`/workspaces/${ws}/voice-queue/${queueId}/answer`, {
+      agentId: LEAD.agentId,
+      text: `Answer ${i + 1}.`,
+    });
+    if (!res.ok) throw new Error(`answer: ${res.status} ${await res.text()}`);
+    delivered.push(((await res.json()) as { delivered: boolean }).delivered);
+    sentWithinMs = Date.now() - t0;
+  }
+  const listeners = opened.length;
+  if (way === 'talking') {
+    ears?.onTurn({ turn: 0, text: 'and while you are at it, thanks.', final: true });
+  }
+  const readChunks = async (): Promise<BurstChunk[]> =>
+    (await evaluate(
+      cdp,
+      'JSON.parse(JSON.stringify(window.__said))',
+      'what played',
+    )) as BurstChunk[];
+  await until(
+    'all four answers to finish',
+    async () => {
+      const rows = await readChunks();
+      return rows.length >= 4 * CHUNKS && rows.every((r) => r.ended) ? true : null;
+    },
+    PLAY_MS,
+  ).catch(() => step(`${way} at ${width}: not all four finished`));
+  const chunks = await readChunks();
+  const listensAgain = await until(
+    'a listener after the last answer',
+    async () => ((await state()).listening && opened.length > listeners ? true : null),
+    4000,
+  ).catch(() => false);
   cdp.close();
-  return cases;
+  return { width, way, delivered, sentWithinMs, chunks, listensAgain };
 }
 
-async function main(): Promise<void> {
+async function main(way: BurstWay): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'lead-chat-voice-burst-'));
   let handle: ServerHandle | undefined;
   let lead: Awaited<ReturnType<typeof agentStream>> | undefined;
@@ -431,7 +440,7 @@ async function main(): Promise<void> {
       [1180, 820],
       [430, 932],
     ] as const) {
-      cases.push(...(await casesAt(width, height, { opened, stream, docUrl, ws, post })));
+      cases.push(await caseAt(width, height, way, { opened, stream, docUrl, ws, post }));
     }
     const run: BurstRun = { chunksPerAnswer: CHUNKS, cases };
     process.stdout.write(`\n${JSON.stringify(run)}\n`);
@@ -449,5 +458,10 @@ setTimeout(() => {
     process.exit(3),
   );
 }, 280_000).unref();
-await main();
+const way = process.argv[2];
+if (!isBurstWay(way)) {
+  step(`name one way: ${BURST_WAYS.join(', ')}; got ${way ?? 'none'}`);
+  process.exit(2);
+}
+await main(way);
 process.exit(0);

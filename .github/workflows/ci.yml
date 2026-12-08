@@ -118,6 +118,18 @@ on:
     branches: [main]
   pull_request:
 
+# A new push to a pull request cancels that pull request's run still going:
+# its verdict is for a commit nobody will merge, and its 37 jobs hold runners
+# the account's other runs are queued behind (6 of 13 green main runs on 7-8
+# Dec waited 64-210s for a runner). The group is the PR's ref, so one PR
+# never cancels another's run. A push to main is grouped by its own run id,
+# so no main run is ever cancelled or held: every main commit keeps its full
+# verdict. The `ci` job keeps `if: always()`, so a cancelled run's `ci` reports
+# a failure on the superseded commit and never a skip that could read as a pass.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Everything that is not a suite, in two jobs. This one is the static checks
   # (typecheck alone is ~38s); `gates-build` below builds and runs things. As
