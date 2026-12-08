@@ -154,7 +154,10 @@ wait "$p"; s=$?
 kill "$w" 2>/dev/null
 exit $s`,
     // Claude Code whose event loop is stuck: the hangup tmux sends is lost.
-    claude: `echo $$ >> "$LOG/.claude-pids"; echo "$*" >> "$LOG/.claude-argv"
+    // The arguments are logged before the pid, as the harness's stub does:
+    // the case waits for a pid and then reads the arguments, and with the pid
+    // first a loaded runner read the previous session's line.
+    claude: `echo "$*" >> "$LOG/.claude-argv"; echo $$ >> "$LOG/.claude-pids"
 trap '' TERM HUP
 exec /bin/sleep 1000`,
   });

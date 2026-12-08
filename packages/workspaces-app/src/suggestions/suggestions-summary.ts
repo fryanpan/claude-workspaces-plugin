@@ -45,6 +45,11 @@ export interface SuggestionsSummaryHandle {
 
 const REFRESH_DEBOUNCE_MS = 150;
 
+/** `classList.toggle(name, on)` that writes only when it changes something. */
+function setClass(node: HTMLElement, name: string, on: boolean): void {
+  if (node.classList.contains(name) !== on) node.classList.toggle(name, on);
+}
+
 export function mountSuggestionsSummary(opts: SuggestionsSummaryOpts): SuggestionsSummaryHandle {
   const { docId, ydoc, scope } = opts;
   const toggle = el<HTMLButtonElement>('toggle-suggestions');
@@ -80,10 +85,16 @@ export function mountSuggestionsSummary(opts: SuggestionsSummaryOpts): Suggestio
   function refresh(): void {
     if (scope.disposed) return;
     const count = suggestOps.listSuggestions(ydoc).length;
-    countEl.textContent = String(count);
-    countEl.classList.toggle('has-count', count > 0);
-    toggle.classList.toggle('hidden', count === 0);
-    if (count === 0) closeMenu();
+    // Written only when it changes. This runs 150ms after the last edit, so
+    // a typist who pauses runs it mid-burst. Rewriting the same text replaces
+    // its node, which the corner widget answers with a hit-test and a
+    // re-render of its threads (doc-typing-cost-browser.test.ts); the class
+    // guards keep the page as quiet in jsdom, which records a same-value
+    // `toggle(name, force)` where Chrome does not.
+    if (countEl.textContent !== String(count)) countEl.textContent = String(count);
+    setClass(countEl, 'has-count', count > 0);
+    setClass(toggle, 'hidden', count === 0);
+    if (count === 0 && !menu.classList.contains('hidden')) closeMenu();
   }
 
   async function resolveAll(action: 'accept' | 'reject'): Promise<void> {
