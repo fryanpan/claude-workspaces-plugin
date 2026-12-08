@@ -91,6 +91,21 @@ describe('a page that changes every frame', () => {
     expect(renders.mock.calls.length).toBeLessThanOrEqual(3);
   });
 
+  it('still draws a changed thread on the next frames, not after the page wait', async () => {
+    const { el, main, renders } = await liveWidget();
+    const foreign = document.createElement('grammarly-desktop-integration');
+    document.body.append(foreign);
+    // The page's change asks for a render in 500ms...
+    foreign.replaceChildren(document.createElement('span'));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(renders.mock.calls.length, 'CONTROL: nothing rendered yet').toBe(0);
+    // ...and a new thread asks for one now.
+    const ydoc = (el as unknown as { client: { ydoc: Y.Doc } }).client.ydoc;
+    thread(ydoc, 't-new', createAnchor(main.firstElementChild as HTMLElement), 1_770_000_000_000);
+    await everyFrame(120, () => {});
+    expect(renders.mock.calls.length).toBeGreaterThan(0);
+  });
+
   it('does not render the threads on every key typed into an editor', async () => {
     const { main, renders } = await liveWidget();
     const editor = document.createElement('div');
