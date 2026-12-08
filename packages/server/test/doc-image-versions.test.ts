@@ -173,9 +173,36 @@ describe('DocImageVersions.refresh', () => {
     const versions = new DocImageVersions({
       openDocs: () => [doc],
       boundPathOf: () => join(dir, 'doc.md'),
+      climbRootOf: () => undefined,
     });
     await versions.refresh(doc);
     expect([...imageVersionsMap(doc.ydoc).keys()]).toEqual(['here.png']);
+  });
+
+  it('versions a ../ image inside the folder it may climb to, and none past it', async () => {
+    const folder = join(root, 'harborlight-folder');
+    mkdirSync(join(folder, 'sub'), { recursive: true });
+    mkdirSync(join(folder, 'img'));
+    writeFileSync(join(folder, 'img', 'a.png'), tinyPng(20));
+    writeFileSync(join(root, 'past-root.png'), tinyPng(30));
+    const doc = docNaming('![a](../img/a.png)\n\n![b](../../past-root.png)\n');
+    const climbing = new DocImageVersions({
+      openDocs: () => [doc],
+      boundPathOf: () => join(folder, 'sub', 'doc.md'),
+      climbRootOf: () => folder,
+    });
+    await climbing.refresh(doc);
+    expect([...imageVersionsMap(doc.ydoc).keys()]).toEqual(['../img/a.png']);
+
+    // The same doc with no folder exposed above it climbs nowhere.
+    const alone = docNaming('![a](../img/a.png)\n');
+    const plain = new DocImageVersions({
+      openDocs: () => [alone],
+      boundPathOf: () => join(folder, 'sub', 'doc.md'),
+      climbRootOf: () => join(folder, 'sub'),
+    });
+    await plain.refresh(alone);
+    expect(imageVersionsMap(alone.ydoc).size).toBe(0);
   });
 
   it('drops the version of an image the doc no longer names', async () => {
@@ -186,6 +213,7 @@ describe('DocImageVersions.refresh', () => {
     const versions = new DocImageVersions({
       openDocs: () => [doc],
       boundPathOf: () => join(dir, 'doc.md'),
+      climbRootOf: () => undefined,
     });
     await versions.refresh(doc);
     expect(imageVersionsMap(doc.ydoc).has('a.png')).toBe(true);

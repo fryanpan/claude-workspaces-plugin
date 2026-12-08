@@ -8,7 +8,8 @@
  * - 3: the doc's folder swapped for a link to an outside folder while the
  *   upload makes `images/` creates nothing outside;
  * - 4: `images` planted as a link to a folder inside the root stores
- *   nothing there.
+ *   nothing there;
+ * - 5: a `../` image climbs inside an attached folder in the root, and no further.
  *
  * macOS only, as the contained calls are. Temp dirs, port 0, synthetic.
  */
@@ -47,11 +48,11 @@ const tcp = (path: string, init: RequestInit = {}) =>
 
 let n = 0;
 /** A doc bound to `<root>/<folder>/doc.md`, and its id. */
-async function docIn(folder: string): Promise<string> {
+async function docIn(folder: string, md = '# Harborlight\n'): Promise<string> {
   n += 1;
   const dir = join(root, folder);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'doc.md'), '# Harborlight\n');
+  writeFileSync(join(dir, 'doc.md'), md);
   const res = await tcp(`/workspaces/${ws}/docs`, {
     method: 'POST',
     body: JSON.stringify({ docId: `harbor-${n}`, sourceUrl: join(dir, 'doc.md') }),
@@ -147,5 +148,36 @@ describe.skipIf(!CONTAINED)('images beside a doc under a lead’s root', () => {
     const res = await upload(docId);
     expect(res.status).toBe(409);
     expect(readdirSync(join(root, 'elsewhere'))).toEqual([]);
+  });
+
+  it('5: serves a ../ image inside an attached folder in the root, and refuses one climbing out', async () => {
+    mkdirSync(join(root, 'five', 'img'), { recursive: true });
+    mkdirSync(join(root, 'five', 'sub'));
+    writeFileSync(join(root, 'five', 'img', 'a.png'), tinyPng(45));
+    writeFileSync(
+      join(root, 'five', 'sub', 'doc.md'),
+      '# Harborlight\n\n![](../img/a.png)\n\n![](../../../riverbend-keys/secret.png)\n',
+    );
+    const bind = await tcp('/workspaces', {
+      method: 'POST',
+      body: JSON.stringify({ folderPath: join(root, 'five'), hubWorkspaceId: ws }),
+    });
+    expect(bind.status, await bind.clone().text()).toBe(200);
+    const setId = ((await bind.json()) as { workspaceId: string }).workspaceId;
+    const opened = await tcp(
+      `/workspaces/${ws}/attachments/${encodeURIComponent(setId)}/context-file`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ relPath: 'sub/doc.md' }),
+      },
+    );
+    expect(opened.status, await opened.clone().text()).toBe(200);
+    const docId = ((await opened.json()) as { docId: string }).docId;
+    const ok = await asset(docId, 'img/a.png?up=1');
+    expect(ok.status).toBe(200);
+    expect((await ok.arrayBuffer()).byteLength).toBe(tinyPng(45).byteLength);
+    const out = await asset(docId, 'riverbend-keys/secret.png?up=3');
+    expect(out.status).toBe(404);
+    expect(await out.text()).not.toContain('PNG');
   });
 });

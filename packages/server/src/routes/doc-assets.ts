@@ -1,11 +1,18 @@
 import { statSync } from 'node:fs';
-import { dirname, extname, join } from 'node:path';
+import { dirname, extname } from 'node:path';
+import { prose } from '@claude-workspaces/core';
+import { relativeImageKeys } from '@claude-workspaces/core/image-versions';
+import type * as Y from 'yjs';
 import { GuardRefused, readBytesChecked } from '../bound-path-guard.ts';
 import {
   IMAGE_TYPES,
   MAX_IMAGE_BYTES,
+  climbCrossesGuard,
+  climbOf,
   decodeSegments,
   imageStem,
+  imageTarget,
+  namesUnder,
   resolveInside,
   sniffImage,
   storeImageBeside,
@@ -35,6 +42,16 @@ import type { DocResourceRouteRequest, DocRoutesContext } from './docs-routes-co
  *  - the joined path resolved through `realpath` and required to sit under the
  *    realpath of the `.md`'s directory, so a symlink pointing out of the tree
  *    is refused for where it lands, not for what it is called.
+ *
+ * One widening: `![](../images/x.png)`. A browser folds a `..` segment of an
+ * address before it is sent, so the page sends the climb as `?up=<n>`
+ * (`climbOf`) and the names below it as the path. A climb is served only when
+ * the doc's live text names that exact image, and only as far as the
+ * outermost folder the board already exposes holding the `.md`: the attached
+ * folder it is a member of, or a mounted project folder (`climbRootOf`). The
+ * real path must then sit under that folder, and a climb never crosses into
+ * or out of a walled lead's tree (`climbCrossesGuard`). A doc in neither
+ * climbs nowhere.
  *
  * Gate: `share-scope`. The host guard admits `assets/*` on a doc only when the
  * doc is inside the shared board, the same line that admits the doc's text,
@@ -71,22 +88,32 @@ export async function handleDocAssetsRoute(
   if (!segments) return j(400, { error: 'not a path inside the doc folder' });
   const type = IMAGE_TYPES[extname(segments[segments.length - 1] ?? '').toLowerCase()];
   if (!type) return j(415, { error: 'only images are served beside a doc' });
+  const up = climbOf(rq.url.searchParams.get('up'));
+  if (up === null) return j(400, { error: 'up is a whole number of folders' });
   const md = ctx.docStore.boundPathOf(docId);
   if (!md) return j(404, { error: 'this doc is not bound to a file' });
+  const missing = () => j(404, { error: 'no image at that path beside the doc' });
+  // A climb is served only for a path the doc's own text names, so it widens
+  // what a reader can fetch by the images the doc shows them and no more.
+  if (up > 0 && !namesImage(rq.doc.ydoc, up, segments)) return missing();
+  const climbRoot = ctx.docStore.imageClimbRoot(docId) ?? dirname(md);
+  const target = imageTarget(md, up, segments, climbRoot);
+  if (!target) return missing();
+  const { asked, root } = target;
+  if (up > 0 && climbCrossesGuard(boundFiles.guards, md, asked)) return missing();
   // Under a walled lead's root, judged as every bound read is: the folders
   // on the way may have been swapped for links since the doc was bound.
-  const asked = join(dirname(md), ...segments);
   let lands: ((real: string) => boolean) | null;
   try {
     lands = boundFiles.guards.landsFor(asked);
   } catch {
-    return j(404, { error: 'no image at that path beside the doc' });
+    return missing();
   }
   // Under a root, tree-fs reads the name asked for and follows no link, so
   // no `realpath` is taken of a path the lead can change.
   const contained = boundFiles.guards.containedOf(asked) !== null;
-  const abs = contained ? asked : resolveInside(dirname(md), segments);
-  if (!abs) return j(404, { error: 'no image at that path beside the doc' });
+  const abs = contained ? asked : resolveInside(root, namesUnder(root, asked));
+  if (!abs) return missing();
   // Asked again of where a link LANDS: `chart.png -> notes.txt` is a text file.
   if (IMAGE_TYPES[extname(abs).toLowerCase()] !== type) {
     return j(415, { error: 'only images are served beside a doc' });
@@ -124,6 +151,13 @@ export async function handleDocAssetsRoute(
     return new Response(null, { headers: { ...headers, 'content-length': String(size) } });
   }
   return new Response(guarded ? guarded.bytes : Bun.file(abs), { headers });
+}
+
+/** Whether `ydoc`'s prose names an image at this climb and these names. */
+function namesImage(ydoc: Y.Doc, up: number, segments: string[]): boolean {
+  // Built as `relativeImageKeys` builds a key: decoded names, the climb as leading `..`.
+  const want = [...Array<string>(up).fill('..'), ...segments].join('/');
+  return relativeImageKeys(prose.getProseFragment(ydoc)).includes(want);
 }
 
 /** The most a guarded image answer reads into memory. */

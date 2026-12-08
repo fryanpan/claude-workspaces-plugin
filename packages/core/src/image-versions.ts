@@ -11,7 +11,8 @@
  * the doc, so an open page sees a new version without a reload.
  *
  * The map is keyed by the path as the server reads it: each segment decoded,
- * empty and `.` segments dropped, the query and fragment cut. The prose node
+ * empty and `.` segments dropped, an inner `..` folded away (`imagePath`),
+ * the query and fragment cut. The prose node
  * keeps the path as written, so the `.md` on disk keeps it too.
  */
 import * as Y from 'yjs';
@@ -46,9 +47,34 @@ export function imageSegments(src: string): string[] | null {
   return segs.length > 0 ? segs : null;
 }
 
-/** The map key for `src`, or null when it is not a relative image path. */
+/**
+ * A relative src as the number of folders it climbs above the `.md` and the
+ * names below that point: `a/../b` folds to `b`, `../../img/x.png` is two
+ * folders up and `img/x.png`. Null for any other src, or one that names no
+ * file once folded.
+ *
+ * The climb is carried apart from the names because a browser folds a `..`
+ * segment of an address before the server sees it, `%2E%2E` included: the
+ * page sends the climb as `?up=<n>` instead (`workspaces-app/src/doc-image-path.ts`).
+ */
+export function imagePath(src: string): { up: number; segments: string[] } | null {
+  const segs = imageSegments(src);
+  if (!segs) return null;
+  let up = 0;
+  const segments: string[] = [];
+  for (const s of segs) {
+    if (s !== '..') segments.push(s);
+    else if (segments.length > 0) segments.pop();
+    else up++;
+  }
+  return segments.length > 0 ? { up, segments } : null;
+}
+
+/** The map key for `src`, or null when it is not a relative image path.
+ *  Folded as `imagePath` folds it, so a climb is spelled only as leading `../`. */
 export function imageVersionKey(src: string): string | null {
-  return imageSegments(src)?.join('/') ?? null;
+  const p = imagePath(src);
+  return p ? [...Array<string>(p.up).fill('..'), ...p.segments].join('/') : null;
 }
 
 /** The recorded version of `src`. Anything but a finite number reads as none. */

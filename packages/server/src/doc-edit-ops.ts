@@ -363,6 +363,14 @@ export class DocEditOps {
     return prose.deleteBlockAtAnchor(doc.ydoc, { anchorRel: anchor.startRel });
   }
 
+  /** Delete one image, found by its src as the doc writes it. An image
+   *  holds no text, so the find-based deletes cannot reach it. */
+  deleteImageBlock(docId: string, src: string, occurrence?: number): prose.DeleteBlockResult {
+    const doc = this.live(docId);
+    if (!doc) return { ok: false, error: 'no-match' };
+    return prose.deleteImageBlock(doc.ydoc, { src, occurrence });
+  }
+
   /** Delete every top-level block from start match through end match.
    *  Block-inclusive — partial match still deletes the whole block. */
   deleteBlocksInRange(

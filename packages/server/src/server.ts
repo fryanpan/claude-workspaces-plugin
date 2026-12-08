@@ -96,6 +96,7 @@ import { DispatchReportStore } from './dispatch-reports.ts';
 import { confirmGrantFolder } from './doc-components-agent.ts';
 import { DiskHistoryStore } from './doc-history/log.ts';
 import { DocHistory } from './doc-history/recorder.ts';
+import { mountedFolderHolding } from './doc-image-store.ts';
 import { DocStore, type LiveDoc } from './doc-store.ts';
 import { createEffortScoring } from './effort-scoring.ts';
 import { InflightRegistry, LoopLagMonitor } from './event-loop.ts';
@@ -2961,6 +2962,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
    * the repo plus the path from its root.
    */
   const mountStore = new MountStore(dataDir, docStore.repos);
+  docStore.setMountedFolderLookup((abs) => mountedFolderHolding(mountStore, abs));
   /**
    * Which attachment sets keep their files on this machine
    * (`attachment-privacy.ts`). One gate reads it for every address that

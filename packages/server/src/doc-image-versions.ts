@@ -15,12 +15,19 @@
  * `boundFiles`, the same deadline and quarantine the `.md` poll uses, so an
  * image on a provider that has stopped answering parks one pool thread and
  * not the loop. A version is recorded only for a path the route would serve:
- * an image extension, and a real path inside the doc's folder.
+ * an image extension, and a real path inside the doc's folder, or for a
+ * `../` path inside the folder `climbRootOf` lets it climb to.
  */
-import { dirname, extname, join } from 'node:path';
+import { dirname, extname } from 'node:path';
 import { prose } from '@claude-workspaces/core';
 import { imageVersionsMap, relativeImageKeys } from '@claude-workspaces/core/image-versions';
-import { IMAGE_TYPES, resolveInside } from './doc-image-store.ts';
+import {
+  IMAGE_TYPES,
+  climbCrossesGuard,
+  imageTarget,
+  namesUnder,
+  resolveInside,
+} from './doc-image-store.ts';
 import { DOC_STORE_TIMINGS } from './doc-store-timings.ts';
 import type { LiveDoc } from './doc-store.ts';
 import { boundFiles } from './slow-fs.ts';
@@ -38,6 +45,19 @@ export interface ImageVersionHost {
   /** Resident docs with at least one page connected. */
   openDocs(): Iterable<LiveDoc>;
   boundPathOf(docId: string): string | undefined;
+  /** How far the doc's `../` images may climb (`climbRootOf`). */
+  climbRootOf(docId: string): string | undefined;
+}
+
+/** A map key as the route reads it: the leading `..` are the climb. */
+function targetOf(
+  md: string,
+  key: string,
+  climbRoot: string,
+): { asked: string; root: string } | null {
+  const names = key.split('/');
+  const up = names.findIndex((n) => n !== '..');
+  return up < 0 ? null : imageTarget(md, up, names.slice(up), climbRoot);
 }
 
 export class DocImageVersions {
@@ -85,15 +105,31 @@ export class DocImageVersions {
     if (!md) return;
     this.inFlight.add(doc.docId);
     try {
-      const dir = dirname(md);
       const keys = relativeImageKeys(prose.getProseFragment(doc.ydoc))
         .filter((k) => IMAGE_TYPES[extname(k).toLowerCase()] !== undefined)
         .slice(0, MAX_VERSIONED_IMAGES);
+      // Where each key points, as the route works it out. A climb past the
+      // folder the route allows, or across a walled lead's tree, is never
+      // stat'ed or realpath'd, and reads as gone.
+      const climbRoot = this.host.climbRootOf(doc.docId) ?? dirname(md);
+      const targets = new Map(
+        keys.map((k) => {
+          const t = targetOf(md, k, climbRoot);
+          const crosses =
+            t && k.startsWith('../') && climbCrossesGuard(boundFiles.guards, md, t.asked);
+          return [k, crosses ? null : t] as const;
+        }),
+      );
       const seen = new Map<string, number>();
       const gone = new Set<string>();
       await Promise.all(
         keys.map(async (key) => {
-          const res = await boundFiles.statMtime(join(dir, ...key.split('/')));
+          const target = targets.get(key);
+          if (!target) {
+            gone.add(key);
+            return;
+          }
+          const res = await boundFiles.statMtime(target.asked);
           if (res.status !== 'ok') return; // unknown: keep what is recorded
           if (res.exists) seen.set(key, res.mtimeMs);
           else gone.add(key);
@@ -106,8 +142,10 @@ export class DocImageVersions {
         if (map.get(key) === v) continue;
         // Asked of where the path LANDS, as the route asks it, and only when
         // the version moved, so the synchronous realpath runs once per change.
-        if (resolveInside(dir, key.split('/'))) sets.push([key, v]);
-        else gone.add(key);
+        const target = targets.get(key);
+        if (target && resolveInside(target.root, namesUnder(target.root, target.asked))) {
+          sets.push([key, v]);
+        } else gone.add(key);
       }
       const drops = [...map.keys()].filter((k) => !named.has(k) || gone.has(k));
       if (sets.length === 0 && drops.length === 0) return;

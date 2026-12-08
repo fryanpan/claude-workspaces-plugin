@@ -984,15 +984,17 @@ export async function handleDocsTool(
       return ok(res);
     }
     case 'delete_block_at_anchor': {
-      const { docId, threadId, anchorId } = a as {
+      const { docId, threadId, anchorId, imageSrc, occurrence } = a as {
         docId: string;
         threadId?: string;
         anchorId?: string;
+        imageSrc?: string;
+        occurrence?: number;
       };
       const res = await editsApi()
         .delete_block_at_anchor.$post({
           param: docParam(docId),
-          json: { ...scoped(), threadId, anchorId },
+          json: { ...scoped(), threadId, anchorId, imageSrc, occurrence },
         })
         .then((r) => r.json());
       return ok(res);

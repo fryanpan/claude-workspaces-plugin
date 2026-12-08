@@ -3,7 +3,7 @@
  * `doc-image-src.ts` so the doc page's first paint (`doc/prose-paint.ts`) can
  * resolve an image without loading the editor.
  */
-import { imageSegments } from '@claude-workspaces/core/image-versions';
+import { imagePath } from '@claude-workspaces/core/image-versions';
 import { api } from './doc-path.ts';
 
 /**
@@ -40,20 +40,40 @@ function decodeSafe(seg: string): string {
  */
 export function toDisplaySrc(src: string, base: string | undefined, version?: number): string {
   if (!base) return src;
-  const segs = imageSegments(src);
-  if (!segs) return src;
-  const path = base + segs.map((s) => encodeURIComponent(s)).join('/');
-  return version === undefined ? path : `${path}?v=${encodeURIComponent(String(version))}`;
+  const p = imagePath(src);
+  if (!p) return src;
+  const path = base + p.segments.map((s) => encodeURIComponent(s)).join('/');
+  // A `..` in the address would be folded by the browser before it left the
+  // page, `%2E%2E` too, and climb out of `assets/`; the climb goes as `up`.
+  const query = [
+    ...(p.up > 0 ? [`${UP_PARAM}=${p.up}`] : []),
+    ...(version === undefined ? [] : [`v=${encodeURIComponent(String(version))}`]),
+  ];
+  return query.length === 0 ? path : `${path}?${query.join('&')}`;
+}
+
+/** The query parameter that carries how many folders above the `.md` an image's path climbs. */
+export const UP_PARAM = 'up';
+
+/** The `up` part of a display address's query, kept by anything that rewrites the rest. */
+export function climbQuery(displaySrc: string): string {
+  const query = displaySrc.split('?')[1]?.split('#')[0] ?? '';
+  const up = new URLSearchParams(query).get(UP_PARAM);
+  return up === null ? '' : `${UP_PARAM}=${encodeURIComponent(up)}`;
 }
 
 /**
  * The reverse, for HTML the editor parses back in (a paste of its own image).
- * The query is dropped: the DOM carries only a version's `?v=` or a retry's `?r=<n>`.
+ * The query is dropped but for `up`, which turns back into leading `../`:
+ * otherwise the DOM carries only a version's `?v=` or a retry's `?r=<n>`.
  */
 export function fromDisplaySrc(src: string, base: string | undefined): string {
   if (!base || !src.startsWith(base)) return src;
-  return (src.slice(base.length).split(/[?#]/)[0] ?? '')
+  const names = (src.slice(base.length).split(/[?#]/)[0] ?? '')
     .split('/')
-    .map((s) => decodeSafe(s))
-    .join('/');
+    .map((s) => decodeSafe(s));
+  const up = Number(new URLSearchParams(climbQuery(src)).get(UP_PARAM) ?? 0);
+  // The server's own bound (`MAX_IMAGE_CLIMB`): a pasted address may carry any number.
+  const climb = Number.isInteger(up) && up > 0 && up <= 32 ? Array<string>(up).fill('..') : [];
+  return [...climb, ...names].join('/');
 }

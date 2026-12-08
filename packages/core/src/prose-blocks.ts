@@ -474,9 +474,51 @@ function blockSnippet(block: Y.XmlElement, max = 80): string {
 
 export interface DeleteBlockResult {
   ok: boolean;
-  error?: 'anchor-orphaned' | 'no-host-block' | 'holds-pending-suggestion';
+  error?:
+    | 'anchor-orphaned'
+    | 'no-host-block'
+    | 'holds-pending-suggestion'
+    | 'no-match'
+    | 'ambiguous';
   reason?: string;
   deleted?: { tag: string; snippet: string };
+  /** For `ambiguous` from `deleteImageBlock`: how many images carry the src. */
+  count?: number;
+}
+
+/**
+ * Delete one image node, found by its `src` exactly as the doc writes it
+ * (`../images/x.png`, not the address the page fetches). An image holds no
+ * text, so nothing the find-based deletes match can reach it. When several
+ * images carry the src, `occurrence` (1-based, document order) picks one;
+ * without it the delete is refused as `ambiguous` with the count.
+ */
+export function deleteImageBlock(
+  doc: Y.Doc,
+  opts: { src: string; occurrence?: number; transactionOrigin?: unknown },
+): DeleteBlockResult {
+  const found: Y.XmlElement[] = [];
+  const walk = (node: Y.XmlFragment | Y.XmlElement): void => {
+    for (const child of node.toArray()) {
+      if (!(child instanceof Y.XmlElement)) continue;
+      if (child.nodeName === 'image' && child.getAttribute('src') === opts.src) found.push(child);
+      walk(child);
+    }
+  };
+  walk(getProseFragment(doc));
+  if (found.length === 0) return { ok: false, error: 'no-match' };
+  if (opts.occurrence === undefined && found.length > 1) {
+    return { ok: false, error: 'ambiguous', count: found.length };
+  }
+  const image = found[(opts.occurrence ?? 1) - 1];
+  if (!image) return { ok: false, error: 'no-match', count: found.length };
+  const parent = image.parent as Y.XmlFragment | Y.XmlElement | null;
+  const idx = parent ? parent.toArray().indexOf(image) : -1;
+  if (!parent || idx < 0) return { ok: false, error: 'no-host-block' };
+  doc.transact(() => {
+    parent.delete(idx, 1);
+  }, opts.transactionOrigin ?? 'agent');
+  return { ok: true, deleted: { tag: 'image', snippet: opts.src } };
 }
 
 /**

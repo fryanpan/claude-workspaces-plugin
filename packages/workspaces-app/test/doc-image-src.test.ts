@@ -66,6 +66,18 @@ describe('toDisplaySrc / fromDisplaySrc', () => {
     expect(fromDisplaySrc(shown, BASE)).toBe('img/a b.png');
   });
 
+  it('sends a ../ climb as up=, which the browser cannot fold away, and maps it back', () => {
+    const shown = toDisplaySrc('../images/image-f7ba9c8c.png', BASE, 7);
+    expect(shown).toBe(`${BASE}images/image-f7ba9c8c.png?up=1&v=7`);
+    // What the browser would actually request: still under assets/.
+    expect(new URL(shown, 'http://h').pathname).toBe(`${BASE}images/image-f7ba9c8c.png`);
+    expect(fromDisplaySrc(shown, BASE)).toBe('../images/image-f7ba9c8c.png');
+    // An inner climb folds into the name before it; only a leading one is sent.
+    expect(toDisplaySrc('img/../../a.png', BASE)).toBe(`${BASE}a.png?up=1`);
+    // A pasted address with an absurd climb reads as none rather than throwing.
+    expect(fromDisplaySrc(`${BASE}a.png?up=4294967295`, BASE)).toBe('a.png');
+  });
+
   it('passes schemes, root paths and anchors through', () => {
     for (const src of ['data:image/png;base64,AA', '/x.png', '//cdn/x.png', '#x', 'mailto:a']) {
       expect(toDisplaySrc(src, BASE), src).toBe(src);

@@ -1,4 +1,6 @@
 import { existsSync, mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname } from 'node:path';
 import {
   type Anchor,
   type Comment,
@@ -36,6 +38,7 @@ import { DocCatalog, type DocCatalogHost } from './doc-catalog.ts';
 import { plotChartError } from './doc-chart-errors.ts';
 import { DocComponentBuilds } from './doc-component-builds.ts';
 import { DocEditOps, type DocEditPersistence } from './doc-edit-ops.ts';
+import { climbRootOf } from './doc-image-store.ts';
 import { DocImageVersions } from './doc-image-versions.ts';
 import { DocLoadSites } from './doc-load-sites.ts';
 import type { BlockEditsAuthor, BlockEditsResult, DocOutline } from './doc-outline-ops.ts';
@@ -103,7 +106,7 @@ import {
 } from './doc-index.ts';
 import { docKeyForPath } from './doc-key.ts';
 import { type LiveCopyResult, type ResolveOpts, resolveLiveCopy } from './doc-live-copy.ts';
-import { resolveOriginRepoCheckout } from './doc-origin-repo.ts';
+import { findWorktreeRoot, resolveOriginRepoCheckout } from './doc-origin-repo.ts';
 import { DOC_STORE_TIMINGS } from './doc-store-timings.ts';
 import { EditSessionTracker, type SocketEditor } from './edit-sessions.ts';
 import { type TimeSlice, backgroundPasses, timeSlice } from './event-loop.ts';
@@ -701,7 +704,10 @@ export class DocStore {
   private readonly imageVersions = new DocImageVersions({
     openDocs: () => [...this.docs.values()].filter((d) => d.conns.size > 0),
     boundPathOf: (docId) => this.boundPathOf(docId),
+    climbRootOf: (docId) => this.imageClimbRoot(docId),
   });
+  /** The mounted folder holding a path; server.ts installs the mount table's. */
+  private mountedFolderOf: (abs: string) => string | null = () => null;
   /** The component builds of each open `.mdx` doc (doc-component-builds.ts). */
   private readonly componentBuilds: DocComponentBuilds;
   /** The owner's component folder grants; the access door writes them. */
@@ -2509,6 +2515,23 @@ export class DocStore {
   boundPathOf(docId: string): string | undefined {
     const target = this.peek(docId)?.docId ?? this.catalog.aliasTarget(docId) ?? docId;
     return this.bindings.pathOf(target);
+  }
+
+  /** Install how a mounted folder holding a path is found (`mountedFolderHolding`). */
+  setMountedFolderLookup(fn: (abs: string) => string | null): void {
+    this.mountedFolderOf = fn;
+  }
+
+  /** How far a bound doc's `../` images may climb (`climbRootOf`), or undefined unbound. */
+  imageClimbRoot(docId: string): string | undefined {
+    const md = this.boundPathOf(docId);
+    if (!md) return undefined;
+    return climbRootOf(md, {
+      workspaceRoot: this.peek(docId)?.meta.workspaceRoot,
+      mountedFolder: this.mountedFolderOf(md),
+      checkoutRoot: findWorktreeRoot(dirname(md)),
+      home: homedir(),
+    });
   }
 
   /**

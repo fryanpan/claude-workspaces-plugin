@@ -1608,7 +1608,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'delete_block_at_anchor',
       description:
-        "Delete the whole block an anchor points at. An empty find_and_replace only empties a block's text and leaves the empty block rendering. For an anchor inside a list item or table cell, only the innermost block goes. For a whole list or section use delete_blocks_in_range or delete_section.",
+        "Delete the whole block an anchor points at, or one image. An empty find_and_replace only empties a block's text and leaves the empty block rendering. For an anchor inside a list item or table cell, only the innermost block goes. For a whole list or section use delete_blocks_in_range or delete_section. Pass exactly one of threadId, anchorId or imageSrc.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -1621,6 +1621,16 @@ export const TOOL_LIST: ListToolsResult = {
           docId: { type: 'string' },
           threadId: { type: 'string' },
           anchorId: { type: 'string' },
+          imageSrc: {
+            type: 'string',
+            description:
+              'Delete the image with this src, written exactly as in the markdown (for example ../images/chart.png). An image has no text, so the find-based deletes cannot match it.',
+          },
+          occurrence: {
+            type: 'number',
+            description:
+              'Which image to delete, counting from 1 in document order, when more than one has imageSrc. Without it, more than one match is refused as ambiguous.',
+          },
         },
         required: ['workspaceId', 'docId'],
       },
