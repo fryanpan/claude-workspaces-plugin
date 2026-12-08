@@ -80,19 +80,19 @@ function openWithNoChat(state: Partial<LeadChatState>) {
   const button = document.createElement('button');
   button.innerHTML = '<span class="board-nav-dot"></span>';
   document.body.append(button);
-  const told: boolean[] = [];
-  mounted.onMessages(({ available }) => told.push(available));
   wireMessagesNav(button, mounted);
-  return { button, view: mounted.view, told };
+  // The agent button's host: drawn only for a reader with a chat to open.
+  const agent = document.querySelector<HTMLElement>('[data-lead-chat="button"]');
+  return { button, view: mounted.view, agent };
 }
 
 const shown = (el: Element | null | undefined): boolean => !!el && !(el as HTMLElement).hidden;
 
 describe('Messages with no chat yet', () => {
   it('a member who cannot write to the lead is told so, with no composer', () => {
-    const { button, view, told } = openWithNoChat({});
+    const { button, view, agent } = openWithNoChat({});
     // CONTROL: this reader really has no chat to open.
-    expect(told.at(-1)).toBe(false);
+    expect(agent?.hidden).toBe(true);
     expect(button.hidden).toBe(false);
     expect(view.pane.hidden).toBe(true);
 
@@ -114,6 +114,14 @@ describe('Messages with no chat yet', () => {
     expect(view.pane.hidden).toBe(false);
     expect(view.list.querySelector('.lc-empty')?.textContent).toBe('Loading messages…');
     expect(view.list.textContent).not.toContain('no lead');
+  });
+
+  it('a first read that failed says so, and the retry is on its way', () => {
+    const { button, view } = openWithNoChat({ lead: null, loaded: false, failed: true });
+    button.click();
+    expect(view.list.querySelector('.lc-empty')?.textContent).toBe(
+      'Messages did not load. Trying again…',
+    );
   });
 
   it('the owner still gets the invitation to ask the lead', () => {

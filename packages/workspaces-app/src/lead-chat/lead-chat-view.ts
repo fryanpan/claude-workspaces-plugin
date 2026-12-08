@@ -73,6 +73,8 @@ export interface LeadChatViewModel {
   messages: readonly LeadChatMessage[];
   canTalk: boolean;
   loaded: boolean;
+  /** The first read failed and another is on its way. */
+  failed?: boolean;
   workspaceId?: string;
   /** The composer's tray and chip. */
   compose?: ComposerModel;
@@ -159,7 +161,7 @@ function make<K extends keyof HTMLElementTagNameMap>(
  */
 export function emptyLine(m: LeadChatViewModel): string {
   if (m.channel?.empty) return m.channel.empty;
-  if (!m.loaded) return 'Loading messages…';
+  if (!m.loaded) return m.failed ? 'Messages did not load. Trying again…' : 'Loading messages…';
   if (!m.canTalk) return 'No messages for you yet.';
   return m.lead
     ? `Ask ${m.lead.name} anything about this board. It sees the page you are on.`

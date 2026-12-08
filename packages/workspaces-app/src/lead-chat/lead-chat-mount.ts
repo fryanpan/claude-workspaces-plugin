@@ -94,9 +94,9 @@ export interface LeadChatMount {
   startMeeting(): void;
   /** The board's Messages item: open the chat, or close it. */
   toggle(): void;
-  /** Told after every draw whether the reader has a chat to open, and
-   *  whether any channel in it holds a message they have not seen. */
-  onMessages(fn: (m: { available: boolean; unread: boolean }) => void): void;
+  /** Told after every draw whether any channel holds a message the reader
+   *  has not seen. */
+  onMessages(fn: (m: { unread: boolean }) => void): void;
   destroy(): void;
 }
 
@@ -145,7 +145,7 @@ export function mountLeadChat(opts: LeadChatMountOpts): LeadChatMount {
     isOpen: () => ui.open,
     changed: () => render(),
   });
-  const messageFns: Array<(m: { available: boolean; unread: boolean }) => void> = [];
+  const messageFns: Array<(m: { unread: boolean }) => void> = [];
   /** The panel stays open as the reader moves between the board's pages:
    *  this tab remembers it was open, and the next page opens it again. */
   const keepOpen = (open: boolean): void => {
@@ -219,6 +219,7 @@ export function mountLeadChat(opts: LeadChatMountOpts): LeadChatMount {
       messages: s.messages,
       canTalk: s.canTalk,
       loaded: s.loaded,
+      ...(s.failed ? { failed: true } : {}),
       workspaceId: opts.workspaceId,
       compose: {
         files: composing.attachments.list(),
@@ -241,8 +242,7 @@ export function mountLeadChat(opts: LeadChatMountOpts): LeadChatMount {
       loadingOlder: s.loadingOlder,
       ...channels.model(s, ui.open),
     });
-    const available = (s.loaded && s.canTalk) || channels.available();
-    for (const fn of messageFns) fn({ available, unread: channels.unread() });
+    for (const fn of messageFns) fn({ unread: channels.unread() });
     view.button.dataset.meeting = String(!!s.meeting);
     olderIfAtTop();
   };

@@ -11,7 +11,7 @@ import type { LeadChatMount } from '../src/lead-chat/lead-chat-mount.ts';
 function fakeChat() {
   const pane = document.createElement('section');
   pane.hidden = true;
-  let tell: (m: { available: boolean; unread: boolean }) => void = () => {};
+  let tell: (m: { unread: boolean }) => void = () => {};
   const chat = {
     view: { pane },
     toggle() {
@@ -21,7 +21,7 @@ function fakeChat() {
       tell = fn;
     },
   } as unknown as LeadChatMount;
-  return { chat, pane, tell: (m: { available: boolean; unread: boolean }) => tell(m) };
+  return { chat, pane, tell: (m: { unread: boolean }) => tell(m) };
 }
 
 describe('the Messages item', () => {
@@ -34,16 +34,16 @@ describe('the Messages item', () => {
     // CONTROL: it starts hidden, as a stale shell would draw it.
     expect(button.hidden).toBe(true);
     wireMessagesNav(button, chat);
-    tell({ available: false, unread: false });
+    tell({ unread: false });
     expect(button.hidden).toBe(false);
-    tell({ available: true, unread: true });
+    tell({ unread: true });
     expect(button.hidden).toBe(false);
     expect(button.querySelector('.board-nav-dot')?.classList.contains('on')).toBe(true);
     expect(button.getAttribute('aria-label')).toBe('Messages, unread');
 
     button.click();
     expect(pane.hidden).toBe(false);
-    tell({ available: true, unread: false });
+    tell({ unread: false });
     expect(button.getAttribute('aria-expanded')).toBe('true');
     expect(button.querySelector('.board-nav-dot')?.classList.contains('on')).toBe(false);
     button.click();

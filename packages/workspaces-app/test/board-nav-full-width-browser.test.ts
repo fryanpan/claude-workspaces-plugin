@@ -31,6 +31,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { chromeForSuite } from '../../../scripts/browser-tests.ts';
 import { RUN_ID_ENV, profilesOfRun } from '../../../scripts/ui-shot-lib.ts';
 import { widgetStyles } from '../../widget/src/styles.ts';
+import { MIC_CSS } from '../../widget/src/widget-mic.ts';
 import { buildShell } from '../src/board/board-shell.ts';
 import { OPEN_PROPS_FILES } from '../src/tokens-manifest.ts';
 
@@ -96,7 +97,7 @@ function buildPage(): string {
 customElements.define('claude-feedback-widget', class extends HTMLElement {
   connectedCallback() {
     const root = this.attachShadow({ mode: 'open' });
-    root.innerHTML = '<style>' + ${JSON.stringify(widgetStyles)} + '</style><button class="fab">+</button>';
+    root.innerHTML = '<style>' + ${JSON.stringify(widgetStyles + MIC_CSS)} + '</style><button class="fab-list side">L</button><button class="fab-list fab-mic">V</button><button class="fab">+</button>';
     this.style.setProperty('--cw-dock-h', '0px');
   }
 });
@@ -127,6 +128,10 @@ interface Reading {
   /** The pre-fix arrangement, rebuilt: the bar's old right padding. */
   control: Bar;
   fab: { top: number; bottom: number; right: number };
+  /** The bubble's bottom while the widget's own 90px review dock is up. */
+  fabWithDock: number;
+  /** The topmost widget button's top minus the last row's bottom, scrolled to the end. */
+  daylight: number;
 }
 
 const PROBE = `(() => {
@@ -167,12 +172,28 @@ const PROBE = `(() => {
   nav.style.paddingRight = 'calc(max(18px, env(safe-area-inset-right)) + 54px)';
   const control = read();
   nav.style.paddingRight = '';
-  const fabEl = document.querySelector('claude-feedback-widget').shadowRoot.querySelector('.fab');
+  // The page's tail at the scroll end against the topmost widget button.
+  window.scrollTo(0, document.documentElement.scrollHeight);
+  const rows = document.querySelectorAll('.board-col p');
+  let stackTop = Infinity;
+  for (const el of document.querySelector('claude-feedback-widget').shadowRoot.querySelectorAll('button')) {
+    stackTop = Math.min(stackTop, el.getBoundingClientRect().top);
+  }
+  const daylight = +(stackTop - rows[rows.length - 1].getBoundingClientRect().bottom).toFixed(1);
+  const host = document.querySelector('claude-feedback-widget');
+  const fabEl = host.shadowRoot.querySelector('.fab');
   const f = r(fabEl);
+  // The widget showing its own review-item dock writes the dock's measured
+  // height; that value has to stand, or the bubble lands on the dock.
+  host.style.setProperty('--cw-dock-h', '90px');
+  const withDock = r(fabEl);
+  host.style.setProperty('--cw-dock-h', '0px');
   return JSON.stringify({
     innerHeight: innerHeight,
     owner, noChat, control,
     fab: { top: +f.top.toFixed(1), bottom: +f.bottom.toFixed(1), right: +f.right.toFixed(1) },
+    fabWithDock: +withDock.bottom.toFixed(1),
+    daylight,
   });
 })()`;
 
@@ -237,6 +258,10 @@ describe.skipIf(!CHROME)('the board bottom bar at 430px, in a real browser', () 
 
       // The widget's bubble stands above the bar, not on a tab.
       expect(r.fab.bottom).toBeLessThanOrEqual(r.owner.top);
+      // The page's last row ends above the lifted button stack.
+      expect(r.daylight).toBeGreaterThanOrEqual(8);
+      // With the widget's own 90px dock up, its measured height wins.
+      expect(r.fabWithDock).toBeCloseTo(r.innerHeight - 90 - 18, 0);
 
       // CONTROL: with the old reservation put back, the same reading finds
       // the tabs ending short of the edge — the gap this change closes.

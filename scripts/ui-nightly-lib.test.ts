@@ -16,7 +16,9 @@ import {
  * headless Chrome on 2026-09-05, and every "broken" reading was captured the
  * same way after deliberately breaking the rule the check is named after:
  *
- *   nav-clears-widget          padding-right on the clearance rule → 0
+ *   nav-clears-widget          padding-right on the clearance rule → 0 (that
+ *                              rule is gone: since 2026-12-08 the widget's
+ *                              buttons stand above the bar instead)
  *   shell-main-reaches-bottom  `#main { grid-row: 3 }` deleted
  *   hover-guards               `@media (hover: hover)` → `@media (min-width: 1px)`
  *   no-horizontal-overflow     `body.board-body { min-width: 900px }`
@@ -174,7 +176,9 @@ describe('the nightly run on a healthy build', () => {
 describe('nav-clears-widget', () => {
   it('fails when a tab hit-tests to the widget, and names the tab', () => {
     // Recorded with the clearance rule's padding-right set to 0: the fixed
-    // 48px bubble sits over the centre of the rightmost tab.
+    // 48px bubble sits over the centre of the rightmost tab. That rule is
+    // gone (the widget's buttons now stand above the bar), but the failure
+    // this reading shows is the one the check still exists to catch.
     const broken = goodBoardPhone();
     broken.navItems[3] = {
       label: 'Activity',

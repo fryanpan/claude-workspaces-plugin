@@ -5260,12 +5260,12 @@ html:has(.board-walk-cred-form) {
   padding: 4px 0 calc(106px - var(--board-bottom-bar));
   max-width: 1100px;
 }
-/* At ≤1100 the widget's buttons stand above the bottom bar (`--cw-dock-h`,
-   the RESPONSIVE ≤1100px block), so the stack's top is the bar's height
-   higher too, and the list owes the full 106px again. */
+/* At ≤1100 with the widget on the page, `#board-root` already reserves the
+   whole lifted stack plus the 12px (the RESPONSIVE ≤1100px block), so the
+   list owes nothing more. */
 @media (max-width: 1100px) {
   body:has(claude-feedback-widget) .library-body {
-    padding-bottom: 106px;
+    padding-bottom: 0;
   }
 }
 .library-body h2 {
@@ -6022,6 +6022,16 @@ html:has(.board-walk-cred-form) {
      band above it that scrolling content shows through. The head carries that
      inset itself instead. */
   padding: 0 16px 24px;
+}
+/* At ≤1100 the widget's buttons stand above the bottom bar (`--cw-dock-h`,
+   the RESPONSIVE ≤1100px block), which puts the mic's top 176px above the
+   viewport's bottom, over the panel's last lines. The panel ends at most a
+   bar (58px, ≤900) above that bottom, or 4vh (901–1100), so 160px of tail
+   lets the composer and the last control scroll clear of the stack. */
+@media (max-width: 1100px) {
+  body:has(claude-feedback-widget) .board-detail-panel {
+    padding-bottom: 160px;
+  }
 }
 /* The head is sticky because the panel is now a tall split pane on a desktop
    and a full-height sheet on a phone: close, share and the title are the three
@@ -8381,9 +8391,13 @@ label.board-sched-chip:hover {
      The bar used to reserve the bubble's column as right padding, which
      left the tabs ending 72px short of the edge. `!important` because the
      widget writes an inline `--cw-dock-h: 0px` whenever it has no dock of
-     its own to show. board-nav-full-width-browser.test.ts measures the tabs
-     and hit-tests each one with the real widget stylesheet on the page. */
-  body.board-body claude-feedback-widget {
+     its own to show. Only then: while the widget shows its own review-item
+     dock it writes that dock's MEASURED height there, the dock covers this
+     bar, and the controls must clear the dock, so that value stands.
+     board-nav-full-width-browser.test.ts measures the tabs, hit-tests each
+     one with the real widget stylesheet on the page, and checks both. */
+  body.board-body
+    claude-feedback-widget:is(:not([style*="--cw-dock-h"]), [style*="--cw-dock-h: 0px"]) {
     --cw-dock-h: var(--board-bottom-bar) !important;
   }
   /* min-width 0, as the open chat's bar has (html[data-lc-full]): equal tabs
@@ -8417,6 +8431,16 @@ label.board-sched-chip:hover {
   }
   #board-root {
     padding-bottom: calc(24px + var(--board-bottom-bar, 0px) + var(--safe-bottom));
+  }
+  /* With the widget on the page its buttons stand above the bar (see
+     `--cw-dock-h` above), so the topmost, the mic, has its top edge 118px
+     plus the bar above the viewport's bottom. Home, Tasks, Activity,
+     Settings and the Library all end inside this root, so the root reserves
+     that much plus 12px of daylight, and the last row is never under a
+     button at the scroll end. The safe-area terms cancel as they do for the
+     Library's (see `.library-body`). board-floats-browser.test.ts measures it. */
+  body:has(claude-feedback-widget) #board-root {
+    padding-bottom: calc(130px + var(--board-bottom-bar, 0px) + var(--safe-bottom));
   }
   .board-nav-collapse {
     display: none;
