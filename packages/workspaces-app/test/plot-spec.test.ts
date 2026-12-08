@@ -152,6 +152,26 @@ describe('how a mark is composed', () => {
     expect(Number(ticks.at(-1))).toBe(5);
   });
 
+  it('draws a band with rectX and a box with rect, with real Plot', () => {
+    const spans = [
+      { x1: 2010, x2: 2014, y1: 0, y2: 10 },
+      { x1: 2018, x2: 2020, y1: 5, y2: 20 },
+    ];
+    const rectsOf = (mark: string, options: Record<string, unknown>) =>
+      [
+        ...buildPlot(Plot, {
+          data: { w: spans },
+          marks: [{ mark, data: 'w', options: { ...options, fill: '#e9edf2' } }],
+        }).querySelectorAll('[aria-label="rect"] rect'),
+      ].map((r) => Number(r.getAttribute('width')));
+    // A band spans the whole height between x1 and x2, so the wider span is
+    // the wider rect.
+    const bands = rectsOf('rectX', { x1: 'x1', x2: 'x2' });
+    expect(bands).toHaveLength(2);
+    expect(bands[0]).toBeGreaterThan(bands[1] ?? Number.POSITIVE_INFINITY);
+    expect(rectsOf('rect', { x1: 'x1', x2: 'x2', y1: 'y1', y2: 'y2' })).toHaveLength(2);
+  });
+
   it('passes a mark with no wrappers its options as they are, and inline data as given', () => {
     const { plot, calls } = spyPlot();
     buildPlot(plot, SPEC);

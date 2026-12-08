@@ -1,4 +1,4 @@
-// plot-spec.mjs: the canonical copy, in claude-workspaces packages/core/src. Version 11 (2026-10-11, sha256 309aaa1dfa56921b). Other repos copy these bytes verbatim and compare this line; `tail -n +2` of the file hashes to that sha256 prefix.
+// plot-spec.mjs: the canonical copy, in claude-workspaces packages/core/src. Version 12 (2026-12-07, sha256 b090ca25453dacbd). Other repos copy these bytes verbatim and compare this line; `tail -n +2` of the file hashes to that sha256 prefix.
 // @ts-check
 
 /**
@@ -23,7 +23,7 @@
  * Plain JavaScript importing nothing: sf-works runs it under Node as it is.
  */
 
-export const PLOT_SPEC_VERSION = 11;
+export const PLOT_SPEC_VERSION = 12;
 
 export const PLOT_MARKS = /* @__PURE__ */ Object.freeze([
   'areaY',
@@ -38,6 +38,8 @@ export const PLOT_MARKS = /* @__PURE__ */ Object.freeze([
   'text',
   'tip',
   'rectY',
+  'rectX',
+  'rect',
   'cell',
   'tickX',
   'tickY',

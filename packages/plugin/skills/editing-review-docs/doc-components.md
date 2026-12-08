@@ -13,7 +13,8 @@ Every prop is a literal: a string in quotes, or `{…}` holding JSON (numbers,
 strings, booleans, null, arrays, objects). A variable, a call or a spread is
 not read, and the block shows an error box naming the prop. A tag that does
 not read shows the reason in place of the drawing, so read the doc back with
-`get_doc` or look at the page after writing one.
+`get_doc` after writing one: a `<PlotChart>` block whose spec the page refuses
+carries a `chartError`.
 
 ## `<PlotChart>`
 
@@ -28,6 +29,22 @@ around it.
   data={{ "rows": [{ "year": 2015, "n": 30 }, { "year": 2020, "n": 24 }, { "year": 2025, "n": 19 }] }}
   marks={[{ "mark": "lineY", "data": "rows", "options": { "x": "year", "y": "n" } }]} />
 ```
+
+A spec names only what these lists allow. Any other name, for example a
+mark Observable Plot has but this list does not, draws an error box in place
+of the chart, and `get_doc` returns the same message as `chartError` on that
+chart's block.
+
+| A spec's | may name |
+| --- | --- |
+| `mark` | `areaY` `areaX` `lineY` `lineX` `barY` `barX` `dot` `ruleY` `ruleX` `text` `tip` `rectY` `rectX` `rect` `cell` `tickX` `tickY` |
+| `transform` | `stackY` `stackY1` `stackY2` `stackX` `stackX1` `stackX2` `binX` `groupX` `groupY` |
+| `pointer` | `pointerX` `pointerY` |
+| `outputs` reducer | `count` `sum` `mean` `median` `min` `max` `first` `last` (only with `groupX`, `groupY` or `binX`) |
+| `preset.type` | `stackedArea` `lines` `barsH` |
+| format | `int` `pct` `usd` `comma` `schoolYear` |
+
+A mark's options may not set `href` or `target`.
 
 ## `<StreetMap>`
 
