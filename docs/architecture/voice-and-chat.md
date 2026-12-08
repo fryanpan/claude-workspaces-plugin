@@ -269,8 +269,10 @@ reaches the lead as a request. The server writes the speech watch
 and doc-file frame, and `lead-chat/page-speech.ts` reads what the frames
 post; the reasons are in [app-voice](app-voice.md).
 
-**Messages (M10).** The board's Messages item opens that same chat, and the
-chat's heading is a channel picker (`lead-chat/lead-chat-channels.ts`, wired
+**Messages (M10).** The board's Messages item opens that same chat. It is
+always shown, so a reader with no chat yet opens the chat's empty state
+(`emptyLine` in `lead-chat-view.ts`), and the chat's heading is a channel
+picker (`lead-chat/lead-chat-channels.ts`, wired
 by `lead-chat-channel-wiring.ts`). `#general` is the board's lead chat as
 above. The reader's own lead agent (`/api/me/messages`) and each other person
 on the board are one-to-one channels, read by `lead-chat/dm-client.ts` over

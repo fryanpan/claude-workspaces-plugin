@@ -1245,15 +1245,6 @@ html[data-lc-full] .board-nav {
   border-bottom: none;
   background: var(--bg-panel);
 }
-/* The comment widget's bubble is hidden while the chat is up, but the bar
-   keeps its clearance at every width it is a bottom bar (≤1100px, the
-   RESPONSIVE ≤1100px block), where it had it already, so no tab moves when
-   the chat opens. */
-@media (max-width: 1100px) {
-  html[data-lc-full] body:has(claude-feedback-widget) .board-nav {
-    padding-right: calc(max(18px, env(safe-area-inset-right)) + 54px);
-  }
-}
 html[data-lc-full] .board-nav-item {
   flex: 1 1 0;
   min-width: 0;
@@ -1908,6 +1899,18 @@ html[data-lc-full] .board-nav-dock {
   .board-walk-thread-form .board-btn,
   .board-walk-question-form .board-btn {
     margin-right: 48px;
+  }
+  /* Since the widget's buttons stand above the bottom bar (`--cw-dock-h`,
+     the RESPONSIVE ≤1100px block), the "≡" chip left of the bubble is in the
+     reading area too, not down on the bar, so a scroll can put a button
+     beside it. The chip is anchored 76px from the right edge and is 44px
+     wide, more with a count, so the gutter clears 76 + 64 + 8px from the
+     screen's edge: 120px back from the card's. */
+  body:has(claude-feedback-widget) .board-walk-cred-send,
+  body:has(claude-feedback-widget) .board-walk-answer .board-btn,
+  body:has(claude-feedback-widget) .board-walk-thread-form .board-btn,
+  body:has(claude-feedback-widget) .board-walk-question-form .board-btn {
+    margin-right: 120px;
   }
   .board-walk-body-clamp {
     /* ~8 lines at 1.55 line-height, then a fade that says "there is more". */
@@ -2663,14 +2666,10 @@ html:has(.board-walk-cred-form) {
   width: 100%;
   height: 100%;
 }
-/* Messages opens the lead chat rather than a page (M10). Hidden until the
-   reader has a chat to open; a steady dot while a channel in it holds a
-   message they have not seen. */
+/* Messages opens the lead chat rather than a page (M10). Always drawn; a
+   steady dot while a channel in it holds a message they have not seen. */
 .board-nav-item.board-nav-messages {
   position: relative;
-}
-.board-nav-item.board-nav-messages[hidden] {
-  display: none;
 }
 .board-nav-dot {
   position: absolute;
@@ -5273,6 +5272,14 @@ html:has(.board-walk-cred-form) {
   padding: 4px 0 calc(106px - var(--board-bottom-bar));
   max-width: 1100px;
 }
+/* At ≤1100 with the widget on the page, `#board-root` already reserves the
+   whole lifted stack plus the 12px (the RESPONSIVE ≤1100px block), so the
+   list owes nothing more. */
+@media (max-width: 1100px) {
+  body:has(claude-feedback-widget) .library-body {
+    padding-bottom: 0;
+  }
+}
 .library-body h2 {
   font-size: 11px;
   font-weight: 650;
@@ -6027,6 +6034,16 @@ html:has(.board-walk-cred-form) {
      band above it that scrolling content shows through. The head carries that
      inset itself instead. */
   padding: 0 16px 24px;
+}
+/* At ≤1100 the widget's buttons stand above the bottom bar (`--cw-dock-h`,
+   the RESPONSIVE ≤1100px block), which puts the mic's top 176px above the
+   viewport's bottom, over the panel's last lines. The panel ends at most a
+   bar (58px, ≤900) above that bottom, or 4vh (901–1100), so 160px of tail
+   lets the composer and the last control scroll clear of the stack. */
+@media (max-width: 1100px) {
+  body:has(claude-feedback-widget) .board-detail-panel {
+    padding-bottom: 160px;
+  }
 }
 /* The head is sticky because the panel is now a tall split pane on a desktop
    and a full-height sheet on a phone: close, share and the title are the three
@@ -8377,20 +8394,23 @@ label.board-sched-chip:hover {
     padding: 0 0 var(--safe-bottom);
     transition: none;
   }
-  /* The feedback widget's launcher is a fixed 48px bubble in the viewport's
-     bottom-right corner (shadow DOM, maximum z-index), and this bar is fixed
-     to the same edge — at 430px the bubble sat exactly over the Activity
-     tab's centre, so the tap hit-tested to CLAUDE-FEEDBACK-WIDGET. The bar
-     cannot win a z-order contest it should not win (the bubble must stay
-     tappable), so the tabs END before the bubble's column instead: right
-     padding equal to the bubble's inset (max(18px, safe-right)) + its 48px
-     diameter + 6px slack. Gated on a widget actually being on the page — a
-     share visitor's board ships no widget (see renderBoardShell) and keeps the
-     full-width bar.
-     board-nav-widget-clearance-css.test.ts ties these numbers to the widget's
-     own fab rule, so a bigger bubble goes red rather than back over the tab. */
-  body:has(claude-feedback-widget) .board-nav {
-    padding-right: calc(max(18px, env(safe-area-inset-right)) + 54px);
+  /* The feedback widget's controls (its 48px bubble, the "≡" chip, the mic)
+     are fixed to the viewport's bottom-right at the maximum z-index, the
+     same edge as this bar. They stand ABOVE the bar rather than on it: the
+     widget lifts every one of them by `--cw-dock-h`, the hook it already
+     reads for its own review-item dock, so the tabs take the bar's full
+     width (Bryan, 8 Dec: "fix the spacing so buttons take up full width").
+     The bar used to reserve the bubble's column as right padding, which
+     left the tabs ending 72px short of the edge. `!important` because the
+     widget writes an inline `--cw-dock-h: 0px` whenever it has no dock of
+     its own to show. Only then: while the widget shows its own review-item
+     dock it writes that dock's MEASURED height there, the dock covers this
+     bar, and the controls must clear the dock, so that value stands.
+     board-nav-full-width-browser.test.ts measures the tabs, hit-tests each
+     one with the real widget stylesheet on the page, and checks both. */
+  body.board-body
+    claude-feedback-widget:is(:not([style*="--cw-dock-h"]), [style*="--cw-dock-h: 0px"]) {
+    --cw-dock-h: var(--board-bottom-bar) !important;
   }
   /* min-width 0, as the open chat's bar has (html[data-lc-full]): equal tabs
      whatever their label, so "Messages" does not widen its tab and every tab
@@ -8424,6 +8444,16 @@ label.board-sched-chip:hover {
   #board-root {
     padding-bottom: calc(24px + var(--board-bottom-bar, 0px) + var(--safe-bottom));
   }
+  /* With the widget on the page its buttons stand above the bar (see
+     `--cw-dock-h` above), so the topmost, the mic, has its top edge 118px
+     plus the bar above the viewport's bottom. Home, Tasks, Activity,
+     Settings and the Library all end inside this root, so the root reserves
+     that much plus 12px of daylight, and the last row is never under a
+     button at the scroll end. The safe-area terms cancel as they do for the
+     Library's (see `.library-body`). board-floats-browser.test.ts measures it. */
+  body:has(claude-feedback-widget) #board-root {
+    padding-bottom: calc(130px + var(--board-bottom-bar, 0px) + var(--safe-bottom));
+  }
   .board-nav-collapse {
     display: none;
   }
@@ -8455,6 +8485,14 @@ label.board-sched-chip:hover {
     padding: 0 10px;
     border-top: none;
     border-right: 1px solid var(--border);
+  }
+  /* A reader with no chat has no agent button (its slot is hidden), and the
+     empty dock would still hold a 21px column and a divider at the bar's
+     left end. Not drawn, so the tabs start at the screen's edge. Outranks
+     `html[data-lc-full] .board-nav-dock`, so no tab moves when the chat
+     opens full screen either. */
+  .board-nav > .board-nav-dock:not(:has(> :not([hidden]))) {
+    display: none;
   }
 
   .board-home {

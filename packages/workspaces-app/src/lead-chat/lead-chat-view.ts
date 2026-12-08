@@ -73,6 +73,8 @@ export interface LeadChatViewModel {
   messages: readonly LeadChatMessage[];
   canTalk: boolean;
   loaded: boolean;
+  /** The first read failed and another is on its way. */
+  failed?: boolean;
   workspaceId?: string;
   /** The composer's tray and chip. */
   compose?: ComposerModel;
@@ -150,6 +152,20 @@ function make<K extends keyof HTMLElementTagNameMap>(
   if (cls) el.className = cls;
   if (text !== undefined) el.textContent = text;
   return el;
+}
+
+/**
+ * What an empty list says. The board's Messages tab is always shown, so a
+ * reader who cannot write here, or whose chat is still loading, opens this
+ * too, and is told which of those it is rather than invited to ask.
+ */
+export function emptyLine(m: LeadChatViewModel): string {
+  if (m.channel?.empty) return m.channel.empty;
+  if (!m.loaded) return m.failed ? 'Messages did not load. Trying again…' : 'Loading messages…';
+  if (!m.canTalk) return 'No messages for you yet.';
+  return m.lead
+    ? `Ask ${m.lead.name} anything about this board. It sees the page you are on.`
+    : 'This board has no lead yet. Set one in Settings, and it reads what you write here.';
 }
 
 export function createLeadChatView(opts: LeadChatViewOpts): LeadChatView {
@@ -314,14 +330,7 @@ export function createLeadChatView(opts: LeadChatViewOpts): LeadChatView {
     // Always drawn above a non-empty list, one line high, so its words can
     // change without moving the messages under it.
     if (m.messages.length > 0) rows.push(['history', make(doc, 'p', 'lc-history', historyLine(m))]);
-    if (m.messages.length === 0) {
-      const empty = m.channel?.empty
-        ? m.channel.empty
-        : m.lead
-          ? `Ask ${m.lead.name} anything about this board. It sees the page you are on.`
-          : 'This board has no lead yet. Set one in Settings, and it reads what you write here.';
-      rows.push(['empty', make(doc, 'p', 'lc-empty', empty)]);
-    }
+    if (m.messages.length === 0) rows.push(['empty', make(doc, 'p', 'lc-empty', emptyLine(m))]);
     const ctx = {
       doc,
       ...(m.workspaceId ? { workspaceId: m.workspaceId } : {}),
