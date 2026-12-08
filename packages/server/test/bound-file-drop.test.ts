@@ -137,6 +137,17 @@ const SETTLE_MS = 15_000;
 async function settled(docStore: DocStore, docId: string, path: string): Promise<void> {
   await waitForFile(path, (text) => text.includes('Meeting notes'), { timeout: SETTLE_MS });
   try {
+    // No write on the pool first. `reconcileNow` reads `in-sync` as soon as
+    // its own catch-up has claimed the notes, while the pool write that put
+    // them there may still be out; its callback, landing after the case's
+    // next external write and `apply`, then claims the notes as written, and
+    // the next flush drops them from the doc instead of saving them.
+    await waitFor(
+      () =>
+        (!docStore.bindings.writeInFlight(docId) && !docStore.bindings.hasPendingWrite(docId)) ||
+        undefined,
+      { describe: `${docId} write-back to land`, timeout: SETTLE_MS },
+    );
     await waitFor(() => docStore.bindings.reconcileNow(docId) === 'in-sync', {
       describe: `${docId} write-back bookkeeping to catch up`,
       timeout: SETTLE_MS,
