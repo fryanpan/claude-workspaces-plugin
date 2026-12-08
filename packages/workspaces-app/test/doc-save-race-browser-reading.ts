@@ -15,7 +15,8 @@ export interface SaveRaceTry {
   shownAfterReload: boolean;
   /** Times the words appear in the doc's file while the server was down. */
   inFileWhileOffline: number;
-  /** Times the words appear in the doc's file once the page reloaded online. */
+  /** Times the words appear in the doc's file once the page reloaded online,
+   *  counted after the last try's words landed and a write-back past that. */
   inFileAfterOnline: number;
 }
 
@@ -25,14 +26,9 @@ export interface SaveRaceRun {
   probeOnline: string;
   /** The same probe after every cut: each must read "failed". */
   probesOffline: string[];
-  /** The CPU slowdown the first try started at, and keystrokes were timed at. */
+  /** The CPU slowdown the first try started at. */
   cpuSlowdown: number;
   tries: SaveRaceTry[];
-  /** Round trips of one typed character at the slowed CPU, in milliseconds. */
-  keystrokeMs: number[];
-  /** The page's main-thread time per typed character at the slowed CPU, from
-   *  Chromium's TaskDuration and ScriptDuration, the full write included. */
-  mainThreadMsPerKeystroke: { task: number; script: number };
 }
 
 /** The identity check, which only the `identity` part plays

@@ -6,9 +6,9 @@
  * Each try is its own race: cut, type, reload, back online, count the words
  * in the file. So the five tries are divided between the parts, and each
  * part's test asserts that every one of ITS tries landed inside the save
- * window. Both parts time the typed characters afterwards, because that step
- * is also the cut after the last try that `probesOffline` counts; only
- * `identity` checks that a session answering as somebody else clears the copy.
+ * window. Both parts cut the network once more after the last try, which
+ * `probesOffline` counts; only `identity` checks that a session answering as
+ * somebody else clears the copy.
  *
  * A module of its own so `doc-save-race-parts.test.ts` can read it without
  * running the driver, whose top level starts a run. Each part has a test file,

@@ -101,12 +101,24 @@ name: CI
 # runs at least one job waited 48-64s for a runner, and a queued browser
 # shard ends ~50s after the rest. Two of our own runs overlapping still
 # queue; nothing short of halving the run avoids that. So the parallel
-# jobs now total 36 (2 gates + 5 + 11 + 3 + 3 + 12), four free for a fly
-# deploy. Fewer browser shards cost little because
+# jobs total 36, four free for a fly deploy (the split as of the sixth pass
+# below: 2 gates + 5 + 10 + 4 + 4 + 11). Fewer browser shards cost little because
 # a browser shard is bound by its heaviest file: replayed on the refreshed
 # table, 11 shards put at most 203 file-seconds in one, inside the 243 that
 # a shard of the fourth pass ran beside a 74s file and still ended in 81s.
 # A new shard needs one taken from somewhere else, or it spends the margin.
+#
+# THE SIXTH PASS, 2026-12-08. Once the browser files' fixed waits came down
+# (check-mock-render 58-71s to 24-31s, the doc-save-race pair 44-75s to
+# 34-55s), the server shards were the run's last job in all six main runs
+# from e7b04bf to 6eeaf51, at 99-104s. They are CPU-bound: at `--jobs 12`
+# instead of 8 the same shard's chunk time rose from ~640s to ~1000s and the
+# job took 103-113s. So a shard has to carry less, and both server kinds
+# take a fourth shard from the browser jobs, whose shards had room: replayed
+# on run 48120559318's per-file times, 10 browser shards put at most 226
+# file-seconds in one and 11 core shards 223, against 205 and the 284 one
+# core shard actually drew in that run. The total stays 36
+# (2 gates + 5 + 10 + 4 + 4 + 11).
 #
 # WHAT DID NOT CHANGE. Every gate that ran before runs now — `bun run
 # verify:parity` is the enforcement, and it reads EVERY job in this file
@@ -396,7 +408,7 @@ jobs:
       fail-fast: false
       matrix:
         # Add a shard here and the `ci` job's expected lcov count below too.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -442,7 +454,7 @@ jobs:
           path: .coverage/vitest/lcov.info
           if-no-files-found: error
 
-  # The server suite, in three runners, each across processes.
+  # The server suite, in four runners, each across processes.
   #
   # The opposite shape to the client suite: 61 seconds of CPU inside 175 of
   # wall clock, because most of it is waiting on debounce timers, fs.watch and
@@ -463,8 +475,9 @@ jobs:
   # `bun run scripts/server-durations.ts <run-id>...`. Three shards were
   # replayed then too, and bought under a second, because the slowest browser
   # shard was the path. Once `client-browser-core` was split further (25 Nov),
-  # `server` at 103-112s was the path, so it is three shards now: 376
-  # weighted seconds each on the refreshed table, against 564 at two.
+  # `server` at 103-112s was the path, so it became three shards: 376
+  # weighted seconds each on the refreshed table, against 564 at two. It is
+  # four since the sixth pass at the top of this file, which says why.
   server:
     runs-on: ubuntu-latest
     permissions:
@@ -473,7 +486,7 @@ jobs:
       fail-fast: false
       matrix:
         # Add a shard here and the `ci` job's expected lcov count below too.
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -511,7 +524,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -529,10 +542,9 @@ jobs:
   # the real board and doc pages, so with CW_COLLAB_CORE_DEFAULT=on every page
   # they open syncs through the collab core. No coverage, for the reason
   # `server-core` gives. At 7 shards this was the slowest job of the run
-  # (110-128s). It has 12 shards, one more than `client-browser`, because
-  # its heaviest files run longer here (doc-save-race 69s, comments-in-view
-  # 68s): replayed on the table, 12 put at most 192 file-seconds in a shard
-  # against 209 at 11. The total is the 40-job budget at the top of this file.
+  # (110-128s). It has 11 shards, one more than `client-browser`, because
+  # its files run longer here: 2,448 file-seconds against 2,258 in run
+  # 48120559318. The total is the 40-job budget at the top of this file.
   client-browser-core:
     runs-on: ubuntu-latest
     permissions:
@@ -540,7 +552,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -616,8 +628,8 @@ jobs:
           cat .lcov/lcov-server-*/lcov.info > .coverage/server/lcov.info
           client=$(ls -d .lcov/lcov-client-* | wc -l)
           server=$(ls -d .lcov/lcov-server-* | wc -l)
-          if [ "$client" -ne 16 ] || [ "$server" -ne 3 ]; then
-            echo "::error::merged $client client and $server server lcov file(s), expected 16 (5 unit + 11 browser) and 3 — the coverage number would be measured from part of the suite."
+          if [ "$client" -ne 15 ] || [ "$server" -ne 4 ]; then
+            echo "::error::merged $client client and $server server lcov file(s), expected 15 (5 unit + 10 browser) and 4 — the coverage number would be measured from part of the suite."
             exit 1
           fi
           wc -c .coverage/vitest/lcov.info .coverage/server/lcov.info
