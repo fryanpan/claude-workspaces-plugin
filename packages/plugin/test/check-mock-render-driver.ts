@@ -116,10 +116,23 @@ async function serve(
   return { handle, urls };
 }
 
+/** How long the check waits for the widget at each size, where it can appear. */
+const WIDGET_WAIT_MS = 15_000;
+/**
+ * The same wait on the server with no widget build. The check waits out its
+ * whole timeout at every size when the widget never comes, so at 15s this one
+ * run was 45s of a 58-71s file on CI. Nothing can appear here however long
+ * it waits: the server has no widget to serve. What the case proves is that
+ * the check reports the absence once its wait ends, which a short wait shows
+ * as well as a long one; `fits` is the control that a widget which is there
+ * is found.
+ */
+const ABSENT_WIDGET_WAIT_MS = 3_000;
+
 /** Async, so the servers in this process keep answering while the check runs. */
-function runCheck(url: string, out: string): Promise<CheckRun> {
+function runCheck(url: string, out: string, timeoutMs = WIDGET_WAIT_MS): Promise<CheckRun> {
   const args = [CHECK, '--url', url, '--out', out, '--chrome', resolveChromeBin(undefined)];
-  const child = spawn(RUNTIME, [...args, '--timeout', '15000'], {
+  const child = spawn(RUNTIME, [...args, '--timeout', String(timeoutMs)], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stdout = '';
@@ -157,7 +170,7 @@ async function main(): Promise<void> {
     const reading: RenderReading = {
       fits: await runCheck(withWidget.urls.fits ?? '', join(dir, 'fits')),
       wide: await runCheck(withWidget.urls.wide ?? '', join(dir, 'wide')),
-      noWidget: await runCheck(bare.urls.fits ?? '', join(dir, 'bare')),
+      noWidget: await runCheck(bare.urls.fits ?? '', join(dir, 'bare'), ABSENT_WIDGET_WAIT_MS),
     };
     process.stdout.write(`\n${JSON.stringify(reading)}\n`);
   } finally {

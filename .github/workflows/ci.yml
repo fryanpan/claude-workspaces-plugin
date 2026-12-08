@@ -488,7 +488,7 @@ jobs:
         # without either, one hung chunk held this job for six hours.
         timeout-minutes: 20
         run: |
-          bun run test:server --shard ${{ matrix.shard }}/${{ strategy.job-total }} --jobs 8 \
+          bun run test:server --shard ${{ matrix.shard }}/${{ strategy.job-total }} --jobs 12 \
             --coverage --coverage-dir .coverage/server
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -523,7 +523,7 @@ jobs:
       - name: Test (server, every board on the collab core)
         # Same backstop as the server job's test step.
         timeout-minutes: 20
-        run: bun run test:server --core --shard ${{ matrix.shard }}/${{ strategy.job-total }} --jobs 8
+        run: bun run test:server --core --shard ${{ matrix.shard }}/${{ strategy.job-total }} --jobs 12
 
   # CORE MODE for the browser files: the drivers boot real servers and drive
   # the real board and doc pages, so with CW_COLLAB_CORE_DEFAULT=on every page
