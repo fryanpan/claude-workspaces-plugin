@@ -14,6 +14,7 @@ import { connect } from '@claude-workspaces/core';
 import { mountDocStar } from './doc-star.ts';
 import { ensureUserIdentity } from './identity-prompt.ts';
 import { mountLeadChat } from './lead-chat/lead-chat-mount.ts';
+import { LEAVE_EVENT } from './lead-chat/lead-chat-view.ts';
 import { recordLibraryView } from './library-view.ts';
 import { followMockTabTitle } from './mock-tab-title.ts';
 import { joinMockPresence, mockHere } from './presence/mock-presence.ts';
@@ -64,7 +65,16 @@ if (workspaceId) {
     // Comments here are the widget's, in the frame: the panel's Comments tab
     // opens that view and closes the panel (`right-panel/frame-comments.ts`).
     const bar = document.querySelector<HTMLElement>('.cw-bar [data-cw-comments]');
-    if (bar) frameCommentsTab(lead.view.panel, bar);
+    if (bar) {
+      const { view } = lead;
+      frameCommentsTab({
+        panel: view.panel,
+        bar,
+        leave: () => view.pane.dispatchEvent(new Event(LEAVE_EVENT)),
+        agent: view.button,
+        voiceBar: view.bar,
+      });
+    }
     // A mock's or an app's page is in the board's presence room, so a follow
     // carries on here (`presence/mock-presence.ts`).
     if (docId) {

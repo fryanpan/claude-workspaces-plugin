@@ -36,12 +36,16 @@ export interface CommentsDrawer {
   isOpen(): boolean;
   /** Close the drawer, keeping the reader's stored choice. */
   close(): void;
+  /** The reader closed it: store that, and close the thread it had open,
+   *  as the drawer's own Close does. */
+  dismiss(): void;
   /** Size the thread cards, which cannot be measured while hidden. */
   measure(): void;
 }
 
 /** One per page: the review chrome mounts again for every doc the reader
- *  opens, over the same drawer element, and the newest mount's hooks win. */
+ *  opens, over the same drawer, toggle and count elements (the doc page's
+ *  markup, which a doc switch keeps), and the newest mount's hooks win. */
 const pages = new WeakMap<Document, { cur: CommentsDrawer; panel: RightPanel | null }>();
 
 export function commentsIntoPanel(o: CommentsDrawer): CommentsInPanel {
@@ -83,7 +87,8 @@ function adopt(
   count();
   let shown = false;
   const off = rp.onChange(() => {
-    if (!rp.isOn('comments') && page.cur.isOpen()) page.cur.close();
+    // Only the panel's Close turns the comments off while the drawer is open.
+    if (!rp.isOn('comments') && page.cur.isOpen()) page.cur.dismiss();
     const now = rp.showing('comments');
     o.toggle.setAttribute('aria-pressed', String(now));
     if (now && !shown) page.cur.measure();

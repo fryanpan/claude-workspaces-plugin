@@ -10,6 +10,12 @@ import { type RightPanel, createRightPanel } from '../src/right-panel/right-pane
 let frame: HTMLElement;
 let bar: HTMLButtonElement;
 let stop: () => void = () => {};
+/** Taps on the panel's Close, which would end the chat's listening. */
+let closes = 0;
+let agent: HTMLButtonElement;
+let voiceBar: HTMLButtonElement;
+/** Sparkle taps that reached the button, which would end voice. */
+let sparkleEnds = 0;
 
 /** The host bar's button, toggled the way mock-host.ts toggles it: the
  *  frame answers, and the answer sets aria-pressed. */
@@ -30,7 +36,11 @@ function setup(): RightPanel {
   document.body.append(frame);
   const panel = createRightPanel({ doc: document, frame });
   frame.prepend(panel.strip);
-  panel.close.addEventListener('click', () => panel.setOn('chat', false));
+  closes = 0;
+  panel.close.addEventListener('click', () => {
+    closes++;
+    panel.setOn('chat', false);
+  });
   panel.add({
     id: 'chat',
     label: 'Lead chat',
@@ -39,7 +49,33 @@ function setup(): RightPanel {
     rank: 2,
   });
   bar = hostBar();
-  stop = frameCommentsTab(panel, bar);
+  // The chat's mount, reduced to what this reads: making way closes the pane
+  // and shows the voice bar; the voice bar's tap reopens the chat; the
+  // sparkle's own tap, if it got through, would end voice.
+  agent = document.createElement('button');
+  voiceBar = document.createElement('button');
+  voiceBar.hidden = true;
+  sparkleEnds = 0;
+  agent.addEventListener('click', () => {
+    sparkleEnds++;
+    voiceBar.hidden = true;
+    panel.setOn('chat', false);
+  });
+  voiceBar.addEventListener('click', () => {
+    voiceBar.hidden = true;
+    panel.setOn('chat', true);
+  });
+  document.body.append(agent, voiceBar);
+  stop = frameCommentsTab({
+    panel,
+    bar,
+    leave: () => {
+      panel.setOn('chat', false);
+      voiceBar.hidden = false;
+    },
+    agent,
+    voiceBar,
+  });
   return panel;
 }
 
@@ -51,6 +87,8 @@ afterEach(() => {
   stop();
   frame?.remove();
   bar?.remove();
+  agent?.remove();
+  voiceBar?.remove();
 });
 
 describe('the Comments tab on a mock page', () => {
@@ -71,6 +109,7 @@ describe('the Comments tab on a mock page', () => {
     expect(panel.open()).toBe(false);
     expect(bar.getAttribute('aria-pressed')).toBe('true');
     expect(panel.isOn('comments')).toBe(false);
+    expect(closes).toBe(0);
   });
 
   it('closes the frame view when the chat comes back', async () => {
@@ -90,6 +129,26 @@ describe('the Comments tab on a mock page', () => {
     bar.click();
     await settle();
     expect(panel.open()).toBe(false);
+    expect(closes).toBe(0);
     expect(bar.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('switches back from the frame view on a sparkle tap, keeping voice on', async () => {
+    const panel = setup();
+    panel.setOn('chat', true);
+    tab('comments').click();
+    await settle();
+    expect(voiceBar.hidden).toBe(false);
+    agent.click();
+    await settle();
+    expect(sparkleEnds).toBe(0);
+    expect(panel.showing('chat')).toBe(true);
+    expect(bar.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('leaves the sparkle alone when the frame view is closed', () => {
+    setup();
+    agent.click();
+    expect(sparkleEnds).toBe(1);
   });
 });

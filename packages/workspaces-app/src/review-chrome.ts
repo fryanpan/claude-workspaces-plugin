@@ -306,6 +306,10 @@ export function mountReviewChrome(opts: ChromeOpts): ReviewChrome {
     count: threadsCount,
     isOpen: () => shell.classList.contains('threads-open'),
     close: closeDrawer,
+    dismiss: () => {
+      dismissDrawer();
+      writeDrawerPref(false);
+    },
     measure: () => sizeThreadSlots(threadsListEl),
   });
 

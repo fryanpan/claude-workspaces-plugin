@@ -114,6 +114,9 @@ export function createRightPanel(opts: RightPanelOpts): RightPanel {
   const entry = (id: string): Entry | undefined => mods.find((x) => x.m.id === id);
   /** The modules that draw here; one whose tab only points elsewhere is not. */
   const here = (): Entry[] => mods.filter((x) => !x.m.choose);
+  /** On screen now: on, and either in front or stacked with the others. */
+  const isShown = (id: string): boolean =>
+    on.has(id) && ((stacked && here().length > 1) || current === id);
   const turnOn = (id: string): void => {
     if (on.has(id) || entry(id)?.m.choose) return;
     if (!opts.want?.(id)) setOn(id, true);
@@ -124,8 +127,7 @@ export function createRightPanel(opts: RightPanelOpts): RightPanel {
     frame.classList.toggle('rp-only', mods.length === 1);
     frame.classList.toggle('rp-stacked', both);
     for (const x of mods) {
-      const shown = on.has(x.m.id) && (both || current === x.m.id);
-      x.section.hidden = !shown;
+      x.section.hidden = !isShown(x.m.id);
       x.tab.setAttribute('aria-selected', String(!both && current === x.m.id));
       x.tab.tabIndex = !both && current !== x.m.id ? 0 : -1;
     }
@@ -138,7 +140,8 @@ export function createRightPanel(opts: RightPanelOpts): RightPanel {
   };
 
   function setOn(id: string, want: boolean): void {
-    if (!entry(id) || entry(id)?.m.choose || on.has(id) === want) return;
+    const x = entry(id);
+    if (!x || x.m.choose || on.has(id) === want) return;
     if (want) {
       on.add(id);
       if (!stacked) current = id;
@@ -226,7 +229,7 @@ export function createRightPanel(opts: RightPanelOpts): RightPanel {
       current = id;
       draw();
     },
-    showing: (id) => on.has(id) && ((stacked && here().length > 1) || current === id),
+    showing: isShown,
     open: () => on.size > 0,
     setCount(id, n) {
       const x = entry(id);

@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { type LeadChatMount, mountLeadChat } from '../src/lead-chat/lead-chat-mount.ts';
+import { LEAVE_EVENT } from '../src/lead-chat/lead-chat-view.ts';
 import { fakeClient, memoryStorage } from './lead-chat-mount-fakes.ts';
 import { fakeVoice } from './lead-chat-voice-fakes.ts';
 
@@ -17,13 +18,13 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-function mountWithComments() {
+function mountWithComments(mode?: string) {
   const voice = fakeVoice();
   mounted = mountLeadChat({
     workspaceId: 'w-harbor',
     author: { id: 'known-alice', name: 'Alice', kind: 'known' },
     client: fakeClient().client,
-    storage: memoryStorage(),
+    storage: memoryStorage(mode),
     voice: voice.seams,
     reducedMotion: () => true,
   });
@@ -86,5 +87,31 @@ describe('the lead chat beside another module', () => {
     expect(view.panel.isOn('chat')).toBe(false);
     expect(view.panel.showing('comments')).toBe(true);
     expect(view.pane.hidden).toBe(false);
+  });
+
+  it('closes a panel holding only the comments without stopping listening in the voice bar', async () => {
+    const { view, voice } = mountWithComments('voice');
+    view.button.click();
+    await new Promise((r) => setTimeout(r, 0));
+    const listening = view.button.dataset.listening;
+    expect(voice.mic.starts).toBe(1);
+    view.panel.setOn('comments', true);
+    view.close.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(view.panel.open()).toBe(false);
+    expect(voice.mic.stops).toBe(0);
+    expect(view.button.dataset.listening).toBe(listening);
+    expect(view.bar.hidden).toBe(false);
+  });
+
+  it('making way for the page closes the open chat and keeps listening in the bar', async () => {
+    const { view, voice } = mountWithComments();
+    view.button.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(voice.mic.starts).toBe(1);
+    view.pane.dispatchEvent(new Event(LEAVE_EVENT));
+    expect(view.panel.open()).toBe(false);
+    expect(voice.mic.stops).toBe(0);
+    expect(view.bar.hidden).toBe(false);
   });
 });

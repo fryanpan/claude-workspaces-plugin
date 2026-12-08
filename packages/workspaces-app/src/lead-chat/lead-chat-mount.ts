@@ -418,7 +418,8 @@ export function mountLeadChat(opts: LeadChatMountOpts): LeadChatMount {
 
   view.button.addEventListener('click', onAgent);
   view.bar.addEventListener('click', () => openPane(view.bar.getBoundingClientRect()));
-  view.close.addEventListener('click', closeAll);
+  // Close ends the chat only if it was open: a comments-only panel leaves voice.
+  view.close.addEventListener('click', () => ui.open && closeAll());
   view.pane.addEventListener(LEAVE_EVENT, onLeave);
   doc.addEventListener('click', onPageTap, true);
   doc.addEventListener('touchend', onPageTouch, true);

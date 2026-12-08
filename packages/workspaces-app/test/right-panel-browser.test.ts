@@ -133,7 +133,11 @@ describe.skipIf(CHROME === null)('the right panel in a browser', () => {
         chat: false,
       });
       expect(steps.both, at('both')).toMatchObject({ selected: [], comments: true, chat: true });
-      expect(steps.closed, at('closed')).toMatchObject({ open: false, docked: false });
+      expect(steps.closed, at('closed')).toMatchObject({
+        open: false,
+        docked: false,
+        drawerPref: 'closed',
+      });
       expect(steps.comments.docked, at('docked')).toBe(width === 1180);
     }
   });
