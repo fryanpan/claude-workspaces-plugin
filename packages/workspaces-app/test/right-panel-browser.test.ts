@@ -138,6 +138,23 @@ describe.skipIf(CHROME === null)('the right panel in a browser', () => {
     }
   });
 
+  it('on a mock and an app, has a Comments tab that opens the widget view in the frame, and the agent button switches back', () => {
+    const runs = result().frameTabs;
+    expect(runs.map((r) => `${r.surface}@${r.width}`)).toEqual([
+      'mock@1180',
+      'app@1180',
+      'mock@430',
+      'app@430',
+    ]);
+    for (const { surface, width, steps } of runs) {
+      const at = (step: string) => `${surface}:${step}@${width}`;
+      expect(steps.chat.tabs, at('tabs')).toEqual(['comments', 'chat']);
+      expect(steps.chat, at('chat')).toMatchObject({ chat: true, frameView: false });
+      expect(steps.comments, at('comments')).toMatchObject({ open: false, frameView: true });
+      expect(steps.back, at('back')).toMatchObject({ chat: true, frameView: false });
+    }
+  });
+
   it('closed, takes no width: the page is as wide as before it opened', () => {
     for (const s of result().surfaces) {
       const at = `${s.surface}@${s.width}`;

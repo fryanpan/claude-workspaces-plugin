@@ -32,6 +32,10 @@ export interface PanelModule {
   /** Where its tab sits: lower first. The page's own module (comments) goes
    *  before the chat, which every page has. Unset is last. */
   rank?: number;
+  /** The module shows somewhere other than this panel — a mock's comments,
+   *  drawn by the widget inside its frame. Its tab calls this and the module
+   *  never turns on here, and "Show both" leaves it out. */
+  choose?: () => void;
 }
 
 export interface RightPanel {
@@ -67,6 +71,9 @@ export interface RightPanelOpts {
   want?: (id: string) => boolean;
 }
 
+/** The speech bubble the Comments tab wears, on every page. */
+export const COMMENTS_ICON =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
 const SPLIT_ICON =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16"/></svg>';
 const CLOSE_ICON =
@@ -105,13 +112,15 @@ export function createRightPanel(opts: RightPanelOpts): RightPanel {
   const fns = new Set<() => void>();
 
   const entry = (id: string): Entry | undefined => mods.find((x) => x.m.id === id);
+  /** The modules that draw here; one whose tab only points elsewhere is not. */
+  const here = (): Entry[] => mods.filter((x) => !x.m.choose);
   const turnOn = (id: string): void => {
-    if (on.has(id)) return;
+    if (on.has(id) || entry(id)?.m.choose) return;
     if (!opts.want?.(id)) setOn(id, true);
   };
 
   const draw = (): void => {
-    const both = stacked && mods.length > 1;
+    const both = stacked && here().length > 1;
     frame.classList.toggle('rp-only', mods.length === 1);
     frame.classList.toggle('rp-stacked', both);
     for (const x of mods) {
@@ -120,7 +129,7 @@ export function createRightPanel(opts: RightPanelOpts): RightPanel {
       x.tab.setAttribute('aria-selected', String(!both && current === x.m.id));
       x.tab.tabIndex = !both && current !== x.m.id ? 0 : -1;
     }
-    split.hidden = mods.length < 2;
+    split.hidden = here().length < 2;
     split.setAttribute('aria-pressed', String(both));
     const say = both ? 'One at a time' : 'Show both';
     split.title = say;
@@ -129,7 +138,7 @@ export function createRightPanel(opts: RightPanelOpts): RightPanel {
   };
 
   function setOn(id: string, want: boolean): void {
-    if (!entry(id) || on.has(id) === want) return;
+    if (!entry(id) || entry(id)?.m.choose || on.has(id) === want) return;
     if (want) {
       on.add(id);
       if (!stacked) current = id;
@@ -185,6 +194,10 @@ export function createRightPanel(opts: RightPanelOpts): RightPanel {
       }
       section.hidden = true;
       tab.addEventListener('click', () => {
+        if (m.choose) {
+          m.choose();
+          return;
+        }
         stacked = false;
         if (on.has(m.id)) {
           current = m.id;
@@ -213,7 +226,7 @@ export function createRightPanel(opts: RightPanelOpts): RightPanel {
       current = id;
       draw();
     },
-    showing: (id) => on.has(id) && ((stacked && mods.length > 1) || current === id),
+    showing: (id) => on.has(id) && ((stacked && here().length > 1) || current === id),
     open: () => on.size > 0,
     setCount(id, n) {
       const x = entry(id);

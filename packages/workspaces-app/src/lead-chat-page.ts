@@ -17,6 +17,7 @@ import { mountLeadChat } from './lead-chat/lead-chat-mount.ts';
 import { recordLibraryView } from './library-view.ts';
 import { followMockTabTitle } from './mock-tab-title.ts';
 import { joinMockPresence, mockHere } from './presence/mock-presence.ts';
+import { frameCommentsTab } from './right-panel/frame-comments.ts';
 
 const tag = document.querySelector<HTMLScriptElement>('script[data-lead-chat-page]');
 const workspaceId = tag?.dataset.workspaceId;
@@ -44,7 +45,7 @@ if (workspaceId) {
     const dock = document.querySelector('.cw-host-nav > .board-nav-dock');
     const host = dock ? document.createElement('span') : null;
     if (host) dock?.append(host);
-    mountLeadChat({
+    const lead = mountLeadChat({
       ...(host ? { dock: host } : {}),
       workspaceId,
       author: { id: user.id, name: user.name, kind: user.kind },
@@ -60,6 +61,10 @@ if (workspaceId) {
       },
       openThread: () => mockHere().threadId ?? null,
     });
+    // Comments here are the widget's, in the frame: the panel's Comments tab
+    // opens that view and closes the panel (`right-panel/frame-comments.ts`).
+    const bar = document.querySelector<HTMLElement>('.cw-bar [data-cw-comments]');
+    if (bar) frameCommentsTab(lead.view.panel, bar);
     // A mock's or an app's page is in the board's presence room, so a follow
     // carries on here (`presence/mock-presence.ts`).
     if (docId) {

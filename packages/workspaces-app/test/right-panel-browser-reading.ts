@@ -62,6 +62,9 @@ export interface TabsRead {
   /** On screen inside the panel: the doc's comments, the chat's list. */
   comments: boolean;
   chat: boolean;
+  /** On a mock or an app: the widget's comment view in the frame is open,
+   *  as the host bar's Comments button reports it. */
+  frameView: boolean;
   /** Where each control is now, to tap. */
   at: {
     toggle: Rect | null;
@@ -80,9 +83,17 @@ export interface DocTabsRun {
   steps: Record<'comments' | 'agent' | 'back' | 'both' | 'closed', TabsRead>;
 }
 
+export interface FrameTabsRun {
+  surface: string;
+  width: number;
+  /** After the agent button, the Comments tab, then the agent button again. */
+  steps: Record<'chat' | 'comments' | 'back', TabsRead>;
+}
+
 export interface RightPanelRun {
   surfaces: SurfaceRun[];
   docTabs: DocTabsRun[];
+  frameTabs: FrameTabsRun[];
 }
 
 export const TABS_READ = `(() => {
@@ -101,6 +112,7 @@ export const TABS_READ = `(() => {
     selected: tabs.filter((t) => t.getAttribute('aria-selected') === 'true').map((t) => t.dataset.tab),
     comments: inside(document.getElementById('threads-pane')),
     chat: inside(sr && sr.querySelector('.lc-list')),
+    frameView: (document.querySelector('.cw-bar [data-cw-comments]') || { getAttribute: () => null }).getAttribute('aria-pressed') === 'true',
     at: {
       toggle: box(document.getElementById('toggle-threads')),
       agent: box(host && host.shadowRoot && host.shadowRoot.querySelector('button')),

@@ -29,6 +29,7 @@ import { CHROME_LOG_ARGS, connectWatched, dumpRunning, onceWithin } from './chro
 import { tapDelivered } from './lead-chat-tap-probe.ts';
 import {
   type DocTabsRun,
+  type FrameTabsRun,
   type PanelRead,
   type Rect,
   type RightPanelRun,
@@ -123,6 +124,53 @@ async function tabsOnDoc(
   const both = await after('both stacked', back.at.split, (r) => r.comments && r.chat);
   const closed = await after('the panel shut', both.at.close, (r) => !r.open);
   return { width, steps: { comments, agent, back, both, closed } };
+}
+
+/**
+ * On a mock or an app the comments are the widget's, in the frame: the
+ * Comments tab closes the panel and opens that view, and the agent button
+ * brings the chat back and closes it. Close then shuts the panel.
+ */
+async function tabsOnFrame(
+  cdp: Cdp,
+  width: number,
+  surface: string,
+  url: string,
+  shot: (name: string) => Promise<void>,
+): Promise<FrameTabsRun> {
+  step(`the ${surface}'s tabs at ${width}`);
+  const read = async (): Promise<TabsRead> => (await cdp.evaluate(TABS_READ)) as TabsRead;
+  const loaded = onceWithin(cdp, 'Page.loadEventFired', step);
+  await cdp.send('Page.navigate', { url });
+  await loaded;
+  const first = await until(`the agent button on the ${surface}`, async () => {
+    const r = await read();
+    return r.at.agent && !r.open ? r : null;
+  });
+  const after = async (what: string, at: Rect | null, done: (r: TabsRead) => boolean) => {
+    if (!at) throw new Error(`nothing to tap for ${what}`);
+    await tapDelivered(cdp, at, step);
+    const r = await until(what, async () => {
+      const r = await read();
+      return done(r) ? r : null;
+    });
+    await shot(`${surface}-tabs-${what.replace(/\W+/g, '-')}`);
+    return r;
+  };
+  const chat = await after(
+    'the chat open',
+    first.at.agent,
+    (r) => r.chat && r.at.comments !== null,
+  );
+  const comments = await after(
+    'the frame comments open',
+    chat.at.comments,
+    (r) => !r.open && r.frameView,
+  );
+  const back = await after('the chat back', comments.at.agent, (r) => r.chat && !r.frameView);
+  // Shut, so the next page does not open with the chat already up.
+  await after('the panel shut', back.at.close, (r) => !r.open);
+  return { surface, width, steps: { chat, comments, back } };
 }
 
 async function main(): Promise<void> {
@@ -234,6 +282,7 @@ async function main(): Promise<void> {
     ];
     const runs: SurfaceRun[] = [];
     const docTabs: DocTabsRun[] = [];
+    const frameTabs: FrameTabsRun[] = [];
     for (const [width, height] of [
       [1180, 820],
       [430, 932],
@@ -304,9 +353,12 @@ async function main(): Promise<void> {
         runs.push({ surface, width, before, open, scrolled, pageScrollers, closed });
       }
       docTabs.push(await tabsOnDoc(cdp, width, `${base}/workspaces/${ws}/docs/${doc}`, shot));
+      for (const [surface, url] of surfaces.filter(([s]) => s === 'mock' || s === 'app')) {
+        frameTabs.push(await tabsOnFrame(cdp, width, surface, url, shot));
+      }
       cdp.close();
     }
-    const run: RightPanelRun = { surfaces: runs, docTabs };
+    const run: RightPanelRun = { surfaces: runs, docTabs, frameTabs };
     process.stdout.write(`\n${JSON.stringify(run)}\n`);
   } catch (e) {
     await dumpRunning(step);
