@@ -186,10 +186,14 @@ describe('on Home, the board lead’s rank orders its board and Team Lead’s wi
     await jj(await rank(HARBOR_LEAD, harborB.key, { rank: null }));
     await jj(await rank(HARBOR_LEAD, harborA.key, { rank: null }));
     const unranked = await homeKeys();
+    // Control: with nothing ranked Riverbend sits ahead of Harborlight, so a
+    // rank that leaked across boards would move Harborlight's item over it.
+    expect(unranked.indexOf(riverC.key)).toBeLessThan(unranked.indexOf(harborA.key));
     await jj(await rank(HARBOR_LEAD, harborB.key, { rank: 1 }));
     const ranked = await homeKeys();
     const boardsOf = (ks: string[]) => [...new Set(ks.map((k) => k.split(':')[0]))];
     expect(boardsOf(ranked)).toEqual(boardsOf(unranked));
+    expect(ranked.indexOf(riverC.key)).toBeLessThan(ranked.indexOf(harborB.key));
     const queue = await jj<CrossReviewQueue>(await fetch(`${base}/api/review-queue`));
     const b = queue.items.find((i) => i.key === harborB.key);
     expect(b?.boardRank).toBe(1);

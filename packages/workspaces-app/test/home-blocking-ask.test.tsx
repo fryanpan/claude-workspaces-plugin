@@ -110,6 +110,22 @@ describe('a blocking ask on Home', () => {
     ]);
   });
 
+  it('brings a task’s earlier ask along when its later ask is ranked, as Home does', () => {
+    const tasks = [task('t-riverbend', 1), task('t-harbor', 2)];
+    const earlier = { ...ask('t-harbor', 'Which Harborlight logo?'), since: NOW - 7_200_000 };
+    const later = { ...ask('t-harbor', 'Is the Harborlight footer right?'), boardRank: 1 };
+    const q = reviewQueue(
+      tasks,
+      [ask('t-riverbend', 'Does the Riverbend chart read right?'), later, earlier],
+      NOW,
+    );
+    expect(q.items.map((i) => i.ask)).toEqual([
+      'Which Harborlight logo?',
+      'Is the Harborlight footer right?',
+      'Does the Riverbend chart read right?',
+    ]);
+  });
+
   it('keeps the board order among ordinary asks (positive control)', () => {
     const tasks = [task('t-riverbend', 1), task('t-saltmarsh', 2)];
     const q = reviewQueue(
