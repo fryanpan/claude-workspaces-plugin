@@ -14,7 +14,7 @@ import {
   type User,
 } from '@claude-workspaces/core';
 import { forYouRows } from '../src/for-you.ts';
-import { MAX_PER_PERSON, ThreadSeenStore } from '../src/thread-seen.ts';
+import { ThreadSeenStore } from '../src/thread-seen.ts';
 
 const ALICE: User = { id: 'user-alice', name: 'Alice', kind: 'known', color: '#111' };
 const BOB: User = { id: 'user-bob', name: 'Bob', kind: 'known', color: '#222' };
@@ -115,12 +115,18 @@ describe('ThreadSeenStore', () => {
       const store = new ThreadSeenStore(dir);
       expect(store.markSeen(ALICE.id, 'd1', 't1', 100)).toBe(true);
       expect(store.markSeen(ALICE.id, 'd1', 't1', 50)).toBe(false);
-      const again = new ThreadSeenStore(dir);
+      // A cap of 5 for the restart: one past MAX_PER_PERSON is 2001 whole-file
+      // writes, which took a CI runner up to 6s against a 5s test timeout.
+      const cap = 5;
+      const again = new ThreadSeenStore(dir, cap);
       expect(again.seenAt(ALICE.id, 'd1', 't1')).toBe(100);
       expect(again.seenAt(BOB.id, 'd1', 't1')).toBe(0);
-      for (let i = 0; i <= MAX_PER_PERSON; i++) again.markSeen(BOB.id, 'd2', `t${i}`, 1000 + i);
+      for (let i = 0; i <= cap; i++) again.markSeen(BOB.id, 'd2', `t${i}`, 1000 + i);
       expect(again.seenAt(BOB.id, 'd2', 't0')).toBe(0);
-      expect(again.seenAt(BOB.id, 'd2', `t${MAX_PER_PERSON}`)).toBe(1000 + MAX_PER_PERSON);
+      expect(again.seenAt(BOB.id, 'd2', 't1')).toBe(1001);
+      expect(again.seenAt(BOB.id, 'd2', `t${cap}`)).toBe(1000 + cap);
+      // Alice's one mark is her own record, untouched by Bob's cap.
+      expect(again.seenAt(ALICE.id, 'd1', 't1')).toBe(100);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

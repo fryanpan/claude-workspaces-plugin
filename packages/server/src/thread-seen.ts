@@ -28,7 +28,12 @@ export class ThreadSeenStore {
   private readonly path: string;
   private state: Record_;
 
-  constructor(dataDir: string) {
+  /** `maxPerPerson` is lower only in a test: reaching 2000 marks one whole-file
+   *  write at a time took a CI runner 2-6s. */
+  constructor(
+    dataDir: string,
+    private readonly maxPerPerson = MAX_PER_PERSON,
+  ) {
     this.path = join(dataDir, THREAD_SEEN_FILE);
     this.state = this.load();
   }
@@ -47,8 +52,8 @@ export class ThreadSeenStore {
     mine[k] = at;
     const entries = Object.entries(mine);
     this.state[person] =
-      entries.length > MAX_PER_PERSON
-        ? Object.fromEntries(entries.sort((a, b) => b[1] - a[1]).slice(0, MAX_PER_PERSON))
+      entries.length > this.maxPerPerson
+        ? Object.fromEntries(entries.sort((a, b) => b[1] - a[1]).slice(0, this.maxPerPerson))
         : mine;
     this.save();
     return true;
