@@ -57,6 +57,7 @@ import {
   attachmentLines,
   closingRowOf,
   handedHistory,
+  judgedHistory,
   publicMessage,
   withoutStreaming,
 } from './message-shape.ts';
@@ -99,8 +100,7 @@ interface Waiting {
 
 export class LeadChat {
   private readonly boards = new Map<string, LeadChatMessage[]>();
-  /** Boards whose held list is their whole conversation, so a page back
-   *  never needs the log. */
+  /** Boards whose held list is their whole conversation (no log read). */
   private readonly complete = new Set<string>();
   /** queueId → the person's message it answers. Rebuilt from the log. */
   private readonly waiting = new Map<string, Waiting>();
@@ -150,8 +150,7 @@ export class LeadChat {
     return { messages: older.slice(-limit).map(publicMessage), more: older.length > limit };
   }
 
-  /** A person's message, typed or dictated on the page: recorded, then sent
-   *  to the lead. */
+  /** A person's message, typed or dictated on the page: recorded, then sent. */
   post(
     workspaceId: string,
     author: { id: string; name: string },
@@ -187,6 +186,7 @@ export class LeadChat {
         actor: { id: author.id, name: author.name },
         ts: message.ts,
         leadChat: true,
+        via,
         ...(context ? { context } : {}),
       };
       const sent = this.deps.line.deliver(frame);
@@ -254,6 +254,12 @@ export class LeadChat {
     if (heard) this.heardTurns.keep(person, message.id, heard, sent);
     // A turn nobody was sent waits for no answer.
     if (sent) this.spoken.set(queueId, { workspaceId, messageId: message.id, agentId });
+  }
+
+  /** The judge's history for a turn heard for `agentId`, when it is the lead. */
+  heardHistory(workspaceId: string, agentId: string) {
+    if (this.deps.leadOf(workspaceId)?.agentId !== agentId) return undefined;
+    return judgedHistory(this.messages(workspaceId));
   }
 
   /** A spoken turn's answer, kept whether or not a socket waits; `written`: nobody heard it. */

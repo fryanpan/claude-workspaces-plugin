@@ -1835,6 +1835,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     conversationLog: {
       turn: (...args) => leadChat.voiceTurn(...args),
       replied: (...args) => leadChat.voiceReply(...args),
+      history: (...args) => leadChat.heardHistory(...args),
     },
     // People in the room talking to each other file nothing (`addressed.ts`).
     ...(opts.voiceComplete ? { addressJudge: voiceAddressJudge(opts.voiceComplete) } : {}),

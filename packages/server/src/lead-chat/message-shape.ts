@@ -3,6 +3,7 @@
  * handed of one, and how a message's files read to the lead.
  */
 import type { LeadChatAttachment, LeadChatMessage } from '@claude-workspaces/core/lead-chat';
+import { ADDRESSED_HISTORY } from '../spoken-reply/addressed.ts';
 import { CONVERSATION_KEEP, type ConversationTurn } from '../spoken-reply/agent-conversation.ts';
 import type { StoredLeadChatMessage } from './log.ts';
 
@@ -68,6 +69,26 @@ export function handedHistory(list: readonly StoredMessage[]): ConversationTurn[
       from: m.role === 'agent' ? 'agent' : 'owner',
       text: m.text.slice(0, HISTORY_TURN_MAX),
     }));
+}
+
+/** What the addressing judge reads before a heard turn to the lead
+ *  (`addressed.ts`): the chat's last few turns from every page, typed or
+ *  spoken, and the lead's own words, which it is never handed back but which
+ *  hold the question a short reply answers. Never a board event (anyone on
+ *  the board may have written it), a tool call, a message still being
+ *  written, or words judged said to someone else. */
+export function judgedHistory(list: readonly StoredMessage[]): ConversationTurn[] {
+  return list
+    .filter(
+      (m) =>
+        m.via !== 'channel' &&
+        !m.tool &&
+        !m.streaming &&
+        m.state !== 'not-for-agent' &&
+        m.text.trim() !== '',
+    )
+    .slice(-ADDRESSED_HISTORY)
+    .map((m) => ({ from: m.role === 'agent' ? 'agent' : 'owner', text: m.text }));
 }
 
 /** What a page is handed: never the queue id, which only the lead answers by. */
