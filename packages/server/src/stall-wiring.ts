@@ -42,7 +42,7 @@ import {
 import { ListeningAnnouncer } from './agent-listening.ts';
 import type { AgentWatches } from './agent-watches.ts';
 import { type AnsweredAsk, type Lift, liftOf } from './blockage-lift.ts';
-import { lastBoardActivityAt } from './board-activity.ts';
+import { eventActorId, lastBoardActivityAt } from './board-activity.ts';
 import { commentOfEvent, handedToAgent, recordDelivery } from './comment-receipt.ts';
 import type { DispatchRegistry } from './dispatch-registry.ts';
 import { BOARD_FEEDBACK_DOC_ID } from './doc-ids.ts';
@@ -1537,7 +1537,7 @@ export function createStallWiring(ctx: StallWiringContext): StallWiring {
     // pings that proved the lead was there also proved, to this clock, that
     // the board did not need it. `task.noted` — a turn ending — is the same
     // class.
-    if (isBoardActivity(ev.type)) readyNudger.noteActivity(ev.workspaceId, ev.ts);
+    if (isBoardActivity(ev.type, eventActorId(ev))) readyNudger.noteActivity(ev.workspaceId, ev.ts);
     // An answer also disarms the lead's idle nudge. It sends no wake of its
     // own: `decision.answered` is on the lead's stream already, with the
     // words, the title and the links (`answerOnBoard` says why).

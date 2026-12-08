@@ -447,7 +447,9 @@ files ONE review item linking them, replaced by the next run. It reads the
 project's files through the Library's listing, which `server.ts` hands it from
 `routes/workspace-library.ts`, so the scheduler never imports a route. What the loop reads — every rule
 task with its cursor resolved, including the last change of the doc or task an
-on-change rule watches — is `task-scheduler-rows.ts`. All of them join the
+on-change rule watches — is `task-scheduler-rows.ts`. `task-auto-archive.ts`
+is a loop of its own, every ten minutes: it archives a task a day after it
+went done ([board-state](board-state.md), "Done work archives itself"). All of them join the
 Board group under its `task-*.ts` glob rather than changing the picture — they
 read and write the same tasks through the same store, and only the clock is
 new. The two

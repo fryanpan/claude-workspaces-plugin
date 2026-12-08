@@ -163,7 +163,7 @@ One line per subsystem. When you add a top-level module, add it to the diagram o
 
 **Board, agents and keep-moving**
 
-- [board-state.md](board-state.md) — the task store, its Yjs mirror, task projection, "Done when", compaction.
+- [board-state.md](board-state.md) — the task store, its Yjs mirror, task projection, "Done when", compaction, and the done-task archive (`task-auto-archive.ts`, under the Board group's `task-*.ts` glob).
 - [agent-channels.md](agent-channels.md) — which channel carries what, and when an agent is woken.
 - [stall-check/](stall-check/README.md) — the stall check's design and what "working" means; [stall-detection.md](stall-detection.md) is the mechanics.
 - [unfiled-ask.md](unfiled-ask.md) — whether a closing message asked the owner something with nothing filed, and the measured error rates.

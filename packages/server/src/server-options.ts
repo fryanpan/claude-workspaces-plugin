@@ -467,6 +467,12 @@ export interface ServerOptions {
   /** How often that loop looks (ms). Unset → SCHEDULER_TICK_DEFAULT_MS. */
   schedulerTickMs?: number;
   /**
+   * The done-task archive (task-auto-archive.ts): its clock, how long a done
+   * row stays (unset → DONE_ARCHIVE_DELAY_MS, a day) and how often it looks
+   * (unset → AUTO_ARCHIVE_TICK_MS). Test seams, like `schedulerNow`.
+   */
+  doneArchive?: { now?: () => number; delayMs?: number; tickMs?: number };
+  /**
    * How long after boot Home's review queue reads its cold docs' threads
    * into the cache (`cold-threads-cache.ts`), so the first `/` after a
    * deploy does not decode every one. Null: never. Unset: 15s.
