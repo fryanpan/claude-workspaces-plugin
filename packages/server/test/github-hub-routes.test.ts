@@ -19,6 +19,7 @@ import { join } from 'node:path';
 import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
 import { type ChannelNotification, createChannelMessages } from '../../mcp/src/channel-messages.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
+import { workspaceDocId } from '../src/task-projection.ts';
 import { type FrameListener, listenFrames } from './sse-frames.ts';
 import { waitFor } from './wait-for.ts';
 
@@ -403,6 +404,43 @@ describe('C. a merged pull request moves the tasks that link it', () => {
     // POSITIVE CONTROL: the same task moves on the merged line.
     await push(mergedLine(42), bearer(key));
     expect(h.tasks.getTask(id)?.status).toBe('done');
+  });
+
+  it('reaches the board doc an open page is synced to, without a reload', async () => {
+    const id = linkedTask('https://github.com/riverbend/site/pull/44');
+    const doc = h.docStore.get(workspaceDocId(board));
+    if (!doc) throw new Error('the board doc is not open');
+    const row = () => doc.ydoc.getMap('tasks').get(id) as { status?: string } | undefined;
+    expect(row()?.status).toBe('in-progress');
+    await push(mergedLine(44), bearer(key));
+    await waitFor(() => (row()?.status === 'done' ? true : undefined), {
+      describe: 'the projected row reading done',
+    });
+  });
+
+  it('closes a task linking two pull requests only when the second merges', async () => {
+    const id = linkedTask('https://github.com/riverbend/site/pull/45');
+    h.tasks.linkRef(id, { kind: 'url', url: 'http://www.github.com/riverbend/site/pull/46' });
+    await push(mergedLine(45), bearer(key));
+    expect(h.tasks.getTask(id)?.status).toBe('in-progress');
+    expect(notesOf(id).join('\n')).toContain(
+      'also links https://github.com/riverbend/site/pull/46',
+    );
+    await push(mergedLine(46), bearer(key));
+    expect(h.tasks.getTask(id)?.status).toBe('done');
+  });
+
+  it('moves nothing for a merge on a repo the board does not subscribe to', async () => {
+    const id = linkedTask('https://github.com/riverbend/other/pull/47');
+    const line = '🔀 PR #47 merged on `riverbend/other`: **Index the Harborlight pages**';
+    const res = await local(eventsPath(), {
+      method: 'POST',
+      body: event({ repo: 'riverbend/other', text: line }),
+      headers: bearer(key),
+    });
+    expect(await res.json()).toEqual({ delivered: false, reason: 'not_subscribed' });
+    expect(h.tasks.getTask(id)?.status).toBe('in-progress');
+    expect(notesOf(id)).toEqual([]);
   });
 
   it('refuses a merge push without the push key, and moves nothing', async () => {

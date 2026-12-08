@@ -41,13 +41,15 @@ describe('linksPr', () => {
     expect(linksPr(PR.url, PR)).toBe(true);
     expect(linksPr(`${PR.url}/files?w=1#diff`, PR)).toBe(true);
     expect(linksPr('https://github.com/Riverbend/Site/pull/7', PR)).toBe(true);
+    expect(linksPr('http://www.github.com/riverbend/site/pull/7', PR)).toBe(true);
   });
 
-  it('refuses another number, another repo, another host, http and a non-url', () => {
+  it('refuses another number, another repo, another host, another scheme and a non-url', () => {
     expect(linksPr('https://github.com/riverbend/site/pull/70', PR)).toBe(false);
     expect(linksPr('https://github.com/riverbend/other/pull/7', PR)).toBe(false);
     expect(linksPr('https://example.com/riverbend/site/pull/7', PR)).toBe(false);
-    expect(linksPr('http://github.com/riverbend/site/pull/7', PR)).toBe(false);
+    expect(linksPr('ftp://github.com/riverbend/site/pull/7', PR)).toBe(false);
+    expect(linksPr('https://gist.github.com/riverbend/site/pull/7', PR)).toBe(false);
     expect(linksPr('not a url', PR)).toBe(false);
   });
 });
@@ -113,6 +115,31 @@ describe('moveTasksForMergedPr', () => {
     );
     expect(notes.find((n) => n.taskId === 't-todo')?.text).toContain('Left at todo');
     expect(notes.some((n) => n.taskId === 't-other' || n.taskId === 't-done')).toBe(false);
+  });
+
+  it('closes a task linking two pull requests on the second merge, not the first', () => {
+    const second = 'https://github.com/riverbend/site/pull/9';
+    const t = task('t-two', 'in-progress', PR.url);
+    t.links.push({ kind: 'url', url: second });
+    const { store, moves, notes } = fakeStore([t]);
+    store.appendNote = (taskId, input) => {
+      notes.push({ taskId, text: input.text });
+      t.notes = [
+        ...(t.notes ?? []),
+        { kind: 'status', text: input.text, agent: input.agent, ts: 1 },
+      ] as Task['notes'];
+      return undefined;
+    };
+    expect(moveTasksForMergedPr(store, 'ws-1', PR)).toEqual([
+      { taskId: 't-two', outcome: 'noted' },
+    ]);
+    expect(notes[0]?.text).toContain(`also links ${second}, not merged yet`);
+    expect(moves).toEqual([]);
+    const pr9 = { repo: REPO, number: 9, url: second };
+    expect(moveTasksForMergedPr(store, 'ws-1', pr9)).toEqual([
+      { taskId: 't-two', outcome: 'done' },
+    ]);
+    expect(moves).toEqual(['t-two->done']);
   });
 
   it('notes a refused transition instead of claiming the move', () => {

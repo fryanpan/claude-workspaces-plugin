@@ -10,6 +10,8 @@
  *   while a line is open, and a merge is not proof of any line.
  * - no open lines and `in-progress`: moved to done through the ordinary
  *   transition gate, with a note naming the pull request.
+ * - links another pull request no earlier merge note records: one status
+ *   note, nothing moved, so the task closes when the last of them merges.
  * - any other status: one status note, nothing moved. A `todo` or `triage`
  *   row was not being worked, so a merge is news about it, not its close.
  * - already done: nothing.
@@ -70,23 +72,57 @@ export function mergedPrOf(push: Pick<GithubEventPush, 'repo' | 'kind' | 'text'>
 }
 
 const PR_PATH = /^\/([^/]+\/[^/]+)\/pull\/([1-9][0-9]{0,8})(?:\/.*)?$/;
+const GITHUB_HOSTS = new Set(['github.com', 'www.github.com']);
 
 /**
- * Whether a link points at this pull request. `/pull/12`, `/pull/12/files`
- * and a query or fragment on either are the same pull request; the owner and
- * name compare without case, as GitHub resolves them.
+ * The pull request a link points at, or null. `/pull/12`, `/pull/12/files`,
+ * a query or fragment on either, `http:` and `www.github.com` all name the
+ * same pull request, and GitHub resolves the owner and name without case.
  */
-export function linksPr(url: string, pr: MergedPr): boolean {
+export function prOfUrl(url: string): { repo: string; number: number } | null {
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
-    return false;
+    return null;
   }
-  if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'github.com') return false;
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+  if (!GITHUB_HOSTS.has(parsed.hostname.toLowerCase())) return null;
   const m = PR_PATH.exec(parsed.pathname);
-  if (!m) return false;
-  return (m[1] ?? '').toLowerCase() === pr.repo.toLowerCase() && Number(m[2]) === pr.number;
+  if (!m) return null;
+  return { repo: (m[1] ?? '').toLowerCase(), number: Number(m[2]) };
+}
+
+/** Whether a link points at this pull request. */
+export function linksPr(url: string, pr: Pick<MergedPr, 'repo' | 'number'>): boolean {
+  const at = prOfUrl(url);
+  return at !== null && at.repo === pr.repo.toLowerCase() && at.number === pr.number;
+}
+
+const canonicalUrl = (pr: { repo: string; number: number }) =>
+  `https://github.com/${pr.repo}/pull/${pr.number}`.toLowerCase();
+
+/**
+ * The other pull requests a task links that no earlier merge note on it
+ * records. Every note this module writes holds `PR #<n> merged: <url>`, so a
+ * task that links two pull requests closes on the second merge, not the
+ * first. A note the store has since dropped reads as not merged, which only
+ * ever holds a task open.
+ */
+function unmergedOthers(task: Task, pr: MergedPr): string[] {
+  const notes = (task.notes ?? []).map((n) => n.text.toLowerCase());
+  const seen = new Set<string>([canonicalUrl(pr)]);
+  const out: string[] = [];
+  for (const ref of task.links) {
+    if (ref.kind !== 'url') continue;
+    const other = prOfUrl(ref.url);
+    if (!other) continue;
+    const url = canonicalUrl(other);
+    if (seen.has(url)) continue;
+    seen.add(url);
+    if (!notes.some((n) => n.includes(`pr #${other.number} merged: ${url}`))) out.push(url);
+  }
+  return out;
 }
 
 /** Act on every task on the board that links the merged pull request. */
@@ -116,6 +152,15 @@ export function moveTasksForMergedPr(
     const open = doneWhenRefusal(task.doneWhen) ? firstOpenDoneWhen(task.doneWhen) : undefined;
     if (open) {
       note(task.id, `${merged}. Not moved to done: "${open.text}" is not met yet.`);
+      out.push({ taskId: task.id, outcome: 'noted' });
+      continue;
+    }
+    const waiting = unmergedOthers(task, pr);
+    if (waiting.length > 0) {
+      note(
+        task.id,
+        `${merged}. Not moved to done: it also links ${waiting.join(', ')}, not merged yet.`,
+      );
       out.push({ taskId: task.id, outcome: 'noted' });
       continue;
     }

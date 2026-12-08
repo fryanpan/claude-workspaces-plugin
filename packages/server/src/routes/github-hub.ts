@@ -183,7 +183,16 @@ async function relayRoute(
     return j(200, { delivered: false, reason: 'duplicate' });
   }
   const merged = mergedPrOf(push);
-  const tasks = merged && ctx.onMerge ? ctx.onMerge(boardId, merged) : [];
+  let tasks: MergeTaskOutcome[] = [];
+  if (merged && ctx.onMerge) {
+    // The event id is already spent, so a throw here must not cost the
+    // frame: a retry would be answered duplicate and no agent would hear it.
+    try {
+      tasks = ctx.onMerge(boardId, merged);
+    } catch (err) {
+      console.error(`[github-hub] moving tasks for ${merged.url} failed:`, err);
+    }
+  }
   const reached = ctx.deliver(boardId, {
     event: GITHUB_EVENT,
     workspaceId: boardId,

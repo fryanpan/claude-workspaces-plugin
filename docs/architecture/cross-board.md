@@ -216,8 +216,9 @@ with the text quoted (`github-event-line.ts`). Pages never receive it.
 A push whose line opens `🔀 PR #<n> merged on` the pushed repo also acts on
 each task on the board that links that pull request (`github-merge-tasks.ts`):
 an `in-progress` task with no open done-when line moves to done through the
-ordinary transition gate; a task with an open line, or in any other status,
-stays put and gets one status note naming the merge. A close without a merge
+ordinary transition gate; a task with an open line, one that links another
+pull request no earlier merge note records, or one in any other status, stays
+put and gets one status note naming the merge. A close without a merge
 does nothing. The address is built from the repo and number, never read from
 the text, and the move runs after the subscription and retry checks. Tests:
 `github-relay-two-servers.test.ts` (two real servers and a stand-in broker,
