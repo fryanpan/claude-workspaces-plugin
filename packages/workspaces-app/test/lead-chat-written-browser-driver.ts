@@ -81,8 +81,11 @@ export interface WrittenRun {
 const started = performance.now();
 const secs = (at: number) => `${((at - started) / 1000).toFixed(1)}s`;
 let current = { what: 'boot', at: started };
+/** This case's step lines, for its trace: a passing run's stderr is never printed. */
+let caseSteps: string[] = [];
 const step = (what: string): void => {
   current = { what, at: performance.now() };
+  caseSteps.push(`${secs(current.at)} ${what}`);
   process.stderr.write(`[lead-chat-written-driver] ${secs(current.at)} ${what}\n`);
 };
 
@@ -323,6 +326,7 @@ async function main(): Promise<void> {
       };
 
       for (const way of ['open', 'closed', 'left'] as const) {
+        caseSteps = [];
         step(`${way} at ${width}`);
         for (let i = 0; i < 2; i++) {
           if (i === 1) await cdp.evaluate(FORGET_TAB);
@@ -421,6 +425,10 @@ async function main(): Promise<void> {
                 // conversation id and is written into the chat; a turn the
                 // board's router took carries neither.
                 frame: {
+                  // CI on 8 Dec found this frame by its transcript, then read
+                  // `all` empty: what the frame said, to settle which is wrong.
+                  transcript: frame.transcript ?? null,
+                  queueId: frame.queueId ?? null,
                   conversationId: frame.conversationId ?? null,
                   to: frame.to ?? null,
                   route: (frame as { route?: string }).route ?? null,
@@ -429,24 +437,24 @@ async function main(): Promise<void> {
                   all: stream.voice
                     .filter((v) => v.transcript === said)
                     .map((v) => `${v.queueId}:${(v as { route?: string }).route ?? ''}`),
+                  // Every frame the lead stream holds, whatever it says.
+                  held: stream.voice.map((v) => `${v.queueId}: ${v.transcript ?? ''}`),
                 },
-                // The chat as the server holds it, which the page's copy may
-                // lag: whether the question and the answer were ever written.
+                steps: [...caseSteps],
+                // The chat as the server holds it, whole, which the page's copy
+                // may lag: whether the question and the answer were ever written.
                 server: await dump(
                   'the chat on the server',
                   fetch(`${base}/workspaces/${ws}/lead-chat`)
                     .then((r) => r.json() as Promise<{ messages: Array<Record<string, unknown>> }>)
                     .then((r) =>
-                      r.messages
-                        .slice(-4)
-                        .map(
-                          (m) =>
-                            `${m.role}/${m.via ?? ''}/${m.state ?? ''}: ${String(m.text).slice(0, 60)}`,
-                        ),
+                      r.messages.map(
+                        (m) =>
+                          `${m.role}/${m.via ?? ''}/${m.state ?? ''}: ${String(m.text).slice(0, 60)}`,
+                      ),
                     ),
                 ),
               };
-        if (trace) step(`  trace ${JSON.stringify(trace)}`);
         cases.push({
           width,
           way,
