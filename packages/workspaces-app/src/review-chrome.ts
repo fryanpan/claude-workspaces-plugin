@@ -7,6 +7,7 @@ import { docAccessOf } from './doc-access.ts';
 import type { ChromeSelection } from './doc/anchor-body.ts';
 import { el } from './doc/chrome-dom.ts';
 import { wireResizeHandle } from './doc/chrome-panels.ts';
+import { type CommentsInPanel, commentsIntoPanel } from './doc/comments-panel.ts';
 import type { ComposerSlot } from './doc/composer-slot.ts';
 import { labelDirection, wireDocRename } from './doc/doc-rename.ts';
 import { createHeldRelease, syncHeldRelease } from './doc/held-release.ts';
@@ -214,10 +215,14 @@ export function mountReviewChrome(opts: ChromeOpts): ReviewChrome {
   }
 
   // --- threads drawer --------------------------------------------------------
+  /** The right panel the drawer moves into once the lead chat builds it;
+   *  set after the drawer's first state, which the panel settles itself. */
+  let inPanel: CommentsInPanel | null = null;
   function openDrawer(): void {
     shell.classList.add('threads-open');
     toggleThreads.setAttribute('aria-pressed', 'true');
     document.getElementById('threads-pane')?.setAttribute('aria-hidden', 'false');
+    inPanel?.setOn(true);
     // The pane is `display: none` while closed on desktop, and every card in
     // it was still rendered — against a subtree with no layout, where a
     // folding slot cannot be measured. Measure now, or the drawer opens
@@ -228,6 +233,7 @@ export function mountReviewChrome(opts: ChromeOpts): ReviewChrome {
     shell.classList.remove('threads-open');
     toggleThreads.setAttribute('aria-pressed', 'false');
     document.getElementById('threads-pane')?.setAttribute('aria-hidden', 'true');
+    inPanel?.setOn(false);
   }
   /** The reader closed the drawer: the thread it had open closes with it,
    *  so nothing (the lead chat's link included) still reads it as open. */
@@ -292,6 +298,16 @@ export function mountReviewChrome(opts: ChromeOpts): ReviewChrome {
   )
     openDrawer();
   else closeDrawer();
+  inPanel = commentsIntoPanel({
+    doc: document,
+    pane: document.getElementById('threads-pane') as HTMLElement,
+    shell,
+    toggle: toggleThreads,
+    count: threadsCount,
+    isOpen: () => shell.classList.contains('threads-open'),
+    close: closeDrawer,
+    measure: () => sizeThreadSlots(threadsListEl),
+  });
 
   const tabButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.threads-tabs .tab'));
   for (const b of tabButtons) {

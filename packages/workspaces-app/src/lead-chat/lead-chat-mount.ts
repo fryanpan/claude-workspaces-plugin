@@ -124,6 +124,7 @@ export function mountLeadChat(opts: LeadChatMountOpts): LeadChatMount {
     buttonHost: host,
     placement: opts.dock ? 'dock' : 'float',
     storage,
+    wantChat: () => openPane(null),
   });
   // A floated button sits under the coach's card; this keeps the card above it.
   if (!opts.dock) doc.documentElement.style.setProperty('--lc-agent-room', '56px');
@@ -337,7 +338,10 @@ export function mountLeadChat(opts: LeadChatMountOpts): LeadChatMount {
   const inMeeting = (): boolean => !!client.state().meeting;
 
   const onAgent = (): void => {
-    if (woke) {
+    // A tap that woke voice did that; behind another tab of the panel, the
+    // tap brings the chat forward.
+    if (woke || (ui.open && !view.panel.showing('chat'))) {
+      if (!woke) view.panel.select('chat');
       woke = false;
       return;
     }

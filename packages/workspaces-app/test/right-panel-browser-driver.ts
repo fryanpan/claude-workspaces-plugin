@@ -28,11 +28,14 @@ import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
 import { CHROME_LOG_ARGS, connectWatched, dumpRunning, onceWithin } from './chrome-stall.ts';
 import { tapDelivered } from './lead-chat-tap-probe.ts';
 import {
+  type DocTabsRun,
   type PanelRead,
   type Rect,
   type RightPanelRun,
   SCROLL_PAGE,
   type SurfaceRun,
+  TABS_READ,
+  type TabsRead,
   panelRead,
 } from './right-panel-browser-reading.ts';
 
@@ -83,6 +86,44 @@ async function openBrowser(width: number, height: number): Promise<Cdp> {
 
 /** Many short lines and a long one, so every scroller has somewhere to go. */
 const LONG = Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of the Saltmarsh notes.`);
+
+/**
+ * On a doc: the doc's Comments button opens the panel on its comments, the
+ * agent button brings the chat forward as the other tab, one tap on the
+ * Comments tab goes back, "Show both" stacks them, and Close shuts both.
+ */
+async function tabsOnDoc(
+  cdp: Cdp,
+  width: number,
+  url: string,
+  shot: (name: string) => Promise<void>,
+): Promise<DocTabsRun> {
+  step(`the doc's tabs at ${width}`);
+  const read = async (): Promise<TabsRead> => (await cdp.evaluate(TABS_READ)) as TabsRead;
+  const loaded = onceWithin(cdp, 'Page.loadEventFired', step);
+  await cdp.send('Page.navigate', { url });
+  await loaded;
+  const first = await until('the doc with its Comments button and the agent button', async () => {
+    const r = await read();
+    return r.at.toggle && r.at.agent && !r.open ? r : null;
+  });
+  const after = async (what: string, at: Rect | null, done: (r: TabsRead) => boolean) => {
+    if (!at) throw new Error(`nothing to tap for ${what}`);
+    await tapDelivered(cdp, at, step);
+    const r = await until(what, async () => {
+      const r = await read();
+      return done(r) ? r : null;
+    });
+    await shot(`doc-tabs-${what.replace(/\W+/g, '-')}`);
+    return r;
+  };
+  const comments = await after('the comments in the panel', first.at.toggle, (r) => r.comments);
+  const agent = await after('the chat in front', comments.at.agent, (r) => r.chat);
+  const back = await after('the comments in front again', agent.at.comments, (r) => r.comments);
+  const both = await after('both stacked', back.at.split, (r) => r.comments && r.chat);
+  const closed = await after('the panel shut', both.at.close, (r) => !r.open);
+  return { width, steps: { comments, agent, back, both, closed } };
+}
 
 async function main(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'right-panel-'));
@@ -192,6 +233,7 @@ async function main(): Promise<void> {
       ['app', `${base}/workspaces/${ws}/apps/${app}/`, FRAME],
     ];
     const runs: SurfaceRun[] = [];
+    const docTabs: DocTabsRun[] = [];
     for (const [width, height] of [
       [1180, 820],
       [430, 932],
@@ -261,9 +303,10 @@ async function main(): Promise<void> {
         });
         runs.push({ surface, width, before, open, scrolled, pageScrollers, closed });
       }
+      docTabs.push(await tabsOnDoc(cdp, width, `${base}/workspaces/${ws}/docs/${doc}`, shot));
       cdp.close();
     }
-    const run: RightPanelRun = { surfaces: runs };
+    const run: RightPanelRun = { surfaces: runs, docTabs };
     process.stdout.write(`\n${JSON.stringify(run)}\n`);
   } catch (e) {
     await dumpRunning(step);

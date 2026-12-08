@@ -111,6 +111,33 @@ describe.skipIf(CHROME === null)('the right panel in a browser', () => {
     }
   });
 
+  it("on a doc, is a tab beside the doc's comments, with one tap back to them, both stacked on asking, and one Close for both", () => {
+    const runs = result().docTabs;
+    expect(runs.map((d) => d.width)).toEqual([1180, 430]);
+    for (const { width, steps } of runs) {
+      const at = (step: string) => `${step}@${width}`;
+      expect(steps.comments.tabs, at('tabs')).toEqual(['comments', 'chat']);
+      expect(steps.comments, at('comments')).toMatchObject({
+        selected: ['comments'],
+        comments: true,
+        chat: false,
+      });
+      expect(steps.agent, at('agent')).toMatchObject({
+        selected: ['chat'],
+        comments: false,
+        chat: true,
+      });
+      expect(steps.back, at('back')).toMatchObject({
+        selected: ['comments'],
+        comments: true,
+        chat: false,
+      });
+      expect(steps.both, at('both')).toMatchObject({ selected: [], comments: true, chat: true });
+      expect(steps.closed, at('closed')).toMatchObject({ open: false, docked: false });
+      expect(steps.comments.docked, at('docked')).toBe(width === 1180);
+    }
+  });
+
   it('closed, takes no width: the page is as wide as before it opened', () => {
     for (const s of result().surfaces) {
       const at = `${s.surface}@${s.width}`;

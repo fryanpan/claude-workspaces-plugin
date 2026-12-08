@@ -65,9 +65,9 @@ export const LAYER_STYLES = `
 .lc-pane.lc-sheet.lc-keys { z-index: 2147483003; border-width: 0; }
 .lc-pane.lc-sheet .lc-row-head, .lc-pane.lc-sheet .lc-tools-toggle { min-height: 44px; border-radius: 22px; }
 .lc-pane.lc-sheet .lc-row-head { border-radius: 8px; }
-.lc-head { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 44px minmax(36px, auto); grid-template-areas: "title close" "acts acts"; align-items: center; column-gap: 8px; padding: 4px 6px 6px 16px; border-bottom: 1px solid var(--border, #d1d5da); }
+.lc-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.lc-head { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 36px minmax(36px, auto); grid-template-areas: "title" "acts"; align-items: center; padding: 2px 16px 6px; border-bottom: 1px solid var(--border, #d1d5da); }
 .lc-head > .lc-title, .lc-head > .lc-meet { grid-area: title; }
-.lc-head > .lc-close { grid-area: close; }
 .lc-head-acts { grid-area: acts; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .lc-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .lc-title h2 { flex: none; margin: 0; font-size: 15px; line-height: 20px; font-weight: 650; white-space: nowrap; }

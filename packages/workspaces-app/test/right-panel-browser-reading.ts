@@ -53,9 +53,64 @@ export interface SurfaceRun {
   closed: PanelRead;
 }
 
+/** The panel's tabs on a doc, read after each tap. */
+export interface TabsRead {
+  open: boolean;
+  /** The tabs, in order, and which one is selected. */
+  tabs: string[];
+  selected: string[];
+  /** On screen inside the panel: the doc's comments, the chat's list. */
+  comments: boolean;
+  chat: boolean;
+  /** Where each control is now, to tap. */
+  at: {
+    toggle: Rect | null;
+    agent: Rect | null;
+    comments: Rect | null;
+    split: Rect | null;
+    close: Rect | null;
+  };
+  docked: boolean;
+}
+
+export interface DocTabsRun {
+  width: number;
+  /** After the doc's Comments button, the agent button, the Comments tab,
+   *  "Show both", and Close. */
+  steps: Record<'comments' | 'agent' | 'back' | 'both' | 'closed', TabsRead>;
+}
+
 export interface RightPanelRun {
   surfaces: SurfaceRun[];
+  docTabs: DocTabsRun[];
 }
+
+export const TABS_READ = `(() => {
+  const layer = document.querySelector('[data-lead-chat="layer"]');
+  const sr = layer && layer.shadowRoot;
+  const pane = sr && sr.querySelector('.lc-pane');
+  for (const a of (pane && pane.getAnimations ? pane.getAnimations() : [])) a.finish();
+  const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null; };
+  const p = pane && !pane.hidden ? pane.getBoundingClientRect() : null;
+  const inside = (el) => { const r = el && el.getBoundingClientRect(); return !!p && !!r && r.width > 0 && r.height > 20 && r.left >= p.left - 1 && r.right <= p.right + 1 && r.top >= p.top - 1 && r.bottom <= p.bottom + 1; };
+  const tabs = sr ? [...sr.querySelectorAll('.rp-tab')] : [];
+  const host = document.querySelector('[data-lead-chat="button"]');
+  return {
+    open: !!p,
+    tabs: tabs.map((t) => t.dataset.tab),
+    selected: tabs.filter((t) => t.getAttribute('aria-selected') === 'true').map((t) => t.dataset.tab),
+    comments: inside(document.getElementById('threads-pane')),
+    chat: inside(sr && sr.querySelector('.lc-list')),
+    at: {
+      toggle: box(document.getElementById('toggle-threads')),
+      agent: box(host && host.shadowRoot && host.shadowRoot.querySelector('button')),
+      comments: box(sr && sr.querySelector('.rp-tab[data-tab="comments"]')),
+      split: box(sr && sr.querySelector('.rp-split')),
+      close: box(sr && sr.querySelector('.rp-close')),
+    },
+    docked: document.documentElement.hasAttribute('data-lc-docked'),
+  };
+})()`;
 
 /** Read through the chat layer's shadow root. `body` is the selector of the
  *  page's own body for this surface. */
