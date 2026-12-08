@@ -3160,6 +3160,9 @@ export class FileBindings {
       this.writeBackAt.set(docId, st.mtimeMs);
       binding.lastSize = st.size;
     }
+    // Adopted, the file holds the retired bytes until the owed rewrite runs,
+    // and the index row is what makes a restart in between reassert ours.
+    if (adopted) return;
     this.failedWrites.delete(docId);
     this.p.clearPendingFileWrite(docId);
   }
