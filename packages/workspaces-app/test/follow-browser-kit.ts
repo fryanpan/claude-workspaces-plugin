@@ -20,6 +20,7 @@ import {
   pageSocketUrl,
   sleep,
   stopBrowser,
+  withTimeout,
 } from '../../../scripts/headless-chrome.ts';
 import {
   STARTUP_TIMEOUT_MS,
@@ -58,6 +59,23 @@ export const SIZES = [
  */
 export const SAY_AGAIN_MS = AGENT_TURN_PAUSE.unfinishedMs + 1_000;
 
+/**
+ * What a driver is waiting on, and since when. Each step and each await
+ * writes a timed line to stderr (`phase`), and `deadline` names the last one,
+ * so a driver killed at its budget says where it stood. CI prints a failed
+ * driver's stderr whole and without times of its own.
+ */
+const started = performance.now();
+let current = { what: 'boot', at: started };
+const secs = (at: number) => `${((at - started) / 1000).toFixed(1)}s`;
+/** Past `until`'s own bound, for the read already in flight when it ends. */
+const READ_GRACE_MS = 5_000;
+
+export function phase(tag: string, what: string): void {
+  current = { what, at: performance.now() };
+  process.stderr.write(`[${tag}] ${secs(current.at)} ${what}\n`);
+}
+
 export async function until<T>(
   what: string,
   read: () => Promise<T | null | undefined> | T | null | undefined,
@@ -65,7 +83,13 @@ export async function until<T>(
 ): Promise<T> {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    const v = await read();
+    // A read is a CDP call into the page, and a page that never answers
+    // would hold this loop past its own bound.
+    const v = await withTimeout(
+      Promise.resolve(read()),
+      Math.max(end - Date.now(), 0) + READ_GRACE_MS,
+      `a read for "${what}"`,
+    );
     if (v !== null && v !== undefined) return v;
     await sleep(25);
   }
@@ -335,10 +359,14 @@ export async function closePerson(cdp: Cdp): Promise<void> {
   if (browser) await stopBrowser(browser.proc, browser.profile);
 }
 
+/** How long a page load may take; a load event that never fires fails here,
+ *  by name, rather than at the driver's whole budget. */
+export const NAVIGATE_MS = 30_000;
+
 export async function navigate(cdp: Cdp, url: string): Promise<void> {
   const loaded = cdp.once('Page.loadEventFired');
-  await cdp.send('Page.navigate', { url });
-  await loaded;
+  await withTimeout(cdp.send('Page.navigate', { url }), NAVIGATE_MS, `Page.navigate to ${url}`);
+  await withTimeout(loaded, NAVIGATE_MS, `the load event for ${url}`);
 }
 
 export async function tap(cdp: Cdp, at: { x: number; y: number }): Promise<void> {
@@ -381,7 +409,9 @@ export async function shutdown(): Promise<void> {
 /** A driver that hangs is killed, its browsers with it. */
 export function deadline(tag: string, ms: number): void {
   setTimeout(() => {
-    process.stderr.write(`[${tag}] gave up after ${ms}ms\n`);
+    process.stderr.write(
+      `[${tag}] gave up after ${ms}ms, in "${current.what}" since ${secs(current.at)}\n`,
+    );
     void Promise.all(browsers.map((b) => stopBrowser(b.proc, b.profile))).finally(() =>
       process.exit(3),
     );

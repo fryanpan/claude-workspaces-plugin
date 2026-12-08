@@ -26,7 +26,13 @@ import { type ChildProcess, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Cdp, launchChrome, sleep, stopBrowser } from '../../../scripts/headless-chrome.ts';
+import {
+  type Cdp,
+  launchChrome,
+  sleep,
+  stopBrowser,
+  withTimeout,
+} from '../../../scripts/headless-chrome.ts';
 import {
   STARTUP_TIMEOUT_MS,
   chromeLaunchArgs,
@@ -60,6 +66,9 @@ export interface WrittenCase {
   href: string | null;
   /** Where the tap on it went: the board tab's URL, or a new tab's. */
   landed: string;
+  /** For a case not delivered or not shown: the page as the answer went out
+   *  and as the link was looked for, and the chat's last messages. */
+  trace?: Record<string, unknown>;
 }
 
 export interface WrittenRun {
@@ -67,9 +76,19 @@ export interface WrittenRun {
   cases: WrittenCase[];
 }
 
+/** Each step and each await writes a timed line, and the give-up names the
+ *  last one: CI prints a failed driver's stderr whole and untimed. */
+const started = performance.now();
+const secs = (at: number) => `${((at - started) / 1000).toFixed(1)}s`;
+let current = { what: 'boot', at: started };
 const step = (what: string): void => {
-  process.stderr.write(`[lead-chat-written-driver] ${what}\n`);
+  current = { what, at: performance.now() };
+  process.stderr.write(`[lead-chat-written-driver] ${secs(current.at)} ${what}\n`);
 };
+
+/** A page load, bounded and named: a load event that never fires fails here
+ *  rather than at the driver's budget. */
+const LOAD_MS = 30_000;
 
 async function until<T>(
   what: string | (() => Promise<string>),
@@ -78,7 +97,13 @@ async function until<T>(
 ): Promise<T> {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    const v = await read();
+    // A read is a CDP call into the page; one that never answers would hold
+    // this loop past its bound.
+    const v = await withTimeout(
+      Promise.resolve(read()),
+      Math.max(end - Date.now(), 0) + 5_000,
+      `a read for "${typeof what === 'function' ? 'a described wait' : what}"`,
+    );
     if (v !== null && v !== undefined) return v;
     await sleep(25);
   }
@@ -138,6 +163,16 @@ const LINK = (href: string, words: string): string => `(() => {
   const top = sr.elementFromPoint(x, y);
   if (!top || (top !== a && !a.contains(top))) return null;
   return { x, y, href: new URL(a.href).pathname };
+})()`;
+
+/** The chat's last few messages, as text, for a trace. */
+const CHAT = `(() => {
+  const sr = document.querySelector('[data-lead-chat="layer"]')?.shadowRoot;
+  const pane = sr && sr.querySelector('.lc-pane');
+  return {
+    pane: pane ? (pane.hidden ? 'hidden' : 'open') : 'none',
+    last: sr ? [...sr.querySelectorAll('.lc-list .lc-msg')].slice(-4).map((m) => m.textContent.trim().slice(0, 90)) : [],
+  };
 })()`;
 
 type XY = { x: number; y: number };
@@ -255,17 +290,22 @@ async function main(): Promise<void> {
     ] as const) {
       const { cdp, port } = await openBrowser(width, height);
       const load = async (): Promise<void> => {
+        step('  load Home');
         const loaded = cdp.once('Page.loadEventFired');
-        await cdp.send('Page.navigate', { url: homeUrl });
-        await loaded;
-        await cdp.evaluate(TAP_PROBE_INSTALL);
+        await withTimeout(cdp.send('Page.navigate', { url: homeUrl }), LOAD_MS, 'Page.navigate');
+        await withTimeout(loaded, LOAD_MS, 'the load event for Home');
+        await withTimeout(cdp.evaluate(TAP_PROBE_INSTALL), 15_000, 'installing the tap probe');
       };
       const state = async () =>
         (await cdp.evaluate(STATE)) as { listening: boolean; barOut: boolean; paneOpen: boolean };
+      /** A read for a trace: bounded, and never the reason the driver fails. */
+      const dump = (what: string, read: Promise<unknown>): Promise<unknown> =>
+        withTimeout(read, 15_000, `reading ${what}`).catch((x: Error) => x.message);
       const button = () =>
         until('the agent button', async () => (await cdp.evaluate(BUTTON)) as XY | null);
       /** Voice on from the agent button: the bar comes out, listening. */
       const voiceOn = async (): Promise<void> => {
+        step('  voice on');
         const before = opened.length;
         await tapPointDelivered(cdp, await button(), step);
         await until(
@@ -276,6 +316,7 @@ async function main(): Promise<void> {
         await until('the listener opened', () => (opened.length > before ? true : null));
       };
       const openPanel = async (): Promise<void> => {
+        step('  open the panel');
         const bar = await until('the bar', async () => (await cdp.evaluate(BAR)) as XY | null);
         await tapPointDelivered(cdp, bar, step);
         await until('the panel open', async () => ((await state()).paneOpen ? true : null));
@@ -290,6 +331,7 @@ async function main(): Promise<void> {
         await voiceOn();
         if (way === 'open') await openPanel();
         const said = `Where is the summary, ${way} at ${width}?`;
+        step(`  say it (listeners opened: ${opened.length})`);
         opened.at(-1)?.onTurn({ turn: 0, text: said, final: true });
         const frame = await until(
           'the lead heard it',
@@ -297,6 +339,11 @@ async function main(): Promise<void> {
         );
         // Away from the page that asked: its socket goes with it.
         if (way === 'left') await load();
+        // Started, not awaited, before the post: the left case races the new
+        // page's socket against the answer, and a read here must not delay it.
+        const pageAtAnswer = dump('the page at the answer', state());
+        const listenersAtAnswer = opened.length;
+        step(`  post the answer (listeners ${listenersAtAnswer})`);
         const heading = `The summary for the ${way} case at ${width}:`;
         const written = [
           heading,
@@ -314,6 +361,8 @@ async function main(): Promise<void> {
         );
         if (!answered.ok) throw new Error(`answer: ${answered.status} ${await answered.text()}`);
         const { delivered } = (await answered.json()) as { delivered: boolean };
+        const atAnswer = { page: await pageAtAnswer, listeners: listenersAtAnswer };
+        step(`  answered, delivered=${delivered} (page ${JSON.stringify(atAnswer.page)})`);
         if (way === 'closed') await openPanel();
         if (way === 'left') {
           // Voice may have come back on by itself on the new page, the bar
@@ -323,10 +372,12 @@ async function main(): Promise<void> {
             async () => ((await state()).barOut ? true : null),
             6000,
           ).catch(() => false);
+          step(`  voice back by itself: ${back}`);
           if (!back) await tapPointDelivered(cdp, await button(), step);
           await until('the bar', async () => ((await state()).barOut ? true : null));
           await openPanel();
         }
+        step('  look for the written link');
         const link = await until(
           'the written link',
           async () =>
@@ -356,6 +407,18 @@ async function main(): Promise<void> {
           }
           await cdp.send('Page.bringToFront');
         }
+        const trace =
+          delivered && link
+            ? undefined
+            : {
+                atAnswer,
+                atLink: {
+                  page: await dump('the page at the link', state()),
+                  chat: await dump('the chat', cdp.evaluate(CHAT)),
+                },
+                listeners: opened.length,
+              };
+        if (trace) step(`  trace ${JSON.stringify(trace)}`);
         cases.push({
           width,
           way,
@@ -363,6 +426,7 @@ async function main(): Promise<void> {
           shown: link !== null,
           href: link?.href ?? null,
           landed,
+          ...(trace ? { trace } : {}),
         });
       }
       cdp.close();
@@ -381,7 +445,7 @@ async function main(): Promise<void> {
 }
 
 setTimeout(() => {
-  step('gave up after 200s');
+  step(`gave up after 200s, in "${current.what}" since ${secs(current.at)}`);
   void Promise.all(browsers.map((b) => stopBrowser(b.proc, b.profile))).finally(() =>
     process.exit(3),
   );
