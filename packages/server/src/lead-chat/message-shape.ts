@@ -3,7 +3,7 @@
  * handed of one, and how a message's files read to the lead.
  */
 import type { LeadChatAttachment, LeadChatMessage } from '@claude-workspaces/core/lead-chat';
-import { ADDRESSED_HISTORY } from '../spoken-reply/addressed.ts';
+import { ADDRESSED_HISTORY, ADDRESSED_HISTORY_MS } from '../spoken-reply/addressed.ts';
 import { CONVERSATION_KEEP, type ConversationTurn } from '../spoken-reply/agent-conversation.ts';
 import type { StoredLeadChatMessage } from './log.ts';
 
@@ -76,11 +76,13 @@ export function handedHistory(list: readonly StoredMessage[]): ConversationTurn[
  *  spoken, and the lead's own words, which it is never handed back but which
  *  hold the question a short reply answers. Never a board event (anyone on
  *  the board may have written it), a tool call, a message still being
- *  written, or words judged said to someone else. */
-export function judgedHistory(list: readonly StoredMessage[]): ConversationTurn[] {
+ *  written, words judged said to someone else, or a turn older than
+ *  `ADDRESSED_HISTORY_MS` at `now`. */
+export function judgedHistory(list: readonly StoredMessage[], now: number): ConversationTurn[] {
   return list
     .filter(
       (m) =>
+        m.ts >= now - ADDRESSED_HISTORY_MS &&
         m.via !== 'channel' &&
         !m.tool &&
         !m.streaming &&

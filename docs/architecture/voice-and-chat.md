@@ -178,8 +178,10 @@ tagged. When the agent is the board's lead, those turns come from the lead
 chat (`LeadChat.heardHistory`, `judgedHistory` in
 `lead-chat/message-shape.ts`): every page's turns, typed or spoken, and the
 lead's own words, closing messages included, since a short reply usually
-answers a question the lead asked there. Board events, tool calls and rows
-judged not for the agent are left out. A talk with any other agent shows the
+answers a question the lead asked there. Only turns from the last ten
+minutes count (`ADDRESSED_HISTORY_MS`), so an old question cannot make "yes"
+said to the room an answer. Board events, tool calls and rows judged not for
+the agent are left out. A talk with any other agent shows the
 judge the socket's own turns. A turn in another language is evidence for the judge, never a drop on
 its own, because the owner may speak to the agent in one. So `foreignNoise`
 (`pause-gate.ts`) drops only a turn of three words or fewer, and counts each

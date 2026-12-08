@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LeadChat } from '../src/lead-chat/lead-chat.ts';
 import { LeadChatLog } from '../src/lead-chat/log.ts';
-import type { AddressJudge } from '../src/spoken-reply/addressed.ts';
+import { ADDRESSED_HISTORY_MS, type AddressJudge } from '../src/spoken-reply/addressed.ts';
 import type { AgentLine, AgentVoiceFrame } from '../src/spoken-reply/agent-conversation.ts';
 import { SpokenReplyRelay, type SpokenWs } from '../src/spoken-reply/relay.ts';
 import { AGENT_TURN_PAUSE } from '../src/spoken-reply/session.ts';
@@ -50,7 +50,10 @@ function board() {
   const dataDir = mkdtempSync(join(tmpdir(), 'cw-judge-history-'));
   dirs.push(dataDir);
   let ids = 0;
+  /** The lead chat's clock, moved by hand to age its rows. */
+  const chatClock = { now: 1_000_000 };
   const chat = new LeadChat({
+    now: () => chatClock.now,
     log: new LeadChatLog(dataDir),
     line,
     leadOf: () => ({ agentId: LEAD, name: LEAD_NAME }),
@@ -121,7 +124,7 @@ function board() {
       .snapshot(WS)
       .messages.filter((m) => m.role === 'person')
       .map((m) => [m.text, m.state]);
-  return { chat, frames, prompts, rows, pageHears };
+  return { chat, chatClock, frames, prompts, rows, pageHears };
 }
 
 describe('a short spoken reply to a question the lead asked in the chat', () => {
@@ -154,6 +157,16 @@ describe('a short spoken reply to a question the lead asked in the chat', () => 
     expect(reply?.route).not.toBe('not-addressed');
     expect(b.frames.map((f) => f.transcript)).toEqual([REPLY]);
     expect(b.rows().at(-1)).toEqual([REPLY, 'sent']);
+  });
+
+  it('a question older than the window does not make "yes" to the room an answer', async () => {
+    const b = board();
+    expect(b.chat.mirrorTurnEnd(WS, LEAD_NAME, QUESTION)).toBe(true);
+    b.chatClock.now += ADDRESSED_HISTORY_MS + 1;
+    const reply = await b.pageHears(REPLY);
+    expect(b.prompts[0]).not.toContain(QUESTION);
+    expect(reply?.route).toBe('not-addressed');
+    expect(b.frames).toHaveLength(0);
   });
 
   it('with nothing in the chat, the bare reply is still judged room talk', async () => {

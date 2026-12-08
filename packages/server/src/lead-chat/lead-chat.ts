@@ -259,7 +259,7 @@ export class LeadChat {
   /** The judge's history for a turn heard for `agentId`, when it is the lead. */
   heardHistory(workspaceId: string, agentId: string) {
     if (this.deps.leadOf(workspaceId)?.agentId !== agentId) return undefined;
-    return judgedHistory(this.messages(workspaceId));
+    return judgedHistory(this.messages(workspaceId), this.now());
   }
 
   /** A spoken turn's answer, kept whether or not a socket waits; `written`: nobody heard it. */
