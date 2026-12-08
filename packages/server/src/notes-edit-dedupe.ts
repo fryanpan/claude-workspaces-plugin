@@ -236,17 +236,17 @@ export function dedupeNotesEdits(
   const unheard = ctx.speech.length === 0;
   // PER NOTE, NOT PER TICK: one "we decided" in a tick must not license a
   // label on everything else said beside it. A label stands when a deciding
-  // clause shares the note's words — two of them, or all of a shorter note.
+  // clause shares the note's words — two of them, or all of a shorter note,
+  // or one for "write the survey point as a decision" (a solo ask).
   const decisions = ctx.speech
     .flatMap((s) => sentencesOf(s).flatMap((c) => c.split(/;\s*/)))
     .filter((c) => DECISION_CUE.test(c))
-    .map((c) => new Set(contentWords(c)));
+    .map((c) => ({ words: new Set(contentWords(c)), one: /\bas a decision\b/i.test(c) }));
   const decided = (line: string): boolean => {
     if (unheard) return true;
     const words = contentWords(noteKey(line));
-    return decisions.some(
-      (d) => words.filter((w) => d.has(w)).length >= Math.min(2, Math.max(1, words.length)),
-    );
+    const need = (d: { one: boolean }) => (d.one ? 1 : Math.min(2, Math.max(1, words.length)));
+    return decisions.some((d) => words.filter((w) => d.words.has(w)).length >= need(d));
   };
 
   /** The topic headings already in the section. */

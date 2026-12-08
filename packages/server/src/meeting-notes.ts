@@ -69,6 +69,7 @@ import { notesTopicHashes } from './notes-heading-level.ts';
 import { type IdeaCoverage, createIdeaLedger } from './notes-idea-coverage.ts';
 import { type NotesLinkSources, notesLinkSources } from './notes-invented-links.ts';
 import { appendSuggestions, resolveNoteLinks, suggestionLabel } from './notes-link-intent.ts';
+import { respellText, respellingsFor } from './notes-name-spelling.ts';
 import {
   NOTES_NOT_WRITTEN_AFTER,
   NOTES_NOT_WRITTEN_NOTICE,
@@ -80,6 +81,7 @@ import {
 } from './notes-notice.ts';
 import { recentSpeech } from './notes-recent-speech.ts';
 import { type NoteReference, matchReferences } from './notes-references.ts';
+import { type SoloAsk, askedHeadingEdits, soloAsks } from './notes-solo-asks.ts';
 import { type MeetingSpend, meetingSpend } from './notes-spend.ts';
 import {
   type NotesCallUsage,
@@ -554,6 +556,17 @@ export function createStubNotesComposer(): NotesComposer {
  * block a person has since EDITED becomes a suggestion on their words rather
  * than a rewrite of them. Nothing in this list can overwrite a newer edit.
  */
+/** The one voice a meeting heard before it heard a second
+ *  (`notes-speaker-backfill.ts`). */
+export interface UntaggedVoice {
+  /** The engine label, which the tag's href carries. */
+  label: string;
+  /** The display name, which the tag's text carries. */
+  name: string;
+  /** The turns that voice spoke while it was alone: the notes' provenance. */
+  turns: readonly number[];
+}
+
 export interface NotesUpdate {
   docId: string;
   meetingId: string;
@@ -591,6 +604,19 @@ export interface NotesUpdate {
    * callers in the tests are all in that position.
    */
   onDropped?: (dropped: readonly NotesDroppedEdit[]) => void;
+  /**
+   * Set on the first tick that hears a second voice: the voice heard alone
+   * before it, so the applier tags the notes those ticks wrote with no name
+   * (`notes-speaker-backfill.ts`). Absent on every other tick.
+   */
+  untaggedVoice?: UntaggedVoice;
+  /**
+   * While the meeting has one voice: every request the speaker has made of
+   * the note-taker so far, and the headings they asked for
+   * (`notes-solo-asks.ts`). The applier drops a note restating a request and
+   * keeps an asked-for heading that has nothing under it yet.
+   */
+  soloAsks?: { sentences: string[]; headings: string[] };
 }
 
 /**
@@ -1235,6 +1261,12 @@ export function beginNotesSession(
    * "Speaker B" someone has just typed as another voice's name.
    */
   const seen = new Set<string>();
+  /** The first voice heard, the turns it spoke while alone, and whether the
+   *  notes it got with no tag have been tagged (`notes-speaker-backfill.ts`). */
+  let firstVoice: string | undefined;
+  const soloTurns: number[] = [];
+  let backfilled = false;
+  const askLog: SoloAsk[] = [];
   const withNames = (turn: NotesTurn): NotesTurn =>
     turn.speaker === undefined
       ? turn
@@ -1707,6 +1739,21 @@ export function beginNotesSession(
       // person in the room is still solo). Until a second voice has been
       // heard, the composer never learns who spoke, so it has nothing to tag.
       const multi = seen.size >= 2;
+      // THE FIRST TICK TO HEAR A SECOND VOICE names the first one for the
+      // notes the solo ticks wrote. They came from that voice alone.
+      const untaggedVoice =
+        multi && !backfilled && firstVoice !== undefined && soloTurns.length > 0
+          ? {
+              label: firstVoice,
+              name: speakerDisplayName(firstVoice, names),
+              turns: [...soloTurns],
+            }
+          : undefined;
+      if (!multi) for (const t of raw) if (!soloTurns.includes(t.turn)) soloTurns.push(t.turn);
+      // Logged once each: a carried turn is in `raw` on the next tick too.
+      for (const a of multi ? [] : soloAsks(raw)) {
+        if (askLog.length < 24 && !askLog.some((x) => x.sentence === a.sentence)) askLog.push(a);
+      }
       // The solo path drops the voice and keeps everything else — `partial`
       // included, because whether the last sentence finished is a fact about
       // the words, not about who said them.
@@ -1942,8 +1989,15 @@ export function beginNotesSession(
         // blob would need it split again afterwards on a boundary the pass is
         // free to move.
         const unknownTags: string[] = [];
+        // A name the transcript misheard ("Salt Marsh") is written the way
+        // the doc title or a task title spells it ("Saltmarsh"). The prompt
+        // is told the same pairs; this makes it hold when the model copies
+        // the transcript anyway (`notes-name-spelling.ts`).
+        const respelled = respellingsFor(input);
         const checked = composed.map((edit) => {
           if (!('markdown' in edit)) return edit;
+          if (respelled.length > 0)
+            edit = { ...edit, markdown: respellText(edit.markdown, respelled) };
           // What the block held before, so a tag copied off another note in
           // the outline does not keep that note's turns (`claimsFrom`). An
           // insert held nothing; a replace of a block the outline does not
@@ -1993,7 +2047,11 @@ export function beginNotesSession(
             !offeredSuggestions.has(ref.url) &&
             !outline.some((e) => e.text.includes(suggestionLabel(ref.title))),
         );
-        const edits = withSuggestions(checked, unseen, input.humanNotes, notesHeadingId);
+        const asked = multi ? [] : soloAsks(raw);
+        const edits = [
+          ...withSuggestions(checked, unseen, input.humanNotes, notesHeadingId),
+          ...askedHeadingEdits(asked, checked, outline, notesHeadingId),
+        ];
         const applyStart = clock();
         const answer = deps.onNotes({
           docId: ids.docId,
@@ -2015,8 +2073,18 @@ export function beginNotesSession(
           onDropped: (d) => {
             droppedEdits = d;
           },
+          ...(untaggedVoice ? { untaggedVoice } : {}),
+          ...(!multi && askLog.length > 0
+            ? {
+                soloAsks: {
+                  sentences: askLog.map((a) => a.sentence),
+                  headings: askLog.flatMap((a) => (a.heading ? [a.heading] : [])),
+                },
+              }
+            : {}),
         });
         const written = answer !== false && answer !== 'refused';
+        if (untaggedVoice && answer !== false) backfilled = true;
         applyMs = clock() - applyStart;
         // The section now exists, so anything held from a switch made before
         // it did has somewhere to be. Under this meeting's own heading, and
@@ -2403,6 +2471,7 @@ export function beginNotesSession(
   return {
     onTurn: (turn, spokenAt) => {
       if (turn.speaker !== undefined) seen.add(turn.speaker);
+      if (turn.speaker !== undefined && firstVoice === undefined) firstVoice = turn.speaker;
       if (turn.final) settledTurns.add(turn.turn);
       // Stamped on the FIRST frame of a turn, not the last. A ceiling tick
       // carries words out of a turn still being spoken, and the latency

@@ -1,0 +1,172 @@
+/**
+ * What a solo speaker asks the note-taker to do, named on the tick it is said.
+ *
+ * WHY. Alone, a speaker talks to the notes as much as about the work: "add a
+ * heading called Risks", "write the survey point as a decision", "for the
+ * notes, keep the action items in their own list". One solo huddle's notes
+ * wrote such requests down as meeting content, and filled a heading the
+ * speaker had only asked for with points nobody made. On an invented huddle
+ * with three such requests, the shipped note-taker recorded one as a note on
+ * 2 of 3 runs and carried out none of the three on any run.
+ *
+ * The prompt's `### One speaker` section says what to do with a request. The
+ * rule alone is a rule the model has to recognise a request against, so this
+ * file does the recognising, the house pattern for a rule that held on too
+ * few ticks (`notes-reason-ask.ts`, `notes-dictation.ts`): the sentence is
+ * quoted back on its own tick, with what to do about it.
+ *
+ * WHAT COUNTS AS A REQUEST. A sentence that opens by addressing Claude, one
+ * that opens "for the notes" or "in the notes", and an imperative — "add",
+ * "put", "mark", "keep", "write", "move" and their kin, opening the sentence
+ * after at most a "can you", "please", "and" or "also" — whose object is the
+ * notes' own furniture: a heading, a section, a bullet, a list, a decision,
+ * an action item. "Remove the plan buttons from the header" is not one: its
+ * object is the product, not the notes.
+ *
+ * SOLO ONLY. In a meeting of several people, "Claude, …" reaches the board's
+ * lead (`meeting-claude.ts`) and an imperative is usually one person asking
+ * another.
+ */
+
+import { type prose, sentencesOf } from '@claude-workspaces/core';
+import type { NotesComposeInput } from './meeting-notes.ts';
+import { restates } from './notes-boundary-repeat.ts';
+
+/** A request to the note-taker, and the heading it asks for when it asks for one. */
+export interface SoloAsk {
+  sentence: string;
+  heading?: string;
+}
+
+const ADDRESS = /^(?:(?:ok(?:ay)?|hey|so|and|right)[,\s]+)*claude\b/i;
+const FOR_THE_NOTES = /^(?:(?:ok(?:ay)?|so|and|also)[,\s]+)*(?:for|in) the notes\b/i;
+const IMPERATIVE =
+  /^(?:(?:ok(?:ay)?|so|and|also|please|can you|could you|would you)[,\s]+)*(?:add|make|start|create|open|put|move|write|mark|keep|turn|rename|label)\b/i;
+const FURNITURE =
+  /\b(?:heading|headings|section|sections|bullet|bullets|sub-?bullet|own list|decision|action items?|open questions?|the notes)\b/i;
+const NAMED =
+  /\b(?:heading|section|list)\s+(?:called|named|titled|for)\s+["“']?(.+?)["”']?(?=\s+at the\b|\s+(?:first|last|here|now)\b|[,.;]|$)/i;
+
+/**
+ * A sentence's clauses: split at a comma or semicolon that opens "and", "but",
+ * "so" or "also". "Claude, write the survey point as a decision, and the
+ * inspector also wants photos" is one request and one point, and only the
+ * request is the request.
+ */
+function clausesOf(sentence: string): string[] {
+  return sentence
+    .split(/[,;]\s*(?=(?:and|but|so|also)\b)/i)
+    .map((c) => c.trim())
+    .filter(Boolean);
+}
+
+/** Every request to the note-taker in this speech, in order, one per clause. */
+export function soloAsks(turns: readonly { text: string }[]): SoloAsk[] {
+  const out: SoloAsk[] = [];
+  for (const turn of turns) {
+    for (const sentence of sentencesOf(turn.text).flatMap(clausesOf)) {
+      const asks =
+        ADDRESS.test(sentence) ||
+        FOR_THE_NOTES.test(sentence) ||
+        (IMPERATIVE.test(sentence) && FURNITURE.test(sentence));
+      if (!asks) continue;
+      const named = sentence.match(NAMED)?.[1]?.trim();
+      out.push({ sentence, ...(named ? { heading: named } : {}) });
+    }
+  }
+  return out;
+}
+
+/** The per-tick block naming each request, or null when the speech has none. */
+export function soloAskDirective(turns: readonly { text: string }[]): string | null {
+  const asks = soloAsks(turns);
+  if (asks.length === 0) return null;
+  return [
+    'The speaker is asking you, the note-taker, to change the notes. Do each one with edits:',
+    ...asks.map((a) =>
+      a.heading
+        ? `- "${a.sentence}" Add the heading "${a.heading}". Write nothing under it that the speaker has not said.`
+        : `- "${a.sentence}"`,
+    ),
+    'Do not write a request as a note. Note every other point in this speech as usual.',
+  ].join('\n');
+}
+
+/** The prompt block for one tick: solo meetings only, or null. */
+export function soloAskBlock(input: NotesComposeInput): string | null {
+  return input.multiSpeaker === false ? soloAskDirective(input.tick.turns) : null;
+}
+
+/**
+ * Drop each inserted bullet that restates a request: the code half of "never
+ * write the request as a note", because the rule alone left one in the notes
+ * on 2 of 3 runs after the directive above was in place. `asks` is every
+ * request this solo session has heard, so a request written a tick late is
+ * caught too. Returns the edits and how many notes were dropped.
+ */
+export function dropAskNotes(
+  edits: readonly prose.BlockEdit[],
+  asks: readonly string[],
+): { edits: prose.BlockEdit[]; dropped: number } {
+  if (asks.length === 0) return { edits: [...edits], dropped: 0 };
+  let dropped = 0;
+  const out: prose.BlockEdit[] = [];
+  for (const edit of edits) {
+    if (!('markdown' in edit) || edit.op === 'replace_block') {
+      out.push(edit);
+      continue;
+    }
+    const lines = edit.markdown.split('\n');
+    const kept = lines.filter((line, i) => {
+      const m = line.match(/^(\s*)[-*+]\s+/);
+      const next = lines[i + 1]?.match(/^(\s*)[-*+]\s+/);
+      const leaf = m && !(next && (next[1] ?? '').length > (m[1] ?? '').length);
+      if (!leaf || !asks.some((a) => restates(line, a))) return true;
+      dropped++;
+      return false;
+    });
+    if (kept.some((l) => l.trim() !== '')) out.push({ ...edit, markdown: kept.join('\n') });
+  }
+  return { edits: out, dropped };
+}
+
+/** A heading's words as a comparison sees them: no hashes, no case. */
+function key(t: string): string {
+  return t
+    .replace(/^#+\s*/, '')
+    .trim()
+    .toLowerCase();
+}
+
+/** Whether two headings read as the same heading. */
+export function sameHeading(a: string, b: string): boolean {
+  return key(a) === key(b);
+}
+
+/**
+ * The heading a solo speaker asked for this tick, added at the end of the
+ * notes when the composer did not add it and the doc does not have it. "Add a
+ * heading called Next steps" names its edit exactly, so code makes it; the
+ * composer added it on some runs and not others. Only this tick's asks: a
+ * heading the speaker later deletes is not put back.
+ */
+export function askedHeadingEdits(
+  asks: readonly SoloAsk[],
+  edits: readonly prose.BlockEdit[],
+  outline: readonly prose.OutlineEntry[],
+  notesHeadingId: string | undefined,
+): prose.BlockEdit[] {
+  const have = new Set(outline.filter((e) => e.kind === 'heading').map((e) => key(e.text)));
+  for (const e of edits) {
+    if (!('markdown' in e)) continue;
+    for (const line of e.markdown.split('\n')) if (/^#{1,6}\s/.test(line)) have.add(key(line));
+  }
+  const level = outline.find((e) => e.id === notesHeadingId)?.level ?? 2;
+  const out: prose.BlockEdit[] = [];
+  for (const a of asks) {
+    if (!a.heading || have.has(key(a.heading))) continue;
+    have.add(key(a.heading));
+    out.push({ op: 'insert_at_end', markdown: `${'#'.repeat(level)} ${a.heading}` });
+  }
+  return out;
+}
