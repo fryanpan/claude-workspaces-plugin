@@ -1,7 +1,7 @@
 /**
  * `create_tasks` files a row with no done-when lines, and says so.
  *
- * A row with no lines has nothing that can close it, and the agent that filed
+ * A row with no lines has nothing gating its move to done, and the agent that filed
  * it is the one who can still add them. So the batch route creates the row
  * and answers `warnings: [{index, taskId, text}]` naming it. Driven through
  * the real route, because the route is what drops or forwards a field.
@@ -97,6 +97,12 @@ describe('create_tasks warns on a row with no done-when lines', () => {
       [1, idOf(res, 'No lines')],
       [2, idOf(res, 'Empty list')],
     ]);
+  });
+
+  it('keeps the sent index when an earlier row fails', async () => {
+    const res = await batch([{ title: 'Bad row', needs: 'Decision' }, { title: 'No lines' }]);
+    expect(res.failures).toHaveLength(1);
+    expect(res.warnings?.map((w) => [w.index, w.taskId])).toEqual([[1, idOf(res, 'No lines')]]);
   });
 
   it('does not warn on a decision, which its answer closes', async () => {

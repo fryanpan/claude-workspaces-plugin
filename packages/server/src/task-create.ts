@@ -288,7 +288,7 @@ export function missingDoneWhenWarning(
   return {
     index,
     taskId: task.id,
-    text: `Task ${task.id} has no done-when lines, so nothing can close it. Call rewrite_task with doneWhen: [{text}], or pass doneWhen when you file.`,
+    text: `Task ${task.id} has no done-when lines, so nothing gates its move to done. Call rewrite_task with doneWhen: [{text}], or pass doneWhen when you file.`,
   };
 }
 
