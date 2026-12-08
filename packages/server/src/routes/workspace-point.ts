@@ -21,7 +21,8 @@
  * place named exactly as `point` names one. Both hold to the agent token.
  *
  * Gated as the voice answer route is: the caller proves it speaks for
- * `agentId` (on this machine, with its token) and that agent is attached to
+ * `agentId` (on this machine, with its token, or for the two person verbs as
+ * the board's own lead by its board token) and that agent is attached to
  * this board. Share visitors are refused. Every id is checked to be on this
  * board, and the path is checked by the same rule a page applies before it
  * opens one (`parseSpot`).
@@ -40,7 +41,11 @@ import type {
   PointBody,
 } from './person-contract.ts';
 import { type Sent, answerAs, sent } from './route-contract.ts';
-import type { WorkspaceRouteRequest, WorkspaceRoutesContext } from './workspace-routes-context.ts';
+import {
+  type WorkspaceRouteRequest,
+  type WorkspaceRoutesContext,
+  leadProvedAs,
+} from './workspace-routes-context.ts';
 
 const ID = /^[A-Za-z0-9:_.~-]{1,200}$/;
 /** Board-relative page names: a tab or a page under the board, with a query. */
@@ -149,21 +154,26 @@ export async function handleWorkspacePoint(
   const m = /^\/workspaces\/([^/]+)\/(point|person\/watch|person\/show)$/.exec(pathname);
   if (!m || req.method !== 'POST') return undefined;
   const verb = m[2];
-  if (visitor) return ctx.j(403, { error: 'not available to share visitors' });
   let workspaceId: string;
   try {
     workspaceId = decodeURIComponent(m[1] ?? '');
   } catch {
     return ctx.j(400, { error: 'bad board id' });
   }
+  // The board's own lead, by its board token, may move and hear the owner on
+  // its board (`middleware/lead-scope.ts`); every other visitor is refused.
+  const byLead = verb !== 'point' && rq.leadBoard === workspaceId;
+  if (visitor && !byLead) return ctx.j(403, { error: 'not available to share visitors' });
   const body: Sent<PersonShowBody & PersonWatchBody & PointBody> =
     sent(await ctx.safeJson(req)) ?? {};
   const agentId = typeof body.agentId === 'string' ? body.agentId : '';
   if (!isValidAgentId(agentId)) return ctx.j(400, { error: 'agentId required' });
   // Hearing where the owner is and moving the tab they are reading are new
   // routes no tokenless client ever called, so they hold to the token.
-  const allowed = ctx.authorizeAgent(req, agentId, { requireToken: verb !== 'point' });
-  if (!allowed.ok) return ctx.j(allowed.status, allowed.body);
+  if (!(byLead && leadProvedAs(rq, workspaceId, agentId))) {
+    const allowed = ctx.authorizeAgent(req, agentId, { requireToken: verb !== 'point' });
+    if (!allowed.ok) return ctx.j(allowed.status, allowed.body);
+  }
   const attached = ctx.taskStore.listAttachments(workspaceId).find((a) => a.agentId === agentId);
   if (!attached) return ctx.j(403, { error: 'not attached to this board' });
   if (verb === 'person/watch') {

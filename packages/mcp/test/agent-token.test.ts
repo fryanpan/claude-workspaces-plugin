@@ -160,6 +160,7 @@ describe('which paths carry the bearer', () => {
     expect(pathNeedsAgentToken('/workspaces/w-1/voice-queue/vq-1/answer')).toBe(true);
     // The lead's line into a meeting is said as the lead: only its token speaks.
     expect(pathNeedsAgentToken('/workspaces/w-1/lead-chat/meeting/say')).toBe(true);
+    expect(pathNeedsAgentToken('/workspaces/w-1/lead-chat/meeting/start')).toBe(true);
     expect(pathNeedsAgentToken('/workspaces/w-1/lead-chat/meeting')).toBe(false);
     expect(pathNeedsAgentToken('/workspaces/w-1/voice-queue/vq-1/ack')).toBe(false);
     // A thread create carries it, so the server can prove who opened it.

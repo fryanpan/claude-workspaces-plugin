@@ -160,6 +160,7 @@ export const AGENT_TOOLS: readonly string[] = [
   'share_workspace',
   'show_person',
   'spin_off_task',
+  'start_meeting',
   'summarize_thread',
   'task_transition',
   'unarchive_attachment_set',

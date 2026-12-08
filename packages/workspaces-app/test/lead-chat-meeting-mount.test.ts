@@ -317,6 +317,33 @@ describe('a meeting started with notes opens its notes doc', () => {
     expect(t.went).toEqual([]);
   });
 
+  it('a meeting the lead starts for this tab, while the page is open, records here and opens the notes', async () => {
+    // The page is open on the board with the chat closed; the lead's
+    // start_meeting names this tab's recorder token, and the board's frame
+    // brings the meeting to every page.
+    const t = mount({ context: { surface: 'board' } });
+    await flush();
+    expect(t.view.pane.hidden).toBe(true);
+    t.setMeeting(meetingFixture({ docId: 'd-harbor', docTitle: 'Harborlight plan', notes: 'new' }));
+    await flush();
+    expect(t.view.pane.hidden).toBe(false);
+    expect(t.mic.opened).toBe(1);
+    t.net.last().onopen?.();
+    // A fresh recording, not a resume.
+    expect(t.net.last().json()[0]).toMatchObject({ type: 'start' });
+    expect(t.net.last().json()[0]).not.toHaveProperty('resume');
+    t.net.last().say({ type: 'ready', meetingId: 'm-95' });
+    await flush();
+    expect(t.went).toEqual(['/workspaces/w-harbor/docs/d-harbor']);
+    // CONTROL: another tab's token on the same frame opens nothing here.
+    const other = mount({ context: { surface: 'board' } });
+    await flush();
+    other.setMeeting(meetingFixture({ recorder: 'rec-elsewhere', notes: 'new' }));
+    await flush();
+    expect(other.mic.opened).toBe(0);
+    expect(other.view.pane.hidden).toBe(true);
+  });
+
   it('a page that only resumes the recording goes nowhere', async () => {
     const t = mount({
       meeting: meetingFixture({ meetingId: 'm-77', docId: 'd-harbor' }),

@@ -74,7 +74,8 @@ export function agentTokenPath(agentId: string): string {
  *
  * The durable watch set, the lead's spoken answer (`answer_voice`), which
  * the server says aloud on a board only for an agent proved to be on it, and
- * the lead's line into a meeting (`say_in_meeting`), and an agent's pointer
+ * the lead's line into a meeting (`say_in_meeting`) and its start
+ * (`start_meeting`), and an agent's pointer
  * (`point_at`), for the same reason; and the owner's attended tab
  * (`watch_person`, `show_person`), which the server refuses without one. The
  * stream is not a REST call and asks the store directly, and the mint route
@@ -99,7 +100,7 @@ export function pathNeedsAgentToken(path: string): boolean {
     /^\/api\/agents\/[^/?]+\/watches(\?|$)/.test(path) ||
     /^\/api\/agents\/[^/?]+\/(person|messages\/[^/?]+)$/.test(path) ||
     /^\/workspaces\/[^/?]+\/voice-queue\/[^/?]+\/answer$/.test(path) ||
-    /^\/workspaces\/[^/?]+\/lead-chat\/meeting\/say$/.test(path) ||
+    /^\/workspaces\/[^/?]+\/lead-chat\/meeting\/(say|start)$/.test(path) ||
     /^\/workspaces\/[^/?]+\/point$/.test(path) ||
     /^\/workspaces\/[^/?]+\/person\/(watch|show)$/.test(path) ||
     /^\/workspaces\/[^/?]+\/docs\/[^/?]+\/threads(\/by_find)?$/.test(path) ||

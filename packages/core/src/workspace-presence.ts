@@ -147,6 +147,15 @@ export const FOLLOWING_FIELD = 'following';
 export const LEADS_FIELD = 'leads';
 
 /**
+ * The tab's lead-chat recorder token (`recorderToken` in the app): which
+ * tab a meeting's microphone belongs to. Announced so the server can start
+ * a meeting in the tab the owner is attending to when the lead asks for one
+ * (`start_meeting`, MCP); that tab picks the recording up as it would after
+ * a page move. Absent on a page with no lead chat.
+ */
+export const RECORDER_FIELD = 'recorder';
+
+/**
  * The server's instruction to ONE page, by its awareness client id: go to
  * this spot. An agent asks for it (`show_person`, MCP) and the server
  * addresses it to the page its person is attending to on that board, so a

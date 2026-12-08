@@ -27,7 +27,7 @@ export type {
 export type { BrokerContract } from './broker-contract.ts';
 export type { InboxContract } from './inbox-contract.ts';
 export type { LeadChatFilesContract } from './lead-chat-files-contract.ts';
-export type { LeadMeetingContract } from './lead-meeting-contract.ts';
+export type { LeadMeetingContract, MeetingStartBody } from './lead-meeting-contract.ts';
 export type { LibraryFoldersContract } from './library-folders-contract.ts';
 export type { MountsApi } from './mounts-api.ts';
 export type { PersonContract, PlaceFields } from './person-contract.ts';

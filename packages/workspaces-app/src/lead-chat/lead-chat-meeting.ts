@@ -116,21 +116,7 @@ export interface LeadMeetingRun {
   release(): void;
 }
 
-/** This browser tab's recorder token. Per tab, not per device: two tabs on
- *  one Mac must not both take the microphone, and a page move in one tab
- *  keeps its token because session storage outlives the page. */
-export function recorderToken(storage: Pick<Storage, 'getItem' | 'setItem'> | null): string {
-  const KEY = 'cw.lead-chat.recorder';
-  try {
-    const held = storage?.getItem(KEY);
-    if (held) return held;
-    const made = `rec-${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`;
-    storage?.setItem(KEY, made);
-    return made;
-  } catch {
-    return `rec-${Math.random().toString(36).slice(2, 12)}`;
-  }
-}
+export { recorderToken } from './recorder-token.ts';
 
 const SOURCE: Record<'mic' | 'mix', MeetingCaptureSource> = { mic: 'mic', mix: 'mic+system' };
 

@@ -1,7 +1,8 @@
 /**
  * `GET` and `POST /workspaces/<id>/lead-chat` — the board's chat with its lead
  * (`lead-chat/lead-chat.ts`) — and `POST /workspaces/<id>/lead-chat/meeting`,
- * the meeting it runs (`lead-chat/meeting.ts`).
+ * the meeting it runs (`lead-chat/meeting.ts`). The lead's own start is
+ * `workspace-lead-chat-start.ts`.
  *
  * A `GET` with `beforeTs` and `beforeId` is a page back through the history:
  * the `limit` messages before that one (`LeadChatHistoryPage`).
@@ -30,6 +31,7 @@ import type { MeetingSayAnswer, MeetingSayBody } from './lead-meeting-contract.t
 import { answerAs, sent } from './route-contract.ts';
 import { handleLeadChatFiles } from './workspace-lead-chat-files.ts';
 import { handleLeadChatModel } from './workspace-lead-chat-model.ts';
+import { leadStartsMeeting } from './workspace-lead-chat-start.ts';
 import {
   type WorkspaceRouteRequest,
   type WorkspaceRoutesContext,
@@ -53,6 +55,12 @@ export async function handleWorkspaceLeadChat(
     if (visitor && rq.leadBoard !== scope.workspaceId)
       return ctx.j(403, { error: 'not a member route' });
     return leadSays(ctx, req, scope.workspaceId, rq);
+  }
+  if (scope && /^\/workspaces\/[^/]+\/lead-chat\/meeting\/start$/.test(pathname)) {
+    if (req.method !== 'POST') return undefined;
+    if (visitor && rq.leadBoard !== scope.workspaceId)
+      return ctx.j(403, { error: 'not a member route' });
+    return leadStartsMeeting(ctx, rq, scope.workspaceId);
   }
   if (scope && /^\/workspaces\/[^/]+\/lead-chat\/meeting$/.test(pathname)) {
     if (req.method !== 'POST') return undefined;

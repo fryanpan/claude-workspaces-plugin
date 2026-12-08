@@ -281,6 +281,13 @@ it. Only the lead: no other session on the board is woken by the room.
 
 ### Either way: the lead speaking
 
+- **Starting is one call too.** `start_meeting(workspaceId, docId? | title?)`
+  starts the lead chat's meeting when the owner asks for one by voice. It
+  records from the owner's attended tab on the board, which announces a
+  recorder token in presence; that tab opens the chat and picks the
+  recording up. With no `docId` the tool asks the route's `check` first and
+  only then mints the notes doc, so a refused start leaves no empty doc.
+  The rest is [voice-and-chat.md](voice-and-chat.md).
 - **Speaking is one call.** `say_in_meeting(workspaceId, text)` posts to
   `POST /workspaces/<id>/lead-chat/meeting/say` with the session's agent
   token. The route takes the board's lead only (the token must speak for the
