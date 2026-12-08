@@ -10,7 +10,6 @@ import {
   writeSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { findWorktreeRoot } from './doc-origin-repo.ts';
 
 /**
  * Where a pasted, dropped or picked image is kept: `images/` beside the
@@ -227,6 +226,50 @@ export function climbOf(raw: string | null): number | null {
   return n <= MAX_IMAGE_CLIMB ? n : null;
 }
 
+const holds = (folder: string, path: string): boolean => {
+  const rel = relative(folder, path);
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+};
+
+/**
+ * How far a `.md`'s `../` images may climb: the outermost folder the board
+ * already exposes that holds the `.md`. That is the attached folder the doc
+ * is a member of (`workspaceRoot`, from `attach_folder` or a folder browse),
+ * or a mounted project folder holding it (`mountedFolder`). Everything under
+ * either is already readable on the board, so a climb inside it shows a
+ * reader nothing new. With neither, the `.md`'s own folder: no climb.
+ */
+export function climbRootOf(
+  md: string,
+  workspaceRoot: string | undefined,
+  mountedFolder: string | null,
+): string {
+  const exposed = [workspaceRoot, mountedFolder].filter(
+    (f): f is string => typeof f === 'string' && isAbsolute(f) && holds(f, md),
+  );
+  exposed.sort((a, b) => a.length - b.length);
+  return exposed[0] ?? dirname(md);
+}
+
+/** The minimum of a mount table `mountedFolderHolding` reads. */
+export interface MountLookup {
+  locate(abs: string): { repoKey: string; checkoutRoot: string; relPath: string } | null;
+  registry: { liveMounts(repoKey: string): Array<{ relPath: string }> };
+}
+
+/** The outermost mounted folder holding `abs`, in the checkout `abs` is in, or null. */
+export function mountedFolderHolding(mounts: MountLookup, abs: string): string | null {
+  const loc = mounts.locate(abs);
+  if (!loc) return null;
+  const covering = mounts.registry
+    .liveMounts(loc.repoKey)
+    .map((m) => m.relPath)
+    .filter((r) => r === '' || loc.relPath.startsWith(`${r}/`))
+    .sort((a, b) => a.length - b.length);
+  const rel = covering[0];
+  return rel === undefined ? null : join(loc.checkoutRoot, ...rel.split('/').filter(Boolean));
+}
+
 /**
  * Where an image path a bound doc names points, and the folder its real path
  * has to stay inside.
@@ -234,28 +277,43 @@ export function climbOf(raw: string | null): number | null {
  * With no climb that folder is the `.md`'s own, as it always was. A path that
  * climbs, `../images/x.png`, is how a docs site lays out a doc in `sub/` and
  * its images in a sibling folder, and GitHub renders it. It may climb as far
- * as the root of the repository checkout holding the `.md` and no further;
- * under a walled lead's root (`leadRoot`) a path has no repository identity
- * (lead-tree-containment.md, rule 4), so the lead's root is the bound
- * instead, and `tree-fs.ts` holds every read to it. A `.md` in no repository
- * climbs nowhere. Lexical only: the caller still resolves the real path and
- * requires it under `root`, so a link on the way is judged for where it lands.
+ * as `climbRoot` (`climbRootOf`) and no further. Lexical only: the caller
+ * still resolves the real path and requires it under `root`, or reads it
+ * through `tree-fs.ts` under a walled lead's root, so a link on the way is
+ * judged for where it lands.
  */
 export function imageTarget(
   md: string,
   up: number,
   segments: string[],
-  leadRoot: string | null,
+  climbRoot: string,
 ): { asked: string; root: string } | null {
   const dir = dirname(md);
   if (up === 0) return { asked: join(dir, ...segments), root: dir };
-  const root = leadRoot ?? findWorktreeRoot(dir);
-  if (!root) return null;
   let from = dir;
   for (let i = 0; i < up; i++) from = dirname(from);
-  const rel = relative(root, from);
-  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
-  return { asked: join(from, ...segments), root };
+  if (from !== climbRoot && !holds(climbRoot, from)) return null;
+  return { asked: join(from, ...segments), root: climbRoot };
+}
+
+/**
+ * Whether a climb from `md` to `asked` crosses into or out of a guarded tree
+ * (a walled lead's root). Refused the same way on every platform: with the
+ * contained calls the two must sit under the same root, and without them
+ * (`treeFsMode() === 'legacy'`, so `containedOf` answers null) a guarded
+ * `asked` must have a guarded `md`. A guard that throws counts as crossing.
+ */
+export function climbCrossesGuard(
+  guards: { covers(path: string): boolean; containedOf(path: string): { root: string } | null },
+  md: string,
+  asked: string,
+): boolean {
+  try {
+    if (guards.covers(asked) !== guards.covers(md)) return true;
+    return (guards.containedOf(asked)?.root ?? null) !== (guards.containedOf(md)?.root ?? null);
+  } catch {
+    return true;
+  }
 }
 
 /** `asked` as the names below `root`, for `resolveInside`. */

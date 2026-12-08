@@ -9,7 +9,7 @@
  *   upload makes `images/` creates nothing outside;
  * - 4: `images` planted as a link to a folder inside the root stores
  *   nothing there;
- * - 5: a `../` image climbs as far as the lead's root and no further.
+ * - 5: a `../` image climbs inside an attached folder in the root, and no further.
  *
  * macOS only, as the contained calls are. Temp dirs, port 0, synthetic.
  */
@@ -150,13 +150,29 @@ describe.skipIf(!CONTAINED)('images beside a doc under a lead’s root', () => {
     expect(readdirSync(join(root, 'elsewhere'))).toEqual([]);
   });
 
-  it('5: serves a ../ image inside the root, and refuses one that climbs out of it', async () => {
+  it('5: serves a ../ image inside an attached folder in the root, and refuses one climbing out', async () => {
     mkdirSync(join(root, 'five', 'img'), { recursive: true });
+    mkdirSync(join(root, 'five', 'sub'));
     writeFileSync(join(root, 'five', 'img', 'a.png'), tinyPng(45));
-    const docId = await docIn(
-      join('five', 'sub'),
+    writeFileSync(
+      join(root, 'five', 'sub', 'doc.md'),
       '# Harborlight\n\n![](../img/a.png)\n\n![](../../../riverbend-keys/secret.png)\n',
     );
+    const bind = await tcp('/workspaces', {
+      method: 'POST',
+      body: JSON.stringify({ folderPath: join(root, 'five'), hubWorkspaceId: ws }),
+    });
+    expect(bind.status, await bind.clone().text()).toBe(200);
+    const setId = ((await bind.json()) as { workspaceId: string }).workspaceId;
+    const opened = await tcp(
+      `/workspaces/${ws}/attachments/${encodeURIComponent(setId)}/context-file`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ relPath: 'sub/doc.md' }),
+      },
+    );
+    expect(opened.status, await opened.clone().text()).toBe(200);
+    const docId = ((await opened.json()) as { docId: string }).docId;
     const ok = await asset(docId, 'img/a.png?up=1');
     expect(ok.status).toBe(200);
     expect((await ok.arrayBuffer()).byteLength).toBe(tinyPng(45).byteLength);

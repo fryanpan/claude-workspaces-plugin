@@ -1,5 +1,5 @@
 import { statSync } from 'node:fs';
-import { extname } from 'node:path';
+import { dirname, extname } from 'node:path';
 import { prose } from '@claude-workspaces/core';
 import { relativeImageKeys } from '@claude-workspaces/core/image-versions';
 import type * as Y from 'yjs';
@@ -7,6 +7,7 @@ import { GuardRefused, readBytesChecked } from '../bound-path-guard.ts';
 import {
   IMAGE_TYPES,
   MAX_IMAGE_BYTES,
+  climbCrossesGuard,
   climbOf,
   decodeSegments,
   imageStem,
@@ -45,10 +46,12 @@ import type { DocResourceRouteRequest, DocRoutesContext } from './docs-routes-co
  * One widening: `![](../images/x.png)`. A browser folds a `..` segment of an
  * address before it is sent, so the page sends the climb as `?up=<n>`
  * (`climbOf`) and the names below it as the path. A climb is served only when
- * the doc's live text names that exact image, and only as far as the root of
- * the repository checkout holding the `.md`, or a walled lead's root for a doc
- * under one (`imageTarget`); the real path must then sit under that root. A
- * `.md` in no repository climbs nowhere.
+ * the doc's live text names that exact image, and only as far as the
+ * outermost folder the board already exposes holding the `.md`: the attached
+ * folder it is a member of, or a mounted project folder (`climbRootOf`). The
+ * real path must then sit under that folder, and a climb never crosses into
+ * or out of a walled lead's tree (`climbCrossesGuard`). A doc in neither
+ * climbs nowhere.
  *
  * Gate: `share-scope`. The host guard admits `assets/*` on a doc only when the
  * doc is inside the shared board, the same line that admits the doc's text,
@@ -93,10 +96,11 @@ export async function handleDocAssetsRoute(
   // A climb is served only for a path the doc's own text names, so it widens
   // what a reader can fetch by the images the doc shows them and no more.
   if (up > 0 && !namesImage(rq.doc.ydoc, up, segments)) return missing();
-  const leadRoot = boundFiles.guards.containedOf(md)?.root ?? null;
-  const target = imageTarget(md, up, segments, leadRoot);
+  const climbRoot = ctx.docStore.imageClimbRoot(docId) ?? dirname(md);
+  const target = imageTarget(md, up, segments, climbRoot);
   if (!target) return missing();
   const { asked, root } = target;
+  if (up > 0 && climbCrossesGuard(boundFiles.guards, md, asked)) return missing();
   // Under a walled lead's root, judged as every bound read is: the folders
   // on the way may have been swapped for links since the doc was bound.
   let lands: ((real: string) => boolean) | null;
@@ -107,9 +111,7 @@ export async function handleDocAssetsRoute(
   }
   // Under a root, tree-fs reads the name asked for and follows no link, so
   // no `realpath` is taken of a path the lead can change.
-  const held = boundFiles.guards.containedOf(asked);
-  const contained = held !== null;
-  if (up > 0 && (held?.root ?? null) !== leadRoot) return missing();
+  const contained = boundFiles.guards.containedOf(asked) !== null;
   const abs = contained ? asked : resolveInside(root, namesUnder(root, asked));
   if (!abs) return missing();
   // Asked again of where a link LANDS: `chart.png -> notes.txt` is a text file.
