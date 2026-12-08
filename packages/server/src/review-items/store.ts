@@ -373,6 +373,7 @@ export class ReviewItemStore {
       at: ts,
       ...(opts.revisedRange ? { revisedRange: opts.revisedRange } : {}),
       ...(question?.threadId !== undefined ? { threadId: question.threadId } : {}),
+      ...(item.revisions ? { history: item.revisions } : {}),
     });
     if (!applied.ok) {
       return applied.error === 'answered'

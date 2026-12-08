@@ -2,13 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   EXCERPT_CSP,
   EXCERPT_LIMITS,
+  EXCERPT_REVISIONS_MAX,
+  agentExcerptView,
   applyReviewRevision,
   checkReviewPayload,
   excerptSrcdoc,
   readReviewPayload,
   readTaskReviewItem,
 } from '../src/index.ts';
-import type { ReviewPayload } from '../src/index.ts';
+import type { ReviewItemRevision, ReviewPayload } from '../src/index.ts';
 
 /**
  * The part of a mock an ask is about: what the gate refuses, what a read
@@ -65,7 +67,7 @@ describe('the reader', () => {
     for (const excerpt of [
       { html: '' },
       'html',
-      { html: 'x'.repeat(EXCERPT_LIMITS.readMaxChars + 1) },
+      { html: 'x'.repeat(EXCERPT_LIMITS.htmlMaxChars + 1) },
     ]) {
       const read = readReviewPayload({ ...ASK, excerpt });
       expect(read?.headline).toBe(ASK.headline);
@@ -128,6 +130,75 @@ describe('a revision', () => {
     const res = applyReviewRevision(filed, { detail: 'The banner sits below the button now.' }, at);
     if (!res.ok) throw new Error(JSON.stringify(res));
     expect(res.next.excerpt?.html).toBe(FORM);
+    // An unchanged excerpt is not copied into the history once per revision.
+    expect(res.previous.excerpt).toBeUndefined();
+  });
+
+  it('clears the excerpt with null, filing the old one in the history', () => {
+    const res = applyReviewRevision(filed, { excerpt: null }, at);
+    if (!res.ok) throw new Error(JSON.stringify(res));
+    expect(res.next.excerpt).toBeUndefined();
+    expect(res.previous.excerpt?.html).toBe(FORM);
+    const again = applyReviewRevision(ASK, { excerpt: null }, at);
+    expect(again.ok).toBe(false);
+    if (!again.ok) expect(again.error).toBe('no-change');
+  });
+
+  it('refuses to file one excerpt past the history cap, and deletes none', () => {
+    const old = (n: number): ReviewItemRevision[] =>
+      Array.from({ length: n }, (_, i) => ({
+        at: i,
+        by: 'Builder',
+        headline: 'h',
+        excerpt: { html: `<p>${i}</p>` },
+      }));
+    const next = { excerpt: { html: '<p>new</p>' } };
+    const full = applyReviewRevision(filed, next, {
+      ...at,
+      history: old(EXCERPT_REVISIONS_MAX),
+    });
+    expect(full.ok).toBe(false);
+    if (!full.ok) expect(full.message).toContain('raise a new item');
+    // One under the cap still files; so does a words-only change at the cap.
+    expect(
+      applyReviewRevision(filed, next, { ...at, history: old(EXCERPT_REVISIONS_MAX - 1) }).ok,
+    ).toBe(true);
+    expect(
+      applyReviewRevision(
+        filed,
+        { headline: 'Is the Saltmarsh banner clear?' },
+        { ...at, history: old(EXCERPT_REVISIONS_MAX) },
+      ).ok,
+    ).toBe(true);
+    // A doc-thread item keeps its history on the payload; the cap reads it there.
+    const onPayload = { ...filed, revisions: old(EXCERPT_REVISIONS_MAX) };
+    expect(applyReviewRevision(onPayload, next, at).ok).toBe(false);
+  });
+});
+
+describe('what an agent reads back', () => {
+  it('sees the size and height of every excerpt, never the HTML', () => {
+    const item = {
+      review: {
+        ...ASK,
+        excerpt: { html: FORM, height: 180 },
+        revisions: [{ headline: 'h', excerpt: { html: '<p>old</p>' } }],
+      },
+    };
+    const text = JSON.stringify(item, agentExcerptView);
+    expect(text).not.toContain('Create your account');
+    expect(text).not.toContain('<p>old</p>');
+    const back = JSON.parse(text);
+    expect(back.review.excerpt).toEqual({ chars: FORM.length, height: 180 });
+    expect(back.review.revisions[0].excerpt).toEqual({
+      chars: 10,
+      height: EXCERPT_LIMITS.heightDefault,
+    });
+    // The same function as a reviver, the way a channel frame is parsed.
+    const parsed = JSON.parse(JSON.stringify(item), agentExcerptView);
+    expect(parsed.review.excerpt).toEqual({ chars: FORM.length, height: 180 });
+    // A string field that happens to be named excerpt is left alone.
+    expect(JSON.stringify({ excerpt: 'a quote' }, agentExcerptView)).toBe('{"excerpt":"a quote"}');
   });
 });
 
@@ -148,5 +219,25 @@ describe('the document the frame loads', () => {
     expect(body).not.toMatch(/<meta\b/i);
     expect(body).not.toMatch(/<base\b/i);
     expect(body).toContain('<p>x</p>');
+  });
+
+  it('turns links, image-map areas, prefetch links and forms into inert elements', () => {
+    const hostile = [
+      '<a href="https://example.com/a">Sign up</a>',
+      '<A\nhref="https://example.com/b">b</A>',
+      '<map><area href="https://example.com/c"></map>',
+      '<link rel="dns-prefetch" href="//example.com"><LINK rel=preconnect href="https://example.com">',
+      '<form action="https://example.com/d"><button>Go</button></form>',
+      '<svg><a href="https://example.com/e"><text>e</text></a></svg>',
+    ].join('');
+    const body = excerptSrcdoc(hostile).slice(excerptSrcdoc('').indexOf('<body>'));
+    for (const tag of ['a', 'area', 'link', 'form']) {
+      expect(body, tag).not.toMatch(new RegExp(`<${tag}(?=[\\s/>])`, 'i'));
+    }
+    expect(body).toContain('<x-a href="https://example.com/a">Sign up</x-a>');
+    // Tags that only begin with those letters keep their names.
+    expect(excerptSrcdoc('<abbr>x</abbr><address>y</address>')).toContain(
+      '<abbr>x</abbr><address>y</address>',
+    );
   });
 });

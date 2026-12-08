@@ -89,7 +89,7 @@ const REVIEW_ITEM_SCHEMA = {
     excerpt: {
       type: 'object',
       description:
-        'For an ask about UX: the HTML of the part of the mock the ask is about, so the reader sees the change on the card without opening the mock. Copy only that part (a form, a row, a header), with its styles inline in `style` attributes or a `<style>` tag. The card shows it as a picture: scripts do not run, and nothing loads from the network, so stylesheet links, web fonts and remote images do not appear. Use data: URLs for images. Still link the whole mock in detail.',
+        'For an ask about UX: the HTML of the part of the mock the ask is about, so the reader sees the change on the card without opening the mock. Copy only that part (a form, a row, a header), with its styles inline in `style` attributes or a `<style>` tag. The card shows it as a picture: scripts do not run, and nothing loads from the network, so stylesheet links, web fonts and remote images do not appear, and links do not open. Use data: URLs for images. Agents reading the item back see only its size and height. Still link the whole mock in detail.',
       properties: {
         html: { type: 'string', description: 'The HTML. 16000 characters or fewer.' },
         height: {
@@ -2789,8 +2789,9 @@ export const TOOL_LIST: ListToolsResult = {
           options: TASK_REVIEW_ITEM_SCHEMA.properties.options,
           excerpt: {
             ...TASK_REVIEW_ITEM_SCHEMA.properties.excerpt,
+            type: ['object', 'null'],
             description:
-              'A new excerpt of the mock, replacing the one the item shows. The old one is kept in the history. Not on a task’s own decision.',
+              'A new excerpt of the mock, replacing the one the item shows, or null to take it off the card. The old one is kept in the history (at most 8 per item). Not on a task’s own decision.',
           },
           reply: {
             type: 'string',

@@ -39,12 +39,13 @@
  * name, as every socket could before. `scripts/roles-would-refuse.ts` reads
  * these log lines.
  */
+import { storedExcerptRefused } from '@claude-workspaces/core/review-item-excerpt';
 import * as decoding from 'lib0/decoding';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { type AccessRole, type SocketAccess, mayEditDocs } from './share/board-access.ts';
 
-export type WriteRefusal = 'role' | 'threads' | 'unresolved';
+export type WriteRefusal = 'role' | 'threads' | 'unresolved' | 'excerpt';
 
 /** Root types only the server writes. */
 const SERVER_WRITTEN_ROOTS: ReadonlySet<string> = new Set(['threads', 'heldThreads']);
@@ -273,12 +274,30 @@ export function judgeSocketWrite(
         if (root !== null && !SERVER_WRITTEN_ROOTS.has(root)) return 'role';
       }
     }
+    const serverRoot = [...roots].some((r) => r === null || SERVER_WRITTEN_ROOTS.has(r));
+    if (serverRoot && carriesRefusedExcerpt(update)) return 'excerpt';
     if (roots.has(null)) return 'unresolved';
     for (const root of roots) if (root !== null && SERVER_WRITTEN_ROOTS.has(root)) return 'threads';
     return null;
   } catch {
     return 'unresolved';
   }
+}
+
+/**
+ * Whether a frame writes a review payload whose mock excerpt the write gate
+ * would refuse (over 16,000 characters, a bad height, or too many in its
+ * history). The thread routes check every excerpt they store; an owner or
+ * edit socket keeps its `threads` writes (see the header), so without this
+ * one could store an excerpt the routes refuse.
+ */
+function carriesRefusedExcerpt(update: Uint8Array): boolean {
+  for (const struct of Y.decodeUpdate(update).structs) {
+    if (!(struct instanceof Y.Item) || struct.parentSub !== 'review') continue;
+    const values = (struct.content as { arr?: unknown }).arr;
+    if (Array.isArray(values) && values.some(storedExcerptRefused)) return true;
+  }
+  return false;
 }
 
 /**
@@ -308,7 +327,9 @@ export function refuseSocketWrite(
   const refusal = judgeSocketWrite(ydoc, access, frame);
   if (refusal === null) return false;
   const drops = dropsUnderEnforce(access?.role, refusal);
-  const enforce = drops && access?.mode() === 'enforce';
+  // An excerpt past the cap is a size refusal, not a role one: dropped for
+  // every role in every mode, so report-only cannot store one.
+  const enforce = refusal === 'excerpt' || (drops && access?.mode() === 'enforce');
   const seen = logged.get(socket) ?? new Set<WriteRefusal>();
   if (!seen.has(refusal)) {
     seen.add(refusal);

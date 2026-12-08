@@ -159,6 +159,23 @@ describe('revising a task item (revise_review_item)', () => {
     expect(stored?.review.excerpt?.html).toBe(FORM);
   });
 
+  it('clears the excerpt with null, filing it in history; a words-only revision copies nothing', async () => {
+    const { taskId, itemId } = await filed();
+    const revise = (body: Record<string, unknown>) =>
+      post(`/workspaces/${WS}/tasks/${taskId}/review-items/${itemId}/revise`, {
+        author: AGENT,
+        ...body,
+      });
+    await ok(await revise({ headline: 'Does the Harborlight banner read right?' }));
+    await ok(await revise({ excerpt: null }));
+    const stored = (await storedTask(taskId)).reviews?.find((r) => r.id === itemId) as
+      | (StoredItem & { revisions?: Array<{ excerpt?: { html: string } }> })
+      | undefined;
+    expect(stored?.review.excerpt).toBeUndefined();
+    expect(stored?.revisions?.map((r) => r.excerpt?.html)).toEqual([undefined, FORM]);
+    expect(await queueExcerpt((r) => r.reviewItemId === itemId)).toBeUndefined();
+  });
+
   it("refuses an excerpt on a ticket's own decision, which has nowhere to keep it", async () => {
     const { task } = await ok<{ task: TaskWire }>(await newTask());
     const res = await post(`/workspaces/${WS}/tasks/${task.id}/review-items/r-legacy/revise`, {
@@ -213,6 +230,21 @@ describe('a review item on a doc thread (create_thread, revise on the thread)', 
     expect(revised.review.excerpt?.html).toBe(REVISED);
     expect(revised.review.revisions?.[0]?.excerpt?.html).toBe(FORM);
     expect(await queueExcerpt((r) => r.threadId === out.thread.id)).toBe(REVISED);
+  });
+
+  it('clears the excerpt on the thread with null', async () => {
+    const out = await ok<ThreadOut>(await raise({ html: FORM }));
+    const revised = await ok<{
+      review: StoredItem['review'] & { revisions?: Array<{ excerpt?: { html: string } }> };
+    }>(
+      await post(`/workspaces/${WS}/docs/${docId}/threads/${out.thread.id}/revise`, {
+        author: AGENT,
+        commentId: out.thread.comments[0]?.id,
+        excerpt: null,
+      }),
+    );
+    expect(revised.review.excerpt).toBeUndefined();
+    expect(revised.review.revisions?.[0]?.excerpt?.html).toBe(FORM);
   });
 
   it('refuses an oversize excerpt on the thread and on its revision', async () => {

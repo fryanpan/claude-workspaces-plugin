@@ -12,6 +12,7 @@
  * OUTSIDE the dedup gate, so a redelivered frame is still acknowledged while
  * being hidden from the session.
  */
+import { agentExcerptView } from '@claude-workspaces/core/review-item-excerpt';
 import { isBookkeepingEvent } from './bookkeeping-events.ts';
 import { isChannelEvent } from './channel-gate.ts';
 import type { ChannelNotification } from './channel-messages.ts';
@@ -72,7 +73,7 @@ async function handleFrame(deps: FrameHandlerDeps, raw: string): Promise<void> {
   if (dataParts.length === 0) return;
   let payload: unknown;
   try {
-    payload = JSON.parse(dataParts.join('\n'));
+    payload = JSON.parse(dataParts.join('\n'), agentExcerptView); // excerpt HTML never reaches an agent
   } catch {
     return;
   }

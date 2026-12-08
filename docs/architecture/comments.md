@@ -47,9 +47,13 @@ carries the doc's `type`.
 inline. Home's card and the task card draw it under the ask's words, in a
 sandboxed frame that runs no script and loads nothing
 (`board/review-excerpt.tsx`, rules in core's `review-item-excerpt.ts`;
-containment in [security](security.md)). A revision may replace it, and the
-old one stays in the item's revisions. The widget's dock on the mock does not
-draw it, because the reader is already looking at the mock there.
+containment in [security](security.md)). A revision may replace it or clear it
+(`excerpt: null`); the old one stays in the item's revisions, at most eight per
+item, and an unchanged one is not copied. Agents read it back as its size and
+height only. Changing only the excerpt does not send the item back to the
+quality gate, which judges words and never reads the excerpt. The widget's dock
+on the mock does not draw it, because the reader is already looking at the mock
+there.
 
 An ask filed on a TICKET is docked on the mock it links, too. Those items live
 in `task.reviews`, not in the mock's threads, so the server resolves them

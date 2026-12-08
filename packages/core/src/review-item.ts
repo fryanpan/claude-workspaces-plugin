@@ -24,7 +24,7 @@
  */
 
 import { type ReviewCheck, checkReviewPayload, reviewPayloadMessage } from './review-item-check.ts';
-import { sameExcerpt } from './review-item-excerpt.ts';
+import { excerptHistoryFull, filedExcerpt, sameExcerpt } from './review-item-excerpt.ts';
 import { withoutHoldHistory } from './review-item-gate.ts';
 import { reviewAnswered, reviewWithdrawn } from './review-item-retired.ts';
 import type {
@@ -83,7 +83,6 @@ export type {
   ReviewAnswerUndone,
   ReviewAssignee,
   ReviewBlocks,
-  ReviewExcerpt,
   ReviewInfoRequest,
   ReviewItemAnswer,
   ReviewItemJudgement,
@@ -180,6 +179,7 @@ export function applyReviewRevision(
     at: number;
     revisedRange?: { start: number; end: number };
     threadId?: string;
+    history?: readonly ReviewItemRevision[]; // a ticket item's, kept on its wrapper
   },
 ): ReviseReviewResult {
   // An answered item is not revised: the answer is an answer to the words it
@@ -215,6 +215,7 @@ export function applyReviewRevision(
 
   const merged: Record<string, unknown> = { ...current };
   for (const k of touches) merged[k] = patch[k];
+  if (patch.excerpt === null) merged.excerpt = undefined; // cleared; the old one is filed below
   const check = checkReviewPayload(merged);
   if (!check.ok) return { ok: false, error: 'bad-review', message: reviewPayloadMessage(check) };
   const next = readReviewPayload(merged);
@@ -239,6 +240,8 @@ export function applyReviewRevision(
       message: `revisedRange ${opts.revisedRange.start}\u2013${opts.revisedRange.end} runs past the new detail (${detailLength} characters)`,
     };
   }
+  const full = excerptHistoryFull(current, next, opts.history ?? current.revisions);
+  if (full) return { ok: false, error: 'bad-review', message: full };
   const range =
     opts.revisedRange ??
     (next.detail !== current.detail
@@ -250,7 +253,7 @@ export function applyReviewRevision(
     headline: current.headline,
     ...(current.detail !== undefined ? { detail: current.detail } : {}),
     ...(current.options !== undefined ? { options: current.options } : {}),
-    ...(current.excerpt !== undefined ? { excerpt: current.excerpt } : {}),
+    ...filedExcerpt(current, next), // only a replaced one, not a copy per headline fix
     ...(opts.threadId !== undefined ? { threadId: opts.threadId } : {}),
     ...(range !== undefined ? { revisedRange: range } : {}),
   };
