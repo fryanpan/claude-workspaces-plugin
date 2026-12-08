@@ -51,7 +51,8 @@ describe.skipIf(CHROME === null)('every tab has its own address', () => {
 
   it('shows the tab, and shows it again after a reload at the same address', () => {
     for (const s of result().steps) {
-      const name = `${s.width} ${s.name}`;
+      // What the page held when the tab did not show, in the failure itself.
+      const name = `${s.width} ${s.name}${s.missing ? ` ${JSON.stringify(s.missing)}` : ''}`;
       expect(s.shown, name).toBe(true);
       expect(s.reloaded, name).toBe(s.address);
       expect(s.shownAfterReload, name).toBe(true);

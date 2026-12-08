@@ -6,7 +6,7 @@
  *
  * Spawned by `board-tabs-browser.test.ts`, which reads the JSON it prints.
  */
-import type { Cdp } from '../../../scripts/headless-chrome.ts';
+import { type Cdp, withTimeout } from '../../../scripts/headless-chrome.ts';
 import {
   ADDRESS,
   SIZES,
@@ -15,6 +15,7 @@ import {
   deadline,
   navigate,
   openPerson,
+  phase,
   shutdown,
   until,
 } from './follow-browser-kit.ts';
@@ -28,6 +29,9 @@ export interface TabStep {
   /** The address and the screen after a reload. */
   reloaded: string;
   shownAfterReload: boolean;
+  /** What was on the page when the tab did not show, before or after the
+   *  reload: the reading a red CI run needs and cannot reproduce. */
+  missing?: { when: 'click' | 'reload'; page: unknown };
 }
 
 export interface BoardTabsRun {
@@ -37,9 +41,26 @@ export interface BoardTabsRun {
   steps: TabStep[];
 }
 
-const step = (what: string): void => {
-  process.stderr.write(`[board-tabs-driver] ${what}\n`);
-};
+const step = (what: string): void => phase('board-tabs-driver', what);
+
+/** A CDP call into the page, bounded and named, so a page that stops
+ *  answering fails at this call rather than at the driver's budget. */
+const ask = (cdp: Cdp, what: string, expression: string): Promise<unknown> =>
+  withTimeout(cdp.evaluate(expression), 15_000, what);
+
+/** The page as the reader saw it: where it is, whether it finished loading,
+ *  what the board's main area and the wanted element hold. */
+const pageState = (shown: string) => `(() => {
+  const main = document.querySelector('#board-main');
+  const want = document.querySelector(${JSON.stringify(shown)});
+  return {
+    address: location.pathname + location.search,
+    readyState: document.readyState,
+    main: main ? { drawn: main.getClientRects().length > 0, children: main.children.length } : null,
+    want: want ? { drawn: want.getClientRects().length > 0, hidden: want.closest('[hidden]') !== null } : null,
+    nav: [...document.querySelectorAll('.board-nav-item[data-nav]')].map((e) => [e.getAttribute('data-nav'), e.getAttribute('aria-current')]),
+  };
+})()`;
 
 const click = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.click()`;
 const nav = (name: string) => click(`.board-nav-item[data-nav="${name}"]`);
@@ -61,17 +82,25 @@ interface Tab {
 }
 
 async function reach(cdp: Cdp, base: string, tab: Tab): Promise<void> {
-  if (tab.from !== undefined) await navigate(cdp, `${base}${tab.from}`);
+  if (tab.from !== undefined) {
+    step(`  load ${tab.from}`);
+    await navigate(cdp, `${base}${tab.from}`);
+  }
+  step('  wait for #board-main');
   await until(`${tab.name} ready`, async () =>
     (await cdp.evaluate(drawn('#board-main'))) ? true : null,
   );
   if (tab.ready) {
     const ready = tab.ready;
+    step(`  wait for ${ready}`);
     await until(`${tab.name} can be clicked`, async () =>
       (await cdp.evaluate(`!!document.querySelector(${JSON.stringify(ready)})`)) ? true : null,
     );
   }
-  if (tab.act) await cdp.evaluate(tab.act);
+  if (tab.act) {
+    step('  click');
+    await ask(cdp, `the click for ${tab.name}`, tab.act);
+  }
 }
 
 async function main(): Promise<void> {
@@ -138,12 +167,29 @@ async function main(): Promise<void> {
           (await until(`${tab.name} on screen`, async () =>
             (await firstPerson.evaluate(drawn(tab.shown))) ? true : null,
           ).catch(() => false)) === true;
+        const look = async (when: 'click' | 'reload') => ({
+          when,
+          page: await ask(firstPerson, `the page state for ${tab.name}`, pageState(tab.shown)),
+        });
+        step(`  wait for ${tab.shown}`);
         const shown = await seen();
-        const address = (await firstPerson.evaluate(ADDRESS)) as string;
+        const missing = shown ? undefined : await look('click');
+        const address = (await ask(firstPerson, 'the address', ADDRESS)) as string;
+        step(`  reload ${address}`);
         await navigate(firstPerson, `${base}${address}`);
+        step(`  wait for ${tab.shown} after the reload`);
         const shownAfterReload = await seen();
-        const reloaded = (await firstPerson.evaluate(ADDRESS)) as string;
-        steps.push({ width, name: tab.name, address, shown, reloaded, shownAfterReload });
+        const missingAfter = missing ?? (shownAfterReload ? undefined : await look('reload'));
+        const reloaded = (await ask(firstPerson, 'the address', ADDRESS)) as string;
+        steps.push({
+          width,
+          name: tab.name,
+          address,
+          shown,
+          reloaded,
+          shownAfterReload,
+          ...(missingAfter ? { missing: missingAfter } : {}),
+        });
       }
       await closePerson(firstPerson);
     }
