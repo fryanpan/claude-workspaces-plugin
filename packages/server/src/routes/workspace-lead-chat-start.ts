@@ -15,9 +15,17 @@
  * token on this machine or by its board token (`leadProvedAs`), and the notes
  * doc must be on this board. The meeting's `by` is the owner whose tab
  * records it, because it spends the owner's transcription.
+ *
+ * `check: true` runs every gate and starts nothing. `start_meeting` asks it
+ * before minting a new notes doc, so a start that would be refused (no tab,
+ * a meeting already running, not the lead) leaves no empty doc on the board.
  */
 import { isValidAgentId } from '../agent-watches.ts';
-import type { MeetingStartAnswer, MeetingStartBody } from './lead-meeting-contract.ts';
+import type {
+  MeetingStartAnswer,
+  MeetingStartBody,
+  MeetingStartCheckAnswer,
+} from './lead-meeting-contract.ts';
 import { answerAs, sent } from './route-contract.ts';
 import {
   type WorkspaceRouteRequest,
@@ -47,23 +55,25 @@ export async function leadStartsMeeting(
   if (ctx.taskStore.getWorkspace(workspaceId)?.leadAgentId !== agentId) {
     return ctx.j(403, { error: 'not-lead', hint: 'Only the board’s lead starts its meeting.' });
   }
+  const check = body?.check === true;
   const docId = typeof body?.docId === 'string' && DOC_ID.test(body.docId) ? body.docId : null;
   const notes = oneOf(body?.notes, NOTES, 'existing');
   const speakers = oneOf(body?.speakers, SPEAKERS, 'conversation');
   const rawTitle = body?.docTitle;
   const title = typeof rawTitle === 'string' ? rawTitle.trim().replace(/\s+/g, ' ') : '';
   const titleOk = rawTitle === undefined || (typeof rawTitle === 'string' && title.length <= 200);
-  if (!docId || !notes || !speakers || !titleOk) {
+  const docOk = docId !== null || (check && body?.docId === undefined);
+  if (!docOk || !notes || !speakers || !titleOk) {
     return ctx.j(400, {
       error: 'bad start',
-      hint: 'docId is required; docTitle is up to 200 characters; notes is existing, new or none; speakers is solo or conversation.',
+      hint: 'docId is required unless check; docTitle is up to 200 characters; notes is existing, new or none; speakers is solo or conversation.',
     });
   }
   const onBoard =
-    ctx.docStore.get(docId) !== undefined &&
-    (ctx.taskStore.getWorkspace(workspaceId)?.docIds.includes(docId) ?? false);
+    docId === null ||
+    (ctx.docStore.get(docId) !== undefined &&
+      (ctx.taskStore.getWorkspace(workspaceId)?.docIds.includes(docId) ?? false));
   if (!onBoard) return ctx.j(404, { error: 'doc-not-on-board' });
-  const docTitle = title || ctx.docStore.peekMeta(docId)?.title || 'Meeting';
   const tab = ctx.personPresence.attendedRecorder(workspaceId);
   if (!tab) {
     return ctx.j(409, {
@@ -71,6 +81,25 @@ export async function leadStartsMeeting(
       hint: 'No tab of the owner’s on this board is in front of them, so there is no microphone to record with.',
     });
   }
+  if (tab.recorder === null) {
+    return ctx.j(409, {
+      error: 'no-recorder',
+      hint: 'The owner’s tab in front of them cannot record; it may be an older page that needs a reload.',
+    });
+  }
+  if (ctx.leadChatMeetings.current(workspaceId)) {
+    return ctx.j(409, {
+      error: 'meeting-running',
+      hint: 'A meeting is already running on this board.',
+    });
+  }
+  if (check || docId === null) {
+    return ctx.j(
+      200,
+      answerAs<MeetingStartCheckAnswer>({ ok: true, check: true, recordingFor: tab.person }),
+    );
+  }
+  const docTitle = title || ctx.docStore.peekMeta(docId)?.title || 'Meeting';
   const r = ctx.leadChatMeetings.start(workspaceId, {
     by: tab.person,
     docId,

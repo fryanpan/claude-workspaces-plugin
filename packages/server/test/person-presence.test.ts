@@ -9,6 +9,7 @@ import {
   DIRECTIVE_FIELD,
   PERSON_SPOT_FIELD,
   type PresenceSpot,
+  RECORDER_FIELD,
   parseDirective,
 } from '@claude-workspaces/core/workspace-presence';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
@@ -153,6 +154,40 @@ describe('person presence', () => {
       at({ surface: 'doc', docId: 'd-c' }, true),
     );
     expect(h.pp.current('w-harbor')?.spot.docId).toBe('d-c');
+  });
+
+  it("names the recorder of the owner's attended tab only, never a visitor's or a non-owner's", () => {
+    const h = harness();
+    const room = new Awareness(new Y.Doc());
+    h.pp.attach('w-harbor', room);
+    expect(h.pp.attendedRecorder('w-harbor')).toBeNull();
+    const rec = (token: string) => ({ [RECORDER_FIELD]: token });
+    // Attended more recently than the owner's tab below, and still never picked.
+    page(room, { presenceUser: { id: OWNER, kind: 'person', verified: true } }).set({
+      ...at({ surface: 'board' }, true),
+      ...rec('rec-owner'),
+    });
+    h.tick();
+    page(room, { shareId: 's-1' }).set({ ...at({ surface: 'board' }, true), ...rec('rec-share') });
+    page(room, { personProof: 'other' }).set({
+      ...at({ surface: 'board' }, true),
+      ...rec('rec-other'),
+    });
+    page(room, { presenceUser: { id: 'user-alice', kind: 'person', verified: true } }).set({
+      ...at({ surface: 'board' }, true),
+      ...rec('rec-alice'),
+    });
+    expect(h.pp.attendedRecorder('w-harbor')).toMatchObject({
+      recorder: 'rec-owner',
+      person: { id: OWNER },
+    });
+    // The owner's tab with a malformed token, or none, is attended but cannot record.
+    h.tick();
+    const bad = page(room, { personProof: 'owner' });
+    bad.set({ ...at({ surface: 'board' }, true), ...rec('has a space') });
+    expect(h.pp.attendedRecorder('w-harbor')).toMatchObject({ recorder: null });
+    bad.set(at({ surface: 'board' }, true));
+    expect(h.pp.attendedRecorder('w-harbor')).toMatchObject({ recorder: null });
   });
 
   it('keeps an agent on one board from hearing or moving a tab on another', () => {

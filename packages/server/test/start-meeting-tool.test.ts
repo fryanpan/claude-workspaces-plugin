@@ -154,6 +154,11 @@ describe('start_meeting — the lead starts the board’s meeting', () => {
     expect(r.isError, r.text).toBe(false);
     expect(r.json).toMatchObject({ started: false, reason: 'not-here' });
     expect(await meetingOn(harbor)).toBeNull();
+    // Asked for a new notes doc, a refused start leaves none behind.
+    const docsBefore = [...(h.tasks.getWorkspace(harbor)?.docIds ?? [])];
+    const fresh = await call('start_meeting', { workspaceId: harbor, title: 'Harborlight ebb' });
+    expect(fresh.json, fresh.text).toMatchObject({ started: false, reason: 'not-here' });
+    expect(h.tasks.getWorkspace(harbor)?.docIds).toEqual(docsBefore);
   }, 15_000);
 
   it('starts it recording in the tab they are attending to, into a new notes doc', async () => {
@@ -193,6 +198,10 @@ describe('start_meeting — the lead starts the board’s meeting', () => {
   it('refuses a second start while one runs', async () => {
     const r = await call('start_meeting', { workspaceId: harbor, docId: notesDoc });
     expect(r.json).toMatchObject({ started: false, reason: 'meeting-running' });
+    const docsBefore = [...(h.tasks.getWorkspace(harbor)?.docIds ?? [])];
+    const fresh = await call('start_meeting', { workspaceId: harbor });
+    expect(fresh.json, fresh.text).toMatchObject({ started: false, reason: 'meeting-running' });
+    expect(h.tasks.getWorkspace(harbor)?.docIds).toEqual(docsBefore);
     await endMeeting(harbor);
   }, 15_000);
 

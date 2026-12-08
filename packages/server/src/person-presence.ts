@@ -95,10 +95,13 @@ export interface PersonPresence {
   show(workspaceId: string, by: { id: string; name: string }, spot: PresenceSpot): ShowResult;
   /**
    * The recorder token the owner's attended tab announces (`RECORDER_FIELD`),
-   * with the person, or null when no tab is attended or it names none. A
-   * meeting the lead starts records in that tab (`start_meeting`).
+   * with the person; null when no tab is attended, and `recorder: null` when
+   * the attended tab names none. A meeting the lead starts records in that
+   * tab (`start_meeting`).
    */
-  attendedRecorder(workspaceId: string): { recorder: string; person: Landing['person'] } | null;
+  attendedRecorder(
+    workspaceId: string,
+  ): { recorder: string | null; person: Landing['person'] } | null;
 }
 
 /** A recorder token as the app mints it (`recorder-token.ts`). */
@@ -284,9 +287,10 @@ export function createPersonPresence(deps: PersonPresenceDeps): PersonPresence {
         | Record<string, unknown>
         | undefined;
       const recorder = state?.[RECORDER_FIELD];
-      return typeof recorder === 'string' && RECORDER.test(recorder)
-        ? { recorder, person: at.person }
-        : null;
+      return {
+        recorder: typeof recorder === 'string' && RECORDER.test(recorder) ? recorder : null,
+        person: at.person,
+      };
     },
   };
 }

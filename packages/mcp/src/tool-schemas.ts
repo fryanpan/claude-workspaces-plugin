@@ -568,7 +568,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'start_meeting',
       description:
-        "Only for the board's lead, when the owner asks you to start a meeting: start the meeting the board's lead chat runs, as its Start a meeting button does. It records from the microphone of the tab the owner is attending to on this board; that tab opens the chat and goes to the notes doc. Name the notes doc with docId (a doc on this board), or give a title and a new notes doc is made (notes:'none' keeps a transcript only, with no notes written). started:false says why: not-here (no tab of theirs on this board is in front of them), meeting-running, not-lead, or doc-not-on-board. Speak into it with say_in_meeting.",
+        "Only for the board's lead, when the owner asks you to start a meeting: start the meeting the board's lead chat runs, as its Start a meeting button does. It records from the microphone of the tab the owner is attending to on this board; that tab opens the chat and goes to the notes doc. Name the notes doc with docId (a doc on this board), or give a title and a new notes doc is made (notes:'none' keeps a transcript only, with no notes written). started:false says why: not-here (no tab of theirs on this board is in front of them), no-recorder (their tab is an older page that cannot record until it reloads), meeting-running, not-lead, or doc-not-on-board. A refused start makes no notes doc. Speak into it with say_in_meeting.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -580,7 +580,7 @@ export const TOOL_LIST: ListToolsResult = {
           title: {
             type: 'string',
             description:
-              "The new notes doc's title, at most 200 characters. Default: 'Meeting notes, <day> <month>'.",
+              "The meeting's title, at most 200 characters: the new notes doc's name, or with docId the name the meeting goes by instead of that doc's title. Default: 'Meeting notes, <day> <month>' for a new doc.",
           },
           notes: {
             type: 'string',

@@ -31,9 +31,11 @@ export type MeetingSayAnswer =
 
 export interface MeetingStartBody {
   agentId: string;
-  /** The notes doc, on this board. `start_meeting` mints one first when the
-   *  caller named none, as the chat's own Start does. */
-  docId: string;
+  /** The notes doc, on this board. Required unless `check`. */
+  docId?: string;
+  /** Run every gate and start nothing. `start_meeting` asks this before it
+   *  mints a new notes doc, so a refused start leaves no doc behind. */
+  check?: true;
   docTitle?: string;
   /** How the notes doc was chosen; `existing` when absent. */
   notes?: 'existing' | 'new' | 'none';
@@ -50,6 +52,13 @@ export interface MeetingStartAnswer {
   recordingFor: { id: string; name: string };
 }
 
+/** The answer to a `check`: a start would be accepted now. */
+export interface MeetingStartCheckAnswer {
+  ok: true;
+  check: true;
+  recordingFor: { id: string; name: string };
+}
+
 export const leadMeetingContract = new Hono()
   .post(
     '/workspaces/:ws/lead-chat/meeting/say',
@@ -59,7 +68,7 @@ export const leadMeetingContract = new Hono()
   .post(
     '/workspaces/:ws/lead-chat/meeting/start',
     json<MeetingStartBody>(),
-    answers<MeetingStartAnswer>(),
+    answers<MeetingStartAnswer | MeetingStartCheckAnswer>(),
   );
 
 export type LeadMeetingContract = typeof leadMeetingContract;

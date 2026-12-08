@@ -3,14 +3,17 @@
  * chat's Start a meeting does, so the owner can ask for one by voice instead
  * of tapping the button.
  *
- * With no `docId` the notes go to a new doc, minted first exactly as the
- * chat's Start mints one (`POST /workspaces/<ws>/huddles`). The start itself
+ * With no `docId` the notes go to a new doc, minted exactly as the chat's
+ * Start mints one (`POST /workspaces/<ws>/huddles`) — but only after the
+ * start route's `check` has passed, so a refused start leaves no empty doc
+ * on the board. The start itself
  * is `POST /workspaces/<ws>/lead-chat/meeting/start`
  * (`routes/workspace-lead-chat-start.ts`): only the board's lead, and only
  * while the owner has a tab of this board in front of them, because that
  * tab's microphone records it. Every refusal comes back as an answer.
  */
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { MeetingStartBody } from '../../../server/src/routes/contracts.ts';
 import { leadMeetingClient } from '../server-client.ts';
 import { type PersonToolContext, refusalOf } from './person.ts';
 
@@ -42,11 +45,17 @@ export async function handleMeetingStartTool(
   }
   if (docId && a.notes !== undefined) return ctx.err('notes is for a new doc; omit it with docId');
   const ws = encodeURIComponent(workspaceId);
+  const start = (json: MeetingStartBody) =>
+    leadMeetingClient(ctx.http).workspaces[':ws']['lead-chat'].meeting.start.$post({
+      param: { ws },
+      json,
+    });
   try {
     let notesDoc = docId;
     let docTitle = title;
     if (!notesDoc) {
       docTitle = title ?? defaultNotesTitle(new Date());
+      await start({ agentId: ctx.AUTHOR.id, check: true, docTitle });
       const minted = (await ctx.http('POST', `/workspaces/${ws}/huddles`, {
         kind: 'discussion',
         topic: docTitle,
@@ -56,19 +65,17 @@ export async function handleMeetingStartTool(
     }
     const notes = docId ? 'existing' : ((a.notes as 'new' | 'none' | undefined) ?? 'new');
     const res = await (
-      await leadMeetingClient(ctx.http).workspaces[':ws']['lead-chat'].meeting.start.$post({
-        param: { ws },
-        json: {
-          agentId: ctx.AUTHOR.id,
-          docId: notesDoc,
-          ...(docTitle ? { docTitle } : {}),
-          notes,
-          ...(typeof a.speakers === 'string'
-            ? { speakers: a.speakers as 'solo' | 'conversation' }
-            : {}),
-        },
+      await start({
+        agentId: ctx.AUTHOR.id,
+        docId: notesDoc,
+        ...(docTitle ? { docTitle } : {}),
+        notes,
+        ...(typeof a.speakers === 'string'
+          ? { speakers: a.speakers as 'solo' | 'conversation' }
+          : {}),
       })
     ).json();
+    if (!('meetingId' in res)) return ctx.err('the meeting did not start');
     return ctx.ok({
       started: true,
       meetingId: res.meetingId,
@@ -85,9 +92,11 @@ export async function handleMeetingStartTool(
       reason: refused.error,
       ...(refused.error === 'not-here'
         ? { note: 'Nobody has this board in front of them, so there is no microphone to record.' }
-        : refused.error === 'not-lead'
-          ? { note: 'Only the board’s lead starts its meeting.' }
-          : {}),
+        : refused.error === 'no-recorder'
+          ? { note: 'Their tab cannot record yet; ask them to reload it.' }
+          : refused.error === 'not-lead'
+            ? { note: 'Only the board’s lead starts its meeting.' }
+            : {}),
     });
   }
 }
