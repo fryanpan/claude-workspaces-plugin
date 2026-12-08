@@ -46,6 +46,8 @@ describe('soloAsks', () => {
       'Remove the plan and review buttons from the header.',
       'Start with the list of permits we already hold.',
       'Riverbend is waiting on me for the access permit.',
+      'Make a decision on the fence repair by Friday.',
+      'Write the open questions up for the council.',
     ]) {
       expect(soloAsks(said(text))).toEqual([]);
     }

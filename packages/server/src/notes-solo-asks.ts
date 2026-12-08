@@ -19,8 +19,8 @@
  * that opens "for the notes" or "in the notes", and an imperative — "add",
  * "put", "mark", "keep", "write", "move" and their kin, opening the sentence
  * after at most a "can you", "please", "and" or "also" — whose object is the
- * notes' own furniture: a heading, a section, a bullet, a list, a decision,
- * an action item. "Remove the plan buttons from the header" is not one: its
+ * notes' own furniture: a heading, a section, a bullet, an own list, or "as
+ * a decision". "Remove the plan buttons from the header" is not one: its
  * object is the product, not the notes.
  *
  * SOLO ONLY. In a meeting of several people, "Claude, …" reaches the board's
@@ -42,8 +42,10 @@ const ADDRESS = /^(?:(?:ok(?:ay)?|hey|so|and|right)[,\s]+)*claude\b/i;
 const FOR_THE_NOTES = /^(?:(?:ok(?:ay)?|so|and|also)[,\s]+)*(?:for|in) the notes\b/i;
 const IMPERATIVE =
   /^(?:(?:ok(?:ay)?|so|and|also|please|can you|could you|would you)[,\s]+)*(?:add|make|start|create|open|put|move|write|mark|keep|turn|rename|label)\b/i;
+// "A decision" alone is work, not furniture: "make a decision on the fence"
+// is a point to note. Only "AS a decision" asks for a label.
 const FURNITURE =
-  /\b(?:heading|headings|section|sections|bullet|bullets|sub-?bullet|own list|decision|action items?|open questions?|the notes)\b/i;
+  /\b(?:heading|headings|section|sections|bullet|bullets|sub-?bullet|own list|the notes|as an? (?:decision|action item|open question))\b/i;
 const NAMED =
   /\b(?:heading|section|list)\s+(?:called|named|titled|for)\s+["“']?(.+?)["”']?(?=\s+at the\b|\s+(?:first|last|here|now)\b|[,.;]|$)/i;
 
