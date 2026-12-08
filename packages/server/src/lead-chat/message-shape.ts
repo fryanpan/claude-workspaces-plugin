@@ -75,7 +75,8 @@ export function handedHistory(list: readonly StoredMessage[]): ConversationTurn[
  *  (`addressed.ts`): the chat's last few turns from every page, typed or
  *  spoken, and the lead's own words, which it is never handed back but which
  *  hold the question a short reply answers. Never a board event (anyone on
- *  the board may have written it), a tool call, a message still being
+ *  the board may have written it), a tool call, the lead's mid-turn
+ *  narration (it would push a typed question out), a message still being
  *  written, words judged said to someone else, or a turn older than
  *  `ADDRESSED_HISTORY_MS` at `now`. */
 export function judgedHistory(list: readonly StoredMessage[], now: number): ConversationTurn[] {
@@ -86,6 +87,7 @@ export function judgedHistory(list: readonly StoredMessage[], now: number): Conv
         m.via !== 'channel' &&
         !m.tool &&
         !m.streaming &&
+        !(m.role === 'agent' && m.via === 'terminal' && !m.turnEnd) &&
         m.state !== 'not-for-agent' &&
         m.text.trim() !== '',
     )

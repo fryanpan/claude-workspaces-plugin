@@ -106,6 +106,23 @@ describe('LeadChat', () => {
     expect(chat.heardHistory(WS, 'another-agent')).toBeUndefined();
   });
 
+  it('hands the judge no mid-turn narration, which would push the question out', () => {
+    const { chat } = setup();
+    chat.post(WS, BRYAN, 'should I merge it?');
+    const narration = (n: number) => ({
+      id: `n-${n}`,
+      role: 'agent' as const,
+      author: { id: 'riverbend-lead', name: 'Riverbend' },
+      text: `Reading file ${n}.`,
+      ts: 0,
+      via: 'terminal' as const,
+    });
+    for (const n of [1, 2, 3, 4]) chat.showMirrored(WS, narration(n), true);
+    expect(chat.heardHistory(WS, 'riverbend-lead')).toEqual([
+      { from: 'owner', text: 'should I merge it?' },
+    ]);
+  });
+
   it('records the lead’s answer once, and refuses one from another agent', () => {
     const { chat, frames, pages } = setup();
     const res = chat.post(WS, BRYAN, 'status?', undefined);
