@@ -149,7 +149,9 @@ describe('a correction that cannot land is on the meeting’s record', () => {
     const second = await harness.speak('Thursday, not Tuesday.');
 
     const row = harness.timing().rows().at(-1);
-    expect(row?.dropped).toEqual([{ op: 'replace_block', why: 'unknown-block', recovered: true }]);
+    expect(row?.dropped).toEqual([
+      { op: 'replace_block', why: 'unknown-block', recovered: true, words: true },
+    ]);
     // `recovered` is a claim about the doc, so read the doc: the words are in
     // the notes, under the meeting's section rather than under their topic.
     expect(second.notes).toContain('ships Thursday');
@@ -182,7 +184,9 @@ describe('a correction that cannot land is on the meeting’s record', () => {
     // a failure. The dropped list is the only place the removal is stated.
     const row = harness.timing().rows().at(-1);
     expect(row?.outcome).toBe('written');
-    expect(row?.dropped).toEqual([{ op: 'delete_block', why: 'unknown-block', recovered: false }]);
+    expect(row?.dropped).toEqual([
+      { op: 'delete_block', why: 'unknown-block', recovered: false, words: false },
+    ]);
     expect(second.notes).toContain('Saltmarsh owns the rollout');
   });
 
