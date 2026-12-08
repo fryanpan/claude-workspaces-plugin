@@ -355,13 +355,28 @@ export async function handleDocEditRoutes(
     const body = sent<DeleteBlockAtAnchorBody>(await safeJson(req));
     const threadId = body?.threadId ? String(body.threadId) : undefined;
     const anchorId = body?.anchorId ? String(body.anchorId) : undefined;
-    if ((threadId && anchorId) || (!threadId && !anchorId)) {
-      return j(400, { error: 'exactly one of threadId or anchorId required' });
+    const imageSrc = body?.imageSrc ? String(body.imageSrc) : undefined;
+    if ([threadId, anchorId, imageSrc].filter(Boolean).length !== 1) {
+      return j(400, { error: 'exactly one of threadId, anchorId or imageSrc required' });
     }
+    const sentOccurrence: unknown = body?.occurrence;
+    if (
+      sentOccurrence !== undefined &&
+      !(
+        typeof sentOccurrence === 'number' &&
+        Number.isInteger(sentOccurrence) &&
+        sentOccurrence >= 1
+      )
+    ) {
+      return j(400, { error: 'occurrence is a whole number from 1' });
+    }
+    const occurrence = sentOccurrence as number | undefined;
     const res = docStore.docEdits.guardScopedEdit(docId, scopedEditGuard(body, authorFor), () =>
-      threadId
-        ? docStore.docEdits.deleteBlockAtThread(docId, threadId)
-        : docStore.docEdits.deleteBlockAtAgentAnchor(docId, anchorId!),
+      imageSrc
+        ? docStore.docEdits.deleteImageBlock(docId, imageSrc, occurrence)
+        : threadId
+          ? docStore.docEdits.deleteBlockAtThread(docId, threadId)
+          : docStore.docEdits.deleteBlockAtAgentAnchor(docId, anchorId!),
     );
     return res.ok ? j(200, res) : j(409, res);
   }

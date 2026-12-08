@@ -113,6 +113,7 @@ export {
   deleteAgentAnchor,
   deleteBlockAtAnchor,
   deleteBlocksInRange,
+  deleteImageBlock,
   deleteSection,
   resolveSingleFind,
 } from './prose-blocks.ts';

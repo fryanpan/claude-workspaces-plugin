@@ -44,6 +44,10 @@ export interface BlockEditsBody {
 export interface DeleteBlockAtAnchorBody extends ScopedEditFields {
   threadId?: string;
   anchorId?: string;
+  /** An image's src exactly as the doc writes it; deletes that image. */
+  imageSrc?: string;
+  /** Which image, 1-based, when several carry `imageSrc`. */
+  occurrence?: number;
 }
 export interface DeleteBlocksInRangeBody extends ScopedEditFields {
   startFind: string;
