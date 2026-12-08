@@ -15,7 +15,10 @@
  * No real device and no billed engine: Chrome's fake microphone, muted
  * output, a listener the driver speaks through.
  *
- * Spawned by `follow-voice-browser.test.ts`, which reads the JSON it prints.
+ * Plays ONE part, named as its only argument (`bun <driver> exact`), at both
+ * sizes; the parts are `follow-voice-parts.ts`. Spawned by
+ * `follow-voice-{exact,pages}-browser.test.ts` through `follow-voice-cases.ts`,
+ * which read the JSON it prints.
  */
 import type { Cdp } from '../../../scripts/headless-chrome.ts';
 import { frameSessions, frameSurface } from '../../widget/test/frame-driver-kit.ts';
@@ -37,6 +40,12 @@ import {
   tap,
   until,
 } from './follow-browser-kit.ts';
+import {
+  FOLLOW_VOICE_PARTS,
+  FOLLOW_VOICE_PART_NAMES,
+  type FollowVoicePart,
+  isFollowVoicePart,
+} from './follow-voice-parts.ts';
 
 export interface ContextCase {
   width: number;
@@ -174,7 +183,8 @@ async function say(board: Board, text: string) {
   });
 }
 
-async function main(): Promise<void> {
+async function main(part: FollowVoicePart): Promise<void> {
+  const plays = FOLLOW_VOICE_PARTS[part];
   deadline('follow-voice-driver', 200_000);
   const board = await bootBoard('follow-voice');
   const { base, ws } = board;
@@ -183,7 +193,7 @@ async function main(): Promise<void> {
   const handovers: HandoverCase[] = [];
   try {
     for (const [width, height] of SIZES) {
-      step(`context at ${width}`);
+      step(`${part} context at ${width}`);
       const firstPerson = await openPerson(width, height, {
         anonId: `first-person-voice${width}`,
         name: 'Alice',
@@ -200,7 +210,7 @@ async function main(): Promise<void> {
           anchor: { kind: 'subject' },
         })
       ).thread as { id: string };
-      const places = [
+      const everyPlace = [
         ['board tab', `${B}/library`],
         ['task panel', `${B}?task=${board.taskId}`],
         ['task activity tab', `${B}?task=${board.taskId}&tab=activity`],
@@ -211,6 +221,8 @@ async function main(): Promise<void> {
         ['doc section', `${B}/docs/${board.docId}`],
         ['mock section', `${B}/mockups/${board.mockId}`],
       ] as const;
+      const wanted: readonly string[] = plays.places;
+      const places = everyPlace.filter(([where]) => wanted.includes(where));
       for (const [where, path] of places) {
         const since = board.opened.length;
         await navigate(firstPerson, `${base}${path}`);
@@ -258,6 +270,7 @@ async function main(): Promise<void> {
         });
       }
       await closePerson(firstPerson);
+      if (!plays.handover) continue;
 
       step(`handover at ${width}`);
       await board.point({ path: 'library' });
@@ -321,5 +334,10 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+const part = process.argv[2];
+if (!isFollowVoicePart(part)) {
+  step(`name one part: ${FOLLOW_VOICE_PART_NAMES.join(', ')}; got ${part ?? 'none'}`);
+  process.exit(2);
+}
+await main(part);
 process.exit(0);
