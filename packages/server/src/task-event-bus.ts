@@ -19,7 +19,7 @@
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { agentIdCandidates } from '@claude-workspaces/core';
-import { isBoardActivity } from './board-activity.ts';
+import { eventActorId, isBoardActivity } from './board-activity.ts';
 import { stampEventOrigin } from './event-origin.ts';
 import type { AgentAttachment, TaskStoreEvent } from './tasks.ts';
 
@@ -69,7 +69,7 @@ export class TaskEventBus {
     // reading was `max(task.updatedAt)`, which a turn-end note moves — so the
     // one event kind the filter exists to exclude was the one that kept the
     // wake silent. See `board-activity.ts`.
-    if (isBoardActivity(event.type)) {
+    if (isBoardActivity(event.type, eventActorId(event))) {
       try {
         this.p.noteBoardActivity(event.workspaceId, event.ts);
       } catch (err) {

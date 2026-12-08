@@ -95,15 +95,15 @@ describe('done tasks archive themselves', () => {
     rmSync(dataDir, { recursive: true, force: true });
   });
 
-  it('archives a done task with nothing open once the delay has passed, and not before', () => {
+  it('archives a done task with nothing open once the delay has passed, and not before', async () => {
     now = Date.now();
     const id = doneTask('Chart the Riverbend channel');
     now += DONE_ARCHIVE_DELAY_MS - 60_000;
-    expect(h.archiveDoneTasks()).not.toContain(id);
+    expect(await h.archiveDoneTasks()).not.toContain(id);
     expect(task(id).archivedAt).toBeUndefined();
 
     now += 120_000;
-    expect(h.archiveDoneTasks()).toContain(id);
+    expect(await h.archiveDoneTasks()).toContain(id);
     expect(task(id).archivedAt).toBeDefined();
     expect(task(id).archiveReason).toBe(AUTO_ARCHIVE_REASON);
     // Still a row the store resolves: soft, never deleted.
@@ -138,7 +138,7 @@ describe('done tasks archive themselves', () => {
     ).toBe(true);
 
     now += DONE_ARCHIVE_DELAY_MS + 60_000;
-    const archived = h.archiveDoneTasks();
+    const archived = await h.archiveDoneTasks();
     // The control: the same pass archives the row with nothing open.
     expect(archived).toContain(plain);
     expect(archived).not.toContain(withItem);
@@ -147,11 +147,106 @@ describe('done tasks archive themselves', () => {
     for (const id of [withItem, withThread, rule]) expect(task(id).archivedAt).toBeUndefined();
   });
 
-  it('unarchive restores an automatically archived task, which stays restored', () => {
+  it('keeps a done task whose item is held, still being judged, or waiting on its filer', async () => {
+    now = Date.now();
+    const withItem = (title: string): { id: string; itemId: string } => {
+      const id = doneTask(title);
+      const added = h.tasks.addReviewItem(
+        id,
+        { shape: 'review', headline: `Check ${title}`, detail: 'Is the Riverbend route right?' },
+        { actor: AGENT },
+      );
+      if (!added.ok) throw new Error('item refused');
+      return { id, itemId: added.item.id };
+    };
+    const held = withItem('Held question');
+    const heldJudged = h.tasks.recordReviewJudgement(
+      held.id,
+      held.itemId,
+      { at: now, verdict: 'held', reason: 'no options named' },
+      { actor: AGENT },
+    );
+    expect(heldJudged.ok).toBe(true);
+    const pending = withItem('Question being judged');
+    expect(
+      h.tasks.recordReviewJudgement(
+        pending.id,
+        pending.itemId,
+        { at: now, verdict: 'pending', reason: '' },
+        { actor: AGENT },
+      ).ok,
+    ).toBe(true);
+    const waiting = withItem('Question asked back');
+    expect(
+      h.tasks.requestMoreInfoOnReview(waiting.id, waiting.itemId, 'Which channel do you mean?', {
+        actor: { id: 'user-alice', name: 'Alice', kind: 'person' },
+        threadId: 'th-riverbend-q1',
+      }).ok,
+    ).toBe(true);
+    // Each of the three is off the queue, which is why `open` alone missed them.
+    for (const t of [pending, waiting]) expect(h.tasks.reviewState(t.id)?.open).toBe(0);
+
+    const answered = withItem('Withdrawn question');
+    expect(h.tasks.withdrawReviewItem(answered.id, answered.itemId, { actor: AGENT }).ok).toBe(
+      true,
+    );
+
+    now += DONE_ARCHIVE_DELAY_MS + 60_000;
+    const archived = await h.archiveDoneTasks();
+    for (const t of [held, pending, waiting]) expect(archived).not.toContain(t.id);
+    // The control: a withdrawn item is not an unanswered one.
+    expect(archived).toContain(answered.id);
+  });
+
+  it('keeps a schedule instance, whose rule dates its next run from it', async () => {
+    now = Date.now();
+    const rule = h.tasks.createTask(ws, {
+      title: 'Daily tide log',
+      assignee: AGENT.name,
+      actor: AGENT,
+    });
+    if (!rule.ok) throw new Error('create refused');
+    const instance = h.tasks.createTask(ws, {
+      title: 'Daily tide log',
+      assignee: AGENT.name,
+      actor: AGENT,
+      recurrenceOf: { taskId: rule.task.id, occurrenceAt: now },
+    });
+    if (!instance.ok) throw new Error('create refused');
+    expect(h.tasks.transition(instance.task.id, 'done', { actor: AGENT }).ok).toBe(true);
+    const control = doneTask('One-off tide log');
+
+    now += DONE_ARCHIVE_DELAY_MS + 60_000;
+    const archived = await h.archiveDoneTasks();
+    expect(archived).toContain(control);
+    expect(archived).not.toContain(instance.task.id);
+  });
+
+  it('an automatic archive is not board activity, so it does not re-arm the ready-work wake', async () => {
+    now = Date.now();
+    const id = doneTask('Quiet board work');
+    // Not done, so the pass leaves it for the person's archive below.
+    const made = h.tasks.createTask(ws, { title: 'Hand-archived quiet work', actor: AGENT });
+    if (!made.ok) throw new Error('create refused');
+    const board = () => h.tasks.getWorkspace(ws)?.lastBoardActivityAt ?? 0;
+    const before = board();
+
+    now += DONE_ARCHIVE_DELAY_MS + 60_000;
+    // Past the reading's millisecond, so a stamp from the pass could not tie it.
+    await waitFor(() => Date.now() > before, { describe: 'the clock to pass the reading' });
+    expect(await h.archiveDoneTasks()).toContain(id);
+    expect(board()).toBe(before);
+    // The control: a person's archive does move the board's activity clock.
+    const byHand = h.tasks.archiveTask(made.task.id, { actor: AGENT });
+    expect(byHand.ok && byHand.changed).toBe(true);
+    expect(board()).toBeGreaterThan(before);
+  });
+
+  it('unarchive restores an automatically archived task, which stays restored', async () => {
     now = Date.now();
     const id = doneTask('Buoy survey');
     now += DONE_ARCHIVE_DELAY_MS + 60_000;
-    expect(h.archiveDoneTasks()).toContain(id);
+    expect(await h.archiveDoneTasks()).toContain(id);
 
     const restored = h.tasks.unarchiveTask(id, { actor: AGENT });
     expect(restored.ok && restored.changed).toBe(true);
@@ -160,7 +255,7 @@ describe('done tasks archive themselves', () => {
 
     // The next passes leave it alone: the restore was a person's decision.
     now += DONE_ARCHIVE_DELAY_MS * 3;
-    expect(h.archiveDoneTasks()).not.toContain(id);
+    expect(await h.archiveDoneTasks()).not.toContain(id);
     expect(task(id).archivedAt).toBeUndefined();
 
     // Going done again makes it a candidate again, a day later.
@@ -168,7 +263,7 @@ describe('done tasks archive themselves', () => {
     expect(h.tasks.transition(id, 'done', { actor: AGENT }).ok).toBe(true);
     const doneAgain = doneSince(task(id));
     now = doneAgain + DONE_ARCHIVE_DELAY_MS + 60_000;
-    expect(h.archiveDoneTasks()).toContain(id);
+    expect(await h.archiveDoneTasks()).toContain(id);
   });
 
   it('an open board sees the row archived without a reload', async () => {
@@ -184,7 +279,7 @@ describe('done tasks archive themselves', () => {
       expect(page.row(id)?.archivedAt).toBeUndefined();
 
       now += DONE_ARCHIVE_DELAY_MS + 60_000;
-      expect(h.archiveDoneTasks()).toContain(id);
+      expect(await h.archiveDoneTasks()).toContain(id);
       await waitFor(() => page.row(id)?.archivedAt !== undefined, {
         describe: 'the open board to see the row archived',
       });
@@ -203,7 +298,7 @@ describe('done tasks archive themselves', () => {
       // The control: an archive a person makes still reaches the agent.
       expect(h.tasks.archiveTask(byHand, { actor: AGENT }).ok).toBe(true);
       now += DONE_ARCHIVE_DELAY_MS + 60_000;
-      expect(h.archiveDoneTasks()).toContain(auto);
+      expect(await h.archiveDoneTasks()).toContain(auto);
       await waitFor(() => pageStream.text().includes(auto) && agent.text().includes(byHand), {
         describe: 'the page to hear the automatic archive and the agent the manual one',
       });
@@ -260,7 +355,7 @@ describe('the sweep, on its own', () => {
     expect(doneSince(doneRow({ transitions: [] }))).toBe(5_000);
   });
 
-  it('archives only what qualifies, and one throwing row does not stop the rest', () => {
+  it('archives only what qualifies, and one throwing row does not stop the rest', async () => {
     const rows = [
       doneRow({ id: 'a' }),
       doneRow({ id: 'b' }),
@@ -274,6 +369,7 @@ describe('the sweep, on its own', () => {
         if (id === 'a') throw new Error('unreadable');
         return { open: 0, held: 0, unreadable: 0 };
       },
+      listReviewItems: () => [],
       openThreadCount: () => 0,
       archiveTask: (id) => {
         archived.push(id);
@@ -282,7 +378,27 @@ describe('the sweep, on its own', () => {
       now: () => 1_000 + DONE_ARCHIVE_DELAY_MS,
       report: () => {},
     });
-    expect(sweep.tick()).toEqual(['b']);
+    expect(await sweep.tick()).toEqual(['b']);
     expect(archived).toEqual(['b']);
+  });
+
+  it('archives at most its cap per pass and leaves the rest for the next', async () => {
+    const rows = ['a', 'b', 'c'].map((id) => doneRow({ id }));
+    const done = new Set<string>();
+    const sweep = new DoneTaskArchiver({
+      listWorkspaces: () => [{ id: 'w-1' }] as never,
+      listTasks: () => rows.filter((r) => !done.has(r.id)),
+      reviewState: () => ({ open: 0, held: 0, unreadable: 0 }),
+      listReviewItems: () => [],
+      openThreadCount: () => 0,
+      archiveTask: (id) => {
+        done.add(id);
+        return { ok: true, task: rows[0] as Task, changed: true };
+      },
+      now: () => 1_000 + DONE_ARCHIVE_DELAY_MS,
+      maxPerTick: 2,
+    });
+    expect(await sweep.tick()).toEqual(['a', 'b']);
+    expect(await sweep.tick()).toEqual(['c']);
   });
 });

@@ -101,15 +101,20 @@ dated from its last move to done), through the same `archiveTask` a person
 uses, with the reason `auto: done`. `unarchive_task` restores it, and stamps
 `restoredAt`, which keeps the row on the board until its next transition
 clears the stamp; otherwise the next pass would archive it again. It keeps a
-done task that still has an unanswered review item (held ones included) or an
-open thread on its `task:<id>` doc, because an item on a done task is off the
-owner's queue and the row is the only place it shows; it also keeps a
-schedule rule and a goal row. Threads are read through `peekThreads`, so the
-pass makes no doc resident. The `task.archived` frame it causes reaches pages
-and no agent stream (an empty `agentAudience` in `server.ts`'s fan-out): the
-first pass on an old board archives hundreds of rows, and none of them is
-news an agent can act on. The open board sees each row leave through the
-projection, like any archive.
+done task with any unanswered review item (on the queue, held, still being
+judged, or waiting on its filer) or an open thread on its `task:<id>` doc,
+because an item on a done task is off the owner's queue and the row is the
+only place it shows. It also keeps a schedule rule, a schedule instance (the
+rule dates an after-completion run and its run record from the instance) and
+a goal row. Threads are read through `peekThreads`, so the pass makes no doc
+resident. A pass archives at most `AUTO_ARCHIVE_MAX_PER_TICK` (50) rows and
+yields the loop through `timeSlice`, so the first pass on an old board is
+spread over many ticks. Its `task.archived` frames go to pages only and skip
+the replay buffer (`broadcastTransient` in `server.ts`'s fan-out), so they
+neither wake an agent nor push real events out of the 200-event buffer; and
+`isBoardActivity` does not count them, so a sweep does not re-arm the
+ready-work wake. The open board sees each row leave through the projection,
+like any archive.
 
 **A rebuild changes every clientID, so a tab that was away is told to start
 over.** Sync is a state-vector exchange, and after a rebuild a reconnecting

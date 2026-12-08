@@ -458,7 +458,7 @@ export interface ServerHandle {
   runScheduler: () => FiredOccurrence[];
   /** One pass of the done-task archive (task-auto-archive.ts), returning the
    *  ids it archived. Runs every ten minutes; exposed so a test drives it. */
-  archiveDoneTasks: () => string[];
+  archiveDoneTasks: () => Promise<string[]>;
   /**
    * The wake's own falsifiability counter — what it suppressed, by condition,
    * against what it actually delivered.
@@ -1079,12 +1079,21 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     if (isAnalyticsOnlyEvent(ev.type)) return;
     const { type, ...rest } = ev;
     // An automatic archive of done work tells no agent anything it can act
-    // on, and the first pass on an old board archives hundreds of rows: pages
-    // still hear it, agent streams do not (an empty `agentAudience`).
-    const auto = ev.type === 'task.archived' && ev.actor.id === AUTO_ARCHIVE_ACTOR.id;
-    sse.broadcast(`ws~${ev.workspaceId}`, { event: type, ...rest }, undefined, {
-      ...(auto ? { agentAudience: [] } : {}),
-    });
+    // on, and a pass archives up to fifty rows: pages hear it, agent streams
+    // do not, and it skips the replay buffer so a pass cannot push the
+    // board's last 200 real events out of it. A page that missed one reads
+    // the row off the projection anyway.
+    if (ev.type === 'task.archived' && ev.actor.id === AUTO_ARCHIVE_ACTOR.id) {
+      sse.broadcastTransient(
+        `ws~${ev.workspaceId}`,
+        { event: type, ...rest },
+        {
+          skipAgentStreams: true,
+        },
+      );
+      return;
+    }
+    sse.broadcast(`ws~${ev.workspaceId}`, { event: type, ...rest });
   });
   // The second half of the liveness gate, and the half a time window cannot
   // supply: a delivery rides `ws~<workspaceId>`, so if nobody holds that
@@ -1397,6 +1406,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     listWorkspaces: () => taskStore.listWorkspaces(),
     listTasks: (ws) => taskStore.listTasks(ws),
     reviewState: (id) => taskStore.reviewState(id),
+    listReviewItems: (id) => taskStore.listReviewItems(id),
     archiveTask: (id, o) => taskStore.archiveTask(id, o),
     openThreadCount: (id) => docStore.peekThreads(`task:${id}`, { status: 'open' }).length,
     ...(opts.doneArchive?.now !== undefined ? { now: opts.doneArchive.now } : {}),
