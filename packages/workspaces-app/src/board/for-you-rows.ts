@@ -22,6 +22,8 @@ export interface ForYouRow {
   at: number;
   text: string;
   team?: true;
+  /** A tag already opened, back for the newer comment this row cites. */
+  followUp?: true;
 }
 
 /** Stable across re-fetches, and never equal to a queue row's key. */

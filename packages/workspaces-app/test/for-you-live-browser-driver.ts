@@ -15,7 +15,7 @@
  *  - a second Home tab is opened on the same board, and the tag row is
  *    tapped in the first; the tag leaves both, the second without a reload;
  *  - the lead replies on that thread, and the tag comes back on the second
- *    tab.
+ *    tab, citing the reply.
  *
  * At 430 the page is reloaded, a fresh tag is posted and read the same way,
  * and every row is measured against the viewport.
@@ -291,7 +291,7 @@ async function main(): Promise<void> {
     await call(`${threads}/${tagThread}/comments`, { text: AGAIN, author: LEAD });
     const retagged = await until('the tag to come back on the second tab', async () => {
       const r = await otherRows();
-      return r.some((x) => x.kind === 'tag' && x.title === TAG) ? r : null;
+      return r.some((x) => x.kind === 'tag' && x.title === AGAIN) ? r : null;
     });
     if ((await other.evaluate('window.__forYouLive')) !== 'second-tab') {
       throw new Error('the second tab reloaded');

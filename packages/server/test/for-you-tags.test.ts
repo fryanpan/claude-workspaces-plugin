@@ -311,6 +311,19 @@ describe('tags and For you', () => {
           .status,
       ).toBe(200);
       expect(rowOf(await forYou(ALICE), id)).toBeUndefined();
+      // An open that takes no row off sends nothing; Bob's, which takes his
+      // tag off, sends the next frame. The stream is ordered, so exactly two
+      // frames means Alice's second open sent none.
+      const mark = (who: string) =>
+        s.visitor(who, `${s.scope}/home/seen`, post({ docId: `task:${taskId}`, threadId: id }));
+      expect((await mark(ALICE)).status).toBe(200);
+      expect((await mark(BOB)).status).toBe(200);
+      expect(rowOf(await forYou(BOB), id)).toBeUndefined();
+      const seenFrames = () => page.frames.filter((f) => f.event === 'thread.seen').length;
+      await waitFor(() => (seenFrames() >= 2 ? true : undefined), {
+        describe: "Bob's thread.seen",
+      });
+      expect(seenFrames()).toBe(2);
     } finally {
       await page.stop();
       await agent.stop();

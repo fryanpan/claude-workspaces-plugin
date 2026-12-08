@@ -45,6 +45,9 @@ export interface ForYouRow {
   text: string;
   /** The tag named the whole team (@all), not this person. */
   team?: true;
+  /** A tag the reader opened, back because somebody wrote after the open:
+   *  the row cites that newer comment, not the tag. */
+  followUp?: true;
 }
 
 export interface ForYouDoc {
@@ -112,9 +115,10 @@ export function forYouRowOf(
     own > 0 || thread.comments.some((c) => c.author.id !== viewer && tags(c, viewer) !== null);
   const reply = inThread && latest.ts > own && latest.ts > seen;
   if (!tag && !reply) return null;
-  // A tag that came back for a newer comment still cites the tag, so the
-  // row's "tagged you" names the person who did.
-  const about = tag ?? latest;
+  // A tag the reader already opened is back for a newer comment: cite that
+  // comment, so the row shows and sorts by what changed.
+  const followUp = tag !== null && tag.ts <= seen;
+  const about = tag && !followUp ? tag : latest;
   return {
     kind: tag ? 'tag' : 'reply',
     docId: doc.docId,
@@ -127,6 +131,7 @@ export function forYouRowOf(
     at: about.ts,
     text: clip(about.text),
     ...(tag && team ? { team: true as const } : {}),
+    ...(followUp ? { followUp: true as const } : {}),
   };
 }
 

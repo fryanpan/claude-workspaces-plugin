@@ -1,5 +1,6 @@
 import { parseThreadReviewItemId } from '@claude-workspaces/core';
 import { classifyActor } from '../actor-identity.ts';
+import { forYouRowOf } from '../for-you.ts';
 import { matchRest, restIs } from '../middleware/workspace-scope.ts';
 import { reviewItemViewedEvent } from '../review-items/analytics.ts';
 import { recentTicketAnswers } from '../review-items/answer-change.ts';
@@ -309,13 +310,17 @@ export async function handleWorkspaceHome(
       ? (taskStore.getTask(row)?.workspaceId ?? taskStore.getGoalRow(row)?.workspaceId)
       : undefined;
     const onBoard = scope.board.docIds.includes(docId) || rowBoard === scope.workspaceId;
-    if (!onBoard || !docStore.peekThreads(docId).some((t) => t.id === threadId)) {
-      return j(404, { error: 'no such thread on this board' });
-    }
-    // Every page on the board re-reads its own For you, so this reader's
-    // other tabs and devices drop the row too. Wordless and pages only: it
+    const thread = onBoard ? docStore.peekThreads(docId).find((t) => t.id === threadId) : undefined;
+    if (!thread) return j(404, { error: 'no such thread on this board' });
+    // When the mark takes a row off this reader's For you, every page on the
+    // board re-reads its own, so their other tabs and devices drop it too. An
+    // open that changes no row sends nothing. Wordless and pages only: it
     // names no reader and no thread, and wakes no agent.
-    if (threadSeen.markSeen(viewer.id, docId, threadId, Date.now())) {
+    const rowAt = (seen: number) =>
+      forYouRowOf(thread, { docId, where: '' }, viewer.id, seen) !== null;
+    const hadRow = rowAt(threadSeen.seenAt(viewer.id, docId, threadId));
+    const now = Date.now();
+    if (threadSeen.markSeen(viewer.id, docId, threadId, now) && hadRow && !rowAt(now)) {
       sse.broadcastTransient(
         `ws~${scope.workspaceId}`,
         { event: 'thread.seen' },
