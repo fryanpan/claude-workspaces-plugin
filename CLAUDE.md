@@ -181,8 +181,8 @@ job — fails if ci.yml gains a gate that is not a member, in ANY of its jobs.
 That is what keeps this paragraph true.
 
 CI is eight jobs (`gates`, `gates-build`, `client` in five shards,
-`client-browser` in fourteen, `server` in three, the core-mode twins
-`server-core` in three and `client-browser-core` in thirteen — every test board on
+`client-browser` in ten, `server` in four, the core-mode twins
+`server-core` in four and `client-browser-core` in eleven — every test board on
 the collab core, `scripts/server-core-mode.ts` — and `ci`, the one required
 check, which also runs the coverage ratchet) so that a verdict takes
 about two minutes rather than eleven; `bun run verify` is
