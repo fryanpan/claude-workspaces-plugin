@@ -562,6 +562,14 @@ describe('a declared lead comes back live after a respawn', () => {
   };
   const stateOf = async (workspaceId: string): Promise<string | undefined> =>
     (await attachmentOf(workspaceId))?.state;
+  /** The seat's delivery answer — the same `isDeliverable` read the voice
+   *  route makes, which the `away` label above is not. */
+  const seatLive = async (workspaceId: string): Promise<boolean | undefined> =>
+    (
+      (await (await rest(`/workspaces/${workspaceId}/agents`, 'GET')).json()) as {
+        seat?: { live: boolean };
+      }
+    ).seat?.live;
 
   it('is re-ATTACHED, not merely re-subscribed, and its lead-addressed asks arrive', async () => {
     const w = await rest('/workspaces', 'POST', { name: 'declared-board' });
@@ -591,6 +599,13 @@ describe('a declared lead comes back live after a respawn', () => {
     expect(
       await waitFor(async () => ((await stateOf(workspaceId)) === 'away' ? 'away' : null)),
     ).toBe('away');
+    // `away` is the heartbeat label; the route asks whether the lead's stream
+    // is still open. The server learns of the killed child's socket closing
+    // asynchronously, so on a loaded runner the label can lapse first and the
+    // ask below is (correctly) routed live. Wait for the route's own input.
+    expect(await waitFor(async () => ((await seatLive(workspaceId)) === false ? true : null))).toBe(
+      true,
+    );
     // …and the ask below really can come back queued, so the delivered answer
     // after the respawn is about liveness rather than about a route that
     // always says the same thing.
