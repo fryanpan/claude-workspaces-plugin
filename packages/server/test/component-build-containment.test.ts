@@ -19,6 +19,7 @@ import { BoardSocketRoots, boardSocketRootsPath } from '../src/board-socket-root
 import {
   type BuildGuards,
   type BuildOutcome,
+  MAX_CDN_BYTES_PER_BUILD,
   MAX_CDN_MODULES_PER_BUILD,
   buildComponent,
   gitWorkTree,
@@ -60,7 +61,7 @@ function componentRepo(dir: string) {
 function buildIn(
   dir: string,
   mdx: string,
-  opts: { guards?: BuildGuards; cdn?: CdnStore } = {},
+  opts: { guards?: BuildGuards; cdn?: CdnStore; cdnBytesCap?: number } = {},
 ): Promise<BuildOutcome> {
   const input = componentInputs(mdx.split(/\n{2,}/).map((b) => b.trim()))[0];
   if (!input) throw new Error('no component tag');
@@ -71,6 +72,7 @@ function buildIn(
       opts.cdn ??
       new CdnStore(join(root, 'cdn-unused'), async () => new Response('', { status: 404 })),
     guards: opts.guards ?? OPEN,
+    cdnBytesCap: opts.cdnBytesCap,
   });
 }
 
@@ -228,7 +230,11 @@ describe('esm.sh reads are bounded', () => {
   });
 
   it('caps the bytes one build reads', async () => {
-    const big = `export const s = "${'x'.repeat(7 * 1024 * 1024)}";`;
+    // The real cap is 24 MB, which is 21 MB of modules for esbuild to parse
+    // before the fourth trips it: 1.4-2.9s on a CI runner, and past the 5s
+    // test timeout on a loaded one. The same four imports at 1/1024 the size.
+    const cdnBytesCap = MAX_CDN_BYTES_PER_BUILD / 1024;
+    const big = `export const s = "${'x'.repeat(7 * 1024)}";`;
     const top = [0, 1, 2, 3]
       .map((i) => `import "/harborlight-dep@2.0.0/es2022/big${i}.mjs";`)
       .join('\n');
@@ -240,8 +246,8 @@ describe('esm.sh reads are bounded', () => {
     const out = await buildIn(
       repo,
       "import P from 'https://esm.sh/harborlight-pad@1.0.0'\n\n<P />",
-      { cdn },
+      { cdn, cdnBytesCap },
     );
-    expect(errorOf(out)).toContain('esm.sh modules pass');
+    expect(errorOf(out)).toContain(`esm.sh modules pass ${cdnBytesCap} bytes`);
   });
 });

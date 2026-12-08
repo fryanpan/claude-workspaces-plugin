@@ -14,8 +14,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as Y from 'yjs';
 import { getProseFragment } from '../../core/src/prose.ts';
+import { DEFAULT_DOC_STORE_TIMINGS, DOC_STORE_TIMINGS } from '../src/doc-store-timings.ts';
 import { DocStore } from '../src/doc-store.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
+import { boundFiles } from '../src/slow-fs.ts';
 import { SseBus } from '../src/sse.ts';
 import { createWebhookDispatcher } from '../src/webhooks.ts';
 import { pastWriteBack, waitFor, waitForFile } from './wait-for.ts';
@@ -134,6 +136,14 @@ describe('sync-clobber regressions', () => {
   let docStore: DocStore;
 
   beforeEach(() => {
+    // The test scale makes the bound-read deadline 300ms, and a loaded CI
+    // runner's pool read of a healthy file outlasts it: the path is then
+    // quarantined for 6s and a restarted store keeps its .ydoc past every
+    // wait here (CI: "quarantined …doc.md for 6s (no answer in 300ms)" just
+    // before "picks up an edit made while the server was down" timed out).
+    // No case here is about slow files, so pool calls get the production
+    // deadline.
+    boundFiles.deadlineMs = DEFAULT_DOC_STORE_TIMINGS.boundReadDeadlineMs;
     dataDir = mkdtempSync(join(tmpdir(), 'cw-clobber-'));
     path = join(dataDir, 'doc.md');
     writeFileSync(path, DOC);
@@ -144,6 +154,7 @@ describe('sync-clobber regressions', () => {
 
   afterEach(() => {
     for (const store of liveStores.splice(0)) store.stop();
+    boundFiles.deadlineMs = DOC_STORE_TIMINGS.boundReadDeadlineMs;
     rmSync(dataDir, { recursive: true, force: true });
   });
 
@@ -546,6 +557,9 @@ describe('sync-clobber HTTP surface', () => {
   let path: string;
 
   beforeEach(async () => {
+    // Same reason as the suite above: a quarantined read makes the create
+    // below answer an error with nothing wrong with the file.
+    boundFiles.deadlineMs = DEFAULT_DOC_STORE_TIMINGS.boundReadDeadlineMs;
     dataDir = mkdtempSync(join(tmpdir(), 'cw-clobber-http-'));
     path = join(dataDir, 'doc.md');
     writeFileSync(path, DOC);
@@ -556,6 +570,7 @@ describe('sync-clobber HTTP surface', () => {
 
   afterEach(async () => {
     await handle.stop();
+    boundFiles.deadlineMs = DOC_STORE_TIMINGS.boundReadDeadlineMs;
     rmSync(dataDir, { recursive: true, force: true });
   });
 

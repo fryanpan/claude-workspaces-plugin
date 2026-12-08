@@ -2515,7 +2515,15 @@ export class FileBindings {
         // 'in-sync' means the bytes never actually changed — an mtime touch,
         // or a formatting-variant of our own last write. This flush's content
         // still has to reach disk, so fall through instead of dropping it.
-        if (outcome !== 'in-sync') return;
+        // So does a 'missing' for a file that was gone at the stat above (or
+        // that a guard now refuses): returning lost the edit silently, and
+        // the write below either puts the file back or marks the failure, as
+        // it does with no read pending. A file that was THERE but could not
+        // be read (EDEADLK, EACCES, too large) still returns: the change
+        // stays pending for the next poll, and the guard below would mark it
+        // seen without anyone having read it.
+        if (outcome === 'missing' && (seen || this.bindings.get(doc.docId) !== binding)) return;
+        if (outcome !== 'in-sync' && outcome !== 'missing') return;
       }
       // Guard (RC2b): if disk moved since we last read or wrote it, we'd be
       // overwriting bytes we have never seen — the poll just hasn't caught
@@ -3134,10 +3142,15 @@ export class FileBindings {
     binding.lastWritten = md;
     binding.diskSource = written;
     binding.retryWhenAnswering = false;
+    // A retired write that landed over this one while it was on the pool was
+    // adopted (`overwriteRetiredWrite`): the disk stamp is ITS bytes', and the
+    // rewrite it owes checks the file against that. Recording ours instead
+    // made the owner read the retired bytes as an outside edit and take them.
+    const adopted = (binding.rewriteOwed ?? -1) >= seq;
     if ((binding.rewriteOwed ?? seq) < seq) binding.rewriteOwed = undefined;
     // Record our own write's mtime so the poll doesn't treat the
     // write-back as an external edit and schedule a redundant reconcile.
-    if (st) {
+    if (st && !adopted) {
       binding.lastMtimeMs = st.mtimeMs;
       // Our own write, as opposed to the mtimes we merely READ. The
       // live-copy rule needs the difference: a `git checkout` in
@@ -3147,6 +3160,9 @@ export class FileBindings {
       this.writeBackAt.set(docId, st.mtimeMs);
       binding.lastSize = st.size;
     }
+    // Adopted, the file holds the retired bytes until the owed rewrite runs,
+    // and the index row is what makes a restart in between reassert ours.
+    if (adopted) return;
     this.failedWrites.delete(docId);
     this.p.clearPendingFileWrite(docId);
   }
