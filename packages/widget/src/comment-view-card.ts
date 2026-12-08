@@ -7,9 +7,8 @@ import { receipt, threadSnippet } from './widget-thread-text.ts';
 import type { FeedbackWidgetEl } from './widget.ts';
 
 /**
- * One thread's card in the comment view, folded: what it points at, the
- * first comment and the latest, with the ones between counted in words, each
- * cut at three lines. Opened, the card holds the thread's popover instead
+ * One thread's card in the comment view, folded: what it points at and
+ * every comment in the thread, each cut at three lines. Opened, the card holds the thread's popover instead
  * (`widget-page-list.ts`), so a reply, a resolve, an ask and a suggestion all
  * work there exactly as they do beside a pin.
  */
@@ -55,15 +54,8 @@ function commentHtml(c: Comment, t: Thread, el: FeedbackWidgetEl, mark: boolean)
 /** The folded card's inside. */
 export function foldedHtml(t: Thread, el: FeedbackWidgetEl, where: string): string {
   const n = t.comments.length;
-  const first = t.comments[0];
   const last = t.comments[n - 1];
-  let body = first ? commentHtml(first, t, el, n === 1) : '';
-  if (n > 2) {
-    body += `<button class="cw-more" data-expand>Show ${n - 2} earlier ${n - 2 === 1 ? 'reply' : 'replies'}</button>`;
-    // A linked item in a hidden middle comment still shows.
-    for (const c of t.comments.slice(1, -1)) if (c.linkedItem) body += linkedHtml(c.linkedItem);
-  }
-  if (n > 1 && last) body += commentHtml(last, t, el, true);
+  const body = t.comments.map((c, i) => commentHtml(c, t, el, i === n - 1)).join('');
   return (
     `<div class="meta"><span class="dot"></span><span class="author-name">${esc(t.createdBy.name)}</span>` +
     `<span class="time">${formatTime(last?.ts ?? 0)}</span>${progressSlot(t)}</div>` +

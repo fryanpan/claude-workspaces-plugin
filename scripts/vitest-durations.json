@@ -319,7 +319,7 @@
     "dom:packages/workspaces-app/test/doc-wipe-browser.test.ts": 2.6,
     "dom:packages/workspaces-app/test/done-when-list.test.tsx": 0.1,
     "dom:packages/workspaces-app/test/drawer-default.test.ts": 0.6,
-    "dom:packages/workspaces-app/test/earlier-replies.test.ts": 0.2,
+    "dom:packages/workspaces-app/test/thread-all-replies.test.ts": 0.2,
     "dom:packages/workspaces-app/test/early-redline.test.ts": 0.1,
     "dom:packages/workspaces-app/test/edit-mode.test.ts": 0,
     "dom:packages/workspaces-app/test/edit-viewport-css.test.ts": 0.2,
