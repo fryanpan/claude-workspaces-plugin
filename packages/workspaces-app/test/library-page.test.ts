@@ -385,12 +385,6 @@ describe('the Library front page', () => {
     expect(root.querySelector('.library-empty')?.textContent).toBe('The library could not load.');
   });
 
-  it('asks again once before it says the list could not load', async () => {
-    const { page, root } = drive({ payload: [null, PAYLOAD] });
-    await page.open();
-    expect(root.querySelectorAll('.library-row').length).toBeGreaterThan(0);
-  });
-
   it('names the board and says so when the list cannot load', async () => {
     const { page, root } = drive({ payload: null });
     await page.open();

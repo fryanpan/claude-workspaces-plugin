@@ -38,6 +38,7 @@ import {
   type BoardState,
   createBoardActions,
   fetchJson,
+  fetchJsonOrDropped,
   send,
   showToast,
 } from './board-actions.ts';
@@ -548,6 +549,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
     workspaceId,
     boardName: () => state.info?.name ?? '',
     fetchJson,
+    fetchItems: (path) => fetchJsonOrDropped(path),
     send,
     navigate: (href) => location.assign(href),
     toast: showToast,
