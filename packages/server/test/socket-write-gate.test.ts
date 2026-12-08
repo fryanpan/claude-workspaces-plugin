@@ -336,6 +336,50 @@ describe('an excerpt written over a socket', () => {
     expect(forged).toBe('excerpt');
   });
 
+  it('is refused however the payload is shaped: a whole plain comment, or nested Yjs types', () => {
+    const big = 'x'.repeat(16_001);
+    const plain = (() => {
+      const { server, client } = pair();
+      const u = diff(client, (d) => {
+        const comments = new Y.Array<unknown>();
+        (d.getMap('threads').get('th-1') as Y.Map<unknown>).set('comments', comments);
+        comments.push([{ id: 'c-1', review: { headline: 'h', excerpt: { html: big } } }]);
+      });
+      return judgeSocketWrite(server, access('owner'), frame(u));
+    })();
+    expect(plain).toBe('excerpt');
+    const nested = (() => {
+      const { server, client } = pair();
+      const u = diff(client, (d) => {
+        const comments = new Y.Array<Y.Map<unknown>>();
+        (d.getMap('threads').get('th-1') as Y.Map<unknown>).set('comments', comments);
+        const c = new Y.Map<unknown>();
+        comments.push([c]);
+        const review = new Y.Map<unknown>();
+        c.set('review', review);
+        const excerpt = new Y.Map<unknown>();
+        review.set('excerpt', excerpt);
+        excerpt.set('html', big);
+      });
+      return judgeSocketWrite(server, access('edit'), frame(u));
+    })();
+    expect(nested).toBe('excerpt');
+  });
+
+  it('does not blame a frame for a refused excerpt the doc already held', () => {
+    const { server, client } = pair();
+    const comments = new Y.Array<unknown>();
+    (server.getMap('threads').get('th-1') as Y.Map<unknown>).set('comments', comments);
+    comments.push([
+      { id: 'c-old', review: { headline: 'h', excerpt: { html: 'x'.repeat(16_001) } } },
+    ]);
+    Y.applyUpdate(client, Y.encodeStateAsUpdate(server, Y.encodeStateVector(client)));
+    const u = diff(client, (d) => {
+      (d.getMap('threads').get('th-1') as Y.Map<unknown>).set('status', 'resolved');
+    });
+    expect(judgeSocketWrite(server, access('owner'), frame(u))).toBe('threads');
+  });
+
   it('at the cap is judged like any other threads write (kept for an owner)', () => {
     const { server, f } = reviewFrame({ html: 'x'.repeat(16_000), height: 200 });
     expect(judgeSocketWrite(server, access('owner'), f)).toBe('threads');

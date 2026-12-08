@@ -275,7 +275,7 @@ export function judgeSocketWrite(
       }
     }
     const serverRoot = [...roots].some((r) => r === null || SERVER_WRITTEN_ROOTS.has(r));
-    if (serverRoot && carriesRefusedExcerpt(update)) return 'excerpt';
+    if (serverRoot && carriesRefusedExcerpt(ydoc, update)) return 'excerpt';
     if (roots.has(null)) return 'unresolved';
     for (const root of roots) if (root !== null && SERVER_WRITTEN_ROOTS.has(root)) return 'threads';
     return null;
@@ -285,19 +285,49 @@ export function judgeSocketWrite(
 }
 
 /**
- * Whether a frame writes a review payload whose mock excerpt the write gate
- * would refuse (over 16,000 characters, a bad height, or too many in its
- * history). The thread routes check every excerpt they store; an owner or
+ * Whether a frame would leave a review payload carrying a mock excerpt the
+ * write gate refuses (over 16,000 characters, a bad height, or too many in
+ * its history). The thread routes check every excerpt they store; an owner or
  * edit socket keeps its `threads` writes (see the header), so without this
  * one could store an excerpt the routes refuse.
+ *
+ * It reads the doc as the frame would leave it, not the frame's own items:
+ * a payload can arrive as a plain value, inside a whole comment, or built
+ * from nested Yjs types, and only the result says what is stored. A payload
+ * already refused before the frame is not this frame's doing.
  */
-function carriesRefusedExcerpt(update: Uint8Array): boolean {
-  for (const struct of Y.decodeUpdate(update).structs) {
-    if (!(struct instanceof Y.Item) || struct.parentSub !== 'review') continue;
-    const values = (struct.content as { arr?: unknown }).arr;
-    if (Array.isArray(values) && values.some(storedExcerptRefused)) return true;
-  }
+function carriesRefusedExcerpt(ydoc: Y.Doc, update: Uint8Array): boolean {
+  const probe = new Y.Doc();
+  Y.applyUpdate(probe, Y.encodeStateAsUpdate(ydoc));
+  Y.applyUpdate(probe, update);
+  const after = refusedExcerpts(probe);
+  if (after.size === 0) return false;
+  const before = refusedExcerpts(ydoc);
+  for (const path of after) if (!before.has(path)) return true;
   return false;
+}
+
+/** Where, under the server-written roots, a value carries a refused excerpt.
+ *  An array element is named by its `id` when it has one, so a comment keeps
+ *  its name when another is inserted before it. */
+function refusedExcerpts(doc: Y.Doc): Set<string> {
+  const out = new Set<string>();
+  const walk = (value: unknown, path: string): void => {
+    if (Array.isArray(value)) {
+      value.forEach((v, i) => {
+        const id = v && typeof v === 'object' ? (v as { id?: unknown }).id : undefined;
+        walk(v, `${path}/${typeof id === 'string' ? id : i}`);
+      });
+      return;
+    }
+    if (!value || typeof value !== 'object') return;
+    if (storedExcerptRefused(value)) out.add(path);
+    for (const [k, v] of Object.entries(value)) walk(v, `${path}/${k}`);
+  };
+  for (const root of SERVER_WRITTEN_ROOTS) {
+    if (doc.share.has(root)) walk(doc.getMap(root).toJSON(), root);
+  }
+  return out;
 }
 
 /**
