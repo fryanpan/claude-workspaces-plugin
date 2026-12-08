@@ -169,6 +169,30 @@ describe("the open panel under the page's top bar", () => {
     expect(p.style.top).toBe('48px');
   });
 
+  /** An open task's header, also marked: at the top of the screen on a
+   *  phone, under the board's bar wide. */
+  const taskHead = (top: number): void => {
+    const head = document.createElement('div');
+    head.setAttribute('data-top-bar', '');
+    at(head, 0, top, VW, 64);
+    document.body.append(head);
+    cleanups.push(() => head.remove());
+  };
+
+  it("starts the narrow sheet below an open task's header, which covers the bar", () => {
+    topBar();
+    taskHead(0);
+    placeBar(430);
+    expect(open().style.top).toBe('64px');
+  });
+
+  it("stays level with the bar wide, where the task's header sits under it", () => {
+    topBar();
+    taskHead(48);
+    placeBar();
+    expect(open().style.top).toBe('48px');
+  });
+
   it('starts at the top of a page that has no top bar', () => {
     placeBar();
     expect(open().style.top).toBe('0px');

@@ -1407,7 +1407,7 @@ function TaskDetailPanel(props: {
       data-task-id={task.id}
       data-tab={tab}
     >
-      <div ref={headRef} class="board-detail-head">
+      <div ref={headRef} class="board-detail-head" data-top-bar>
         {/* The same affordance the board row's title carries: renaming here was
             pointer-only, so on a keyboard the panel's title could not be
             reached at all — and with no tooltip nothing said it was editable. */}

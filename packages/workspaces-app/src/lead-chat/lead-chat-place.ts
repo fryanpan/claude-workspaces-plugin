@@ -150,10 +150,20 @@ export function createPlacer(opts: LeadChatPlacerOpts): LeadChatPlacer {
  * its Comments and who is here stay in reach (Bryan, 5 Nov: "The right panel
  * should always start below the top navbar or title area"). Every page marks
  * its bar `data-top-bar`; a page with none, or one scrolled away, gives 0.
+ *
+ * An open task's own header is marked too. On a phone the task covers the
+ * whole screen, its header at the top over the board's bar, so of the bars
+ * that start at the top of the screen the lowest wins. Wide, the task sits
+ * under the board's bar, so its header does not count and the panel stays
+ * level with the bar.
  */
 export function topBarFoot(doc: Document, vh: number): number {
-  const r = doc.querySelector('[data-top-bar]')?.getBoundingClientRect();
-  return r && r.height > 0 && r.bottom > 0 && r.bottom < vh / 3 ? Math.round(r.bottom) : 0;
+  let foot = 0;
+  for (const el of doc.querySelectorAll('[data-top-bar]')) {
+    const r = el.getBoundingClientRect();
+    if (r.height > 0 && r.top <= 1 && r.bottom > foot && r.bottom < vh / 3) foot = r.bottom;
+  }
+  return Math.round(foot);
 }
 
 /**
