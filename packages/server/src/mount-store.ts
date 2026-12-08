@@ -307,8 +307,10 @@ export class MountStore {
    */
   private recordedFiles(repoKey: string, present: ReadonlySet<string>): MountedFile[] {
     const out: MountedFile[] = [];
+    // A retired mount's files are never listed, whatever the scan in hand saw.
+    const live = new Set(this.registry.liveMounts(repoKey).map((m) => m.mountId));
     for (const { key, entry } of this.registry.keysUnderRepo(repoKey)) {
-      if (!present.has(key)) continue;
+      if (!present.has(key) || !live.has(entry.mountId)) continue;
       const parsed = parseFileKey(key);
       if (!parsed) continue;
       out.push({

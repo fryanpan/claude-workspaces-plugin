@@ -79,12 +79,13 @@ export function visitorSources(src: LibrarySources): LibrarySources {
  *  project's git listing (`ready`) and its mounts' walk (`listingReady`) — a
  *  walk in the request held prod 24s on 10 Nov — then each doc's file stat and
  *  meeting index in slices. A share visitor's list names no project file, so
- *  `project: false` lists none. */
+ *  `project: false` lists none; `library/open` draws no rows, so `rows: false`
+ *  skips the per-doc pass. */
 export async function listedSources(
   ctx: LibraryRoutesContext,
   scope: Pick<WorkspaceScope<BoardWorkspace>, 'workspaceId' | 'board'>,
   onBox: boolean,
-  project = true,
+  { project = true, rows = true }: { project?: boolean; rows?: boolean } = {},
 ): Promise<LibrarySources> {
   const listed = new Map<string, readonly ProjectFile[]>();
   const walked = new Map<string, MountListing>();
@@ -103,12 +104,14 @@ export async function listedSources(
     walked.set(repoKey, await ctx.mounts.listingReady(repoKey));
   }
   // Read once each here, in slices; `buildLibrary` reads the memo.
-  await mapSliced(src.docs, (meta) => {
-    src.fileMtime(meta.docId);
-    src.lastMeeting(meta.docId);
-    src.bornHere?.(meta);
-    return null;
-  });
+  if (rows) {
+    await mapSliced(src.docs, (meta) => {
+      src.fileMtime(meta.docId);
+      src.lastMeeting(meta.docId);
+      src.bornHere?.(meta);
+      return null;
+    });
+  }
   return src;
 }
 

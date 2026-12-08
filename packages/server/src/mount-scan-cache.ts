@@ -31,14 +31,15 @@ export class MountScanCache {
 
   /** Bumped by `forget` and by every walk in a turn, so a sliced walk that
    *  began before a mount changed, or before a newer walk, stops writing the
-   *  registry and does not land its answer. */
-  private epoch = 0;
+   *  registry and does not land its answer. One per project: a mount on one
+   *  project says nothing about another's walk. */
+  private readonly epochs = new Map<string, number>();
 
   constructor(private readonly now: () => number = Date.now) {}
 
   /** Drop what is known of a project: its mounts just changed. */
   forget(repoKey: string): void {
-    this.epoch++;
+    this.bump(repoKey);
     this.walkedAt.delete(repoKey);
     this.last.delete(repoKey);
     this.walking.delete(repoKey);
@@ -53,7 +54,7 @@ export class MountScanCache {
 
   /** Walk in this turn and keep the answer. */
   walkSync(repoKey: string, walk: () => ScanResult): ScanResult {
-    this.epoch++;
+    this.bump(repoKey);
     this.walkedAt.set(repoKey, this.now());
     const scan = walk();
     this.last.set(repoKey, scan);
@@ -72,8 +73,8 @@ export class MountScanCache {
     let running = this.walking.get(repoKey);
     if (!running) {
       this.walkedAt.set(repoKey, this.now());
-      const epoch = this.epoch;
-      const current = () => epoch === this.epoch;
+      const epoch = this.epochOf(repoKey);
+      const current = () => epoch === this.epochOf(repoKey);
       const mine: Promise<ScanResult> = walk(current)
         .then((scan) => {
           if (!current()) return this.last.get(repoKey) ?? scan;
@@ -90,5 +91,13 @@ export class MountScanCache {
     if (!stale) return running;
     running.catch((err) => console.error(`[mount-scan-cache] ${repoKey} rewalk failed: ${err}`));
     return stale;
+  }
+
+  private epochOf(repoKey: string): number {
+    return this.epochs.get(repoKey) ?? 0;
+  }
+
+  private bump(repoKey: string): void {
+    this.epochs.set(repoKey, this.epochOf(repoKey) + 1);
   }
 }

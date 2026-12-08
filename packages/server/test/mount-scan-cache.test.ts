@@ -97,4 +97,35 @@ describe('MountScanCache', () => {
     expect((await read).present.has('newer.txt')).toBe(true);
     expect(cache.fresh('harborlight')?.present.has('newer.txt')).toBe(true);
   });
+
+  it("leaves one project's walk alone when another's mounts change", async () => {
+    const cache = new MountScanCache(() => 0);
+    const w = heldWalk();
+    const read = cache.ready('riverbend', w.walk);
+    cache.forget('harborlight');
+    expect(w.current()).toBe(true);
+    w.finish(scan('tide.txt'));
+    expect((await read).present.has('tide.txt')).toBe(true);
+    expect(cache.fresh('riverbend')?.present.has('tide.txt')).toBe(true);
+  });
+
+  it('a failed cold walk fails its reader and the next read walks again', async () => {
+    const cache = new MountScanCache(() => 0);
+    await expect(
+      cache.ready('saltmarsh', async () => Promise.reject(new Error('EACCES'))),
+    ).rejects.toThrow('EACCES');
+    const again = await cache.ready('saltmarsh', async () => scan('gauge.txt'));
+    expect(again.present.has('gauge.txt')).toBe(true);
+  });
+
+  it('a failed rewalk keeps answering the last walk', async () => {
+    let clock = 0;
+    const cache = new MountScanCache(() => clock);
+    cache.walkSync('saltmarsh', () => scan('old.txt'));
+    clock += RECONCILE_TTL_MS;
+    const read = await cache.ready('saltmarsh', async () => Promise.reject(new Error('EIO')));
+    expect(read.present.has('old.txt')).toBe(true);
+    await new Promise((r) => setImmediate(r));
+    expect(cache.fresh('saltmarsh')?.present.has('old.txt')).toBe(true);
+  });
 });

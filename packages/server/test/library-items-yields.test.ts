@@ -108,7 +108,8 @@ describe('a Library items read on a large board', () => {
       writeFileSync(join(dir, `gauge-${i}.txt`), `${i}\n`);
     }
     const res = mounts.mount(join(root, 'runs'));
-    expect(res.ok).toBe(true);
+    if (!res.ok) throw new Error(res.error);
+    return { repoKey: res.project.repoKey, mountId: res.mount.mountId };
   };
   const mountedRows = (lib: LibraryPayload) =>
     lib.files.filter((f) => f.href?.startsWith('/mounts/') && f.folder?.startsWith('runs/')).length;
@@ -167,5 +168,44 @@ describe('a Library items read on a large board', () => {
     expect(rows.every((f) => typeof f.at === 'number')).toBe(true);
     // A turn between each slice of ten: eleven for 120 docs.
     expect(turns).toBeGreaterThanOrEqual(DOCS / SLICE - 1);
+  });
+
+  it('lists none of a folder once it is unmounted, even inside the walk TTL', async () => {
+    await bind('harborlight-readme', 'README.md');
+    const planted = plantMount();
+    const c = ctx();
+    expect(mountedRows(await load(c))).toBe(MOUNTED);
+    // Retired in the table without telling the store, so the cached walk
+    // still holds the folder's files: the listing alone must drop them.
+    expect(mounts.registry.unmount(planted.repoKey, planted.mountId)).toBe(true);
+    expect(mountedRows(await load(c))).toBe(0);
+  });
+
+  it('refuses to open a listed file deleted since the last walk', async () => {
+    await bind('harborlight-readme', 'README.md');
+    plantMount();
+    writeFileSync(join(root, 'runs', 'tide-0', 'brief.md'), '# Brief\n');
+    const c = ctx();
+    await load(c);
+    const board = handle.tasks.getWorkspace(WS);
+    if (!board) throw new Error('no board');
+    const open = () =>
+      handleLibraryRoutes(c, {
+        scope: { workspaceId: WS, rest: 'library/open', board },
+        req: new Request(`http://board.example/workspaces/${WS}/library/open`, {
+          method: 'POST',
+          body: JSON.stringify({ path: 'runs/tide-0/brief.md' }),
+        }),
+        visitor: null,
+      });
+    rmSync(join(root, 'runs', 'tide-0', 'brief.md'));
+    // Refused, never bound: the root join and the mount both resolve the
+    // path on disk before a bind.
+    const refused = await open();
+    expect(refused?.status).toBeGreaterThanOrEqual(400);
+    expect(refused?.status).toBeLessThan(500);
+    // Control: the same file, put back, opens.
+    writeFileSync(join(root, 'runs', 'tide-0', 'brief.md'), '# Brief\n');
+    expect((await open())?.status).toBe(200);
   });
 });

@@ -87,7 +87,7 @@ export async function handleLibraryRoutes(
   if (!scope || (!items && !open)) return undefined;
   if (items && req.method === 'GET') {
     const onBox = !visitor && isOnBox(ctx, req);
-    const src = await listedSources(ctx, scope, onBox, !visitor);
+    const src = await listedSources(ctx, scope, onBox, { project: !visitor });
     const payload = buildLibrary(visitor ? visitorSources(src) : src);
     const onBoard = new Set(scope.board.docIds);
     const viewer = viewerOf(rq);
@@ -130,7 +130,7 @@ async function openFile(
   if (typeof relPath !== 'string' || relPath === '' || relPath.length > MAX_PATH_CHARS) {
     return j(400, { error: 'path required' });
   }
-  const src = await listedSources(ctx, scope, isOnBox(ctx, req));
+  const src = await listedSources(ctx, scope, isOnBox(ctx, req), { rows: false });
   const repoKey = projectRepoKey(src.docs, src.docKeyOf);
   const root = repoKey ? src.projectRoot(repoKey) : null;
   if (!repoKey || !root) return j(404, { error: 'not-listed' });
