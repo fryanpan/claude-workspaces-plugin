@@ -123,6 +123,8 @@ export interface BuildRequest {
   /** Whether the owner granted a folder holding this real path, asked only
    *  for a file git ignores. Absent: nothing is granted. */
   granted?: (realPath: string) => boolean;
+  /** Lower than `MAX_CDN_BYTES_PER_BUILD` only in a test, which cannot afford 24 MB. */
+  cdnBytesCap?: number;
 }
 
 export type BuildOutcome =
@@ -358,6 +360,7 @@ export async function buildComponent(req: BuildRequest): Promise<BuildOutcome> {
 
   let cdnModules = 0;
   let cdnBytes = 0;
+  const cap = req.cdnBytesCap ?? MAX_CDN_BYTES_PER_BUILD;
 
   const policy: esbuild.Plugin = {
     name: 'cw-component-policy',
@@ -417,12 +420,8 @@ export async function buildComponent(req: BuildRequest): Promise<BuildOutcome> {
         try {
           const contents = await req.cdn.load(args.path);
           cdnBytes += contents.length;
-          if (cdnBytes > MAX_CDN_BYTES_PER_BUILD) {
-            return {
-              errors: [
-                { text: `this component's esm.sh modules pass ${MAX_CDN_BYTES_PER_BUILD} bytes` },
-              ],
-            };
+          if (cdnBytes > cap) {
+            return { errors: [{ text: `this component's esm.sh modules pass ${cap} bytes` }] };
           }
           return { contents, loader: 'js' };
         } catch (err) {
