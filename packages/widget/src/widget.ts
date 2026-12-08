@@ -678,6 +678,8 @@ export class FeedbackWidgetEl extends HTMLElement {
   // --- DOM observer to reposition / reresolve pins ---
 
   private pendingRender = false;
+  private renderWait = 0;
+  private renderTimer = 0;
 
   /**
    * The render loop's one entry point. Kept as a method after
@@ -711,18 +713,20 @@ export class FeedbackWidgetEl extends HTMLElement {
   };
 
   /** Render on a frame at least `wait` ms from now, unless one is already
-   *  waiting: that one renders whatever has changed by then. */
+   *  waiting: that one renders whatever has changed by then. A sooner ask
+   *  (a thread changed) does not wait behind a page's 500ms one. */
   scheduleRender(wait = 0): void {
-    if (this.pendingRender) return;
+    if (this.pendingRender && !(wait < this.renderWait && this.renderTimer)) return;
+    clearTimeout(this.renderTimer);
     this.pendingRender = true;
-    setTimeout(
-      () =>
-        requestAnimationFrame(() => {
-          this.pendingRender = false;
-          this.renderThreads();
-        }),
-      wait,
-    );
+    this.renderWait = wait;
+    this.renderTimer = window.setTimeout(() => {
+      this.renderTimer = 0;
+      requestAnimationFrame(() => {
+        this.pendingRender = false;
+        this.renderThreads();
+      });
+    }, wait);
   }
 
   private startObserver(): void {
