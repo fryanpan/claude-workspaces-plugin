@@ -298,6 +298,9 @@ async function main(): Promise<void> {
       };
       const state = async () =>
         (await cdp.evaluate(STATE)) as { listening: boolean; barOut: boolean; paneOpen: boolean };
+      /** A read for a trace: bounded, and never the reason the driver fails. */
+      const dump = (what: string, read: Promise<unknown>): Promise<unknown> =>
+        withTimeout(read, 15_000, `reading ${what}`).catch((x: Error) => x.message);
       const button = () =>
         until('the agent button', async () => (await cdp.evaluate(BUTTON)) as XY | null);
       /** Voice on from the agent button: the bar comes out, listening. */
@@ -336,8 +339,11 @@ async function main(): Promise<void> {
         );
         // Away from the page that asked: its socket goes with it.
         if (way === 'left') await load();
-        const atAnswer = { page: await state(), listeners: opened.length };
-        step(`  post the answer (page ${JSON.stringify(atAnswer)})`);
+        // Started, not awaited, before the post: the left case races the new
+        // page's socket against the answer, and a read here must not delay it.
+        const pageAtAnswer = dump('the page at the answer', state());
+        const listenersAtAnswer = opened.length;
+        step(`  post the answer (listeners ${listenersAtAnswer})`);
         const heading = `The summary for the ${way} case at ${width}:`;
         const written = [
           heading,
@@ -355,7 +361,8 @@ async function main(): Promise<void> {
         );
         if (!answered.ok) throw new Error(`answer: ${answered.status} ${await answered.text()}`);
         const { delivered } = (await answered.json()) as { delivered: boolean };
-        step(`  answered, delivered=${delivered}`);
+        const atAnswer = { page: await pageAtAnswer, listeners: listenersAtAnswer };
+        step(`  answered, delivered=${delivered} (page ${JSON.stringify(atAnswer.page)})`);
         if (way === 'closed') await openPanel();
         if (way === 'left') {
           // Voice may have come back on by itself on the new page, the bar
@@ -405,7 +412,10 @@ async function main(): Promise<void> {
             ? undefined
             : {
                 atAnswer,
-                atLink: { page: await state(), chat: await cdp.evaluate(CHAT) },
+                atLink: {
+                  page: await dump('the page at the link', state()),
+                  chat: await dump('the chat', cdp.evaluate(CHAT)),
+                },
                 listeners: opened.length,
               };
         if (trace) step(`  trace ${JSON.stringify(trace)}`);

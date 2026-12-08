@@ -65,8 +65,8 @@ export const SAY_AGAIN_MS = AGENT_TURN_PAUSE.unfinishedMs + 1_000;
  * so a driver killed at its budget says where it stood. CI prints a failed
  * driver's stderr whole and without times of its own.
  */
-let current = { what: 'boot', at: 0 };
 const started = performance.now();
+let current = { what: 'boot', at: started };
 const secs = (at: number) => `${((at - started) / 1000).toFixed(1)}s`;
 /** Past `until`'s own bound, for the read already in flight when it ends. */
 const READ_GRACE_MS = 5_000;

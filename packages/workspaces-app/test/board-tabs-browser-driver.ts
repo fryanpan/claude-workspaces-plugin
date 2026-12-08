@@ -31,7 +31,8 @@ export interface TabStep {
   shownAfterReload: boolean;
   /** What was on the page when the tab did not show, before or after the
    *  reload: the reading a red CI run needs and cannot reproduce. */
-  missing?: { when: 'click' | 'reload'; page: unknown };
+  /** The page state at each point the tab did not show. */
+  missing?: Array<{ when: 'click' | 'reload'; page: unknown }>;
 }
 
 export interface BoardTabsRun {
@@ -169,7 +170,11 @@ async function main(): Promise<void> {
           ).catch(() => false)) === true;
         const look = async (when: 'click' | 'reload') => ({
           when,
-          page: await ask(firstPerson, `the page state for ${tab.name}`, pageState(tab.shown)),
+          page: await ask(
+            firstPerson,
+            `the page state for ${tab.name}`,
+            pageState(tab.shown),
+          ).catch((x: Error) => x.message),
         });
         step(`  wait for ${tab.shown}`);
         const shown = await seen();
@@ -179,7 +184,8 @@ async function main(): Promise<void> {
         await navigate(firstPerson, `${base}${address}`);
         step(`  wait for ${tab.shown} after the reload`);
         const shownAfterReload = await seen();
-        const missingAfter = missing ?? (shownAfterReload ? undefined : await look('reload'));
+        const missingAfter = shownAfterReload ? undefined : await look('reload');
+        const readings = [missing, missingAfter].filter((m) => m !== undefined);
         const reloaded = (await ask(firstPerson, 'the address', ADDRESS)) as string;
         steps.push({
           width,
@@ -188,7 +194,7 @@ async function main(): Promise<void> {
           shown,
           reloaded,
           shownAfterReload,
-          ...(missingAfter ? { missing: missingAfter } : {}),
+          ...(readings.length > 0 ? { missing: readings } : {}),
         });
       }
       await closePerson(firstPerson);
