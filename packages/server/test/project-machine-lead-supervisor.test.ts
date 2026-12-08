@@ -150,7 +150,9 @@ describe.skipIf(BASH === null)('the lead supervisor', () => {
     JSON.parse(readFileSync(join(sup.volume, 'lead', 'lead-health.json'), 'utf8'));
 
   it('confirms the development channel prompt when it appears after the session starts', async () => {
-    const sup = supervisor({ CW_LEAD_DIALOG_WAIT: '10' });
+    // A long look: the pretend clock runs it out in well under a second of
+    // real time, and this case ends when the prompt is confirmed.
+    const sup = supervisor({ CW_LEAD_DIALOG_WAIT: '600' });
     await waitFor(() => sup.pids().length === 1, { timeout: 10_000, describe: 'the session' });
     writeFileSync(join(sup.log, '.pane'), PROMPT);
     await waitFor(() => sup.out.join('').includes('confirmed the development channel prompt'), {

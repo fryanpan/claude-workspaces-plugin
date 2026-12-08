@@ -46,13 +46,17 @@ export const BASH: string | null = modernBash();
  * `sleep` and `date +%s` on a pretend clock: the file `$CLOCK` holds the
  * time, and each sleep moves it on by its length, so a ten-minute wait takes
  * no real time. The new time is moved into place, so a reader never sees the
- * clock half written. Builtins only, apart from the move: the supervisor
- * calls `sleep` every poll, and a supervisor test runs a few hundred polls,
- * so each program started here is paid hundreds of times per test. A real
- * `sleep 0.01` here cost about 85ms per poll on macOS, which stretches short
- * sleeps.
+ * clock half written, and the read, add and move hold a lock (`set -C` makes
+ * the lock file's creation exclusive): the supervisor's poll and its prompt
+ * watcher sleep at the same time, and two unlocked steps could lose one or
+ * move the clock back. Builtins only, apart from the move and the unlock:
+ * the supervisor calls `sleep` every poll, and a supervisor test runs a few
+ * hundred polls, so each program started here is paid hundreds of times per
+ * test. A real `sleep 0.01` here cost about 85ms per poll on macOS.
  */
-export const PRETEND_SLEEP = `echo "$1" >> "$CLOCK.sleeps"; read -r c < "$CLOCK"; echo $(( c + $1 )) > "$CLOCK.$$"; /bin/mv "$CLOCK.$$" "$CLOCK"`;
+export const PRETEND_SLEEP = `set -C; until { : > "$CLOCK.lock"; } 2>/dev/null; do :; done
+echo "$1" >> "$CLOCK.sleeps"; read -r c < "$CLOCK"; echo $(( c + $1 )) > "$CLOCK.$$"; /bin/mv -f "$CLOCK.$$" "$CLOCK"
+/bin/rm -f "$CLOCK.lock"`;
 export const PRETEND_DATE = `if [ "$1" = +%s ]; then read -r c < "$CLOCK"; echo "$c"; else exec /bin/date "$@"; fi`;
 
 /**
