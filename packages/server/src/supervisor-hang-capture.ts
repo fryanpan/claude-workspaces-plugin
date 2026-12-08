@@ -216,3 +216,38 @@ export const spawnCommand: RunCommand = (cmd, args, { timeoutMs }) =>
     child.once('error', () => finish({ stdout, code: null }));
     child.once('close', (code) => finish({ stdout, code }));
   });
+
+const defaultWait = (ms: number) =>
+  new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, ms);
+    t.unref?.();
+  });
+
+/**
+ * The capture, or its budget, whichever ends first. Never rejects, so a
+ * capture that hangs or throws costs the restart the budget at most and never
+ * the restart itself. Moved here from `supervisor-health.ts`, which calls it.
+ */
+export async function boundedCapture(
+  capture: () => Promise<void>,
+  opts: { captureBudgetMs?: number; wait?: (ms: number) => Promise<void> },
+  log: (line: string) => void,
+): Promise<void> {
+  const budgetMs = opts.captureBudgetMs ?? HANG_CAPTURE_BUDGET_MS;
+  const running = (async () => capture())().then(
+    () => 'done' as const,
+    (err) => {
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      const why = typeof code === 'string' ? code : String((err as Error | null)?.message ?? err);
+      log(`[supervisor] hang capture failed (${why}); restarting anyway`);
+      return 'done' as const;
+    },
+  );
+  const outcome = await Promise.race([
+    running,
+    (opts.wait ?? defaultWait)(budgetMs).then(() => 'late' as const),
+  ]);
+  if (outcome === 'late') {
+    log(`[supervisor] hang capture still running after ${budgetMs}ms; restarting without it`);
+  }
+}

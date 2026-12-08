@@ -86,6 +86,12 @@ const REQUIRED: Record<keyof ClientSources, string[]> = {
   markdownApp: ['app.js', 'index.html', 'sw.js', 'manifest.webmanifest'],
 };
 
+/** The first file a bundle dir must hold and does not, or null when complete. */
+export function missingBundleFile(key: keyof ClientSources, dir: string): string | null {
+  for (const file of REQUIRED[key]) if (!existsSync(join(dir, file))) return join(dir, file);
+  return null;
+}
+
 /** Where releases live. Not inside any checkout, so a `git checkout` in the
  *  repo can never change what prod is serving. */
 export function clientReleaseRoot(
@@ -205,12 +211,9 @@ export function publishClientRelease(opts: {
   const { root, sources, keep = 3, now = new Date(), sourceRef } = opts;
 
   for (const key of ['widget', 'markdownApp'] as const) {
-    const dir = sources[key];
-    for (const file of REQUIRED[key]) {
-      if (!existsSync(join(dir, file))) {
-        throw new Error(`client release: ${key} bundle is incomplete — ${join(dir, file)} missing`);
-      }
-    }
+    const missing = missingBundleFile(key, sources[key]);
+    if (missing)
+      throw new Error(`client release: ${key} bundle is incomplete — ${missing} missing`);
   }
 
   const releases = join(root, 'releases');
