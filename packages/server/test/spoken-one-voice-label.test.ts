@@ -118,7 +118,8 @@ function board(hold: { verdict: 'NOT' | 'ADDRESSED'; until: () => Promise<unknow
       return (text: string) => ears.onTurn({ turn: 0, text, final: true });
     };
     const replies = () => sent.filter((m) => m.type === 'reply');
-    return { listen, replies };
+    const passedOn = () => sent.filter((m) => m.type === 'passed-on').length;
+    return { listen, replies, passedOn };
   }
 
   /** Both pages hear the request, the doc page sends it, then both hear the
@@ -171,6 +172,7 @@ describe('a sentence one page sends and another page’s judge turns down', () =
     // The page whose judge turned it down is told it was an echo, not
     // "not for the agent".
     expect(app.replies().at(-1)?.route).toBe('echo');
+    expect(app.passedOn()).toBe(0);
     const queueId = b.frames[1]?.queueId ?? '';
     expect(b.relay.answerRequest(WS, queueId, 'Merging now.', undefined, LEAD)).toBe(true);
     await waitFor(() => b?.rows().at(-1)?.[1] === 'answered', { describe: 'answered' });
@@ -189,7 +191,12 @@ describe('a sentence one page sends and another page’s judge turns down', () =
           describe: 'the turned-down row was written',
         }),
     });
-    await b.talk();
+    const { doc, app } = await b.talk();
+    // The page that turned it down said "not for the agent" first, and is
+    // then told the other page sent it, so it takes that back.
+    expect(app.replies().at(-1)?.route).toBe('not-addressed');
+    expect(app.passedOn()).toBe(1);
+    expect(doc.passedOn()).toBe(0);
     expect(b.frames.map((f) => f.transcript)).toEqual([REQUEST, REPLY]);
     expect(b.rows()).toEqual([
       [REQUEST, 'sent'],

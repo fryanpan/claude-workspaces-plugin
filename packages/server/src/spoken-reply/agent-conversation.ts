@@ -124,9 +124,10 @@ export class AgentConversation {
      *  the claim back, or null when another page already passed it on.
      *  Absent, every turn is new. */
     private readonly fresh?: (span: HeardSpan, transcript: string) => (() => void) | null,
-    /** Whether another page of the speaker's already passed on a turn heard
-     *  over this span (`OneVoice.passedOn`). Absent, none has. */
-    private readonly passedOn?: (span: HeardSpan) => boolean,
+    /** This page's judge turned down a turn heard over `span`: whether another
+     *  page of the speaker's already passed it on (`OneVoice.turnDown`, which
+     *  tells this page if one does later). Absent, none has. */
+    private readonly turnDown?: (span: HeardSpan) => boolean,
   ) {}
 
   /** The agent this socket talks to, or undefined for the board's router. */
@@ -140,7 +141,7 @@ export class AgentConversation {
    *  speaker's already sent the same speech to the agent: this page's verdict
    *  is moot, and nothing is written. */
   overheard(transcript: string, actor: VoiceActor, span?: HeardSpan): 'echo' | 'overheard' {
-    if (span && this.passedOn?.(span)) return 'echo';
+    if (span && this.turnDown?.(span)) return 'echo';
     if (this.agent === undefined) return 'overheard';
     const who = { id: actor.id, name: actor.name };
     this.log?.turn(

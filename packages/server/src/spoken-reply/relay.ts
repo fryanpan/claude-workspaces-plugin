@@ -184,7 +184,10 @@ export class SpokenReplyRelay {
                 },
             person === null
               ? undefined
-              : (span) => this.voices.passedOn(`${workspaceId}\0${person}`, ws, span),
+              : (span) =>
+                  this.voices.turnDown(`${workspaceId}\0${person}`, ws, span, () =>
+                    send({ type: 'passed-on' }),
+                  ),
           )
         : undefined;
     const session: SpokenSession = new SpokenSession({

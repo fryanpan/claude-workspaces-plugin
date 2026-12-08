@@ -209,20 +209,54 @@ describe('OneVoice', () => {
     expect(v.claim('bob', b, { from: 0, to: 2_000 })).toBe(true);
   });
 
-  it('says whether another socket passed on the same speech, and records nothing', () => {
+  it('a turned-down turn is moot when another socket already passed on the same speech', () => {
     const v = new OneVoice();
     const a = {};
     const b = {};
+    const told: string[] = [];
+    const tell = (who: string) => () => told.push(who);
     expect(v.claim('alice', a, { from: 0, to: 2_000 })).toBe(true);
-    expect(v.passedOn('alice', b, { from: 300, to: 2_400 })).toBe(true);
+    expect(v.turnDown('alice', b, { from: 300, to: 2_400 }, tell('b'))).toBe(true);
     // Its own turn, a later turn, and another person's are not.
-    expect(v.passedOn('alice', a, { from: 300, to: 2_400 })).toBe(false);
-    expect(v.passedOn('alice', b, { from: 2_000 + SAME_VOICE_SLACK_MS, to: 6_000 })).toBe(false);
-    expect(v.passedOn('bob', b, { from: 300, to: 2_400 })).toBe(false);
-    // Asking claimed nothing: the socket's own copy can still be passed on
-    // once the first is released.
+    expect(v.turnDown('alice', a, { from: 300, to: 2_400 }, tell('a'))).toBe(false);
+    expect(
+      v.turnDown('alice', b, { from: 2_000 + SAME_VOICE_SLACK_MS, to: 6_000 }, tell('b2')),
+    ).toBe(false);
+    expect(v.turnDown('bob', b, { from: 300, to: 2_400 }, tell('bob'))).toBe(false);
+    // Turning down claims nothing: the socket's own copy can still be passed
+    // on once the first is released.
     v.release('alice', a, { from: 0, to: 2_000 });
     expect(v.claim('alice', b, { from: 300, to: 2_400 })).toBe(true);
+    expect(told).toEqual(['a']);
+  });
+
+  it('tells a socket that turned a turn down when another socket passes it on later, once', () => {
+    const v = new OneVoice();
+    const a = {};
+    const b = {};
+    const told: string[] = [];
+    expect(v.turnDown('alice', a, { from: 0, to: 2_000 }, () => told.push('a'))).toBe(false);
+    // Its own later turn does not take its verdict back.
+    expect(v.claim('alice', a, { from: 300, to: 2_400 })).toBe(true);
+    expect(told).toEqual([]);
+    expect(v.claim('alice', b, { from: 4_000, to: 5_000 })).toBe(true);
+    expect(told).toEqual([]);
+    v.release('alice', a, { from: 300, to: 2_400 });
+    expect(v.claim('alice', b, { from: 300, to: 2_400 })).toBe(true);
+    expect(told).toEqual(['a']);
+    v.release('alice', b, { from: 300, to: 2_400 });
+    expect(v.claim('alice', b, { from: 300, to: 2_400 })).toBe(true);
+    expect(told).toEqual(['a']);
+  });
+
+  it('a closed socket is never told', () => {
+    const v = new OneVoice();
+    const a = {};
+    const told: string[] = [];
+    v.turnDown('alice', a, { from: 0, to: 2_000 }, () => told.push('a'));
+    v.forget(a);
+    expect(v.claim('alice', {}, { from: 300, to: 2_400 })).toBe(true);
+    expect(told).toEqual([]);
   });
 
   it('a released claim lets another socket’s copy through', () => {

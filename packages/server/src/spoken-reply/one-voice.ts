@@ -75,6 +75,12 @@ interface Passed {
   span: HeardSpan;
 }
 
+/** A turn a socket's judge turned down, and how to tell that socket when
+ *  another socket passes on the same speech after all. */
+interface TurnedDown extends Passed {
+  told: () => void;
+}
+
 /** Whether a socket other than `owner` passed on a turn over the same time. */
 function byOther(passed: readonly Passed[], owner: object, span: HeardSpan): boolean {
   return passed.some(
@@ -87,6 +93,7 @@ function byOther(passed: readonly Passed[], owner: object, span: HeardSpan): boo
 
 export class OneVoice {
   private passed = new Map<string, Passed[]>();
+  private turnedDown = new Map<string, TurnedDown[]>();
   /** Answers said to each person, newest last. */
   private answers = new Map<string, Array<{ text: string; at: number }>>();
 
@@ -116,14 +123,33 @@ export class OneVoice {
     if (!echo) kept.push({ owner, span: { from: span.from, to: span.to } });
     if (kept.length > 0) this.passed.set(person, kept);
     else this.passed.delete(person);
+    if (!echo) this.tellTurnedDown(person, owner, span);
     return !echo;
   }
 
-  /** Whether another socket under `person` passed on a turn heard over the
-   *  same time as `span`. Records nothing: a page whose judge turned the turn
-   *  down asks this, so it does not call the other page's request room talk. */
-  passedOn(person: string, owner: object, span: HeardSpan): boolean {
-    return byOther(this.passed.get(person) ?? [], owner, span);
+  /**
+   * `owner`'s judge turned down its turn heard over `span`. True when another
+   * socket under `person` already passed on the same speech, so the verdict
+   * is moot. Otherwise it is remembered, and `told` runs if another socket
+   * passes the same speech on later: that page then takes back its "Not for
+   * the agent" (the `passed-on` message).
+   */
+  turnDown(person: string, owner: object, span: HeardSpan, told: () => void): boolean {
+    if (byOther(this.passed.get(person) ?? [], owner, span)) return true;
+    const kept = (this.turnedDown.get(person) ?? []).filter((t) => t.span.to > span.from - KEEP_MS);
+    kept.push({ owner, span: { from: span.from, to: span.to }, told });
+    this.turnedDown.set(person, kept);
+    return false;
+  }
+
+  private tellTurnedDown(person: string, owner: object, span: HeardSpan): void {
+    const list = this.turnedDown.get(person);
+    if (!list) return;
+    const same = list.filter((t) => byOther([t], owner, span));
+    const kept = list.filter((t) => !same.includes(t) && t.span.to > span.from - KEEP_MS);
+    if (kept.length > 0) this.turnedDown.set(person, kept);
+    else this.turnedDown.delete(person);
+    for (const t of same) t.told();
   }
 
   /** Take back a claim whose turn never reached the agent, so another
@@ -140,10 +166,12 @@ export class OneVoice {
 
   /** `owner`'s socket closed: an echo needs two sockets open at once. */
   forget(owner: object): void {
-    for (const [person, list] of this.passed) {
-      const kept = list.filter((p) => p.owner !== owner);
-      if (kept.length > 0) this.passed.set(person, kept);
-      else this.passed.delete(person);
+    for (const map of [this.passed, this.turnedDown] as Array<Map<string, Passed[]>>) {
+      for (const [person, list] of map) {
+        const kept = list.filter((p) => p.owner !== owner);
+        if (kept.length > 0) map.set(person, kept);
+        else map.delete(person);
+      }
     }
   }
 }

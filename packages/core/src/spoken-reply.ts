@@ -230,6 +230,10 @@ export type SpokenServerMessage =
   /** A meeting's "Claude, …" went to the lead: `label`, a few words of the
    *  request, is shown until its answer is said, then `null` clears it. */
   | { type: 'doing'; label: string | null }
+  /** Words this page's judge said were not for the agent were sent to it by
+   *  another of the speaker's pages, heard over the same seconds: the page
+   *  takes back its "Not for the agent". */
+  | { type: 'passed-on' }
   | { type: 'timings'; summary: SpokenTimingSummary }
   | { type: 'error'; message: string };
 
@@ -374,6 +378,7 @@ export function parseSpokenServerMessage(text: string): SpokenServerMessage | nu
     'audio-end',
     'cut-in',
     'doing',
+    'passed-on',
     'timings',
     'error',
   ];
