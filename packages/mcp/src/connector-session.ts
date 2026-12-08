@@ -39,6 +39,7 @@ import { handleComponentTool } from './tools/components.ts';
 import { handleDocsTool } from './tools/docs.ts';
 import { handleFolderTool } from './tools/folders.ts';
 import { handleInboxTool } from './tools/inbox.ts';
+import { handleMeetingStartTool } from './tools/meeting-start.ts';
 import { handlePersonTool } from './tools/person.ts';
 import { handleTaskTool } from './tools/tasks.ts';
 import { handleWhiteboardTool } from './tools/whiteboard.ts';
@@ -299,6 +300,7 @@ export function createConnectorSession(deps: ConnectorSessionDeps): ConnectorSes
       handleInboxTool,
       handleBrokerTool,
       handlePersonTool,
+      handleMeetingStartTool,
       handleWhiteboardTool,
       handleFolderTool,
       handleComponentTool,

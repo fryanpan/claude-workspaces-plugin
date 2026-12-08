@@ -10,6 +10,9 @@ import { makeGestureContext } from '../meeting-audio.ts';
  *     (`recorderToken`), so the next page in that tab resumes the recording
  *     on load, with no tap where the browser allows it. Every other page only
  *     shows the notes.
+ *   - A meeting the lead starts (`start_meeting`) names the recorder token
+ *     the owner's attended tab announces in presence, so that tab picks it up
+ *     as a fresh start: it opens the chat and goes to the notes doc.
  *   - A page going away releases the microphone without ending anything.
  *   - A meeting ended elsewhere stops the recording here.
  *   - A tap anywhere on the page is the tap a resumed iPad page waits for.
@@ -342,6 +345,14 @@ export function wireLeadMeeting(opts: LeadMeetingWiringOpts): LeadMeetingWiring 
       }
       if (m.recorder === recorder && resumed !== m.id && phase === 'idle') {
         resumed = m.id;
+        // Never recorded yet: started for this tab by the lead
+        // (`start_meeting`), not by a tap here. It does what Start does — the
+        // chat opens on the notes and the page goes to the notes doc once the
+        // recording runs — so the reader sees it began.
+        if (m.meetingId === undefined && m.lines.length === 0) {
+          if (m.notes !== 'none') goToNotes = m.id;
+          opts.openPane();
+        }
         void run.begin(m, { gesture: false });
       }
       if (joined !== m.id && !m.people.some((p) => p.id === author.id)) {

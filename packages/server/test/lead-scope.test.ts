@@ -80,8 +80,13 @@ const CASES: Array<[string, string, string]> = [
     `/workspaces/${HARBORLIGHT}/lead-chat/meeting/say`,
     `/workspaces/${RIVERBEND}/lead-chat/meeting/say`,
   ],
-  // The lead moves and hears the owner's attended tab on its board
-  // (`show_person`, `watch_person`).
+  // The lead starts its board's meeting (`start_meeting`), and moves and hears
+  // the owner's attended tab there (`show_person`, `watch_person`).
+  [
+    'POST',
+    `/workspaces/${HARBORLIGHT}/lead-chat/meeting/start`,
+    `/workspaces/${RIVERBEND}/lead-chat/meeting/start`,
+  ],
   ['POST', `/workspaces/${HARBORLIGHT}/person/show`, `/workspaces/${RIVERBEND}/person/show`],
   ['POST', `/workspaces/${HARBORLIGHT}/person/watch`, `/workspaces/${RIVERBEND}/person/watch`],
   // `attach_agent`, and the receipt for a comment queued for the lead; the

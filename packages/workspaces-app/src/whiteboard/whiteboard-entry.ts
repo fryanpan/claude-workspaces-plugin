@@ -186,9 +186,11 @@ async function joinRoom(
   const host = document.getElementById('doc-people');
   if (!host) return null;
   const { joinPagePresence } = await import('../presence/page-presence.ts');
+  const { recorderToken } = await import('../lead-chat/recorder-token.ts');
   return joinPagePresence({
     workspaceId,
     user,
+    recorder: recorderToken(sessionStorage),
     here: { surface: 'whiteboard', docId },
     connect: (url) => connect(url),
     origin: location,

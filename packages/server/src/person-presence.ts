@@ -35,6 +35,7 @@ import {
   PERSON_SPOT_FIELD,
   type PersonDirective,
   type PresenceSpot,
+  RECORDER_FIELD,
   parseSpot,
 } from '@claude-workspaces/core/workspace-presence';
 import type * as awarenessProtocol from 'y-protocols/awareness';
@@ -92,7 +93,16 @@ export interface PersonPresence {
   current(workspaceId: string): Landing | null;
   /** Send the owner's attended tab on this board to a spot. */
   show(workspaceId: string, by: { id: string; name: string }, spot: PresenceSpot): ShowResult;
+  /**
+   * The recorder token the owner's attended tab announces (`RECORDER_FIELD`),
+   * with the person, or null when no tab is attended or it names none. A
+   * meeting the lead starts records in that tab (`start_meeting`).
+   */
+  attendedRecorder(workspaceId: string): { recorder: string; person: Landing['person'] } | null;
 }
+
+/** A recorder token as the app mints it (`recorder-token.ts`). */
+const RECORDER = /^[A-Za-z0-9_~.-]{1,160}$/;
 
 interface Room {
   awareness: awarenessProtocol.Awareness;
@@ -265,6 +275,18 @@ export function createPersonPresence(deps: PersonPresenceDeps): PersonPresence {
       room.awareness.setLocalStateField(DIRECTIVE_FIELD, directive);
       room.directed = { by, page: pageKey(spot) };
       return { ok: true, to: at.clientId, seq: lastSeq };
+    },
+    attendedRecorder(workspaceId) {
+      const room = rooms.get(workspaceId);
+      const at = room ? attended(room) : null;
+      if (!room || !at) return null;
+      const state = room.awareness.getStates().get(at.clientId) as
+        | Record<string, unknown>
+        | undefined;
+      const recorder = state?.[RECORDER_FIELD];
+      return typeof recorder === 'string' && RECORDER.test(recorder)
+        ? { recorder, person: at.person }
+        : null;
     },
   };
 }

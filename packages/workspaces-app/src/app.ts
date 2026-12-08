@@ -231,16 +231,20 @@ async function joinDocPagePresence(
 ): Promise<import('./presence/page-presence.ts').PagePresence | null> {
   const host = env.document.getElementById('doc-people');
   if (!host) return null;
-  const [{ joinPagePresence }, docSpot, { showToast }] = await Promise.all([
+  const [{ joinPagePresence }, docSpot, { showToast }, { recorderToken }] = await Promise.all([
     import('./presence/page-presence.ts'),
     import('./presence/doc-spot-slot.ts'),
     import('./doc/chrome-dom.ts'),
+    import('./lead-chat/recorder-token.ts'),
   ]);
   const { location } = env;
   const docId = docIdFromPathOrNull(location.pathname);
   const presence = joinPagePresence({
     workspaceId,
     user,
+    // The lead chat mounts on this page (above), so a meeting the lead
+    // starts may record here.
+    recorder: recorderToken(sessionStorage),
     here: docId ? { surface: 'doc', docId } : { surface: 'board' },
     connect: (url) => env.connect(url),
     origin: location,
