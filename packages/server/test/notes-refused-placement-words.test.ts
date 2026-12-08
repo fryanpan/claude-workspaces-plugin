@@ -22,6 +22,7 @@ import { describe, expect, it, spyOn } from 'bun:test';
 import type { prose } from '@claude-workspaces/core';
 import type { NotesComposeInput } from '../src/meeting-notes.ts';
 import { notesSubTopicHashes } from '../src/notes-heading-level.ts';
+import { NOTES_NOT_WRITTEN_MARK } from '../src/notes-notice.ts';
 import { addNotes, createNotesTickHarness } from './notes-tick-harness.ts';
 
 const LEAD = 'Alice wants the export to keep its date range';
@@ -146,5 +147,76 @@ describe('a note carried by a refused placement', () => {
     expect(row?.dropped).toEqual([
       { op: 'insert_before_block', why: 'nested-item', recovered: false, words: true },
     ]);
+  });
+
+  it('a refused placement beside a note that landed is a write: nothing carries, no turn is lost', async () => {
+    const h = createNotesTickHarness({
+      compose: (input, tick) =>
+        tick === 1
+          ? opening(input)
+          : [
+              {
+                op: 'insert_before_block',
+                blockId: nestedId(input),
+                markdown: `${notesSubTopicHashes(input.outline)} Harborlight rollout`,
+              },
+              ...addNotes(input, `- ${TAIL}`),
+            ],
+    });
+    await h.speak({ speaker: 'A', text: `${LEAD}.` }, { speaker: 'B', text: `${SUB}.` });
+    await h.speak({ speaker: 'A', text: 'Riverbend takes the Harborlight rollout.' });
+    await h.end();
+    const row = h
+      .timing()
+      .rows()
+      .find((r) => r.dropped.length > 0);
+    expect(row?.outcome).toBe('written');
+    expect(row?.dropped).toEqual([
+      { op: 'insert_before_block', why: 'nested-item', recovered: false, words: true },
+    ]);
+    expect(h.notes()).toContain(TAIL);
+    expect(h.summary()?.turnsLost).toBe(0);
+    expect(h.summary()?.composeFailures).toBe(0);
+  });
+
+  it('a placement that lands is words landing: it takes down the notes-not-written notice', async () => {
+    // Refused heading-only placements until the notice is up, then a
+    // placement the doc takes — a subheading opened in front of the lead
+    // bullet, the only edit of its tick.
+    const lead = (input: NotesComposeInput): string => {
+      const found = input.outline.find((e) => e.kind === 'listItem' && e.text.includes(LEAD));
+      if (found === undefined) throw new Error('no lead bullet in the outline');
+      return found.id;
+    };
+    // Latched: once the notice is up every later tick lands, so a retraction
+    // is not followed by refusals that put the notice back.
+    let noticed = false;
+    const h = createNotesTickHarness({
+      compose: (input, tick) => {
+        if (tick === 1) return opening(input);
+        const hashes = notesSubTopicHashes(input.outline);
+        noticed ||= input.outline.some((e) => e.text.includes(NOTES_NOT_WRITTEN_MARK));
+        return noticed
+          ? [{ op: 'insert_before_block', blockId: lead(input), markdown: `${hashes} Saltmarsh` }]
+          : [
+              {
+                op: 'insert_before_block',
+                blockId: nestedId(input),
+                markdown: `${hashes} Riverbend`,
+              },
+            ];
+      },
+    });
+    await h.speak({ speaker: 'A', text: `${LEAD}.` }, { speaker: 'B', text: `${SUB}.` });
+    const seen: boolean[] = [];
+    for (const line of ['Riverbend first.', 'Riverbend again.', 'Saltmarsh now.']) {
+      seen.push(
+        (await h.speak({ speaker: 'A', text: line })).markdown.includes(NOTES_NOT_WRITTEN_MARK),
+      );
+    }
+    await h.end();
+    expect(seen).toContain(true);
+    expect(h.markdown()).toContain('Saltmarsh');
+    expect(h.markdown()).not.toContain(NOTES_NOT_WRITTEN_MARK);
   });
 });
