@@ -19,6 +19,9 @@
  * family for the owner rather than for followers (`person-presence.ts`):
  * hear where the owner's attended tab lands, and send that one tab to a
  * place named exactly as `point` names one. Both hold to the agent token.
+ * A show is also where the agent now points: an agent's presence is where it
+ * directs its followers, and a tab that follows the agent would otherwise be
+ * taken straight back to the agent's last point by its own follow.
  *
  * Gated as the voice answer route is: the caller proves it speaks for
  * `agentId` (on this machine, with its token, or for the two person verbs as
@@ -218,6 +221,7 @@ export async function handleWorkspacePoint(
         message: 'The owner has no tab in front of them on this board.',
       });
     }
+    ctx.agentSpots.pointOn(workspaceId, agentId, { ...built.spot, name });
     return ctx.j(200, answerAs<PersonShowAnswer>({ ok: true, spot: built.spot }));
   }
   ctx.agentSpots.pointOn(workspaceId, agentId, { ...built.spot, name });

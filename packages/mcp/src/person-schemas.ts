@@ -22,7 +22,7 @@ export const PERSON_TOOLS: ListToolsResult['tools'] = [
   {
     name: 'show_person',
     description:
-      "Take the board owner's tab to a place on this board, when they asked you to show them something. Only the tab they are attending to moves: a tab in the background or on another device stays where it is. Name the place as point_at does. shown:false with error not-here means no tab of theirs on this board is in front of them; post the link on the task instead. Use point_at, not this, to move people who chose to follow you.",
+      "Take the board owner's tab to a place on this board, when they asked you to show them something. Only the tab they are attending to moves: a tab in the background or on another device stays where it is. Name the place as point_at does. shown:false with error not-here means no tab of theirs on this board is in front of them; post the link on the task instead. It is also where you point, so anyone following you goes there too; use point_at, not this, to move followers without moving the owner's tab.",
     inputSchema: {
       type: 'object',
       properties: {

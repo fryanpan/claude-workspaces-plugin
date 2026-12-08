@@ -13,11 +13,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  AGENT_SPOTS_FIELD,
   ATTENDING_FIELD,
   DIRECTIVE_FIELD,
   PERSON_SPOT_FIELD,
   type PersonDirective,
   type PresenceSpot,
+  parseAgentSpots,
   parseDirective,
 } from '@claude-workspaces/core/workspace-presence';
 import { registerOwnerIdentity, resetOwnerIdentities } from '../src/actor-identity.ts';
@@ -169,6 +171,42 @@ describe("an agent hearing and moving the owner's tab", () => {
     expect(d?.spot).toMatchObject({ surface: 'doc', docId, blockId: 'b-retention' });
     expect(d?.by).toEqual({ id: AGENT.agentId, name: AGENT.agentName });
     background.close();
+    front.close();
+  });
+
+  it('a show is where the agent points, so a tab following it is not taken back', async () => {
+    const stream = await agentFrames(base, ws, AGENT.agentId);
+    closers.push(stream);
+    const front = await ownerPage(ws);
+    announce(front, { surface: 'board', path: `/workspaces/${ws}/home` }, true);
+    const auth = await bearer(AGENT.agentId);
+    await post(`/workspaces/${ws}/point`, { ...AGENT, path: 'library' }, auth);
+    const agentSpot = () => {
+      for (const s of front.awareness.getStates().values()) {
+        const spots = parseAgentSpots((s as Record<string, unknown>)[AGENT_SPOTS_FIELD]);
+        const mine = spots.get(AGENT.agentId);
+        if (mine) return mine;
+      }
+      return null;
+    };
+    await waitFor(() => agentSpot()?.path?.endsWith('/library') === true, {
+      describe: 'the point reaches pages',
+    });
+    await waitFor(
+      async () =>
+        (
+          (await (await post(`/workspaces/${ws}/person/watch`, { ...AGENT }, auth)).json()) as {
+            landing: unknown;
+          }
+        ).landing !== null,
+      { describe: 'the server sees the attended tab' },
+    );
+    const shown = await post(`/workspaces/${ws}/person/show`, { ...AGENT, docId }, auth);
+    expect(shown.status, await shown.clone().text()).toBe(200);
+    await waitFor(() => agentSpot()?.docId === docId, {
+      describe: 'the agent points where it showed the owner',
+    });
+    expect(agentSpot()).toMatchObject({ surface: 'doc', docId, name: AGENT.agentName });
     front.close();
   });
 

@@ -210,7 +210,11 @@ doc, diff, mock, task or goal; `mcp/src/person-line.ts` renders it).
 naming that tab's client id; only that page obeys (`directiveFor` in
 `follower.ts`), carrying the spot across a page load in `sessionStorage`. A
 landing that follows an agent's own show carries it as `actor`, so its MCP
-child drops it. Both routes are `routes/workspace-point.ts`, token-gated; the
+child drops it. A show also points the agent there (`agentSpots.pointOn`):
+an agent's presence is where it directs its followers, and without that a tab
+following the agent was shown the place and then taken straight back to the
+agent's last point by its own follow. Both routes are
+`routes/workspace-point.ts`, token-gated; the
 wall between boards is the room itself. A walled lead reaches both on its own
 board by its board token (`middleware/lead-scope.ts`), so a lead asked by
 voice to open a doc, task or mock can do it; `point` stays closed to it.
