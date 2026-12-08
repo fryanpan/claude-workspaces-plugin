@@ -31,6 +31,13 @@
  * rank is, with its own time, so a tag set after Bryan's move counts while a
  * rank from before it does not.
  *
+ * **A board lead's rank, kept apart.** The lead of any board may rank that
+ * board's own open items (`setBoard`). That rank orders the board's own queue
+ * and the board's items inside its place on Home; it never sets `leadRank`,
+ * so it cannot reach Home's Top 10 or jump another board's items. Team Lead's
+ * rank on the same item wins on Home, because Team Lead's is the one Home
+ * reads first. A person's move voids it exactly as it voids Team Lead's.
+ *
  * One small JSON file (`review-ranks.json`), rewritten whole through a temp
  * file on each change.
  */
@@ -67,6 +74,8 @@ export interface LeadRank {
 
 interface Stored {
   ranks: Record<string, LeadRank>;
+  /** A board lead's ranks on its own board's items, same keys. */
+  boardRanks?: Record<string, LeadRank>;
   tags?: Record<string, LeadTag>;
   /** `<workspaceId>:<taskId>` → when a person last moved that task. */
   personMoves: Record<string, number>;
@@ -113,6 +122,7 @@ export function parseRank(raw: unknown): number | null | undefined {
 export class ReviewRanks {
   private readonly path: string;
   private readonly ranks = new Map<string, LeadRank>();
+  private readonly boardRanks = new Map<string, LeadRank>();
   private readonly tags = new Map<string, LeadTag>();
   private readonly personMoves = new Map<string, number>();
 
@@ -126,6 +136,9 @@ export class ReviewRanks {
       const parsed = JSON.parse(readFileSync(this.path, 'utf8')) as Partial<Stored>;
       for (const [key, value] of Object.entries(parsed.ranks ?? {})) {
         if (isRank(value)) this.ranks.set(key, value);
+      }
+      for (const [key, value] of Object.entries(parsed.boardRanks ?? {})) {
+        if (isRank(value)) this.boardRanks.set(key, value);
       }
       for (const [key, value] of Object.entries(parsed.tags ?? {})) {
         if (isTag(value)) this.tags.set(key, value);
@@ -143,6 +156,13 @@ export class ReviewRanks {
   set(key: string, rank: number | null, by: string): void {
     if (rank === null) this.ranks.delete(key);
     else this.ranks.set(key, { rank, at: this.now(), by });
+    this.write();
+  }
+
+  /** Sets or clears a board lead's rank on one of its board's items. */
+  setBoard(key: string, rank: number | null, by: string): void {
+    if (rank === null) this.boardRanks.delete(key);
+    else this.boardRanks.set(key, { rank, at: this.now(), by });
     this.write();
   }
 
@@ -167,6 +187,12 @@ export class ReviewRanks {
    */
   rankOf(key: string, workspaceId: string, taskId?: string): number | undefined {
     const r = this.ranks.get(key);
+    return r && !this.movedSince(r.at, workspaceId, taskId) ? r.rank : undefined;
+  }
+
+  /** The board lead's rank that counts for an item, on the same terms. */
+  boardRankOf(key: string, workspaceId: string, taskId?: string): number | undefined {
+    const r = this.boardRanks.get(key);
     return r && !this.movedSince(r.at, workspaceId, taskId) ? r.rank : undefined;
   }
 
@@ -199,10 +225,12 @@ export class ReviewRanks {
   private write(): void {
     const cutoff = this.now() - RANK_TTL_MS;
     for (const [key, r] of this.ranks) if (r.at < cutoff) this.ranks.delete(key);
+    for (const [key, r] of this.boardRanks) if (r.at < cutoff) this.boardRanks.delete(key);
     for (const [key, t] of this.tags) if (t.at < cutoff) this.tags.delete(key);
     for (const [key, at] of this.personMoves) if (at < cutoff) this.personMoves.delete(key);
     const out: Stored = {
       ranks: Object.fromEntries(this.ranks),
+      boardRanks: Object.fromEntries(this.boardRanks),
       tags: Object.fromEntries(this.tags),
       personMoves: Object.fromEntries(this.personMoves),
     };

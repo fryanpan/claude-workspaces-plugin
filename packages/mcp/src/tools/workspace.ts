@@ -922,8 +922,9 @@ export async function handleWorkspaceTool(
       }
     }
     case 'rank_review_item': {
-      // The plan lead's rank for one item; the server checks the caller is
-      // that lead by its token, and refuses anyone else.
+      // A lead's rank for one item; the server checks by its token that the
+      // caller leads the plan board, or the item's own board, and refuses
+      // anyone else.
       // A field left out is left as it was, so only the ones sent are posted.
       const { key, rank, goal } = a as { key?: unknown; rank?: unknown; goal?: unknown };
       if (typeof key !== 'string' || key === '') return err('key is required');

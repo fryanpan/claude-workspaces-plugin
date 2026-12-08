@@ -232,6 +232,10 @@ export interface ReviewThreadItem {
   ask: string;
   askedBy: string;
   since: number;
+  /** The board lead's rank on this row (`rank_review_item`), when one
+   *  counts: the queue puts ranked rows first, lowest rank first. Absent from
+   *  an unranked row and from an older server. */
+  boardRank?: number;
   /** The run contains a question addressed to a person by name. Ranks the item
    *  to the top of its band and changes the line the row reads. Absent on a
    *  payload from a server older than this field, which reads as false — the
@@ -790,16 +794,60 @@ export function reviewQueue(
     ranked.push(entry);
   }
 
-  // The board's order is the lead's rank, and an ask that STOPS work never
-  // jumps it (Bryan, 2026-10-08: "team lead should still rank"). It leads
-  // only among asks with the same place: one task's asks, or the asks no
-  // task places (`review-blocks.ts`).
-  ranked.sort(
+  // The board lead's own ranks come first, lowest rank first
+  // (`rank_review_item`). Then every unranked ask that STOPS work, then the
+  // rest (Bryan, 2026-10-08: "team lead should still rank" — a blocking ask
+  // outranks only what the lead has not placed, as on the owner's Home,
+  // `blockingFirst` on the server). Inside each part the board's own order.
+  // The derived legacy row is not drawn, but its rank is its decision's.
+  const boardRank = new Map<string, number>();
+  for (const t of threadItems) {
+    if (t.boardRank === undefined) continue;
+    const key =
+      t.kind === 'task-review'
+        ? t.reviewItemId === LEGACY_REVIEW_ITEM_ID
+          ? `decision:${t.taskId}`
+          : `task-review:${t.taskId}:${t.reviewItemId}`
+        : `${t.kind}:${t.docId}:${t.threadId}`;
+    boardRank.set(key, t.boardRank);
+  }
+  // The board's own order first. Then each ask rides at the best rank of
+  // itself and every ask after it on the same task, so ranking a task's later
+  // ask brings its earlier ones along ahead of it — the server's
+  // `applyBoardRanks` rule, so Home and the board agree.
+  ranked.sort((a, b) => compareAsk(a.rank, b.rank));
+  const taskOf = (item: ReviewItem): string | undefined =>
+    item.kind === 'decision'
+      ? item.decision?.task.id
+      : item.kind === 'task-review' || item.kind === 'task-thread'
+        ? item.thread?.taskId
+        : undefined;
+  const effective = ranked.map(({ item }) => boardRank.get(item.key) ?? Number.POSITIVE_INFINITY);
+  const bestAfter = new Map<string, number>();
+  for (let i = ranked.length - 1; i >= 0; i--) {
+    const entry = ranked[i];
+    const taskId = entry ? taskOf(entry.item) : undefined;
+    if (!taskId) continue;
+    const best = Math.min(
+      effective[i] ?? Number.POSITIVE_INFINITY,
+      bestAfter.get(taskId) ?? Number.POSITIVE_INFINITY,
+    );
+    effective[i] = best;
+    bestAfter.set(taskId, best);
+  }
+  const placed = ranked.map((entry, index) => ({
+    entry,
+    index,
+    rank: effective[index] ?? Number.POSITIVE_INFINITY,
+    blocking: isBlockingAsk(entry.item.review),
+  }));
+  placed.sort(
     (a, b) =>
-      compareTaskPlace(a.rank, b.rank) ||
-      Number(isBlockingAsk(b.item.review)) - Number(isBlockingAsk(a.item.review)) ||
-      compareAsk(a.rank, b.rank),
+      a.rank - b.rank ||
+      (Number.isFinite(a.rank) ? 0 : Number(b.blocking) - Number(a.blocking)) ||
+      a.index - b.index,
   );
+  ranked.splice(0, ranked.length, ...placed.map((p) => p.entry));
   const goalTitle = new Map(goals.map((g) => [g.id, g.title]));
   const items = ranked.map(({ item }) => {
     const stopsGoal = goalTitle.get(item.review?.blocks?.goalId ?? '');

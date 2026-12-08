@@ -9,7 +9,8 @@
  *                                so the same data can be cut another way
  *   GET /api/review-size         the signed-in person's size choice
  *   PUT /api/review-size         change it: `{ size: "easy"|"medium"|"hard" }`
- *   POST /api/review-queue/rank  the plan lead ranks or tags one item:
+ *   POST /api/review-queue/rank  the plan lead ranks or tags one item, or a
+ *                                board's lead ranks one of its own board's:
  *                                `{ agentId, key, rank?: 1..10000 | null,
  *                                goal?: <plan goal id> | "urgent" |
  *                                "not-this-week" | "drop" | null }`;
@@ -36,6 +37,15 @@
  * item on any board: the lead sees every board the owner does (the owner,
  * 2026-10-23), so a private or coach-off board takes a rank like any other.
  *
+ * Any other board's seated lead may rank its own board's open items, and
+ * only those. Its rank is kept apart (`ReviewRanks.setBoard`) and orders that
+ * board's own queue; it never moves an item ahead of another board's on Home,
+ * and Team Lead's rank on the same item wins there. The key is looked up
+ * among the caller's own boards alone, so a key naming another board's item
+ * gets the same 403 as a key naming nothing: a board lead learns nothing
+ * about a board it does not lead. A board lead may not set a goal tag; the
+ * tags are the plan's goals, which are Team Lead's to file against.
+ *
  * The goal tag rides the same verb rather than a sibling: the lead places an
  * ask against the week's goals in one decision, rank and goal together, and
  * one route keeps one gate. A call may carry either field or both; a field
@@ -58,7 +68,7 @@ import { findRemoteRow } from '../review-key.ts';
 import { type ReviewRanks, parseGoalTag, parseRank } from '../review-ranks.ts';
 import type { ReviewSizePrefs } from '../review-size-prefs.ts';
 import type { RankReviewItemBody } from './agent-machine-contract.ts';
-import { sent } from './route-contract.ts';
+import { type Sent, sent } from './route-contract.ts';
 import { type RouteRow, rowHandlers } from './row-dispatch.ts';
 
 export interface ReviewQueueRoutesContext {
@@ -77,11 +87,13 @@ export interface ReviewQueueRoutesContext {
   /** Tells open `/` pages a rank or goal tag moved (`landing-changes.ts`):
    *  a rank is written here and broadcast nowhere. */
   onRanked?: () => void;
+  /** Tells one board's open pages its lead ranked one of its items. */
+  onBoardRanked?: (workspaceId: string) => void;
   /** Boards another server holds, as Home last pulled them, or none. */
   remoteBoards?: () => readonly RemoteBoardView[];
   /** The plan board's goal ids, in order — what a goal tag may name. */
   planGoalIds: (planWorkspaceId: string) => string[];
-  /** The plan board's seated lead, or undefined. */
+  /** A board's seated lead, or undefined: the plan board's, or any other's. */
   leadOf: (workspaceId: string) => string | undefined;
   /** Through the edge, from off this machine, or from a page: refused
    *  before the body is read. */
@@ -135,12 +147,9 @@ async function rankRoute(
   // Who the plan lead is, before any key is looked up: a refused caller
   // learns nothing about which items exist.
   const { planWorkspaceId } = ctx.crossReview.projects();
-  const lead = planWorkspaceId ? ctx.leadOf(planWorkspaceId) : undefined;
-  if (!lead || lead !== agentId) {
-    return j(403, {
-      error: 'not-plan-lead',
-      message: 'Only the lead of the plan board may rank review items.',
-    });
+  const planLead = planWorkspaceId ? ctx.leadOf(planWorkspaceId) : undefined;
+  if (planLead !== agentId) {
+    return boardLeadRank(ctx, body, agentId);
   }
   // `!== undefined`, not `in`: a JSON body holds no undefined value, so the
   // two agree, and `in` would let a renamed field pass the typecheck.
@@ -207,6 +216,58 @@ async function rankRoute(
     ...(hasGoal ? { goal } : {}),
     ...(movedAt !== undefined ? { personMovedAt: movedAt } : {}),
   });
+}
+
+/**
+ * A board lead's rank on one of its own board's items. The caller has proved
+ * it is `agentId` and is not the plan lead. It must lead at least one live
+ * board before anything is read, and the key is looked up among the boards
+ * it leads alone.
+ */
+async function boardLeadRank(
+  ctx: ReviewQueueRoutesContext,
+  body: Sent<RankReviewItemBody> | null,
+  agentId: string,
+): Promise<Response> {
+  const { j } = ctx;
+  const leads = (workspaceId: string) => ctx.leadOf(workspaceId) === agentId;
+  if (!ctx.crossReview.projects().projects.some((p) => leads(p.workspaceId))) {
+    return j(403, {
+      error: 'not-a-lead',
+      message:
+        'Only a board’s lead may rank its review items, and only Team Lead ranks across boards.',
+    });
+  }
+  if (body?.goal !== undefined) {
+    return j(403, {
+      error: 'goal-is-plan-lead-only',
+      message: 'Goal tags are the plan board’s goals; only Team Lead files them. Send rank alone.',
+    });
+  }
+  const rank = parseRank(body?.rank);
+  if (body?.rank === undefined || rank === undefined) {
+    return j(400, {
+      error: 'bad-rank',
+      message: 'rank is a whole number from 1 to 10000, or null',
+    });
+  }
+  const key = body?.key;
+  if (typeof key !== 'string' || key.length === 0 || key.length > MAX_KEY) {
+    return j(400, { error: 'bad-key', message: 'key is the item’s queue key or r- id' });
+  }
+  const { item, notQueued } = await ctx.crossReview.item(key, leads);
+  if (!item && notQueued) return j(404, { error: notQueued.reason, message: notQueued.message });
+  if (!item) {
+    return j(403, {
+      error: 'not-your-board',
+      message:
+        'No open review item on a board you lead has that key. A board’s lead ranks that board’s items only.',
+    });
+  }
+  ctx.ranks.setBoard(item.key, rank, agentId);
+  ctx.onBoardRanked?.(item.workspaceId);
+  ctx.onRanked?.();
+  return j(200, { key: item.key, rank, board: item.workspaceId });
 }
 
 export async function handleReviewQueueRoutes(

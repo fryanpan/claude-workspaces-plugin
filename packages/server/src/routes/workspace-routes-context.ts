@@ -168,6 +168,9 @@ export interface WorkspaceRoutesContext {
   homePayload: (workspace: BoardWorkspace, person: string, now: number, viewer?: string) => unknown;
   /** The review items on a board, in the order Home shows them. */
   reviewItemsFor: (workspace: BoardWorkspace) => ReviewItemRow[];
+  /** The board lead's rank on one of the board's rows, when one counts
+   *  (`ReviewRanks.setBoard`). The board's queue puts ranked rows first. */
+  boardRankOf?: (workspaceId: string, row: ReviewItemRow) => number | undefined;
   /** One person's "For you": the asks for them and their tag and reply
    *  rows (`home-pane.ts`, `for-you.ts`). */
   forYouFor: <T extends ReviewItemRow>(

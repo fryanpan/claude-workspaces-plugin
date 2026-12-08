@@ -169,10 +169,10 @@ describe('the plan lead’s goal tag', () => {
     expect(await tagOf(riverKey)).toBe('urgent');
   });
 
-  it('refuses any agent but the plan lead, and leaves the tag as it was', async () => {
+  it('refuses an agent that leads no board, and leaves the tag as it was', async () => {
     const res = await tag(OTHER, harborKey, { goal: 'drop' }, await tokenFor(OTHER));
     expect(res.status).toBe(403);
-    expect(((await res.json()) as { error: string }).error).toBe('not-plan-lead');
+    expect(((await res.json()) as { error: string }).error).toBe('not-a-lead');
     expect(await tagOf(harborKey)).toBe(tideGoal);
   });
 
