@@ -9,21 +9,24 @@
  * now), the CPU is slowed 25 times, they type and reload at once: well inside
  * the 800ms the copy's full save waits. The words have to be on the offline
  * page after the reload, and once the page reloads online they have to reach
- * the doc's file exactly once. Repeated `SAVE_RACE_TRIES` times (default 5),
- * because it is a race.
+ * the doc's file exactly once. Repeated for the part's tries
+ * (`doc-save-race-parts.ts`; `SAVE_RACE_TRIES` overrides), because it is a
+ * race.
  *
  * A try whose reload went out after the window tested nothing: the full save
  * may have run first. So a slow runner is not failed for being slow. The try
  * is kept, marked outside the window, and run again with the CPU slowed less
  * (`SAVE_RACE_CPU` is where it starts, `MIN_CPU` the floor) until it lands
  * inside. Attempts are capped at `MAX_ATTEMPTS`; a run that used them up
- * with fewer than `SAVE_RACE_TRIES` inside the window fails the test.
+ * with fewer than its tries inside the window fails the test.
  *
- * Then, at the same slowed CPU, it times single typed characters, and checks
- * that a session answering as somebody else clears what the old identity
- * left in the copy, the appended edits included.
+ * Then, at the same slowed CPU, it times single typed characters, and, in the
+ * `identity` part only, checks that a session answering as somebody else
+ * clears what the old identity left in the copy, the appended edits included.
  *
- * Spawned by `doc-save-race-browser.test.ts`, which reads the JSON it prints.
+ * Plays ONE part, named as its only argument (`bun <driver> tries`). Spawned
+ * by `doc-save-race-{tries,identity}-browser.test.ts` through
+ * `doc-save-race-cases.ts`, which read the JSON it prints.
  */
 import { type ChildProcess, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -44,7 +47,12 @@ import {
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
 import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
 import { PERSIST_DELAY_MS } from '../src/doc-cache.ts';
-import type { SaveRaceRun, SaveRaceTry } from './doc-save-race-browser-reading.ts';
+import type { IdentityChange, SaveRaceRun, SaveRaceTry } from './doc-save-race-browser-reading.ts';
+import {
+  DOC_SAVE_RACE_PARTS,
+  DOC_SAVE_RACE_PART_NAMES,
+  isDocSaveRacePart,
+} from './doc-save-race-parts.ts';
 
 const DOC = '# Saltmarsh field notes\n\nThe tide table for Harborlight.\n';
 const TEXT = `document.querySelector('#editor .ProseMirror')?.textContent ?? ''`;
@@ -52,7 +60,15 @@ const PROBE = `fetch('/api/auth/session', { cache: 'no-store' }).then(() => 'rea
 const SLOW_CPU = Math.max(2, Number(process.env.SAVE_RACE_CPU ?? 25) || 25);
 /** The least a retry slows the CPU: below it the race is barely a race. */
 const MIN_CPU = 4;
-const TRIES = Math.max(1, Number(process.env.SAVE_RACE_TRIES ?? 5) || 5);
+const PART = process.argv[2];
+if (!isDocSaveRacePart(PART)) {
+  process.stderr.write(
+    `[doc-save-race-driver] name one part: ${DOC_SAVE_RACE_PART_NAMES.join(', ')}; got ${PART ?? 'none'}\n`,
+  );
+  process.exit(2);
+}
+const { tries: PART_TRIES, identity: CHECKS_IDENTITY } = DOC_SAVE_RACE_PARTS[PART];
+const TRIES = Math.max(1, Number(process.env.SAVE_RACE_TRIES ?? PART_TRIES) || PART_TRIES);
 const WORDS = ['slipway', 'jetty', 'mooring', 'breakwater', 'boathouse', 'lighthouse', 'buoy'];
 const KEYSTROKES = 20;
 /** Every try may be run twice more outside the window before the run stops. */
@@ -337,12 +353,14 @@ async function main(): Promise<void> {
     };
     await cpu(1);
 
-    step('a session answering as somebody else clears the copy');
-    await typeAndReload(' Saltmarsh slipway typed under the old identity.');
-    // Whether the closing page's full write landed and dropped its own edits
-    // is the race above, so the control does not rest on it: an edit another
-    // tab appended, which no full write on this page knows to drop.
-    await cdp.evaluate(`indexedDB.databases().then((all) => {
+    /** The identity check, played by the `identity` part only. */
+    const identityChange = async (): Promise<IdentityChange> => {
+      step('a session answering as somebody else clears the copy');
+      await typeAndReload(' Saltmarsh slipway typed under the old identity.');
+      // Whether the closing page's full write landed and dropped its own edits
+      // is the race above, so the control does not rest on it: an edit another
+      // tab appended, which no full write on this page knows to drop.
+      await cdp.evaluate(`indexedDB.databases().then((all) => {
       if (!all.some((d) => d.name === 'cw-doc-cache-updates')) return;
       return new Promise((r) => {
         const o = indexedDB.open('cw-doc-cache-updates');
@@ -356,15 +374,20 @@ async function main(): Promise<void> {
         o.onerror = () => r();
       });
     })`);
-    const appendedBeforeIdentityChange = await appendedRows();
-    const savedBefore = await copySavedAt();
-    await cdp.evaluate(`localStorage.setItem('cw.docCache.who', 'user:riverbend')`);
-    await goOnline();
-    await load(() => cdp.send('Page.reload', {}));
-    await showsDoc();
-    const appendedAfterIdentityChange = await appendedRows();
-    const savedAfter = await copySavedAt();
-    cdp.close();
+      const appendedBeforeIdentityChange = await appendedRows();
+      const savedBefore = await copySavedAt();
+      await cdp.evaluate(`localStorage.setItem('cw.docCache.who', 'user:riverbend')`);
+      await goOnline();
+      await load(() => cdp.send('Page.reload', {}));
+      await showsDoc();
+      const appendedAfterIdentityChange = await appendedRows();
+      const savedAfter = await copySavedAt();
+      return {
+        appendedBeforeIdentityChange,
+        appendedAfterIdentityChange,
+        oldCopyAfterIdentityChange: savedBefore > 0 && savedAfter === savedBefore,
+      };
+    };
 
     const run: SaveRaceRun = {
       probeOnline,
@@ -373,10 +396,9 @@ async function main(): Promise<void> {
       tries,
       keystrokeMs,
       mainThreadMsPerKeystroke,
-      appendedBeforeIdentityChange,
-      appendedAfterIdentityChange,
-      oldCopyAfterIdentityChange: savedBefore > 0 && savedAfter === savedBefore,
     };
+    if (CHECKS_IDENTITY) Object.assign(run, await identityChange());
+    cdp.close();
     process.stdout.write(`\n${JSON.stringify(run)}\n`);
   } finally {
     if (browser) await stopBrowser(browser.proc, browser.profile);

@@ -33,6 +33,11 @@ export interface SaveRaceRun {
   /** The page's main-thread time per typed character at the slowed CPU, from
    *  Chromium's TaskDuration and ScriptDuration, the full write included. */
   mainThreadMsPerKeystroke: { task: number; script: number };
+}
+
+/** The identity check, which only the `identity` part plays
+ *  (`doc-save-race-parts.ts`): its fields are on that part's run alone. */
+export interface IdentityChange {
   /** Rows of appended edits kept for the doc before the identity changed, or
    *  null when the browser holds no such store. */
   appendedBeforeIdentityChange: number | null;
