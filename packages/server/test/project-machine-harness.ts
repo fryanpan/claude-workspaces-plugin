@@ -18,6 +18,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { waitFor } from './wait-for.ts';
 
 export const repoRoot = join(import.meta.dir, '..', '..', '..');
 export const machineDir = join(repoRoot, 'infra', 'project-machine');
@@ -276,4 +277,17 @@ export function machineEnv(bin: string, volume: string): Record<string, string> 
     BACKUP_S3_BUCKET: 'harborlight-backups',
     BACKUP_S3_ENDPOINT: 'https://storage.riverbend.test',
   };
+}
+
+/**
+ * Wait until a script's output holds `needle`, `times` times over. A script
+ * that logs and then writes a file or starts a process can be seen to do the
+ * second before its log line comes through the pipe, so a line is waited for,
+ * never read the moment something else was seen.
+ */
+export function waitForLine(text: () => string, needle: string, times = 1): Promise<true> {
+  return waitFor(() => text().split(needle).length - 1 >= times || null, {
+    timeout: 10_000,
+    describe: times === 1 ? `the line "${needle}"` : `the line "${needle}" ${times} times`,
+  }) as Promise<true>;
 }

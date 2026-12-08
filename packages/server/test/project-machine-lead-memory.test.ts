@@ -14,7 +14,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BASH, machineDir } from './project-machine-harness.ts';
+import { BASH, machineDir, waitForLine } from './project-machine-harness.ts';
 import { waitFor } from './wait-for.ts';
 
 const script = join(machineDir, 'lead-memory.sh');
@@ -106,7 +106,8 @@ describe.skipIf(BASH === null)('the lead memory watchdog', () => {
         describe: 'the watchdog to kill',
       });
       expect(readFileSync(killed, 'utf8').split('\n')[0]).toBe('-KILL 301 302');
-      expect(out.join('')).toContain(
+      await waitForLine(
+        () => out.join(''),
         "the lead's processes hold 70K, over their 64K cap: killing all 2 of them",
       );
     } finally {

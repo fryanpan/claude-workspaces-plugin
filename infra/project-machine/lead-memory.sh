@@ -91,6 +91,7 @@ watch() {
     exit 2
   fi
   cap=$(human "$limit")
+  log "watching the lead's processes against a $cap cap"
   while :; do
     read -r total pids <<<"$(scan "$uid")"
     if [ "$total" -gt "$limit" ] && [ -n "$pids" ]; then

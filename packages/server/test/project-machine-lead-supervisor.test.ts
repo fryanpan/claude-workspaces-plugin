@@ -24,6 +24,7 @@ import {
   machineDir,
   readRecords,
   stubs,
+  waitForLine,
 } from './project-machine-harness.ts';
 import { waitFor } from './wait-for.ts';
 
@@ -175,12 +176,7 @@ describe.skipIf(BASH === null)('the lead supervisor', () => {
     expect(healthOf(sup).state).toBe('running');
     expect(lines(sup.log, '.keys').length).toBeGreaterThan(1);
     expect(lines(sup.log, '.keys').every((k) => k === 'Enter')).toBe(true);
-    // The script logs before it writes the health file, but the log reaches
-    // this process through a pipe, which can be read after the file is.
-    await waitFor(
-      () => sup.out.join('').includes('the development channel prompt is still on screen'),
-      { timeout: 5_000, describe: 'the log line saying the prompt is still on screen' },
-    );
+    await waitForLine(() => sup.out.join(''), 'the development channel prompt is still on screen');
   }, 40_000);
 
   // The dialog's words still on the screen, from a resumed conversation that
@@ -236,10 +232,9 @@ describe.skipIf(BASH === null)('the lead supervisor', () => {
     });
     // Doubling to a 50s cap, then no seventh start: the sixth quick end in a
     // row is the bound.
-    // The health file can be read before the log line's pipe is.
-    await waitFor(
-      () => sup.out.join('').includes('DOWN: the session ended 6 times in a row, each within 300s'),
-      { timeout: 5_000, describe: 'the DOWN log line' },
+    await waitForLine(
+      () => sup.out.join(''),
+      'DOWN: the session ended 6 times in a row, each within 300s',
     );
     expect(sup.delays()).toEqual([5, 10, 20, 40, 50]);
     expect(health()).toMatchObject({

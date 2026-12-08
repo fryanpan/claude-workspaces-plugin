@@ -33,6 +33,7 @@ import {
   lines,
   machineDir,
   stubs,
+  waitForLine,
 } from './project-machine-harness.ts';
 import { waitFor } from './wait-for.ts';
 
@@ -243,9 +244,9 @@ describe.skipIf(BASH === null)('the supervisor and a stuck session', () => {
       describe: 'a second session',
     });
     const [first] = sup.pids() as [number];
-    expect(sup.text()).toContain('the session owes a reply and has written none for 60s');
+    await waitForLine(sup.text, 'the session owes a reply and has written none for 60s');
     // Its process ignored the hangup, and was killed.
-    expect(sup.text()).toContain("the session's process outlived its session; killing it");
+    await waitForLine(sup.text, "the session's process outlived its session; killing it");
     await waitFor(() => !alive(first), { timeout: 5_000, describe: 'the stuck process gone' });
     // The new session resumes the conversation.
     expect(lines(sup.log, '.claude-argv').at(-1)).toBe(
@@ -280,7 +281,7 @@ describe.skipIf(BASH === null)('the supervisor and a stuck session', () => {
       timeout: 15_000,
       describe: 'the inherited stuck session restarted',
     });
-    expect(sup.text()).toContain('the session owes a reply and has written none for 60s');
+    await waitForLine(sup.text, 'the session owes a reply and has written none for 60s');
   }, 45_000);
 
   it('stops after three stuck ends in a row, and says it is down', async () => {
@@ -305,11 +306,7 @@ describe.skipIf(BASH === null)('the supervisor and a stuck session', () => {
     });
     expect(sup.health()).toMatchObject({ why: 'stuck 3 times in a row', restarts: 2 });
     expect(parseHealth(`cw-lead-health-start\n${sup.raw()}`)?.state).toBe('down');
-    // The health file can be read before the log line's pipe is.
-    await waitFor(() => sup.text().includes('DOWN: stuck 3 times in a row'), {
-      timeout: 5_000,
-      describe: 'the DOWN log line',
-    });
+    await waitForLine(sup.text, 'DOWN: stuck 3 times in a row');
     const since = sup.now();
     await waitFor(() => sup.now() - since >= 300, {
       timeout: 15_000,
