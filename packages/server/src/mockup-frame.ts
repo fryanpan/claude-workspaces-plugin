@@ -217,7 +217,7 @@ const BAR_STYLE =
   '.doc-star[aria-pressed=true]{color:#2e7dd7}.doc-star[aria-pressed=true] svg{fill:currentColor}';
 
 const BAR = (title: string): string =>
-  `<div class="cw-bar"><span class="cw-bar-title">${title.replace(/</g, '&lt;')}</span>` +
+  `<div class="cw-bar" data-top-bar><span class="cw-bar-title">${title.replace(/</g, '&lt;')}</span>` +
   '<button class="cw-comments" data-cw-comments aria-pressed="false" title="Comments">' +
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"' +
   ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -229,7 +229,7 @@ const BAR_H = 44;
 /** The bar and the frame make room for the board's nav (`board-host-nav.ts`). */
 const NAV_ROOM =
   `@media (min-width:1101px){.cw-bar{margin-left:${NAV_RAIL_W}px}` +
-  `iframe{margin-left:${NAV_RAIL_W}px;width:calc(100% - ${NAV_RAIL_W}px)}}` +
+  `iframe{margin-left:${NAV_RAIL_W}px;width:calc(100% - ${NAV_RAIL_W}px - var(--lc-dock-w,0px))}}` +
   `@media (max-width:1100px){iframe{height:calc(100% - ${BAR_H}px - ${NAV_BAR_H}px - env(safe-area-inset-bottom,0px))}}`;
 
 /**

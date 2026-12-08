@@ -1221,6 +1221,11 @@ wa-toast.board-wa-toast wa-toast-item::part(close-button) {
 html[data-lc-docked] .board-main {
   margin-right: var(--lc-dock-w, 0px);
 }
+/* An open task centres in what is left of the page, so its own controls are
+   never under the panel. */
+html[data-lc-docked] .board-detail {
+  right: var(--lc-dock-w, 0px);
+}
 /* The lead chat filling a screen 1100px or narrower (`lead-chat-dock.ts`):
    the navbar pins to the bottom as icon-and-label tabs, so a page is one tap
    away and the chat stops at the bar's top. The agent button keeps the

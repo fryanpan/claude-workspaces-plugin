@@ -87,6 +87,7 @@ vitest's `node` project runs their tests.
 - It layers the same way: entries, controllers, views, models, transport.
 - Its models are DOM-free, which is what lets `board/board-model.ts`, `board/board-review-model.ts` and `board/board-presence-model.ts` be tested without a document.
 - `doc-access.ts` is transport beside `doc-cache.ts`: it reads the access level the server sends each doc socket, so the editor locks for a view or comment member, and it tells `doc-cache-boot.ts` to drop a copy holding edits the server refused.
+- `right-panel/` is the one right panel every page shares: a strip of tabs, "Show both" and Close over one or more modules. The lead chat builds it inside its own frame (`lead-chat/lead-chat-panel.ts`), so the chat's placer docks it or makes it a sheet, and publishes it (`page-panel.ts`) for a doc to move its comments drawer into (`doc/comments-panel.ts`).
 - Module placement: [client-and-core.md](client-and-core.md).
 
 ### `core`

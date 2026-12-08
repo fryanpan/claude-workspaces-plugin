@@ -15,9 +15,10 @@
  * room it measured before the widget existed until some later draw, often
  * the first word heard, and then lost 60px while the person spoke.
  *
- * The open panel docks on the right edge of a wide screen, under the board's
- * top bar, at the width `lead-chat-dock.ts` keeps. On a narrow screen it is a
- * sheet down to the board's navbar, or over the keyboard while one is up.
+ * The open panel docks on the right edge of a wide screen, under the page's
+ * top bar (`topBarFoot`), at the width `lead-chat-dock.ts` keeps. On a narrow
+ * screen it is a sheet from that bar down to the board's navbar, or over the
+ * keyboard while one is up.
  */
 import type { LeadChatDock } from './lead-chat-dock.ts';
 import { typingBand } from './lead-chat-keyboard.ts';
@@ -48,6 +49,10 @@ export interface LeadChatPlacerOpts {
   pane: HTMLElement;
   list: HTMLElement;
   dock: LeadChatDock;
+  /** The docked panel shows the chat, whose composer is in the corner. A
+   *  panel showing only the doc's comments leaves the widget's buttons
+   *  over its corner, as the comments drawer always did. Unset is yes. */
+  chatShowing?: () => boolean;
 }
 
 export function createPlacer(opts: LeadChatPlacerOpts): LeadChatPlacer {
@@ -116,7 +121,10 @@ export function createPlacer(opts: LeadChatPlacerOpts): LeadChatPlacer {
     // Read before any class below changes the list's height.
     const atFoot = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
     // Both cover the corner, so the widget's buttons step aside under them.
-    hideWidget(!pane.hidden);
+    // Docked on the comments alone, the panel goes under the buttons instead.
+    const chatThere = sheet || (docking && (opts.chatShowing?.() ?? true));
+    hideWidget(chatThere);
+    pane.classList.toggle('lc-under-widget', docking && !chatThere);
     // Full screen pins the navbar to the bottom; measure it after it moves.
     dock.full(sheet);
     pane.classList.toggle('lc-sheet', sheet);
@@ -127,7 +135,7 @@ export function createPlacer(opts: LeadChatPlacerOpts): LeadChatPlacer {
     if (sheet) {
       const css = keys
         ? `left:0;right:0;top:${keys.top}px;height:${keys.height}px`
-        : `left:0;right:0;top:0;bottom:${Math.round(vh - footTop())}px`;
+        : `left:0;right:0;top:${topBarFoot(doc, vh)}px;bottom:${Math.round(vh - footTop())}px`;
       // Only a sheet that changed size moves the list: a redraw under a
       // press must leave the link where the finger is.
       const moved = css !== sheetCss;
@@ -135,17 +143,34 @@ export function createPlacer(opts: LeadChatPlacerOpts): LeadChatPlacer {
       pane.style.cssText = css;
       if (moved && atFoot) list.scrollTop = list.scrollHeight;
     } else if (docking) {
-      // Under the board's top bar, which keeps who is here and Settings in reach.
-      const topbar = doc.querySelector('.board-topbar')?.getBoundingClientRect();
-      const top =
-        topbar && topbar.height > 0 && topbar.bottom < vh / 3 ? Math.round(topbar.bottom) : 0;
-      pane.style.cssText = `right:0;width:${dock.width(vw)}px;top:${top}px;bottom:0`;
+      pane.style.cssText = `right:0;width:${dock.width(vw)}px;top:${topBarFoot(doc, vh)}px;bottom:0`;
     }
     dock.docked(docking ? dock.width(vw) : null);
   };
 
   const stop = watchCorner(doc, win, place);
   return { place, hideWidget, stop };
+}
+
+/**
+ * Where the page's top bar ends: the panel starts there, so the bar's title,
+ * its Comments and who is here stay in reach (Bryan, 5 Nov: "The right panel
+ * should always start below the top navbar or title area"). Every page marks
+ * its bar `data-top-bar`; a page with none, or one scrolled away, gives 0.
+ *
+ * An open task's own header is marked too. On a phone the task covers the
+ * whole screen, its header at the top over the board's bar, so of the bars
+ * that start at the top of the screen the lowest wins. Wide, the task sits
+ * under the board's bar, so its header does not count and the panel stays
+ * level with the bar.
+ */
+export function topBarFoot(doc: Document, vh: number): number {
+  let foot = 0;
+  for (const el of doc.querySelectorAll('[data-top-bar]')) {
+    const r = el.getBoundingClientRect();
+    if (r.height > 0 && r.top <= 1 && r.bottom > foot && r.bottom < vh / 3) foot = r.bottom;
+  }
+  return Math.round(foot);
 }
 
 /**
