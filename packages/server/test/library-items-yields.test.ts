@@ -67,7 +67,17 @@ async function openCase() {
   let closed = false;
   // A store of its own, as after a restart: nothing walked yet.
   const mounts = new MountStore(dataDir, new RepoRegistry(dataDir), { now: () => clock });
-  const WS = await seedBoard(`http://127.0.0.1:${handle.port}`);
+  const drop = async () => {
+    closed = true;
+    await handle.stop();
+    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+  };
+  // A setup that fails cleans up after itself: no case owns it yet.
+  const WS = await seedBoard(`http://127.0.0.1:${handle.port}`).catch(async (err) => {
+    await drop();
+    throw err;
+  });
 
   const bind = async (docId: string, rel: string) => {
     if (closed) return;
@@ -126,13 +136,6 @@ async function openCase() {
     return { repoKey: res.project.repoKey, mountId: res.mount.mountId };
   };
 
-  const close = async () => {
-    closed = true;
-    await handle.stop();
-    rmSync(dataDir, { recursive: true, force: true });
-    rmSync(root, { recursive: true, force: true });
-  };
-
   return {
     WS,
     root,
@@ -142,7 +145,7 @@ async function openCase() {
     board,
     load,
     plantMount,
-    close,
+    close: drop,
     advance: (ms: number) => {
       clock += ms;
     },
@@ -153,21 +156,28 @@ const mountedRows = (lib: LibraryPayload) =>
   lib.files.filter((f) => f.href?.startsWith('/mounts/') && f.folder?.startsWith('runs/')).length;
 
 describe('a Library items read on a large board', () => {
-  let current: Awaited<ReturnType<typeof openCase>>;
+  let opened: Awaited<ReturnType<typeof openCase>> | undefined;
   const slice = WALK_SLICE.entries;
 
   beforeEach(async () => {
     WALK_SLICE.entries = SLICE;
-    current = await openCase();
+    opened = await openCase();
   });
 
   afterEach(async () => {
     WALK_SLICE.entries = slice;
-    await current.close();
+    const done = opened;
+    opened = undefined;
+    await done?.close();
   });
 
+  const caseNow = () => {
+    if (!opened) throw new Error('no case open');
+    return opened;
+  };
+
   it('lets the loop run while a cold read walks the mounted folders', async () => {
-    const { bind, ctx, load, plantMount } = current;
+    const { bind, ctx, load, plantMount } = caseNow();
     await bind('harborlight-readme', 'README.md');
     plantMount();
     const { turns, value } = await turnsDuring(() => load(ctx()));
@@ -178,7 +188,7 @@ describe('a Library items read on a large board', () => {
   });
 
   it('answers a stale mount listing at once and walks again behind it', async () => {
-    const { bind, ctx, load, plantMount, root, advance } = current;
+    const { bind, ctx, load, plantMount, root, advance } = caseNow();
     await bind('harborlight-readme', 'README.md');
     plantMount();
     const c = ctx();
@@ -195,7 +205,7 @@ describe('a Library items read on a large board', () => {
   });
 
   it("lets the loop run while it reads every doc's file and meetings", async () => {
-    const { bind, ctx, load } = current;
+    const { bind, ctx, load } = caseNow();
     for (let i = 0; i < DOCS; i++) await bind(`saltmarsh-${i}`, `notes/log-${i}.md`);
     const { turns, value } = await turnsDuring(() => load(ctx()));
     // Positive control: every doc is a row with its file's time read.
@@ -207,7 +217,7 @@ describe('a Library items read on a large board', () => {
   });
 
   it('lists none of a folder once it is unmounted, even inside the walk TTL', async () => {
-    const { bind, ctx, load, plantMount, mounts } = current;
+    const { bind, ctx, load, plantMount, mounts } = caseNow();
     await bind('harborlight-readme', 'README.md');
     const planted = plantMount();
     const c = ctx();
@@ -219,7 +229,7 @@ describe('a Library items read on a large board', () => {
   });
 
   it('refuses to open a listed file deleted since the last walk', async () => {
-    const { bind, ctx, load, plantMount, root, board, WS } = current;
+    const { bind, ctx, load, plantMount, root, board, WS } = caseNow();
     await bind('harborlight-readme', 'README.md');
     plantMount();
     writeFileSync(join(root, 'runs', 'tide-0', 'brief.md'), '# Brief\n');
