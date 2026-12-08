@@ -1245,15 +1245,6 @@ html[data-lc-full] .board-nav {
   border-bottom: none;
   background: var(--bg-panel);
 }
-/* The comment widget's bubble is hidden while the chat is up, but the bar
-   keeps its clearance at every width it is a bottom bar (≤1100px, the
-   RESPONSIVE ≤1100px block), where it had it already, so no tab moves when
-   the chat opens. */
-@media (max-width: 1100px) {
-  html[data-lc-full] body:has(claude-feedback-widget) .board-nav {
-    padding-right: calc(max(18px, env(safe-area-inset-right)) + 54px);
-  }
-}
 html[data-lc-full] .board-nav-item {
   flex: 1 1 0;
   min-width: 0;
@@ -2663,14 +2654,10 @@ html:has(.board-walk-cred-form) {
   width: 100%;
   height: 100%;
 }
-/* Messages opens the lead chat rather than a page (M10). Hidden until the
-   reader has a chat to open; a steady dot while a channel in it holds a
-   message they have not seen. */
+/* Messages opens the lead chat rather than a page (M10). Always drawn; a
+   steady dot while a channel in it holds a message they have not seen. */
 .board-nav-item.board-nav-messages {
   position: relative;
-}
-.board-nav-item.board-nav-messages[hidden] {
-  display: none;
 }
 .board-nav-dot {
   position: absolute;
@@ -5272,6 +5259,14 @@ html:has(.board-walk-cred-form) {
 .library-body {
   padding: 4px 0 calc(106px - var(--board-bottom-bar));
   max-width: 1100px;
+}
+/* At ≤1100 the widget's buttons stand above the bottom bar (`--cw-dock-h`,
+   the RESPONSIVE ≤1100px block), so the stack's top is the bar's height
+   higher too, and the list owes the full 106px again. */
+@media (max-width: 1100px) {
+  body:has(claude-feedback-widget) .library-body {
+    padding-bottom: 106px;
+  }
 }
 .library-body h2 {
   font-size: 11px;
@@ -8377,20 +8372,19 @@ label.board-sched-chip:hover {
     padding: 0 0 var(--safe-bottom);
     transition: none;
   }
-  /* The feedback widget's launcher is a fixed 48px bubble in the viewport's
-     bottom-right corner (shadow DOM, maximum z-index), and this bar is fixed
-     to the same edge — at 430px the bubble sat exactly over the Activity
-     tab's centre, so the tap hit-tested to CLAUDE-FEEDBACK-WIDGET. The bar
-     cannot win a z-order contest it should not win (the bubble must stay
-     tappable), so the tabs END before the bubble's column instead: right
-     padding equal to the bubble's inset (max(18px, safe-right)) + its 48px
-     diameter + 6px slack. Gated on a widget actually being on the page — a
-     share visitor's board ships no widget (see renderBoardShell) and keeps the
-     full-width bar.
-     board-nav-widget-clearance-css.test.ts ties these numbers to the widget's
-     own fab rule, so a bigger bubble goes red rather than back over the tab. */
-  body:has(claude-feedback-widget) .board-nav {
-    padding-right: calc(max(18px, env(safe-area-inset-right)) + 54px);
+  /* The feedback widget's controls (its 48px bubble, the "≡" chip, the mic)
+     are fixed to the viewport's bottom-right at the maximum z-index, the
+     same edge as this bar. They stand ABOVE the bar rather than on it: the
+     widget lifts every one of them by `--cw-dock-h`, the hook it already
+     reads for its own review-item dock, so the tabs take the bar's full
+     width (Bryan, 8 Dec: "fix the spacing so buttons take up full width").
+     The bar used to reserve the bubble's column as right padding, which
+     left the tabs ending 72px short of the edge. `!important` because the
+     widget writes an inline `--cw-dock-h: 0px` whenever it has no dock of
+     its own to show. board-nav-full-width-browser.test.ts measures the tabs
+     and hit-tests each one with the real widget stylesheet on the page. */
+  body.board-body claude-feedback-widget {
+    --cw-dock-h: var(--board-bottom-bar) !important;
   }
   /* min-width 0, as the open chat's bar has (html[data-lc-full]): equal tabs
      whatever their label, so "Messages" does not widen its tab and every tab
@@ -8455,6 +8449,14 @@ label.board-sched-chip:hover {
     padding: 0 10px;
     border-top: none;
     border-right: 1px solid var(--border);
+  }
+  /* A reader with no chat has no agent button (its slot is hidden), and the
+     empty dock would still hold a 21px column and a divider at the bar's
+     left end. Not drawn, so the tabs start at the screen's edge. Outranks
+     `html[data-lc-full] .board-nav-dock`, so no tab moves when the chat
+     opens full screen either. */
+  .board-nav > .board-nav-dock:not(:has(> :not([hidden]))) {
+    display: none;
   }
 
   .board-home {

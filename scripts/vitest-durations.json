@@ -184,7 +184,6 @@
     "dom:packages/workspaces-app/test/board-mic-dock-css.test.ts": 0.9,
     "dom:packages/workspaces-app/test/board-model.test.ts": 0.8,
     "dom:packages/workspaces-app/test/board-nav-collapse.test.ts": 0.2,
-    "dom:packages/workspaces-app/test/board-nav-widget-clearance-css.test.ts": 0,
     "dom:packages/workspaces-app/test/board-offline.test.ts": 0,
     "dom:packages/workspaces-app/test/board-owner-kind.test.ts": 0.1,
     "dom:packages/workspaces-app/test/board-projection.test.ts": 0.2,
