@@ -73,7 +73,6 @@ export const VIEW_CSS = [
   '.cw-c .author b{color:#1b1f23;font-weight:600}',
   '.cw-c .author .time{margin-left:auto}',
   '.cw-c .body{font-size:13px;line-height:1.4;color:#1b1f23;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}',
-  '.cw-more{display:block;width:100%;text-align:left;background:none;border:0;border-top:1px dashed #eaeef2;border-bottom:1px dashed #eaeef2;color:#2e7dd7;font-size:12px;min-height:36px;cursor:pointer;padding:0}',
   // The thread opened in full: the popover's own body, drawn in the card.
   '.thread.active{cursor:default}',
   '.thread .thread-popover{position:static;width:auto;max-height:none;box-shadow:none;border:0;padding:0;margin:0;z-index:auto}',
