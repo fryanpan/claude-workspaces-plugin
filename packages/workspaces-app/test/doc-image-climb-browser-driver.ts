@@ -74,9 +74,12 @@ const readImg = (alt: string) => `(async () => {
 })()`;
 
 let browser: { proc: ChildProcess; profile: string } | undefined;
+/** The scratch folder, removed on the guard's exit as well as main's. */
+let scratch: string | undefined;
 
 async function main(): Promise<void> {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'doc-image-climb-')));
+  scratch = dir;
   let handle: ServerHandle | undefined;
   try {
     step('build the doc bundle');
@@ -93,7 +96,8 @@ async function main(): Promise<void> {
     const checkout = join(dir, 'riverbend');
     mkdirSync(join(checkout, 'sub'), { recursive: true });
     mkdirSync(join(checkout, 'images'), { recursive: true });
-    spawnSync('git', ['init', '-q'], { cwd: checkout });
+    if (spawnSync('git', ['init', '-q'], { cwd: checkout }).status !== 0)
+      throw new Error('git init failed');
     writeFileSync(
       join(checkout, 'images', 'inside.png'),
       tinyPng(200, INSIDE_PX.width, INSIDE_PX.height),
@@ -170,13 +174,10 @@ async function main(): Promise<void> {
     await loaded;
 
     type Seen = Omit<ImageLoad, 'statuses'>;
-    const insideSeen = (await until('the inside image settled', async () => {
+    // Settled means it decoded; a picture that never does fails on the timeout.
+    const insideSeen = (await until('the inside image decoded', async () => {
       const s = (await cdp.evaluate(readImg('inside'))) as Seen | null;
-      // Settled means a response arrived and the picture either decoded or the
-      // page gave up on that attempt; a retry that later succeeds still counts.
-      return s && statuses.inside.length > 0 && (s.natural > 0 || statuses.inside.length >= 2)
-        ? s
-        : null;
+      return s && s.natural > 0 ? s : null;
     })) as Seen;
     // A refused picture is retried each second; two refusals show it stays refused.
     const outsideSeen = (await until('the outside image was answered twice', async () => {
@@ -198,9 +199,13 @@ async function main(): Promise<void> {
 }
 
 setTimeout(() => {
-  step('gave up after 170s');
+  // Above the worst case: a 120s build plus two 40s waits.
+  step('gave up after 230s');
   const b = browser;
-  void (b ? stopBrowser(b.proc, b.profile) : Promise.resolve()).finally(() => process.exit(3));
-}, 170_000).unref();
+  void (b ? stopBrowser(b.proc, b.profile) : Promise.resolve()).finally(() => {
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
+    process.exit(3);
+  });
+}, 230_000).unref();
 await main();
 process.exit(0);

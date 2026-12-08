@@ -16,9 +16,9 @@ import type { ImageClimbReading } from './doc-image-climb-browser-driver.ts';
  *  The gate, and why it defaults off, is `scripts/browser-tests.ts`. */
 const CHROME = chromeForSuite();
 
-/** A doc bundle build, one launch and one page load. */
-const SUITE_MS = 200_000;
-const SPAWN_MS = 180_000;
+/** A doc bundle build, one launch and one page load; above the driver's own 230s guard. */
+const SUITE_MS = 260_000;
+const SPAWN_MS = 240_000;
 const CASE_MS = 60_000;
 
 let r: ImageClimbReading;
@@ -44,7 +44,9 @@ describe.skipIf(CHROME === null)('a ../ image inside the doc root shows on the d
   it(
     'loads it with HTTP 200 and decodes it',
     () => {
-      expect(r.inside.statuses).toEqual([200]);
+      // The page may ask twice: once on first paint, again once `?v=<mtime>` is known.
+      expect(r.inside.statuses.length).toBeGreaterThanOrEqual(1);
+      expect(r.inside.statuses.filter((s) => s !== 200)).toEqual([]);
       expect(r.inside.decoded).toBe(true);
       expect(r.inside.natural).toBe(r.insideFileWidth);
     },
