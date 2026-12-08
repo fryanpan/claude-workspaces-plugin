@@ -103,7 +103,9 @@ describe.skipIf(CHROME === null)('the lead chat mirror in a browser', () => {
       const f = result().widths.find((w) => w.width === at)?.full;
       expect(f).not.toBeNull();
       if (!f) return;
-      expect(f.paneTop).toBe(0);
+      // Below the board's top bar, which stays in reach (the right panel's rule).
+      expect(f.barBottom).toBeGreaterThan(0);
+      expect(f.paneTop).toBe(f.barBottom);
       expect(Math.abs(f.paneBottom - f.navTop)).toBeLessThanOrEqual(1);
       expect(Math.abs(f.navBottom - f.vh)).toBeLessThanOrEqual(1);
       expect(f.navLeft).toBeGreaterThanOrEqual(0);

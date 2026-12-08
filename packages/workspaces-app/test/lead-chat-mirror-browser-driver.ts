@@ -288,20 +288,19 @@ async function main(): Promise<void> {
       );
 
       step(`tool use toggle at ${width}`);
-      // The header's two rows: the heading, whole and on one line, level with
-      // the close button; then the actions, the toggle's label not wrapping
-      // and the toggle level with Start a meeting.
+      // The header's two rows: the heading, whole and on one line inside the
+      // header (Close is in the panel's tab strip above it); then the
+      // actions, the toggle's label not wrapping and level with Start a meeting.
       const headerFits = await inLayer<boolean>(
         cdp,
         `const t = sr.querySelector('.lc-tools-toggle'); const lab = t.children[1];` +
           ' const lh = parseFloat(getComputedStyle(lab).lineHeight) || 1.4 * parseFloat(getComputedStyle(lab).fontSize);' +
           ' const mid = (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; };' +
           ` const h2 = sr.querySelector('.lc-title h2'); const h2lh = parseFloat(getComputedStyle(h2).lineHeight);` +
-          ` const h2r = h2.getBoundingClientRect(); const room = sr.querySelector('.lc-close').getBoundingClientRect().left;` +
+          ` const h2r = h2.getBoundingClientRect(); const room = sr.querySelector('.lc-head').getBoundingClientRect().right;` +
           ` return lab.textContent === 'Show tool use' && lab.getBoundingClientRect().height <= lh * 1.5` +
           ` && h2.textContent === 'Chat with Lead Agent' && h2r.height <= h2lh * 1.5` +
           ' && h2.scrollWidth <= h2.clientWidth && h2r.right <= room' +
-          ` && Math.abs(mid(h2) - mid(sr.querySelector('.lc-close'))) < 8` +
           ` && Math.abs(mid(t) - mid(sr.querySelector('.lc-start'))) < 8;`,
       );
       const chanCount = `return sr.querySelectorAll('.lc-chan').length;`;
@@ -389,8 +388,8 @@ async function main(): Promise<void> {
       };
       await shot('lead-chat-mirror');
 
-      // Full screen at a narrow width: the pane from the top down to the
-      // navbar pinned at the bottom; a page tapped there closes the chat.
+      // Full screen at a narrow width: the pane from the board's top bar down
+      // to the navbar pinned at the bottom; a page tapped there closes the chat.
       let full: MirrorWidthRun['full'] = null;
       if (placed.sheet) {
         step(`full screen and the navbar at ${width}`);
@@ -404,9 +403,11 @@ async function main(): Promise<void> {
             .filter((e) => e.getBoundingClientRect().width > 0)
             .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
           const agentFirst = items[0]?.classList.contains('board-nav-dock') ?? false;
-          return { navTop: nav.top, navBottom: nav.bottom, navLeft: nav.left, navWidth: nav.width,
+          const bar = document.querySelector('.board-topbar')?.getBoundingClientRect();
+          return { barBottom: bar && bar.height > 0 ? bar.bottom : 0, navTop: nav.top, navBottom: nav.bottom, navLeft: nav.left, navWidth: nav.width,
             vh: innerHeight, agentFirst, lib: { x: lib.left + lib.width / 2, y: lib.top + lib.height / 2 } };
         })()`)) as {
+          barBottom: number;
           navTop: number;
           navBottom: number;
           navLeft: number;
@@ -426,6 +427,7 @@ async function main(): Promise<void> {
         full = {
           paneTop: Math.round(placed.pane?.top ?? -1),
           paneBottom: Math.round(placed.pane?.bottom ?? -1),
+          barBottom: Math.round(geo.barBottom),
           navTop: Math.round(geo.navTop),
           navBottom: Math.round(geo.navBottom),
           navLeft: Math.round(geo.navLeft),

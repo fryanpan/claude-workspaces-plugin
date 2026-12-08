@@ -261,6 +261,7 @@ export function createLeadChatView(opts: LeadChatViewOpts): LeadChatView {
     pane,
     list,
     dock,
+    chatShowing: () => panel.showing('chat'),
   });
 
   let lastNewest: string | undefined;

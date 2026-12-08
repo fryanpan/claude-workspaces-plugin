@@ -49,6 +49,10 @@ export interface LeadChatPlacerOpts {
   pane: HTMLElement;
   list: HTMLElement;
   dock: LeadChatDock;
+  /** The docked panel shows the chat, whose composer is in the corner. A
+   *  panel showing only the doc's comments leaves the widget's buttons
+   *  over its corner, as the comments drawer always did. Unset is yes. */
+  chatShowing?: () => boolean;
 }
 
 export function createPlacer(opts: LeadChatPlacerOpts): LeadChatPlacer {
@@ -117,7 +121,10 @@ export function createPlacer(opts: LeadChatPlacerOpts): LeadChatPlacer {
     // Read before any class below changes the list's height.
     const atFoot = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
     // Both cover the corner, so the widget's buttons step aside under them.
-    hideWidget(!pane.hidden);
+    // Docked on the comments alone, the panel goes under the buttons instead.
+    const chatThere = sheet || (docking && (opts.chatShowing?.() ?? true));
+    hideWidget(chatThere);
+    pane.classList.toggle('lc-under-widget', docking && !chatThere);
     // Full screen pins the navbar to the bottom; measure it after it moves.
     dock.full(sheet);
     pane.classList.toggle('lc-sheet', sheet);

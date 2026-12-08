@@ -202,12 +202,15 @@ export const SCROLL_PAGE = `(() => {
     if (el.scrollHeight - el.clientHeight < 8) continue;
     const oy = getComputedStyle(el).overflowY;
     if (oy !== 'auto' && oy !== 'scroll') continue;
-    const was = el.scrollTop;
+    // From the top, since the wheel before this may have left it at its end.
+    el.scrollTop = 0;
+    const top = el.scrollTop;
     el.scrollTop = el.scrollHeight;
-    if (el.scrollTop !== was) moved++;
+    if (el.scrollTop !== top) moved++;
   }
-  const was = scrollY;
+  scrollTo(0, 0);
+  const top = scrollY;
   scrollTo(0, document.documentElement.scrollHeight);
-  if (scrollY !== was) moved++;
+  if (scrollY !== top) moved++;
   return moved;
 })()`;

@@ -218,6 +218,10 @@
 html[data-lc-docked] #main {
   margin-right: var(--lc-dock-w, 0px);
 }
+/* The new-comment sheet centres in the doc's column, not under the panel. */
+html[data-lc-docked] #composer:not(.composer--margin) {
+  right: calc(var(--lc-dock-w, 0px) + 12px);
+}
 #toast {
   bottom: calc(var(--kb-bottom, 0px) + 24px + var(--safe-bottom) + var(--doc-foot-h));
 }
