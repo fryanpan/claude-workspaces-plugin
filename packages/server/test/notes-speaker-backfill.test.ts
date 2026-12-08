@@ -40,7 +40,13 @@ describe('tagUntaggedNotes', () => {
     const ydoc = written(
       '## Layout\n\n- Keep the raw transcript at the bottom\n- [@Bob](speaker:B?t=2) Remove the plan buttons',
     );
-    const n = tagUntaggedNotes(ydoc, { label: 'A', name: 'Alice', turns: [0, 1] }, NOTES_AUTHOR_ID);
+    const ids = new Set([idOf(ydoc, 'raw transcript'), idOf(ydoc, 'plan buttons')]);
+    const n = tagUntaggedNotes(
+      ydoc,
+      { label: 'A', name: 'Alice', turns: [0, 1] },
+      NOTES_AUTHOR_ID,
+      ids,
+    );
     expect(n).toBe(1);
     const tags = findSpeakerTags(md(ydoc));
     expect(tags.map((t) => t.label).sort()).toEqual(['A', 'B']);
@@ -49,10 +55,21 @@ describe('tagUntaggedNotes', () => {
 
   test('leaves a note somebody else wrote alone', () => {
     const ydoc = written('- Keep the raw transcript at the bottom');
-    expect(tagUntaggedNotes(ydoc, { label: 'A', name: 'Alice', turns: [0] }, 'someone-else')).toBe(
-      0,
-    );
+    const ids = new Set([idOf(ydoc, 'raw transcript')]);
+    const voice = { label: 'A', name: 'Alice', turns: [0] };
+    expect(tagUntaggedNotes(ydoc, voice, 'someone-else', ids)).toBe(0);
     expect(findSpeakerTags(md(ydoc))).toHaveLength(0);
+  });
+
+  test('leaves a note another meeting wrote alone, though it carries the same author', () => {
+    const ydoc = written(
+      '- An earlier meeting kept the ferry timetable\n- Keep the raw transcript at the bottom',
+    );
+    const ids = new Set([idOf(ydoc, 'raw transcript')]);
+    const voice = { label: 'A', name: 'Alice', turns: [0] };
+    expect(tagUntaggedNotes(ydoc, voice, NOTES_AUTHOR_ID, ids)).toBe(1);
+    expect(md(ydoc)).toContain('- An earlier meeting kept the ferry timetable');
+    expect(md(ydoc)).toContain('[@Alice](speaker:A?t=0): Keep the raw transcript');
   });
 });
 

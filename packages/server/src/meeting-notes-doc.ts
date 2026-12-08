@@ -680,6 +680,10 @@ export function applyNotesUpdate(
     /** The headings a solo speaker asked for, by `docId|meetingId`, kept
      *  for the tidy at the meeting's end (`notes-solo-asks.ts`). */
     askedHeadings?: Map<string, readonly string[]>;
+    /** Every list item each meeting has added, by `docId|meetingId`: the
+     *  notes a speaker backfill may tag (`notes-speaker-backfill.ts`).
+     *  Recorded only alongside `recentWrites`. */
+    meetingWrites?: Map<string, Set<string>>;
     /**
      * The applier's per-edit verdicts, handed back for the log.
      *
@@ -723,10 +727,13 @@ export function applyNotesUpdate(
   });
   if (legacy === 'kept') noteLegacyKept(update.docId);
   // THE NOTES WRITTEN WHILE ONE VOICE WAS HEARD GET THAT VOICE'S TAG, on the
-  // first tick that hears a second (`notes-speaker-backfill.ts`). Before the
-  // batch, so only notes the solo ticks wrote are judged.
+  // first tick that hears a second (`notes-speaker-backfill.ts`). Only the
+  // notes THIS meeting wrote, before this batch: another meeting's notes in
+  // the same doc carry the same author and are not this voice's.
+  const meetingKey = `${update.docId}|${update.meetingId}`;
   if (update.untaggedVoice) {
-    const n = tagUntaggedNotes(doc.ydoc, update.untaggedVoice, NOTES_AUTHOR_ID);
+    const mine = opts.meetingWrites?.get(meetingKey) ?? new Set<string>();
+    const n = tagUntaggedNotes(doc.ydoc, update.untaggedVoice, NOTES_AUTHOR_ID, mine);
     if (n > 0) {
       console.log(
         `[meeting-notes] ${update.docId}/${update.meetingId}: ${n} note${n === 1 ? '' : 's'} ` +
@@ -805,7 +812,6 @@ export function applyNotesUpdate(
   // A POINT SAID AGAIN ACROSS THE TICK BOUNDARY is compared against what the
   // previous write added, at a looser bar than the whole-doc dedupe can use
   // (`notes-boundary-repeat.ts`). The voice that repeated it joins the note.
-  const meetingKey = `${update.docId}|${update.meetingId}`;
   const repeats = dropBoundaryRepeats(
     deduped.edits,
     full,
@@ -897,6 +903,14 @@ export function applyNotesUpdate(
       .map((e) => e.id);
     opts.recentWrites.delete(meetingKey);
     opts.recentWrites.set(meetingKey, new Set(added));
+    if (opts.meetingWrites) {
+      const all = opts.meetingWrites.get(meetingKey) ?? new Set<string>();
+      for (const id of added) if (all.size < 4096) all.add(id);
+      opts.meetingWrites.delete(meetingKey);
+      opts.meetingWrites.set(meetingKey, all);
+      const oldest = opts.meetingWrites.keys().next().value;
+      if (opts.meetingWrites.size > 64 && oldest !== undefined) opts.meetingWrites.delete(oldest);
+    }
     // One entry per live meeting; the oldest goes once there are many.
     if (opts.recentWrites.size > 64) {
       const oldest = opts.recentWrites.keys().next().value;
@@ -1414,6 +1428,7 @@ export function withServerNotesSinks(
   // The notes each meeting's last write added (`notes-boundary-repeat.ts`).
   const recentWrites = new Map<string, ReadonlySet<string>>();
   const askedHeadings = new Map<string, readonly string[]>();
+  const meetingWrites = new Map<string, Set<string>>();
   // Where each meeting's notes go: the doc it started on, or a notes doc of
   // its own when that doc holds a person's writing. Every doc read and write
   // below goes through `docStore()`, which maps the one onto the other.
@@ -1925,6 +1940,7 @@ export function withServerNotesSinks(
           ...(deps.dataDir ? { dataDir: deps.dataDir } : {}),
           recentWrites,
           askedHeadings,
+          meetingWrites,
           onOutcomes: (o) => {
             outcomes = o;
           },

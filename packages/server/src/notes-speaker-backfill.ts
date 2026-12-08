@@ -68,14 +68,21 @@ function prepend(ydoc: Y.Doc, head: Y.XmlText, name: string, href: string, sep: 
 }
 
 /**
- * Tag every note of `author`'s that carries no speaker link with the voice
- * the meeting heard alone. Returns how many notes were tagged.
+ * Tag every note of `author`'s in `only` (the blocks this meeting wrote)
+ * that carries no speaker link with the voice the meeting heard alone.
+ * Returns how many notes were tagged. Another meeting's notes in the same
+ * doc carry the same author, which is why `only` is not optional.
  *
  * A note with any tag already is left as it is, and so is a line with no
  * words. Sub-bullets are tagged too: `notes-group-tags.ts` folds a column of
  * one name up onto its lead bullet afterwards.
  */
-export function tagUntaggedNotes(ydoc: Y.Doc, voice: UntaggedVoice, author: string): number {
+export function tagUntaggedNotes(
+  ydoc: Y.Doc,
+  voice: UntaggedVoice,
+  author: string,
+  only: ReadonlySet<string>,
+): number {
   // Past the cap a mention carries an empty handle, the rule every tag holds.
   const href =
     voice.turns.length > MAX_SPEAKER_TAG_TURNS
@@ -84,6 +91,7 @@ export function tagUntaggedNotes(ydoc: Y.Doc, voice: UntaggedVoice, author: stri
   let tagged = 0;
   for (const item of listItems(ydoc)) {
     if (prose.readBlockAuthor(item) !== author) continue;
+    if (!only.has(prose.readBlockId(item) ?? '')) continue;
     const line = ownLine(item);
     const head = line[0];
     if (head === undefined || line.every((t) => t.toString().trim() === '')) continue;
