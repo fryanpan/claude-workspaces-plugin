@@ -31,11 +31,12 @@ const at = (el: Element, left: number, top: number, width: number, height: numbe
 };
 
 let placer: LeadChatPlacer | null = null;
+let pane: HTMLElement | null = null;
 const cleanups: Array<() => void> = [];
 
-function placeBar(): HTMLElement {
+function placeBar(vw = VW): HTMLElement {
   for (const [key, value] of [
-    ['innerWidth', VW],
+    ['innerWidth', vw],
     ['innerHeight', VH],
   ] as const) {
     const was = Object.getOwnPropertyDescriptor(window, key);
@@ -49,14 +50,15 @@ function placeBar(): HTMLElement {
   const button = document.createElement('button');
   at(button, 30, 748, 44, 44);
   const bar = document.createElement('button');
-  const pane = document.createElement('section');
-  pane.hidden = true;
+  const panel = document.createElement('section');
+  panel.hidden = true;
+  pane = panel;
   const list = document.createElement('div');
-  document.body.append(button, bar, pane);
+  document.body.append(button, bar, panel);
   cleanups.push(() => {
     button.remove();
     bar.remove();
-    pane.remove();
+    panel.remove();
   });
   const dock = createDock({
     doc: document,
@@ -70,7 +72,7 @@ function placeBar(): HTMLElement {
     placement: 'dock',
     button,
     bar,
-    pane,
+    pane: panel,
     list,
     dock,
   });
@@ -126,5 +128,49 @@ describe('the bar beside a widget that loads after it', () => {
     await vi.waitFor(() => expect(barRight(bar)).toBe(1114 - 8));
     addSideChip(root);
     await vi.waitFor(() => expect(barRight(bar)).toBe(1060 - 8));
+  });
+});
+
+describe("the open panel under the page's top bar", () => {
+  afterEach(() => {
+    placer?.stop();
+    placer = null;
+    for (const undo of cleanups.splice(0).reverse()) undo();
+  });
+
+  /** A top bar 48px tall, marked the way every page marks its own. */
+  const topBar = (): void => {
+    const header = document.createElement('header');
+    header.setAttribute('data-top-bar', '');
+    at(header, 0, 0, VW, 48);
+    document.body.prepend(header);
+    cleanups.push(() => header.remove());
+  };
+  const open = (): HTMLElement => {
+    if (!pane || !placer) throw new Error('placeBar first');
+    pane.hidden = false;
+    placer.place();
+    return pane;
+  };
+
+  it('docks below the top bar on a wide screen, so the bar and its controls stay in reach', () => {
+    topBar();
+    placeBar();
+    const p = open();
+    expect(p.classList.contains('lc-dock')).toBe(true);
+    expect(p.style.top).toBe('48px');
+  });
+
+  it('starts the narrow sheet below the top bar too', () => {
+    topBar();
+    placeBar(430);
+    const p = open();
+    expect(p.classList.contains('lc-sheet')).toBe(true);
+    expect(p.style.top).toBe('48px');
+  });
+
+  it('starts at the top of a page that has no top bar', () => {
+    placeBar();
+    expect(open().style.top).toBe('0px');
   });
 });

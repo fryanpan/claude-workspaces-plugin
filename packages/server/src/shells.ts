@@ -565,7 +565,7 @@ export function renderReviewsShell(
   </head>
   <body class="board-body reviews-body">
     <div id="board-root">
-      <header class="board-topbar">
+      <header class="board-topbar" data-top-bar>
         <a class="back-link" href="/" title="All workspaces" aria-label="All workspaces">←</a>
         <span class="board-ws-name"><span class="board-ws-name-text" id="board-ws-name-text">Workspaces</span></span>
       </header>
@@ -604,7 +604,7 @@ export function renderVoiceShell(
     <link rel="stylesheet" href="${assetHref(assets, 'tokens.css')}" />
   </head>
   <body class="board-body voice-body">
-    <header class="board-topbar">
+    <header class="board-topbar" data-top-bar>
       <a class="back-link" href="/" title="All workspaces" aria-label="All workspaces">←</a>
       <span class="board-ws-name"><span class="board-ws-name-text">Voice</span></span>
       <span id="voice-connect-slot" class="voice-connect-slot"></span>

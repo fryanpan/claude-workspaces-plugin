@@ -15,9 +15,10 @@
  * room it measured before the widget existed until some later draw, often
  * the first word heard, and then lost 60px while the person spoke.
  *
- * The open panel docks on the right edge of a wide screen, under the board's
- * top bar, at the width `lead-chat-dock.ts` keeps. On a narrow screen it is a
- * sheet down to the board's navbar, or over the keyboard while one is up.
+ * The open panel docks on the right edge of a wide screen, under the page's
+ * top bar (`topBarFoot`), at the width `lead-chat-dock.ts` keeps. On a narrow
+ * screen it is a sheet from that bar down to the board's navbar, or over the
+ * keyboard while one is up.
  */
 import type { LeadChatDock } from './lead-chat-dock.ts';
 import { typingBand } from './lead-chat-keyboard.ts';
@@ -127,7 +128,7 @@ export function createPlacer(opts: LeadChatPlacerOpts): LeadChatPlacer {
     if (sheet) {
       const css = keys
         ? `left:0;right:0;top:${keys.top}px;height:${keys.height}px`
-        : `left:0;right:0;top:0;bottom:${Math.round(vh - footTop())}px`;
+        : `left:0;right:0;top:${topBarFoot(doc, vh)}px;bottom:${Math.round(vh - footTop())}px`;
       // Only a sheet that changed size moves the list: a redraw under a
       // press must leave the link where the finger is.
       const moved = css !== sheetCss;
@@ -135,17 +136,24 @@ export function createPlacer(opts: LeadChatPlacerOpts): LeadChatPlacer {
       pane.style.cssText = css;
       if (moved && atFoot) list.scrollTop = list.scrollHeight;
     } else if (docking) {
-      // Under the board's top bar, which keeps who is here and Settings in reach.
-      const topbar = doc.querySelector('.board-topbar')?.getBoundingClientRect();
-      const top =
-        topbar && topbar.height > 0 && topbar.bottom < vh / 3 ? Math.round(topbar.bottom) : 0;
-      pane.style.cssText = `right:0;width:${dock.width(vw)}px;top:${top}px;bottom:0`;
+      pane.style.cssText = `right:0;width:${dock.width(vw)}px;top:${topBarFoot(doc, vh)}px;bottom:0`;
     }
     dock.docked(docking ? dock.width(vw) : null);
   };
 
   const stop = watchCorner(doc, win, place);
   return { place, hideWidget, stop };
+}
+
+/**
+ * Where the page's top bar ends: the panel starts there, so the bar's title,
+ * its Comments and who is here stay in reach (Bryan, 5 Nov: "The right panel
+ * should always start below the top navbar or title area"). Every page marks
+ * its bar `data-top-bar`; a page with none, or one scrolled away, gives 0.
+ */
+export function topBarFoot(doc: Document, vh: number): number {
+  const r = doc.querySelector('[data-top-bar]')?.getBoundingClientRect();
+  return r && r.height > 0 && r.bottom > 0 && r.bottom < vh / 3 ? Math.round(r.bottom) : 0;
 }
 
 /**

@@ -174,11 +174,12 @@
 }
 /* The lead chat docked on the right (lead-chat/lead-chat-dock.ts publishes
    `data-lc-docked` and `--lc-dock-w`) takes its width from the page rather
-   than lying over the prose: the shell, top bar included, ends at the
-   panel's left edge, as the board's column does (board.css, PANE LAYOUT).
+   than lying over the prose: the doc's column ends at the panel's left
+   edge, as the board's column does (board.css, PANE LAYOUT). The top bar
+   keeps the full width, because the panel starts below it.
    Only a wide screen docks; at 1100px and under the chat is a sheet with its
    own Close, and no column is reserved. */
-html[data-lc-docked] #shell {
+html[data-lc-docked] #main {
   margin-right: var(--lc-dock-w, 0px);
 }
 #toast {
