@@ -1,4 +1,14 @@
 #!/usr/bin/env bun
+/**
+ * The chat with the lead on a whiteboard, in headless Chromium against a real
+ * server and the real bundles, at 1180x820 and 430x932.
+ *
+ * Plays ONE part, named as its only argument (`bun <driver> links`), at both
+ * sizes; the parts are `whiteboard-chat-parts.ts`. Spawned by
+ * `whiteboard-chat-{pages,links,canvas}-browser.test.ts` through
+ * `whiteboard-chat-cases.ts`, which read the JSON it prints. A size's entry
+ * holds only the fields its part's phases fill.
+ */
 import {
   ADDRESS,
   type Board,
@@ -45,8 +55,14 @@ import type {
   PageRead,
   PresenceCase,
   SizeRun,
-  WhiteboardChatRun,
 } from './whiteboard-chat-browser-reading.ts';
+import {
+  WHITEBOARD_CHAT_PARTS,
+  WHITEBOARD_CHAT_PART_NAMES,
+  type WhiteboardChatPart,
+  type WhiteboardChatPhase,
+  isWhiteboardChatPart,
+} from './whiteboard-chat-parts.ts';
 
 const step = (what: string): void => {
   process.stderr.write(`[whiteboard-chat] ${what}\n`);
@@ -293,64 +309,75 @@ async function tapLink(
 
 type LinkPoint = Point & { href: string; target: string | null };
 
-async function main(): Promise<void> {
+async function main(part: WhiteboardChatPart): Promise<void> {
+  const phases: readonly WhiteboardChatPhase[] = WHITEBOARD_CHAT_PARTS[part];
+  const plays = (phase: WhiteboardChatPhase): boolean => phases.includes(phase);
   deadline('whiteboard-chat', 370_000);
   const board = await bootBoard('whiteboard-chat');
   const made = (await board.post(`/workspaces/${board.ws}/whiteboards`, {
     title: 'Ferry flow',
   })) as { url: string };
   const whiteboard = made.url.split('/').pop() ?? '';
-  const sizes: SizeRun[] = [];
+  // A part fills only its own phases' fields; the cases for that part read
+  // only those (`whiteboard-chat-cases.ts`), and the test casts the JSON.
+  const sizes: Array<Partial<SizeRun> & { width: number }> = [];
   try {
     for (const [width, height] of SIZES) {
-      step(`compare at ${width}`);
-      const pages = await comparePages(board, width, height, whiteboard);
-      step(`presence at ${width}`);
-      const moved = await presence(board, width, height, whiteboard).catch(
-        (e): ArrivalCase => ({ error: String(e) }),
-      );
-      step(`live chat at ${width}`);
-      const live = await liveChat(board, width, height, whiteboard);
-      const links: LinkCase[] = [];
-      for (const start of ['doc', 'home'] as const) {
-        step(`link from ${start} at ${width}`);
-        links.push(await tapLink(board, width, height, whiteboard, start));
+      const size: Partial<SizeRun> & { width: number } = { width };
+      if (plays('compare')) {
+        step(`compare at ${width}`);
+        Object.assign(size, await comparePages(board, width, height, whiteboard));
       }
-      step(`canvas at ${width}`);
-      const canvas = await canvasStill(board, width, height, whiteboard);
-      step(`live draw at ${width}`);
-      const drawn = await liveDraw(board, width, height);
-      const navLeave =
-        width > 1100
-          ? null
-          : {
-              whiteboard: await leaveByNav(
-                board,
-                width,
-                height,
-                `${board.base}/workspaces/${board.ws}/whiteboards/${whiteboard}`,
-                'nav-whiteboard',
-              ),
-              mock: await leaveByNav(
-                board,
-                width,
-                height,
-                `${board.base}/workspaces/${board.ws}/mockups/${board.mockId}`,
-                'nav-mock',
-              ),
-            };
-      sizes.push({
-        width,
-        ...pages,
-        presence: moved,
-        live,
-        links,
-        canvas,
-        liveDraw: drawn,
-        navLeave,
-      });
+      if (plays('presence')) {
+        step(`presence at ${width}`);
+        size.presence = await presence(board, width, height, whiteboard).catch(
+          (e): ArrivalCase => ({ error: String(e) }),
+        );
+      }
+      if (plays('live chat')) {
+        step(`live chat at ${width}`);
+        size.live = await liveChat(board, width, height, whiteboard);
+      }
+      if (plays('links')) {
+        const links: LinkCase[] = [];
+        for (const start of ['doc', 'home'] as const) {
+          step(`link from ${start} at ${width}`);
+          links.push(await tapLink(board, width, height, whiteboard, start));
+        }
+        size.links = links;
+      }
+      if (plays('canvas')) {
+        step(`canvas at ${width}`);
+        size.canvas = await canvasStill(board, width, height, whiteboard);
+      }
+      if (plays('live draw')) {
+        step(`live draw at ${width}`);
+        size.liveDraw = await liveDraw(board, width, height);
+      }
+      if (plays('nav leave')) {
+        size.navLeave =
+          width > 1100
+            ? null
+            : {
+                whiteboard: await leaveByNav(
+                  board,
+                  width,
+                  height,
+                  `${board.base}/workspaces/${board.ws}/whiteboards/${whiteboard}`,
+                  'nav-whiteboard',
+                ),
+                mock: await leaveByNav(
+                  board,
+                  width,
+                  height,
+                  `${board.base}/workspaces/${board.ws}/mockups/${board.mockId}`,
+                  'nav-mock',
+                ),
+              };
+      }
+      sizes.push(size);
     }
-    const run: WhiteboardChatRun = { workspaceId: board.ws, whiteboard, sizes };
+    const run = { workspaceId: board.ws, whiteboard, sizes };
     process.stdout.write(`\n${JSON.stringify(run)}\n`);
   } finally {
     board.lead.close();
@@ -358,5 +385,10 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+const part = process.argv[2];
+if (!isWhiteboardChatPart(part)) {
+  step(`name one part: ${WHITEBOARD_CHAT_PART_NAMES.join(', ')}; got ${part ?? 'none'}`);
+  process.exit(2);
+}
+await main(part);
 process.exit(0);

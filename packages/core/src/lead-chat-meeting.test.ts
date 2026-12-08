@@ -28,6 +28,24 @@ describe('a line said in a meeting', () => {
     expect(addressesLead('Lead agents are on every board.')).toBe(false);
   });
 
+  it('reaches the lead when it opens with "Team Lead," or the lead’s own name', () => {
+    expect(addressesLead('Team Lead, what is left on Riverbend?')).toBe(true);
+    expect(addressesLead('Hey Claude, file it under Harborlight.')).toBe(true);
+    expect(addressesLead('Harborlight Lead, price the slipway.', 'Harborlight Lead')).toBe(true);
+    expect(addressesLead('harborlight lead can you price it?', 'Harborlight Lead')).toBe(true);
+    // A mention, or the name used as a subject, is the room talking.
+    expect(addressesLead('Team lead time is two weeks.')).toBe(false);
+    expect(addressesLead('The team lead role rotates.')).toBe(false);
+    expect(addressesLead('Harborlight Lead said it was filed.', 'Harborlight Lead')).toBe(false);
+    expect(addressesLead('So Claude said the ferry was late.')).toBe(false);
+    expect(addressesLead('Harborlight Lead will be out Friday.', 'Harborlight Lead')).toBe(false);
+    expect(addressesLead('Claude Code crashes when the iPad sleeps.')).toBe(false);
+    expect(addressesLead('Harborlight Lead will you price it?', 'Harborlight Lead')).toBe(true);
+    expect(addressesLead('Harborlight Lead please price it.', 'Harborlight Lead')).toBe(true);
+    // CONTROL: the name counts only for the board whose lead it is.
+    expect(addressesLead('Harborlight Lead, price the slipway.')).toBe(false);
+  });
+
   it('replaces a revised turn in place and keeps turn order', () => {
     const a = upsertMeetingLine([], { turn: 1, who: 'Bob', text: 'second', ts: 2 });
     const b = upsertMeetingLine(a, { turn: 0, who: 'Alice', text: 'first', ts: 1 });

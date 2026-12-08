@@ -81,6 +81,7 @@ vitest's `node` project runs their tests.
 
 - **Imports point one way: `server.ts` → `routes/` → everything else.** A module that names a URL path lives under `routes/`. The rule is [.claude/rules/code-health.md](../../.claude/rules/code-health.md), "A route lives in `routes/`", and `bun run check:imports` enforces it. Another package reads `routes/` only through `routes/contracts.ts`, the typed route contracts as types.
 - Where each module sits, module by module: [server-layers.md](server-layers.md), [meeting-modules.md](meeting-modules.md), [ops.md](ops.md) and [doc-store.md](doc-store.md).
+- The notes passes `notes-nest-guard.ts`, `notes-boundary-repeat.ts`, `notes-speaker-backfill.ts`, `notes-name-spelling.ts` and `notes-solo-asks.ts` join the `notes-*` family the Meetings box already draws, and add no arrow. [meeting-modules.md](meeting-modules.md) says where each runs.
 
 ### `workspaces-app`
 
@@ -94,6 +95,7 @@ vitest's `node` project runs their tests.
 - `core` is three tiers: wire types, the document model (`prose-*.ts`, `anchor/**`, `redline.ts`), then the rules both sides must compute identically (`review-item*.ts`, `effort-*.ts`, `goal-effort.ts`). `tag-props.ts` is one of those rules: the literal reader for an `.mdx` tag's props, which the page draws a component's preview with and the server reads a `<StreetMap src>` with to decide which data file a doc's visitor may fetch, so the two cannot disagree.
 - It imports no other workspace package. `safe-file.ts` and `discovery-file.ts` are the exceptions to its no-I/O rule ([server-edge.md](server-edge.md)).
 - `held-merge.ts` folds a commenter's held comments into the threads a page draws. It imports no Yjs, so the widget's off-budget chunk can use it; `held-threads.ts` is the Yjs half.
+- `lead-address.ts` decides whether a meeting line calls the board's lead ("Claude, …", "Team Lead, …", the lead's own name). It is re-exported through `lead-chat.ts`, whose line count it was moved out of.
 - Module placement: [client-and-core.md](client-and-core.md).
 
 ### `mcp`, `widget`, `components`, `plugin`

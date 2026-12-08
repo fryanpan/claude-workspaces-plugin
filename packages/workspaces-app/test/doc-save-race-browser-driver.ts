@@ -9,21 +9,30 @@
  * now), the CPU is slowed 25 times, they type and reload at once: well inside
  * the 800ms the copy's full save waits. The words have to be on the offline
  * page after the reload, and once the page reloads online they have to reach
- * the doc's file exactly once. Repeated `SAVE_RACE_TRIES` times (default 5),
- * because it is a race.
+ * the doc's file exactly once. Repeated for the part's tries
+ * (`doc-save-race-parts.ts`), because it is a race. `SAVE_RACE_TRIES`
+ * overrides the count per part, for a hand run only: the test files assert
+ * each part's own count, so any other value fails them.
  *
  * A try whose reload went out after the window tested nothing: the full save
  * may have run first. So a slow runner is not failed for being slow. The try
  * is kept, marked outside the window, and run again with the CPU slowed less
  * (`SAVE_RACE_CPU` is where it starts, `MIN_CPU` the floor) until it lands
  * inside. Attempts are capped at `MAX_ATTEMPTS`; a run that used them up
- * with fewer than `SAVE_RACE_TRIES` inside the window fails the test.
+ * with fewer than its tries inside the window fails the test.
  *
- * Then, at the same slowed CPU, it times single typed characters, and checks
- * that a session answering as somebody else clears what the old identity
- * left in the copy, the appended edits included.
+ * The file is counted again for every try after one wait past the last
+ * try's landing, not after a wait per try: a second copy of an earlier try's
+ * words would land on a later write-back, and every later try's reconnect and
+ * the closing wait give it longer to show than its own wait did.
  *
- * Spawned by `doc-save-race-browser.test.ts`, which reads the JSON it prints.
+ * Then it cuts the network once more, and, in the `identity` part only,
+ * checks that a session answering as somebody else clears what the old
+ * identity left in the copy, the appended edits included.
+ *
+ * Plays ONE part, named as its only argument (`bun <driver> tries`). Spawned
+ * by `doc-save-race-{tries,identity}-browser.test.ts` through
+ * `doc-save-race-cases.ts`, which read the JSON it prints.
  */
 import { type ChildProcess, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -44,7 +53,12 @@ import {
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
 import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
 import { PERSIST_DELAY_MS } from '../src/doc-cache.ts';
-import type { SaveRaceRun, SaveRaceTry } from './doc-save-race-browser-reading.ts';
+import type { IdentityChange, SaveRaceRun, SaveRaceTry } from './doc-save-race-browser-reading.ts';
+import {
+  DOC_SAVE_RACE_PARTS,
+  DOC_SAVE_RACE_PART_NAMES,
+  isDocSaveRacePart,
+} from './doc-save-race-parts.ts';
 
 const DOC = '# Saltmarsh field notes\n\nThe tide table for Harborlight.\n';
 const TEXT = `document.querySelector('#editor .ProseMirror')?.textContent ?? ''`;
@@ -52,9 +66,18 @@ const PROBE = `fetch('/api/auth/session', { cache: 'no-store' }).then(() => 'rea
 const SLOW_CPU = Math.max(2, Number(process.env.SAVE_RACE_CPU ?? 25) || 25);
 /** The least a retry slows the CPU: below it the race is barely a race. */
 const MIN_CPU = 4;
-const TRIES = Math.max(1, Number(process.env.SAVE_RACE_TRIES ?? 5) || 5);
+const PART = process.argv[2];
+if (!isDocSaveRacePart(PART)) {
+  process.stderr.write(
+    `[doc-save-race-driver] name one part: ${DOC_SAVE_RACE_PART_NAMES.join(', ')}; got ${PART ?? 'none'}\n`,
+  );
+  process.exit(2);
+}
+const { tries: PART_TRIES, identity: CHECKS_IDENTITY } = DOC_SAVE_RACE_PARTS[PART];
+const TRIES = Math.max(1, Number(process.env.SAVE_RACE_TRIES ?? PART_TRIES) || PART_TRIES);
 const WORDS = ['slipway', 'jetty', 'mooring', 'breakwater', 'boathouse', 'lighthouse', 'buoy'];
-const KEYSTROKES = 20;
+/** After the last try's words land: room for a second copy's write-back. */
+const SECOND_COPY_WAIT_MS = 2_500;
 /** Every try may be run twice more outside the window before the run stops. */
 const MAX_ATTEMPTS = TRIES * 3;
 /** Setup and the closing steps, plus room for every attempt (one takes ~6s
@@ -292,8 +315,6 @@ async function main(): Promise<void> {
         },
         10_000,
       ).catch(() => 0);
-      // A second copy would land on a later write-back: give it one.
-      await sleep(landed > 0 ? 2_500 : 0);
       const inWindow = r.typedToReloadMs < PERSIST_DELAY_MS;
       tries.push({
         words: words.trim(),
@@ -301,48 +322,32 @@ async function main(): Promise<void> {
         cpuSlowdown: rate,
         inWindow,
         inFileWhileOffline,
-        inFileAfterOnline: count(readFileSync(file, 'utf8'), words.trim()),
+        // Counted again for every try once the loop ends.
+        inFileAfterOnline: landed,
       });
       step(`try ${i + 1}: ${JSON.stringify(tries[tries.length - 1])}`);
       if (inWindow) i++;
       else rate = Math.max(MIN_CPU, Math.floor(rate * 0.6));
     }
 
-    step(`time ${KEYSTROKES} typed characters at ${SLOW_CPU}x CPU`);
-    await goOffline();
-    await caretAtEnd();
-    await cpu(SLOW_CPU);
-    const keystrokeMs: number[] = [];
-    await cdp.send('Performance.enable');
-    const busy = async () => {
-      const { metrics } = (await cdp.send('Performance.getMetrics')) as {
-        metrics: Array<{ name: string; value: number }>;
-      };
-      const of = (n: string) => metrics.find((m) => m.name === n)?.value ?? 0;
-      return { task: of('TaskDuration'), script: of('ScriptDuration') };
-    };
-    const busyBefore = await busy();
-    for (let i = 0; i < KEYSTROKES; i++) {
-      const t0 = performance.now();
-      await cdp.send('Input.insertText', { text: 'abcdefghijklmnopqrst'[i] ?? 'x' });
-      keystrokeMs.push(Math.round((performance.now() - t0) * 10) / 10);
-    }
-    // Past the full write's debounce, so its cost is counted as well.
-    await sleep(2_000);
-    const busyAfter = await busy();
-    const perKey = (s: number) => Math.round((s * 10_000) / KEYSTROKES) / 10;
-    const mainThreadMsPerKeystroke = {
-      task: perKey(busyAfter.task - busyBefore.task),
-      script: perKey(busyAfter.script - busyBefore.script),
-    };
-    await cpu(1);
+    // A second copy of any try's words would land on a later write-back: give
+    // the last try one, and count every try's words now.
+    await sleep(tries.some((t) => t.inFileAfterOnline > 0) ? SECOND_COPY_WAIT_MS : 0);
+    const onDisk = readFileSync(file, 'utf8');
+    for (const t of tries) t.inFileAfterOnline = count(onDisk, t.words);
+    step(`after the wait: ${tries.map((t) => `${t.inFileAfterOnline}x ${t.words}`).join('; ')}`);
 
-    step('a session answering as somebody else clears the copy');
-    await typeAndReload(' Saltmarsh slipway typed under the old identity.');
-    // Whether the closing page's full write landed and dropped its own edits
-    // is the race above, so the control does not rest on it: an edit another
-    // tab appended, which no full write on this page knows to drop.
-    await cdp.evaluate(`indexedDB.databases().then((all) => {
+    // One more cut after the last try, which the probes count.
+    await goOffline();
+
+    /** The identity check, played by the `identity` part only. */
+    const identityChange = async (): Promise<IdentityChange> => {
+      step('a session answering as somebody else clears the copy');
+      await typeAndReload(' Saltmarsh slipway typed under the old identity.');
+      // Whether the closing page's full write landed and dropped its own edits
+      // is the race above, so the control does not rest on it: an edit another
+      // tab appended, which no full write on this page knows to drop.
+      await cdp.evaluate(`indexedDB.databases().then((all) => {
       if (!all.some((d) => d.name === 'cw-doc-cache-updates')) return;
       return new Promise((r) => {
         const o = indexedDB.open('cw-doc-cache-updates');
@@ -356,27 +361,29 @@ async function main(): Promise<void> {
         o.onerror = () => r();
       });
     })`);
-    const appendedBeforeIdentityChange = await appendedRows();
-    const savedBefore = await copySavedAt();
-    await cdp.evaluate(`localStorage.setItem('cw.docCache.who', 'user:riverbend')`);
-    await goOnline();
-    await load(() => cdp.send('Page.reload', {}));
-    await showsDoc();
-    const appendedAfterIdentityChange = await appendedRows();
-    const savedAfter = await copySavedAt();
-    cdp.close();
+      const appendedBeforeIdentityChange = await appendedRows();
+      const savedBefore = await copySavedAt();
+      await cdp.evaluate(`localStorage.setItem('cw.docCache.who', 'user:riverbend')`);
+      await goOnline();
+      await load(() => cdp.send('Page.reload', {}));
+      await showsDoc();
+      const appendedAfterIdentityChange = await appendedRows();
+      const savedAfter = await copySavedAt();
+      return {
+        appendedBeforeIdentityChange,
+        appendedAfterIdentityChange,
+        oldCopyAfterIdentityChange: savedBefore > 0 && savedAfter === savedBefore,
+      };
+    };
 
     const run: SaveRaceRun = {
       probeOnline,
       probesOffline,
       cpuSlowdown: SLOW_CPU,
       tries,
-      keystrokeMs,
-      mainThreadMsPerKeystroke,
-      appendedBeforeIdentityChange,
-      appendedAfterIdentityChange,
-      oldCopyAfterIdentityChange: savedBefore > 0 && savedAfter === savedBefore,
     };
+    if (CHECKS_IDENTITY) Object.assign(run, await identityChange());
+    cdp.close();
     process.stdout.write(`\n${JSON.stringify(run)}\n`);
   } finally {
     if (browser) await stopBrowser(browser.proc, browser.profile);

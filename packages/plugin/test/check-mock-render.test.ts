@@ -73,6 +73,8 @@ describe.skipIf(CHROME === null)('the check, against a mock served by a real boa
     expect(reading.noWidget.status).toBe(1);
     for (const r of reading.noWidget.verdict?.results ?? []) {
       expect(r.failures).toContain('widget missing or hidden');
+      // The page loaded and was read: a page that never loaded also has no widget.
+      expect(r.documents.length, r.size).toBeGreaterThan(0);
     }
     expect(reading.noWidget.verdict?.results).toHaveLength(3);
   });
