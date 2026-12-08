@@ -8,10 +8,13 @@
  * once it has been failing for a minute, and never again once it loads or
  * leaves the DOM.
  *
- * The retry changes the DOM's `src` only, adding `?r=<n>` so the browser
+ * The retry changes the DOM's `src` only, adding `?r=<n>` (after the `up=`
+ * climb, which it keeps) so the browser
  * cannot answer from its record of the failure. The node keeps the path as
  * written, and `fromDisplaySrc` drops the query on a paste.
  */
+
+import { climbQuery } from './doc-image-path.ts';
 
 export interface RetryClock {
   now(): number;
@@ -67,7 +70,8 @@ export function retryFailedDocImages(
     }
     retry.attempt += 1;
     const src = img.getAttribute('src') ?? '';
-    img.setAttribute('src', `${src.split('?')[0]}?r=${retry.attempt}`);
+    const climb = climbQuery(src);
+    img.setAttribute('src', `${src.split('?')[0]}?${climb ? `${climb}&` : ''}r=${retry.attempt}`);
   };
 
   const onError = (e: Event) => {

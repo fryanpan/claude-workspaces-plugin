@@ -9,7 +9,8 @@ import {
   unlinkSync,
   writeSync,
 } from 'node:fs';
-import { dirname, join, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { findWorktreeRoot } from './doc-origin-repo.ts';
 
 /**
  * Where a pasted, dropped or picked image is kept: `images/` beside the
@@ -213,4 +214,51 @@ export function resolveInside(root: string, segments: string[]): string | null {
   } catch {
     return null;
   }
+}
+
+/** The most folders an image path may climb above its `.md`. */
+export const MAX_IMAGE_CLIMB = 32;
+
+/** `?up=` as a climb: a whole number from 0 to `MAX_IMAGE_CLIMB`, or null. */
+export function climbOf(raw: string | null): number | null {
+  if (raw === null) return 0;
+  if (!/^\d{1,2}$/.test(raw)) return null;
+  const n = Number(raw);
+  return n <= MAX_IMAGE_CLIMB ? n : null;
+}
+
+/**
+ * Where an image path a bound doc names points, and the folder its real path
+ * has to stay inside.
+ *
+ * With no climb that folder is the `.md`'s own, as it always was. A path that
+ * climbs, `../images/x.png`, is how a docs site lays out a doc in `sub/` and
+ * its images in a sibling folder, and GitHub renders it. It may climb as far
+ * as the root of the repository checkout holding the `.md` and no further;
+ * under a walled lead's root (`leadRoot`) a path has no repository identity
+ * (lead-tree-containment.md, rule 4), so the lead's root is the bound
+ * instead, and `tree-fs.ts` holds every read to it. A `.md` in no repository
+ * climbs nowhere. Lexical only: the caller still resolves the real path and
+ * requires it under `root`, so a link on the way is judged for where it lands.
+ */
+export function imageTarget(
+  md: string,
+  up: number,
+  segments: string[],
+  leadRoot: string | null,
+): { asked: string; root: string } | null {
+  const dir = dirname(md);
+  if (up === 0) return { asked: join(dir, ...segments), root: dir };
+  const root = leadRoot ?? findWorktreeRoot(dir);
+  if (!root) return null;
+  let from = dir;
+  for (let i = 0; i < up; i++) from = dirname(from);
+  const rel = relative(root, from);
+  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
+  return { asked: join(from, ...segments), root };
+}
+
+/** `asked` as the names below `root`, for `resolveInside`. */
+export function namesUnder(root: string, asked: string): string[] {
+  return relative(root, asked).split(sep);
 }

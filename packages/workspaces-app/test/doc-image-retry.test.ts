@@ -73,6 +73,13 @@ const fail = (img: HTMLImageElement) => img.dispatchEvent(new Event('error'));
 const load = (img: HTMLImageElement) => img.dispatchEvent(new Event('load'));
 
 describe('a failed doc image is asked for again', () => {
+  it('keeps a ../ image’s climb when it asks again', () => {
+    const { img, advance } = setup(`${BASE}images/a.png?up=1&v=3`);
+    fail(img);
+    advance(RETRY_FAST_MS);
+    expect(img.getAttribute('src')).toBe(`${BASE}images/a.png?up=1&r=1`);
+  });
+
   it('retries each second until it loads, then stops', () => {
     const { img, advance, pendingTimers } = setup(`${BASE}chart.png`);
     fail(img);

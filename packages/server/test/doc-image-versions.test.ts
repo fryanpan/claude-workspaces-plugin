@@ -178,6 +178,22 @@ describe('DocImageVersions.refresh', () => {
     expect([...imageVersionsMap(doc.ydoc).keys()]).toEqual(['here.png']);
   });
 
+  it('versions a ../ image inside the repository, and none past its root', async () => {
+    const repo = join(root, 'harborlight-repo');
+    mkdirSync(join(repo, '.git'), { recursive: true });
+    mkdirSync(join(repo, 'sub'));
+    mkdirSync(join(repo, 'img'));
+    writeFileSync(join(repo, 'img', 'a.png'), tinyPng(20));
+    writeFileSync(join(root, 'past-root.png'), tinyPng(30));
+    const doc = docNaming('![a](../img/a.png)\n\n![b](../../past-root.png)\n');
+    const versions = new DocImageVersions({
+      openDocs: () => [doc],
+      boundPathOf: () => join(repo, 'sub', 'doc.mdx'),
+    });
+    await versions.refresh(doc);
+    expect([...imageVersionsMap(doc.ydoc).keys()]).toEqual(['../img/a.png']);
+  });
+
   it('drops the version of an image the doc no longer names', async () => {
     const dir = join(root, 'saltmarsh');
     mkdirSync(dir);
