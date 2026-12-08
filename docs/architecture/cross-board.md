@@ -212,10 +212,18 @@ registers again when its session is gone, because the broker answers a poll
 for a session it forgot with an empty list. The board checks every push
 against its own list again and sends it to each agent holding a stream on it
 as one addressed `workspace.github_event` frame, which the MCP child renders
-with the text quoted (`github-event-line.ts`). Pages never receive it. Tests:
+with the text quoted (`github-event-line.ts`). Pages never receive it.
+A push whose line opens `🔀 PR #<n> merged on` the pushed repo also acts on
+each task on the board that links that pull request (`github-merge-tasks.ts`):
+an `in-progress` task with no open done-when line moves to done through the
+ordinary transition gate; a task with an open line, one that links another
+pull request no earlier merge note records, or one in any other status, stays
+put and gets one status note naming the merge. A close without a merge
+does nothing. The address is built from the repo and number, never read from
+the text, and the move runs after the subscription and retry checks. Tests:
 `github-relay-two-servers.test.ts` (two real servers and a stand-in broker,
 restarted), `github-hub-routes.test.ts`, `github-hub.test.ts`,
-`github-relay-units.test.ts`.
+`github-merge-tasks.test.ts`, `github-relay-units.test.ts`.
 
 **A lead pushes a branch through its board server.** A sandboxed lead,
 walled on the Mac or the `lead` user on a project machine, holds no GitHub
