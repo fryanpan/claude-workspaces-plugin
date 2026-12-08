@@ -557,6 +557,9 @@ describe('sync-clobber HTTP surface', () => {
   let path: string;
 
   beforeEach(async () => {
+    // Same reason as the suite above: a quarantined read makes the create
+    // below answer an error with nothing wrong with the file.
+    boundFiles.deadlineMs = DEFAULT_DOC_STORE_TIMINGS.boundReadDeadlineMs;
     dataDir = mkdtempSync(join(tmpdir(), 'cw-clobber-http-'));
     path = join(dataDir, 'doc.md');
     writeFileSync(path, DOC);
@@ -567,6 +570,7 @@ describe('sync-clobber HTTP surface', () => {
 
   afterEach(async () => {
     await handle.stop();
+    boundFiles.deadlineMs = DOC_STORE_TIMINGS.boundReadDeadlineMs;
     rmSync(dataDir, { recursive: true, force: true });
   });
 
