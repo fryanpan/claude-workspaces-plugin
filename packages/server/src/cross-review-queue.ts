@@ -34,6 +34,7 @@ import {
   isBlockingAsk,
 } from '@claude-workspaces/core';
 import type { RankedProject } from './review-plan.ts';
+import type { ReviewItemRow } from './review-queue.ts';
 import type { SizedReviewItemRow } from './review-sizing.ts';
 import { LEGACY_REVIEW_ITEM_ID } from './tasks.ts';
 
@@ -67,6 +68,9 @@ export type CrossReviewItem = SizedReviewItemRow & {
   leadRank?: number;
   /** The plan lead's goal tag (`review-ranks.ts`), when one counts. */
   goalTag?: string;
+  /** The board lead's rank on its own board's item, when one counts. Orders
+   *  the item inside its board only; `leadRank` is what Home reads first. */
+  boardRank?: number;
 };
 
 export interface CrossReviewQueue {
@@ -105,7 +109,7 @@ function compareAsk(a: AskRank, b: AskRank): number {
 }
 
 /** The key a row is known by within its board — the same spelling Home uses. */
-export function rowKey(row: SizedReviewItemRow): string {
+export function rowKey(row: ReviewItemRow): string {
   if (row.kind === 'task-review') {
     return row.reviewItemId === LEGACY_REVIEW_ITEM_ID
       ? `decision:${row.taskId}`
@@ -215,7 +219,9 @@ const larger = (a: ReviewSize, b: ReviewSize): ReviewSize =>
   REVIEW_SIZES.indexOf(a) >= REVIEW_SIZES.indexOf(b) ? a : b;
 
 /** The task a row belongs to for ordering, if any. */
-const taskOfRow = (row: SizedReviewItemRow): string | undefined =>
+/** The task a row is about, when it is about one: the task whose move by a
+ *  person voids a rank on the row. */
+export const taskOfRow = (row: ReviewItemRow): string | undefined =>
   (row.kind === 'task-review' || row.kind === 'task-thread') && row.taskId ? row.taskId : undefined;
 
 /** Every board's rows, top project first. */
@@ -261,6 +267,44 @@ export function applyLeadRanks(
   items: CrossReviewItem[],
   rankOf: (item: CrossReviewItem) => number | undefined,
 ): CrossReviewItem[] {
+  return orderByRank(items, rankOf).map((r) =>
+    Number.isFinite(r.rank) ? { ...r.item, leadRank: r.rank } : r.item,
+  );
+}
+
+/**
+ * Each board's lead's ranks (`ReviewRanks.setBoard`), applied inside that
+ * board's own run of the queue: the board's ranked items first, lowest rank
+ * first, then its unranked items in the order they had, by the same
+ * filing-order rule as `applyLeadRanks`. No item leaves its board's place,
+ * so a board lead orders its own board and nothing else. Each ranked item
+ * carries `boardRank`; `leadRank` is left alone.
+ */
+export function applyBoardRanks(
+  items: CrossReviewItem[],
+  rankOf: (item: CrossReviewItem) => number | undefined,
+): CrossReviewItem[] {
+  const out: CrossReviewItem[] = [];
+  let start = 0;
+  while (start < items.length) {
+    const ws = items[start]?.workspaceId;
+    let end = start;
+    while (end < items.length && items[end]?.workspaceId === ws) end++;
+    for (const r of orderByRank(items.slice(start, end), rankOf)) {
+      out.push(Number.isFinite(r.rank) ? { ...r.item, boardRank: r.rank } : r.item);
+    }
+    start = end;
+  }
+  return out;
+}
+
+/** `items` sorted by rank, lowest first and unranked last, with each item
+ *  riding at the best rank of itself and every item filed after it on its
+ *  task. Ties keep the order they had. */
+function orderByRank(
+  items: CrossReviewItem[],
+  rankOf: (item: CrossReviewItem) => number | undefined,
+): Array<{ item: CrossReviewItem; rank: number }> {
   const effective = items.map((item) => rankOf(item) ?? Number.POSITIVE_INFINITY);
   // Walk backwards so each item sees the best rank filed after it on its task.
   const bestAfter = new Map<string, number>();
@@ -278,8 +322,7 @@ export function applyLeadRanks(
   }
   return items
     .map((item, index) => ({ item, index, rank: effective[index] ?? Number.POSITIVE_INFINITY }))
-    .sort((a, b) => (a.rank === b.rank ? a.index - b.index : a.rank - b.rank))
-    .map((r) => (Number.isFinite(r.rank) ? { ...r.item, leadRank: r.rank } : r.item));
+    .sort((a, b) => (a.rank === b.rank ? a.index - b.index : a.rank - b.rank));
 }
 
 /**

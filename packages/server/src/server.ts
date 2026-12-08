@@ -12,6 +12,7 @@ import {
   pendingDeclaration,
 } from '@claude-workspaces/core';
 import { AGENT_CONNECT_EVENT } from '@claude-workspaces/core/agent-connect';
+import { REVIEW_QUEUE_RANKED_EVENT } from '@claude-workspaces/core/review-blocks';
 import { COLLAB_CORE_CHANGED } from '@claude-workspaces/core/workspace-presence';
 import { createAccessDeps } from './access-deps.ts';
 import { releaseActivityLock } from './activity-lock.ts';
@@ -1550,6 +1551,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     spawnerAgentId: spawnerAgentId ?? null,
     leadRank: leadRanks.leadRank,
     leadGoal: leadRanks.leadGoal,
+    boardRank: leadRanks.boardRank,
     onError: (err) => captureServerError(err, { where: 'cross-review answer ledger' }),
   });
   /** The plan board's goals in band order: what a goal tag names, and the
@@ -2861,6 +2863,14 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     sizePrefs: new ReviewSizePrefs(dataDir),
     ranks: leadRanks.ranks,
     onRanked: landingChanges.notify,
+    // A board lead's rank reorders that board's own queue: its open pages
+    // re-read it. Wordless and pages only, like `thread.seen`.
+    onBoardRanked: (workspaceId) =>
+      sse.broadcastTransient(
+        `ws~${workspaceId}`,
+        { event: REVIEW_QUEUE_RANKED_EVENT },
+        { skipAgentStreams: true },
+      ),
     ...(homeRemotes ? { remoteBoards: () => homeRemotes.boards() } : {}),
     refuseNonLocal: (req) => refuseNonLocalAgentCaller(req, server.requestIP(req)?.address),
     leadOf: (workspaceId) => taskStore.getWorkspace(workspaceId)?.leadAgentId,
@@ -3760,6 +3770,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     withReviewUrl,
     homePayload,
     reviewItemsFor,
+    boardRankOf: leadRanks.boardRankOfRow,
     forYouFor,
     threadSeen,
     mentionTargetsFor: (boardId: string) =>
