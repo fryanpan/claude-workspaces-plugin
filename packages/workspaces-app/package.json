@@ -47,7 +47,7 @@
     "leaflet": "1.9.4",
     "leaflet.gridlayer.googlemutant": "0.15.0",
     "lib0": "^0.2.117",
-    "mermaid": "^11.14.0",
+    "mermaid": "^11.17.2",
     "open-props": "^1.7.23",
     "preact": "10.29.8",
     "react": "18.3.1",
