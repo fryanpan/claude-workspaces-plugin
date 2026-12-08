@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -107,6 +108,26 @@ describe('buildShared', () => {
     expect(lstatSync(racer).isSymbolicLink()).toBe(false);
     expect(builtBy(racer)).toBe('racer');
     expect(builtBy(shared)).toBe('other');
+  });
+
+  it('leaves the shared bundle in place when a driver removes its own folder', async () => {
+    const calls: string[] = [];
+    const driverDir = join(root, 'driver');
+    const dist = join(driverDir, 'app');
+    await buildShared(dist, true, false, fakeBuild(dist, 'driver', calls), env());
+    // CONTROL: the driver's dist really is a link to the shared bundle.
+    expect(lstatSync(dist).isSymbolicLink()).toBe(true);
+    // What every driver's cleanup does with its temp folder.
+    rmSync(driverDir, { recursive: true, force: true });
+    expect(existsSync(driverDir)).toBe(false);
+    expect(existsSync(join(shared, READY))).toBe(true);
+    expect(builtBy(shared)).toBe('driver');
+  });
+
+  it('resolves a relative folder, so the link it makes is not dangling', () => {
+    expect(sharedBundleDir({ [SHARED_BUNDLE_ENV]: 'rel/app' }, true, false)).toBe(
+      join(process.cwd(), 'rel', 'app'),
+    );
   });
 
   it('publishes nothing from a build that emitted no app.js', async () => {

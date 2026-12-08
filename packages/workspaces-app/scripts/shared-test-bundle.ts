@@ -27,7 +27,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 export const SHARED_BUNDLE_ENV = 'CW_TEST_APP_BUNDLE';
 /** Written last into a finished bundle, before it is published. */
@@ -41,7 +41,9 @@ export function sharedBundleDir(
   isWatch: boolean,
 ): string | null {
   const dir = env[SHARED_BUNDLE_ENV]?.trim();
-  return dir && outdirGiven && !isWatch ? dir : null;
+  // Absolute, because a symlink's relative target is read from the link's
+  // own folder, not from where the build ran.
+  return dir && outdirGiven && !isWatch ? resolve(dir) : null;
 }
 
 function linkTo(shared: string, dist: string): void {
@@ -79,9 +81,14 @@ export function publishSharedBundle(shared: string, dist: string, writeReady: ()
   }
   try {
     renameSync(part, shared);
-  } catch {
-    // Somebody published first. Ours is the same build: keep it where the
-    // caller asked for it.
+  } catch (err) {
+    // ENOTEMPTY or EEXIST: somebody published first. Anything else is a
+    // fault worth seeing, since it turns sharing off for the rest of the
+    // job. Either way ours is a whole build: keep it where it was asked for.
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code !== 'ENOTEMPTY' && code !== 'EEXIST') {
+      console.error(`[workspaces-app] could not publish the shared bundle at ${shared}: ${code}`);
+    }
     if (moved) renameSync(part, dist);
     else rmSync(part, { recursive: true, force: true });
     return;
