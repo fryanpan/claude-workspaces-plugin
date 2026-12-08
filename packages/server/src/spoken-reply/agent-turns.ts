@@ -20,6 +20,7 @@ import type { SpokenServerMessage } from '@claude-workspaces/core/spoken-reply';
 import type { AgentCallbacks } from './agent-llm.ts';
 import { type SpokenAnswer, replyMessage } from './answer.ts';
 import type { AgentSession, ElevenLabsAgent } from './elevenlabs-agent.ts';
+import type { HeardSpan } from './one-voice.ts';
 
 /** Audio held while the conversation connects: 20s of 50ms frames. */
 const MAX_BUFFERED_FRAMES = 400;
@@ -33,11 +34,14 @@ export interface AgentTurnsDeps {
   agent: ElevenLabsAgent;
   callbacks: AgentCallbacks;
   /** The socket's answerer, with the speaker and context of the last start.
-   *  `mic`: the agent heard it said, not tapped, so it may be room talk. */
-  answer(text: string, mic: boolean): Promise<SpokenAnswer>;
+   *  `mic`: the agent heard it said, not tapped, so it may be room talk.
+   *  `span`: when it was heard, for a said turn (`heardSpan`). */
+  answer(text: string, mic: boolean, span?: HeardSpan): Promise<SpokenAnswer>;
   sendJson(msg: SpokenServerMessage): void;
   sendAudio(pcm: Uint8Array): void;
   audioQuietMs?: number;
+  /** The clock a heard turn's span is read from; `Date.now` absent. */
+  now?: () => number;
 }
 
 /** Setup 4's driver for one socket, or null when setup 4 is not configured. */
@@ -47,6 +51,7 @@ export function agentTurnsFor(
     agentCallbacks?: AgentCallbacks;
     sendJson(msg: SpokenServerMessage): void;
     sendAudio(pcm: Uint8Array): void;
+    now?: () => number;
   },
   answer: AgentTurnsDeps['answer'],
 ): AgentTurns | null {
@@ -58,6 +63,7 @@ export function agentTurnsFor(
     answer,
     sendJson: deps.sendJson,
     sendAudio: deps.sendAudio,
+    ...(deps.now ? { now: deps.now } : {}),
   });
 }
 
@@ -67,6 +73,8 @@ export class AgentTurns {
   private token: string | null = null;
   private buffered: Uint8Array[] = [];
   private heardText = '';
+  /** When ElevenLabs called this turn's question over, or null. */
+  private heardAt: number | null = null;
   private turnEnded = false;
   private replied = false;
   private audioOpen = false;
@@ -137,6 +145,7 @@ export class AgentTurns {
   private resetTurn(): void {
     this.endAudio();
     this.heardText = '';
+    this.heardAt = null;
     this.turnEnded = false;
     this.replied = false;
     this.dropAudio = false;
@@ -207,6 +216,7 @@ export class AgentTurns {
     const t = text.trim();
     if (!t) return;
     this.heardText = t;
+    this.heardAt = this.now();
     this.deps.sendJson({ type: 'heard', text: t });
     this.callOver(t);
   }
@@ -214,10 +224,31 @@ export class AgentTurns {
   /** The route's call: answer it as every other setup answers. */
   private async onLlm(question: string): Promise<string> {
     this.callOver(this.heardText || question);
-    const answer = await this.deps.answer(question, !this.tapped);
+    const answer = this.tapped
+      ? await this.deps.answer(question, false)
+      : await this.deps.answer(question, true, this.heardSpan());
     this.replied = true;
     this.deps.sendJson(replyMessage(answer));
     return answer.spoken;
+  }
+
+  /**
+   * When this turn's words were heard, so another page of the speaker's that
+   * heard the same speech through its own conversation is matched to it
+   * (`one-voice.ts`, `lead-chat/heard-turns.ts`). ElevenLabs reports a turn
+   * once, at its end, with no time for the first word, so the span is the one
+   * instant its transcript arrived (or the callback, if none came first).
+   * Two conversations on one microphone are assumed to call the same speech
+   * over within `SAME_VOICE_SLACK_MS` of each other (not yet measured); one
+   * person's distinct turns are further apart, since each ends at a pause.
+   */
+  private heardSpan(): HeardSpan {
+    const at = this.heardAt ?? this.now();
+    return { from: at, to: at };
+  }
+
+  private now(): number {
+    return (this.deps.now ?? Date.now)();
   }
 
   private onAgentResponse(text: string): void {

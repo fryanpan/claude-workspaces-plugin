@@ -203,9 +203,12 @@ another page already sent becomes route `echo`, which shows nothing
 other page sends the same speech the turned-down page is sent `passed-on`,
 which changes its note to "Sent from your other page". The chat keeps one row
 per sentence, the sent one winning whichever page wrote first
-(`lead-chat/heard-turns.ts`). Pages match on when the words were heard, which
-setups 1 to 3 carry; setup 4's turns carry no span, so none of this applies
-there. A failed, unreadable or slower-than-1.5s call lets the turn
+(`lead-chat/heard-turns.ts`). Pages match on when the words were heard.
+Setups 1 to 3 take that from their listener's words; setup 4's ElevenLabs
+agent reports a turn only once, at its end, so its span is the instant the
+transcript arrived (`AgentTurns.heardSpan`). Two pages' conversations on one
+microphone are assumed to call a sentence over within the same one-second
+slack; that gap has not been measured on staging. A failed, unreadable or slower-than-1.5s call lets the turn
 through. A server with no model key judges nothing. A reply to the goal
 question, a review read aloud and the planning voice's answers are never
 judged.
