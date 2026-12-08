@@ -455,7 +455,6 @@ async function main(): Promise<void> {
                     ),
                 ),
               };
-        if (trace) step(`  trace ${JSON.stringify(trace)}`);
         cases.push({
           width,
           way,
