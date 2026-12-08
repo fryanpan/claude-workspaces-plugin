@@ -79,6 +79,9 @@ open line and the board's own rendering cannot disagree about what "open"
 means. The lines are the sixth field `task-row-slim.ts` drops, because a
 closed task's row carries only the two numbers the pill needs. The routes are
 `routes/task-done-when.ts`, one family, three paths under `tasks/:id/`.
+`create_tasks` still files a row sent with no lines, and answers `warnings`
+naming it by index (`missingDoneWhenWarning`, `task-create.ts`); a decision
+is exempt, because its answer closes it.
 `task-done-when-input.ts` joins the same group: it reads a list write's words
 (and a line's `needs: 'owner'`, written when only a person can judge it) and
 is re-exported by `task-done-when.ts`, so nothing moves across a boundary. A

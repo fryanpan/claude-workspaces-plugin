@@ -265,6 +265,33 @@ export function createdVisibility(
   return parts.join(' ');
 }
 
+/** One `create_tasks` row the batch filed without a done-when list. */
+export interface MissingDoneWhenWarning {
+  index: number;
+  taskId: string;
+  text: string;
+}
+
+/**
+ * The warning for a created row with no done-when lines, or `undefined`.
+ * Advice, never a refusal: the row is filed either way. A decision is exempt
+ * because answering it is what closes it, so it has no list to write.
+ * Scheduled rule rows cannot be made here — `set_task_schedule` turns an
+ * existing task into one — so there is no second exemption to make.
+ */
+export function missingDoneWhenWarning(
+  index: number,
+  task: { id: string; needs?: string; doneWhen?: unknown[] },
+): MissingDoneWhenWarning | undefined {
+  if (task.needs === 'decision') return undefined;
+  if ((task.doneWhen?.length ?? 0) > 0) return undefined;
+  return {
+    index,
+    taskId: task.id,
+    text: `Task ${task.id} has no done-when lines, so nothing can close it. Call rewrite_task with doneWhen: [{text}], or pass doneWhen when you file.`,
+  };
+}
+
 export type TaskCreateParse =
   | {
       ok: true;

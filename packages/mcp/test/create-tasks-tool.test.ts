@@ -37,6 +37,8 @@ const batchReply = {
   ],
   failures: [],
   placement: { unplaced: ['t-2'], goals: [{ id: 'g-1', title: 'Faster review loop' }] },
+  // The second row was sent with no done-when lines.
+  warnings: [{ index: 1, taskId: 't-2', text: 'Task t-2 has no done-when lines.' }],
 };
 
 let mcp: BundleHarness;
@@ -107,6 +109,16 @@ describe('the create handler forwards placement rather than dropping it', () => 
     const out = res.json as { placement?: { unplaced: string[] }; created: unknown[] };
     expect(out.placement).toEqual(batchReply.placement);
     expect(out.created).toHaveLength(2);
+  });
+
+  it('forwards the missing done-when warnings, naming the row', async () => {
+    const res = await createTwo();
+    const out = res.json as { warnings?: unknown[] };
+    expect(out.warnings).toEqual(batchReply.warnings);
+  });
+
+  it('says in its description that a row with no lines comes back in warnings', () => {
+    expect(mcp.tool('create_tasks')?.description ?? '').toContain('returns in `warnings`');
   });
 
   it('marks each returned row placed or not from the unplaced set', async () => {

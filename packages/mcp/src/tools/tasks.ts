@@ -311,6 +311,9 @@ export async function handleTaskTool(
         // the KEY before checking the count reads "no failures" as "the
         // field is missing because this build doesn't report them".
         failures: res.failures,
+        // Rows filed with no done-when lines, by the index the caller sent.
+        // Absent when every row has a list (or is a decision).
+        ...(res.warnings !== undefined ? { warnings: res.warnings } : {}),
         // Absent when every row was placed. One band list for the whole
         // call — the same answer repeated per row in a hundred-row burst
         // is noise, and the rows that need naming are the unplaced ones.
