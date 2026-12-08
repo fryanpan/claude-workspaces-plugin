@@ -4,7 +4,7 @@
  * An agent's presence is only where it directs its followers, never where it
  * is working (Bryan, 2026-11-04; `@claude-workspaces/core/workspace-presence`).
  * An agent can be busy in many places at once, so its comments and edits move
- * nobody. Three verbs point:
+ * nobody. Four verbs point:
  *
  *  - `point_at` (`routes/workspace-point.ts`): any page of one board, a
  *    thread, or a place in a doc or mock, with nothing written.
@@ -12,6 +12,9 @@
  *    the canvas's own pointer.
  *  - the planning voice's cursor (`agentFocus`, `spoken-reply/interview-docs.ts`),
  *    the words it is asking about.
+ *  - `show_person` (`routes/workspace-point.ts`): taking the owner's tab
+ *    somewhere is also where the agent now directs its followers, so a tab
+ *    that follows it is not taken back to its last point.
  *
  * Every other verb — a comment, find-and-replace, block edits, a drawing
  * without `point` — goes through none of this.
