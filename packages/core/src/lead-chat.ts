@@ -26,8 +26,17 @@ export const LEAD_CHAT_MAX_CHARS = 4000;
  * - `done`: the turn that took it ended without an answer to this message.
  * - `answered`: the lead replied.
  * - `no-lead`: the board has no lead, so nobody was sent it.
+ * - `not-for-agent`: heard by the microphone but judged said to someone else
+ *   in the room, so nobody was sent it (`server/src/spoken-reply/addressed.ts`).
  */
-export type LeadChatState = 'sent' | 'queued' | 'received' | 'done' | 'answered' | 'no-lead';
+export type LeadChatState =
+  | 'sent'
+  | 'queued'
+  | 'received'
+  | 'done'
+  | 'answered'
+  | 'no-lead'
+  | 'not-for-agent';
 
 /**
  * Where a message came from.
@@ -407,7 +416,15 @@ function parseAttachments(raw: unknown): LeadChatAttachment[] {
     .filter((a): a is LeadChatAttachment => a !== null);
 }
 
-const STATES: readonly string[] = ['sent', 'queued', 'received', 'done', 'answered', 'no-lead'];
+const STATES: readonly string[] = [
+  'sent',
+  'queued',
+  'received',
+  'done',
+  'answered',
+  'no-lead',
+  'not-for-agent',
+];
 const VIAS: readonly string[] = ['chat', 'voice', 'terminal', 'channel'];
 
 function str(v: unknown, max: number): string | null {

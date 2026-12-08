@@ -163,6 +163,33 @@ one model per agent, a voice token of its own, and the same addressed row
 and `answer_voice` wait underneath. Its contract is
 [voice-conversation-api](voice-conversation-api.md).
 
+**Speech not meant for the agent.** The panel stays open while people near
+the speaker talk to each other, and their words used to become requests.
+`spoken-reply/addressed.ts` decides, for a turn a microphone heard, whether it
+was said to the assistant. That covers all four setups: Soniox's turns in
+setups 1 to 3, the question Gemini calls over in setup 3, and the question the
+ElevenLabs agent asks for in setup 4. A typed or tapped turn is never judged.
+A turn that opens with "Claude", or starts or ends with the
+addressed agent's name, passes free. Any other is read by Haiku once
+(`ADDRESSED_SYSTEM`) before `SpokenAnswerer.answer` writes the agent's row or
+hands the turn to the router. The judge sees the last four turns of the talk
+with the agent (the router path has none) and the language the listener
+tagged. A turn in another language is evidence for the judge, never a drop on
+its own, because the owner may speak to the agent in one. So `foreignNoise`
+(`pause-gate.ts`) drops only a turn of three words or fewer, and counts each
+two characters of Chinese, Japanese or Thai as a word, since those scripts
+have no spaces: "嗯" is noise, a whole sentence goes to the judge. A turn judged NOT
+gets the route `not-addressed`. Nothing is filed and nothing is said, and the
+slow-answer cue and the "working" state wait until a turn passes; a verdict
+that lands after the speaker started another turn arms neither. So a wrong call can be spotted, the board
+panel marks the heard words "Not for the agent" on every path, and when the
+talk is with a named agent the lead chat shows them too, as quiet grey text
+(state `not-for-agent`). The router path writes no lead-chat row for any turn,
+so it writes none for a dropped one. A failed, unreadable or slower-than-1.5s call lets the turn
+through. A server with no model key judges nothing. A reply to the goal
+question, a review read aloud and the planning voice's answers are never
+judged.
+
 **What the speaker could see.** The server adds `context.nearby` to each
 `voice.request`, on the router's hand-off (`voice.ts`) and on every frame
 `agentLine.deliver` sends (`agent-conversation.ts`). `voice-nearby.ts` (a new

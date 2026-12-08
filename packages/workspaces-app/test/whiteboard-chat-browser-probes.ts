@@ -55,7 +55,7 @@ export const CHAT = `(() => {
     barAt: !!bar && !bar.hidden ? (() => { const b = bar.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })() : null,
     listening: !!btn && btn.dataset.listening === 'true',
     messageIds: sr ? [...sr.querySelectorAll('[data-message-id]')].map((e) => e.dataset.messageId) : [],
-    voiceBubbles: sr ? sr.querySelectorAll('.lc-voice').length : 0,
+    voiceBubbles: sr ? sr.querySelectorAll('.lc-msg[data-spoken="true"]').length : 0,
   };
 })()`;
 
@@ -75,13 +75,11 @@ const centreOf = (selector: string): string => `(() => {
 /** How many spoken replies the chat holds; it keeps every earlier one. */
 export const VOICE_BUBBLES = `(() => {
   const sr = ${LAYER};
-  return sr ? sr.querySelectorAll('.lc-voice .lc-voice-btn').length : 0;
+  return sr ? sr.querySelectorAll('.lc-msg[data-spoken="true"]').length : 0;
 })()`;
 
-/** The newest voice bubble's Show words. */
-export const VOICE_WORDS = centreOf('.lc-voice .lc-voice-btn');
-/** The newest whiteboard link in the chat. */
-export const LINK = centreOf('.lc-voice-text a[href*="/whiteboards/"]');
+/** The newest whiteboard link in a spoken reply; its words are always shown. */
+export const LINK = centreOf('.lc-msg[data-spoken="true"] a[href*="/whiteboards/"]');
 
 /** How much of the middle of the canvas holds ink: Excalidraw's drawn scene,
  *  read off the canvas itself rather than off the elements it was handed. */

@@ -8,6 +8,7 @@
  */
 import type { LeadChatMessage } from '@claude-workspaces/core/lead-chat';
 import { afterEach, describe, expect, it } from 'vitest';
+import { barLines } from '../src/lead-chat/lead-chat-lines.ts';
 import type { ModeStorage } from '../src/lead-chat/lead-chat-mode.ts';
 import { drawMessage, messageState } from '../src/lead-chat/lead-chat-rows.ts';
 import {
@@ -145,14 +146,21 @@ describe('the lead chat’s entries', () => {
     expect(again.q('.lc-chan')).not.toBeNull();
   });
 
-  it('draws the answer to a spoken question as a bubble whose words open on a tap', () => {
-    const { q } = open(CONVO);
-    const bubble = q('.lc-voice');
-    expect(bubble?.textContent).toContain('Show words');
-    expect(bubble?.textContent).not.toContain('the install is fixed');
-    q<HTMLButtonElement>('.lc-voice-btn')?.click();
-    expect(q('.lc-voice .lc-voice-text')?.textContent).toContain('Yes, the install is fixed.');
-    expect(q('.lc-voice-btn')?.textContent).toContain('Hide words');
+  it('draws the answer to a spoken question with its words shown and a speaker mark, and nothing to open', () => {
+    const { q, root } = open(CONVO);
+    const spoken = root.querySelector('.lc-msg[data-spoken="true"]');
+    expect(spoken?.querySelector('.lc-msg-text')?.textContent).toContain(
+      'Yes, the install is fixed.',
+    );
+    expect(spoken?.querySelector('.lc-msg-who .lc-spoken')?.getAttribute('aria-label')).toBe(
+      'spoken aloud',
+    );
+    expect(spoken?.querySelector('[data-toggle], button')).toBeNull();
+    expect(root.textContent).not.toContain('Show words');
+    expect(root.textContent).not.toContain('Hide words');
+    // A typed reply carries no mark.
+    expect(root.querySelectorAll('.lc-spoken')).toHaveLength(1);
+    expect(q('.lc-voice')).toBeNull();
   });
 
   it('draws a written answer to a spoken question as words, with its link, since nobody heard it', () => {
@@ -166,7 +174,7 @@ describe('the lead chat’s entries', () => {
         written: true,
       }),
     ]);
-    expect(q('.lc-voice')).toBeNull();
+    expect(q('.lc-spoken')).toBeNull();
     expect(q('.lc-msg[data-message-id="a2"] .lc-md a')?.textContent).toBe('the Saltmarsh summary');
   });
 
@@ -209,6 +217,36 @@ describe('where a person’s message got to', () => {
     const line = root.querySelector('.lc-state');
     expect(line?.textContent).toBe('Sent');
     expect((line as HTMLElement | null)?.dataset.s).toBe('sent');
+  });
+});
+
+describe('words judged not for the agent', () => {
+  const overheard = msg({
+    id: 'p20',
+    role: 'person',
+    author: BRYAN,
+    text: 'Can I go?',
+    via: 'voice',
+    state: 'not-for-agent',
+  });
+
+  it('show as quiet grey words marked "Not for the agent", with no state dot', () => {
+    const { root } = open([overheard, { ...overheard, id: 'p21', text: 'Sent', state: 'sent' }]);
+    const row = root.querySelector<HTMLElement>('[data-message-id="p20"]');
+    const sent = root.querySelector<HTMLElement>('[data-message-id="p21"]');
+    expect(row?.querySelector('.lc-msg-text')?.textContent).toBe('Can I go?');
+    expect(row?.querySelector('.lc-note')?.textContent).toBe('Not for the agent');
+    expect(row?.querySelector('.lc-state')).toBeNull();
+    const text = (r: HTMLElement | null) =>
+      getComputedStyle(r?.querySelector('.lc-msg-text') as HTMLElement);
+    expect(text(row).backgroundColor).not.toBe(text(sent).backgroundColor);
+    expect(text(row).color).not.toBe(text(sent).color);
+  });
+
+  it('stay dim in the closed chat’s bar', () => {
+    const { model } = open([]);
+    const lines = barLines({ ...model, messages: [overheard] });
+    expect(lines).toEqual([{ who: 'You', text: 'Can I go?', dim: true }]);
   });
 });
 

@@ -15,6 +15,7 @@ import { cryptoId } from '../task-fields.ts';
 import { isCategoryAuthor } from '../task-owner.ts';
 import type { VoiceActor } from '../voice-action.ts';
 import type { VoiceContext } from '../voice-prompt.ts';
+import type { AddressJudge } from './addressed.ts';
 import {
   AgentConversation,
   type AgentConversationLog,
@@ -27,7 +28,7 @@ import { LeadAnswers } from './lead-answer.ts';
 import type { MeetingRoom } from './meeting-ask.ts';
 import { OneVoice } from './one-voice.ts';
 import type { GateTimers } from './pause-gate.ts';
-import { type SpokenEngines, SpokenSession, availableSetups } from './session.ts';
+import { SPOKEN_LANGUAGE, type SpokenEngines, SpokenSession, availableSetups } from './session.ts';
 import type { SpokenTimings } from './timings.ts';
 
 export interface SpokenWs {
@@ -64,6 +65,9 @@ export interface SpokenReplyRelayDeps {
   agentLine?: AgentLine;
   /** Told of each turn to a named agent and its answer: the lead chat. */
   conversationLog?: AgentConversationLog;
+  /** One model call: was a heard turn said to the assistant, or by people
+   *  in the room to each other (`addressed.ts`)? Absent, every turn is. */
+  addressJudge?: AddressJudge;
   /** A fresh id for a conversation or a turn. */
   newId?: () => string;
   /** How often each socket gets a keepalive frame; `SPOKEN_KEEPALIVE_MS`. */
@@ -204,6 +208,8 @@ export class SpokenReplyRelay {
             from,
           ),
         conversation,
+        this.deps.addressJudge,
+        SPOKEN_LANGUAGE,
       ),
       timings: this.deps.timings,
       ...(this.deps.agentCallbacks ? { agentCallbacks: this.deps.agentCallbacks } : {}),

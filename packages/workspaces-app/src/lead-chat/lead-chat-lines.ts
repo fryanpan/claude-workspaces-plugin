@@ -51,6 +51,8 @@ export function barLines(m: LeadChatViewModel): BarLine[] {
   const lines: BarLine[] = m.messages.slice(-2).map((x) => ({
     who: x.role === 'agent' ? x.author.name : 'You',
     text: x.text.replace(/\s+/g, ' '),
+    // Words judged not for the agent stay quiet here too.
+    ...(x.state === 'not-for-agent' ? { dim: true } : {}),
   }));
   if (m.compacting && !m.heard) {
     lines.push({ who: m.lead?.name ?? 'Your lead', text: COMPACTING, dim: true });

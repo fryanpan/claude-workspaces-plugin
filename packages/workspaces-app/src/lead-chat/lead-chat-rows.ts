@@ -12,14 +12,16 @@
  *   to the input and output the hook sent, already scrubbed;
  * - a board event the session took as a prompt: one dashed line naming who
  *   caused it, which opens to the whole line;
- * - a spoken reply: a short bubble that says it was spoken, whose words
- *   open on a tap.
  *
  * Tool calls and board events are the session's working, not its answer, so
  * they are hidden unless the header's Show tool use toggle is on — all but the
  * newest, and that one only while nothing has been said after it: it is what
  * the lead is doing now, and the lead's reply landing replaces it
  * (`liveWorkingRow`).
+ *
+ * The lead's answer to something said aloud is a bubble like any other, its
+ * words always shown, with a steady speaker mark after the lead's name saying
+ * it was spoken (Bryan, 31 Oct: he should never have to open one to read it).
  *
  * A person's message carries where it got to, one steady line under it:
  * Sent, Received, Working, Done or Answered. Nothing blinks (CLAUDE.md, calm
@@ -39,7 +41,7 @@ export interface RowContext {
   workspaceId?: string;
   meId: string;
   lead: LeadChatLead | null;
-  /** Ids of the compact rows and voice bubbles the reader opened. */
+  /** Ids of the compact rows the reader opened. */
   open: ReadonlySet<string>;
   /** The Show tool use toggle is on: every tool call and board event shows. */
   showWorking: boolean;
@@ -113,6 +115,7 @@ export function deliveryNote(msg: LeadChatMessage, lead: LeadChatLead | null): s
   if (msg.role !== 'person') return '';
   if (msg.state === 'queued') return `${lead?.name ?? 'Your lead'} reads it when it is back`;
   if (msg.state === 'no-lead') return 'This board has no lead to read it';
+  if (msg.state === 'not-for-agent') return 'Not for the agent';
   return '';
 }
 
@@ -186,33 +189,23 @@ function channelRow(ctx: RowContext, msg: LeadChatMessage): HTMLElement {
   );
 }
 
-/** The lead's answer to something said aloud: it was already heard, so it
- *  shows as a bubble whose words open on a tap. */
-function voiceReply(ctx: RowContext, msg: LeadChatMessage): HTMLElement {
-  const { doc } = ctx;
-  const open = ctx.open.has(msg.id);
-  const item = el(doc, 'div', 'lc-voice');
-  item.dataset.messageId = msg.id;
-  item.append(el(doc, 'span', 'lc-msg-who', `${msg.author.name}, spoken`));
-  const btn = el(doc, 'button', 'lc-voice-btn');
-  btn.type = 'button';
-  btn.dataset.toggle = msg.id;
-  btn.setAttribute('aria-expanded', String(open));
-  const wave = el(doc, 'span', 'lc-wave');
-  wave.setAttribute('aria-hidden', 'true');
-  for (const h of [6, 12, 9, 14, 7, 11, 5]) {
-    const bar = el(doc, 'i');
-    bar.style.height = `${h}px`;
-    wave.append(bar);
-  }
-  btn.append(wave, el(doc, 'span', 'lc-voice-words', open ? 'Hide words' : 'Show words'));
-  item.append(btn);
-  if (open) {
-    const text = el(doc, 'div', 'lc-msg-text lc-md lc-voice-text');
-    text.innerHTML = ctx.markdown(msg);
-    item.append(text);
-  }
-  return item;
+/** The speaker mark on a spoken reply: a fixed-size, steady icon after the
+ *  lead's name, so it moves no text. */
+function spokenMark(doc: Document): HTMLElement {
+  const mark = el(doc, 'span', 'lc-spoken');
+  mark.setAttribute('role', 'img');
+  mark.setAttribute('aria-label', 'spoken aloud');
+  mark.title = 'Spoken aloud';
+  mark.innerHTML =
+    '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M2 6h2.5L8 3v10L4.5 10H2z" fill="currentColor"/><path d="M10.5 5.5a3.5 3.5 0 0 1 0 5M12.5 3.5a6.3 6.3 0 0 1 0 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+  return mark;
+}
+
+/** Whether `msg` is the lead's answer to something said aloud, and so was
+ *  spoken. A written answer was never heard. */
+function wasSpoken(ctx: RowContext, msg: LeadChatMessage): boolean {
+  if (msg.role !== 'agent' || !msg.replyTo || msg.written) return false;
+  return ctx.messages.find((m) => m.id === msg.replyTo)?.via === 'voice';
 }
 
 function whoFor(ctx: RowContext, msg: LeadChatMessage): string {
@@ -252,15 +245,13 @@ export function drawMessage(ctx: RowContext, msg: LeadChatMessage): HTMLElement 
   if (isWorkingRow(msg) && !ctx.showWorking && msg.id !== ctx.liveWorking) return null;
   if (msg.tool) return toolRow(ctx, msg);
   if (msg.role === 'person' && msg.via === 'channel') return channelRow(ctx, msg);
-  if (msg.role === 'agent' && msg.replyTo) {
-    const asked = ctx.messages.find((m) => m.id === msg.replyTo);
-    // A written answer was never heard: it shows as words, not a recording.
-    if (asked?.via === 'voice' && !msg.written) return voiceReply(ctx, msg);
-  }
   const { doc } = ctx;
   const mine = msg.role === 'person';
   const item = el(doc, 'div', `lc-msg ${mine ? 'lc-you' : 'lc-agent'}`);
   item.dataset.messageId = msg.id;
+  // Heard, but judged said to someone else in the room: quiet grey words, so
+  // a wrong call can be spotted without drawing the eye (`addressed.ts`).
+  if (msg.state === 'not-for-agent') item.dataset.filtered = 'true';
   let body: HTMLElement;
   if (mine) {
     body = el(doc, 'span', 'lc-msg-text', msg.text);
@@ -269,7 +260,12 @@ export function drawMessage(ctx: RowContext, msg: LeadChatMessage): HTMLElement 
     body = el(doc, 'div', 'lc-msg-text lc-md');
     body.innerHTML = ctx.markdown(msg);
   }
-  item.append(el(doc, 'span', 'lc-msg-who', whoFor(ctx, msg)));
+  const who = el(doc, 'span', 'lc-msg-who', whoFor(ctx, msg));
+  if (wasSpoken(ctx, msg)) {
+    item.dataset.spoken = 'true';
+    who.append(spokenMark(doc));
+  }
+  item.append(who);
   const files = attachmentRow(ctx, msg);
   if (files) item.append(files);
   item.append(body);

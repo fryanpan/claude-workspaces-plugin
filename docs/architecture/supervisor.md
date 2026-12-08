@@ -141,6 +141,63 @@ one line naming how many never-bound restarts it found and how much grace
 that bought. Without it the backoff is invisible in the log a person reads
 after an outage — the next four minutes are silence either way.
 
+## Past the grace, a boot that is still using CPU is left to finish
+
+The grace is a length of time, and a length of time cannot tell a slow boot
+from a hung one. On 8 December 2026, 03:22–04:58Z, the Mac was heavily loaded
+and prod was down for about 96 minutes. Each boot ran past its grace (240s,
+then 480s, then 960s) and the watchdog killed it, four times. Once the load
+let up, a boot bound in 9.6s.
+
+So once the grace has run out, a `not-listening` probe of a server that has
+never bound counts against it only when the child **used no CPU since the
+last check**. The supervisor reads the child's CPU time with
+`ps -o time= -p <pid>` on every unbound tick of the first bind, and compares
+each reading with the one before
+(`packages/server/src/supervisor-boot-progress.ts`):
+
+| What the child did since the last check | What the watchdog does |
+| --- | --- |
+| gained 0.5s of CPU or more | logs the seconds it gained, sets the count back to 0, does not restart |
+| gained less, or `ps` could not say | counts the probe, as before; two in a row restart |
+| anything, past 60 minutes since the watchdog armed | counts the probe |
+
+Why CPU time and not a heartbeat from the server: `createServer` hydrates
+synchronously, so a timer in the child cannot fire during the slow part of the
+boot, and module loading comes before any server code runs. The hangs this
+watchdog has met (a main thread parked in a file open, an event loop waiting
+on nothing) use no CPU. A runnable process on a loaded machine still gets a
+share of the cores; the bar is 0.5s of CPU in a 30s interval, under 2% of one
+core.
+
+What it cannot see is a child spinning in a loop forever. The 60-minute
+ceiling (`FIRST_BIND_PROGRESS_CEILING_MS`) is for that case, and the
+three-per-hour limit still bounds everything.
+
+A check that shows progress sets the count back to 0 rather than holding it,
+so a boot that stalls for one check between bursts of work is not restarted.
+The cost: a hung server that still burns 0.5s of CPU now and then survives
+until the 60-minute ceiling instead of being restarted after two checks. That
+is accepted because restarting a slow boot is what kept prod down on
+8 December, while a hung boot that occasionally uses CPU has not been seen,
+and if it happens the ceiling still restarts it. A bound server that stops
+answering is not affected: the CPU reading is taken only before the first
+bind.
+
+## A restart reuses the client the last boot built
+
+Every boot used to build both client bundles before it spawned the server.
+That is 1–2s on a warm machine and was 296–450s on 8 December, and each
+watchdog restart threw away the release the boot before had just published.
+
+A release records the `sourceRef` it was built from. Before it builds, the
+supervisor reuses the live release when the checkout's `git describe` answered,
+carries no `-dirty`, and names the same ref as the release, and every file a
+complete release needs is still there (`supervisor-client-build.ts`). Anything
+else builds as before. `CW_CLIENT_REBUILD=1` forces a build. The check misses
+an untracked source file and a new bun binary on the same lockfile; prod's
+checkout has neither in normal use.
+
 ## Where 240s comes from, and why it is not tighter
 
 `server-starts.ts` records `startedAt` (the child's time origin) and
@@ -517,6 +574,8 @@ through the same function `install.sh` calls and checks the parsed result.
 | Probe, verdicts, fail-counting, watchdog | `packages/server/src/supervisor-health.ts` |
 | What a hang restart records first | `packages/server/src/supervisor-hang-capture.ts` |
 | Restart limit, ledger, first-bind grace and its backoff | `packages/server/src/supervisor-restarts.ts` |
+| CPU progress past the first-bind grace | `packages/server/src/supervisor-boot-progress.ts` |
+| Reusing the live client release on a restart | `packages/server/src/supervisor-client-build.ts` |
 | The `liveness` field on `GET /api/deploy` | `packages/server/src/liveness.ts` |
 | `GRACE_MS` / `CHECK_MS` / `MAX_FAILS`, and arming the ticks | `scripts/serve.ts` |
 | Fast-crash damper for a child that dies young | `scripts/serve.ts` |

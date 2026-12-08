@@ -104,6 +104,7 @@ export const LAYER_STYLES = `
 .lc-md th { font-weight: 600; }
 .lc-note { display: block; margin: 3px 2px 0; font-size: 12px; color: var(--fg-muted, #57606a); }
 .lc-you .lc-note { text-align: right; }
+.lc-msg[data-filtered] .lc-msg-text { background: transparent; color: var(--fg-muted, #57606a); box-shadow: none; }
 .lc-status { flex: none; min-height: 22px; padding: 2px 16px 0; font-size: 12.5px; line-height: 20px; color: var(--fg-muted, #57606a); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Words being heard grow at the end, so their end stays in view: the text
    sits against the clip's right edge and runs off its left, and the empty
@@ -140,7 +141,7 @@ export const LAYER_STYLES = `
 .lc-row { align-self: stretch; max-width: 100%; font-size: 13px; line-height: 18px; color: var(--fg, #1b1f23); }
 .lc-row-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; margin: 0; padding: 6px 10px; border: 1px solid var(--border, #d1d5da); border-radius: 8px; background: var(--bg, #fff); color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .lc-row-head:hover { background: var(--bg-hover, #f6f8fa); }
-.lc-row-head:focus-visible, .lc-tools-toggle:focus-visible, .lc-voice-btn:focus-visible { outline: 2px solid var(--accent, #2e7dd7); outline-offset: 2px; }
+.lc-row-head:focus-visible, .lc-tools-toggle:focus-visible { outline: 2px solid var(--accent, #2e7dd7); outline-offset: 2px; }
 .lc-row-icon { flex: none; width: 16px; text-align: center; color: #2da44e; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .lc-row[data-failed="true"] .lc-row-icon { color: #d1242f; }
 .lc-chan .lc-row-icon { color: var(--fg-muted, #57606a); }
@@ -153,10 +154,5 @@ export const LAYER_STYLES = `
 .lc-row-body h4 { margin: 0 0 3px; font-size: 11.5px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--fg-muted, #57606a); }
 .lc-row-body pre { margin: 0 0 8px; padding: 6px 8px; max-height: 220px; overflow-y: auto; border-radius: 6px; background: rgba(27,31,35,.06); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lc-chan .lc-row-head { border-style: dashed; background: transparent; }
-.lc-voice { align-self: flex-start; max-width: 88%; }
-.lc-voice-btn { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; padding: 6px 14px; border: 0; border-radius: 20px; background: #f0ece0; color: var(--fg, #1b1f23); font: inherit; font-size: 13.5px; cursor: pointer; }
-.lc-wave { display: inline-flex; align-items: center; gap: 2px; height: 16px; }
-.lc-wave i { display: block; width: 3px; border-radius: 2px; background: rgba(27,31,35,.35); }
-.lc-voice-words { min-width: 9ch; text-align: left; color: var(--accent, #2e7dd7); }
-.lc-voice-text { margin-top: 4px; background: #f0ece0; }
+.lc-spoken { display: inline-flex; width: 12px; height: 12px; margin-left: 5px; vertical-align: -1px; color: var(--fg-muted, #57606a); }
 `;

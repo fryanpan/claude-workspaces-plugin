@@ -41,7 +41,6 @@ import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { PreparedClient } from '../packages/server/src/client-release.ts';
 import {
   installBeforeBoot,
   supervisorInstallGate,
@@ -139,9 +138,8 @@ const { publishDiscovery, releaseDiscovery } = await import(
   '../packages/core/src/discovery-file.ts'
 );
 const { readRenamedEnv } = await import('../packages/core/src/env-names.ts');
-const { clientReleaseRoot, prepareClientRelease } = await import(
-  '../packages/server/src/client-release.ts'
-);
+const { clientReleaseRoot } = await import('../packages/server/src/client-release.ts');
+const { prepareBootClient } = await import('../packages/server/src/supervisor-client-build.ts');
 const { readDeploySource } = await import('../packages/server/src/deploy-source.ts');
 const { acquirePort, portTakenMessage, probeLocalPort } = await import(
   '../packages/server/src/port-bind.ts'
@@ -153,6 +151,7 @@ const { FIRST_BIND_GRACE_MS, fileRestartLedger, restartLedgerPath } = await impo
   '../packages/server/src/supervisor-restarts.ts'
 );
 const { reapChildren } = await import('../packages/server/src/supervisor-reap.ts');
+const { childCpuTime } = await import('../packages/server/src/supervisor-boot-progress.ts');
 const { captureHang, spawnCommand } = await import(
   '../packages/server/src/supervisor-hang-capture.ts'
 );
@@ -239,36 +238,25 @@ if (!noWatch) {
   if (r.status !== 0) note('[supervisor] widget build FAILED — mockups will take no comments');
 }
 if (noWatch) {
-  const failures: string[] = [];
-  for (const pkg of ['widget', 'workspaces-app']) {
-    const status = await boot.step(`${pkg} build`, () =>
-      runInherited('bun', ['run', join(repoRoot, 'packages', pkg, 'scripts', 'build.ts')]),
-    );
-    if (status !== 0) {
-      failures.push(pkg);
-      note(`[supervisor] ${pkg} build FAILED`);
-    }
-  }
-
   const root = clientReleaseRoot();
-  // A failed build must not be published even if dist LOOKS complete — the
-  // workspaces-app build writes app.js before its second entrypoint, so a late
-  // failure leaves a dist that passes a file-existence check and is wrong.
-  // `buildError` is how prepareClientRelease is told that, so BOTH kinds of
-  // failure land in the same ledger and the board sees either one.
-  const prepared: PreparedClient = prepareClientRelease({
+  // A restart on a loaded machine used to rebuild both bundles from scratch
+  // even when the live release was this source's build; on 8 December each
+  // build took 296–450s. `prepareBootClient` reuses that release instead
+  // (supervisor-client-build.ts), and builds and publishes otherwise.
+  const prepared = await prepareBootClient({
     root,
     sources: {
       widget: join(repoRoot, 'packages', 'widget', 'dist'),
       markdownApp: join(repoRoot, 'packages', 'workspaces-app', 'dist'),
     },
-    // What the served client was built FROM. Freshness of the artifact is not
-    // freshness of the source: a checkout parked on an old commit builds
-    // successfully and stamps a current timestamp on old code, so the release
-    // has to carry the commit as well as the clock — and the modified paths,
-    // so a reader can judge the `-dirty` decision instead of trusting it.
-    ...(deploySource ?? {}),
-    ...(failures.length > 0 ? { buildError: `${failures.join(' + ')} build failed` } : {}),
+    // What the served client was built FROM, and the key the reuse checks.
+    deploySource,
+    force: process.env.CW_CLIENT_REBUILD?.trim() === '1',
+    build: (pkg) =>
+      boot.step(`${pkg} build`, () =>
+        runInherited('bun', ['run', join(repoRoot, 'packages', pkg, 'scripts', 'build.ts')]),
+      ),
+    log: note,
   });
 
   if (prepared.stale) {
@@ -545,6 +533,10 @@ if (noWatch) {
     // difference between surviving one slow boot and surviving a machine on
     // which no boot finishes — 23:12Z on 16 September was the second.
     firstBindGraceMs: FIRST_BIND_GRACE_MS,
+    // Past that grace, an unbound child that is still using CPU is a slow boot,
+    // not a hung one, and is left to finish (supervisor-boot-progress.ts). On
+    // 8 December the grace alone killed four slow boots in a row.
+    bootProgress: childCpuTime(server.pid, spawnCommand),
     // A hang leaves no line of its own: the server logs `[loop] blocked` when
     // a block ENDS, and this restart ends the process first. So before a
     // no-answer restart, record a stack sample and the machine's memory state

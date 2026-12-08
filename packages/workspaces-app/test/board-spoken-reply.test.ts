@@ -130,10 +130,11 @@ describe('spoken reply', () => {
     expect(h.label()).not.toBe('Sent · working on it');
   });
 
-  it('a silent lead answer, or a turn another page sent, ends the wait with nothing said or claimed', async () => {
+  it('a silent lead answer, a turn another page sent, or room talk ends the wait with nothing said or claimed', async () => {
     for (const late of [
       { spoken: '', detail: [], asking: false, route: 'lead-answer' },
       { spoken: '', detail: [], asking: false, route: 'echo' },
+      { spoken: '', detail: [], asking: false, route: 'not-addressed' },
     ]) {
       document.body.replaceChildren();
       const h = harness();
@@ -148,6 +149,8 @@ describe('spoken reply', () => {
       expect(h.text()).not.toContain('Didn’t catch anything.');
       expect(h.label()).not.toBe('Sent · working on it');
       expect(h.text()).toContain('in each section they basically have');
+      if (late.route === 'not-addressed') expect(h.text()).toContain('Not for the agent');
+      else expect(h.text()).not.toContain('Not for the agent');
     }
   });
 

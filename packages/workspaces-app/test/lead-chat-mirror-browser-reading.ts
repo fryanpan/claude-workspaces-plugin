@@ -24,8 +24,9 @@ export interface MirrorWidthRun {
   latestMoved: boolean;
   /** The lead's text landing hid the tool call within a second. */
   toolGoneOnReply: boolean;
-  /** The spoken reply's words before and after a tap. */
-  voice: { closedText: boolean; label: string; words: string };
+  /** The spoken reply: its words, whether it carries the speaker mark, and
+   *  whether anything in the chat shows or hides words. */
+  voice: { marked: boolean; toggle: boolean; words: string };
   /** A flush of the lead's text reached the open page within a second. */
   liveWithin1s: boolean;
   /** The panel's place: docked on the right, or a sheet. */
