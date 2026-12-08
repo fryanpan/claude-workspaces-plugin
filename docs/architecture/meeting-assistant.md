@@ -243,7 +243,8 @@ the 4 Nov meeting two asks to Team Lead by name reached nobody.
 **Who carries out a named ask.** The note-taker hears every line, named or
 not, and writes it down as a point. In a solo meeting one kind of named ask
 is the note-taker's alone: a request about the notes themselves ("Claude, add
-a heading called Risks", "Team Lead, write the survey point as a decision").
+a heading called Risks", "Harborlight Lead, write the survey point as a
+decision": any name a comma follows).
 The note-taker carries it out and keeps it out of the notes, and the line
 route does not also send it to the lead (`asksNoteTaker`,
 `notes-solo-asks.ts`, which both sides call). Every other named ask, and

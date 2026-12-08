@@ -97,6 +97,7 @@ describe('a named ask: the note-taker’s or the lead’s', () => {
     'Claude, add a heading called Risks.',
     'Team Lead, write the survey point as a decision.',
     'Claude can you put the fence point in its own list?',
+    'Harborlight Lead, add a heading called Risks.',
   ])('the note-taker’s, and not the lead’s: %s', (text) => {
     expect(asksNoteTaker(text)).toBe(true);
     expect(soloAsks(said(text))).toHaveLength(1);

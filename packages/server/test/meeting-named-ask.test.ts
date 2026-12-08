@@ -134,11 +134,14 @@ describe('a meeting turn that names the lead', () => {
     const m = await startMeeting('solo');
     const furniture = 'Claude, add a heading called Risks.';
     const work = 'Claude, can you add some notes to the meeting too?';
+    const byName = 'Harborlight Lead, add a heading called Permits.';
     expect(await line(m, 1, furniture)).toBeUndefined();
-    expect(await line(m, 2, work)).toBeDefined();
-    // The later ask arriving is the positive control for the first's absence.
+    expect(await line(m, 2, byName)).toBeUndefined();
+    expect(await line(m, 3, work)).toBeDefined();
+    // The later ask arriving is the positive control for the absences.
     await waitFor(() => heard(work) > 1, { describe: 'the lead got the solo ask' });
     expect(heard(furniture)).toBe(0);
+    expect(heard(byName)).toBe(0);
     expect((await asOwner({ action: 'end', id: m.id })).status).toBe(200);
   });
 });

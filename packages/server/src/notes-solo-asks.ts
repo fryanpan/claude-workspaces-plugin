@@ -46,11 +46,13 @@ export interface SoloAsk {
   heading?: string;
 }
 
-// "Claude, …", "Team Lead can you …": a name called before the request,
-// taken off so the request itself is judged. "Claude Code crashes when the
-// iPad sleeps" names a product and is a point to note.
+// "Claude, …", "Team Lead can you …", "Harborlight Lead, …": a name called
+// before the request, taken off so the request itself is judged. Any name of
+// up to three words counts when a comma or colon follows it, so a lead's own
+// display name, which this file is not told, is read as the route reads it.
+// "Claude Code crashes when the iPad sleeps" names a product and is a point.
 const ADDRESS =
-  /^(?:(?:ok(?:ay)?|hey|so|and|right)[,\s]+)*(?:claude|(?:team\s+)?lead|lead[\s-]+agent)(?:\s*[,:]\s*|\s+(?=(?:can|could|would|will|please)\b))/i;
+  /^(?:(?:ok(?:ay)?|hey|so|and|right)[,\s]+)*(?:(?:[\p{L}\p{N}'-]+\s+){0,2}[\p{L}\p{N}'-]+\s*[,:]\s*|(?:claude|(?:team\s+)?lead|lead[\s-]+agent)\s+(?=(?:can|could|would|will|please)\b))/iu;
 const FOR_THE_NOTES = /^(?:(?:ok(?:ay)?|so|and|also)[,\s]+)*(?:for|in) the notes\b/i;
 const IMPERATIVE =
   /^(?:(?:ok(?:ay)?|so|and|also|please|can you|could you|would you)[,\s]+)*(?:add|make|start|create|open|put|move|write|mark|keep|turn|rename|label)\b/i;
