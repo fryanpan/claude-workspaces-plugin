@@ -145,14 +145,21 @@ describe('the lead chat’s entries', () => {
     expect(again.q('.lc-chan')).not.toBeNull();
   });
 
-  it('draws the answer to a spoken question as a bubble whose words open on a tap', () => {
-    const { q } = open(CONVO);
-    const bubble = q('.lc-voice');
-    expect(bubble?.textContent).toContain('Show words');
-    expect(bubble?.textContent).not.toContain('the install is fixed');
-    q<HTMLButtonElement>('.lc-voice-btn')?.click();
-    expect(q('.lc-voice .lc-voice-text')?.textContent).toContain('Yes, the install is fixed.');
-    expect(q('.lc-voice-btn')?.textContent).toContain('Hide words');
+  it('draws the answer to a spoken question with its words shown and a speaker mark, and nothing to open', () => {
+    const { q, root } = open(CONVO);
+    const spoken = root.querySelector('.lc-msg[data-spoken="true"]');
+    expect(spoken?.querySelector('.lc-msg-text')?.textContent).toContain(
+      'Yes, the install is fixed.',
+    );
+    expect(spoken?.querySelector('.lc-msg-who .lc-spoken')?.getAttribute('aria-label')).toBe(
+      'spoken aloud',
+    );
+    expect(spoken?.querySelector('[data-toggle], button')).toBeNull();
+    expect(root.textContent).not.toContain('Show words');
+    expect(root.textContent).not.toContain('Hide words');
+    // A typed reply carries no mark.
+    expect(root.querySelectorAll('.lc-spoken')).toHaveLength(1);
+    expect(q('.lc-voice')).toBeNull();
   });
 
   it('draws a written answer to a spoken question as words, with its link, since nobody heard it', () => {
@@ -166,7 +173,7 @@ describe('the lead chat’s entries', () => {
         written: true,
       }),
     ]);
-    expect(q('.lc-voice')).toBeNull();
+    expect(q('.lc-spoken')).toBeNull();
     expect(q('.lc-msg[data-message-id="a2"] .lc-md a')?.textContent).toBe('the Saltmarsh summary');
   });
 

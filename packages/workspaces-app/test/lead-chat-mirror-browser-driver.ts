@@ -344,20 +344,19 @@ async function main(): Promise<void> {
       ).catch(() => false);
 
       step(`spoken reply at ${width}`);
-      const closedText = await inLayer<boolean>(
-        cdp,
-        `return sr.querySelector('.lc-voice').textContent.includes('both in review');`,
-      );
-      await tapIn(cdp, '.lc-voice-btn');
-      const words = await until('the spoken words open', () =>
+      const words = await until('the spoken words', () =>
         inLayer<string | null>(
           cdp,
-          `const t = sr.querySelector('.lc-voice-text'); return t ? t.textContent : null;`,
+          `const t = sr.querySelector('.lc-msg[data-spoken="true"] .lc-md'); return t ? t.textContent : null;`,
         ),
       );
-      const label = await inLayer<string>(
+      const marked = await inLayer<boolean>(
         cdp,
-        `return sr.querySelector('.lc-voice-btn').textContent;`,
+        `return !!sr.querySelector('.lc-msg[data-spoken="true"] .lc-spoken');`,
+      );
+      const toggle = await inLayer<boolean>(
+        cdp,
+        `return /Show words|Hide words/.test(sr.textContent) || !!sr.querySelector('.lc-voice-btn');`,
       );
 
       step(`a text flush reaches the open chat at ${width}`);
@@ -466,7 +465,7 @@ async function main(): Promise<void> {
         channel: { before, toolsBefore, off, on, shown, after, headerFits, boxOff, boxOn },
         latestMoved,
         toolGoneOnReply,
-        voice: { closedText, label, words },
+        voice: { marked, toggle, words },
         liveWithin1s,
         layout,
         full,
