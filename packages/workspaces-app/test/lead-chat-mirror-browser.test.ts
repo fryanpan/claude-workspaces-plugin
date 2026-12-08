@@ -72,12 +72,12 @@ describe.skipIf(CHROME === null)('the lead chat mirror in a browser', () => {
     }
   }, 60_000);
 
-  it('shows a spoken reply collapsed, its words opening on a tap', () => {
+  it('shows a spoken reply’s words with a speaker mark, and nothing to toggle', () => {
     for (const w of result().widths) {
       const at = String(w.width);
-      expect(w.voice.closedText, at).toBe(false);
       expect(w.voice.words, at).toContain('Two tasks, both in review.');
-      expect(w.voice.label, at).toContain('Hide words');
+      expect(w.voice.marked, at).toBe(true);
+      expect(w.voice.toggle, at).toBe(false);
     }
   }, 60_000);
 

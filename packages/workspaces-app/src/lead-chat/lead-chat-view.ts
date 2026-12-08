@@ -288,7 +288,7 @@ export function createLeadChatView(opts: LeadChatViewOpts): LeadChatView {
     dock.toggleWorking();
     if (last) renderAll(last);
   });
-  // A compact row or a spoken reply opens and closes in place.
+  // A compact row opens and closes in place.
   list.addEventListener('click', (e) => {
     const t = (e.target as Element | null)?.closest?.('[data-toggle]') as HTMLElement | null;
     const id = t?.dataset.toggle;

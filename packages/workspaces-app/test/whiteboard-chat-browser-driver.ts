@@ -34,7 +34,6 @@ import {
   PAGE,
   READY,
   VOICE_BUBBLES,
-  VOICE_WORDS,
   leadPlace,
 } from './whiteboard-chat-browser-probes.ts';
 import type {
@@ -236,8 +235,6 @@ async function tapLink(
   await until('this answer’s bubble', async () =>
     (await read<number>(tab, VOICE_BUBBLES)) > earlier ? true : null,
   );
-  const words = await until('the voice bubble', () => read<Point | null>(tab, VOICE_WORDS));
-  await tap(tab, words);
   const link = await until('the link', () => read<LinkPoint | null>(tab, LINK));
   await shot(tab, `link-before-${start}-${width}`);
   const before = await read<ChatRead>(tab, CHAT);

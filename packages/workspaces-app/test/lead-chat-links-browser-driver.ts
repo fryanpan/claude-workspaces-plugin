@@ -4,7 +4,7 @@
  * server and the real bundles, on a board's Home at 1180x820 and 430x932.
  *
  * The chat holds a spoken question and the lead's answer to it (drawn as a
- * voice bubble whose words open on a tap) and a typed reply; each reply
+ * spoken bubble, its words always shown) and a typed reply; each reply
  * carries an absolute link to a doc on this server, written as a markdown
  * bullet, and a root-relative one. Each link is pressed, and while the press
  * is held the chat redraws — the lead's session takes a question still on its
@@ -303,18 +303,7 @@ async function main(): Promise<void> {
           return (await cdp.evaluate(BUTTON)) as { x: number; y: number } | null;
         });
         await tap(cdp, btn.x, btn.y);
-        if (msg === 'voice') {
-          const words = await until('the voice bubble', async () => {
-            return (await cdp.evaluate(
-              centreOf('.lc-voice[data-message-id="voice"] .lc-voice-btn'),
-            )) as { x: number; y: number } | null;
-          });
-          await tap(cdp, words.x, words.y);
-        }
-        const body =
-          msg === 'voice'
-            ? '.lc-voice[data-message-id="voice"] .lc-voice-text'
-            : '.lc-msg[data-message-id="typed"] .lc-md';
+        const body = `.lc-msg[data-message-id="${msg}"] .lc-md`;
         const link = await until(`the ${name} link`, async () => {
           return (await cdp.evaluate(centreOf(`${body} li:nth-of-type(${nth}) a`))) as {
             x: number;
