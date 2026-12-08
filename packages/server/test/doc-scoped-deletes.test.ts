@@ -137,6 +137,8 @@ describe('POST …/delete_block_at_anchor', () => {
       anchorId: 'a-1',
     });
     expect(both.status).toBe(400);
+    const stray = await post(`${doc}/delete_block_at_anchor`, { anchorId: 'a-1', occurrence: 1 });
+    expect(stray.status).toBe(400);
     // An edit elsewhere writes the whole doc back; the image is still in it.
     const edit = await post(`${doc}/find_and_replace`, {
       find: 'Saltmarsh',

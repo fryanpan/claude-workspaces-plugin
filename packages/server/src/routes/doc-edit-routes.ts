@@ -370,6 +370,9 @@ export async function handleDocEditRoutes(
     ) {
       return j(400, { error: 'occurrence is a whole number from 1' });
     }
+    if (sentOccurrence !== undefined && !imageSrc) {
+      return j(400, { error: 'occurrence picks among images, so it needs imageSrc' });
+    }
     const occurrence = sentOccurrence as number | undefined;
     const res = docStore.docEdits.guardScopedEdit(docId, scopedEditGuard(body, authorFor), () =>
       imageSrc

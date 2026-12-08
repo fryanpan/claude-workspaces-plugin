@@ -127,7 +127,17 @@ export class DocImageVersions {
         // Asked of where the path LANDS, as the route asks it, and only when
         // the version moved, so the synchronous realpath runs once per change.
         const target = targets.get(key);
-        if (target && resolveInside(target.root, namesUnder(target.root, target.asked))) {
+        // A climb into a walled lead's tree from outside it is refused by the
+        // route, so it is not versioned, and its names are never realpath'd.
+        const climbs = key.startsWith('../');
+        const sameTree =
+          !climbs ||
+          (boundFiles.guards.containedOf(target?.asked ?? '')?.root ?? null) === leadRoot;
+        if (
+          target &&
+          sameTree &&
+          resolveInside(target.root, namesUnder(target.root, target.asked))
+        ) {
           sets.push([key, v]);
         } else gone.add(key);
       }
