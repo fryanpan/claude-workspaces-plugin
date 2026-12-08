@@ -1,6 +1,6 @@
 /**
- * An ask that STOPS work, on Home: the board's order (the lead's rank) still
- * places it, it leads only among asks with the same place, and its row
+ * An ask that STOPS work, on Home: the board lead's rank still places it
+ * (a ranked ask stays above it), it leads every unranked ask, and its row
  * carries one steady line naming what is stopped and the goal that work
  * serves. Every other row is unchanged. Fixtures are invented.
  */
@@ -46,23 +46,24 @@ function ask(
 }
 
 describe('a blocking ask on Home', () => {
-  it('stays below an ask on a higher-ranked task', () => {
+  it('leads an unranked ask on a higher task, and stays below a ranked one', () => {
     const tasks = [task('t-riverbend', 1), task('t-saltmarsh', 2)];
-    const q = reviewQueue(
-      tasks,
-      [
-        ask('t-saltmarsh', 'Which Saltmarsh date counts?', { what: 'the Saltmarsh re-run' }),
-        ask('t-riverbend', 'Does the Riverbend chart read right?'),
-      ],
-      NOW,
-    );
-    expect(q.items.map((i) => i.ask)).toEqual([
+    const blocking = ask('t-saltmarsh', 'Which Saltmarsh date counts?', {
+      what: 'the Saltmarsh re-run',
+    });
+    const plain = ask('t-riverbend', 'Does the Riverbend chart read right?');
+    expect(reviewQueue(tasks, [plain, blocking], NOW).items.map((i) => i.ask)).toEqual([
+      'Which Saltmarsh date counts?',
+      'Does the Riverbend chart read right?',
+    ]);
+    const ranked = { ...plain, boardRank: 1 };
+    expect(reviewQueue(tasks, [ranked, blocking], NOW).items.map((i) => i.ask)).toEqual([
       'Does the Riverbend chart read right?',
       'Which Saltmarsh date counts?',
     ]);
   });
 
-  it('leads the asks that share its place: its own task, and the asks no task places', () => {
+  it('leads every unranked ask, in the board order among the blocking ones', () => {
     const doc = (headline: string, blocks?: { what: string }): ReviewThreadItem =>
       ({
         ...ask('t-none', headline, blocks),
@@ -83,9 +84,45 @@ describe('a blocking ask on Home', () => {
     );
     expect(q.items.map((i) => i.ask)).toEqual([
       'Which Riverbend source?',
-      'Is the Riverbend axis right?',
       'Which Harborlight logo?',
+      'Is the Riverbend axis right?',
       'Does the Harborlight intro read right?',
+    ]);
+  });
+
+  it('puts the board lead’s ranked asks first, lowest rank first', () => {
+    const tasks = [task('t-riverbend', 1), task('t-saltmarsh', 2), task('t-harbor', 3)];
+    const q = reviewQueue(
+      tasks,
+      [
+        ask('t-riverbend', 'Does the Riverbend chart read right?'),
+        { ...ask('t-saltmarsh', 'Which Saltmarsh date counts?'), boardRank: 2 },
+        { ...ask('t-harbor', 'Which Harborlight logo?'), boardRank: 1 },
+        ask('t-harbor', 'Is the Harborlight footer right?', { what: 'the footer' }),
+      ],
+      NOW,
+    );
+    expect(q.items.map((i) => i.ask)).toEqual([
+      'Which Harborlight logo?',
+      'Which Saltmarsh date counts?',
+      'Is the Harborlight footer right?',
+      'Does the Riverbend chart read right?',
+    ]);
+  });
+
+  it('brings a task’s earlier ask along when its later ask is ranked, as Home does', () => {
+    const tasks = [task('t-riverbend', 1), task('t-harbor', 2)];
+    const earlier = { ...ask('t-harbor', 'Which Harborlight logo?'), since: NOW - 7_200_000 };
+    const later = { ...ask('t-harbor', 'Is the Harborlight footer right?'), boardRank: 1 };
+    const q = reviewQueue(
+      tasks,
+      [ask('t-riverbend', 'Does the Riverbend chart read right?'), later, earlier],
+      NOW,
+    );
+    expect(q.items.map((i) => i.ask)).toEqual([
+      'Which Harborlight logo?',
+      'Is the Harborlight footer right?',
+      'Does the Riverbend chart read right?',
     ]);
   });
 
@@ -132,8 +169,8 @@ describe('a blocking ask on Home', () => {
       (row) => row.querySelector('.board-review-row-stops')?.textContent ?? null,
     );
     expect(lines).toEqual([
-      null,
       'Stopped until you answer: the Saltmarsh re-run — stops work on Ship the Harborlight launch',
+      null,
     ]);
     unmount();
     host.remove();

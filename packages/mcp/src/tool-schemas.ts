@@ -600,13 +600,14 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'rank_review_item',
       description:
-        "Only for the lead of the plan board (Team Lead): rank one open review item on any board against this week's goals, and file it under the goal it serves, so Bryan's Home shows your Top 10 and then his asks by goal. Ranked items come first, lowest rank first; unranked items keep the plan order. key is the queue key a workspace.new_asks line names. Send rank, goal or both; a field left out is left as it was, and null clears it. goal is a plan-board goal id, urgent, not-this-week or drop. Both stop counting when Bryan moves that task himself afterwards. Success returns ranked:true with the key, rank and goal the server stored; any other caller is refused (ranked:false).",
+        "For a board's lead. The lead of the plan board (Team Lead) ranks one open review item on any board against this week's goals and may file it under the goal it serves, so Bryan's Home shows your Top 10 and then his asks by goal; key is the queue key a workspace.new_asks line names, and goal is a plan-board goal id, urgent, not-this-week or drop. The lead of any other board ranks only that board's own open items (rank alone, no goal), and the board's review queue then shows your ranked items first, lowest rank first, then the asks that stop work, then the rest; key is the item's r- id or its queue key. On Home a board lead's rank orders that board's items only, and Team Lead's rank wins. Send rank, goal or both; a field left out is left as it was, and null clears it. Both stop counting when Bryan moves that task himself afterwards. Success returns ranked:true with the key and what the server stored; any other caller, or a key on a board you do not lead, is refused (ranked:false).",
       inputSchema: {
         type: 'object',
         properties: {
           key: {
             type: 'string',
-            description: "The item's queue key, as the workspace.new_asks line gives it.",
+            description:
+              "The item's queue key, as the workspace.new_asks line gives it, or a ticket review item's r- id.",
           },
           rank: {
             type: ['number', 'null'],
