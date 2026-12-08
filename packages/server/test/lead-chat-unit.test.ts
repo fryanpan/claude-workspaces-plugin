@@ -78,6 +78,51 @@ describe('LeadChat', () => {
     expect(pages.map((p) => p.message.id)).toEqual([res.message.id]);
   });
 
+  it('tells the lead whether a message was typed or dictated', () => {
+    const { chat, frames } = setup();
+    chat.post(WS, BRYAN, 'typed words');
+    chat.post(WS, BRYAN, 'dictated words', undefined, 'voice');
+    expect(frames.map((f) => [f.transcript, f.via])).toEqual([
+      ['typed words', 'chat'],
+      ['dictated words', 'voice'],
+    ]);
+  });
+
+  it('hands the addressing judge the lead’s words and the person’s, never a board event', () => {
+    const { chat, frames } = setup();
+    chat.post(WS, BRYAN, 'did the checks pass?');
+    chat.answer(WS, frames[0]?.queueId ?? '', 'They did.', 'riverbend-lead');
+    chat.mirrorPrompt(WS, 'Riverbend', {
+      typed: false,
+      channel: { author: 'Bob', text: 'a comment' },
+    });
+    chat.mirrorTurnEnd(WS, 'Riverbend', 'Shall I merge?');
+    chat.voiceTurn(WS, 'riverbend-lead', BRYAN, 'where are your shoes', '', 'not-for-agent');
+    expect(chat.heardHistory(WS, 'riverbend-lead')).toEqual([
+      { from: 'owner', text: 'did the checks pass?' },
+      { from: 'agent', text: 'They did.' },
+      { from: 'agent', text: 'Shall I merge?' },
+    ]);
+    expect(chat.heardHistory(WS, 'another-agent')).toBeUndefined();
+  });
+
+  it('hands the judge no mid-turn narration, which would push the question out', () => {
+    const { chat } = setup();
+    chat.post(WS, BRYAN, 'should I merge it?');
+    const narration = (n: number) => ({
+      id: `n-${n}`,
+      role: 'agent' as const,
+      author: { id: 'riverbend-lead', name: 'Riverbend' },
+      text: `Reading file ${n}.`,
+      ts: 0,
+      via: 'terminal' as const,
+    });
+    for (const n of [1, 2, 3, 4]) chat.showMirrored(WS, narration(n), true);
+    expect(chat.heardHistory(WS, 'riverbend-lead')).toEqual([
+      { from: 'owner', text: 'should I merge it?' },
+    ]);
+  });
+
   it('records the lead’s answer once, and refuses one from another agent', () => {
     const { chat, frames, pages } = setup();
     const res = chat.post(WS, BRYAN, 'status?', undefined);

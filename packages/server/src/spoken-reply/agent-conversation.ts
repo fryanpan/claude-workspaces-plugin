@@ -53,6 +53,9 @@ export interface AgentVoiceFrame {
   /** Where the speaker was when they said it; its `link` is what the agent
    *  is shown of that. */
   context?: VoiceContext;
+  /** A lead chat message: typed (`chat`) or dictated (`voice`). A socket's
+   *  turn has none, and is spoken. */
+  via?: 'chat' | 'voice';
 }
 
 export interface AgentLine {
@@ -82,6 +85,9 @@ export interface AgentConversationLog {
     heard?: HeardBy,
   ): void;
   replied(workspaceId: string, queueId: string, text: string): void;
+  /** The conversation every page shares with `agentId`, for the judge to
+   *  read; undefined when there is none (the agent is not the lead). */
+  history?(workspaceId: string, agentId: string): readonly ConversationTurn[] | undefined;
 }
 
 /** A heard turn's span, and the page (this socket's conversation) that heard
@@ -159,6 +165,16 @@ export class AgentConversation {
   /** The turns so far, oldest first. */
   recent(): readonly ConversationTurn[] {
     return this.turns;
+  }
+
+  /** What the addressing judge reads before a heard turn: the lead chat
+   *  when this talk is with the lead, since a question the lead asked another
+   *  page or in the chat is what a short reply here answers; else this
+   *  socket's own turns. */
+  judged(): readonly ConversationTurn[] {
+    const agent = this.agent;
+    const shared = agent === undefined ? undefined : this.log?.history?.(this.workspaceId, agent);
+    return shared && shared.length > 0 ? shared : this.turns;
   }
 
   /** The addressed agent's display name, when it is on this board. */

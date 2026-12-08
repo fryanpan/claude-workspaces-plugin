@@ -306,7 +306,7 @@ export class SpokenAnswerer {
       {
         heard,
         expected: this.language,
-        recent: this.addressed !== undefined ? (this.conversation?.recent() ?? []) : [],
+        recent: this.addressed !== undefined ? (this.conversation?.judged() ?? []) : [],
         ...(language ? { language } : {}),
         ...(name ? { agentName: name } : {}),
       },

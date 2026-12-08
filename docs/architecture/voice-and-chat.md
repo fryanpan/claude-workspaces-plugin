@@ -174,7 +174,15 @@ addressed agent's name, passes free. Any other is read by Haiku once
 (`ADDRESSED_SYSTEM`) before `SpokenAnswerer.answer` writes the agent's row or
 hands the turn to the router. The judge sees the last four turns of the talk
 with the agent (the router path has none) and the language the listener
-tagged. A turn in another language is evidence for the judge, never a drop on
+tagged. When the agent is the board's lead, those turns come from the lead
+chat (`LeadChat.heardHistory`, `judgedHistory` in
+`lead-chat/message-shape.ts`): every page's turns, typed or spoken, and the
+lead's own words, closing messages included, since a short reply usually
+answers a question the lead asked there. Only turns from the last ten
+minutes count (`ADDRESSED_HISTORY_MS`), so an old question cannot make "yes"
+said to the room an answer. Board events, tool calls and rows judged not for
+the agent are left out. A talk with any other agent shows the
+judge the socket's own turns. A turn in another language is evidence for the judge, never a drop on
 its own, because the owner may speak to the agent in one. So `foreignNoise`
 (`pause-gate.ts`) drops only a turn of three words or fewer, and counts each
 two characters of Chinese, Japanese or Thai as a word, since those scripts
@@ -227,7 +235,9 @@ button that opens one conversation with the board's lead. `lead-chat/` (a new
 top-level server directory) keeps it: `log.ts` is one append-only
 `<board>.lead-chat.jsonl` per board, the latest line per message id winning,
 and `lead-chat.ts` sends a typed message exactly as a turn to one agent by
-name (an addressed row, then one `voice.request` to the lead alone), takes the
+name (an addressed row, then one `voice.request` to the lead alone, with
+`via: 'chat'`, or `'voice'` when dictated, so the lead reads a typed message
+as typed rather than spoken: `voice-line.ts`), takes the
 lead's `answer_voice` first in `routes/workspace-attachments.ts`, and writes a
 spoken turn to the lead from the converse socket into the same chat
 (`AgentConversationLog`). Every change goes to the board's pages as a

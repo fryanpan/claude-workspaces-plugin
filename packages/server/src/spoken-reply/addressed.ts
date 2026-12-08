@@ -44,6 +44,9 @@ export const ADDRESSED_SYSTEM = [
 
 /** Turns of the conversation the judge reads, newest last. */
 export const ADDRESSED_HISTORY = 4;
+/** How old a lead chat turn the judge may read (`judgedHistory`): a question
+ *  the lead asked yesterday must not make "yes" said to the room an answer. */
+export const ADDRESSED_HISTORY_MS = 10 * 60_000;
 /** The longest a judged turn may hold up a request; past it, it goes. */
 export const ADDRESSED_TIMEOUT_MS = 1500;
 /** Characters of each earlier turn the judge reads. */
