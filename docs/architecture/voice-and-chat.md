@@ -181,10 +181,11 @@ two characters of Chinese, Japanese or Thai as a word, since those scripts
 have no spaces: "嗯" is noise, a whole sentence goes to the judge. A turn judged NOT
 gets the route `not-addressed`. Nothing is filed and nothing is said, and the
 slow-answer cue and the "working" state wait until a turn passes; a verdict
-that lands after the speaker started another turn arms neither. The lead chat shows the
-words as quiet grey text marked "Not for the agent" (state `not-for-agent`),
-so a wrong call can be spotted, and the board panel says the same under the
-heard words. A failed, unreadable or slower-than-1.5s call lets the turn
+that lands after the speaker started another turn arms neither. So a wrong call can be spotted, the board
+panel marks the heard words "Not for the agent" on every path, and when the
+talk is with a named agent the lead chat shows them too, as quiet grey text
+(state `not-for-agent`). The router path writes no lead-chat row for any turn,
+so it writes none for a dropped one. A failed, unreadable or slower-than-1.5s call lets the turn
 through. A server with no model key judges nothing. A reply to the goal
 question, a review read aloud and the planning voice's answers are never
 judged.
