@@ -10,8 +10,9 @@
  * the 800ms the copy's full save waits. The words have to be on the offline
  * page after the reload, and once the page reloads online they have to reach
  * the doc's file exactly once. Repeated for the part's tries
- * (`doc-save-race-parts.ts`; `SAVE_RACE_TRIES` overrides), because it is a
- * race.
+ * (`doc-save-race-parts.ts`), because it is a race. `SAVE_RACE_TRIES`
+ * overrides the count per part, for a hand run only: the test files assert
+ * each part's own count, so any other value fails them.
  *
  * A try whose reload went out after the window tested nothing: the full save
  * may have run first. So a slow runner is not failed for being slow. The try
