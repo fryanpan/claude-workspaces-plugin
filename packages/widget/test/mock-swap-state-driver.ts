@@ -35,7 +35,7 @@ import {
   poll,
   ready,
   step,
-  tap,
+  tapUntil,
 } from './draft-reload-page.ts';
 import { buildWidget } from './frame-driver-kit.ts';
 
@@ -139,9 +139,14 @@ async function main(): Promise<void> {
     await navigate(cdp, `${base}/workspaces/${ws}/mockups/${id}?view=list#notes`);
     await ready(frame);
     step('tap the second tab, then scroll down');
-    await tap(cdp, frame, `document.getElementById('tab-closed')`, 'the Closed tab');
-    await poll('the Closed tab on screen', () =>
-      frame.eval(`document.getElementById('screen').textContent === 'Closed permits' || null`),
+    // The frame's document can still be replaced just after the widget is
+    // ready, taking a single tap with it; tap until the tab shows.
+    await tapUntil(
+      cdp,
+      frame,
+      `document.getElementById('tab-closed')`,
+      `document.getElementById('screen').textContent === 'Closed permits'`,
+      'the Closed tab',
     );
     await frame.eval('window.scrollTo(0, 900)');
     const before = (await frame.eval(SHOWN)) as Shown;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { VIEW_CSS } from '../src/comment-view-css.ts';
 import { widgetStyles } from '../src/styles.ts';
 
 /**
@@ -33,7 +34,6 @@ const TAP_TARGETS: { selector: string; where: string }[] = [
   { selector: '.cancel', where: 'composer Cancel' },
   { selector: '.resolve, .reopen', where: 'thread popover Resolve / Reopen' },
   { selector: '.icon-btn', where: 'panel close ×, thread-popover close ×' },
-  { selector: '.resolved-toggle', where: 'panel "Show resolved (N)"' },
   { selector: '.picker-banner .picker-cancel', where: 'picker-mode "Cancel (Esc)"' },
 ];
 
@@ -78,6 +78,14 @@ describe('widget tap targets', () => {
   it.each(TAP_TARGETS)('$selector clears the 44px floor ($where)', ({ selector }) => {
     const px = effectiveMinHeight(widgetStyles, selector);
     expect(px, `no min-height reaches ${selector}`).not.toBeNull();
+    expect(px).toBeGreaterThanOrEqual(FLOOR_PX);
+  });
+
+  it('.resolved-toggle clears the 44px floor (panel "Show resolved (N)")', () => {
+    // The panel's list is styled by the lazy chunk that draws it, on top of
+    // the bundle's sheet, so the floor is read off both in their order.
+    const px = effectiveMinHeight(`${widgetStyles}\n${VIEW_CSS}`, '.resolved-toggle');
+    expect(px).not.toBeNull();
     expect(px).toBeGreaterThanOrEqual(FLOOR_PX);
   });
 

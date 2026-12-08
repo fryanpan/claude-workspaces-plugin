@@ -710,13 +710,19 @@ export class FeedbackWidgetEl extends HTMLElement {
     this.rafId = requestAnimationFrame(tick);
   };
 
-  scheduleRender(): void {
+  /** Render on a frame at least `wait` ms from now, unless one is already
+   *  waiting: that one renders whatever has changed by then. */
+  scheduleRender(wait = 0): void {
     if (this.pendingRender) return;
     this.pendingRender = true;
-    requestAnimationFrame(() => {
-      this.pendingRender = false;
-      this.renderThreads();
-    });
+    setTimeout(
+      () =>
+        requestAnimationFrame(() => {
+          this.pendingRender = false;
+          this.renderThreads();
+        }),
+      wait,
+    );
   }
 
   private startObserver(): void {
@@ -730,9 +736,13 @@ export class FeedbackWidgetEl extends HTMLElement {
         this.kickPositions();
         // Only an added or removed node re-renders: class, style and text
         // changes on the host page don't change anchor resolvability, but
-        // they can move an element, so they restart the position loop.
+        // they can move an element, so they restart the position loop. At
+        // most once per RENDER_GAP_MS: a render re-reads every thread, and a page mutating
+        // every frame (an editor being typed in, a grammar extension's own
+        // nodes) rendered every frame. Under 113 threads the main thread was
+        // busy for whole seconds.
         if (r.type === 'childList') {
-          this.scheduleRender();
+          this.scheduleRender(RENDER_GAP_MS);
           return;
         }
       }
@@ -751,6 +761,9 @@ export class FeedbackWidgetEl extends HTMLElement {
     this.kickPositions();
   }
 }
+
+/** The least time between renders a page's own mutations ask for. */
+const RENDER_GAP_MS = 500;
 
 /** How long the position loop runs after the last sign of movement. */
 const SETTLE_MS = 1000;

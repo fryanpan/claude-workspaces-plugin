@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * The in-place swap: what a reviewer keeps when a mockup's next round lands
@@ -268,10 +268,13 @@ describe('a mockup round and the widget watching it', () => {
     expect(before.filter((r) => r.classList.contains('status-orphan')).length).toBe(0);
 
     swapDocument(ROUND_TWO);
-    // The observer schedules through requestAnimationFrame; wait for it
-    // rather than calling renderThreads, so what is under test is the widget
-    // NOTICING rather than this test telling it.
-    await settle();
+    // The observer schedules a render at most every half second; wait for the
+    // one it schedules rather than calling renderThreads, so what is under
+    // test is the widget NOTICING rather than this test telling it.
+    await vi.waitFor(() => expect(document.querySelectorAll('.cfw-pin').length).toBe(1), {
+      timeout: 3000,
+      interval: 50,
+    });
 
     // The pin overlay is a SIBLING of the host element in the light DOM, and
     // the swap used to take it: every surviving thread kept its panel row and

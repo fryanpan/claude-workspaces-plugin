@@ -18,9 +18,8 @@ import { STATUS_COLORS } from '@claude-workspaces/core';
  *   tap-targets.test.ts.
  * - .auth-signin: the panel's offer, and the same control inside a composer
  *   whose draft the workspace refused — same action, same 44px target.
- * - .thread .last: full summary line even on a narrow panel — wrap instead
- *   of ellipsizing, same rule as the workspaces-app card lines; length is
- *   bounded upstream.
+ * - The panel's list (.thread, .section-heading, .resolved-toggle, .empty)
+ *   is styled by `comment-view-css.ts`, in the lazy chunk that draws it.
  */
 export const widgetStyles = `
 :host { all: initial; --cw-vv-bottom: 0px; --cw-dock-h: 0px; --cw-vv-left: 0px; --cw-vv-right: 100vw; --cw-edge: max(0px, 100% - var(--cw-vv-right)); }
@@ -194,73 +193,6 @@ export const widgetStyles = `
   overflow-y: auto;
   flex: 1;
 }
-.resolved-toggle {
-  display: block;
-  width: calc(100% - 12px);
-  margin: 8px 6px;
-  padding: 6px 8px;
-  background: transparent;
-  border: 1px dashed #d1d5da;
-  border-radius: 6px;
-  color: #6e7781;
-  font-size: 11px;
-  cursor: pointer;
-  text-align: center;
-  min-height: 44px;
-}
-.resolved-toggle:hover { color: #1b1f23; border-color: #afb8c1; }
-.section-heading {
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
-  color: #6e7781;
-  padding: 10px 6px 4px;
-}
-.thread {
-  border: 1px solid #eaeef2;
-  border-radius: 6px;
-  padding: 8px 10px;
-  margin-bottom: 6px;
-  cursor: pointer;
-  background: #fff;
-}
-.thread:hover { border-color: #d1d5da; }
-.thread.active { border-color: #2e7dd7; box-shadow: 0 0 0 2px rgba(46,125,215,0.15); }
-.thread .meta {
-  font-size: 11px;
-  color: #6e7781;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
-}
-.thread .dot {
-  width: 7px; height: 7px; border-radius: 50%;
-  background: ${STATUS_COLORS.open};
-  display: inline-block;
-}
-.thread.status-resolved .dot { background: ${STATUS_COLORS.resolved}; }
-.thread.status-orphan .dot { background: ${STATUS_COLORS.orphan}; }
-.thread .time { margin-left: auto; color: #afb8c1; }
-.thread .snippet {
-  font-size: 11px;
-  color: #6e7781;
-  font-style: italic;
-  border-left: 2px solid #eaeef2;
-  padding: 2px 6px;
-  margin-bottom: 4px;
-  max-height: 2em;
-  overflow: hidden;
-}
-.thread .last { font-size: 12px; color: #1b1f23; overflow-wrap: anywhere; }
-.empty {
-  padding: 16px 12px;
-  color: #6e7781;
-  font-size: 12px;
-  text-align: center;
-}
-
 /* The comment card — a margin card at its element's height (placed by
    widget-card.ts, whose CARD_W is this width), and the saved comment it turns
    into on post — green edge, a brief wash, a tick. */

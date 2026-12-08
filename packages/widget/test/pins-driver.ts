@@ -298,7 +298,9 @@ async function drive(cdp: Cdp, dir: string, bundle: string, width: number, heigh
   await cdp.evaluate(
     `document.getElementById('later').innerHTML = '<p id="walk-step">Walk the pier</p>'`,
   );
-  await sleep(600);
+  // A page's own added nodes render at most every 500ms (RENDER_GAP_MS in
+  // widget.ts), then the position loop places the pin.
+  await sleep(1100);
   await look('walkBuilt');
   // The dot slides to just before its chip without changing size: the spot
   // its pin stood at before, past its right side, would now be on "Tentative".
