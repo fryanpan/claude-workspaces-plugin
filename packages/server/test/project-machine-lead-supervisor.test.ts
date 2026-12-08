@@ -10,20 +10,21 @@
  * milliseconds. The stuck check has a file of its own
  * (`project-machine-lead-stuck.test.ts`).
  */
-import { afterAll, describe, expect, it } from 'bun:test';
+import { afterAll, afterEach, describe, expect, it } from 'bun:test';
 import { type ChildProcess, spawn } from 'node:child_process';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BASH, lines, machineDir, readRecords, stubs } from './project-machine-harness.ts';
+import {
+  BASH,
+  PRETEND_DATE,
+  PRETEND_SLEEP,
+  killGroups,
+  lines,
+  machineDir,
+  readRecords,
+  stubs,
+} from './project-machine-harness.ts';
 import { waitFor } from './wait-for.ts';
 
 const leadScript = join(machineDir, 'lead.sh');
@@ -33,10 +34,8 @@ const CHANNEL = ' --dangerously-load-development-channels plugin:claude-workspac
 
 const scratch = mkdtempSync(join(tmpdir(), 'machine-lead-sup-'));
 const children: ChildProcess[] = [];
-afterAll(() => {
-  for (const c of children) if (c.pid && c.exitCode === null) process.kill(-c.pid, 'SIGKILL');
-  rmSync(scratch, { recursive: true, force: true });
-});
+afterEach(() => killGroups(children));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 /** Started in a process group of its own, so everything it starts can be stopped. */
 function start(
@@ -66,11 +65,7 @@ const alive = (pid: number) => {
 
 /** lead.sh supervise on its own, as the lead user would run it, on the pretend clock. */
 function supervisor(extra: Record<string, string> = {}) {
-  const s = stubs(scratch, '0', ['mkdir', 'ln'], {
-    // Moved into place, so a reader never sees the clock half written.
-    sleep: `echo "$1" >> "$CLOCK.sleeps"; echo $(( $(cat "$CLOCK") + $1 )) > "$CLOCK.$$"; /bin/mv "$CLOCK.$$" "$CLOCK"; exec /bin/sleep 0.01`,
-    date: `if [ "$1" = +%s ]; then cat "$CLOCK"; else exec /bin/date "$@"; fi`,
-  });
+  const s = stubs(scratch, '0', ['mkdir', 'ln'], { sleep: PRETEND_SLEEP, date: PRETEND_DATE });
   const clock = join(s.log, '.clock');
   writeFileSync(clock, '1000000\n');
   const home = join(s.root, 'home', 'lead');
@@ -255,18 +250,15 @@ describe.skipIf(BASH === null)('the lead supervisor', () => {
 
   it('resets the count of quick ends once a session lasts', async () => {
     const sup = supervisor();
-    const exits = join(sup.log, '.claude-exits');
-    writeFileSync(exits, '');
-    await waitFor(() => sup.delays().length >= 3, {
+    // Three quick ends, then a session that stays.
+    writeFileSync(join(sup.log, '.claude-exits'), '3\n');
+    await waitFor(() => sup.pids().length === 4, {
       timeout: 15_000,
-      describe: 'three quick ends',
+      describe: 'three quick ends, then a session that stays',
     });
-    unlinkSync(exits);
-    const before = sup.pids().length;
-    await waitFor(() => sup.pids().length > before, {
-      timeout: 15_000,
-      describe: 'a session that stays',
-    });
+    // The pid file can be read before the log line's pipe is.
+    await waitFor(() => sup.delays().length === 3, { timeout: 5_000, describe: 'three waits' });
+    expect(sup.delays()).toEqual([5, 10, 20]);
     const ended = sup.delays().length;
     const since = sup.now();
     await waitFor(() => sup.now() - since >= 400, {

@@ -8,7 +8,7 @@
  * user it was asked for, and every program it starts records that user, its
  * arguments and its whole environment.
  */
-import { spawnSync } from 'node:child_process';
+import { type ChildProcess, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   mkdirSync,
@@ -41,6 +41,33 @@ function modernBash(): string | null {
   return major > 4 || (major === 4 && minor >= 3) ? bash : null;
 }
 export const BASH: string | null = modernBash();
+
+/**
+ * `sleep` and `date +%s` on a pretend clock: the file `$CLOCK` holds the
+ * time, and each sleep moves it on by its length, so a ten-minute wait takes
+ * no real time. The new time is moved into place, so a reader never sees the
+ * clock half written. Builtins only, apart from the move: the supervisor
+ * calls `sleep` every poll, and a supervisor test runs a few hundred polls,
+ * so each program started here is paid hundreds of times per test. A real
+ * `sleep 0.01` here cost about 85ms per poll on macOS, which stretches short
+ * sleeps.
+ */
+export const PRETEND_SLEEP = `echo "$1" >> "$CLOCK.sleeps"; read -r c < "$CLOCK"; echo $(( c + $1 )) > "$CLOCK.$$"; /bin/mv "$CLOCK.$$" "$CLOCK"`;
+export const PRETEND_DATE = `if [ "$1" = +%s ]; then read -r c < "$CLOCK"; echo "$c"; else exec /bin/date "$@"; fi`;
+
+/**
+ * Kills each child's process group. For an `afterEach`: a supervisor left
+ * running after its test keeps polling, and starting programs, through every
+ * later test in the file.
+ */
+export function killGroups(children: ChildProcess[]): void {
+  for (const c of children.splice(0)) {
+    try {
+      // A group whose every process has gone answers ESRCH.
+      if (c.pid) process.kill(-c.pid, 'SIGKILL');
+    } catch {}
+  }
+}
 
 export interface Rec {
   uid: string;
@@ -121,10 +148,18 @@ exit 0`,
   write('curl', 'printf 000');
   write('cloudflared', `${record}\nexec /bin/sleep 1000`);
   // Claude Code: records itself and its pid, then stays up, or exits at once
-  // while the file .claude-exits exists.
+  // while the file .claude-exits exists. A number in the file is how many
+  // more times it exits, so a test can ask for exactly n quick ends without
+  // racing the supervisor to remove the file.
   write(
     'claude',
-    `${record}\necho $$ >> "${log}/.claude-pids"\n[ -e "${log}/.claude-exits" ] && exit 1\nexec /bin/sleep 1000`,
+    `${record}\necho $$ >> "${log}/.claude-pids"
+if [ -e "${log}/.claude-exits" ]; then
+  read -r n < "${log}/.claude-exits"
+  [ -z "$n" ] && exit 1
+  [ "$n" -gt 0 ] && { echo $((n - 1)) > "${log}/.claude-exits"; exit 1; }
+fi
+exec /bin/sleep 1000`,
   );
   // tmux, as far as lead.sh uses it: a session is its one command, and it
   // exists while that command runs. As in tmux, a command given as one word
