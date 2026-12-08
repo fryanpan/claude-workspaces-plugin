@@ -101,8 +101,8 @@ name: CI
 # runs at least one job waited 48-64s for a runner, and a queued browser
 # shard ends ~50s after the rest. Two of our own runs overlapping still
 # queue; nothing short of halving the run avoids that. So the parallel
-# jobs now total 36 (2 gates + 5 + 11 + 3 + 3 + 12), four free for a fly
-# deploy. Fewer browser shards cost little because
+# jobs total 36, four free for a fly deploy (the split as of the sixth pass
+# below: 2 gates + 5 + 10 + 4 + 4 + 11). Fewer browser shards cost little because
 # a browser shard is bound by its heaviest file: replayed on the refreshed
 # table, 11 shards put at most 203 file-seconds in one, inside the 243 that
 # a shard of the fourth pass ran beside a 74s file and still ended in 81s.
@@ -454,7 +454,7 @@ jobs:
           path: .coverage/vitest/lcov.info
           if-no-files-found: error
 
-  # The server suite, in three runners, each across processes.
+  # The server suite, in four runners, each across processes.
   #
   # The opposite shape to the client suite: 61 seconds of CPU inside 175 of
   # wall clock, because most of it is waiting on debounce timers, fs.watch and

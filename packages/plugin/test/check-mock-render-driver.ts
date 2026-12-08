@@ -28,7 +28,8 @@ export interface CheckRun {
   /** The last line the check printed, parsed. */
   verdict: {
     pass: boolean;
-    results: Array<{ size: string; pass: boolean; failures: string[] }>;
+    /** `documents`: what the check read at that size, the host page and the mock's frame. */
+    results: Array<{ size: string; pass: boolean; failures: string[]; documents: unknown[] }>;
   } | null;
   stderr: string;
 }
