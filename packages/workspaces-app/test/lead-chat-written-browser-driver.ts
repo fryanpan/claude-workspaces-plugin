@@ -440,7 +440,7 @@ async function main(): Promise<void> {
                   // Every frame the lead stream holds, whatever it says.
                   held: stream.voice.map((v) => `${v.queueId}: ${v.transcript ?? ''}`),
                 },
-                steps: caseSteps,
+                steps: [...caseSteps],
                 // The chat as the server holds it, whole, which the page's copy
                 // may lag: whether the question and the answer were ever written.
                 server: await dump(
