@@ -51,6 +51,12 @@ import type { TranscriptionEngine, TranscriptionOpenOpts } from '../../server/sr
 import { agentStream } from '../../server/test/agent-voice-stream.ts';
 import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
 import { bounded } from './lead-chat-meeting-page.ts';
+import {
+  BURST_WAYS,
+  type BurstWay,
+  CHUNK_GAP_MS,
+  isBurstWay,
+} from './lead-chat-voice-burst-ways.ts';
 
 const LEAD = { agentId: 'harborlight-lead', agentName: 'Harborlight Lead' };
 const ALICE = { id: 'known-alice', name: 'Alice', kind: 'known' };
@@ -59,8 +65,6 @@ const ANSWER_GAP_MS = 400;
 /** The fake voice's delay before its first audio, as a real voice connects. */
 const VOICE_CONNECT_MS = 150;
 const CHUNKS = 3;
-/** The gap between a voice's chunks, by way: `slow` outlasts `ANSWER_GAP_MS`. */
-const CHUNK_GAP_MS = { quiet: 10, slow: 200, talking: 10 } as const;
 /** 0.2s of PCM at the spoken output rate. */
 const CHUNK_SAMPLES = 4800;
 /** PCM level of answer `n` is `n * LEVEL_STEP`. */
@@ -68,12 +72,7 @@ const LEVEL_STEP = 3000;
 /** How long the four answers may take to finish once sent. */
 const PLAY_MS = 10_000;
 
-export type BurstWay = keyof typeof CHUNK_GAP_MS;
-
-export const BURST_WAYS = ['quiet', 'slow', 'talking'] as const satisfies readonly BurstWay[];
-
-const isWay = (v: string | undefined): v is BurstWay =>
-  (BURST_WAYS as readonly string[]).includes(v ?? '');
+export type { BurstWay };
 
 export interface BurstChunk {
   /** Which answer this chunk belongs to, 1 to 4. */
@@ -460,7 +459,7 @@ setTimeout(() => {
   );
 }, 280_000).unref();
 const way = process.argv[2];
-if (!isWay(way)) {
+if (!isBurstWay(way)) {
   step(`name one way: ${BURST_WAYS.join(', ')}; got ${way ?? 'none'}`);
   process.exit(2);
 }

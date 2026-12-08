@@ -16,7 +16,8 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 // Types only: importing a value would run the driver in this process.
-import type { BurstCase, BurstRun, BurstWay } from './lead-chat-voice-burst-browser-driver.ts';
+import type { BurstCase, BurstRun } from './lead-chat-voice-burst-browser-driver.ts';
+import type { BurstWay } from './lead-chat-voice-burst-ways.ts';
 
 const DRIVER = join(import.meta.dirname, 'lead-chat-voice-burst-browser-driver.ts');
 const SUITE_MS = 300_000;
