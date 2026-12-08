@@ -2046,7 +2046,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'create_tasks',
       description:
-        'File work on a board. This is the only create verb. It always takes a list, so one task is a one-item list. Omit assignee and you own it. Omit goal and it lands unplaced in Backlog. New tasks stay in triage until task_transition releases them. A bad task returns in failures by index, not rejecting the batch. `held: true` means it waits off the queue until revise_review_item closes `heldReason`. Each created row returns `url`, the absolute link to its task. Give that link to a person.',
+        'File work on a board. This is the only create verb. It always takes a list, so one task is a one-item list. Omit assignee and you own it. Omit goal and it lands unplaced in Backlog. New tasks stay in triage until task_transition releases them. A bad task returns in failures by index, not rejecting the batch. A task filed with no `doneWhen` lines is still created and returns in `warnings` by index; add the lines with rewrite_task. `held: true` means it waits off the queue until revise_review_item closes `heldReason`. Each created row returns `url`, the absolute link to its task. Give that link to a person.',
       inputSchema: {
         type: 'object',
         properties: {

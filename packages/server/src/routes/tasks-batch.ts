@@ -12,7 +12,12 @@ import {
  * read their collaborators off `TaskRoutesContext` instead of the scope.
  */
 import { indexBatchKeys, resolveRowRefs } from '../task-batch-refs.ts';
-import { createdVisibility, parseTaskCreate } from '../task-create.ts';
+import {
+  type MissingDoneWhenWarning,
+  createdVisibility,
+  missingDoneWhenWarning,
+  parseTaskCreate,
+} from '../task-create.ts';
 import { placeableGoals } from '../task-queue.ts';
 import { LEGACY_REVIEW_ITEM_ID, type Task, isRetired, retiredRefusal } from '../tasks.ts';
 import { answerAs, sent } from './route-contract.ts';
@@ -162,6 +167,8 @@ export async function handleTaskBatch(
     /** Per row, because a burst files many tickets and "which one came
      *  out thin" is the only useful form of the answer. */
     const reviewAdvice: Array<{ taskId: string; advice: string }> = [];
+    /** Rows filed with no done-when list, by the index the caller sent. */
+    const warnings: MissingDoneWhenWarning[] = [];
     /** Rows whose filed review the gate held — the filer reads this
      *  the way it reads `reviewAdvice`: per row, by task id. */
     const heldReviews: Array<{
@@ -299,6 +306,8 @@ export async function handleTaskBatch(
       if (parsed.reviewAdvice !== undefined) {
         reviewAdvice.push({ taskId: res.task.id, advice: parsed.reviewAdvice });
       }
+      const noLines = missingDoneWhenWarning(index, res.task);
+      if (noLines !== undefined) warnings.push(noLines);
       {
         const note = createdVisibility(
           res.task.status,
@@ -396,6 +405,7 @@ export async function handleTaskBatch(
         ...(ignoredLinks.length > 0 ? { ignoredLinks } : {}),
         ...(shapeGaps.length > 0 ? { shapeGaps } : {}),
         ...(reviewAdvice.length > 0 ? { reviewAdvice } : {}),
+        ...(warnings.length > 0 ? { warnings } : {}),
         ...(heldReviews.length > 0 ? { held: heldReviews } : {}),
         // Absent when every row is ordinarily visible — a note that is
         // always there is a note nobody reads.
