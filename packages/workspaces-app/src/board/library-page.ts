@@ -465,7 +465,11 @@ export function createLibraryPage(deps: LibraryPageDeps): LibraryPage {
       list = at.list === 'files' || at.list === 'meetings' ? 'files' : 'main';
       place = at.place;
       render();
-      const next = await deps.fetchJson<LibraryPayload>(itemsUrl());
+      // Asked twice before it says it could not load: a read that lost its
+      // connection (a server restart, a dropped socket) answers the second time.
+      const next =
+        (await deps.fetchJson<LibraryPayload>(itemsUrl())) ??
+        (await deps.fetchJson<LibraryPayload>(itemsUrl()));
       failed = next === null;
       // The last list is DROPPED on a failure rather than left up. Rows here
       // are an invitation to tap, and a list the server can no longer vouch
