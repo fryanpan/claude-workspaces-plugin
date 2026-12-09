@@ -60,7 +60,7 @@ import {
   type DoneWindow,
   isTaskArchived,
 } from './board-model.ts';
-import { type BoardNav, navPath, paneForNav, voiceBoardContext } from './board-presence-model.ts';
+import { type BoardNav, paneForNav, voiceBoardContext } from './board-presence-model.ts';
 import { createBoardProjection, initialBoardState } from './board-projection.ts';
 import { mountBoardPromptsPane } from './board-prompts-pane.ts';
 import { createBoardQueueOpeners, reviewItemHref } from './board-queue-open.ts';
@@ -850,7 +850,11 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // Home / Tasks / Library / Activity — pushState every way, and the back
   // button honours all four.
   for (const btn of document.querySelectorAll<HTMLButtonElement>('.board-nav-item[data-nav]')) {
-    btn.dataset.href = navPath(workspaceId, (btn.dataset.nav as BoardNav) ?? 'tasks');
+    btn.dataset.href = boardPlaceHref(
+      workspaceId,
+      { nav: (btn.dataset.nav as BoardNav) ?? 'tasks' },
+      location.search,
+    );
     btn.addEventListener('click', () => setNav((btn.dataset.nav as BoardNav) ?? 'tasks'));
   }
   // Cmd/Ctrl, Shift and middle clicks on every `data-href` row, button and

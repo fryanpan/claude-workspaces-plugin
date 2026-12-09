@@ -156,6 +156,10 @@ describe('the addresses a new tab opens', () => {
       `/workspaces/${WS}/home?as=bob&task=t-1&tab=activity`,
     );
     expect(boardPlaceHref(WS, { nav: 'tasks', goal: 'g-1' })).toBe(`/workspaces/${WS}?goal=g-1`);
+    // A nav item's address keeps the session identity a plain click keeps.
+    expect(boardPlaceHref(WS, { nav: 'library' }, '?as=bob&task=t-9')).toBe(
+      `/workspaces/${WS}/library?as=bob`,
+    );
   });
 
   it('sends each kind of review item where its opener would', () => {
