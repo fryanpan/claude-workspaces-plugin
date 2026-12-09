@@ -28,6 +28,7 @@ const PAYLOAD: LibraryPayload = {
       at: NOW - (i + 1) * HOUR,
       created: NOW - (i + 1) * HOUR,
       href: `/workspaces/${WS}/docs/saltmarsh-${i + 1}`,
+      docId: `saltmarsh-${i + 1}`,
     })),
   ],
   where: [
@@ -108,6 +109,24 @@ describe('the Library under a modifier click', () => {
     );
     expect(root.querySelector('.library-place')?.getAttribute('data-href')).toBe(
       `/workspaces/${WS}/library?place=documents%3Adocs%3A`,
+    );
+  });
+
+  it('keeps the Recently Created clock in the full list a new tab opens, and that tab honours it', async () => {
+    const created = driveLibrary(WS, PAYLOAD, NOW, { recentTab: 'created' });
+    await created.page.open();
+    const more = created.root.querySelector<HTMLElement>('.library-more');
+    expect(more?.dataset.href).toBe(`/workspaces/${WS}/library?list=files&sort=created`);
+    // A plain click lands on the same address.
+    if (more) press(more, {});
+    expect(created.history.url()).toBe(more?.dataset.href);
+
+    const tab = driveLibrary(WS, PAYLOAD, NOW, {
+      requestedPlace: { list: 'files', place: null, sort: 'created' },
+    });
+    await tab.page.open();
+    expect(tab.root.querySelector<HTMLSelectElement>('.library-sort[data-list=files]')?.value).toBe(
+      'created',
     );
   });
 });

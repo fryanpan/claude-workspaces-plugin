@@ -52,7 +52,7 @@ const CARRIED_PARAMS = ['as'];
 
 /** The Library's inner pages (`library-page.ts`), which it writes itself.
  *  They mean something on the Library alone, so they ride along there only. */
-const LIBRARY_PARAMS = ['list', 'place'];
+const LIBRARY_PARAMS = ['list', 'place', 'sort'];
 
 export function parseBoardLocation(pathname: string, search: string): BoardLocation {
   const nav = navFromPath(pathname);
@@ -167,19 +167,30 @@ export function historyStep(prev: BoardLocation, next: BoardLocation): HistorySt
 }
 
 /** The Library's address at one of its inner pages: a full list, or the docs
- *  in one location. `here` is the page's current address. */
-export function libraryHref(here: string, list: string | null, place: string | null): string {
+ *  in one location. `here` is the page's current address; `sort` names a full
+ *  list's clock when it is not the default. */
+export function libraryHref(
+  here: string,
+  list: string | null,
+  place: string | null,
+  sort: string | null = null,
+): string {
   const url = new URL(here, 'https://board.invalid');
   for (const name of LIBRARY_PARAMS) url.searchParams.delete(name);
   if (list) url.searchParams.set('list', list);
   if (place) url.searchParams.set('place', place);
+  if (sort) url.searchParams.set('sort', sort);
   return `${url.pathname}${url.search}`;
 }
 
 /** The inner page an address names: `list` or `place`, or neither. */
-export function libraryPlaceOf(search: string): { list: string | null; place: string | null } {
+export function libraryPlaceOf(search: string): {
+  list: string | null;
+  place: string | null;
+  sort: string | null;
+} {
   const params = new URLSearchParams(search);
-  return { list: params.get('list'), place: params.get('place') };
+  return { list: params.get('list'), place: params.get('place'), sort: params.get('sort') };
 }
 
 /**

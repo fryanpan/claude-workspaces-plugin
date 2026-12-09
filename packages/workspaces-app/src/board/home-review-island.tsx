@@ -223,6 +223,7 @@ function ForYouItem(props: { row: ForYouRow; now: number; handlers: ReviewStripH
       type="button"
       class={`board-review-row board-review-for-you board-review-for-you-${row.kind}`}
       data-for-you={row.kind}
+      data-for-you-key={forYouRowKey(row)}
       data-href={handlers.forYouHref?.(row) ?? undefined}
       title={`${row.where}: ${row.text}`}
       onClick={() => handlers.onOpenForYou?.(row)}

@@ -3,9 +3,11 @@ import { reviewItemHref } from '../src/board/board-queue-open.ts';
 import type { ReviewItem, ReviewThreadItem } from '../src/board/board-review-model.ts';
 import { boardPlaceHref } from '../src/board/board-url.ts';
 import {
+  OPENED_ELSEWHERE,
   installNewTabClicks,
   isPlainClick,
   newTabHrefOf,
+  openWithWindow,
   opensElsewhere,
 } from '../src/new-tab-click.ts';
 
@@ -69,27 +71,40 @@ describe('newTabHrefOf', () => {
 });
 
 describe('installNewTabClicks', () => {
-  let opened: Array<{ href: string; newWindow: boolean }>;
+  type Opened = { href: string; shift: boolean; button: number };
+  let opened: Opened[];
   let rowClicks: number;
   let stop: () => void;
+  const HREF = '/workspaces/w-1?task=t-1';
 
   beforeEach(() => {
-    document.body.innerHTML =
-      '<div class="row" data-href="/workspaces/w-1?task=t-1"><span class="words">Harborlight</span><button class="status">Todo</button></div>';
+    document.body.innerHTML = `
+      <div class="row" data-href="${HREF}" role="button" tabindex="0">
+        <span class="words">Harborlight</span>
+        <button class="status">Todo</button>
+        <a class="doc" href="/workspaces/w-1/docs/survey">survey</a>
+        <span class="menu" role="menuitem">Move</span>
+        <span class="pick" tabindex="0">Riverbend</span>
+      </div>
+      <button class="nav" data-href="/workspaces/w-1/library">Library</button>`;
     opened = [];
     rowClicks = 0;
     document.querySelector('.row')?.addEventListener('click', () => {
       rowClicks += 1;
     });
-    document.querySelector('.status')?.addEventListener('click', () => {
-      rowClicks += 100;
-    });
-    stop = installNewTabClicks(document, (href, newWindow) => opened.push({ href, newWindow }));
+    stop = installNewTabClicks(document, (href, g) =>
+      opened.push({ href, shift: g.shiftKey, button: g.button }),
+    );
   });
   afterEach(() => stop());
 
-  const fire = (selector: string, type: 'click' | 'auxclick', init: MouseEventInit): MouseEvent => {
+  const fire = (selector: string, type: string, init: MouseEventInit): MouseEvent => {
     const ev = new MouseEvent(type, { bubbles: true, cancelable: true, ...init });
+    document.querySelector(selector)?.dispatchEvent(ev);
+    return ev;
+  };
+  const key = (selector: string, init: KeyboardEventInit): KeyboardEvent => {
+    const ev = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
     document.querySelector(selector)?.dispatchEvent(ev);
     return ev;
   };
@@ -98,32 +113,105 @@ describe('installNewTabClicks', () => {
     const ev = fire('.words', 'click', { button: 0, metaKey: true });
     fire('.words', 'click', { button: 0, ctrlKey: true });
     expect(opened).toEqual([
-      { href: '/workspaces/w-1?task=t-1', newWindow: false },
-      { href: '/workspaces/w-1?task=t-1', newWindow: false },
+      { href: HREF, shift: false, button: 0 },
+      { href: HREF, shift: false, button: 0 },
     ]);
     expect(ev.defaultPrevented).toBe(true);
     expect(rowClicks).toBe(0);
   });
 
-  it('opens a window on Shift-click and a tab on a middle click', () => {
+  it('hands the opener a Shift-click and a middle click as they came', () => {
     fire('.words', 'click', { button: 0, shiftKey: true });
     fire('.words', 'auxclick', { button: 1 });
     expect(opened).toEqual([
-      { href: '/workspaces/w-1?task=t-1', newWindow: true },
-      { href: '/workspaces/w-1?task=t-1', newWindow: false },
+      { href: HREF, shift: true, button: 0 },
+      { href: HREF, shift: false, button: 1 },
     ]);
   });
 
-  it('leaves a plain click to the row, and a modifier click on its control to the control', () => {
+  it('leaves a plain click to the row, and a modifier click on any control inside it alone', () => {
     fire('.words', 'click', { button: 0 });
-    fire('.status', 'click', { button: 0, metaKey: true });
+    expect(rowClicks).toBe(1);
+    for (const control of ['.status', '.doc', '.menu', '.pick']) {
+      const ev = fire(control, 'click', { button: 0, metaKey: true });
+      // A real link nested in the row keeps the browser's own handling.
+      expect(ev.defaultPrevented, control).toBe(false);
+    }
     expect(opened).toEqual([]);
-    expect(rowClicks).toBe(1 + 101);
   });
 
   it('never answers a right-button auxclick', () => {
     fire('.words', 'auxclick', { button: 2 });
     expect(opened).toEqual([]);
+  });
+
+  it('holds off the selection a Shift-mousedown would extend over a row, and only there', () => {
+    expect(fire('.words', 'mousedown', { button: 0, shiftKey: true }).defaultPrevented).toBe(true);
+    expect(fire('.words', 'mousedown', { button: 0 }).defaultPrevented).toBe(false);
+    expect(fire('.status', 'mousedown', { button: 0, shiftKey: true }).defaultPrevented).toBe(
+      false,
+    );
+  });
+
+  it('treats a click that ends a drag-select as a selection, and an older selection as nothing', () => {
+    const words = document.querySelector('.words')?.firstChild as Text;
+    const select = (from: number, to: number) => {
+      const sel = document.getSelection();
+      sel?.removeAllRanges();
+      const range = document.createRange();
+      range.setStart(words, from);
+      range.setEnd(words, to);
+      sel?.addRange(range);
+    };
+    // The gesture made the selection: no tab.
+    document.getSelection()?.removeAllRanges();
+    fire('.words', 'mousedown', { button: 0, metaKey: true });
+    select(0, 5);
+    fire('.words', 'click', { button: 0, metaKey: true });
+    expect(opened).toEqual([]);
+    // The selection was there before the gesture: the click opens.
+    fire('.words', 'mousedown', { button: 0, metaKey: true });
+    fire('.words', 'click', { button: 0, metaKey: true });
+    expect(opened).toEqual([{ href: HREF, shift: false, button: 0 }]);
+    document.getSelection()?.removeAllRanges();
+  });
+
+  it('opens a focused row elsewhere on Cmd/Ctrl/Shift+Enter, and leaves a real button to its click', () => {
+    const ev = key('.row', { key: 'Enter', metaKey: true });
+    key('.row', { key: 'Enter', shiftKey: true });
+    key('.row', { key: 'Enter' });
+    key('.nav', { key: 'Enter', metaKey: true });
+    key('.status', { key: 'Enter', metaKey: true });
+    expect(ev.defaultPrevented).toBe(true);
+    expect(opened).toEqual([
+      { href: HREF, shift: false, button: 0 },
+      { href: HREF, shift: true, button: 0 },
+    ]);
+  });
+
+  it('tells the row it was opened elsewhere', () => {
+    const told: string[] = [];
+    document.addEventListener(OPENED_ELSEWHERE, (e) => told.push((e.target as Element).className));
+    fire('.words', 'click', { button: 0, metaKey: true });
+    expect(told).toEqual(['row']);
+  });
+});
+
+describe('openWithWindow', () => {
+  it('opens a blank-target tab with no opener, whatever the gesture', () => {
+    const calls: unknown[][] = [];
+    const open = openWithWindow({
+      open: (...args: unknown[]) => {
+        calls.push(args);
+        return null;
+      },
+    });
+    open('/workspaces/w-1/library', { button: 0, metaKey: true, ctrlKey: false, shiftKey: false });
+    open('/workspaces/w-1/home', { button: 0, metaKey: false, ctrlKey: false, shiftKey: true });
+    expect(calls).toEqual([
+      ['/workspaces/w-1/library', '_blank', 'noopener'],
+      ['/workspaces/w-1/home', '_blank', 'noopener'],
+    ]);
   });
 });
 

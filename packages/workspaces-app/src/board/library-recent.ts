@@ -112,9 +112,9 @@ export function recentTabsHtml(
     viewedOpen: boolean;
     rowHtml: RowHtml;
     entryHtml: (entry: LibraryFileEntry, clock: LibrarySort) => string;
-    /** The full list's address, for a Cmd/Ctrl, Shift or middle click on
-     *  "See all files" (`new-tab-click.ts`). */
-    moreHref?: string;
+    /** The full list's address on a clock, for "See all files": where a plain
+     *  click goes and what a Cmd/Ctrl or middle click opens elsewhere. */
+    moreHref?: (clock: LibrarySort) => string;
   },
 ): string {
   const tabs = RECENT_TABS.map(
@@ -125,7 +125,7 @@ export function recentTabsHtml(
   const panel =
     tab === 'viewed'
       ? viewedPanelHtml(viewed, opts.viewedOpen, opts.rowHtml)
-      : clockPanelHtml(payload, tab, opts.entryHtml, opts.moreHref);
+      : clockPanelHtml(payload, tab, opts.entryHtml, opts.moreHref?.(tab));
   return `<div class="lf-section-head lf-recent-tabs"><div class="lf-tablist" role="tablist" aria-label="Recent files">${tabs}</div></div><div class="lf-recent-panel" role="tabpanel" id="lf-panel-${tab}" aria-labelledby="lf-tab-${tab}" data-lf-panel="${tab}">${panel}</div>`;
 }
 

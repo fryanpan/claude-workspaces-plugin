@@ -36,6 +36,18 @@ describe.skipIf(CHROME === null)('in-app places follow the browser link conventi
       expect(s.opened, `${name} was not on screen`).not.toBeNull();
       expect(s.opened, name).toEqual([s.expected]);
       expect(s.after, name).toBe(s.before);
+      // Shift opens a window of its own; Cmd/Ctrl and middle a tab in this one.
+      expect(s.ownWindow, name).toEqual([s.kind === 'new-window']);
+    }
+  }, 60_000);
+
+  it('a project file opened in a new tab arrives at its own doc page', () => {
+    const { steps } = result();
+    const file = steps.filter((s) => s.surface === 'library project file');
+    expect(file.length).toBeGreaterThan(0);
+    for (const s of file) {
+      expect(s.expected, `${s.width} ${s.kind}`).toMatch(/\/library\?open=notes%2Fsurvey-\d\.md$/);
+      expect(s.landed, `${s.width} ${s.kind}`).toMatch(/\/docs\/[^/?]+/);
     }
   }, 60_000);
 

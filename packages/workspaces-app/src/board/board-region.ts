@@ -71,7 +71,7 @@ export interface BoardDeps {
   setNav(nav: BoardNav): void;
   /** The address of a task or goal panel, for a click that opens it in a new
    *  tab (`new-tab-click.ts`). Absent, those clicks open in place too. */
-  hrefFor?(at: { task?: string; goal?: string; tab?: 'activity' }): string;
+  hrefFor?(at: { task?: string; goal?: string; tab?: 'activity'; archived?: boolean }): string;
 }
 
 /** What `bootBoard` keeps: the four renders and the openers around them. */
@@ -227,8 +227,9 @@ export function createBoardRegion(deps: BoardDeps): BoardRegion {
           onOpenTask: (task) => boardHandlers.onOpenTask(task),
           ...(hrefFor
             ? {
-                taskHref: (task: BoardTask) => hrefFor({ task: task.id }),
-                goalHref: (goal: { id: string }) => hrefFor({ goal: goal.id }),
+                // The restore list stays behind the panel, as on a plain click.
+                taskHref: (task: BoardTask) => hrefFor({ task: task.id, archived: true }),
+                goalHref: (goal: { id: string }) => hrefFor({ goal: goal.id, archived: true }),
               }
             : {}),
           onBack: () => setShowArchived(false),

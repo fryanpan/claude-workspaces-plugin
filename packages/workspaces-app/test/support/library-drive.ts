@@ -24,6 +24,8 @@ export interface DriveOptions {
   toasts?: string[];
   /** The recent-files tab this device last picked; omitted, none stored. */
   recentTab?: RecentTab;
+  /** The inner page the address names on arrival. */
+  requestedPlace?: { list: string | null; place: string | null; sort?: string | null };
   /** The device's storage, to share one across two page loads. */
   storage?: FakeStorage;
 }
@@ -79,7 +81,11 @@ export function driveLibrary(
     },
     navigate: (href) => navigated.push(href),
     history,
-    here: (list, place) => libraryHref(`https://board.test/workspaces/${WS}/library`, list, place),
+    here: (list, place, sort) =>
+      libraryHref(`https://board.test/workspaces/${WS}/library`, list, place, sort ?? null),
+    ...(opts.requestedPlace
+      ? { requestedPlace: () => opts.requestedPlace ?? { list: null, place: null } }
+      : {}),
     takeRequestedOpen: () => {
       const wanted = opts.requestedOpen ?? null;
       opts.requestedOpen = undefined;

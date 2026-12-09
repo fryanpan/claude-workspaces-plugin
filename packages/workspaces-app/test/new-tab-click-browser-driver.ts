@@ -9,7 +9,11 @@
  *
  * Spawned by `new-tab-click-browser.test.ts`, which reads the JSON it prints.
  */
-import { type Cdp, sleep, withTimeout } from '../../../scripts/headless-chrome.ts';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Cdp, sleep, withTimeout } from '../../../scripts/headless-chrome.ts';
 import {
   ADDRESS,
   SIZES,
@@ -38,6 +42,12 @@ export interface ClickStep {
   /** Path and query of every page target the click added, or null when the
    *  element was not on screen to click. */
   opened: string[] | null;
+  /** Whether each opened target sits in a window of its own (Shift), or in
+   *  this page's window (a tab). */
+  ownWindow: boolean[];
+  /** For a surface whose address does its work on arrival: where the opened
+   *  tab ended up once it settled. */
+  landed?: string;
 }
 
 export interface NewTabRun {
@@ -67,6 +77,8 @@ interface Surface {
    *  clicked element that names it. */
   href: string | { attr: 'href' | 'data-href' };
   kinds: ClickKind[];
+  /** Follow the opened tab until its address names this, and record it. */
+  landsOn?: string;
 }
 
 type Target = { id: string; type: string; url: string };
@@ -126,6 +138,30 @@ async function main(): Promise<void> {
   const B = `/workspaces/${ws}`;
   // A doc the Library lists under Recently Created on every run.
   await board.post(`${B}/whiteboards`, { title: 'Saltmarsh sketch' });
+  // A project: a repo with one file the board holds and some it does not.
+  // Those are Library rows with no doc yet, whose address opens them on load.
+  const repo = realpathSync(mkdtempSync(join(tmpdir(), 'new-tab-repo-')));
+  const ident = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t' };
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', repo, ...args], {
+      stdio: 'pipe',
+      env: { ...process.env, ...ident, GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' },
+    });
+  git('init', '-q');
+  writeFileSync(join(repo, 'handbook.md'), '# Harborlight handbook\n');
+  mkdirSync(join(repo, 'notes'));
+  // One per click that binds one: each opened tab turns its file into a doc.
+  for (let i = 1; i <= 4; i++) {
+    writeFileSync(join(repo, 'notes', `survey-${i}.md`), `# Riverbend survey ${i}\n`);
+  }
+  git('add', '-A');
+  git('commit', '-q', '-m', 'base');
+  await board.post(`${B}/docs`, {
+    docId: 'handbook',
+    type: 'markdown',
+    sourceUrl: join(repo, 'handbook.md'),
+    title: 'Harborlight handbook',
+  });
   const surfaces: Surface[] = [
     {
       name: 'task row',
@@ -167,6 +203,22 @@ async function main(): Promise<void> {
       kinds: ['new-tab', 'middle', 'plain'],
     },
     {
+      // No doc yet: the new tab arrives on `library?open=` and binds the file.
+      name: 'library project file',
+      from: `${B}/library`,
+      // The two project files changed together, so the list folds them into
+      // one burst line; unfold it.
+      prepare: `(() => {
+        const t = document.querySelector('#board-library [data-lf-tab=modified]');
+        if (t && t.getAttribute('aria-selected') !== 'true') t.click();
+        for (const h of document.querySelectorAll('#board-library .library-burst-head[aria-expanded=false]')) h.click();
+      })()`,
+      selector: '#board-library [data-lf-panel=modified] a[data-open^="notes/survey-"]',
+      href: { attr: 'href' },
+      kinds: ['new-tab', 'middle'],
+      landsOn: `${B}/docs/`,
+    },
+    {
       name: 'library place',
       from: `${B}/library`,
       prepare: `document.querySelector('.library-where-fold')?.setAttribute('open', '')`,
@@ -186,6 +238,16 @@ async function main(): Promise<void> {
       });
       const port = debugPortOf(cdp);
       if (port === undefined) throw new Error('no debugging port for the person');
+      // The browser's own endpoint says which window each target is in.
+      const version = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()) as {
+        webSocketDebuggerUrl: string;
+      };
+      const browser = await Cdp.connect(version.webSocketDebuggerUrl);
+      const windowOf = async (targetId: string): Promise<number> =>
+        ((await browser.send('Browser.getWindowForTarget', { targetId })) as { windowId: number })
+          .windowId;
+      const self = (await cdp.send('Target.getTargetInfo')) as { targetInfo: { targetId: string } };
+      const home = await windowOf(self.targetInfo.targetId);
       for (const s of surfaces) {
         for (const kind of s.kinds) {
           step(`${width} ${s.name} ${kind}`);
@@ -209,9 +271,24 @@ async function main(): Promise<void> {
             typeof s.href === 'string'
               ? s.href
               : pathOf(`${base}${(await cdp.evaluate(attrOf(s.selector, s.href.attr))) as string}`);
-          const record = (after: string, opened: string[] | null): void => {
-            steps.push({ width, surface: s.name, kind, expected, before, after, opened });
-            process.stderr.write(`  ${JSON.stringify({ expected, before, after, opened })}\n`);
+          const record = (
+            after: string,
+            opened: string[] | null,
+            ownWindow: boolean[] = [],
+            landed?: string,
+          ): void => {
+            const one = {
+              width,
+              surface: s.name,
+              kind,
+              expected,
+              before,
+              after,
+              opened,
+              ownWindow,
+            };
+            steps.push(landed === undefined ? one : { ...one, landed });
+            process.stderr.write(`  ${JSON.stringify({ ...one, landed })}\n`);
           };
           if (!at) {
             record(before, null);
@@ -220,6 +297,8 @@ async function main(): Promise<void> {
           const had = new Set((await pages(port)).map((t) => t.id));
           await withTimeout(click(cdp, at, kind), 15_000, `the ${kind} click on ${s.name}`);
           let opened: string[] = [];
+          const ownWindow: boolean[] = [];
+          let landed: string | undefined;
           if (kind === 'plain') {
             // The page moves in place; wait for the address to name the place.
             await until(
@@ -239,11 +318,28 @@ async function main(): Promise<void> {
               5_000,
             ).catch(() => [] as Target[]);
             opened = added.map((t) => pathOf(t.url));
+            for (const t of added) ownWindow.push((await windowOf(t.id)) !== home);
+            const first = added[0];
+            if (s.landsOn && first) {
+              const want = s.landsOn;
+              landed = await until(
+                `${s.name}'s tab arriving`,
+                async () => {
+                  const t = (await pages(port)).find((p) => p.id === first.id);
+                  const at = t ? pathOf(t.url) : '';
+                  return at.startsWith(want) ? at : null;
+                },
+                15_000,
+              ).catch(async () =>
+                pathOf((await pages(port)).find((p) => p.id === first.id)?.url ?? ''),
+              );
+            }
             for (const t of added) await fetch(`http://127.0.0.1:${port}/json/close/${t.id}`);
           }
-          record((await cdp.evaluate(ADDRESS)) as string, opened);
+          record((await cdp.evaluate(ADDRESS)) as string, opened, ownWindow, landed);
         }
       }
+      browser.close();
       await closePerson(cdp);
     }
     const run: NewTabRun = { surfaces: surfaces.map((s) => s.name), steps };

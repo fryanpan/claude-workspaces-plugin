@@ -324,6 +324,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
     goal?: string;
     thread?: string;
     tab?: 'activity';
+    archived?: boolean;
   }): string => boardPlaceHref(workspaceId, { nav: state.nav, ...at }, location.search);
 
   // Every island this page keeps for its whole life, mounted here because
@@ -573,7 +574,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
     storage: localStorage,
     viewer: () => (user.kind === 'anon' ? null : { id: user.id, name: user.name, kind: user.kind }),
     history,
-    here: (list, place) => libraryHref(location.href, list, place),
+    here: (list, place, sort) => libraryHref(location.href, list, place, sort ?? null),
     requestedPlace: () => libraryPlaceOf(location.search),
     takeRequestedOpen: () => {
       const url = new URL(location.href);
@@ -636,6 +637,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
     workspaceId,
     document,
     taskUrl,
+    taskHref: (taskId) => panelHref({ task: taskId }),
     goalUrl,
     actions,
     review,

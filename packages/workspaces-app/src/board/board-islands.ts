@@ -1,4 +1,5 @@
 import type { Thread, User } from '@claude-workspaces/core';
+import { OPENED_ELSEWHERE } from '../new-tab-click.ts';
 /**
  * The Preact islands this page mounts ONCE, and the stable handlers they keep.
  *
@@ -123,12 +124,21 @@ export function mountBoardIslands(deps: BoardIslandDeps): void {
         }
       : {}),
     onOpenForYou: (row: ForYouRow) => {
-      // Opening the thread takes its row off here at once; the mark's
-      // `thread.seen` frame takes it off every other page this reader has open.
-      void markForYouSeen(row).then(() => deps.reloadReviewItems?.());
-      state.forYou = (state.forYou ?? []).filter((r) => forYouRowKey(r) !== forYouRowKey(row));
+      seeForYou(row);
       openReviewItem(forYouAsItem(row));
     },
+  });
+  // Opening the thread takes its row off here at once; the mark's
+  // `thread.seen` frame takes it off every other page this reader has open.
+  function seeForYou(row: ForYouRow): void {
+    void markForYouSeen(row).then(() => deps.reloadReviewItems?.());
+    state.forYou = (state.forYou ?? []).filter((r) => forYouRowKey(r) !== forYouRowKey(row));
+  }
+  // A row opened in another tab (`new-tab-click.ts`) was opened all the same.
+  el('board-home-review').addEventListener(OPENED_ELSEWHERE, (ev) => {
+    const key = (ev.target as HTMLElement).dataset.forYouKey;
+    const row = key ? state.forYou?.find((r) => forYouRowKey(r) === key) : undefined;
+    if (row) seeForYou(row);
   });
 
   // "Recent activity" — the second island on Home, under the queue and above
