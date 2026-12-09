@@ -162,6 +162,10 @@ async function main(): Promise<void> {
     const cdp = await Cdp.connect(await pageSocketUrl(b.port, STARTUP_TIMEOUT_MS));
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
+    // Sent on the top page's session only. Chrome applies it to the frames the
+    // page holds, including a frame in another process: the granted reading
+    // in each frame is exactly AT, which headless Chrome, with no location
+    // provider of its own, can only have got from this override.
     await cdp.send('Emulation.setGeolocationOverride', { ...AT, accuracy: 5 });
     const sessions = await frameSessions(cdp);
     const frame = frameSurface(cdp, sessions);
@@ -178,7 +182,7 @@ async function main(): Promise<void> {
       url: string,
       topOrigin: string,
       what: string,
-    ): Promise<GeoSight | null> => {
+    ): Promise<GeoSight> => {
       const set = (setting: 'prompt' | 'denied' | 'granted') =>
         cdp.send('Browser.setPermission', {
           permission: { name: 'geolocation' },
@@ -187,9 +191,12 @@ async function main(): Promise<void> {
         });
       await set('prompt');
       await navigate(cdp, url);
-      const ready = () =>
-        poll(what, async () => (await s.eval('typeof window.__state')) === 'function');
-      if (!(await ready().catch(() => false))) return null;
+      // A page that never loads throws here, naming `what`, and the driver
+      // exits non-zero with that message for the test to print.
+      // poll stops on any non-null value, so "not yet" must be null, not false.
+      await poll(what, async () =>
+        (await s.eval('typeof window.__state')) === 'function' ? true : null,
+      );
       const origin = String(await s.eval('self.origin'));
       const before = String(await s.eval('window.__state()'));
       await set('denied');

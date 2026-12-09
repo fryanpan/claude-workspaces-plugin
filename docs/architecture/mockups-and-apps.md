@@ -92,7 +92,10 @@ button reaches the browser, which still asks each viewer, member or share
 visitor, before it shares anything. The server sends no `Permissions-Policy`
 header, so the attribute is the whole chain. Geolocation works in the opaque
 frame and on the frame hostname; the microphone only on the frame hostname
-(`app-voice.md`). Both are measured in headless Chrome by
+(`app-voice.md`). Geolocation also needs a secure context: a board opened
+over plain http on a LAN or tailnet address gets no position whatever `allow`
+says. A doc's app preview pane and a board embed are other frames
+(`doc-preview.ts`, `board-embed-frames.ts`) and do not allow it. Both are measured in headless Chrome by
 `mock-geolocation.test.ts` and `mock-mic.test.ts` (widget).
 
 **The frame can live on its project's own frame hostname.** `frame-host.ts`
