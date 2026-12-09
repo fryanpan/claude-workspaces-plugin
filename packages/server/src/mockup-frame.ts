@@ -302,7 +302,7 @@ export function renderMockHost(args: {
     `iframe{border:0;width:100%;height:calc(100% - ${BAR_H}px);display:block}${BAR_STYLE}${boardLink.style}</style></head><body>` +
     boardLink.anchor +
     BAR(title) +
-    `<iframe data-cw-mock-frame sandbox="${sandbox}" allow="microphone"` +
+    `<iframe data-cw-mock-frame sandbox="${sandbox}" allow="microphone; geolocation"` +
     ` title="${escapeAttr(title || 'Mock')}" data-src="${escapeAttr(src)}"></iframe>` +
     `<script src="/widget/mock-host.js" data-workspace-id="${escapeAttr(args.workspaceId)}"` +
     ` data-doc-id="${escapeAttr(args.docId)}" data-items="${escapeAttr(items)}"></script>` +
