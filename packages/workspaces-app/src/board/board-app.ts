@@ -26,6 +26,7 @@ import { boardSocketUrl, docSocketUrl } from '../doc-path.ts';
 import { ensureUserIdentity, sessionAnswerOf } from '../identity-prompt.ts';
 import { wireKeyboardInset } from '../keyboard-inset.ts';
 import { type LeadChatMount, mountLeadChat } from '../lead-chat/lead-chat-mount.ts';
+import { installNewTabClicks, openWithWindow } from '../new-tab-click.ts';
 import { createPromptsApi } from '../settings/prompts-api.ts';
 import {
   fetchWriteAccess,
@@ -59,10 +60,10 @@ import {
   type DoneWindow,
   isTaskArchived,
 } from './board-model.ts';
-import { type BoardNav, paneForNav, voiceBoardContext } from './board-presence-model.ts';
+import { type BoardNav, navPath, paneForNav, voiceBoardContext } from './board-presence-model.ts';
 import { createBoardProjection, initialBoardState } from './board-projection.ts';
 import { mountBoardPromptsPane } from './board-prompts-pane.ts';
-import { createBoardQueueOpeners } from './board-queue-open.ts';
+import { createBoardQueueOpeners, reviewItemHref } from './board-queue-open.ts';
 import { createBoardRegion } from './board-region.ts';
 import { renderQuickActions } from './board-render.ts';
 import { createBoardReviewController } from './board-review-controller.ts';
@@ -75,6 +76,7 @@ import { createTaskDetailLoads } from './board-task-detail.ts';
 import {
   type BoardLocation,
   type BoardSettingsPlace,
+  boardPlaceHref,
   buildBoardUrl,
   goalShareUrl,
   historyStep,
@@ -315,6 +317,14 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   syncHeader();
 
   const el = (id: string) => document.getElementById(id) as HTMLElement;
+  /** A task or goal panel's address over the page the reader is on: what a
+   *  Cmd/Ctrl, Shift or middle click on a row opens in a new tab. */
+  const panelHref = (at: {
+    task?: string;
+    goal?: string;
+    thread?: string;
+    tab?: 'activity';
+  }): string => boardPlaceHref(workspaceId, { nav: state.nav, ...at }, location.search);
 
   // Every island this page keeps for its whole life, mounted here because
   // `buildShell` above was the last vanilla write of `#board-root`. The handlers
@@ -334,6 +344,12 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
     follow: (key) => live.follower.follow(key),
     jumpTo: (key) => live.follower.jump(key),
     reloadReviewItems: () => loadReviewItems(),
+    hrefs: {
+      review: (item) =>
+        boardPlaceHref(workspaceId, { nav: 'home', item: item.key }, location.search),
+      open: (item) => reviewItemHref(item, workspaceId, panelHref),
+      task: (taskId, tab) => panelHref({ task: taskId, ...(tab ? { tab } : {}) }),
+    },
   });
 
   // The board had no reading of its own connection at all, in any viewport —
@@ -424,6 +440,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
     renderWalkthrough: () => renderWalkthrough(),
     syncBoardUrl,
     setNav,
+    hrefFor: panelHref,
   });
 
   const { openReviewItem, openReviewThread, openTaskThread } = createBoardQueueOpeners({
@@ -833,8 +850,12 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // Home / Tasks / Library / Activity — pushState every way, and the back
   // button honours all four.
   for (const btn of document.querySelectorAll<HTMLButtonElement>('.board-nav-item[data-nav]')) {
+    btn.dataset.href = navPath(workspaceId, (btn.dataset.nav as BoardNav) ?? 'tasks');
     btn.addEventListener('click', () => setNav((btn.dataset.nav as BoardNav) ?? 'tasks'));
   }
+  // Cmd/Ctrl, Shift and middle clicks on every `data-href` row, button and
+  // nav item open that address in a new tab instead of moving this page.
+  installNewTabClicks(document, openWithWindow(document.defaultView ?? globalThis));
   // Rail collapse — the rail's own behaviour, so it lives beside the markup
   // it toggles (`board-shell.ts`). Persisted, so the choice survives reloads.
   wireNavCollapse(document, localStorage);

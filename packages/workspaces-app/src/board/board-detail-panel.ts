@@ -380,6 +380,7 @@ export function createBoardDetailPanel(deps: BoardDetailDeps): BoardDetailPanel 
               state.detailThreadId = null;
               renderDetail();
             },
+            taskHref: (task) => taskUrl(task.id),
             workspaceId,
             ...(state.detailThreadId ? { focusThreadId: state.detailThreadId } : {}),
             now: Date.now(),

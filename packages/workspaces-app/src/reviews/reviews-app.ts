@@ -31,6 +31,7 @@ import { mountWalkthroughIsland, walkthroughData } from '../board/walkthrough-is
 import { browserStorage } from '../boot-env.ts';
 import { mountCoachCard } from '../coach-card.ts';
 import { ensureUserIdentity, sessionAnswerOf } from '../identity-prompt.ts';
+import { installNewTabClicks, openWithWindow } from '../new-tab-click.ts';
 import { startPageLoadReport } from '../page-load-report.ts';
 import { keepFollowingHere } from '../presence/carried-follow.ts';
 import { chooseDifficultyOn, createSizeChoice, httpSizePref } from '../review-sizes.ts';
@@ -223,6 +224,7 @@ async function boot(): Promise<void> {
   if (rail) {
     rail.innerHTML = navRailItemsHtml() + NAV_COLLAPSE_HTML + navDockHtml();
     wireNavCollapse(document, localStorage);
+    installNewTabClicks(document, openWithWindow(window));
     for (const btn of rail.querySelectorAll<HTMLButtonElement>('.board-nav-item[data-nav]')) {
       btn.addEventListener('click', () => {
         if (railWorkspace) location.assign(navPath(railWorkspace, btn.dataset.nav as BoardNav));
@@ -271,6 +273,9 @@ async function boot(): Promise<void> {
     aimChat(current);
     for (const btn of rail?.querySelectorAll<HTMLButtonElement>('[data-nav]') ?? []) {
       btn.disabled = railWorkspace === null;
+      // The address a Cmd/Ctrl, Shift or middle click opens in a new tab.
+      if (railWorkspace) btn.dataset.href = navPath(railWorkspace, btn.dataset.nav as BoardNav);
+      else delete btn.dataset.href;
     }
     if (wsName) wsName.textContent = current ? current.project : 'Workspaces';
     document.title = current ? `Review · ${current.project}` : 'Review · Workspaces';

@@ -104,6 +104,32 @@ export function buildBoardUrl(workspaceId: string, loc: BoardLocation, carryFrom
 }
 
 /**
+ * The address of one place on the board, named by the parts that differ from
+ * a bare page: what a modifier click on a row opens in a new tab
+ * (`new-tab-click.ts`). Session params ride along from `carryFrom`.
+ */
+export function boardPlaceHref(
+  workspaceId: string,
+  at: Partial<BoardLocation> & Pick<BoardLocation, 'nav'>,
+  carryFrom = '',
+): string {
+  return buildBoardUrl(
+    workspaceId,
+    {
+      task: null,
+      goal: null,
+      thread: null,
+      item: null,
+      archived: false,
+      tab: null,
+      settings: null,
+      ...at,
+    },
+    carryFrom,
+  );
+}
+
+/**
  * The identity of the OPENED thing, for history granularity: one entry per
  * opened resource. The walkthrough is one resource however many items it
  * advances through — stepping is reading, not navigating — and a panel opened

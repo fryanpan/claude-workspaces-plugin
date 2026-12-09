@@ -78,6 +78,11 @@ export interface BoardHandlers {
    *  is the caller's surface, not this renderer's. */
   onOpenGoal?: (section: BoardSection) => void;
   onOpenTask: (task: BoardTask) => void;
+  /** The address a task's row opens, for a Cmd/Ctrl, Shift or middle click
+   *  (`new-tab-click.ts`). Absent → those clicks open in place too. */
+  taskHref?: (task: BoardTask) => string;
+  /** The same for a goal's row. */
+  goalHref?: (section: BoardSection) => string;
   /** A drag or an arrow-key move resolved to a `set_task_goal` call. */
   onReorder: (task: BoardTask, target: ReorderTarget) => void;
   onTitleCommit: (task: BoardTask, title: string) => void;
@@ -423,6 +428,7 @@ function TaskBadges(props: {
   tasksById: ReadonlyMap<string, BoardTask>;
   /** Open the rule a live instance came from. */
   onOpenTask: (task: BoardTask) => void;
+  taskHref?: ((task: BoardTask) => string) | undefined;
 }) {
   const { task } = props;
   const badges: ComponentChildren[] = [];
@@ -458,6 +464,7 @@ function TaskBadges(props: {
           key="recur"
           type="button"
           class={`board-recur board-recur-link${cls}`}
+          data-href={props.taskHref?.(rule)}
           title={`${kindOf(`“${rule.title}”`)} — open the schedule`}
           aria-label={`${kindOf(rule.title)} — open the schedule`}
           onClick={(ev) => {
@@ -784,6 +791,7 @@ function TaskRow(props: {
         props.blocked ? ' board-blocked' : ''
       }`}
       data-task-id={task.id}
+      data-href={handlers.taskHref?.(task)}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: see the note above — the row is the board's focusable unit.
       tabIndex={0}
       onMouseDown={guard.arm}
@@ -873,6 +881,7 @@ function TaskRow(props: {
         blocked={props.blocked}
         tasksById={props.tasksById}
         onOpenTask={handlers.onOpenTask}
+        taskHref={handlers.taskHref}
       />
       {/* The open caret. Asana's desktop affordance, asked for by name: it
           appears on hover and always opens the task. It needs no click handler
@@ -886,6 +895,7 @@ function TaskRow(props: {
       <button
         type="button"
         class="board-task-open"
+        data-href={handlers.taskHref?.(task)}
         tabIndex={-1}
         aria-hidden="true"
         title="Open this task"
@@ -1210,6 +1220,7 @@ function GoalBand(props: {
       <div
         ref={row}
         class="board-goal-row"
+        data-href={reserved ? undefined : handlers.goalHref?.(section)}
         title={rowTitle}
         tabIndex={reserved ? undefined : 0}
         onMouseDown={guard.arm}

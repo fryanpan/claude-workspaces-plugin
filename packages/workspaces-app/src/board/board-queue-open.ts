@@ -158,3 +158,27 @@ export function createBoardQueueOpeners(deps: BoardQueueOpenDeps): BoardQueueOpe
 
   return { openReviewItem, openReviewThread, openTaskThread };
 }
+
+/** A task or goal panel's address on this board (`boardPlaceHref`, bound). */
+export type BoardPanelHref = (at: { task?: string; goal?: string; thread?: string }) => string;
+
+/**
+ * The address `openReviewItem` would bring the reader to, for a click that
+ * opens it in a new tab instead (`new-tab-click.ts`). Same branches, same
+ * order; null where the opener goes nowhere.
+ */
+export function reviewItemHref(
+  item: ReviewItem,
+  workspaceId: string,
+  panel: BoardPanelHref,
+): string | null {
+  const row = reviewRow(item);
+  if (row) return panel({ task: row.task.id });
+  const t = item.thread;
+  if (!t) return null;
+  if (t.kind === 'task-review') return t.taskId ? panel({ task: t.taskId }) : null;
+  if (t.kind === 'goal-thread' && t.taskId) return panel({ goal: t.taskId, thread: t.threadId });
+  if (t.kind === 'task-thread')
+    return t.taskId ? panel({ task: t.taskId, thread: t.threadId }) : null;
+  return docThreadHref(workspaceId, t);
+}

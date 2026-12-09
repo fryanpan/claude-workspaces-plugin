@@ -69,6 +69,9 @@ export interface BoardDeps {
   syncBoardUrl(): void;
   /** Go to a nav destination — the review banner's way to Home. */
   setNav(nav: BoardNav): void;
+  /** The address of a task or goal panel, for a click that opens it in a new
+   *  tab (`new-tab-click.ts`). Absent, those clicks open in place too. */
+  hrefFor?(at: { task?: string; goal?: string; tab?: 'activity' }): string;
 }
 
 /** What `bootBoard` keeps: the four renders and the openers around them. */
@@ -97,6 +100,7 @@ export function createBoardRegion(deps: BoardDeps): BoardRegion {
     renderWalkthrough,
     syncBoardUrl,
     setNav,
+    hrefFor,
   } = deps;
   // Destructured into the names the board's own lines already used, so a
   // handler here reads exactly as it did inside `main()`'s closure.
@@ -139,6 +143,12 @@ export function createBoardRegion(deps: BoardDeps): BoardRegion {
       renderDetail();
     },
     onOpenTask: (task: BoardTask) => openTaskDetail(task),
+    ...(hrefFor
+      ? {
+          taskHref: (task: BoardTask) => hrefFor({ task: task.id }),
+          goalHref: (section: BoardSection) => hrefFor({ goal: section.id }),
+        }
+      : {}),
     onReorder: (task: BoardTask, target: ReorderTarget) => void placeTask(task, target),
     onTitleCommit: (task: BoardTask, title: string) => void renameTask(task, title),
     onAssign: (task: BoardTask, assignee: string) => void assignTask(task, assignee),
@@ -215,6 +225,12 @@ export function createBoardRegion(deps: BoardDeps): BoardRegion {
         {
           onRestore: (task) => void restoreTask(task),
           onOpenTask: (task) => boardHandlers.onOpenTask(task),
+          ...(hrefFor
+            ? {
+                taskHref: (task: BoardTask) => hrefFor({ task: task.id }),
+                goalHref: (goal: { id: string }) => hrefFor({ goal: goal.id }),
+              }
+            : {}),
           onBack: () => setShowArchived(false),
           // A band opens the goal panel, which is where its Archived note and
           // its own Restore live — the same "the title still opens the row"

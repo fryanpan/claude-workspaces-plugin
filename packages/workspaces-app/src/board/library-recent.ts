@@ -112,6 +112,9 @@ export function recentTabsHtml(
     viewedOpen: boolean;
     rowHtml: RowHtml;
     entryHtml: (entry: LibraryFileEntry, clock: LibrarySort) => string;
+    /** The full list's address, for a Cmd/Ctrl, Shift or middle click on
+     *  "See all files" (`new-tab-click.ts`). */
+    moreHref?: string;
   },
 ): string {
   const tabs = RECENT_TABS.map(
@@ -122,7 +125,7 @@ export function recentTabsHtml(
   const panel =
     tab === 'viewed'
       ? viewedPanelHtml(viewed, opts.viewedOpen, opts.rowHtml)
-      : clockPanelHtml(payload, tab, opts.entryHtml);
+      : clockPanelHtml(payload, tab, opts.entryHtml, opts.moreHref);
   return `<div class="lf-section-head lf-recent-tabs"><div class="lf-tablist" role="tablist" aria-label="Recent files">${tabs}</div></div><div class="lf-recent-panel" role="tabpanel" id="lf-panel-${tab}" aria-labelledby="lf-tab-${tab}" data-lf-panel="${tab}">${panel}</div>`;
 }
 
@@ -152,13 +155,14 @@ function clockPanelHtml(
   payload: LibraryPayload,
   clock: LibrarySort,
   entryHtml: (entry: LibraryFileEntry, clock: LibrarySort) => string,
+  moreHref?: string,
 ): string {
   const meetings = new Set(payload.meetings);
   const rows = clock === 'created' ? createdRows(payload) : recentRows(payload, 'modified');
   const entries = fileEntries(rows, clock, (r) => meetings.has(r));
   const more =
     entries.length > LIBRARY_RECENT.files
-      ? `<button type="button" class="library-more" data-list="files" data-sort="${clock}">See all files</button>`
+      ? `<button type="button" class="library-more" data-list="files" data-sort="${clock}"${moreHref ? ` data-href="${escapeHtml(moreHref)}"` : ''}>See all files</button>`
       : '';
   const shown = entries
     .slice(0, LIBRARY_RECENT.files)

@@ -20,6 +20,7 @@
  */
 import { escapeHtml } from '@claude-workspaces/core';
 import type { BootHistory } from '../boot-env.ts';
+import { isPlainClick } from '../new-tab-click.ts';
 import { recentRows } from './library-folders-model.ts';
 import {
   LIBRARY_KIND_NAMES,
@@ -30,6 +31,7 @@ import {
   type LibraryRow,
   type LibrarySort,
   burstLabel,
+  libraryRowHref,
   libraryWhenColumn,
   placeRows,
   searchLibrary,
@@ -174,9 +176,7 @@ export function createLibraryPage(deps: LibraryPageDeps): LibraryPage {
     row: LibraryRow,
     opts: { clock?: LibrarySort; hit?: { nameHtml: string; listHtml: string } } = {},
   ): string {
-    const target = row.href
-      ? `href="${escapeHtml(row.href)}"`
-      : `href="#" data-open="${escapeHtml(row.open ?? '')}"`;
+    const target = `href="${escapeHtml(libraryRowHref(row, workspaceId))}"${row.href ? '' : ` data-open="${escapeHtml(row.open ?? '')}"`}`;
     const name = opts.hit?.nameHtml ?? escapeHtml(row.name);
     const label = opts.hit ? `<span class="library-hitpath">${opts.hit.listHtml}</span>` : '';
     const when = libraryWhenColumn(row, now(), opts.clock);
@@ -298,12 +298,13 @@ export function createLibraryPage(deps: LibraryPageDeps): LibraryPage {
       viewedOpen,
       rowHtml: tree.rowHtml,
       entryHtml,
+      moreHref: deps.here('files', null),
     });
     const rows = [...payload.meetings, ...payload.files];
     const starred = starredSectionHtml(stars.list(), rows, tree.rowHtml, tree.folderLinkHtml);
     // Starred first (it is short, and the reader chose it), then the recent
     // tabs; the tree below.
-    body.innerHTML = `${starred}${recent}${tree.html()}${payload.where ? whereHtml(payload.where, whereOpen) : ''}`;
+    body.innerHTML = `${starred}${recent}${tree.html()}${payload.where ? whereHtml(payload.where, whereOpen, (key) => deps.here(null, key)) : ''}`;
     tree.afterRender();
   }
 
@@ -414,7 +415,7 @@ export function createLibraryPage(deps: LibraryPageDeps): LibraryPage {
       return;
     }
     const row = target.closest<HTMLAnchorElement>('a[data-open]');
-    if (row) {
+    if (row && isPlainClick(e as MouseEvent)) {
       e.preventDefault();
       void openFile(row.dataset.open ?? '');
     }
