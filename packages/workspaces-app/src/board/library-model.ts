@@ -93,6 +93,17 @@ export const LIBRARY_KIND_NAMES: Record<LibraryKind, string> = {
 /** What a kind the project names no folder for says, rather than nothing. */
 export const LIBRARY_NO_FOLDER = 'no folder named';
 
+/**
+ * Where a row's link points: its page, or for a file with no doc yet the
+ * Library address that opens it on load (`?open=`). A plain click on the
+ * second binds it in place (`data-open`); a Cmd/Ctrl, Shift or middle click
+ * follows the address into a new tab, as on any link.
+ */
+export function libraryRowHref(row: LibraryRow, workspaceId: string): string {
+  if (row.href) return row.href;
+  return `/workspaces/${encodeURIComponent(workspaceId)}/library?open=${encodeURIComponent(row.open ?? '')}`;
+}
+
 /** The board docs living in one place, from the list that kind is in. */
 export function placeRows(payload: LibraryPayload, key: string): LibraryRow[] {
   const kind = payload.where?.find((w) => w.places.some((p) => p.key === key))?.kind;

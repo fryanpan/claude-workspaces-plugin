@@ -89,6 +89,10 @@ export interface BoardDetailDeps {
    *  shape — the canonical bare path, whatever nav page it is copied from. */
   taskUrl(taskId: string): string;
   goalUrl(goalId: string): string;
+  /** The in-app address a Cmd/Ctrl or middle click on a task row opens: this
+   *  page with the task panel over it, session params kept. Falls back to
+   *  `taskUrl`. */
+  taskHref?(taskId: string): string;
   /** Every REST write a panel control ends in. */
   actions: BoardActions;
   /** Answering, asking back and undoing — the review queue's verbs, which the
@@ -380,6 +384,7 @@ export function createBoardDetailPanel(deps: BoardDetailDeps): BoardDetailPanel 
               state.detailThreadId = null;
               renderDetail();
             },
+            taskHref: (task) => (deps.taskHref ?? taskUrl)(task.id),
             workspaceId,
             ...(state.detailThreadId ? { focusThreadId: state.detailThreadId } : {}),
             now: Date.now(),

@@ -560,6 +560,7 @@ function GoalDetailPanel(props: {
       <GoalOpenTasks
         section={section}
         {...(handlers.onOpenTask ? { onOpenTask: handlers.onOpenTask } : {})}
+        taskHref={handlers.taskHref}
       />
 
       {/* The prose the whole ticket is about: *"the most important object on

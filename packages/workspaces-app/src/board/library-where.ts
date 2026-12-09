@@ -13,7 +13,12 @@ import {
 } from './library-model.ts';
 
 /** One location's line: where, and what is wrong or unset about it. */
-function placeHtml(where: LibraryWhere, p: LibraryPlace | null, first: boolean): string {
+function placeHtml(
+  where: LibraryWhere,
+  p: LibraryPlace | null,
+  first: boolean,
+  hrefOf?: (key: string) => string,
+): string {
   const noteText = p?.note ?? (first && where.unset ? LIBRARY_NO_FOLDER : undefined);
   const note = noteText
     ? `<span class="library-place-note${p?.stray ? ' is-stray' : ''}">${escapeHtml(noteText)}</span>`
@@ -22,7 +27,7 @@ function placeHtml(where: LibraryWhere, p: LibraryPlace | null, first: boolean):
     return `<div class="library-row library-place is-empty"><span class="library-main"><span class="library-name">None yet</span></span>${note}</div>`;
   }
   const cls = p.folder ? 'library-name library-path' : 'library-name';
-  return `<button type="button" class="library-row library-place" data-place="${escapeHtml(p.key)}"><span class="library-main"><span class="${cls}">${escapeHtml(p.label)}</span></span>${note}</button>`;
+  return `<button type="button" class="library-row library-place" data-place="${escapeHtml(p.key)}"${hrefOf ? ` data-href="${escapeHtml(hrefOf(p.key))}"` : ''}><span class="library-main"><span class="${cls}">${escapeHtml(p.label)}</span></span>${note}</button>`;
 }
 
 /**
@@ -30,11 +35,17 @@ function placeHtml(where: LibraryWhere, p: LibraryPlace | null, first: boolean):
  * opens on meetings and files as it always has, and location is there for
  * whoever asks (Bryan, mock v2).
  */
-export function whereHtml(where: readonly LibraryWhere[], whereOpen: boolean): string {
+export function whereHtml(
+  where: readonly LibraryWhere[],
+  whereOpen: boolean,
+  /** The address a place opens, for a Cmd/Ctrl, Shift or middle click
+   *  (`new-tab-click.ts`). */
+  hrefOf?: (key: string) => string,
+): string {
   const kinds = where
     .map((w) => {
       const places = w.places.length
-        ? w.places.map((p, i) => placeHtml(w, p, i === 0)).join('')
+        ? w.places.map((p, i) => placeHtml(w, p, i === 0, hrefOf)).join('')
         : placeHtml(w, null, true);
       return `<div class="library-where-type"><span class="library-where-name">${LIBRARY_KIND_NAMES[w.kind]}</span><div class="library-where-places">${places}</div></div>`;
     })

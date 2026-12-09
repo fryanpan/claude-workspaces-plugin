@@ -1,4 +1,5 @@
 import type { Thread, User } from '@claude-workspaces/core';
+import { OPENED_ELSEWHERE } from '../new-tab-click.ts';
 /**
  * The Preact islands this page mounts ONCE, and the stable handlers they keep.
  *
@@ -66,6 +67,14 @@ export interface BoardIslandDeps {
   jumpTo(key: string): void;
   /** Re-read the review queue, For you rows included. */
   reloadReviewItems?(): Promise<void>;
+  /** Where a Home row's tap goes, as an address, for a click that opens it
+   *  in a new tab (`new-tab-click.ts`): the card at a queue item, the place
+   *  an item is answered, and a task panel. */
+  hrefs?: {
+    review(item: ReviewItem): string | null;
+    open(item: ReviewItem): string | null;
+    task(taskId: string, tab?: 'activity'): string;
+  };
 }
 
 /**
@@ -107,13 +116,29 @@ export function mountBoardIslands(deps: BoardIslandDeps): void {
     ...(undoTicketAnswer
       ? { onUndoAnswer: (a: RecentAnswer) => undoTicketAnswer(a.taskId, a.reviewItemId) }
       : {}),
+    ...(deps.hrefs
+      ? {
+          reviewHref: deps.hrefs.review,
+          openHref: deps.hrefs.open,
+          forYouHref: (row: ForYouRow) => deps.hrefs?.open(forYouAsItem(row)) ?? null,
+        }
+      : {}),
     onOpenForYou: (row: ForYouRow) => {
-      // Opening the thread takes its row off here at once; the mark's
-      // `thread.seen` frame takes it off every other page this reader has open.
-      void markForYouSeen(row).then(() => deps.reloadReviewItems?.());
-      state.forYou = (state.forYou ?? []).filter((r) => forYouRowKey(r) !== forYouRowKey(row));
+      seeForYou(row);
       openReviewItem(forYouAsItem(row));
     },
+  });
+  // Opening the thread takes its row off here at once; the mark's
+  // `thread.seen` frame takes it off every other page this reader has open.
+  function seeForYou(row: ForYouRow): void {
+    void markForYouSeen(row).then(() => deps.reloadReviewItems?.());
+    state.forYou = (state.forYou ?? []).filter((r) => forYouRowKey(r) !== forYouRowKey(row));
+  }
+  // A row opened in another tab (`new-tab-click.ts`) was opened all the same.
+  el('board-home-review').addEventListener(OPENED_ELSEWHERE, (ev) => {
+    const key = (ev.target as HTMLElement).dataset.forYouKey;
+    const row = key ? state.forYou?.find((r) => forYouRowKey(r) === key) : undefined;
+    if (row) seeForYou(row);
   });
 
   // "Recent activity" — the second island on Home, under the queue and above
@@ -130,6 +155,9 @@ export function mountBoardIslands(deps: BoardIslandDeps): void {
         // the task, and the panel opens on the rest of that.
         if (task) openTaskDetail(task, 'activity');
       },
+      ...(deps.hrefs
+        ? { taskHref: (taskId: string) => deps.hrefs?.task(taskId, 'activity') ?? '' }
+        : {}),
       onComment: (taskId, phrase, text) => commentOnActivity(taskId, phrase, text),
       onReply: (taskId, threadId, text) => replyOnActivity(taskId, threadId, text),
     },

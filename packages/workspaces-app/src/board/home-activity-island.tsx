@@ -55,6 +55,9 @@ import { NOBODY, type OpenComment, ThreadCard, draftThread } from './thread-card
 export interface ActivityHandlers {
   /** The header row's one tap: open this task, the way a queue row does. */
   onOpenTask: (taskId: string) => void;
+  /** The address that tap opens, for a Cmd/Ctrl, Shift or middle click,
+   *  which opens it in a new tab (`new-tab-click.ts`). */
+  taskHref?: (taskId: string) => string;
   /** A comment on `phrase` of this task's note or title: opens a thread on
    *  the task's doc. Resolves to the thread the server made, or null when
    *  the write was refused — the words then stay in the box. */
@@ -200,6 +203,7 @@ function Group(props: {
           role="button"
           tabIndex={0}
           class={`board-review-row acti-head${isOpen ? ' acti-group-open' : ''}`}
+          data-href={handlers.taskHref?.(group.taskId)}
           title={`Open task: ${group.title}`}
           onClick={openTask}
           onKeyDown={(ev) => {
@@ -281,7 +285,11 @@ function AgentNoteLine(props: { note: AgentNote }) {
   );
 }
 
-function AgentGroup(props: { group: AgentNoteGroup; onOpenTask: (taskId: string) => void }) {
+function AgentGroup(props: {
+  group: AgentNoteGroup;
+  onOpenTask: (taskId: string) => void;
+  taskHref?: ((taskId: string) => string) | undefined;
+}) {
   const { group } = props;
   const taskId = group.taskId;
   const head = (
@@ -309,6 +317,7 @@ function AgentGroup(props: { group: AgentNoteGroup; onOpenTask: (taskId: string)
         <button
           type="button"
           class="board-review-row acti-head acti-agent-head"
+          data-href={props.taskHref?.(taskId)}
           onClick={() => props.onOpenTask(taskId)}
         >
           {head}
@@ -395,7 +404,12 @@ function HomeActivity(props: { handlers: ActivityHandlers; user: User }) {
         <div class="acti-list acti-agents">
           <h3 class="acti-subhead">Not on a task</h3>
           {agentGroups.map((g) => (
-            <AgentGroup key={g.key} group={g} onOpenTask={props.handlers.onOpenTask} />
+            <AgentGroup
+              key={g.key}
+              group={g}
+              onOpenTask={props.handlers.onOpenTask}
+              taskHref={props.handlers.taskHref}
+            />
           ))}
         </div>
       )}

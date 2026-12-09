@@ -20,6 +20,7 @@
  */
 import { escapeHtml } from '@claude-workspaces/core';
 import type { BootHistory } from '../boot-env.ts';
+import { isPlainClick } from '../new-tab-click.ts';
 import { recentRows } from './library-folders-model.ts';
 import {
   LIBRARY_KIND_NAMES,
@@ -30,6 +31,7 @@ import {
   type LibraryRow,
   type LibrarySort,
   burstLabel,
+  libraryRowHref,
   libraryWhenColumn,
   placeRows,
   searchLibrary,
@@ -71,9 +73,9 @@ export interface LibraryPageDeps {
   navigate: (href: string) => void;
   history: Pick<BootHistory, 'pushState' | 'replaceState' | 'back' | 'state'>;
   /** The page's own address at an inner page: a full list, or one location. */
-  here: (list: string | null, place: string | null) => string;
+  here: (list: string | null, place: string | null, sort?: LibrarySort | null) => string;
   /** The inner page the address names when the page arrives. */
-  requestedPlace?: () => { list: string | null; place: string | null };
+  requestedPlace?: () => { list: string | null; place: string | null; sort?: string | null };
   /**
    * A file the address asks to open (`?open=<path>`, how a run-output item on
    * Home links a file), taken off the address so Back does not open it again.
@@ -174,9 +176,7 @@ export function createLibraryPage(deps: LibraryPageDeps): LibraryPage {
     row: LibraryRow,
     opts: { clock?: LibrarySort; hit?: { nameHtml: string; listHtml: string } } = {},
   ): string {
-    const target = row.href
-      ? `href="${escapeHtml(row.href)}"`
-      : `href="#" data-open="${escapeHtml(row.open ?? '')}"`;
+    const target = `href="${escapeHtml(libraryRowHref(row, workspaceId))}"${row.href ? '' : ` data-open="${escapeHtml(row.open ?? '')}"`}`;
     const name = opts.hit?.nameHtml ?? escapeHtml(row.name);
     const label = opts.hit ? `<span class="library-hitpath">${opts.hit.listHtml}</span>` : '';
     const when = libraryWhenColumn(row, now(), opts.clock);
@@ -298,12 +298,13 @@ export function createLibraryPage(deps: LibraryPageDeps): LibraryPage {
       viewedOpen,
       rowHtml: tree.rowHtml,
       entryHtml,
+      moreHref: (clock) => deps.here('files', null, clock === 'created' ? clock : null),
     });
     const rows = [...payload.meetings, ...payload.files];
     const starred = starredSectionHtml(stars.list(), rows, tree.rowHtml, tree.folderLinkHtml);
     // Starred first (it is short, and the reader chose it), then the recent
     // tabs; the tree below.
-    body.innerHTML = `${starred}${recent}${tree.html()}${payload.where ? whereHtml(payload.where, whereOpen) : ''}`;
+    body.innerHTML = `${starred}${recent}${tree.html()}${payload.where ? whereHtml(payload.where, whereOpen, (key) => deps.here(null, key)) : ''}`;
     tree.afterRender();
   }
 
@@ -385,12 +386,11 @@ export function createLibraryPage(deps: LibraryPageDeps): LibraryPage {
     }
     const more = target.closest<HTMLElement>('.library-more');
     if (more) {
-      // A history entry of its own: Back (or a phone's back swipe) lands on
-      // the Library front page, and the address names the list, so a reload
-      // or a shared link opens it.
-      deps.history.pushState({ libraryList: 'files' }, '', deps.here('files', null));
-      // The full list opens on the clock of the tab it came from, so "See
-      // all" under Recently Created continues that list rather than another.
+      // A history entry of its own, so Back lands on the front page; the
+      // address names the list and its clock, so a reload or a link opens it.
+      const to = more.dataset.href ?? deps.here('files', null);
+      deps.history.pushState({ libraryList: 'files' }, '', to);
+      // The full list continues the clock of the tab it came from.
       const clock = more.dataset.sort;
       if (clock === 'created' || clock === 'modified') sort.files = clock;
       showList('files');
@@ -414,7 +414,7 @@ export function createLibraryPage(deps: LibraryPageDeps): LibraryPage {
       return;
     }
     const row = target.closest<HTMLAnchorElement>('a[data-open]');
-    if (row) {
+    if (row && isPlainClick(e as MouseEvent)) {
       e.preventDefault();
       void openFile(row.dataset.open ?? '');
     }
@@ -472,6 +472,7 @@ export function createLibraryPage(deps: LibraryPageDeps): LibraryPage {
       // An old "All meetings" address shows every file: meetings are files now.
       list = at.list === 'files' || at.list === 'meetings' ? 'files' : 'main';
       place = at.place;
+      if (at.sort === 'created') sort.files = 'created';
       render();
       // A read that lost its connection (a server restart, a dropped socket)
       // is asked once more after a short wait; a refusal is not.
