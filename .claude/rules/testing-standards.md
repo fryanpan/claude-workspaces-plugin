@@ -164,6 +164,13 @@ Give each its own number.
   a branch whose diff touched neither ui-shot nor the page under test —
   a cold start inside a shard running a hundred other files.
 
+**Real git under `scripts/` has a budget of its own too.** Each git call is
+a process spawn, and on a loaded CI shard the first real-git case in a file
+took 5.4s against vitest's 5s default, while the same case takes 150ms here.
+Give such a describe block `REAL_GIT` (or a case `REAL_GIT_TIMEOUT_MS`) from
+`scripts/real-git-budget.ts`, and build a repo the cases share in
+`beforeAll` rather than one per case.
+
 ### The browser gate: off here, on in CI
 
 **A real-browser case only runs when somebody opted the run in.** Ask for the

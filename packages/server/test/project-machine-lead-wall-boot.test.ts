@@ -20,6 +20,7 @@ import {
   machineEnv,
   readRecords,
   stubs,
+  waitForLine,
 } from './project-machine-harness.ts';
 import { waitFor } from './wait-for.ts';
 
@@ -95,16 +96,17 @@ describe.skipIf(BASH === null)("the lead's network wall at boot", () => {
     const bashOwn = new Set(['PWD', 'SHLVL', '_', 'OLDPWD']);
     expect([...(applied?.env.keys() ?? [])].filter((k) => !bashOwn.has(k))).toEqual(['PATH']);
     expect(probed?.env.has('CLAUDE_CODE_OAUTH_TOKEN')).toBe(false);
-    expect(m.text()).toContain("the lead's network wall is in: allowed: stub");
+    await waitForLine(m.text, "the lead's network wall is in: allowed: stub");
     // The proxy, as its own user, which the wall does not hold, with PATH alone.
     const [proxy] = proxies(recs);
     expect(proxy?.uid).toBe('cwproxy');
     expect(
       [...(proxy?.env.keys() ?? [])].filter((k) => !bashOwn.has(k) && k !== 'STUB_UID').sort(),
     ).toEqual(['HOME', 'LOGNAME', 'PATH', 'USER']);
-    expect(m.text()).toContain('[lead-proxy] listening (stub)');
+    await waitForLine(m.text, '[lead-proxy] listening (stub)');
     expect(claude(recs)[0]?.env.get('HTTPS_PROXY')).toBe('http://127.0.0.1:3128');
-    expect(m.text()).toContain(
+    await waitForLine(
+      m.text,
       "the lead's network wall holds: refused 1.1.1.1:443; api.anthropic.com:443 connected",
     );
   }, 30_000);
@@ -145,13 +147,14 @@ describe.skipIf(BASH === null)("the lead's network wall at boot", () => {
       probe: [3, 'refused everything, but api.anthropic.com:443 did not answer either'],
     });
     await waitFor(() => claude(m.recs()).length > 0, { timeout: 20_000, describe: 'the lead' });
-    expect(m.text()).toContain("the lead's network wall is in but UNPROVEN: refused everything");
+    await waitForLine(m.text, "the lead's network wall is in but UNPROVEN: refused everything");
   }, 30_000);
 
   it('runs the lead without the wall only when CW_LEAD_EGRESS=open, and says so', async () => {
     const m = boot({ apply: 'never asked', env: { CW_LEAD_EGRESS: 'open' } });
     await waitFor(() => claude(m.recs()).length > 0, { timeout: 20_000, describe: 'the lead' });
-    expect(m.text()).toContain(
+    await waitForLine(
+      m.text,
       "the lead's network is NOT walled: CW_LEAD_EGRESS=open, so the lead and the dev server may connect anywhere",
     );
     expect(egressCalls(m.recs(), 'apply')).toEqual([]);

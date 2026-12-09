@@ -8,9 +8,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { gitHooksPath, hooksPathRefusal } from './lead-sandbox-git.ts';
 import { main } from './lead-sandbox.ts';
+import { REAL_GIT, REAL_GIT_TIMEOUT_MS } from './real-git-budget.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'lead-sandbox-git-')));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -28,20 +29,43 @@ function repo(name: string, hooksPath?: string): string {
 }
 const realpath = (p: string) => realpathSync(p);
 const readHooks = (p: string) => gitHooksPath(p, env);
+const outside = join(root, 'owner-hooks');
 
-describe('a hooks folder inside a walled project', () => {
+// Every repo the cases read, made once, so no case pays for its own git init.
+const repos: Record<string, string> = {};
+beforeAll(() => {
+  mkdirSync(outside);
+  for (const [name, hooks] of [
+    ['plain'],
+    ['relative', '.githooks'],
+    ['harborlight', '.githooks'],
+    ['riverbend'],
+    ['saltmarsh'],
+    ['alice', outside],
+    ['bob', '.githooks'],
+  ] as [string, string?][]) {
+    repos[name] = repo(name, hooks);
+  }
+}, REAL_GIT_TIMEOUT_MS);
+const made = (name: string): string => {
+  const dir = repos[name];
+  if (!dir) throw new Error(`no repo ${name} was made`);
+  return dir;
+};
+
+describe('a hooks folder inside a walled project', REAL_GIT, () => {
   it('reads core.hooksPath as git in the project reads it', () => {
-    expect(readHooks(repo('plain'))).toBeNull();
-    expect(readHooks(repo('relative', '.githooks'))).toBe('.githooks');
+    expect(readHooks(made('plain'))).toBeNull();
+    expect(readHooks(made('relative'))).toBe('.githooks');
   });
 
   it('refuses a relative one, which is inside every worktree it runs in', () => {
-    const p = repo('harborlight', '.githooks');
+    const p = made('harborlight');
     expect(hooksPathRefusal([p], readHooks, realpath)).toContain('.githooks');
   });
 
   it('refuses an absolute one inside the project, by either spelling', () => {
-    const p = repo('riverbend');
+    const p = made('riverbend');
     const link = join(root, 'link-to-riverbend');
     symlinkSync(p, link);
     execFileSync('git', ['config', 'core.hooksPath', join(link, 'hooks')], { cwd: p, env });
@@ -49,10 +73,8 @@ describe('a hooks folder inside a walled project', () => {
   });
 
   it('walls a project with no hooks folder, or one outside every project (the control)', () => {
-    const outside = join(root, 'owner-hooks');
-    mkdirSync(outside);
-    expect(hooksPathRefusal([repo('saltmarsh')], readHooks, realpath)).toBeNull();
-    expect(hooksPathRefusal([repo('alice', outside)], readHooks, realpath)).toBeNull();
+    expect(hooksPathRefusal([made('saltmarsh')], readHooks, realpath)).toBeNull();
+    expect(hooksPathRefusal([made('alice')], readHooks, realpath)).toBeNull();
   });
 
   it('runs its git with xcrun_nocache, whatever env it was given', () => {
@@ -72,7 +94,7 @@ describe('a hooks folder inside a walled project', () => {
   });
 
   it('stops the launch before the lead starts', () => {
-    const p = repo('bob', '.githooks');
+    const p = made('bob');
     const config = join(root, 'config.json');
     writeFileSync(config, JSON.stringify({ leads: [{ name: 'bob-lead', projects: [p] }] }));
     const said: string[] = [];
