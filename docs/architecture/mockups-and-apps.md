@@ -254,6 +254,14 @@ fragment to the frame. Every answer at an app's address carries
 so the edge keeps no copy of an app's files, whatever the dev server said. What this does not carry
 behind a sign-in is in [security.md](security.md).
 
+**A slow app request says whose time it was.** The log's `[timing]` line for a
+proxied request ends with the wait on the app's own server
+(`app-upstream-timing.ts`): `8005ms status=200 bytes=13133 app=7990ms (headers
+and body)`. The total minus `app=` is this server's share, plus
+the reader's upload on a save. `(headers)` means
+the body was streamed, or there was none, so it is in neither number;
+`(no answer)` means the app never replied, or the reader left first.
+
 **A dev server that stops answering is news for whoever can start it.** When
 the proxy's fetch throws, the reader gets a waiting page as a 503, not a 502:
 Cloudflare replaces an origin 502 with its own "Bad gateway" page, which is
