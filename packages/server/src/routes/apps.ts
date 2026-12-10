@@ -60,6 +60,7 @@ import {
   upstreamRequestHeaders,
   upstreamUrl,
 } from '../app-proxy.ts';
+import { fetchFromApp, readAppBody } from '../app-upstream-timing.ts';
 import { withAppVoiceSeed } from '../app-voice/seed.ts';
 import { APP_DOWN_HEADER, renderAppWaiting } from '../app-waiting-page.ts';
 import { type BrowserSentryConfig, injectSentryHead } from '../browser-sentry.ts';
@@ -389,7 +390,7 @@ async function serveApp(
   const writes = APP_WRITE_METHODS.has(req.method);
   let up: Response;
   try {
-    up = await attachedAppFetch(target, {
+    up = await fetchFromApp(req, target, {
       method: req.method,
       headers: upstreamRequestHeaders(req.headers),
       ...(writes ? { body: await req.arrayBuffer() } : {}),
@@ -418,7 +419,7 @@ async function serveApp(
   const headers = relayedResponseHeaders(up.headers, origin, prefix);
 
   if (req.method === 'GET' && isHtmlResponse(up.headers)) {
-    const page = await up.text();
+    const page = await readAppBody(req, () => up.text());
     const dest = req.headers.get('sec-fetch-dest');
     const onFrameHost = ctx.frameHost?.isFrameHost(req) === true;
     if (isMockFrameRequest(url)) {

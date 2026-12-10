@@ -139,9 +139,14 @@ export function acceptsGzip(header: string | null): boolean {
 /**
  * gzip `res` when the request and the response both allow it; otherwise return
  * `res` unchanged (or, for a compressible body the client did not want
- * encoded, the same bytes plus the `Vary` header a cache needs).
+ * encoded, the same bytes plus the `Vary` header a cache needs). `readBody`
+ * buffers the body, so a caller can time that wait.
  */
-export async function maybeCompress(req: Request, res: Response): Promise<Response> {
+export async function maybeCompress(
+  req: Request,
+  res: Response,
+  readBody: (res: Response) => Promise<ArrayBuffer> = (r) => r.arrayBuffer(),
+): Promise<Response> {
   // The type is checked before `res.body` is read, and that order is
   // load-bearing: reading `.body` of a Response built on a sliced file makes
   // Bun send the WHOLE file behind the slice's Content-Length (Bun 1.3.10),
@@ -158,7 +163,7 @@ export async function maybeCompress(req: Request, res: Response): Promise<Respon
   // request wrapper can name the body size without consuming the body.
   headers.delete('content-length');
 
-  const bytes = new Uint8Array(await res.arrayBuffer());
+  const bytes = new Uint8Array(await readBody(res));
   const rewrap = (body: Uint8Array<ArrayBuffer>, extra?: [string, string]) => {
     if (extra) headers.set(extra[0], extra[1]);
     headers.set('content-length', String(body.byteLength));
