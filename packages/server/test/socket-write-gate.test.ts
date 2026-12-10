@@ -290,3 +290,104 @@ describe('refuseSocketWrite', () => {
     }
   });
 });
+
+describe('an excerpt written over a socket', () => {
+  /** A frame adding one review comment carrying `excerpt` to the open thread. */
+  function reviewFrame(excerpt: unknown): { server: Y.Doc; f: Uint8Array } {
+    const { server, client } = pair();
+    const u = diff(client, (d) => {
+      const comments = new Y.Array<Y.Map<unknown>>();
+      (d.getMap('threads').get('th-1') as Y.Map<unknown>).set('comments', comments);
+      const c = new Y.Map<unknown>();
+      comments.push([c]);
+      c.set('review', { headline: 'Which Riverbend header?', excerpt });
+    });
+    return { server, f: frame(u) };
+  }
+
+  it('is refused past the 16,000-character cap, from an owner socket, in report-only too', () => {
+    const { server, f } = reviewFrame({ html: 'x'.repeat(16_001) });
+    expect(judgeSocketWrite(server, access('owner'), f)).toBe('excerpt');
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(refuseSocketWrite({}, 'd-1', server, access('owner', 'report-only'), f)).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('is refused when an old excerpt in its history is past the cap', () => {
+    const { server, f } = reviewFrame(undefined);
+    expect(judgeSocketWrite(server, access('owner'), f)).toBe('threads');
+    const forged = (() => {
+      const { server: s, client } = pair();
+      const u = diff(client, (d) => {
+        const comments = new Y.Array<Y.Map<unknown>>();
+        (d.getMap('threads').get('th-1') as Y.Map<unknown>).set('comments', comments);
+        const c = new Y.Map<unknown>();
+        comments.push([c]);
+        c.set('review', {
+          headline: 'Which Riverbend header?',
+          revisions: [{ headline: 'old', excerpt: { html: 'y'.repeat(20_000) } }],
+        });
+      });
+      return judgeSocketWrite(s, access('edit'), frame(u));
+    })();
+    expect(forged).toBe('excerpt');
+  });
+
+  it('is refused however the payload is shaped: a whole plain comment, or nested Yjs types', () => {
+    const big = 'x'.repeat(16_001);
+    const plain = (() => {
+      const { server, client } = pair();
+      const u = diff(client, (d) => {
+        const comments = new Y.Array<unknown>();
+        (d.getMap('threads').get('th-1') as Y.Map<unknown>).set('comments', comments);
+        comments.push([{ id: 'c-1', review: { headline: 'h', excerpt: { html: big } } }]);
+      });
+      return judgeSocketWrite(server, access('owner'), frame(u));
+    })();
+    expect(plain).toBe('excerpt');
+    const nested = (() => {
+      const { server, client } = pair();
+      const u = diff(client, (d) => {
+        const comments = new Y.Array<Y.Map<unknown>>();
+        (d.getMap('threads').get('th-1') as Y.Map<unknown>).set('comments', comments);
+        const c = new Y.Map<unknown>();
+        comments.push([c]);
+        const review = new Y.Map<unknown>();
+        c.set('review', review);
+        const excerpt = new Y.Map<unknown>();
+        review.set('excerpt', excerpt);
+        excerpt.set('html', big);
+      });
+      return judgeSocketWrite(server, access('edit'), frame(u));
+    })();
+    expect(nested).toBe('excerpt');
+  });
+
+  it('does not blame a frame for a refused excerpt the doc already held', () => {
+    const { server, client } = pair();
+    const comments = new Y.Array<unknown>();
+    (server.getMap('threads').get('th-1') as Y.Map<unknown>).set('comments', comments);
+    comments.push([
+      { id: 'c-old', review: { headline: 'h', excerpt: { html: 'x'.repeat(16_001) } } },
+    ]);
+    Y.applyUpdate(client, Y.encodeStateAsUpdate(server, Y.encodeStateVector(client)));
+    const u = diff(client, (d) => {
+      (d.getMap('threads').get('th-1') as Y.Map<unknown>).set('status', 'resolved');
+    });
+    expect(judgeSocketWrite(server, access('owner'), frame(u))).toBe('threads');
+  });
+
+  it('at the cap is judged like any other threads write (kept for an owner)', () => {
+    const { server, f } = reviewFrame({ html: 'x'.repeat(16_000), height: 200 });
+    expect(judgeSocketWrite(server, access('owner'), f)).toBe('threads');
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(refuseSocketWrite({}, 'd-1', server, access('owner'), f)).toBe(false);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});

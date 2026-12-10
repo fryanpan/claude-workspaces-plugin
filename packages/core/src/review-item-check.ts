@@ -1,4 +1,5 @@
 import { checkAllowRules } from './permission-rule.ts';
+import { excerptError } from './review-item-excerpt.ts';
 /**
  * The quality gate: every published limit, the check that enforces them, and
  * the advice a passing-but-thin payload gets back.
@@ -214,6 +215,8 @@ export function checkReviewPayload(input: unknown, context?: { text?: string }):
       gaps.push('headlineLength');
     }
   }
+  const excerptRefusal = excerptError(p.excerpt);
+  if (excerptRefusal) fail(excerptRefusal);
 
   const detail = p.detail;
   if (detail === undefined || (typeof detail === 'string' && detail.trim() === '')) {

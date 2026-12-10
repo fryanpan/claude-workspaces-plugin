@@ -622,7 +622,7 @@ export class DocThreads {
     docId: string,
     threadId: string,
     commentId: string,
-    patch: { headline?: unknown; detail?: unknown; options?: unknown },
+    patch: { headline?: unknown; detail?: unknown; options?: unknown; excerpt?: unknown },
     opts: { actor: User; revisedRange?: { start: number; end: number } },
   ):
     | { ok: true; review: ReviewPayload; thread: Thread }

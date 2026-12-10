@@ -43,6 +43,7 @@
     "./page-thread-link": "./src/page-thread-link.ts",
     "./held-merge": "./src/held-merge.ts",
     "./review-access": "./src/review-access.ts",
+    "./review-item-excerpt": "./src/review-item-excerpt.ts",
     "./show-estimates": "./src/show-estimates.ts",
     "./plot-spec": "./src/plot-spec.mjs",
     "./map-spec": "./src/map-spec.ts",

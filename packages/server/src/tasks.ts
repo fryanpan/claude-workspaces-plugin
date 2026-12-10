@@ -3083,7 +3083,7 @@ export class TaskStore {
 
   reviseTaskDecision(
     taskId: string,
-    patch: { headline?: unknown; detail?: unknown; options?: unknown },
+    patch: { headline?: unknown; detail?: unknown; options?: unknown; excerpt?: unknown },
     opts: { actor: { id: string; name: string; kind?: string }; reason?: string },
   ): ReviseTaskDecisionResult {
     return this.decisions.reviseTaskDecision(taskId, patch, opts);
@@ -3179,7 +3179,7 @@ export class TaskStore {
   reviseReviewItem(
     taskId: string,
     reviewItemId: string,
-    patch: { headline?: unknown; detail?: unknown; options?: unknown },
+    patch: { headline?: unknown; detail?: unknown; options?: unknown; excerpt?: unknown },
     opts: {
       actor: { id: string; name: string; kind?: string };
       revisedRange?: { start: number; end: number };

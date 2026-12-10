@@ -203,3 +203,21 @@ describe('a frame that lands during a tool call waits for it', () => {
     expect(emitted).toEqual([]);
   });
 });
+
+describe('a task frame carrying a mock excerpt', () => {
+  it('reaches the agent with the excerpt as its size and height, never its HTML', async () => {
+    const { emitted, handle } = harness();
+    const html = '<div><b>Saltmarsh banner</b></div>';
+    await handle(
+      frame('task.updated', {
+        task: { id: 't-1', reviews: [{ id: 'r-1', review: { headline: 'h', excerpt: { html } } }] },
+      }),
+    );
+    expect(JSON.stringify(emitted)).not.toContain('Saltmarsh banner');
+    const payload = emitted[0]?.payload as {
+      task: { id: string; reviews: { review: { headline: string; excerpt: unknown } }[] };
+    };
+    expect(payload.task.reviews[0]?.review.excerpt).toEqual({ chars: html.length, height: 240 });
+    expect(payload.task.reviews[0]?.review.headline).toBe('h');
+  });
+});
