@@ -253,6 +253,14 @@ describe.skipIf(CHROME === null)('footnotes on a static page from the packed tar
       expect(r.broke).toBe(false);
       expect(r.captions[1]?.text).toContain('<img src=x');
       expect(page.stray).toEqual([]);
+      // The styles it added carry no comment to the site's readers.
+      const css = String(
+        await page.cdp.evaluate(
+          `document.querySelector('style[data-cw-components-footnotes]').textContent`,
+        ),
+      );
+      expect(css).toContain('.cw-fn-note');
+      expect(css).not.toContain('/*');
     },
     CASE_MS,
   );

@@ -6,15 +6,16 @@
  * (`workspaces-app/scripts/doc-css.ts`); `footnotes.ts` puts it on a page.
  * Each colour, face and radius is a `--cw-fn-*` variable: `doc.css` sets them
  * from the board's own tokens, and a page that sets none gets the fallbacks,
- * which follow the page's own text colour.
+ * which follow the page's own text colour. Both builds take the comments out:
+ * `stripCssComments` on the board, `scripts/pack.ts` for a site.
  */
 export const NOTE_CSS = `
 /* The number in the text. Raised by \`top\`, not \`vertical-align: super\`:
    super is measured from the parent's font, and the number's parent is
    folded to 0, so the number floated barely above the baseline. A relative
    offset moves only the paint and the line-height is 0, so the line keeps
-   its height. The text colour, not muted: the small size is subtlety enough
-   (Bryan, 2026-10-01). */
+   its height. The text colour, not muted: the small size is subtlety
+   enough. */
 .cw-fn[data-cw-fn]::after,
 .cw-fn-mark {
   display: inline;
@@ -35,9 +36,8 @@ export const NOTE_CSS = `
   padding-left: 6px;
   font: 400 12px / 1.4 var(--cw-fn-font, system-ui, sans-serif);
   color: var(--cw-fn-muted, color-mix(in srgb, currentColor 65%, transparent));
-  /* One line until the reader asks (Bryan, 2026-11-02: "way too cramped on
-     the right margin"): the number and the start of the source, cut with an
-     ellipsis. Every caption is the same height, so with none open the column
+  /* One line until the reader asks: the number and the start of the
+     source, cut with an ellipsis. Every caption is the same height, so with none open the column
      never moves. */
   white-space: nowrap;
   overflow: hidden;

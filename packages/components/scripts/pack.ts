@@ -81,6 +81,12 @@ export function localCoreImports(text: string): string {
   return text.replace(/(['"])@claude-workspaces\/core\/([\w-]+)\1/g, '$1./core/$2.ts$1');
 }
 
+/** A stylesheet module without its comments, which the bundler keeps because
+ *  they are inside a string, and which a site would serve to every reader. */
+export function withoutBlockComments(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
 /** A declaration file's relative `.ts` specifiers, as `.js`. */
 export function declarationSpecifiers(text: string): string {
   return text.replace(/(from\s+['"])(\.{1,2}\/[^'"]+)\.ts(['"])/g, '$1$2.js$3');
@@ -148,7 +154,8 @@ export async function packComponents(outDir: string): Promise<string> {
     for (const file of readdirSync(join(PKG_ROOT, 'src'))) {
       if (!file.endsWith('.ts') || file.endsWith('.test.ts')) continue;
       const text = readFileSync(join(PKG_ROOT, 'src', file), 'utf8');
-      writeFileSync(join(src, file), localCoreImports(text));
+      const packed = file === 'footnote-css.ts' ? withoutBlockComments(text) : text;
+      writeFileSync(join(src, file), localCoreImports(packed));
     }
     for (const file of CORE_FILES) cpSync(join(CORE_SRC, file), join(src, 'core', file));
     // Leaflet, GoogleMutant and Leaflet's types, from this package's install,
