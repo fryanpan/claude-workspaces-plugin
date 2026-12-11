@@ -186,7 +186,8 @@ export async function scanFolderPathsFree(
   root: string,
   include: readonly string[] = [],
 ): Promise<string[]> {
-  return toSortedRel(root, await scanFolderFree(root, include));
+  const files = await scanFolderFree(root, include);
+  return (await mapSliced(files, (abs) => relOf(root, abs))).sort();
 }
 
 /**
@@ -370,7 +371,7 @@ export async function scanFolderPathsAsync(
   // Rejects, so the cache keeps the listing it had (see `listFolderOrThrow`).
   else throw new GitListingFailed(root);
   const listed = withIncluded(root, files, include);
-  return (await mapSliced(listed, (abs) => relative(root, abs).split(sep).join('/'))).sort();
+  return (await mapSliced(listed, (abs) => relOf(root, abs))).sort();
 }
 
 /**
@@ -468,7 +469,11 @@ export function scanFolderPathsOrThrow(root: string, include: readonly string[] 
 }
 
 function toSortedRel(root: string, files: string[]): string[] {
-  return files.map((abs) => relative(root, abs).split(sep).join('/')).sort();
+  return files.map((abs) => relOf(root, abs)).sort();
+}
+
+function relOf(root: string, abs: string): string {
+  return relative(root, abs).split(sep).join('/');
 }
 
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.next', 'coverage']);

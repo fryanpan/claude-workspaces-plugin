@@ -145,6 +145,18 @@ describe.skipIf(!DARWIN)('opening a file in a walled lead’s plain folder', () 
   });
 });
 
+describe.skipIf(!DARWIN)('opening a file in a walled lead’s repository', () => {
+  it('opens what the walk lists, not what contained git lists', async () => {
+    const root = walledRepo();
+    // Git lists this untracked dotfile; no listing the reader sees shows it.
+    writeFileSync(join(root, '.git-credentials'), 'x\n');
+    expect(await isListedFileAsync(root, '.git-credentials')).toBe(false);
+    // Git ignores this one; the file tree shows it.
+    expect(await isListedFileAsync(root, 'data/Riverbend.md')).toBe(true);
+    rmSync(root, { recursive: true });
+  });
+});
+
 describe.skipIf(!DARWIN)('the listing of a walled lead’s repository', () => {
   it('is kept warm by contained git once a request has read it', async () => {
     clearRepoKinds();

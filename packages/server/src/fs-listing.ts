@@ -3,6 +3,7 @@ import {
   GitListingFailed,
   listedByGit,
   scanFolderPathsAsync,
+  scanFolderPathsFree,
   scanFolderPathsOrThrow,
 } from './fs-scan.ts';
 import { gitBarred } from './git-hardening.ts';
@@ -66,8 +67,9 @@ export function isListedFile(
  * `isListedFile` for a caller that can wait, which every request that opens a
  * file can. Where no git may run in `root` (`gitBarred`), a cold, expired or
  * missed listing was a walk of the whole folder inside the request, up to
- * `CONTAINED_WALK.max` entries; here it is the background rescan's scan,
- * awaited, so other requests are answered meanwhile. Every rule is
+ * `CONTAINED_WALK.max` entries; here it is the same walk in slices, so other
+ * requests are answered meanwhile. Never contained git's listing: that names
+ * dotfiles the walk refuses and omits ignored files the tree shows. Every rule is
  * `isListedFile`'s: a path opens only if a listing holds it, and an expired
  * listing admits nothing.
  */
@@ -102,7 +104,7 @@ function rescan(key: string, root: string, include: readonly string[]): Promise<
   if (running) return running;
   const at = Date.now();
   const generation = cacheGeneration;
-  const next = scanFolderPathsAsync(root, include)
+  const next = scanFolderPathsFree(root, include)
     .then((paths) => {
       const current = listingCache.get(key);
       if (current && current.at > at) return current;

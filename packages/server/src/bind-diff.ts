@@ -32,7 +32,7 @@ import {
 } from './diff-groups.ts';
 import { isReservedDocId } from './doc-ids.ts';
 import { canonicalRepoRoot, findWorktreeRoot } from './doc-origin-repo.ts';
-import { browseEntry, landsOnListed } from './fs-listing.ts';
+import { browseEntry, landsOnListedAsync } from './fs-listing.ts';
 import { MAX_SKIPPED, scanFolderReportFree } from './fs-scan.ts';
 import {
   type DiffFileEntry,
@@ -366,7 +366,7 @@ export async function bindDiff(host: BindHost, opts: BindDiffOpts): Promise<Bind
         // The read followed any symlink, so judge the file it landed on
         // (security review, 2026-10-19). After the read, so a folder that has
         // stopped answering is never touched on the main thread.
-        if (landsOnListed(root, entry.relPath, abs, excludes) !== 'ok') {
+        if ((await landsOnListedAsync(root, entry.relPath, abs, excludes)) !== 'ok') {
           skipped.push({ path: entry.relPath, reason: 'symlink-target' });
           continue;
         }
