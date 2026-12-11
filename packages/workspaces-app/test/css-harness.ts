@@ -53,6 +53,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { docCss } from '../scripts/doc-css.ts';
 
 const SRC = resolve(import.meta.dirname, '../src');
 
@@ -75,7 +76,7 @@ export type SheetName =
 const TEXT: Record<SheetName, string> = {
   'tokens.css': readFileSync(resolve(SRC, 'tokens.css'), 'utf8'),
   'styles.css': readFileSync(resolve(SRC, 'styles.css'), 'utf8'),
-  'doc.css': readFileSync(resolve(SRC, 'doc.css'), 'utf8'),
+  'doc.css': docCss(readFileSync(resolve(SRC, 'doc.css'), 'utf8')),
   'board.css': readFileSync(resolve(SRC, 'board.css'), 'utf8'),
   'signin.css': readFileSync(resolve(SRC, 'signin.css'), 'utf8'),
   'settings.css': readFileSync(resolve(SRC, 'settings.css'), 'utf8'),

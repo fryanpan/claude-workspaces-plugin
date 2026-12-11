@@ -3,7 +3,7 @@
  * Pack `@claude-workspaces/components` into a tarball a site outside this
  * repo installs: `bun run --cwd packages/components pack [outDir]`.
  *
- * The package's own source imports six files of `packages/core/src` by
+ * The package's own source imports eight files of `packages/core/src` by
  * package name. The packed copy carries those files under `src/core/` and
  * points the imports at them, so nothing in the tarball names this repo.
  *
@@ -39,13 +39,19 @@ const PKG_ROOT = resolve(import.meta.dirname, '..');
 const REPO = resolve(PKG_ROOT, '../..');
 const CORE_SRC = join(REPO, 'packages/core/src');
 
-/** The entries a site imports: export path to the source file's name. */
-export const ENTRIES: Record<string, string> = { '.': 'index', './map': 'map' };
+/** The entries a site imports: export path to the source file's name. The
+ *  manifest's `./footnote-css` is not one: only the board's build reads it. */
+export const ENTRIES: Record<string, string> = {
+  '.': 'index',
+  './map': 'map',
+  './footnotes': 'footnotes',
+};
 
 /** The core files the package's source reaches, carried in `src/core/`. */
 export const CORE_FILES = [
   'component-snapshot.ts',
   'component-state-rules.ts',
+  'footnotes.ts',
   'map-basemaps.ts',
   'map-card.ts',
   'map-spec.ts',
@@ -73,6 +79,12 @@ export function tarballName(version: string): string {
  *  `./core/<name>.ts`. */
 export function localCoreImports(text: string): string {
   return text.replace(/(['"])@claude-workspaces\/core\/([\w-]+)\1/g, '$1./core/$2.ts$1');
+}
+
+/** A stylesheet module without its comments, which the bundler keeps because
+ *  they are inside a string, and which a site would serve to every reader. */
+export function withoutBlockComments(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
 /** A declaration file's relative `.ts` specifiers, as `.js`. */
@@ -142,7 +154,8 @@ export async function packComponents(outDir: string): Promise<string> {
     for (const file of readdirSync(join(PKG_ROOT, 'src'))) {
       if (!file.endsWith('.ts') || file.endsWith('.test.ts')) continue;
       const text = readFileSync(join(PKG_ROOT, 'src', file), 'utf8');
-      writeFileSync(join(src, file), localCoreImports(text));
+      const packed = file === 'footnote-css.ts' ? withoutBlockComments(text) : text;
+      writeFileSync(join(src, file), localCoreImports(packed));
     }
     for (const file of CORE_FILES) cpSync(join(CORE_SRC, file), join(src, 'core', file));
     // Leaflet, GoogleMutant and Leaflet's types, from this package's install,
