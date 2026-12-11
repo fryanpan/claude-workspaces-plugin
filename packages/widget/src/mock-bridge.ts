@@ -45,10 +45,16 @@
  *   `cfw:seen:` in the storage stand-in, goes to the host like the drafts do,
  *   so a thread read once is not new again on the next load.
  *
- * Plain script, no imports: it is written into the frame's own bytes, and runs
+ * - A frame of the same app inside this page, and this page inside one
+ *   (`mock-nest.ts`). A nested page's relay calls go to the page holding it,
+ *   which passes them on; the rest of the jobs above are the outer page's.
+ *
+ * Plain script: it is written into the frame's own bytes, and runs
  * before anything the mock declares. The work is `installBridge`, handed the
  * frame's window so a test can hand it a stand-in.
  */
+import { type Nest, nestOf } from './mock-nest.ts';
+import { openLinkedThread } from './mock-thread-link.ts';
 import { type MockAt, reportWhere, showAt } from './mock-where.ts';
 
 /** The seed key the host names its own origin under (`mock-host.ts`). */
@@ -73,16 +79,23 @@ function originOf(raw: string | undefined): string | null {
  */
 const pathOf = (u: URL): string => u.pathname + u.search;
 
-export function installBridge(window: Window & typeof globalThis): void {
+/** `nestToken` is what the server wrote on this script's own tag, for an app. */
+export function installBridge(window: Window & typeof globalThis, nestToken?: string): void {
   const { location, document, EventTarget } = window;
-  const here = new URL(location.href);
+  let here = new URL(location.href);
   if (window.parent === window) {
     if (here.searchParams.get('cw-frame') === '1') {
       here.searchParams.delete('cw-frame');
+      here.searchParams.delete('cw-nest');
       location.replace(here.href);
     }
     return;
   }
+  const nest: Nest | null = nestOf(window, nestToken);
+  // A page of the app inside another: the page around it is the one the
+  // board's own messages are for.
+  const nested = nest?.up !== undefined;
+  here = new URL(location.href);
   // --- Storage seed, and where the board is ---
   const seed: Record<string, string> = {};
   if (window.name.startsWith('cw-mock:')) {
@@ -98,9 +111,10 @@ export function installBridge(window: Window & typeof globalThis): void {
   // reload of the frame has no seed, because `window.name` was spent on the
   // first load, so then the browser says who holds it. Firefox has no
   // `ancestorOrigins`, and there the referrer names the page that framed it.
+  const holders = location.ancestorOrigins;
   const boardOrigin =
     originOf(seed[BOARD_ORIGIN]) ??
-    originOf(location.ancestorOrigins?.[0]) ??
+    originOf(holders?.[nested ? holders.length - 1 : 0]) ??
     originOf(document.referrer) ??
     here.origin;
   delete seed[BOARD_ORIGIN];
@@ -108,14 +122,17 @@ export function installBridge(window: Window & typeof globalThis): void {
   // --- The load report's stamps (`reportMockLoad` in `mock-host.ts`) ---
   // Words only: the host reads its own clock when each arrives. Ready is the
   // document parsed, before the mock's images and async scripts finish.
-  const tell = (cw: string): void => window.parent.postMessage({ cw }, boardOrigin, []);
+  const post = (msg: Record<string, unknown>, transfer: Transferable[] = []): void => {
+    if (!nested) window.parent.postMessage(msg, boardOrigin, transfer);
+  };
+  const tell = (cw: string): void => post({ cw });
   tell('frame-start');
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => tell('frame-ready'), { once: true });
   } else tell('frame-ready');
 
-  /** A URL on this board, or null for anywhere else. */
-  const onBoard = (raw: string | URL): URL | null => {
+  /** A URL on this host, or null for anywhere else. */
+  const onHost = (raw: string | URL): URL | null => {
     try {
       const u = new URL(String(raw), location.href);
       return u.host === here.host ? u : null;
@@ -124,12 +141,27 @@ export function installBridge(window: Window & typeof globalThis): void {
     }
   };
 
+  /** One the bridge calls: a nested page's calls reach its own app, no further. */
+  const onBoard = (raw: string | URL): URL | null => {
+    const u = onHost(raw);
+    return u && (!nested || nest?.inDoor(u)) ? u : null;
+  };
+
   /** One call's private line to the host. */
   const open = (msg: Record<string, unknown>, transfer: Transferable[] = []): MessagePort => {
     const ch = new MessageChannel();
-    window.parent.postMessage({ cw: 'relay', ...msg }, boardOrigin, [ch.port2, ...transfer]);
+    send(msg, [ch.port2, ...transfer]);
     return ch.port1;
   };
+  // The page holding a nested one may have an opaque origin, so it is posted
+  // to by no name; the token tells it whose call this is.
+  const send = (msg: Record<string, unknown>, transfer: Transferable[]): void =>
+    window.parent.postMessage(
+      { cw: 'relay', ...msg, ...(nested ? { nest: nest?.up } : {}) },
+      nested ? '*' : boardOrigin,
+      transfer,
+    );
+  nest?.install(send);
 
   // --- Storage ---
   /** `told` hears every write, so the drafts can go to the host. */
@@ -162,10 +194,10 @@ export function installBridge(window: Window & typeof globalThis): void {
   const SEEN = 'cfw:seen:';
   const session = new Map<string, string>();
   const keepDraft = (k: string, v: string | null): void => {
-    if (k.startsWith(DRAFT)) window.parent.postMessage({ cw: 'draft', k, v }, boardOrigin, []);
+    if (k.startsWith(DRAFT)) post({ cw: 'draft', k, v });
   };
   const keepSeen = (k: string, v: string | null): void => {
-    if (k.startsWith(SEEN)) window.parent.postMessage({ cw: 'seen', k, v }, boardOrigin, []);
+    if (k.startsWith(SEEN)) post({ cw: 'seen', k, v });
   };
   for (const k of ['localStorage', 'sessionStorage'] as const) {
     try {
@@ -193,7 +225,7 @@ export function installBridge(window: Window & typeof globalThis): void {
    *  sent back, then announced: the page has started by the time they come. */
   function askForDrafts(): void {
     const ch = new MessageChannel();
-    window.parent.postMessage({ cw: 'drafts' }, boardOrigin, [ch.port2]);
+    post({ cw: 'drafts' }, [ch.port2]);
     ch.port1.onmessage = (e) => {
       ch.port1.close();
       const got: unknown = e.data;
@@ -390,13 +422,9 @@ export function installBridge(window: Window & typeof globalThis): void {
   // --- The board's Comments button ---
   (window as unknown as { cwHostBar: unknown }).cwHostBar = {
     tell: (state: { open?: unknown; fresh?: unknown }) =>
-      window.parent.postMessage(
-        { cw: 'comments-state', open: state.open === true, fresh: state.fresh === true },
-        boardOrigin,
-        [],
-      ),
+      post({ cw: 'comments-state', open: state.open === true, fresh: state.fresh === true }),
   };
-  if (typeof window.addEventListener === 'function') {
+  if (!nested && typeof window.addEventListener === 'function') {
     window.addEventListener('message', (ev) => {
       const d = ev.data as { cw?: unknown } | null;
       if (ev.source === window.parent && d?.cw === 'comments') {
@@ -416,47 +444,7 @@ export function installBridge(window: Window & typeof globalThis): void {
     reportWhere(boardOrigin);
   }
 
-  // --- A link to one thread ---
-  // The widget pins a thread only where the address equals the one it was
-  // made on, so `thread` has to leave the address once the widget has read it
-  // (it opens a review item's dock with it), at DOMContentLoaded. A review
-  // item is the dock's to open; any other thread is opened at its pin.
-  const linked = here.searchParams.get('thread');
-  if (linked) {
-    const tap = (pin: HTMLElement): void => {
-      if (pin.dataset.state === 'review') return;
-      const b = pin.getBoundingClientRect();
-      const at = { clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 };
-      pin.dispatchEvent(new MouseEvent('click', { bubbles: true, ...at }));
-    };
-    const settle = (): void => {
-      const rest = here.search
-        .replace(/^\?/, '')
-        .split('&')
-        .filter((part) => part !== '' && part.split('=')[0] !== 'thread');
-      const query = rest.length === 0 ? '' : `?${rest.join('&')}`;
-      window.history.replaceState(window.history.state, '', here.pathname + query + location.hash);
-      const pinOf = () =>
-        document.querySelector<HTMLElement>(`.cfw-pin[data-thread-id="${CSS.escape(linked)}"]`);
-      const now = pinOf();
-      if (now) {
-        tap(now);
-        return;
-      }
-      // Pins are drawn once the doc syncs, and a words anchor once edit.js has loaded.
-      const watch = new MutationObserver(() => {
-        const pin = pinOf();
-        if (!pin) return;
-        watch.disconnect();
-        tap(pin);
-      });
-      watch.observe(document.documentElement, { childList: true, subtree: true });
-      setTimeout(() => watch.disconnect(), 20_000);
-    };
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', settle, { once: true });
-    } else settle();
-  }
+  if (!nested) openLinkedThread(window);
 
   // --- Links ---
   // Capture phase, before the default action, so the tap that follows the
@@ -468,8 +456,10 @@ export function installBridge(window: Window & typeof globalThis): void {
         .composedPath()
         .find((n): n is HTMLAnchorElement => n instanceof HTMLAnchorElement && !!n.href);
       if (!a) return;
-      const u = onBoard(a.href);
+      const u = onHost(a.href);
       if (!u || (a.target && a.target !== '_self')) return;
+      // A nested page's links inside its app stay in its frame.
+      if (nested && nest?.inDoor(u)) return;
       if (u.pathname === here.pathname) {
         // The mock itself: an in-page anchor stays as it is, and another
         // query on the mock stays in the frame, as the frame.
@@ -486,4 +476,4 @@ export function installBridge(window: Window & typeof globalThis): void {
   );
 }
 
-installBridge(window);
+installBridge(window, (document.currentScript as HTMLScriptElement | null)?.dataset.cwNest);

@@ -119,6 +119,15 @@ router sends `<project>.<frame domain>` to that project's server. The
 bridge learns the host page's origin from the frame's seed and relays every
 call by path, so the host still resolves it against the board's hostname.
 
+**An app's page can frame another page of the same app.** The server writes a
+signed nested token into each app page it frames (`nested-frame-token.ts`),
+and the bridge adds it to the address of any iframe that stays inside the
+app's door (`packages/widget/src/mock-nest.ts`), whether the markup or a
+script made it. `app-frame.ts` answers a frame request that carries the token
+with a policy its parent may hold. The token names one app, so an app cannot
+frame another. The nested page has no comment widget and no voice; its parent
+passes its dev-server reads on. [security.md](security.md) has the rules.
+
 **A whiteboard is a doc whose content is a drawing.** Its type is
 `whiteboard`, and its `.ydoc` holds one Y.Map of Excalidraw elements keyed by
 element id, with no bound file. Every write replaces a whole element, and the

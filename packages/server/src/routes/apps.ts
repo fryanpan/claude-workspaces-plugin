@@ -45,7 +45,7 @@
 import type { DocMeta, DocType } from '@claude-workspaces/core';
 import type { AppVoiceSeed } from '@claude-workspaces/core/app-voice';
 import { assetHref } from '@claude-workspaces/core/asset-manifest';
-import { EMBED_PARAM } from '@claude-workspaces/core/board-embeds';
+import { appFrameResponse, nestedAsk, nestedLocation, nestedRefusal } from '../app-frame.ts';
 import type { AppOutages } from '../app-outage.ts';
 import {
   APP_ADDRESS,
@@ -61,22 +61,15 @@ import {
   upstreamUrl,
 } from '../app-proxy.ts';
 import { fetchFromApp, readAppBody } from '../app-upstream-timing.ts';
-import { withAppVoiceSeed } from '../app-voice/seed.ts';
 import { APP_DOWN_HEADER, renderAppWaiting } from '../app-waiting-page.ts';
 import { type BrowserSentryConfig, injectSentryHead } from '../browser-sentry.ts';
 import type { DocStore } from '../doc-store.ts';
 import { type FrameHost, repeatedDoorRedirect } from '../frame-host.ts';
 import { type WorkspaceScope, restIs } from '../middleware/workspace-scope.ts';
 import { browserCannotBindBody, isBrowserRequest } from '../middleware/write-gate.ts';
-import {
-  MOCK_FRAME_CSP,
-  MOCK_HOST_HEADERS,
-  injectFrameScripts,
-  isMockFrameRequest,
-  renderMockHost,
-} from '../mockup-frame.ts';
+import { MOCK_HOST_HEADERS, isMockFrameRequest, renderMockHost } from '../mockup-frame.ts';
 import { appLinkWarning, linksOutsidePrefix, rootRelativePageLinks } from '../mockup-page-links.ts';
-import { injectWidget } from '../mockup-widget.ts';
+import { nestedReader } from '../nested-frame-token.ts';
 import { loopbackFetch } from '../outbound-fetch.ts';
 import { readAppAssetManifest, renderAppNotFound } from '../shells.ts';
 import { safeDecodeSegment } from '../workspace-path.ts';
@@ -104,6 +97,8 @@ export interface AppRoutesContext {
   agentName: (agentId: string) => string | undefined;
   /** The frame-only hostname (`frame-host.ts`), or null when not configured. */
   frameHost: FrameHost | null;
+  /** The server's cookie key, which the nested token's key is derived from. */
+  cookieKey: () => string;
   /** The app voice socket's path and a fresh token for one doc (`app-voice/`). */
   appVoiceSeed: (workspaceId: string, docId: string) => AppVoiceSeed;
 }
@@ -386,6 +381,11 @@ async function serveApp(
   if (repeated) return repeated;
   const target = upstreamUrl(origin, tail, url.search, upstreamBase(meta, workspaceId, meta.docId));
   if (!target) return j(400, { error: 'path_outside_app' });
+  // A page of this app framed inside another of its pages (`app-frame.ts`).
+  const reader = nestedReader(rq.visitor, rq.member);
+  const own = { workspaceId, docId: meta.docId, reader };
+  const nested = nestedAsk(url, ctx.cookieKey(), own);
+  if (nested === 'refused') return nestedRefusal();
 
   const writes = APP_WRITE_METHODS.has(req.method);
   let up: Response;
@@ -417,16 +417,26 @@ async function serveApp(
   }
   ctx.appOutages.answered(meta.docId);
   const headers = relayedResponseHeaders(up.headers, origin, prefix);
+  const moved = nested === 'yes' ? headers.get('location') : null;
+  if (moved !== null) headers.set('location', nestedLocation(moved, url, prefix));
 
   if (req.method === 'GET' && isHtmlResponse(up.headers)) {
     const page = await readAppBody(req, () => up.text());
     const dest = req.headers.get('sec-fetch-dest');
     const onFrameHost = ctx.frameHost?.isFrameHost(req) === true;
     if (isMockFrameRequest(url)) {
-      const voiced = withAppVoiceSeed(page, () =>
-        rq.mayMintAppVoice ? ctx.appVoiceSeed(workspaceId, meta.docId) : null,
-      );
-      return frameResponse(ctx, voiced, url, workspaceId, meta, up.status, onFrameHost);
+      const frame = {
+        page,
+        url,
+        status: up.status,
+        scope: own,
+        cookieKey: ctx.cookieKey(),
+        frameHost: onFrameHost ? ctx.frameHost : null,
+        widgetDist: ctx.widgetDist,
+        markdownAppDist: ctx.markdownAppDist,
+        voiceSeed: () => (rq.mayMintAppVoice ? ctx.appVoiceSeed(workspaceId, meta.docId) : null),
+      };
+      return appFrameResponse(frame, nested === 'yes');
     }
     // A person opening the address gets the host page. A fetch of HTML from
     // inside the app (a partial, relayed through the host) gets the bytes.
@@ -471,30 +481,4 @@ async function serveApp(
   headers.set('content-security-policy', 'sandbox');
   const empty = req.method === 'HEAD' || up.status === 204 || up.status === 304;
   return new Response(empty ? null : up.body, { status: up.status, headers });
-}
-
-/** The app's own page, as the frame holds it. */
-function frameResponse(
-  ctx: AppRoutesContext,
-  page: string,
-  url: URL,
-  workspaceId: string,
-  meta: DocMeta,
-  status: number,
-  onFrameHost: boolean,
-): Response {
-  // A doc's board embed (`doc/board-embed-frames.ts`) is read-only, so it
-  // gets the app's page without the comment widget's buttons over it.
-  const withWidget =
-    url.searchParams.get(EMBED_PARAM) === '1' ? page : injectWidget(page, meta.docId, workspaceId);
-  const body = injectFrameScripts(withWidget, url, ctx.widgetDist, ctx.markdownAppDist);
-  return new Response(body, {
-    status,
-    headers: {
-      'content-type': 'text/html; charset=utf-8',
-      'cache-control': 'no-cache',
-      'content-security-policy':
-        onFrameHost && ctx.frameHost ? ctx.frameHost.frameCsp : MOCK_FRAME_CSP,
-    },
-  });
 }
