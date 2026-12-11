@@ -420,8 +420,9 @@ async function serveApp(
   const moved = nested === 'yes' ? headers.get('location') : null;
   if (moved !== null) headers.set('location', nestedLocation(moved, url, prefix));
 
-  // A nested redirect goes out as one, whatever body the app gave it.
-  if (req.method === 'GET' && moved === null && isHtmlResponse(up.headers)) {
+  // A redirect goes out as one, whatever body the app gave it.
+  const redirect = up.status >= 300 && up.status < 400 && headers.has('location');
+  if (req.method === 'GET' && !redirect && isHtmlResponse(up.headers)) {
     const page = await readAppBody(req, () => up.text());
     const dest = req.headers.get('sec-fetch-dest');
     const onFrameHost = ctx.frameHost?.isFrameHost(req) === true;

@@ -268,6 +268,12 @@ describe('an app framing its own pages', () => {
       expect(away.headers.get('location')).toBe('https://elsewhere.example/');
     });
 
+    it("keeps the redirect of the app's outer page, which carries no token", async () => {
+      const r = await get(`${door()}old?cw-frame=1`, sent);
+      expect(r.status).toBe(302);
+      expect(r.headers.get('location')).toBe(`${door()}fig/?moved#top`);
+    });
+
     it("refuses another app, on this board or another, with this app's token", async () => {
       const t = await token();
       const before = dev.asked.length;
