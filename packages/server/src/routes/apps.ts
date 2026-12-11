@@ -64,7 +64,7 @@ import { fetchFromApp, readAppBody } from '../app-upstream-timing.ts';
 import { APP_DOWN_HEADER, renderAppWaiting } from '../app-waiting-page.ts';
 import { type BrowserSentryConfig, injectSentryHead } from '../browser-sentry.ts';
 import type { DocStore } from '../doc-store.ts';
-import { type FrameHost, repeatedDoorRedirect } from '../frame-host.ts';
+import { type FrameHost, ownWindowHeaders, repeatedDoorRedirect } from '../frame-host.ts';
 import { type WorkspaceScope, restIs } from '../middleware/workspace-scope.ts';
 import { browserCannotBindBody, isBrowserRequest } from '../middleware/write-gate.ts';
 import { MOCK_HOST_HEADERS, isMockFrameRequest, renderMockHost } from '../mockup-frame.ts';
@@ -446,6 +446,14 @@ async function serveApp(
     // board alone (`frame-host.ts`).
     if ((dest === null || dest === 'document') && !onFrameHost) {
       const assets = readAppAssetManifest(ctx.markdownAppDist);
+      const frame =
+        ctx.frameHost?.frameFor(
+          req,
+          rq.visitor,
+          workspaceId,
+          rq.mayMintAppVoice,
+          rq.member ?? undefined,
+        ) ?? null;
       const host = injectSentryHead(
         renderMockHost({
           workspaceId,
@@ -458,20 +466,16 @@ async function serveApp(
           visitor: rq.visitor,
           coachHref: assetHref(assets, 'coach.js'),
           leadChatHref: assetHref(assets, 'lead-chat.js'),
-          frame:
-            ctx.frameHost?.frameFor(
-              req,
-              rq.visitor,
-              workspaceId,
-              rq.mayMintAppVoice,
-              rq.member ?? undefined,
-            ) ?? null,
+          frame,
         }),
         ctx.browserSentry,
         'mockup',
         assets,
       );
-      return new Response(host, { status: up.status, headers: MOCK_HOST_HEADERS });
+      return new Response(host, {
+        status: up.status,
+        headers: { ...MOCK_HOST_HEADERS, ...ownWindowHeaders(frame) },
+      });
     }
     headers.set('content-security-policy', 'sandbox');
     return new Response(page, { status: up.status, headers });

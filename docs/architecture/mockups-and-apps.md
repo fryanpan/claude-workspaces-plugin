@@ -119,6 +119,15 @@ router sends `<project>.<frame domain>` to that project's server. The
 bridge learns the host page's origin from the frame's seed and relays every
 call by path, so the host still resolves it against the board's hostname.
 
+A host page whose frame is on the frame hostname gets a window of its own
+(`ownWindowHeaders`, `Cross-Origin-Opener-Policy: same-origin`), and so does
+the small-screen view that can hold one. A new-tab link from a frame
+there opens an ordinary tab, outside the sandbox, because a browser will not
+show such a page in a sandboxed tab; one from an opaque frame stays sandboxed. `window.open` inside the frame opens its tab
+and returns null. The sign-in popup (`/widget-auth`) never has the header: it
+answers the page that opened it. Tests: `host-window-browser.test.ts` (widget)
+and `host-window.test.ts` (server).
+
 **An app's page can frame another page of the same app.** The server writes a
 signed nested token into each app page it frames (`nested-frame-token.ts`),
 and the bridge adds it to the address of any iframe that stays inside the

@@ -42,7 +42,7 @@ import { withAppVoiceSeed } from '../app-voice/seed.ts';
 import type { BrowserSentryConfig, PageType } from '../browser-sentry.ts';
 import { injectSentryHead } from '../browser-sentry.ts';
 import type { DocStore } from '../doc-store.ts';
-import type { FrameHost } from '../frame-host.ts';
+import { type FrameHost, ownWindowHeaders } from '../frame-host.ts';
 import type { LandingReview } from '../landing-review.ts';
 import { buildLandingModel } from '../landing.ts';
 import type { ShareTarget } from '../middleware/host-guard.ts';
@@ -253,7 +253,7 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
     const mobilePreset = url.searchParams.get('mobile');
     if (mobilePreset) {
       return new Response(renderDeviceFrame(mobilePreset, url), {
-        headers: { 'content-type': 'text/html; charset=utf-8' },
+        headers: { 'content-type': 'text/html; charset=utf-8', ...ownWindowHeaders(frameHost) },
       });
     }
     // The doc editor's shell is a BUILT file, identical on every box, so the
@@ -407,6 +407,8 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
     // mockup-frame.ts for why and for how the widget still works. Sentry
     // rides on the host: the frame cannot load the monitoring bundle by URL.
     if (!isMockFrameRequest(url)) {
+      const frame =
+        frameHost?.frameFor(req, Boolean(visitor), workspaceId, mayMintAppVoice) ?? null;
       const host = injectSentryHead(
         renderMockHost({
           workspaceId,
@@ -422,7 +424,7 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
           visitor: Boolean(visitor),
           coachHref: assetHref(readAppAssetManifest(markdownAppDist), 'coach.js'),
           leadChatHref: assetHref(readAppAssetManifest(markdownAppDist), 'lead-chat.js'),
-          frame: frameHost?.frameFor(req, Boolean(visitor), workspaceId, mayMintAppVoice) ?? null,
+          frame,
         }),
         browserSentry,
         'mockup',
@@ -431,6 +433,7 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
       return new Response(host, {
         headers: {
           ...MOCK_HOST_HEADERS,
+          ...ownWindowHeaders(frame),
           // A real page with Sentry injected, so it profiles too — see
           // HTML_SHELL_HEADERS.
           'document-policy': 'js-profiling',
