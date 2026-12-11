@@ -132,7 +132,7 @@ describe('folder watch, through the server', () => {
       await new Promise((r) => setTimeout(r, PAST_A_BURST));
       expect(changes(page)).toBe(1);
       // What the page re-reads on that frame (the `/files` route's body).
-      const listed = handle.docStore.listRepoFiles(setId).files ?? [];
+      const listed = (await handle.docStore.listRepoFiles(setId)).files ?? [];
       expect(listed.map((f) => f.relPath)).toContain('tides.md');
     } finally {
       page.stop();

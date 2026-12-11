@@ -3395,7 +3395,7 @@ export class DocStore {
     return this.workspaces.listGroupedDiff(setId);
   }
 
-  listRepoFiles(setId: string): {
+  listRepoFiles(setId: string): Promise<{
     ok: boolean;
     root?: string;
     truncated?: boolean;
@@ -3408,7 +3408,7 @@ export class DocStore {
       status?: DocMeta['diffStatus'];
     }>;
     error?: 'not-found';
-  } {
+  }> {
     return this.workspaces.listRepoFiles(setId);
   }
 

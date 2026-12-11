@@ -84,7 +84,7 @@ describe('DocStore.bindFolder (browse-mode alias)', () => {
     expect(again.ok && again.docId === code.docId).toBe(true);
 
     // listRepoFiles surfaces everything, none marked changed (no diff).
-    const all = docStore.listRepoFiles(res.workspaceId);
+    const all = await docStore.listRepoFiles(res.workspaceId);
     expect(all.ok).toBe(true);
     expect((all.files ?? []).map((f) => f.relPath).sort()).toEqual([
       'README.md',

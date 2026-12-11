@@ -119,8 +119,8 @@ any I/O because `covers` is true.
 
 | Call site | What it does | Today | After |
 |---|---|---|---|
-| `fs-scan-contained.ts` (21, 59, 85) | a folder bind's listing and `include` stat | `listTreeSync`, `guards.statSync` | unchanged |
-| `folder-watch.ts` `walkListing` (254) | the folder watch's listing | `listTreeSync` when contained | unchanged |
+| `fs-scan-contained.ts` (21, 59, 85) | a folder bind's listing and `include` stat | `walkTree`, `guards.statSync` | unchanged |
+| `folder-watch.ts` `walkListing` (254) | the folder watch's listing | `walkTree` when contained, in slices | unchanged |
 | `fs-scan.ts` `readdirRecursive` (473) | the legacy walk | reached only when not contained | unchanged |
 | `fs-scan.ts` `git ls-files`, `rev-parse` (198, 208, 275, 368) | listing a repo | barred | sandboxed git (section I); each name git prints must pass `namesOf`, since `admitGitListed` (244) joins it to the root as printed |
 | `bind-diff.ts` `existsSync(root)` (162), read (359) | a diff bind | `existsSync` follows a link; the read is guarded | `existsTree` |
@@ -520,9 +520,14 @@ there.
   `rootFor` at a lead's bind (PR 1440 follow-up 3), still call `realpath`. It
   returns a spelling and no content, but it can hang on an autofs path. The
   fix is a text comparison first; it is not in this work.
-- **A stall, not an escape.** A lead bind still walks up to 200k entries on the
-  main thread (follow-up 2), and the native calls are synchronous (PR 1440's M2). This
-  work changes neither.
+- **A stall, not an escape.** A bind, a set's file tree, its refresh and a
+  file open walk a lead's folder in slices (`fs-scan.ts` `scanFolderFree`,
+  `fs-listing.ts` `isListedFileAsync`), and a folder past the 200k-entry cap
+  lists nothing without another walk for ten minutes (`fs-scan-contained.ts`
+  `capped`). Two callers still walk on the main thread, at most once past the
+  cap per folder and process: admission naming a member nobody has opened
+  (`listedMember`), and a scheduled run's output (`task-run-output.ts`). The
+  native calls are synchronous (PR 1440's M2), one folder at a time.
 - **Case and Unicode spellings** of one APFS file still become separate doc
   ids (PR 1440's L3).
 - **A hard link made before walling.** Seatbelt judges the path opened, so a

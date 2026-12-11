@@ -183,7 +183,7 @@ export async function handleReviewFileRoutes(
   const wsFilesMatch = matchRest(scope, REVIEW_REST.files);
   if (wsFilesMatch && req.method === 'GET') {
     const setId = decodeURIComponent(wsFilesMatch[1] ?? '');
-    const res = docStore.listRepoFiles(setId);
+    const res = await docStore.listRepoFiles(setId);
     if (!res.ok) return j(404, res);
     // `root` is an absolute host path and every reviewUrl carries the
     // tailnet hostname — neither belongs in a visitor's copy.

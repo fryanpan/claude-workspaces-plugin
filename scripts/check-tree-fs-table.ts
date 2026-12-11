@@ -106,6 +106,8 @@ export const TREE_FS_TABLE: Readonly<Record<string, TreeFsLabel>> = {
   'packages/server/src/doc-history/log.ts': 'data-dir',
   'packages/server/src/doc-state/disk.ts': 'data-dir',
   'packages/server/src/doc-store.ts': 'tree-fs',
+  // `<dataDir>/workspaces/<id>.events.jsonl`, a path built from the data dir.
+  'packages/server/src/event-log-tail.ts': 'data-dir',
   'packages/server/src/file-binding.ts': 'tree-fs',
   'packages/server/src/file-stamp.ts': 'tree-fs',
   'packages/server/src/folder-watch.ts': 'tree-fs',

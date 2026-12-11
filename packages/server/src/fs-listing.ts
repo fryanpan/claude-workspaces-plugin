@@ -3,8 +3,10 @@ import {
   GitListingFailed,
   listedByGit,
   scanFolderPathsAsync,
+  scanFolderPathsFree,
   scanFolderPathsOrThrow,
 } from './fs-scan.ts';
+import { gitBarred } from './git-hardening.ts';
 import { realPathUnder } from './safe-path.ts';
 
 /**
@@ -62,6 +64,61 @@ export function isListedFile(
 }
 
 /**
+ * `isListedFile` for a caller that can wait, which every request that opens a
+ * file can. Where no git may run in `root` (`gitBarred`), a cold, expired or
+ * missed listing was a walk of the whole folder inside the request, up to
+ * `CONTAINED_WALK.max` entries; here it is the same walk in slices, so other
+ * requests are answered meanwhile. Never contained git's listing: that names
+ * dotfiles the walk refuses and omits ignored files the tree shows. Every rule is
+ * `isListedFile`'s: a path opens only if a listing holds it, and an expired
+ * listing admits nothing.
+ */
+export async function isListedFileAsync(
+  root: string,
+  relPath: string,
+  include: readonly string[] = [],
+): Promise<boolean> {
+  if (!gitBarred(root)) return isListedFile(root, relPath, include);
+  if (relPath.split('/').includes('.git')) return false;
+  const asked = Date.now();
+  const key = listingKey(root, include);
+  inUse.set(key, { root, include, at: asked });
+  startKeepWarm();
+  let entry = listingCache.get(key);
+  if (!entry || asked - entry.at > LISTING_MAX_AGE_MS) entry = await rescan(key, root, include);
+  else if (asked - entry.at > LISTING_TTL_MS) refreshInBackground(key, root, include);
+  // A miss on a listing from before the question rescans. Twice at most: the
+  // first may join a scan that was already running when the file was made.
+  for (let tries = 0; tries < 2 && !entry.paths.has(relPath); tries++) {
+    if (entry.at >= asked || Date.now() - entry.at < MISS_RESCAN_MS) break;
+    entry = await rescan(key, root, include);
+  }
+  return entry.paths.has(relPath);
+}
+
+/** Rescans requests are waiting on, so a burst of them shares one. */
+const rescanning = new Map<string, Promise<Listing>>();
+
+function rescan(key: string, root: string, include: readonly string[]): Promise<Listing> {
+  const running = rescanning.get(key);
+  if (running) return running;
+  const at = Date.now();
+  const generation = cacheGeneration;
+  const next = scanFolderPathsFree(root, include)
+    .then((paths) => {
+      const current = listingCache.get(key);
+      if (current && current.at > at) return current;
+      const entry = { at, paths: new Set(paths) };
+      return generation === cacheGeneration ? storeListing(key, entry) : entry;
+    })
+    .finally(() => {
+      if (rescanning.get(key) === next) rescanning.delete(key);
+    });
+  rescanning.set(key, next);
+  return next;
+}
+
+/**
  * The paths `isListedFile` admits for `root`, from the same cache, which may
  * be a few seconds old. For a caller that has to search the listing
  * rather than ask about one path, such as turning a member's docId back into
@@ -94,11 +151,40 @@ export function landsOnListed(
   excludes: readonly string[],
   include: readonly string[] = [],
 ): 'ok' | 'bad-path' | 'not-listed' {
+  const landed = landing(root, clean, abs, excludes);
+  if (landed.verdict !== undefined) return landed.verdict;
+  return isListedFile(root, landed.target, include) ? 'ok' : 'not-listed';
+}
+
+/** `landsOnListed` for a caller that can wait (`isListedFileAsync`). */
+export async function landsOnListedAsync(
+  root: string,
+  clean: string,
+  abs: string,
+  excludes: readonly string[],
+  include: readonly string[] = [],
+): Promise<'ok' | 'bad-path' | 'not-listed'> {
+  const landed = landing(root, clean, abs, excludes);
+  if (landed.verdict !== undefined) return landed.verdict;
+  return (await isListedFileAsync(root, landed.target, include)) ? 'ok' : 'not-listed';
+}
+
+/** Where `clean` lands, or the verdict when the listing is not needed. */
+function landing(
+  root: string,
+  clean: string,
+  abs: string,
+  excludes: readonly string[],
+):
+  | { verdict: 'ok' | 'bad-path' | 'not-listed'; target?: undefined }
+  | { verdict?: undefined; target: string } {
   const target = realPathUnder(root, abs);
-  if (target === null) return 'bad-path';
-  if (target === clean) return 'ok';
-  if (excludes.some((p) => target === p || target.startsWith(`${p}/`))) return 'not-listed';
-  return isListedFile(root, target, include) ? 'ok' : 'not-listed';
+  if (target === null) return { verdict: 'bad-path' };
+  if (target === clean) return { verdict: 'ok' };
+  if (excludes.some((p) => target === p || target.startsWith(`${p}/`))) {
+    return { verdict: 'not-listed' };
+  }
+  return { target };
 }
 
 /**
@@ -139,7 +225,7 @@ function cachedListing(
   root: string,
   include: readonly string[],
   now: number,
-): { at: number; paths: Set<string> } {
+): Listing {
   inUse.set(key, { root, include, at: now });
   startKeepWarm();
   const entry = listingCache.get(key);
@@ -164,7 +250,7 @@ function cachedListing(
 const refreshing = new Set<string>();
 
 function refreshInBackground(key: string, root: string, include: readonly string[]): void {
-  if (refreshing.has(key)) return;
+  if (refreshing.has(key) || rescanning.has(key)) return;
   refreshing.add(key);
   const startedAt = Date.now();
   const generation = cacheGeneration;
@@ -254,6 +340,7 @@ export function keepWarmRunning(): boolean {
 /** Forget every cached listing, and stop keep-warm. Tests only. */
 export function clearListingCache(): void {
   listingCache.clear();
+  rescanning.clear();
   inUse.clear();
   if (keepWarm) clearInterval(keepWarm);
   keepWarm = null;
@@ -268,7 +355,11 @@ const LISTING_TTL_MS = 5_000;
 const LISTING_MAX_AGE_MS = 30_000;
 const MISS_RESCAN_MS = 250;
 const LISTING_CACHE_MAX_ROOTS = 64;
-const listingCache = new Map<string, { at: number; paths: Set<string> }>();
+interface Listing {
+  at: number;
+  paths: Set<string>;
+}
+const listingCache = new Map<string, Listing>();
 
 /**
  * Rescan now. When git fails on a repository, `keep` is answered instead (a
@@ -282,8 +373,8 @@ function refreshListing(
   root: string,
   include: readonly string[],
   now: number,
-  keep: { at: number; paths: Set<string> } | null,
-): { at: number; paths: Set<string> } {
+  keep: Listing | null,
+): Listing {
   let paths: string[];
   try {
     paths = scanFolderPathsOrThrow(root, include);
@@ -295,10 +386,7 @@ function refreshListing(
   return storeListing(key, { at: now, paths: new Set(paths) });
 }
 
-function storeListing(
-  key: string,
-  entry: { at: number; paths: Set<string> },
-): { at: number; paths: Set<string> } {
+function storeListing(key: string, entry: Listing): Listing {
   // Re-insert so the Map keeps insertion order as recency; evict the oldest
   // root once too many reviews have been opened on distinct repos.
   listingCache.delete(key);
