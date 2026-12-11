@@ -180,6 +180,17 @@ export interface FrameHost {
   readonly sameSiteBoardHosts: readonly string[];
 }
 
+/**
+ * The headers of a board page whose frame is on the frame hostname, or that
+ * holds such a page: it opens as a window of its own, and `window.open` inside
+ * its frame opens a tab and returns null. A link out of the frame to another
+ * such page needs `allow-popups-to-escape-sandbox` (`FRAME_HOST_SANDBOX`).
+ * Never on `/widget-auth`, which answers the page that opened it.
+ */
+export function ownWindowHeaders(frame: unknown): Record<string, string> {
+  return frame ? { 'cross-origin-opener-policy': 'same-origin' } : {};
+}
+
 /** The frame hostname's origin, or null when the value is not one. */
 export function parseFrameOrigin(raw: string | undefined): string | null {
   const v = raw?.trim();

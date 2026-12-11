@@ -82,9 +82,11 @@ export const MOCK_FRAME_SANDBOX =
 /**
  * The sandbox on the frame-only hostname (`frame-host.ts`): the same flags
  * plus `allow-same-origin`, which there grants the FRAME hostname's origin —
- * never the board's, which is a different hostname.
+ * never the board's, which is a different hostname. A popup from there is an
+ * ordinary tab, because a browser does not show a page with `ownWindowHeaders`
+ * in a sandboxed one.
  */
-export const FRAME_HOST_SANDBOX = `${MOCK_FRAME_SANDBOX} allow-same-origin`;
+export const FRAME_HOST_SANDBOX = `${MOCK_FRAME_SANDBOX} allow-popups-to-escape-sandbox allow-same-origin`;
 
 /** The frame response's policy: sandboxed, and framed only by the board. */
 export const MOCK_FRAME_CSP = `sandbox ${MOCK_FRAME_SANDBOX}; frame-ancestors 'self'`;
