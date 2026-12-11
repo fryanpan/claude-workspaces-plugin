@@ -47,7 +47,7 @@ async function bindAllFiles(
   const bound = await docStore.bindFolder({ folderPath, owner: '/cwd' });
   if (!bound.ok) throw new Error('bindFolder failed');
   const byPath = new Map<string, string>();
-  for (const f of docStore.listRepoFiles(bound.workspaceId).files ?? []) {
+  for (const f of (await docStore.listRepoFiles(bound.workspaceId)).files ?? []) {
     const opened = await docStore.openContextFile(bound.workspaceId, f.relPath);
     if (opened.ok) byPath.set(f.relPath, opened.docId);
   }

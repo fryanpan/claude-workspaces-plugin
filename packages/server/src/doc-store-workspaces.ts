@@ -43,8 +43,8 @@ import {
 } from './doc-index.ts';
 import type { DocStateArea, DocStateStore } from './doc-state/store.ts';
 import type { LiveDoc, WorkspaceDirNode, WorkspaceFileNode, WorkspaceTree } from './doc-store.ts';
-import { isListedFile, landsOnListed, listedFiles } from './fs-listing.ts';
-import { scanFolderPaths } from './fs-scan.ts';
+import { isListedFileAsync, landsOnListedAsync, listedFiles } from './fs-listing.ts';
+import { scanFolderPathsFree } from './fs-scan.ts';
 import { privateMetaPath } from './private-meta.ts';
 import {
   type ArchivedDoc,
@@ -244,7 +244,7 @@ export class DocStoreWorkspaces {
    * view. Files that are already docs carry their reviewUrl; anything else
    * can be opened on demand via `openContextFile`.
    */
-  listRepoFiles(setId: string): {
+  async listRepoFiles(setId: string): Promise<{
     ok: boolean;
     root?: string;
     truncated?: boolean;
@@ -257,7 +257,7 @@ export class DocStoreWorkspaces {
       status?: DocMeta['diffStatus'];
     }>;
     error?: 'not-found';
-  } {
+  }> {
     const members = this.p.list().filter((m) => attachmentIdOf(m) === setId);
     const root = liveRoot(members);
     if (!root || !boundFiles.guards.exists(root)) return { ok: false, error: 'not-found' };
@@ -272,7 +272,7 @@ export class DocStoreWorkspaces {
     }
     const MAX_FILES = 10_000;
     const excluded = workspaceExcludes(members);
-    const scanned = scanFolderPaths(root, workspaceIncludes(members)).filter(
+    const scanned = (await scanFolderPathsFree(root, workspaceIncludes(members))).filter(
       (rel) => !isExcludedPath(rel, excluded),
     );
     const truncated = scanned.length > MAX_FILES;
@@ -333,7 +333,7 @@ export class DocStoreWorkspaces {
     // only question asked. Answered `not-listed` rather than `bad-path` so the
     // route can say 404: whether the hidden file exists is itself the leak.
     // (Urgent-fixes ticket, 2026-09-02.)
-    if (!isListedFile(root, clean, workspaceIncludes(members))) {
+    if (!(await isListedFileAsync(root, clean, workspaceIncludes(members)))) {
       return { ok: false, error: 'not-listed' };
     }
     // Existence and content in one pool call, off the main thread. This
@@ -356,7 +356,7 @@ export class DocStoreWorkspaces {
     // the path really points at before reading it — this endpoint is
     // reachable by a share visitor, and a diff review's root is a whole repo.
     // Ordered after the read so a missing file still reads 'not-found'.
-    const landed = landsOnListed(
+    const landed = await landsOnListedAsync(
       root,
       clean,
       abs,
@@ -499,7 +499,7 @@ export class DocStoreWorkspaces {
     // the delegation below: a member's relPath is git-derived, but the tree
     // is the one source of "may this open", and two doors with one lock is
     // the shape that drifts. (Urgent-fixes ticket, 2026-09-02.)
-    if (!isListedFile(root, clean, workspaceIncludes(members))) {
+    if (!(await isListedFileAsync(root, clean, workspaceIncludes(members)))) {
       return { ok: false, error: 'not-listed' };
     }
     const member = members.find((m) => m.relPath === clean);
@@ -515,7 +515,7 @@ export class DocStoreWorkspaces {
     // Same symlink escape as openContextFile — see the note there. A member's
     // relPath is git-derived rather than caller-supplied, but git tracks
     // symlinks, so the member path is not self-evidently safe either.
-    const landed = landsOnListed(
+    const landed = await landsOnListedAsync(
       root,
       clean,
       abs,

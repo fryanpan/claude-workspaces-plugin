@@ -33,7 +33,7 @@ import {
 import { isReservedDocId } from './doc-ids.ts';
 import { canonicalRepoRoot, findWorktreeRoot } from './doc-origin-repo.ts';
 import { browseEntry, landsOnListed } from './fs-listing.ts';
-import { MAX_SKIPPED, scanFolderReport } from './fs-scan.ts';
+import { MAX_SKIPPED, scanFolderReportFree } from './fs-scan.ts';
 import {
   type DiffFileEntry,
   diffFilesAsync,
@@ -223,7 +223,7 @@ export async function bindDiff(host: BindHost, opts: BindDiffOpts): Promise<Bind
   if (opts.base === undefined) {
     const reviewId = opts.reviewId ?? deriveWorkspaceId(setIdRootFor(root));
     const excludes = normalizeExcludes(opts.exclude);
-    const report = scanFolderReport(root, opts.include ?? []);
+    const report = await scanFolderReportFree(root, opts.include ?? []);
     const skipped: Array<{ path: string; reason: string }> = [...report.skipped];
     let skippedTotal = report.skippedTotal;
     let scanned: string[] = [];

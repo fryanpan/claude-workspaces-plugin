@@ -170,7 +170,7 @@ describe('DocStore.refreshWorkspace — browse workspace', () => {
     const bound = await docStore.bindFolder({ folderPath: folder, exclude: ['vendor'] });
     if (!bound.ok) throw new Error('bind failed');
 
-    const listed = docStore.listRepoFiles(bound.workspaceId);
+    const listed = await docStore.listRepoFiles(bound.workspaceId);
     expect(listed.ok).toBe(true);
     expect(listed.files?.map((f) => f.relPath)).not.toContain('vendor/lib.md');
 
@@ -480,12 +480,15 @@ describe('DocStore.refreshWorkspace — diff review', () => {
     const bound = await docStore.bindDiff({ repoPath: repo, base });
     if (!bound.ok) throw new Error('bind failed');
     expect(
-      docStore.listRepoFiles(bound.reviewId).files?.find((f) => f.relPath === 'src/b.ts')?.changed,
+      (await docStore.listRepoFiles(bound.reviewId)).files?.find((f) => f.relPath === 'src/b.ts')
+        ?.changed,
     ).toBe(true);
 
     writeFileSync(join(repo, 'src', 'b.ts'), 'const b = 1;\n');
     await docStore.refreshWorkspace(bound.reviewId);
-    const row = docStore.listRepoFiles(bound.reviewId).files?.find((f) => f.relPath === 'src/b.ts');
+    const row = (await docStore.listRepoFiles(bound.reviewId)).files?.find(
+      (f) => f.relPath === 'src/b.ts',
+    );
     expect(row?.changed).toBe(false);
     expect(row?.stale).toBe(true);
   });

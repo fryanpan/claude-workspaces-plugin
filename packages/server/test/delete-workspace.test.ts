@@ -34,7 +34,7 @@ async function bindAllFiles(
 > {
   const bound = await docStore.bindFolder({ folderPath, owner });
   if (!bound.ok) return { ok: false };
-  const all = docStore.listRepoFiles(bound.workspaceId);
+  const all = await docStore.listRepoFiles(bound.workspaceId);
   const files: Array<{ docId: string; relPath: string; type: string; title: string }> = [];
   for (const f of all.files ?? []) {
     const opened = await docStore.openContextFile(bound.workspaceId, f.relPath);

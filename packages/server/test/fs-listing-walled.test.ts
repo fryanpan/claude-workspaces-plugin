@@ -9,7 +9,7 @@
  * the request's walk had marked them "not listed by git". So a reader who
  * spent 30s on one markdown file paid a full walk on the next one.
  */
-import { afterAll, afterEach, describe, expect, it, setSystemTime } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, it, setSystemTime } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,10 +18,13 @@ import { BoardSocketRoots, boardSocketRootsPath } from '../src/board-socket-root
 import {
   clearListingCache,
   isListedFile,
+  isListedFileAsync,
+  landsOnListedAsync,
   listedFiles,
   listingAge,
   warmListings,
 } from '../src/fs-listing.ts';
+import { CONTAINED_WALK, WALK_SLICE, clearCappedFolders } from '../src/fs-scan-contained.ts';
 import { clearRepoKinds } from '../src/fs-scan.ts';
 import { gitBarred } from '../src/git-hardening.ts';
 import { boundFiles } from '../src/slow-fs.ts';
@@ -75,6 +78,72 @@ function walledRepo(): string {
   expect(roots.set('w-1', [root]).ok).toBe(true);
   return root;
 }
+
+describe.skipIf(!DARWIN)('opening a file in a walled lead’s plain folder', () => {
+  // No repository, so contained git lists nothing and the folder is walked.
+  const root = join(top, 'saltmarsh');
+  for (let d = 0; d < 12; d++) {
+    mkdirSync(join(root, `bay-${d}`), { recursive: true });
+    for (let f = 0; f < 10; f++) writeFileSync(join(root, `bay-${d}`, `tide-${f}.md`), '#\n');
+  }
+  writeFileSync(join(root, '.env'), 'x\n');
+  const saved = { max: CONTAINED_WALK.max, slice: WALK_SLICE.entries };
+  beforeAll(() => {
+    expect(roots.set('w-2', [root]).ok).toBe(true);
+  });
+  afterEach(() => {
+    CONTAINED_WALK.max = saved.max;
+    WALK_SLICE.entries = saved.slice;
+    clearCappedFolders();
+  });
+
+  it('walks it in slices, so other work runs meanwhile, and keeps the rule', async () => {
+    expect(gitBarred(root)).toBe(true);
+    WALK_SLICE.entries = 10;
+    const ticking = { on: true };
+    let between = 0;
+    const tick = () => {
+      if (!ticking.on) return;
+      between++;
+      setImmediate(tick);
+    };
+    setImmediate(tick);
+    const [a, b] = await Promise.all([
+      isListedFileAsync(root, 'bay-3/tide-7.md'),
+      isListedFileAsync(root, '.env'),
+    ]);
+    ticking.on = false;
+    expect([a, b]).toEqual([true, false]);
+    // 132 entries in slices of 10.
+    expect(between).toBeGreaterThanOrEqual(12);
+    expect(await isListedFileAsync(root, '.git/config')).toBe(false);
+    expect(
+      await landsOnListedAsync(root, 'bay-3/tide-7.md', join(root, 'bay-3/tide-7.md'), []),
+    ).toBe('ok');
+  });
+
+  it('finds a file made since the listing, and stops admitting one removed past the limit', async () => {
+    const late = join(root, 'bay-0', 'late.md');
+    expect(await isListedFileAsync(root, 'bay-0/late.md')).toBe(false);
+    writeFileSync(late, '#\n');
+    const t0 = Date.now();
+    setSystemTime(new Date(t0 + 1_000));
+    expect(await isListedFileAsync(root, 'bay-0/late.md')).toBe(true);
+    rmSync(late);
+    setSystemTime(new Date(t0 + 60_000));
+    expect(await isListedFileAsync(root, 'bay-0/late.md')).toBe(false);
+  });
+
+  it('opens nothing in a folder past the cap', async () => {
+    CONTAINED_WALK.max = 50;
+    expect(await isListedFileAsync(root, 'bay-3/tide-7.md')).toBe(false);
+    // Control: the same file under the real cap.
+    CONTAINED_WALK.max = saved.max;
+    clearCappedFolders();
+    clearListingCache();
+    expect(await isListedFileAsync(root, 'bay-3/tide-7.md')).toBe(true);
+  });
+});
 
 describe.skipIf(!DARWIN)('the listing of a walled lead’s repository', () => {
   it('is kept warm by contained git once a request has read it', async () => {
