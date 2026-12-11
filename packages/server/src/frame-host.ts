@@ -28,7 +28,8 @@
  *
  *   - a frame document only as a frame (`Sec-Fetch-Dest: iframe`), and the
  *     frame response's `frame-ancestors` names only the board, so a frame
- *     origin page cannot frame another attachment and read it;
+ *     origin page cannot frame another attachment and read it. The exception is a page of the same app, whose
+ *     request carries that app's nested token (`nested-frame-token.ts`);
  *   - an app's files only as subresources (script, style, image, font,
  *     media). A script's `fetch` or XHR (`empty`) is refused here: the
  *     bridge relays the widget's and the app's `fetch` through the host page,
@@ -169,6 +170,10 @@ export interface FrameHost {
   prove(req: Request, pathname: string, search: URLSearchParams): FrameProof;
   /** The frame response's policy on the frame hostname. */
   readonly frameCsp: string;
+  /** The same for a page an app frames inside its own (`app-frame.ts`): this
+   *  hostname may hold it too. Only for a request whose nested token is good,
+   *  because every attachment is on this hostname. */
+  readonly nestedCsp: string;
   /** What a frame that left its door gets on this hostname. */
   frameLeft(): Response;
   /** The board hostnames this frame hostname shares a domain with. */
@@ -307,6 +312,7 @@ export function createFrameHost(opts: FrameHostOptions): FrameHost {
       return members.length > 0 ? { kind: 'held', appVoice: false, members } : { kind: 'none' };
     },
     frameCsp: `sandbox ${FRAME_HOST_SANDBOX}; frame-ancestors ${frameAncestors([...boards])}`,
+    nestedCsp: `sandbox ${FRAME_HOST_SANDBOX}; frame-ancestors ${opts.origin} ${frameAncestors([...boards])}`,
     frameLeft: () => frameLeftResponse(frameAncestors([...boards])),
     sameSiteBoardHosts: sameSiteHosts(frameHost, [...boards]),
   };

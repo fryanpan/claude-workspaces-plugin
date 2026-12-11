@@ -56,7 +56,11 @@ import { SPEECH_WATCH_SCRIPT } from '@claude-workspaces/core/page-speech';
 import { MOCK_FRAME_PARAM } from '@claude-workspaces/core/page-thread-link';
 import { NAV_BAR_H, NAV_RAIL_W, hostNav } from './board-host-nav.ts';
 import { FRAME_TICKET_PARAM } from './frame-ticket.ts';
+import { NESTED_PARAM } from './nested-frame-token.ts';
 import { isWithinRoot } from './safe-path.ts';
+
+/** The parameters that are the board's, and never the page's. */
+const FRAME_PARAMS = new Set([MOCK_FRAME_PARAM, FRAME_TICKET_PARAM, NESTED_PARAM]);
 
 /** The query parameter that asks for the mock itself rather than its host. */
 export { MOCK_FRAME_PARAM };
@@ -141,8 +145,8 @@ export function frameSrcFor(url: URL): string {
 }
 
 /**
- * `search` with every frame flag and frame ticket removed and every other
- * byte as the browser sent it. Re-serialising through `URLSearchParams` would re-encode the rest
+ * `search` with every frame flag, frame ticket and nested token removed and
+ * every other byte as the browser sent it. Re-serialising through `URLSearchParams` would re-encode the rest
  * (`,` becomes `%2C`, a bare `a` becomes `a=`), and a page that keeps its
  * state in the query reads its own string back.
  */
@@ -152,7 +156,7 @@ export function searchWithoutFrameParam(search: string): string {
     .split('&')
     .filter((part) => {
       const name = queryParamName(part);
-      return part !== '' && name !== MOCK_FRAME_PARAM && name !== FRAME_TICKET_PARAM;
+      return part !== '' && !FRAME_PARAMS.has(name);
     });
   return parts.length === 0 ? '' : `?${parts.join('&')}`;
 }
@@ -426,12 +430,17 @@ const RELATIVE_IMPORT = /(?:\bfrom|\bimport)\s*\(?\s*["'`]\.\.?\//;
  * files, and a mock has no use for them. Images and fonts are not touched.
  * Without either build the page goes out as it came, still sandboxed by the
  * policy header its caller sets.
+ *
+ * `nest` is an app page's token for framing its own pages, which the bridge
+ * reads off its own tag. A nested page gets no speech watch and loses any
+ * comment widget it names itself: the page around it has both.
  */
 export function injectFrameScripts(
   html: string,
   page: URL,
   widgetDist: string | null,
   appDist: string | null,
+  nest?: { token: string; nested: boolean },
 ): string {
   const roots = { app: appDist, widget: widgetDist };
   let out = html;
@@ -439,13 +448,15 @@ export function injectFrameScripts(
   // The speech watch runs before the page's own scripts, so a line the page
   // speaks at load is told to the lead chat's mic too (`core/page-speech.ts`).
   const speech = `<script data-feedback-widget>${SPEECH_WATCH_SCRIPT}</script>`;
+  const mark = nest ? ` data-cw-nest="${escapeAttr(nest.token)}"` : '';
   const tag =
-    (bridge === null ? '' : `<script data-feedback-widget>${inlineSafe(bridge)}</script>`) + speech;
+    (bridge === null ? '' : `<script data-feedback-widget${mark}>${inlineSafe(bridge)}</script>`) +
+    (nest?.nested ? '' : speech);
   out = HEAD_OPEN.test(out) ? out.replace(HEAD_OPEN, (m) => `${m}${tag}`) : `${tag}${out}`;
   return out.replace(TAG, (tag, attrs: string | undefined) =>
     attrs === undefined
       ? inlineStylesheet(tag, page, appDist)
-      : inlineScript(tag, attrs, page, roots),
+      : inlineScript(tag, attrs, page, roots, nest?.nested === true),
   );
 }
 
@@ -454,11 +465,13 @@ function inlineScript(
   attrs: string,
   page: URL,
   roots: { app: string | null; widget: string | null },
+  noWidget: boolean,
 ): string {
   const src = attrOf(`${attrs}>`, 'src');
   const asset = src === null ? null : boardAssetOf(src, page, '.js', roots);
   const js = asset ? readText(asset.file) : null;
   if (!asset || js === null) return tag;
+  if (noWidget && ROOT_WIDGET_FILES[new URL(src ?? '', page).pathname]) return '';
   if (!asset.widget && RELATIVE_IMPORT.test(js)) return tag;
   const kept = attrs.replace(SRC_ATTR, '');
   const mark =

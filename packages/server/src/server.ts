@@ -3338,6 +3338,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     }),
     agentName: (agentId) => identities.displayNameFor(agentId) ?? undefined,
     frameHost,
+    cookieKey,
     appVoiceSeed,
   };
 
