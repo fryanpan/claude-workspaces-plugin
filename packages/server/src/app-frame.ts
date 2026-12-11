@@ -106,7 +106,9 @@ export function appFrameResponse(f: AppFrame, nested: boolean): Response {
     status: f.status,
     headers: {
       'content-type': 'text/html; charset=utf-8',
-      'cache-control': 'no-cache',
+      // Not stored: on the frame hostname another app's script might read the
+      // copy, and the token in it.
+      'cache-control': 'no-store',
       'content-security-policy': nested
         ? // An opaque parent matches no `frame-ancestors` source, so there the
           // token is the whole rule. The page stays sandboxed either way.

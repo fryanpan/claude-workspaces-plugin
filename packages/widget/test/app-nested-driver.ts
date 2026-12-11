@@ -100,7 +100,7 @@ add('${p}fig/?hop');
 add('${p}fig/?again');
 const token = document.querySelector('[data-cw-nest]').dataset.cwNest;
 for (const o of ${JSON.stringify(others)}) {
-  for (const q of ['?plain', '?borrowed&cw-frame=1&cw-nest=' + token]) {
+  for (const q of ['?plain&cw-frame=1', '?borrowed&cw-frame=1&cw-nest=' + token]) {
     const f = document.createElement('iframe');
     f.addEventListener('load', () => fetch('${p}said?done=' + encodeURIComponent(o + q.split('&')[0])));
     f.src = o + q;
@@ -223,7 +223,11 @@ async function main(): Promise<void> {
         case '/fig/':
           return html(figure(prefix, u.search));
         case '/old':
-          return new Response(null, { status: 302, headers: { location: '/fig/?moved' } });
+          // With a page in it, as most frameworks' redirects have.
+          return new Response('<p>Moved</p>', {
+            status: 302,
+            headers: { location: '/fig/?moved', 'content-type': 'text/html' },
+          });
         case '/fig.css':
           return new Response('h2{color:rgb(4, 5, 6)}', {
             headers: { 'content-type': 'text/css' },

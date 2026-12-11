@@ -95,7 +95,7 @@ export function nestOf(window: Window & typeof globalThis, token: string | undef
     }
     // Frames the parser, `innerHTML` or `setAttribute` made.
     const check = (f: Element): void => {
-      const raw = f.getAttribute('src');
+      const raw = f.matches('iframe') ? f.getAttribute('src') : null;
       if (!raw) return;
       const to = marked(raw);
       if (to && to !== raw) f.setAttribute('src', to);
@@ -105,7 +105,7 @@ export function nestOf(window: Window & typeof globalThis, token: string | undef
         if (r.type === 'attributes') check(r.target as Element);
         for (const n of Array.from(r.addedNodes)) {
           if (!(n instanceof window.Element)) continue;
-          if (n.matches('iframe')) check(n);
+          check(n);
           n.querySelectorAll('iframe').forEach(check);
         }
       }

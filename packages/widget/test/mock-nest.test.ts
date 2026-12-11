@@ -88,6 +88,22 @@ describe("an app's page holding a page of its own", () => {
   });
 });
 
+describe("an app's page changing a picture", () => {
+  it('leaves its address as the app wrote it', async () => {
+    page();
+    const img = document.createElement('img');
+    document.body.append(img);
+    const to = `http://frames.harborlight.test${DOOR}b.png`;
+    // Heard after the page's own observer, which was there first.
+    const heard = new Promise<void>((done) => {
+      new MutationObserver(() => done()).observe(img, { attributes: true });
+    });
+    img.setAttribute('src', to);
+    await heard;
+    expect(img.getAttribute('src')).toBe(to);
+  });
+});
+
 describe("a page inside the app's own page", () => {
   it('takes its token off its address, and signs the calls it passes up with it', () => {
     const p = page('?story&cw-frame=1&cw-nest=theirs');

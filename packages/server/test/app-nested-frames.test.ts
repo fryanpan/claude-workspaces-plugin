@@ -47,7 +47,11 @@ function devServer() {
       const u = new URL(req.url);
       asked.push(u.pathname + u.search);
       if (u.pathname === '/old') {
-        return new Response(null, { status: 302, headers: { location: '/fig/?moved#top' } });
+        // With a page in it, as most frameworks' redirects have.
+        return new Response('<p>Moved</p>', {
+          status: 302,
+          headers: { location: '/fig/?moved#top', 'content-type': 'text/html' },
+        });
       }
       if (u.pathname === '/away') {
         return new Response(null, {
@@ -233,6 +237,8 @@ describe('an app framing its own pages', () => {
       const r = await ask(`${door()}fig/?story`, await token());
       expect(r.status).toBe(200);
       expect(r.headers.get('content-security-policy')).toBe(policy());
+      // A stored copy would hold a token where another app's script may read it.
+      expect(r.headers.get('cache-control')).toBe('no-store');
       expect(await r.text()).toContain('Harborlight figure');
     });
 
