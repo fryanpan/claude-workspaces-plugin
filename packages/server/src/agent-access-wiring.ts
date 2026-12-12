@@ -50,7 +50,7 @@ export interface AgentAccessDeps {
   boardName: (boardId: string) => string | null;
   /** Whether the board admits outside visitors right now. */
   boardOpen: (boardId: string) => boolean;
-  /** Hang up everything a grant opened; the count. A forward reference. */
+  /** Hang up everything a grant opened; the count. */
   closeConnections: (memberKey: string) => number;
   sse: Pick<SseBus, 'broadcastTransient'>;
 }

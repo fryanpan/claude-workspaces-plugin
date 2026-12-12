@@ -71,8 +71,9 @@ describe('createAgentAccess', () => {
     expect(sent).toEqual([]);
   });
 
-  it('maps edit access to a grantable member role and comment access to none', () => {
+  it('maps owner and edit access to a grantable member role and comment access to none', () => {
     for (const [level, ok] of [
+      ['owner', true],
       ['edit', true],
       ['comment', false],
     ] as const) {
