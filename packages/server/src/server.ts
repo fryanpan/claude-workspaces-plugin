@@ -11,7 +11,6 @@ import {
   parseThreadReviewItemId,
   pendingDeclaration,
 } from '@claude-workspaces/core';
-import { AGENT_CONNECT_EVENT } from '@claude-workspaces/core/agent-connect';
 import { REVIEW_QUEUE_RANKED_EVENT } from '@claude-workspaces/core/review-blocks';
 import { COLLAB_CORE_CHANGED } from '@claude-workspaces/core/workspace-presence';
 import { createAccessDeps } from './access-deps.ts';
@@ -30,8 +29,8 @@ import {
   resolveAssignee,
   resolveMentions,
 } from './addressees.ts';
-import { ConnectCodes } from './agent-connect/connect-codes.ts';
-import { ConnectService, firstNameOf } from './agent-connect/connect-service.ts';
+import { createAgentAccess } from './agent-access-wiring.ts';
+import { firstNameOf } from './agent-connect/connect-service.ts';
 import { AgentNoteLog } from './agent-note-log.ts';
 import { AgentNoteRing } from './agent-notes.ts';
 import { AgentWatches } from './agent-watches.ts';
@@ -49,12 +48,6 @@ import { backfillAttachmentFiling } from './attachment-backfill.ts';
 import { AttachmentPrivacyStore, isOnBox } from './attachment-privacy.ts';
 import { identifyCallerAgent } from './auth/agent-caller.ts';
 import {
-  AgentGrantTokens,
-  agentGrantTokenKey,
-  agentGrantTokensPath,
-  appIdFrom,
-} from './auth/agent-grant-token.ts';
-import {
   authorizeAgentCaller,
   createLegacyAgentWarner,
   createRefusedMintWarner,
@@ -64,7 +57,6 @@ import {
   verifiedLocalAgent,
   verifyAgentToken,
 } from './auth/agent-token.ts';
-import { BoardAgentTokens, boardAgentTokenKey, boardTokensPath } from './auth/board-agent-token.ts';
 import { githubPushKeyKey } from './auth/github-push-key.ts';
 import { lastBoardActivityAt } from './board-activity.ts';
 import { linkCandidateOf } from './board-links.ts';
@@ -164,7 +156,6 @@ import {
 import { parkNoteText } from './park-note.ts';
 import { realTickScheduler } from './pause-ticker.ts';
 import { PermissionGrants, wirePermissionGrantRelease } from './permission-grants.ts';
-import { PersonAgentLinks } from './person-agent-link.ts';
 import { readReleasedPluginVersion } from './plugin-release.ts';
 import { type PresenceRoster, presenceUserFor, resolveStamp } from './presence-identity.ts';
 import { FilePrivateMessageStore } from './private-messages.ts';
@@ -2324,8 +2315,20 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     boardsForDoc,
     send: (channel, frame) => sse.broadcastTransient(channel, frame, { skipAgentStreams: true }),
   });
-  /** Each person's one lead agent, linked when both sides agree. */
-  const personAgentLinks = new PersonAgentLinks(dataDir, identities);
+  /** Which agent may reach which board, and bring-your-own-agent
+   *  (`agent-access-wiring.ts`). */
+  const { personAgentLinks, boardAgentTokens, agentGrantTokens, connectCodes, agentConnect } =
+    createAgentAccess({
+      dataDir,
+      cookieKey,
+      identities,
+      personAccessOn,
+      boardName: (boardId) => taskStore.getWorkspace(boardId)?.name ?? null,
+      boardOpen: (boardId) => sharingGate.isBoardOpen(boardId),
+      // Forward reference: called only during a request, after both exist.
+      closeConnections: (memberKey) => boardTokenRoutesCtx.closeConnections(memberKey),
+      sse,
+    });
 
   /**
    * Who may reach this server, over which hostname, and as whom — see
@@ -2338,7 +2341,6 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
    *  write under them is re-checked against it (`board-socket-roots.ts`). */
   const boardSocketRoots = new BoardSocketRoots(boardSocketRootsPath(dataDir));
   const removeLeadBindGuard = boundFiles.guards.add(boardSocketRoots);
-  /** Board agent tokens (`at2`) and their revocation record. */
   /** The core room hosts every revoke rechecks (collab-rooms.ts). */
   const collabRooms = new CollabRooms();
   /** Which boards' sockets the collab core serves, and the core's room host
@@ -2374,53 +2376,6 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       ...collabCoreView(collabCoreSwitch, workspaceId),
     };
     sse.broadcastTransient(`ws~${workspaceId}`, frame, { skipAgentStreams: true });
-  });
-  const boardAgentTokens = new BoardAgentTokens(boardTokensPath(dataDir), () =>
-    boardAgentTokenKey(cookieKey()),
-  );
-  /** Agent grants (`at3`): one agent, one app, one board, capped by the
-   *  agent's person, read per verify through `personAccessOn`. */
-  const agentGrantTokens = new AgentGrantTokens(
-    agentGrantTokensPath(dataDir),
-    () => agentGrantTokenKey(cookieKey()),
-    {
-      appId: appIdFrom(process.env.CW_APP_ID),
-      personOfAgent: (agentId) => personAgentLinks.personOfAgent(agentId),
-      roleOf: (boardId, personId) => {
-        const person = identities.get(personId);
-        if (!person) return null;
-        // A grant is edit-level at most, so a person whose access is comment
-        // or view holds nothing grantable: the mint refuses and the sweep
-        // hangs up a grant minted before the person was narrowed.
-        const access = personAccessOn(boardId, person);
-        return access === 'owner' ? 'owner' : access === 'edit' ? 'member' : null;
-      },
-      personActive: (personId) => identities.get(personId)?.status === 'active',
-      // A connect grant's ceiling: any access at all, read per verify.
-      accessOf: (boardId, personId) => {
-        const person = identities.get(personId);
-        return person ? personAccessOn(boardId, person) : null;
-      },
-    },
-  );
-  /** Bring your own agent: the banner's link, its redemption, and the
-   *  connections it makes (`agent-connect/connect-service.ts`). */
-  const connectCodes = new ConnectCodes();
-  const agentConnect = new ConnectService({
-    codes: connectCodes,
-    grants: agentGrantTokens,
-    links: personAgentLinks,
-    identity: (id) => identities.get(id),
-    upsertAgent: (agentId, name) => identities.upsertAgent(agentId, name),
-    accessOf: (boardId, person) => personAccessOn(boardId, person),
-    boardName: (boardId) => taskStore.getWorkspace(boardId)?.name ?? null,
-    boardOpen: (boardId) => sharingGate.isBoardOpen(boardId),
-    // Forward reference: called only during a request, after both exist.
-    closeConnections: (memberKey) => boardTokenRoutesCtx.closeConnections(memberKey),
-    announce: (boardId, personId) => {
-      const frame = { event: AGENT_CONNECT_EVENT, workspaceId: boardId, personId };
-      sse.broadcastTransient(`ws~${boardId}`, frame, { skipAgentStreams: true });
-    },
   });
   /** The threads those tokens opened, which the org relay checks a sender by. */
   const threadOpenerProofs = new ThreadOpenerProofs(threadOpenerProofsPath(dataDir));
