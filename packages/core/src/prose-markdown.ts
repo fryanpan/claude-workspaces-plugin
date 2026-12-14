@@ -586,8 +586,9 @@ export function parseMarkdownSource(
     runs.push(run.join(joiner));
     const p = new Y.XmlElement('paragraph');
     const kids: Array<Y.XmlText | Y.XmlElement> = [];
-    runs.forEach((text, n) => {
+    runs.forEach((raw, n) => {
       if (n > 0) kids.push(new Y.XmlElement('hardBreak'));
+      const text = n > 0 ? unescapeBlockStart(raw) : raw;
       if (text.length === 0) return;
       const t = new Y.XmlText();
       insertDeltaInto(t, inlineMarksToDelta(text));
@@ -1316,11 +1317,11 @@ function serializeBlock(node: Y.XmlElement | Y.XmlText): string | null {
   if (isEntirelySuggestedInsert(node)) return null;
   switch (node.nodeName) {
     case 'paragraph':
-      return textContent(node, HARD_BREAK);
+      return paragraphMarkdown(node);
     case 'heading': {
       // A heading is one line, so a break inside it is written as a space.
       const level = headingLevelOf(node);
-      const text = textContent(node, ' ');
+      const text = textContent(node, breaksDropped ? '' : ' ');
       return text.length > 0 ? `${'#'.repeat(level)} ${text}` : null;
     }
     case 'blockquote':
@@ -1389,6 +1390,72 @@ function serializeTable(table: Y.XmlElement): string {
 
 /** CommonMark's hard line break, as the serializer writes a `hardBreak`. */
 const HARD_BREAK = '\\\n';
+
+/** Set only inside `serializeFragmentDroppingHardBreaks`. */
+let breaksDropped = false;
+
+/**
+ * The markdown the serializer wrote before it learned hard breaks: every
+ * `hardBreak` dropped, the words either side joined. A file holding exactly
+ * this is the doc's own last write by an older server, not an edit made on
+ * disk, so a restart keeps the doc's breaks rather than reading the joined
+ * text over them (file-binding.ts, attach).
+ */
+export function serializeFragmentDroppingHardBreaks(fragment: Y.XmlFragment): string {
+  breaksDropped = true;
+  try {
+    return serializeFragmentToMarkdown(fragment);
+  } finally {
+    breaksDropped = false;
+  }
+}
+
+/** A line after a hard break that the parser would read as a new block. */
+const BLOCK_START_AFTER_BREAK =
+  /^(?:#{1,6}(?:\s|$)|[-*+](?:\s|$)|>|```|~~~|(?:---|\*\*\*|___)\s*$|\|.*\|\s*$|!\[)/;
+const ORDERED_START = /^(\d{1,9})([.)])(?:\s|$)/;
+
+/** Escape a run that follows a hard break so it stays in its paragraph:
+ *  `\# not a heading`, `1\. not an item`. `mkParagraphLines` removes it. */
+function escapeBlockStart(run: string): string {
+  const ws = run.length - run.trimStart().length;
+  const body = run.slice(ws);
+  const ord = ORDERED_START.exec(body);
+  if (ord) return `${run.slice(0, ws)}${ord[1]}\\${body.slice(ord[1]!.length)}`;
+  return BLOCK_START_AFTER_BREAK.test(body) ? `${run.slice(0, ws)}\\${body}` : run;
+}
+
+/** Undo `escapeBlockStart` on a run read back after a hard break. */
+function unescapeBlockStart(run: string): string {
+  const ws = run.length - run.trimStart().length;
+  const body = run.slice(ws);
+  const ord = /^(\d{1,9})\\([.)])/.exec(body);
+  if (ord) return `${run.slice(0, ws)}${ord[1]}${body.slice(ord[1]!.length + 1)}`;
+  const esc = body.startsWith('\\') ? body.slice(1) : null;
+  return esc !== null && BLOCK_START_AFTER_BREAK.test(esc) ? `${run.slice(0, ws)}${esc}` : run;
+}
+
+/**
+ * A paragraph's markdown, its `hardBreak`s written as `HARD_BREAK`.
+ *
+ * Breaks at the end are dropped: a backslash on a paragraph's last line is
+ * text to CommonMark, so a trailing break (Shift+Enter, nothing typed yet)
+ * would read back as a literal `\`. A run after a break that looks like a
+ * block start is escaped, or the reparse would split the paragraph there.
+ */
+function paragraphMarkdown(node: Y.XmlElement): string {
+  const runs: string[] = [''];
+  for (const child of node.toArray()) {
+    const last = runs.length - 1;
+    if (child instanceof Y.XmlText) runs[last] += textWithMarks(child);
+    else if (!(child instanceof Y.XmlElement)) continue;
+    else if (child.nodeName === 'hardBreak') runs.push('');
+    else runs[last] += textContent(child, ' ');
+  }
+  if (breaksDropped) return runs.join('');
+  while (runs.length > 1 && runs[runs.length - 1]!.trim() === '') runs.pop();
+  return runs.map((r, n) => (n > 0 ? escapeBlockStart(r) : r)).join(HARD_BREAK);
+}
 
 /** A block's inline markdown. A `hardBreak` reads as `breakAs`: a newline by
  *  default, so a reader of plain words sees two words rather than one; the
@@ -1652,12 +1719,12 @@ function serializeList(list: Y.XmlElement, indent: string): string {
     // The first paragraph is the item's own line; everything after it
     // (nested lists, extra paragraphs) renders as indented child content.
     const firstParaIdx = children.findIndex((c) => c.nodeName === 'paragraph');
-    const firstText = firstParaIdx >= 0 ? textContent(children[firstParaIdx]!, HARD_BREAK) : '';
+    const firstText = firstParaIdx >= 0 ? paragraphMarkdown(children[firstParaIdx]!) : '';
     // A hard break's continuation line is indented past the marker, or it
     // would end the item.
     const [head = '', ...rest] = firstText.split('\n');
     lines.push(`${indent}${marker}${head}`);
-    for (const tl of rest) lines.push(`${contIndent}${tl}`);
+    for (const tl of rest) lines.push(tl.length > 0 ? `${contIndent}${tl}` : tl);
     for (let k = 0; k < children.length; k++) {
       if (k === firstParaIdx) continue;
       const child = children[k]!;

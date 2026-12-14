@@ -4,6 +4,7 @@ import { outlineTextOf } from '../src/prose-outline.ts';
 import {
   applyMarkdownToFragment,
   getProseFragment,
+  serializeFragmentDroppingHardBreaks,
   serializeFragmentToMarkdown,
 } from '../src/prose.ts';
 
@@ -130,5 +131,41 @@ describe('hard line break write-back', () => {
     h.setAttribute('level', 2);
     h.insert(0, [new Y.XmlText('Alice'), new Y.XmlElement('hardBreak'), new Y.XmlText('Bob')]);
     expect(serializeFragmentToMarkdown(frag)).toBe('## Alice Bob\n');
+  });
+
+  it('drops a trailing break, so the file holds no literal backslash', () => {
+    const frag = docWith(paragraphOf(['foo', 'BR']));
+    frag.insert(1, [paragraphOf(['next'])]);
+    expect(serializeFragmentToMarkdown(frag)).toBe('foo\n\nnext\n');
+    const item = docWith(wrap('bulletList', wrap('listItem', paragraphOf(['foo', 'BR']))));
+    expect(serializeFragmentToMarkdown(item)).toBe('- foo\n');
+  });
+
+  it('writes nothing for a paragraph that holds only breaks', () => {
+    expect(serializeFragmentToMarkdown(docWith(paragraphOf(['BR', 'BR'])))).toBe('');
+  });
+
+  for (const after of [
+    '# not a heading',
+    '- not an item',
+    '1. not an item',
+    '> not a quote',
+    '---',
+  ]) {
+    it(`keeps "${after}" after a break inside its paragraph`, () => {
+      const block = () => paragraphOf(['a', 'BR', after]);
+      const md = serializeFragmentToMarkdown(docWith(block()));
+      const frag = parsed(md);
+      expect(frag.toString()).toBe(docWith(block()).toString());
+      expect(serializeFragmentToMarkdown(frag)).toBe(md);
+    });
+  }
+
+  it('writes the joined text an older server wrote, for recognising its files', () => {
+    const frag = docWith(
+      wrap('bulletList', wrap('listItem', paragraphOf([{ bold: 'Lead-in' }, 'BR', 'Text']))),
+    );
+    expect(serializeFragmentDroppingHardBreaks(frag)).toBe('- **Lead-in**Text\n');
+    expect(serializeFragmentToMarkdown(frag)).toBe('- **Lead-in**\\\n  Text\n');
   });
 });

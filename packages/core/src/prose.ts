@@ -99,6 +99,7 @@ export {
   parseMarkdownBlocks,
   normalizeMarkdown,
   serializeFragmentToMarkdown,
+  serializeFragmentDroppingHardBreaks,
   serializeBlockToMarkdown,
 } from './prose-markdown.ts';
 export {
