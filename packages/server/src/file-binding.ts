@@ -1080,6 +1080,15 @@ export class FileBindings {
               prose.applyMarkdownToFragment(fragment, md, parseOptsFor(abs));
             }, 'file-watch');
             binding.lastWritten = prose.serializeFragmentToMarkdown(fragment);
+          } else if (
+            prior === undefined &&
+            prose.serializeFragmentDroppingHardBreaks(fragment) === diskNormalized
+          ) {
+            // The file is this doc's own last write by a server that dropped
+            // hard breaks and joined the words either side. Reading it in
+            // would delete every break the doc holds, so write the doc out.
+            binding.lastWritten = md;
+            this.scheduleFileWrite(doc, binding);
           } else if (prior !== undefined && currentSerialized !== prior) {
             // The live doc has un-flushed edits relative to our last write —
             // we are NOT at rest, so don't pick a winner here. Keep the old
