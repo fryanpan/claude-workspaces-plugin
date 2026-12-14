@@ -99,12 +99,23 @@ describe('hard line break write-back', () => {
 
   it('leaves an escaped backslash at a line end as text, not a break', () => {
     const frag = parsed('a\\\\\nb');
-    expect(frag.toString()).not.toContain('hardBreak');
+    expect(frag.toString()).not.toContain('<hardbreak>');
+  });
+
+  it('leaves a backslash ending a line inside a code span as code, not a break', () => {
+    const frag = parsed('Run `a\\\nb` and ``c`\\\nd`` now');
+    expect(frag.toString()).not.toContain('<hardbreak>');
+    expect(frag.toString()).toContain('<code>a\\ b</code>');
+  });
+
+  it('still breaks after a code span that closed on its own line', () => {
+    const frag = parsed('Run `a`\\\nnow');
+    expect(frag.toString()).toContain('<hardbreak>');
   });
 
   it('leaves a trailing backslash on the last line of a paragraph as text', () => {
     const frag = parsed('Saltmarsh\\');
-    expect(frag.toString()).not.toContain('hardBreak');
+    expect(frag.toString()).not.toContain('<hardbreak>');
   });
 
   it('shows the break as a space in the outline, not as joined words', () => {

@@ -569,12 +569,14 @@ export function parseMarkdownSource(
   // A paragraph read from several source lines. A line ending in a backslash
   // (CommonMark's hard break) ends a text run and puts a `hardBreak` after it;
   // every other line boundary is `joiner`, as before. A backslash on the
-  // paragraph's LAST line is text, as CommonMark reads it.
+  // paragraph's LAST line is text, as CommonMark reads it, and so is one
+  // inside a code span that carries on to the next line.
   const mkParagraphLines = (paraLines: string[], joiner: string): Y.XmlElement => {
+    const inCode = lineEndsInCodeSpan(paraLines);
     const runs: string[] = [];
     let run: string[] = [];
     paraLines.forEach((l, n) => {
-      if (n < paraLines.length - 1 && endsInHardBreak(l)) {
+      if (n < paraLines.length - 1 && endsInHardBreak(l) && !inCode[n]) {
         run.push(l.slice(0, -1));
         runs.push(run.join(joiner));
         run = [];
@@ -940,6 +942,46 @@ export function parseMarkdownSource(
 function endsInHardBreak(line: string): boolean {
   const m = /\\+$/.exec(line);
   return m !== null && m[0].length % 2 === 1;
+}
+
+/** For each line of a paragraph, whether its end falls inside a code span.
+ *  A span opens on a run of N unescaped backticks and closes on the next run
+ *  of exactly N; an opener with no closer is literal text (CommonMark). */
+function lineEndsInCodeSpan(paraLines: string[]): boolean[] {
+  const text = paraLines.join('\n');
+  const ends: number[] = [];
+  let at = 0;
+  for (const l of paraLines) {
+    at += l.length;
+    ends.push(at);
+    at += 1;
+  }
+  const spans: Array<[number, number]> = [];
+  const runAt = (i: number) => /^`+/.exec(text.slice(i))?.[0].length ?? 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\') {
+      i++;
+      continue;
+    }
+    const len = runAt(i);
+    if (len === 0) continue;
+    let close = -1;
+    for (let j = i + len; j < text.length; j++) {
+      const r = runAt(j);
+      if (r === len) {
+        close = j;
+        break;
+      }
+      if (r > 0) j += r - 1;
+    }
+    if (close < 0) {
+      i += len - 1;
+      continue;
+    }
+    spans.push([i, close]);
+    i = close + len - 1;
+  }
+  return ends.map((e) => spans.some(([open, close]) => e > open && e < close));
 }
 
 /** The opening or closing line of a template placeholder block. */
