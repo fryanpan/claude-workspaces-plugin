@@ -799,8 +799,8 @@ export class DocStore {
     return {
       live: (docId) => this.docEdits.live(docId),
       thread: (docId, threadId) => this.getThread(docId, threadId),
-      announceSuggestion: (doc, event, sid, summary) =>
-        this.fanout.fireSuggestionEvent(doc, event, sid, summary),
+      announceSuggestion: (doc, event, sid, summary, actor) =>
+        this.fanout.fireSuggestionEvent(doc, event, sid, summary, actor),
     };
   }
 
@@ -4066,7 +4066,7 @@ export class DocStore {
    */
   resolveAllSuggestions(
     docId: string,
-    opts: { action: 'accept' | 'reject'; authorId?: string },
+    opts: { action: 'accept' | 'reject'; authorId?: string; actor?: User },
     slice?: TimeSlice,
   ): Promise<{ ok: true; resolved: number; sids: string[] } | { ok: false; error: 'not-found' }> {
     return this.docSuggests.resolveAllSuggestions(docId, opts, slice ?? timeSlice());

@@ -101,10 +101,15 @@ describe('the doc edit tools, through the typed client', () => {
     await r.run('resolve_all_suggestions', { action: 'reject', authorId: 'agent-bob' });
     expect(r.calls).toEqual([
       ['GET', `${D}/suggestions`, undefined],
-      ['POST', `${D}/suggestions/s%2F1/accept`, undefined],
-      ['POST', `${D}/suggestions/s%202/reject`, undefined],
-      ['POST', `${D}/suggestions/resolve_all`, { action: 'accept' }],
-      ['POST', `${D}/suggestions/resolve_all`, { action: 'reject', authorId: 'agent-bob' }],
+      // Each verdict names this agent as the one deciding.
+      ['POST', `${D}/suggestions/s%2F1/accept`, { author: SIGNED }],
+      ['POST', `${D}/suggestions/s%202/reject`, { author: SIGNED }],
+      ['POST', `${D}/suggestions/resolve_all`, { action: 'accept', author: SIGNED }],
+      [
+        'POST',
+        `${D}/suggestions/resolve_all`,
+        { action: 'reject', authorId: 'agent-bob', author: SIGNED },
+      ],
     ]);
   });
 

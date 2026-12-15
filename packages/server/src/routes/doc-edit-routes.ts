@@ -27,6 +27,7 @@ import {
   type FindAndReplaceBody,
   type InsertBlocksAtAnchorBody,
   type ResolveAllSuggestionsBody,
+  type SuggestionVerdictBody,
 } from './doc-edits-contract.ts';
 import type { SetContentBody } from './doc-lifecycle-contract.ts';
 import {
@@ -338,17 +339,22 @@ export async function handleDocEditRoutes(
       return j(400, { error: 'action must be accept or reject' });
     }
     const authorId = body?.authorId ? String(body.authorId) : undefined;
-    const res = await docStore.resolveAllSuggestions(docId, { action, authorId });
+    // `authorId` picks whose proposals; `actor` is who decides them.
+    const actor = authorFor(body?.author);
+    const res = await docStore.resolveAllSuggestions(docId, { action, authorId, actor });
     return res.ok ? j(200, withSyncError(docStore, docId, res)) : j(404, res);
   }
   const suggestionMatch = rest.match(/^suggestions\/([^/]+)\/(accept|reject)$/);
   if (suggestionMatch && req.method === 'POST') {
     const sid = decodeURIComponent(suggestionMatch[1] ?? '');
     const action = suggestionMatch[2];
+    // Who decided, from the same rungs a resolve reads: a signed-in person's
+    // session, a share visitor's proven identity, an agent's token or body.
+    const actor = authorFor(sent<SuggestionVerdictBody>(await safeJson(req))?.author);
     const res =
       action === 'accept'
-        ? docStore.docSuggests.acceptSuggestion(docId, sid)
-        : docStore.docSuggests.rejectSuggestion(docId, sid);
+        ? docStore.docSuggests.acceptSuggestion(docId, sid, actor)
+        : docStore.docSuggests.rejectSuggestion(docId, sid, actor);
     return res.ok ? j(200, withSyncError(docStore, docId, res)) : j(404, res);
   }
   if (rest === 'delete_block_at_anchor' && req.method === 'POST') {
