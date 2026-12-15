@@ -13,7 +13,7 @@
  * origin the other agent edit tools use: the write-back observer flushes
  * results to disk; a browser UndoManager never tracks them.
  */
-import { type Thread, suggestOps } from '@claude-workspaces/core';
+import { type Thread, type User, suggestOps } from '@claude-workspaces/core';
 import type { LiveDoc } from './doc-store.ts';
 import { type TimeSlice, timeSlice } from './event-loop.ts';
 
@@ -23,12 +23,14 @@ export interface DocSuggestPersistence {
    *  what a suggestion sees too, exactly as when these verbs lived there. */
   live(docId: string): LiveDoc | undefined;
   thread(docId: string, threadId: string): Thread | null;
-  /** Bump the doc's sequence and broadcast one suggestion event. */
+  /** Bump the doc's sequence and broadcast one suggestion event. `actor` is
+   *  who decided a verdict; the summary's author is who proposed it. */
   announceSuggestion(
     doc: LiveDoc,
     event: 'suggestion.created' | 'suggestion.accepted' | 'suggestion.rejected',
     sid: string,
     summary: suggestOps.SuggestionSummary | undefined,
+    actor?: User,
   ): void;
 }
 
@@ -133,23 +135,24 @@ export class DocSuggestOps {
 
   /** Accept a proposal: it becomes real content and flows to disk via the
    *  normal debounced write-back. Missing sid (or doc) → not-found — also
-   *  the correct answer to the double-accept race. */
-  acceptSuggestion(docId: string, sid: string): suggestOps.SuggestionOpResult {
+   *  the correct answer to the double-accept race. `actor` is who accepted. */
+  acceptSuggestion(docId: string, sid: string, actor?: User): suggestOps.SuggestionOpResult {
     const doc = this.p.live(docId);
     if (!doc) return { ok: false, error: 'not-found' };
     const before = suggestOps.listSuggestions(doc.ydoc).find((s) => s.sid === sid);
     const res = suggestOps.acceptSuggestion(doc.ydoc, sid);
-    if (res.ok) this.p.announceSuggestion(doc, 'suggestion.accepted', sid, before);
+    if (res.ok) this.p.announceSuggestion(doc, 'suggestion.accepted', sid, before, actor);
     return res;
   }
 
-  /** Reject a proposal: restores exactly the pre-suggestion text. */
-  rejectSuggestion(docId: string, sid: string): suggestOps.SuggestionOpResult {
+  /** Reject a proposal: restores exactly the pre-suggestion text. `actor` is
+   *  who rejected. */
+  rejectSuggestion(docId: string, sid: string, actor?: User): suggestOps.SuggestionOpResult {
     const doc = this.p.live(docId);
     if (!doc) return { ok: false, error: 'not-found' };
     const before = suggestOps.listSuggestions(doc.ydoc).find((s) => s.sid === sid);
     const res = suggestOps.rejectSuggestion(doc.ydoc, sid);
-    if (res.ok) this.p.announceSuggestion(doc, 'suggestion.rejected', sid, before);
+    if (res.ok) this.p.announceSuggestion(doc, 'suggestion.rejected', sid, before, actor);
     return res;
   }
 
@@ -172,7 +175,7 @@ export class DocSuggestOps {
    */
   async resolveAllSuggestions(
     docId: string,
-    opts: { action: 'accept' | 'reject'; authorId?: string },
+    opts: { action: 'accept' | 'reject'; authorId?: string; actor?: User },
     slice: TimeSlice = timeSlice(),
   ): Promise<{ ok: true; resolved: number; sids: string[] } | { ok: false; error: 'not-found' }> {
     const doc = this.p.live(docId);
@@ -191,7 +194,7 @@ export class DocSuggestOps {
           : suggestOps.rejectSuggestion(doc.ydoc, sid);
       if (one.ok) {
         resolved.push(sid);
-        this.p.announceSuggestion(doc, event, sid, before.get(sid));
+        this.p.announceSuggestion(doc, event, sid, before.get(sid), opts.actor);
       }
       await slice.yieldIfDue();
     }
