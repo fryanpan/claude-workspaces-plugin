@@ -180,6 +180,45 @@ describe('suggestion verdict actor', () => {
     expect(frames.map((f) => (f.actor as User | undefined)?.id)).toEqual([decider.id, decider.id]);
   });
 
+  // A proven session outranks a name in the body: Alice cannot sign as Bob.
+  it('a signed-in person who claims another name in the body is still the actor', async () => {
+    const { sids, on } = await seed('sug-claim');
+    const bob: User = { id: 'known-bob', name: 'Bob', kind: 'known', color: '#2e7dd7' };
+    const res = await post(
+      `/workspaces/${WS}/docs/sug-claim/suggestions/${sids[0]}/reject`,
+      { author: bob },
+      alice.headers,
+    );
+    expect(res.status).toBe(200);
+    const [frame] = await waitFor(
+      () => {
+        const got = verdicts(on.frames, 'suggestion.rejected');
+        return got.length > 0 ? got : null;
+      },
+      { describe: 'suggestion.rejected frame' },
+    );
+    on.stop();
+    expect((frame?.actor as User | undefined)?.id).toBe(alice.user.id);
+  });
+
+  // An unnamed session still decides; its frame just names nobody.
+  it('a verdict from the shared unnamed agent carries no actor', async () => {
+    const { sids, on } = await seed('sug-unnamed');
+    const res = await post(`/workspaces/${WS}/docs/sug-unnamed/suggestions/${sids[0]}/accept`, {
+      author: { id: 'agent', name: 'agent', kind: 'known', color: '#888' },
+    });
+    expect(res.status).toBe(200);
+    const [frame] = await waitFor(
+      () => {
+        const got = verdicts(on.frames, 'suggestion.accepted');
+        return got.length > 0 ? got : null;
+      },
+      { describe: 'suggestion.accepted frame' },
+    );
+    on.stop();
+    expect(frame?.actor).toBeUndefined();
+  });
+
   // The proposal's own frame still names the proposer and no decider.
   it('suggestion.created carries no actor', async () => {
     const file = join(dataDir, 'sug-created.md');
