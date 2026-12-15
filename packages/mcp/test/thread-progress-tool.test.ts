@@ -57,12 +57,14 @@ describe('set_thread_progress', () => {
     expect((out as { isError?: boolean }).isError).toBe(true);
   });
 
-  it('is offered with the three states, and resolve_thread points at it', () => {
+  it('is offered with the three states, and each tool points at the other', () => {
     const tool = TOOLS.find((t) => t.name === 'set_thread_progress');
     const props = tool?.inputSchema.properties as Record<string, { enum?: string[] }>;
     expect(props.state?.enum).toEqual(['working', 'done', 'open']);
     expect(TOOLS.find((t) => t.name === 'resolve_thread')?.description).toContain(
       'set_thread_progress',
     );
+    // A done mark is followed by a resolve in the same turn (the owner, 2026-12-14).
+    expect(tool?.description).toContain('resolve_thread');
   });
 });
