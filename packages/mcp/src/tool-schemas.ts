@@ -697,7 +697,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'resolve_thread',
       description:
-        "Mark a thread resolved. It retires every review item on the thread, so use withdraw_review_item to take back one of your own asks while the others stay answerable. When you made the change a person's comment asked for, call set_thread_progress with 'done' and then resolve_thread in the same turn. Do not resolve a thread that holds your answer to a person's question (the person reads it and resolves it), or a thread that waits on a person.",
+        "Mark a thread resolved. It retires every review item on the thread, so use withdraw_review_item to take back one of your own asks while the others stay answerable. When you made the change a person's comment asked for, call set_thread_progress with 'done' and then resolve_thread in the same turn. Do not resolve a thread that holds your answer to a person's question (the person reads it and resolves it), or a thread that still waits on a person, such as one with another open review item.",
       inputSchema: {
         type: 'object',
         properties: {

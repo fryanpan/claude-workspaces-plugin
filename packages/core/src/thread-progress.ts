@@ -1,12 +1,12 @@
 /**
  * What an agent is doing with a comment: working on it, or done.
  *
- * The owner, on an agent's resolve leaving his open page at once: "It's a
- * little sudden, and then it feels like it's getting lost." So an agent marks
- * a thread `working` when it starts and `done` when the change is made. The
- * mark resolves nothing: the agent resolves the thread in the same turn as
- * the done mark (the owner, 2026-12-14). The mark lives on the
- * thread's Yjs map under `progress`, so every open page sees it as it syncs.
+ * An agent marks a thread `working` when it starts and `done` when the
+ * change is made. The mark resolves nothing. The owner, 2026-12-14: "Please
+ * mark as done whenever you're done and resolve the comment", so the agent
+ * resolves the thread in the same turn as the done mark, and the resolve
+ * clears the mark. The mark lives on the thread's Yjs map under `progress`,
+ * so every open page sees it as it syncs.
  *
  * Kept out of `readThread` for the reason `linked-item.ts` gives: `schema.ts`
  * ships in the widget's budgeted bundle, and this does not fit under its
