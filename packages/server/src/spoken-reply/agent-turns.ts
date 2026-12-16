@@ -38,9 +38,9 @@ export interface AgentTurnsDeps {
   agent: ElevenLabsAgent;
   callbacks: AgentCallbacks;
   /** The socket's answerer, with the speaker and context of the last start.
-   *  `mic`: the agent heard it said, not tapped, so it may be room talk.
-   *  `span`: when it was heard, for a said turn (`heardSpan`). */
-  answer(text: string, mic: boolean, span?: HeardSpan): Promise<SpokenAnswer>;
+   *  `span`: when it was heard, for a said turn (`heardSpan`); a tapped
+   *  turn has none. */
+  answer(text: string, span?: HeardSpan): Promise<SpokenAnswer>;
   sendJson(msg: SpokenServerMessage): void;
   sendAudio(pcm: Uint8Array): void;
   audioQuietMs?: number;
@@ -83,7 +83,7 @@ export class AgentTurns {
   private replied = false;
   private audioOpen = false;
   private dropAudio = false;
-  // This turn's words were tapped, not said: nobody else in the room said them.
+  // This turn's words were tapped, not said, so no page heard them.
   private tapped = false;
   private quiet: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
@@ -229,8 +229,8 @@ export class AgentTurns {
   private async onLlm(question: string): Promise<string> {
     this.callOver(this.heardText || question);
     const answer = this.tapped
-      ? await this.deps.answer(question, false)
-      : await this.deps.answer(question, true, this.heardSpan());
+      ? await this.deps.answer(question)
+      : await this.deps.answer(question, this.heardSpan());
     this.replied = true;
     this.deps.sendJson(replyMessage(answer));
     return answer.spoken;
@@ -239,7 +239,7 @@ export class AgentTurns {
   /**
    * When this turn's words were heard, so another page of the speaker's that
    * heard the same speech through its own conversation is matched to it
-   * (`one-voice.ts`, `lead-chat/heard-turns.ts`). ElevenLabs reports a turn
+   * (`one-voice.ts`). ElevenLabs reports a turn
    * once, at its end, with no time for the first word, so the span is the one
    * instant its transcript arrived, while that is `HEARD_FRESH_MS` recent
    * (the callback's own time otherwise).

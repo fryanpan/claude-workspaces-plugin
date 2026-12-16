@@ -41,14 +41,14 @@ import {
   type LeadChatSnapshot,
   compareLeadChatEntries,
 } from '@claude-workspaces/core/lead-chat';
-import type { HeardBy, VoiceTurnState } from '../spoken-reply/agent-conversation.ts';
 import {
   type AgentLine,
   type AgentVoiceFrame,
+  CONVERSATION_KEEP,
+  type ConversationTurn,
   sentAck,
 } from '../spoken-reply/agent-conversation.ts';
 import type { VoiceContext } from '../voice-prompt.ts';
-import { HeardTurns } from './heard-turns.ts';
 import { LEAD_CHAT_KEEP, type LeadChatLog } from './log.ts';
 import {
   CHANNEL_AUTHOR_ID,
@@ -56,8 +56,7 @@ import {
   TERMINAL_AUTHOR_ID,
   attachmentLines,
   closingRowOf,
-  handedHistory,
-  judgedHistory,
+  isMirrored,
   publicMessage,
   withoutStreaming,
 } from './message-shape.ts';
@@ -92,6 +91,9 @@ export type LeadChatPost =
   | { ok: true; message: LeadChatMessage }
   | { ok: false; error: 'write-failed' };
 
+/** The longest turn the lead is handed as history, in characters. */
+const HISTORY_TURN_MAX = 1000;
+
 interface Waiting {
   workspaceId: string;
   messageId: string;
@@ -100,13 +102,13 @@ interface Waiting {
 
 export class LeadChat {
   private readonly boards = new Map<string, LeadChatMessage[]>();
-  /** Boards whose held list is their whole conversation (no log read). */
+  /** Boards whose held list is their whole conversation, so a page back
+   *  never needs the log. */
   private readonly complete = new Set<string>();
   /** queueId → the person's message it answers. Rebuilt from the log. */
   private readonly waiting = new Map<string, Waiting>();
   /** queueId → the message a spoken turn wrote, for its answer. */
   private readonly spoken = new Map<string, Waiting>();
-  private readonly heardTurns = new HeardTurns();
   /** How many turns the lead's session has begun (mirrored prompts), per
    *  board. A count, not a clock: an ack can land in the millisecond its
    *  turn's prompt did, and must still order after it. */
@@ -150,7 +152,8 @@ export class LeadChat {
     return { messages: older.slice(-limit).map(publicMessage), more: older.length > limit };
   }
 
-  /** A person's message, typed or dictated on the page: recorded, then sent. */
+  /** A person's message, typed or dictated on the page: recorded, then sent
+   *  to the lead. */
   post(
     workspaceId: string,
     author: { id: string; name: string },
@@ -160,7 +163,7 @@ export class LeadChat {
     attachments: readonly LeadChatAttachment[] = [],
   ): LeadChatPost {
     const lead = this.deps.leadOf(workspaceId);
-    const history = handedHistory(this.messages(workspaceId));
+    const history = this.history(workspaceId);
     const message: StoredMessage = {
       id: this.deps.newId(),
       role: 'person',
@@ -226,40 +229,21 @@ export class LeadChat {
     actor: { id: string; name: string },
     transcript: string,
     queueId: string,
-    state: VoiceTurnState,
-    heard?: HeardBy,
+    queued: boolean,
   ): void {
     if (this.deps.leadOf(workspaceId)?.agentId !== agentId) return;
-    // Another page of the speaker's heard the same sentence (`heard-turns.ts`).
-    const person = `${workspaceId}\0${actor.id}`;
-    const sent = state !== 'not-for-agent';
-    const same = heard ? this.heardTurns.same(person, heard) : undefined;
-    if (same && !sent) return;
-    const prev =
-      same && !same.sent
-        ? this.messages(workspaceId).find((x) => x.id === same.messageId)
-        : undefined;
-    const message: LeadChatMessage = prev
-      ? { ...prev, text: transcript, state }
-      : {
-          id: this.deps.newId(),
-          role: 'person',
-          author: { id: actor.id, name: actor.name },
-          text: transcript,
-          ts: this.now(),
-          via: 'voice',
-          state,
-        };
-    if (!this.record(workspaceId, message)) return;
-    if (heard) this.heardTurns.keep(person, message.id, heard, sent);
-    // A turn nobody was sent waits for no answer.
-    if (sent) this.spoken.set(queueId, { workspaceId, messageId: message.id, agentId });
-  }
-
-  /** The judge's history for a turn heard for `agentId`, when it is the lead. */
-  heardHistory(workspaceId: string, agentId: string) {
-    if (this.deps.leadOf(workspaceId)?.agentId !== agentId) return undefined;
-    return judgedHistory(this.messages(workspaceId), this.now());
+    const message: LeadChatMessage = {
+      id: this.deps.newId(),
+      role: 'person',
+      author: { id: actor.id, name: actor.name },
+      text: transcript,
+      ts: this.now(),
+      via: 'voice',
+      state: queued ? 'queued' : 'sent',
+    };
+    if (this.record(workspaceId, message)) {
+      this.spoken.set(queueId, { workspaceId, messageId: message.id, agentId });
+    }
   }
 
   /** A spoken turn's answer, kept whether or not a socket waits; `written`: nobody heard it. */
@@ -444,6 +428,17 @@ export class LeadChat {
       replyTo: w.messageId,
       ...(written ? { written: true as const } : {}),
     });
+  }
+
+  /** The turns before the next one, as the lead is handed them. */
+  private history(workspaceId: string): ConversationTurn[] {
+    return this.messages(workspaceId)
+      .filter((m) => !isMirrored(m))
+      .slice(-CONVERSATION_KEEP)
+      .map((m) => ({
+        from: m.role === 'agent' ? 'agent' : 'owner',
+        text: m.text.slice(0, HISTORY_TURN_MAX),
+      }));
   }
 
   private messages(workspaceId: string): StoredMessage[] {

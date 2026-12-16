@@ -242,7 +242,6 @@ import { boundFiles } from './slow-fs.ts';
 import { SlowLoadAlarm } from './slow-load-alarm.ts';
 import { type UpgradeData, createSocketHandlers } from './socket-handlers.ts';
 import { SpendAlarm, setSpendAlarm } from './spend-alarm.ts';
-import { voiceAddressJudge } from './spoken-reply/addressed.ts';
 import { agentLine } from './spoken-reply/agent-conversation.ts';
 import { AgentCallbacks } from './spoken-reply/agent-llm.ts';
 import type { SpokenBoard } from './spoken-reply/answer.ts';
@@ -1826,10 +1825,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     conversationLog: {
       turn: (...args) => leadChat.voiceTurn(...args),
       replied: (...args) => leadChat.voiceReply(...args),
-      history: (...args) => leadChat.heardHistory(...args),
     },
-    // People in the room talking to each other file nothing (`addressed.ts`).
-    ...(opts.voiceComplete ? { addressJudge: voiceAddressJudge(opts.voiceComplete) } : {}),
     engines: spokenEngines,
     board: spokenBoard,
     timings: spokenTimings,

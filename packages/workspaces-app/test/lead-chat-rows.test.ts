@@ -6,7 +6,7 @@
  * is kept; an answer to something said aloud is a bubble whose words open on
  * a tap; a person's message says where it got to.
  */
-import type { LeadChatMessage } from '@claude-workspaces/core/lead-chat';
+import { type LeadChatMessage, parseLeadChatMessage } from '@claude-workspaces/core/lead-chat';
 import { afterEach, describe, expect, it } from 'vitest';
 import { barLines } from '../src/lead-chat/lead-chat-lines.ts';
 import type { ModeStorage } from '../src/lead-chat/lead-chat-mode.ts';
@@ -220,33 +220,40 @@ describe('where a person’s message got to', () => {
   });
 });
 
-describe('words judged not for the agent', () => {
-  const overheard = msg({
+describe('a row stored as "not for the agent" before that check was removed', () => {
+  // PR 1927 stored heard words it judged said to someone else in the room as
+  // state `not-for-agent`. The check is gone (16 Dec), and a log may still
+  // hold such rows: they read back as what was said, with nothing marking them.
+  const stored = parseLeadChatMessage({
     id: 'p20',
     role: 'person',
     author: BRYAN,
     text: 'Can I go?',
+    ts: 20,
     via: 'voice',
     state: 'not-for-agent',
   });
 
-  it('show as quiet grey words marked "Not for the agent", with no state dot', () => {
-    const { root } = open([overheard, { ...overheard, id: 'p21', text: 'Sent', state: 'sent' }]);
+  it('shows the words as an ordinary request, with no "Not for the agent"', () => {
+    expect(stored).not.toBeNull();
+    if (!stored) return;
+    const sent = { ...stored, id: 'p21', text: 'Sent', state: 'sent' as const };
+    const { root } = open([stored, sent]);
     const row = root.querySelector<HTMLElement>('[data-message-id="p20"]');
-    const sent = root.querySelector<HTMLElement>('[data-message-id="p21"]');
+    const other = root.querySelector<HTMLElement>('[data-message-id="p21"]');
     expect(row?.querySelector('.lc-msg-text')?.textContent).toBe('Can I go?');
-    expect(row?.querySelector('.lc-note')?.textContent).toBe('Not for the agent');
-    expect(row?.querySelector('.lc-state')).toBeNull();
+    expect(row?.textContent).not.toContain('Not for the agent');
+    expect(row?.dataset.filtered).toBeUndefined();
     const text = (r: HTMLElement | null) =>
       getComputedStyle(r?.querySelector('.lc-msg-text') as HTMLElement);
-    expect(text(row).backgroundColor).not.toBe(text(sent).backgroundColor);
-    expect(text(row).color).not.toBe(text(sent).color);
+    expect(text(row).backgroundColor).toBe(text(other).backgroundColor);
+    expect(text(row).color).toBe(text(other).color);
   });
 
-  it('stay dim in the closed chat’s bar', () => {
+  it('is not dimmed in the closed chat’s bar', () => {
+    if (!stored) throw new Error('unparsed');
     const { model } = open([]);
-    const lines = barLines({ ...model, messages: [overheard] });
-    expect(lines).toEqual([{ who: 'You', text: 'Can I go?', dim: true }]);
+    expect(barLines({ ...model, messages: [stored] })).toEqual([{ who: 'You', text: 'Can I go?' }]);
   });
 });
 
