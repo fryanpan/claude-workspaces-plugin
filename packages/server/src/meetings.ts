@@ -1134,8 +1134,9 @@ export class MeetingStore {
    *
    * Refused while the meeting is live ('recording'): a running rename must
    * also rewrite the notes composer's memory of what it wrote, which only the
-   * session reached over the audio socket can do — recording the name here
-   * would watch the next tick reintroduce the placeholder.
+   * live session can do — recording the name here would watch the next tick
+   * reintroduce the placeholder. The route hands that case to the relay
+   * holding the meeting (`nameSpeakerLive`).
    */
   nameSpeakerLater(args: {
     docId: string;
@@ -1148,7 +1149,6 @@ export class MeetingStore {
     const { docId, meetingId, speaker, name } = args;
     const record = this.list(docId).find((m) => m.meetingId === meetingId);
     if (!record) return { ok: false, reason: 'unknown_meeting' };
-    if (this.active(docId)?.meetingId === meetingId) return { ok: false, reason: 'recording' };
     const given = normalizeSpeakerName(name);
     if (given === undefined) return { ok: false, reason: 'not_a_name' };
     const priorNames = { ...(record.speakers ?? {}) };
@@ -1158,6 +1158,9 @@ export class MeetingStore {
     const carried =
       speaker in priorNames || this.transcript(docId, meetingId).some((t) => t.speaker === speaker);
     if (!carried) return { ok: false, reason: 'unknown_speaker' };
+    // Validated BEFORE the live check, so the caller that hands a live
+    // rename to the session holding the meeting hands it only a real one.
+    if (this.active(docId)?.meetingId === meetingId) return { ok: false, reason: 'recording' };
     appendLine(meetingIndexPath(this.dataDir, docId), {
       meetingId,
       speakers: { [speaker]: given },

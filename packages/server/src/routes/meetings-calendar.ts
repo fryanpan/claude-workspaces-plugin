@@ -255,9 +255,9 @@ export async function handleMeetingCalendarRoutes(
   // the same verb for a meeting whose socket is gone — which is exactly
   // when a person on the recording device gets around to the names. It
   // writes the same index line and routes the same backwards rewrite
-  // into notes already written. A LIVE meeting is refused (409): its
-  // rename must also rewrite the composer's memory of what it wrote,
-  // which only the session on the socket can do.
+  // into notes already written. A LIVE meeting's rename is handed to the
+  // session holding it, because it must also rewrite the composer's
+  // memory of what it wrote.
   const lateNameMatch = matchRest(scope, /^docs\/([^/]+)\/meetings\/([^/]+)\/speakers$/);
   if (lateNameMatch && req.method === 'POST') {
     // A durable write to the meeting record plus a rewrite of the doc's
@@ -284,7 +284,16 @@ export async function handleMeetingCalendarRoutes(
     if (!result.ok) {
       if (result.reason === 'unknown_meeting') return j(404, { error: 'meeting not found' });
       if (result.reason === 'recording') {
-        return j(409, { error: 'meeting is live — rename it over the audio socket' });
+        // The notes page has no audio socket — a meeting runs from the lead
+        // chat — so a live rename is handed to whichever relay holds the
+        // meeting: it records the name and rewrites the notes, exactly as a
+        // `name_speaker` frame does.
+        const handed =
+          meetingRelay.nameSpeakerLive(docId, meetingId, speaker, name) ||
+          recallRelay.nameSpeakerLive(docId, meetingId, speaker, name);
+        if (!handed) return j(409, { error: 'meeting is live and no session here holds it' });
+        const speakers = meetingStore.list(docId).find((m) => m.meetingId === meetingId)?.speakers;
+        return j(200, { docId, meetingId, speakers: speakers ?? {} });
       }
       // A placeholder is not a name: "Room Speaker C" is what this voice is
       // called when nobody has named it, and saving it as an answer is how

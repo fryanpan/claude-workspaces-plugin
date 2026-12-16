@@ -630,7 +630,9 @@ describe('a meeting end to end: pauses become notes, stop/start stays consistent
       body: JSON.stringify({ speaker: 'B', name: 'x'.repeat(80) }),
     });
     expect(oversize.status).toBe(400);
-    // …and a meeting still LIVE, whose rename belongs to the socket.
+    // …and, on a meeting still LIVE, a voice it has not carried yet: a live
+    // rename is handed to the session (meeting-live-rename.test.ts), but
+    // only after the same checks.
     const second = await AudioClient.open(wsBase, lateDocId);
     second.start('conversation');
     await waitFor(() => second.frames.some((f) => f.type === 'ready'), 'the second ready');
@@ -643,7 +645,7 @@ describe('a meeting end to end: pauses become notes, stop/start stays consistent
         body: JSON.stringify({ speaker: 'A', name: 'Jordan' }),
       },
     );
-    expect(live.status).toBe(409);
+    expect(live.status).toBe(400);
     second.stop();
     await waitFor(() => second.frames.some((f) => f.type === 'stopped'), 'the second stopped');
     second.ws.close();
