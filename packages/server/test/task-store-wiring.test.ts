@@ -39,11 +39,21 @@ describe('wireTaskEventStreams', () => {
 });
 
 describe('wireTaskStoreReaders', () => {
-  it('lets the store count a row with no open asks as zero', () => {
+  it("answers the store's thread-ask count from the row's own body doc", () => {
     s = wiringStores('task-store-wiring');
-    wireTaskStoreReaders(s);
     const task = newTask(s, 'Survey the harbour wall');
-    expect(s.taskStore.getTask(task.id)?.title).toBe('Survey the harbour wall');
+    const peeked: string[] = [];
+    const peek = s.docStore.peekThreads.bind(s.docStore);
+    s.docStore.peekThreads = (docId, opts) => {
+      peeked.push(docId);
+      return peek(docId, opts);
+    };
+    // Unwired, the store answers zero without asking the doc store.
+    expect(s.taskStore.openThreadAsks(task.id)).toBe(0);
+    expect(peeked).toEqual([]);
+    wireTaskStoreReaders(s);
+    expect(s.taskStore.openThreadAsks(task.id)).toBe(0);
+    expect(peeked).toEqual([`task:${task.id}`]);
     expect(s.docStore.onContentRevision).toBeFunction();
   });
 });
