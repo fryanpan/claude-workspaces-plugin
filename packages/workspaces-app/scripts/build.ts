@@ -264,8 +264,7 @@ async function emit(buildId: string): Promise<boolean> {
   // What a mock or a dev server's host page loads (renderMockHost): the
   // coach's card and the lead chat, `src/<name>-page.ts` → `<name>.js`, each
   // its own entry because the host loads nothing else of the app's. The lead
-  // chat splits so the panel's comment list (`right-panel/frame-comments.ts`)
-  // is a chunk it fetches after it starts.
+  // chat splits, so its comment list (`frame-comments.ts`) loads after it.
   for (const name of ['coach', 'lead-chat']) {
     const entry = `${name}.js`;
     const result = await Bun.build({
