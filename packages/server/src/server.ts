@@ -1,15 +1,11 @@
 import { join } from 'node:path';
 import {
-  type DocType,
   type Thread,
   type User,
   type WebhookPayload,
   agentIdForName,
   attachmentIdOf,
-  contentKind,
-  isReviewPayloadGated,
   parseThreadReviewItemId,
-  pendingDeclaration,
 } from '@claude-workspaces/core';
 import { REVIEW_QUEUE_RANKED_EVENT } from '@claude-workspaces/core/review-blocks';
 import { COLLAB_CORE_CHANGED } from '@claude-workspaces/core/workspace-presence';
@@ -21,14 +17,7 @@ import {
   ownerDisplayNames,
   ownerIdentityIds,
 } from './actor-identity.ts';
-import {
-  type AddresseeRoster,
-  mentionTargets,
-  mergeAddressees,
-  resolveAddressees,
-  resolveAssignee,
-  resolveMentions,
-} from './addressees.ts';
+import { mentionTargets } from './addressees.ts';
 import { createAgentAccess } from './agent-access-wiring.ts';
 import { firstNameOf } from './agent-connect/connect-service.ts';
 import { AgentNoteLog } from './agent-note-log.ts';
@@ -41,10 +30,7 @@ import { AppVoiceRelay } from './app-voice/relay.ts';
 import { appSayer } from './app-voice/say.ts';
 import { appVoiceSocketPath } from './app-voice/seed.ts';
 import { appVoiceTokenKey, checkAppVoiceToken, mintAppVoiceToken } from './app-voice/token.ts';
-import { ARTIFACT_CHECK_ACTOR, ArtifactChecker } from './artifact-check.ts';
 import { localOnlyPlacesFrom, offBoxAddressedView, offBoxAskView } from './ask-feed.ts';
-import { type AttachMountsBrief, attachMountsBrief } from './attach-mounts.ts';
-import { backfillAttachmentFiling } from './attachment-backfill.ts';
 import { AttachmentPrivacyStore, isOnBox } from './attachment-privacy.ts';
 import { identifyCallerAgent } from './auth/agent-caller.ts';
 import {
@@ -61,9 +47,15 @@ import { githubPushKeyKey } from './auth/github-push-key.ts';
 import { lastBoardActivityAt } from './board-activity.ts';
 import { linkCandidateOf } from './board-links.ts';
 import { DEFAULT_BOARD_WORKSPACE_NAME, createBoardMembership } from './board-membership.ts';
+import { createBoardProject } from './board-project.ts';
 import { BoardSocketRoots, boardSocketRootsPath } from './board-socket-roots.ts';
 import { openBoardSockets } from './board-sockets.ts';
 import { createBoardSummaries } from './board-summary.ts';
+import {
+  backfillAttachmentsAtBoot,
+  startParkMigration,
+  syncOwnerItemsAtBoot,
+} from './boot-passes.ts';
 import { type BrowserSentryConfig } from './browser-sentry.ts';
 import { ChatAudit } from './chat-audit.ts';
 import { planBoardReading } from './coach/week-plan.ts';
@@ -79,14 +71,12 @@ import { CollabRooms } from './collab-rooms.ts';
 import { type CommentHoldFor, createCommentHold, createHeldAnnouncer } from './comment-hold.ts';
 import { type CommentTrustFor, createCommentTrust } from './comment-trust.ts';
 import { boardTokenLease } from './connector/board-token-lease.ts';
-import { type ConnectorHost, createConnectorHost } from './connector/host.ts';
+import { createConnectorHost } from './connector/host.ts';
 import { hostedSessionFactory } from './connector/session-factory.ts';
 import { loadConnectorSnapshot, saveConnectorSnapshot } from './connector/snapshot.ts';
 import { createCrossReview } from './cross-review.ts';
 import { FileDirectMessageStore } from './direct-messages.ts';
-import { DispatchRegistry } from './dispatch-registry.ts';
-import { DispatchReportStore } from './dispatch-reports.ts';
-import { confirmGrantFolder } from './doc-components-agent.ts';
+import { wireDispatches } from './dispatch-wiring.ts';
 import { DiskHistoryStore } from './doc-history/log.ts';
 import { DocHistory } from './doc-history/recorder.ts';
 import { mountedFolderHolding } from './doc-image-store.ts';
@@ -94,20 +84,18 @@ import { DocStore, type LiveDoc } from './doc-store.ts';
 import { createEffortScoring } from './effort-scoring.ts';
 import { InflightRegistry, LoopLagMonitor } from './event-loop.ts';
 import { originOfHeaders, withEventOrigin } from './event-origin.ts';
-import { type FolderWatches, createFolderWatches, liveSourceOf } from './folder-watch.ts';
+import { createFolderWatches, liveSourceOf } from './folder-watch.ts';
 import { createFrameHost } from './frame-host.ts';
 import { frameKeys } from './frame-ticket.ts';
 import { personProofOf, refuseStaleSignIn } from './fresh-signin.ts';
 import { GithubHub, githubHubPath } from './github-hub.ts';
 import { moveTasksForMergedPr } from './github-merge-tasks.ts';
-import { taskDeepLink } from './home-brief.ts';
 import { HomeFeedFollowers } from './home-feed-followers.ts';
 import { homeFeedOf } from './home-feed.ts';
 import { createHomePane } from './home-pane.ts';
 import { HOME_REMOTE_TOKENS_FILE } from './home-remote-tokens.ts';
 import { createHomeRemotes } from './home-remotes.ts';
 import type { HonoBoardAppEnv, HonoOpenAppEnv } from './hono-env.ts';
-import { Identities } from './identities.ts';
 import { createIdentitySetup } from './identity-setup.ts';
 import { LANDING_CHANGED_EVENT, LANDING_CHANNEL, createLandingChanges } from './landing-changes.ts';
 import {
@@ -116,23 +104,15 @@ import {
   remotePlacedItems,
   renderRemoteReview,
 } from './landing-remote.ts';
-import { LeadChatFiles } from './lead-chat/files.ts';
-import { LeadChat } from './lead-chat/lead-chat.ts';
 import { LeadLineHolds, leadHoldArm } from './lead-chat/lead-line-holds.ts';
-import { LeadModels } from './lead-chat/lead-model.ts';
-import { LeadChatLog } from './lead-chat/log.ts';
-import { LeadMeetingFeed, meetingLeadFeedEnabled } from './lead-chat/meeting-feed.ts';
-import { LeadChatMeetings } from './lead-chat/meeting.ts';
-import { LeadSessionMirror } from './lead-chat/mirror.ts';
-import { LeadPane } from './lead-chat/pane.ts';
+import { meetingLeadFeedEnabled } from './lead-chat/meeting-feed.ts';
 import { wireLeadRanks } from './lead-rank-wiring.ts';
 import { leadStatusOf } from './lead-status.ts';
-import { createMarkdownLister, projectRepoKey } from './library.ts';
+import { createMarkdownLister } from './library.ts';
 import { describeLiveness } from './liveness.ts';
 import { type LookupDoc, boardLookupDocs } from './meeting-lookup.ts';
 import { retitleClockTitlesAtBoot } from './meeting-titler.ts';
 import { wireMeetings } from './meeting-wiring.ts';
-import { isLoopbackAddress } from './middleware/host-guard.ts';
 import { loopbackUidDoor } from './middleware/loopback-uid-door.ts';
 import { isBrowserRequest } from './middleware/write-gate.ts';
 import { boardLinkedItems } from './mockup-linked-items.ts';
@@ -148,22 +128,12 @@ import {
   createPageNudger,
   wirePageNudges,
 } from './page-nudges.ts';
-import {
-  PARK_MIGRATION_ACTOR,
-  type ParkMigrationResult,
-  migrateParkedRows,
-} from './park-migration.ts';
-import { parkNoteText } from './park-note.ts';
-import { realTickScheduler } from './pause-ticker.ts';
 import { PermissionGrants, wirePermissionGrantRelease } from './permission-grants.ts';
 import { readReleasedPluginVersion } from './plugin-release.ts';
-import { type PresenceRoster, presenceUserFor, resolveStamp } from './presence-identity.ts';
 import { FilePrivateMessageStore } from './private-messages.ts';
 import { createPromptStore } from './prompt-store.ts';
-import { publicBaseUrl, tailnetHostname } from './public-host.ts';
+import { tailnetHostname } from './public-host.ts';
 import { createPushAnnounce } from './push-announce.ts';
-import type { NudgeTally } from './ready-nudge.ts';
-import { scanSettledDocRefs } from './refs-backfill.ts';
 import {
   type RequestAdmission,
   createOriginPolicy,
@@ -171,18 +141,10 @@ import {
 } from './request-admission.ts';
 import { createRequestAttribution } from './request-attribution.ts';
 import { BLOCKING_WAIT_WINDOW_MS, blockingWait } from './review-answer-ledger.ts';
-import {
-  listArchivedReviews,
-  readArchiveManifest,
-  readDocArchiveManifest,
-} from './review-archive.ts';
 import { createReviewGate } from './review-gate.ts';
-import { isAnalyticsOnlyEvent } from './review-items/analytics.ts';
-import { gateOwnerItems } from './review-items/done-when-owner.ts';
-import type { ReviewThreadItem } from './review-queue.ts';
 import { ReviewSizePrefs } from './review-size-prefs.ts';
-import type { SizedReviewItemRow } from './review-sizing.ts';
 import { createStaleAskNotifier } from './review-stale-notify.ts';
+import { wireRosters } from './roster-wiring.ts';
 import { roleMeets } from './route-role-rules.ts';
 import { ROUTE_TABLE } from './route-table-rows.ts';
 import { mountRouteTable } from './route-table.ts';
@@ -226,54 +188,42 @@ import { type VoiceAgentLlmRoutesContext } from './routes/voice-agent-llm.ts';
 import { type VoiceApiRoutesContext } from './routes/voice-api.ts';
 import { type VoicePageRoutesContext } from './routes/voice-page.ts';
 import { type LibraryRoutesContext, libraryRunOutputSource } from './routes/workspace-library.ts';
-import { type MeetingHomeResolution, type WorkspaceRoutesContext } from './routes/workspaces.ts';
-import { SEED_ACTOR, applySeedBoard, seedBoardMarker } from './seed-board.ts';
+import { type WorkspaceRoutesContext } from './routes/workspaces.ts';
 import { captureServerError, captureServerWarning } from './sentry.ts';
+import type { ServerHandle } from './server-handle.ts';
 import type { ServerOptions } from './server-options.ts';
-import { AccessProposals } from './share/access-proposals.ts';
+import { createServerUrls } from './server-urls.ts';
+import { startShareSweep } from './share-sweep.ts';
 import { buildAccessView } from './share/access-view.ts';
-import { collabMembershipEnded } from './share/collab-member-key.ts';
-import type { ShareLinks } from './share/share-links.ts';
-import { Shares } from './share/shares.ts';
-import { SharingGate } from './share/sharing-gate.ts';
-import { SHARING_NOTICE_ACTOR, SharingNotice, rankFallbackBoards } from './sharing-notice.ts';
+import { createAccessProposals, wireSharingNotice } from './sharing-notice-wiring.ts';
+import { rankFallbackBoards } from './sharing-notice.ts';
 import { sharingOffCardPath, sharingOffDoorAllows } from './sharing-off-door.ts';
 import { boundFiles } from './slow-fs.ts';
 import { SlowLoadAlarm } from './slow-load-alarm.ts';
 import { type UpgradeData, createSocketHandlers } from './socket-handlers.ts';
 import { SpendAlarm, setSpendAlarm } from './spend-alarm.ts';
-import { voiceAddressJudge } from './spoken-reply/addressed.ts';
-import { agentLine } from './spoken-reply/agent-conversation.ts';
-import { AgentCallbacks } from './spoken-reply/agent-llm.ts';
-import type { SpokenBoard } from './spoken-reply/answer.ts';
-import { interviewDocs, voicePointer } from './spoken-reply/interview-docs.ts';
-import { INTERVIEW_TIMINGS_FILE, InterviewLog } from './spoken-reply/interview-log.ts';
+import { interviewDocs } from './spoken-reply/interview-docs.ts';
 import { PlanMinutes } from './spoken-reply/plan-minutes.ts';
-import { SpokenReplyRelay } from './spoken-reply/relay.ts';
 import { thoughtJudge } from './spoken-reply/thought-finished.ts';
-import { SPOKEN_TIMINGS_FILE, SpokenTimings } from './spoken-reply/timings.ts';
 import { claimReplayMarks, saveReplayMarks } from './sse-marks.ts';
 import { channelForWatchKey, openAgentMuxStream } from './sse-mux.ts';
 import { HTTP_IDLE_TIMEOUT_SEC, SseBus, openSseStream } from './sse.ts';
 import { createStallWiring } from './stall-wiring.ts';
-import { AUTO_ARCHIVE_ACTOR, DoneTaskArchiver } from './task-auto-archive.ts';
 import { cryptoId } from './task-fields.ts';
 import { isReservedGoalId } from './task-goals.ts';
-import { TaskProjection, taskBodyDocId, workspaceDocId } from './task-projection.ts';
+import { TaskProjection, workspaceDocId } from './task-projection.ts';
+import { type RunOutputSource, itemsLinking, noteOutputOpened } from './task-run-output.ts';
+import { DEFAULT_SPAWNER_AGENT_ID } from './task-scheduled-wake.ts';
+import { SCHEDULER_ACTOR } from './task-scheduler.ts';
 import {
-  type RunOutputSource,
-  itemsLinking,
-  noteOutputOpened,
-  observeRunOutput,
-} from './task-run-output.ts';
-import { DEFAULT_SPAWNER_AGENT_ID, observeScheduledWake } from './task-scheduled-wake.ts';
-import { type FiredOccurrence, SCHEDULER_ACTOR, createTaskScheduler } from './task-scheduler.ts';
-import {
-  DEFAULT_PARALLELISM_CAP,
-  type ParallelismCapChange,
-  type Task,
-  TaskStore,
-} from './tasks.ts';
+  applySeedBoardAtBoot,
+  createRewriteTaskBody,
+  wireArtifactChecker,
+  wireTaskClocks,
+  wireTaskEventStreams,
+  wireTaskStoreReaders,
+} from './task-store-wiring.ts';
+import { type Task, TaskStore } from './tasks.ts';
 import { ThreadOpenerProofs, threadOpenerProofsPath } from './thread-opener-proofs.ts';
 import { ThreadRequestDedup } from './thread-request-dedup.ts';
 import { UptimeMonitor } from './uptime.ts';
@@ -281,12 +231,10 @@ import { voiceAgentList } from './voice-agent-list.ts';
 import { workspacesVoiceAgents } from './voice-api/backend.ts';
 import { VoiceChat } from './voice-api/chat.ts';
 import { VoiceApiTokens, voiceApiTokenKey, voiceTokensPath } from './voice-api/tokens.ts';
-import { routerClassifier } from './voice-choice.ts';
-import { VoiceLatency } from './voice-latency.ts';
-import { meetingContext } from './voice-meeting-context.ts';
-import { VoiceRouter, parseVoiceContext } from './voice.ts';
+import { wireVoice } from './voice-wiring.ts';
 import { type WebhookLogEntry, createWebhookDispatcher } from './webhooks.ts';
 import { isRetired } from './workspace-store.ts';
+import { createWorkspacesOfMember } from './workspaces-of-member.ts';
 import { restampPerson } from './yjs-protocol.ts';
 
 const DEFAULT_PORT = Number(process.env.PORT ?? 8787);
@@ -336,7 +284,7 @@ export {
   serveStaticUnder,
 };
 
-export type { ServerOptions };
+export type { ServerHandle, ServerOptions };
 
 /**
  * `revisedRange` off a request body: the offsets into the NEW detail that a
@@ -366,108 +314,6 @@ function parseRevisedRange(
     return { ok: false, error: 'revisedRange must be {start, end} offsets with start <= end' };
   }
   return { ok: true, range: { start, end } };
-}
-
-export interface ServerHandle {
-  port: number;
-  /** The app voice socket's tokens (`app-voice/token.ts`). Exposed so a test
-   *  can mint one at a chosen time — an expired one, or one for another doc. */
-  appVoice: {
-    mint(workspaceId: string, docId: string, at?: number): { token: string; expiresAt: number };
-  };
-  /** The board agent tokens a board socket session holds. Exposed so a test
-   *  can send a route the bearer a walled lead's calls carry, with no MCP
-   *  call in between. Nothing outside this process can reach it. */
-  boardTokens: {
-    mintHeld(agentId: string, boardId: string): { token: string };
-  };
-  docStore: DocStore;
-  /** The board task store — workspaces, tasks, the transition gate. */
-  tasks: TaskStore;
-  /** The ydoc projection of the task store (ws:<id> board docs + task
-   *  body docs). Exposed so tests can force a reassert. */
-  projection: TaskProjection;
-  /** Per-agent durable watch sets (agent-watches.ts). Exposed so tests can
-   *  read the store the route wrote, not only the route's answer. */
-  agentWatches: AgentWatches;
-  /** The hosted MCP connector behind `/mcp` (connector/host.ts). Exposed so
-   *  tests can read its tables and run its sweep. */
-  connector: ConnectorHost;
-  /** The chat-audit log — the daily audit's published counts AND the rows the
-   *  Stop-hook note route writes live. Exposed for the same reason
-   *  `agentWatches` is: the count a board shows is a store read, and a test
-   *  that re-implemented the window would not be testing the window. */
-  chatAudit: ChatAudit;
-  /** The fleet address book (identities.ts) — people and agents. Exposed
-   *  for the same reason `agentWatches` is. */
-  identities: Identities;
-  /** Open builder dispatches and their worktree watchers
-   *  (dispatch-registry.ts). Exposed for the same reason `agentWatches` is. */
-  dispatches: DispatchRegistry;
-  /** The builders' closing reports (dispatch-reports.ts). Exposed for the same
-   *  reason `dispatches` is. */
-  dispatchReports: DispatchReportStore;
-  /** The folders open pages are watching (folder-watch.ts). Exposed so a
-   *  test can count them after the last page leaves. */
-  folderWatches: FolderWatches;
-  shares: Shares | null;
-  /** The share-link store: links, members and each board's audience.
-   *  Exposed so a test can name who a board admits without a person's
-   *  browser, which is the only other door that may (`board-audience.ts`). */
-  shareLinks: ShareLinks;
-  /** The core room hosts every revoke rechecks (`collab-rooms.ts`). */
-  collabRooms: CollabRooms;
-  /** Which boards the collab core serves, and its room host over the doc
-   *  store's docs. Exposed so a test can read which path a socket took. */
-  collabCore: { switch: CollabCoreSwitch; path: CollabCorePath };
-  /** History for the docs of boards on the core (`doc-history/recorder.ts`).
-   *  Exposed so a test can read and restore versions; no route serves it. */
-  docHistory: DocHistory;
-  /** Hang up every websocket and SSE stream whose share is no longer live,
-   *  and every widget door socket whose board token is dead. Runs on a 60s
-   *  interval; exposed so tests exercise the real sweep. */
-  sweepDeadShares: () => void;
-  /**
-   * The startup pass that moves rows off the removed `parked` state onto
-   * triage plus a comment (park-migration.ts).
-   *
-   * A promise rather than a function, because it is fired once at start and
-   * the handle's job is to let a caller AWAIT it. Without that a test — or a
-   * boot-time reader — races a write that is already in flight, and the flake
-   * would look like a migration that sometimes does not run.
-   */
-  parkMigration: Promise<ParkMigrationResult>;
-  /** One pass of the ready-work wake (ready-nudge.ts). Runs on a 60s
-   *  interval; exposed so tests exercise the real pass. */
-  nudgeReadyWork: () => void;
-  /** One pass of the stall wake (stall-nudge.ts). Runs on a 60s interval;
-   *  exposed so tests exercise the real pass. */
-  nudgeStalls: () => void;
-  /** The same pass as the timer runs it: the cold docs it reads are loaded
-   *  first, in slices, then the pass itself. */
-  nudgeStallsTimed: () => Promise<void>;
-  /** One pass of the scheduled-task loop (task-scheduler.ts), returning the
-   *  occurrences it fired. Runs on a 30s interval; exposed for the same
-   *  reason the two wakes are — a test drives the real pass. */
-  runScheduler: () => FiredOccurrence[];
-  /** One pass of the done-task archive (task-auto-archive.ts), returning the
-   *  ids it archived. Runs every ten minutes; exposed so a test drives it. */
-  archiveDoneTasks: () => Promise<string[]>;
-  /**
-   * The wake's own falsifiability counter — what it suppressed, by condition,
-   * against what it actually delivered.
-   *
-   * Exposed on the handle so the number has a destination besides the stamp
-   * file it is persisted in. It does not need a reader to be USEFUL, which is
-   * the design: the verdict fires itself through the nudger's reporter when
-   * the seven-day window closes. See `NUDGE_TALLY_WINDOW_MS` in
-   * ready-nudge.ts for the stopping rule and who acts on it.
-   */
-  readyNudgeTally: () => NudgeTally;
-  /** The external-access master switch — read/flip it without HTTP. */
-  sharingGate: SharingGate;
-  webhookLog: WebhookLogEntry[];
-  stop: () => Promise<void>;
 }
 
 export function createServer(opts: ServerOptions = {}): ServerHandle {
@@ -582,10 +428,17 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       if (webhookLog.length > 1000) webhookLog.shift();
     },
   });
-  // `withReviewUrl` is a hoisted function declaration; it captures
-  // `server` lazily and is only invoked during requests / thread events,
-  // after Bun.serve has assigned. Same instance is reused for SSE +
-  // webhook payloads via the DocStore decorator.
+  // Every human-facing URL — see server-urls.ts. Built before the doc store,
+  // which decorates every doc's metadata with `withReviewUrl`; the stores and
+  // the bound port are read only when a URL is asked for, during requests and
+  // thread events.
+  const { externalBaseUrl, threadUrl, withReviewUrl } = createServerUrls({
+    opts,
+    boundPort: () => server.port ?? port,
+    taskStore: () => taskStore,
+    docStore: () => docStore,
+    resolveWorkspaceForDoc: (docId) => resolveWorkspaceForDoc(docId),
+  });
   // Generation is opt-IN at this seam: no summarizer, no outbound call, ever.
   // See ServerOptions.summarizer for why constructing one here was wrong.
   const summarizer = opts.summarizer ?? null;
@@ -831,162 +684,10 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       color: ANONYMOUS_ACTOR.color,
     });
   }
-  // Which builder worktrees are working which tasks — the witness that keeps
-  // the stall loop from waking a lead over a row whose builder is busy in a
-  // checkout the board cannot see. See dispatch-registry.ts.
-  //
-  // A dispatch on a task that is `done` or archived is over, whatever the
-  // registry's own evidence says — the builder's checkout often lingers on
-  // disk after its PR merges, so the path check alone kept counting slots
-  // for finished work (board, 2026-08-31: `inUse 12 / free 0`, all twelve
-  // holders done). The predicate is handed to the registry rather than
-  // applied here so EVERY reader — the cap view, the dispatch refusal, the
-  // stall gate's watching set, `/api/dispatches` — sees the same pruned set;
-  // a task the store cannot find is left to the workspace join below, which
-  // cannot attribute it to a board and so never counts it.
-  const dispatches = new DispatchRegistry({
-    dataDir,
-    isTaskOver: (taskId) => {
-      const task = taskStore.getTask(taskId);
-      return task !== undefined && (task.status === 'done' || task.archivedAt !== undefined);
-    },
-    ...(opts.dispatchWatchFactory !== undefined ? { watchFactory: opts.dispatchWatchFactory } : {}),
-  });
-  if (dispatches.loadError) {
-    console.error(`[dispatch] ${dispatches.loadError}`);
-  }
-  if (dispatches.prunedAtBoot.length > 0) {
-    console.log(
-      `[dispatch] closed ${dispatches.prunedAtBoot.length} stale dispatch(es) at boot: ${dispatches.prunedAtBoot.join(', ')}`,
-    );
-  }
-  // The other end of a dispatch: the builder's one closing report, kept
-  // against the TASK so it outlives the lane. `taskStore` is the sink, so a
-  // first report rides the ordinary store fan-out and reaches the lead's
-  // attached session; a repeat builds no event at all (dispatch-reports.ts).
-  // The done-when reader is what lets a report that skips a line be refused by
-  // that line's NAME rather than by a count.
-  const dispatchReports = new DispatchReportStore({
-    dataDir,
-    sink: taskStore,
-    doneWhenLinesOf: (taskId) =>
-      (taskStore.getTask(taskId)?.doneWhen ?? []).map((line) => ({ id: line.id, text: line.text })),
-  });
-  if (dispatchReports.loadError) {
-    console.error(`[dispatch] ${dispatchReports.loadError}`);
-  }
-  // The row reaching `done` or the archive IS the dispatch's terminal
-  // statement — the registry hears it here, so a builder that never sent
-  // `close_dispatch` (an older bundle, a crash after the merge) cannot leave
-  // its slot held. Prune-on-read above would catch it eventually; this
-  // catches it at the moment the board learns.
-  taskStore.onEvent((ev) => {
-    if ((ev.type === 'task.transitioned' && ev.to === 'done') || ev.type === 'task.archived') {
-      dispatches.close(ev.taskId);
-    }
-  });
-
-  /**
-   * Every OPEN dispatch whose task belongs to `workspaceId`, excluding
-   * `excludeTaskId` — pass the dispatch's own task there when checking
-   * whether IT would push the board over its cap, since re-registering the
-   * same task replaces its slot rather than taking a second one.
-   *
-   * `dispatches` is one registry for the whole server (task ids are unique
-   * across boards), so this is the join back to "which board" every caller
-   * that wants a per-workspace count needs. A dispatch for a task the store
-   * no longer has (soft-deleted, or a stale record from before a restart)
-   * cannot be attributed to any board and is silently excluded — the same
-   * "coordination state, not user content" posture dispatch-registry.ts
-   * already takes with a vanished worktree.
-   */
-  const dispatchesInWorkspace = (
-    workspaceId: string,
-    excludeTaskId?: string,
-  ): ReturnType<typeof dispatches.list> =>
-    dispatches
-      .list()
-      .filter(
-        (d) =>
-          d.taskId !== excludeTaskId && taskStore.getTask(d.taskId)?.workspaceId === workspaceId,
-      );
-
-  /**
-   * The board's parallelism cap as every reader sees it: the number, whether
-   * it is the shipped default, how many slots are spent and by whom, and how
-   * many are free. ONE builder for the settings route, the cap route, the
-   * dispatch refusal, the workspace read and the two nudges — so "in use"
-   * cannot mean open dispatches on one surface and in-progress rows on
-   * another. A slot is an OPEN DISPATCH (`register_dispatch`): a builder the
-   * lead never registered holds none, which is why the lead skill makes
-   * registering the dispatch rule rather than a courtesy.
-   *
-   * Holders carry the task id, its title and the agent's display name — all
-   * workspace content, visible to every member by the board's own rule — and
-   * never the worktree path, which is host-machine fact (`/api/dispatches`
-   * has a visitor check for exactly that; this view is served without one).
-   * `undefined` for a board that does not exist.
-   */
-  const parallelismCapView = (
-    workspaceId: string,
-    excludeTaskId?: string,
-  ):
-    | {
-        cap: number;
-        isDefault: boolean;
-        default: number;
-        inUse: number;
-        free: number;
-        holders: Array<{ taskId: string; title?: string; agentName?: string }>;
-        /** Who last moved the cap, when, from what — absent until somebody has. */
-        lastChange?: ParallelismCapChange;
-      }
-    | undefined => {
-    const read = taskStore.parallelismCap(workspaceId);
-    if (!read) return undefined;
-    const holders = dispatchesInWorkspace(workspaceId, excludeTaskId).map((d) => {
-      const title = taskStore.getTask(d.taskId)?.title;
-      return {
-        taskId: d.taskId,
-        ...(title !== undefined ? { title } : {}),
-        ...(d.agentName !== undefined ? { agentName: d.agentName } : {}),
-      };
-    });
-    return {
-      cap: read.value,
-      isDefault: read.isDefault,
-      default: DEFAULT_PARALLELISM_CAP,
-      inUse: holders.length,
-      free: Math.max(0, read.value - holders.length),
-      holders,
-      ...(read.lastChange !== undefined ? { lastChange: read.lastChange } : {}),
-    };
-  };
-  /**
-   * The cap as a wake names it: the number and, once somebody has moved it,
-   * who, when and from what. Both nudgers put this beside the rows they hold
-   * for the cap, so "held for the parallelism cap" and "set by X 2h ago" land
-   * in the same sentence rather than sending the lead to find out.
-   */
-  const capSummary = (read: {
-    cap?: number;
-    value?: number;
-    lastChange?: ParallelismCapChange;
-  }): { value: number; lastChange?: ParallelismCapChange } => ({
-    value: read.cap ?? read.value ?? DEFAULT_PARALLELISM_CAP,
-    ...(read.lastChange !== undefined ? { lastChange: read.lastChange } : {}),
-  });
-
-  /** One sentence naming who holds the slots, for a refusal or a note. */
-  const holdersClause = (
-    holders: ReadonlyArray<{ taskId: string; title?: string; agentName?: string }>,
-  ): string =>
-    holders
-      .map(
-        (h) =>
-          `${h.agentName ?? 'an unnamed agent'} on ${h.title !== undefined ? `"${h.title}"` : h.taskId}`,
-      )
-      .join(', ');
+  // Builder dispatches, their closing reports and the parallelism cap every
+  // reader sees — see dispatch-wiring.ts.
+  const { dispatches, dispatchReports, parallelismCapView, capSummary, holdersClause } =
+    wireDispatches({ dataDir, taskStore, opts });
 
   // The per-agent unfiled-ask counters the daily chat audit publishes, kept
   // so a session can read its own number back. The audit is the only writer
@@ -1014,102 +715,10 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       refreshTask: (task) => taskProjection.refreshTask(task),
       opts,
     });
-  // Effort-estimate scoring: re-score a ticket in the background whenever
-  // its words — or its goal — change. `task.created`, `task.retitled` and
-  // `task.body_edited` are the three doors a title or a body move through —
-  // `applyTitle`'s own doc names the seven routes that converge on them —
-  // so subscribing here rather than at each route is what makes every one
-  // of those routes get scoring for free, batch creation included.
-  // `task.regrouped` is the fourth: the goal's own title is part of what the
-  // scorer weighs (see `scoreEffortEstimate` above), so moving a ticket to a
-  // DIFFERENT goal is a change to the scorer's input even when the title and
-  // body never moved. `task.regrouped` also fires on a pure reorder within
-  // the same goal (order changed, goal did not) — `fromGoal !== toGoal` is
-  // what tells the two apart, so a reorder alone triggers no extra call.
-  taskStore.onEvent((ev) => {
-    if (ev.type === 'task.created') {
-      scoreEffortEstimate(ev.task);
-      return;
-    }
-    if (
-      ev.type === 'task.retitled' ||
-      ev.type === 'task.body_edited' ||
-      (ev.type === 'task.regrouped' && ev.fromGoal !== ev.toGoal)
-    ) {
-      const task = taskStore.getTask(ev.taskId);
-      if (task) scoreEffortEstimate(task);
-    }
-  });
-  // Every store event rides the existing SSE pipeline on the workspace
-  // channel (`ws~<workspaceId>`, the same channel doc thread events use for
-  // reviews) — no new transport (§3.6). The audit log
-  // append happens inside the store's emit, not here.
-  //
-  // ONE exclusion: `task.noted` never rides the stream. An attached MCP
-  // child relays every task.* frame it has no line for as a channel message
-  // to its session, so a broadcast note would wake every other agent on the
-  // board once per turn of the agent that posted it — and two agents each
-  // holding a row would wake each other without end. Nothing on the stream
-  // needs it: the ydoc projection carries the notes and the audit log has
-  // the event. Excluded here, on the server, because a bundle-side filter
-  // only takes effect for sessions that have restarted onto it.
-  //
-  // `dispatch.requested` is excluded for the same reason and by the same
-  // argument: it is a timing marker for the audit log, nothing on any surface
-  // reads it, and relaying it would spend a wake turn of every other agent on
-  // the board every time the lead started a builder. The measurement it exists
-  // for is read out of `events.jsonl` after the fact, so the stream is not a
-  // path it needs.
-  //
-  // `review_item.viewed` is the third, and it is the same rule stated for
-  // measurement rather than for noise: an event that exists for analytics
-  // does not reach a listening agent. A person opening a card changes no task
-  // and no status, and no page reads the frame either — the board POSTs the
-  // beacon and never listens for it. `ANALYTICS_ONLY_EVENTS` in
-  // `review-items/analytics.ts` holds the list and says why
-  // `review_item.answered` is not on it.
-  taskStore.onEvent((ev) => {
-    if (ev.type === 'task.noted' || ev.type === 'dispatch.requested') return;
-    if (isAnalyticsOnlyEvent(ev.type)) return;
-    const { type, ...rest } = ev;
-    // An automatic archive of done work tells no agent anything it can act
-    // on, and a pass archives up to fifty rows: pages hear it, agent streams
-    // do not, and it skips the replay buffer so a pass cannot push the
-    // board's last 200 real events out of it. A page that missed one reads
-    // the row off the projection anyway.
-    if (ev.type === 'task.archived' && ev.actor.id === AUTO_ARCHIVE_ACTOR.id) {
-      sse.broadcastTransient(
-        `ws~${ev.workspaceId}`,
-        { event: type, ...rest },
-        {
-          skipAgentStreams: true,
-        },
-      );
-      return;
-    }
-    sse.broadcast(`ws~${ev.workspaceId}`, { event: type, ...rest });
-  });
-  // The second half of the liveness gate, and the half a time window cannot
-  // supply: a delivery rides `ws~<workspaceId>`, so if nobody holds that
-  // stream it lands nowhere. An agent that died thirty seconds after its last
-  // write is still inside every freshness window and is already gone; only
-  // the open socket knows.
-  //
-  // This can only ever make the gate MORE conservative — the store ANDs it
-  // with observed freshness, so a subscriber alone never counts as live.
-  // That direction is deliberate and it is the safe one: browsers watch the
-  // same channel as agents, so a probe read as sufficient would let an open
-  // tab impersonate a working agent, and the utterance would be broadcast to
-  // a listener that cannot act on it and lost. Queued is late; delivered to
-  // nobody is gone.
-  taskStore.setDeliveryProbe((workspaceId) => sse.count(`ws~${workspaceId}`) > 0);
-  // …and the stronger, agent-specific form of the same question. `count`
-  // cannot tell an agent from a browser tab, so it may only ever narrow a
-  // delivery decision; this one is keyed by the agentId the agent's own MCP
-  // child puts on its stream, so it may widen one.
-  taskStore.setAgentStreamProbe((workspaceId, agentId) =>
-    sse.agentsOn(`ws~${workspaceId}`).has(agentId),
-  );
+  // The store's events onto the board channel (except the ones no agent acts
+  // on), effort re-scoring on a change of words, and the two delivery probes
+  // — see task-store-wiring.ts.
+  wireTaskEventStreams({ taskStore, sse, scoreEffortEstimate });
   // The ydoc projection (§3.3): ws:<workspaceId> board docs the server
   // writes and defends (foreign writes reverted), plus task:<taskId> body
   // docs. init() runs after both stores hydrated, so the sidecar is
@@ -1118,127 +727,14 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   armLoadedBody = (doc) => taskProjection.armLoadedBody(doc);
   taskProjection.init();
   // The board the deploy settings name, and the people let into it.
-  if (opts.seedBoard) {
-    try {
-      const seeded = applySeedBoard(opts.seedBoard, {
-        listWorkspaces: () => taskStore.listWorkspaces(),
-        createWorkspace: (name) => taskStore.createWorkspace(name),
-        ensureWorkspace: (id) => taskProjection.ensureWorkspace(id),
-        renameWorkspace: (id, name) => {
-          const r = taskStore.renameWorkspace(id, name, { actor: SEED_ACTOR });
-          if (!r.ok) throw new Error(`rename refused: ${r.error}`);
-        },
-        shareLinks,
-        marker: seedBoardMarker(dataDir),
-      });
-      console.log(
-        `[feedback] seed board ${seeded.workspaceId}: ${seeded.created ? 'created' : seeded.renamed ? 'renamed' : 'present'}, ${seeded.added.length} address(es) added`,
-      );
-      if (seeded.notOurs.length > 0) {
-        console.warn(
-          `[feedback] seed board: ${seeded.notOurs.length} other board(s) share its name and were left untouched: ${seeded.notOurs.join(', ')}`,
-        );
-      }
-    } catch (e) {
-      console.error(`[feedback] seed board not applied: ${e instanceof Error ? e.message : e}`);
-    }
-  }
+  applySeedBoardAtBoot({ opts, taskStore, taskProjection, shareLinks, dataDir });
 
-  // Provenance stamping at the store's one choke point: every create whose
-  // origin names a doc records the doc's settled content revision, whichever
-  // route (or the meeting capture) filed it.
-  taskStore.setDocRevisionReader((docId) => docStore.settledContentRevision(docId));
-  // When a doc last changed, for a rule that runs on that (scheduled-tasks.md).
-  taskStore.setDocActivityReader((docId) => docStore.catalog.activityAt(docId));
-  // The OTHER way to ask a person, made visible to the readiness gate.
-  //
-  // `add_review_item` writes into `task.reviews`, which the store reads
-  // itself. `create_thread(docId: 'task:<id>', review)` writes a payload onto
-  // a comment in the ticket's body doc, which the store cannot see — so a row
-  // whose only open question was filed that way counted as having none, and
-  // was nudged as idle and reported as stalled against the agent that
-  // correctly filed and correctly stopped. Both tools are documented as ways
-  // to ask, so the gate learns to read both rather than one being retired.
-  //
-  // `pendingDeclaration` is the house predicate, not a second rule written
-  // here: an OPEN thread, its newest un-withdrawn review payload, unanswered.
-  // A GATED payload — held, or still being judged — is skipped for the same
-  // reason a gated ticket item is left out of `open` (`isReviewItemOnQueue`):
-  // nobody was shown it, so it cannot excuse the row. `isReviewPayloadGated`
-  // is the queue's own spelling of that; this used to test `held` alone and
-  // count an item mid-judgement as open.
-  taskStore.setThreadAskReader((taskId) => {
-    let open = 0;
-    // `peekThreads`: the stall pass asks this of every row every ten
-    // minutes, and a count must not bring the row's doc back into memory.
-    for (const thread of docStore.peekThreads(`task:${taskId}`, { status: 'open' })) {
-      const pending = pendingDeclaration(thread);
-      if (pending?.review && !isReviewPayloadGated(pending.review)) open += 1;
-    }
-    return open;
-  });
-  // …and the return half: a settled edit burst on a doc flags the open rows
-  // derived from an earlier revision of it. Flagging emits no store event
-  // (§3.6's table is exhaustive), so the projection refresh happens here,
-  // the same pattern as the links route.
-  docStore.onContentRevision = (docIds, revision) => {
-    const touched = new Set(taskStore.flagStaleFromDocEdit(docIds, revision));
-    // The settled doc's prose is the linkage record: any task/goal link the
-    // edit wrote (or that was never mined) becomes a structured ref now, so
-    // the Docs field on the row side stays true without a second call. Ids
-    // arrive as canonical + alias; scanning the first that resolves scans
-    // the one doc they both name.
-    const scanned = new Set<string>();
-    for (const docId of docIds) {
-      const canonical = docStore.resolveDocId(docId);
-      if (scanned.has(canonical)) continue;
-      scanned.add(canonical);
-      for (const wsId of scanSettledDocRefs(docStore, taskStore, canonical)) touched.add(wsId);
-    }
-    for (const workspaceId of touched) {
-      taskProjection.ensureWorkspace(workspaceId);
-    }
-  };
+  // The doc revision, activity and thread-ask readers, and the settled-edit
+  // hook that flags stale rows — see task-store-wiring.ts.
+  wireTaskStoreReaders({ taskStore, docStore, taskProjection });
 
-  // The done-artifact check (artifact-check.ts): a move to done gets the
-  // row's links verified after the transition commits — a dead PR link or a
-  // vanished doc surfaces as a system comment on the task's discussion, the
-  // park-note pattern. Advisory end to end: nothing here can block, slow, or
-  // fail a transition, and a lookup that cannot answer stays quiet.
-  const artifactChecker = new ArtifactChecker({
-    getTask: (id) => taskStore.getTask(id),
-    record: (id, result) => void taskStore.recordArtifactCheck(id, result),
-    // A doc exists if a live doc holds it or an archive manifest does —
-    // archiving is the board's reversible removal, so a retired doc still
-    // counts as delivered. Review members archive under a set manifest, not
-    // a per-doc one, so both archive shapes are consulted.
-    docStatus: (docId) => {
-      if (docStore.list().some((m) => m.docId === docId)) return 'live';
-      if (readDocArchiveManifest(dataDir, docId) !== null) return 'archived';
-      if (listArchivedReviews(dataDir).some((m) => m.docIds.includes(docId))) return 'archived';
-      return 'missing';
-    },
-    postMissingNote: async (task, text) => {
-      taskProjection.ensureTaskBody(task);
-      // Same actor-shape cast as the park migration's comment: the server's
-      // own identity, rendered as a known author rather than an anonymous one.
-      await docStore.postComment(
-        taskBodyDocId(task.id),
-        null,
-        { ...ARTIFACT_CHECK_ACTOR, kind: 'known' } as unknown as User,
-        text,
-        { kind: 'subject' },
-        // Machine-written and short: not worth an outbound summary call.
-        { generate: false },
-      );
-    },
-    ...(opts.artifactCheckFetch !== undefined ? { fetchImpl: opts.artifactCheckFetch } : {}),
-    ...(opts.artifactCheckTimeoutMs !== undefined
-      ? { timeoutMs: opts.artifactCheckTimeoutMs }
-      : {}),
-    log: (line) => console.error(line),
-  });
-  artifactChecker.install(taskStore);
+  // The done-artifact check (artifact-check.ts), advisory end to end.
+  wireArtifactChecker({ taskStore, docStore, taskProjection, dataDir, opts });
   // The doc<->board membership map: which boards hold a doc, who may reach it
   // through one, and whether an agent's watch set actually covers them. One
   // subject, one module (`board-membership.ts`); `createServer` composes it
@@ -1365,46 +861,14 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   // the feature IS a comparison against a clock, so a test that could not move
   // the clock would have to burn real minutes to assert anything.
   let runOutputSource = (): RunOutputSource => ({ files: () => null });
-  const taskScheduler = createTaskScheduler(taskStore, {
-    ...(opts.schedulerNow !== undefined ? { now: opts.schedulerNow } : {}),
-    observers: [
-      // The wake rides the same addressed delivery the two nudgers use, and
-      // reaches the spawner on whichever board it holds a stream.
-      observeScheduledWake(
-        taskStore,
-        {
-          canReach: (workspaceId, agentId) => sse.agentsOn(`ws~${workspaceId}`).has(agentId),
-          send: (workspaceId, agentId, frame) =>
-            sse.sendToAgent(`ws~${workspaceId}`, agentId, { ...frame }),
-          ...(spawnerAgentId !== undefined ? { spawnerAgentId } : {}),
-          report: (message) => console.error(message),
-        },
-        SCHEDULER_ACTOR,
-      ),
-      // A declared output folder's new files reach Home as one item per run.
-      // The Library's context is built further down; a tick reads it late.
-      observeRunOutput(
-        taskStore,
-        {
-          files: (ws) => runOutputSource().files(ws),
-        },
-        SCHEDULER_ACTOR,
-        (message) => console.error(message),
-      ),
-    ],
-  });
-  // Done tasks archive themselves after a day (task-auto-archive.ts). A fourth
-  // clock loop; it reads a row's threads through `peekThreads`, which loads
-  // no doc.
-  const doneArchiver = new DoneTaskArchiver({
-    listWorkspaces: () => taskStore.listWorkspaces(),
-    listTasks: (ws) => taskStore.listTasks(ws),
-    reviewState: (id) => taskStore.reviewState(id),
-    listReviewItems: (id) => taskStore.listReviewItems(id),
-    archiveTask: (id, o) => taskStore.archiveTask(id, o),
-    openThreadCount: (id) => docStore.peekThreads(`task:${id}`, { status: 'open' }).length,
-    ...(opts.doneArchive?.now !== undefined ? { now: opts.doneArchive.now } : {}),
-    ...(opts.doneArchive?.delayMs !== undefined ? { delayMs: opts.doneArchive.delayMs } : {}),
+  // …and the done-task archive, a fourth clock loop (task-store-wiring.ts).
+  const { taskScheduler, doneArchiver } = wireTaskClocks({
+    taskStore,
+    docStore,
+    sse,
+    opts,
+    spawnerAgentId,
+    runOutputSource: () => runOutputSource(),
   });
   // The late binding `DocStore` was constructed with: the bridge needs the task
   // store and the projection, which are built after `DocStore` is.
@@ -1556,51 +1020,9 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     summarizer,
     titleOf: (taskId) => taskStore.getTask(taskId)?.title,
   });
-  /**
-   * Rewrite a task's description through its live `task:<id>` body doc, with
-   * everything the act owes: the doc exists, the snapshot the board and
-   * `next_tasks` read is fresh immediately rather than on the debounce, and —
-   * when the caller said who it is — an attributed `task.body_edited` row.
-   *
-   * ONE function because there are TWO routes: `POST /api/tasks/:id/body` and
-   * `POST /api/docs/task:<id>/content`. The second one used to reach
-   * `docStore.docEdits.setDocContent` directly and got none of this, which is how a
-   * rewrite through `set_doc_content` destroyed a capture with nothing
-   * recorded while both the caller and the board saw success.
-   *
-   * The preservation into `quote` is deliberately NOT here. It lives at
-   * `TaskStore.updateBodySnapshot`, the choke point every writer of a body
-   * fragment passes through — including `find_and_replace` on the same docId
-   * and a person typing on the board, neither of which comes through this
-   * function. Putting it here would rebuild the exact gap being closed, one
-   * layer up.
-   */
-  const rewriteTaskBody = (
-    task: Task,
-    markdown: string,
-    opts: {
-      actor?: { id: string; name: string; kind?: string };
-      title?: string;
-      reason?: string;
-    },
-  ): { ok: true } | { ok: false; error: string } => {
-    const docId = taskProjection.ensureBodyDoc(task);
-    const res = docStore.docEdits.setDocContent(docId, markdown);
-    if (!res.ok) return res;
-    taskProjection.flushBodySnapshot(task.id);
-    // Attribution is the one half a route can lack: `POST /api/docs/:id/content`
-    // has never required an author, and an audit row naming nobody is worse
-    // than the honest absence of one. The words are safe either way — the
-    // snapshot flush above has already preserved them.
-    if (opts.actor) {
-      taskStore.noteBodyEdited(task.id, {
-        actor: opts.actor,
-        ...(opts.title ? { title: opts.title } : {}),
-        ...(opts.reason ? { reason: opts.reason } : {}),
-      });
-    }
-    return { ok: true };
-  };
+  // Rewrite a task's description through its body doc, with everything the
+  // act owes — see `createRewriteTaskBody`.
+  const rewriteTaskBody = createRewriteTaskBody({ taskStore, docStore, taskProjection });
   // Deploy readiness (§3.12 commit 11): uptime is measured from the same
   // events.jsonl the audit trail lives in. The monitor stamps
   // server.started now (bounding whatever outage this boot ended) and
@@ -1614,256 +1036,38 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     ...(opts.uptimeTickMs !== undefined ? { tickMs: opts.uptimeTickMs } : {}),
   });
   uptimeMonitor.start();
-  // Voice routing (§3.8): lookups take the Haiku fast path when a completer
-  // was injected; changes go to the attached agent (or the on-disk queue).
-  // How long each board's agents take to answer a spoken request
-  // (`voice-latency.ts`), read on the loopback `GET /api/voice/latency`.
-  const voiceLatency = new VoiceLatency();
-  const voiceRouter = new VoiceRouter({
-    tasks: taskStore,
-    onEmitted: (workspaceId, queueId) => voiceLatency.emitted(workspaceId, queueId),
-    // What the speaker could see, for the agent (`voice-nearby.ts`). Threads
-    // through the agent-facing reader, which never reads a held comment.
-    nearby: {
-      meta: (docId) => docStore.peekMeta(docId),
-      body: (docId) => docStore.readMarkdownBody(docId),
-      thread: (docId, threadId) => docStore.getThread(docId, threadId),
-    },
-    ...(opts.answerCoverage ? { answerCoverage: opts.answerCoverage } : {}),
-    // Read per utterance, so an edit on the settings page reaches the next
-    // thing spoken without a restart.
-    instructions: () => promptStore.read('voice-router'),
-    ...(opts.voiceComplete
-      ? opts.voiceRouterArm === 'choice'
-        ? { classify: routerClassifier(opts.voiceComplete) }
-        : { complete: opts.voiceComplete }
-      : {}),
-    // What a doc in view HOLDS, read through the one review-item builder this
-    // server already has. Voice must not grow a second notion of "what is
-    // waiting on a person here": that shape is owned by review-queue.ts and
-    // is being reworked, and a private copy would drift the day it lands.
-    // The router only ever calls this for a docId it has already proved is
-    // attached to the workspace.
-    docResource: (workspaceId, docId) => {
-      const workspace = taskStore.getWorkspace(workspaceId);
-      if (!workspace) return undefined;
-      const meta = docStore.peekMeta(docId);
-      // Title, else the file's BASENAME — never the path. Same rule, and the
-      // same reason, as the review-items route: a label is workspace content,
-      // a host path is not, and this text leaves the machine.
-      const title = meta?.title || meta?.relPath?.split('/').pop();
-      return {
-        ...(title ? { title } : {}),
-        reviewItems: reviewItemsFor(workspace)
-          // A queue row now hangs on EITHER a comment or a ticket (#254). Only
-          // the comment-shaped ones address a `docId`/`threadId`/`commentId`,
-          // and only those are things this DOC holds — a ticket review item is
-          // answered against `taskId`/`reviewItemId` and belongs to the task
-          // surface, not to a doc in view. Narrowed with a predicate rather
-          // than a bare `.filter`, because `.filter` alone leaves the union
-          // intact and the field reads below would not compile.
-          .filter(
-            (item): item is SizedReviewItemRow & ReviewThreadItem =>
-              item.kind !== 'task-review' && item.docId === docId,
-          )
-          .map((item) => ({
-            threadId: item.threadId,
-            commentId: item.commentId,
-            // Whether `answerReviewItem` can stamp an answer onto it, which is
-            // true exactly when the comment carries the declaration. Read from
-            // the item rather than discovered from that function's error
-            // string: it decides which existing doc write voice calls, and a
-            // plain open question (the `unreplied` band — since the membership
-            // narrowing, direct asks only rather than most of the queue)
-            // gets a plain threaded reply instead of a silent deferral.
-            answerable: item.review !== undefined,
-            ask: item.ask,
-            askedBy: item.askedBy,
-            // The labels a spoken pick is matched against, with the ids the
-            // answer is stamped with — the same pair a tapped button sends.
-            ...(item.review?.options?.length
-              ? { options: item.review.options.map((o) => ({ id: o.id, label: o.label })) }
-              : {}),
-          })),
-      };
-    },
-    // A doc's LABEL, for matching "the Cairn review doc" against what the
-    // board calls it. Title, else the file's basename — never the path, for
-    // the reason given twice above.
-    docTitle: (_workspaceId, docId) => {
-      const meta = docStore.peekMeta(docId);
-      // Title, else the file's NAME. The review-items route stops at
-      // `relPath`'s basename because a share visitor reads it; this label
-      // reaches only the local speaker's ack and the classification prompt,
-      // and a bare filename ("expansion-plan.md") is what a doc bound without
-      // a title is called everywhere else. Directories never come along.
-      const file = (meta?.relPath ?? meta?.sourceUrl ?? '').split('/').pop();
-      return meta?.title || (file ? file.replace(/\.[a-z0-9]+$/i, '') : undefined) || undefined;
-    },
-    // What is waiting on a person, board-wide, for "brief status" — the SAME
-    // rows the Home queue renders, so the count voice says is the count the
-    // reader sees when they look.
-    queue: (workspaceId) => {
-      const workspace = taskStore.getWorkspace(workspaceId);
-      if (!workspace) return [];
-      return reviewItemsFor(workspace).map((item) => ({
-        title: item.title,
-        ask: item.ask,
-        askedBy: item.askedBy,
-      }));
-    },
-    // The doc store itself, for the two text verbs. Voice calls
-    // `postComment` — the one choke point every reply path in this server
-    // already funnels through — and `answerReviewItem` exactly as it stands,
-    // so a spoken comment and a typed one are the same write, fire the same
-    // events, and reach a watching agent identically.
-    docStore,
-    // A task's discussion doc, CREATED if this process has not served it
-    // yet. Body docs are lazy, so on a freshly restarted server the doc for
-    // a task nobody has opened does not exist and a comment aimed straight at
-    // `task:<id>` is dropped with a `null` the caller reads as "no such doc".
-    taskCommentDoc: (taskId) => {
-      const task = taskStore.getTask(taskId);
-      return task ? taskProjection.ensureBodyDoc(task) : undefined;
-    },
-  });
-  // The board mic's spoken reply: the same router's answer, heard and said
-  // by the engines `server-deps.ts` built (none here unless injected).
-  const spokenTimings = new SpokenTimings(join(dataDir, SPOKEN_TIMINGS_FILE));
-  // Setup 4's live sockets, by the token ElevenLabs hands back to the
-  // custom-LLM route (`routes/voice-agent-llm.ts`).
-  const agentCallbacks = new AgentCallbacks();
-  const spokenBoard: SpokenBoard = {
-    handle: (workspaceId, req) => voiceRouter.handle(workspaceId, req),
-    goalStatus: (workspaceId, goalId) => voiceRouter.goalStatus(workspaceId, goalId),
-    goals: (workspaceId) =>
-      (taskStore.getWorkspace(workspaceId)?.goals ?? []).map((g) => ({
-        id: g.id,
-        title: g.title,
-      })),
-    // The Home tab's own rows, so the voice queue reads what the screen shows.
-    reviewQueue: (workspaceId) => {
-      const workspace = taskStore.getWorkspace(workspaceId);
-      return workspace ? reviewItemsFor(workspace) : [];
-    },
-    ...(opts.voiceComplete ? { explain: opts.voiceComplete } : {}),
-  };
-  // A turn for one named agent: its own row and its own streams, never a
-  // broadcast (`spoken-reply/agent-conversation.ts`). The converse socket
-  // and the voice API (`voice-api/`) both speak through it.
-  const voiceAgentLine = agentLine({
-    listAttachments: (workspaceId) => taskStore.listAttachments(workspaceId),
-    displayName: (agentId) => identities.displayNameFor(agentId) ?? undefined,
-    queueComment: (workspaceId, item) => taskStore.queueComment(workspaceId, item),
-    markCommentEmitted: (workspaceId, id) => taskStore.markCommentEmitted(workspaceId, id),
-    sendToAgent: (workspaceId, agentId, frame) =>
-      sse.sendToAgent(`ws~${workspaceId}`, agentId, frame),
-    withNearby: (workspaceId, context) => voiceRouter.withNearby(workspaceId, context),
-    emitted: (workspaceId, queueId) => voiceLatency.emitted(workspaceId, queueId),
-  });
-  // The board's lead chat (`lead-chat/`): typed and spoken turns to the lead,
-  // one log per board, every change sent to the board's pages only.
-  const leadChat = new LeadChat({
-    log: new LeadChatLog(dataDir),
-    line: voiceAgentLine,
-    leadOf: (workspaceId) => {
-      const agentId = taskStore.getWorkspace(workspaceId)?.leadAgentId;
-      if (!agentId) return null;
-      return { agentId, name: voiceAgentLine.attached(workspaceId, agentId)?.name ?? agentId };
-    },
-    broadcast: (workspaceId, frame) =>
-      sse.broadcastTransient(`ws~${workspaceId}`, frame, { skipAgentStreams: true }),
-    turn: (workspaceId, phase) =>
-      phase === 'start' ? leadModels.turnStarted(workspaceId) : leadModels.turnEnded(workspaceId),
-    newId: () => cryptoId('lc'),
-  });
-  const leadChatFiles = new LeadChatFiles(dataDir, () => cryptoId('lf'));
-  // The lead's model and effort as its hooks report them. Switching is off.
-  const leadModels = new LeadModels({
-    dataDir,
-    leadOf: (workspaceId) => {
-      const agentId = taskStore.getWorkspace(workspaceId)?.leadAgentId;
-      if (!agentId) return null;
-      return { agentId, name: voiceAgentLine.attached(workspaceId, agentId)?.name ?? agentId };
-    },
-    pane: new LeadPane(opts.leadPane),
-    broadcast: (workspaceId, frame) =>
-      sse.broadcastTransient(`ws~${workspaceId}`, frame, { skipAgentStreams: true }),
-  });
-  // What the lead's session writes mid-turn and the tools it calls.
-  const leadSessionMirror = new LeadSessionMirror(leadChat, () => cryptoId('lc'));
-  // The meeting a board's lead chat runs (`lead-chat/meeting.ts`), on the
-  // same page-only channel.
-  const leadChatMeetings = new LeadChatMeetings({
-    dataDir,
-    broadcast: (workspaceId, frame) =>
-      sse.broadcastTransient(`ws~${workspaceId}`, frame, { skipAgentStreams: true }),
-    newId: () => cryptoId('lcm'),
-  });
-  // The board's lead in that meeting (`lead-chat/meeting-feed.ts`): the
-  // start, then the room's lines batched, on the lead's own streams only.
-  const leadMeetingFeed = new LeadMeetingFeed({
-    leadOf: (workspaceId) => {
-      const id = taskStore.getWorkspace(workspaceId)?.leadAgentId;
-      if (!id) return null;
-      const v = taskStore.listAttachments(workspaceId).find((a) => a.agentId === id)?.pluginVersion;
-      return v === undefined ? { id } : { id, pluginVersion: v };
-    },
-    send: (workspaceId, agentId, frame, transient) =>
-      transient
-        ? sse.sendToAgentTransient(`ws~${workspaceId}`, agentId, frame)
-        : sse.sendToAgent(`ws~${workspaceId}`, agentId, frame),
-    schedule: realTickScheduler,
-  });
-  const spokenEngines = opts.spokenReply ?? {
-    listener: null,
-    voices: { 1: null, 2: null },
-    gemini: null,
-  };
-  const spokenRelay = new SpokenReplyRelay({
-    leads: leadAnswers,
-    agentLine: voiceAgentLine,
-    conversationLog: {
-      turn: (...args) => leadChat.voiceTurn(...args),
-      replied: (...args) => leadChat.voiceReply(...args),
-      history: (...args) => leadChat.heardHistory(...args),
-    },
-    // People in the room talking to each other file nothing (`addressed.ts`).
-    ...(opts.voiceComplete ? { addressJudge: voiceAddressJudge(opts.voiceComplete) } : {}),
-    engines: spokenEngines,
-    board: spokenBoard,
-    timings: spokenTimings,
+  // Voice routing (§3.8), the board mic's spoken reply and the lead chat —
+  // see voice-wiring.ts. The roster is built further down; a turn reads it.
+  const {
+    voiceLatency,
+    voiceRouter,
+    spokenTimings,
     agentCallbacks,
-    parseContext: parseVoiceContext,
-    ...(opts.spokenKeepaliveMs !== undefined ? { keepaliveMs: opts.spokenKeepaliveMs } : {}),
-    // The planning voice: a plan read at each pause, answers written in.
-    interview: {
-      // Its cursor is also its spot in the board's presence room.
-      docs: interviewDocs(
-        docStore,
-        boardDocIds,
-        meetingEars,
-        (docId, headingId) => planMinutes.talkedAbout(docId, headingId),
-        voicePointer(agentSpots),
-      ),
-      log: new InterviewLog(join(dataDir, INTERVIEW_TIMINGS_FILE)),
-      ...(opts.voiceComplete ? { complete: opts.voiceComplete } : {}),
-      ...(opts.planWarmupMs !== undefined ? { warmupMs: opts.planWarmupMs } : {}),
-    },
-    // A recording meeting: a plan's is heard for its questions, any for
-    // "Claude, …" from the owner (`spoken-reply/meeting-ask.ts`).
-    meetingEars: (docId) =>
-      meetingEars.recording(docId)
-        ? {
-            engine: meetingEars.engine(docId),
-            plan: docStore.peekMeta(docId)?.huddleKind === 'plan',
-            note: (markdown, about) => {
-              if (!planMinutes.place(docId, markdown, about)) meetingEars.note(docId, markdown);
-            },
-            recent: () =>
-              meetingContext(docStore.readMarkdownBody(docId), meetingEars.recentSpeech(docId)),
-          }
-        : null,
+    spokenBoard,
+    voiceAgentLine,
+    leadChat,
+    leadChatFiles,
+    leadModels,
+    leadSessionMirror,
+    leadChatMeetings,
+    leadMeetingFeed,
+    spokenEngines,
+    spokenRelay,
+  } = wireVoice({
+    opts,
+    dataDir,
+    promptStore,
+    taskStore,
+    docStore,
+    taskProjection,
+    sse,
+    reviewItemsFor,
+    displayNameFor: (agentId) => identities.displayNameFor(agentId) ?? undefined,
+    leadAnswers,
+    meetingEars,
+    planMinutes,
+    boardDocIds,
+    agentSpots,
   });
 
   /** A path segment, decoded, answering itself rather than throwing on `%`. */
@@ -1959,158 +1163,15 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   const resolveWorkspaceForDoc = (docId: string): string | null =>
     backTargetFor(docId, attachmentIdOf(docStore.peekMeta(docId) ?? {}))?.id ?? null;
 
-  /**
-   * Which boards hold this member, addressed through this collection — the
-   * one lookup `middleware/workspace-scope.ts` runs for every canonical
-   * `/workspaces/<id>/<collection>/<memberId>` request, and therefore the one
-   * place the mapping from a collection to the store that answers for it is
-   * written down.
-   *
-   * FOUR id spaces behind seven collections, and they are genuinely not one
-   * space, which is why the middleware asks with the collection rather than
-   * guessing from the shape of an id:
-   *
-   *   goals, tasks, dispatches   a ROW, in the store's own `workspaceId`
-   *                              field. A dispatch is keyed BY its task id,
-   *                              so it is the same question asked of the same
-   *                              row — closing a dispatch on a task another
-   *                              board holds is refused by the row, and there
-   *                              is no separate dispatch-to-board record for
-   *                              the two to disagree about.
-   *   docs, mockups, reviews     an ATTACHMENT, which is LINKED to boards and
-   *                              genuinely belongs to more than one: its
-   *                              review, and the board that review is filed
-   *                              on. `shareWorkspacesOf` is the resolver the
-   *                              share guard already reads for exactly this
-   *                              question, and reading the same one here is
-   *                              the point — two membership rules agree the
-   *                              day they are written and the one that drifts
-   *                              open is a breach.
-   *   review-items               a filed ask, which has no board of its own:
-   *                              it is carried by a ticket, or derived from a
-   *                              doc thread. Both halves answer through the
-   *                              row or the doc that carries it.
-   *
-   * An empty array is the answer for every id nothing holds, and the
-   * middleware turns that into the same 404 an unknown board gets — a
-   * separate "no such member" would tell a caller which ids are real.
-   */
-  const workspacesOfMember = (collection: string, memberId: string): readonly string[] => {
-    switch (collection) {
-      case 'goals':
-      case 'tasks': {
-        const row =
-          taskStore.getGoalRow(memberId)?.workspaceId ?? taskStore.getTask(memberId)?.workspaceId;
-        return row === undefined ? [] : [row];
-      }
-      case 'dispatches': {
-        // A dispatch is addressed by the TASK it is on, so its board is that
-        // task's board — and a dispatch whose task this store has no record of
-        // (soft-deleted, or a stray id) belongs to none. `dispatchesInWorkspace`
-        // already drops those from every board view for the same reason, and
-        // the registry prunes a record whose worktree has gone, so nothing is
-        // stranded by refusing to reach one through a board it is not on.
-        const row = taskStore.getTask(memberId)?.workspaceId;
-        return row === undefined ? [] : [row];
-      }
-      case 'docs':
-      case 'mockups':
-      case 'whiteboards':
-      case 'apps':
-      case 'attachments': {
-        // The board-feedback doc belongs to EVERY board, and that is what it
-        // is for: one place feedback about the product lands, reachable from
-        // whichever board the person is looking at. It is filed on none of
-        // them — it is minted at startup, before any board exists — so the
-        // ordinary membership answer is "nowhere", which under the canonical
-        // shape would make it unaddressable from the very pages that embed
-        // its widget. Named here rather than by filing it on the default
-        // board, because filing it there would give it exactly one address
-        // and every other board's widget would 404.
-        if (memberId === BOARD_FEEDBACK_DOC_ID) {
-          return taskStore.listWorkspaces().map((w) => w.id);
-        }
-        // The two BOARD-OWNED families carry their board in the id itself
-        // (`ws:<workspaceId>`, `task:<taskId>`). They are never filed as
-        // attachments — the server mints them, the projection writes them —
-        // so the attachment resolver below answers "nowhere" for every one
-        // of them, which would 404 the board's own ydoc socket and every
-        // task body. Reading the id is not trusting it: the workspace still
-        // has to be the one in the path, and a `task:` id whose task this
-        // store has no record of belongs to no board at all.
-        if (memberId.startsWith('ws:')) {
-          const owning = memberId.slice('ws:'.length);
-          return taskStore.getWorkspace(owning) === undefined ? [] : [owning];
-        }
-        const bodyOf = taskIdOfBodyDoc(memberId);
-        if (bodyOf !== null) {
-          // BOTH stores, for the reason the `goals`/`tasks` case above reads
-          // them both: a goal band's body doc is spelled `task:<goalId>` too —
-          // one id space, two kinds of row — and asking only `getTask` here
-          // 404'd every goal description (goal-parity.test.ts caught it).
-          const row =
-            taskStore.getTask(bodyOf)?.workspaceId ?? taskStore.getGoalRow(bodyOf)?.workspaceId;
-          return row === undefined ? [] : [row];
-        }
-        // Through the doc store's alias table first. A caller NAMES a doc
-        // (`create_review_doc('my-plan', …)`) and the server mints the id it
-        // actually stores it under, so the name in the URL is very often the
-        // alias rather than the canonical id — and every board link is
-        // recorded against the canonical one. Asking the membership question
-        // about the alias answers "nowhere", which would have made the
-        // readable name the product hands out a 404 on its own board.
-        //
-        // `resolveDocId`, not `get`: this runs on EVERY scoped doc request,
-        // before the route does, and `get` activates the binding — hydrating
-        // the doc, and putting the membership check at the top of the
-        // fast-lane activation table (metrics-route.test.ts caught it there).
-        // The question here is only which name this one is; `resolveDocId`
-        // answers it off the alias table without making anything resident.
-        const canonical = docStore.resolveDocId(memberId);
-        const live = shareWorkspacesOf(canonical);
-        if (live.length > 0) return live;
-        // ARCHIVED, and this fallback is what makes `unarchive` addressable
-        // at all. Archiving unlinks the attachment from every board it was
-        // on — that is the point of it, a board row pointing at something
-        // that no longer loads is a dead end — so the live resolver above
-        // answers nothing for exactly the ids the restore verb takes, and
-        // without this every `POST …/docs/<id>/unarchive` would be refused
-        // by the guard that is meant to protect it.
-        //
-        // The manifest is the record of where it was, written so that
-        // unarchive can put it back; reading it here means "which board may
-        // restore this" and "which boards does restoring it return it to"
-        // are one answer rather than two that can disagree.
-        const manifest =
-          readDocArchiveManifest(dataDir, canonical) ?? readArchiveManifest(dataDir, canonical);
-        // An ORPHAN — filed on no board and archived from none — has NO
-        // address, and that is the answer rather than a gap. Its old one was
-        // `/review/<id>`, which named no board and is deleted with the rest of
-        // the pre-cutover paths; answering "every board" here would be
-        // reinstating that compatibility under another name, and would make
-        // this middleware unable to refuse for a whole class of member. The
-        // 404 is the prompt to file it, which the caller has to do anyway
-        // before handing the link to a person. (`BOARD_FEEDBACK_DOC_ID` above
-        // is not this case: it belongs to every board by design.)
-        return manifest?.linkedWorkspaces ?? [];
-      }
-      case 'review-items': {
-        // A derived `rt-…` id encodes the doc thread it came from; a minted
-        // `r-…` id is found on whichever ticket holds it. A decodable id is a
-        // CLAIM — the doc it names is asked for, not assumed — which is the
-        // same posture the resolve route takes on the same two families.
-        const thread = parseThreadReviewItemId(memberId);
-        if (thread) {
-          const board = resolveWorkspaceForDoc(thread.docId);
-          return board === null ? [] : [board];
-        }
-        const found = taskStore.findReviewItem(memberId);
-        return found === undefined ? [] : [found.workspaceId];
-      }
-      default:
-        return [];
-    }
-  };
+  // Which boards hold a member of a collection — the one lookup the
+  // workspace-scope middleware runs (workspaces-of-member.ts).
+  const workspacesOfMember = createWorkspacesOfMember({
+    taskStore,
+    docStore,
+    dataDir,
+    shareWorkspacesOf,
+    resolveWorkspaceForDoc,
+  });
 
   // Browser push, and the review-item quality gate that decides whether an
   // item may be announced at all. Built HERE rather than beside the other
@@ -2169,32 +1230,9 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   const offStaleComment = docStore.onCommentPosted(staleAsks.onCommentPosted);
   const offStaleOrphan = docStore.onThreadsOrphaned(staleAsks.onThreadsOrphaned);
 
-  /**
-   * File every attachment set that predates `fileUnderBoardWorkspace` onto a
-   * workspace, once per boot and never twice. See attachment-backfill.ts for
-   * why this is needed and why it is safe to re-run; the short version is that
-   * 20 of the 23 sets in the live data dir were created before filing existed,
-   * and a set with no workspace has no address under `/workspaces/<id>/…`.
-   */
-  const runAttachmentBackfill = (): void => {
-    const res = backfillAttachmentFiling({
-      docs: () => docStore.list(),
-      isFiled: (attachmentId) => taskStore.workspaceOfDoc(attachmentId) !== null,
-      file: (attachmentId) => fileUnderBoardWorkspace(attachmentId),
-    });
-    if (res.filed.length > 0) {
-      console.log(
-        `[attachments] filed ${res.filed.length} previously unfiled attachment set(s) or doc(s) onto a workspace:`,
-        res.filed.map((r) => `${r.attachmentId}→${r.workspaceId}`).join(', '),
-      );
-    }
-    if (res.failed.length > 0) {
-      console.error(
-        `[attachments] could not file: ${res.failed.join(', ')} (will retry next boot)`,
-      );
-    }
-  };
-  runAttachmentBackfill();
+  // Every attachment set that predates filing goes onto a workspace, once per
+  // boot (boot-passes.ts).
+  backfillAttachmentsAtBoot({ docStore, taskStore, fileUnderBoardWorkspace });
 
   /**
    * The origin policy every CORS decision and the cross-origin write gate
@@ -2486,71 +1524,16 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
    * chains rather than composes — its per-request input is the admission
    * result, so it cannot be called until the gate has answered.
    */
-  // Every name a roster row or the owner goes by, lowercased: a guest may not
-  // show one in presence. Rebuilt only when a row changes.
-  let memberNameCache: { rev: number; names: Set<string> } | null = null;
-  const memberNames = (): Set<string> => {
-    const rev = identities.revision();
-    if (memberNameCache?.rev !== rev) {
-      const names = new Set(ownerDisplayNames().map((n) => n.trim().toLowerCase()));
-      for (const r of identities.list()) names.add(r.displayName.trim().toLowerCase());
-      memberNameCache = { rev, names };
-    }
-    return memberNameCache.names;
-  };
-  // Who an unproven writable loopback socket is (the owner), which proven ids
-  // are agents, and which names a guest may not show (presence-identity.ts).
-  // Presence and the unproven-browser rung of attribution read the same one.
-  const presenceRoster: PresenceRoster = {
-    owner: () => {
-      const id = ownerIdentityIds().at(-1) ?? 'owner';
-      return { id, name: identities.displayNameFor(id) ?? ownerDisplayNames()[0] ?? 'Owner' };
-    },
-    isAgent: (id) => identities.get(id)?.kind === 'agent',
-    reservedName: (name) => memberNames().has(name.trim().toLowerCase()),
-  };
-  // Who a comment's `to` may name (`addressees.ts`): the owner, a member of a
-  // board the doc is on, or an agent attached to one.
-  const addresseeRoster: AddresseeRoster = {
-    identities,
-    owner: presenceRoster.owner,
-    isMember: (board, person) => personAccessOn(board, person) !== null,
-    attachedAgents: (board) => taskStore.listAttachments(board).map((a) => a.agentId),
-  };
-  const boardsOfDoc = (docId: string): string[] => {
-    const row = taskIdOfBodyDoc(docId);
-    const rowBoard = row
-      ? (taskStore.getTask(row)?.workspaceId ?? taskStore.getGoalRow(row)?.workspaceId)
-      : undefined;
-    return row ? (rowBoard ? [rowBoard] : []) : [...boardsForDoc(docId)];
-  };
-  // `to` refuses an entry that is nobody here; `mentions` (a composer's @
-  // picks) drops one. Both land in the comment's one `addressedTo`.
-  const addresseesFor = (docId: string, to: unknown, mentions?: unknown) => {
-    const boards = boardsOfDoc(docId);
-    const named = resolveAddressees(to, boards, addresseeRoster);
-    if (!named.ok) return named;
-    const picked = resolveMentions(mentions, boards, addresseeRoster);
-    const addressedTo = mergeAddressees(named.addressedTo, picked);
-    return addressedTo ? { ok: true as const, addressedTo } : { ok: true as const };
-  };
-  const assigneeFor = (docId: string, raw: unknown) =>
-    resolveAssignee(raw, boardsOfDoc(docId), addresseeRoster);
-  const unprovenBrowserAuthor = (req: Request, claimed: unknown): User => {
-    const u = resolveStamp(
-      presenceUserFor({
-        proven: null,
-        isAgent: presenceRoster.isAgent,
-        shareKey: null,
-        readOnly: false,
-        offBox: req.headers.has('cf-ray') || !isLoopbackAddress(server.requestIP(req)?.address),
-        owner: presenceRoster.owner,
-        ...(presenceRoster.reservedName ? { reservedName: presenceRoster.reservedName } : {}),
-      }),
-      claimed,
-    );
-    return { id: u.id, name: u.name, color: u.color, kind: u.kind === 'guest' ? 'anon' : 'known' };
-  };
+  // The presence and addressee rosters, and the resolvers a comment's `to`,
+  // `mentions` and assignee go through (roster-wiring.ts).
+  const { presenceRoster, addresseeRoster, addresseesFor, assigneeFor, unprovenBrowserAuthor } =
+    wireRosters({
+      identities,
+      taskStore,
+      personAccessOn,
+      boardsForDoc,
+      requestAddress: (req) => server.requestIP(req)?.address,
+    });
   const { attributeRequest } = createRequestAttribution({
     identities,
     taskStore,
@@ -3036,53 +2019,14 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     isValidDocId,
   };
 
-  /**
-   * Where a board's meetings file: its project, and what that project chose.
-   *
-   * The project is read the same way the Library reads it — the repo holding
-   * most of this board's own docs — rather than stored beside the board,
-   * because a board has no repo field and a second answer to "which project
-   * is this" is a second answer that can drift from the first.
-   */
-  const meetingHomeFor = (workspaceId: string): MeetingHomeResolution | null => {
-    const board = taskStore.getWorkspace(workspaceId);
-    if (!board) return null;
-    const ids = new Set(board.docIds);
-    const repoKey = projectRepoKey(
-      docStore.list().filter((m) => ids.has(m.docId)),
-      (docId) => docStore.repos.primaryKeyFor(docId),
-    );
-    if (!repoKey) return null;
-    const home = mountStore.meetingHome(repoKey);
-    return home ? { repoKey, ...home } : null;
-  };
-
-  /**
-   * What a board's project has mounted, for the attach answer.
-   *
-   * The project is resolved exactly as `meetingHomeFor` above resolves it —
-   * the repo most of the board's own docs sit in — so the two answers cannot
-   * name different projects for the same board.
-   */
-  const mountsBriefFor = (workspaceId: string, req: Request): AttachMountsBrief => {
-    const board = taskStore.getWorkspace(workspaceId);
-    const ids = new Set(board?.docIds ?? []);
-    const repoKey = board
-      ? projectRepoKey(
-          docStore.list().filter((m) => ids.has(m.docId)),
-          (docId) => docStore.repos.primaryKeyFor(docId),
-        )
-      : null;
-    if (!repoKey) return attachMountsBrief({ repoKey: null, folders: [], mayNameFolders: true });
-    // A local-only project's file NAMES stop at the edge with its bytes.
-    const onBox =
-      !req.headers.has('cf-ray') && isLoopbackAddress(server.requestIP(req)?.address ?? undefined);
-    return attachMountsBrief({
-      repoKey,
-      folders: mountStore.registry.liveMounts(repoKey).map((m) => m.relPath),
-      mayNameFolders: onBox || mountStore.privacyOf(repoKey) !== 'local-only',
-    });
-  };
+  // Where a board's meetings file and what its project has mounted, one
+  // project resolution for both (board-project.ts).
+  const { meetingHomeFor, mountsBriefFor } = createBoardProject({
+    taskStore,
+    docStore,
+    mountStore,
+    requestAddress: (req) => server.requestIP(req)?.address,
+  });
 
   /** A review's own files — thread roll-up, grouped diff, tree, lazy opens. */
   const reviewFileRoutesCtx: ReviewFileRoutesContext = { docStore, j, safeJson };
@@ -3355,65 +2299,19 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     ...(opts.googleMapsKey ? { googleMapsKey: opts.googleMapsKey } : {}),
   };
 
-  // The owner's notice when the master sharing switch goes off: one decision
-  // on the catch-all board, filed by the server and judged like any other
-  // item (sharing-notice.ts). Its "Turn back on" answer flips the switch
+  // The owner's notice when the master sharing switch goes off
+  // (sharing-notice-wiring.ts). Its "Turn back on" answer flips the switch
   // through the route's own path, below.
-  const sharingNoticeActor = {
-    id: SHARING_NOTICE_ACTOR.id,
-    name: SHARING_NOTICE_ACTOR.name,
-    kind: SHARING_NOTICE_ACTOR.kind,
-  };
-  const sharingNotice = new SharingNotice({
+  const sharingNotice = wireSharingNotice({
     dataDir,
-    boardId: defaultBoardWorkspaceId,
+    defaultBoardWorkspaceId,
     isBoardLive,
-    fallbackBoards: ownerNoticeFallbacks,
-    getTask: (taskId) => taskStore.getTask(taskId),
-    createTask: (workspaceId, taskOpts) => taskStore.createTask(workspaceId, taskOpts),
-    addAccessReviewItem: (taskId, change, why, o) =>
-      taskStore.addAccessReviewItem(taskId, change, why, o),
-    withdrawReviewItem: (taskId, itemId, o) => taskStore.withdrawReviewItem(taskId, itemId, o),
-    refresh: (taskId) => {
-      const task = taskStore.getTask(taskId);
-      if (task) taskProjection.refreshTask(task);
-    },
-    gate: async (taskId, itemId) => {
-      const task = taskStore.getTask(taskId);
-      const item = taskStore.listReviewItems(taskId).find((i) => i.id === itemId);
-      if (!task || !item) return;
-      const verdict = await judgeReviewItem(task, item, sharingNoticeActor);
-      if (verdict.held) {
-        console.error(
-          `[sharing] owner notice held by the review gate item=${itemId}: ${verdict.reason}`,
-        );
-        // Filed whatever the gate says (the lead's decision, 23 September):
-        // the gate exists to hold agent-written asks, this card is a fixed
-        // template, and a security notice the owner never sees is worse than
-        // one the gate dislikes. A held item is off the owner's queue, so the
-        // hold is recorded as passed, with the gate's words kept beside it.
-        const reason = verdict.reason ?? '';
-        taskStore.recordReviewJudgement(
-          taskId,
-          itemId,
-          {
-            at: Date.now(),
-            verdict: 'ok',
-            reason: `Filed by the server whatever the gate says. The gate held it: ${reason}`,
-            heldFor: [reason],
-          },
-          { actor: sharingNoticeActor },
-        );
-        taskProjection.refreshTask(taskStore.getTask(taskId) ?? task);
-      }
-      const stored = taskStore.listReviewItems(taskId).find((i) => i.id === itemId);
-      announceTaskReview(taskStore.getTask(taskId) ?? task, stored ?? verdict.item, {
-        id: sharingNoticeActor.id,
-        name: sharingNoticeActor.name,
-        kind: 'known',
-        color: ANONYMOUS_ACTOR.color,
-      });
-    },
+    ownerNoticeFallbacks,
+    taskStore,
+    taskProjection,
+    judgeReviewItem,
+    announceTaskReview,
+    anonymousColor: ANONYMOUS_ACTOR.color,
   });
   /** The owner approved the notice's card at the access door. */
   const turnSharingOnFromCard = (by: string): { ok: boolean; error?: string } =>
@@ -3439,29 +2337,16 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
 
   // An agent's share call that would let somebody new in files a proposal;
   // only the owner's Approve applies it (share/access-proposals.ts).
-  const accessProposals = new AccessProposals({
+  const accessProposals = createAccessProposals({
     taskStore,
     shareLinks,
     shareLinkBaseHost,
-    isBoardLocked: (workspaceId) => sharingGate.isBoardLocked(workspaceId),
-    setBoardEnabled: (workspaceId) => sharingGate.setBoardEnabled(workspaceId, true),
-    setBoardUnlocked: (workspaceId) => sharingGate.setBoardLocked(workspaceId, false),
-    setSharingOn: turnSharingOnFromCard,
-    announce: (task, item, author) => {
-      taskProjection.refreshTask(task);
-      announceTaskReview(task, item, author);
-    },
-    grantComponentFolder: (folder, by) => {
-      const ok = confirmGrantFolder(folder, boundFiles.guards);
-      if (!ok.ok) return ok;
-      try {
-        docStore.componentGrants.grant(folder, by);
-        return { ok: true };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
-      }
-    },
-    onChanged: pageNudges.accessChanged,
+    sharingGate,
+    turnSharingOnFromCard,
+    taskProjection,
+    announceTaskReview,
+    docStore,
+    pageNudges,
   });
   /** The owner's page of who can reach every board (routes/access.ts). */
   const accessRoutesCtx: AccessRoutesContext = {
@@ -4043,177 +2928,17 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   // server that was kept, never blocking the boot it follows.
   void retitleClockTitlesAtBoot(docStore, opts.meetingNotes?.titleNamer ?? null);
 
-  /**
-   * The base every human-facing URL this server emits is built on.
-   *
-   * One function, so the operator override cannot reach some links and miss
-   * others. That is not hypothetical tidiness: the links are the deliverable
-   * of a TLS deploy — a `reviewUrl` still pointing at `http://<host>:<port>`
-   * sends the reader back to the origin the deploy existed to leave, where
-   * the browser refuses the microphone. Missing one call site would look
-   * entirely fine until someone pressed the mic on that particular link.
-   *
-   * A function rather than a captured constant because `server.port` is only
-   * known after `Bun.serve` resolves port 0.
-   */
-  function externalBaseUrl(): string {
-    return opts.publicBaseUrl ?? publicBaseUrl(server.port ?? port);
-  }
-
-  /**
-   * The link an agent hands over after posting a report — the URL that opens
-   * where the thread now lives.
-   *
-   * Measured cost of not having it: 52,340 words — 40% of every word in the
-   * user's chat window over 38 hours — were agent-to-agent reports relayed
-   * through his terminal rather than posted on the task they belonged to.
-   * The rule to post on the task already ships. What did not exist was a
-   * cheap way to then TELL a peer where it went: the write succeeded and
-   * returned no link, so handing over a pointer meant assembling one from
-   * parts against a base URL the agent may not know — while answering in
-   * chat cost nothing. This is the same fix `reviewGapAdvice` makes for a
-   * thin review item: what the author needs next travels back on the success
-   * response, rather than being something they are expected to know.
-   *
-   * Absolute, unlike `taskDeepLink`'s own relative output, and that
-   * difference is the point: the brief renders on the page it points at, but
-   * this URL is being pasted somewhere else entirely. It goes through
-   * `externalBaseUrl()` for the reason that function exists — one base, so
-   * an operator override cannot reach some links and miss others.
-   *
-   * Covers BOTH surfaces a thread can live on, and the second one is not a
-   * nicety: the thread that asked you for something is very often a comment
-   * on a markdown attachment, not a task. A version of this that answered
-   * only for `task:` docs would hand back nothing on the commonest reply
-   * path — reintroducing, one surface over, exactly the friction the whole
-   * change exists to remove.
-   *
-   * OWNER ONLY, and deliberately more conservative than today's sharing
-   * needs. Per-doc shares were removed (`POST /api/share/link` answers 410
-   * `per_doc_sharing_removed`), so every visitor that can reach this code is
-   * workspace-scoped and already holds the id this would tell them — the
-   * guard closes no leak that is currently open. It stays because the value
-   * is a URL capability and the cost of keeping it owner-only is nil, so the
-   * default should already be right on the day doc-scoped visitors come
-   * back. Returns undefined for an unknown doc, so callers can spread it.
-   */
-  function threadUrl(docId: string, isVisitor: boolean): string | undefined {
-    if (isVisitor) return undefined;
-    if (docId.startsWith('task:')) {
-      const workspaceId = taskStore.workspaceOfDoc(docId);
-      if (!workspaceId) return undefined;
-      const taskId = docId.slice('task:'.length);
-      return `${externalBaseUrl()}${taskDeepLink(workspaceId, taskId)}`;
-    }
-    // Reuse `withReviewUrl` rather than rebuild the doc path here: it already
-    // branches on doc type (a mockup answers under `mockups/`, not `docs/`)
-    // and it resolves the board the doc is on, which the address now needs.
-    // One builder, the same reason `externalBaseUrl` is one function.
-    const meta = docStore.peekMeta(docId);
-    return meta ? withReviewUrl(meta).reviewUrl : undefined;
-  }
-
-  // Decorate doc metadata with a `reviewUrl` that's actually reachable from
-  // other devices on the tailnet / LAN. Markdown docs render at
-  // /workspaces/<ws>/docs/<docId>; mockup docs bound to a file on disk render
-  // at /workspaces/<ws>/mockups/<docId> — same one-call-one-URL contract as
-  // markdown. Both need the BOARD, which is why this resolves one: a doc id
-  // on its own stopped being an address in the canonical-routes cutover, so a
-  // doc no board holds gets no URL, exactly like a mockup without a sourceUrl
-  // (e.g. dev-server surfaces hosted elsewhere) — there's nothing to serve.
-  function withReviewUrl<T extends { docId: string; type: DocType; sourceUrl?: string }>(
-    meta: T,
-    /**
-     * The doc's board, when the caller already knows it. A LISTING knows it:
-     * it resolves every row's board from one shared index (see
-     * `homeForDocIndexed`) instead of paying `resolveWorkspaceForDoc`'s
-     * per-row scan. `undefined` means "not supplied" and keeps the original
-     * behaviour; `null` is a real answer meaning no board holds this doc, so
-     * the two cannot be collapsed.
-     */
-    precomputedHome?: string | null,
-  ): T & { reviewUrl?: string } {
-    const base = externalBaseUrl();
-    // The ONE place a resource URL is minted, which is why the whole fleet's
-    // addresses move with this function. A doc is addressed under the board
-    // holding it, and there is no other address: `/review/<id>` and
-    // `/mockup/<id>` are gone, so a doc no board holds gets NO `reviewUrl`
-    // rather than a link that 404s. That silence is the useful answer — it
-    // says "file this on a board before you hand it to anyone", which is the
-    // thing the caller has to do, where a legacy URL let them skip it and
-    // find out later in front of the reviewer.
-    const home =
-      precomputedHome !== undefined ? precomputedHome : resolveWorkspaceForDoc(meta.docId);
-    if (!home) return meta;
-    const ws = `${base}/workspaces/${encodeURIComponent(home)}`;
-    const id = encodeURIComponent(meta.docId);
-    // A whiteboard has content but not the doc editor: it has its own page.
-    if (meta.type === 'whiteboard') return { ...meta, reviewUrl: `${ws}/whiteboards/${id}` };
-    if (contentKind(meta.type) !== 'none') {
-      // Every doc kind with server-held content (markdown/code/diff) shares
-      // the SPA route; the app branches the editor on the doc's type at boot.
-      return { ...meta, reviewUrl: `${ws}/docs/${id}` };
-    }
-    if (meta.type === 'mockup' && meta.sourceUrl) {
-      return { ...meta, reviewUrl: `${ws}/mockups/${id}` };
-    }
-    if (meta.type === 'app' && meta.sourceUrl) {
-      return { ...meta, reviewUrl: `${ws}/apps/${id}/` };
-    }
-    return meta;
-  }
-
-  // A share can also lapse without anyone revoking it. Revocation hangs up
-  // immediately (see DELETE /api/share/:id); expiry has no such moment, so
-  // sweep. 60s means a lapsed visitor keeps their socket for at most a
-  // minute — HTTP already refuses them the whole time, so nothing new is
-  // reachable, they just haven't been hung up on yet.
-  const SHARE_SWEEP_MS = 60_000;
-  /** Exactly what the interval does, named so tests drive the real thing
-   *  rather than a re-implementation of it. */
-  const sweepDeadShares = (): void => {
-    collabRooms.recheck();
-    // A tailnet widget door socket is authorized once at its upgrade too, by
-    // a board token that expires and that the roster can revoke — and no
-    // share is needed for the door, so this half runs without one.
-    docStore.fanout.closeSocketsForDeadWidgetGrants(
-      (token, origin) => boardWidgetGrantFor(token, origin) !== null,
-    );
-    // An agent grant whose person left the board or was archived: HTTP
-    // already refuses it (`AgentGrantTokens.verify`); this hangs up what it
-    // opened while it still held.
-    const lapsed = new Set(agentGrantTokens.lapsedMemberKeys());
-    if (lapsed.size > 0) {
-      docStore.fanout.closeSocketsForShareMembers((k) => lapsed.has(k));
-      sse.closeForShareMembers((k) => lapsed.has(k));
-    }
-    if (!shares) return;
-    const isLive = (id: string) => shares.findLive(id) !== null;
-    docStore.fanout.closeSocketsForDeadShares(isLive);
-    // Websockets aren't the only long-lived grant — an SSE stream is
-    // authorized once at open too, and would otherwise keep delivering
-    // comments to a visitor whose share has lapsed.
-    sse.closeForDeadShares(isLive);
-    // A collaboration-hostname visitor carries no shareId — no one share
-    // admitted them — so a lapsed share is found by asking their membership
-    // again, the question DELETE /api/share/:id asks when one is revoked.
-    const ended = collabMembershipEnded(collabMemberOf);
-    docStore.fanout.closeSocketsForShareMembers(ended);
-    sse.closeForShareMembers(ended);
-  };
-  // Armed whatever is configured: the widget door's hostname can be discovered
-  // after boot (`tailnetHostname` in public-host.ts re-asks Tailscale), and a door socket
-  // admitted then still needs this sweep. A pass with nothing open costs a
-  // walk over no sockets.
-  const shareSweep = setInterval(() => {
-    try {
-      sweepDeadShares();
-    } catch {
-      // A sweep failure must never take the server down with it.
-    }
-  }, SHARE_SWEEP_MS);
-  // Never hold the process (or a test runner) open.
-  shareSweep.unref?.();
+  // Hang up what a lapsed grant still holds open, every minute
+  // (share-sweep.ts).
+  const { sweepDeadShares, shareSweep } = startShareSweep({
+    collabRooms,
+    docStore,
+    sse,
+    shares,
+    boardWidgetGrantFor,
+    agentGrantTokens,
+    collabMemberOf,
+  });
 
   // Armed here rather than in bin.ts, because the wake is a property of a
   // running board and not of the production deployment — a staging server
@@ -4244,74 +2969,13 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   // unrefs, so it cannot hold a process open.
   loopLag.start();
 
-  // Done-when lines already marked for the owner before their review items
-  // existed get one each. Idempotent by construction — a line with an open
-  // item gets nothing — so every start runs it and a second start files none.
-  // What it filed or revised goes through the quality gate like any filing,
-  // fired without awaiting: a board must come up while a judge is slow.
-  try {
-    const owner = taskStore.syncOwnerItemsEverywhere();
-    if (owner.filed + owner.withdrawn + owner.revised > 0) {
-      console.log(
-        `[tasks] owner done-when lines: filed ${owner.filed} review item(s), withdrew ${owner.withdrawn}, revised ${owner.revised}`,
-      );
-    }
-    void (async () => {
-      for (const { taskId, reviewItemIds } of owner.toJudge) {
-        await gateOwnerItems(taskId, reviewItemIds, undefined, {
-          getTask: (id) => taskStore.getTask(id),
-          judgeReviewItem,
-          announceTaskReview,
-        });
-      }
-    })().catch((err) => console.error('[tasks] judging owner done-when items failed:', err));
-  } catch (err) {
-    console.error('[tasks] owner done-when review items failed:', err);
-  }
+  // Done-when lines already marked for the owner get their review items
+  // (boot-passes.ts); judged without awaiting.
+  syncOwnerItemsAtBoot({ taskStore, judgeReviewItem, announceTaskReview });
 
-  // Rows still carrying the removed `parked` state come onto the new spelling
-  // for it here — triage, plus a comment holding the date and the reason. See
-  // park-migration.ts for why the comment is written before the fields are
-  // cleared, and why that makes the pass idempotent.
-  //
-  // Fired without awaiting and with its own catch: a board that cannot write
-  // one comment must still come up. Nothing downstream reads its result, and
-  // an unmigrated row simply stays parked until the next start.
-  const parkMigration = migrateParkedRows({
-    store: taskStore,
-    note: (fields, from) =>
-      parkNoteText({
-        ...(fields.parkedUntil !== undefined ? { until: fields.parkedUntil } : {}),
-        ...(fields.parkedReason !== undefined ? { reason: fields.parkedReason } : {}),
-        ...(from !== 'triage' ? { from } : {}),
-        migrated: true,
-      }),
-    comment: async (task, text) => {
-      taskProjection.ensureTaskBody(task);
-      const posted = await docStore.postComment(
-        taskBodyDocId(task.id),
-        null,
-        { ...PARK_MIGRATION_ACTOR, kind: 'known' } as unknown as User,
-        text,
-        { kind: 'subject' },
-        { generate: false },
-      );
-      return posted !== null;
-    },
-  })
-    .then((res) => {
-      if (res.migrated.length > 0) {
-        console.log(`[tasks] parked → triage: migrated ${res.migrated.length} row(s)`);
-      }
-      for (const s of res.skipped) {
-        console.error(`[tasks] parked → triage: left ${s.taskId} alone — ${s.reason}`);
-      }
-      return res;
-    })
-    .catch((err): ParkMigrationResult => {
-      console.error('[tasks] parked → triage migration failed:', err);
-      return { migrated: [], skipped: [] };
-    });
+  // Rows still carrying the removed `parked` state move onto triage
+  // (boot-passes.ts). Fired without awaiting; the handle exposes the promise.
+  const parkMigration = startParkMigration({ taskStore, taskProjection, docStore });
 
   return {
     connector: connectorHost,
