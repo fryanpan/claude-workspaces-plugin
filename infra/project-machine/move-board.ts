@@ -6,7 +6,7 @@
  *   bun run machine:move-board --board <id> --project <name> [--dry-run]
  *       [--replace-stale [--unrecorded-copy]]
  *       [--source-data-dir <dir>] [--source-url http://127.0.0.1:8787]
- *       [--sync-config <path>] [--target-url https://<project>-workspaces.<zone>]
+ *       [--sync-config <path> [--no-access]] [--target-url https://<project>-workspaces.<zone>]
  *
  * In order: fingerprint the board on the source, refuse if the target holds
  * it, export it (`board-bundle.ts`), fingerprint the source again and refuse
@@ -25,7 +25,10 @@
  * `--unrecorded-copy` accepts it when its logs hold nothing the source's lack.
  *
  * The Mac paths its docs were bound to come back as `bindings`; with
- * `--sync-config` they are written into a config for `board-sync.ts`.
+ * `--sync-config` they are written into a config for `board-sync.ts`. Add
+ * `--no-access` for a project with no Access application (board sign-in,
+ * `CW_SIGNIN=better-auth`): the config then says `"access": false` in place
+ * of the two Access keys, and the sync sends the board agent token alone.
  */
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -240,17 +243,25 @@ export async function moveBoard(opts: {
 }
 
 /** What `board-sync.ts` reads: the board, where it now lives, and each bound file. */
-export function syncConfig(manifest: BoardManifest, baseUrl: string, project: string) {
+export function syncConfig(
+  manifest: BoardManifest,
+  baseUrl: string,
+  project: string,
+  noAccess = false,
+) {
+  const boardTokenService = `cw-${project}-board-sync-token`;
   return {
     baseUrl,
     workspaceId: manifest.boardId,
     // Off until a person turns it on, per board.
     enabled: false,
-    auth: {
-      boardTokenService: `cw-${project}-board-sync-token`,
-      accessClientId: '<client id>.access',
-      accessSecretService: `cw-${project}-access-secret`,
-    },
+    auth: noAccess
+      ? { boardTokenService, access: false as const }
+      : {
+          boardTokenService,
+          accessClientId: '<client id>.access',
+          accessSecretService: `cw-${project}-access-secret`,
+        },
     docs: manifest.bindings,
   };
 }
@@ -407,6 +418,7 @@ async function main(): Promise<void> {
       r.manifest,
       at('target-url') ?? `https://${project}-workspaces.<zone>`,
       project,
+      args.includes('--no-access'),
     );
     writeFileSync(out, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
     console.log(`[move-board] sync config for ${r.manifest.bindings.length} bound file(s): ${out}`);
