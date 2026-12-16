@@ -117,8 +117,11 @@ def only_placeholders(reply: str) -> bool:
         said = _SPLIT.split(row, maxsplit=1)[-1]
         # `_marks` lower-cases what it finds, so a fixture address is taken
         # out of the row as written, before it is read for marks.
+        # The match must start the address: `_EMAIL` reads ASCII only, so in
+        # `jöalice@…` or `x@alice@…` it starts part-way through a longer one.
         rest = scrub_names._EMAIL.sub(
-            lambda m: " " if _fixture_address(m.group(0)) else m.group(0), said)
+            lambda m: " " if _fixture_address(m.group(0))
+            and not re.match(r"[\w.@+%-]", said[m.start() - 1:m.start()]) else m.group(0), said)
         if (not _names_a_placeholder(said) or scrub_names._marks(rest)
                 or _NOT_A_NAME.search(said) or not _quotes_only_placeholders(said)):
             return False
