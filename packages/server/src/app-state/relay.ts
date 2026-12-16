@@ -11,9 +11,13 @@
  *
  * A socket whose `canWrite` is false (decided at the upgrade from its token
  * and its viewer's membership as it is now) has every write refused with
- * `read_only`. Each open socket is sent a fresh token every four minutes, so
- * a page that reconnects after a drop still holds one, and the doc is
- * reached on each refresh, so it stays resident while somebody is looking.
+ * `read_only`. The membership is read again before every write and every
+ * refresh (`stillMayWrite`), so a member demoted, or a commenter's board
+ * switched to enforce, while the socket is open stops writing at once and is
+ * sent `ready` again with `canWrite: false`. Each open socket is sent a fresh
+ * token for its current role every four minutes, so a page that reconnects
+ * after a drop still holds one, and the doc is reached on each refresh, so
+ * it stays resident while somebody is looking.
  */
 import {
   APP_STATE_CLOSE_GONE,
@@ -37,6 +41,8 @@ export interface AppStateSocketData {
   appViewer?: string;
   /** Whether this socket's writes are applied. */
   canWrite?: boolean;
+  /** The viewer's access re-read now: false once they may no longer write. */
+  stillMayWrite?: () => boolean;
 }
 
 /** The slice of a Bun socket the relay uses. */
@@ -115,7 +121,7 @@ export class AppStateRelay {
       return;
     }
     const id = msg.id ? { id: msg.id } : {};
-    if (ws.data.canWrite !== true) {
+    if (!this.mayWrite(ws)) {
       send(ws, {
         type: 'error',
         code: 'read_only',
@@ -181,6 +187,21 @@ export class AppStateRelay {
     return watched;
   }
 
+  /** Whether this socket may write now. A socket whose viewer lost edit since
+   *  the upgrade is demoted for good and told, in place, by a fresh `ready`. */
+  private mayWrite(ws: AppStateSocket): boolean {
+    if (ws.data.canWrite !== true) return false;
+    if (ws.data.stillMayWrite?.() !== false) return true;
+    ws.data.canWrite = false;
+    const watched = this.docs.get(ws.data.docId);
+    send(ws, {
+      type: 'ready',
+      state: watched ? readComponentState(watched.ydoc, APP_STATE_COMPONENT) : {},
+      canWrite: false,
+    });
+    return false;
+  }
+
   private refresh(ws: AppStateSocket): void {
     const { workspaceId, docId, appViewer } = ws.data;
     if (!this.watch(docId)) {
@@ -188,7 +209,7 @@ export class AppStateRelay {
       return;
     }
     if (!workspaceId || !appViewer) return;
-    const role: AppStateRole = ws.data.canWrite ? 'edit' : 'view';
+    const role: AppStateRole = this.mayWrite(ws) ? 'edit' : 'view';
     send(ws, { type: 'token', ...this.deps.mint(workspaceId, docId, appViewer, role) });
   }
 }

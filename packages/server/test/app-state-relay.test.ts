@@ -152,6 +152,55 @@ describe('the app state relay', () => {
     h.r.onClose(bob);
   });
 
+  it('re-reads the viewer’s access: a demoted socket is told, refused, and minted a view token', async () => {
+    const h = relay(5);
+    let editor = true;
+    const s = new FakeSocket({
+      docId: 'riverbend-map',
+      workspaceId: 'w-harbor',
+      appViewer: 'p-alice',
+      canWrite: true,
+      stillMayWrite: () => editor,
+    });
+    h.r.onOpen(s);
+    await waitFor(() => h.minted.includes('p-alice:edit'), { describe: 'an edit token' });
+
+    editor = false;
+    const mintedBefore = h.minted.length;
+    await waitFor(() => h.minted.length > mintedBefore, { describe: 'the next refresh' });
+    expect(h.minted.slice(mintedBefore)).not.toContain('p-alice:edit');
+    expect(h.minted.at(-1)).toBe('p-alice:view');
+    expect(s.last('ready')?.canWrite).toBe(false);
+    expect(s.data.canWrite).toBe(false);
+
+    h.write(s, { at: [3, 4] });
+    expect(s.last('error')).toMatchObject({ code: 'read_only', id: 'w1' });
+    expect(readComponentState(h.docs.get('riverbend-map') as Y.Doc, APP_STATE_COMPONENT)).toEqual(
+      {},
+    );
+    h.r.onClose(s);
+  });
+
+  it('refuses the first write after a demotion, before any refresh', () => {
+    const h = relay();
+    let editor = true;
+    const s = new FakeSocket({
+      docId: 'riverbend-map',
+      workspaceId: 'w-harbor',
+      appViewer: 'p-bob',
+      canWrite: true,
+      stillMayWrite: () => editor,
+    });
+    h.r.onOpen(s);
+    h.write(s, 1, 'a');
+    expect(s.last('ok')).toEqual({ type: 'ok', id: 'a' });
+    editor = false;
+    h.write(s, 2, 'b');
+    expect(s.last('error')).toMatchObject({ code: 'read_only', id: 'b' });
+    expect(s.last('ready')?.canWrite).toBe(false);
+    h.r.onClose(s);
+  });
+
   it('closes a socket that opens on a doc that is gone', () => {
     const h = relay();
     const s = h.open('harborlight-gone', true);

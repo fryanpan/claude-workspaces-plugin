@@ -92,9 +92,8 @@ describe('a share visitor’s app state socket', () => {
     rmSync(dataDir, { recursive: true, force: true });
   });
 
-  /** What a socket opened by the visitor with an EDIT token says at ready,
-   *  and how it answers a write. */
-  const tryWrite = async (): Promise<{ canWrite: unknown; write: unknown }> => {
+  /** A socket opened by the visitor with an EDIT token, held open. */
+  const openSocket = async () => {
     const { token } = handle.appState.mint(ws, doc, viewerId, 'edit');
     const url = `ws://127.0.0.1:${handle.port}${appStateSocketPath(ws, doc)}?token=${encodeURIComponent(token)}`;
     const sock = new WebSocket(url, {
@@ -105,15 +104,24 @@ describe('a share visitor’s app state socket', () => {
       if (typeof ev.data === 'string') frames.push(JSON.parse(ev.data));
     });
     await waitFor(() => frames.find((f) => f.type === 'ready'), { describe: 'ready' });
-    sock.send(JSON.stringify({ type: 'push', path: 'pins', value: 'Saltmarsh quay', id: 'w1' }));
-    const answer = await waitFor(() => frames.find((f) => f.id === 'w1'), {
-      describe: 'the write answered',
-    });
-    sock.close();
-    return {
-      canWrite: frames.find((f) => f.type === 'ready')?.canWrite,
-      write: answer.type === 'ok' ? 'ok' : answer.code,
+    /** Push one pin and wait for this write's answer: `ok` or the error code. */
+    const write = async (id: string): Promise<unknown> => {
+      sock.send(JSON.stringify({ type: 'push', path: 'pins', value: 'Saltmarsh quay', id }));
+      const answer = await waitFor(() => frames.find((f) => f.id === id), {
+        describe: `write ${id} answered`,
+      });
+      return answer.type === 'ok' ? 'ok' : answer.code;
     };
+    return { sock, frames, write };
+  };
+
+  /** What a socket opened by the visitor with an EDIT token says at ready,
+   *  and how it answers a write. */
+  const tryWrite = async (): Promise<{ canWrite: unknown; write: unknown }> => {
+    const s = await openSocket();
+    const write = await s.write('w1');
+    s.sock.close();
+    return { canWrite: s.frames.find((f) => f.type === 'ready')?.canWrite, write };
   };
 
   it('writes as an editing member (the control)', async () => {
@@ -132,6 +140,45 @@ describe('a share visitor’s app state socket', () => {
       expect(await tryWrite()).toEqual({ canWrite: true, write: 'ok' });
     } finally {
       handle.shareLinks.setRolesMode(ws, 'enforce');
+    }
+  });
+  it('stops writing on an open socket once the member is demoted, with no reconnect', async () => {
+    expect(handle.shareLinks.setMemberRole(ws, VISITOR, 'member')).toBe(true);
+    const s = await openSocket();
+    try {
+      expect(await s.write('before')).toBe('ok');
+      // Straight to the store: no route hangs the socket up, so the open
+      // socket itself has to notice.
+      expect(handle.shareLinks.setMemberRole(ws, VISITOR, 'member', 'view')).toBe(true);
+      expect(await s.write('after')).toBe('read_only');
+      // The page is told in place, as it is at a connect.
+      expect(s.frames.filter((f) => f.type === 'ready').at(-1)?.canWrite).toBe(false);
+      expect(s.sock.readyState).toBe(WebSocket.OPEN);
+    } finally {
+      s.sock.close();
+      handle.shareLinks.setMemberRole(ws, VISITOR, 'member');
+    }
+  });
+
+  it('stops a commenter writing on an open socket when the board starts enforcing roles', async () => {
+    expect(handle.shareLinks.setMemberRole(ws, VISITOR, 'member', 'comment')).toBe(true);
+    handle.shareLinks.setRolesMode(ws, 'report-only');
+    const s = await openSocket();
+    try {
+      expect(await s.write('before')).toBe('ok');
+      // The owner's own route, which hangs up no socket: the mode is read per
+      // frame on a doc socket, so an open app state socket has to follow it.
+      const res = await fetch(`http://127.0.0.1:${handle.port}/workspaces/${ws}/roles-mode`, {
+        method: 'POST',
+        headers: { host: `localhost:${handle.port}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ mode: 'enforce' }),
+      });
+      expect(res.status).toBe(200);
+      expect(await s.write('after')).toBe('read_only');
+    } finally {
+      s.sock.close();
+      handle.shareLinks.setRolesMode(ws, 'enforce');
+      handle.shareLinks.setMemberRole(ws, VISITOR, 'member');
     }
   });
 });

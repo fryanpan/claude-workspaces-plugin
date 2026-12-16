@@ -622,21 +622,26 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
         });
         if (refused || !token.ok) return j(refused?.status ?? 401, { error: refused?.error });
         if (!docStore.get(appState.docId)) return j(404, { error: 'doc not found' });
-        const now = appStateViewerRole({
-          visitor: visitor !== null,
-          member: visitorMemberKey !== null,
-          belowEdit:
-            visitor !== null &&
-            appStateBelowEdit(
-              socketAccess(appState.workspaceId).role,
-              rolesModeOf(appState.workspaceId),
-            ),
-          mustSignIn: requireSignInToWrite && provedNobody(),
-          // The frame hostname refuses every upgrade (`frameGate`), so a
-          // socket here is the board's own or one its host page relays, and
-          // proves its reader by its own cookie.
-          frameGrant: null,
-        });
+        const mustSignIn = requireSignInToWrite && provedNobody();
+        // Read at the upgrade and again by the relay before every write and
+        // refresh, so a role or roles-mode change reaches an open socket.
+        const roleNow = () =>
+          appStateViewerRole({
+            visitor: visitor !== null,
+            member: visitorMemberKey !== null,
+            belowEdit:
+              visitor !== null &&
+              appStateBelowEdit(
+                socketAccess(appState.workspaceId).role,
+                rolesModeOf(appState.workspaceId),
+              ),
+            mustSignIn,
+            // The frame hostname refuses every upgrade (`frameGate`), so a
+            // socket here is the board's own or one its host page relays, and
+            // proves its reader by its own cookie.
+            frameGrant: null,
+          });
+        const now = roleNow();
         const upgraded = server.upgrade(req, {
           data: {
             docId: appState.docId,
@@ -644,6 +649,7 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
             kind: 'app-state' as const,
             appViewer: token.viewer,
             canWrite: token.role === 'edit' && now === 'edit',
+            stillMayWrite: () => roleNow() === 'edit',
             ...(visitorShareId ? { shareId: visitorShareId } : {}),
             ...(visitorMemberKey ? { shareMember: visitorMemberKey } : {}),
             ...(widgetDoorGrant ? { widgetDoorGrant } : {}),
