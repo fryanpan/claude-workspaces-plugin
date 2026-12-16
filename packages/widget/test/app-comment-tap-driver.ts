@@ -14,10 +14,12 @@
  * trailing slash the frame's address has and one at `index.html`. The app
  * answers all three addresses with the same page, so all three are this page.
  * The reader opens the page at the first thread's link, turns the layer on,
- * pans, taps the first thread's pin, then opens Comments and taps each agent
+ * pans, taps the first thread's pin, then opens Comments in the host page's
+ * right panel, where the board lists the app's threads, and taps each agent
  * thread's card. After each tap the driver reads whether the frame's document
  * and the host page's are the ones it marked before the first tap, the
- * frame's address, the layer, and which thread is open.
+ * frame's address, the layer, and which thread is open: the panel's card and
+ * the frame's pin, which must agree.
  *
  * Spawned by `app-comment-tap-browser.test.ts`, which reads the JSON it
  * prints. With `CW_SHOT_DIR` set it also writes a screenshot per tap per width.
@@ -35,10 +37,12 @@ import {
   resolveChromeBin,
 } from '../../../scripts/ui-shot-lib.ts';
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
-import { Q, SHADOW, navigate, step } from './draft-reload-page.ts';
+import { tapPointDelivered } from '../../workspaces-app/test/lead-chat-tap-probe.ts';
+import { navigate, step } from './draft-reload-page.ts';
 import {
   type Surface,
   buildWidget,
+  centre,
   frameSessions,
   frameSurface,
   pageSurface,
@@ -127,18 +131,27 @@ const anchorAt = (url: string, id: string, text: string) => ({
 });
 
 const AFTER = `(() => {
-  const s = ${SHADOW};
-  const open = s?.querySelector('.thread.active')?.dataset.threadId
-    ?? s?.querySelector('.thread-popover')?.closest('[data-thread-id]')?.dataset.threadId
-    ?? s?.querySelector('.thread-popover [data-thread-id]')?.dataset.threadId
-    ?? null;
+  const w = document.querySelector('claude-feedback-widget');
   return {
     frameKept: window.__cwBefore === 1,
     search: location.search,
     layerOn: document.body.classList.contains('ferry') && document.getElementById('layer').checked,
-    active: open,
+    active: w?.activeThread ?? null,
   };
 })()`;
+
+/** The host page's right panel, where the board lists the app's threads. */
+const LIST = `document.querySelector('[data-lead-chat="layer"] > .frame-threads')`;
+const PANEL = `(() => {
+  const sr = document.querySelector('[data-lead-chat="layer"]')?.shadowRoot;
+  const pane = sr?.querySelector('.lc-pane');
+  const tab = sr?.querySelector('.rp-tab[data-tab="comments"]');
+  return {
+    shown: !!pane && !pane.hidden && tab?.getAttribute('aria-selected') === 'true',
+    active: ${LIST}?.querySelector('.thread.active')?.dataset.threadId ?? null,
+  };
+})()`;
+const BAR = `document.querySelector('.cw-bar [data-cw-comments]')`;
 
 let browser: { proc: ChildProcess; profile: string } | undefined;
 let cdpFor: Cdp | undefined;
@@ -155,33 +168,52 @@ async function shoot(name: string): Promise<void> {
  *  for one to show here. */
 let loads = 0;
 
-/** Read both documents once the tapped thread is open, or once the poll
- *  gives up on a frame that loaded instead. */
-async function readAfter(top: Surface, frame: Surface, want: string): Promise<AfterTap> {
-  await poll('the thread open', () =>
-    frame.eval(AFTER).then((a) => ((a as AfterTap | null)?.active === want ? true : null)),
-  ).catch(() => null);
-  const hostKept = loads === 0 && (await top.eval('window.__cwHostBefore === 1')) === true;
-  const inFrame = (await frame.eval(AFTER)) as Omit<AfterTap, 'hostKept'> | null;
-  const got = inFrame ?? { frameKept: false, search: '', layerOn: false, active: null };
-  return { hostKept, ...got, frameKept: got.frameKept && loads === 0 };
+const panelOf = async (top: Surface) =>
+  (await top.eval(PANEL)) as { shown: boolean; active: string | null };
+
+/** A tap on the host page once its target is at rest, sent again if the page
+ *  saw no press (`lead-chat-tap-probe.ts` says why). */
+async function tapTop(top: Surface, find: string, what: string): Promise<void> {
+  let last = '';
+  const at = await poll(`${what} at rest`, async () => {
+    const now = await centre(top, find);
+    const still = now && JSON.stringify(now) === last ? now : null;
+    last = JSON.stringify(now);
+    return still;
+  });
+  await tapPointDelivered(cdpFor as Cdp, at, step);
 }
 
-/** Tap a thread's card in the comment view, opening the view first. */
+/** Read both documents once the tapped thread is open in the panel and at its
+ *  pin, or once the poll gives up on a frame that loaded instead. The thread
+ *  is open only when the panel's card and the frame's pin agree. */
+async function readAfter(top: Surface, frame: Surface, want: string): Promise<AfterTap> {
+  const read = async () => {
+    const inFrame = (await frame.eval(AFTER)) as Omit<AfterTap, 'hostKept'> | null;
+    const { active } = await panelOf(top);
+    return {
+      inFrame,
+      active: active === inFrame?.active ? active : `${active}/${inFrame?.active}`,
+    };
+  };
+  await poll('the thread open', () => read().then((r) => (r.active === want ? true : null))).catch(
+    () => null,
+  );
+  const hostKept = loads === 0 && (await top.eval('window.__cwHostBefore === 1')) === true;
+  const { inFrame, active } = await read();
+  const got = inFrame ?? { frameKept: false, search: '', layerOn: false, active: null };
+  return { hostKept, ...got, active, frameKept: got.frameKept && loads === 0 };
+}
+
+/** Tap a thread's card in the panel's Comments tab, opening it first. */
 async function tapCard(top: Surface, frame: Surface, id: string): Promise<AfterTap> {
-  const cdp = cdpFor as Cdp;
-  if (!(await frame.eval(`${Q('.panel.open')} ? true : false`))) {
-    await tap(cdp, top, `document.querySelector('[data-cw-comments]')`, 'Comments');
-  }
-  await poll('the view open', () => frame.eval(`${Q('.panel.open')} ? true : null`));
-  // On a phone an opened thread fills the sheet alone; back to the list first.
-  const back = `${SHADOW}?.querySelector('[data-back]')`;
-  if (await frame.eval(`!!${back} && ${back}.offsetParent !== null`)) {
-    await tap(cdp, frame, back, 'All comments');
-  }
-  const card = `${SHADOW}?.querySelector('.thread[data-thread-id="${id}"] .snippet')`;
-  await frame.eval(`${card}?.scrollIntoView({ block: 'center' })`);
-  await tap(cdp, frame, card, `the card of ${id}`).catch(() => step(`no card for ${id}`));
+  if (!(await panelOf(top)).shown) await tapTop(top, BAR, 'Comments');
+  await poll('the comments open', () => panelOf(top).then((p) => p.shown || null));
+  const card = `${LIST}?.querySelector('.thread[data-thread-id="${id}"]')`;
+  await top.eval(`${card}?.scrollIntoView({ block: 'center' })`);
+  await tapTop(top, `${card}?.querySelector('.thread-head') ?? ${card}`, `the card of ${id}`).catch(
+    () => step(`no card for ${id}`),
+  );
   return readAfter(top, frame, id);
 }
 
@@ -337,26 +369,20 @@ async function main(): Promise<void> {
       await frame.eval(`document.getElementById('pan').click()`);
       const panned = String(await frame.eval('location.search'));
 
-      step('close Comments and tap the first thread at its pin');
-      if (await frame.eval(`${Q('.panel.open')} ? true : false`)) {
-        await tap(cdp, top, `document.querySelector('[data-cw-comments]')`, 'Comments');
-        await poll('the view closed', () => frame.eval(`${Q('.panel.open')} ? null : true`));
-      }
+      step('fold the linked thread, close Comments, and tap the thread at its pin');
       // Off the linked thread first, so the pin's tap is what opens it.
-      await frame.eval(`${SHADOW}?.querySelector('.thread-popover .close')?.click()`);
-      const pin = `document.querySelector('.cfw-pin[data-thread-id="${ids.linked}"]')`;
-      // A frame that reloaded to another address may draw no pin for it. On a
-      // phone the closing sheet can take the first tap (1 run in 4), so tap
-      // again until the thread opens; a load still counts in `loads`.
-      for (let i = 0; i < 3; i++) {
-        await tap(cdp, frame, pin, `the pin of ${ids.linked}`).catch(() => step('no pin to tap'));
-        const open = await poll('the pin opened its thread', () =>
-          frame
-            .eval(AFTER)
-            .then((a) => ((a as AfterTap | null)?.active === ids.linked ? true : null)),
-        ).catch(() => false);
-        if (open) break;
+      if ((await panelOf(top)).active === ids.linked) {
+        const card = `${LIST}?.querySelector('.thread[data-thread-id="${ids.linked}"]')`;
+        await tapTop(top, `${card}?.querySelector('.thread-head') ?? ${card}`, 'the linked card');
+        await poll('the card folded', () => panelOf(top).then((p) => (p.active ? null : true)));
       }
+      if ((await panelOf(top)).shown) {
+        await tapTop(top, BAR, 'Comments');
+        await poll('the comments closed', () => panelOf(top).then((p) => (p.shown ? null : true)));
+      }
+      const pin = `document.querySelector('.cfw-pin[data-thread-id="${ids.linked}"]')`;
+      // A frame that reloaded to another address may draw no pin for it.
+      await tap(cdp, frame, pin, `the pin of ${ids.linked}`).catch(() => step('no pin to tap'));
       const pinAfter = await readAfter(top, frame, ids.linked);
       await shoot(`${width}-pin`);
       step('tap the thread an agent made at the address without its slash');
