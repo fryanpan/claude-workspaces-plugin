@@ -36,6 +36,13 @@
  * how that verdict reaches the frame. Without it a ticket grants no voice,
  * and so does every ticket minted before the field existed.
  *
+ * A last field, `a` and a person, names who the host page's reader is for an
+ * app's shared state (`app-state/gate.ts`), when that reader may edit it.
+ * The frame proves nobody for the same reason as above, so without it every
+ * frame on this hostname would be handed a read-only app state token on a
+ * server that asks browsers to sign in. It may follow `v`; it never rides
+ * with `m`, because a member's frame is judged by their membership.
+ *
  * In its place a ticket may carry `m` and an address: the host page was
  * served to a board MEMBER, not the operator (`frame-host.ts`, "Who may
  * ask"). The frame hostname asks the membership records about that address
@@ -70,6 +77,8 @@ const VOICE_FIELD = 'v';
 /** The optional member field's tag: `m` and the address, base64url. Never
  *  beside the voice field, because a member is never handed app voice. */
 const MEMBER_FIELD = 'm';
+/** The optional app state field's tag: `a` and the person, base64url JSON. */
+const APP_STATE_FIELD = 'a';
 
 /** The query parameter the host page writes the ticket into. */
 export const FRAME_TICKET_PARAM = 'cw-ft';
@@ -106,6 +115,26 @@ export interface FrameTicketClaims {
    * ends the frame's reads at once rather than when the cookie expires.
    */
   member?: string;
+  /** The person the host page was served to, when they may edit an app's
+   *  shared state. Never beside `member`. */
+  appState?: FrameAppState;
+}
+
+/** Who a frame's app state token names, as the host page proved them. */
+export interface FrameAppState {
+  id: string;
+  name: string;
+}
+
+function parseAppState(raw: string | null): FrameAppState | null {
+  if (raw === null) return null;
+  try {
+    const o = JSON.parse(raw) as Record<string, unknown>;
+    if (typeof o.id === 'string' && o.id && typeof o.name === 'string') {
+      return { id: o.id.slice(0, 200), name: o.name.slice(0, 80) };
+    }
+  } catch {}
+  return null;
 }
 
 const b64 = (s: string): string => Buffer.from(s, 'utf8').toString('base64url');
@@ -122,19 +151,29 @@ function frameFormat(tag: string, keyDomain: string): TokenFormat<FrameTicketCla
       `${tag}.${b64(c.frameHost)}.${b64(c.workspaceId)}.${Math.floor(c.expiresAt / 1000).toString(36)}${
         c.member !== undefined
           ? `.${MEMBER_FIELD}${b64(c.member)}`
-          : c.appVoice
-            ? `.${VOICE_FIELD}`
-            : ''
+          : `${c.appVoice ? `.${VOICE_FIELD}` : ''}${
+              c.appState
+                ? `.${APP_STATE_FIELD}${b64(JSON.stringify({ id: c.appState.id, name: c.appState.name.slice(0, 80) }))}`
+                : ''
+            }`
       }`,
     decode(payload) {
-      const [version, host, ws, exp, extra, ...rest] = payload.split('.');
-      if (version !== tag || rest.length > 0 || !host || !ws || !exp) return null;
-      const voice = extra === VOICE_FIELD;
+      const [version, host, ws, exp, ...extras] = payload.split('.');
+      if (version !== tag || extras.length > 2 || !host || !ws || !exp) return null;
+      let voice = false;
       let member: string | undefined;
-      if (extra !== undefined && !voice) {
-        const named = extra.startsWith(MEMBER_FIELD) ? unb64(extra.slice(1)) : null;
-        if (!named) return null;
-        member = named;
+      let appState: FrameAppState | undefined;
+      for (const [i, extra] of extras.entries()) {
+        if (extra === VOICE_FIELD && i === 0) voice = true;
+        else if (extra.startsWith(APP_STATE_FIELD) && i === extras.length - 1) {
+          const who = parseAppState(unb64(extra.slice(1)));
+          if (!who) return null;
+          appState = who;
+        } else if (extra.startsWith(MEMBER_FIELD) && extras.length === 1) {
+          const named = unb64(extra.slice(1));
+          if (!named) return null;
+          member = named;
+        } else return null;
       }
       const frameHost = unb64(host);
       const workspaceId = unb64(ws);
@@ -145,6 +184,7 @@ function frameFormat(tag: string, keyDomain: string): TokenFormat<FrameTicketCla
         expiresAt: Number.parseInt(exp, 36) * 1000,
         appVoice: voice,
         ...(member !== undefined ? { member } : {}),
+        ...(appState !== undefined ? { appState } : {}),
       };
     },
     expiresAt: (c) => c.expiresAt,
@@ -179,17 +219,24 @@ export function mintFrameTicket(
   now: number = Date.now(),
   appVoice = false,
   member?: string,
+  appState?: FrameAppState,
 ): string {
   const expiresAt = whole(now + FRAME_TICKET_TTL_MS);
   const claims: FrameTicketClaims =
     member !== undefined
       ? { frameHost, workspaceId, expiresAt, appVoice: false, member }
-      : { frameHost, workspaceId, expiresAt, appVoice };
+      : { frameHost, workspaceId, expiresAt, appVoice, ...(appState ? { appState } : {}) };
   return mintToken(frameTicket, claims, key);
 }
 
 type FrameCheck =
-  | { ok: true; expiresAt: number; appVoice: boolean; member?: string }
+  | {
+      ok: true;
+      expiresAt: number;
+      appVoice: boolean;
+      member?: string;
+      appState?: FrameAppState;
+    }
   | { ok: false; reason: string };
 
 function check(
@@ -209,6 +256,7 @@ function check(
     expiresAt: v.claims.expiresAt,
     appVoice: v.claims.appVoice,
     ...(v.claims.member !== undefined ? { member: v.claims.member } : {}),
+    ...(v.claims.appState !== undefined ? { appState: v.claims.appState } : {}),
   };
 }
 
@@ -265,6 +313,7 @@ export function redeemFrameTicket(
         expiresAt,
         appVoice: t.appVoice,
         ...(t.member !== undefined ? { member: t.member } : {}),
+        ...(t.appState !== undefined ? { appState: t.appState } : {}),
       },
       keys.cookie,
     ),

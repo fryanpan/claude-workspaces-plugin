@@ -169,6 +169,17 @@ describe('what a frame may open through the host', () => {
     expect(ok('ws', 'GET', `${DOC}/app-voice/x`)).toBe(false);
   });
 
+  it("allows this doc's app state socket with its token, and no other doc's", () => {
+    const state = relayTarget(SCOPE, 'ws', 'GET', `${DOC}/app-state?token=as1.x.y`);
+    expect(state?.pathname).toBe('/workspaces/w-stand/docs/d-price/app-state');
+    expect(state?.searchParams.get('token')).toBe('as1.x.y');
+    expect(state?.searchParams.getAll('cw-via')).toEqual(['mock-frame']);
+    expect(ok('ws', 'GET', 'http://board.test/workspaces/w-stand/docs/d-menu/app-state')).toBe(
+      false,
+    );
+    expect(ok('ws', 'GET', `${DOC}/app-state/x`)).toBe(false);
+  });
+
   it("allows this doc's event stream and no other", () => {
     expect(ok('sse', 'GET', `${DOC}/events:stream`)).toBe(true);
     expect(ok('sse', 'GET', 'http://board.test/workspaces/w-stand/events:stream')).toBe(false);

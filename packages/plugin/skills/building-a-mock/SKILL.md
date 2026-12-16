@@ -23,6 +23,10 @@ A mock exists so a person can act on it and comment on it. Each step leaves a pr
 4. **Run a UX walk in a subagent**, using the `ux-review` skill as `qa-delegate` describes (team-lead-fleet). Give it the URL, persona and states. A severe finding goes back to step 2.
 5. **Hand off.** **REQUIRED SUB-SKILL:** `claude-workspaces:handing-off-for-review`. Answer on the reader's existing thread on the mock and revise your existing item ("Keep one place to work together" in `claude-workspaces:working-in-a-workspace`). Widget details: `claude-workspaces:embedding-widget`.
 
+## A prototype several people use at once
+
+When people should use one prototype together (shared data, each with their own view, following each other), build it as an app with `attach_app` and load `/widget/app-state.js` ("Shared state and following in an attached app" in `claude-workspaces:embedding-widget`). A mock served by `attach_mockup` gets no shared state.
+
 ## Land tweaks while a person reviews
 
 While a person reviews the mock, one agent answers each comment at once and lands the tweak within about a minute ("Land tweaks within a minute while a person reviews" in `claude-workspaces:working-in-a-workspace`).

@@ -265,6 +265,8 @@ export function renderMockHost(args: {
   coachHref?: string;
   /** The lead chat's script (`lead-chat-page.ts`), on the same pages. */
   leadChatHref?: string;
+  /** The presence room's script (`presence-page.ts`), on a visitor's page only. */
+  presenceHref?: string;
   /**
    * The frame-only hostname (`frame-host.ts`), when this page frames its
    * attachment there: the frame's address is the same path on that origin
@@ -286,18 +288,17 @@ export function renderMockHost(args: {
     ? `${args.frame.origin}${args.url.pathname}${frameSrcFor(args.url)}` +
       `&${FRAME_TICKET_PARAM}=${encodeURIComponent(args.frame.ticket)}`
     : frameSrcFor(args.url);
-  const coach =
-    args.coachHref && !args.visitor
-      ? `<script type="module" src="${escapeAttr(args.coachHref)}" data-coach-page` +
-        ` data-workspace-id="${escapeAttr(args.workspaceId)}" data-doc-id="${escapeAttr(args.docId)}"></script>`
+  const page = (href: string | undefined, mark: string, extra = ''): string =>
+    href
+      ? `<script type="module" src="${escapeAttr(href)}" ${mark}` +
+        ` data-workspace-id="${escapeAttr(args.workspaceId)}" data-doc-id="${escapeAttr(args.docId)}"${extra}></script>`
       : '';
   const name = args.docTitle?.trim() || title;
-  const leadChat =
-    args.leadChatHref && !args.visitor
-      ? `<script type="module" src="${escapeAttr(args.leadChatHref)}" data-lead-chat-page` +
-        ` data-workspace-id="${escapeAttr(args.workspaceId)}" data-doc-id="${escapeAttr(args.docId)}"` +
-        ` data-doc-title="${escapeAttr(name)}"></script>`
-      : '';
+  const coach = args.visitor ? '' : page(args.coachHref, 'data-coach-page');
+  const leadChat = args.visitor
+    ? ''
+    : page(args.leadChatHref, 'data-lead-chat-page', ` data-doc-title="${escapeAttr(name)}"`);
+  const presence = args.visitor ? page(args.presenceHref, 'data-presence-page') : '';
   return (
     '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
@@ -314,6 +315,7 @@ export function renderMockHost(args: {
     ` data-doc-id="${escapeAttr(args.docId)}" data-items="${escapeAttr(items)}"></script>` +
     coach +
     leadChat +
+    presence +
     '</body></html>'
   );
 }

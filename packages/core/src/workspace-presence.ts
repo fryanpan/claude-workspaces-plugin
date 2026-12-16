@@ -19,6 +19,7 @@
  * writes its person's spot and follows), so the two cannot disagree on the
  * shape.
  */
+import { parseAppView } from './app-state.ts';
 
 /** The page's own spot, beside `user` in its awareness state. */
 export const PERSON_SPOT_FIELD = 'spot';
@@ -53,6 +54,9 @@ export interface PresenceSpot {
   y?: number;
   path?: string;
   scroll?: number;
+  /** Where this person looks inside an attached app: the app's own JSON, at
+   *  most `APP_VIEW_MAX_BYTES` (`app-state.ts`). Only the app reads it. */
+  view?: unknown;
 }
 
 /** An agent's spot: where it pointed, and a counter that grows per point. */
@@ -100,6 +104,10 @@ export function parseSpot(raw: unknown): PresenceSpot | null {
     out.path = r.path;
   }
   if (typeof r.scroll === 'number' && r.scroll >= 0 && r.scroll <= 1) out.scroll = r.scroll;
+  if (surface === 'mock') {
+    const view = parseAppView(r.view);
+    if (view !== undefined) out.view = view;
+  }
   return out;
 }
 

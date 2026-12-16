@@ -215,7 +215,10 @@ markdown editor. The other surfaces plug into the same slot
 have no blocks, so a spot there is a scroll, a phrase or a thread, and
 `page-scroll.ts` finds what scrolls a page that has no block to name.
 `mock-presence.ts` does this for a mock's or an app's host page, through
-`mock-where.ts` in the widget, the half inside the sandboxed frame. The review
+`mock-where.ts` in the widget, the half inside the sandboxed frame. An app
+that loads `/widget/app-state.js` adds a view of its own to that spot, and
+shared state over its own socket ([app-state.md](app-state.md)). A share visitor's host page has no lead chat, so it joins through
+`presence-page.ts` (`presence.js`) instead. The review
 queue and the workspaces list belong to no board, so
 `carried-follow.ts` checks `sessionStorage` for a follow arriving at that
 address, and only then loads the room (`off-board-presence.ts`). The board's own

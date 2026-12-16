@@ -34,7 +34,8 @@ import { queryOf, sent } from './route-contract.ts';
  *
  * Trusted-local only. None of these is under `components/`, the prefix the
  * share host lets a visitor GET bundles from, so a visitor never reaches one;
- * each refuses a visitor itself as well. The writes refuse a browser, as
+ * each refuses a visitor itself as well, except a board agent reading or
+ * writing a component's state, which its door admits. The writes refuse a browser, as
  * every agent write does: a page writes state over its own socket.
  *
  * `component-grants` never grants. It files an access card on the task the
@@ -63,7 +64,13 @@ export async function handleDocComponentAgentRoute(
     rest === 'component-grants' ||
     state !== null;
   if (!ours) return undefined;
-  if (visitor) return j(403, { error: 'component tools are not available to share visitors' });
+  // A board agent arrives as its board's visitor. Its door lets it reach a
+  // component's state and nothing else here, capped at its member's level
+  // (`board-doc-edit-scope.ts`, `agent-grant-limits.ts`).
+  const agent = rq.boardAgent ?? null;
+  if (visitor && !(agent && state)) {
+    return j(403, { error: 'component tools are not available to share visitors' });
+  }
 
   if (req.method === 'GET') {
     if (rest === 'agent-components') return j(200, { docId, components: listComponents(doc) });
@@ -84,7 +91,8 @@ export async function handleDocComponentAgentRoute(
 
   if (state) {
     const body = sent<SetComponentStateBody>(raw);
-    return reply(j, setComponentState(doc, state[1] ?? '', body?.ops, author.id));
+    // A board agent writes as the agent its token names, whatever the body says.
+    return reply(j, setComponentState(doc, state[1] ?? '', body?.ops, agent?.agentId ?? author.id));
   }
   if (rest === 'agent-components/place') {
     const body = sent<PlaceComponentBody>(raw);

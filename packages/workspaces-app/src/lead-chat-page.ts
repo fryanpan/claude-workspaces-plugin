@@ -10,14 +10,13 @@
  * going, and a message sent here names the section and thread open in the
  * frame.
  */
-import { connect } from '@claude-workspaces/core';
 import { mountDocStar } from './doc-star.ts';
 import { ensureUserIdentity } from './identity-prompt.ts';
 import { mountLeadChat } from './lead-chat/lead-chat-mount.ts';
 import { LEAVE_EVENT } from './lead-chat/lead-chat-view.ts';
 import { recordLibraryView } from './library-view.ts';
 import { followMockTabTitle } from './mock-tab-title.ts';
-import { joinMockPresence, mockHere } from './presence/mock-presence.ts';
+import { joinHostPagePresence, mockHere } from './presence/mock-presence.ts';
 import { frameCommentsTab } from './right-panel/frame-comments.ts';
 
 const tag = document.querySelector<HTMLScriptElement>('script[data-lead-chat-page]');
@@ -77,16 +76,6 @@ if (workspaceId) {
     }
     // A mock's or an app's page is in the board's presence room, so a follow
     // carries on here (`presence/mock-presence.ts`).
-    if (docId) {
-      joinMockPresence({
-        workspaceId,
-        docId,
-        user,
-        connect,
-        win: window,
-        frame: () => document.querySelector<HTMLIFrameElement>('iframe[data-cw-mock-frame]'),
-        ...(location.pathname.includes('/apps/') ? { path: location.pathname } : {}),
-      });
-    }
+    if (docId) joinHostPagePresence(workspaceId, docId, user);
   });
 }
