@@ -153,8 +153,8 @@ export interface HeardTurnMarks {
   /** When the listener heard it, so a turn another page of the speaker's
    *  already passed on is not passed on twice (`one-voice.ts`). */
   span?: HeardSpan;
-  /** Heard by a microphone. Defaults to whether a span is given: setup 3
-   *  hears through Soniox but keeps no span. */
+  /** Heard by a microphone. Defaults to whether a span is given; setup 3
+   *  passes it, since a turn Gemini hears without Soniox carries no span. */
   mic?: boolean;
   /** The language most of its words were tagged. */
   language?: string;
@@ -269,8 +269,11 @@ export class SpokenAnswerer {
     const agent = this.addressed;
     if (agent !== undefined && !meeting) {
       if (judged && !(await this.meantForAssistant(heard, language))) {
-        if (this.addressed === agent) this.conversation?.overheard(heard, actor);
-        return plain('', NOT_ADDRESSED);
+        // Another page of the speaker's sent the same speech: this one's
+        // "not for the agent" would be wrong, so it says nothing, as for echo.
+        const kept =
+          this.addressed === agent ? this.conversation?.overheard(heard, actor, span) : undefined;
+        return plain('', kept === 'echo' ? 'echo' : NOT_ADDRESSED);
       }
       // The page named another agent, or none, while the judge read it: the
       // words were for the one it named before, so they go nowhere.
@@ -303,7 +306,7 @@ export class SpokenAnswerer {
       {
         heard,
         expected: this.language,
-        recent: this.addressed !== undefined ? (this.conversation?.recent() ?? []) : [],
+        recent: this.addressed !== undefined ? (this.conversation?.judged() ?? []) : [],
         ...(language ? { language } : {}),
         ...(name ? { agentName: name } : {}),
       },

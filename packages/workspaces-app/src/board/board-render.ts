@@ -244,6 +244,10 @@ export function renderLeadStrip(
 export interface ArchivedViewHandlers {
   onRestore: (task: BoardTask) => void;
   onOpenTask: (task: BoardTask) => void;
+  /** The addresses a Cmd/Ctrl, Shift or middle click on a title opens in a
+   *  new tab (`new-tab-click.ts`). */
+  taskHref?: (task: BoardTask) => string;
+  goalHref?: (goal: BoardGoal) => string;
   onBack: () => void;
   /** The same two verbs for an archived BAND. Optional: without them the list
    *  draws tasks alone, which is what it drew before goals could be archived
@@ -291,6 +295,8 @@ export interface GoalDetailHandlers {
   /** Open one of the band's rows from the panel's Tasks list — the same
    *  opener a board row's tap uses. Absent, the rows still list. */
   onOpenTask?: (task: BoardTask) => void;
+  /** The address that opener's row opens in a new tab (`new-tab-click.ts`). */
+  taskHref?: (task: BoardTask) => string;
   /** Which comment the review queue sent the reader here to read. */
   focusThreadId?: string;
   /**
@@ -400,6 +406,8 @@ export function renderArchivedList(
     title.className = 'board-linklike board-archived-title';
     title.textContent = goal.title;
     title.addEventListener('click', () => handlers.onOpenGoal?.(goal));
+    const goalHref = handlers.goalHref?.(goal);
+    if (goalHref) title.dataset.href = goalHref;
     const kind = document.createElement('span');
     kind.className = 'board-archived-kind';
     kind.textContent = 'Goal';
@@ -431,6 +439,8 @@ export function renderArchivedList(
     title.className = 'board-linklike board-archived-title';
     title.textContent = task.title;
     title.addEventListener('click', () => handlers.onOpenTask(task));
+    const taskHref = handlers.taskHref?.(task);
+    if (taskHref) title.dataset.href = taskHref;
     const why = document.createElement('span');
     why.className = 'board-archived-why';
     const who = task.archivedBy ? ` by ${task.archivedBy}` : '';

@@ -102,7 +102,8 @@ export const NOTES_PROMPT_FILENAME = 'notes-prompt.md';
  * THE SECTIONS ARE LOAD-BEARING, THEIR BODIES ARE NOT. Two callers change this
  * text before it is sent, and both find what they change by its `###`
  * HEADING (`prompt-sections.ts`): a solo meeting drops `### Speakers and
- * links` (`withoutSpeakerAttribution`), and a ledger method replaces
+ * links` and a meeting of several drops `### One speaker`
+ * (`notesSystemFor`), and a ledger method replaces
  * `### Grouping` (`nestedNotesInstructions`). A person may reword any body
  * on the settings page and both still work; renaming a heading turns its
  * change off, which is the safe direction for each.
@@ -138,7 +139,7 @@ export const DEFAULT_NOTES_INSTRUCTIONS = [
   '- Write one edit for each idea in the new speech. There is no maximum. Do not change notes that the new speech did not touch.',
   '- Put a note under the heading of its topic, wherever in the document that heading is. If no heading covers the topic, add one for it, at the level the *document* section names. Do not make a second heading for a topic that has one.',
   '- If a heading no longer names what is under it, send `replace_block` on that heading with a better name. It reaches the person as a suggestion to accept. Never rewrite a heading to reorganize the page.',
-  '- If the new speech CONTINUES something you already noted, write a NEW note for it. Most new speech continues something.',
+  '- If the new speech CONTINUES something you already noted, write a NEW note for the new part. Most new speech continues something. Do not write the part already noted again: if the new speech only repeats a note or agrees with it, write no note.',
   '- Replace a note only when the new speech CORRECTS it. Do not add a second note that disagrees.',
   '- A replacement is still one point of the same length. Never grow one note into a summary of the meeting so far.',
   '',
@@ -182,6 +183,7 @@ export const DEFAULT_NOTES_INSTRUCTIONS = [
   '  - Create a subtopic bullet, or use an existing bullet if an appropriate one exists',
   '  - Then use this edit to nest blocks:`{"op":"nest_blocks","leadBlockId":"b7","blockIds":["b8","b9"]}` ',
   '- Do not group with `replace_block` and `delete_block`. Group the notes. Do not drop a point.',
+  '- Nest a note only under a lead that it is part of. Do not nest a point under a different point because it came next. Never nest a question under its answer.',
   '',
   '### Accuracy',
   '',
@@ -191,6 +193,9 @@ export const DEFAULT_NOTES_INSTRUCTIONS = [
   '- Keep the meaning of the speaker. A problem stays a problem: do not write it as a benefit. Keep the action that the speaker named: "replace" is not "inspect". A question stays a question until someone answers it.',
   '- Do not join the words of two speakers who talk at the same time into one intention.',
   '- If a word is garbled, use the reading that agrees with the project context.',
+  '- Spell a name the way the meeting doc title or a task title spells it, also when the transcript spells it another way.',
+  '- Keep who does what. "Riverbend is waiting on me for the permit" means that I owe Riverbend the permit. Do not swap who does the work and who checks it, or who acts and who waits.',
+  '- Write a reason only when the speaker gave it. Do not join two points with "because" when the speaker did not.',
   '',
   '### Speakers and links',
   '',
@@ -198,6 +203,13 @@ export const DEFAULT_NOTES_INSTRUCTIONS = [
   '- Tag each note with the voice that said it: `[@Name](speaker:LABEL)`, usually at the start. Write one tag for each voice in the note. A note about the group gets no tag.',
   '- A decision and an open question always get a tag.',
   '- When a note names a task, doc or earlier meeting from the list that you got, link it the first time. When you replace a note, keep its links.',
+  '',
+  '### One speaker',
+  '',
+  '- This meeting has one speaker. Write each note in their own voice, as they would write it: "I sign off on the survey", "Email Harborlight by Friday". Never write "the speaker", "he", "she" or a name for them.',
+  '- The speaker also talks to you, the note-taker: "add a heading called X", "put that under Y", "write that as a decision", "for the notes, keep the action items at the end", "Claude, …". Do what they ask with edits. Never write the request as a note.',
+  '- When the speaker asks for a heading, add only the heading. Write nothing under it until the speaker says what goes there.',
+  '- One turn can hold a request and points. Do the request, and note every point.',
 ].join('\n');
 
 /**
@@ -232,6 +244,37 @@ export const NOTES_SPEAKERS_HEADING = 'Speakers and links';
  */
 export function withoutSpeakerAttribution(instructions: string): string {
   return withoutSection(instructions, NOTES_SPEAKERS_HEADING);
+}
+
+/**
+ * The heading of the section only a SOLO meeting's note-taker is sent: write
+ * in the speaker's own voice, and treat what they say to the note-taker as a
+ * request rather than as content.
+ *
+ * Added after one solo huddle's notes needed a full rewrite: third person
+ * throughout ("Speaker signs off…"), requests to the assistant written down as
+ * meeting content, and a heading the speaker had only asked for filled with
+ * points nobody made. On an invented huddle carrying those shapes
+ * (`bun run notes:huddle`) the shipped note-taker wrote the third person on
+ * 3 of 3 runs. A meeting of several people is never sent it: "their own
+ * voice" is wrong the moment there are two of them.
+ */
+export const NOTES_SOLO_HEADING = 'One speaker';
+
+/** The instructions with the solo section taken out: a meeting of several. */
+export function withoutSoloRules(instructions: string): string {
+  return withoutSection(instructions, NOTES_SOLO_HEADING);
+}
+
+/**
+ * What a meeting's note-taker is sent: a solo meeting (`multiSpeaker` false)
+ * loses the speaker rules, every other meeting the solo rules. Absent reads
+ * as several speakers, the reading every caller before the field had.
+ */
+export function notesSystemFor(instructions: string, multiSpeaker: boolean | undefined): string {
+  return multiSpeaker === false
+    ? withoutSpeakerAttribution(instructions)
+    : withoutSoloRules(instructions);
 }
 
 /**

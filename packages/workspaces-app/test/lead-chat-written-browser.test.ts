@@ -23,6 +23,11 @@ const SUITE_MS = 220_000;
 const SPAWN_MS = 210_000;
 
 let run: WrittenRun | null = null;
+/** A case's name, with its trace when it has one, so a red run carries the
+ *  reading in the assertion itself. */
+const named = (c: WrittenRun['cases'][number]): string =>
+  `${c.width} ${c.way}${c.trace ? ` ${JSON.stringify(c.trace)}` : ''}`;
+
 const result = (): WrittenRun => {
   if (!run) throw new Error('the driver printed nothing');
   return run;
@@ -33,6 +38,11 @@ describe.skipIf(CHROME === null)('the lead’s written answer, in the chat', () 
     const r = spawnSync('bun', [DRIVER], { encoding: 'utf8', timeout: SPAWN_MS });
     expect(r.status, r.stderr).toBe(0);
     run = JSON.parse(r.stdout.trim().split('\n').pop() ?? '') as WrittenRun;
+    // Whole, here: CI's log cut the assertion message, and the trace with it,
+    // after about a thousand characters.
+    for (const c of run.cases) {
+      if (c.trace) console.error(`lead-chat-written trace, ${named(c)}`);
+    }
   }, SUITE_MS);
 
   it('runs every way at both sizes', () => {
@@ -48,18 +58,18 @@ describe.skipIf(CHROME === null)('the lead’s written answer, in the chat', () 
 
   it('shows the written link within 1s of the chat being open with the answer sent', () => {
     for (const c of result().cases) {
-      expect(c.shown, `${c.width} ${c.way}`).toBe(true);
-      expect(c.href, `${c.width} ${c.way}`).toBe(result().docPath);
+      expect(c.shown, named(c)).toBe(true);
+      expect(c.href, named(c)).toBe(result().docPath);
     }
   }, 60_000);
 
   it('lands on the doc when the link is tapped', () => {
     for (const c of result().cases) {
-      expect(new URL(c.landed).pathname, `${c.width} ${c.way}`).toBe(result().docPath);
+      expect(new URL(c.landed).pathname, named(c)).toBe(result().docPath);
     }
   }, 60_000);
 
   it('says the answer was delivered, because the wait follows the speaker to their next page', () => {
-    for (const c of result().cases) expect(c.delivered, `${c.width} ${c.way}`).toBe(true);
+    for (const c of result().cases) expect(c.delivered, named(c)).toBe(true);
   }, 60_000);
 });

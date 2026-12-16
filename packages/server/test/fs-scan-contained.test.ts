@@ -11,8 +11,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BoardSocketRoots, boardSocketRootsPath } from '../src/board-socket-roots.ts';
 import {
+  CAPPED_RETRY,
   CONTAINED_WALK,
   WALK_SLICE,
+  clearCappedFolders,
   containedRoot,
   includedStat,
   readdirContained,
@@ -20,8 +22,17 @@ import {
   readdirPlain,
   readdirPlainAsync,
 } from '../src/fs-scan-contained.ts';
+import {
+  scanFolderFree,
+  scanFolderPaths,
+  scanFolderPathsFree,
+  scanFolderReport,
+  scanFolderReportFree,
+} from '../src/fs-scan.ts';
 import { boundFiles } from '../src/slow-fs.ts';
+import { setTreeNativeForTest, treeNative } from '../src/tree-fs-native.ts';
 import { makeFifo } from './fifo.ts';
+import { waitFor } from './wait-for.ts';
 
 const top = realpathSync(mkdtempSync(join(tmpdir(), 'scan-contained-')));
 const root = join(top, 'harborlight');
@@ -111,8 +122,15 @@ describe.skipIf(process.platform !== 'darwin')('the folder scan under a walled l
       for (let f = 0; f < 10; f++) writeFileSync(join(big, `bay-${d}`, `tide-${f}.md`), '#\n');
     }
     expect(roots.set('w-salt', [big]).ok).toBe(true);
-    const saved = { max: CONTAINED_WALK.max, slice: WALK_SLICE.entries };
+    const saved = {
+      max: CONTAINED_WALK.max,
+      slice: WALK_SLICE.entries,
+      retry: CAPPED_RETRY.ms,
+    };
     afterEach(() => {
+      setTreeNativeForTest(undefined);
+      clearCappedFolders();
+      CAPPED_RETRY.ms = saved.retry;
       CONTAINED_WALK.max = saved.max;
       WALK_SLICE.entries = saved.slice;
     });
@@ -147,12 +165,82 @@ describe.skipIf(process.platform !== 'darwin')('the folder scan under a walled l
       CONTAINED_WALK.max = 50;
       const c = containedRoot(big) ?? 'refused';
       expect(readdirContained(big, c, null, skips)).toEqual([]);
+      clearCappedFolders();
       const { turns, value } = await turnsDuring(() => readdirContainedAsync(big, c, null, skips));
       expect(value).toEqual([]);
       expect(turns).toBeGreaterThan(0);
       // Control: the same tree under the real cap lists every file.
       CONTAINED_WALK.max = saved.max;
+      clearCappedFolders();
       expect((await readdirContainedAsync(big, c, null, skips)).length).toBe(120);
+    });
+
+    /** How many folders a walk has read since, through the real call. */
+    function countReads(): () => number {
+      const real = treeNative();
+      if (!real) throw new Error('no native calls');
+      let reads = 0;
+      setTreeNativeForTest({
+        ...real,
+        readdirFd: (fd, max) => {
+          reads++;
+          return real.readdirFd(fd, max);
+        },
+      });
+      return () => reads;
+    }
+
+    it('does not walk a folder past the cap again, and lists nothing meanwhile', async () => {
+      CONTAINED_WALK.max = 50;
+      const c = containedRoot(big) ?? 'refused';
+      const reads = countReads();
+      expect(readdirContained(big, c, null, skips)).toEqual([]);
+      const first = reads();
+      expect(first).toBeGreaterThan(0);
+      expect(readdirContained(big, c, null, skips)).toEqual([]);
+      expect(await readdirContainedAsync(big, c, null, skips)).toEqual([]);
+      expect(reads()).toBe(first);
+      // Control: another folder is still read.
+      expect(
+        readdirContained(join(big, 'bay-1'), { root: big, abs: join(big, 'bay-1') }, null, skips)
+          .length,
+      ).toBe(10);
+      expect(reads()).toBe(first + 1);
+    });
+
+    it('lists the folder again once it is under the cap, with no walk in the sync caller', async () => {
+      CONTAINED_WALK.max = 50;
+      const c = containedRoot(big) ?? 'refused';
+      expect(readdirContained(big, c, null, skips)).toEqual([]);
+      CONTAINED_WALK.max = saved.max;
+      CAPPED_RETRY.ms = 0;
+      WALK_SLICE.entries = 10;
+      const reads = countReads();
+      // The call that finds the retry due lists nothing: the walk it starts
+      // is cut into slices, so only its first is read before it returns.
+      expect(readdirContained(big, c, null, skips)).toEqual([]);
+      expect(reads()).toBeLessThan(13);
+      CAPPED_RETRY.ms = saved.retry;
+      await waitFor(() => readdirContained(big, c, null, skips).length === 120, {
+        describe: 'the sliced walk found the folder under the cap',
+      });
+    });
+
+    it('lists for a tree, a refresh and a bind with the loop free, the same files', async () => {
+      WALK_SLICE.entries = 10;
+      const want = scanFolderPaths(big);
+      expect(want.length).toBe(120);
+      for (const work of [
+        () => scanFolderPathsFree(big),
+        async () => (await scanFolderFree(big)).map((abs) => abs.slice(big.length + 1)).sort(),
+      ]) {
+        const { turns, value } = await turnsDuring(work);
+        expect(value).toEqual(want);
+        expect(turns).toBeGreaterThanOrEqual(12);
+      }
+      const bind = await turnsDuring(() => scanFolderReportFree(big));
+      expect(bind.value).toEqual(scanFolderReport(big));
+      expect(bind.turns).toBeGreaterThanOrEqual(12);
     });
 
     it('slices the plain walk the same way, outside every root (control)', async () => {

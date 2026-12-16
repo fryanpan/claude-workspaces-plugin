@@ -126,10 +126,10 @@ describe('POST /api/review-queue/rank', () => {
     expect(await queueKeys()).toEqual(before);
   });
 
-  it('refuses any agent but the plan lead, even holding its own valid token', async () => {
+  it('refuses an agent that leads no board, even holding its own valid token', async () => {
     const res = await rank(OTHER, harborKey, 1, await tokenFor(OTHER));
     expect(res.status).toBe(403);
-    expect(((await res.json()) as { error: string }).error).toBe('not-plan-lead');
+    expect(((await res.json()) as { error: string }).error).toBe('not-a-lead');
   });
 
   it('refuses the lead’s id without its token, or with another agent’s', async () => {

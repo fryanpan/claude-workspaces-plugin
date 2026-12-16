@@ -30,6 +30,7 @@
 import { Hono } from 'hono';
 import { isOwnerActor } from '../actor-identity.ts';
 import { withAppDoorCacheRule } from '../app-proxy.ts';
+import { appWaitSuffix, readAppBody } from '../app-upstream-timing.ts';
 import { mayMintAppVoice as mayMintAppVoiceFor } from '../app-voice/gate.ts';
 import { maybeCompress, maybeNotModified } from '../compress.ts';
 import { setRequestAuthor } from '../event-origin.ts';
@@ -113,10 +114,11 @@ export function createHonoApp(
     if (routed === undefined) return undefined;
     const refused = await refusedWriteLine(req, routed, policyFor);
     if (refused) console.error(refused);
-    const decorated = withAppDoorCacheRule(
-      pathname,
-      applyCors(req, refreshSession(req, await maybeCompress(req, maybeNotModified(req, routed)))),
+    // Compressing buffers the body, which for a proxied app is still arriving.
+    const encoded = await maybeCompress(req, maybeNotModified(req, routed), (res) =>
+      readAppBody(req, () => res.arrayBuffer()),
     );
+    const decorated = withAppDoorCacheRule(pathname, applyCors(req, refreshSession(req, encoded)));
     const elapsedMs = performance.now() - startedAt;
     // An HTML page learns how long this server spent on it, so its load
     // report can tell the server's share from the path's (shell-timing.ts).
@@ -126,7 +128,7 @@ export function createHonoApp(
       // the line is for a grep over durations, not a record of who asked.
       console.error(
         `[timing] ${req.method} ${pathname} ${Math.round(elapsedMs)}ms ` +
-          `status=${response.status} bytes=${response.headers.get('content-length') ?? '?'}`,
+          `status=${response.status} bytes=${response.headers.get('content-length') ?? '?'}${appWaitSuffix(req)}`,
       );
     }
     return response;

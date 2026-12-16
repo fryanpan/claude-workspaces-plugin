@@ -1,7 +1,7 @@
 /**
  * `@claude-workspaces/components`: components that run unchanged in a Claude
- * Workspaces doc and on any site. Today, the street map and its GeoJSON
- * layers.
+ * Workspaces doc and on any site: the street map and its GeoJSON layers here,
+ * and a page's footnotes in `./footnotes`.
  *
  * `./map` is the component file itself (its default export is the mount a
  * doc tag calls); this entry names it `mountMap` beside the snapshot host and

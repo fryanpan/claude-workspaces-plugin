@@ -600,13 +600,14 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'rank_review_item',
       description:
-        "Only for the lead of the plan board (Team Lead): rank one open review item on any board against this week's goals, and file it under the goal it serves, so Bryan's Home shows your Top 10 and then his asks by goal. Ranked items come first, lowest rank first; unranked items keep the plan order. key is the queue key a workspace.new_asks line names. Send rank, goal or both; a field left out is left as it was, and null clears it. goal is a plan-board goal id, urgent, not-this-week or drop. Both stop counting when Bryan moves that task himself afterwards. Success returns ranked:true with the key, rank and goal the server stored; any other caller is refused (ranked:false).",
+        "For a board's lead. The lead of the plan board (Team Lead) ranks one open review item on any board against this week's goals and may file it under the goal it serves, so Bryan's Home shows your Top 10 and then his asks by goal; key is the queue key a workspace.new_asks line names, and goal is a plan-board goal id, urgent, not-this-week or drop. The lead of any other board ranks only that board's own open items (rank alone, no goal), and the board's review queue then shows your ranked items first, lowest rank first, then the asks that stop work, then the rest; key is the item's r- id or its queue key. On Home a board lead's rank orders that board's items only, and Team Lead's rank wins. Send rank, goal or both; a field left out is left as it was, and null clears it. Both stop counting when Bryan moves that task himself afterwards. Success returns ranked:true with the key and what the server stored; any other caller, or a key on a board you do not lead, is refused (ranked:false).",
       inputSchema: {
         type: 'object',
         properties: {
           key: {
             type: 'string',
-            description: "The item's queue key, as the workspace.new_asks line gives it.",
+            description:
+              "The item's queue key, as the workspace.new_asks line gives it, or a ticket review item's r- id.",
           },
           rank: {
             type: ['number', 'null'],
@@ -696,7 +697,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'resolve_thread',
       description:
-        "Mark a thread resolved. It retires every review item on the thread, so use withdraw_review_item to take back one of your own asks while the others stay answerable. On a comment a person left, use set_thread_progress with 'done' instead and let them resolve it: a resolve takes the comment off their open page at once.",
+        "Mark a thread resolved. It retires every review item on the thread, so use withdraw_review_item to take back one of your own asks while the others stay answerable. When you made the change a person's comment asked for, call set_thread_progress with 'done' and then resolve_thread in the same turn. Do not resolve a thread that holds your answer to a person's question (the person reads it and resolves it), or a thread that still waits on a person, such as one with another open review item.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -714,7 +715,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'set_thread_progress',
       description:
-        "Show a person what you are doing with their comment. Send 'working' when you start on it and 'done' when the change is made. The thread stays open and on their page, so they check the work and resolve it themselves. 'open' clears the mark. Their reply on a done thread clears it too, because that reply sends the work back. Refused on a resolved thread. A comment on a mock or app should be done within 2 minutes; when the work will take longer (a rerun, a build), send 'working' with estimateMinutes as you start, and the thread is judged against your estimate instead.",
+        "Show a person what you are doing with their comment. Send 'working' when you start on it. When the change is made, send 'done' and then call resolve_thread in the same turn. 'open' clears the mark. Their reply on a done thread clears it too, because that reply sends the work back. Refused on a resolved thread. A comment on a mock or app should be done within 2 minutes; when the work will take longer (a rerun, a build), send 'working' with estimateMinutes as you start, and the thread is judged against your estimate instead.",
       inputSchema: {
         type: 'object',
         properties: {

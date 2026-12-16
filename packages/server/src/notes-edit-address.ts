@@ -90,17 +90,24 @@ const ADDRESS_ERRORS: ReadonlySet<string> = new Set(['unknown-block', 'not-a-hea
  *  block that is gone. Only the notes the placement carried are re-homed. */
 const PLACEMENT_REFUSALS: ReadonlySet<string> = new Set(['nested-item', 'not-yours']);
 
-/** The ops that would have PUT WORDS in the doc. A move and a delete carry
- *  none, so a failed one loses nothing to recover. */
-const CARRIES_WORDS: ReadonlySet<prose.BlockEditOp> = new Set([
-  'insert_under_heading',
-  'insert_at_end',
-  // A placement whose anchor has gone still carries the words it was going to
-  // write. A placement REFUSED (`not-yours`, `nested-item`) re-homes only the
-  // notes under its subheading, never the subheading — see the header.
-  'insert_before_block',
-  'replace_block',
-]);
+/**
+ * Whether an edit would have PUT WORDS in the doc, read from the edit itself.
+ *
+ * FROM ITS SHAPE, NOT ITS OP NAME. Three checks once kept their own list of
+ * word-carrying ops, and the two that left out `insert_before_block` reported
+ * a refused placement as "no words" while its note went nowhere. An edit that
+ * carries markdown is one that meant to write words, whatever its op is
+ * called, so a new op that writes text is counted the day it exists. A move
+ * or a delete has no markdown and carries none.
+ *
+ * Blank markdown still counts: the model meant a note and produced none, and
+ * a batch of those wrote nothing it was asked to, so its turns carry to the
+ * next compose (`notes-regroup-loss.test.ts`). The repair below skips blank
+ * markdown on its own, because a blank note has nothing to re-home.
+ */
+export function editCarriesWords(edit: prose.BlockEdit | undefined): boolean {
+  return edit !== undefined && 'markdown' in edit;
+}
 
 export interface NotesAddressRepair {
   /** The second batch to apply, in the order the failed edits were composed.
@@ -138,15 +145,14 @@ export function repairNotesEditAddresses(
   if (outcomes.length !== edits.length) return repair;
   for (const [i, outcome] of outcomes.entries()) {
     if (outcome.status !== 'failed' || outcome.error === undefined) continue;
-    if (!CARRIES_WORDS.has(outcome.op)) continue;
     const refused = outcome.op === 'insert_before_block' && PLACEMENT_REFUSALS.has(outcome.error);
     if (!refused && !ADDRESS_ERRORS.has(outcome.error)) continue;
     const edit = edits[i];
-    if (edit === undefined) continue;
+    if (edit === undefined || !editCarriesWords(edit)) continue;
     const whole = markdownOf(edit);
     const markdown = refused && whole !== undefined ? withoutHeadings(whole) : whole;
-    // A word-carrying op always has markdown; the check is what keeps this
-    // total rather than a cast, and an edit with none has nothing to recover.
+    // A refused placement that carried only its subheading has nothing left
+    // to re-home once the heading is taken out.
     if (markdown === undefined || markdown.trim().length === 0) continue;
     repair.edits.push(
       notesHeadingId === undefined

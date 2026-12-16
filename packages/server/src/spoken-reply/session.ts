@@ -236,10 +236,10 @@ export class SpokenSession {
     // Read at call time: the speaker and context of the latest start.
     // A said turn shows "working" only once it is taken as said to the
     // assistant (`addressed.ts`); a tapped one at once.
-    this.agentTurns = agentTurnsFor(deps, (t, mic) => {
+    this.agentTurns = agentTurnsFor(deps, (t, mic, span) => {
       const working = (): void => deps.sendJson({ type: 'working' });
       if (!mic) working();
-      const heardBy = mic ? { mic, onAddressed: working } : undefined;
+      const heardBy = mic ? { mic, span, onAddressed: working } : undefined;
       return deps.answerer.answer(t, this.actor, this.context, false, heardBy);
     });
   }
@@ -907,6 +907,7 @@ export class SpokenSession {
       armed,
       answer: this.deps.answerer.answer(text, this.actor, this.context, false, {
         mic: true,
+        span: this.heardSpan(),
         language: this.tongues.top(),
         onAddressed: armed.addressed,
       }),
@@ -943,7 +944,9 @@ export class SpokenSession {
     let armed = early?.armed ?? null;
     let pending = early?.answer;
     if (!pending) {
-      // Gemini called the question over first: Soniox's turn is moot.
+      // Gemini called the question over first: Soniox's turn is moot, but
+      // when it heard the words is still what another page matches on.
+      const span = this.heardSpan();
       if (this.geminiEars) this.dropListener();
       const text = this.heardText.trim() || request;
       this.deps.sendJson({ type: 'turn-end', text });
@@ -954,7 +957,7 @@ export class SpokenSession {
       const heardBy =
         this.tappedTurn === turn
           ? { onAddressed: onAsk.addressed }
-          : { mic: true, language: this.tongues.top(), onAddressed: onAsk.addressed };
+          : { mic: true, span, language: this.tongues.top(), onAddressed: onAsk.addressed };
       pending = this.deps.answerer.answer(asked, this.actor, this.context, false, heardBy);
     }
     const answer = await pending;

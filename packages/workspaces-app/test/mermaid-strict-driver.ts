@@ -2,7 +2,8 @@
 /**
  * Renders every hostile diagram in `mermaid-strict-page.ts` through both
  * Mermaid render paths in headless Chrome, clicks everything the diagram drew
- * with trusted mouse events, and prints one JSON reading per render.
+ * with trusted mouse events, and prints one JSON reading per render. Then
+ * renders one `swimlane-beta` diagram on each path and reads what it drew.
  *
  * Run by `mermaid-strict-browser.test.ts`; a separate Bun process because the
  * page is bundled by `Bun.build` and served by `Bun.serve`, and vitest runs
@@ -73,6 +74,35 @@ export interface Reading {
   scriptLinks: number;
   scripts: number;
   clicked: number;
+}
+
+/**
+ * A `swimlane-beta` diagram, the type Mermaid 11.16 added: flowchart syntax
+ * whose subgraphs draw as lanes. Before 11.16 no detector claims the keyword
+ * and both paths show "No diagram type detected".
+ */
+const SWIMLANE_DIAGRAM = [
+  'swimlane-beta LR',
+  '  subgraph Harborlight',
+  '    ask[Request review] --> read[Read draft]',
+  '  end',
+  '  subgraph Riverbend',
+  '    note[Leave comments]',
+  '  end',
+  '  read --> note',
+].join('\n');
+const SWIMLANE_TITLES: readonly string[] = ['Harborlight', 'Riverbend'];
+
+export interface SwimlaneReading {
+  path: RenderPath;
+  /** An SVG was drawn. */
+  svg: boolean;
+  /** Lanes Mermaid drew, as `g.cluster.swimlane` groups. */
+  lanes: number;
+  /** Lane titles that appear in the SVG's text. */
+  titles: string[];
+  /** What the render left behind instead of an SVG. */
+  error: string;
 }
 
 const PATHS: readonly RenderPath[] = ['code-block', 'preview'];
@@ -189,6 +219,32 @@ async function readOne(cdp: Cdp, path: RenderPath, diagram: number): Promise<Rea
   };
 }
 
+async function readSwimlane(cdp: Cdp, path: RenderPath): Promise<SwimlaneReading> {
+  const host = `#${
+    (await cdp.evaluate(
+      `window.cwMermaidRender(${JSON.stringify(path)}, ${JSON.stringify(SWIMLANE_DIAGRAM)})`,
+    )) as string
+  }`;
+  return poll(
+    async () =>
+      (await cdp.evaluate(`(() => {
+        const host = document.querySelector(${JSON.stringify(host)});
+        const svg = host?.querySelector('svg');
+        const err = host?.querySelector('.cm-diagram-error, .mermaid-block:not(:has(svg))');
+        if (!svg && !err) return null;
+        const text = svg ? svg.textContent : '';
+        return {
+          path: ${JSON.stringify(path)},
+          svg: !!svg,
+          lanes: svg ? svg.querySelectorAll('g.cluster.swimlane').length : 0,
+          titles: ${JSON.stringify(SWIMLANE_TITLES)}.filter((t) => text.includes(t)),
+          error: svg ? '' : host.textContent.slice(0, 300),
+        };
+      })()`)) as SwimlaneReading | null,
+    `${path} swimlane render`,
+  );
+}
+
 const js = await bundle();
 const server = Bun.serve({
   port: 0,
@@ -216,6 +272,7 @@ const origin = `http://127.0.0.1:${server.port}`;
 let browser: Awaited<ReturnType<typeof launchChrome>> | undefined;
 let cdp: Cdp | undefined;
 const readings: Reading[] = [];
+const swimlanes: SwimlaneReading[] = [];
 try {
   browser = await launchChrome(
     resolveChromeBin(undefined),
@@ -241,10 +298,11 @@ try {
   for (const path of PATHS) {
     for (let d = 0; d < HOSTILE_DIAGRAMS.length; d++) readings.push(await readOne(cdp, path, d));
   }
+  for (const path of PATHS) swimlanes.push(await readSwimlane(cdp, path));
 } finally {
   cdp?.close();
   if (browser) await stopBrowser(browser.proc, browser.profile);
   server.stop(true);
 }
-process.stdout.write(`${JSON.stringify(readings)}\n`);
+process.stdout.write(`${JSON.stringify({ readings, swimlanes })}\n`);
 process.exit(0);

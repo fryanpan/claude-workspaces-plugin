@@ -31,6 +31,7 @@ export async function handleWorkspaceHome(
     safeJson,
     homePayload,
     reviewItemsFor,
+    boardRankOf,
     forYouFor,
     threadSeen,
     sse,
@@ -260,9 +261,14 @@ export async function handleWorkspaceHome(
     const role = roleFor(workspaceId);
     // An ask on a file of a local-only folder names the file and quotes it,
     // so off the box it is left out rather than sent (attachment-privacy.ts).
-    const all = reviewItemsFor(workspace).filter(
-      (item) => !('docId' in item) || !docWithheldFrom(req, item.docId),
-    );
+    // Each row carries its board lead's rank when one counts, so the board's
+    // queue can put ranked rows first (`ReviewRanks.setBoard`).
+    const all = reviewItemsFor(workspace)
+      .filter((item) => !('docId' in item) || !docWithheldFrom(req, item.docId))
+      .map((item) => {
+        const boardRank = boardRankOf?.(workspaceId, item);
+        return boardRank === undefined ? item : { ...item, boardRank };
+      });
     // A person reading gets THEIR "For you": the asks assigned to them or the
     // team, and the tags and replies aimed at them (`for-you.ts`). A caller
     // that proved no person — an agent's REST read — gets the whole queue.

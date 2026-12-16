@@ -17,7 +17,11 @@ import { join } from 'node:path';
 import { createHaikuNotesComposer } from '../src/meeting-notes-composer.ts';
 import type { NotesComposeInput } from '../src/meeting-notes.ts';
 import { buildNotesPrompt } from '../src/notes-prompt-build.ts';
-import { DEFAULT_NOTES_INSTRUCTIONS, NOTES_PROMPT_FILENAME } from '../src/notes-prompt-store.ts';
+import {
+  DEFAULT_NOTES_INSTRUCTIONS,
+  NOTES_PROMPT_FILENAME,
+  notesSystemFor,
+} from '../src/notes-prompt-store.ts';
 import { PROMPTS_FILENAME, createPromptStore } from '../src/prompt-store.ts';
 
 const dirs: string[] = [];
@@ -49,7 +53,8 @@ const input: NotesComposeInput = {
  */
 describe('the default instructions', () => {
   it('are what buildNotesPrompt sends when nothing overrides them', () => {
-    expect(buildNotesPrompt(input).system).toBe(DEFAULT_NOTES_INSTRUCTIONS);
+    // A meeting of several voices: the default less the solo-only section.
+    expect(buildNotesPrompt(input).system).toBe(notesSystemFor(DEFAULT_NOTES_INSTRUCTIONS, true));
   });
 
   it('are what an empty data dir resolves to', () => {
@@ -134,7 +139,7 @@ describe('what the model actually receives', () => {
       instructions: () => store.read('meeting-notes'),
     });
     await composer?.compose(input);
-    expect(bodies[0]?.system).toBe(DEFAULT_NOTES_INSTRUCTIONS);
+    expect(bodies[0]?.system).toBe(notesSystemFor(DEFAULT_NOTES_INSTRUCTIONS, true));
   });
 
   it('sends the override the moment it is saved, with no restart', async () => {
@@ -163,6 +168,6 @@ describe('what the model actually receives', () => {
     const { bodies, impl } = captureFetch();
     const composer = createHaikuNotesComposer({ apiKey: 'test-key', fetchImpl: impl });
     await composer?.compose(input);
-    expect(bodies[0]?.system).toBe(DEFAULT_NOTES_INSTRUCTIONS);
+    expect(bodies[0]?.system).toBe(notesSystemFor(DEFAULT_NOTES_INSTRUCTIONS, true));
   });
 });

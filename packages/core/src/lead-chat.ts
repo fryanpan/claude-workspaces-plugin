@@ -327,21 +327,7 @@ export function leadLineTurn(lines: readonly LeadChatMeetingLine[]): number | nu
   return gap < LEAD_LINE_MIN_GAP ? null : top + gap;
 }
 
-/**
- * Whether a line said in a meeting is addressed to the lead: it opens with a
- * wake word. Everything else is the room talking, and only the note-taker
- * hears it.
- *
- * - "Lead," or "Lead:" — the comma is required, because "Lead the way" and
- *   "lead time is two weeks" are a room talking, and the transcribers this
- *   runs on punctuate a name used to address someone.
- * - "Claude" or "lead agent" — what Bryan says. Both are names rather than
- *   common words, so the comma is optional ("Claude file a task" counts).
- *   Only at the start: "ask Claude later" mid-sentence is the room talking.
- */
-export function addressesLead(text: string): boolean {
-  return /^\s*(?:lead\s*[,:]|(?:claude|lead[\s-]+agent)\b[\s,:]*)\s*\S/i.test(text);
-}
+export { addressesLead, leadAddressOf } from './lead-address.ts';
 
 /** How many messages one read hands a page: the first read, and each page
  *  back through the history. */

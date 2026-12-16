@@ -199,9 +199,14 @@ const PROBE = `(async () => {
   // reservation with no daylight — exactly the stack's 118px less the 24px
   // #board-root already ends above — so it tracks today's stack, not the
   // three-button one that stood 52px taller.
+  // At ≤1100 the root now carries the reserve for the lifted stack, so the
+  // control also puts the root back to the tail it had before the lift.
+  const rootEl = document.getElementById('board-root');
   body.style.paddingBottom = 'calc(94px - var(--board-bottom-bar))';
+  rootEl.style.paddingBottom = 'calc(24px + var(--board-bottom-bar, 0px) + var(--safe-bottom))';
   const tailControl = await tail();
   body.style.removeProperty('padding-bottom');
+  rootEl.style.removeProperty('padding-bottom');
   const pin = document.createElement('style');
   pin.textContent = '.board-nav-item.board-nav-settings, .board-nav-item.board-nav-collapse { position: static !important; }';
   document.head.append(pin);

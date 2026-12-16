@@ -12,8 +12,9 @@
  * editing/deleting one; listing suggestions vs. resolving one), so they
  * moved here with their family rather than staying unassigned.
  */
-import type { prose } from '@claude-workspaces/core';
+import type { User, prose } from '@claude-workspaces/core';
 import { NOTES_AUTHOR_ID } from '../notes-doc-access.ts';
+import { isCategoryAuthor } from '../task-owner.ts';
 import { taskIdOfBodyDoc } from '../task-projection.ts';
 import { treeFsMode } from '../tree-fs.ts';
 import {
@@ -27,6 +28,7 @@ import {
   type FindAndReplaceBody,
   type InsertBlocksAtAnchorBody,
   type ResolveAllSuggestionsBody,
+  type SuggestionVerdictBody,
 } from './doc-edits-contract.ts';
 import type { SetContentBody } from './doc-lifecycle-contract.ts';
 import {
@@ -46,6 +48,18 @@ import { answerAs, sent } from './route-contract.ts';
 const MAX_BLOCK_EDITS = 50;
 /** Longest markdown one edit may carry — a block, not a document. */
 const MAX_EDIT_MARKDOWN = 20_000;
+
+/**
+ * Who decided a suggestion verdict, or undefined when the caller cannot be
+ * named. A verdict is never refused for that — an unnamed session could
+ * accept before this field existed — it just carries no `actor`, so the
+ * channel line says nothing rather than "by agent" or a malformed name.
+ */
+function verdictActor(who: User | undefined): User | undefined {
+  if (!who || typeof who.id !== 'string' || typeof who.name !== 'string') return undefined;
+  if (who.name.trim() === '' || isCategoryAuthor(who)) return undefined;
+  return who;
+}
 
 /** A non-empty string, which is what every id and markdown field has to be.
  *  `typeof` rather than truthiness: `0` and `false` are not ids either, and a
@@ -338,17 +352,22 @@ export async function handleDocEditRoutes(
       return j(400, { error: 'action must be accept or reject' });
     }
     const authorId = body?.authorId ? String(body.authorId) : undefined;
-    const res = await docStore.resolveAllSuggestions(docId, { action, authorId });
+    // `authorId` picks whose proposals; `actor` is who decides them.
+    const actor = verdictActor(authorFor(body?.author));
+    const res = await docStore.resolveAllSuggestions(docId, { action, authorId, actor });
     return res.ok ? j(200, withSyncError(docStore, docId, res)) : j(404, res);
   }
   const suggestionMatch = rest.match(/^suggestions\/([^/]+)\/(accept|reject)$/);
   if (suggestionMatch && req.method === 'POST') {
     const sid = decodeURIComponent(suggestionMatch[1] ?? '');
     const action = suggestionMatch[2];
+    // Who decided, from the same rungs a resolve reads: a signed-in person's
+    // session, a share visitor's proven identity, an agent's token or body.
+    const actor = verdictActor(authorFor(sent<SuggestionVerdictBody>(await safeJson(req))?.author));
     const res =
       action === 'accept'
-        ? docStore.docSuggests.acceptSuggestion(docId, sid)
-        : docStore.docSuggests.rejectSuggestion(docId, sid);
+        ? docStore.docSuggests.acceptSuggestion(docId, sid, actor)
+        : docStore.docSuggests.rejectSuggestion(docId, sid, actor);
     return res.ok ? j(200, withSyncError(docStore, docId, res)) : j(404, res);
   }
   if (rest === 'delete_block_at_anchor' && req.method === 'POST') {

@@ -78,6 +78,51 @@ describe('LeadChat', () => {
     expect(pages.map((p) => p.message.id)).toEqual([res.message.id]);
   });
 
+  it('tells the lead whether a message was typed or dictated', () => {
+    const { chat, frames } = setup();
+    chat.post(WS, BRYAN, 'typed words');
+    chat.post(WS, BRYAN, 'dictated words', undefined, 'voice');
+    expect(frames.map((f) => [f.transcript, f.via])).toEqual([
+      ['typed words', 'chat'],
+      ['dictated words', 'voice'],
+    ]);
+  });
+
+  it('hands the addressing judge the lead’s words and the person’s, never a board event', () => {
+    const { chat, frames } = setup();
+    chat.post(WS, BRYAN, 'did the checks pass?');
+    chat.answer(WS, frames[0]?.queueId ?? '', 'They did.', 'riverbend-lead');
+    chat.mirrorPrompt(WS, 'Riverbend', {
+      typed: false,
+      channel: { author: 'Bob', text: 'a comment' },
+    });
+    chat.mirrorTurnEnd(WS, 'Riverbend', 'Shall I merge?');
+    chat.voiceTurn(WS, 'riverbend-lead', BRYAN, 'where are your shoes', '', 'not-for-agent');
+    expect(chat.heardHistory(WS, 'riverbend-lead')).toEqual([
+      { from: 'owner', text: 'did the checks pass?' },
+      { from: 'agent', text: 'They did.' },
+      { from: 'agent', text: 'Shall I merge?' },
+    ]);
+    expect(chat.heardHistory(WS, 'another-agent')).toBeUndefined();
+  });
+
+  it('hands the judge no mid-turn narration, which would push the question out', () => {
+    const { chat } = setup();
+    chat.post(WS, BRYAN, 'should I merge it?');
+    const narration = (n: number) => ({
+      id: `n-${n}`,
+      role: 'agent' as const,
+      author: { id: 'riverbend-lead', name: 'Riverbend' },
+      text: `Reading file ${n}.`,
+      ts: 0,
+      via: 'terminal' as const,
+    });
+    for (const n of [1, 2, 3, 4]) chat.showMirrored(WS, narration(n), true);
+    expect(chat.heardHistory(WS, 'riverbend-lead')).toEqual([
+      { from: 'owner', text: 'should I merge it?' },
+    ]);
+  });
+
   it('records the lead’s answer once, and refuses one from another agent', () => {
     const { chat, frames, pages } = setup();
     const res = chat.post(WS, BRYAN, 'status?', undefined);
@@ -161,6 +206,71 @@ describe('LeadChat', () => {
     ]);
     const again = setup({ dataDir: first.dataDir });
     expect(again.chat.snapshot(WS).messages.map((m) => m.state)).toEqual(['not-for-agent']);
+  });
+
+  it('never hands the lead words judged not for it as part of the conversation', () => {
+    const { chat, frames } = setup();
+    chat.voiceTurn(WS, 'riverbend-lead', BRYAN, 'Can I go?', '', 'not-for-agent');
+    chat.post(WS, BRYAN, 'status?', undefined);
+    expect(frames[0]?.conversation).toEqual([]);
+  });
+
+  // Two of the speaker's pages heard one sentence: one page's judge turned it
+  // down while the other page sent it. One row, showing what became of it.
+  it('one sentence heard by two pages is one row, whichever page writes first', () => {
+    const [doc, app] = [{}, {}];
+    const docHeard = { span: { from: 1_000, to: 3_000 }, page: doc };
+    const appHeard = { span: { from: 1_200, to: 3_300 }, page: app };
+    const turnedDownFirst = setup();
+    const a = turnedDownFirst.chat;
+    a.voiceTurn(WS, 'riverbend-lead', BRYAN, 'yes go', '', 'not-for-agent', appHeard);
+    a.voiceTurn(WS, 'riverbend-lead', BRYAN, 'Yes, go.', 'vt-1', 'sent', docHeard);
+    a.voiceReply(WS, 'vt-1', 'Merging now.');
+    const sentFirst = setup();
+    const b = sentFirst.chat;
+    b.voiceTurn(WS, 'riverbend-lead', BRYAN, 'Yes, go.', 'vt-1', 'sent', docHeard);
+    b.voiceTurn(WS, 'riverbend-lead', BRYAN, 'yes go', '', 'not-for-agent', appHeard);
+    b.voiceReply(WS, 'vt-1', 'Merging now.');
+    for (const chat of [a, b]) {
+      expect(chat.snapshot(WS).messages.map((m) => [m.role, m.text, m.state])).toEqual([
+        ['person', 'Yes, go.', 'answered'],
+        ['agent', 'Merging now.', undefined],
+      ]);
+    }
+  });
+
+  it('keeps every row of one page, and rows heard at another time or from another person', () => {
+    const { chat } = setup();
+    const ALICE = { id: 'known-alice', name: 'Alice' };
+    const [doc, app] = [{}, {}];
+    const at = (from: number, to: number, page: object) => ({ span: { from, to }, page });
+    chat.voiceTurn(
+      WS,
+      'riverbend-lead',
+      BRYAN,
+      'Can I go?',
+      '',
+      'not-for-agent',
+      at(0, 1_000, doc),
+    );
+    // The same page again within the slack: its own next turn, not a copy.
+    chat.voiceTurn(WS, 'riverbend-lead', BRYAN, 'Merge it.', 'vt-1', 'sent', at(1_500, 2_500, doc));
+    chat.voiceTurn(
+      WS,
+      'riverbend-lead',
+      BRYAN,
+      'Shoes on.',
+      '',
+      'not-for-agent',
+      at(6_000, 7_000, app),
+    );
+    chat.voiceTurn(WS, 'riverbend-lead', ALICE, 'Where?', '', 'not-for-agent', at(500, 1_500, app));
+    expect(chat.snapshot(WS).messages.map((m) => [m.text, m.state])).toEqual([
+      ['Can I go?', 'not-for-agent'],
+      ['Merge it.', 'sent'],
+      ['Shoes on.', 'not-for-agent'],
+      ['Where?', 'not-for-agent'],
+    ]);
   });
 
   it('does not write a spoken talk with an agent other than the lead', () => {

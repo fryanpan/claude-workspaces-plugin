@@ -10,7 +10,11 @@ import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildNotesPrompt } from '../src/notes-prompt-build.ts';
-import { DEFAULT_NOTES_INSTRUCTIONS } from '../src/notes-prompt-store.ts';
+import {
+  DEFAULT_NOTES_INSTRUCTIONS,
+  NOTES_SOLO_HEADING,
+  withoutSoloRules,
+} from '../src/notes-prompt-store.ts';
 import { MAX_BULLET_WORDS, MAX_FLAT_RUN_BULLETS } from '../src/notes-quality.ts';
 import { input } from './notes-compose-input.ts';
 
@@ -45,6 +49,17 @@ import { input } from './notes-compose-input.ts';
  *   found a three-part definition kept as two parts, and requests to skip
  *   ahead or to push back dropped as talk about the call. Measured by
  *   `bun run notes:replay` on the same meetings.
+ * - "Write the new part" of a continuing point, "nest a note only under a
+ *   lead it is part of", and "spell a name as the title spells it", "keep who
+ *   does what" and "write a reason only when the speaker gave it" in Accuracy
+ *   (2026-12-08), after one solo huddle and one two-person meeting needed
+ *   their notes rewritten by hand. Measured by `bun run notes:huddle` on an
+ *   invented huddle of each shape; each has a deterministic backstop named in
+ *   `docs/architecture/meeting-assistant.md`.
+ * - `### One speaker` (2026-12-08), sent to a solo meeting only: write in the
+ *   speaker's own voice, and carry out a request to the note-taker rather
+ *   than noting it. Measured by the same eval: own voice 0 of 3 runs before,
+ *   3 of 3 after.
  * A further rule goes in the same way: change both copies, and say here what
  * it was measured against.
  */
@@ -122,11 +137,38 @@ describe('a solo meeting drops the speakers section, by its heading', () => {
     const both = buildNotesPrompt(multi).system;
     expect(both).toContain('### Speakers and links');
     expect(both).toContain('[@Name](speaker:LABEL)');
-    expect(both).toBe(DEFAULT_NOTES_INSTRUCTIONS);
+    expect(both).toBe(withoutSoloRules(DEFAULT_NOTES_INSTRUCTIONS));
     expect(both).toBe(buildNotesPrompt(input).system);
   });
 
   it('a multi-speaker tick keeps a reworded section too', () => {
     expect(buildNotesPrompt(multi, reworded).system).toBe(reworded);
+  });
+});
+
+/**
+ * The other half of the same cut: `### One speaker` tells a solo note-taker to
+ * write in the speaker's own voice and to carry out what the speaker asks of
+ * the notes. A meeting of several people is never sent it: "their own voice"
+ * is wrong the moment there are two of them.
+ */
+describe('only a solo meeting is sent the one-speaker section', () => {
+  const heading = `### ${NOTES_SOLO_HEADING}`;
+
+  it('a solo tick carries it, and its own-voice and request rules', () => {
+    const { system } = buildNotesPrompt({ ...input, multiSpeaker: false });
+    expect(system).toContain(heading);
+    expect(system).toContain('in their own voice');
+    expect(system).toContain('Never write the request as a note.');
+  });
+
+  it('a tick of several voices, or one that does not say, does not', () => {
+    for (const multiSpeaker of [true, undefined]) {
+      const { system } = buildNotesPrompt({ ...input, multiSpeaker });
+      expect(system).not.toContain(heading);
+      expect(system).not.toContain('in their own voice');
+      // Everything else is still there.
+      expect(system).toContain('### Accuracy\n');
+    }
   });
 });

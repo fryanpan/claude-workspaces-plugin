@@ -174,7 +174,15 @@ addressed agent's name, passes free. Any other is read by Haiku once
 (`ADDRESSED_SYSTEM`) before `SpokenAnswerer.answer` writes the agent's row or
 hands the turn to the router. The judge sees the last four turns of the talk
 with the agent (the router path has none) and the language the listener
-tagged. A turn in another language is evidence for the judge, never a drop on
+tagged. When the agent is the board's lead, those turns come from the lead
+chat (`LeadChat.heardHistory`, `judgedHistory` in
+`lead-chat/message-shape.ts`): every page's turns, typed or spoken, and the
+lead's own words, closing messages included, since a short reply usually
+answers a question the lead asked there. Only turns from the last ten
+minutes count (`ADDRESSED_HISTORY_MS`), so an old question cannot make "yes"
+said to the room an answer. Board events, tool calls and rows judged not for
+the agent are left out. A talk with any other agent shows the
+judge the socket's own turns. A turn in another language is evidence for the judge, never a drop on
 its own, because the owner may speak to the agent in one. So `foreignNoise`
 (`pause-gate.ts`) drops only a turn of three words or fewer, and counts each
 two characters of Chinese, Japanese or Thai as a word, since those scripts
@@ -185,7 +193,24 @@ that lands after the speaker started another turn arms neither. So a wrong call 
 panel marks the heard words "Not for the agent" on every path, and when the
 talk is with a named agent the lead chat shows them too, as quiet grey text
 (state `not-for-agent`). The router path writes no lead-chat row for any turn,
-so it writes none for a dropped one. A failed, unreadable or slower-than-1.5s call lets the turn
+so it writes none for a dropped one. Those rows are never handed to the lead
+as conversation (`handedHistory` in `lead-chat/message-shape.ts`). With two of
+the speaker's pages listening, each judges its own copy, and the page that is
+not sending has no talk of its own to show the judge, so a short reply can
+read to it as room talk while the other page sends it. A NOT on speech
+another page already sent becomes route `echo`, which shows nothing
+(`OneVoice.turnDown`). A NOT that lands first is remembered, and when the
+other page sends the same speech the turned-down page is sent `passed-on`,
+which changes its note to "Sent from your other page". The chat keeps one row
+per sentence, the sent one winning whichever page wrote first
+(`lead-chat/heard-turns.ts`). Pages match on when the words were heard.
+Setups 1 to 3 take that from their listener's words; setup 4's ElevenLabs
+agent reports a turn only once, at its end, so its span is the instant the
+transcript arrived, while that is three seconds recent (`AgentTurns.heardSpan`).
+Two pages' conversations on one microphone are assumed to call a sentence over
+within the same one-second slack; that gap has not been measured on staging.
+Further apart, or with one page on setup 4 and the other on a setup whose
+span ends at the last word, the sentence is sent from both. A failed, unreadable or slower-than-1.5s call lets the turn
 through. A server with no model key judges nothing. A reply to the goal
 question, a review read aloud and the planning voice's answers are never
 judged.
@@ -215,7 +240,9 @@ button that opens one conversation with the board's lead. `lead-chat/` (a new
 top-level server directory) keeps it: `log.ts` is one append-only
 `<board>.lead-chat.jsonl` per board, the latest line per message id winning,
 and `lead-chat.ts` sends a typed message exactly as a turn to one agent by
-name (an addressed row, then one `voice.request` to the lead alone), takes the
+name (an addressed row, then one `voice.request` to the lead alone, with
+`via: 'chat'`, or `'voice'` when dictated, so the lead reads a typed message
+as typed rather than spoken: `voice-line.ts`), takes the
 lead's `answer_voice` first in `routes/workspace-attachments.ts`, and writes a
 spoken turn to the lead from the converse socket into the same chat
 (`AgentConversationLog`). Every change goes to the board's pages as a
@@ -269,8 +296,10 @@ reaches the lead as a request. The server writes the speech watch
 and doc-file frame, and `lead-chat/page-speech.ts` reads what the frames
 post; the reasons are in [app-voice](app-voice.md).
 
-**Messages (M10).** The board's Messages item opens that same chat, and the
-chat's heading is a channel picker (`lead-chat/lead-chat-channels.ts`, wired
+**Messages (M10).** The board's Messages item opens that same chat. It is
+always shown, so a reader with no chat yet opens the chat's empty state
+(`emptyLine` in `lead-chat-view.ts`), and the chat's heading is a channel
+picker (`lead-chat/lead-chat-channels.ts`, wired
 by `lead-chat-channel-wiring.ts`). `#general` is the board's lead chat as
 above. The reader's own lead agent (`/api/me/messages`) and each other person
 on the board are one-to-one channels, read by `lead-chat/dm-client.ts` over

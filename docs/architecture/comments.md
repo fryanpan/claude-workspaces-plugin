@@ -149,8 +149,10 @@ the frame answers with `{cw:'comments-state'}` after each render. All of it
 ships in `mockup-live.js` and `mic.js`, outside the budgeted bundle. No new
 route and no new fetch.
 
-**An agent marks a person's comment in progress or done, and the comment
-stays until the person resolves it.** `set_thread_progress` posts to
+**An agent marks a person's comment in progress or done, and resolves it
+in the same turn as the done mark once the change is made.** The mark itself
+resolves nothing; a thread that holds an answer, or waits on a person, stays
+open for the person to resolve. The resolve clears the mark. `set_thread_progress` posts to
 `…/threads/:id/progress` (closed to share visitors), which writes a
 `progress` field — state, who, when — on the thread's Yjs map, so an open
 page sees it as the doc syncs. No thread frame is fired: an agent has

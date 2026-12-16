@@ -26,7 +26,7 @@ import {
   findMalformedGroups,
   findOverlongGroupDetails,
 } from './diff-groups.ts';
-import { scanFolder } from './fs-scan.ts';
+import { scanFolderFree } from './fs-scan.ts';
 import { boundFiles } from './slow-fs.ts';
 
 export interface WorkspaceMemberRef {
@@ -159,7 +159,7 @@ export async function refreshWorkspace(
     }
   } else {
     const excludes = normalizeExcludes(exclude);
-    fileCount = scanFolder(root, include)
+    fileCount = (await scanFolderFree(root, include))
       .map((abs) => relative(root, abs).split(sep).join('/'))
       .filter((rel) => !isExcluded(rel, excludes)).length;
   }

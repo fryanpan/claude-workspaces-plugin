@@ -251,7 +251,30 @@ describe('the lead chat voice', () => {
   });
 });
 
+/** The `pageshow` of a page back from the back-forward cache. */
+const restored = (): Event => Object.assign(new Event('pageshow'), { persisted: true });
+
 describe('the lead chat voice, as its page unloads', () => {
+  it('stays on through the first load’s pageshow, which comes after voice carried from the last page started', async () => {
+    // A mock's page fires `load`, and then `pageshow`, only once its frame has
+    // loaded; by then the voice carried over has started and is still asking
+    // for its setups, with no socket yet.
+    const fake = fakeVoice();
+    voice = createLeadVoice({
+      ...fake.seams,
+      workspaceId: 'w-harbor',
+      author: ME,
+      getContext: () => ({ surface: 'board' }),
+      agent: () => 'harborlight-lead',
+      onChange: () => {},
+    });
+    voice.start({ gesture: false });
+    window.dispatchEvent(new Event('pageshow'));
+    expect(voice.state()).toMatchObject({ phase: 'listening', notice: '' });
+    await settle();
+    expect(fake.socket()).toBeDefined();
+  });
+
   const live = async () => {
     const fake = fakeVoice();
     const reports: Error[] = [];
@@ -294,7 +317,7 @@ describe('the lead chat voice, as its page unloads', () => {
     const { voice, ws, reports } = await live();
     window.dispatchEvent(new Event('pagehide'));
     ws.onclose?.();
-    window.dispatchEvent(new Event('pageshow'));
+    window.dispatchEvent(restored());
     expect(voice.state().phase).toBe('off');
     expect(reports).toHaveLength(0);
   });

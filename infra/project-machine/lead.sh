@@ -350,7 +350,9 @@ type_wake() {
 
 wake_if_news() {
   local size name
-  size=$(wc -c <"$INBOX" 2>/dev/null) || size=0
+  # 2>/dev/null first: redirections apply left to right, so after the <
+  # a missing inbox (the usual case) would print an error every poll.
+  size=$(wc -c 2>/dev/null <"$INBOX") || size=0
   size=${size//[^0-9]/}
   if [ "${size:-0}" -gt 0 ] && [ "$size" = "$inbox_size" ]; then
     inbox_size=""

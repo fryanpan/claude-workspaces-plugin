@@ -400,6 +400,9 @@ export function createSpokenReply(opts: SpokenReplyOpts): SpokenReply {
         panel.setYou(m.text || '…');
         panel.setState('sending');
         return;
+      case 'passed-on':
+        panel.replaceNote('Not for the agent', 'Sent from your other page');
+        return;
       case 'working':
         if (panel.state() === 'listening' || panel.state() === 'sending') {
           panel.setState('working');

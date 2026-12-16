@@ -69,6 +69,9 @@ export interface VoiceRequestPayload {
   conversationId?: string;
   /** The turns before this one in that conversation, oldest first. */
   conversation?: Array<{ from?: string; text?: string }>;
+  /** On a lead chat message: `chat` when it was typed into the board's chat,
+   *  `voice` when dictated. Absent from a spoken turn and an older server. */
+  via?: string;
 }
 
 /** What the server read off the doc in view; every field bounded there. */
@@ -152,6 +155,13 @@ function addressedLine(p: VoiceRequestPayload, said: string): string {
     .filter((t) => typeof t.text === 'string' && t.text.trim())
     .map((t) => `${t.from === 'agent' ? 'You' : who}: ${truncate(t.text ?? '', 300)}`);
   const history = earlier.length ? `\nEarlier in this conversation:\n${earlier.join('\n')}` : '';
+  // Typed into the chat: the answer is shown there, and nobody is mid-sentence.
+  if (p.via === 'chat') {
+    const shown = p.queueId
+      ? ` Answer with answer_voice(workspaceId="${p.workspaceId ?? ''}", queueId="${p.queueId}", text): text is shown in their chat.`
+      : '';
+    return `${said} — typed to you in the board's chat, in a conversation with you alone.${shown}${nearbyBlock(p)}${history}`;
+  }
   const answer = p.queueId
     ? ` Answer with answer_voice(workspaceId="${p.workspaceId ?? ''}", queueId="${p.queueId}", text${writtenArg(p)}): text is said aloud on their page, so keep it short and spoken.${panel(p)} If it stops mid-sentence, they are still talking: answer with silent: true and no text, and wait for the rest.`
     : '';

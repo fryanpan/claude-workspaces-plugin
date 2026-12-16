@@ -568,7 +568,7 @@ describe('DocStore.bindDiff', () => {
     expect(res.ok).toBe(true);
     if (!res.ok) return;
 
-    const all = docStore.listRepoFiles(res.reviewId);
+    const all = await docStore.listRepoFiles(res.reviewId);
     expect(all.ok).toBe(true);
     const files = all.files ?? [];
     // note.md is unchanged but present; kept.ts changed.

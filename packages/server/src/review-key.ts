@@ -118,7 +118,7 @@ const MESSAGES: Record<NotQueuedReason, string> = {
 /** What `whyNotQueued` reads: the item where it is filed, and its task. */
 export interface FiledItem {
   item: TaskReviewItem;
-  task: { status: string; archivedAt?: number };
+  task: { status: string; archivedAt?: number; workspaceId?: string };
   boardLive: boolean;
 }
 

@@ -45,6 +45,24 @@ which `routes/upgrade-stream.ts` hands both stream kinds as their transform).
 The window is `held-window.ts`, which the coach's session feed uses too, and
 `lead-rank-wiring.ts` composes the three against the stores.
 
+Any other board's seated lead may rank that board's own open items with the
+same verb, and only those: the route looks the key up among the boards the
+caller leads (`boardLeadRank` in `routes/review-queue.ts`), so a key on
+another board gets the same 403 `not-your-board` as a key naming nothing, and
+a board lead may not set a goal tag. The rank is kept apart from Team Lead's
+(`ReviewRanks.setBoard`, `boardRanks` in the same file) and a person's move
+voids it the same way. `GET /workspaces/:ws/review-items` ships it on each row
+as `boardRank`, and the board's queue (`reviewQueue` in the app's
+`board-review-model.ts`) shows ranked items first, lowest rank first, then the
+unranked asks that stop work, then the rest in board order. The write sends
+the board's pages a wordless `review_queue.ranked` frame, so an open board
+re-reads its queue. On Home a board lead's rank orders that board's items
+inside the board's place (`applyBoardRanks`) and never sets `leadRank`, so it
+cannot reach the Top 10 or pass another board's items; Team Lead's rank on the
+same item is applied after it and wins. When `blockingFirst` lifts a board's
+blocking asks, that board's ranked items rise with them, so they stay ahead of
+its blockers on Home as on the board.
+
 The same verb also files an item under a goal tag: a plan-board goal id,
 `urgent`, `not-this-week` or `drop`. The tag is stored beside the rank and a
 person's move voids it the same way. Once any open item carries a tag that

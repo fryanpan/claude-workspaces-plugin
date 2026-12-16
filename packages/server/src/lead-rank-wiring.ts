@@ -22,7 +22,8 @@ import {
   askFromReviewItemAdded,
   asksFromThreadEvent,
 } from './ask-feed.ts';
-import type { CrossReviewItem } from './cross-review-queue.ts';
+import { type CrossReviewItem, rowKey, taskOfRow } from './cross-review-queue.ts';
+import type { ReviewItemRow } from './review-queue.ts';
 import { ReviewRanks } from './review-ranks.ts';
 import type { TaskStoreEvent } from './tasks.ts';
 
@@ -52,6 +53,11 @@ export interface LeadRankWiring {
   feed: AskFeed;
   leadRank: (item: CrossReviewItem) => number | undefined;
   leadGoal: (item: CrossReviewItem) => string | undefined;
+  /** The item's own board lead's rank, when one counts. */
+  boardRank: (item: CrossReviewItem) => number | undefined;
+  /** The same rank for a row a board's own read hands out
+   *  (`GET /workspaces/:ws/review-items`), keyed as the queue keys it. */
+  boardRankOfRow: (workspaceId: string, row: ReviewItemRow) => number | undefined;
   onDocEvent: (docId: string, payload: WebhookPayload) => void;
   stop: () => void;
 }
@@ -114,6 +120,9 @@ export function wireLeadRanks(deps: LeadRankWiringDeps): LeadRankWiring {
     feed,
     leadRank: (item) => ranks.rankOf(item.key, item.workspaceId, taskOfItem(item)),
     leadGoal: (item) => ranks.goalOf(item.key, item.workspaceId, taskOfItem(item)),
+    boardRank: (item) => ranks.boardRankOf(item.key, item.workspaceId, taskOfItem(item)),
+    boardRankOfRow: (workspaceId, row) =>
+      ranks.boardRankOf(`${workspaceId}:${rowKey(row)}`, workspaceId, taskOfRow(row)),
     onDocEvent: (docId, payload) => {
       if (payload.event !== 'thread.created' && payload.event !== 'thread.replied') return;
       guarded('ask feed', () => {

@@ -77,6 +77,8 @@ The second question is which order needs the fewest reviews and decisions from t
 
 **File each ask under the goal it serves.** The same call takes `goal`: one of the plan board's goal ids, `urgent`, `not-this-week` or `drop` — `rank_review_item(key, rank, goal)`, or `goal` alone to leave the rank as it was. Once any ask carries a tag, Home shows your Top 10 (your ranked asks, less not-this-week and drop) and then the asks by goal, urgent first and the rest in the plan's goal order, with not-this-week and drop folded shut. Untagged asks sit under one "N new since the last pass" line, so tag every ask a pass reads. `goal: null` clears a tag; a person's later move voids it as it voids a rank.
 
+**If you lead any other board, rank that board's own queue.** When its review queue holds more than a few open asks, call `rank_review_item(key, rank)` on the ones this week's goals need answered first, where 1 is first. The key is a ticket item's `r-` id, or `<boardId>:doc-thread:<docId>:<threadId>` for a doc comment. The board's queue then shows your ranked asks first, in rank order, then the asks that stop work, then the rest in board order. You rank only your own board's items and send no `goal`; a key on another board is refused. On the primary user's Home your rank orders your board's asks among themselves, and Team Lead's rank on the same ask wins. `rank: null` clears it, and the primary user's later move of that task voids it.
+
 ## 3. Work in priority order — including over the primary user
 
 **Do not work the latest request first, even when it comes straight from the primary user.** Check priority first, say where the new thing lands, and then work the top. Working whatever was said most recently is how a queue silently reorders itself around recency.

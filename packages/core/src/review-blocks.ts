@@ -87,3 +87,11 @@ export function blocksLine(
   if (what === undefined) return undefined;
   return `${BLOCKS_LINE_PREFIX}${what}${goal ? `${BLOCKS_GOAL_PREFIX}${goal}` : ''}`;
 }
+
+/**
+ * The wordless frame a board's open pages get when that board's lead ranks
+ * one of its items (`POST /api/review-queue/rank`): the rank changes the
+ * queue's order and nothing else, so the page re-reads its review items.
+ * Pages only; no agent is woken by it.
+ */
+export const REVIEW_QUEUE_RANKED_EVENT = 'review_queue.ranked';

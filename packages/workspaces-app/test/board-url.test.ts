@@ -90,7 +90,14 @@ describe('the places inside a tab', () => {
     const here = 'https://board.test/workspaces/w1/library?list=files&as=me';
     expect(libraryHref(here, null, 'doc')).toBe('/workspaces/w1/library?as=me&place=doc');
     expect(libraryHref(here, null, null)).toBe('/workspaces/w1/library?as=me');
-    expect(libraryPlaceOf('?list=files')).toEqual({ list: 'files', place: null });
+    expect(libraryPlaceOf('?list=files')).toEqual({ list: 'files', place: null, sort: null });
+    // A full list on its non-default clock names it, and the next place drops it.
+    const created = libraryHref(here, 'files', null, 'created');
+    expect(created).toBe('/workspaces/w1/library?as=me&list=files&sort=created');
+    expect(libraryPlaceOf(created.slice(created.indexOf('?'))).sort).toBe('created');
+    expect(libraryHref(`https://board.test${created}`, null, 'doc')).toBe(
+      '/workspaces/w1/library?as=me&place=doc',
+    );
   });
 
   it('makes settings a place Back returns from, and a pane change no entry', () => {

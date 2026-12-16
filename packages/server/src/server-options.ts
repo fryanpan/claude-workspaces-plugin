@@ -1057,8 +1057,9 @@ export interface ServerOptions {
   uptimeTickMs?: number;
   /**
    * Requests whose response takes at least this many milliseconds to BUILD
-   * leave a `[timing]` line in the log (method, path, ms, status, bytes).
-   * Default 500. The body's transfer is not in the number — Bun streams it
+   * leave a `[timing]` line in the log (method, path, ms, status, bytes),
+   * plus the wait on the app's own server for a proxied app request
+   * (`app-upstream-timing.ts`). Default 500. The body's transfer is not in the number — Bun streams it
    * after the handler returns — which is why the byte count rides along:
    * a 0 ms route with a megabyte body and a 3 s route with a 4 KB one are
    * different bugs, and the line has to tell them apart. Tests set 0.

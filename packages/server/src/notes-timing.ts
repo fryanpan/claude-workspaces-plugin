@@ -43,9 +43,8 @@ export type NotesTimingReason = 'pause' | 'cadence' | 'end';
  * and one that is nowhere: the address repair re-homes a failed note under
  * this meeting's own section (`notes-edit-address.ts`), so its words ARE in
  * the notes — under the section rather than under its topic, and for a
- * rewrite, BESIDE the wording it was meant to replace rather than over it. A
- * move or a removal carries no words, so nothing can be re-homed and the edit
- * simply did not happen.
+ * rewrite, BESIDE the wording it was meant to replace rather than over it.
+ * `words` and not `recovered` is a note in no note.
  */
 export interface NotesDroppedEdit {
   /** The edit's op, as `prose.BlockEdit` names it. */
@@ -54,6 +53,8 @@ export interface NotesDroppedEdit {
   why: string;
   /** Whether the words it carried were re-homed into the notes anyway. */
   recovered: boolean;
+  /** Whether it carried words, by `editCarriesWords`. */
+  words: boolean;
 }
 
 /** How the tick ended: the note reached the doc, or it did not. */

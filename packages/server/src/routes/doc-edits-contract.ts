@@ -20,7 +20,15 @@ export interface FindAndReplaceBody extends ScopedEditFields {
 }
 export interface ResolveAllSuggestionsBody {
   action: 'accept' | 'reject';
+  /** Resolve only this suggester's proposals. */
   authorId?: string;
+  /** Who is deciding. Read through `authorFor`, so a proven identity wins. */
+  author?: unknown;
+}
+/** Accept or reject one proposal. The body is optional: a signed-in browser
+ *  sends none and is named from its session. */
+export interface SuggestionVerdictBody {
+  author?: unknown;
 }
 export interface CreateAnchorBody {
   find: string;
@@ -77,8 +85,8 @@ const SUGGESTION = `${DOC}/suggestions/:sid`;
 export const docEditsContract = new Hono()
   .post(`${DOC}/find_and_replace`, json<FindAndReplaceBody>(), contractOnly)
   .get(`${DOC}/suggestions`, contractOnly)
-  .post(`${SUGGESTION}/accept`, contractOnly)
-  .post(`${SUGGESTION}/reject`, contractOnly)
+  .post(`${SUGGESTION}/accept`, json<SuggestionVerdictBody>(), contractOnly)
+  .post(`${SUGGESTION}/reject`, json<SuggestionVerdictBody>(), contractOnly)
   .post(`${DOC}/suggestions/resolve_all`, json<ResolveAllSuggestionsBody>(), contractOnly)
   .post(`${DOC}/agent_anchors`, json<CreateAnchorBody>(), answers<CreateAnchorAnswer>())
   .post(`${ANCHOR}/edit`, json<EditAtAnchorBody>(), contractOnly)

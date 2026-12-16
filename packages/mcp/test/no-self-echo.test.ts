@@ -19,6 +19,7 @@
  *   - `agentId: '…'`      agent.attached, agent.detached
  *   - `comment.author.id` thread.replied (and thread.created, off the thread)
  *   - `suggestion.author` suggestion.created
+ *   - `actor: {id}`       suggestion.accepted, .rejected (who decided)
  *
  * Driven through `createChannelMessages`, so what is asserted is whether the
  * session was woken — not what any predicate returned.
@@ -329,6 +330,24 @@ describe('the gate fails open, so a wake is never lost to doubt', () => {
         },
       });
       expect(frames).toHaveLength(1);
+    }
+  });
+
+  it('drops a verdict this session gave, and delivers a peer’s', async () => {
+    for (const event of ['suggestion.accepted', 'suggestion.rejected']) {
+      for (const [who, heard] of [
+        [SELF, 0],
+        [PEER, 1],
+      ] as const) {
+        const { frames, messages } = harness();
+        await messages.emitChannelMessage(event, {
+          docId: 'd1',
+          sid: 's1',
+          suggestion: { author: { id: PERSON, name: 'Alice' }, kind: 'replace', snippet: 'a' },
+          actor: actor(who),
+        });
+        expect(frames).toHaveLength(heard);
+      }
     }
   });
 });

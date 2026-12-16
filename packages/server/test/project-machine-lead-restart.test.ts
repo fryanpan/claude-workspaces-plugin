@@ -10,7 +10,7 @@
  * lead, fresh and not handled before. That the relay writes the line, and the
  * check reads it off a real server, is `org-relay-kinds-two-servers.test.ts`.
  */
-import { afterAll, describe, expect, it } from 'bun:test';
+import { afterAll, afterEach, describe, expect, it } from 'bun:test';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,23 +20,30 @@ import {
   RESTART_MAX_AGE_MS,
   pickRestart,
 } from '../../../infra/project-machine/lead-restart.ts';
-import { BASH, lines, machineDir, stubs } from './project-machine-harness.ts';
+import {
+  BASH,
+  PRETEND_DATE,
+  PRETEND_SLEEP,
+  killGroups,
+  lines,
+  machineDir,
+  stubs,
+  waitForLine,
+} from './project-machine-harness.ts';
 import { waitFor } from './wait-for.ts';
 
 const leadScript = join(machineDir, 'lead.sh');
 const scratch = mkdtempSync(join(tmpdir(), 'machine-lead-restart-'));
 const children: ChildProcess[] = [];
-afterAll(() => {
-  for (const c of children) if (c.pid && c.exitCode === null) process.kill(-c.pid, 'SIGKILL');
-  rmSync(scratch, { recursive: true, force: true });
-});
+afterEach(() => killGroups(children));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 /** The supervisor on the pretend clock, with a check that answers `restart`
  *  once for each `.restart` file a test leaves. */
 function supervisor(env: Record<string, string>) {
   const s = stubs(scratch, '0', ['mkdir', 'ln'], {
-    sleep: `echo "$1" >> "$CLOCK.sleeps"; echo $(( $(cat "$CLOCK") + $1 )) > "$CLOCK.$$"; /bin/mv "$CLOCK.$$" "$CLOCK"; exec /bin/sleep 0.01`,
-    date: `if [ "$1" = +%s ]; then cat "$CLOCK"; else exec /bin/date "$@"; fi`,
+    sleep: PRETEND_SLEEP,
+    date: PRETEND_DATE,
     bun: `case "$*" in *lead-restart.ts*)
   echo "$CW_LEAD_INBOX_DOC $CW_RELAY_AGENT_ID" >> "$LOG/.checks"
   [ -e "$LOG/.hang" ] && exec /bin/sleep 1000
@@ -98,11 +105,13 @@ describe.skipIf(BASH === null)('the supervisor and a requested restart', () => {
       timeout: 10_000,
       describe: 'a second session',
     });
-    const text = sup.out.join('');
-    expect(text).toContain('restart requested through the relay; ending the session');
-    expect(text).toContain('session ended for a requested restart; starting it again');
+    const text = () => sup.out.join('');
+    // The second session's own line comes after anything said about the first's end.
+    await waitForLine(text, 'session started', 2);
+    expect(text()).toContain('restart requested through the relay; ending the session');
+    expect(text()).toContain('session ended for a requested restart; starting it again');
     // No backoff wait: a restart is not a quick end.
-    expect(text).not.toMatch(/starting it again in \d+s/);
+    expect(text()).not.toMatch(/starting it again in \d+s/);
   }, 30_000);
 
   it('a check that hangs is cut off, so a session that ended is started again', async () => {
@@ -119,6 +128,10 @@ describe.skipIf(BASH === null)('the supervisor and a requested restart', () => {
       timeout: 10_000,
       describe: 'a second session after the session ended',
     });
+    // POSITIVE CONTROL: the end was logged as an ordinary one, and the second
+    // session's line comes after anything said about it.
+    await waitForLine(() => sup.out.join(''), 'session started', 2);
+    expect(sup.out.join('')).toMatch(/session ended after \d+s; starting it again in \d+s/);
     expect(sup.out.join('')).not.toContain('restart requested through the relay');
   }, 30_000);
 

@@ -40,6 +40,7 @@ import {
   machineEnv,
   readRecords,
   stubs,
+  waitForLine,
 } from './project-machine-harness.ts';
 import { waitFor } from './wait-for.ts';
 
@@ -280,10 +281,11 @@ describe.skipIf(BASH === null)('the lead on the machine', () => {
     expect(readFileSync(join(cg, 'cw-lead', 'memory.max'), 'utf8').trim()).toBe('1280M');
     expect(readFileSync(join(cg, 'cw-lead', 'memory.oom.group'), 'utf8').trim()).toBe('1');
     expect(Number(readFileSync(join(cg, 'cw-lead', 'cgroup.procs'), 'utf8'))).toBeGreaterThan(0);
-    expect(m.out.join('')).toContain(
+    await waitForLine(
+      () => m.out.join(''),
       `the lead's memory is capped at 1280M by its cgroup, ${cg}/cw-lead`,
     );
-    // A cgroup needs no watchdog.
+    // A cgroup needs no watchdog: the line above is the branch that starts none.
     expect(m.out.join('')).not.toContain('watchdog');
 
     // Nobody is at the terminal to answer the first-run questions.
@@ -343,9 +345,12 @@ describe.skipIf(BASH === null)('the lead on the machine', () => {
       timeout: 20_000,
       describe: 'the first session',
     });
-    expect(m.out.join('')).toContain(
+    await waitForLine(
+      () => m.out.join(''),
       "the lead's memory is capped at 1280M by a watchdog (lead-memory.sh)",
     );
+    // POSITIVE CONTROL: the watchdog got past the checks that would say NOT capped.
+    await waitForLine(() => m.out.join(''), "watching the lead's processes against a 1280M cap");
     expect(m.out.join('')).not.toContain('NOT capped');
     const supervisors = () =>
       execSync('ps -Ao pid=,pgid=,command=', { encoding: 'utf8' })

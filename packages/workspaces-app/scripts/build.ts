@@ -14,7 +14,9 @@ import { computeBuildId } from '../src/build-id.ts';
 import { OPEN_PROPS_FILES } from '../src/tokens-manifest.ts';
 import { buildWaTheme } from './build-wa-theme.ts';
 import { buildWhiteboard, copyWhiteboardAssets } from './build-whiteboard.ts';
+import { docCss } from './doc-css.ts';
 import { injectModulePreloads, staticChunkClosure } from './module-preload.ts';
+import { buildShared } from './shared-test-bundle.ts';
 import { stripCssComments } from './strip-css-comments.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -392,7 +394,8 @@ async function emit(buildId: string): Promise<boolean> {
   // board, sign-in and settings shells load theirs on top of styles.css.
   for (const name of ['styles.css', 'doc.css', 'board.css', 'signin.css', 'settings.css']) {
     const css = readFileSync(join(pkgRoot, 'src', name), 'utf8');
-    writeFileSync(join(dist, name), stripCssComments(css));
+    const text = name === 'doc.css' ? docCss(css) : css;
+    writeFileSync(join(dist, name), stripCssComments(text));
   }
   // The Open Props trial layer: the vendored subset (self-hosted — a strict
   // CSP and offline tailnet use forbid CDN hosts) concatenated with the
@@ -476,7 +479,8 @@ async function buildOnce(): Promise<void> {
   console.log(`[workspaces-app] built to ${dist} (${buildId})`);
 }
 
-await buildOnce();
+// One build per CI browser job, when it asks: `shared-test-bundle.ts`.
+await buildShared(dist, outdirArg !== undefined, isWatch, buildOnce);
 
 if (isWatch) {
   // Rebuild on any change under src/ or the html shell. Debounce

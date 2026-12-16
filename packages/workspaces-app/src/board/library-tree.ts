@@ -22,7 +22,7 @@ import {
   folderNameProblem,
 } from './library-folders-model.ts';
 import type { LibraryFolder, LibraryPayload, LibraryRow, LibrarySort } from './library-model.ts';
-import { libraryWhenColumn } from './library-model.ts';
+import { libraryRowHref, libraryWhenColumn } from './library-model.ts';
 import { type LibraryStars, type StarKind, folderLinkHtml } from './library-starred.ts';
 import {
   ICON,
@@ -110,9 +110,7 @@ export function createLibraryTree(deps: LibraryTreeDeps): LibraryTree {
   function rowHtml(row: LibraryRow, opts: { clock: LibrarySort; showFolder?: boolean }): string {
     const key = keyOf(row);
     if (key) byKey.set(key, row);
-    const target = row.href
-      ? `href="${escapeHtml(row.href)}"`
-      : `href="#" data-open="${escapeHtml(row.open ?? '')}"`;
+    const target = `href="${escapeHtml(libraryRowHref(row, deps.workspaceId))}"${row.href ? '' : ` data-open="${escapeHtml(row.open ?? '')}"`}`;
     const f = folderById(row.folderId ?? null);
     const label = opts.showFolder
       ? `<span class="lf-folderlabel">${f ? `${f.meetings ? ICON.meet : ICON.folder}${escapeHtml(f.name)}` : ''}</span>`

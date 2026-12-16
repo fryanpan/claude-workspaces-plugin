@@ -15,6 +15,7 @@
     "./prose": "./src/prose.ts",
     "./collab": "./src/collab/index.ts",
     "./prose-math": "./src/prose-math.ts",
+    "./footnotes": "./src/footnotes.ts",
     "./doc-metadata": "./src/doc-metadata.ts",
     "./spoken-reply": "./src/spoken-reply.ts",
     "./lead-chat": "./src/lead-chat.ts",

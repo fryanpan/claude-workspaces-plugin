@@ -29,6 +29,7 @@ import {
   parseConfig,
   transcriptSlug,
 } from './lead-sandbox-lib.ts';
+import { REAL_GIT } from './real-git-budget.ts';
 
 const HAVE_SANDBOX = existsSync(SANDBOX_EXEC);
 if (!HAVE_SANDBOX)
@@ -47,7 +48,8 @@ function git(cwd: string, ...args: string[]): void {
   });
 }
 
-describe.skipIf(!HAVE_SANDBOX)('what the server reads, under the real sandbox-exec', () => {
+const sandboxed = describe.skipIf(!HAVE_SANDBOX);
+sandboxed('what the server reads, under the real sandbox-exec', REAL_GIT, () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'lead-sandbox-state-')));
   afterAll(() => rmSync(root, { recursive: true, force: true }));
   const home = join(root, 'home');

@@ -19,7 +19,9 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { boardSocketPath } from '../src/board-sockets.ts';
+import { DEFAULT_DOC_STORE_TIMINGS, DOC_STORE_TIMINGS } from '../src/doc-store-timings.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
+import { boundFiles } from '../src/slow-fs.ts';
 import { setTreeNativeForTest } from '../src/tree-fs-native.ts';
 import { treeFsMode } from '../src/tree-fs.ts';
 
@@ -71,6 +73,13 @@ const rewrite = (docId: string, markdown: string) =>
   });
 
 beforeAll(async () => {
+  // The test scale makes the bound-read deadline 300ms, and a loaded CI
+  // runner's pool read of a healthy file outlasts it: the path is then
+  // quarantined for 6s and the attach answers 409 read-failed (CI, PR 1921:
+  // "quarantined …harbor-closed.md for 6s (no answer in 300ms)" just before
+  // docAt's 409). No case here is about slow files, so pool calls get the
+  // production deadline.
+  boundFiles.deadlineMs = DEFAULT_DOC_STORE_TIMINGS.boundReadDeadlineMs;
   dataDir = mkdtempSync(join(tmpdir(), 'lead-writes-'));
   workDir = realpathSync(mkdtempSync(join(tmpdir(), 'lead-writes-work-')));
   socketRoot = mkdtempSync(
@@ -101,6 +110,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await h.stop();
+  boundFiles.deadlineMs = DOC_STORE_TIMINGS.boundReadDeadlineMs;
   for (const d of [dataDir, workDir, socketRoot]) rmSync(d, { recursive: true, force: true });
 });
 

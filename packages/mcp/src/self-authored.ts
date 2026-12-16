@@ -164,10 +164,11 @@ function stringOf(value: unknown): string | undefined {
  * reading it there would suppress on a stranger's identity.
  *
  * `suggestion.created` reads the SUGGESTION's author, because that is who
- * proposed it. Its two verdicts are deliberately absent: `suggestion.accepted`
- * and `suggestion.rejected` carry the SUGGESTER as author too, and the
- * accepting party is not on the frame at all — so matching on the author
- * would swallow exactly the outcome the suggesting agent is waiting on.
+ * proposed it. Its two verdicts read the top-level `actor` — who accepted or
+ * rejected — and never the suggestion's author: that is the SUGGESTER, and
+ * matching on it would swallow exactly the outcome the suggesting agent is
+ * waiting on. A verdict from a server older than the stamp has no actor and
+ * is delivered.
  */
 function frameActorId(event: string, payload: unknown): string | undefined {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return undefined;
@@ -182,6 +183,7 @@ function frameActorId(event: string, payload: unknown): string | undefined {
   if (STATUS_EVENTS.has(event)) return idOf(p.actor);
   if (ACTOR_ID_EVENTS.has(event)) return stringOf(p.actorId);
   if (event === 'suggestion.created') return idOf((p.suggestion as { author?: unknown })?.author);
+  if (event === 'suggestion.accepted' || event === 'suggestion.rejected') return idOf(p.actor);
   if (AGENT_FAMILY_RE.test(event)) return stringOf(p.agentId);
   if (ACTOR_FAMILY_RE.test(event)) return idOf(p.actor);
   if (!COMMENT_EVENTS.has(event)) return undefined;

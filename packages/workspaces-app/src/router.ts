@@ -5,6 +5,7 @@ import { docIdFromPath, docIdFromPathOrNull } from './doc-path.ts';
 import { applyHuddleCrumb } from './huddle-entry.ts';
 import type { DocMeta, MountContext, MountFn } from './mount-context.ts';
 import { MountScope } from './mount-scope.ts';
+import { isPlainClick } from './new-tab-click.ts';
 import { setPageTitle, setPageWorkspace } from './page-tab-title.ts';
 
 /**
@@ -163,12 +164,6 @@ export function navigateTo(url: string): void {
  *  URL) and needs the surface rebuilt to pick it up. */
 export function remountCurrent(): void {
   void swap(docIdOf(location.pathname));
-}
-
-/** True for a plain left-click with no modifiers — modifier / middle clicks
- *  must fall through so "open in new tab" still works. */
-function isPlainClick(ev: MouseEvent): boolean {
-  return !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey && ev.button === 0;
 }
 
 /**

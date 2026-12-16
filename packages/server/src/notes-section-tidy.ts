@@ -125,7 +125,13 @@ export function tidyNotesSection(
   ydoc: Y.Doc,
   headingId: string,
   commented: ReadonlySet<string> | (() => ReadonlySet<string>) = new Set(),
-  opts: { blanks?: boolean; bulletsAuthoredBy?: string; lastTopic?: boolean } = {},
+  opts: {
+    blanks?: boolean;
+    bulletsAuthoredBy?: string;
+    lastTopic?: boolean;
+    /** Headings kept although nothing is under them: ones a speaker asked for. */
+    keepHeadings?: readonly string[];
+  } = {},
 ): NotesSectionTidyResult {
   // READ ONLY IF SOMETHING IS ABOUT TO BE DROPPED. Finding the comments means
   // walking the whole document's text, and this runs after every tick of
@@ -213,7 +219,8 @@ export function tidyNotesSection(
         bulletAuthor !== undefined &&
         prose.readBlockAuthor(el) === bulletAuthor &&
         headsNothing(top, i, level, openLevel, opts.lastTopic === true) &&
-        !commentedHere()
+        !commentedHere() &&
+        !(opts.keepHeadings ?? []).some((h) => topicKey(h) === key)
       ) {
         drop.push(i);
         emptied++;

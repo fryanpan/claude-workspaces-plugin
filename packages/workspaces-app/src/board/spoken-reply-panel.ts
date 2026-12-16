@@ -79,6 +79,8 @@ export interface SpokenPanel {
   /** Show point `point`'s note in the row the reply laid out for it. */
   landNote(point: number, text: string): void;
   note(text: string): void;
+  /** The latest note reading `from` now reads `to`; none, nothing changes. */
+  replaceNote(from: string, to: string): void;
   setSetup(setup: SpokenSetup): void;
   /** This answer's delay (`undefined` keeps the one shown), and the setup's
    *  running figures. */
@@ -291,6 +293,12 @@ export function createSpokenPanel(opts: SpokenPanelOpts): SpokenPanel {
     },
     note(text) {
       body.append(make('p', 'vr-note', text));
+    },
+    replaceNote(from, to) {
+      const hit = [...body.querySelectorAll<HTMLElement>('.vr-note')]
+        .reverse()
+        .find((n) => n.textContent === from);
+      if (hit) hit.textContent = to;
     },
     setSetup(setup) {
       for (const [s, b] of buttons) b.setAttribute('aria-checked', String(s === setup));

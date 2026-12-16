@@ -30,6 +30,7 @@ import {
   type BoardQueueInput,
   type CrossReviewItem,
   type CrossReviewQueue,
+  applyBoardRanks,
   applyLeadRanks,
   askShapeOf,
   blockingFirst,
@@ -77,6 +78,9 @@ export interface CrossReviewContext {
   leadRank?: (item: CrossReviewItem) => number | undefined;
   /** The plan lead's goal tag for one item, when one counts. */
   leadGoal?: (item: CrossReviewItem) => string | undefined;
+  /** The item's board lead's rank, when one counts (`ReviewRanks.setBoard`).
+   *  Orders the item inside its own board only. */
+  boardRank?: (item: CrossReviewItem) => number | undefined;
   /** Where a failed measurement is reported. Never thrown. */
   onError?: (err: unknown) => void;
 }
@@ -93,8 +97,12 @@ export interface CrossReview {
   /** One open item by any name it goes by (`review-key.ts`), with the plan
    *  board it was read against — or, when a ticket item the name points at
    *  is off the queue, why. Not a read the reader was shown, so the ledger
-   *  ignores it. */
-  item(key: string): Promise<{
+   *  ignores it. `onBoard`, when given, limits both answers to the boards it
+   *  accepts: a board lead's key names an item on its own board or nothing. */
+  item(
+    key: string,
+    onBoard?: (workspaceId: string) => boolean,
+  ): Promise<{
     item?: CrossReviewItem;
     planWorkspaceId?: string;
     notQueued?: { reason: NotQueuedReason; message: string };
@@ -210,8 +218,9 @@ export function createCrossReview(ctx: CrossReviewContext): CrossReview {
       inputs.push({ project, rows: reviewItemsFor(w), ...boardInput(w) });
     }
     const q = crossReviewQueue(inputs);
-    const { leadRank, leadGoal } = ctx;
-    const ranked = blockingFirst(leadRank ? applyLeadRanks(q.items, leadRank) : q.items);
+    const { leadRank, leadGoal, boardRank } = ctx;
+    const byBoard = boardRank ? applyBoardRanks(q.items, boardRank) : q.items;
+    const ranked = blockingFirst(leadRank ? applyLeadRanks(byBoard, leadRank) : byBoard);
     const items = leadGoal
       ? ranked.map((item) => {
           const goalTag = leadGoal(item);
@@ -262,10 +271,17 @@ export function createCrossReview(ctx: CrossReviewContext): CrossReview {
     return undefined;
   };
 
-  const item: CrossReview['item'] = async (key) => {
+  const item: CrossReview['item'] = async (key, onBoard) => {
     const q = await withThreadsAhead(liveBoards(), () => compute());
-    const found = findQueueItem(q.items, key);
-    const notQueued = found ? undefined : whyNotQueued(filedItem(key));
+    const found = findQueueItem(
+      onBoard ? q.items.filter((i) => onBoard(i.workspaceId)) : q.items,
+      key,
+    );
+    const filed = found ? undefined : filedItem(key);
+    const notQueued =
+      filed && (!onBoard || onBoard(filed.task.workspaceId ?? ''))
+        ? whyNotQueued(filed)
+        : undefined;
     return {
       ...(found ? { item: found } : {}),
       ...(notQueued ? { notQueued } : {}),
