@@ -9,7 +9,9 @@
  * the frozen probe set in `share-scope-probes.ts`. This file holds the new
  * function to that record:
  *
- * - it admits no probe the old one refused (no widening, without exception);
+ * - it admits no probe the old one refused, except the classes in
+ *   `WIDENED`, each a deliberate widening made after the record with its
+ *   reason and its role rule;
  * - every probe the old one admitted, it admits too, except the probes in
  *   `NARROWED`, each a named class of address no route answers with that
  *   method. A probe outside every class, or one a row does answer, fails.
@@ -87,6 +89,20 @@ const aRowAnswers = (method: string, path: string): string | null => {
   return row ? `${row.gate} ${row.pattern}` : null;
 };
 
+/**
+ * Widenings made on purpose since the record, each with the reason and the
+ * rule that bounds it. A probe outside every class still fails.
+ */
+const WIDENED: readonly { match: RegExp; why: string }[] = [
+  {
+    // 2026-12-16: naming a voice in the notes is an edit to the notes, the
+    // same as the audio socket's `name_speaker`, and the notes page is the
+    // only rename surface left. `route-role-rules.ts` holds it to edit.
+    match: /^shared POST \/workspaces\/[^/]+\/docs\/[^/]+\/meetings\/m-1\/speakers$/,
+    why: 'an editor names a meeting voice from the notes page',
+  },
+];
+
 interface Verdicts {
   widened: string[];
   narrowed: { key: string; method: string; path: string }[];
@@ -126,8 +142,14 @@ describe('share scope read off the route table, against the old allowlist', () =
     expect(OLD_ALLOWED.size).toBeGreaterThan(1000);
   });
 
-  it('admits no probe the old allowlist refused', () => {
-    expect(widened).toEqual([]);
+  it('admits no probe the old allowlist refused, outside the named widenings', () => {
+    expect(widened.filter((key) => !WIDENED.some((w) => w.match.test(key)))).toEqual([]);
+    // Each named widening still widens something, or it is a stale hole.
+    for (const w of WIDENED)
+      expect(
+        widened.some((key) => w.match.test(key)),
+        w.why,
+      ).toBe(true);
   });
 
   it('refuses an old-admitted probe only in a named class no route answers', () => {

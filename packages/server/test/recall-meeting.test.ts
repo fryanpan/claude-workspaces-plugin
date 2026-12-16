@@ -278,6 +278,21 @@ describe('the bot meeting', () => {
     ]);
   });
 
+  it('takes a rename from the notes page while the bot is still in the call', async () => {
+    const relay = relayWith(new FakeRecall(config()));
+    await relay.invite({ docId: 'doc-1', meetingUrl: ZOOM_URL });
+    relay.onSocketText(
+      TOKEN,
+      transcriptFrame({ final: true, id: 7, name: 'Phone user', text: 'So the sync.' }),
+    );
+    const meetingId = store.list('doc-1')[0]?.meetingId ?? '';
+    // Only the meeting this bot holds is renamed here.
+    expect(relay.nameSpeakerLive('doc-1', 'm-other', 'p7', 'Alice')).toBe(false);
+    expect(relay.nameSpeakerLive('doc-2', meetingId, 'p7', 'Alice')).toBe(false);
+    expect(relay.nameSpeakerLive('doc-1', meetingId, 'p7', 'Alice')).toBe(true);
+    expect(store.list('doc-1')[0]?.speakers).toEqual({ p7: 'Alice' });
+  });
+
   it('publishes every frame — partials included — to the doc as a live turn, named', async () => {
     // The word ticker: what a viewer's strip folds. Same turn number, twice,
     // is the partial replacing itself in place; `speaker` stays the label

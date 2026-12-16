@@ -591,9 +591,9 @@ describe('meeting store: naming a voice after the meeting', () => {
     expect(listMeetings(dataDir, 'late-quiet')[0]?.speakers).toEqual({ B: 'Sam T' });
   });
 
-  it('refuses while the meeting is LIVE — the socket owns a running rename', () => {
+  it('refuses while the meeting is LIVE — the live session owns a running rename', () => {
     // A live rename must also rewrite the composer's memory of what it wrote,
-    // which only the session reached over the audio socket can do. Accepting
+    // which only the live session can do (the route hands it there). Accepting
     // it here would record the name and then watch the next tick reintroduce
     // the placeholder.
     const store = new MeetingStore(dataDir);
