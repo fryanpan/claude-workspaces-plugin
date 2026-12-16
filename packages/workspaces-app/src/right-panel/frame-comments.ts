@@ -18,6 +18,7 @@
  */
 import { type FeedbackClient, type Thread, type User, YKey } from '@claude-workspaces/core';
 import { createSeenTracker } from '../comment-seen.ts';
+import { trackDocAccess } from '../doc-access.ts';
 import { createThreadActions } from '../doc/thread-actions.ts';
 import { createThreadProjection } from '../doc/thread-projection.ts';
 import { installSlotRemeasure } from '../thread-morph.ts';
@@ -88,6 +89,12 @@ export function mountFrameComments(o: FrameComments): () => void {
     `${proto}://${win.location.host}/workspaces/${encodeURIComponent(o.workspaceId)}` +
       `/docs/${encodeURIComponent(docId)}/y`,
   );
+  // A Can view member gets no reply or resolve (`styles.css` hides them
+  // under `role-view`), as on the doc's page (`doc/doc-gates.ts`). This page
+  // writes nothing into the doc, so it has no refused edits to throw away.
+  const offAccess = trackDocAccess(client, () => {}).onChange((a) =>
+    doc.body.classList.toggle('role-view', a.role === 'view'),
+  );
   const seen = createSeenTracker({ docId });
   // A mock's anchors are elements inside the frame: nothing here resolves a
   // text range, so the projection's editor surface answers nothing.
@@ -108,6 +115,7 @@ export function mountFrameComments(o: FrameComments): () => void {
   const link = linkFrameThreads({ win, frame: o.frame, onPin: (id) => open(id) });
   const panel = new ThreadPanel({
     container: list,
+    watchRole: true,
     currentUser: o.user,
     isNew: (t) => seen.isNew(t),
     onActiveChange: (id) => {
@@ -172,6 +180,8 @@ export function mountFrameComments(o: FrameComments): () => void {
   }
 
   let stopped = false;
+  /** Takes the tab out of the panel it is in now. */
+  let leave: (() => void) | null = null;
   whenPagePanel(doc, (p) => {
     if (stopped) return () => {};
     const host = p.panel;
@@ -217,7 +227,8 @@ export function mountFrameComments(o: FrameComments): () => void {
       else host.setOn('comments', true);
     };
     doc.addEventListener('click', bar, true);
-    return () => {
+    leave = () => {
+      leave = null;
       off();
       scope.disposed = true;
       for (const c of cleanups.splice(0)) c();
@@ -225,9 +236,16 @@ export function mountFrameComments(o: FrameComments): () => void {
       pane.remove();
       rp = null;
     };
+    const undo = leave;
+    return () => {
+      if (leave === undo) undo();
+    };
   });
   return () => {
     stopped = true;
+    leave?.();
+    offAccess();
+    doc.body.classList.remove('role-view');
     link.stop();
     client.ydoc.getMap('threads').unobserveDeep(changed);
     client.ydoc.getMap(YKey.heldThreads).unobserveDeep(changed);

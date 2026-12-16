@@ -6,8 +6,10 @@
  * The frame and the socket are stand-ins; the doc is a real Yjs doc.
  */
 import { type FeedbackClient, type User, createThread } from '@claude-workspaces/core';
+import * as encoding from 'lib0/encoding';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { MSG_ACCESS } from '../src/doc-access.ts';
 import { mountFrameComments } from '../src/right-panel/frame-comments.ts';
 import { publishPagePanel, retractPagePanel } from '../src/right-panel/page-panel.ts';
 import { type RightPanel, createRightPanel } from '../src/right-panel/right-panel.ts';
@@ -28,6 +30,16 @@ let frameWin: { postMessage: (msg: unknown, origin: string) => void };
 let sockets: string[];
 /** Taps on the bar that reached `mock-host.ts`'s own handler. */
 let frameViewTaps: number;
+/** The page's doc socket, which the server's frames arrive on. */
+let socket: EventTarget;
+/** The server telling this socket its access level (`doc-access.ts`). */
+const accessFrame = (role: string): void => {
+  const enc = encoding.createEncoder();
+  encoding.writeVarUint(enc, MSG_ACCESS);
+  encoding.writeVarString(enc, JSON.stringify({ role, mode: 'enforce' }));
+  const data = encoding.toUint8Array(enc).slice().buffer;
+  socket.dispatchEvent(new MessageEvent('message', { data }));
+};
 
 function thread(id: string, text: string, by: User = BOB): void {
   createThread(ydoc, {
@@ -53,6 +65,7 @@ beforeEach(() => {
   posted = [];
   sockets = [];
   frameViewTaps = 0;
+  socket = new EventTarget();
   frameWin = { postMessage: (msg, origin) => posted.push({ msg, origin }) };
   history.replaceState(null, '', '/workspaces/w-harbor/mockups/d-ferry');
   bar = doc.createElement('button');
@@ -87,7 +100,9 @@ beforeEach(() => {
       sockets.push(url);
       return {
         ydoc,
+        ws: socket,
         onReady: (cb: () => void) => cb(),
+        onStatus: (cb: (s: string) => void) => cb('open'),
         close: () => {},
       } as unknown as FeedbackClient;
     },
@@ -152,5 +167,22 @@ describe("a mock's comments in the right panel", () => {
     expect(panel.isOn('comments')).toBe(false);
     expect(bar.getAttribute('aria-pressed')).toBe('false');
     expect(frameViewTaps).toBe(0);
+  });
+
+  it('offers a Can view member no reply or resolve, as the doc page does', () => {
+    accessFrame('view');
+    expect(doc.body.classList).toContain('role-view');
+    accessFrame('comment');
+    expect(doc.body.classList).not.toContain('role-view');
+  });
+
+  it('takes its list and its hold on the bar out of the panel when unmounted', () => {
+    accessFrame('view');
+    unmount();
+    unmount = () => {};
+    expect(doc.querySelector('.frame-threads')).toBeNull();
+    expect(doc.body.classList).not.toContain('role-view');
+    bar.click();
+    expect(frameViewTaps).toBe(1);
   });
 });
