@@ -167,6 +167,7 @@ export function spotKey(spot: PresenceSpot): string {
     spot.path ?? '',
     spot.scroll ?? '',
     (spot as Partial<AgentSpot>).seq ?? '',
+    spot.view === undefined ? '' : JSON.stringify(spot.view),
   ]);
 }
 

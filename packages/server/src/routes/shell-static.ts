@@ -424,6 +424,7 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
           visitor: Boolean(visitor),
           coachHref: assetHref(readAppAssetManifest(markdownAppDist), 'coach.js'),
           leadChatHref: assetHref(readAppAssetManifest(markdownAppDist), 'lead-chat.js'),
+          presenceHref: assetHref(readAppAssetManifest(markdownAppDist), 'presence.js'),
           frame,
         }),
         browserSentry,

@@ -271,6 +271,32 @@ server with that prefix as its base (`vite --base <prefix>`), and give the
 router `import.meta.env.BASE_URL` as its basename. The board then sends the
 dev server the whole path, prefix kept.
 
+### Shared state and following in an attached app
+
+An app attached with `attach_app` can share its data with every viewer and
+let each viewer keep a view of their own. Add one tag; the board writes the
+socket's token into the frame:
+
+```html
+<script src="/widget/app-state.js"></script>
+<script>
+  cwApp.connect().then((app) => {
+    app.on('state', (s) => draw(s));        // shared: data, layers, pins
+    app.push('layers', 'ferries');           // refused unless app.canWrite
+    app.on('show', (view) => map.jumpTo(view)); // a leader's view, when followed
+    map.on('moveend', (e) =>
+      app.setView({ center: map.getCenter(), zoom: map.getZoom() }, { user: !!e.originalEvent }));
+  });
+</script>
+```
+
+- Shared state is what people change. Pan, zoom, toggles and popups are a
+  view: each viewer's own, sent with `setView`, never written to state.
+  `user: true` marks a move the viewer made, which ends their follow.
+- An agent reads and writes the same state with `get_component_state` and
+  `set_component_state`, component id `app`. Every open copy gets it within 1s.
+- Keep large data in the app's own files; the state caps at 256 KB.
+
 ## Don'ts
 
 - Don't write widget markup into any tracked file — the page, the template it

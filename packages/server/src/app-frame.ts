@@ -9,8 +9,10 @@
  * and no voice token, because the page around it has them. It is answered
  * only to a request with this app's nested token (`nested-frame-token.ts`).
  */
+import type { AppStateSeed } from '@claude-workspaces/core/app-state';
 import type { AppVoiceSeed } from '@claude-workspaces/core/app-voice';
 import { EMBED_PARAM } from '@claude-workspaces/core/board-embeds';
+import { withAppStateSeed } from './app-state/seed.ts';
 import { withAppVoiceSeed } from './app-voice/seed.ts';
 import type { FrameHost } from './frame-host.ts';
 import {
@@ -41,6 +43,8 @@ export interface AppFrame {
   markdownAppDist: string | null;
   /** The app's voice token for this reader, or null. Not asked when nested. */
   voiceSeed: () => AppVoiceSeed | null;
+  /** The app's shared-state seed for this reader. Not asked when nested. */
+  stateSeed: () => AppStateSeed | null;
 }
 
 /**
@@ -92,6 +96,7 @@ export function appFrameResponse(f: AppFrame, nested: boolean): Response {
   let page = f.page;
   if (!nested) {
     page = withAppVoiceSeed(page, f.voiceSeed);
+    page = withAppStateSeed(page, f.stateSeed);
     // A doc's board embed (`doc/board-embed-frames.ts`) is read-only, so it
     // gets the app's page without the comment widget's buttons over it.
     if (f.url.searchParams.get(EMBED_PARAM) !== '1') {

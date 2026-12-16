@@ -234,6 +234,7 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/workspaces/:ws/docs/:docId/agent-components` | GET | `routes/doc-component-agent.ts` | trusted-local |  |
 | `/workspaces/:ws/docs/:docId/agent-components/:id/state` | GET, POST | `routes/doc-component-agent.ts` | trusted-local |  |
 | `/workspaces/:ws/docs/:docId/agent-components/place` | POST | `routes/doc-component-agent.ts` | trusted-local |  |
+| `/workspaces/:ws/docs/:docId/app-state` | GET | `routes/upgrade-stream.ts` | share-scope |  |
 | `/workspaces/:ws/docs/:docId/app-voice` | GET | `routes/upgrade-stream.ts` | trusted-local |  |
 | `/workspaces/:ws/docs/:docId/archive` | POST | `routes/archive.ts` | trusted-local |  |
 | `/workspaces/:ws/docs/:docId/assets` | POST | `routes/doc-assets.ts` | share-scope |  |

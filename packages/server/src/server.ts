@@ -25,6 +25,15 @@ import { AgentNoteRing } from './agent-notes.ts';
 import { AgentWatches } from './agent-watches.ts';
 import { AllowRuleProposals } from './allow-rules.ts';
 import { AppOutages } from './app-outage.ts';
+import { appStateFrameGrant, appStateViewer } from './app-state/gate.ts';
+import { AppStateRelay } from './app-state/relay.ts';
+import { appStateSocketPath } from './app-state/seed.ts';
+import {
+  type AppStateRole,
+  appStateTokenKey,
+  checkAppStateToken,
+  mintAppStateToken,
+} from './app-state/token.ts';
 import { appVoiceLimitsFromEnv } from './app-voice/limits.ts';
 import { AppVoiceRelay } from './app-voice/relay.ts';
 import { appSayer } from './app-voice/say.ts';
@@ -1501,6 +1510,16 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     limits: appVoiceLimitsFromEnv(process.env),
   });
 
+  // An attached app's shared state (`app-state/`): a token of its own,
+  // derived from the cookie key as the voice token's is.
+  const appStateKey = () => appStateTokenKey(cookieKey());
+  const mintAppState = (workspaceId: string, docId: string, viewer: string, role: AppStateRole) =>
+    mintAppStateToken(appStateKey(), workspaceId, docId, viewer, role);
+  const appStateRelay = new AppStateRelay({
+    docOf: (docId) => docStore.get(docId)?.ydoc ?? null,
+    mint: mintAppState,
+  });
+
   const socketHandlers = createSocketHandlers({
     docStore,
     meetingRelay,
@@ -1508,6 +1527,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     voiceRelay,
     spokenRelay,
     appVoiceRelay,
+    appStateRelay,
     core: collabCorePath,
     onFirstClientSocket: opts.onFirstClientSocket,
     onBoardRoomOpen: (workspaceId, awareness) => {
@@ -1702,6 +1722,8 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     warnLegacyAgentCaller,
     appVoiceToken: (token, workspaceId, docId) =>
       checkAppVoiceToken(appVoiceKey(), token, workspaceId, docId),
+    appStateToken: (token, workspaceId, docId) =>
+      checkAppStateToken(appStateKey(), token, workspaceId, docId),
     frameOrigin: frameHost?.origin ?? null,
     presenceRoster,
     // The lead hears every board on this machine; a stream off it gets no
@@ -2239,6 +2261,15 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     frameHost,
     cookieKey,
     appVoiceSeed,
+    appStateSeed: (workspaceId, docId, reader) => {
+      const viewer = appStateViewer(reader, presenceRoster.owner, () => cryptoId('guest'));
+      return {
+        socket: appStateSocketPath(workspaceId, docId),
+        ...mintAppState(workspaceId, docId, viewer.id, viewer.role),
+        viewer,
+      };
+    },
+    appStateFrameGrant: (reader) => appStateFrameGrant(reader, presenceRoster.owner),
   };
 
   /**
@@ -2996,6 +3027,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     collabCore: { switch: collabCoreSwitch, path: collabCorePath },
     docHistory,
     appVoice: { mint: mintAppVoice },
+    appState: { mint: mintAppState },
     boardTokens: { mintHeld: (agentId, boardId) => boardAgentTokens.mintHeld(agentId, boardId) },
     // Exactly what the interval does, exposed for the same reason
     // `sweepDeadShares` is: a test drives the real thing rather than a

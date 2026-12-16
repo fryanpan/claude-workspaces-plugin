@@ -56,6 +56,7 @@ const HASHED = [
   'landing.js',
   'coach.js',
   'lead-chat.js',
+  'presence.js',
   'whiteboard.js',
   'sentry.js',
   'sw.js',
@@ -262,9 +263,9 @@ async function emit(buildId: string): Promise<boolean> {
   }
 
   // What a mock or a dev server's host page loads (renderMockHost): the
-  // coach's card and the lead chat, `src/<name>-page.ts` → `<name>.js`, each
-  // its own unsplit entry because the host loads nothing else of the app's.
-  for (const name of ['coach', 'lead-chat']) {
+  // coach's card and the lead chat (a share visitor's: only `presence.js`),
+  // `src/<name>-page.ts` → `<name>.js`, each its own unsplit entry.
+  for (const name of ['coach', 'lead-chat', 'presence']) {
     const entry = `${name}.js`;
     const result = await Bun.build({
       entrypoints: [join(pkgRoot, 'src', `${name}-page.ts`)],

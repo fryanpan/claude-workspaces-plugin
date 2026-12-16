@@ -107,7 +107,7 @@ export interface HonoBoardFamiliesContext
 /** The per-request values the board run read, off `c.env`. */
 function boardValues(c: Context<HonoBoardAppEnv>, ctx: HonoBoardFamiliesContext) {
   const base = chainValues(c, ctx);
-  const { gate, attribution, mayMintAppVoice } = c.env;
+  const { gate, attribution, mayMintAppVoice, appStateReader } = c.env;
   const { scope } = c.var;
   return {
     ...base,
@@ -115,6 +115,7 @@ function boardValues(c: Context<HonoBoardAppEnv>, ctx: HonoBoardFamiliesContext)
     gate,
     attribution,
     mayMintAppVoice,
+    appStateReader,
     leadBoard: gate.leadBoard,
     metaFor: gate.metaFor,
     roleFor: gate.roleFor,
@@ -256,6 +257,7 @@ export function honoBoardFamilies(ctx: HonoBoardFamiliesContext): HonoBoardFamil
           visitor: Boolean(v.visitor),
           member: v.visitor && !v.boardAgent ? (v.gate.visitorHome?.signedInAs ?? null) : null,
           mayMintAppVoice: v.mayMintAppVoice(),
+          appStateReader: v.appStateReader,
           requestOrigin: v.requestOrigin,
         }),
       ),

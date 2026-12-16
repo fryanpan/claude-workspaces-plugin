@@ -10,6 +10,7 @@
  * import from there (`bun run check:imports`).
  */
 import type { Hono } from 'hono';
+import type { AppStateReader } from './app-state/gate.ts';
 import type { WorkspaceScope } from './middleware/workspace-scope.ts';
 import type { AttributableRequest, Attribution } from './request-attribution.ts';
 import type { BoardWorkspace } from './tasks.ts';
@@ -53,6 +54,9 @@ export type HonoFamily = (app: Hono<HonoAppEnv>) => void;
  */
 export interface HonoBoardEnv extends HonoGateEnv {
   mayMintAppVoice: () => boolean;
+  /** Who this request's reader is on board `workspaceId`, for an app's state
+   *  token (`app-state/gate.ts`). */
+  appStateReader: (workspaceId: string) => AppStateReader;
 }
 
 /**

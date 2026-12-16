@@ -102,8 +102,14 @@ export function relayTarget(
     // `app-voice` is the mock's or app's own voice and ears
     // (`server/src/app-voice/`). It opens only with the token the server
     // wrote into this mock's frame, which names this doc; the host adds
-    // nothing to it but the mark.
-    if (p !== `${docBase}/y` && p !== `${docBase}/voice` && p !== `${docBase}/app-voice`) {
+    // nothing to it but the mark. `app-state` is an app's shared state
+    // (`server/src/app-state/`), opened the same way with its own token.
+    if (
+      p !== `${docBase}/y` &&
+      p !== `${docBase}/voice` &&
+      p !== `${docBase}/app-voice` &&
+      p !== `${docBase}/app-state`
+    ) {
       return null;
     }
     u.searchParams.delete('sourceUrl');

@@ -42,6 +42,7 @@
  * wrapper below.
  */
 import type { DocType, User } from '@claude-workspaces/core';
+import { APP_STATE_TOKEN_PARAM, APP_STATE_VERB } from '@claude-workspaces/core/app-state';
 import { APP_VOICE_TOKEN_PARAM, APP_VOICE_VERB } from '@claude-workspaces/core/app-voice';
 import { ownerDisplayNames, ownerIdentityIds } from '../actor-identity.ts';
 import {
@@ -52,6 +53,8 @@ import {
   isValidAgentId,
 } from '../agent-watches.ts';
 import { appWriterOf } from '../app-proxy.ts';
+import { appStateBelowEdit, appStateViewerRole, refuseAppState } from '../app-state/gate.ts';
+import type { AppStateTokenCheck } from '../app-state/token.ts';
 import { refuseAppVoice } from '../app-voice/gate.ts';
 import { authorizeAgentCaller } from '../auth/agent-token.ts';
 import type { DocStore } from '../doc-store.ts';
@@ -175,6 +178,9 @@ export interface UpgradeStreamContext {
     workspaceId: string,
     docId: string,
   ) => { ok: true } | { ok: false; reason: string };
+  /** Whether a token opens doc `docId`'s app state socket, and for whom
+   *  (`app-state/token.ts`). */
+  appStateToken: (token: string | null, workspaceId: string, docId: string) => AppStateTokenCheck;
   /** The frame-only hostname's origin, or null when it is not configured. */
   frameOrigin: string | null;
   /** How a stream opened off this machine (through the tunnel, or from a
@@ -305,6 +311,7 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
     requireAgentToken,
     warnLegacyAgentCaller,
     appVoiceToken,
+    appStateToken,
     frameOrigin,
     offBoxView,
   } = ctx;
@@ -586,6 +593,59 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
             docId: appVoice.docId,
             workspaceId: appVoice.workspaceId,
             kind: 'app-voice' as const,
+            ...(widgetDoorGrant ? { widgetDoorGrant } : {}),
+          },
+        });
+        if (!upgraded) return new Response('upgrade required', { status: 426 });
+        return undefined;
+      }
+
+      // `/workspaces/<ws>/docs/<docId>/app-state` — an attached app's shared
+      // state (`app-state/`). The frame's token is the credential, as app
+      // voice's is; every reader is handed one, and a share visitor's says
+      // `view`. Writes need the token's `edit` AND the reader's level as it is
+      // now, so a member demoted since the frame was served only reads.
+      const appState = docSocket(pathname, APP_STATE_VERB);
+      if (appState) {
+        if ('refusal' in appState) return appState.refusal;
+        const origin = req.headers.get('origin');
+        const token = appStateToken(
+          url.searchParams.get(APP_STATE_TOKEN_PARAM),
+          appState.workspaceId,
+          appState.docId,
+        );
+        const refused = refuseAppState({
+          origin,
+          originAllowed: origin !== null && isAllowedBrowserOrigin(origin, policyFor(req)),
+          frameOrigin,
+          token,
+        });
+        if (refused || !token.ok) return j(refused?.status ?? 401, { error: refused?.error });
+        if (!docStore.get(appState.docId)) return j(404, { error: 'doc not found' });
+        const now = appStateViewerRole({
+          visitor: visitor !== null,
+          member: visitorMemberKey !== null,
+          belowEdit:
+            visitor !== null &&
+            appStateBelowEdit(
+              socketAccess(appState.workspaceId).role,
+              rolesModeOf(appState.workspaceId),
+            ),
+          mustSignIn: requireSignInToWrite && provedNobody(),
+          // The frame hostname refuses every upgrade (`frameGate`), so a
+          // socket here is the board's own or one its host page relays, and
+          // proves its reader by its own cookie.
+          frameGrant: null,
+        });
+        const upgraded = server.upgrade(req, {
+          data: {
+            docId: appState.docId,
+            workspaceId: appState.workspaceId,
+            kind: 'app-state' as const,
+            appViewer: token.viewer,
+            canWrite: token.role === 'edit' && now === 'edit',
+            ...(visitorShareId ? { shareId: visitorShareId } : {}),
+            ...(visitorMemberKey ? { shareMember: visitorMemberKey } : {}),
             ...(widgetDoorGrant ? { widgetDoorGrant } : {}),
           },
         });

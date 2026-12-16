@@ -49,6 +49,7 @@ import {
   frameLeftResponse,
   leftBoardDoor,
 } from './frame-host.ts';
+import type { FrameAppState } from './frame-ticket.ts';
 import { memberBoards, memberHomeResponse, notAMemberResponse, wantsPage } from './member-home.ts';
 import { admitBoardAgent } from './middleware/board-agent-door.ts';
 import { admitBoardSocket } from './middleware/board-socket-door.ts';
@@ -368,6 +369,9 @@ export type Admission =
        * say about who the board served. False everywhere else.
        */
       frameAppVoice: boolean;
+      /** On the frame hostname, the person an operator's frame cookie says
+       *  its host page served, for an app's shared state; null elsewhere. */
+      frameAppState: FrameAppState | null;
       /**
        * The agent and board an `at2` bearer proved, or null. Set together
        * with `visitor` (that board), so every visitor rule applies; read by
@@ -501,6 +505,7 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
     let widgetDoorGrant: { token: string; origin: string } | null = null;
     /** Set by the frame hostname's branch below; see the admitted field. */
     let frameAppVoice = false;
+    let frameAppState: FrameAppState | null = null;
     /** Set by the board agent door below; see the admitted field. */
     let boardAgent: BoardAgentClaims | null = null;
     /** Set by the board socket door and the board agent door; see the field. */
@@ -705,6 +710,7 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
         if (proof.kind === 'bad_ticket') return frameGateRefusal(404);
         if (proof.kind === 'held') {
           frameAppVoice = proof.appVoice;
+          frameAppState = proof.appState ?? null;
           if (proof.members.length === 0) return null;
           // A board member's cookie: a visitor on exactly the terms their own
           // requests on the board get (the proxied-local branch below), asked
@@ -1268,6 +1274,7 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
       visitorHome,
       widgetDoorGrant,
       frameAppVoice,
+      frameAppState,
       boardAgent,
       leadBoard,
       metaFor,
