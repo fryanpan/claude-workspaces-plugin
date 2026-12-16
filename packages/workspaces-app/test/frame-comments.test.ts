@@ -1,46 +1,67 @@
 /**
- * The Comments tab on a mock's or an app's page (`frame-comments.ts`): it
- * points at the widget's comment view in the frame rather than holding it,
- * and the chat and that view never show at once.
+ * The Comments tab on a mock's or an app's page (`frame-comments.ts`): the
+ * mock's threads listed in the right panel from the page's own socket, live;
+ * a thread picked here sent to the frame, a pin tapped there opening its
+ * thread here, and the bar's Comments button opening and closing the tab.
+ * The frame and the socket are stand-ins; the doc is a real Yjs doc.
  */
-import { afterEach, describe, expect, it } from 'vitest';
-import { frameCommentsTab } from '../src/right-panel/frame-comments.ts';
+import { type FeedbackClient, type User, createThread } from '@claude-workspaces/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
+import { mountFrameComments } from '../src/right-panel/frame-comments.ts';
+import { publishPagePanel, retractPagePanel } from '../src/right-panel/page-panel.ts';
 import { type RightPanel, createRightPanel } from '../src/right-panel/right-panel.ts';
 
-let frame: HTMLElement;
-let bar: HTMLButtonElement;
-let stop: () => void = () => {};
-/** Taps on the panel's Close, which would end the chat's listening. */
-let closes = 0;
-let agent: HTMLButtonElement;
-let voiceBar: HTMLButtonElement;
-/** Sparkle taps that reached the button, which would end voice. */
-let sparkleEnds = 0;
+const ALICE: User = { id: 'u-alice', name: 'Alice', kind: 'known', color: '#2e7dd7' };
+const BOB: User = { id: 'u-bob', name: 'Bob', kind: 'known', color: '#0a7b83' };
 
-/** The host bar's button, toggled the way mock-host.ts toggles it: the
- *  frame answers, and the answer sets aria-pressed. */
-function hostBar(): HTMLButtonElement {
-  const b = document.createElement('button');
-  b.setAttribute('aria-pressed', 'false');
-  b.addEventListener('click', () => {
-    queueMicrotask(() =>
-      b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')),
-    );
+let ydoc: Y.Doc;
+const doc = document;
+/** Takes the case's mount down, so the next case's panel is not adopted by it. */
+let unmount: () => void = () => {};
+let panel: RightPanel;
+let page: { panel: RightPanel; host: HTMLElement };
+let bar: HTMLButtonElement;
+/** What the page posted to the frame, and the frame's own window. */
+let posted: Array<{ msg: unknown; origin: string }>;
+let frameWin: { postMessage: (msg: unknown, origin: string) => void };
+let sockets: string[];
+/** Taps on the bar that reached `mock-host.ts`'s own handler. */
+let frameViewTaps: number;
+
+function thread(id: string, text: string, by: User = BOB): void {
+  createThread(ydoc, {
+    threadId: id,
+    anchor: {
+      kind: 'element',
+      fingerprint: { tag: 'button', text: 'Pay' } as never,
+      snippet: { text: 'Pay £18.40' },
+    },
+    createdBy: by,
+    firstComment: { id: `c-${id}`, text },
   });
-  document.body.append(b);
-  return b;
 }
 
-function setup(): RightPanel {
-  frame = document.createElement('section');
-  document.body.append(frame);
-  const panel = createRightPanel({ doc: document, frame });
-  frame.prepend(panel.strip);
-  closes = 0;
-  panel.close.addEventListener('click', () => {
-    closes++;
-    panel.setOn('chat', false);
-  });
+const cards = () =>
+  [...doc.querySelectorAll<HTMLElement>('.frame-threads .thread')].map((c) => c.dataset.threadId);
+const flush = () => new Promise((r) => requestAnimationFrame(() => r(null)));
+const fromFrame = (data: unknown, source: unknown = frameWin, origin = 'null') =>
+  window.dispatchEvent(new MessageEvent('message', { data, source: source as Window, origin }));
+
+beforeEach(() => {
+  ydoc = new Y.Doc();
+  posted = [];
+  sockets = [];
+  frameViewTaps = 0;
+  frameWin = { postMessage: (msg, origin) => posted.push({ msg, origin }) };
+  history.replaceState(null, '', '/workspaces/w-harbor/mockups/d-ferry');
+  bar = doc.createElement('button');
+  bar.innerHTML = '<span>Comments</span><span data-cw-new hidden></span>';
+  bar.addEventListener('click', () => frameViewTaps++);
+  const frameEl = document.createElement('section');
+  document.body.append(bar, frameEl);
+  panel = createRightPanel({ doc: document, frame: frameEl });
+  frameEl.prepend(panel.strip);
   panel.add({
     id: 'chat',
     label: 'Lead chat',
@@ -48,107 +69,88 @@ function setup(): RightPanel {
     body: document.createElement('div'),
     rank: 2,
   });
-  bar = hostBar();
-  // The chat's mount, reduced to what this reads: making way closes the pane
-  // and shows the voice bar; the voice bar's tap reopens the chat; the
-  // sparkle's own tap, if it got through, would end voice.
-  agent = document.createElement('button');
-  voiceBar = document.createElement('button');
-  voiceBar.hidden = true;
-  sparkleEnds = 0;
-  agent.addEventListener('click', () => {
-    sparkleEnds++;
-    voiceBar.hidden = true;
-    panel.setOn('chat', false);
-  });
-  voiceBar.addEventListener('click', () => {
-    voiceBar.hidden = true;
-    panel.setOn('chat', true);
-  });
-  document.body.append(agent, voiceBar);
-  stop = frameCommentsTab({
-    panel,
+  const iframe = {
+    src: 'http://localhost:3000/workspaces/w-harbor/mockups/d-ferry?cw-frame=1',
+    sandbox: { contains: () => false },
+    contentWindow: frameWin,
+    ownerDocument: document,
+  } as unknown as HTMLIFrameElement;
+  thread('t-pay', 'Show the bike fee before this button');
+  unmount = mountFrameComments({
+    doc,
+    workspaceId: 'w-harbor',
+    docId: 'd-ferry',
+    user: ALICE,
     bar,
-    leave: () => {
-      panel.setOn('chat', false);
-      voiceBar.hidden = false;
+    frame: () => iframe,
+    connect: (url) => {
+      sockets.push(url);
+      return {
+        ydoc,
+        onReady: (cb: () => void) => cb(),
+        close: () => {},
+      } as unknown as FeedbackClient;
     },
-    agent,
-    voiceBar,
   });
-  return panel;
-}
-
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
-const tab = (id: string): HTMLButtonElement =>
-  frame.querySelector(`.rp-tab[data-tab="${id}"]`) as HTMLButtonElement;
-
-afterEach(() => {
-  stop();
-  frame?.remove();
-  bar?.remove();
-  agent?.remove();
-  voiceBar?.remove();
+  page = { panel, host: doc.createElement('div') };
+  doc.body.append(page.host);
+  publishPagePanel(doc, page);
 });
 
-describe('the Comments tab on a mock page', () => {
-  it('sits before the chat and has no "Show both"', () => {
-    const panel = setup();
-    panel.setOn('chat', true);
+afterEach(() => {
+  unmount();
+  retractPagePanel(doc, page);
+  doc.body.innerHTML = '';
+  localStorage.clear();
+  vi.restoreAllMocks();
+});
+
+describe("a mock's comments in the right panel", () => {
+  it("lists the mock's threads from the page's own socket, and one made anywhere joins them", async () => {
+    expect(sockets).toEqual(['ws://localhost:3000/workspaces/w-harbor/docs/d-ferry/y']);
+    expect(panel.has('comments')).toBe(true);
+    expect(cards()).toEqual(['t-pay']);
+    expect(doc.querySelector('.rp-tab[data-tab="comments"] .rp-n')?.textContent).toBe('1');
+    thread('t-seat', 'Which side gets the sun?');
+    await flush();
+    expect(cards().sort()).toEqual(['t-pay', 't-seat']);
+    expect(doc.querySelector('.rp-tab[data-tab="comments"] .rp-n')?.textContent).toBe('2');
+  });
+
+  it('tells the frame it lists the threads, at once and on each page the frame loads', () => {
+    expect(posted).toEqual([{ msg: { cw: 'host-list' }, origin: '*' }]);
+    fromFrame({ cw: 'frame-start' });
+    expect(posted.at(-1)).toEqual({ msg: { cw: 'host-list' }, origin: '*' });
+  });
+
+  it('sends a thread picked here to the frame, which rings its pin', () => {
+    panel.setOn('comments', true);
+    doc.querySelector<HTMLElement>('.frame-threads .thread[data-thread-id="t-pay"]')?.click();
+    expect(posted.at(-1)).toEqual({ msg: { cw: 'thread', id: 't-pay' }, origin: '*' });
     expect(
-      [...frame.querySelectorAll('.rp-tab')].map((t) => (t as HTMLElement).dataset.tab),
-    ).toEqual(['comments', 'chat']);
-    expect(panel.split.hidden).toBe(true);
+      doc.querySelector('.frame-threads .thread[data-thread-id="t-pay"]')?.classList,
+    ).toContain('active');
   });
 
-  it('closes the panel and opens the frame view when chosen', async () => {
-    const panel = setup();
-    panel.setOn('chat', true);
-    tab('comments').click();
-    await settle();
-    expect(panel.open()).toBe(false);
-    expect(bar.getAttribute('aria-pressed')).toBe('true');
+  it('opens the thread of a pin tapped in the frame, and hears no other window or origin', () => {
+    fromFrame({ cw: 'pin', thread: 't-pay' }, {});
+    fromFrame({ cw: 'pin', thread: 't-pay' }, frameWin, 'https://riverbend.example');
+    fromFrame({ cw: 'pin', thread: '"><b>' });
     expect(panel.isOn('comments')).toBe(false);
-    expect(closes).toBe(0);
+    fromFrame({ cw: 'pin', thread: 't-pay' });
+    expect(panel.showing('comments')).toBe(true);
+    expect(
+      doc.querySelector('.frame-threads .thread[data-thread-id="t-pay"]')?.classList,
+    ).toContain('active');
   });
 
-  it('closes the frame view when the chat comes back', async () => {
-    const panel = setup();
+  it("opens and closes the tab from the bar's Comments button, which no longer reaches the frame's view", () => {
     bar.click();
-    await settle();
+    expect(panel.showing('comments')).toBe(true);
     expect(bar.getAttribute('aria-pressed')).toBe('true');
-    panel.setOn('chat', true);
-    await settle();
-    expect(bar.getAttribute('aria-pressed')).toBe('false');
-    expect(panel.showing('chat')).toBe(true);
-  });
-
-  it('closes the panel when the bar opens the frame view', async () => {
-    const panel = setup();
-    panel.setOn('chat', true);
     bar.click();
-    await settle();
-    expect(panel.open()).toBe(false);
-    expect(closes).toBe(0);
-    expect(bar.getAttribute('aria-pressed')).toBe('true');
-  });
-
-  it('switches back from the frame view on a sparkle tap, keeping voice on', async () => {
-    const panel = setup();
-    panel.setOn('chat', true);
-    tab('comments').click();
-    await settle();
-    expect(voiceBar.hidden).toBe(false);
-    agent.click();
-    await settle();
-    expect(sparkleEnds).toBe(0);
-    expect(panel.showing('chat')).toBe(true);
+    expect(panel.isOn('comments')).toBe(false);
     expect(bar.getAttribute('aria-pressed')).toBe('false');
-  });
-
-  it('leaves the sparkle alone when the frame view is closed', () => {
-    setup();
-    agent.click();
-    expect(sparkleEnds).toBe(1);
+    expect(frameViewTaps).toBe(0);
   });
 });

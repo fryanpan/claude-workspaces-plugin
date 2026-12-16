@@ -1,74 +1,227 @@
 /**
- * The Comments tab on a mock's or an app's page. The comments there are drawn
- * by the widget inside the sandboxed frame, so this tab points at them rather
- * than holding them: choosing it closes the panel and opens the widget's
- * comment view, and the sparkle brings the chat back and closes that view.
- * The two never share the right edge. Moving those comments into this panel
- * is a later task on the board.
+ * The Comments tab on a mock's or an app's page: the mock's threads, listed
+ * in the right panel beside the lead chat, so a reader has one place to read
+ * and answer comments on every page.
  *
- * Voice is the main flow, so neither swap stops listening: the chat makes way
- * the way it does for a full-screen page, carrying on in the voice bar, and a
- * sparkle tap while that bar shows reopens the chat rather than ending voice.
+ * The cards are the doc's own (`threads.ts`, `doc/thread-card.ts`), dressed by
+ * the app's stylesheets the host page links (`mockup-frame.ts`), and fed the
+ * way a doc page feeds them: this page holds its own socket to the mock's doc
+ * and reads the threads out of it (`doc/thread-projection.ts`), so a comment
+ * made anywhere shows here as the doc syncs. Replies, answers, resolves and
+ * reopens go to the same thread routes (`doc/thread-actions.ts`).
  *
- * `bar` is the host bar's Comments button (`mockup-frame.ts`); the widget's
- * host script toggles the frame's view on its click and reflects the view's
- * state in its `aria-pressed` (`widget/src/mock-host.ts`).
+ * The pins stay in the sandboxed frame, which this page cannot reach into, so
+ * the two talk by message (`frame-thread-link.ts`): a thread picked here rings
+ * its pin there, and a pin tapped there opens its thread here. The frame keeps
+ * its own comment view shut once told this page lists the threads. The host
+ * bar's Comments button opens and closes this tab.
  */
+import { type FeedbackClient, type Thread, type User, YKey } from '@claude-workspaces/core';
+import { createSeenTracker } from '../comment-seen.ts';
+import { createThreadActions } from '../doc/thread-actions.ts';
+import { createThreadProjection } from '../doc/thread-projection.ts';
+import { ThreadPanel, type ThreadTab, sizeThreadSlots } from '../threads.ts';
+import { linkFrameThreads } from './frame-thread-link.ts';
+import { whenPagePanel } from './page-panel.ts';
 import { COMMENTS_ICON, type RightPanel } from './right-panel.ts';
 
 export interface FrameComments {
-  panel: RightPanel;
-  /** The host bar's Comments button. */
-  bar: HTMLElement;
-  /** The chat makes way: its pane closes, listening goes on in the bar. */
-  leave: () => void;
-  /** The sparkle (the chat's agent button), and the voice bar it shows. */
-  agent: HTMLElement;
-  voiceBar: HTMLElement;
+  doc: Document;
+  workspaceId: string;
+  docId: string;
+  user: User;
+  /** The host bar's Comments button, when the page drew one. */
+  bar: HTMLElement | null;
+  /** The mock's frame, or null before the host drew it. */
+  frame: () => HTMLIFrameElement | null;
+  connect: (url: string) => FeedbackClient;
 }
 
-export function frameCommentsTab(o: FrameComments): () => void {
-  const { panel, bar, leave, agent, voiceBar } = o;
-  const doc = bar.ownerDocument;
-  const pressed = (): boolean => bar.getAttribute('aria-pressed') === 'true';
-  panel.add({
-    id: 'comments',
-    label: 'Comments',
-    icon: COMMENTS_ICON,
-    body: doc.createElement('div'),
-    rank: 1,
-    choose: () => {
-      leave();
-      if (!pressed()) bar.click();
+const TABS: Array<[ThreadTab, string]> = [
+  ['open', 'Open'],
+  ['resolved', 'Resolved'],
+  ['all', 'All'],
+];
+
+/** The doc's drawer, minus its title row and Close: the panel's tab and
+ *  Close stand for them, as they do for a doc's comments in the panel. */
+function paneOf(doc: Document): { pane: HTMLElement; list: HTMLElement; tabs: HTMLElement[] } {
+  const pane = doc.createElement('aside');
+  pane.className = 'frame-threads';
+  pane.setAttribute('aria-label', 'Comments');
+  const head = doc.createElement('div');
+  head.className = 'threads-header';
+  const strip = doc.createElement('div');
+  strip.className = 'threads-tabs';
+  strip.setAttribute('role', 'tablist');
+  const tabs = TABS.map(([id, label]) => {
+    const b = doc.createElement('button');
+    b.type = 'button';
+    b.className = id === 'open' ? 'tab active' : 'tab';
+    b.dataset.tab = id;
+    b.textContent = label;
+    return b;
+  });
+  strip.append(...tabs);
+  head.append(strip);
+  const list = doc.createElement('div');
+  list.id = 'threads-list';
+  pane.append(head, list);
+  return { pane, list, tabs };
+}
+
+/** Mounts the tab; the return takes it down, socket and all. */
+export function mountFrameComments(o: FrameComments): () => void {
+  const { doc, docId } = o;
+  const win = doc.defaultView ?? window;
+  const { pane, list, tabs } = paneOf(doc);
+  // The cards' toasts (a failed reply, a resolve) need the page's toast.
+  if (!doc.getElementById('toast')) {
+    const toast = doc.createElement('div');
+    toast.id = 'toast';
+    toast.className = 'hidden';
+    doc.body.append(toast);
+  }
+  const proto = win.location.protocol === 'https:' ? 'wss' : 'ws';
+  const client = o.connect(
+    `${proto}://${win.location.host}/workspaces/${encodeURIComponent(o.workspaceId)}` +
+      `/docs/${encodeURIComponent(docId)}/y`,
+  );
+  const seen = createSeenTracker({ docId });
+  // A mock's anchors are elements inside the frame: nothing here resolves a
+  // text range, so the projection's editor surface answers nothing.
+  const projection = createThreadProjection({
+    ydoc: client.ydoc,
+    surface: { resolveRel: () => null, setThreadRanges: () => {}, lineForPos: () => null },
+    seen,
+    onPendingExpiry: () => redraw(),
+  });
+  const actions = createThreadActions({
+    docId,
+    user: o.user,
+    getSelection: () => null,
+    reanchorHint: 'Comment on the mock itself to place it again',
+  });
+  let rp: RightPanel | null = null;
+  let tab: ThreadTab = 'open';
+  const link = linkFrameThreads({ win, frame: o.frame, onPin: (id) => open(id) });
+  const panel = new ThreadPanel({
+    container: list,
+    currentUser: o.user,
+    isNew: (t) => seen.isNew(t),
+    onActiveChange: (id) => {
+      if (id) projection.markSeen(id);
     },
+    onThreadClick: (id) => {
+      panel.setActive(id);
+      link.pick(id);
+    },
+    onReply: (id, text, answersCommentId, optionId) =>
+      actions.reply(id, text, answersCommentId, optionId),
+    onUndoAnswer: (id, commentId) => void actions.undoAnswer(id, commentId),
+    onResolve: (id) => void actions.resolve(id),
+    onReopen: (id) => void actions.reopen(id),
+    onReanchor: (id) => void actions.reanchor(id),
   });
-  // The frame's view opened from the bar while the panel was open.
-  const seen = new MutationObserver(() => {
-    if (pressed() && panel.open()) leave();
-  });
-  seen.observe(bar, { attributes: true, attributeFilter: ['aria-pressed'] });
-  // The chat came forward while the frame's view was open: close the view
-  // once, on the change, so a reply still in flight is not toggled twice.
-  let chat = panel.showing('chat');
-  const off = panel.onChange(() => {
-    const now = panel.showing('chat');
-    if (now && !chat && pressed()) bar.click();
-    chat = now;
-  });
-  // The sparkle, tapped while the chat waits in the voice bar beside the
-  // frame's comments, switches back: the voice bar's own tap opens the chat
-  // and leaves listening on, where the sparkle's would end voice. Caught on
-  // the way down, before the button's own listener.
-  const root = agent.getRootNode();
-  const back = (e: Event): void => {
-    if (!e.composedPath().includes(agent) || !pressed() || voiceBar.hidden) return;
-    e.stopImmediatePropagation();
-    voiceBar.click();
+  client.onReady(() => panel.markSynced());
+
+  const showTab = (next: ThreadTab): void => {
+    tab = next;
+    for (const b of tabs) b.classList.toggle('active', b.dataset.tab === next);
   };
-  root.addEventListener('click', back, true);
+  for (const b of tabs) {
+    b.addEventListener('click', () => {
+      const next = (b.dataset.tab ?? 'open') as ThreadTab;
+      panel.setTab(next);
+      showTab(next);
+    });
+  }
+
+  /** The count on the tab, and the bar's steady dot while anything is new. */
+  function redraw(): void {
+    const all = projection.collect();
+    panel.setThreads(all);
+    const counts = panel.countByStatus();
+    rp?.setCount('comments', String(counts.open + counts.orphan));
+    const dot = o.bar?.querySelector<HTMLElement>('[data-cw-new]');
+    if (dot) dot.hidden = !all.some((t: Thread) => t.status !== 'resolved' && seen.isNew(t));
+  }
+  // Once a frame, however many changes arrive before it (`review-chrome.ts`).
+  let pending: number | null = null;
+  const changed = (): void => {
+    if (pending !== null) return;
+    pending = win.requestAnimationFrame(() => {
+      pending = null;
+      redraw();
+    });
+  };
+  client.ydoc.getMap('threads').observeDeep(changed);
+  // A commenter's held comments ride their own root (`held-threads.ts`).
+  client.ydoc.getMap(YKey.heldThreads).observeDeep(changed);
+  redraw();
+
+  /** A pin tapped in the frame: its thread, open here. */
+  function open(id: string): void {
+    if (!rp) return;
+    rp.setOn('comments', true);
+    rp.select('comments');
+    panel.revealThread(id);
+    const status = panel.getStatus(id);
+    if (status && tab !== 'all') showTab(status === 'resolved' ? 'resolved' : 'open');
+  }
+
+  let stopped = false;
+  whenPagePanel(doc, (p) => {
+    if (stopped) return () => {};
+    const host = p.panel;
+    rp = host;
+    pane.slot = 'comments';
+    p.host.append(pane);
+    host.add({
+      id: 'comments',
+      label: 'Comments',
+      icon: COMMENTS_ICON,
+      body: { slot: 'comments' },
+      rank: 1,
+    });
+    redraw();
+    link.claim();
+    // Cards are measured once they can be: when the tab first shows, and as
+    // the window or the panel's width changes.
+    let shown = false;
+    const off = host.onChange(() => {
+      const now = host.showing('comments');
+      o.bar?.setAttribute('aria-pressed', String(now));
+      if (now && !shown) sizeThreadSlots(list);
+      shown = now;
+    });
+    const resize = (): void => sizeThreadSlots(list);
+    win.addEventListener('resize', resize);
+    // The bar's button is this tab's, ahead of the frame's own view, which
+    // `mock-host.ts` opens on the same tap.
+    const bar = (ev: Event): void => {
+      if (!o.bar || !ev.composedPath().includes(o.bar)) return;
+      ev.stopPropagation();
+      if (host.showing('comments')) host.setOn('comments', false);
+      else if (host.isOn('comments')) host.select('comments');
+      else host.setOn('comments', true);
+    };
+    doc.addEventListener('click', bar, true);
+    return () => {
+      off();
+      win.removeEventListener('resize', resize);
+      doc.removeEventListener('click', bar, true);
+      pane.remove();
+      rp = null;
+    };
+  });
   return () => {
-    seen.disconnect();
-    off();
-    root.removeEventListener('click', back, true);
+    stopped = true;
+    link.stop();
+    client.ydoc.getMap('threads').unobserveDeep(changed);
+    client.ydoc.getMap(YKey.heldThreads).unobserveDeep(changed);
+    if (pending !== null) win.cancelAnimationFrame(pending);
+    projection.dispose();
+    client.close();
   };
 }
