@@ -18,18 +18,26 @@ import { MIC_ALREADY_ON, MIC_ALSO_ON, mountMicTabNotice } from '../src/mic-tab-n
 
 function bus() {
   const members: MicTabsChannel[] = [];
+  const dead = new Set<MicTabsChannel>();
+  const owner = new Map<string, MicTabsChannel>();
   return {
-    open(): MicTabsChannel {
+    /** The channel a tab opened stops hearing anything, as a crashed tab's would. */
+    kill(id: string) {
+      const ch = owner.get(id);
+      if (ch) dead.add(ch);
+    },
+    open(id?: string): MicTabsChannel {
       const ch: MicTabsChannel = {
         onmessage: null,
         postMessage(msg) {
           for (const other of members) {
-            if (other === ch) continue;
+            if (other === ch || dead.has(other) || dead.has(ch)) continue;
             queueMicrotask(() => other.onmessage?.({ data: msg } as MessageEvent));
           }
         },
       };
       members.push(ch);
+      if (id) owner.set(id, ch);
       return ch;
     },
   };
@@ -95,7 +103,7 @@ function tab(
   doc.title = title;
   const tabs = createMicTabs({
     id,
-    open: () => channels.open(),
+    open: () => channels.open(id),
     pageLabel: () => doc.title,
     storage,
     now,
@@ -215,6 +223,42 @@ describe('mic on in two tabs', () => {
     expect(shown(a), 'still sees the other tab').toContain('Riverbend');
     expect(shown(b), 'the closed warning stays closed').toBeNull();
     expect(b.tabs.state().before.map((h) => h.id)).toEqual(['a']);
+  });
+
+  it('coming back to a tab asks again, and a tab that crashed without saying off is dropped', async () => {
+    const channels = bus();
+    const doc = document.implementation.createHTMLDocument('Riverbend');
+    let visible: DocumentVisibilityState = 'hidden';
+    const listeners: Array<() => void> = [];
+    const page = {
+      get visibilityState() {
+        return visible;
+      },
+      addEventListener: (_: string, fn: () => void) => void listeners.push(fn),
+    } as unknown as Document;
+    const tabsB = createMicTabs({
+      id: 'b',
+      open: () => channels.open(),
+      pageLabel: () => 'Riverbend',
+      storage: null,
+      now,
+      schedule,
+      document: page,
+    });
+    made.push(mountMicTabNotice({ document: doc, tabs: tabsB }));
+    // Tab A turns its mic on, then dies: its channel stops answering.
+    const a = tab(channels, 'a', 'Harborlight');
+    await a.startMic();
+    await createAudioPump({} as MediaStream, fakeContext(), { tabs: tabsB });
+    await settle();
+    expect(tabsB.state().before.map((h) => h.id)).toEqual(['a']);
+    channels.kill('a');
+    visible = 'visible';
+    for (const fn of listeners) fn();
+    await settle();
+    expect(tabsB.state().before.length, 'kept while it may still answer').toBe(1);
+    elapse();
+    expect(tabsB.state().before, 'nobody answered').toEqual([]);
   });
 
   it('one instance per window, so two bundles on one page are not two tabs', () => {

@@ -72,8 +72,10 @@ export interface MicTabsOpts {
   id?: string;
   /** The label when none was set. */
   pageLabel?: () => string;
-  /** Where `pagehide` is heard, so a closing tab says it is off. */
+  /** Where `pagehide` and `pageshow` are heard. */
   window?: Pick<Window, 'addEventListener'>;
+  /** Where `visibilitychange` is heard, and whether the page shows. */
+  document?: Pick<Document, 'addEventListener' | 'visibilityState'>;
   /** The tab's session storage, which carries `since` across a page move. */
   storage?: Pick<Storage, 'getItem' | 'setItem'> | null;
   now?: () => number;
@@ -88,6 +90,9 @@ export interface MicTabsOpts {
  * blink.
  */
 export const MIC_TABS_OFF_GRACE_MS = 3_000;
+
+/** How long a tab asked again has to answer before it is taken for gone. */
+export const MIC_TABS_ANSWER_MS = 1_000;
 
 function defaultSchedule(fn: () => void, ms: number): () => void {
   const t = setTimeout(fn, ms) as unknown as { unref?: () => void };
@@ -185,6 +190,7 @@ export function createMicTabs(opts: MicTabsOpts = {}): MicTabs {
       if (msg.t === 'here' && msg.to !== id) return;
       if (msg.t === 'on') send({ t: 'here', id, label: myLabel(), since, to: msg.id });
       if (typeof msg.since !== 'number') return;
+      unanswered.delete(msg.id);
       others.set(msg.id, { id: msg.id, label: String(msg.label), before: first(msg) });
     } else if (msg.t === 'off') {
       if (!others.delete(msg.id)) return;
@@ -192,6 +198,25 @@ export function createMicTabs(opts: MicTabsOpts = {}): MicTabs {
       return;
     }
     changed();
+  };
+
+  /** Tabs asked again that have not answered yet. */
+  let unanswered = new Set<string>();
+  /**
+   * Ask again who has the mic. Every tab known now must answer within
+   * `MIC_TABS_ANSWER_MS` or is dropped; the list is not cleared meanwhile, so
+   * the notice does not blink.
+   */
+  const ask = (): void => {
+    if (!live()) return;
+    unanswered = new Set(others.keys());
+    send({ t: 'on', id, label: myLabel(), since });
+    schedule(() => {
+      let dropped = false;
+      for (const gone of unanswered) dropped = others.delete(gone) || dropped;
+      unanswered = new Set();
+      if (dropped) changed();
+    }, MIC_TABS_ANSWER_MS);
   };
 
   const ensureChannel = (): void => {
@@ -210,6 +235,17 @@ export function createMicTabs(opts: MicTabsOpts = {}): MicTabs {
     if (typeof win?.addEventListener !== 'function') return;
     win.addEventListener('pagehide', () => {
       if (live()) send({ t: 'off', id });
+    });
+    // Back from the back-forward cache still holding the mic: say so again.
+    win.addEventListener('pageshow', (ev) => {
+      if ((ev as PageTransitionEvent).persisted) ask();
+    });
+    // A tab that crashed never said `off`. Coming back to this tab asks
+    // again, and only the tabs that answer are kept.
+    const doc = opts.document ?? (typeof document === 'undefined' ? undefined : document);
+    if (typeof doc?.addEventListener !== 'function') return;
+    doc.addEventListener('visibilitychange', () => {
+      if (doc.visibilityState === 'visible') ask();
     });
   };
 
