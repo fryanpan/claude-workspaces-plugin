@@ -3,10 +3,12 @@
  * Home's "For you" on a page that is ALREADY OPEN: headless Chromium against
  * a real server and the real client build, at 1180x820 and then at 430x932.
  *
- * The reader is the board's owner on a loopback browser. With Home open, the
- * lead agent replies on a thread the owner wrote on, tags the owner on a new
- * thread, and files an ask for @all — in that order, so the list's order is
- * the design's (asks, tags, replies) and not the order things arrived. Then:
+ * The reader is the board's owner on a loopback browser. With Home open, a
+ * collaborator replies on a thread the owner wrote on and tags the owner on a
+ * new thread, and the lead agent files an ask for @all — in that order, so
+ * the list's order is the design's (asks, tags, replies) and not the order
+ * things arrived. Tags and replies are a person's: an agent's comment makes
+ * no For you row (`for-you.ts`). Then:
  *
  *  - one more tag is posted and the time until the open page draws it is
  *    read (the "within 1s" line — reported, never asserted on);
@@ -14,9 +16,9 @@
  *    the row leaves the list;
  *  - a second Home tab is opened on the same board, and the tag row is
  *    tapped in the first; the tag leaves both, the second without a reload;
- *  - the lead replies on that thread, and the tag comes back on the second
- *    tab, citing the reply;
- *  - the lead tags the owner on a second task, and the first tab opens that
+ *  - the collaborator replies on that thread, and the tag comes back on the
+ *    second tab, citing the reply;
+ *  - the collaborator tags the owner on a second task, and the first tab opens that
  *    task's panel by its link, not from Home; the tag leaves the second tab,
  *    and the tags on the first task stay.
  *
@@ -47,6 +49,8 @@ import { resetOwnerIdentities } from '../../server/src/actor-identity.ts';
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
 
 const LEAD = { id: 'agent-harborlight', name: 'Harborlight', kind: 'agent' };
+/** A person: only a person's tag or reply makes a For you row. */
+const PEER = { id: 'user-saltmarsh', name: 'Saltmarsh', kind: 'known' };
 
 export interface ForYouRowRead {
   /** `ask`, `tag` or `reply`. */
@@ -245,7 +249,7 @@ async function main(): Promise<void> {
     };
     /** Post a tag of the owner and time the open page drawing it. */
     const timedTag = async (text: string): Promise<number> => {
-      await thread(text, { author: LEAD, mentions: [owner.id] });
+      await thread(text, { author: PEER, mentions: [owner.id] });
       const t0 = Date.now();
       await until(`the tag “${text}”`, async () =>
         (await rows()).some((r) => r.kind === 'tag' && r.title === text) ? true : null,
@@ -270,8 +274,8 @@ async function main(): Promise<void> {
     step('reply, tag, ask');
     const REPLY = 'Yes, every mark from the last survey is on it.';
     const TAG = 'Can you confirm the Saltmarsh buoy positions?';
-    await call(`${replyThreads}/${ownThread}/comments`, { text: REPLY, author: LEAD });
-    const tagThread = await thread(TAG, { author: LEAD, mentions: [owner.id] });
+    await call(`${replyThreads}/${ownThread}/comments`, { text: REPLY, author: PEER });
+    const tagThread = await thread(TAG, { author: PEER, mentions: [owner.id] });
     await thread('Which survey should the chart follow?', {
       author: LEAD,
       review: {
@@ -325,14 +329,14 @@ async function main(): Promise<void> {
     const clearMs = Date.now() - t1;
     // The tap opened the first task's panel, which marks every thread on it
     // once it has been open 400ms; the other tag on that task leaving the
-    // second tab is that mark landing. Only after it does the lead reply, so
+    // second tab is that mark landing. Only after it does the peer reply, so
     // the reply cannot fall inside the window and be marked with the rest.
     const siblingGone = await until('the panel to mark the other tag on its task', async () =>
       (await otherRows()).some((x) => x.title === LIGHT) ? null : true,
     );
     step('reply on the opened tag');
     const AGAIN = 'The north buoy moved last week, so please check it again.';
-    await call(`${threads}/${tagThread}/comments`, { text: AGAIN, author: LEAD });
+    await call(`${threads}/${tagThread}/comments`, { text: AGAIN, author: PEER });
     const retagged = await until('the tag to come back on the second tab', async () => {
       const r = await otherRows();
       return r.some((x) => x.kind === 'tag' && x.title === AGAIN) ? r : null;
@@ -348,7 +352,7 @@ async function main(): Promise<void> {
     await call(`/workspaces/${ws}/docs/${encodeURIComponent(`task:${task2.id}`)}/threads`, {
       text: PANEL_TAG,
       anchor: { kind: 'subject' },
-      author: LEAD,
+      author: PEER,
       mentions: [owner.id],
     });
     await until('the panel tag on the second tab', async () =>

@@ -19,6 +19,7 @@ import { ThreadSeenStore } from '../src/thread-seen.ts';
 const ALICE: User = { id: 'user-alice', name: 'Alice', kind: 'known', color: '#111' };
 const BOB: User = { id: 'user-bob', name: 'Bob', kind: 'known', color: '#222' };
 const LEAD: User = { id: 'agent-lead', name: 'Workspaces', kind: 'known', color: '#333' };
+const SALTMARSH: User = { id: 'user-saltmarsh', name: 'Saltmarsh', kind: 'known', color: '#666' };
 const toAlice: Addressee = { id: ALICE.id, kind: 'person', name: 'Alice' };
 
 const c = (id: string, author: User, ts: number, addressedTo?: Addressee[]): Comment => ({
@@ -60,19 +61,19 @@ describe('For you — tags', () => {
 
   it('a tag leaves when its reader opens the thread, and only for that reader', () => {
     const tagsBoth = thread('t1', [
-      c('c1', LEAD, 10, [toAlice, { id: BOB.id, kind: 'person', name: 'Bob' }]),
+      c('c1', SALTMARSH, 10, [toAlice, { id: BOB.id, kind: 'person', name: 'Bob' }]),
     ]);
     expect(rowsFor(ALICE.id, [tagsBoth], { t1: 20 })).toEqual([]);
     expect(rowsFor(BOB.id, [tagsBoth], { t1: 0 })).toMatchObject([{ kind: 'tag' }]);
   });
 
   it('a tag opened and then replied to by somebody else comes back, citing the reply', () => {
-    const later = thread('t1', [c('c1', BOB, 10, [toAlice]), c('c2', LEAD, 30)]);
+    const later = thread('t1', [c('c1', BOB, 10, [toAlice]), c('c2', SALTMARSH, 30)]);
     expect(rowsFor(ALICE.id, [later], { t1: 20 })).toMatchObject([
       {
         kind: 'tag',
         commentId: 'c2',
-        by: 'Workspaces',
+        by: 'Saltmarsh',
         at: 30,
         text: 'comment c2',
         followUp: true,
@@ -90,7 +91,7 @@ describe('For you — tags', () => {
   });
 
   it('a personal tag and an @all tag on one thread: one row, cleared by one open, back for a later @all', () => {
-    const both = thread('t1', [c('c1', LEAD, 10, [toAlice, TEAM_ADDRESSEE])]);
+    const both = thread('t1', [c('c1', SALTMARSH, 10, [toAlice, TEAM_ADDRESSEE])]);
     expect(rowsFor(ALICE.id, [both])).toMatchObject([{ kind: 'tag', commentId: 'c1' }]);
     expect(rowsFor(ALICE.id, [both])[0]).not.toHaveProperty('team');
     expect(rowsFor(ALICE.id, [both], { t1: 15 })).toEqual([]);
@@ -117,10 +118,8 @@ describe('For you — tags', () => {
 
 describe('For you — replies', () => {
   it('a reply on a thread the reader wrote on shows until they open it or reply', () => {
-    const t = thread('t1', [c('c1', ALICE, 10), c('c2', LEAD, 20)]);
-    expect(rowsFor(ALICE.id, [t])).toMatchObject([
-      { kind: 'reply', commentId: 'c2', by: 'Workspaces' },
-    ]);
+    const t = thread('t1', [c('c1', ALICE, 10), c('c2', BOB, 20)]);
+    expect(rowsFor(ALICE.id, [t])).toMatchObject([{ kind: 'reply', commentId: 'c2', by: 'Bob' }]);
     expect(rowsFor(ALICE.id, [t], { t1: 25 })).toEqual([]);
     expect(rowsFor(ALICE.id, [thread('t1', [...t.comments, c('c3', ALICE, 30)])])).toEqual([]);
   });
@@ -131,9 +130,9 @@ describe('For you — replies', () => {
 
   it('lists tags before replies, newest first within each, and skips threads already asked', () => {
     const rows = rowsFor(ALICE.id, [
-      thread('r-old', [c('a', ALICE, 1), c('b', LEAD, 5)]),
+      thread('r-old', [c('a', ALICE, 1), c('b', BOB, 5)]),
       thread('tag-old', [c('c', BOB, 2, [toAlice])]),
-      thread('r-new', [c('d', ALICE, 3), c('e', LEAD, 9)]),
+      thread('r-new', [c('d', ALICE, 3), c('e', BOB, 9)]),
       thread('tag-new', [c('f', BOB, 8, [toAlice])]),
     ]);
     expect(rows.map((r) => r.threadId)).toEqual(['tag-new', 'tag-old', 'r-new', 'r-old']);
@@ -145,6 +144,58 @@ describe('For you — replies', () => {
       asked: new Set(['d1 tag-new']),
     });
     expect(asked).toEqual([]);
+  });
+});
+
+describe("For you — only a person's comment makes a row", () => {
+  // Agents open every reply to the owner with a tag, so an agent's comment
+  // making a row filled the list with every agent comment. An agent that
+  // needs a person files a review item, which is an ask row already.
+  const HELPER: User = {
+    id: 'agent-riverbend-helper',
+    name: 'Riverbend Helper',
+    kind: 'known',
+    color: '#555',
+  };
+  // A person under an id that is neither `user-` nor `agent-`.
+  const OWNER: User = { id: 'known-saltmarsh', name: 'Saltmarsh', kind: 'known', color: '#444' };
+
+  it("an agent's tag of the reader adds no row", () => {
+    expect(rowsFor(ALICE.id, [thread('t1', [c('c1', LEAD, 10, [toAlice])])])).toEqual([]);
+    // Nor does it put the reader in the thread, so a person writing after it
+    // is not a reply to her.
+    const after = thread('t1', [c('c1', LEAD, 10, [toAlice]), c('c2', BOB, 20)]);
+    expect(rowsFor(ALICE.id, [after])).toEqual([]);
+  });
+
+  it("an agent's @all tag adds no row", () => {
+    const t = thread('t1', [c('c1', HELPER, 10, [TEAM_ADDRESSEE])]);
+    expect(rowsFor(ALICE.id, [t])).toEqual([]);
+  });
+
+  it("an agent's reply on a thread the reader wrote on adds no row", () => {
+    expect(rowsFor(ALICE.id, [thread('t1', [c('c1', ALICE, 10), c('c2', LEAD, 20)])])).toEqual([]);
+  });
+
+  it("an agent writing after a person's tag the reader opened does not bring it back", () => {
+    const t = thread('t1', [c('c1', BOB, 10, [toAlice]), c('c2', LEAD, 30)]);
+    expect(rowsFor(ALICE.id, [t], { t1: 20 })).toEqual([]);
+    // Unopened, the person's tag is the row, and it cites the tag, not the agent.
+    expect(rowsFor(ALICE.id, [t])).toMatchObject([{ kind: 'tag', commentId: 'c1', by: 'Bob' }]);
+  });
+
+  it("a person's tag, @all tag and reply still make rows, whatever their id looks like", () => {
+    expect(rowsFor(ALICE.id, [thread('t1', [c('c1', OWNER, 10, [toAlice])])])).toMatchObject([
+      { kind: 'tag', by: 'Saltmarsh' },
+    ]);
+    expect(rowsFor(ALICE.id, [thread('t1', [c('c1', OWNER, 10, [TEAM_ADDRESSEE])])])).toMatchObject(
+      [{ kind: 'tag', team: true }],
+    );
+    expect(
+      rowsFor(ALICE.id, [
+        thread('t1', [c('c1', ALICE, 10), c('c2', LEAD, 15), c('c3', OWNER, 20)]),
+      ]),
+    ).toMatchObject([{ kind: 'reply', commentId: 'c3', by: 'Saltmarsh' }]);
   });
 });
 

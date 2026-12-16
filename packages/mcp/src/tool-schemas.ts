@@ -190,7 +190,7 @@ const ADDRESSEES_SCHEMA = {
   items: { type: 'string' },
   maxItems: 10,
   description:
-    "Who this comment is for: person ids, emails or display names, or agent ids or names, on this board, or 'all' for every human member. Each person named sees it in their For you list on Home, is notified, and the thread waits on them. Naming an agent wakes only the agents named; naming only people or 'all' still notifies the board's agents as usual. Everyone who can read the doc still sees it.",
+    "Who this comment is for: person ids, emails or display names, or agent ids or names, on this board, or 'all' for every human member. Each person named is notified and the thread waits on them. A comment from an agent does not reach their For you list on Home; to ask a person for something, file a review item. Naming an agent wakes only the agents named; naming only people or 'all' still notifies the board's agents as usual. Everyone who can read the doc still sees it.",
 };
 
 const TASK_REVIEW_ITEM_SCHEMA = {
