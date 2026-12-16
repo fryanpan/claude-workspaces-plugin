@@ -195,6 +195,11 @@ def incident_cases(first: str, second: str, surname: str) -> tuple:
                                 f"'{first}' used as test fixture data"]), False),
         ("a placeholder's address with .example inside a real domain still blocks", _reply(
             [(first, "keep")], [address(first, f"{house}.example.com")]), False),
+        ("a placeholder's address with .example inside a longer label still blocks", _reply(
+            [(first, "keep")], [address(first, f"{house}.example-corp.com")]), False),
+        ("a placeholder's address with a +tag still blocks", _reply(
+            [(first, "keep")], [f"`'{first.lower()}+qa@{house.lower()}.example'` with real name "
+                                f"'{first}' used as test fixture data"]), False),
         ("a longer address ending in a placeholder's fixture address still blocks", _reply(
             [(first, "keep")], [f"`'jö{first.lower()}@{house.lower()}.example'` with real name '{first}' used as test fixture data"]),
          False),
