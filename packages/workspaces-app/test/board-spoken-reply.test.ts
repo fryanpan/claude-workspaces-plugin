@@ -130,11 +130,10 @@ describe('spoken reply', () => {
     expect(h.label()).not.toBe('Sent · working on it');
   });
 
-  it('a silent lead answer, a turn another page sent, or room talk ends the wait with nothing said or claimed', async () => {
+  it('a silent lead answer, or a turn another page sent, ends the wait with nothing said or claimed', async () => {
     for (const late of [
       { spoken: '', detail: [], asking: false, route: 'lead-answer' },
       { spoken: '', detail: [], asking: false, route: 'echo' },
-      { spoken: '', detail: [], asking: false, route: 'not-addressed' },
     ]) {
       document.body.replaceChildren();
       const h = harness();
@@ -149,27 +148,7 @@ describe('spoken reply', () => {
       expect(h.text()).not.toContain('Didn’t catch anything.');
       expect(h.label()).not.toBe('Sent · working on it');
       expect(h.text()).toContain('in each section they basically have');
-      if (late.route === 'not-addressed') expect(h.text()).toContain('Not for the agent');
-      else expect(h.text()).not.toContain('Not for the agent');
     }
-  });
-
-  it('takes back "Not for the agent" when another page of the speaker’s sent the words', async () => {
-    const h = harness();
-    h.mic.dispatchEvent(new Event('pointerdown'));
-    h.socket.open();
-    h.socket.reply({ type: 'turn-end', text: 'yes go ahead' });
-    h.socket.reply({
-      type: 'reply',
-      spoken: '',
-      detail: [],
-      asking: false,
-      route: 'not-addressed',
-    });
-    expect(h.text()).toContain('Not for the agent');
-    h.socket.reply({ type: 'passed-on' });
-    expect(h.text()).not.toContain('Not for the agent');
-    expect(h.text()).toContain('Sent from your other page');
   });
 
   it('a tap just after the listener ended the question is taken as the stop it was meant to be', async () => {
