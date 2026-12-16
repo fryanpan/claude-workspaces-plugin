@@ -47,6 +47,19 @@ the audio into that socket itself, and never sends it into the frame;
 already used moved to core's `pcm-audio.ts` so both captures share one
 resampler and one worklet; `meeting-audio.ts` re-exports it.
 
+**A microphone on in two tabs.** A meeting on 17 Nov recorded twenty minutes
+of an unrelated call, because a second tab of the same browser had the mic
+open too. Bryan chose a warning over a block (2026-12-16). `createAudioPump`
+tells core's `mic-tabs.ts` each time a microphone graph opens and closes, so
+the meeting, the lead chat's voice and the widget mic are all counted in one
+place. Tabs announce over a `BroadcastChannel`: a tab turning its mic on asks
+who already has it, and every tab holding one answers. The tab that started
+later shows a warning beside the agent button naming the other tab's meeting
+or page (`mic-tab-notice.ts`), and the earlier tab shows a smaller note.
+Neither blocks anything. A paused listen (`pauseMic`) counts as off. The
+order survives a page move: the tab keeps when its mic went on in session
+storage for 15 seconds after the page unloads.
+
 On the server, `routes/upgrade-stream.ts` hands that socket to
 `voice-feedback-relay.ts`, which runs the meeting's transcription engine and a
 Haiku tidy (`voice-feedback-tidy.ts`) that decides which words become which

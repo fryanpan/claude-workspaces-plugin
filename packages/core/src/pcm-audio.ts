@@ -17,6 +17,7 @@
  * receiving, and the audio that crosses the network is a third of the size.
  */
 import { MEETING_SAMPLE_RATE } from './meeting.ts';
+import { type MicTabs, micTabs } from './mic-tabs.ts';
 
 /**
  * Samples per outgoing frame — 50 ms at `MEETING_SAMPLE_RATE`, the engine's
@@ -160,6 +161,12 @@ export interface AudioPump {
   /** Feed the graph from another stream, keeping the context and its
    *  processor; the old stream's source is disconnected. */
   replaceStream?(stream: MediaStream): void;
+  /**
+   * The caller stopped the stream's tracks and kept the graph (a paused
+   * listen): other tabs are told this mic is off until `replaceStream` feeds
+   * the graph again (`mic-tabs.ts`).
+   */
+  pauseMic?(): void;
   /** One line for an error report: the context, the track, what arrived. */
   diag?(): string;
 }
@@ -245,7 +252,22 @@ async function graphContext(
   return { ctx: fresh, rebuilt: true };
 }
 
-export type AudioPumpFactory = (stream: MediaStream, context?: AudioContext) => Promise<AudioPump>;
+export type AudioPumpFactory = (
+  stream: MediaStream,
+  context?: AudioContext,
+  opts?: AudioPumpOpts,
+) => Promise<AudioPump>;
+
+export interface AudioPumpOpts {
+  /**
+   * Whether the stream is a microphone, which other tabs are told about
+   * (`mic-tabs.ts`). Defaults to true: only the meeting's share of the Mac's
+   * own audio is not one.
+   */
+  microphone?: boolean;
+  /** Injected by tests. */
+  tabs?: MicTabs;
+}
 
 /**
  * The worklet, as source rather than a build asset. A separate .js file would
@@ -289,7 +311,34 @@ const SCRIPT_PROCESSOR_BUFFER = 4096;
 export async function createAudioPump(
   stream: MediaStream,
   context?: AudioContext,
+  opts: AudioPumpOpts = {},
 ): Promise<AudioPump> {
+  const pump = await buildAudioPump(stream, context);
+  // Announced only once the graph exists: a refused open turned nothing on.
+  if (opts.microphone === false) return pump;
+  const tabs = opts.tabs ?? micTabs;
+  let release: (() => void) | null = tabs.acquire();
+  const off = (): void => {
+    release?.();
+    release = null;
+  };
+  const stop = pump.stop;
+  pump.stop = () => {
+    off();
+    stop();
+  };
+  pump.pauseMic = off;
+  const replace = pump.replaceStream;
+  if (replace) {
+    pump.replaceStream = (next) => {
+      replace(next);
+      release ??= tabs.acquire();
+    };
+  }
+  return pump;
+}
+
+async function buildAudioPump(stream: MediaStream, context?: AudioContext): Promise<AudioPump> {
   const Ctor =
     window.AudioContext ??
     (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;

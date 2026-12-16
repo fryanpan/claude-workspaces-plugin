@@ -28,6 +28,7 @@ import { makeGestureContext } from '../meeting-audio.ts';
  */
 import { createMeetingBotClient } from '../meeting-bot-client.ts';
 import { systemAudioOffered } from '../meeting-source.ts';
+import { mountMicTabNotice } from '../mic-tab-notice.ts';
 import type { VoiceContext } from '../voice-capture.ts';
 import type { LeadChatClient } from './lead-chat-client.ts';
 import type { MeetingViewModel } from './lead-chat-meeting-view.ts';
@@ -160,6 +161,9 @@ export function wireLeadMeeting(opts: LeadMeetingWiringOpts): LeadMeetingWiring 
   /** The meeting this page started, until its recording runs and the page
    *  goes to its notes doc. */
   let goToNotes = '';
+  // The meeting and the lead's voice are this page's microphones; the notice
+  // says when another tab has one on too (`mic-tab-notice.ts`).
+  const micNotice = mountMicTabNotice({ document: doc });
 
   const run = createLeadMeetingRun({
     bot: (docId) => createMeetingBotClient({ docId }),
@@ -369,6 +373,7 @@ export function wireLeadMeeting(opts: LeadMeetingWiringOpts): LeadMeetingWiring 
       wizard.destroy();
       leadVoice.stop();
       run.release();
+      micNotice.destroy();
     },
   };
 }

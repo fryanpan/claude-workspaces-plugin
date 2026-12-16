@@ -89,6 +89,7 @@ vitest's `node` project runs their tests.
 - Its models are DOM-free, which is what lets `board/board-model.ts`, `board/board-review-model.ts` and `board/board-presence-model.ts` be tested without a document.
 - `doc-access.ts` is transport beside `doc-cache.ts`: it reads the access level the server sends each doc socket, so the editor locks for a view or comment member, and it tells `doc-cache-boot.ts` to drop a copy holding edits the server refused.
 - `right-panel/` is the one right panel every page shares: a strip of tabs, "Show both" and Close over one or more modules. The lead chat builds it inside its own frame (`lead-chat/lead-chat-panel.ts`), so the chat's placer docks it or makes it a sheet, and publishes it (`page-panel.ts`) for a doc to move its comments drawer into (`doc/comments-panel.ts`).
+- `mic-tab-notice.ts` is the view of core's `mic-tabs.ts`: the steady line beside the agent button that says another tab of this browser has the microphone on too, naming that tab's meeting or page. The lead chat mounts it, since its meeting and voice are a page's microphones.
 - `new-tab-click.ts` is the one guard behind every in-app place: a plain click moves the page in place, while Cmd/Ctrl, Shift and middle clicks open a new tab or window. A real link gets that from the browser. A row or button that cannot be a link carries `data-href`, and one capture listener on the document opens that address.
 - Module placement: [client-and-core.md](client-and-core.md).
 
@@ -97,6 +98,7 @@ vitest's `node` project runs their tests.
 - `core` is three tiers: wire types, the document model (`prose-*.ts`, `anchor/**`, `redline.ts`), then the rules both sides must compute identically (`review-item*.ts`, `effort-*.ts`, `goal-effort.ts`). `tag-props.ts` is one of those rules: the literal reader for an `.mdx` tag's props, which the page draws a component's preview with and the server reads a `<StreetMap src>` with to decide which data file a doc's visitor may fetch, so the two cannot disagree.
 - It imports no other workspace package. `safe-file.ts` and `discovery-file.ts` are the exceptions to its no-I/O rule ([server-edge.md](server-edge.md)).
 - `held-merge.ts` folds a commenter's held comments into the threads a page draws. It imports no Yjs, so the widget's off-budget chunk can use it; `held-threads.ts` is the Yjs half.
+- `mic-tabs.ts` is which other tabs of this browser have a Workspaces microphone on, over one `BroadcastChannel`. `pcm-audio.ts`'s `createAudioPump`, the one place every caller's microphone graph opens, reports each open and close to it, so the meeting, the lead chat's voice and the widget mic are all counted without each caller doing it. It touches the browser (`BroadcastChannel`, `sessionStorage`) the way `pcm-audio.ts` does.
 - `lead-address.ts` decides whether a meeting line calls the board's lead ("Claude, …", "Team Lead, …", the lead's own name). It is re-exported through `lead-chat.ts`, whose line count it was moved out of.
 - Module placement: [client-and-core.md](client-and-core.md).
 

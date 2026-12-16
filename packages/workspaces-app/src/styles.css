@@ -3092,6 +3092,66 @@ body.composer-open #editor > .ProseMirror ::selection {
   color: #fff;
 }
 
+/* ================= MIC IN ANOTHER TAB =================
+   Another tab of this browser has the microphone on too
+   (`mic-tab-notice.ts`). Fixed beside the floating agent button, the mic's
+   own control, on its baseline, so showing it moves nothing; steady, no
+   motion. Above the lead chat's phone sheet, whose bottom edge stops short
+   of the button's row. `warn` is the tab that started second and names the
+   first; `note` is the smaller line on the tab that was first. */
+
+.mic-tabs {
+  position: fixed;
+  left: calc(var(--lc-agent-left, 12px) + var(--lc-agent-room, 0px));
+  bottom: calc(
+    var(--doc-foot-h, var(--doc-dock-h, 0px)) +
+    var(--voice-rail-lift, 0px) +
+    16px +
+    var(--safe-bottom, 0px)
+  );
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: min(calc(100vw - 80px), 520px);
+  background: var(--warn-wash);
+  color: var(--fg);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--orange);
+  padding: 6px 6px 6px 12px;
+  border-radius: var(--radius);
+  font-size: 13.5px;
+  line-height: 1.35;
+  z-index: 2147483002;
+  box-shadow: var(--shadow);
+}
+.mic-tabs[data-kind="note"] {
+  font-size: 12.5px;
+  border-left-color: var(--border-strong);
+  background: var(--bg-panel);
+}
+.mic-tabs[hidden] {
+  display: none;
+}
+.mic-tabs__text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.mic-tabs__dismiss {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  opacity: 0.6;
+  font-size: 13px;
+  line-height: 1;
+  padding: 6px;
+  cursor: pointer;
+}
+.mic-tabs__dismiss:hover {
+  opacity: 1;
+}
+
 /* ================= UTILITIES ================= */
 
 .hidden {
