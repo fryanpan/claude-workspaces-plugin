@@ -17,6 +17,12 @@
  *     somebody else has written since they last wrote AND since they last
  *     opened it. It leaves when they open the thread or reply.
  *
+ * Tags and replies count only comments written by PEOPLE (`classifyActor`).
+ * Agents open every reply to the owner with a tag, so an agent's comment
+ * making a row filled the list (the owner, 16 Dec: "a giant list of crap"). An
+ * agent that needs somebody files a review item, which is an ask row. So an
+ * agent's comment, tagged or not, neither makes a row nor brings one back.
+ *
  * One row per thread: a thread holding an ask for this person is an ask row,
  * and is not repeated as a tag or a reply.
  *
@@ -25,6 +31,7 @@
  */
 import type { Comment, Thread } from '@claude-workspaces/core';
 import { TEAM_ID } from '@claude-workspaces/core';
+import { classifyActor } from './actor-identity.ts';
 
 export interface ForYouRow {
   kind: 'tag' | 'reply';
@@ -94,7 +101,10 @@ export function forYouRowOf(
   seen: number,
 ): ForYouRow | null {
   if (thread.status !== 'open') return null;
-  const others = thread.comments.filter((c) => c.author.id !== viewer);
+  // Other people's comments only: an agent's never makes or revives a row.
+  const others = thread.comments.filter(
+    (c) => c.author.id !== viewer && classifyActor(c.author) === 'person',
+  );
   if (others.length === 0) return null;
   const own = Math.max(
     0,
@@ -111,8 +121,7 @@ export function forYouRowOf(
     : last((c) => tags(c, viewer) === 'team' && c.ts > own && c.ts > seen);
   const tag = mine ?? teamTag ?? null;
   const team = teamTag !== undefined;
-  const inThread =
-    own > 0 || thread.comments.some((c) => c.author.id !== viewer && tags(c, viewer) !== null);
+  const inThread = own > 0 || others.some((c) => tags(c, viewer) !== null);
   const reply = inThread && latest.ts > own && latest.ts > seen;
   if (!tag && !reply) return null;
   // A tag the reader already opened is back for a newer comment: cite that
