@@ -59,12 +59,15 @@ describe.skipIf(CHROME === null)('the lead chat on a doc page', () => {
       const pane = open.pane;
       const col = open.column;
       if (!pane || !col) throw new Error('no panel or no column');
-      // Docked on the right, the full height under the top of the window.
+      // Docked on the right, from the foot of the doc's top bar down.
       expect(pane.left + pane.width).toBe(open.viewport);
       expect(pane.left).toBeGreaterThan(open.viewport / 2);
       expect(col.left + col.width).toBeLessThanOrEqual(pane.left);
-      // The doc's own top bar ends where the panel begins.
-      expect(open.topbar?.width).toBe(pane.left);
+      // The top bar keeps the whole width, above the panel.
+      const bar = open.topbar;
+      if (!bar) throw new Error('no top bar');
+      expect(bar.width).toBe(open.viewport);
+      expect(pane.top).toBe(bar.top + bar.height);
       expect(open.covered).toBe(0);
     },
     CASE_MS,

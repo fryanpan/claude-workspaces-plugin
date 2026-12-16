@@ -35,6 +35,8 @@ export interface MirrorWidthRun {
    *  sit, and whether tapping Library there closed the chat and opened it. */
   full: {
     paneTop: number;
+    /** The foot of the board's top bar, where the sheet starts. */
+    barBottom: number;
     paneBottom: number;
     navTop: number;
     navBottom: number;

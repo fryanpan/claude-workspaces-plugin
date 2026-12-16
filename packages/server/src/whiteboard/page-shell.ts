@@ -61,7 +61,7 @@ export function renderWhiteboardShell(
     <link rel="stylesheet" href="${assetHref(assets, 'tokens.css')}" />${nav.head}
   </head>
   <body class="whiteboard-body" data-workspace-id="${escape(input.workspaceId)}" data-doc-id="${escape(input.docId)}" data-lc-page-min="${pageMin}">
-    <header id="topbar">
+    <header id="topbar" data-top-bar>
       <div class="doc-crumb">
         <a class="back-link" href="${escape(board)}" title="Back to the board" aria-label="Back to the board">←</a>
         <span class="doc-path" dir="ltr" id="wb-title">${escape(input.title)}</span>

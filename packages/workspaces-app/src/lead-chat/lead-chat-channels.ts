@@ -66,7 +66,8 @@ export const CHANNEL_STYLES = `
 const CHEVRON =
   '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg>';
 
-function make<K extends keyof HTMLElementTagNameMap>(
+/** An element with an optional class and text; the chat's view uses it too. */
+export function make<K extends keyof HTMLElementTagNameMap>(
   doc: Document,
   tag: K,
   cls?: string,
