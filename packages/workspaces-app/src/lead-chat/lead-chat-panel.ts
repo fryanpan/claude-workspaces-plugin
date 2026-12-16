@@ -22,6 +22,11 @@ export function chatPanel(o: {
   layer: HTMLElement;
   /** A tab asked for the chat while it is closed. */
   want?: (() => void) | undefined;
+  /** Moves the frame; another module opening or closing the panel, or a tab
+   *  bringing the chat forward, calls it. */
+  place: () => void;
+  /** The chat came forward, and its list may have been uncovered. */
+  shown: () => void;
 }): { panel: RightPanel; retract(): void } {
   const panel = createRightPanel({
     doc: o.doc,
@@ -35,6 +40,14 @@ export function chatPanel(o: {
   o.pane.append(o.grip, panel.strip);
   panel.add({ id: 'chat', label: 'Lead chat', icon: CHAT_ICON, body: o.body, rank: 2 });
   const page = { panel, host: o.layer };
+  let chatShown = false;
+  panel.onChange(() => {
+    o.pane.hidden = !panel.open();
+    o.place();
+    const now = panel.showing('chat');
+    if (now && !chatShown) o.shown();
+    chatShown = now;
+  });
   publishPagePanel(o.doc, page);
   return { panel, retract: () => retractPagePanel(o.doc, page) };
 }

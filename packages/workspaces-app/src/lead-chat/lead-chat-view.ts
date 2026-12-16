@@ -29,6 +29,7 @@ import {
   type ChannelPicker,
   type PickerModel,
   createChannelPicker,
+  make,
 } from './lead-chat-channels.ts';
 import { COMPOSER_STYLES } from './lead-chat-composer-styles.ts';
 import {
@@ -149,18 +150,6 @@ export interface LeadChatViewOpts {
   wantChat?: () => void;
 }
 
-function make<K extends keyof HTMLElementTagNameMap>(
-  doc: Document,
-  tag: K,
-  cls?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const el = doc.createElement(tag);
-  if (cls) el.className = cls;
-  if (text !== undefined) el.textContent = text;
-  return el;
-}
-
 /**
  * What an empty list says. The board's Messages tab is always shown, so a
  * reader who cannot write here, or whose chat is still loading, opens this
@@ -250,7 +239,18 @@ export function createLeadChatView(opts: LeadChatViewOpts): LeadChatView {
   // The meeting's notes are one line just above the typing box.
   const body = make(doc, 'div', 'lc-body');
   body.append(head, picker.menu, list, meeting.notes, status, compose.root, readonly);
-  const { panel, retract } = chatPanel({ doc, pane, grip, body, layer, want: opts.wantChat });
+  const { panel, retract } = chatPanel({
+    doc,
+    pane,
+    grip,
+    body,
+    layer,
+    want: opts.wantChat,
+    place: () => place(),
+    shown: () => {
+      if (last?.open) list.scrollTop = list.scrollHeight;
+    },
+  });
   const { close } = panel;
   pane.append(...compose.overlays);
   root.append(style, bar, pane);
@@ -392,17 +392,6 @@ export function createLeadChatView(opts: LeadChatViewOpts): LeadChatView {
     lastNewest = newest;
     lastOldest = oldest;
   };
-
-  // Another module opening or closing the panel, or a tab bringing the chat
-  // forward, moves the frame and can uncover the list.
-  let chatShown = false;
-  panel.onChange(() => {
-    pane.hidden = !panel.open();
-    place();
-    const now = panel.showing('chat');
-    if (now && !chatShown && last?.open) list.scrollTop = list.scrollHeight;
-    chatShown = now;
-  });
 
   function renderAll(m: LeadChatViewModel): void {
     last = m;
