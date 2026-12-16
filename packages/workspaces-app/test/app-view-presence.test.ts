@@ -246,6 +246,8 @@ describe('an app frame and its host page', () => {
     share();
     expect(h.people().length).toBe(before);
     h.fromFrame({ cw: 'app-ready' });
-    expect(h.people().at(-1)?.people).toEqual([{ key: 'p-u-bob', name: 'Harborlight', followed: false }]);
+    expect(h.people().at(-1)?.people).toEqual([
+      { key: 'p-u-bob', name: 'Harborlight', followed: false },
+    ]);
   });
 });
