@@ -105,7 +105,7 @@ describe('the lead chat meeting on a page', () => {
     expect(t.view.start.hidden).toBe(false);
     t.view.start.click();
     await flush();
-    expect(t.view.root.querySelector('[aria-selected="true"]')?.textContent).toBe(
+    expect(t.view.root.querySelector('[data-wiz-doc][aria-selected="true"]')?.textContent).toBe(
       'Saltmarsh notes',
     );
     t.tap('[data-wiz="next"]');
@@ -414,7 +414,7 @@ describe('the wizard starts on the doc of this board’s last meeting', () => {
     next.view.button.click();
     next.view.start.click();
     await flush();
-    expect(next.view.root.querySelector('[aria-selected="true"]')?.textContent).toBe(
+    expect(next.view.root.querySelector('[data-wiz-doc][aria-selected="true"]')?.textContent).toBe(
       'Harborlight plan',
     );
   });
@@ -428,7 +428,7 @@ describe('the wizard starts on the doc of this board’s last meeting', () => {
     t.view.button.click();
     t.view.start.click();
     await flush();
-    expect(t.view.root.querySelector('[aria-selected="true"]')?.textContent).toBe(
+    expect(t.view.root.querySelector('[data-wiz-doc][aria-selected="true"]')?.textContent).toBe(
       'Saltmarsh notes',
     );
   });

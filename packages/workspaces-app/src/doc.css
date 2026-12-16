@@ -152,6 +152,42 @@
     display: none;
   }
 }
+/* In the right panel (doc/comments-panel.ts): once the lead chat builds the
+   panel, the drawer is slotted into it beside the chat, so the grid keeps no
+   column for it and the phone's scrim never darkens the page. Inside the
+   panel the drawer is one module: no sheet shape, no grabber, no title row
+   or Close of its own (the panel's tab and Close stand for them), and no
+   resize handle (the panel's grip resizes it). The selector outranks the
+   phone sheet's `#threads-pane` and `.threads-open #threads-pane`. */
+#shell[data-rp-comments] {
+  --threads-w: 0px;
+}
+#shell[data-rp-comments] .scrim {
+  display: none;
+}
+[data-lead-chat="layer"] > #threads-pane {
+  position: static;
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  width: auto;
+  max-width: none;
+  max-height: none;
+  transform: none;
+  transition: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
+}
+[data-lead-chat="layer"] > #threads-pane .threads-title-row,
+[data-lead-chat="layer"] > #threads-pane .threads-resize,
+[data-lead-chat="layer"] > #threads-pane .threads-header::before {
+  display: none;
+}
+[data-lead-chat="layer"] > #threads-pane .threads-header {
+  padding-top: 8px;
+}
 
 /* The linked-item dock (doc/linked-dock.ts) is a bar fixed under the page,
    outside the doc. Its measured height is --doc-dock-h, and the page gives
@@ -174,12 +210,17 @@
 }
 /* The lead chat docked on the right (lead-chat/lead-chat-dock.ts publishes
    `data-lc-docked` and `--lc-dock-w`) takes its width from the page rather
-   than lying over the prose: the shell, top bar included, ends at the
-   panel's left edge, as the board's column does (board.css, PANE LAYOUT).
+   than lying over the prose: the doc's column ends at the panel's left
+   edge, as the board's column does (board.css, PANE LAYOUT). The top bar
+   keeps the full width, because the panel starts below it.
    Only a wide screen docks; at 1100px and under the chat is a sheet with its
    own Close, and no column is reserved. */
-html[data-lc-docked] #shell {
+html[data-lc-docked] #main {
   margin-right: var(--lc-dock-w, 0px);
+}
+/* The new-comment sheet centres in the doc's column, not under the panel. */
+html[data-lc-docked] #composer:not(.composer--margin) {
+  right: calc(var(--lc-dock-w, 0px) + 12px);
 }
 #toast {
   bottom: calc(var(--kb-bottom, 0px) + 24px + var(--safe-bottom) + var(--doc-foot-h));

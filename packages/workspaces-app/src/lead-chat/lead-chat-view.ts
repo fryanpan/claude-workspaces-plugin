@@ -22,12 +22,14 @@
 import type { LeadChatLead, LeadChatMessage } from '@claude-workspaces/core/lead-chat';
 import { renderCommentMarkdown } from '../comment-markdown.ts';
 import { hydrateLinkTitles, staleLinkReviewMarks } from '../link-titles.ts';
+import { RIGHT_PANEL_STYLES, type RightPanel } from '../right-panel/right-panel.ts';
 import {
   CHANNEL_STYLES,
   type ChannelKind,
   type ChannelPicker,
   type PickerModel,
   createChannelPicker,
+  make,
 } from './lead-chat-channels.ts';
 import { COMPOSER_STYLES } from './lead-chat-composer-styles.ts';
 import {
@@ -46,6 +48,7 @@ import {
   newestLine,
 } from './lead-chat-meeting-view.ts';
 import type { ModeStorage } from './lead-chat-mode.ts';
+import { chatPanel } from './lead-chat-panel.ts';
 import { type DrawnRow, patchRows } from './lead-chat-patch.ts';
 import { createPlacer } from './lead-chat-place.ts';
 import { drawMessage, isWorkingRow, liveWorkingRow } from './lead-chat-rows.ts';
@@ -61,8 +64,6 @@ export { CORNER_ROOM, NARROW_MAX } from './lead-chat-place.ts';
 
 const SPARKLE =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z"/><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>';
-const CLOSE =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
 const IDLE_RUN = { phase: 'idle', note: '', partial: '' } as const;
 /** How close to the top of the list, in pixels, asks for the page before. */
@@ -113,7 +114,11 @@ export interface LeadChatView {
   composer: HTMLTextAreaElement;
   send: HTMLButtonElement;
   compose: Composer;
+  /** The right panel's Close, which closes every module in it. */
   close: HTMLButtonElement;
+  /** The right panel the chat is one module of (`right-panel.ts`); a page
+   *  adds its own, as a doc adds its comments. */
+  panel: RightPanel;
   /** "Start a meeting", in the header while no meeting runs. */
   start: HTMLButtonElement;
   meeting: MeetingView;
@@ -140,18 +145,9 @@ export interface LeadChatViewOpts {
   placement: 'dock' | 'float';
   /** Where the dock's width and the Show tool use toggle are kept. */
   storage?: ModeStorage | null;
-}
-
-function make<K extends keyof HTMLElementTagNameMap>(
-  doc: Document,
-  tag: K,
-  cls?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const el = doc.createElement(tag);
-  if (cls) el.className = cls;
-  if (text !== undefined) el.textContent = text;
-  return el;
+  /** A tab or "Show both" asked for the chat while it is closed: open it
+   *  the way a tap on the agent button does. */
+  wantChat?: () => void;
 }
 
 /**
@@ -190,7 +186,12 @@ export function createLeadChatView(opts: LeadChatViewOpts): LeadChatView {
   const root = layer.attachShadow({ mode: 'open' });
   const style = make(doc, 'style');
   style.textContent =
-    LAYER_STYLES + STATUS_MARK_STYLES + MEETING_STYLES + COMPOSER_STYLES + CHANNEL_STYLES;
+    LAYER_STYLES +
+    STATUS_MARK_STYLES +
+    MEETING_STYLES +
+    COMPOSER_STYLES +
+    CHANNEL_STYLES +
+    RIGHT_PANEL_STYLES;
 
   const bar = make(doc, 'button', 'lc-bar');
   bar.type = 'button';
@@ -209,11 +210,6 @@ export function createLeadChatView(opts: LeadChatViewOpts): LeadChatView {
   const picker = createChannelPicker(doc);
   const who = make(doc, 'p');
   title.append(picker.button, who);
-  const close = make(doc, 'button', 'lc-icon lc-close');
-  close.type = 'button';
-  close.setAttribute('aria-label', 'Close');
-  close.title = 'Close';
-  close.innerHTML = CLOSE;
   const start = make(doc, 'button', 'lc-start', 'Start a meeting');
   start.type = 'button';
   const meeting = createMeetingView(doc);
@@ -223,11 +219,12 @@ export function createLeadChatView(opts: LeadChatViewOpts): LeadChatView {
   sw.setAttribute('aria-hidden', 'true');
   tools.title = 'Show tool use and board events';
   tools.append(sw, make(doc, 'span', '', 'Show tool use'));
-  // Two rows that keep their size: the heading, the lead's name and Close,
-  // then the header's actions. One row left the heading a few pixels.
+  // Two rows that keep their size: the heading and the lead's name, then the
+  // header's actions. One row left the heading a few pixels. Close is the
+  // panel's, in the strip above.
   const acts = make(doc, 'div', 'lc-head-acts');
   acts.append(start, tools);
-  head.append(title, meeting.head, close, acts);
+  head.append(title, meeting.head, acts);
   const grip = make(doc, 'button', 'lc-grip');
   grip.type = 'button';
   grip.setAttribute('aria-label', 'Resize the chat');
@@ -240,7 +237,21 @@ export function createLeadChatView(opts: LeadChatViewOpts): LeadChatView {
   const readonly = make(doc, 'p', 'lc-readonly', 'Only the board’s owner talks to its lead.');
   readonly.hidden = true;
   // The meeting's notes are one line just above the typing box.
-  pane.append(grip, head, picker.menu, list, meeting.notes, status, compose.root, readonly);
+  const body = make(doc, 'div', 'lc-body');
+  body.append(head, picker.menu, list, meeting.notes, status, compose.root, readonly);
+  const { panel, publish, retract } = chatPanel({
+    doc,
+    pane,
+    grip,
+    body,
+    layer,
+    want: opts.wantChat,
+    place: () => place(),
+    shown: () => {
+      if (last?.open) list.scrollTop = list.scrollHeight;
+    },
+  });
+  const { close } = panel;
   pane.append(...compose.overlays);
   root.append(style, bar, pane);
   doc.body.append(layer);
@@ -266,7 +277,9 @@ export function createLeadChatView(opts: LeadChatViewOpts): LeadChatView {
     pane,
     list,
     dock,
+    chatShowing: () => panel.showing('chat'),
   });
+  publish();
 
   let lastNewest: string | undefined;
   let lastOldest: string | undefined;
@@ -399,6 +412,7 @@ export function createLeadChatView(opts: LeadChatViewOpts): LeadChatView {
     send: compose.send,
     compose,
     close,
+    panel,
     start,
     meeting,
     root,
@@ -432,7 +446,8 @@ export function createLeadChatView(opts: LeadChatViewOpts): LeadChatView {
       // In a meeting the bar stays out while the chat is closed: the room's
       // words stay on screen, as the doc page's strip keeps them.
       bar.hidden = m.open || !(m.barOut || meetingOn);
-      pane.hidden = !m.open;
+      panel.setOn('chat', m.open);
+      pane.hidden = !panel.open();
       drawBarLines(barText, m);
       who.textContent =
         m.channel?.sub ?? (m.lead ? m.lead.name : m.loaded ? 'No lead on this board' : '');
@@ -475,6 +490,7 @@ export function createLeadChatView(opts: LeadChatViewOpts): LeadChatView {
       dock.docked(null);
       dock.full(false);
       doc.removeEventListener('click', onNavTap, true);
+      retract();
       layer.remove();
       bRoot.replaceChildren();
     },

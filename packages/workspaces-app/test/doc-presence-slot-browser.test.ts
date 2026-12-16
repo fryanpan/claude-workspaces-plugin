@@ -37,7 +37,7 @@ const read = (rel: string): string => readFileSync(join(APP, rel), 'utf8');
 /** The real top bar, lifted out of the shell rather than retyped. */
 function topbar(): string {
   const html = read('index.html');
-  const open = html.indexOf('<header id="topbar">');
+  const open = html.indexOf('<header id="topbar"');
   const close = html.indexOf('</header>', open);
   if (open < 0 || close < 0) throw new Error('no #topbar in index.html');
   return html.slice(open, close + '</header>'.length);

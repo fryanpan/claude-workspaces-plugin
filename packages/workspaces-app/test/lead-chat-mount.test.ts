@@ -5,68 +5,12 @@
  * a tap on the bar grows it into the panel. The client, the converse socket
  * and the microphone are fakes — no network, no device.
  */
-import type { LeadChatMessage } from '@claude-workspaces/core/lead-chat';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { LeadChatClient, LeadChatState } from '../src/lead-chat/lead-chat-client.ts';
-import { LEAD_CHAT_MODE_KEY, type ModeStorage } from '../src/lead-chat/lead-chat-mode.ts';
 import { type LeadChatMount, mountLeadChat } from '../src/lead-chat/lead-chat-mount.ts';
+import { LEAD, fakeClient, memoryStorage } from './lead-chat-mount-fakes.ts';
 import { fakeVoice, settle } from './lead-chat-voice-fakes.ts';
 
-const LEAD = { agentId: 'harborlight-lead', name: 'Harborlight Lead' };
 const ME = { id: 'known-bryan', name: 'Bryan', kind: 'known' };
-
-function fakeClient(canTalk = true) {
-  let state: LeadChatState = {
-    lead: LEAD,
-    messages: [],
-    canTalk,
-    loaded: true,
-    meeting: null,
-    more: false,
-    loadingOlder: false,
-  };
-  const fns: Array<(s: LeadChatState) => void> = [];
-  const sent: Array<{ text: string; via: string; context: unknown }> = [];
-  let n = 0;
-  const push = (m: LeadChatMessage) => {
-    state = { ...state, messages: [...state.messages.filter((x) => x.id !== m.id), m] };
-    for (const fn of fns) fn(state);
-  };
-  const client: LeadChatClient = {
-    state: () => state,
-    onChange: (fn) => {
-      fns.push(fn);
-    },
-    onLeadLine: () => {},
-    onTaskChange: () => {},
-    uploadFile: async () => ({ ok: false, error: 'offline' }),
-    loadOlder: async () => {},
-    async send(text, author, context, via) {
-      sent.push({ text, via, context });
-      const m: LeadChatMessage = {
-        id: `m${++n}`,
-        role: 'person',
-        author: { id: author.id, name: author.name },
-        text,
-        ts: n,
-        via,
-        state: 'sent',
-      };
-      push(m);
-      return { ok: true, message: m };
-    },
-    async meeting() {
-      return { ok: false, error: 'not in this test' };
-    },
-    close() {},
-  };
-  return { client, sent, push };
-}
-
-function memoryStorage(mode?: string): ModeStorage {
-  const m = new Map<string, string>(mode ? [[LEAD_CHAT_MODE_KEY, mode]] : []);
-  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v) };
-}
 
 let mounted: LeadChatMount | null = null;
 afterEach(() => {
