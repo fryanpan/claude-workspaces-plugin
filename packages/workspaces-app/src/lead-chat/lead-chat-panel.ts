@@ -27,7 +27,7 @@ export function chatPanel(o: {
   place: () => void;
   /** The chat came forward, and its list may have been uncovered. */
   shown: () => void;
-}): { panel: RightPanel; retract(): void } {
+}): { panel: RightPanel; publish(): void; retract(): void } {
   const panel = createRightPanel({
     doc: o.doc,
     frame: o.pane,
@@ -48,6 +48,11 @@ export function chatPanel(o: {
     if (now && !chatShown) o.shown();
     chatShown = now;
   });
-  publishPagePanel(o.doc, page);
-  return { panel, retract: () => retractPagePanel(o.doc, page) };
+  // The caller publishes once `place` exists: a page module waiting on the
+  // panel joins it on publish, and that fires the listener above.
+  return {
+    panel,
+    publish: () => publishPagePanel(o.doc, page),
+    retract: () => retractPagePanel(o.doc, page),
+  };
 }

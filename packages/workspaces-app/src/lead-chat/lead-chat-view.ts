@@ -239,7 +239,7 @@ export function createLeadChatView(opts: LeadChatViewOpts): LeadChatView {
   // The meeting's notes are one line just above the typing box.
   const body = make(doc, 'div', 'lc-body');
   body.append(head, picker.menu, list, meeting.notes, status, compose.root, readonly);
-  const { panel, retract } = chatPanel({
+  const { panel, publish, retract } = chatPanel({
     doc,
     pane,
     grip,
@@ -279,6 +279,7 @@ export function createLeadChatView(opts: LeadChatViewOpts): LeadChatView {
     dock,
     chatShowing: () => panel.showing('chat'),
   });
+  publish();
 
   let lastNewest: string | undefined;
   let lastOldest: string | undefined;

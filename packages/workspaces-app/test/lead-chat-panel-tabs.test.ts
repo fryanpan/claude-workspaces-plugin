@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { type LeadChatMount, mountLeadChat } from '../src/lead-chat/lead-chat-mount.ts';
 import { LEAVE_EVENT } from '../src/lead-chat/lead-chat-view.ts';
+import { whenPagePanel } from '../src/right-panel/page-panel.ts';
 import { fakeClient, memoryStorage } from './lead-chat-mount-fakes.ts';
 import { fakeVoice } from './lead-chat-voice-fakes.ts';
 
@@ -113,5 +114,25 @@ describe('the lead chat beside another module', () => {
     expect(view.panel.open()).toBe(false);
     expect(voice.mic.stops).toBe(0);
     expect(view.bar.hidden).toBe(false);
+  });
+
+  it("builds when a page module was already waiting for the panel, as a doc page's comments are", () => {
+    const body = document.createElement('div');
+    whenPagePanel(document, (p) => {
+      p.panel.add({ id: 'comments', label: 'Comments', icon: '', body, rank: 1 });
+      p.panel.setOn('comments', true);
+      return () => {};
+    });
+    mounted = mountLeadChat({
+      workspaceId: 'w-harbor',
+      author: { id: 'known-alice', name: 'Alice', kind: 'known' },
+      client: fakeClient().client,
+      storage: memoryStorage(),
+      voice: fakeVoice().seams,
+      reducedMotion: () => true,
+    });
+    const { view } = mounted;
+    expect(view.panel.showing('comments')).toBe(true);
+    expect(view.pane.hidden).toBe(false);
   });
 });
