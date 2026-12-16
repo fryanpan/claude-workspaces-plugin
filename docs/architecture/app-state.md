@@ -58,8 +58,11 @@ its visible layers there, so a follower sees the leader's toggles too.
    viewer edits doc text, and app state too (`appStateBelowEdit`, the same
    rule the serve's `refuseBelow` applies). Everybody else gets `view`. The upgrade (`routes/upgrade-stream.ts`) decides it
    again against the membership as it stands, and a socket writes only when
-   both say `edit`. So a member demoted mid-session loses writes on their next
-   connection, without waiting out the token.
+   both say `edit`. The relay reads the membership again before every write
+   and every token refresh (`stillMayWrite`), so a member demoted, or a
+   commenter whose board switched to enforce, while the socket is open has
+   the next write refused `read_only`, is sent `ready` with
+   `canWrite: false`, and is minted only `view` tokens from then on.
 4. **The upgrade refuses** a request with no token (401), a token for
    another doc or board (401), and a page on another site (403,
    `refuseAppState`). A sandboxed frame's socket goes through its host page
@@ -132,9 +135,9 @@ the view role sees the others, follows them and is seen, and cannot write.
   token). The 20-writes-a-second limit is per component, shared by every
   writer, and each write sends the whole state to every socket. A frame
   cookie names the first owner cookie that carries `a`, which may be an
-  older person; the upgrade still judges the role. A refreshed token keeps
-  the role the socket opened with, so a member promoted mid-session writes
-  only after the frame reloads.
+  older person; the upgrade still judges the role. A refreshed token never
+  rises above the role the socket opened with, so a member promoted
+  mid-session writes only after the frame reloads.
 - **No mounted helper.** The design's `mountLive` (bind DOM controls to
   state paths) is not built; an app calls `set` and listens for `state`.
 
@@ -158,7 +161,8 @@ the view role sees the others, follows them and is seen, and cannot write.
   the upgrade's refusals.
 - `packages/server/test/app-state-relay.test.ts`: the relay with a fake
   doc lookup: fan-out per doc, a read-only write, the move onto a new Y.Doc
-  after an eviction, the token refresh, the GONE close; and the seed.
+  after an eviction, the token refresh, a demotion seen at a write and at a
+  refresh, the GONE close; and the seed.
 - `packages/server/test/app-state-token.test.ts`: the token's fields and
   refusals, and the role a frame grant gives.
 - `packages/server/test/app-state-frame-host.test.ts`: on a server that
@@ -169,7 +173,8 @@ the view role sees the others, follows them and is seen, and cannot write.
 - `packages/server/test/app-state-visitor-socket.test.ts`: a share
   visitor's edit token writes only as far as their membership does at the
   upgrade: a commenter reads on a board that enforces roles and writes on a
-  report-only one.
+  report-only one. An open socket stops writing when its member is demoted
+  in the store, or when the owner switches the board to enforce.
 - `packages/server/test/frame-ticket.test.ts`: the `a` field round-trips and
   a field added to a signed ticket is refused.
 - `packages/widget/test/app-state-client.test.ts`: the client against a

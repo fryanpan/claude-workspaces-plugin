@@ -148,6 +148,8 @@ export type UpgradeData = {
   appViewer?: string;
   /** Whether an app state socket's writes are applied (`app-state/gate.ts`). */
   canWrite?: boolean;
+  /** An app state socket's viewer's access re-read now (`app-state/relay.ts`). */
+  stillMayWrite?: () => boolean;
 };
 
 /**
