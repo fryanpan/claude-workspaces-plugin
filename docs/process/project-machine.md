@@ -1022,7 +1022,7 @@ the rest on the Mac.
 
 ```bash
 bun run machine:move-board --board <id> --project <project> [--dry-run]
-    [--replace-stale [--unrecorded-copy]] [--source-data-dir <dir>] [--source-url http://127.0.0.1:8787] [--sync-config <path>]
+    [--replace-stale [--unrecorded-copy]] [--source-data-dir <dir>] [--source-url http://127.0.0.1:8787] [--sync-config <path> [--no-access]]
 ```
 
 Run on the Mac, after `machine:deploy` has put this commit's image on the
@@ -1264,10 +1264,11 @@ unset TOKEN
 bun run machine:sync-board <config path>
 ```
 
-On a project with no Access application, replace the config's two Access
-keys with `"access": false` in its `auth`. The sync then sends the board
-agent token alone. A config that just leaves the keys out is refused, so a
-forgotten Access token on an Access host fails at start, not at the edge.
+On a project with no Access application, give the move `--no-access` beside
+`--sync-config`: the config it writes says `"access": false` in its `auth`
+in place of the two Access keys, and the sync sends the board agent token
+alone. A config that just leaves the keys out is refused, so a forgotten
+Access token on an Access host fails at start, not at the edge.
 
 It renews the token itself every 12 hours and keeps the renewed value in its
 state dir (`CW_BOARD_SYNC_STATE_DIR`, default
