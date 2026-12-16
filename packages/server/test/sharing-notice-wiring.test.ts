@@ -45,4 +45,40 @@ describe('sharing notice wiring', () => {
     expect(proposals.rows([board.id])).toEqual([]);
     expect(turnedOn).toEqual([]);
   });
+
+  it("files the owner's card when sharing goes off, and records a gate hold as passed", async () => {
+    s = wiringStores('sharing-notice-wiring');
+    const stores = s;
+    const board = s.taskStore.createWorkspace('Harborlight');
+    const announced: string[] = [];
+    const notice = wireSharingNotice({
+      dataDir: s.dataDir,
+      defaultBoardWorkspaceId: () => board.id,
+      isBoardLive: (id) => id === board.id,
+      ownerNoticeFallbacks: () => [],
+      taskStore: s.taskStore,
+      taskProjection: s.taskProjection,
+      judgeReviewItem: async (_task, item) => ({
+        held: true,
+        reason: 'too terse',
+        message: 'Held: too terse',
+        item,
+      }),
+      announceTaskReview: (_task, item) => announced.push(item.id),
+      anonymousColor: '#8a8a8a',
+    });
+    await notice.onFlip({
+      enabled: false,
+      actor: 'Alice',
+      peer: 'unknown',
+      reason: null,
+      at: Date.now(),
+    });
+    const card = notice.openCard();
+    if (!card) throw new Error('no card filed');
+    expect(card.workspaceId).toBe(board.id);
+    const item = stores.taskStore.listReviewItems(card.taskId).find((i) => i.id === card.itemId);
+    expect(item?.judge).toMatchObject({ verdict: 'ok', heldFor: ['too terse'] });
+    expect(announced).toEqual([card.itemId]);
+  });
 });

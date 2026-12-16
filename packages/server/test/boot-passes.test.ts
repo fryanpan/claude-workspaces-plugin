@@ -39,4 +39,23 @@ describe('boot passes', () => {
 
     expect(await startParkMigration(s)).toEqual({ migrated: [], skipped: [] });
   });
+
+  it('lets the board come up when the owner-item sync throws', () => {
+    s = wiringStores('boot-passes');
+    const judged: string[] = [];
+    s.taskStore.syncOwnerItemsEverywhere = () => {
+      throw new Error('Riverbend sidecar unreadable');
+    };
+    expect(() =>
+      syncOwnerItemsAtBoot({
+        taskStore: s?.taskStore ?? (null as never),
+        judgeReviewItem: async (_task, item) => {
+          judged.push(item.id);
+          return { held: false, item };
+        },
+        announceTaskReview: () => {},
+      }),
+    ).not.toThrow();
+    expect(judged).toEqual([]);
+  });
 });

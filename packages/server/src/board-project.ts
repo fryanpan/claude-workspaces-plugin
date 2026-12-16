@@ -31,7 +31,9 @@ export function createBoardProject(ctx: BoardProjectContext) {
    * because a board has no repo field and a second answer to "which project
    * is this" is a second answer that can drift from the first.
    */
-  const meetingHomeFor = (workspaceId: string) => {
+  const meetingHomeFor = (
+    workspaceId: string,
+  ): ({ repoKey: string } & NonNullable<ReturnType<MountStore['meetingHome']>>) | null => {
     const board = taskStore.getWorkspace(workspaceId);
     if (!board) return null;
     const ids = new Set(board.docIds);
