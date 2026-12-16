@@ -128,7 +128,7 @@ def check_verdicts(t: ModuleType, first: str, second: str, surname: str) -> None
         ("a sweep with nothing kept still blocks", _reply([(first, "placeholder")], [named]), False),
         ("an unreadable sweep still blocks", (200, json.dumps({"content": [{
             "text": f"NAMES:\n- {first}\nVERDICT: LEAKS_FOUND\nLEAKS:\n- notes.md:1 — {named}"}]})), False),
-    )
+    ) + incident_cases(first, second, surname)
     for label, reply, passes in cases:
         text = json.loads(reply[1])["content"][0]["text"]
         t.expect(f"placeholder verdict: {label}",
@@ -140,9 +140,12 @@ def check_verdicts(t: ModuleType, first: str, second: str, surname: str) -> None
     try:
         with tempfile.TemporaryDirectory() as tmp:
             ledger = os.path.join(tmp, "spend.jsonl")
+            incident = cases[-len(incident_cases(first, second, surname)):]
             for path, (label, reply, passes) in (("/placeholder-only", cases[0]),
                                                  ("/placeholder-caps", cases[2]),
-                                                 ("/unfamiliar-surname", cases[8])):
+                                                 ("/unfamiliar-surname", cases[8]),
+                                                 ("/placeholder-address", incident[0]),
+                                                 ("/longer-name-address", incident[2])):
                 t.HAIKU_STUB_REPLIES[path] = reply
                 before = t.HaikuStub.calls
                 r = t.spawn_haiku(f"{stub}{path}", "block-all", ledger=ledger)
@@ -153,6 +156,45 @@ def check_verdicts(t: ModuleType, first: str, second: str, surname: str) -> None
     finally:
         server.shutdown()
         server.server_close()
+
+
+def incident_cases(first: str, second: str, surname: str) -> tuple:
+    """The 16 Dec block: each placeholder's address at a house name on `.example`.
+
+    Haiku marked the name `keep` and quoted the address in its LEAKS row; the
+    address read as an email leak, so the override refused a push that leaked
+    nothing. Lower case is how an address is written, so it is matched there.
+    """
+    house = scrub_names.HOUSE_FIXTURE_NAMES[0]
+
+    def address(local: str, domain: str) -> str:
+        return f"`'{local.lower()}@{domain.lower()}'` with real name '{local}' used as test fixture data"
+
+    def mock(name: str) -> str:
+        return (f"`const {name.lower()} = {{ id: 'p-{name.lower()}', name: '{name}' }};`"
+                " — personal name used as mock object in test")
+
+    longer = second + "by"
+    return (
+        ("a placeholder's address at a house name on .example passes", _reply(
+            [(first, "keep"), (second, "keep"), (house, "placeholder")],
+            [address(first, f"{house}.example"), mock(first), address(second, f"{house}.example")]), True),
+        ("...and with the pair's names as the address's labels", _reply(
+            [(first, "keep")], [address(first, f"{second}.{house}.example")]), True),
+        ("a longer name's address on the same domain still blocks", _reply(
+            [(first, "keep"), (longer, "keep")],
+            [address(first, f"{house}.example"), address(longer, f"{house}.example"), mock(longer)]), False),
+        ("a longer name's address, the sweep keeping only a placeholder, still blocks", _reply(
+            [(first, "keep")], [f"`'{longer.lower()}@{house.lower()}.example'` used as test fixture data"]),
+         False),
+        ("a placeholder's address at a real domain still blocks", _reply(
+            [(first, "keep")], [address(first, f"{house}.com")]), False),
+        ("a placeholder's address at an unfamiliar name on .example still blocks", _reply(
+            [(first, "keep")], [address(first, f"{surname}.example")]), False),
+        ("a placeholder's address with a second word in its local part still blocks", _reply(
+            [(first, "keep")], [f"`'{first.lower()}.reader@{house.lower()}.example'` with real name "
+                                f"'{first}' used as test fixture data"]), False),
+    )
 
 
 def check_end_to_end(t: ModuleType, lines: dict, surname: str) -> None:

@@ -15,6 +15,10 @@ about those names and nothing else:
   email, handle, number, amount or key (`scrub_names._marks`), and none of the
   words a non-name leak is described with. A capitalised word the row quotes
   must be a placeholder too, so a row naming a second person still blocks.
+  The one email allowed is a placeholder's fixture address: every word of it
+  a placeholder in lower case and the domain ending `.example`, the reserved
+  name no mailbox exists under (`alice@harborlight.example`). The 16 Dec
+  block was Haiku quoting that address in its row.
 
 Anything the reply does not prove keeps the block. A malformed sweep, an
 empty LEAKS list, a row about an email, or any other name marked `keep` all
@@ -88,6 +92,16 @@ def _quotes_only_placeholders(row: str) -> bool:
                for w in re.findall(r"\b[A-Z][^\W\d_]+", quoted))
 
 
+def _fixture_address(mark: str) -> bool:
+    """A `_marks` email made only of placeholder names on the reserved `.example`."""
+    local, _, domain = mark.partition("@")
+    labels = domain.split(".")
+    if len(labels) < 2 or labels[-1] != "example":
+        return False
+    names = {n.lower() for n in scrub_names.PLACEHOLDER_NAMES}
+    return all(label in names for label in labels[:-1]) and local in names
+
+
 def only_placeholders(reply: str) -> bool:
     """True when a LEAKS_FOUND reply blocks over sanctioned placeholders alone."""
     sweep = _sweep(reply)
@@ -101,7 +115,8 @@ def only_placeholders(reply: str) -> bool:
         # "<file>:<line> — <description>": the path may say "project" or
         # "repo" without the finding being about one, so only the words judge.
         said = _SPLIT.split(row, maxsplit=1)[-1]
-        if (not _names_a_placeholder(said) or scrub_names._marks(said)
+        marks = [m for m in scrub_names._marks(said) if not _fixture_address(m)]
+        if (not _names_a_placeholder(said) or marks
                 or _NOT_A_NAME.search(said) or not _quotes_only_placeholders(said)):
             return False
     return True
