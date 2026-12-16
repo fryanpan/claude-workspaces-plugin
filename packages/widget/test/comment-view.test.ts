@@ -266,6 +266,20 @@ describe('the comment view, with the host listing the threads', () => {
     expect(pinOf(el, 't-seats')?.hasAttribute('data-hl')).toBe(true);
   });
 
+  it('goes to the page of a thread the host picks on another, and hands the host it again there', () => {
+    const { pinned } = hostBar();
+    (window as { cwHostList?: boolean }).cwHostList = true;
+    const { el } = seeded();
+    dispatchEvent(new CustomEvent('cw-thread', { detail: 't-pay' }));
+    expect(location.hash).toBe('#pay');
+    // The widget's history hook, stood in for here, moves its context there.
+    el.currentContext = { url: `${MOCK}?cw-frame=1#pay` };
+    renderThreadsInto(el);
+    expect(el.activeThread).toBe('t-pay');
+    expect(isOpen(el)).toBe(false);
+    expect(pinned).toEqual(['t-pay']);
+  });
+
   it('ignores a picked thread while the frame keeps its own view', () => {
     hostBar();
     const { el } = seeded();

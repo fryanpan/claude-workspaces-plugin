@@ -488,6 +488,7 @@ export function mountPageList(el: FeedbackWidgetEl): void {
       if (contextMatches(contextOf(row.thread), cur)) {
         if (!isOpen() && !hostLists()) toggle(true);
         show(row.thread);
+        if (hostLists()) host?.pin?.(row.thread.id);
       }
     }
     ring();
