@@ -17,7 +17,6 @@ import { mountLeadChat } from './lead-chat/lead-chat-mount.ts';
 import { recordLibraryView } from './library-view.ts';
 import { followMockTabTitle } from './mock-tab-title.ts';
 import { joinMockPresence, mockHere } from './presence/mock-presence.ts';
-import { mountFrameComments } from './right-panel/frame-comments.ts';
 
 const tag = document.querySelector<HTMLScriptElement>('script[data-lead-chat-page]');
 const workspaceId = tag?.dataset.workspaceId;
@@ -62,17 +61,21 @@ if (workspaceId) {
       openThread: () => mockHere().threadId ?? null,
     });
     // The mock's threads, in the panel's Comments tab beside the chat; their
-    // pins stay in the frame (`right-panel/frame-comments.ts`).
+    // pins stay in the frame (`right-panel/frame-comments.ts`). Its own chunk:
+    // the doc's thread cards and composer triple this script, and the chat
+    // should not wait on them. Until it lands the bar opens the frame's view.
     if (docId) {
-      mountFrameComments({
-        doc: document,
-        workspaceId,
-        docId,
-        user,
-        bar: document.querySelector<HTMLElement>('.cw-bar [data-cw-comments]'),
-        frame: () => document.querySelector<HTMLIFrameElement>('iframe[data-cw-mock-frame]'),
-        connect,
-      });
+      void import('./right-panel/frame-comments.ts').then(({ mountFrameComments }) =>
+        mountFrameComments({
+          doc: document,
+          workspaceId,
+          docId,
+          user,
+          bar: document.querySelector<HTMLElement>('.cw-bar [data-cw-comments]'),
+          frame: () => document.querySelector<HTMLIFrameElement>('iframe[data-cw-mock-frame]'),
+          connect,
+        }),
+      );
     }
     // A mock's or an app's page is in the board's presence room, so a follow
     // carries on here (`presence/mock-presence.ts`).
