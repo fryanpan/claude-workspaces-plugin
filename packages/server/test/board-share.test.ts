@@ -1049,7 +1049,9 @@ describe('workspace-board minimal share (§3.12 commit 8)', () => {
       expect(reply.status).toBe(200);
     });
 
-    it('naming a meeting speaker is refused — it rewrites the record and the notes', async () => {
+    it('naming a meeting speaker reaches the route for a member who can edit', async () => {
+      // Naming a voice is an edit to the notes (`route-role-rules.ts`), the
+      // same rule as the audio socket's `name_speaker`.
       const rename = {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -1060,10 +1062,8 @@ describe('workspace-board minimal share (§3.12 commit 8)', () => {
         boardCookie,
         rename,
       );
-      // 403 BEFORE the meeting lookup: the guard, not a missing meeting.
-      expect(r.status).toBe(403);
-      // Positive control: the owner's same probe gets PAST the guard and is
-      // refused by the lookup instead — the route was really reached.
+      // Past the guard and refused by the lookup: the meeting does not exist.
+      expect(r.status).toBe(404);
       expect(
         (await local(`/workspaces/${boardId}/docs/${attachedId}/meetings/m-none/speakers`, rename))
           .status,

@@ -124,7 +124,7 @@ describe('the notes page speaker menu', () => {
     const editor = mount(
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
-        if (init?.method === 'POST') return { ok: false, status: 409 } as Response;
+        if (init?.method === 'POST') return { ok: false, status: 500 } as Response;
         if (url.endsWith('/meetings')) {
           return okRes({ meetings: [{ meetingId: MEETING, startedAt: 1 }] });
         }
@@ -140,6 +140,36 @@ describe('the notes page speaker menu', () => {
     await vi.waitFor(() =>
       expect(document.querySelector('.speaker-menu')?.textContent).toContain(
         "That name wasn't saved.",
+      ),
+    );
+  });
+
+  it('says why when the label belongs to more than one meeting in these notes', async () => {
+    const editor = mount(
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (init?.method === 'POST') {
+          return {
+            ok: false,
+            status: 409,
+            json: () => Promise.resolve({ error: 'ambiguous: another meeting has this label' }),
+          } as unknown as Response;
+        }
+        if (url.endsWith('/meetings')) {
+          return okRes({ meetings: [{ meetingId: MEETING, startedAt: 1 }] });
+        }
+        return okRes(RECORD);
+      }) as unknown as typeof fetch,
+    );
+    await openMenuOnFirstTag(editor);
+    vi.stubGlobal(
+      'prompt',
+      vi.fn(() => 'Alice'),
+    );
+    document.querySelector<HTMLButtonElement>('.speaker-menu-rename')?.click();
+    await vi.waitFor(() =>
+      expect(document.querySelector('.speaker-menu')?.textContent).toContain(
+        'Another meeting in these notes also has this voice label',
       ),
     );
   });

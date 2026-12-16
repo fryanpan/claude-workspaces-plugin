@@ -2246,10 +2246,16 @@ writes, and routes the same `NotesRelabel` through the same sink. On a LIVE
 meeting the store refuses, because the rename must also rewrite the
 composer's memory of what it wrote; the route then hands the name to the
 relay holding the meeting (`MeetingRelay.nameSpeakerLive`, or the bot
-relay's), which makes the same two calls a `name_speaker` frame makes. 409
-is left only for a live meeting no relay here holds. A name the server
-refused is reported in the menu — a name that only ever landed on screen
-reads as saved.
+relay's), which makes the same two calls a `name_speaker` frame makes, and
+reads the name back off the record — a meeting that stopped under the
+hand-off falls through to the ended path instead of answering 200 with
+nothing saved. 409 is left for a live meeting no relay here holds, and for a
+label ANOTHER meeting on the same doc also carried: a tag names a label but
+not its meeting, and the rewrite is keyed on the label across the doc, so
+that rename would rename the other meeting's voice too. The decisions are
+`meeting-speaker-rename.ts`. The route needs edit, the same role as the
+audio socket's `name_speaker`. A name the server refused is reported in the
+menu — a name that only ever landed on screen reads as saved.
 
 The strip is gone (PR 1445); the notes page's speaker-tag menu is now the
 only rename surface, and its Rename row rides this route live or not

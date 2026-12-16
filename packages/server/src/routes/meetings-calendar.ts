@@ -28,11 +28,11 @@ import {
   MAX_SPEAKER_NAME,
   notesMethodLabel,
   parseNotesMethod,
-  speakerDisplayName,
 } from '@claude-workspaces/core';
 import { meetingDocAlias, meetingDocFilePath, meetingDocTitle } from '../huddle.ts';
 import { readNotesDocRecord, redirectNotesStore } from '../meeting-notes-target.ts';
 import type { MeetingRelay } from '../meeting-protocol.ts';
+import { renameMeetingSpeaker } from '../meeting-speaker-rename.ts';
 import { type MeetingStore, listMeetings } from '../meetings.ts';
 import type { ShareTarget } from '../middleware/host-guard.ts';
 import { type WorkspaceScope, matchRest } from '../middleware/workspace-scope.ts';
@@ -249,20 +249,16 @@ export async function handleMeetingCalendarRoutes(
     }
     return j(200, { docId, method: record.method, changes: record.changes });
   }
-  // --- Naming a voice AFTER the meeting ---
+  // --- Naming a voice from the notes page, live or ended ---
   //
-  // During a meeting the audio socket carries `name_speaker`; this is
-  // the same verb for a meeting whose socket is gone — which is exactly
-  // when a person on the recording device gets around to the names. It
-  // writes the same index line and routes the same backwards rewrite
-  // into notes already written. A LIVE meeting's rename is handed to the
-  // session holding it, because it must also rewrite the composer's
-  // memory of what it wrote.
+  // The page holds no audio socket, so this is its rename channel during
+  // the meeting and after it. The decisions are `meeting-speaker-rename.ts`.
   const lateNameMatch = matchRest(scope, /^docs\/([^/]+)\/meetings\/([^/]+)\/speakers$/);
   if (lateNameMatch && req.method === 'POST') {
     // A durable write to the meeting record plus a rewrite of the doc's
-    // notes: owner-side only, like every other mutating route here.
-    if (visitor) return j(403, { error: 'not available to share visitors' });
+    // notes: an editor or above, the same as the audio socket's
+    // `name_speaker` (`route-role-rules.ts`), so a board member who can edit
+    // the notes can name the voices in them.
     const addressed = decodeURIComponent(lateNameMatch[1] ?? '');
     const meetingId = decodeURIComponent(lateNameMatch[2] ?? '');
     if (!isValidDocId(addressed)) return j(400, { error: 'bad docId' });
@@ -280,58 +276,16 @@ export async function handleMeetingCalendarRoutes(
         error: `speaker and name required; name at most ${MAX_SPEAKER_NAME} chars`,
       });
     }
-    const result = meetingStore.nameSpeakerLater({ docId, meetingId, speaker, name });
-    if (!result.ok) {
-      if (result.reason === 'unknown_meeting') return j(404, { error: 'meeting not found' });
-      if (result.reason === 'recording') {
-        // The notes page has no audio socket — a meeting runs from the lead
-        // chat — so a live rename is handed to whichever relay holds the
-        // meeting: it records the name and rewrites the notes, exactly as a
-        // `name_speaker` frame does.
-        const handed =
-          meetingRelay.nameSpeakerLive(docId, meetingId, speaker, name) ||
-          recallRelay.nameSpeakerLive(docId, meetingId, speaker, name);
-        if (!handed) return j(409, { error: 'meeting is live and no session here holds it' });
-        const speakers = meetingStore.list(docId).find((m) => m.meetingId === meetingId)?.speakers;
-        return j(200, { docId, meetingId, speakers: speakers ?? {} });
-      }
-      // A placeholder is not a name: "Room Speaker C" is what this voice is
-      // called when nobody has named it, and saving it as an answer is how
-      // that string came back as somebody's name.
-      if (result.reason === 'not_a_name') {
-        return j(400, { error: 'that is a placeholder, not a name' });
-      }
-      return j(400, { error: 'that speaker is not in this meeting' });
-    }
-    // The rename reaches backwards, exactly as a live one does — same
-    // relabel, same sink. `from` is what the composer actually wrote
-    // (the prior name, or the placeholder), read BEFORE the map moved.
-    const names = result.speakers;
-    const from = speakerDisplayName(speaker, result.priorNames);
-    const to = speakerDisplayName(speaker, names);
-    const notes = meetingRelay.notesDeps;
-    if (from !== to && notes?.onRelabel) {
-      // Two voices can collide on one name; then the words in the notes
-      // do not say which voice they were, and only tagged mentions —
-      // which carry the label — are rewritten. Same narrowing, same
-      // reason as the live session's.
-      const labels = new Set([
-        ...meetingStore.transcript(docId, meetingId).flatMap((t) => (t.speaker ? [t.speaker] : [])),
-        ...Object.keys(names),
-      ]);
-      const ambiguous = [...labels].some(
-        (label) => label !== speaker && speakerDisplayName(label, names) === from,
-      );
-      notes.onRelabel({
-        docId,
-        meetingId,
-        label: speaker,
-        from,
-        to,
-        rewriteUntagged: !ambiguous,
-      });
-    }
-    return j(200, { docId, meetingId, speakers: names });
+    const renamed = renameMeetingSpeaker(
+      {
+        store: meetingStore,
+        live: [meetingRelay, recallRelay],
+        onRelabel: meetingRelay.notesDeps?.onRelabel,
+      },
+      { docId, meetingId, speaker, name },
+    );
+    if (!renamed.ok) return j(renamed.status, { error: renamed.error });
+    return j(200, { docId, meetingId, speakers: renamed.speakers });
   }
 
   // --- The tidy-up pass: one more read of a finished meeting's notes ---
