@@ -244,10 +244,9 @@ const NAV_ROOM =
  * filed on: a reader who arrived on a mock or a dev server from a share link
  * had no way to the board but the address bar. The owner's page draws the
  * board's nav beside the frame instead (`hostNav`), so neither sits over the
- * mock; it loads the coach's card (`coachHref`) and the lead chat
- * (`leadChatHref`), which the sandboxed frame cannot show, and each stops
- * itself for anyone but the owner. Its script builds the frame, so it can hand
- * the frame the reader's name before the widget reads it (`mock-host.ts`).
+ * mock; it loads the coach's card, the lead chat and the app's stylesheets
+ * for the panel's comments, which the frame cannot show. Its script builds
+ * the frame, so it hands the reader's name in first (`mock-host.ts`).
  */
 export function renderMockHost(args: {
   workspaceId: string;
@@ -265,6 +264,8 @@ export function renderMockHost(args: {
   coachHref?: string;
   /** The lead chat's script (`lead-chat-page.ts`), on the same pages. */
   leadChatHref?: string;
+  /** The app's stylesheets, on the same pages, for the panel's thread cards. */
+  styleHrefs?: string[];
   /**
    * The frame-only hostname (`frame-host.ts`), when this page frames its
    * attachment there: the frame's address is the same path on that origin
@@ -292,6 +293,8 @@ export function renderMockHost(args: {
         ` data-workspace-id="${escapeAttr(args.workspaceId)}" data-doc-id="${escapeAttr(args.docId)}"></script>`
       : '';
   const name = args.docTitle?.trim() || title;
+  const css = args.leadChatHref && !args.visitor ? (args.styleHrefs ?? []) : [];
+  const styles = css.map((h) => `<link rel="stylesheet" href="${escapeAttr(h)}">`).join('');
   const leadChat =
     args.leadChatHref && !args.visitor
       ? `<script type="module" src="${escapeAttr(args.leadChatHref)}" data-lead-chat-page` +
@@ -304,6 +307,7 @@ export function renderMockHost(args: {
     // `<` escaped: a browser ends <title> at `</title/>`, which TITLE does not
     // stop at, on this unsandboxed page. Entities still read as written.
     `<title>${(args.workspaceName ? `${args.workspaceName} · ${name} · Workspaces` : title).replace(/</g, '&lt;')}</title>` +
+    styles +
     '<style>html,body{margin:0;height:100%;overflow:hidden;background:#fff}' +
     `iframe{border:0;width:100%;height:calc(100% - ${BAR_H}px);display:block}${BAR_STYLE}${boardLink.style}</style></head><body>` +
     boardLink.anchor +

@@ -466,6 +466,7 @@ async function serveApp(
           visitor: rq.visitor,
           coachHref: assetHref(assets, 'coach.js'),
           leadChatHref: assetHref(assets, 'lead-chat.js'),
+          styleHrefs: [assetHref(assets, 'styles.css'), assetHref(assets, 'tokens.css')],
           frame,
         }),
         ctx.browserSentry,
