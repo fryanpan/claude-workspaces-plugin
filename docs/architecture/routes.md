@@ -262,7 +262,7 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/workspaces/:ws/docs/:docId/meetings` | GET | `routes/meetings-calendar.ts` | share-scope |  |
 | `/workspaces/:ws/docs/:docId/meetings/:meetingId` | GET | `routes/meetings-calendar.ts` | share-scope |  |
 | `/workspaces/:ws/docs/:docId/meetings/:meetingId/notes-cleanup` | POST | `routes/meetings-calendar.ts` | trusted-local |  |
-| `/workspaces/:ws/docs/:docId/meetings/:meetingId/speakers` | POST | `routes/meetings-calendar.ts` | trusted-local |  |
+| `/workspaces/:ws/docs/:docId/meetings/:meetingId/speakers` | POST | `routes/meetings-calendar.ts` | share-scope |  |
 | `/workspaces/:ws/docs/:docId/metadata` | GET, PUT | `routes/doc-metadata.ts` | trusted-local |  |
 | `/workspaces/:ws/docs/:docId/move` | POST | `routes/doc-move.ts` | trusted-local |  |
 | `/workspaces/:ws/docs/:docId/move-file` | POST | `routes/doc-file-move.ts` | trusted-local |  |
