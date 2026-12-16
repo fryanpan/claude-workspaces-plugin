@@ -88,7 +88,7 @@ vitest's `node` project runs their tests.
 - It layers the same way: entries, controllers, views, models, transport.
 - Its models are DOM-free, which is what lets `board/board-model.ts`, `board/board-review-model.ts` and `board/board-presence-model.ts` be tested without a document.
 - `doc-access.ts` is transport beside `doc-cache.ts`: it reads the access level the server sends each doc socket, so the editor locks for a view or comment member, and it tells `doc-cache-boot.ts` to drop a copy holding edits the server refused.
-- `right-panel/` is the one right panel every page shares: a strip of tabs, "Show both" and Close over one or more modules. The lead chat builds it inside its own frame (`lead-chat/lead-chat-panel.ts`), so the chat's placer docks it or makes it a sheet, and publishes it (`page-panel.ts`) for a doc to move its comments drawer into (`doc/comments-panel.ts`).
+- `right-panel/` is the one right panel every page shares: a strip of tabs, "Show both" and Close over one or more modules. The lead chat builds it inside its own frame (`lead-chat/lead-chat-panel.ts`), so the chat's placer docks it or makes it a sheet, and publishes it (`page-panel.ts`) for a doc to move its comments drawer into (`doc/comments-panel.ts`). On a mock or an app the host page lists the frame's threads in it (`frame-comments.ts`), over a postMessage link to the frame (`frame-thread-link.ts`).
 - `mic-tab-notice.ts` is the view of core's `mic-tabs.ts`: the steady line beside the agent button that says another tab of this browser has the microphone on too, naming that tab's meeting or page. The lead chat mounts it, since its meeting and voice are a page's microphones.
 - `new-tab-click.ts` is the one guard behind every in-app place: a plain click moves the page in place, while Cmd/Ctrl, Shift and middle clicks open a new tab or window. A real link gets that from the browser. A row or button that cannot be a link carries `data-href`, and one capture listener on the document opens that address.
 - Module placement: [client-and-core.md](client-and-core.md).
@@ -110,6 +110,10 @@ vitest's `node` project runs their tests.
   reader's screen (`mock-host-view.ts`), and the widget inside places its
   controls within it (`widget-screen.ts`): a phone keyboard or a pinch resizes
   only the top-level visual viewport, which the frame cannot read.
+- `mock-panel-link.ts` is the frame's end of the link that lets a member's
+  host page list a mock's threads in its right panel, and
+  `widget-host-list.ts` keeps the frame's own comment view shut while it
+  does ([comments.md](comments.md)).
 - `widget-held.ts` draws a commenter's held comments and the release button
   on a mock or dev server. It loads with the comment view in `mic.js` and
   `mockup-live.js`, never in the 40 KB bundle.
