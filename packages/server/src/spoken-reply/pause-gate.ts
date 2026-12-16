@@ -83,6 +83,23 @@ export function unfinishedAsk(text: string): boolean {
  *  sound rather than a request. */
 const NOISE_WORDS = 3;
 
+/** Scripts written without spaces between words. */
+const UNSPACED =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/gu;
+
+/** About how many words a turn holds. A Chinese or Thai sentence has no
+ *  spaces, so each two of its characters count as a word: a one-syllable
+ *  "嗯" is one, and a sentence such as "我们晚上吃什么" is four. */
+function wordCount(text: string): number {
+  let n = 0;
+  for (const token of text.trim().split(/\s+/)) {
+    if (!token) continue;
+    const unspaced = token.match(UNSPACED)?.length ?? 0;
+    n += unspaced > 0 ? Math.ceil(unspaced / 2) : 1;
+  }
+  return n;
+}
+
 /**
  * Whether a settled turn is a short sound the listener wrote down in a
  * language the speaker does not speak (3-4 Nov: a breath, a noise and a
@@ -96,7 +113,7 @@ export function foreignNoise(
   language: string,
 ): boolean {
   if (!turn.final || turn.language === undefined || turn.language === language) return false;
-  return turn.text.trim().split(/\s+/).filter(Boolean).length <= NOISE_WORDS;
+  return wordCount(turn.text) <= NOISE_WORDS;
 }
 
 export class PauseGate {

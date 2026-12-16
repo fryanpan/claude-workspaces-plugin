@@ -172,11 +172,14 @@ within the same one-second slack; that gap has not been measured on staging.
 Further apart, or with one page on setup 4 and the other on a setup whose span
 ends at the last word, the sentence is sent from both. Setup 3 keeps no span.
 
-Every turn a microphone hears is passed on. A check that had a model decide
-whether speech was said to the agent, and dropped room talk as "Not for the
-agent", was removed on 16 Dec 2026 because it turned down real requests. A
-lead chat row it stored with state `not-for-agent` reads back with no state
-(`parseLeadChatMessage`), so it shows as an ordinary message.
+No model decides whether a heard turn was meant for the agent. A check that
+did, and dropped room talk as "Not for the agent", was removed on 16 Dec 2026
+because it turned down real requests. A lead chat row it stored with state
+`not-for-agent` reads back with no state (`parseLeadChatMessage`), so it shows
+as an ordinary message. Only `foreignNoise` (`pause-gate.ts`) still drops a
+heard turn: three words or fewer tagged as another language, counting each two
+characters of Chinese, Japanese or Thai as a word, since those scripts have no
+spaces.
 
 **What the speaker could see.** The server adds `context.nearby` to each
 `voice.request`, on the router's hand-off (`voice.ts`) and on every frame
