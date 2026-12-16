@@ -187,6 +187,12 @@ def incident_cases(first: str, second: str, surname: str) -> tuple:
         ("a longer name's address, the sweep keeping only a placeholder, still blocks", _reply(
             [(first, "keep")], [f"`'{longer.lower()}@{house.lower()}.example'` used as test fixture data"]),
          False),
+        ("a placeholder's address in mixed case still blocks", _reply(
+            [(first, "keep")], [f"`'{first[0].lower()}{first[1:].upper()}@{house.lower()}.example'` "
+                                f"with real name '{first}' used as test fixture data"]), False),
+        ("a placeholder's address with a capitalised domain still blocks", _reply(
+            [(first, "keep")], [f"`'{first.lower()}@{house}.example'` with real name "
+                                f"'{first}' used as test fixture data"]), False),
         ("a placeholder's address at a real domain still blocks", _reply(
             [(first, "keep")], [address(first, f"{house}.com")]), False),
         ("a placeholder's address at an unfamiliar name on .example still blocks", _reply(

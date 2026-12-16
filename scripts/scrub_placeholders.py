@@ -92,9 +92,9 @@ def _quotes_only_placeholders(row: str) -> bool:
                for w in re.findall(r"\b[A-Z][^\W\d_]+", quoted))
 
 
-def _fixture_address(mark: str) -> bool:
-    """A `_marks` email made only of placeholder names on the reserved `.example`."""
-    local, _, domain = mark.partition("@")
+def _fixture_address(address: str) -> bool:
+    """An email, as written, made only of placeholder names on the reserved `.example`."""
+    local, _, domain = address.partition("@")
     labels = domain.split(".")
     if len(labels) < 2 or labels[-1] != "example":
         return False
@@ -115,8 +115,11 @@ def only_placeholders(reply: str) -> bool:
         # "<file>:<line> — <description>": the path may say "project" or
         # "repo" without the finding being about one, so only the words judge.
         said = _SPLIT.split(row, maxsplit=1)[-1]
-        marks = [m for m in scrub_names._marks(said) if not _fixture_address(m)]
-        if (not _names_a_placeholder(said) or marks
+        # `_marks` lower-cases what it finds, so a fixture address is taken
+        # out of the row as written, before it is read for marks.
+        rest = scrub_names._EMAIL.sub(
+            lambda m: " " if _fixture_address(m.group(0)) else m.group(0), said)
+        if (not _names_a_placeholder(said) or scrub_names._marks(rest)
                 or _NOT_A_NAME.search(said) or not _quotes_only_placeholders(said)):
             return False
     return True
