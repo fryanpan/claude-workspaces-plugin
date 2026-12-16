@@ -25,6 +25,7 @@ setDefaultTimeout(30_000);
 const ALICE = { id: 'known-alice', name: 'Alice', kind: 'known' };
 const ROOM_TALK = 'Can I go?';
 const ALSO_ROOM_TALK = 'Did you just snort?';
+const CHINESE_SENTENCE = '我们晚上吃什么？';
 
 interface Frame {
   type: string;
@@ -89,7 +90,7 @@ describe('a heard sentence the old address check would have dropped', () => {
       if (typeof ev.data === 'string') frames.push(JSON.parse(ev.data) as Frame);
     });
     await waitFor(() => frames.some((f) => f.type === 'ready'), { describe: 'ready' });
-    const hear = async (text: string, agent?: string) => {
+    const hear = async (text: string, agent?: string, language = 'en') => {
       const before = opened.length;
       sock.send(
         JSON.stringify({
@@ -101,7 +102,7 @@ describe('a heard sentence the old address check would have dropped', () => {
         }),
       );
       await waitFor(() => opened.length === before + 1, { describe: 'listener opened' });
-      opened[before]?.onTurn({ turn: 0, text, final: true, language: 'en' });
+      opened[before]?.onTurn({ turn: 0, text, final: true, language });
     };
     return { sock, frames, hear };
   }
@@ -120,6 +121,17 @@ describe('a heard sentence the old address check would have dropped', () => {
     expect(rows.map((m) => [m.text, m.state])).toEqual([[ROOM_TALK, 'sent']]);
     expect(p.frames.some((f) => f.route === 'not-addressed')).toBe(false);
     expect(p.frames.some((f) => f.type === 'working')).toBe(true);
+    p.sock.close();
+  });
+
+  // A sentence in a script with no spaces is several words, not one, so it is
+  // not dropped as a short foreign sound (`foreignNoise`).
+  it('a Chinese sentence said to the lead reaches the lead', async () => {
+    const p = await page();
+    await p.hear(CHINESE_SENTENCE, 'house-lead', 'zh');
+    await waitFor(() => lead.voice.some((v) => v.transcript === CHINESE_SENTENCE), {
+      describe: 'the lead got the Chinese sentence',
+    });
     p.sock.close();
   });
 

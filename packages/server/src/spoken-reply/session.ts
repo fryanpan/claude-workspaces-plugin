@@ -879,6 +879,9 @@ export class SpokenSession {
       if (turn === this.turn) g?.activityEnd();
     });
     if (!text) return;
+    // Setup 3 passes no heard span, so a sentence two of the speaker's pages
+    // hear through setup 3 is sent from both (`one-voice.ts`); a turn Gemini
+    // hears without Soniox would have none to pass in any case.
     this.early = {
       turn,
       cue: this.armCue(this.cueVoice(), text, turn),
