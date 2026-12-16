@@ -162,6 +162,10 @@ describe("For you — only a person's comment makes a row", () => {
 
   it("an agent's tag of the reader adds no row", () => {
     expect(rowsFor(ALICE.id, [thread('t1', [c('c1', LEAD, 10, [toAlice])])])).toEqual([]);
+    // Nor does it put the reader in the thread, so a person writing after it
+    // is not a reply to her.
+    const after = thread('t1', [c('c1', LEAD, 10, [toAlice]), c('c2', BOB, 20)]);
+    expect(rowsFor(ALICE.id, [after])).toEqual([]);
   });
 
   it("an agent's @all tag adds no row", () => {
