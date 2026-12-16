@@ -52,9 +52,9 @@ revoke, skips any step already done, and checks the result;
 `--dry-run` prints the steps without changing anything. The Cloudflare
 dashboard token is the one step it leaves to the browser. The steps it runs:
 
-Bryan runs these, on the Mac, because each needs the admin password. An
-installed keeper keeps running until then; nothing reaches it, and the board
-server no longer reads `CW_KEEPER_URL`.
+Bryan runs these, on the Mac, because each needs the admin password. He ran
+them on the prod Mac on 16 Dec 2026: no keeper launchd job or plist is left,
+and `CW_KEEPER_URL` is gone from Claude Code's settings and prod's plist.
 
 1. Stop both launchd jobs and remove their plists:
 
