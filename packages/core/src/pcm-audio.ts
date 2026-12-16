@@ -316,7 +316,7 @@ export async function createAudioPump(
   const pump = await buildAudioPump(stream, context);
   // Announced only once the graph exists: a refused open turned nothing on.
   if (opts.microphone === false) return pump;
-  const tabs = opts.tabs ?? micTabs;
+  const tabs = opts.tabs ?? micTabs();
   let release: (() => void) | null = tabs.acquire();
   const off = (): void => {
     release?.();

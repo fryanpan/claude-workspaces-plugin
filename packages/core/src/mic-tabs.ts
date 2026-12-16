@@ -77,6 +77,22 @@ export interface MicTabsOpts {
   /** The tab's session storage, which carries `since` across a page move. */
   storage?: Pick<Storage, 'getItem' | 'setItem'> | null;
   now?: () => number;
+  /** Runs `fn` after `ms`; returns its cancel. Injected by tests. */
+  schedule?: (fn: () => void, ms: number) => () => void;
+}
+
+/**
+ * How long a released mic still counts as on. The lead's voice pauses its
+ * mic while an answer plays and opens it again after; without this every
+ * answer would tell the other tabs "off" then "on", and their notices would
+ * blink.
+ */
+export const MIC_TABS_OFF_GRACE_MS = 3_000;
+
+function defaultSchedule(fn: () => void, ms: number): () => void {
+  const t = setTimeout(fn, ms) as unknown as { unref?: () => void };
+  t.unref?.();
+  return () => clearTimeout(t as unknown as ReturnType<typeof setTimeout>);
 }
 
 /**
@@ -102,7 +118,7 @@ function defaultOpen(): MicTabsChannel | null {
 
 function defaultPageLabel(): string {
   if (typeof document === 'undefined') return 'another page';
-  return document.title.trim() || location.pathname;
+  return document.title.trim() || 'another Workspaces page';
 }
 
 export function createMicTabs(opts: MicTabsOpts = {}): MicTabs {
@@ -111,6 +127,11 @@ export function createMicTabs(opts: MicTabsOpts = {}): MicTabs {
   let label: string | null = null;
   let channel: MicTabsChannel | null | undefined;
   let holds = 0;
+  /** The cancel of an `off` waiting out `MIC_TABS_OFF_GRACE_MS`. */
+  let pendingOff: (() => void) | null = null;
+  const schedule = opts.schedule ?? defaultSchedule;
+  /** Holding, or released inside the grace window. */
+  const live = (): boolean => holds > 0 || pendingOff !== null;
   let since = 0;
   const now = opts.now ?? Date.now;
   const storage = opts.storage === undefined ? defaultStorage() : opts.storage;
@@ -140,7 +161,7 @@ export function createMicTabs(opts: MicTabsOpts = {}): MicTabs {
     const all = [...others.values()];
     const pick = (before: boolean) =>
       all.filter((o) => o.before === before).map(({ id: i, label: l }) => ({ id: i, label: l }));
-    return { holding: holds > 0, before: pick(true), after: pick(false) };
+    return { holding: live(), before: pick(true), after: pick(false) };
   };
   const changed = (): void => {
     const s = state();
@@ -159,7 +180,7 @@ export function createMicTabs(opts: MicTabsOpts = {}): MicTabs {
   const first = (other: { id: string; since: number }): boolean =>
     other.since < since || (other.since === since && other.id < id);
   const receive = (msg: Msg): void => {
-    if (!msg || typeof msg !== 'object' || msg.id === id || holds === 0) return;
+    if (!msg || typeof msg !== 'object' || msg.id === id || !live()) return;
     if (msg.t === 'on' || msg.t === 'here') {
       if (msg.t === 'here' && msg.to !== id) return;
       if (msg.t === 'on') send({ t: 'here', id, label: myLabel(), since, to: msg.id });
@@ -188,7 +209,7 @@ export function createMicTabs(opts: MicTabsOpts = {}): MicTabs {
     const win = opts.window ?? (typeof window === 'undefined' ? undefined : window);
     if (typeof win?.addEventListener !== 'function') return;
     win.addEventListener('pagehide', () => {
-      if (holds > 0) send({ t: 'off', id });
+      if (live()) send({ t: 'off', id });
     });
   };
 
@@ -196,7 +217,12 @@ export function createMicTabs(opts: MicTabsOpts = {}): MicTabs {
     acquire() {
       ensureChannel();
       holds += 1;
-      if (holds === 1) {
+      if (holds === 1 && pendingOff) {
+        // Back inside the grace window: the other tabs never heard it go.
+        pendingOff();
+        pendingOff = null;
+        keep(null);
+      } else if (holds === 1) {
         others.clear();
         since = carried() ?? now();
         keep(null);
@@ -210,9 +236,13 @@ export function createMicTabs(opts: MicTabsOpts = {}): MicTabs {
         holds -= 1;
         if (holds > 0) return;
         keep(now());
-        send({ t: 'off', id });
-        others.clear();
-        changed();
+        pendingOff = schedule(() => {
+          pendingOff = null;
+          if (holds > 0) return;
+          send({ t: 'off', id });
+          others.clear();
+          changed();
+        }, MIC_TABS_OFF_GRACE_MS);
       };
     },
     state,
@@ -221,10 +251,22 @@ export function createMicTabs(opts: MicTabsOpts = {}): MicTabs {
       return () => fns.delete(fn);
     },
     setLabel(next) {
+      if (label === next) return;
       label = next;
+      // Holders answer an `on` with their own, so a repeat only renames.
+      if (live()) send({ t: 'on', id, label: myLabel(), since });
     },
   };
 }
 
-/** This tab's: the one `createAudioPump` reports to and the notice reads. */
-export const micTabs: MicTabs = createMicTabs();
+/**
+ * This window's, made on first use: the one `createAudioPump` reports to and
+ * the notice reads. One per WINDOW rather than per bundle: a mock page loads
+ * the lead chat and the widget's mock host as separate builds, and two
+ * instances there would name their own page as "another tab".
+ */
+export function micTabs(): MicTabs {
+  const g = globalThis as { __cwMicTabs?: MicTabs };
+  g.__cwMicTabs ??= createMicTabs();
+  return g.__cwMicTabs;
+}

@@ -3,6 +3,7 @@ import {
   type MicTabsChannel,
   createAudioPump,
   createMicTabs,
+  micTabs,
 } from '@claude-workspaces/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MIC_ALREADY_ON, MIC_ALSO_ON, mountMicTabNotice } from '../src/mic-tab-notice.ts';
@@ -66,6 +67,19 @@ const made: Array<{ destroy(): void }> = [];
 let clock = 1_000;
 const now = (): number => ++clock;
 
+/** The grace timers every tab scheduled; `elapse` runs them as if it passed. */
+const timers: Array<{ fn: () => void; live: boolean }> = [];
+const schedule = (fn: () => void): (() => void) => {
+  const t = { fn, live: true };
+  timers.push(t);
+  return () => {
+    t.live = false;
+  };
+};
+const elapse = (): void => {
+  for (const t of timers.splice(0)) if (t.live) t.fn();
+};
+
 function memoryStorage(): Pick<Storage, 'getItem' | 'setItem'> {
   const kept = new Map<string, string>();
   return { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, v) };
@@ -85,6 +99,7 @@ function tab(
     pageLabel: () => doc.title,
     storage,
     now,
+    schedule,
   });
   const notice = mountMicTabNotice({ document: doc, tabs });
   made.push(notice);
@@ -109,6 +124,7 @@ const shown = (t: Tab): string | null =>
 
 afterEach(() => {
   for (const n of made.splice(0)) n.destroy();
+  timers.length = 0;
 });
 
 describe('mic on in two tabs', () => {
@@ -134,10 +150,12 @@ describe('mic on in two tabs', () => {
     expect(a.notice().dataset.kind).toBe('note');
 
     stopA();
+    elapse();
     await settle();
     expect(shown(b), 'the warning goes when the other tab stops').toBeNull();
 
     stopB();
+    elapse();
     await settle();
     await b.startMic();
     await settle();
@@ -156,6 +174,52 @@ describe('mic on in two tabs', () => {
 
     b.notice().querySelector('button')?.click();
     expect(shown(b)).toBeNull();
+
+    a.tabs.setLabel('the meeting “Saltmarsh weekly”');
+    await settle();
+    expect(shown(b), 'a rename is not a new tab').toBeNull();
+
+    const c = tab(channels, 'c', 'Saltmarsh notes');
+    await c.startMic();
+    await settle();
+    expect(shown(b), 'a closed notice comes back when another tab turns its mic on').toContain(
+      MIC_ALREADY_ON,
+    );
+  });
+
+  it('a label set while the mic is on reaches the other tab', async () => {
+    const channels = bus();
+    const a = tab(channels, 'a', 'Harborlight · Tasks');
+    const b = tab(channels, 'b', 'Riverbend plan');
+    await a.startMic();
+    await b.startMic();
+    await settle();
+    a.tabs.setLabel('the meeting “Saltmarsh weekly”');
+    await settle();
+    expect(shown(b)).toBe(`${MIC_ALREADY_ON} the meeting “Saltmarsh weekly”`);
+  });
+
+  it('a mic paused for a spoken answer and back within the grace tells nobody', async () => {
+    const channels = bus();
+    const a = tab(channels, 'a', 'Harborlight');
+    const b = tab(channels, 'b', 'Riverbend');
+    const pump = await createAudioPump({} as MediaStream, fakeContext(), { tabs: a.tabs });
+    await b.startMic();
+    await settle();
+    b.notice().querySelector('button')?.click();
+    pump.pauseMic?.();
+    await settle();
+    pump.replaceStream?.({} as MediaStream);
+    elapse();
+    await settle();
+    expect(shown(a), 'still sees the other tab').toContain('Riverbend');
+    expect(shown(b), 'the closed warning stays closed').toBeNull();
+    expect(b.tabs.state().before.map((h) => h.id)).toEqual(['a']);
+  });
+
+  it('one instance per window, so two bundles on one page are not two tabs', () => {
+    expect(micTabs()).toBe(micTabs());
+    expect((globalThis as { __cwMicTabs?: unknown }).__cwMicTabs).toBe(micTabs());
   });
 
   it('the Mac’s own audio is not announced as a microphone', async () => {
@@ -178,6 +242,7 @@ describe('mic on in two tabs', () => {
     await settle();
     // The page unloads (its mic with it) and the same tab's next page opens it.
     leave();
+    elapse();
     const a2 = tab(channels, 'a2', 'Harborlight · Saltmarsh plan', session);
     await a2.startMic();
     await settle();
@@ -191,6 +256,7 @@ describe('mic on in two tabs', () => {
     const b = tab(channels, 'b', 'Riverbend');
     const pump = await createAudioPump({} as MediaStream, fakeContext(), { tabs: a.tabs });
     pump.pauseMic?.();
+    elapse();
     await b.startMic();
     await settle();
     expect(shown(b), 'paused in the other tab').toBeNull();

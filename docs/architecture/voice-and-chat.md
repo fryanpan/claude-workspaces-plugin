@@ -56,7 +56,7 @@ place. Tabs announce over a `BroadcastChannel`: a tab turning its mic on asks
 who already has it, and every tab holding one answers. The tab that started
 later shows a warning beside the agent button naming the other tab's meeting
 or page (`mic-tab-notice.ts`), and the earlier tab shows a smaller note.
-Neither blocks anything. A paused listen (`pauseMic`) counts as off. The
+Neither blocks anything. A paused listen (`pauseMic`) counts as off, but only after 3 seconds, so the pause while a spoken answer plays tells no other tab. There is one instance per window (`globalThis.__cwMicTabs`), because a mock page loads the lead chat and the widget's mock host as separate builds. The
 order survives a page move: the tab keeps when its mic went on in session
 storage for 15 seconds after the page unloads.
 

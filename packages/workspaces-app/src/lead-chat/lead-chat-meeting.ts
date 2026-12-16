@@ -216,6 +216,7 @@ export function createLeadMeetingRun(opts: LeadMeetingRunOpts): LeadMeetingRun {
   }
 
   function finish(note: string): void {
+    micTabs().setLabel(null);
     link.cancelRetry();
     link.clearHold();
     link.close();
@@ -340,7 +341,7 @@ export function createLeadMeetingRun(opts: LeadMeetingRunOpts): LeadMeetingRun {
       set({ phase: 'opening', note: '' });
       delivering = false;
       // What another tab's mic warning names this one by (`mic-tabs.ts`).
-      micTabs.setLabel(m.docTitle ? `the meeting “${m.docTitle}”` : null);
+      micTabs().setLabel(m.docTitle ? `the meeting “${m.docTitle}”` : null);
       const started = await openCaptureSet({
         ...(context ? { context } : {}),
         source: SOURCE[m.source],
@@ -358,6 +359,7 @@ export function createLeadMeetingRun(opts: LeadMeetingRunOpts): LeadMeetingRun {
         return;
       }
       if (!started.ok) {
+        micTabs().setLabel(null);
         set({
           phase: how.gesture ? 'stopped' : 'tap',
           note: how.gesture ? started.message : TAP_NOTE,
@@ -408,7 +410,7 @@ export function createLeadMeetingRun(opts: LeadMeetingRunOpts): LeadMeetingRun {
       link.clearHold();
       link.close();
       releaseAudio();
-      micTabs.setLabel(null);
+      micTabs().setLabel(null);
       meeting = null;
       recordingId = null;
       set({ phase: 'idle', note: '', partial: '' });

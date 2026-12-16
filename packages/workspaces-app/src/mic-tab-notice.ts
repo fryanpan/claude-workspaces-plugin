@@ -26,7 +26,9 @@ export interface MicTabNotice {
   destroy(): void;
 }
 
-const mounted = new WeakMap<Document, MicTabNotice>();
+/** One notice per page, however many callers mount it; the last
+ *  `destroy` removes it. */
+const mounted = new WeakMap<Document, { notice: MicTabNotice; users: number }>();
 
 function names(holders: MicTabHolder[]): string {
   return [...new Set(holders.map((h) => h.label))].join(', ');
@@ -45,8 +47,11 @@ export function mountMicTabNotice(
 ): MicTabNotice {
   const doc = opts.document ?? document;
   const existing = mounted.get(doc);
-  if (existing) return existing;
-  const tabs = opts.tabs ?? micTabs;
+  if (existing) {
+    existing.users += 1;
+    return handle(doc, existing);
+  }
+  const tabs = opts.tabs ?? micTabs();
   const el = doc.createElement('div');
   el.className = 'mic-tabs';
   el.setAttribute('role', 'status');
@@ -65,7 +70,9 @@ export function mountMicTabNotice(
   let dismissed = '';
   const render = (s: MicTabsState): void => {
     const said = micTabText(s);
-    shown = said ? `${said.kind}:${said.text}` : '';
+    // Keyed on WHICH tabs, not the words: a renamed tab is not news, a new one is.
+    const ids = [...s.before, ...s.after].map((h) => h.id).sort();
+    shown = said ? `${said.kind}:${ids.join(',')}` : '';
     if (shown !== dismissed) dismissed = '';
     el.hidden = !said || dismissed !== '';
     if (!said) return;
@@ -79,14 +86,30 @@ export function mountMicTabNotice(
   const off = tabs.subscribe(render);
   render(tabs.state());
 
-  const notice: MicTabNotice = {
-    element: el,
+  const entry = {
+    notice: {
+      element: el,
+      destroy() {
+        off();
+        el.remove();
+        mounted.delete(doc);
+      },
+    },
+    users: 1,
+  };
+  mounted.set(doc, entry);
+  return handle(doc, entry);
+}
+
+function handle(doc: Document, entry: { notice: MicTabNotice; users: number }): MicTabNotice {
+  let done = false;
+  return {
+    element: entry.notice.element,
     destroy() {
-      off();
-      el.remove();
-      mounted.delete(doc);
+      if (done) return;
+      done = true;
+      entry.users -= 1;
+      if (entry.users === 0 && mounted.get(doc) === entry) entry.notice.destroy();
     },
   };
-  mounted.set(doc, notice);
-  return notice;
 }
