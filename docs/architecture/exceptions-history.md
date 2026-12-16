@@ -44,9 +44,17 @@ December 2026 took the service wiring that had accumulated inline back out, 4509
 
 ### `packages/server/src/stall-wiring.ts`
 
-Verdict: Exception.
+Verdict: none since December 2026 — under the limit after the split described at the end of this section.
 
 The stall / ready-work wiring, out of `createServer` in A14. One file because it is one reading: every member answers "is this board moving, and who has to be told", and the two snapshots exist only to be handed to the two nudgers that share the tick. Splitting ready from stall is the obvious cut and it is the wrong one — they share `parallelismCapView` / `capSummary` (the cap must mean the same number in both wakes), the same `buildQueue` priority order asked with `includeBlocked`, and the same `sse.agentsOn` addressing rule, and the comment-queue bridge is what makes a comment count as movement for the stall clock at all. Two files would put the ready wake's reading of the cap in one and the stall wake's in another with nothing asserting they agree, which is the drift the shared `evaluateStalls` / `evaluateReadyWork` pair exists to close. About 180 of these lines are the context interface and its doc — the price of the seam being explicit rather than a closure. **M**, if the comment-queue bridge (`onLiveDocEvent`, `queueCommentRows`, `markCommentRowsEmitted`, `commentAuthorIs` — roughly 140 lines) is worth its own file: it is the one member that is a delivery path rather than a reading of the board, and it came along because the stall loop is its only other reader.
+
+December 2026 split the file along the seams it already had, 1858 lines to 437, with no change in behaviour. `createStallWiring` still composes everything and still owns both nudgers, the escalations, the watchers on the stall tick and the store subscription; each reading it composes moved whole into a factory called from the position the reading held. `ready-work-snapshot.ts` is the ready wake's per-board read; `stall-verdict.ts` is `stallVerdict`; `stall-snapshot.ts` is the held-item, unanswered-thread, asked-back and UI-gate reads folded with the verdict, plus the worktree read-ahead the nudger's `prepare` calls; `comment-queue-bridge.ts` is the delivery path this row's **M** named. The context and the handle moved to `stall-wiring-context.ts`, and `stall-wiring.ts` re-exports them, so `server.ts` did not change. The warning above still holds and the split respects it: ready and stall are still composed in one place from one context, so both wakes read the same `parallelismCapView`, `capSummary` and addressing rule. Every moved line is byte-identical except the destructures at the top of each factory.
+
+### `packages/server/src/stall-verdict.ts`
+
+Verdict: Keep.
+
+`stallVerdict`, out of `stall-wiring.ts` in December 2026. It is one function in two passes. The first reads every row on the board — its own timestamps, the notes, the open asks on both surfaces, when its blockage lifted — and hands them to `evaluateStalls`. The second walks only the rows the first pass named: their body doc's discussion, a builder's worktree churn, and the docs the row links, with the asks on those docs scoped to the row. It then re-runs `evaluateStalls` on the first pass's input with what it found. The two passes share the input object, so putting them in two files would make the second pass's correctness depend on a shape defined somewhere else. About half its 528 lines are comments recording why each input is read and which measured false wake it stops; those are the reason the file is over the limit, and they are worth keeping.
 
 ### `packages/server/src/review-gate.ts`
 
