@@ -211,6 +211,8 @@ export function mountFrameComments(o: FrameComments): () => void {
     };
     installSlotRemeasure(scope, [pane]);
     let shown = false;
+    // The bar said what the frame's view last told it; from here it is ours.
+    o.bar?.setAttribute('aria-pressed', String(host.showing('comments')));
     const off = host.onChange(() => {
       const now = host.showing('comments');
       o.bar?.setAttribute('aria-pressed', String(now));
@@ -229,6 +231,7 @@ export function mountFrameComments(o: FrameComments): () => void {
     doc.addEventListener('click', bar, true);
     leave = () => {
       leave = null;
+      link.release();
       off();
       scope.disposed = true;
       for (const c of cleanups.splice(0)) c();

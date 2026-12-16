@@ -108,9 +108,11 @@ export function mountPageList(el: FeedbackWidgetEl): void {
 
   const isOpen = (): boolean => !!panel?.classList.contains('open');
   const tellHost = (): void => {
+    // The page gives the view its width back however it closed; with the
+    // host listing, the bar is the host's to set.
+    document.documentElement.classList.toggle('cw-view-open', inFrame && isOpen() && !hostLists());
     if (hostLists()) return;
     host?.tell({ open: isOpen(), fresh: !!model?.fresh.some((r) => r.isNew) });
-    document.documentElement.classList.toggle('cw-view-open', inFrame && isOpen());
   };
   const toggle: (force?: boolean) => void =
     el.togglePanel?.bind(el) ?? ((force) => panel?.classList.toggle('open', force ?? !isOpen()));
@@ -128,7 +130,7 @@ export function mountPageList(el: FeedbackWidgetEl): void {
     render();
     tellHost();
   };
-  addEventListener('cw-comments', () => el.togglePanel());
+  addEventListener('cw-comments', () => hostLists() || el.togglePanel());
   // The host page lists the threads in its right panel (`widget-host-list.ts`).
   followHostList({
     host,

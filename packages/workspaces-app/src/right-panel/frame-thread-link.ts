@@ -19,8 +19,11 @@
 const THREAD_ID = /^[A-Za-z0-9:_.~-]{1,200}$/;
 
 export interface FrameThreadLink {
-  /** Tell the frame this page lists its threads. */
+  /** Tell the frame this page lists its threads, now and on each page it
+   *  loads, until `release`. */
   claim(): void;
+  /** Tell the frame this page no longer lists them: its own view is back. */
+  release(): void;
   /** A thread was picked in the panel: ring its pin in the frame. */
   pick(id: string): void;
   stop(): void;
@@ -55,14 +58,24 @@ export function linkFrameThreads(o: {
     const frame = o.frame();
     if (!frame || ev.source !== frame.contentWindow || ev.origin !== frameOrigin(frame)) return;
     const d = ev.data as { cw?: unknown; thread?: unknown } | null;
-    if (d?.cw === 'frame-start') send({ cw: 'host-list' });
-    else if (d?.cw === 'pin' && typeof d.thread === 'string' && THREAD_ID.test(d.thread)) {
+    if (d?.cw === 'frame-start') {
+      if (claimed) send({ cw: 'host-list' });
+    } else if (d?.cw === 'pin' && typeof d.thread === 'string' && THREAD_ID.test(d.thread)) {
       o.onPin(d.thread);
     }
   };
+  let claimed = false;
   o.win.addEventListener('message', heard);
   return {
-    claim: () => send({ cw: 'host-list' }),
+    claim: () => {
+      claimed = true;
+      send({ cw: 'host-list' });
+    },
+    release: () => {
+      if (!claimed) return;
+      claimed = false;
+      send({ cw: 'host-unlist' });
+    },
     pick: (id) => {
       if (THREAD_ID.test(id)) send({ cw: 'thread', id });
     },

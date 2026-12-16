@@ -280,6 +280,17 @@ describe('the comment view, with the host listing the threads', () => {
     expect(pinned).toEqual(['t-pay']);
   });
 
+  it("leaves the view shut when the bar's Comments reaches the frame while the host lists", () => {
+    hostBar();
+    (window as { cwHostList?: boolean }).cwHostList = true;
+    const { el } = seeded();
+    dispatchEvent(new Event('cw-comments'));
+    expect(isOpen(el)).toBe(false);
+    (window as { cwHostList?: boolean }).cwHostList = false;
+    dispatchEvent(new Event('cw-comments'));
+    expect(isOpen(el)).toBe(true);
+  });
+
   it('ignores a picked thread while the frame keeps its own view', () => {
     hostBar();
     const { el } = seeded();

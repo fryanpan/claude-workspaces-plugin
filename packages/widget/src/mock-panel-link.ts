@@ -5,7 +5,7 @@
  *
  * A member's host page lists the mock's threads in its own panel, so the
  * frame stops opening its comment view: the host says so once the panel is
- * up (`host-list`), and from then on a pin tap is told to the host (`pin`),
+ * up (`host-list`) until it takes the panel down (`host-unlist`), and from then on a pin tap is told to the host (`pin`),
  * which selects the thread there. A thread tapped in the panel comes the
  * other way (`thread`), and the page list rings its pin and scrolls to it
  * (`widget-page-list.ts`). A share visitor's host page has no panel and never
@@ -35,6 +35,8 @@ export function linkHostPanel(
     if (d?.cw === 'host-list') {
       (window as unknown as { cwHostList: boolean }).cwHostList = true;
       window.dispatchEvent(new Event('cw-host-list'));
+    } else if (d?.cw === 'host-unlist') {
+      (window as unknown as { cwHostList: boolean }).cwHostList = false;
     } else if (d?.cw === 'thread' && typeof d.id === 'string' && THREAD_ID.test(d.id)) {
       window.dispatchEvent(new CustomEvent('cw-thread', { detail: d.id }));
     }

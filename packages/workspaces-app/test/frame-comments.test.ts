@@ -176,6 +176,16 @@ describe("a mock's comments in the right panel", () => {
     expect(doc.body.classList).not.toContain('role-view');
   });
 
+  it('gives the frame its own view back when the chat takes its panel down, and claims it again with the next', () => {
+    retractPagePanel(doc, page);
+    expect(posted.at(-1)).toEqual({ msg: { cw: 'host-unlist' }, origin: '*' });
+    const before = posted.length;
+    fromFrame({ cw: 'frame-start' });
+    expect(posted.length).toBe(before);
+    publishPagePanel(doc, page);
+    expect(posted.at(-1)).toEqual({ msg: { cw: 'host-list' }, origin: '*' });
+  });
+
   it('takes its list and its hold on the bar out of the panel when unmounted', () => {
     accessFrame('view');
     unmount();

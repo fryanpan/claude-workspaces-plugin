@@ -65,6 +65,9 @@ export interface SurfaceRun {
   pin: { panel: PanelState; frame: FrameState };
   /** After a thread was made over REST with the panel open. */
   live: PanelState;
+  /** The width the frame's own view took from the page, with that view
+   *  opened before the host's list was up, then after the host's word. */
+  late: { before: number; after: number; view: boolean };
 }
 
 const step = (what: string): void => {
@@ -284,6 +287,25 @@ async function main(): Promise<void> {
         await poll('the pins drawn', () =>
           frame.eval(`document.querySelectorAll('.cfw-pin[data-thread-id]').length >= 2 || null`),
         );
+        await poll('the host listing', () =>
+          top.eval(
+            `document.querySelector('[data-lead-chat="layer"] > .frame-threads') ? true : null`,
+          ),
+        );
+        step(`${surface} at ${width}: a view the frame opened before the host's word`);
+        const STRIP = `(() => { const w = document.querySelector('claude-feedback-widget'); return { strip: innerWidth - document.documentElement.getBoundingClientRect().width, view: !!w?.shadowRoot?.querySelector('.panel.open') }; })()`;
+        type Strip = { strip: number; view: boolean };
+        const lateBefore = (await frame.eval(
+          `(window.cwHostList = false, document.querySelector('claude-feedback-widget').togglePanel(true), ${STRIP})`,
+        )) as Strip;
+        await top.eval(
+          `document.querySelector('iframe[data-cw-mock-frame]').contentWindow.postMessage({ cw: 'host-list' }, '*')`,
+        );
+        const lateAfter = await until(
+          'the frame gave the width back',
+          async () => (await frame.eval(STRIP)) as Strip,
+          (r) => !r.view,
+        ).catch(async () => (await frame.eval(STRIP)) as Strip);
         await tapTop(`document.querySelector('.cw-bar [data-cw-comments]')`, 'Comments');
         const opened = await until(
           'the panel listing the threads',
@@ -346,6 +368,7 @@ async function main(): Promise<void> {
           card: { panel: cardPanel, frame: cardFrame },
           pin: { panel: pinPanel, frame: pinFrame },
           live: liveRead,
+          late: { before: lateBefore.strip, after: lateAfter.strip, view: lateAfter.view },
         });
       }
     }

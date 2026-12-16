@@ -42,6 +42,15 @@ describe('the frame and the host page’s comment list', () => {
     ]);
   });
 
+  it('gives the frame its own view back when the host takes its list down', () => {
+    const f = frameWindow();
+    f.send({ cw: 'host-list' });
+    f.send({ cw: 'host-unlist' }, { origin: 'https://riverbend.example' });
+    expect(f.win.cwHostList).toBe(true);
+    f.send({ cw: 'host-unlist' });
+    expect(f.win.cwHostList).toBe(false);
+  });
+
   it('hears nothing from another window, another origin, or an id that is not one', () => {
     const f = frameWindow();
     f.send({ cw: 'host-list' }, { source: {} });

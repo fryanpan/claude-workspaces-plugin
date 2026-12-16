@@ -59,6 +59,14 @@ describe.skipIf(CHROME === null)("a mock's and an app's comments in the right pa
     });
   });
 
+  it("shuts a view the frame opened before the host's word, and gives the page its width back", () => {
+    each((r, at) => {
+      // The control: on a wide screen the view takes a strip beside the page.
+      if (r.width === 1180) expect(r.late.before, at('strip before')).toBeGreaterThan(300);
+      expect(r.late, at('after')).toMatchObject({ after: 0, view: false });
+    });
+  });
+
   it('focuses the pin in the frame when a thread is tapped in the panel', () => {
     each((r, at) => {
       expect(r.card.panel.active, at('card')).toBe(r.ids.first);

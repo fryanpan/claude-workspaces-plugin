@@ -65,17 +65,21 @@ if (workspaceId) {
     // the doc's thread cards and composer triple this script, and the chat
     // should not wait on them. Until it lands the bar opens the frame's view.
     if (docId) {
-      void import('./right-panel/frame-comments.ts').then(({ mountFrameComments }) =>
-        mountFrameComments({
-          doc: document,
-          workspaceId,
-          docId,
-          user,
-          bar: document.querySelector<HTMLElement>('.cw-bar [data-cw-comments]'),
-          frame: () => document.querySelector<HTMLIFrameElement>('iframe[data-cw-mock-frame]'),
-          connect,
-        }),
-      );
+      void import('./right-panel/frame-comments.ts')
+        .then(({ mountFrameComments }) =>
+          mountFrameComments({
+            doc: document,
+            workspaceId,
+            docId,
+            user,
+            bar: document.querySelector<HTMLElement>('.cw-bar [data-cw-comments]'),
+            frame: () => document.querySelector<HTMLIFrameElement>('iframe[data-cw-mock-frame]'),
+            connect,
+          }),
+        )
+        // A chunk that never arrives (a deploy swapped it out) leaves the
+        // frame's own comment view, which the bar still opens.
+        .catch((e: unknown) => console.warn('the comment list did not load', e));
     }
     // A mock's or an app's page is in the board's presence room, so a follow
     // carries on here (`presence/mock-presence.ts`).

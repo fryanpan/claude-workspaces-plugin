@@ -159,7 +159,10 @@ Comments button opens that tab, and the page links the app's `styles.css` and
 `tokens.css` for the cards (`mockup-frame.ts`). Three messages tie it to the
 frame. The host posts `{cw:'host-list'}` when it adopts the panel and on
 every `frame-start`, and the frame's view then stays shut
-(`widget-host-list.ts`). A tap on a card posts `{cw:'thread', id}`, and the
+(`widget-host-list.ts`): a view already open closes and gives the page its
+width back, and the bar's Comments no longer opens one. When the chat
+takes its panel down the host posts `{cw:'host-unlist'}`, and the frame's
+own view works again. A tap on a card posts `{cw:'thread', id}`, and the
 frame shows that thread's page, spot and ringed pin. A tap on a pin in the
 frame posts `{cw:'pin', thread}` up, and the panel opens that card. The
 frame's end is `mock-panel-link.ts`, in `mock-bridge.js`, and it accepts a
