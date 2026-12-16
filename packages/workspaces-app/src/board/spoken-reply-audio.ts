@@ -161,6 +161,8 @@ export async function startSpokenCapture(opts: SpokenCaptureOpts): Promise<Spoke
         paused = true;
         pauses++;
         for (const t of stream.getTracks()) t.stop();
+        // A paused tab's mic is off; another tab's warning must not name it.
+        pump.pauseMic?.();
       },
       async unpause() {
         if (!paused) return true;

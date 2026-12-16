@@ -259,7 +259,10 @@ export async function startMeetingCapture(opts: MeetingCaptureOpts): Promise<Mee
     }
     let pump: AudioPump;
     try {
-      pump = await (deps.createPump ?? createAudioPump)(stream, context);
+      // The Mac's own audio is not a microphone: other tabs are not told of it.
+      pump = await (deps.createPump ?? createAudioPump)(stream, context, {
+        microphone: source !== 'system',
+      });
     } catch (err) {
       for (const track of stream.getTracks()) track.stop();
       release();

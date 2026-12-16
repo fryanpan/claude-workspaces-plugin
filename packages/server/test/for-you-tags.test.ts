@@ -274,7 +274,8 @@ describe('tags and For you', () => {
           post({
             text: '@Alice @Bob the hours page wraps',
             anchor: { kind: 'subject' },
-            author: LEAD,
+            // A person's tag: an agent's makes no For you row.
+            author: OWNER,
             mentions: [aliceId, bobId],
           }),
         ),
@@ -353,7 +354,7 @@ describe('tags and For you', () => {
         post({
           text: '@all the launch moved',
           anchor: { kind: 'subject' },
-          author: LEAD,
+          author: OWNER,
           to: ['all'],
         }),
       ),
