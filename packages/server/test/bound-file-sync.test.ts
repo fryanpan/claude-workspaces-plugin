@@ -351,6 +351,23 @@ describe('bound-file sync config', () => {
       workspaceId: 'w-Harbor1',
     });
   });
+  it('takes no Access client for a board that signs its people in itself, only when it says so', () => {
+    const noAccess = { ...good, auth: { boardTokenService: 'tok', access: false } };
+    expect(parseSyncConfig(JSON.stringify(noAccess), secret)).toMatchObject({
+      workspaceId: 'w-Harbor1',
+      boardToken: 'at2.x.y.z.1.m',
+      access: null,
+    });
+    // CONTROL: the same config without the opt-out is still refused.
+    expect(
+      parseSyncConfig(JSON.stringify({ ...good, auth: { boardTokenService: 'tok' } }), secret),
+    ).toHaveProperty('error');
+    // The opt-out and an Access client together, or any other value, are refused.
+    const both = { ...good, auth: { ...good.auth, access: false } };
+    expect(parseSyncConfig(JSON.stringify(both), secret)).toHaveProperty('error');
+    const truthy = { ...good, auth: { ...good.auth, access: true } };
+    expect(parseSyncConfig(JSON.stringify(truthy), secret)).toHaveProperty('error');
+  });
   it('refuses a config file others can write', () => {
     const p = join(scratch, 'sync.json');
     writeFileSync(p, JSON.stringify(good));
