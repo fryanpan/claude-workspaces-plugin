@@ -20,6 +20,7 @@ import { type FeedbackClient, type Thread, type User, YKey } from '@claude-works
 import { createSeenTracker } from '../comment-seen.ts';
 import { createThreadActions } from '../doc/thread-actions.ts';
 import { createThreadProjection } from '../doc/thread-projection.ts';
+import { installSlotRemeasure } from '../thread-morph.ts';
 import { ThreadPanel, type ThreadTab, sizeThreadSlots } from '../threads.ts';
 import { linkFrameThreads } from './frame-thread-link.ts';
 import { whenPagePanel } from './page-panel.ts';
@@ -186,8 +187,19 @@ export function mountFrameComments(o: FrameComments): () => void {
     });
     redraw();
     link.claim();
-    // Cards are measured once they can be: when the tab first shows, and as
-    // the window or the panel's width changes.
+    // Cards are measured once they can be: when the tab first shows, as the
+    // window or the list's width changes, once the fonts land, and when a
+    // card's reply box mounts after it was measured.
+    const cleanups: Array<() => void> = [];
+    const scope = {
+      disposed: false,
+      listen: (t: EventTarget, type: string, fn: EventListenerOrEventListenerObject) => {
+        t.addEventListener(type, fn);
+        cleanups.push(() => t.removeEventListener(type, fn));
+      },
+      onCleanup: (fn: () => void) => cleanups.push(fn),
+    };
+    installSlotRemeasure(scope, [pane]);
     let shown = false;
     const off = host.onChange(() => {
       const now = host.showing('comments');
@@ -195,8 +207,6 @@ export function mountFrameComments(o: FrameComments): () => void {
       if (now && !shown) sizeThreadSlots(list);
       shown = now;
     });
-    const resize = (): void => sizeThreadSlots(list);
-    win.addEventListener('resize', resize);
     // The bar's button is this tab's, ahead of the frame's own view, which
     // `mock-host.ts` opens on the same tap.
     const bar = (ev: Event): void => {
@@ -209,7 +219,8 @@ export function mountFrameComments(o: FrameComments): () => void {
     doc.addEventListener('click', bar, true);
     return () => {
       off();
-      win.removeEventListener('resize', resize);
+      scope.disposed = true;
+      for (const c of cleanups.splice(0)) c();
       doc.removeEventListener('click', bar, true);
       pane.remove();
       rp = null;
