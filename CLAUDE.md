@@ -44,6 +44,8 @@ it streams with a 180s bound),
 [app-voice](docs/architecture/app-voice.md) (how a sandboxed mock or app
 proves it is one doc on one board, so it can speak, listen and write through
 its own socket),
+[app-state](docs/architecture/app-state.md) (an attached app's shared
+state, each viewer's own view, and following another viewer's),
 [lead-tree-containment](docs/architecture/lead-tree-containment.md) (every
 server path that touches a walled lead's files, how each is contained, and
 the sandboxed git that runs in a lead's own repository),

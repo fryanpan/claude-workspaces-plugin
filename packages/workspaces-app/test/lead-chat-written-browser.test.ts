@@ -38,6 +38,11 @@ describe.skipIf(CHROME === null)('the lead’s written answer, in the chat', () 
     const r = spawnSync('bun', [DRIVER], { encoding: 'utf8', timeout: SPAWN_MS });
     expect(r.status, r.stderr).toBe(0);
     run = JSON.parse(r.stdout.trim().split('\n').pop() ?? '') as WrittenRun;
+    // Whole, here: CI's log cut the assertion message, and the trace with it,
+    // after about a thousand characters.
+    for (const c of run.cases) {
+      if (c.trace) console.error(`lead-chat-written trace, ${named(c)}`);
+    }
   }, SUITE_MS);
 
   it('runs every way at both sizes', () => {

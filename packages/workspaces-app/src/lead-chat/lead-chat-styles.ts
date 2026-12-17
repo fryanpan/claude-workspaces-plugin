@@ -61,13 +61,15 @@ export const LAYER_STYLES = `
 .lc-bar-line b { font-weight: 600; }
 .lc-bar-line.lc-dim { color: var(--fg-muted, #57606a); }
 .lc-pane { position: fixed; z-index: 1000; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border, #d1d5da); border-radius: 14px; background: var(--bg, #fff); color: var(--fg, #1b1f23); box-shadow: 0 8px 28px rgba(0,0,0,.14); }
+/* Below a doc's corner buttons (doc.css, THE CORNER BUTTONS: 930). */
+.lc-pane.lc-dock.lc-under-widget { z-index: 920; }
 .lc-pane.lc-sheet { z-index: 2147483001; border-radius: 0; border-width: 0 0 1px; box-shadow: none; }
 .lc-pane.lc-sheet.lc-keys { z-index: 2147483003; border-width: 0; }
 .lc-pane.lc-sheet .lc-row-head, .lc-pane.lc-sheet .lc-tools-toggle { min-height: 44px; border-radius: 22px; }
 .lc-pane.lc-sheet .lc-row-head { border-radius: 8px; }
-.lc-head { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 44px minmax(36px, auto); grid-template-areas: "title close" "acts acts"; align-items: center; column-gap: 8px; padding: 4px 6px 6px 16px; border-bottom: 1px solid var(--border, #d1d5da); }
+.lc-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.lc-head { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 36px minmax(36px, auto); grid-template-areas: "title" "acts"; align-items: center; padding: 2px 16px 6px; border-bottom: 1px solid var(--border, #d1d5da); }
 .lc-head > .lc-title, .lc-head > .lc-meet { grid-area: title; }
-.lc-head > .lc-close { grid-area: close; }
 .lc-head-acts { grid-area: acts; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .lc-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .lc-title h2 { flex: none; margin: 0; font-size: 15px; line-height: 20px; font-weight: 650; white-space: nowrap; }
@@ -104,7 +106,6 @@ export const LAYER_STYLES = `
 .lc-md th { font-weight: 600; }
 .lc-note { display: block; margin: 3px 2px 0; font-size: 12px; color: var(--fg-muted, #57606a); }
 .lc-you .lc-note { text-align: right; }
-.lc-msg[data-filtered] .lc-msg-text { background: transparent; color: var(--fg-muted, #57606a); box-shadow: none; }
 .lc-status { flex: none; min-height: 22px; padding: 2px 16px 0; font-size: 12.5px; line-height: 20px; color: var(--fg-muted, #57606a); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Words being heard grow at the end, so their end stays in view: the text
    sits against the clip's right edge and runs off its left, and the empty

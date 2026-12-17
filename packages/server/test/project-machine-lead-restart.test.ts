@@ -28,6 +28,7 @@ import {
   lines,
   machineDir,
   stubs,
+  waitForLine,
 } from './project-machine-harness.ts';
 import { waitFor } from './wait-for.ts';
 
@@ -104,11 +105,13 @@ describe.skipIf(BASH === null)('the supervisor and a requested restart', () => {
       timeout: 10_000,
       describe: 'a second session',
     });
-    const text = sup.out.join('');
-    expect(text).toContain('restart requested through the relay; ending the session');
-    expect(text).toContain('session ended for a requested restart; starting it again');
+    const text = () => sup.out.join('');
+    // The second session's own line comes after anything said about the first's end.
+    await waitForLine(text, 'session started', 2);
+    expect(text()).toContain('restart requested through the relay; ending the session');
+    expect(text()).toContain('session ended for a requested restart; starting it again');
     // No backoff wait: a restart is not a quick end.
-    expect(text).not.toMatch(/starting it again in \d+s/);
+    expect(text()).not.toMatch(/starting it again in \d+s/);
   }, 30_000);
 
   it('a check that hangs is cut off, so a session that ended is started again', async () => {
@@ -125,6 +128,10 @@ describe.skipIf(BASH === null)('the supervisor and a requested restart', () => {
       timeout: 10_000,
       describe: 'a second session after the session ended',
     });
+    // POSITIVE CONTROL: the end was logged as an ordinary one, and the second
+    // session's line comes after anything said about it.
+    await waitForLine(() => sup.out.join(''), 'session started', 2);
+    expect(sup.out.join('')).toMatch(/session ended after \d+s; starting it again in \d+s/);
     expect(sup.out.join('')).not.toContain('restart requested through the relay');
   }, 30_000);
 

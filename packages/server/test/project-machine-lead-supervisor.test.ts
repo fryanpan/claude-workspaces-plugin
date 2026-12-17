@@ -24,6 +24,7 @@ import {
   machineDir,
   readRecords,
   stubs,
+  waitForLine,
 } from './project-machine-harness.ts';
 import { waitFor } from './wait-for.ts';
 
@@ -175,7 +176,7 @@ describe.skipIf(BASH === null)('the lead supervisor', () => {
     expect(healthOf(sup).state).toBe('running');
     expect(lines(sup.log, '.keys').length).toBeGreaterThan(1);
     expect(lines(sup.log, '.keys').every((k) => k === 'Enter')).toBe(true);
-    expect(sup.out.join('')).toContain('the development channel prompt is still on screen');
+    await waitForLine(() => sup.out.join(''), 'the development channel prompt is still on screen');
   }, 40_000);
 
   // The dialog's words still on the screen, from a resumed conversation that
@@ -231,10 +232,11 @@ describe.skipIf(BASH === null)('the lead supervisor', () => {
     });
     // Doubling to a 50s cap, then no seventh start: the sixth quick end in a
     // row is the bound.
-    expect(sup.delays()).toEqual([5, 10, 20, 40, 50]);
-    expect(sup.out.join('')).toContain(
+    await waitForLine(
+      () => sup.out.join(''),
       'DOWN: the session ended 6 times in a row, each within 300s',
     );
+    expect(sup.delays()).toEqual([5, 10, 20, 40, 50]);
     expect(health()).toMatchObject({
       state: 'down',
       why: 'the session ended 6 times in a row, each within 300s',

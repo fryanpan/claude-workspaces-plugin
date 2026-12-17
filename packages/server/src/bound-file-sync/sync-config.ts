@@ -14,8 +14,13 @@
  * The file holds no secret: it names the Keychain services, read at start.
  * It is refused when group or others can write it, since it decides which
  * files on this machine the sync writes. A board not on loopback needs the
- * Access service token; every board needs its `at2`, the token that holds
- * the sync to that one board (`auth/board-agent-token.ts`).
+ * Access service token, unless `auth` says `"access": false`: a project with
+ * no Access application signs its people in itself (`CW_SIGNIN=better-auth`),
+ * and there the `at2` is the whole proof (`middleware/board-agent-door.ts`).
+ * Leaving the two Access keys out is not enough, so a config that forgot
+ * them for an Access host is still refused here rather than at the edge.
+ * Every board needs its `at2`, the token that holds the sync to that one
+ * board (`auth/board-agent-token.ts`).
  */
 import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, normalize } from 'node:path';
@@ -73,7 +78,12 @@ export function parseSyncConfig(
     const boardToken = secret(auth.boardTokenService).trim();
     if (!AT2.test(boardToken)) throw new Error('the board token in the Keychain is not an at2');
     let access: SyncConfig['access'] = null;
-    if (!baseUrl.startsWith('http://')) {
+    const noAccess = auth.access === false;
+    if (auth.access !== undefined && !noAccess) throw new Error('auth.access is only ever false');
+    if (noAccess && (auth.accessClientId !== undefined || auth.accessSecretService !== undefined)) {
+      throw new Error('auth.access is false, so auth names no Access client');
+    }
+    if (!baseUrl.startsWith('http://') && !noAccess) {
       if (typeof auth.accessClientId !== 'string' || !CLIENT_ID.test(auth.accessClientId)) {
         throw new Error('auth.accessClientId is not an Access client id');
       }

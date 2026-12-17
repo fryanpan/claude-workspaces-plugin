@@ -67,6 +67,13 @@ export interface ReviewStripHandlers {
   onUndoAnswer?: (answer: RecentAnswer) => Promise<boolean>;
   /** Open a tag or reply row's thread, and record that this reader has. */
   onOpenForYou?: (row: ForYouRow) => void;
+  /** The addresses a Cmd/Ctrl, Shift or middle click on a row opens in a new
+   *  tab (`new-tab-click.ts`): a live row's card, where `onOpen` goes, and
+   *  where a tag or reply row's thread is. Null or absent, the row opens in
+   *  place whatever the click. */
+  reviewHref?: (item: ReviewItem) => string | null;
+  openHref?: (item: ReviewItem) => string | null;
+  forYouHref?: (row: ForYouRow) => string | null;
 }
 
 /** What each kind is, for the row's hover title. The card's own badge comes
@@ -131,10 +138,9 @@ function ReviewRow(props: {
   // the card re-resolves it by key on every repaint from there.
   // Except a doc's held-comments row: there is nothing to answer in the card,
   // so it opens the doc, where the comments are read and released.
-  const open = (): void =>
-    item.thread?.threadId === HELD_ROW_THREAD
-      ? handlers.onOpen(item)
-      : handlers.onReview(item, index);
+  const held = item.thread?.threadId === HELD_ROW_THREAD;
+  const open = (): void => (held ? handlers.onOpen(item) : handlers.onReview(item, index));
+  const href = (held ? handlers.openHref?.(item) : handlers.reviewHref?.(item)) ?? undefined;
   const inner = (
     <Fragment>
       {/* The owner revised this after the reader asked on it: marked, with
@@ -160,7 +166,7 @@ function ReviewRow(props: {
   );
   if (!rev) {
     return (
-      <button type="button" class={className} title={title} onClick={open}>
+      <button type="button" class={className} title={title} data-href={href} onClick={open}>
         {inner}
       </button>
     );
@@ -176,6 +182,7 @@ function ReviewRow(props: {
       tabIndex={0}
       class={className}
       title={title}
+      data-href={href}
       onClick={open}
       onKeyDown={(ev) => {
         if (ev.key === 'Enter' || ev.key === ' ') {
@@ -216,6 +223,8 @@ function ForYouItem(props: { row: ForYouRow; now: number; handlers: ReviewStripH
       type="button"
       class={`board-review-row board-review-for-you board-review-for-you-${row.kind}`}
       data-for-you={row.kind}
+      data-for-you-key={forYouRowKey(row)}
+      data-href={handlers.forYouHref?.(row) ?? undefined}
       title={`${row.where}: ${row.text}`}
       onClick={() => handlers.onOpenForYou?.(row)}
     >
@@ -244,6 +253,7 @@ function SettledRow(props: { item: ReviewItem; now: number; handlers: ReviewStri
       type="button"
       class="board-review-row board-review-row-done"
       title={`Done this sitting: ${item.title}`}
+      data-href={handlers.openHref?.(item) ?? undefined}
       // Still a way back to the thing that was just answered — the row is the
       // only pointer left once the queue dropped it.
       onClick={() => handlers.onOpen(item)}

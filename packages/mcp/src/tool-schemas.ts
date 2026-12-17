@@ -204,7 +204,7 @@ const ADDRESSEES_SCHEMA = {
   items: { type: 'string' },
   maxItems: 10,
   description:
-    "Who this comment is for: person ids, emails or display names, or agent ids or names, on this board, or 'all' for every human member. Each person named sees it in their For you list on Home, is notified, and the thread waits on them. Naming an agent wakes only the agents named; naming only people or 'all' still notifies the board's agents as usual. Everyone who can read the doc still sees it.",
+    "Who this comment is for: person ids, emails or display names, or agent ids or names, on this board, or 'all' for every human member. Each person named is notified and the thread waits on them. A comment from an agent does not reach their For you list on Home; to ask a person for something, file a review item. Naming an agent wakes only the agents named; naming only people or 'all' still notifies the board's agents as usual. Everyone who can read the doc still sees it.",
 };
 
 const TASK_REVIEW_ITEM_SCHEMA = {
@@ -711,7 +711,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'resolve_thread',
       description:
-        "Mark a thread resolved. It retires every review item on the thread, so use withdraw_review_item to take back one of your own asks while the others stay answerable. On a comment a person left, use set_thread_progress with 'done' instead and let them resolve it: a resolve takes the comment off their open page at once.",
+        "Mark a thread resolved. It retires every review item on the thread, so use withdraw_review_item to take back one of your own asks while the others stay answerable. When you made the change a person's comment asked for, call set_thread_progress with 'done' and then resolve_thread in the same turn. Do not resolve a thread that holds your answer to a person's question (the person reads it and resolves it), or a thread that still waits on a person, such as one with another open review item.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -729,7 +729,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'set_thread_progress',
       description:
-        "Show a person what you are doing with their comment. Send 'working' when you start on it and 'done' when the change is made. The thread stays open and on their page, so they check the work and resolve it themselves. 'open' clears the mark. Their reply on a done thread clears it too, because that reply sends the work back. Refused on a resolved thread. A comment on a mock or app should be done within 2 minutes; when the work will take longer (a rerun, a build), send 'working' with estimateMinutes as you start, and the thread is judged against your estimate instead.",
+        "Show a person what you are doing with their comment. Send 'working' when you start on it. When the change is made, send 'done' and then call resolve_thread in the same turn. 'open' clears the mark. Their reply on a done thread clears it too, because that reply sends the work back. Refused on a resolved thread. A comment on a mock or app should be done within 2 minutes; when the work will take longer (a rerun, a build), send 'working' with estimateMinutes as you start, and the thread is judged against your estimate instead.",
       inputSchema: {
         type: 'object',
         properties: {

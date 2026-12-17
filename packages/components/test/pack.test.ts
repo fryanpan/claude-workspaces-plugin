@@ -41,11 +41,11 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe('the packed components', () => {
   it('is named for its version and holds a module and types for every export', () => {
-    expect(tarball.endsWith('claude-workspaces-components-0.5.0.tgz')).toBe(true);
+    expect(tarball.endsWith('claude-workspaces-components-0.6.0.tgz')).toBe(true);
     const manifest = JSON.parse(fromTarball('package.json')) as {
       exports: Record<string, Record<string, string>>;
     };
-    expect(Object.keys(manifest.exports)).toEqual(['.', './map']);
+    expect(Object.keys(manifest.exports)).toEqual(['.', './map', './footnotes']);
     const missing = Object.values(manifest.exports)
       .flatMap((t) => Object.values(t))
       .map((p) => p.replace(/^\.\//, ''))

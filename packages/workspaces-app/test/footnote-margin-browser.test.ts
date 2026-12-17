@@ -53,6 +53,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { chromeForSuite } from '../../../scripts/browser-tests.ts';
 import { RUN_ID_ENV, profilesOfRun } from '../../../scripts/ui-shot-lib.ts';
+import { docCss } from '../scripts/doc-css.ts';
 import { OPEN_PROPS_FILES } from '../src/tokens-manifest.ts';
 import type { FootnoteProbe } from './footnote-margin-driver.ts';
 
@@ -91,7 +92,7 @@ function page(bundle: string): string {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <style>${readText(join(SRC, 'board.css'))}</style>
 <style>${readText(join(SRC, 'styles.css'))}</style>
-<style>${readText(join(SRC, 'doc.css'))}</style>
+<style>${docCss(readText(join(SRC, 'doc.css')))}</style>
 <style>${servedTokens()}</style>
 <style>html,body{margin:0;height:100%}#shell{height:100vh;display:flex}
 #editor-pane{position:relative;display:flex;flex-direction:column;flex:1;min-width:0;height:100vh}

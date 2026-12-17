@@ -821,14 +821,21 @@ export async function handleDocsTool(
     case 'accept_suggestion': {
       const { docId, sid } = a as { docId: string; sid: string };
       const res = await editsApi()
-        .suggestions[':sid'].accept.$post({ param: suggestionParam(docId, sid) })
+        .suggestions[':sid'].accept.$post({
+          param: suggestionParam(docId, sid),
+          // Who decided — the suggestion's own author is who proposed it.
+          json: { author: suggestionAuthor() },
+        })
         .then((r) => r.json());
       return ok(res);
     }
     case 'reject_suggestion': {
       const { docId, sid } = a as { docId: string; sid: string };
       const res = await editsApi()
-        .suggestions[':sid'].reject.$post({ param: suggestionParam(docId, sid) })
+        .suggestions[':sid'].reject.$post({
+          param: suggestionParam(docId, sid),
+          json: { author: suggestionAuthor() },
+        })
         .then((r) => r.json());
       return ok(res);
     }
@@ -839,7 +846,10 @@ export async function handleDocsTool(
         authorId?: string;
       };
       const res = await editsApi()
-        .suggestions.resolve_all.$post({ param: docParam(docId), json: { action, authorId } })
+        .suggestions.resolve_all.$post({
+          param: docParam(docId),
+          json: { action, authorId, author: suggestionAuthor() },
+        })
         .then((r) => r.json());
       return ok(res);
     }

@@ -22,6 +22,7 @@ export async function buildWidget(dist: string): Promise<void> {
       src('edit/edit-entry.ts'),
       src('mock-bridge.ts'),
       src('mock-host.ts'),
+      src('app-state/app-state-entry.ts'),
     ],
     outdir: dist,
     target: 'browser',
@@ -33,6 +34,7 @@ export async function buildWidget(dist: string): Promise<void> {
   renameSync(join(dist, 'mic-entry.js'), join(dist, 'mic.js'));
   renameSync(join(dist, 'voice-entry.js'), join(dist, 'voice.js'));
   renameSync(join(dist, 'edit-entry.js'), join(dist, 'edit.js'));
+  renameSync(join(dist, 'app-state-entry.js'), join(dist, 'app-state.js'));
 }
 
 export async function poll<T>(what: string, read: () => Promise<T | null> | T | null): Promise<T> {

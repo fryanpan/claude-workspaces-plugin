@@ -702,7 +702,13 @@ async function emitChannelMessage(
     const snippet = p.suggestion?.snippet ?? '';
     const kind = p.suggestion?.kind ?? '';
     const header = snippet ? `"${truncate(snippet, 60)}"` : sid;
-    const body = `[suggestion ${action}] ${author ? `${author}: ` : ''}${kind} ${header}`.trim();
+    // On a verdict, who decided is named apart from who proposed: the line
+    // once read "[suggestion rejected] <suggester>: …", which a reader takes
+    // as the suggester rejecting their own proposal.
+    const decider = action === 'created' ? '' : (p.actor?.name ?? '');
+    const verdict = decider ? `[suggestion ${action} by ${decider}]` : `[suggestion ${action}]`;
+    const proposer = author ? (decider ? `proposed by ${author}: ` : `${author}: `) : '';
+    const body = `${verdict} ${proposer}${kind} ${header}`.trim();
     await deps.notify({
       method: 'notifications/claude/channel',
       params: {
@@ -713,7 +719,10 @@ async function emitChannelMessage(
           doc_id: docId,
           sid,
           event,
-          author,
+          // The tag's `author` is who acted, as on a resolve; on a verdict the
+          // proposer moves to `suggested_by`.
+          author: decider || author,
+          ...(decider && author ? { suggested_by: author } : {}),
           anchor_text: snippet,
         },
       },

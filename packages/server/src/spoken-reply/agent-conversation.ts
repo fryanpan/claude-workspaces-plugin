@@ -53,6 +53,9 @@ export interface AgentVoiceFrame {
   /** Where the speaker was when they said it; its `link` is what the agent
    *  is shown of that. */
   context?: VoiceContext;
+  /** A lead chat message: typed (`chat`) or dictated (`voice`). A socket's
+   *  turn has none, and is spoken. */
+  via?: 'chat' | 'voice';
 }
 
 export interface AgentLine {
@@ -63,10 +66,6 @@ export interface AgentLine {
   deliver(frame: AgentVoiceFrame): number | null;
 }
 
-/** What became of a spoken turn: on the agent's stream, held for it, or
- *  judged said to someone else in the room and sent to nobody. */
-export type VoiceTurnState = 'sent' | 'queued' | 'not-for-agent';
-
 /** Told of every turn sent and every answer kept, so the board's lead chat
  *  (`lead-chat/lead-chat.ts`) shows a spoken talk with the lead too. */
 export interface AgentConversationLog {
@@ -76,7 +75,7 @@ export interface AgentConversationLog {
     actor: { id: string; name: string },
     transcript: string,
     queueId: string,
-    state: VoiceTurnState,
+    queued: boolean,
   ): void;
   replied(workspaceId: string, queueId: string, text: string): void;
 }
@@ -118,27 +117,6 @@ export class AgentConversation {
   /** The agent this socket talks to, or undefined for the board's router. */
   get agentId(): string | undefined {
     return this.agent;
-  }
-
-  /** Words heard but judged said to someone else in the room: shown in the
-   *  chat so the speaker can spot a wrong call, sent to no agent, and kept
-   *  out of the conversation's history. */
-  overheard(transcript: string, actor: VoiceActor): void {
-    if (this.agent === undefined) return;
-    const who = { id: actor.id, name: actor.name };
-    this.log?.turn(this.workspaceId, this.agent, who, transcript, '', 'not-for-agent');
-  }
-
-  /** The turns so far, oldest first. */
-  recent(): readonly ConversationTurn[] {
-    return this.turns;
-  }
-
-  /** The addressed agent's display name, when it is on this board. */
-  agentName(): string | undefined {
-    return this.agent === undefined
-      ? undefined
-      : this.line.attached(this.workspaceId, this.agent)?.name;
   }
 
   /** Name the agent. A different one starts a new conversation. */
@@ -185,7 +163,7 @@ export class AgentConversation {
       { id: actor.id, name: actor.name },
       transcript,
       queueId,
-      sent === 0 ? 'queued' : 'sent',
+      sent === 0,
     );
     return { kind: sent > 0 ? 'sent' : 'queued', name: who.name, queueId, agentId };
   }

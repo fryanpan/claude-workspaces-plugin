@@ -86,6 +86,18 @@ page". Nothing else changes in the data flow: the calls are the same routes
 and sockets, made from a different page. The rule and its limits are in
 [security.md](security.md).
 
+**The frame may ask for the microphone and the viewer's location.** Its
+`allow` attribute is `microphone; geolocation`, so a map app's "my location"
+button reaches the browser, which still asks each viewer, member or share
+visitor, before it shares anything. The server sends no `Permissions-Policy`
+header, so the attribute is the whole chain. Geolocation works in the opaque
+frame and on the frame hostname; the microphone only on the frame hostname
+(`app-voice.md`). Geolocation also needs a secure context: a board opened
+over plain http on a LAN or tailnet address gets no position whatever `allow`
+says. A doc's app preview pane and a board embed are other frames
+(`doc-preview.ts`, `board-embed-frames.ts`) and do not allow it. Both are measured in headless Chrome by
+`mock-geolocation.test.ts` and `mock-mic.test.ts` (widget).
+
 **The frame can live on its project's own frame hostname.** `frame-host.ts`
 (server, top level, beside `mockup-frame.ts`) is off unless `CW_FRAME_ORIGIN`
 names the project's frame hostname, `<project>.<frame domain>`, on a domain
@@ -106,6 +118,24 @@ frame hostname; everything else is a 404 before a route runs. The board
 router sends `<project>.<frame domain>` to that project's server. The
 bridge learns the host page's origin from the frame's seed and relays every
 call by path, so the host still resolves it against the board's hostname.
+
+A host page whose frame is on the frame hostname gets a window of its own
+(`ownWindowHeaders`, `Cross-Origin-Opener-Policy: same-origin`), and so does
+the small-screen view that can hold one. A new-tab link from a frame
+there opens an ordinary tab, outside the sandbox, because a browser will not
+show such a page in a sandboxed tab; one from an opaque frame stays sandboxed. `window.open` inside the frame opens its tab
+and returns null. The sign-in popup (`/widget-auth`) never has the header: it
+answers the page that opened it. Tests: `host-window-browser.test.ts` (widget)
+and `host-window.test.ts` (server).
+
+**An app's page can frame another page of the same app.** The server writes a
+signed nested token into each app page it frames (`nested-frame-token.ts`),
+and the bridge adds it to the address of any iframe that stays inside the
+app's door (`packages/widget/src/mock-nest.ts`), whether the markup or a
+script made it. `app-frame.ts` answers a frame request that carries the token
+with a policy its parent may hold. The token names one app, so an app cannot
+frame another. The nested page has no comment widget and no voice; its parent
+passes its dev-server reads on. [security.md](security.md) has the rules.
 
 **A whiteboard is a doc whose content is a drawing.** Its type is
 `whiteboard`, and its `.ydoc` holds one Y.Map of Excalidraw elements keyed by
@@ -185,7 +215,10 @@ markdown editor. The other surfaces plug into the same slot
 have no blocks, so a spot there is a scroll, a phrase or a thread, and
 `page-scroll.ts` finds what scrolls a page that has no block to name.
 `mock-presence.ts` does this for a mock's or an app's host page, through
-`mock-where.ts` in the widget, the half inside the sandboxed frame. The review
+`mock-where.ts` in the widget, the half inside the sandboxed frame. An app
+that loads `/widget/app-state.js` adds a view of its own to that spot, and
+shared state over its own socket ([app-state.md](app-state.md)). A share visitor's host page has no lead chat, so it joins through
+`presence-page.ts` (`presence.js`) instead. The review
 queue and the workspaces list belong to no board, so
 `carried-follow.ts` checks `sessionStorage` for a follow arriving at that
 address, and only then loads the room (`off-board-presence.ts`). The board's own
@@ -241,6 +274,14 @@ fragment to the frame. Every answer at an app's address carries
 `Cloudflare-CDN-Cache-Control: no-store`, stamped last in `routes/hono-app.ts`,
 so the edge keeps no copy of an app's files, whatever the dev server said. What this does not carry
 behind a sign-in is in [security.md](security.md).
+
+**A slow app request says whose time it was.** The log's `[timing]` line for a
+proxied request ends with the wait on the app's own server
+(`app-upstream-timing.ts`): `8005ms status=200 bytes=13133 app=7990ms (headers
+and body)`. The total minus `app=` is this server's share, plus
+the reader's upload on a save. `(headers)` means
+the body was streamed, or there was none, so it is in neither number;
+`(no answer)` means the app never replied, or the reader left first.
 
 **A dev server that stops answering is news for whoever can start it.** When
 the proxy's fetch throws, the reader gets a waiting page as a 503, not a 502:

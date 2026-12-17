@@ -20,7 +20,7 @@ summary; the design reasoning lives in the file headers of
 
 ```mermaid
 flowchart TB
-  W["stall-wiring.ts<br/>snapshots · both nudgers · composition"]
+  W["stall-wiring.ts<br/>both nudgers · composition<br/>(snapshots: stall-verdict, stall-snapshot, ready-work-snapshot)"]
   W --> KM["keep-moving.ts<br/>shared task classifier"]
   W --> RN["ready-nudge.ts + ready-gate.ts<br/>the ready-work half"]
   KM --> G["stall-gate.ts<br/>stalled · unfiled · undetermined"]
@@ -71,7 +71,7 @@ a checkout the board cannot see, an agent rewriting a linked doc, and somebody
 talking on the task's own discussion each count as a report. Without that a
 builder who worked steadily for the whole half hour would still owe a
 check-in, which is the false wake the worktree witness already exists to stop
-(`stall-wiring.ts`, and the pair in `check-in-second-pass.test.ts`).
+(`stall-verdict.ts`, and the pair in `check-in-second-pass.test.ts`).
 
 Deliberate exclusions: **triage** tasks (unvetted work shouldn't nag),
 tasks with a **pending review item** (that's legitimately waiting on the
@@ -176,7 +176,7 @@ So a note whose words ask a person, with nothing filed on that person's queue,
 does not reset the stall clock: the clock reads from the newest note that is
 NOT asking, which usually means the task reads as quiet since it was claimed.
 The same fix covers the second path a note has into the clock — `appendNote`
-sets `task.updatedAt` to the poster's own time, and `stall-wiring.ts` feeds
+sets `task.updatedAt` to the poster's own time, and `stall-verdict.ts` feeds
 every row's `updatedAt` into the event clock, so an asking note is excluded
 there too, the way an escalation's own write already was.
 
@@ -658,9 +658,14 @@ the default rather than firing every tick (`positiveEnvDuration` in
 
 ## Where things live
 
-`packages/server/src/stall-wiring.ts` (the wiring: both per-board snapshots,
-the two nudgers, the lead-presence monitor and the comment-queue bridge —
-`createServer` composes it and arms the nudgers, it derives none of it) ·
+`packages/server/src/stall-wiring.ts` (the wiring: the two nudgers, the
+lead-presence monitor and what rides the stall tick — `createServer` composes
+it and arms the nudgers, it derives none of it) ·
+`packages/server/src/ready-work-snapshot.ts`,
+`packages/server/src/stall-verdict.ts` and
+`packages/server/src/stall-snapshot.ts` (the per-board readings the wiring
+hands its nudgers) · `packages/server/src/comment-queue-bridge.ts` (a live
+doc's comments onto the board channel) ·
 `packages/server/src/stall-gate.ts` (classification) ·
 `packages/server/src/stall-nudge.ts` (stamps, told tasks, wakes, logging) ·
 `packages/server/src/stall-escalation.ts` (a dead board's frame to Team Lead,

@@ -41,7 +41,6 @@ import {
   type LeadChatSnapshot,
   compareLeadChatEntries,
 } from '@claude-workspaces/core/lead-chat';
-import type { VoiceTurnState } from '../spoken-reply/agent-conversation.ts';
 import {
   type AgentLine,
   type AgentVoiceFrame,
@@ -190,6 +189,7 @@ export class LeadChat {
         actor: { id: author.id, name: author.name },
         ts: message.ts,
         leadChat: true,
+        via,
         ...(context ? { context } : {}),
       };
       const sent = this.deps.line.deliver(frame);
@@ -229,7 +229,7 @@ export class LeadChat {
     actor: { id: string; name: string },
     transcript: string,
     queueId: string,
-    state: VoiceTurnState,
+    queued: boolean,
   ): void {
     if (this.deps.leadOf(workspaceId)?.agentId !== agentId) return;
     const message: LeadChatMessage = {
@@ -239,10 +239,9 @@ export class LeadChat {
       text: transcript,
       ts: this.now(),
       via: 'voice',
-      state,
+      state: queued ? 'queued' : 'sent',
     };
-    // A turn nobody was sent waits for no answer.
-    if (this.record(workspaceId, message) && state !== 'not-for-agent') {
+    if (this.record(workspaceId, message)) {
       this.spoken.set(queueId, { workspaceId, messageId: message.id, agentId });
     }
   }

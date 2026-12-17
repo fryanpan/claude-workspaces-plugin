@@ -47,6 +47,19 @@ the audio into that socket itself, and never sends it into the frame;
 already used moved to core's `pcm-audio.ts` so both captures share one
 resampler and one worklet; `meeting-audio.ts` re-exports it.
 
+**A microphone on in two tabs.** A meeting on 17 Nov recorded twenty minutes
+of an unrelated call, because a second tab of the same browser had the mic
+open too. Bryan chose a warning over a block (2026-12-16). `createAudioPump`
+tells core's `mic-tabs.ts` each time a microphone graph opens and closes, so
+the meeting, the lead chat's voice and the widget mic are all counted in one
+place. Tabs announce over a `BroadcastChannel`: a tab turning its mic on asks
+who already has it, and every tab holding one answers. The tab that started
+later shows a warning beside the agent button naming the other tab's meeting
+or page (`mic-tab-notice.ts`), and the earlier tab shows a smaller note.
+Neither blocks anything. A paused listen (`pauseMic`) counts as off, but only after 3 seconds, so the pause while a spoken answer plays tells no other tab. There is one instance per window (`globalThis.__cwMicTabs`), because a mock page loads the lead chat and the widget's mock host as separate builds. A tab asks again when it comes back into view or out of the back-forward cache, and drops any tab that does not answer within a second, which is how a tab that crashed with its mic on stops being named. The
+order survives a page move: the tab keeps when its mic went on in session
+storage for 15 seconds after the page unloads.
+
 On the server, `routes/upgrade-stream.ts` hands that socket to
 `voice-feedback-relay.ts`, which runs the meeting's transcription engine and a
 Haiku tidy (`voice-feedback-tidy.ts`) that decides which words become which
@@ -163,32 +176,23 @@ one model per agent, a voice token of its own, and the same addressed row
 and `answer_voice` wait underneath. Its contract is
 [voice-conversation-api](voice-conversation-api.md).
 
-**Speech not meant for the agent.** The panel stays open while people near
-the speaker talk to each other, and their words used to become requests.
-`spoken-reply/addressed.ts` decides, for a turn a microphone heard, whether it
-was said to the assistant. That covers all four setups: Soniox's turns in
-setups 1 to 3, the question Gemini calls over in setup 3, and the question the
-ElevenLabs agent asks for in setup 4. A typed or tapped turn is never judged.
-A turn that opens with "Claude", or starts or ends with the
-addressed agent's name, passes free. Any other is read by Haiku once
-(`ADDRESSED_SYSTEM`) before `SpokenAnswerer.answer` writes the agent's row or
-hands the turn to the router. The judge sees the last four turns of the talk
-with the agent (the router path has none) and the language the listener
-tagged. A turn in another language is evidence for the judge, never a drop on
-its own, because the owner may speak to the agent in one. So `foreignNoise`
-(`pause-gate.ts`) drops only a turn of three words or fewer, and counts each
-two characters of Chinese, Japanese or Thai as a word, since those scripts
-have no spaces: "嗯" is noise, a whole sentence goes to the judge. A turn judged NOT
-gets the route `not-addressed`. Nothing is filed and nothing is said, and the
-slow-answer cue and the "working" state wait until a turn passes; a verdict
-that lands after the speaker started another turn arms neither. So a wrong call can be spotted, the board
-panel marks the heard words "Not for the agent" on every path, and when the
-talk is with a named agent the lead chat shows them too, as quiet grey text
-(state `not-for-agent`). The router path writes no lead-chat row for any turn,
-so it writes none for a dropped one. A failed, unreadable or slower-than-1.5s call lets the turn
-through. A server with no model key judges nothing. A reply to the goal
-question, a review read aloud and the planning voice's answers are never
-judged.
+**When setup 4 heard a turn.** Setups 1 and 2 take a turn's span from their
+listener's words. Setup 4's ElevenLabs agent reports a turn only once, at its
+end, so its span is the instant the transcript arrived, while that is three
+seconds recent (`AgentTurns.heardSpan`); a tapped choice carries none. Two
+pages' conversations on one microphone are assumed to call a sentence over
+within the same one-second slack; that gap has not been measured on staging.
+Further apart, or with one page on setup 4 and the other on a setup whose span
+ends at the last word, the sentence is sent from both. Setup 3 keeps no span.
+
+No model decides whether a heard turn was meant for the agent. A check that
+did, and dropped room talk as "Not for the agent", was removed on 16 Dec 2026
+because it turned down real requests. A lead chat row it stored with state
+`not-for-agent` reads back with no state (`parseLeadChatMessage`), so it shows
+as an ordinary message. Only `foreignNoise` (`pause-gate.ts`) still drops a
+heard turn: three words or fewer tagged as another language, counting each two
+characters of Chinese, Japanese or Thai as a word, since those scripts have no
+spaces.
 
 **What the speaker could see.** The server adds `context.nearby` to each
 `voice.request`, on the router's hand-off (`voice.ts`) and on every frame
@@ -215,7 +219,9 @@ button that opens one conversation with the board's lead. `lead-chat/` (a new
 top-level server directory) keeps it: `log.ts` is one append-only
 `<board>.lead-chat.jsonl` per board, the latest line per message id winning,
 and `lead-chat.ts` sends a typed message exactly as a turn to one agent by
-name (an addressed row, then one `voice.request` to the lead alone), takes the
+name (an addressed row, then one `voice.request` to the lead alone, with
+`via: 'chat'`, or `'voice'` when dictated, so the lead reads a typed message
+as typed rather than spoken: `voice-line.ts`), takes the
 lead's `answer_voice` first in `routes/workspace-attachments.ts`, and writes a
 spoken turn to the lead from the converse socket into the same chat
 (`AgentConversationLog`). Every change goes to the board's pages as a
@@ -269,8 +275,10 @@ reaches the lead as a request. The server writes the speech watch
 and doc-file frame, and `lead-chat/page-speech.ts` reads what the frames
 post; the reasons are in [app-voice](app-voice.md).
 
-**Messages (M10).** The board's Messages item opens that same chat, and the
-chat's heading is a channel picker (`lead-chat/lead-chat-channels.ts`, wired
+**Messages (M10).** The board's Messages item opens that same chat. It is
+always shown, so a reader with no chat yet opens the chat's empty state
+(`emptyLine` in `lead-chat-view.ts`), and the chat's heading is a channel
+picker (`lead-chat/lead-chat-channels.ts`, wired
 by `lead-chat-channel-wiring.ts`). `#general` is the board's lead chat as
 above. The reader's own lead agent (`/api/me/messages`) and each other person
 on the board are one-to-one channels, read by `lead-chat/dm-client.ts` over

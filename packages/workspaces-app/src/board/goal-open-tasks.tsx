@@ -55,6 +55,9 @@ export function openBandTasks(section: BoardSection): BoardTask[] {
 export function GoalOpenTasks(props: {
   section: BoardSection;
   onOpenTask?: (task: BoardTask) => void;
+  /** The address a Cmd/Ctrl, Shift or middle click on a row opens in a new
+   *  tab (`new-tab-click.ts`). */
+  taskHref?: ((task: BoardTask) => string) | undefined;
 }) {
   const open = openBandTasks(props.section);
   if (open.length === 0) return null;
@@ -68,6 +71,7 @@ export function GoalOpenTasks(props: {
               type="button"
               class="board-goal-task"
               data-task-id={task.id}
+              data-href={props.taskHref?.(task)}
               title={`${statusLabel(task.status)} — open this task`}
               aria-label={`${task.title} — ${statusLabel(task.status)}`}
               onClick={() => props.onOpenTask?.(task)}

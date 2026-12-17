@@ -69,10 +69,10 @@ export interface SpeakerReassignOpts {
   /**
    * Name the voice a tag claims, for the whole meeting. Resolving false is a
    * refusal the menu says out loud — a name that only ever landed on screen
-   * reads as saved. Absent, the menu offers no rename at all: a doc with no
+   * reads as saved. A string is a refusal with its reason, shown as given. Absent, the menu offers no rename at all: a doc with no
    * meeting behind it has nowhere to keep one.
    */
-  renameSpeaker?: (label: string, name: string) => Promise<boolean>;
+  renameSpeaker?: (label: string, name: string) => Promise<boolean | string>;
   /** Ask for the new name. `window.prompt` by default; injected by tests,
    *  which have no dialog to answer. */
   promptName?: (current: string) => string | null;
@@ -273,14 +273,14 @@ export function mountSpeakerReassign(opts: SpeakerReassignOpts): SpeakerReassign
       void (renameSpeaker?.(tag.label, answer) ?? Promise.resolve(false)).then(
         (kept) => {
           if (mine !== opened) return;
-          if (kept) {
+          if (kept === true) {
             close();
             return;
           }
           row.disabled = false;
           const failed = document.createElement('div');
           failed.className = 'speaker-menu-empty';
-          failed.textContent = "That name wasn't saved.";
+          failed.textContent = typeof kept === 'string' ? kept : "That name wasn't saved.";
           list.append(failed);
         },
         () => {

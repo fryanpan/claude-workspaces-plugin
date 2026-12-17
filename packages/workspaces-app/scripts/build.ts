@@ -14,6 +14,7 @@ import { computeBuildId } from '../src/build-id.ts';
 import { OPEN_PROPS_FILES } from '../src/tokens-manifest.ts';
 import { buildWaTheme } from './build-wa-theme.ts';
 import { buildWhiteboard, copyWhiteboardAssets } from './build-whiteboard.ts';
+import { docCss } from './doc-css.ts';
 import { injectModulePreloads, staticChunkClosure } from './module-preload.ts';
 import { buildShared } from './shared-test-bundle.ts';
 import { stripCssComments } from './strip-css-comments.ts';
@@ -55,6 +56,7 @@ const HASHED = [
   'landing.js',
   'coach.js',
   'lead-chat.js',
+  'presence.js',
   'whiteboard.js',
   'sentry.js',
   'sw.js',
@@ -261,9 +263,9 @@ async function emit(buildId: string): Promise<boolean> {
   }
 
   // What a mock or a dev server's host page loads (renderMockHost): the
-  // coach's card and the lead chat, `src/<name>-page.ts` → `<name>.js`, each
-  // its own unsplit entry because the host loads nothing else of the app's.
-  for (const name of ['coach', 'lead-chat']) {
+  // coach's card and the lead chat (a share visitor's: only `presence.js`),
+  // `src/<name>-page.ts` → `<name>.js`, each its own unsplit entry.
+  for (const name of ['coach', 'lead-chat', 'presence']) {
     const entry = `${name}.js`;
     const result = await Bun.build({
       entrypoints: [join(pkgRoot, 'src', `${name}-page.ts`)],
@@ -393,7 +395,8 @@ async function emit(buildId: string): Promise<boolean> {
   // board, sign-in and settings shells load theirs on top of styles.css.
   for (const name of ['styles.css', 'doc.css', 'board.css', 'signin.css', 'settings.css']) {
     const css = readFileSync(join(pkgRoot, 'src', name), 'utf8');
-    writeFileSync(join(dist, name), stripCssComments(css));
+    const text = name === 'doc.css' ? docCss(css) : css;
+    writeFileSync(join(dist, name), stripCssComments(text));
   }
   // The Open Props trial layer: the vendored subset (self-hosted — a strict
   // CSP and offline tailnet use forbid CDN hosts) concatenated with the

@@ -37,6 +37,7 @@ import type { User, WriteVia } from '@claude-workspaces/core';
 import type { WebSocketHandler } from 'bun';
 import type { Awareness } from 'y-protocols/awareness';
 import type { AppSocketLink } from './app-socket-link.ts';
+import type { AppStateRelay } from './app-state/relay.ts';
 import type { AppVoiceRelay } from './app-voice/relay.ts';
 import type { CoreSync } from './collab-core-path.ts';
 import { type DocStore, type FeedbackWs } from './doc-store.ts';
@@ -64,6 +65,8 @@ export interface SocketHandlersContext {
   spokenRelay: SpokenReplyRelay;
   /** A mock's or app's own voice sessions, keyed by socket. */
   appVoiceRelay: AppVoiceRelay;
+  /** Every open app state socket, by doc (`app-state/relay.ts`). */
+  appStateRelay: AppStateRelay;
   /** The collab core's sync, for sockets stamped `core` (`collab-core-path.ts`). */
   core?: CoreSync;
   /** A board room opened: where its agents last pointed (`agent-spots.ts`). */
@@ -107,6 +110,7 @@ export const SOCKET_KINDS = [
   'spoken',
   'app-voice',
   'app',
+  'app-state',
 ] as const;
 export type SocketKind = (typeof SOCKET_KINDS)[number];
 
@@ -140,6 +144,12 @@ export type UpgradeData = {
   /** An attached app's socket: the connection to its dev server, already
    *  open when the upgrade ran (`app-socket-link.ts`). */
   appLink?: AppSocketLink;
+  /** An app state socket's viewer, as its token names them. */
+  appViewer?: string;
+  /** Whether an app state socket's writes are applied (`app-state/gate.ts`). */
+  canWrite?: boolean;
+  /** An app state socket's viewer's access re-read now (`app-state/relay.ts`). */
+  stillMayWrite?: () => boolean;
 };
 
 /**
@@ -153,6 +163,7 @@ export type UpgradeData = {
  */
 export function createSocketHandlers(ctx: SocketHandlersContext): WebSocketHandler<UpgradeData> {
   const { docStore, meetingRelay, recallRelay, voiceRelay, spokenRelay, appVoiceRelay } = ctx;
+  const { appStateRelay } = ctx;
   let firstClientSocketSeen = false;
 
   return {
@@ -190,6 +201,13 @@ export function createSocketHandlers(ctx: SocketHandlersContext): WebSocketHandl
         // board token dies is hung up by the sweep.
         docStore.fanout.trackShareSocket(ws);
         appVoiceRelay.onOpen(ws);
+        return;
+      }
+      if (ws.data.kind === 'app-state') {
+        // In no doc's `conns`: tracked so a revoked share or a member taken
+        // off the board is hung up by the sweep, as the app's socket is.
+        docStore.fanout.trackShareSocket(ws);
+        appStateRelay.onOpen(ws);
         return;
       }
       if (ws.data.kind === 'voice') {
@@ -263,6 +281,10 @@ export function createSocketHandlers(ctx: SocketHandlersContext): WebSocketHandl
         }
         return;
       }
+      if (ws.data.kind === 'app-state') {
+        if (typeof message === 'string') appStateRelay.onText(ws, message);
+        return;
+      }
       if (ws.data.kind === 'voice') {
         if (typeof message === 'string') voiceRelay.onText(ws, message);
         else {
@@ -322,6 +344,11 @@ export function createSocketHandlers(ctx: SocketHandlersContext): WebSocketHandl
       if (ws.data.kind === 'app-voice') {
         docStore.fanout.untrackShareSocket(ws);
         appVoiceRelay.onClose(ws);
+        return;
+      }
+      if (ws.data.kind === 'app-state') {
+        docStore.fanout.untrackShareSocket(ws);
+        appStateRelay.onClose(ws);
         return;
       }
       if (ws.data.kind === 'voice') {

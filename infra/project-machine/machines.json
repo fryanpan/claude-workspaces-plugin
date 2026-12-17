@@ -9,6 +9,7 @@
       "leadToken": "claude-account-1",
       "seedBoard": "Saltmarsh lead",
       "seedOwnerOnly": true
-    }
+    },
+    { "project": "corvane", "memory": 1024 }
   ]
 }

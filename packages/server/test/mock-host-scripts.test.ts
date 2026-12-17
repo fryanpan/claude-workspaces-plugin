@@ -1,6 +1,7 @@
 /**
  * The scripts a mock's host page loads over the frame for its owner — the
- * coach's card and the lead chat — and never for a share visitor.
+ * coach's card and the lead chat — and never for a share visitor, whose page
+ * loads only the presence room's script.
  */
 import { describe, expect, it } from 'bun:test';
 import { renderMockHost } from '../src/mockup-frame.ts';
@@ -15,6 +16,7 @@ describe('the mock host page', () => {
       items: [],
       coachHref: '/app/coach-0123456789abcdef.js',
       leadChatHref: '/app/lead-chat-0123456789abcdef.js',
+      presenceHref: '/app/presence-0123456789abcdef.js',
     };
     const [owner, visitor] = [false, true].map((v) => renderMockHost({ ...args, visitor: v }));
     // The lead chat's tag also carries the name the tab title starts from.
@@ -25,5 +27,11 @@ describe('the mock host page', () => {
       );
       expect(visitor).not.toContain(name);
     }
+    // A visitor's page joins the presence room on its own; the owner's lead
+    // chat joins it there, so the owner's page does not load this one.
+    const presence =
+      '<script type="module" src="/app/presence-0123456789abcdef.js" data-presence-page data-workspace-id="w-harbor" data-doc-id="d-mock"></script>';
+    expect(visitor).toContain(presence);
+    expect(owner).not.toContain('data-presence-page');
   });
 });

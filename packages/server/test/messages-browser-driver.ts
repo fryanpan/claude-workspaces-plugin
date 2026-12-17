@@ -139,17 +139,20 @@ async function main(): Promise<void> {
       return cdp;
     };
     const ev = <T>(cdp: Cdp, expr: string) => cdp.evaluate(expr) as Promise<T>;
-    const navShown = (cdp: Cdp) =>
-      waitFor(
-        () =>
-          ev<boolean>(
-            cdp,
-            `(() => { const b = document.getElementById('board-nav-messages'); return !!b && !b.hidden; })()`,
-          ).catch(() => false),
-        { timeout: 20_000, describe: 'the Messages item' },
-      )
-        .then(() => true)
-        .catch(() => false);
+    // Read the moment the shell has painted its nav: Messages is always
+    // drawn, so it must be there before any chat or channel list answers.
+    // (This used to wait up to 20s for it to appear, which a tab that is
+    // always shown passes whatever it does.)
+    const navShown = async (cdp: Cdp) => {
+      await waitFor(() => ev<boolean>(cdp, `!!document.getElementById('board-nav')`), {
+        timeout: 20_000,
+        describe: 'the board nav',
+      });
+      return ev<boolean>(
+        cdp,
+        `(() => { const b = document.getElementById('board-nav-messages'); return !!b && !b.hidden && b.getBoundingClientRect().width > 0; })()`,
+      ).catch(() => false);
+    };
     const openMessages = (cdp: Cdp) =>
       ev(cdp, `document.getElementById('board-nav-messages').click()`);
     const pick = async (cdp: Cdp, name: string) => {

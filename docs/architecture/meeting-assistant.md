@@ -2242,11 +2242,26 @@ meeting record on a doc opened after its meeting ended; and a tap with the
 socket gone posts to `POST /workspaces/:workspaceId/docs/:docId/meetings/:meetingId/speakers`,
 which validates the label against what the meeting carried
 (`MeetingStore.nameSpeakerLater`), appends the same index line a live rename
-writes, and routes the same `NotesRelabel` through the same sink. A LIVE
-meeting is refused there (409): its rename must also rewrite the composer's
-memory of what it wrote, which only the session on the socket can do. The
-strip reverts a name the server refused — a name that only ever landed on
-screen reads as saved.
+writes, and routes the same `NotesRelabel` through the same sink. On a LIVE
+meeting the store refuses, because the rename must also rewrite the
+composer's memory of what it wrote; the route then hands the name to the
+relay holding the meeting (`MeetingRelay.nameSpeakerLive`, or the bot
+relay's), which makes the same two calls a `name_speaker` frame makes, and
+reads the name back off the record — a meeting that stopped under the
+hand-off falls through to the ended path instead of answering 200 with
+nothing saved. 409 is left for a live meeting no relay here holds, and for a
+label ANOTHER meeting on the same doc also carried: a tag names a label but
+not its meeting, and the rewrite is keyed on the label across the doc, so
+that rename would rename the other meeting's voice too. The decisions are
+`meeting-speaker-rename.ts`. The route needs edit, the same role as the
+audio socket's `name_speaker`. A name the server refused is reported in the
+menu — a name that only ever landed on screen reads as saved.
+
+The strip is gone (PR 1445); the notes page's speaker-tag menu is now the
+only rename surface, and its Rename row rides this route live or not
+(`doc/doc-speaker-menu.ts`). PR 1445 removed the strip without giving the
+menu another rename, so from then until this fix the row did not render at
+all — the "I can't edit speaker names?" report of 2026-12-16.
 
 ### Speaker tags: attribution the notes can carry
 

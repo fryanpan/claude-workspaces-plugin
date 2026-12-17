@@ -234,6 +234,7 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/workspaces/:ws/docs/:docId/agent-components` | GET | `routes/doc-component-agent.ts` | trusted-local |  |
 | `/workspaces/:ws/docs/:docId/agent-components/:id/state` | GET, POST | `routes/doc-component-agent.ts` | trusted-local |  |
 | `/workspaces/:ws/docs/:docId/agent-components/place` | POST | `routes/doc-component-agent.ts` | trusted-local |  |
+| `/workspaces/:ws/docs/:docId/app-state` | GET | `routes/upgrade-stream.ts` | share-scope |  |
 | `/workspaces/:ws/docs/:docId/app-voice` | GET | `routes/upgrade-stream.ts` | trusted-local |  |
 | `/workspaces/:ws/docs/:docId/archive` | POST | `routes/archive.ts` | trusted-local |  |
 | `/workspaces/:ws/docs/:docId/assets` | POST | `routes/doc-assets.ts` | share-scope |  |
@@ -261,7 +262,7 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/workspaces/:ws/docs/:docId/meetings` | GET | `routes/meetings-calendar.ts` | share-scope |  |
 | `/workspaces/:ws/docs/:docId/meetings/:meetingId` | GET | `routes/meetings-calendar.ts` | share-scope |  |
 | `/workspaces/:ws/docs/:docId/meetings/:meetingId/notes-cleanup` | POST | `routes/meetings-calendar.ts` | trusted-local |  |
-| `/workspaces/:ws/docs/:docId/meetings/:meetingId/speakers` | POST | `routes/meetings-calendar.ts` | trusted-local |  |
+| `/workspaces/:ws/docs/:docId/meetings/:meetingId/speakers` | POST | `routes/meetings-calendar.ts` | share-scope |  |
 | `/workspaces/:ws/docs/:docId/metadata` | GET, PUT | `routes/doc-metadata.ts` | trusted-local |  |
 | `/workspaces/:ws/docs/:docId/move` | POST | `routes/doc-move.ts` | trusted-local |  |
 | `/workspaces/:ws/docs/:docId/move-file` | POST | `routes/doc-file-move.ts` | trusted-local |  |

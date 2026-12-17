@@ -44,6 +44,8 @@ export interface LeadChatClientOpts {
   /** The page's own board feed, shared rather than a second connection to
    *  the same URL; it stays open when this client closes. */
   stream?: EventSource;
+  /** How long after a failed first read to read again. Injected by tests. */
+  retryMs?: number;
 }
 
 export interface LeadChatState extends LeadChatRead {
@@ -59,6 +61,9 @@ export interface LeadChatState extends LeadChatRead {
   /** The board's chat is its owner's, and the server refused this reader
    *  (a share visitor gets a 403). The channel says so rather than loading. */
   ownersOnly?: boolean;
+  /** The first read failed (an error answer or no network); another is
+   *  scheduled. Cleared by the read that succeeds. */
+  failed?: boolean;
 }
 
 export type MeetingAnswer =
@@ -122,6 +127,23 @@ export function createLeadChatClient(opts: LeadChatClientOpts): LeadChatClient {
   const changed = (): void => {
     for (const fn of listeners) fn(state);
   };
+  /** A first read that fails is tried again on a timer, as well as on the
+   *  stream's reconnect: a server error with the stream still open would
+   *  otherwise leave the chat on "Loading" until the page reloads. */
+  let retry: ReturnType<typeof setTimeout> | null = null;
+  let closed = false;
+  const failed = (): void => {
+    if (state.loaded || closed) return;
+    state = { ...state, failed: true };
+    changed();
+    if (retry === null) {
+      retry = setTimeout(() => {
+        retry = null;
+        // A reconnect's read (or a 403) may have settled it meanwhile.
+        if (!state.loaded && !closed) void load();
+      }, opts.retryMs ?? 10_000);
+    }
+  };
   let readsSent = 0;
   let readsOut = 0;
   let newestApplied = 0;
@@ -162,7 +184,10 @@ export function createLeadChatClient(opts: LeadChatClientOpts): LeadChatClient {
         changed();
         return;
       }
-      if (!res.ok) return;
+      if (!res.ok) {
+        failed();
+        return;
+      }
       const read = (await res.json()) as LeadChatRead;
       // Reads can overlap and answer out of order, and an older one must not
       // put back what a newer one changed.
@@ -201,7 +226,8 @@ export function createLeadChatClient(opts: LeadChatClientOpts): LeadChatClient {
       };
       changed();
     } catch {
-      // Offline: the next reconnect reads again.
+      // Offline: the timer, or the next reconnect, reads again.
+      failed();
     } finally {
       if (--readsOut === 0) {
         heard.clear();
@@ -396,6 +422,8 @@ export function createLeadChatClient(opts: LeadChatClientOpts): LeadChatClient {
       }
     },
     close: () => {
+      closed = true;
+      if (retry !== null) clearTimeout(retry);
       if (!opts.stream) stream.close();
     },
   };

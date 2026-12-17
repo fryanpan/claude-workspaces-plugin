@@ -14,6 +14,7 @@ import {
   rowCounts,
   rowWords,
 } from './loc-audit';
+import { REAL_GIT } from './real-git-budget.ts';
 
 const dirs: string[] = [];
 
@@ -88,7 +89,7 @@ describe('listedPaths', () => {
   });
 });
 
-describe('audit', () => {
+describe('audit', REAL_GIT, () => {
   it('passes when every oversized file has a row', () => {
     const root = fixture();
     writeLines(root, 'packages/demo/src/big.ts', LINE_LIMIT + 1);

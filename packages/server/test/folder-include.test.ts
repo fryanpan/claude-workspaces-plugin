@@ -104,7 +104,7 @@ describe('a folder of gitignored recordings', () => {
     expect((await docStore.openContextFile(res.setId, MP4_B)).ok).toBe(true);
     const raw = await docStore.workspaces.resolveSetFile(res.setId, MP4_A, { media: true });
     expect(raw.ok).toBe(true);
-    const tree = docStore.listRepoFiles(res.setId);
+    const tree = await docStore.listRepoFiles(res.setId);
     expect(tree.files?.map((f) => f.relPath)).toContain(MP4_A);
   });
 

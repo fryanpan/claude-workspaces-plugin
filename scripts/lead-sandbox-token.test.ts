@@ -228,6 +228,15 @@ describe('the token', () => {
     expect(decodeToken('a b')).toBeNull();
   });
 
+  it('drops the line wraps a terminal puts in a copied token', () => {
+    // `claude setup-token` prints the token wider than the terminal, so a copy
+    // carries a newline and an indent at each wrap.
+    const wrapped = `${TOKEN.slice(0, 12)}\n ${TOKEN.slice(12, 24)}\n ${TOKEN.slice(24)}`;
+    expect(decodeToken(b64(wrapped))).toBe(TOKEN);
+    expect(decodeToken(b64(`${TOKEN}\r\n`))).toBe(TOKEN);
+    expect(decodeToken(b64('\n \n'))).toBeNull();
+  });
+
   it('is required for a walled lead and optional for an allowKeychain one', () => {
     expect(tokenEnv({ allowKeychain: false }, undefined, () => null).ok).toBe(false);
     expect(tokenEnv({ allowKeychain: true }, undefined, () => null)).toEqual({

@@ -6,7 +6,7 @@ import { DocStore } from '../src/doc-store.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { SseBus } from '../src/sse.ts';
 import { createWebhookDispatcher } from '../src/webhooks.ts';
-import { insideWriteBack, waitFor } from './wait-for.ts';
+import { waitFor } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 /**
@@ -117,11 +117,13 @@ describe('doc.sync_error broadcast (in-process DocStore)', () => {
         replace: 'Live edit racing the external write.',
       }).ok,
     ).toBe(true);
-    // Land the external write just before the write-back fires — the
-    // stat-before-write guard routes this through the conflict arm.
-    // timed: the write has to land INSIDE the 800ms window; the delay is the
-    // setup for the race, not a wait for a result.
-    await sleep(insideWriteBack());
+    // Land the external write while the write-back is still pending, so the
+    // poll or the stat-before-write guard routes it through the conflict arm.
+    // In the same turn as the check, so no timer can fire in between. It used
+    // to sleep most of the (scaled, 80ms) window first; a runner that
+    // overslept by 10ms let the write-back land, the external write then
+    // read as a clean edit, and nothing was broadcast (CI, twice).
+    expect(docStore.bindings.hasPendingWrite('d1')).toBe(true);
     writeFileSync(path, EXT_ONE);
 
     const events = await waitFor(

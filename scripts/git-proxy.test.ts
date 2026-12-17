@@ -16,6 +16,7 @@ import { ensureGitProxyFiles, gitProxyEnv, readLeadTokens } from './git-proxy-le
 import { credentialForms } from './git-proxy-lib.ts';
 import { createGitProxy } from './git-proxy-server.ts';
 import { type FakeGithub, startFakeGithub } from './git-proxy-test-upstream.ts';
+import { REAL_GIT, REAL_GIT_TIMEOUT_MS } from './real-git-budget.ts';
 
 const FAKE_CREDENTIAL = 'fake-owner-credential-9f2c41d7e8b3a6';
 
@@ -64,7 +65,7 @@ function startTap(target: string, kept: Exchange[]): Promise<{ url: string; serv
 
 const HAVE_GIT = spawnSync('git', ['--version'], { stdio: 'ignore' }).status === 0;
 
-describe.skipIf(!HAVE_GIT)('the GitHub proxy, with a real git client', () => {
+describe.skipIf(!HAVE_GIT)('the GitHub proxy, with a real git client', REAL_GIT, () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'git-proxy-test-')));
   const repos = join(root, 'upstream');
   const home = join(root, 'home');
@@ -159,7 +160,7 @@ describe.skipIf(!HAVE_GIT)('the GitHub proxy, with a real git client', () => {
     const files = ensureGitProxyFiles('harborlight-lead', join(tokens, 'harborlight-lead'), t.url);
     token = spawnSync('cat', [files.token], { encoding: 'utf8' }).stdout;
     leadEnv = gitProxyEnv(files.gitconfig);
-  });
+  }, REAL_GIT_TIMEOUT_MS);
 
   afterAll(async () => {
     await new Promise((r) => tap?.close(r));

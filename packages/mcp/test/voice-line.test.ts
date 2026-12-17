@@ -218,6 +218,20 @@ describe('a turn addressed to this agent alone (to: set)', () => {
     expect(line).toContain('said to you by voice');
     expect(line).not.toContain('Earlier in this conversation');
   });
+
+  it('a message typed into the lead chat reads as typed, not spoken', () => {
+    const line = voiceRequestLine({ ...turn, via: 'chat' }) as string;
+    expect(line).toContain("typed to you in the board's chat");
+    expect(line).not.toContain('by voice');
+    expect(line).not.toContain('said aloud');
+    expect(line).toContain('answer_voice(workspaceId="w-1", queueId="vt-2", text)');
+    expect(line).toContain('Alice: how far is Saltmarsh\nYou: Twelve miles.');
+  });
+
+  it('a dictated lead chat message, or one with no via, still reads as spoken', () => {
+    expect(voiceRequestLine({ ...turn, via: 'voice' })).toContain('said to you by voice');
+    expect(voiceRequestLine(turn)).toContain('said to you by voice');
+  });
 });
 
 describe('where the message was sent from', () => {

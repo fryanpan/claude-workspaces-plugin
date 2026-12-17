@@ -148,7 +148,7 @@ function mount(opts: { signedIn?: boolean; board?: Partial<LeadChatState> } = {}
     reducedMotion: () => true,
   });
   const m = mounted;
-  const seen: Array<{ available: boolean; unread: boolean }> = [];
+  const seen: Array<{ unread: boolean }> = [];
   m.onMessages((x) => seen.push(x));
   const root = m.view.root;
   return {
@@ -249,7 +249,7 @@ describe('the chat’s channels', () => {
   it('marks a channel unread when a message lands while the chat is closed', async () => {
     const t = mount();
     await vi.waitFor(() => expect(t.streams.length).toBe(1));
-    expect(t.seen.at(-1)).toEqual({ available: true, unread: false });
+    expect(t.seen.at(-1)).toEqual({ unread: false });
     t.streams[0]?.emit('direct.message', {
       workspaceId: 'w-harbor',
       message: { id: 'pm-7', author: BOB, to: ME.id, text: 'Are you there?', ts: 7 },

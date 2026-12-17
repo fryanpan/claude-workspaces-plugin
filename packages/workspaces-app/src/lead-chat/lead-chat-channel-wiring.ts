@@ -37,8 +37,6 @@ export interface ChannelWiring {
   send(text: string): Promise<boolean> | null;
   /** Some channel holds a message the reader has not seen. */
   unread(): boolean;
-  /** The reader has one-to-one channels. */
-  available(): boolean;
   /** Close the channel list if it is open; whether it was. */
   closeMenu(): boolean;
   destroy(): void;
@@ -275,9 +273,6 @@ export function wireChannels(opts: ChannelWiringOpts): ChannelWiring {
     },
     unread() {
       return generalUnread || dm.state().unread.size > 0;
-    },
-    available() {
-      return dm.state().ready && dm.state().channels.length > 0;
     },
     closeMenu() {
       if (!menuOpen) return false;

@@ -1,12 +1,16 @@
 # @claude-workspaces/components
 
 Components that run unchanged in a Claude Workspaces doc and on any site.
-Today there is one: the street map a board doc's `<StreetMap>` draws, with
-markers, popups, radius rings, category-coloured points and a legend, plus
-GeoJSON line, polygon, circle and heatmap layers that a reader or the host
-page can switch on and off.
+Today there are two:
 
-A site mounts it from a JSON snapshot of its state and needs no Workspaces
+- The street map a board doc's `<StreetMap>` draws, with markers, popups,
+  radius rings, category-coloured points and a legend, plus GeoJSON line,
+  polygon, circle and heatmap layers that a reader or the host page can
+  switch on and off.
+- [Footnotes](#footnotes) that sit in a page's margin, or open in a popover
+  on a phone, as the notes in a board doc do.
+
+A site mounts the map from a JSON snapshot of its state and needs no Workspaces
 server. In a board doc the same file runs with live state, so a write from an
 agent or another reader redraws every open page.
 
@@ -16,12 +20,12 @@ The package is a tarball. It has no dependencies (Leaflet is bundled in), so
 it installs offline from the file alone:
 
 ```bash
-mkdir -p vendor && cp claude-workspaces-components-0.5.0.tgz vendor/
-bun add ./vendor/claude-workspaces-components-0.5.0.tgz   # or npm install
+mkdir -p vendor && cp claude-workspaces-components-0.6.0.tgz vendor/
+bun add ./vendor/claude-workspaces-components-0.6.0.tgz   # or npm install
 ```
 
 Your `package.json` then names it as
-`"@claude-workspaces/components": "file:./vendor/claude-workspaces-components-0.5.0.tgz"`.
+`"@claude-workspaces/components": "file:./vendor/claude-workspaces-components-0.6.0.tgz"`.
 
 ## Mount the map
 
@@ -366,6 +370,85 @@ Google, `script-src` and `connect-src`). OpenStreetMap's tiles are for light
 use and need the credit the map shows
 (https://operations.osmfoundation.org/policies/tiles/).
 
+## Footnotes
+
+A published page's footnotes, looking and working as a board doc's notes do.
+There is no editor and no framework: one function upgrades plain HTML.
+
+Write each marker and the list of notes like this. Any Markdown renderer's
+footnotes can be given this shape:
+
+```html
+<article>
+  <p>Harborlight counted its walkers.<sup class="fn"><a href="#fn-a" id="fnref-a">1</a></sup></p>
+  <h2>References</h2>
+  <ol class="fn-list">
+    <li id="fn-a">Harborlight annual report. <a href="#fnref-a" aria-label="Back to text">↩</a></li>
+  </ol>
+</article>
+```
+
+Then import the component, with a bundler:
+
+```ts
+import { mountFootnotes } from '@claude-workspaces/components/footnotes';
+mountFootnotes();
+```
+
+or without one:
+
+```html
+<script type="module">
+  import { mountFootnotes } from './node_modules/@claude-workspaces/components/lib/footnotes.js';
+  mountFootnotes();
+</script>
+```
+
+- Where there is at least 194 pixels between the text and the window's right
+  edge, each note is one grey line in that margin, joined to its marker's
+  line. A tap on the line or the marker opens that note in full and closes
+  the one that was open. Escape, or a tap in the text, closes it. Notes move
+  down past a figure or table that reaches into the margin.
+- Elsewhere, a marker opens its note in a popover under its paragraph. A
+  second tap, a tap anywhere else, or Escape closes it. The page does not
+  move.
+- The list at the end folds behind "Show all N sources", and prints open.
+- With no script, or in a browser without CSS nesting (before 2023), the page
+  stays as you wrote it. A browser with nesting but no popovers keeps the
+  jump to the list where there is no margin.
+
+A marker whose link names no note in the list stays a plain link. A note
+that contains the word "unconfirmed" gets a dotted line, as on a board. Links
+in a note open in a new tab.
+
+`mountFootnotes(options)` takes:
+
+| Option | What it is |
+| --- | --- |
+| `root` | The column of text the notes sit beside. Without it, the `article` or `main` the markers are in. Name it when that element is wider than the text. |
+| `within` | Where to look for lists and markers; the whole page without it. |
+| `foldList` | `false` leaves the list at the end open. |
+
+It returns a function that puts the page back as it was. The text needs room
+to its right with nothing clipping it: an ancestor with `overflow: hidden`
+that ends where the text does hides the margin.
+
+The component adds its own styles. The number in the text keeps your links'
+underline. To match your site, set any of these on `:root`:
+
+| Variable | What it colours | Without it |
+| --- | --- | --- |
+| `--cw-fn-fg` | The number in the text | The text's colour |
+| `--cw-fn-muted` | A note's words | The text's colour, at 65% |
+| `--cw-fn-line` | The line to the margin, and link underlines | The same, at 45% |
+| `--cw-fn-hover` | Behind a number you point at | The same, at 12% |
+| `--cw-fn-bg`, `--cw-fn-border` | The popover | The browser's page colour |
+| `--cw-fn-radius` | The popover's corners | `5px` |
+| `--cw-fn-font` | The face | `system-ui` |
+
+A dark page that does not declare `color-scheme: dark` should set
+`--cw-fn-bg` and `--cw-fn-muted`.
+
 ## Versions
 
 It is distributed as a tarball, `claude-workspaces-components-<version>.tgz`,
@@ -374,6 +457,8 @@ built from the claude-workspaces repo with
 `package.json` and moves to a new version by replacing the tarball and that
 line.
 
+- 0.6.0: footnotes for a published page (`./footnotes`: `mountFootnotes`).
+  The map is unchanged.
 - 0.5.0: what a page moving off MapLibre needs. `cooperativeGestures`
   (Ctrl or Cmd with the wheel zooms; a plain wheel shows a hint), `tooltip`
   on markers, points and layers, the `cw-map-feature-click` event with
@@ -409,6 +494,7 @@ bunx vitest run packages/components                          # unit and pack tes
 CW_BROWSER_TESTS=1 bunx vitest run packages/components/test/static-page-browser.test.ts
 CW_BROWSER_TESTS=1 bunx vitest run packages/components/test/layers-browser.test.ts
 CW_BROWSER_TESTS=1 bunx vitest run packages/components/test/interaction-browser.test.ts
+CW_BROWSER_TESTS=1 bunx vitest run packages/components/test/footnotes-browser.test.ts
 ```
 
 `interaction-browser.test.ts` drives the four 0.5.0 additions with a mouse:
@@ -416,5 +502,5 @@ the wheel hint and Ctrl zoom, tooltips on hover, the tap event and
 `setView`, and card popups with their link rules.
 
 The browser tests pack the tarball, install it into a temporary folder and
-draw the map on a plain HTML page in headless Chromium, with every tile
+draw the map or the footnotes on a plain HTML page in headless Chromium, with every tile
 request answered locally.

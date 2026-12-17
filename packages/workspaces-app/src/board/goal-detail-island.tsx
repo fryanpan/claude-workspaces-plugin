@@ -399,7 +399,7 @@ function GoalDetailPanel(props: {
         if (ev.key === 'Escape') handlers.onClose();
       }}
     >
-      <div class="board-detail-head">
+      <div class="board-detail-head" data-top-bar>
         <div>
           <div class="board-detail-kind-line">
             <span class="board-detail-kind">Goal</span>
@@ -560,6 +560,7 @@ function GoalDetailPanel(props: {
       <GoalOpenTasks
         section={section}
         {...(handlers.onOpenTask ? { onOpenTask: handlers.onOpenTask } : {})}
+        taskHref={handlers.taskHref}
       />
 
       {/* The prose the whole ticket is about: *"the most important object on

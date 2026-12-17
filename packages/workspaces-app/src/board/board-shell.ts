@@ -114,7 +114,7 @@ export function buildShell(
   workspaceId: string,
 ): void {
   root.innerHTML = `
-    <header class="board-topbar">
+    <header class="board-topbar" data-top-bar>
       ${backLink(root)}
       <span class="board-ws-name"><span class="board-ws-name-text" id="board-ws-name-text">${escapeHtml(name)}</span><span id="board-retired-badge" class="board-retired-badge hidden">Retired</span></span>
       <div class="board-cluster">
@@ -133,8 +133,8 @@ export function buildShell(
         ${navRailItemsHtml()}
         <!-- Messages opens the lead chat, whose heading picks the channel
              (lead-chat/lead-chat-channels.ts). Not a page: no data-nav, and
-             shown once there is a chat to open. -->
-        <button type="button" id="board-nav-messages" class="board-nav-item board-nav-messages" data-lead-chat-toggle title="Messages" aria-expanded="false" hidden>
+             always drawn, so no tab moves when a chat arrives. -->
+        <button type="button" id="board-nav-messages" class="board-nav-item board-nav-messages" data-lead-chat-toggle title="Messages" aria-expanded="false">
           <span class="board-nav-icon" aria-hidden="true">${NAV_ICONS.messages}</span><span class="board-nav-label">Messages</span><span class="board-nav-dot" aria-hidden="true"></span>
         </button>
         <!-- The rail's foot, apart from the four tabs above it (Bryan,

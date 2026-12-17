@@ -25,7 +25,8 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type BriefEventRow, readEventRows } from './home-brief.ts';
+import { readEventRowsSince } from './event-log-tail.ts';
+import type { BriefEventRow } from './home-brief.ts';
 
 const FILENAME = 'board-summaries.json';
 export const SUMMARY_WINDOW_MS = 60 * 60_000;
@@ -158,10 +159,12 @@ export function createBoardSummaries(deps: {
   summarizer: BoardSummaryGenerator | null;
   titleOf: (taskId: string) => string | undefined;
   now?: () => number;
-  readRows?: (workspaceId: string) => BriefEventRow[];
+  /** The board's rows since `since`; older ones may ride along. */
+  readRows?: (workspaceId: string, since: number) => BriefEventRow[] | Promise<BriefEventRow[]>;
 }): BoardSummaries {
   const now = deps.now ?? Date.now;
-  const readRows = deps.readRows ?? ((id: string) => readEventRows(deps.dataDir, id));
+  const readRows =
+    deps.readRows ?? ((id: string, since: number) => readEventRowsSince(deps.dataDir, id, since));
   const store = new BoardSummaryStore(deps.dataDir);
   const tried = new Map<string, number>();
 
@@ -178,8 +181,8 @@ export function createBoardSummaries(deps: {
       const t = now();
       const stored = store.get(board.id);
       if (stored && t - stored.at < SUMMARY_WINDOW_MS) return;
-      // The page asks on every load, and reading a board's log to find a
-      // quiet hour costs the same as finding a busy one. Stamped before the
+      // The page asks on every load, and a quiet hour is read for as often as
+      // a busy one. Stamped before the
       // first await, so it is also what keeps two loads from asking twice.
       const last = tried.get(board.id);
       if (last !== undefined && t - last < RETRY_MS) return;
@@ -187,7 +190,7 @@ export function createBoardSummaries(deps: {
       try {
         const user = boardSummaryPrompt({
           name: board.name,
-          rows: readRows(board.id),
+          rows: await readRows(board.id, t - SUMMARY_WINDOW_MS),
           titleOf: deps.titleOf,
           now: t,
         });

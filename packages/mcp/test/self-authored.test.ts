@@ -182,6 +182,27 @@ describe('events this must never touch', () => {
           SELF,
         ),
       ).toBe(false);
+      // Decided by somebody else: still the outcome it waits on.
+      expect(
+        isSelfAuthoredEvent(
+          event,
+          { docId: 'd', sid: 's', suggestion: { author: { id: SELF } }, actor: { id: OTHER } },
+          SELF,
+        ),
+      ).toBe(false);
+    }
+  });
+
+  // A verdict this session gave is its own act: the frame's `actor` names it.
+  it('suppresses a verdict this session gave, on anybody’s suggestion', () => {
+    for (const event of ['suggestion.accepted', 'suggestion.rejected']) {
+      expect(
+        isSelfAuthoredEvent(
+          event,
+          { docId: 'd', sid: 's', suggestion: { author: { id: OTHER } }, actor: { id: SELF } },
+          SELF,
+        ),
+      ).toBe(true);
     }
   });
 

@@ -140,19 +140,15 @@ const IGNORED_ABS = join(REPO, IGNORED_REL);
  * bundle instead, and then `board-source-contract.test.ts`, which now boots
  * the board rather than reading it.
  *
- * It names one of the THREE PERMANENT floor reads now, on purpose: the
- * baseline says why they cannot be converted while `ui:shot` is a local dev
- * tool, so this anchor stops chasing the conversion pass. When even that
- * stops being a site, point this at another one from
+ * It names one of the permanent floor reads now, on purpose: the baseline
+ * says why they stay, so this anchor stops chasing the conversion pass. It
+ * named `board-nav-widget-clearance-css.test.ts` until that file was replaced
+ * by a real-browser test (`board-nav-full-width-browser.test.ts`). When even
+ * this stops being a site, point it at another one from
  * `bun run test:audit --list` rather than deleting the assertion — it is the
  * positive control for the two negative controls below.
  */
-const TRACKED_SITE = join(
-  'packages',
-  'workspaces-app',
-  'test',
-  'board-nav-widget-clearance-css.test.ts',
-);
+const TRACKED_SITE = join('packages', 'workspaces-app', 'test', 'decide-option-hover-css.test.ts');
 
 /** A file the sleep check must object to: one fixed wait, well over the bar. */
 const PROBE_SOURCE = `import { sleep } from 'bun';\n\nexport async function wait(): Promise<void> {\n  await sleep(2500);\n}\n`;
@@ -759,21 +755,12 @@ describe('the audit sees a source read one module away', () => {
     // module again, name it here — a rule whose only positive is planted is a
     // rule that can rot without a single test going red.
 
-    // And the real wrapped read — a read whose own parentheses run past the
-    // line biome broke them on, which a line-based detector cannot see. This
-    // anchor has now moved twice: `css-minify.test.ts` held it until it took a
-    // per-site marker, then `review-item-comments.test.tsx`, until the suite
-    // stopped reading source at all. `board-nav-widget-clearance-css.test.ts`
-    // is named now because it is one of the THREE permanent floor reads the
-    // baseline names — a calc() of max() and env() that happy-dom discards
-    // whole — so it is the one real wrapped read that will still be here after
-    // the next conversion pass. The LINE number is part of the assertion (the
-    // detector reports a site, not a file), so an edit to that file's header
-    // moves it — as the nightly-UI change did, 37 → 45. Re-read it from
-    // `bun run test:audit --list` rather than guessing.
-    expect(listed).toContain(
-      `${join('packages', 'workspaces-app', 'test', 'board-nav-widget-clearance-css.test.ts')}:45`,
-    );
+    // The wrapped read — a read whose own parentheses run past the line biome
+    // broke them on — has no real instance left on the tree. Its last one,
+    // `board-nav-widget-clearance-css.test.ts`, was replaced by a
+    // real-browser test. So it is held by the planted `wrapped.test.ts` and
+    // its bounding negative `split-statement.test.ts` above, and nowhere
+    // else; if a wrapped read lands on the real tree again, name it here.
   });
 });
 

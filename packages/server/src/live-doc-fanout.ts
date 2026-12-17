@@ -608,12 +608,16 @@ export class LiveDocFanout {
    * accept/reject (the marks are gone afterward, so there's nothing left to
    * scan) — undefined only if the sid vanished between scan and fire, which
    * shouldn't happen since callers scan and mutate in the same call.
+   *
+   * `actor` is who decided a verdict. `summary.author` is the SUGGESTER, so a
+   * frame without it named the proposer as the one who rejected the proposal.
    */
   fireSuggestionEvent(
     doc: LiveDoc,
     event: 'suggestion.created' | 'suggestion.accepted' | 'suggestion.rejected',
     sid: string,
     summary: suggestOps.SuggestionSummary | undefined,
+    actor?: User,
   ): void {
     doc.seq++;
     const decorate = (m: DocMeta) => this.host.decorate(m);
@@ -622,6 +626,7 @@ export class LiveDocFanout {
       docId: doc.docId,
       sid,
       suggestion: summary,
+      ...(actor ? { actor } : {}),
       doc: decorate(doc.meta),
       seq: doc.seq,
     });

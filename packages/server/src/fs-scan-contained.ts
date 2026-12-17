@@ -10,6 +10,11 @@
  * body serves both callers: the sync driver runs it to the end, and the
  * async one gives the event loop a turn every `WALK_SLICE.entries` entries.
  * A Library load on a 200k-entry tree held the loop 5.7s in one walk.
+ *
+ * A folder past the cap lists nothing, so its walk is all cost. The hit is
+ * remembered (`capped`): no walk repeats within `CAPPED_RETRY.ms`, and a
+ * synchronous caller never walks that folder again until a sliced walk has
+ * found it under the cap.
  */
 import { type Dirent, type Stats, lstatSync, readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -20,6 +25,18 @@ import { type Contained, type TreeListed, walkTree } from './tree-fs.ts';
 /** The most entries a walk under a walled lead's root reads. An object so a
  *  test can lower it rather than build a 200k-entry tree. */
 export const CONTAINED_WALK = { max: 200_000 };
+
+/** How long a folder past the cap lists nothing without being walked again.
+ *  An object so a test can lower it. */
+export const CAPPED_RETRY = { ms: 10 * 60_000 };
+
+/** When each folder was last walked past the cap, by its contained path. */
+const capped = new Map<string, number>();
+
+/** Forget every folder past the cap. Tests only. */
+export function clearCappedFolders(): void {
+  capped.clear();
+}
 
 /** How many entries the async walk reads between turns of the event loop.
  *  An object so a test can lower it. */
@@ -85,7 +102,8 @@ type Skipped<R extends string> = Array<{ path: string; reason: R }> | null;
 /**
  * Every file under `root` the scan lists, as absolute paths spelled from
  * `root`, with the rest pushed onto `skipped` relative to it. Past
- * `CONTAINED_WALK.max` entries it lists nothing, as a refusal would.
+ * `CONTAINED_WALK.max` entries it lists nothing, as a refusal would, and
+ * lists nothing unread after that (`capped`).
  */
 export function readdirContained<R extends string>(
   root: string,
@@ -93,7 +111,25 @@ export function readdirContained<R extends string>(
   skipped: Skipped<R>,
   skips: ScanSkips<R>,
 ): string[] {
+  const hitAt = c === 'refused' ? undefined : capped.get(c.abs);
+  if (hitAt !== undefined) {
+    if (Date.now() - hitAt >= CAPPED_RETRY.ms) remeasure(root, c, skips);
+    return [];
+  }
   return runSync(walkContained(root, c, skipped, skips));
+}
+
+/** Walk a folder past the cap again, sliced, to learn whether it still is. */
+function remeasure<R extends string>(
+  root: string,
+  c: Contained | 'refused',
+  skips: ScanSkips<R>,
+): void {
+  // Stamped first, so the callers that ask meanwhile start no second walk.
+  if (c !== 'refused') capped.set(c.abs, Date.now());
+  runSliced(walkContained(root, c, null, skips)).catch((err: unknown) =>
+    console.error('[fs-scan] re-measuring a folder past the cap failed:', err),
+  );
 }
 
 /** `readdirContained`, giving the event loop a turn between slices. */
@@ -103,6 +139,8 @@ export function readdirContainedAsync<R extends string>(
   skipped: Skipped<R>,
   skips: ScanSkips<R>,
 ): Promise<string[]> {
+  const hitAt = c === 'refused' ? undefined : capped.get(c.abs);
+  if (hitAt !== undefined && Date.now() - hitAt < CAPPED_RETRY.ms) return Promise.resolve([]);
   return runSliced(walkContained(root, c, skipped, skips));
 }
 
@@ -129,11 +167,14 @@ function* walkContained<R extends string>(
     throw err;
   }
   if (listed === null) {
+    capped.set(c.abs, Date.now());
     console.error(`[fs-scan] ${c.abs} holds more than ${CONTAINED_WALK.max} entries; listing none`);
     return [];
   }
+  capped.delete(c.abs);
   const out: string[] = [];
-  for (const entry of listed) {
+  for (const [i, entry] of listed.entries()) {
+    if (i > 0 && i % WALK_SLICE.entries === 0) yield WALK_SLICE.entries;
     if (entry.kind === 'dir') continue;
     const rel = inRoot(entry.rel);
     const name = rel.split('/').pop() ?? rel;

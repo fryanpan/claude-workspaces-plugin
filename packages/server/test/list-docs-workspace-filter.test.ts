@@ -15,7 +15,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DEFAULT_DOC_STORE_TIMINGS, DOC_STORE_TIMINGS } from '../src/doc-store-timings.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
+import { boundFiles } from '../src/slow-fs.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 interface DocMetaOut {
@@ -62,6 +64,12 @@ describe(`GET /workspaces/${WS}/docs honours its workspaceId filter`, () => {
   };
 
   beforeAll(async () => {
+    // The test scale makes the bound-read deadline 300ms, and a loaded CI
+    // runner's pool read of a healthy file outlasts it: the path is then
+    // quarantined for 6s and the create answers 409 (CI: "quarantined
+    // …grouped.md for 6s (no answer in 300ms)" just before the 409). No case
+    // here is about slow files, so pool calls get the production deadline.
+    boundFiles.deadlineMs = DEFAULT_DOC_STORE_TIMINGS.boundReadDeadlineMs;
     dataDir = mkdtempSync(join(tmpdir(), 'list-docs-ws-'));
     handle = createServer({ port: 0, dataDir });
     base = `http://127.0.0.1:${handle.port}`;
@@ -91,6 +99,7 @@ describe(`GET /workspaces/${WS}/docs honours its workspaceId filter`, () => {
 
   afterAll(() => {
     handle.stop();
+    boundFiles.deadlineMs = DOC_STORE_TIMINGS.boundReadDeadlineMs;
     rmSync(dataDir, { recursive: true, force: true });
   });
 

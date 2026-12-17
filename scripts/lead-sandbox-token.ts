@@ -37,11 +37,15 @@ export const readKeychainToken: TokenReader = (service) => {
   return r.status === 0 ? r.stdout : null;
 };
 
-/** BASE64 to the token, or null when the value is empty or not BASE64. */
+/**
+ * BASE64 to the token, or null when the value is empty or not BASE64.
+ * A token has no whitespace, so any inside it came from copying a line the
+ * terminal wrapped, and is dropped.
+ */
 export function decodeToken(stored: string | null): string | null {
   const b64 = stored?.trim() ?? '';
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) return null;
-  const token = Buffer.from(b64, 'base64').toString('utf8').trim();
+  const token = Buffer.from(b64, 'base64').toString('utf8').replace(/\s+/g, '');
   return /^[\x21-\x7e]+$/.test(token) ? token : null;
 }
 

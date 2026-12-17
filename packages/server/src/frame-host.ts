@@ -28,7 +28,8 @@
  *
  *   - a frame document only as a frame (`Sec-Fetch-Dest: iframe`), and the
  *     frame response's `frame-ancestors` names only the board, so a frame
- *     origin page cannot frame another attachment and read it;
+ *     origin page cannot frame another attachment and read it. The exception is a page of the same app, whose
+ *     request carries that app's nested token (`nested-frame-token.ts`);
  *   - an app's files only as subresources (script, style, image, font,
  *     media). A script's `fetch` or XHR (`empty`) is refused here: the
  *     bridge relays the widget's and the app's `fetch` through the host page,
@@ -98,6 +99,7 @@ import { normalizeEmail } from '@claude-workspaces/core';
 import { MOCK_FRAME_PARAM } from '@claude-workspaces/core/page-thread-link';
 import {
   FRAME_TICKET_PARAM,
+  type FrameAppState,
   type FrameKeys,
   checkFrameCookie,
   frameCookieHeader,
@@ -141,7 +143,7 @@ export type FrameProof =
    *  empty when a cookie the operator's host page started verified; otherwise
    *  it names the board members whose host pages started the cookies, each
    *  still to be checked against the membership records. */
-  | { kind: 'held'; appVoice: boolean; members: string[] }
+  | { kind: 'held'; appVoice: boolean; members: string[]; appState?: FrameAppState }
   | { kind: 'none' };
 
 export interface FrameHost {
@@ -164,15 +166,31 @@ export interface FrameHost {
     workspaceId: string,
     appVoice?: boolean,
     member?: string,
+    appState?: FrameAppState,
   ): FrameTarget | null;
   /** What this frame hostname request proves (`FrameProof`). Run after `frameGate`. */
   prove(req: Request, pathname: string, search: URLSearchParams): FrameProof;
   /** The frame response's policy on the frame hostname. */
   readonly frameCsp: string;
+  /** The same for a page an app frames inside its own (`app-frame.ts`): this
+   *  hostname may hold it too. Only for a request whose nested token is good,
+   *  because every attachment is on this hostname. */
+  readonly nestedCsp: string;
   /** What a frame that left its door gets on this hostname. */
   frameLeft(): Response;
   /** The board hostnames this frame hostname shares a domain with. */
   readonly sameSiteBoardHosts: readonly string[];
+}
+
+/**
+ * The headers of a board page whose frame is on the frame hostname, or that
+ * holds such a page: it opens as a window of its own, and `window.open` inside
+ * its frame opens a tab and returns null. A link out of the frame to another
+ * such page needs `allow-popups-to-escape-sandbox` (`FRAME_HOST_SANDBOX`).
+ * Never on `/widget-auth`, which answers the page that opened it.
+ */
+export function ownWindowHeaders(frame: unknown): Record<string, string> {
+  return frame ? { 'cross-origin-opener-policy': 'same-origin' } : {};
 }
 
 /** The frame hostname's origin, or null when the value is not one. */
@@ -251,7 +269,7 @@ export function createFrameHost(opts: FrameHostOptions): FrameHost {
   return {
     origin: opts.origin,
     isFrameHost,
-    frameFor: (req, visitor, workspaceId, appVoice, member) => {
+    frameFor: (req, visitor, workspaceId, appVoice, member, appState) => {
       const named = member ? normalizeEmail(member) : '';
       if ((visitor && named === '') || isFrameHost(req)) return null;
       if (!boards.has(normalizeHost(req.headers.get('host')))) return null;
@@ -263,6 +281,8 @@ export function createFrameHost(opts: FrameHostOptions): FrameHost {
             workspaceId,
             Date.now(),
             appVoice ?? false,
+            undefined,
+            appState,
           );
       return { origin: opts.origin, ticket };
     },
@@ -295,6 +315,7 @@ export function createFrameHost(opts: FrameHostOptions): FrameHost {
       // sign one, so any cookie that verifies speaks for its host page.
       let operator = false;
       let appVoice = false;
+      let appState: FrameAppState | undefined;
       const members: string[] = [];
       for (const v of frameCookiesOf(req.headers.get('cookie'), ws)) {
         const c = checkFrameCookie(keys.cookie, v, frameHost, ws);
@@ -302,11 +323,15 @@ export function createFrameHost(opts: FrameHostOptions): FrameHost {
         if (c.member === undefined) operator = true;
         else members.push(c.member);
         appVoice ||= c.appVoice;
+        if (c.member === undefined) appState ??= c.appState;
       }
-      if (operator) return { kind: 'held', appVoice, members: [] };
+      if (operator) {
+        return { kind: 'held', appVoice, members: [], ...(appState ? { appState } : {}) };
+      }
       return members.length > 0 ? { kind: 'held', appVoice: false, members } : { kind: 'none' };
     },
     frameCsp: `sandbox ${FRAME_HOST_SANDBOX}; frame-ancestors ${frameAncestors([...boards])}`,
+    nestedCsp: `sandbox ${FRAME_HOST_SANDBOX}; frame-ancestors ${opts.origin} ${frameAncestors([...boards])}`,
     frameLeft: () => frameLeftResponse(frameAncestors([...boards])),
     sameSiteBoardHosts: sameSiteHosts(frameHost, [...boards]),
   };

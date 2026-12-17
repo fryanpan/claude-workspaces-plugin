@@ -34,6 +34,7 @@ import {
 } from './lead-sandbox-escapes.ts';
 import { type Machine, SANDBOX_EXEC, buildProfile, parseConfig } from './lead-sandbox-lib.ts';
 import { boardWallRules, socketDirEnds, wallHosts } from './lead-sandbox-wall.ts';
+import { REAL_GIT } from './real-git-budget.ts';
 
 function fixture(home: string, boardWall: unknown, boardSocketDir?: string, boardId = 'w-harbor') {
   const parsed = parseConfig(
@@ -180,7 +181,7 @@ function listen(host: string | { path: string }): Promise<Server> {
 
 const portOf = (s: Server) => (s.address() as { port: number }).port;
 
-describe.skipIf(!HAVE_SANDBOX)('the wall under the real sandbox-exec', () => {
+describe.skipIf(!HAVE_SANDBOX)('the wall under the real sandbox-exec', REAL_GIT, () => {
   // Every path is made in beforeAll, which a skipped suite never runs: on
   // Linux there is no /private/tmp. Under /private/tmp, not tmpdir(): a unix
   // socket path is limited to 104 bytes, and the per-user temp folder leaves

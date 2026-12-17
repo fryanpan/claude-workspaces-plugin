@@ -105,8 +105,27 @@ export function scanFolderReport(
   skipped: SkippedFile[];
   skippedTotal: number;
 } {
-  let skipped: SkippedFile[] = [];
-  const files = listFolder(root, skipped);
+  const skipped: SkippedFile[] = [];
+  return reportOf(root, include, listFolder(root, skipped), skipped);
+}
+
+/** `scanFolderReport`, with the event loop free where it would walk the
+ *  folder on this thread (`listFolderFree`). */
+export async function scanFolderReportFree(
+  root: string,
+  include: readonly string[] = [],
+): Promise<ReturnType<typeof scanFolderReport>> {
+  const skipped: SkippedFile[] = [];
+  return reportOf(root, include, await listFolderFree(root, skipped), skipped);
+}
+
+function reportOf(
+  root: string,
+  include: readonly string[],
+  files: string[],
+  scanSkipped: SkippedFile[],
+): ReturnType<typeof scanFolderReport> {
+  let skipped = scanSkipped;
   if (include.length > 0) {
     const admitted = admitIncluded(root, include);
     const listed = new Set(files);
@@ -141,6 +160,34 @@ function listFolder(root: string, skipped: SkippedFile[] | null): string[] {
     console.error(`[fs-scan] ${err.message}`);
     return [];
   }
+}
+
+/**
+ * `listFolder`, naming the same files, for a caller that can wait. Where no
+ * git may run (`gitBarred`) the listing is a walk of the whole folder, so
+ * that walk gives the event loop a turn between slices. Anywhere else git
+ * lists, as `listFolder` does.
+ */
+function listFolderFree(root: string, skipped: SkippedFile[] | null): Promise<string[]> {
+  if (gitBarred(root)) return readdirRecursiveAsync(root, skipped);
+  return Promise.resolve(listFolder(root, skipped));
+}
+
+/** `scanFolder`, with the event loop free during a walk (`listFolderFree`). */
+export async function scanFolderFree(
+  root: string,
+  include: readonly string[] = [],
+): Promise<string[]> {
+  return withIncluded(root, await listFolderFree(root, null), include);
+}
+
+/** `scanFolderPaths`, with the event loop free during a walk. */
+export async function scanFolderPathsFree(
+  root: string,
+  include: readonly string[] = [],
+): Promise<string[]> {
+  const files = await scanFolderFree(root, include);
+  return (await mapSliced(files, (abs) => relOf(root, abs))).sort();
 }
 
 /**
@@ -319,12 +366,12 @@ export async function scanFolderPathsAsync(
   // Sliced like the walk: 200k paths took ~280ms to admit and spell back.
   if (rels !== null) files = await mapSliced(rels, (rel) => admitOne(root, rel, null));
   else if (barred || (await repoKindAsync(root)) === 'not-a-repo') {
-    files = await readdirRecursiveAsync(root);
+    files = await readdirRecursiveAsync(root, null);
   }
   // Rejects, so the cache keeps the listing it had (see `listFolderOrThrow`).
   else throw new GitListingFailed(root);
   const listed = withIncluded(root, files, include);
-  return (await mapSliced(listed, (abs) => relative(root, abs).split(sep).join('/'))).sort();
+  return (await mapSliced(listed, (abs) => relOf(root, abs))).sort();
 }
 
 /**
@@ -422,7 +469,11 @@ export function scanFolderPathsOrThrow(root: string, include: readonly string[] 
 }
 
 function toSortedRel(root: string, files: string[]): string[] {
-  return files.map((abs) => relative(root, abs).split(sep).join('/')).sort();
+  return files.map((abs) => relOf(root, abs)).sort();
+}
+
+function relOf(root: string, abs: string): string {
+  return relative(root, abs).split(sep).join('/');
 }
 
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.next', 'coverage']);
@@ -509,8 +560,8 @@ function readdirRecursive(root: string, skipped: SkippedFile[] | null): string[]
 }
 
 /** `readdirRecursive`, giving the event loop a turn between slices. */
-function readdirRecursiveAsync(root: string): Promise<string[]> {
+function readdirRecursiveAsync(root: string, skipped: SkippedFile[] | null): Promise<string[]> {
   const contained = containedRoot(root);
-  if (contained) return readdirContainedAsync(root, contained, null, SKIPS);
-  return readdirPlainAsync(root, root, null, SKIPS);
+  if (contained) return readdirContainedAsync(root, contained, skipped, SKIPS);
+  return readdirPlainAsync(root, root, skipped, SKIPS);
 }

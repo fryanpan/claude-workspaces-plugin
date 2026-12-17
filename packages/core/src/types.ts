@@ -839,6 +839,11 @@ export interface SuggestionWebhookPayload {
   docId: string;
   sid: string;
   suggestion?: unknown;
+  /** Who accepted or rejected it, on a verdict. `suggestion.author` is who
+   *  PROPOSED it; reading that as the decider named the suggester as the one
+   *  who rejected their own proposal. Absent on `suggestion.created`, whose
+   *  actor is the author. */
+  actor?: User;
   doc: DocMeta;
   /** Per-doc and per-epoch; see ThreadWebhookPayload.seq. */
   seq: number;

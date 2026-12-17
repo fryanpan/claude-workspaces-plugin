@@ -1039,8 +1039,7 @@ export class DocThreads {
 
   /**
    * An agent's mark on an open thread: working on it, done, or `open` to
-   * clear it (`thread-progress.ts`). The thread stays open: the person it
-   * came from resolves it. No frame is fired — the mark reaches every open
+   * clear it (`thread-progress.ts`). The mark resolves nothing. No frame is fired — the mark reaches every open
    * page through the doc's Yjs sync, and an agent has nothing to act on in
    * another agent's mark.
    */

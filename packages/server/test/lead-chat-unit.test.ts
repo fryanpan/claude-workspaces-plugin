@@ -78,6 +78,16 @@ describe('LeadChat', () => {
     expect(pages.map((p) => p.message.id)).toEqual([res.message.id]);
   });
 
+  it('tells the lead whether a message was typed or dictated', () => {
+    const { chat, frames } = setup();
+    chat.post(WS, BRYAN, 'typed words');
+    chat.post(WS, BRYAN, 'dictated words', undefined, 'voice');
+    expect(frames.map((f) => [f.transcript, f.via])).toEqual([
+      ['typed words', 'chat'],
+      ['dictated words', 'voice'],
+    ]);
+  });
+
   it('records the lead’s answer once, and refuses one from another agent', () => {
     const { chat, frames, pages } = setup();
     const res = chat.post(WS, BRYAN, 'status?', undefined);
@@ -146,26 +156,9 @@ describe('LeadChat', () => {
     ]);
   });
 
-  it('shows words judged not for the lead, sent to nobody, and keeps them across a restart', () => {
-    const first = setup();
-    let n = 0;
-    const talk = new AgentConversation(first.line, WS, () => `vt-${++n}`, Date.now, {
-      turn: (...a) => first.chat.voiceTurn(...a),
-      replied: (...a) => first.chat.voiceReply(...a),
-    });
-    talk.address('riverbend-lead');
-    talk.overheard('Can I go?', { ...BRYAN, kind: 'known' });
-    expect(talk.recent()).toEqual([]);
-    expect(first.chat.snapshot(WS).messages.map((m) => [m.via, m.text, m.state])).toEqual([
-      ['voice', 'Can I go?', 'not-for-agent'],
-    ]);
-    const again = setup({ dataDir: first.dataDir });
-    expect(again.chat.snapshot(WS).messages.map((m) => m.state)).toEqual(['not-for-agent']);
-  });
-
   it('does not write a spoken talk with an agent other than the lead', () => {
     const { chat } = setup();
-    chat.voiceTurn(WS, 'saltmarsh-helper', BRYAN, 'hi', 'vt-1', 'sent');
+    chat.voiceTurn(WS, 'saltmarsh-helper', BRYAN, 'hi', 'vt-1', false);
     chat.voiceReply(WS, 'vt-1', 'hello');
     expect(chat.snapshot(WS).messages).toEqual([]);
   });

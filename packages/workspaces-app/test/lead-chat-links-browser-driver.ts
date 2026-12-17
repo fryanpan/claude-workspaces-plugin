@@ -182,7 +182,7 @@ const stateOf = (id: string): string => `(() => {
 async function main(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'lead-chat-links-'));
   let handle: ServerHandle | undefined;
-  let lead: Awaited<ReturnType<typeof agentStream>> | undefined;
+  const leads: Array<Awaited<ReturnType<typeof agentStream>>> = [];
   try {
     const widgetDist = join(dir, 'widget');
     await buildWidget(widgetDist);
@@ -204,87 +204,96 @@ async function main(): Promise<void> {
     });
     const server = handle;
     const base = `http://127.0.0.1:${server.port}`;
-    const res = await fetch(`${base}/workspaces`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'Harborlight', author: ALICE }),
-    });
-    if (!res.ok) throw new Error(`/workspaces: ${res.status} ${await res.text()}`);
-    const ws = ((await res.json()) as { workspace: { id: string } }).workspace.id;
-    server.tasks.attachAgent(ws, { ...LEAD, runtime: 'claude-code-local' });
-    server.tasks.setLeadAgent(ws, LEAD.agentId, { actor: ALICE });
-    lead = await agentStream(base, ws, LEAD.agentId);
-    const stream = lead;
-
-    const docPath = `/workspaces/${ws}/docs/d-riverbend`;
-    const reply = (label: string): string =>
+    const log = new LeadChatLog(dataDir);
+    const leadAuthor = { id: LEAD.agentId, name: LEAD.agentName };
+    const reply = (label: string, docPath: string): string =>
       [
         `Here is the ${label} summary.`,
         '',
         `- [What We Know](${base}${docPath}): the research summary`,
         `- [Same doc, relative](${docPath}): the same page`,
       ].join('\n');
-    const log = new LeadChatLog(dataDir);
-    const t0 = Date.now() - 10 * 60_000;
-    const leadAuthor = { id: LEAD.agentId, name: LEAD.agentName };
-    log.append(ws, {
-      id: 'asked',
-      role: 'person',
-      author: ALICE,
-      text: 'Where is the Saltmarsh research?',
-      ts: t0,
-      state: 'answered',
-      via: 'voice',
-    });
-    log.append(ws, {
-      id: 'voice',
-      role: 'agent',
-      author: leadAuthor,
-      text: reply('spoken'),
-      ts: t0 + 1000,
-      replyTo: 'asked',
-    });
-    log.append(ws, {
-      id: 'typed-ask',
-      role: 'person',
-      author: ALICE,
-      text: 'And in writing?',
-      ts: t0 + 2000,
-      state: 'answered',
-      via: 'chat',
-    });
-    log.append(ws, {
-      id: 'typed',
-      role: 'agent',
-      author: leadAuthor,
-      text: reply('typed'),
-      ts: t0 + 3000,
-      replyTo: 'typed-ask',
-    });
 
-    /** A question typed to the lead, still on its way: the lead's session
-     *  has not taken it, so taking it later redraws the chat. */
-    const ask = async (text: string): Promise<{ id: string; queueId: string }> => {
-      const r = await fetch(`${base}/workspaces/${ws}/lead-chat`, {
+    /**
+     * A board of its own for each width, holding a spoken question and the
+     * lead's answer, then a typed one and its answer. Every question a run
+     * asks stays in the chat under the links, so a board shared across widths
+     * pushed the second width's links out of reach of the list's foot.
+     */
+    const board = async () => {
+      const res = await fetch(`${base}/workspaces`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ text, author: ALICE }),
+        body: JSON.stringify({ name: 'Harborlight', author: ALICE }),
       });
-      if (!r.ok) throw new Error(`/lead-chat: ${r.status} ${await r.text()}`);
-      const id = ((await r.json()) as { message: { id: string } }).message.id;
-      const frame = await until('the question to reach the lead', () => {
-        return stream.voice.find((f) => f.transcript === text) ?? null;
+      if (!res.ok) throw new Error(`/workspaces: ${res.status} ${await res.text()}`);
+      const ws = ((await res.json()) as { workspace: { id: string } }).workspace.id;
+      server.tasks.attachAgent(ws, { ...LEAD, runtime: 'claude-code-local' });
+      server.tasks.setLeadAgent(ws, LEAD.agentId, { actor: ALICE });
+      const stream = await agentStream(base, ws, LEAD.agentId);
+      leads.push(stream);
+      const docPath = `/workspaces/${ws}/docs/d-riverbend`;
+      const t0 = Date.now() - 10 * 60_000;
+      log.append(ws, {
+        id: 'asked',
+        role: 'person',
+        author: ALICE,
+        text: 'Where is the Saltmarsh research?',
+        ts: t0,
+        state: 'answered',
+        via: 'voice',
       });
-      if (!frame.queueId) throw new Error('the question carried no queue id');
-      return { id, queueId: frame.queueId };
+      log.append(ws, {
+        id: 'voice',
+        role: 'agent',
+        author: leadAuthor,
+        text: reply('spoken', docPath),
+        ts: t0 + 1000,
+        replyTo: 'asked',
+      });
+      log.append(ws, {
+        id: 'typed-ask',
+        role: 'person',
+        author: ALICE,
+        text: 'And in writing?',
+        ts: t0 + 2000,
+        state: 'answered',
+        via: 'chat',
+      });
+      log.append(ws, {
+        id: 'typed',
+        role: 'agent',
+        author: leadAuthor,
+        text: reply('typed', docPath),
+        ts: t0 + 3000,
+        replyTo: 'typed-ask',
+      });
+
+      /** A question typed to the lead, still on its way: the lead's session
+       *  has not taken it, so taking it later redraws the chat. */
+      const ask = async (text: string): Promise<{ id: string; queueId: string }> => {
+        const r = await fetch(`${base}/workspaces/${ws}/lead-chat`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ text, author: ALICE }),
+        });
+        if (!r.ok) throw new Error(`/lead-chat: ${r.status} ${await r.text()}`);
+        const id = ((await r.json()) as { message: { id: string } }).message.id;
+        const frame = await until('the question to reach the lead', () => {
+          return stream.voice.find((f) => f.transcript === text) ?? null;
+        });
+        if (!frame.queueId) throw new Error('the question carried no queue id');
+        return { id, queueId: frame.queueId };
+      };
+      return { ws, docPath, ask, homeUrl: `${base}/workspaces/${ws}/home` };
     };
 
-    const homeUrl = `${base}/workspaces/${ws}/home`;
     const widths: LinksWidthRun[] = [];
     for (const [width, height] of [
       [1180, 820],
       [430, 932],
     ] as const) {
+      const { ws, docPath, ask, homeUrl } = await board();
       const { cdp, port } = await openBrowser(width, height);
       const taps: LinkTap[] = [];
       for (const [msg, which, nth] of [
@@ -356,7 +365,7 @@ async function main(): Promise<void> {
     const run: LinksRun = { widths };
     process.stdout.write(`\n${JSON.stringify(run)}\n`);
   } finally {
-    lead?.close();
+    for (const l of leads) l.close();
     for (const b of browsers) await stopBrowser(b.proc, b.profile);
     await handle?.stop();
     rmSync(dir, { recursive: true, force: true });

@@ -145,6 +145,26 @@ describe('a doc-shaped frame becomes one readable line', () => {
     expect(f.content).toBe('[suggestion accepted] Bryan: replace "the old wording"');
     expect(f.meta).toMatchObject({ sid: 's1', event: 'suggestion.accepted' });
   });
+
+  // The 15 Dec rejection read as the suggester rejecting their own proposal.
+  it('names who decided a verdict apart from who proposed it', async () => {
+    const { frames, messages } = harness();
+    await messages.emitChannelMessage('suggestion.rejected', {
+      docId: 'plan',
+      sid: 's2',
+      suggestion: { author: { name: 'Harborlight' }, kind: 'replace', snippet: 'old text' },
+      actor: { id: 'u-alice', name: 'Alice' },
+    });
+    const f = only(frames);
+    expect(f.content).toBe(
+      '[suggestion rejected by Alice] proposed by Harborlight: replace "old text"',
+    );
+    expect(f.meta).toMatchObject({
+      event: 'suggestion.rejected',
+      author: 'Alice',
+      suggested_by: 'Harborlight',
+    });
+  });
 });
 
 describe('a session never hears its own act come back', () => {

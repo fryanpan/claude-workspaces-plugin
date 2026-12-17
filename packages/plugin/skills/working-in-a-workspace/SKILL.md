@@ -269,9 +269,11 @@ Why: These questions wait, and no reminder goes to anyone.
 - Make `post_reply` your first action in the turn. Reply on each thread separately.
 - Keep your turns short while comments arrive.
 - If you do not act on a comment, reply and say why.
-- On a person's comment, call `set_thread_progress` with `working` when you start and `done` when the change is made. Do not resolve it: the person checks the work and resolves it, and a resolve takes the comment off their open page at once.
+- On a person's comment, call `set_thread_progress` with `working` when you start.
+- When you made the change the comment asked for, call `set_thread_progress` with `done` and then `resolve_thread`, in the same turn.
+- Do not resolve a thread that holds your answer to the person's question. The person reads the answer and resolves the thread. Do not resolve a thread that still waits on a person, such as a thread with an open review item: a resolve retires every review item on the thread.
 
-Why: Comment events arrive only between turns. A long turn holds every new comment until it ends.
+Why: Comment events arrive only between turns. A long turn holds every new comment until it ends. A thread left open after the work is done stays on the person's list of open comments.
 
 #### Let one agent answer each thread
 

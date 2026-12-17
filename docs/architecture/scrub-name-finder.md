@@ -99,7 +99,12 @@ hover for Alice whose own sweep had marked the name `keep`. Recall on the
 planted cases did not move (`scrub-recall.py --dry-run`: 7 of 7 named, before
 and after). The capitals form was added after a test constant in capitals was
 blocked while the sweep kept the name; recall again 7 of 7, before
-and after.
+and after. On 16 Dec 2026 a branch was blocked on Alice in two fixtures,
+because Haiku quoted the fixture address `alice@harborlight.example` in its
+LEAKS row and any email counted as a second kind of leak. A row may now quote
+an address whose every word is a placeholder in lower case and whose domain
+ends `.example`; any other address, or a second word in the local part, still
+blocks.
 
 **Standard library only**, because it runs inside a git hook on every push,
 on whatever Python the machine has.

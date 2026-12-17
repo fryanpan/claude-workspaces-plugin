@@ -689,7 +689,7 @@ export function deleteSection(
     if (el.nodeName !== 'heading') continue;
     const level = headingLevelOf(el);
     if (opts.level != null && level !== opts.level) continue;
-    if (textContent(el).trim() !== wanted) continue;
+    if (textContent(el, ' ').trim() !== wanted) continue;
     matches.push({ idx: i, level, el });
   }
 
@@ -729,7 +729,7 @@ export function deleteSection(
     const level = headingLevelOf(el);
     if (level <= chosen.level) {
       endExclusive = i;
-      nextHeading = { level, text: textContent(el).trim() };
+      nextHeading = { level, text: textContent(el, ' ').trim() };
       break;
     }
   }

@@ -1022,7 +1022,7 @@ the rest on the Mac.
 
 ```bash
 bun run machine:move-board --board <id> --project <project> [--dry-run]
-    [--replace-stale [--unrecorded-copy]] [--source-data-dir <dir>] [--source-url http://127.0.0.1:8787] [--sync-config <path>]
+    [--replace-stale [--unrecorded-copy]] [--source-data-dir <dir>] [--source-url http://127.0.0.1:8787] [--sync-config <path> [--no-access]]
 ```
 
 Run on the Mac, after `machine:deploy` has put this commit's image on the
@@ -1143,6 +1143,10 @@ The MCP child and the plugin's hooks then send both `cf-access-client-*`
 headers on their requests to that URL's origin, and to no other. The launcher
 uses the node relay, because the compiled relay cannot read Keychain.
 
+A project with no Access application (`CW_SIGNIN=better-auth`) has no
+service token to give: leave out both `CW_ACCESS_*` variables. The board
+agent token below is then the whole proof (`middleware/board-agent-door.ts`).
+
 The session also needs a board agent token for its own agent on that board.
 Through the tunnel the relay cannot mint its usual agent token (that route
 answers the machine's loopback only), and without one `/mcp` refuses the
@@ -1259,6 +1263,12 @@ printf 'add-generic-password -U -a %s -s cw-<project>-board-sync-token -w %s\n' 
 unset TOKEN
 bun run machine:sync-board <config path>
 ```
+
+On a project with no Access application, give the move `--no-access` beside
+`--sync-config`: the config it writes says `"access": false` in its `auth`
+in place of the two Access keys, and the sync sends the board agent token
+alone. A config that just leaves the keys out is refused, so a forgotten
+Access token on an Access host fails at start, not at the edge.
 
 It renews the token itself every 12 hours and keeps the renewed value in its
 state dir (`CW_BOARD_SYNC_STATE_DIR`, default

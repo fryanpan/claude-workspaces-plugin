@@ -106,8 +106,7 @@ function wordCount(text: string): number {
  * one-syllable "yeah" reached Bryan's lead as one-word Chinese, Swedish,
  * Japanese and Portuguese lines). The listener is held to `language`, but
  * Soniox calls that best-effort, so a short turn it still tags otherwise is
- * dropped. A longer one is passed on: it is more likely speech than noise,
- * and is judged as any other turn is (`addressed.ts`).
+ * dropped. A longer one is passed on: it is more likely speech than noise.
  */
 export function foreignNoise(
   turn: { text: string; final: boolean; language?: string },

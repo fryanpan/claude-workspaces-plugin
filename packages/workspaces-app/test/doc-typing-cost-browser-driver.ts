@@ -271,6 +271,9 @@ async function openPage(port: number, origin: string): Promise<Cdp> {
     deviceScaleFactor: 1,
     mobile: false,
   });
+  // `CW_CPU_THROTTLE=4` runs it on a slower CPU, as a loaded CI runner is.
+  const throttle = Number(process.env.CW_CPU_THROTTLE ?? '');
+  if (throttle > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: PROBE });
   const tileOrigins = BASEMAPS.osm?.origins ?? [];
   const tile = Buffer.from(tinyPng(232, 256, 256)).toString('base64');

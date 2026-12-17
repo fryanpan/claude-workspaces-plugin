@@ -206,6 +206,11 @@ own (when that doc holds a person's writing), and wraps the sinks'
 week's rollup rides the existing `GET /api/metrics` reply, for the reason
 `uptimeSec` does.
 
+`meeting-speaker-rename.ts` is the notes page's rename of a voice, in the
+store tier: it validates against the store, hands a live meeting's rename to
+whichever relay holds it, and calls the notes sink's relabel for an ended one.
+`routes/meetings-calendar.ts` is its only caller.
+
 WHAT A TIDY-UP DID, IN THE WORDS A PERSON READS, is
 `core/notes-cleanup-report.ts` — a new DOMAIN-tier module in `core`, drawing
 no new box: it takes the cleanup route's reply and answers with a headline,
