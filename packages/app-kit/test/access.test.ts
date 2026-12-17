@@ -12,6 +12,7 @@ import {
   accessMiddleware,
   accessPrincipal,
   clearAccessKeyCache,
+  nameFromEmail,
   normalizeTeamDomain,
 } from '../src/access/index.ts';
 
@@ -113,11 +114,24 @@ describe('accessPrincipal', () => {
     const token = await key.sign(claims());
     expect(await accessPrincipal(req(token), opts())).toEqual({
       id: 'access:user-0001',
-      name: 'alice@harborlight.example',
+      name: 'Alice',
       email: 'alice@harborlight.example',
+      expiresAt: NOW + 600,
     });
     expect((await accessPrincipal(req(token, true), opts()))?.id).toBe('access:user-0001');
     expect(fetches).toBe(1);
+  });
+
+  it('never shows others a whole email address: a name claim, else a first name', async () => {
+    const named = await key.sign(claims({ name: 'Alice Harbor' }));
+    expect((await accessPrincipal(req(named), opts()))?.name).toBe('Alice Harbor');
+    const dotted = await key.sign(claims({ email: 'jane.doe@harborlight.example' }));
+    expect((await accessPrincipal(req(dotted), opts()))?.name).toBe('Jane');
+    const handle = await key.sign(claims({ email: 'jd1987@harborlight.example' }));
+    expect((await accessPrincipal(req(handle), opts()))?.name).toBe('Jd');
+    expect(nameFromEmail('1987@x.example')).toBe('Someone');
+    const custom = await accessPrincipal(req(dotted), opts({ nameOf: () => 'J.' }));
+    expect(custom?.name).toBe('J.');
   });
 
   it('refuses a request with no token, or not a token', async () => {
@@ -177,7 +191,8 @@ describe('accessPrincipal', () => {
 
 describe('accessMiddleware', () => {
   it('answers 403 without a token and sets the person with one', async () => {
-    const mw = accessMiddleware(opts());
+    // Options may be read per request, as a Worker reads them from c.env.
+    const mw = accessMiddleware(() => opts());
     const set: unknown[] = [];
     let reached = 0;
     const ctx = (r: Request) => ({

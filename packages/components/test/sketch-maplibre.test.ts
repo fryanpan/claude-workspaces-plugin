@@ -109,6 +109,10 @@ class FakeDraw implements SketchDraw {
   updateModeOptions(mode: string, o: { styles: Record<string, unknown> }) {
     this.styles.set(mode, o.styles);
   }
+  rearmed = 0;
+  rearm() {
+    this.rearmed++;
+  }
   /** As if the person finished drawing `coordinates`. */
   draw(coordinates: unknown) {
     this.features.set('f1', { geometry: { type: 'LineString', coordinates } });
@@ -147,6 +151,8 @@ describe('the sketch on a MapLibre map', () => {
     expect(s?.layerId).toBe(view.layerId());
     expect(draw?.features.size).toBe(0);
     expect(source(map).map((f) => f.id)).toEqual([s?.id]);
+    // Ready for the next stroke at once, so a quick second one is kept.
+    expect(draw?.rearmed).toBe(1);
   });
 
   it('records a straight line as a line', () => {
@@ -212,5 +218,64 @@ describe('the sketch on a MapLibre map', () => {
     view.destroy();
     expect(map.layers.size).toBe(0);
     expect(map.sources.size).toBe(0);
+  });
+
+  it('holds the map’s own clicks off while drawing or erasing, and erases at the click', () => {
+    const doc = new Y.Doc();
+    const model = createSketch(doc, { me: { id: 'alice' } });
+    const map = new FakeMap();
+    const listeners = new Map<
+      string,
+      (e: { type: string; clientX?: number; clientY?: number; stopPropagation(): void }) => void
+    >();
+    const container = {
+      addEventListener: (t: string, fn: never) => listeners.set(t, fn),
+      removeEventListener: (t: string) => listeners.delete(t),
+      getBoundingClientRect: () => ({ left: 100, top: 50 }),
+    };
+    (map as unknown as { getContainer: () => unknown }).getContainer = () => container;
+    let draw: FakeDraw | null = null;
+    const view = mountSketch(map, model, {
+      pickOnClick: true,
+      casing: { color: '#2b2b2b' },
+      createDraw: () => {
+        draw = new FakeDraw();
+        return draw;
+      },
+    });
+    const click = (x = 110, y = 60) => {
+      let stopped = false;
+      listeners.get('click')?.({
+        type: 'click',
+        clientX: x,
+        clientY: y,
+        stopPropagation: () => {
+          stopped = true;
+        },
+      });
+      return stopped;
+    };
+    // Every stroke has a solid edge under it.
+    expect(map.layers.get('cw-sketch-edge')).toBeTruthy();
+    // Move tool: the host's clicks go through, and a click on a stroke picks it.
+    view.setTool('freehand');
+    (draw as FakeDraw | null)?.draw(LINE);
+    const id = model.strokes()[0]?.id as string;
+    view.setTool('pan');
+    expect(click()).toBe(false);
+    map.under = [id];
+    map.fire('click');
+    expect(view.selected()).toBe(id);
+    // Drawing: held off, nothing erased.
+    view.setTool('freehand');
+    expect(click()).toBe(true);
+    expect(model.strokes()).toHaveLength(1);
+    // Eraser: held off, and the stroke under the click is erased.
+    view.setTool('eraser');
+    expect(click()).toBe(true);
+    expect(model.strokes()).toEqual([]);
+    view.destroy();
+    expect(listeners.size).toBe(0);
+    expect(map.layers.size).toBe(0);
   });
 });

@@ -14,6 +14,12 @@
  * pixels of the pointer. Undo and redo are the model's, and only touch
  * this page's own changes.
  *
+ * While a drawing tool or the eraser is on, the map's own mouse and touch
+ * handlers are held off (Terra Draw listens to pointer events, which
+ * MapLibre does not use), so a pen stroke neither pans the map nor fires
+ * the host page's own click handlers. With `pickOnClick`, a click on a
+ * stroke with the move tool selects it.
+ *
  * The map is the host's, already loaded: this module never imports
  * MapLibre, so the host's copy is the only one on the page. Terra Draw is
  * bundled in. A host that wants another drawing library, or a test, passes
@@ -50,7 +56,36 @@ export interface SketchMapLike {
     opts: { layers: string[] },
   ): Array<{ properties?: Record<string, unknown> | null }>;
   getCanvas(): { style: { cursor: string } };
+  /** The map's container element. Without it, the map's own handlers are
+   *  not held off while drawing, and the eraser works through `click`. */
+  getContainer?(): SketchEventTarget;
 }
+
+/** The slice of a DOM element used to hold the map's handlers off. */
+export interface SketchEventTarget {
+  addEventListener(type: string, fn: (e: SketchDomEvent) => void, opts: { capture: true }): void;
+  removeEventListener(type: string, fn: (e: SketchDomEvent) => void, opts: { capture: true }): void;
+  getBoundingClientRect(): { left: number; top: number };
+}
+
+export interface SketchDomEvent {
+  type: string;
+  clientX?: number;
+  clientY?: number;
+  stopPropagation(): void;
+}
+
+/** Mouse and touch events MapLibre listens to; held off while drawing. */
+const MAP_EVENTS = [
+  'mousedown',
+  'mouseup',
+  'click',
+  'dblclick',
+  'touchstart',
+  'touchmove',
+  'touchend',
+  'contextmenu',
+];
 
 /** The slice of Terra Draw used here. */
 export interface SketchDraw {
@@ -63,6 +98,8 @@ export interface SketchDraw {
   ): { geometry: { type: string; coordinates: unknown } } | undefined;
   removeFeatures(ids: Array<string | number>): void;
   updateModeOptions(mode: string, options: { styles: Record<string, unknown> }): void;
+  /** Ready the tool for the next stroke at once. Called after each one. */
+  rearm?(): void;
 }
 
 /** Terra Draw mode names this module registers. */
@@ -82,6 +119,11 @@ export interface SketchViewOptions {
   width?: number;
   /** Line opacity. Default 0.5, a highlighter. */
   opacity?: number;
+  /** A solid edge drawn under every stroke, so a pale highlighter still
+   *  stands out against a pale basemap. Default none. */
+  casing?: { color: string; width?: number; opacity?: number };
+  /** Select a stroke clicked with the move tool. Default false. */
+  pickOnClick?: boolean;
   /** Prefix for the map's source and layer ids. Default `cw-sketch`. */
   idPrefix?: string;
   /** Pixels around the pointer the eraser reaches. Default 8. */
@@ -113,20 +155,29 @@ export interface SketchView {
 
 function defaultDraw(map: SketchMapLike, styles: Record<string, unknown>): SketchDraw {
   const adapter = new TerraDrawMapLibreGLAdapter({ map, prefixId: 'cw-sketch-draw' });
+  const freehand = new TerraDrawFreehandLineStringMode({
+    modeName: DRAW_MODES.freehand,
+    drawInteraction: 'click-drag',
+    // biome-ignore lint/suspicious/noExplicitAny: Terra Draw's styling type is a mapped union.
+    styles: styles as any,
+  });
   const draw = new TerraDraw({
     adapter,
     modes: [
-      new TerraDrawFreehandLineStringMode({
-        modeName: DRAW_MODES.freehand,
-        drawInteraction: 'click-drag',
-        // biome-ignore lint/suspicious/noExplicitAny: Terra Draw's styling type is a mapped union.
-        styles: styles as any,
-      }),
+      freehand,
       // biome-ignore lint/suspicious/noExplicitAny: as above.
       new TerraDrawLineStringMode({ modeName: DRAW_MODES.line, styles: styles as any }),
     ],
   });
-  return draw as unknown as SketchDraw;
+  // Terra Draw's freehand mode ignores a new drag for 500 ms after one ends
+  // (terra-draw 1.41, `preventNewFeature`), so a quick second stroke, as in
+  // hatching or dashes, was silently dropped. The stroke is already out of
+  // Terra Draw by then, so the tool is ready again at once.
+  return Object.assign(draw as unknown as SketchDraw, {
+    rearm: () => {
+      (freehand as unknown as { preventNewFeature: boolean }).preventNewFeature = false;
+    },
+  });
 }
 
 export function mountSketch(
@@ -141,6 +192,7 @@ export function mountSketch(
   const SOURCE = prefix;
   const LINES = `${prefix}-lines`;
   const CASING = `${prefix}-selected-casing`;
+  const EDGE = `${prefix}-edge`;
   const SELECTED = `${prefix}-selected`;
   const radius = opts.eraserRadius ?? 8;
   const padding = opts.fitPadding ?? 48;
@@ -178,6 +230,20 @@ export function mountSketch(
   const ensureLayers = (): void => {
     if (!map.getSource(SOURCE)) {
       map.addSource(SOURCE, { type: 'geojson', data: model.toFeatureCollection() });
+    }
+    if (opts.casing && !map.getLayer(EDGE)) {
+      map.addLayer({
+        id: EDGE,
+        type: 'line',
+        source: SOURCE,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': opts.casing.color,
+          'line-width': opts.casing.width ?? 1.5,
+          'line-opacity': opts.casing.opacity ?? 1,
+          'line-gap-width': width,
+        },
+      });
     }
     if (!map.getLayer(LINES)) {
       map.addLayer({
@@ -237,6 +303,7 @@ export function mountSketch(
       if (ctx.action !== 'draw' || !draw) return;
       const feature = draw.getSnapshotFeature(id);
       draw.removeFeatures([id]);
+      draw.rearm?.();
       if (feature?.geometry.type !== 'LineString') return;
       const kind: StrokeKind = tool === 'line' ? 'line' : 'freehand';
       model.addStroke({
@@ -248,9 +315,7 @@ export function mountSketch(
     });
   }
 
-  const onClick: Handler = (ev) => {
-    if (tool !== 'eraser') return;
-    const { x, y } = ev.point;
+  const strokeAt = (x: number, y: number): string | null => {
     const hits = map.queryRenderedFeatures(
       [
         [x - radius, y - radius],
@@ -259,12 +324,37 @@ export function mountSketch(
       { layers: [LINES] },
     );
     const id = hits.map((h) => h.properties?.id).find((v) => typeof v === 'string');
-    if (typeof id === 'string') {
-      model.deleteStrokes([id]);
-      if (selectedId === id) view.select(null);
+    return typeof id === 'string' ? id : null;
+  };
+  const erase = (x: number, y: number): void => {
+    const id = strokeAt(x, y);
+    if (!id) return;
+    model.deleteStrokes([id]);
+    if (selectedId === id) view.select(null);
+  };
+
+  const container = map.getContainer?.() ?? null;
+  const onClick: Handler = (ev) => {
+    if (tool === 'eraser' && !container) erase(ev.point.x, ev.point.y);
+    else if (tool === 'pan' && opts.pickOnClick) {
+      const id = strokeAt(ev.point.x, ev.point.y);
+      if (id) view.select(id);
     }
   };
   map.on('click', onClick);
+
+  // Hold the map's own handlers off while a tool other than move is on.
+  const hold = (e: SketchDomEvent): void => {
+    if (tool === 'pan' || readOnly) return;
+    e.stopPropagation();
+    if (tool === 'eraser' && e.type === 'click' && container) {
+      const r = container.getBoundingClientRect();
+      erase((e.clientX ?? 0) - r.left, (e.clientY ?? 0) - r.top);
+    }
+  };
+  if (container) {
+    for (const t of MAP_EVENTS) container.addEventListener(t, hold, { capture: true });
+  }
 
   const applyTool = (): void => {
     draw?.setMode(tool === 'freehand' || tool === 'line' ? DRAW_MODES[tool] : DRAW_MODES.pan);
@@ -326,10 +416,13 @@ export function mountSketch(
     destroy() {
       stopObserving();
       map.off('click', onClick);
+      if (container) {
+        for (const t of MAP_EVENTS) container.removeEventListener(t, hold, { capture: true });
+      }
       map.off('styledata', onStyle);
       draw?.stop();
       draw = null;
-      for (const id of [SELECTED, CASING, LINES]) if (map.getLayer(id)) map.removeLayer(id);
+      for (const id of [SELECTED, CASING, LINES, EDGE]) if (map.getLayer(id)) map.removeLayer(id);
       if (map.getSource(SOURCE)) map.removeSource(SOURCE);
       map.getCanvas().style.cursor = '';
       listeners.clear();

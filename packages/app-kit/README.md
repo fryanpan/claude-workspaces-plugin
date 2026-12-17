@@ -222,6 +222,13 @@ and moves to a new version by replacing the tarball and that line.
   (`connectPresence`, also in `cw-collab.js`); `./access` checks a
   Cloudflare Access token (`accessPrincipal`, `accessMiddleware`).
   `createDurableRoom` now skips sockets tagged as presence when it wakes.
+  An Access principal carries `expiresAt` (the token's `exp`) and a display
+  name that is never the whole email (`nameFromEmail`, or `nameOf`);
+  `accessMiddleware` takes its options or a function of the request
+  context. `sqlCollabStorage` keeps a doc's state in pieces of at most
+  1 MiB, under Durable Object SQLite's 2 MB value limit, and reads a state
+  an earlier version saved whole. Of a person's tabs, presence shows the
+  one that moved last, also after the object wakes.
 
 ## Testing this package
 

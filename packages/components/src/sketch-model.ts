@@ -184,6 +184,8 @@ export function cleanCoordinates(raw: unknown): LngLat[] | null {
 }
 
 function readLayer(id: string, v: unknown): SketchLayer | null {
+  // An id goes into selectors and links, so one that is not an id is junk.
+  if (!ID.test(id)) return null;
   const l = v as Partial<SketchLayer> | undefined;
   if (!l || typeof l !== 'object' || typeof l.name !== 'string') return null;
   return {
@@ -198,7 +200,9 @@ function readLayer(id: string, v: unknown): SketchLayer | null {
 
 function readStroke(id: string, v: unknown): SketchStroke | null {
   const s = v as Partial<SketchStroke> | undefined;
-  if (!s || typeof s !== 'object' || typeof s.layerId !== 'string') return null;
+  if (!ID.test(id)) return null;
+  if (!s || typeof s !== 'object' || typeof s.layerId !== 'string' || !ID.test(s.layerId))
+    return null;
   if (typeof s.color !== 'string' || !COLOR.test(s.color)) return null;
   const coordinates = cleanCoordinates(s.coordinates);
   if (!coordinates) return null;
@@ -270,6 +274,7 @@ export function createSketch(doc: SketchDoc, opts: SketchOptions): SketchModel {
     undoStack.push(changes);
     if (undoStack.length > limit) undoStack.shift();
     redoStack.length = 0;
+    notify();
   };
 
   /** Move a step from one stack to the other, applying `to` where the
@@ -283,16 +288,39 @@ export function createSketch(doc: SketchDoc, opts: SketchOptions): SketchModel {
         const expect = dir === 'undo' ? c.after : c.before;
         const target = dir === 'undo' ? c.before : c.after;
         if (maps[c.which].get(c.key) !== expect) continue;
+        // Never remove a layer that still holds strokes this step leaves in
+        // place (someone else's, drawn since): they would be orphaned.
+        if (c.which === 'layers' && target === undefined && holdsStrokes(c.key)) continue;
         put(c.which, c.key, target);
         applied.push(c);
       }
     }, origin);
-    if (applied.length > 0) to.push(step);
+    // Only what was applied can be replayed the other way: the rest belongs
+    // to whoever changed it since, and replaying it would overwrite them.
+    if (applied.length > 0) to.push(dir === 'undo' ? applied.reverse() : applied);
+    // Observers already ran inside the transaction, before the stacks
+    // moved; tell them again so an Undo or Redo button sees the new state.
+    notify();
     return applied.length > 0;
   };
 
+  /** Whether any stroke, in the doc as it stands, is on `layerId`. */
+  const holdsStrokes = (layerId: string): boolean => {
+    let found = false;
+    maps.strokes.forEach((v) => {
+      if (!found && (v as { layerId?: unknown } | null)?.layerId === layerId) found = true;
+    });
+    return found;
+  };
+
   const layer = (id: string): SketchLayer | null => readLayer(id, maps.layers.get(id));
-  const stroke = (id: string): SketchStroke | null => readStroke(id, maps.strokes.get(id));
+  /** A stroke whose layer is gone (deleted while it was in flight from
+   *  another page) is treated as deleted: it is in no list, on no map, and
+   *  no link opens it. */
+  const stroke = (id: string): SketchStroke | null => {
+    const s = readStroke(id, maps.strokes.get(id));
+    return s && maps.layers.has(s.layerId) ? s : null;
+  };
 
   const layers = (): SketchLayer[] => {
     const out: SketchLayer[] = [];
@@ -307,7 +335,8 @@ export function createSketch(doc: SketchDoc, opts: SketchOptions): SketchModel {
     const out: SketchStroke[] = [];
     maps.strokes.forEach((v, k) => {
       const s = readStroke(k, v);
-      if (s && (layerId === undefined || s.layerId === layerId)) out.push(s);
+      if (!s || !maps.layers.has(s.layerId)) return;
+      if (layerId === undefined || s.layerId === layerId) out.push(s);
     });
     return out.sort(byTime);
   };

@@ -105,6 +105,10 @@ describe('the sketch panel', () => {
     const layer = bob.ensureLayer('Riverbend');
     const id = bob.addStroke({ layerId: layer, color: '#a463f2', kind: 'line', coordinates: LINE });
     expect(el.querySelector(`[data-stroke="${id}"]`)?.textContent).toContain('Bob');
+    // One control per row until a stroke is picked.
+    expect(el.querySelectorAll(`[data-stroke="${id}"] button`)).toHaveLength(1);
+    button(el, 'Show stroke 1').click();
+    expect(button(el, 'Show stroke 1').getAttribute('aria-current')).toBe('true');
     button(el, 'Copy link to stroke 1').click();
     await Promise.resolve();
     expect(copied).toHaveLength(1);
@@ -123,10 +127,16 @@ describe('the sketch panel', () => {
     const show = el.querySelector<HTMLInputElement>('input[aria-label="Show Saltmarsh"]');
     show?.click();
     expect(model.layer(layer)?.visible).toBe(false);
+    button(el, 'Show stroke 1').click();
     button(el, 'Erase stroke 1').click();
     expect(model.strokes()).toEqual([]);
     button(el, 'Undo').click();
     expect(model.strokes()).toHaveLength(1);
+    // The buttons follow the history: Redo is ready right after an Undo.
+    expect(button(el, 'Redo').disabled).toBe(false);
+    button(el, 'Redo').click();
+    expect(model.strokes()).toEqual([]);
+    expect(button(el, 'Redo').disabled).toBe(true);
   });
 
   it('shows who else is here', () => {
@@ -162,5 +172,21 @@ describe('the sketch panel', () => {
     button(el, 'Add layer').click();
     expect(model.layers()).toHaveLength(2);
     expect(view.layerId()).toBe(model.layers()[1]?.id);
+  });
+
+  it('marks and opens a stroke picked on the map, with its actions', () => {
+    const { el, model, view } = setup();
+    const layer = model.ensureLayer('Saltmarsh');
+    const id = model.addStroke({
+      layerId: layer,
+      color: '#4269d0',
+      kind: 'line',
+      coordinates: LINE,
+    });
+    expect(el.querySelector('[aria-label="Erase stroke 1"]')).toBeNull();
+    view.select(id);
+    expect(el.querySelector('details')?.open).toBe(true);
+    expect(button(el, 'Show stroke 1').getAttribute('aria-current')).toBe('true');
+    expect(button(el, 'Erase stroke 1')).toBeTruthy();
   });
 });

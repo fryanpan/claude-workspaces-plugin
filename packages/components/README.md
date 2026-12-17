@@ -515,7 +515,9 @@ line.
 
 - 0.7.0: a shared sketch for a MapLibre map (`./sketch-model`,
   `./sketch-maplibre`, `./sketch-panel`, `./sketch-link`). Terra Draw is
-  bundled into `./sketch-maplibre`. The map and footnotes are unchanged.
+  bundled into the packed `./sketch-maplibre`; in this repo it is an
+  optional peer, so a page that uses only the map installs nothing new.
+  The map and footnotes are unchanged.
 - 0.6.0: footnotes for a published page (`./footnotes`: `mountFootnotes`).
   The map is unchanged.
 - 0.5.0: what a page moving off MapLibre needs. `cooperativeGestures`

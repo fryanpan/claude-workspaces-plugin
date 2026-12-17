@@ -29,20 +29,25 @@ type HibernatingWebSocket = WebSocket & {
 };
 
 const ROLES = new Set(['owner', 'edit', 'comment', 'view']);
-const PATH = /^\/rooms\/([A-Za-z0-9_-]+)\/(ws|presence|instance|strokes|here)$/;
+const PATH = /^\/rooms\/([A-Za-z0-9_-]+)\/(ws|presence|instance|strokes|here|bigstore)$/;
 
 export class SketchRoom {
   private readonly room: DurableRoom<HibernatingWebSocket>;
   private readonly presence: DurablePresence<HibernatingWebSocket>;
   private readonly instance = crypto.randomUUID();
+  private readonly storage: ReturnType<typeof sqlCollabStorage>;
+
+  private readonly state: DurableObjectState;
 
   constructor(ctx: DurableObjectState, _env: Env) {
+    this.state = ctx;
     const state = ctx as unknown as {
       acceptWebSocket(ws: HibernatingWebSocket): void;
       getWebSockets(): HibernatingWebSocket[];
       storage: { sql: Parameters<typeof sqlCollabStorage>[0] };
     };
-    this.room = createDurableRoom({ ctx: state, storage: sqlCollabStorage(state.storage.sql) });
+    this.storage = sqlCollabStorage(state.storage.sql);
+    this.room = createDurableRoom({ ctx: state, storage: this.storage });
     this.presence = createDurablePresence({ ctx: state });
   }
 
@@ -57,6 +62,40 @@ export class SketchRoom {
       return new Response(String(res.ok ? res.value : -1));
     }
     if (verb === 'here') return Response.json(this.presence.here(roomId));
+    if (verb === 'bigstore') {
+      // A doc state larger than one SQLite value may hold (2 MB), written
+      // and read back through the storage the room uses.
+      const size = Number(url.searchParams.get('bytes') ?? '0');
+      const state = new Uint8Array(size);
+      for (let i = 0; i < size; i++) state[i] = (i * 31 + 7) & 0xff;
+      try {
+        this.storage.write(`big-${roomId}`, state);
+        const back = this.storage.read(`big-${roomId}`);
+        const same = !!back && back.length === size && back.every((v, i) => v === state[i]);
+        // Miniflare does not hold SQLite to the 2 MB value limit Cloudflare
+        // does, so the largest stored value is checked here instead.
+        const sql = (
+          this.state.storage as unknown as {
+            sql: { exec(q: string): { toArray(): Array<Record<string, unknown>> } };
+          }
+        ).sql;
+        const largest = Number(
+          sql
+            .exec(
+              'SELECT max(m) AS m FROM (SELECT max(length(part)) AS m FROM cw_collab_doc_parts UNION ALL SELECT max(length(state)) FROM cw_collab_docs)',
+            )
+            .toArray()[0]?.m ?? 0,
+        );
+        if (largest > 2_000_000)
+          return Response.json({ error: `a stored value is ${largest} bytes` });
+        // A smaller state then replaces it whole.
+        this.storage.write(`big-${roomId}`, state.subarray(0, 10));
+        const small = this.storage.read(`big-${roomId}`);
+        return Response.json({ same, after: small?.length ?? -1 });
+      } catch (e) {
+        return Response.json({ error: String(e) }, { status: 500 });
+      }
+    }
     const user = url.searchParams.get('user') ?? '';
     const role = url.searchParams.get('role') ?? 'edit';
     if (!user || !ROLES.has(role)) return new Response('sign in first', { status: 401 });

@@ -150,4 +150,36 @@ describe('a shared sketch in a Durable Object', { timeout: 20_000 }, () => {
     );
     expect(alice.status()).toBe('synced');
   });
+
+  it('shows each person once, at the spot of the tab that moved last', async () => {
+    const tab1 = presence('twotabs', 'alice');
+    const tab2 = presence('twotabs', 'alice');
+    tab1.publish({ layer: 'A' });
+    await until('tab 1 in the room', async () =>
+      (await get('/rooms/twotabs/here')).includes('"A"'),
+    );
+    tab2.publish({ layer: 'B' });
+    await until('tab 2 moved', async () => (await get('/rooms/twotabs/here')).includes('"B"'));
+    await new Promise((r) => setTimeout(r, 250)); // past the per-person rate
+    tab1.publish({ layer: 'C' });
+    await until('tab 1 moved last', async () => (await get('/rooms/twotabs/here')).includes('"C"'));
+    const here = JSON.parse(await get('/rooms/twotabs/here')) as Array<{ spot: unknown }>;
+    expect(here.map((p) => p.spot)).toEqual([{ layer: 'C' }]);
+
+    // And after the object sleeps and wakes, the same tab still wins.
+    await hibernate(worker, 'SketchRoom', 'twotabs');
+    const woken = JSON.parse(await get('/rooms/twotabs/here')) as Array<{ spot: unknown }>;
+    expect(woken.map((p) => p.spot)).toEqual([{ layer: 'C' }]);
+  });
+
+  it('saves a doc larger than one SQLite value, and a smaller one over it', async () => {
+    const res = (await (
+      await fetch(`${worker.http}/rooms/bigroom/bigstore?bytes=${5_000_000}`)
+    ).json()) as {
+      same?: boolean;
+      after?: number;
+      error?: string;
+    };
+    expect(res).toEqual({ same: true, after: 10 });
+  });
 });

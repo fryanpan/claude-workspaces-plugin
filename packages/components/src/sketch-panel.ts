@@ -1,8 +1,10 @@
 /**
  * The side panel for a shared sketch: who else is here, the tools (move the
  * map, draw, straight line, erase, undo, redo), the highlighter colours,
- * and the layers with their strokes. Each layer and each stroke has a
- * button that copies a link to it.
+ * and the layers with their strokes. Each layer has a button that copies a
+ * link to it. A stroke's row selects it and fits the map to it; only the
+ * selected stroke (picked here or on the map) shows its Link and Erase
+ * buttons, so a long list is one control per row.
  *
  * Plain DOM with native buttons, checkboxes and inputs, so it works on any
  * page and inherits the host's type and theme. Every rule names a
@@ -61,10 +63,11 @@ const CSS = [
   '.cw-sketch-layers{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.5em}',
   '.cw-sketch-layer-head{display:flex;gap:.35em;align-items:center}',
   '.cw-sketch-layer-head input[type=text]{flex:1;min-width:0;font:inherit;padding:.2em .4em}',
-  '.cw-sketch-strokes{list-style:none;margin:.35em 0 0;padding:0 0 0 1.5em;display:flex;flex-direction:column;gap:.25em}',
+  '.cw-sketch-strokes{list-style:none;margin:.35em 0 0;padding:0 0 0 1.5em;display:flex;flex-direction:column;gap:.25em;max-height:14em;overflow:auto}',
   '.cw-sketch-stroke{display:flex;gap:.35em;align-items:center}',
   '.cw-sketch-dot{width:.8em;height:.8em;border-radius:50%;flex:none}',
-  '.cw-sketch-stroke span{flex:1}',
+  '.cw-sketch .cw-sketch-pick{flex:1;display:flex;gap:.45em;align-items:center;text-align:left;border-color:transparent;background:none}',
+  '.cw-sketch .cw-sketch-pick[aria-current=true]{border-color:#4269d0;background:#e8eefc}',
   '.cw-sketch-status{min-height:1.2em;color:#4b5563}',
 ].join('');
 const MARK = 'data-cw-sketch-panel';
@@ -135,24 +138,27 @@ export function mountSketchPanel(el: HTMLElement, opts: SketchPanelOptions): { d
 
   const strokeRow = (s: SketchStroke, i: number): HTMLLIElement => {
     const label = `${i + 1}. ${s.createdByName ?? 'Someone'}`;
+    const selected = view.selected() === s.id;
+    const pick = h(
+      'button',
+      {
+        type: 'button',
+        className: 'cw-sketch-pick',
+        'aria-label': `Show stroke ${i + 1}`,
+        'aria-current': selected,
+        onclick: () => {
+          view.select(s.id);
+          view.fitToStroke(s.id);
+        },
+      },
+      h('i', { className: 'cw-sketch-dot', style: `background:${s.color}` }),
+      label,
+    );
+    if (!selected) return h('li', { className: 'cw-sketch-stroke', 'data-stroke': s.id }, pick);
     return h(
       'li',
       { className: 'cw-sketch-stroke', 'data-stroke': s.id },
-      h('i', { className: 'cw-sketch-dot', style: `background:${s.color}` }),
-      h('span', {}, label),
-      h(
-        'button',
-        {
-          type: 'button',
-          'aria-label': `Show stroke ${i + 1}`,
-          'aria-pressed': view.selected() === s.id,
-          onclick: () => {
-            view.select(s.id);
-            view.fitToStroke(s.id);
-          },
-        },
-        'Show',
-      ),
+      pick,
       h(
         'button',
         {
@@ -167,7 +173,10 @@ export function mountSketchPanel(el: HTMLElement, opts: SketchPanelOptions): { d
         {
           type: 'button',
           'aria-label': `Erase stroke ${i + 1}`,
-          onclick: () => model.deleteStrokes([s.id]),
+          onclick: () => {
+            model.deleteStrokes([s.id]);
+            view.select(null);
+          },
         },
         'Erase',
       ),
@@ -258,6 +267,8 @@ export function mountSketchPanel(el: HTMLElement, opts: SketchPanelOptions): { d
       { className: 'cw-sketch-layers' },
       ...layers.map((l) => {
         const strokes = model.strokes(l.id);
+        const sel = view.selected();
+        if (sel && strokes.some((x) => x.id === sel)) openLayers.add(l.id);
         const details = h(
           'details',
           { open: openLayers.has(l.id) },

@@ -56,13 +56,21 @@
         "@claude-workspaces/core": "workspace:*",
         "leaflet": "1.9.4",
         "leaflet.gridlayer.googlemutant": "0.15.0",
-        "terra-draw": "1.41.0",
-        "terra-draw-maplibre-gl-adapter": "1.5.0",
       },
       "devDependencies": {
         "@types/leaflet": "1.9.21",
+        "terra-draw": "1.41.0",
+        "terra-draw-maplibre-gl-adapter": "1.5.0",
         "yjs": "^13.6.20",
       },
+      "peerDependencies": {
+        "terra-draw": "^1.41.0",
+        "terra-draw-maplibre-gl-adapter": "^1.5.0",
+      },
+      "optionalPeers": [
+        "terra-draw",
+        "terra-draw-maplibre-gl-adapter",
+      ],
     },
     "packages/core": {
       "name": "@claude-workspaces/core",

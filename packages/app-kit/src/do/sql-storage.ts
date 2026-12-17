@@ -12,24 +12,55 @@ export interface SqlLike {
 }
 
 const TABLE = 'cw_collab_docs';
+const PARTS = 'cw_collab_doc_parts';
+/** The largest piece of a doc's state one row holds. Durable Object SQLite
+ *  refuses a value or row over 2 MB, and a whole doc can outgrow that, so a
+ *  state is kept as pieces of at most 1 MiB. */
+export const SQL_PART_BYTES = 1024 * 1024;
+
+const bytesOf = (v: unknown): Uint8Array | null => {
+  if (v instanceof ArrayBuffer) return new Uint8Array(v);
+  if (v instanceof Uint8Array) return v;
+  return null;
+};
 
 export function sqlCollabStorage(sql: SqlLike): CollabStorage {
+  // `cw_collab_docs` holds states saved whole by earlier versions; a state
+  // in pieces wins over it, and the next write moves it to pieces.
   sql.exec(`CREATE TABLE IF NOT EXISTS ${TABLE} (id TEXT PRIMARY KEY, state BLOB NOT NULL)`);
+  sql.exec(
+    `CREATE TABLE IF NOT EXISTS ${PARTS} (id TEXT NOT NULL, n INTEGER NOT NULL, part BLOB NOT NULL, PRIMARY KEY (id, n))`,
+  );
   return {
     read(docId) {
+      const rows = sql.exec(`SELECT part FROM ${PARTS} WHERE id = ? ORDER BY n`, docId).toArray();
+      if (rows.length > 0) {
+        const parts = rows.map((r) => bytesOf(r.part) ?? new Uint8Array(0));
+        const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+        let at = 0;
+        for (const p of parts) {
+          out.set(p, at);
+          at += p.length;
+        }
+        return out;
+      }
       const row = sql.exec(`SELECT state FROM ${TABLE} WHERE id = ?`, docId).toArray()[0];
-      const state = row?.state;
-      if (state instanceof ArrayBuffer) return new Uint8Array(state);
-      if (state instanceof Uint8Array) return state.slice();
-      return null;
+      const state = bytesOf(row?.state);
+      return state ? state.slice() : null;
     },
     write(docId, state) {
-      sql.exec(
-        `INSERT INTO ${TABLE} (id, state) VALUES (?, ?)
-         ON CONFLICT(id) DO UPDATE SET state = excluded.state`,
-        docId,
-        state,
-      );
+      // Synchronous statements with no await between them commit together,
+      // so a reader never sees half of the old pieces and half of the new.
+      sql.exec(`DELETE FROM ${PARTS} WHERE id = ?`, docId);
+      for (let n = 0, at = 0; at < state.length || n === 0; n++, at += SQL_PART_BYTES) {
+        sql.exec(
+          `INSERT INTO ${PARTS} (id, n, part) VALUES (?, ?, ?)`,
+          docId,
+          n,
+          state.subarray(at, at + SQL_PART_BYTES),
+        );
+      }
+      sql.exec(`DELETE FROM ${TABLE} WHERE id = ?`, docId);
     },
   };
 }

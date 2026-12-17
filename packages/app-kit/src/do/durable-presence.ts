@@ -84,6 +84,9 @@ export interface DurablePresence<WS extends HibernatingSocket> {
 interface PresenceAttachment extends PresenceGrant {
   kind: typeof PRESENCE_KIND;
   spot?: PresenceSpot;
+  /** When `spot` was announced, ms since the epoch: of a person's tabs, the
+   *  one that moved last is the one others see. */
+  at?: number;
 }
 
 const ROLES: ReadonlySet<string> = new Set(['owner', 'edit', 'comment', 'view']);
@@ -105,12 +108,14 @@ function attachmentOf(value: unknown): PresenceAttachment | null {
   if (typeof a.role !== 'string' || !ROLES.has(a.role)) return null;
   const principal = typeof p.name === 'string' ? { id: p.id, name: p.name } : { id: p.id };
   const spot = a.spot && typeof a.spot === 'object' && !Array.isArray(a.spot) ? a.spot : undefined;
+  const at = typeof a.at === 'number' && Number.isFinite(a.at) ? a.at : undefined;
   return {
     kind: PRESENCE_KIND,
     roomId: a.roomId,
     principal,
     role: a.role as CollabRole,
     ...(spot ? { spot } : {}),
+    ...(spot && at !== undefined ? { at } : {}),
   };
 }
 
@@ -192,11 +197,16 @@ export function createDurablePresence<WS extends HibernatingSocket>(
     }
   };
 
-  // A new instance: put back every presence socket the runtime kept open.
+  // A new instance: put back every presence socket the runtime kept open,
+  // oldest spot first, so each person's tab that moved last is theirs again.
+  const kept: Array<{ ws: WS; att: PresenceAttachment | null }> = [];
   for (const ws of opts.ctx.getWebSockets()) {
     const raw = ws.deserializeAttachment();
     if (!isPresenceAttachment(raw)) continue;
-    const att = attachmentOf(raw);
+    kept.push({ ws, att: attachmentOf(raw) });
+  }
+  kept.sort((x, y) => (x.att?.at ?? 0) - (y.att?.at ?? 0));
+  for (const { ws, att } of kept) {
     if (!att || !join(ws, att).ok) {
       try {
         ws.close(1008, 'no grant');
@@ -232,7 +242,7 @@ export function createDurablePresence<WS extends HibernatingSocket>(
       if (result === 'applied') {
         const parsed = parseSpot(spot);
         if (parsed) {
-          entry.att = { ...entry.att, spot: parsed };
+          entry.att = { ...entry.att, spot: parsed, at: Date.now() };
           try {
             ws.serializeAttachment(entry.att);
           } catch {
@@ -264,15 +274,19 @@ export function createDurablePresence<WS extends HibernatingSocket>(
       return closed;
     },
     here(roomId) {
-      const seen = new Map<string, PresenceEntry>();
+      // One entry per person: the spot of their tab that moved last.
+      const seen = new Map<string, { entry: PresenceEntry; at: number }>();
       for (const { att } of sockets.values()) {
         if (att.roomId !== roomId || !att.spot) continue;
         const id = att.principal.id;
-        seen.set(id, { id, name: att.principal.name ?? id, spot: att.spot });
+        const at = att.at ?? 0;
+        const prev = seen.get(id);
+        if (prev && prev.at > at) continue;
+        seen.set(id, { entry: { id, name: att.principal.name ?? id, spot: att.spot }, at });
       }
-      return [...seen.values()].sort(
-        (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
-      );
+      return [...seen.values()]
+        .map((s) => s.entry)
+        .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
     },
   };
 }

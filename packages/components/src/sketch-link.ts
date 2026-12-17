@@ -85,11 +85,17 @@ export function openFromLink(
   const target = readSketchParams(params, opts.keys);
   if (!target.stroke && !target.layer) return Promise.resolve(false);
   const tryOpen = (): boolean => {
+    // `model.stroke` is null for a stroke whose layer is gone.
     if (target.stroke && model.stroke(target.stroke)) {
       focus.select(target.stroke);
       return focus.fitToStroke(target.stroke);
     }
-    if (!target.stroke && target.layer && model.strokes(target.layer).length > 0) {
+    if (
+      !target.stroke &&
+      target.layer &&
+      model.layer(target.layer) &&
+      model.strokes(target.layer).length > 0
+    ) {
       return focus.fitToLayer(target.layer);
     }
     return false;

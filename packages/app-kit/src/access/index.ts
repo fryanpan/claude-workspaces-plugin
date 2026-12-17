@@ -23,6 +23,18 @@ import type { Principal } from '../collab/index.ts';
 export interface AccessPrincipal extends Principal {
   name: string;
   email: string;
+  /** When the token expires, seconds since the epoch. A socket opened with
+   *  it should close by then, so a person removed from the Access policy
+   *  does not stay connected on an old token. */
+  expiresAt: number;
+}
+
+/** A display name from an email address: the first word of the part before
+ *  the `@`, capitalised ("jane.doe@…" is "Jane"). The rest of the address is
+ *  never shown to others. */
+export function nameFromEmail(email: string): string {
+  const word = (email.split('@')[0] ?? '').split(/[._+-]+/)[0]?.replace(/[0-9]+$/, '') ?? '';
+  return word ? word[0]?.toUpperCase() + word.slice(1).toLowerCase() : 'Someone';
 }
 
 /** One key from the team's `/cdn-cgi/access/certs`. */
@@ -49,6 +61,9 @@ export interface AccessOptions {
   certsTtlMs?: number;
   /** Clock skew allowed on `exp` and `nbf`, in seconds. Default 60. */
   leewaySec?: number;
+  /** The name others see. Default: the token's `name` claim, else
+   *  `nameFromEmail`, so a whole address is never broadcast. */
+  nameOf?: (claims: { email: string; name?: string }) => string;
 }
 
 /** The header Access puts on every request it forwards. */
@@ -213,8 +228,11 @@ export async function accessPrincipal(
     ok = false;
   }
   if (!ok) return null;
-  const name = typeof payload.name === 'string' && payload.name ? payload.name : email;
-  return { id: `access:${sub}`, name, email };
+  const claimed = typeof payload.name === 'string' && payload.name ? payload.name : undefined;
+  const name = opts.nameOf
+    ? opts.nameOf({ email, ...(claimed ? { name: claimed } : {}) })
+    : (claimed ?? nameFromEmail(email));
+  return { id: `access:${sub}`, name, email, expiresAt: payload.exp };
 }
 
 /** The slice of a Hono context `accessMiddleware` uses. */
@@ -227,11 +245,12 @@ export interface AccessContext {
  * A Hono middleware: a request without a valid Access token gets a 403 and
  * goes no further; otherwise the person is on `c.get('principal')`.
  */
-export function accessMiddleware(
-  opts: AccessOptions,
-): (c: AccessContext, next: () => Promise<void>) => Promise<Response | undefined> {
+export function accessMiddleware<C extends AccessContext = AccessContext>(
+  opts: AccessOptions | ((c: C) => AccessOptions),
+): (c: C, next: () => Promise<void>) => Promise<Response | undefined> {
   return async (c, next) => {
-    const who = await accessPrincipal(c.req.raw, opts);
+    // A function reads the options per request, from a Worker's `c.env`.
+    const who = await accessPrincipal(c.req.raw, typeof opts === 'function' ? opts(c) : opts);
     if (!who) return new Response('forbidden', { status: 403 });
     c.set('principal', who);
     await next();

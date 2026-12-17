@@ -167,6 +167,99 @@ describe('the sketch model', () => {
     expect(alice.strokes()).toEqual([]);
   });
 
+  it('redoes only the part of an undo it applied, so a redo never overwrites a newer edit', () => {
+    // A step whose every change someone else overtook is not replayed.
+    const { alice: a2, bob: b2 } = models();
+    const l2 = a2.addLayer({ name: 'Loop' });
+    a2.renameLayer(l2, 'Loop A');
+    a2.setLayerVisible(l2, false);
+    expect(a2.undo()).toBe(true); // visible again
+    b2.setLayerVisible(l2, false); // Bob hides it after
+    expect(a2.redo()).toBe(false); // her redo would overwrite Bob's value: skipped
+    expect(a2.layer(l2)?.visible).toBe(false);
+    // Partial: undo of a two-stroke erase where Bob re-erased one stroke since.
+    const { alice: a3, bob: b3 } = models();
+    const l3 = a3.addLayer({ name: 'Hatch' });
+    const x = a3.addStroke({
+      layerId: l3,
+      color: '#4269d0',
+      kind: 'line',
+      coordinates: LINE,
+    }) as string;
+    const y = a3.addStroke({
+      layerId: l3,
+      color: '#4269d0',
+      kind: 'line',
+      coordinates: LINE,
+    }) as string;
+    a3.deleteStrokes([x, y]);
+    expect(a3.undo()).toBe(true); // both back
+    b3.deleteStrokes([y]); // Bob erases y
+    expect(a3.redo()).toBe(true); // re-erases x only
+    // Bob undoes his erase: y comes back. Alice's undo of her redo must not
+    // touch y, and her later redo must not erase it either.
+    expect(b3.undo()).toBe(true);
+    expect(a3.strokes().map((s) => s.id)).toEqual([y]);
+    expect(a3.undo()).toBe(true); // x back
+    expect(
+      a3
+        .strokes()
+        .map((s) => s.id)
+        .sort(),
+    ).toEqual([x, y].sort());
+    expect(a3.redo()).toBe(true); // erases x again, never y
+    expect(a3.strokes().map((s) => s.id)).toEqual([y]);
+  });
+
+  it('never orphans a stroke: undo keeps a layer someone else has drawn on since', () => {
+    const { alice, bob } = models();
+    const layer = alice.ensureLayer();
+    const mine = alice.addStroke({
+      layerId: layer,
+      color: '#4269d0',
+      kind: 'line',
+      coordinates: LINE,
+    });
+    expect(bob.ensureLayer()).toBe(layer);
+    const theirs = bob.addStroke({
+      layerId: layer,
+      color: '#a463f2',
+      kind: 'line',
+      coordinates: LINE,
+    });
+    expect(alice.undo()).toBe(true); // her stroke
+    alice.undo(); // the layer: kept, because Bob's stroke is on it
+    expect(alice.layer(layer)).not.toBeNull();
+    expect(alice.strokes().map((s) => s.id)).toEqual([theirs]);
+    expect(mine).not.toBe(theirs);
+  });
+
+  it('treats a stroke whose layer was deleted under it as deleted', () => {
+    const { alice, a } = models();
+    const layer = alice.ensureLayer();
+    const id = alice.addStroke({
+      layerId: layer,
+      color: '#4269d0',
+      kind: 'line',
+      coordinates: LINE,
+    }) as string;
+    // A delete that raced a stroke in flight: the layer goes, the stroke stays.
+    a.getMap('sketch.layers').delete(layer);
+    expect(alice.stroke(id)).toBeNull();
+    expect(alice.strokes()).toEqual([]);
+    expect(alice.toFeatureCollection({ includeHidden: true }).features).toEqual([]);
+  });
+
+  it('ignores a layer or stroke whose id is not an id', () => {
+    const { alice, a } = models();
+    const layer = alice.ensureLayer();
+    a.getMap('sketch.layers').set('"]){x}', { name: 'bad', visible: true, order: 1 });
+    a.getMap('sketch.strokes').set('a b"', { layerId: layer, color: '#4269d0', coordinates: LINE });
+    a.getMap('sketch.strokes').set('ok1', { layerId: '"]x', color: '#4269d0', coordinates: LINE });
+    expect(alice.layers().map((l) => l.id)).toEqual([layer]);
+    expect(alice.strokes()).toEqual([]);
+  });
+
   it('rounds, dedupes and thins a long stroke', () => {
     const many = Array.from({ length: MAX_STROKE_POINTS * 3 }, (_, i): [number, number] => [
       -122 + i * 1e-5,
