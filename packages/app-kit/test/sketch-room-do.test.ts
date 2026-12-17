@@ -182,4 +182,9 @@ describe('a shared sketch in a Durable Object', { timeout: 20_000 }, () => {
     };
     expect(res).toEqual({ same: true, after: 10 });
   });
+
+  it('keeps the saved state when a write fails partway through its pieces', async () => {
+    const res = await (await fetch(`${worker.http}/rooms/failroom/failstore`)).json();
+    expect(res).toEqual({ threw: true, length: 10, same: true });
+  });
 });

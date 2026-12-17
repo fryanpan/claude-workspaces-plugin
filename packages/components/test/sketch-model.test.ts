@@ -234,6 +234,51 @@ describe('the sketch model', () => {
     expect(mine).not.toBe(theirs);
   });
 
+  it('never orphans a stroke: redo skips a stroke whose layer someone else deleted', () => {
+    const { alice, bob, a } = models();
+    const layer = alice.ensureLayer();
+    const drawn = alice.addStroke({
+      layerId: layer,
+      color: '#4269d0',
+      kind: 'line',
+      coordinates: LINE,
+    }) as string;
+    const erased = alice.addStroke({
+      layerId: layer,
+      color: '#efb118',
+      kind: 'line',
+      coordinates: LINE,
+    }) as string;
+    alice.deleteStrokes([erased]);
+    // Undo back past both strokes, so each one's drawing is a redo step.
+    expect(alice.undo()).toBe(true); // the erase: `erased` is back
+    expect(alice.undo()).toBe(true); // `erased` drawn: gone again
+    expect(alice.undo()).toBe(true); // `drawn` drawn: gone
+    // Bob deletes the layer while Alice's redo stack still holds both strokes.
+    bob.deleteLayer(layer);
+    expect(alice.redo()).toBe(false);
+    expect(alice.redo()).toBe(false);
+    const raw = a.getMap('sketch.strokes');
+    expect(raw.has(drawn)).toBe(false);
+    expect(raw.has(erased)).toBe(false);
+    expect(raw.size).toBe(0);
+  });
+
+  it('never orphans a stroke: undo of an erase skips a stroke whose layer someone else deleted', () => {
+    const { alice, bob, a } = models();
+    const layer = alice.ensureLayer();
+    const id = alice.addStroke({
+      layerId: layer,
+      color: '#4269d0',
+      kind: 'line',
+      coordinates: LINE,
+    }) as string;
+    alice.deleteStrokes([id]);
+    bob.deleteLayer(layer);
+    expect(alice.undo()).toBe(false);
+    expect(a.getMap('sketch.strokes').has(id)).toBe(false);
+  });
+
   it('treats a stroke whose layer was deleted under it as deleted', () => {
     const { alice, a } = models();
     const layer = alice.ensureLayer();

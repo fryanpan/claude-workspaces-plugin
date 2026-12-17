@@ -291,6 +291,9 @@ export function createSketch(doc: SketchDoc, opts: SketchOptions): SketchModel {
         // Never remove a layer that still holds strokes this step leaves in
         // place (someone else's, drawn since): they would be orphaned.
         if (c.which === 'layers' && target === undefined && holdsStrokes(c.key)) continue;
+        // Never put back a stroke whose layer is gone (deleted by someone
+        // else since): it would sit in the doc on no layer.
+        if (c.which === 'strokes' && target !== undefined && !layerOf(target)) continue;
         put(c.which, c.key, target);
         applied.push(c);
       }
@@ -302,6 +305,12 @@ export function createSketch(doc: SketchDoc, opts: SketchOptions): SketchModel {
     // moved; tell them again so an Undo or Redo button sees the new state.
     notify();
     return applied.length > 0;
+  };
+
+  /** Whether a stroke value's layer is in the doc as it stands. */
+  const layerOf = (value: unknown): boolean => {
+    const layerId = (value as { layerId?: unknown } | null)?.layerId;
+    return typeof layerId === 'string' && maps.layers.has(layerId);
   };
 
   /** Whether any stroke, in the doc as it stands, is on `layerId`. */

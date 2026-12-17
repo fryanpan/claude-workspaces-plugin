@@ -1,6 +1,6 @@
 /**
  * The core's `CollabStorage` over a SQLite-backed Durable Object's
- * `ctx.storage.sql`. Both are synchronous, so the core saves inside the
+ * `ctx.storage`. Both are synchronous, so the core saves inside the
  * message that changed the doc and nothing waits on a timer an eviction
  * could drop.
  */
@@ -9,6 +9,13 @@ import type { CollabStorage } from '../collab/index.ts';
 /** The slice of `SqlStorage` used here. */
 export interface SqlLike {
   exec(query: string, ...bindings: unknown[]): { toArray(): Record<string, unknown>[] };
+}
+
+/** The slice of `DurableObjectStorage` used here: its SQL and the
+ *  synchronous transaction that rolls every statement back if one throws. */
+export interface SqlStorageLike {
+  sql: SqlLike;
+  transactionSync<T>(fn: () => T): T;
 }
 
 const TABLE = 'cw_collab_docs';
@@ -24,7 +31,16 @@ const bytesOf = (v: unknown): Uint8Array | null => {
   return null;
 };
 
-export function sqlCollabStorage(sql: SqlLike): CollabStorage {
+/**
+ * Pass `ctx.storage`, so a doc's pieces are written in one transaction: a
+ * write that fails partway leaves the state it replaced. A bare
+ * `ctx.storage.sql` is still read, for apps written against 0.4.0, but
+ * without a transaction a failed write can leave the doc in neither state.
+ */
+export function sqlCollabStorage(storage: SqlStorageLike | SqlLike): CollabStorage {
+  const sql = 'exec' in storage ? storage : storage.sql;
+  const atomic = <T>(fn: () => T): T =>
+    'transactionSync' in storage ? storage.transactionSync(fn) : fn();
   // `cw_collab_docs` holds states saved whole by earlier versions; a state
   // in pieces wins over it, and the next write moves it to pieces.
   sql.exec(`CREATE TABLE IF NOT EXISTS ${TABLE} (id TEXT PRIMARY KEY, state BLOB NOT NULL)`);
@@ -49,18 +65,21 @@ export function sqlCollabStorage(sql: SqlLike): CollabStorage {
       return state ? state.slice() : null;
     },
     write(docId, state) {
-      // Synchronous statements with no await between them commit together,
-      // so a reader never sees half of the old pieces and half of the new.
-      sql.exec(`DELETE FROM ${PARTS} WHERE id = ?`, docId);
-      for (let n = 0, at = 0; at < state.length || n === 0; n++, at += SQL_PART_BYTES) {
-        sql.exec(
-          `INSERT INTO ${PARTS} (id, n, part) VALUES (?, ?, ?)`,
-          docId,
-          n,
-          state.subarray(at, at + SQL_PART_BYTES),
-        );
-      }
-      sql.exec(`DELETE FROM ${TABLE} WHERE id = ?`, docId);
+      // One transaction: an INSERT that throws partway (a value over the
+      // limit, a full disk) rolls the DELETE back with it, so the old
+      // pieces stay and a reader never sees some old and some new.
+      atomic(() => {
+        sql.exec(`DELETE FROM ${PARTS} WHERE id = ?`, docId);
+        for (let n = 0, at = 0; at < state.length || n === 0; n++, at += SQL_PART_BYTES) {
+          sql.exec(
+            `INSERT INTO ${PARTS} (id, n, part) VALUES (?, ?, ?)`,
+            docId,
+            n,
+            state.subarray(at, at + SQL_PART_BYTES),
+          );
+        }
+        sql.exec(`DELETE FROM ${TABLE} WHERE id = ?`, docId);
+      });
     },
   };
 }

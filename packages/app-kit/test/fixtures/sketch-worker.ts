@@ -12,6 +12,7 @@ import type { CollabRole } from '../../src/collab/index.ts';
 import {
   type DurablePresence,
   type DurableRoom,
+  type SqlStorageLike,
   createDurablePresence,
   createDurableRoom,
   sqlCollabStorage,
@@ -29,7 +30,7 @@ type HibernatingWebSocket = WebSocket & {
 };
 
 const ROLES = new Set(['owner', 'edit', 'comment', 'view']);
-const PATH = /^\/rooms\/([A-Za-z0-9_-]+)\/(ws|presence|instance|strokes|here|bigstore)$/;
+const PATH = /^\/rooms\/([A-Za-z0-9_-]+)\/(ws|presence|instance|strokes|here|bigstore|failstore)$/;
 
 export class SketchRoom {
   private readonly room: DurableRoom<HibernatingWebSocket>;
@@ -38,15 +39,17 @@ export class SketchRoom {
   private readonly storage: ReturnType<typeof sqlCollabStorage>;
 
   private readonly state: DurableObjectState;
+  private readonly sqlStorage: SqlStorageLike;
 
   constructor(ctx: DurableObjectState, _env: Env) {
     this.state = ctx;
     const state = ctx as unknown as {
       acceptWebSocket(ws: HibernatingWebSocket): void;
       getWebSockets(): HibernatingWebSocket[];
-      storage: { sql: Parameters<typeof sqlCollabStorage>[0] };
+      storage: SqlStorageLike;
     };
-    this.storage = sqlCollabStorage(state.storage.sql);
+    this.sqlStorage = state.storage;
+    this.storage = sqlCollabStorage(state.storage);
     this.room = createDurableRoom({ ctx: state, storage: this.storage });
     this.presence = createDurablePresence({ ctx: state });
   }
@@ -95,6 +98,37 @@ export class SketchRoom {
       } catch (e) {
         return Response.json({ error: String(e) }, { status: 500 });
       }
+    }
+    if (verb === 'failstore') {
+      // A write whose second piece fails to insert, through storage whose
+      // SQL throws then; the state it was replacing must still load.
+      const before = new Uint8Array(10).fill(7);
+      this.storage.write(`fail-${roomId}`, before);
+      let inserts = 0;
+      const real = this.sqlStorage;
+      const failing = sqlCollabStorage({
+        sql: {
+          exec(q: string, ...b: unknown[]) {
+            if (q.startsWith('INSERT INTO cw_collab_doc_parts') && ++inserts === 2) {
+              throw new Error('disk full');
+            }
+            return real.sql.exec(q, ...b);
+          },
+        },
+        transactionSync: (fn) => real.transactionSync(fn),
+      });
+      let threw = false;
+      try {
+        failing.write(`fail-${roomId}`, new Uint8Array(3 * 1024 * 1024).fill(9));
+      } catch {
+        threw = true;
+      }
+      const back = this.storage.read(`fail-${roomId}`);
+      return Response.json({
+        threw,
+        length: back?.length ?? -1,
+        same: !!back && back.every((v) => v === 7),
+      });
     }
     const user = url.searchParams.get('user') ?? '';
     const role = url.searchParams.get('role') ?? 'edit';

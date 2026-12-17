@@ -15,7 +15,10 @@
  * Web Crypto only, no Node APIs, so it runs in a Worker, in Bun and in Node.
  * The keys are fetched once per team and kept for `certsTtlMs`; a token
  * signed with a key not in the cached set fetches them again, once, so a key
- * rotation does not lock everyone out until the cache expires.
+ * rotation does not lock everyone out until the cache expires. Requests that
+ * arrive together share one fetch, and a fetch that fails keeps the keys
+ * already held, so an outage of the certs endpoint does not sign everyone
+ * out when the cache expires.
  */
 import type { Principal } from '../collab/index.ts';
 
@@ -30,7 +33,7 @@ export interface AccessPrincipal extends Principal {
 }
 
 /** A display name from an email address: the first word of the part before
- *  the `@`, capitalised ("jane.doe@…" is "Jane"). The rest of the address is
+ *  the `@`, capitalised ("alice.harbor@…" is "Alice"). The rest of the address is
  *  never shown to others. */
 export function nameFromEmail(email: string): string {
   const word = (email.split('@')[0] ?? '').split(/[._+-]+/)[0]?.replace(/[0-9]+$/, '') ?? '';
@@ -77,10 +80,19 @@ interface CachedKeys {
 }
 
 const cache = new Map<string, CachedKeys>();
+/** The fetch in flight per team, which concurrent requests share. */
+const pending = new Map<string, Promise<CachedKeys | null>>();
+/** When a team's last fetch failed. */
+const failedAt = new Map<string, number>();
+/** The least time between two fetches of a team's keys that were not
+ *  forced by the cache expiring. */
+const RETRY_MS = 30_000;
 
 /** Forget every cached key set. For tests. */
 export function clearAccessKeyCache(): void {
   cache.clear();
+  pending.clear();
+  failedAt.clear();
 }
 
 /** `team.cloudflareaccess.com` from any of the forms a config might hold. */
@@ -156,6 +168,34 @@ async function importKeys(jwks: { keys: AccessJwk[] }): Promise<Map<string, Cryp
   return keys;
 }
 
+/** Fetch the team's keys, one fetch at a time per team: requests that
+ *  arrive while a fetch is out wait for that one. Resolves to the new set,
+ *  or `null` if the fetch failed or published no key this runtime reads;
+ *  a failure leaves the cached set as it was. */
+function refreshKeys(team: string, opts: AccessOptions, nowMs: number): Promise<CachedKeys | null> {
+  const out = pending.get(team);
+  if (out) return out;
+  const fetchCerts = opts.fetchCerts ?? defaultFetchCerts;
+  const p = (async (): Promise<CachedKeys | null> => {
+    try {
+      const keys = await importKeys(await fetchCerts(`https://${team}/cdn-cgi/access/certs`));
+      if (keys.size === 0) throw new Error('access certs: no usable key');
+      const entry = { keys, fetchedAt: nowMs };
+      cache.set(team, entry);
+      failedAt.delete(team);
+      return entry;
+    } catch {
+      failedAt.set(team, nowMs);
+      return null;
+    }
+  })();
+  pending.set(team, p);
+  void p.finally(() => {
+    if (pending.get(team) === p) pending.delete(team);
+  });
+  return p;
+}
+
 async function keyFor(
   team: string,
   kid: string,
@@ -164,21 +204,22 @@ async function keyFor(
 ): Promise<CryptoKey | null> {
   const ttl = opts.certsTtlMs ?? 3_600_000;
   const cached = cache.get(team);
-  const fresh = cached && nowMs - cached.fetchedAt < ttl;
-  const hit = fresh ? cached.keys.get(kid) : undefined;
-  if (hit) return hit;
-  // Unknown kid on a fresh set: fetch once more, in case the keys rotated,
-  // but not more than once every 30s, so junk tokens cannot drive a fetch
-  // per request.
-  if (fresh && nowMs - cached.fetchedAt < 30_000) return null;
-  const fetchCerts = opts.fetchCerts ?? defaultFetchCerts;
-  try {
-    const keys = await importKeys(await fetchCerts(`https://${team}/cdn-cgi/access/certs`));
-    cache.set(team, { keys, fetchedAt: nowMs });
-    return keys.get(kid) ?? null;
-  } catch {
-    return null;
+  const fresh = !!cached && nowMs - cached.fetchedAt < ttl;
+  if (fresh) {
+    const hit = cached.keys.get(kid);
+    if (hit) return hit;
+    // Unknown kid on a fresh set: fetch once more, in case the keys
+    // rotated, but not more than once every 30s, so junk tokens cannot
+    // drive a fetch per request.
+    if (nowMs - cached.fetchedAt < RETRY_MS) return null;
   }
+  // A fetch that failed in the last 30s is not retried yet; the stale set
+  // stands in, so an outage of the certs endpoint neither locks everyone
+  // out nor sends every request to it.
+  const failed = failedAt.get(team);
+  const got =
+    failed !== undefined && nowMs - failed < RETRY_MS ? null : await refreshKeys(team, opts, nowMs);
+  return (got ?? cached)?.keys.get(kid) ?? null;
 }
 
 /**

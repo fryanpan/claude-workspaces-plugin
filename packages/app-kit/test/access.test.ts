@@ -3,7 +3,8 @@
  * key: a good token is the person; no token, a token for another
  * application or team, an expired one, a tampered one and one signed by an
  * unknown key are all nobody. A rotated key is fetched once, and a flood of
- * unknown keys does not fetch per request.
+ * unknown keys does not fetch per request. Requests that arrive together
+ * share one fetch, and a failed fetch keeps the keys already held.
  */
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -125,13 +126,13 @@ describe('accessPrincipal', () => {
   it('never shows others a whole email address: a name claim, else a first name', async () => {
     const named = await key.sign(claims({ name: 'Alice Harbor' }));
     expect((await accessPrincipal(req(named), opts()))?.name).toBe('Alice Harbor');
-    const dotted = await key.sign(claims({ email: 'jane.doe@harborlight.example' }));
-    expect((await accessPrincipal(req(dotted), opts()))?.name).toBe('Jane');
-    const handle = await key.sign(claims({ email: 'jd1987@harborlight.example' }));
-    expect((await accessPrincipal(req(handle), opts()))?.name).toBe('Jd');
-    expect(nameFromEmail('1987@x.example')).toBe('Someone');
-    const custom = await accessPrincipal(req(dotted), opts({ nameOf: () => 'J.' }));
-    expect(custom?.name).toBe('J.');
+    const dotted = await key.sign(claims({ email: 'alice.harbor@harborlight.example' }));
+    expect((await accessPrincipal(req(dotted), opts()))?.name).toBe('Alice');
+    const handle = await key.sign(claims({ email: 'BOB1987@harborlight.example' }));
+    expect((await accessPrincipal(req(handle), opts()))?.name).toBe('Bob');
+    expect(nameFromEmail('1987@harborlight.example')).toBe('Someone');
+    const custom = await accessPrincipal(req(dotted), opts({ nameOf: () => 'A.' }));
+    expect(custom?.name).toBe('A.');
   });
 
   it('refuses a request with no token, or not a token', async () => {
@@ -176,6 +177,59 @@ describe('accessPrincipal', () => {
     // Later, it does, and the rotated key is accepted.
     expect(await accessPrincipal(req(fresh), opts({ now: () => NOW + 60 }))).not.toBeNull();
     expect(fetches).toBe(2);
+  });
+
+  it('keeps verifying with the keys it holds when a refresh after the TTL fails', async () => {
+    const token = await key.sign(claims({ exp: NOW + 7200 }));
+    expect(await accessPrincipal(req(token), opts())).not.toBeNull();
+    expect(fetches).toBe(1);
+    // The cache has expired and the certs endpoint is down.
+    const later = NOW + 3601;
+    const down = opts({
+      now: () => later,
+      fetchCerts: async () => {
+        fetches++;
+        throw new Error('access certs: HTTP 503');
+      },
+    });
+    expect((await accessPrincipal(req(token), down))?.id).toBe('access:user-0001');
+    expect(fetches).toBe(2);
+    // The next request inside 30s uses the stale keys without fetching again.
+    expect(await accessPrincipal(req(token), down)).not.toBeNull();
+    expect(fetches).toBe(2);
+    // An endpoint that answers with no usable key is a failure too.
+    const empty = opts({
+      now: () => later + 60,
+      fetchCerts: async () => {
+        fetches++;
+        return { keys: [] };
+      },
+    });
+    expect(await accessPrincipal(req(token), empty)).not.toBeNull();
+    expect(fetches).toBe(3);
+    // A token signed by a key never held is still nobody.
+    const stranger = await signer('k8');
+    expect(await accessPrincipal(req(await stranger.sign(claims())), down)).toBeNull();
+  });
+
+  it('makes one fetch for many requests that arrive together with no keys held', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const slow = opts({
+      fetchCerts: async () => {
+        fetches++;
+        await gate;
+        return { keys: published };
+      },
+    });
+    const token = await key.sign(claims());
+    const all = Array.from({ length: 8 }, () => accessPrincipal(req(token), slow));
+    release();
+    const who = await Promise.all(all);
+    expect(who.every((p) => p?.id === 'access:user-0001')).toBe(true);
+    expect(fetches).toBe(1);
   });
 
   it('refuses a token signed by a key the team never published', async () => {

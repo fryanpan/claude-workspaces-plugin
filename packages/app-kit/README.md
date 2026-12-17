@@ -55,7 +55,7 @@ import { createDurableRoom, sqlCollabStorage } from '@claude-workspaces/app-kit/
 export class DocRoom {
   room;
   constructor(ctx) {
-    this.room = createDurableRoom({ ctx, storage: sqlCollabStorage(ctx.storage.sql) });
+    this.room = createDurableRoom({ ctx, storage: sqlCollabStorage(ctx.storage) });
   }
   async fetch(req) {
     const { principal, role } = await checkAccess(req); // the app's own
@@ -194,6 +194,25 @@ const who = await accessPrincipal(req, { teamDomain: env.ACCESS_TEAM_DOMAIN, aud
 if (!who) return new Response('forbidden', { status: 403 });
 ```
 
+Two more checks are the app's, because the kit cannot make them for it:
+
+- **Close each socket at the principal's `expiresAt`.** A socket outlives
+  the token that opened it, so without this a person removed from the
+  Access policy stays connected. Set a timer (or an alarm) for
+  `who.expiresAt * 1000` and close the socket then; the page reconnects
+  with a fresh token, or is refused.
+- **Check `Origin` on the WebSocket upgrade.** When the Access
+  application's cookie is `SameSite=None`, a browser sends it on a
+  WebSocket upgrade from any site. Without the check, a page on another
+  site that the person visits can open the doc socket as them and read or
+  edit the doc. Refuse an upgrade whose `Origin` is not the app's own:
+
+```ts
+if (req.headers.get('Origin') !== new URL(req.url).origin) {
+  return new Response('forbidden', { status: 403 });
+}
+```
+
 ## Versions
 
 It is distributed as a tarball, `claude-workspaces-app-kit-<version>.tgz`,
@@ -227,7 +246,10 @@ and moves to a new version by replacing the tarball and that line.
   `accessMiddleware` takes its options or a function of the request
   context. `sqlCollabStorage` keeps a doc's state in pieces of at most
   1 MiB, under Durable Object SQLite's 2 MB value limit, and reads a state
-  an earlier version saved whole. Of a person's tabs, presence shows the
+  an earlier version saved whole. It takes `ctx.storage` and writes a
+  doc's pieces in one transaction, so a write that fails partway keeps the
+  state it was replacing; a bare `ctx.storage.sql` still works, without
+  that guarantee. Of a person's tabs, presence shows the
   one that moved last, also after the object wakes.
 
 ## Testing this package
