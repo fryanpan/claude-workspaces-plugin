@@ -14,7 +14,12 @@ own Durable Objects:
 - `@claude-workspaces/app-kit/agent`: an agent session as a principal, and
   the doc and dashboard edits its tools run.
 - `@claude-workspaces/app-kit/client`: the page side, as TypeScript for an
-  app with a bundler. `connectDoc`, `bindTextarea`, `watchMap`, `splice`, `Y`.
+  app with a bundler. `connectDoc`, `connectPresence`, `bindTextarea`,
+  `watchMap`, `splice`, `Y`.
+- `@claude-workspaces/app-kit/access`: who a request is, for a Worker behind
+  Cloudflare Access. `accessPrincipal(req, { teamDomain, aud })` verifies
+  the Access JWT and returns a principal, or `null`; `accessMiddleware` is
+  the same as a Hono middleware.
 - `@claude-workspaces/app-kit/cw-collab.js` and `cw-collab.mjs`: the same
   page side prebuilt, with Yjs inside, for a page with no bundler.
 - `@claude-workspaces/app-kit/theme.css`: the Web Awesome theme file the
@@ -50,7 +55,7 @@ import { createDurableRoom, sqlCollabStorage } from '@claude-workspaces/app-kit/
 export class DocRoom {
   room;
   constructor(ctx) {
-    this.room = createDurableRoom({ ctx, storage: sqlCollabStorage(ctx.storage.sql) });
+    this.room = createDurableRoom({ ctx, storage: sqlCollabStorage(ctx.storage) });
   }
   async fetch(req) {
     const { principal, role } = await checkAccess(req); // the app's own
@@ -163,12 +168,57 @@ again on every reconnect.
 `cw-collab.js` is about 96 KB, 30 KB gzipped. It defines `window.cwCollab`;
 Yjs also sets its own global marker so a second copy on the page warns.
 
+**Presence in the same object.** `createDurablePresence({ ctx })` keeps
+who has a room open, over a second socket the page opens with
+`connectPresence`. The page sends `{"spot":{...}}` (where it is, in the
+app's own shape, at most 512 bytes); it is sent
+`{"here":[{"id","name","spot"}],"role":"edit"}` on every change: everyone
+else in the room, once per person. Each presence socket's grant and last
+spot are its attachment, tagged `kind: 'presence'`, so a woken object puts
+them back, and `createDurableRoom` leaves those sockets alone. Hand every
+socket event to both:
+
+```ts
+webSocketMessage(ws, msg) { this.room.message(ws, msg); this.presence.message(ws, msg); }
+webSocketClose(ws) { this.room.close(ws); this.presence.close(ws); }
+```
+
+**Behind Cloudflare Access.** Check every request, the WebSocket upgrade
+among them, before it reaches a room: a `workers.dev` address or a second
+route skips Access, and the token is the only proof it ran.
+
+```ts
+import { accessPrincipal } from '@claude-workspaces/app-kit/access';
+
+const who = await accessPrincipal(req, { teamDomain: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_AUD });
+if (!who) return new Response('forbidden', { status: 403 });
+```
+
+Two more checks are the app's, because the kit cannot make them for it:
+
+- **Close each socket at the principal's `expiresAt`.** A socket outlives
+  the token that opened it, so without this a person removed from the
+  Access policy stays connected. Set a timer (or an alarm) for
+  `who.expiresAt * 1000` and close the socket then; the page reconnects
+  with a fresh token, or is refused.
+- **Check `Origin` on the WebSocket upgrade.** When the Access
+  application's cookie is `SameSite=None`, a browser sends it on a
+  WebSocket upgrade from any site. Without the check, a page on another
+  site that the person visits can open the doc socket as them and read or
+  edit the doc. Refuse an upgrade whose `Origin` is not the app's own:
+
+```ts
+if (req.headers.get('Origin') !== new URL(req.url).origin) {
+  return new Response('forbidden', { status: 403 });
+}
+```
+
 ## Versions
 
 It is distributed as a tarball, `claude-workspaces-app-kit-<version>.tgz`,
 built from the claude-workspaces repo with
 `bun run --cwd packages/app-kit pack <outDir>`. An app names it in its
-`package.json` (`"@claude-workspaces/app-kit": "file:./vendor/claude-workspaces-app-kit-0.3.0.tgz"`)
+`package.json` (`"@claude-workspaces/app-kit": "file:./vendor/claude-workspaces-app-kit-0.4.0.tgz"`)
 and moves to a new version by replacing the tarball and that line.
 
 - 0.3.0: `./do`, `./markdown-file`, `./agent`, `./client` and the prebuilt
@@ -186,6 +236,21 @@ and moves to a new version by replacing the tarball and that line.
   that key; `defaultRetryDelayMs` is exported; `onMissing` is called once
   per disappearance and again if the object went away, or it rejected,
   before it settled.
+- 0.4.0: presence in a Durable Object (`createDurablePresence`, which
+  shares an object with `createDurableRoom`) and on the page
+  (`connectPresence`, also in `cw-collab.js`); `./access` checks a
+  Cloudflare Access token (`accessPrincipal`, `accessMiddleware`).
+  `createDurableRoom` now skips sockets tagged as presence when it wakes.
+  An Access principal carries `expiresAt` (the token's `exp`) and a display
+  name that is never the whole email (`nameFromEmail`, or `nameOf`);
+  `accessMiddleware` takes its options or a function of the request
+  context. `sqlCollabStorage` keeps a doc's state in pieces of at most
+  1 MiB, under Durable Object SQLite's 2 MB value limit, and reads a state
+  an earlier version saved whole. It takes `ctx.storage` and writes a
+  doc's pieces in one transaction, so a write that fails partway keeps the
+  state it was replacing; a bare `ctx.storage.sql` still works, without
+  that guarantee. Of a person's tabs, presence shows the
+  one that moved last, also after the object wakes.
 
 ## Testing this package
 

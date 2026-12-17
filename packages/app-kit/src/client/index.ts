@@ -17,5 +17,11 @@ export {
   connectDoc,
   isTerminalClose,
 } from './sync.ts';
+export {
+  type PresenceHandle,
+  type PresenceOptions,
+  type PresencePerson,
+  connectPresence,
+} from './presence.ts';
 export { bindTextarea, shiftIndex, splice } from './text-binding.ts';
 export { watchMap } from './watch-map.ts';

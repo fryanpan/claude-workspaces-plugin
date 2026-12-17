@@ -56,6 +56,11 @@ A made app also carries a role table and presence, with no board:
 and person in its own SQLite (the first to open a doc owns it; the owner
 sets the rest at `POST /docs/<id>/roles`), and `src/presence.ts` runs the
 core's presence hub on `/docs/<id>/presence`, scoped by the same function.
+A Worker app runs the same hub in a hibernating Durable Object with
+`app-kit/do`'s `createDurablePresence`, beside `createDurableRoom` in one
+object (each socket's grant and last spot are its attachment, tagged so the
+room skips it), and the page side is `connectPresence`;
+`app-kit/test/sketch-room-do.test.ts` drives both, through an eviction.
 Its four words are the board's `AccessRole`, so an app reached through a
 board swaps the table for a read of that board's membership and nothing that
 calls it changes. `server/test/app-kit-roles.test.ts` signs two people in,

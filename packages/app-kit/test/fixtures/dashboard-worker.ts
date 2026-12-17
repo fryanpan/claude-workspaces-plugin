@@ -21,6 +21,7 @@ import type { CollabRole } from '../../src/collab/index.ts';
 import {
   type DurableRoom,
   SERVER_PRINCIPAL,
+  type SqlStorageLike,
   alarmSchedule,
   createDurableRoom,
   sqlCollabStorage,
@@ -41,8 +42,7 @@ interface DashState {
   id: { name?: string };
   acceptWebSocket(ws: HibernatingWebSocket): void;
   getWebSockets(): HibernatingWebSocket[];
-  storage: {
-    sql: Parameters<typeof sqlCollabStorage>[0];
+  storage: SqlStorageLike & {
     setAlarm(time: number): Promise<void>;
   };
 }
@@ -67,7 +67,7 @@ export class DashboardRoom {
     sql.exec('CREATE TABLE IF NOT EXISTS pushes (n INTEGER NOT NULL)');
     this.room = createDurableRoom({
       ctx: this.state,
-      storage: sqlCollabStorage(sql),
+      storage: sqlCollabStorage(this.state.storage),
       actions: { setTile: setTileAction() },
     });
     this.schedule = alarmSchedule(this.state.storage);
