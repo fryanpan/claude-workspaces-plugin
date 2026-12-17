@@ -755,11 +755,11 @@ describe('shareScopeAllows — a visitor is a reviewer, not an operator', () => 
     }
   });
 
-  it('keeps a meeting read read-only, and keeps bot invites off a member’s hands', () => {
-    // Naming a speaker afterwards rewrites notes already written, which only
-    // the session that wrote them can keep straight; inviting a bot spends
-    // money at a vendor and sends a participant into a call outside this
-    // server. Neither is a way to work THIS board.
+  it('lets a member name a voice in the notes, and keeps bot invites off a member’s hands', () => {
+    // Naming a voice is an edit to the notes, the same as the audio socket's
+    // `name_speaker`; which role may do it is `route-role-rules.ts` (edit).
+    // Inviting a bot spends money at a vendor and sends a participant into a
+    // call outside this server, which is not a way to work THIS board.
     expect(
       shareScopeAllows(
         '/workspaces/ws-a/docs/auth-rfc/meetings/m-1/speakers',
@@ -767,14 +767,14 @@ describe('shareScopeAllows — a visitor is a reviewer, not an operator', () => 
         WS_A,
         workspaceOf,
       ),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       shareScopeAllows('/workspaces/ws-a/docs/auth-rfc/meeting-bot', 'POST', WS_A, workspaceOf),
     ).toBe(false);
     expect(
       shareScopeAllows('/workspaces/ws-a/docs/auth-rfc/meeting-bot', 'DELETE', WS_A, workspaceOf),
     ).toBe(false);
-    // Positive control on the same doc: the read still answers, so the three
+    // Positive control on the same doc: the read still answers, so the two
     // refusals are the verb and not a fixture that reaches nothing.
     expect(
       shareScopeAllows('/workspaces/ws-a/docs/auth-rfc/meeting-bot', 'GET', WS_A, workspaceOf),

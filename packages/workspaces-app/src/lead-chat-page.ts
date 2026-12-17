@@ -16,7 +16,7 @@ import { ensureUserIdentity } from './identity-prompt.ts';
 import { mountLeadChat } from './lead-chat/lead-chat-mount.ts';
 import { recordLibraryView } from './library-view.ts';
 import { followMockTabTitle } from './mock-tab-title.ts';
-import { joinMockPresence, mockHere } from './presence/mock-presence.ts';
+import { joinHostPagePresence, mockHere } from './presence/mock-presence.ts';
 
 const tag = document.querySelector<HTMLScriptElement>('script[data-lead-chat-page]');
 const workspaceId = tag?.dataset.workspaceId;
@@ -83,16 +83,6 @@ if (workspaceId) {
     }
     // A mock's or an app's page is in the board's presence room, so a follow
     // carries on here (`presence/mock-presence.ts`).
-    if (docId) {
-      joinMockPresence({
-        workspaceId,
-        docId,
-        user,
-        connect,
-        win: window,
-        frame: () => document.querySelector<HTMLIFrameElement>('iframe[data-cw-mock-frame]'),
-        ...(location.pathname.includes('/apps/') ? { path: location.pathname } : {}),
-      });
-    }
+    if (docId) joinHostPagePresence(workspaceId, docId, user);
   });
 }

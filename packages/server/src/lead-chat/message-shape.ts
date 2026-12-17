@@ -3,8 +3,6 @@
  * handed of one, and how a message's files read to the lead.
  */
 import type { LeadChatAttachment, LeadChatMessage } from '@claude-workspaces/core/lead-chat';
-import { ADDRESSED_HISTORY, ADDRESSED_HISTORY_MS } from '../spoken-reply/addressed.ts';
-import { CONVERSATION_KEEP, type ConversationTurn } from '../spoken-reply/agent-conversation.ts';
 import type { StoredLeadChatMessage } from './log.ts';
 
 export type StoredMessage = StoredLeadChatMessage;
@@ -53,46 +51,6 @@ export function withoutStreaming(m: StoredMessage): StoredMessage {
  *  back as conversation. */
 export function isMirrored(m: LeadChatMessage): boolean {
   return m.via === 'terminal' || m.via === 'channel' || m.turnEnd === true;
-}
-
-/** The longest turn the lead is handed as history, in characters. */
-const HISTORY_TURN_MAX = 1000;
-
-/** The turns before the next message, as the lead is handed them. Neither its
- *  own session's rows nor words judged said to someone else in the room: those
- *  were never said to the lead. */
-export function handedHistory(list: readonly StoredMessage[]): ConversationTurn[] {
-  return list
-    .filter((m) => !isMirrored(m) && m.state !== 'not-for-agent')
-    .slice(-CONVERSATION_KEEP)
-    .map((m) => ({
-      from: m.role === 'agent' ? 'agent' : 'owner',
-      text: m.text.slice(0, HISTORY_TURN_MAX),
-    }));
-}
-
-/** What the addressing judge reads before a heard turn to the lead
- *  (`addressed.ts`): the chat's last few turns from every page, typed or
- *  spoken, and the lead's own words, which it is never handed back but which
- *  hold the question a short reply answers. Never a board event (anyone on
- *  the board may have written it), a tool call, the lead's mid-turn
- *  narration (it would push a typed question out), a message still being
- *  written, words judged said to someone else, or a turn older than
- *  `ADDRESSED_HISTORY_MS` at `now`. */
-export function judgedHistory(list: readonly StoredMessage[], now: number): ConversationTurn[] {
-  return list
-    .filter(
-      (m) =>
-        m.ts >= now - ADDRESSED_HISTORY_MS &&
-        m.via !== 'channel' &&
-        !m.tool &&
-        !m.streaming &&
-        !(m.role === 'agent' && m.via === 'terminal' && !m.turnEnd) &&
-        m.state !== 'not-for-agent' &&
-        m.text.trim() !== '',
-    )
-    .slice(-ADDRESSED_HISTORY)
-    .map((m) => ({ from: m.role === 'agent' ? 'agent' : 'owner', text: m.text }));
 }
 
 /** What a page is handed: never the queue id, which only the lead answers by. */

@@ -326,7 +326,15 @@ export async function postSpeakerName(
   args: { docId: string; meetingId: string; speaker: string; name: string },
   fetchImpl: typeof fetch = fetch,
 ): Promise<boolean> {
-  const res = await fetchImpl(
+  return (await sendSpeakerName(args, fetchImpl)).ok;
+}
+
+/** The same request, keeping the response so a caller can say why. */
+export function sendSpeakerName(
+  args: { docId: string; meetingId: string; speaker: string; name: string },
+  fetchImpl: typeof fetch = fetch,
+): Promise<Response> {
+  return fetchImpl(
     api(
       `docs/${encodeURIComponent(args.docId)}/meetings/${encodeURIComponent(args.meetingId)}/speakers`,
     ),
@@ -336,5 +344,4 @@ export async function postSpeakerName(
       body: JSON.stringify({ speaker: args.speaker, name: args.name }),
     },
   );
-  return res.ok;
 }

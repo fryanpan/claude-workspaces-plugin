@@ -427,6 +427,7 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
           styleHrefs: ['styles.css', 'tokens.css'].map((n) =>
             assetHref(readAppAssetManifest(markdownAppDist), n),
           ),
+          presenceHref: assetHref(readAppAssetManifest(markdownAppDist), 'presence.js'),
           frame,
         }),
         browserSentry,

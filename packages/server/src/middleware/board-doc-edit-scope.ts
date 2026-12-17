@@ -20,7 +20,13 @@
  *   `POST delete_blocks_in_range`, `POST delete_section` — text edits;
  * - `POST agent_anchors`, `POST agent_anchors/<id>/edit`,
  *   `POST agent_anchors/<id>/insert_blocks`, `DELETE agent_anchors/<id>` — a
- *   marker the agent places in the text, and edits made at it.
+ *   marker the agent places in the text, and edits made at it;
+ * - `GET` and `POST agent-components/<id>/state` — a component's state
+ *   (`get_component_state`, `set_component_state`). A member already writes
+ *   the same state through the page's own socket: an `.mdx` component's over
+ *   the doc's Y.Doc, an attached app's over `docs/:docId/app-state`. This is
+ *   how a member's connected agent edits an app live (decision 1 of the
+ *   multiplayer app design: any agent whose member has edit access).
  *
  * The operator verbs stay refused: `content` (a whole-doc rewrite, which
  * only a lead gets, `middleware/lead-scope.ts`), `reparse_from_disk`,
@@ -37,6 +43,7 @@ type WorkspacesOf = (id: string) => string[];
 
 const DOC_PATH = /^\/workspaces\/([^/]+)\/docs\/([^/]+)\/(.+)$/;
 const ANCHOR_VERB = /^agent_anchors\/[^/]+(\/edit|\/insert_blocks)?$/;
+const STATE_VERB = /^agent-components\/[a-z0-9-]{1,64}\/state$/;
 
 /** The plain verbs: remainder → the one method each answers. */
 const DOC_EDIT_VERBS: Readonly<Record<string, string>> = {
@@ -67,6 +74,7 @@ export function boardDocEditAllows(
 
 function verbAllows(verb: string, method: string): boolean {
   if (Object.hasOwn(DOC_EDIT_VERBS, verb)) return DOC_EDIT_VERBS[verb] === method;
+  if (STATE_VERB.test(verb)) return method === 'GET' || method === 'POST';
   const anchor = verb.match(ANCHOR_VERB);
   if (!anchor) return false;
   // `agent_anchors/<id>` alone is the anchor's removal; `/edit` and

@@ -66,10 +66,6 @@ export interface AgentLine {
   deliver(frame: AgentVoiceFrame): number | null;
 }
 
-/** What became of a spoken turn: on the agent's stream, held for it, or
- *  judged said to someone else in the room and sent to nobody. */
-export type VoiceTurnState = 'sent' | 'queued' | 'not-for-agent';
-
 /** Told of every turn sent and every answer kept, so the board's lead chat
  *  (`lead-chat/lead-chat.ts`) shows a spoken talk with the lead too. */
 export interface AgentConversationLog {
@@ -79,23 +75,9 @@ export interface AgentConversationLog {
     actor: { id: string; name: string },
     transcript: string,
     queueId: string,
-    state: VoiceTurnState,
-    /** When the listener heard it, and on which page; a typed or tapped
-     *  turn has none. */
-    heard?: HeardBy,
+    queued: boolean,
   ): void;
   replied(workspaceId: string, queueId: string, text: string): void;
-  /** The conversation every page shares with `agentId`, for the judge to
-   *  read; undefined when there is none (the agent is not the lead). */
-  history?(workspaceId: string, agentId: string): readonly ConversationTurn[] | undefined;
-}
-
-/** A heard turn's span, and the page (this socket's conversation) that heard
- *  it: two pages' copies of one sentence share a span, one page's turns never
- *  do (`lead-chat/heard-turns.ts`). */
-export interface HeardBy {
-  span: HeardSpan;
-  page: object;
 }
 
 export type AgentTurn =
@@ -130,58 +112,11 @@ export class AgentConversation {
      *  the claim back, or null when another page already passed it on.
      *  Absent, every turn is new. */
     private readonly fresh?: (span: HeardSpan, transcript: string) => (() => void) | null,
-    /** This page's judge turned down a turn heard over `span`: whether another
-     *  page of the speaker's already passed it on (`OneVoice.turnDown`, which
-     *  tells this page if one does later). Absent, none has. */
-    private readonly turnDown?: (span: HeardSpan) => boolean,
   ) {}
 
   /** The agent this socket talks to, or undefined for the board's router. */
   get agentId(): string | undefined {
     return this.agent;
-  }
-
-  /** Words heard but judged said to someone else in the room: shown in the
-   *  chat so the speaker can spot a wrong call, sent to no agent, and kept
-   *  out of the conversation's history. `echo` when another page of the
-   *  speaker's already sent the same speech to the agent: this page's verdict
-   *  is moot, and nothing is written. */
-  overheard(transcript: string, actor: VoiceActor, span?: HeardSpan): 'echo' | 'overheard' {
-    if (span && this.turnDown?.(span)) return 'echo';
-    if (this.agent === undefined) return 'overheard';
-    const who = { id: actor.id, name: actor.name };
-    this.log?.turn(
-      this.workspaceId,
-      this.agent,
-      who,
-      transcript,
-      '',
-      'not-for-agent',
-      this.heardBy(span),
-    );
-    return 'overheard';
-  }
-
-  /** The turns so far, oldest first. */
-  recent(): readonly ConversationTurn[] {
-    return this.turns;
-  }
-
-  /** What the addressing judge reads before a heard turn: the lead chat
-   *  when this talk is with the lead, since a question the lead asked another
-   *  page or in the chat is what a short reply here answers; else this
-   *  socket's own turns. */
-  judged(): readonly ConversationTurn[] {
-    const agent = this.agent;
-    const shared = agent === undefined ? undefined : this.log?.history?.(this.workspaceId, agent);
-    return shared && shared.length > 0 ? shared : this.turns;
-  }
-
-  /** The addressed agent's display name, when it is on this board. */
-  agentName(): string | undefined {
-    return this.agent === undefined
-      ? undefined
-      : this.line.attached(this.workspaceId, this.agent)?.name;
   }
 
   /** Name the agent. A different one starts a new conversation. */
@@ -228,8 +163,7 @@ export class AgentConversation {
       { id: actor.id, name: actor.name },
       transcript,
       queueId,
-      sent === 0 ? 'queued' : 'sent',
-      this.heardBy(span),
+      sent === 0,
     );
     return { kind: sent > 0 ? 'sent' : 'queued', name: who.name, queueId, agentId };
   }
@@ -239,10 +173,6 @@ export class AgentConversation {
     if (!this.asked.delete(queueId)) return;
     this.remember({ from: 'agent', text });
     this.log?.replied(this.workspaceId, queueId, text);
-  }
-
-  private heardBy(span: HeardSpan | undefined): HeardBy | undefined {
-    return span ? { span, page: this } : undefined;
   }
 
   private remember(t: ConversationTurn): void {

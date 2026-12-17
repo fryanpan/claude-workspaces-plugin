@@ -1,3 +1,4 @@
+import type { AgentWatches } from './agent-watches.ts';
 /**
  * What `createServer` hands back: the bound port, the stores a test reads
  * through, the real passes a test drives instead of re-implementing them, and
@@ -6,7 +7,7 @@
  * Lifted verbatim out of `server.ts`, which re-exports it, so a reader of the
  * handle does not have to open the composition root to find its shape.
  */
-import type { AgentWatches } from './agent-watches.ts';
+import type { AppStateRole } from './app-state/token.ts';
 import type { ChatAudit } from './chat-audit.ts';
 import type { CollabCorePath } from './collab-core-path.ts';
 import type { CollabCoreSwitch } from './collab-core-switch.ts';
@@ -34,6 +35,16 @@ export interface ServerHandle {
    *  can mint one at a chosen time — an expired one, or one for another doc. */
   appVoice: {
     mint(workspaceId: string, docId: string, at?: number): { token: string; expiresAt: number };
+  };
+  /** The app state socket's tokens (`app-state/token.ts`), for the same
+   *  reason: a test mints a read-only one without a share visitor's page. */
+  appState: {
+    mint(
+      workspaceId: string,
+      docId: string,
+      viewer: string,
+      role: AppStateRole,
+    ): { token: string; expiresAt: number };
   };
   /** The board agent tokens a board socket session holds. Exposed so a test
    *  can send a route the bearer a walled lead's calls carry, with no MCP

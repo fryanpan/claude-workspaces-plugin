@@ -239,14 +239,12 @@ const NAV_ROOM =
   `@media (max-width:1100px){iframe{height:calc(100% - ${BAR_H}px - ${NAV_BAR_H}px - env(safe-area-inset-bottom,0px))}}`;
 
 /**
- * The host page. It draws the board's bar and one frame under it — and, for a
- * share visitor only, one link in the bar back to the board the mock is
- * filed on: a reader who arrived on a mock or a dev server from a share link
- * had no way to the board but the address bar. The owner's page draws the
- * board's nav beside the frame instead (`hostNav`), so neither sits over the
- * mock; it loads the coach's card, the lead chat and the app's stylesheets
- * for the panel's comments, which the frame cannot show. Its script builds
- * the frame, so it hands the reader's name in first (`mock-host.ts`).
+ * The host page: the board's bar and one frame under it, and for a share
+ * visitor a link in the bar back to the mock's board. The owner's page draws
+ * the board's nav beside the frame (`hostNav`), so neither sits over the
+ * mock, and loads the coach's card, the lead chat and the app's stylesheets
+ * for the panel's comments. Its script builds the frame, so it hands the
+ * reader's name in first (`mock-host.ts`).
  */
 export function renderMockHost(args: {
   workspaceId: string;
@@ -262,10 +260,12 @@ export function renderMockHost(args: {
   visitor: boolean;
   /** The coach card's script, on every page but a share visitor's. */
   coachHref?: string;
-  /** The lead chat's script (`lead-chat-page.ts`), on the same pages. */
+  /** The lead chat's script (`lead-chat-page.ts`), on the same pages, and
+   *  the app's stylesheets for its panel's thread cards. */
   leadChatHref?: string;
-  /** The app's stylesheets, on the same pages, for the panel's thread cards. */
   styleHrefs?: string[];
+  /** The presence room's script (`presence-page.ts`), on a visitor's page only. */
+  presenceHref?: string;
   /**
    * The frame-only hostname (`frame-host.ts`), when this page frames its
    * attachment there: the frame's address is the same path on that origin
@@ -287,20 +287,19 @@ export function renderMockHost(args: {
     ? `${args.frame.origin}${args.url.pathname}${frameSrcFor(args.url)}` +
       `&${FRAME_TICKET_PARAM}=${encodeURIComponent(args.frame.ticket)}`
     : frameSrcFor(args.url);
-  const coach =
-    args.coachHref && !args.visitor
-      ? `<script type="module" src="${escapeAttr(args.coachHref)}" data-coach-page` +
-        ` data-workspace-id="${escapeAttr(args.workspaceId)}" data-doc-id="${escapeAttr(args.docId)}"></script>`
+  const page = (href: string | undefined, mark: string, extra = ''): string =>
+    href
+      ? `<script type="module" src="${escapeAttr(href)}" ${mark}` +
+        ` data-workspace-id="${escapeAttr(args.workspaceId)}" data-doc-id="${escapeAttr(args.docId)}"${extra}></script>`
       : '';
   const name = args.docTitle?.trim() || title;
   const css = args.leadChatHref && !args.visitor ? (args.styleHrefs ?? []) : [];
   const styles = css.map((h) => `<link rel="stylesheet" href="${escapeAttr(h)}">`).join('');
-  const leadChat =
-    args.leadChatHref && !args.visitor
-      ? `<script type="module" src="${escapeAttr(args.leadChatHref)}" data-lead-chat-page` +
-        ` data-workspace-id="${escapeAttr(args.workspaceId)}" data-doc-id="${escapeAttr(args.docId)}"` +
-        ` data-doc-title="${escapeAttr(name)}"></script>`
-      : '';
+  const coach = args.visitor ? '' : page(args.coachHref, 'data-coach-page');
+  const leadChat = args.visitor
+    ? ''
+    : page(args.leadChatHref, 'data-lead-chat-page', ` data-doc-title="${escapeAttr(name)}"`);
+  const presence = args.visitor ? page(args.presenceHref, 'data-presence-page') : '';
   return (
     '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
@@ -318,6 +317,7 @@ export function renderMockHost(args: {
     ` data-doc-id="${escapeAttr(args.docId)}" data-items="${escapeAttr(items)}"></script>` +
     coach +
     leadChat +
+    presence +
     '</body></html>'
   );
 }

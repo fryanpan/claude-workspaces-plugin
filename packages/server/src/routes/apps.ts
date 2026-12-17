@@ -43,6 +43,7 @@
  * (`widget/src/mock-relay-policy.ts`), so they carry that origin.
  */
 import type { DocMeta, DocType } from '@claude-workspaces/core';
+import type { AppStateSeed } from '@claude-workspaces/core/app-state';
 import type { AppVoiceSeed } from '@claude-workspaces/core/app-voice';
 import { assetHref } from '@claude-workspaces/core/asset-manifest';
 import { appFrameResponse, nestedAsk, nestedLocation, nestedRefusal } from '../app-frame.ts';
@@ -60,6 +61,7 @@ import {
   upstreamRequestHeaders,
   upstreamUrl,
 } from '../app-proxy.ts';
+import type { AppStateReader } from '../app-state/gate.ts';
 import { fetchFromApp, readAppBody } from '../app-upstream-timing.ts';
 import { APP_DOWN_HEADER, renderAppWaiting } from '../app-waiting-page.ts';
 import { type BrowserSentryConfig, injectSentryHead } from '../browser-sentry.ts';
@@ -101,6 +103,10 @@ export interface AppRoutesContext {
   cookieKey: () => string;
   /** The app voice socket's path and a fresh token for one doc (`app-voice/`). */
   appVoiceSeed: (workspaceId: string, docId: string) => AppVoiceSeed;
+  /** The app state seed for one reader of one doc, and the reader the frame
+   *  ticket names when they may edit it (`app-state/gate.ts`). */
+  appStateSeed: (workspaceId: string, docId: string, reader: AppStateReader) => AppStateSeed;
+  appStateFrameGrant: (reader: AppStateReader) => { id: string; name: string } | undefined;
 }
 
 export interface AppRouteRequest {
@@ -118,6 +124,8 @@ export interface AppRouteRequest {
   /** Whether the frame served to this reader carries an app voice token
    *  (`app-voice/gate.ts`). */
   mayMintAppVoice: boolean;
+  /** Who reads the app on a board, for its state token (`app-state/gate.ts`). */
+  appStateReader: (workspaceId: string) => AppStateReader;
   /** The origin this request was served on, for the write rule's `Origin`
    *  check (`policyFor(req).requestOrigin`). */
   requestOrigin: () => string;
@@ -437,13 +445,12 @@ async function serveApp(
         widgetDist: ctx.widgetDist,
         markdownAppDist: ctx.markdownAppDist,
         voiceSeed: () => (rq.mayMintAppVoice ? ctx.appVoiceSeed(workspaceId, meta.docId) : null),
+        stateSeed: () => ctx.appStateSeed(workspaceId, meta.docId, rq.appStateReader(workspaceId)),
       };
       return appFrameResponse(frame, nested === 'yes');
     }
-    // A person opening the address gets the host page. A fetch of HTML from
-    // inside the app (a partial, relayed through the host) gets the bytes.
-    // Never on the frame hostname, which holds frames and is framed by the
-    // board alone (`frame-host.ts`).
+    // A person gets the host page, an in-app fetch of HTML the bytes; never on
+    // the frame hostname, which only holds frames (`frame-host.ts`).
     if ((dest === null || dest === 'document') && !onFrameHost) {
       const assets = readAppAssetManifest(ctx.markdownAppDist);
       const frame =
@@ -453,6 +460,7 @@ async function serveApp(
           workspaceId,
           rq.mayMintAppVoice,
           rq.member ?? undefined,
+          ctx.appStateFrameGrant(rq.appStateReader(workspaceId)),
         ) ?? null;
       const host = injectSentryHead(
         renderMockHost({
@@ -467,6 +475,7 @@ async function serveApp(
           coachHref: assetHref(assets, 'coach.js'),
           leadChatHref: assetHref(assets, 'lead-chat.js'),
           styleHrefs: [assetHref(assets, 'styles.css'), assetHref(assets, 'tokens.css')],
+          presenceHref: assetHref(assets, 'presence.js'),
           frame,
         }),
         ctx.browserSentry,

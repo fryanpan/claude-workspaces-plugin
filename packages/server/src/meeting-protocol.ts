@@ -586,6 +586,20 @@ export class MeetingRelay {
     return this.deps.notes;
   }
 
+  /**
+   * Name a voice on the meeting this relay is recording into `docId` — the
+   * same two calls a `name_speaker` frame makes, for a caller that is not on
+   * the socket: the notes page, whose rename rides HTTP. False when this
+   * relay holds no such meeting, so the caller can try the next one.
+   */
+  nameSpeakerLive(docId: string, meetingId: string, speaker: string, name: string): boolean {
+    const conn = this.holders.get(docId)?.conn;
+    if (!conn?.meeting || conn.meeting.meetingId !== meetingId) return false;
+    conn.meeting.nameSpeaker(speaker, name);
+    conn.notes?.nameSpeaker(speaker, name);
+    return true;
+  }
+
   onOpen(ws: MeetingClient): void {
     this.conns.set(ws, {
       state: 'idle',

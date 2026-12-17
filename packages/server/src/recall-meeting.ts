@@ -341,6 +341,18 @@ export class RecallMeetingRelay {
     return true;
   }
 
+  /**
+   * Name a voice on the bot meeting recording into `docId`, for the notes
+   * page's HTTP rename. False when no bot here holds that meeting.
+   */
+  nameSpeakerLive(docId: string, meetingId: string, speaker: string, name: string): boolean {
+    const rec = this.byDoc.get(docId);
+    if (!rec?.meeting || rec.meeting.meetingId !== meetingId) return false;
+    rec.meeting.nameSpeaker(speaker, name);
+    rec.notes?.nameSpeaker(speaker, name);
+    return true;
+  }
+
   // --- the vendor's two inbound channels ---------------------------------
 
   /** A bot status-change webhook. Unknown bots are ignored, not an error. */

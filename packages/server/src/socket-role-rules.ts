@@ -42,6 +42,13 @@ export const SOCKET_ROLE_RULES: Readonly<Record<SocketKind, SocketRule>> = {
   // Speaking to an agent. Trusted-local; the upgrade refuses a visitor.
   spoken: { send: 'owner', enforcedBy: 'routes/upgrade-stream.ts: refuses visitors' },
   'app-voice': { send: 'owner', enforcedBy: 'app-voice/gate.ts' },
+  // An attached app's shared state: a write is an edit, and agents read it.
+  // The upgrade sets `canWrite` from the token's role AND the member's level
+  // as it is then; the relay refuses every write without it.
+  'app-state': {
+    send: 'edit',
+    enforcedBy: 'app-state/gate.ts, routes/upgrade-stream.ts: canWrite; app-state/relay.ts',
+  },
 };
 
 /**

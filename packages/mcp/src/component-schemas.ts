@@ -13,7 +13,7 @@ const DOC_ID = {
 const COMPONENT_ID = {
   type: 'string',
   description:
-    'The state id: the string `id` prop on the tag. 1 to 64 of a-z, 0-9 and -. list_components names them.',
+    "The state id: the string `id` prop on the tag. 1 to 64 of a-z, 0-9 and -. list_components names them. An attached app's shared state (`/widget/app-state.js`) is id `app`.",
 } as const;
 const PATH = {
   type: 'string',

@@ -137,6 +137,9 @@ export const ROUTE_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
   '/workspaces/:ws/docs/:docId': READ,
   // A read event (`doc_open`, `read_session`) about the member's own reading.
   '/workspaces/:ws/docs/:docId/activity': { POST: 'view' },
+  // An attached app's shared state. Any member, and a share visitor, may open
+  // it and read; below edit it only listens (`socket-role-rules.ts`).
+  '/workspaces/:ws/docs/:docId/app-state': READ,
   '/workspaces/:ws/docs/:docId/assets': EDIT_POST,
   '/workspaces/:ws/docs/:docId/assets/*': READ_HEAD,
   // A meeting's audio socket. Any member may open it; below edit it only
@@ -152,6 +155,8 @@ export const ROUTE_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
   '/workspaces/:ws/docs/:docId/meeting-bot': READ,
   '/workspaces/:ws/docs/:docId/meetings': READ,
   '/workspaces/:ws/docs/:docId/meetings/:meetingId': READ,
+  // Naming a voice in the notes: the audio socket's `name_speaker` needs edit too.
+  '/workspaces/:ws/docs/:docId/meetings/:meetingId/speakers': EDIT_POST,
   '/workspaces/:ws/docs/:docId/status': READ,
   '/workspaces/:ws/docs/:docId/suggestions': READ,
   '/workspaces/:ws/docs/:docId/suggestions/:sid/accept': EDIT_POST,

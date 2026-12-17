@@ -104,6 +104,7 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
     ['share-scope', '/workspaces/:ws/docs/:docId/audio', 'GET'],
     ['trusted-local', '/workspaces/:ws/docs/:docId/voice', 'GET'],
     ['trusted-local', '/workspaces/:ws/docs/:docId/app-voice', 'GET'],
+    ['share-scope', '/workspaces/:ws/docs/:docId/app-state', 'GET'],
     ['trusted-local', '/workspaces/:ws/voice/converse', 'GET'],
     ['share-scope', '/workspaces/:ws/docs/:docId/y', 'GET'],
     ['collab-scope', '/workspaces/:ws/y', 'GET'],
@@ -683,7 +684,7 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
   ...family('routes/meetings-calendar.ts', [
     ['share-scope', '/workspaces/:ws/docs/:docId/meetings', 'GET'],
     ['share-scope', '/workspaces/:ws/docs/:docId/meetings/:meetingId', 'GET'],
-    ['trusted-local', '/workspaces/:ws/docs/:docId/meetings/:meetingId/speakers', 'POST'],
+    ['share-scope', '/workspaces/:ws/docs/:docId/meetings/:meetingId/speakers', 'POST'],
     ['trusted-local', '/workspaces/:ws/docs/:docId/meetings/:meetingId/notes-cleanup', 'POST'],
     ['trusted-local', '/workspaces/:ws/docs/:docId/notes-method', 'GET PUT'],
     ['share-scope', '/workspaces/:ws/docs/:docId/meeting-bot', 'GET'],

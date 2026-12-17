@@ -176,57 +176,23 @@ one model per agent, a voice token of its own, and the same addressed row
 and `answer_voice` wait underneath. Its contract is
 [voice-conversation-api](voice-conversation-api.md).
 
-**Speech not meant for the agent.** The panel stays open while people near
-the speaker talk to each other, and their words used to become requests.
-`spoken-reply/addressed.ts` decides, for a turn a microphone heard, whether it
-was said to the assistant. That covers all four setups: Soniox's turns in
-setups 1 to 3, the question Gemini calls over in setup 3, and the question the
-ElevenLabs agent asks for in setup 4. A typed or tapped turn is never judged.
-A turn that opens with "Claude", or starts or ends with the
-addressed agent's name, passes free. Any other is read by Haiku once
-(`ADDRESSED_SYSTEM`) before `SpokenAnswerer.answer` writes the agent's row or
-hands the turn to the router. The judge sees the last four turns of the talk
-with the agent (the router path has none) and the language the listener
-tagged. When the agent is the board's lead, those turns come from the lead
-chat (`LeadChat.heardHistory`, `judgedHistory` in
-`lead-chat/message-shape.ts`): every page's turns, typed or spoken, and the
-lead's own words, closing messages included, since a short reply usually
-answers a question the lead asked there. Only turns from the last ten
-minutes count (`ADDRESSED_HISTORY_MS`), so an old question cannot make "yes"
-said to the room an answer. Board events, tool calls and rows judged not for
-the agent are left out. A talk with any other agent shows the
-judge the socket's own turns. A turn in another language is evidence for the judge, never a drop on
-its own, because the owner may speak to the agent in one. So `foreignNoise`
-(`pause-gate.ts`) drops only a turn of three words or fewer, and counts each
-two characters of Chinese, Japanese or Thai as a word, since those scripts
-have no spaces: "嗯" is noise, a whole sentence goes to the judge. A turn judged NOT
-gets the route `not-addressed`. Nothing is filed and nothing is said, and the
-slow-answer cue and the "working" state wait until a turn passes; a verdict
-that lands after the speaker started another turn arms neither. So a wrong call can be spotted, the board
-panel marks the heard words "Not for the agent" on every path, and when the
-talk is with a named agent the lead chat shows them too, as quiet grey text
-(state `not-for-agent`). The router path writes no lead-chat row for any turn,
-so it writes none for a dropped one. Those rows are never handed to the lead
-as conversation (`handedHistory` in `lead-chat/message-shape.ts`). With two of
-the speaker's pages listening, each judges its own copy, and the page that is
-not sending has no talk of its own to show the judge, so a short reply can
-read to it as room talk while the other page sends it. A NOT on speech
-another page already sent becomes route `echo`, which shows nothing
-(`OneVoice.turnDown`). A NOT that lands first is remembered, and when the
-other page sends the same speech the turned-down page is sent `passed-on`,
-which changes its note to "Sent from your other page". The chat keeps one row
-per sentence, the sent one winning whichever page wrote first
-(`lead-chat/heard-turns.ts`). Pages match on when the words were heard.
-Setups 1 to 3 take that from their listener's words; setup 4's ElevenLabs
-agent reports a turn only once, at its end, so its span is the instant the
-transcript arrived, while that is three seconds recent (`AgentTurns.heardSpan`).
-Two pages' conversations on one microphone are assumed to call a sentence over
+**When setup 4 heard a turn.** Setups 1 and 2 take a turn's span from their
+listener's words. Setup 4's ElevenLabs agent reports a turn only once, at its
+end, so its span is the instant the transcript arrived, while that is three
+seconds recent (`AgentTurns.heardSpan`); a tapped choice carries none. Two
+pages' conversations on one microphone are assumed to call a sentence over
 within the same one-second slack; that gap has not been measured on staging.
-Further apart, or with one page on setup 4 and the other on a setup whose
-span ends at the last word, the sentence is sent from both. A failed, unreadable or slower-than-1.5s call lets the turn
-through. A server with no model key judges nothing. A reply to the goal
-question, a review read aloud and the planning voice's answers are never
-judged.
+Further apart, or with one page on setup 4 and the other on a setup whose span
+ends at the last word, the sentence is sent from both. Setup 3 keeps no span.
+
+No model decides whether a heard turn was meant for the agent. A check that
+did, and dropped room talk as "Not for the agent", was removed on 16 Dec 2026
+because it turned down real requests. A lead chat row it stored with state
+`not-for-agent` reads back with no state (`parseLeadChatMessage`), so it shows
+as an ordinary message. Only `foreignNoise` (`pause-gate.ts`) still drops a
+heard turn: three words or fewer tagged as another language, counting each two
+characters of Chinese, Japanese or Thai as a word, since those scripts have no
+spaces.
 
 **What the speaker could see.** The server adds `context.nearby` to each
 `voice.request`, on the router's hand-off (`voice.ts`) and on every frame

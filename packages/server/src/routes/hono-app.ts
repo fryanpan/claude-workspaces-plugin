@@ -254,11 +254,23 @@ function createRouter(ctx: HonoAppContext): (req: Request) => Promise<Response |
         mustSignIn: requireSignInToWrite && attribution.browserProvedNobody(),
         frameGrant: gate.frameAppVoice,
       });
+    const appStateReader = (workspaceId: string) => {
+      const person = attribution.provenIdentityFor();
+      return {
+        visitor: gate.visitor !== null,
+        member: gate.visitorMemberKey !== null,
+        belowEdit: gate.refuseBelow(workspaceId, 'edit') !== null,
+        mustSignIn: requireSignInToWrite && attribution.browserProvedNobody(),
+        person: person ? { id: person.id, name: person.displayName } : null,
+        frameGrant: gate.frameAppState,
+      };
+    };
     const boarded = await ctx.honoBoardFront(c.req.raw, {
       gate,
       attribution,
       ownerProven,
       mayMintAppVoice,
+      appStateReader,
     });
     if (boarded) return boarded;
     await next();

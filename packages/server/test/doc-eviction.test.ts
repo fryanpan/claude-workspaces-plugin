@@ -174,6 +174,7 @@ describe('evicting an idle doc', () => {
       voiceRelay: {} as never,
       spokenRelay: {} as never,
       appVoiceRelay: {} as never,
+      appStateRelay: {} as never,
     });
     const ws = {
       data: { docId, kind: 'yjs' },

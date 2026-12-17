@@ -160,6 +160,44 @@ describe('redeeming a ticket', () => {
     expect(checkFrameTicket(KEY, stripped, HOST, 'w-harbor', NOW).ok).toBe(false);
   });
 
+  it('carries an editing reader for app state into the cookie, beside app voice or alone', () => {
+    const riverbend = { id: 'p-riverbend', name: 'Riverbend' };
+    for (const appVoice of [true, false]) {
+      const t = mintFrameTicket(KEY, HOST, 'w-harbor', NOW, appVoice, undefined, riverbend);
+      expect(checkFrameTicket(KEY, t, HOST, 'w-harbor', NOW)).toMatchObject({
+        ok: true,
+        appVoice,
+        appState: riverbend,
+      });
+      const r = redeemFrameTicket(KEYS, t, HOST, 'w-harbor', NOW);
+      if (!r.ok) throw new Error(r.reason);
+      expect(checkFrameCookie(KEYS.cookie, r.cookie, HOST, 'w-harbor', NOW)).toMatchObject({
+        ok: true,
+        appVoice,
+        appState: riverbend,
+      });
+    }
+    // A member's ticket is judged by the membership, never by this field.
+    const member = mintFrameTicket(KEY, HOST, 'w-harbor', NOW, false, 'a@b.example', riverbend);
+    const m = checkFrameTicket(KEY, member, HOST, 'w-harbor', NOW);
+    expect(m.ok && 'appState' in m).toBe(false);
+  });
+
+  it('refuses an app state reader added to a signed ticket', () => {
+    const plain = mintFrameTicket(KEY, HOST, 'w-harbor', NOW);
+    const dot = plain.lastIndexOf('.');
+    const who = Buffer.from(JSON.stringify({ id: 'p-bob', name: 'Bob' })).toString('base64url');
+    expect(
+      checkFrameTicket(
+        KEY,
+        `${plain.slice(0, dot)}.a${who}${plain.slice(dot)}`,
+        HOST,
+        'w-harbor',
+        NOW,
+      ).ok,
+    ).toBe(false);
+  });
+
   it('refuses an expired ticket', () => {
     expect(redeemFrameTicket(KEYS, ticket, HOST, 'w-harbor', NOW + 121_000)).toEqual({
       ok: false,
