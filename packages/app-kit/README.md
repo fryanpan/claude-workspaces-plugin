@@ -14,7 +14,12 @@ own Durable Objects:
 - `@claude-workspaces/app-kit/agent`: an agent session as a principal, and
   the doc and dashboard edits its tools run.
 - `@claude-workspaces/app-kit/client`: the page side, as TypeScript for an
-  app with a bundler. `connectDoc`, `bindTextarea`, `watchMap`, `splice`, `Y`.
+  app with a bundler. `connectDoc`, `connectPresence`, `bindTextarea`,
+  `watchMap`, `splice`, `Y`.
+- `@claude-workspaces/app-kit/access`: who a request is, for a Worker behind
+  Cloudflare Access. `accessPrincipal(req, { teamDomain, aud })` verifies
+  the Access JWT and returns a principal, or `null`; `accessMiddleware` is
+  the same as a Hono middleware.
 - `@claude-workspaces/app-kit/cw-collab.js` and `cw-collab.mjs`: the same
   page side prebuilt, with Yjs inside, for a page with no bundler.
 - `@claude-workspaces/app-kit/theme.css`: the Web Awesome theme file the
@@ -163,12 +168,38 @@ again on every reconnect.
 `cw-collab.js` is about 96 KB, 30 KB gzipped. It defines `window.cwCollab`;
 Yjs also sets its own global marker so a second copy on the page warns.
 
+**Presence in the same object.** `createDurablePresence({ ctx })` keeps
+who has a room open, over a second socket the page opens with
+`connectPresence`. The page sends `{"spot":{...}}` (where it is, in the
+app's own shape, at most 512 bytes); it is sent
+`{"here":[{"id","name","spot"}],"role":"edit"}` on every change: everyone
+else in the room, once per person. Each presence socket's grant and last
+spot are its attachment, tagged `kind: 'presence'`, so a woken object puts
+them back, and `createDurableRoom` leaves those sockets alone. Hand every
+socket event to both:
+
+```ts
+webSocketMessage(ws, msg) { this.room.message(ws, msg); this.presence.message(ws, msg); }
+webSocketClose(ws) { this.room.close(ws); this.presence.close(ws); }
+```
+
+**Behind Cloudflare Access.** Check every request, the WebSocket upgrade
+among them, before it reaches a room: a `workers.dev` address or a second
+route skips Access, and the token is the only proof it ran.
+
+```ts
+import { accessPrincipal } from '@claude-workspaces/app-kit/access';
+
+const who = await accessPrincipal(req, { teamDomain: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_AUD });
+if (!who) return new Response('forbidden', { status: 403 });
+```
+
 ## Versions
 
 It is distributed as a tarball, `claude-workspaces-app-kit-<version>.tgz`,
 built from the claude-workspaces repo with
 `bun run --cwd packages/app-kit pack <outDir>`. An app names it in its
-`package.json` (`"@claude-workspaces/app-kit": "file:./vendor/claude-workspaces-app-kit-0.3.0.tgz"`)
+`package.json` (`"@claude-workspaces/app-kit": "file:./vendor/claude-workspaces-app-kit-0.4.0.tgz"`)
 and moves to a new version by replacing the tarball and that line.
 
 - 0.3.0: `./do`, `./markdown-file`, `./agent`, `./client` and the prebuilt
@@ -186,6 +217,11 @@ and moves to a new version by replacing the tarball and that line.
   that key; `defaultRetryDelayMs` is exported; `onMissing` is called once
   per disappearance and again if the object went away, or it rejected,
   before it settled.
+- 0.4.0: presence in a Durable Object (`createDurablePresence`, which
+  shares an object with `createDurableRoom`) and on the page
+  (`connectPresence`, also in `cw-collab.js`); `./access` checks a
+  Cloudflare Access token (`accessPrincipal`, `accessMiddleware`).
+  `createDurableRoom` now skips sockets tagged as presence when it wakes.
 
 ## Testing this package
 
