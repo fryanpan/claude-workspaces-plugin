@@ -45,6 +45,10 @@ export const ENTRIES: Record<string, string> = {
   '.': 'index',
   './map': 'map',
   './footnotes': 'footnotes',
+  './sketch-model': 'sketch-model',
+  './sketch-link': 'sketch-link',
+  './sketch-maplibre': 'sketch-maplibre',
+  './sketch-panel': 'sketch-panel',
 };
 
 /** The core files the package's source reaches, carried in `src/core/`. */
