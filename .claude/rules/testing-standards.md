@@ -114,15 +114,36 @@ production defaults unchanged, asserted by
 `packages/server/test/doc-store-timings.test.ts` in a subprocess with the variable
 removed from the environment.
 
+The board's own debounces and the spoken pauses take the same factor, in
+`packages/server/src/board-timings.ts`.
+
 The consequence for tests: a `// timed:` wait must DERIVE its window from
-those constants. `packages/server/test/wait-for.ts` exports the four —
-`pastWriteBack`, `pastExternalRead`, `insideWriteBack`, `pastReanchor`, plus
-`afterPersist` for the gap between the two debounces. A literal `700` meant to
+those constants. `packages/server/test/wait-for.ts` exports one helper per
+window, `pastWriteBack` and `afterPersist` among them. A literal `700` meant to
 sit inside an 800ms window sits far outside an 80ms one, which silently turns
 the race a test builds into no race at all.
 
 *Check:* no check yet. The audit cannot tell a literal that rides a scaled
 cadence from one that rides an unscaled timer elsewhere in the server.
+
+### What a server test should not pay for
+
+Three costs came back in every file until they were measured (December 2026).
+
+- **No git unless git is the subject.** The server starts no `git` for a
+  folder with no `.git` above it (`noRepositoryAbove` in
+  `packages/server/src/git-hardening.ts`), so a temp folder costs nothing. A
+  test that needs git asked makes a real repository, or at least a `.git`.
+- **One signing key per process.** `signingKeyPair()` in
+  `packages/server/test/signing-key.ts` is the key a fake Cloudflare Access
+  signs with. Generate a key only for a forger.
+- **Release a named pipe before its file goes.** A read parked on a pipe whose
+  name was removed first can never be released, and holds its thread until the
+  process ends. `releaseFifosIn` in `packages/server/test/fifo.ts`, then
+  `unlinkSync`.
+
+*Check:* no check yet, except that the fast lane refuses a file that starts a
+program.
 
 ## 3. No wall-clock assertions
 
