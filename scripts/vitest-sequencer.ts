@@ -130,10 +130,13 @@ export class DurationSequencer extends BaseSequencer {
     const { key, weight } = this.weigh();
     const longest = (group: readonly TestSpecification[]) => longestFirst(group, key, weight);
     // CI draws a new order each run, so a file that leans on what ran before
-    // it is found there. Locally the order is the same every time.
-    if (!process.env.CI) return inWorkerOrder(files, (s) => s.project.name, longest, longest);
-    const seed = this.ctx.config.sequence.seed ?? Date.now();
-    console.log(`Shared-worker files run in a random order; --sequence.seed=${seed} repeats it.`);
+    // it is found there. Elsewhere the order is the same every time, unless a
+    // seed asks for one that CI drew.
+    const seed = this.ctx.config.sequence.seed ?? (process.env.CI ? Date.now() : undefined);
+    if (seed === undefined) return inWorkerOrder(files, (s) => s.project.name, longest, longest);
+    console.log(
+      `Shared-worker files run in a random order; the same command with --sequence.seed=${seed} repeats it.`,
+    );
     return inWorkerOrder(
       files,
       (s) => s.project.name,

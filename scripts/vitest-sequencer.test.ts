@@ -4,8 +4,10 @@
  *
  * audit: no-text — the reader is injected; nothing here reads a source file.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { TestSpecification, Vitest } from 'vitest/node';
 import {
+  DurationSequencer,
   callsBrowserGate,
   inWorkerOrder,
   kindFromEnv,
@@ -39,6 +41,36 @@ describe('inWorkerOrder', () => {
       'node:1',
       'node:2',
     ]);
+  });
+});
+
+describe('the order of a run', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  // Names the duration table has no row for, so every file weighs the same.
+  const files = Array.from(
+    { length: 20 },
+    (_, i) =>
+      ({
+        project: { name: 'dom' },
+        moduleId: `/repo/f${i}.test.ts`,
+      }) as unknown as TestSpecification,
+  );
+  const order = async (ci: string, seed?: number) => {
+    vi.stubEnv('CI', ci);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const ctx = { config: { root: '/repo', sequence: { seed } } } as unknown as Vitest;
+    return (await new DurationSequencer(ctx).sort(files)).map((file) => file.moduleId);
+  };
+
+  it('repeats off CI the order CI drew, given its seed', async () => {
+    expect(await order('', 42)).toEqual(await order('true', 42));
+    expect(await order('', 42)).not.toEqual(await order('', 43));
+  });
+
+  it('is the same every time off CI without a seed', async () => {
+    expect(await order('')).toEqual(await order(''));
+    expect(await order('', 42)).not.toEqual(await order(''));
   });
 });
 
