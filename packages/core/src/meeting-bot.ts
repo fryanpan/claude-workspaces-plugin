@@ -98,6 +98,13 @@ export const MEETING_BOT_EVENT = 'meeting.bot' as const;
  */
 export const MEETING_TRANSCRIPT_EVENT = 'meeting.transcript' as const;
 
+/**
+ * A voice in one of this doc's meetings was named or renamed. Carries no
+ * name: a page showing the voices reads them again. Transient. No agent is
+ * woken by it: the MCP child drops every `meeting.` event.
+ */
+export const MEETING_SPEAKERS_EVENT = 'meeting.speakers' as const;
+
 /** The microphone socket's own transcript frame, the shape both paths share. */
 export type MeetingTranscriptFrame = Extract<MeetingServerMessage, { type: 'transcript' }>;
 

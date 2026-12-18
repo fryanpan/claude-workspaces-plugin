@@ -82,6 +82,7 @@ export async function startShareProofServer(
     broker?: Pick<ServerOptions, 'brokerTransport' | 'brokerSignin'>;
     /** The process check the token mint asks, so a test can act as an agent. */
     identifyAgentCaller?: ServerOptions['identifyAgentCaller'];
+    ownerCalendar?: ServerOptions['ownerCalendar'];
   } = {},
 ): Promise<ShareProofServer> {
   const { publicKey, privateKey } = await generateKeyPair('RS256');
@@ -114,6 +115,7 @@ export async function startShareProofServer(
     ...(opts.collabCore !== undefined ? { collabCore: opts.collabCore } : {}),
     ...(opts.collabCoreDefault !== undefined ? { collabCoreDefault: opts.collabCoreDefault } : {}),
     ...(opts.broker ?? {}),
+    ...(opts.ownerCalendar ? { ownerCalendar: opts.ownerCalendar } : {}),
     ...(opts.identifyAgentCaller ? { identifyAgentCaller: opts.identifyAgentCaller } : {}),
   });
   const base = `http://127.0.0.1:${handle.port}`;

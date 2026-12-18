@@ -433,6 +433,9 @@ export type MeetingServerMessage =
        *  strip to remember it. Absent where nothing has been named. */
       speakers?: Record<string, string>;
     }
+  /** A voice was named somewhere else (the notes page, the note-taker): the
+   *  whole map, to lay over the one `ready` brought. */
+  | { type: 'speakers'; speakers: Record<string, string> }
   /**
    * The answer to a `start` with `handoff`, on a doc holding a person's own
    * writing: no meeting was opened. The server made a notes doc, linked it

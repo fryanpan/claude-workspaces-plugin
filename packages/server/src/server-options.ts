@@ -1039,6 +1039,16 @@ export interface ServerOptions {
     vault?: RefreshTokenVault;
   };
   /**
+   * The owner's own calendar, its events in a window as Google gives them:
+   * who a meeting's speaker menu offers when no calendar is connected through
+   * `calendarBot` (`meeting-attendees.ts`). **No default**, so no test and no
+   * embedded server reads a Keychain or reaches Google.
+   */
+  ownerCalendar?: {
+    connected(): boolean;
+    between(fromIso: string, toIso: string): Promise<unknown[]>;
+  };
+  /**
    * The dedicated hostname Recall.ai's backend dials this deployment on —
    * `CW_RECALL_CALLBACK_HOST`, e.g. `recall.<domain>`, pointed at the same
    * tunnel as the operator hostname and with NO Cloudflare Access

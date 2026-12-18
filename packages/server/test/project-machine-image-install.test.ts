@@ -9,7 +9,8 @@
  * This lays out exactly what the Dockerfile's build-stage COPY lines name and
  * runs the same install in dry-run mode, which reads the lockfile and the
  * workspace manifests without fetching anything. The second half runs
- * image-install.sh, the build's install with its time limit, on a stand-in bun.
+ * image-install.sh and image-bundle.sh, the build's install and bundles with
+ * their time limits, on a stand-in bun.
  */
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
@@ -93,8 +94,8 @@ describe('project machine image', () => {
   }, 60_000);
 });
 
-/** Runs image-install.sh with a stand-in `bun` that does `body`, given its try number in `$n`. */
-function install(body: string) {
+/** Runs one of the image's scripts with a stand-in `bun` that does `body`, given its try number in `$n`. */
+function runWithBun(body: string, script: string, args: string[] = []) {
   const dir = mkdtempSync(join(tmpdir(), 'cw-image-retry-'));
   try {
     mkdirSync(join(dir, 'bin'));
@@ -104,13 +105,14 @@ function install(body: string) {
       `#!/bin/sh\necho "$*" >> ../tries\nn=$(wc -l < ../tries | tr -d ' ')\n${body}\n`,
       { mode: 0o755 },
     );
-    const r = spawnSync('sh', [join(REPO, 'infra/project-machine/image-install.sh')], {
+    const r = spawnSync('sh', [join(REPO, 'infra/project-machine', script), ...args], {
       cwd: join(dir, 'app'),
       encoding: 'utf8',
       env: {
         ...process.env,
         PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
         IMAGE_INSTALL_SECONDS: '1',
+        IMAGE_BUNDLE_SECONDS: '1',
       },
     });
     return {
@@ -122,6 +124,9 @@ function install(body: string) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+const install = (body: string) => runWithBun(body, 'image-install.sh');
+const bundle = (body: string) => runWithBun(body, 'image-bundle.sh', ['a.ts', 'b.ts']);
 
 const FROZEN = 'install --frozen-lockfile';
 
@@ -145,5 +150,29 @@ describe.skipIf(Bun.which('timeout') === null)('image-install.sh', () => {
 
   it('does not repeat an install that refuses the lockfile', () => {
     expect(install('exit 7')).toMatchObject({ status: 7, tries: [FROZEN] });
+  });
+});
+
+describe.skipIf(Bun.which('timeout') === null)('image-bundle.sh', () => {
+  it('builds each bundle once, in order', () => {
+    expect(bundle('exit 0')).toMatchObject({ status: 0, tries: ['run a.ts', 'run b.ts'] });
+  });
+
+  it('stops a bundle that hangs, tries it again, then builds the next', () => {
+    expect(bundle('[ "$n" = 1 ] && exec sleep 60; exit 0')).toMatchObject({
+      status: 0,
+      tries: ['run a.ts', 'run a.ts', 'run b.ts'],
+    });
+  }, 30_000);
+
+  it('fails after three tries that hang, and builds nothing more', () => {
+    expect(bundle('exec sleep 60')).toMatchObject({
+      status: 1,
+      tries: ['run a.ts', 'run a.ts', 'run a.ts'],
+    });
+  }, 30_000);
+
+  it('does not repeat a bundle that fails by itself', () => {
+    expect(bundle('exit 7')).toMatchObject({ status: 7, tries: ['run a.ts'] });
   });
 });

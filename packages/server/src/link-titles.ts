@@ -26,7 +26,7 @@ import type { TaskStatus } from './tasks.ts';
  *  rather than inventing a name). Mirrors `basenameOf` in server.ts; kept
  *  local rather than imported to avoid a cycle (server.ts imports this
  *  module). */
-function basenameOfSourceUrl(sourceUrl: string | undefined): string | null {
+export function basenameOfSourceUrl(sourceUrl: string | undefined): string | null {
   if (!sourceUrl) return null;
   const m = sourceUrl.match(/[^/\\]+$/);
   return m ? m[0] : sourceUrl;

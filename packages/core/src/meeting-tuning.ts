@@ -67,8 +67,24 @@ export type TuningParamSpec =
       live: boolean;
     };
 
-/** How long one term in a terms list may be. One shared rule; see specs. */
+/** How long one Soniox context term may be. */
 const TERM_LENGTH = 100;
+
+/**
+ * AssemblyAI's own list limits: more than 100 terms is an error, and a term
+ * over 50 characters is ignored without one, so a longer term is cut here.
+ */
+export const MAX_KEY_TERMS = 100;
+export const MAX_KEY_TERM_LENGTH = 50;
+
+/** A term cut to `max` at a word boundary, so the engine is never handed
+ *  half a name. One word longer than the limit is cut where it stands. */
+export function clipTerm(raw: string, max: number = MAX_KEY_TERM_LENGTH): string {
+  const term = raw.trim().replace(/\s+/g, ' ');
+  if (term.length <= max) return term;
+  const cut = term.slice(0, max + 1).lastIndexOf(' ');
+  return (cut > 0 ? term.slice(0, cut) : term.slice(0, max)).trim();
+}
 
 /**
  * Soniox stt-rt-v5. Everything rides in the single config frame sent when
@@ -109,7 +125,13 @@ const ASSEMBLYAI_TUNING: readonly TuningParamSpec[] = [
     // Part of the diarization config on the URL; not in the update set.
     live: false,
   },
-  { key: 'keyterms_prompt', kind: 'terms', maxTerms: 100, maxTermLength: TERM_LENGTH, live: true },
+  {
+    key: 'keyterms_prompt',
+    kind: 'terms',
+    maxTerms: MAX_KEY_TERMS,
+    maxTermLength: MAX_KEY_TERM_LENGTH,
+    live: true,
+  },
 ];
 
 /**
@@ -132,7 +154,13 @@ const ASSEMBLYAI_PRO_TUNING: readonly TuningParamSpec[] = [
     integer: true,
     live: false,
   },
-  { key: 'keyterms_prompt', kind: 'terms', maxTerms: 100, maxTermLength: TERM_LENGTH, live: true },
+  {
+    key: 'keyterms_prompt',
+    kind: 'terms',
+    maxTerms: MAX_KEY_TERMS,
+    maxTermLength: MAX_KEY_TERM_LENGTH,
+    live: true,
+  },
 ];
 
 const BY_ENGINE: Record<string, readonly TuningParamSpec[]> = {
@@ -173,7 +201,7 @@ function cleanValue(spec: TuningParamSpec, raw: unknown): TuningValue | undefine
       const terms: string[] = [];
       for (const item of raw) {
         if (typeof item !== 'string') continue;
-        const term = item.trim().slice(0, spec.maxTermLength);
+        const term = clipTerm(item, spec.maxTermLength);
         if (term === '' || seen.has(term)) continue;
         seen.add(term);
         terms.push(term);
@@ -227,6 +255,32 @@ export function pickLiveTuning(engineName: string, tuning: MeetingTuning): Meeti
 export function maxSpeakersFromTuning(tuning: MeetingTuning): number | undefined {
   const v = tuning.max_speakers;
   return typeof v === 'number' ? v : undefined;
+}
+
+/**
+ * The cap for a room of `people`, or undefined when that is not known. One
+ * above the count, as AssemblyAI advises: the engine merges every voice past
+ * the cap into an existing label, and one person too many costs nothing.
+ */
+export function speakerCapFor(people: number | undefined): number | undefined {
+  if (people === undefined || !Number.isFinite(people) || people < 1) return undefined;
+  return Math.min(MAX_ROOM_SPEAKERS, Math.floor(people) + 1);
+}
+
+/**
+ * The tuning with the board's own terms in it, for an engine that takes any.
+ * Terms a person typed for this recording win whole: they are never mixed.
+ */
+export function withKeyTerms(
+  engineName: string,
+  tuning: MeetingTuning,
+  terms: readonly string[],
+): MeetingTuning {
+  const key = tuningSpecsFor(engineName).find(
+    (s) => s.key === 'keyterms_prompt' || s.key === 'context_terms',
+  )?.key;
+  if (key === undefined || tuning[key] !== undefined) return tuning;
+  return { ...tuning, ...sanitizeTuning(engineName, { [key]: [...terms] }) };
 }
 
 /**

@@ -66,6 +66,7 @@ export const makeFakes = (): Fakes => {
       getEvent: async (id) => events.find((e) => e.id === id) ?? null,
       listEventsUpdatedSince: async () => events,
       listUpcoming: async () => events.filter((e) => !e.isDeleted),
+      listStarting: async () => [],
       unscheduleBot: async (eventId) => {
         calls.unscheduled.push(eventId);
       },

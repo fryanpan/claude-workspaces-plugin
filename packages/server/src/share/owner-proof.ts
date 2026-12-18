@@ -42,6 +42,23 @@ export function ownerProof(
   return { ok: true, proven };
 }
 
+/**
+ * Is this READ the owner's own page asking? The same proof, less one header: a
+ * browser sends no `Origin` on a same-origin GET, so its absence is not a
+ * refusal here. One that names another origin still is.
+ */
+export function ownerPageReads(
+  req: Request,
+  provenIdentityFor: (() => IdentityRecord | null) | undefined,
+  requestOriginFor: (() => string) | undefined,
+): boolean {
+  const origin = req.headers.get('origin');
+  if (req.headers.get('sec-fetch-site') !== 'same-origin') return false;
+  if (origin !== null && origin !== requestOriginFor?.()) return false;
+  const proven = provenIdentityFor?.() ?? null;
+  return proven !== null && isOwnerActor({ id: proven.id });
+}
+
 /** Did the owner make this request from the board's own page? */
 export function hasOwnerProof(
   req: Request,

@@ -157,6 +157,8 @@ export const ROUTE_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
   '/workspaces/:ws/docs/:docId/meetings/:meetingId': READ,
   // Naming a voice in the notes: the audio socket's `name_speaker` needs edit too.
   '/workspaces/:ws/docs/:docId/meetings/:meetingId/speakers': EDIT_POST,
+  // The invited names that menu offers: no wider than who may use them.
+  '/workspaces/:ws/docs/:docId/meetings/:meetingId/attendees': { GET: 'edit' },
   '/workspaces/:ws/docs/:docId/status': READ,
   '/workspaces/:ws/docs/:docId/suggestions': READ,
   '/workspaces/:ws/docs/:docId/suggestions/:sid/accept': EDIT_POST,

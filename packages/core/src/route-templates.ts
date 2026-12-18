@@ -236,6 +236,7 @@ const FROM_ROUTE_TABLE: readonly (readonly string[])[] = [
   ['workspaces', ':id', 'docs', ':id', 'meeting-bot'],
   ['workspaces', ':id', 'docs', ':id', 'meetings'],
   ['workspaces', ':id', 'docs', ':id', 'meetings', ':id'],
+  ['workspaces', ':id', 'docs', ':id', 'meetings', ':id', 'attendees'],
   ['workspaces', ':id', 'docs', ':id', 'meetings', ':id', 'notes-cleanup'],
   ['workspaces', ':id', 'docs', ':id', 'meetings', ':id', 'speakers'],
   ['workspaces', ':id', 'docs', ':id', 'metadata'],

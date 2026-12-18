@@ -83,6 +83,7 @@ vitest's `node` project runs their tests.
 - Where each module sits, module by module: [server-layers.md](server-layers.md), [meeting-modules.md](meeting-modules.md), [ops.md](ops.md) and [doc-store.md](doc-store.md).
 - `meeting-speaker-rename.ts` joins the `meeting-*` family the Meetings box already draws: the notes page's rename of a voice, live or ended, called by `routes/meetings-calendar.ts`. It adds no arrow.
 - The notes passes `notes-nest-guard.ts`, `notes-boundary-repeat.ts`, `notes-speaker-backfill.ts`, `notes-name-spelling.ts` and `notes-solo-asks.ts` join the `notes-*` family the Meetings box already draws, and add no arrow. [meeting-modules.md](meeting-modules.md) says where each runs.
+- `board-key-terms.ts`, `meeting-room.ts`, `meeting-attendees.ts` and `notes-speaker-names.ts` join the same family: the names a recording listens for, how many voices it may tell apart, the calendar event's names, and the names the notes heard. The one new arrow is from the meetings to the owner's calendar, read through `recall-calendar.ts` or `broker/google.ts`. In `workspaces-app`, `speaker-invited.ts` is a section of the speaker-tag menu.
 
 ### `workspaces-app`
 

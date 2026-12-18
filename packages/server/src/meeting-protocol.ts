@@ -45,12 +45,11 @@ import {
   type NotesMethod,
   type User,
   detectsSpeakers,
-  maxSpeakersFor,
-  maxSpeakersFromTuning,
   notesMethodLabel,
   parseMeetingClientMessage,
   pickLiveTuning,
   sanitizeTuning,
+  speakerSureName,
   streamsForSource,
   untagAudioFrame,
 } from '@claude-workspaces/core';
@@ -61,7 +60,9 @@ import {
   type MeetingNotesSession,
   beginNotesSession,
 } from './meeting-notes.ts';
+import { type MeetingRoom, engineOptionsFor } from './meeting-room.ts';
 import { SILENCE_TIMEOUT_MS } from './meeting-silence.ts';
+import { labelElsewhere } from './meeting-speaker-rename.ts';
 import { type MeetingStreamSet, openMeetingStreamSet } from './meeting-stream-set.ts';
 import { TAKEN_OVER_MESSAGE, TAKEOVER_CLOSE_CODE, samePerson } from './meeting-takeover.ts';
 import type { ActiveMeeting, MeetingStore } from './meetings.ts';
@@ -115,6 +116,8 @@ export interface MeetingRelayDeps {
    * See `meeting-notes.ts`.
    */
   notes: MeetingNotesDeps | null;
+  /** What the board and the calendar say about who is in the room. */
+  room?: MeetingRoom;
   /** Lifecycle facts only — never a transcript frame. */
   broadcast: (docId: string, payload: { event: string } & Record<string, unknown>) => void;
   /**
@@ -600,6 +603,13 @@ export class MeetingRelay {
     return true;
   }
 
+  /** Tell the page recording this doc what its voices are called now, so the
+   *  lines it posts carry a name given elsewhere. */
+  showSpeakers(docId: string, speakers: Record<string, string>): void {
+    const holder = this.holders.get(docId);
+    if (holder?.conn.meeting) this.send(holder.ws, { type: 'speakers', speakers });
+  }
+
   onOpen(ws: MeetingClient): void {
     this.conns.set(ws, {
       state: 'idle',
@@ -776,8 +786,9 @@ export class MeetingRelay {
     if (msg.type === 'name_speaker') {
       // Both the record and the notes pipeline learn the name; the strip
       // that sent it already knows. Nothing to answer.
-      conn.meeting?.nameSpeaker(msg.speaker, msg.name);
-      conn.notes?.nameSpeaker(msg.speaker, msg.name);
+      const name = speakerSureName(msg.name);
+      conn.meeting?.nameSpeaker(msg.speaker, name);
+      conn.notes?.nameSpeaker(msg.speaker, name);
       return;
     }
     // The person asked. Remembered on the connection so the close that
@@ -1055,18 +1066,9 @@ export class MeetingRelay {
       return;
     }
     // The person's Advanced Options, sanitized against the engine that will
-    // actually run — and the speaker cap resolved once, here. A tuning-aware
-    // client owns the cap in its Advanced panel where the default is
-    // UNCAPPED (the engine's own default); a client that never sent the
-    // field keeps the legacy fallback, `speakers` or DEFAULT_ROOM_SPEAKERS.
-    // Either way a solo session gets no cap, because it asks for no labels.
+    // actually run. What they left open is filled in below, once the doc is
+    // claimed (`engineOptionsFor`).
     const tuning = rawTuning !== undefined ? sanitizeTuning(engine.name, rawTuning) : undefined;
-    const maxSpeakers =
-      tuning !== undefined
-        ? detectsSpeakers(mode)
-          ? maxSpeakersFromTuning(tuning)
-          : undefined
-        : maxSpeakersFor(mode, speakers);
     // Claim the doc BEFORE the handshake: two sockets starting at once would
     // otherwise both pass the check and both open a billed session.
     // Which captures this meeting is carrying. More than one means every
@@ -1195,6 +1197,11 @@ export class MeetingRelay {
               });
               notesDeps.onTickLifecycle?.(e);
             },
+            // The local `meeting`, not the conn's: the last tick runs inside
+            // `stop()`, after the conn has let go of it.
+            onSpeakerNamed: (n) => meeting.nameSpeaker(n.speaker, n.name, 'notes'),
+            labelElsewhere: (label) =>
+              labelElsewhere(this.deps.store, docId, meeting.meetingId, label),
           },
           {
             docId,
@@ -1253,6 +1260,16 @@ export class MeetingRelay {
 
     let streamSet: MeetingStreamSet;
     try {
+      const asked = engineOptionsFor({
+        engineName: engine.name,
+        docId,
+        at: meeting.startedAt,
+        mode,
+        speakers,
+        tuning,
+        room: this.deps.room,
+      });
+      const options = asked instanceof Promise ? await asked : asked;
       streamSet = await openMeetingStreamSet({
         engine,
         streams,
@@ -1264,10 +1281,10 @@ export class MeetingRelay {
           // And how many voices it may name. Same one-shot rule: the cap is
           // part of the session's configuration, so a person arriving late does
           // not raise it.
-          ...(maxSpeakers !== undefined ? { maxSpeakers } : {}),
-          // The knobs the person moved, already clamped into this engine's
-          // ranges. Untouched knobs are absent — the engine's own defaults run.
-          ...(tuning !== undefined && Object.keys(tuning).length > 0 ? { tuning } : {}),
+          // The tuning holds the knobs the person moved, already clamped into
+          // this engine's ranges, and the board's key terms. An untouched knob
+          // is absent, so the engine's own default runs.
+          ...options,
         },
         onTurn: (turn) => {
           // Above whatever this meeting already recorded. Zero for a fresh
