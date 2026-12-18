@@ -24,6 +24,8 @@ export const MAX_STEAL_PERCENT = 5;
 export const MAX_PAGE_MS = 2000;
 /** The supervisor takes the inbox within seconds, so minutes mean it is not running. */
 const MAX_INBOX_MINUTES = 5;
+/** A wake waits while the lead works. A turn this long is not a busy lead. */
+const MAX_WAKE_MINUTES = 30;
 
 interface Findings {
   /** What is wrong and what to do. */
@@ -67,7 +69,9 @@ export function judgeEvents(project: string, p: ProbeFacts, now: number): Check 
   }
   if (lead === null) f.unread.push("The lead's own files.");
   else {
-    if (lead.settingsEnv.length > 0)
+    if (lead.settingsEnv === null)
+      f.unread.push('A Claude Code settings file of the lead, which does not parse.');
+    else if (lead.settingsEnv.length > 0)
       f.wrong.push(
         `A Claude Code settings file of the lead sets ${lead.settingsEnv.join(', ')}, which drops board events. Remove it from that file, then run ${restart}.`,
       );
@@ -75,6 +79,23 @@ export function judgeEvents(project: string, p: ProbeFacts, now: number): Check 
       f.wrong.push(
         `Board events have waited ${Math.round(lead.inboxMinutes)} minutes without being handed to the lead. Run ${restart}.`,
       );
+    const { stalled } = lead;
+    // An event heard after the supervisor wrote this shows it no longer holds.
+    if (stalled && Math.max(lead.channelAt ?? 0, lead.wakeAt ?? 0) <= stalled.at) {
+      const waited = minutesAgo(stalled.at, now);
+      if (stalled.on === 'prompt')
+        f.wrong.push(
+          `The session waits on its development channel prompt and hears nothing. Run ${restart}.`,
+        );
+      else if (waited >= MAX_WAKE_MINUTES)
+        f.wrong.push(
+          `Board events have waited over ${waited} minutes because the session is never idle. See what it waits on, or run ${restart}.`,
+        );
+      else
+        f.unread.push(
+          `Whether the lead takes its waiting events: it has been busy for ${waited} minutes. Run the command again when its turn ends.`,
+        );
+    }
   }
   if (roster === null) f.unread.push("The board's list of connected agents.");
   else if (!roster.listening && session?.running !== false)
@@ -91,7 +112,8 @@ export function judgeEvents(project: string, p: ProbeFacts, now: number): Check 
     f.fine.push(
       `Its events came as a typed line, ${minutesAgo(wake, now)} minutes ago, and none by the channel.`,
     );
-  else f.fine.push('No event has been sent since it started, so delivery itself was not seen.');
+  else
+    f.fine.push('Its transcript shows no event since it started, so delivery itself was not seen.');
   return settle('Board events', f);
 }
 
@@ -224,9 +246,10 @@ export function judgeGit(p: ProbeFacts): Check {
     f.wrong.push('git-push.json does not parse, so the machine allows no push. Correct it.');
   else if (git.policy === 'absent' || (git.repos.length === 0 && !git.proxy))
     f.wrong.push(`The board may push to no repo and has no proxy to the Mac. Follow ${setup}.`);
+  else if (git.repos.length > 0 && git.keys === null) f.unread.push("The server's push keys.");
   else if (git.repos.length > 0 && !git.keys)
     f.wrong.push(
-      'git-push.json lists repos and the server holds no push keys (CW_GITHUB_PUSH_KEYS). Run the push-keys step of fly-provision.yml.',
+      'git-push.json lists a repo that the server holds no usable push key for (CW_GITHUB_PUSH_KEYS). Run the push-keys step of fly-provision.yml.',
     );
   if (clones === null) f.unread.push("The lead's work folder.");
   else if (clones.length === 0)
@@ -235,7 +258,9 @@ export function judgeGit(p: ProbeFacts): Check {
     const reached = clones.some((c) => c.fetch?.ok);
     for (const c of clones) {
       const repo = c.repo ?? 'a clone with no GitHub address';
-      if (c.empty) f.wrong.push(`The clone of ${repo} is empty. Have the lead fetch it.`);
+      if (c.empty === null)
+        f.unread.push(`The clone of ${repo}: git, run as the lead, would not read it.`);
+      else if (c.empty) f.wrong.push(`The clone of ${repo} is empty. Have the lead fetch it.`);
       else if (c.fetch === null) continue;
       else if (c.fetch.code === 'not-read') f.unread.push(`A fetch of ${repo}.`);
       // A repo cloned only to read is not a fault while the project's own works.
@@ -247,7 +272,7 @@ export function judgeGit(p: ProbeFacts): Check {
         );
       else f.fine.push(`The lead can fetch ${repo}.`);
     }
-    if (git?.policy === 'ok' && !clones.some((c) => c.empty || c.fetch !== null))
+    if (git?.policy === 'ok' && !clones.some((c) => c.empty !== false || c.fetch !== null))
       f.wrong.push(
         `No clone in the work folder is of a repo this board may fetch and push. Follow ${setup}.`,
       );
@@ -351,7 +376,7 @@ const MISSED: Record<ProbeMiss, string> = {
   'no-probe':
     "The machine's code has no matching probe. Wait 10 minutes for it to install the newest release, or run machine:deploy.",
   unreadable:
-    'The machine did not answer. Check that it is started and that this Mac has its Fly token.',
+    'The machine did not answer, or its probe failed. Check that it is started and that this Mac has its Fly token.',
 };
 
 const ALL_UNREAD: ProbeFacts = {

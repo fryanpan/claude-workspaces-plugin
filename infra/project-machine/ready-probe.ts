@@ -17,7 +17,7 @@ import { spawnSync } from 'node:child_process';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentIdForName } from '../../packages/core/src/identity.ts';
-import { PUSH_KEYS_ENV } from '../../packages/server/src/git-push/credential.ts';
+import { PUSH_KEYS_ENV, parsePushKeys } from '../../packages/server/src/git-push/credential.ts';
 import { parsePolicy, proxyHashes } from '../../packages/server/src/git-push/policy.ts';
 import { PATHS, type Proc, findServer, loginUsers } from './machine-facts.ts';
 import {
@@ -169,21 +169,29 @@ async function cpu(
   };
 }
 
+/** A process's environment, or null when it has none to read. */
+function envOf(p: Proc | undefined): Record<string, string> | null {
+  const env = p?.environ() ?? {};
+  return Object.keys(env).length > 0 ? env : null;
+}
+
 function gitFacts(
   io: ProbeIo,
   board: string,
   server: Proc | undefined,
 ): NonNullable<ProbeFacts['git']> {
-  const keys = (server?.environ()[PUSH_KEYS_ENV] ?? '') !== '';
+  const env = envOf(server);
   const text = io.read(join(PATHS.data, 'git-push.json'));
-  if (text === null) return { policy: 'absent', repos: [], proxy: false, keys };
+  if (text === null) return { policy: 'absent', repos: [], proxy: false, keys: null };
   const rules = parsePolicy(text);
-  if (rules === null) return { policy: 'unparseable', repos: [], proxy: false, keys };
+  if (rules === null) return { policy: 'unparseable', repos: [], proxy: false, keys: null };
+  const repos = (rules.get(board) ?? []).map((r) => r.repo);
+  const held = env && parsePushKeys(env[PUSH_KEYS_ENV] ?? '');
   return {
     policy: 'ok',
-    repos: (rules.get(board) ?? []).map((r) => r.repo),
+    repos,
     proxy: proxyHashes(text).has(board),
-    keys,
+    keys: env && repos.every((r) => held?.has(r.toLowerCase())),
   };
 }
 
@@ -198,7 +206,7 @@ function cloneFacts(
   env: Record<string, string>,
 ): CloneFacts[] {
   const asks = found.map((c): FetchAsk | null => {
-    if (c.repo === null || c.empty) return null;
+    if (c.repo === null || c.empty !== false) return null;
     const { repo } = c;
     const via = git.repos.some((r) => sameRepo(r, repo)) ? 'key' : git.proxy ? 'relay' : null;
     return via && { path: c.path, repo, have: c.have, via };
@@ -257,7 +265,8 @@ export async function probe(io: ProbeIo, seconds: number): Promise<ProbeFacts & 
   const uids = new Map(loginUsers(io.read('/etc/passwd') ?? '').map((u) => [u.name, u.uid]));
   const server = findServer(procs, uids.get('cw'));
   const session = leadSession(procs, uids.get('lead'));
-  const sessionEnv = session?.environ() ?? {};
+  const leadEnv = envOf(session);
+  const sessionEnv = leadEnv ?? {};
   const project = (io.env.FLY_APP_NAME ?? '').replace(/^cw-/, '');
   const board = io.env.CW_LEAD_BOARD?.trim() || null;
   const agentId = agentIdForName(io.env.CW_LEAD_AGENT_NAME?.trim() || `${project}-lead`);
@@ -272,19 +281,22 @@ export async function probe(io: ProbeIo, seconds: number): Promise<ProbeFacts & 
   const onBoard = board
     ? (io.role('cw', 'cw-board', { board, agentId }) as Pick<ProbeFacts, 'page' | 'roster'> | null)
     : null;
-  const env = server?.environ();
+  const env = envOf(server);
   return {
     v: PROBE_VERSION,
     board,
     agentId,
-    session: {
-      running: session !== undefined,
-      forbiddenEnv: FORBIDDEN_ENV.filter((n) => (sessionEnv[n] ?? '') !== ''),
-      channelFlag: session !== undefined && listensOnChannel(session.cmdline),
-      startedAt: session
-        ? startedAt(io.read(`/proc/${session.pid}/stat`), io.read('/proc/stat'))
-        : null,
-    },
+    session:
+      session && !leadEnv
+        ? null
+        : {
+            running: session !== undefined,
+            forbiddenEnv: FORBIDDEN_ENV.filter((n) => (sessionEnv[n] ?? '') !== ''),
+            channelFlag: session !== undefined && listensOnChannel(session.cmdline),
+            startedAt: session
+              ? startedAt(io.read(`/proc/${session.pid}/stat`), io.read('/proc/stat'))
+              : null,
+          },
     lead: files?.lead ?? null,
     roster: onBoard?.roster ?? null,
     cpu: cpuFacts && { ...cpuFacts, cgroup: cgroupLimits(io, session) },

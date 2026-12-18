@@ -53,7 +53,8 @@ export interface LastMessage {
 }
 
 export type HomeConfigFacts =
-  | { state: 'unset' | 'refused' }
+  | { state: 'unset' }
+  | { state: 'refused' }
   | {
       state: 'ok';
       /** The config routes the lead's board to another server. */

@@ -34,7 +34,7 @@ const MAX_CLONES = 8;
 const REQUEST_MS = 30_000;
 
 /** What opens a board event in the transcript, as Claude Code writes it. */
-const CHANNEL = '<channel source="plugin:claude-workspaces:';
+const CHANNEL = /^\s*<channel source="(?:plugin:)?claude-workspaces[:"]/;
 /** The line lead.sh types for events the channel did not carry. */
 const WAKE = 'New board activity: read each file in ';
 
@@ -74,21 +74,21 @@ export function lastHeard(lines: readonly string[]): {
     const at = Date.parse(o.timestamp);
     if (!Number.isFinite(at)) continue;
     for (const text of heard(o)) {
-      if (text.trimStart().startsWith(CHANNEL)) out.channelAt = at;
+      if (CHANNEL.test(text)) out.channelAt = at;
       else if (text.trimStart().startsWith(WAKE)) out.wakeAt = at;
     }
   }
   return out;
 }
 
-/** The forbidden names a Claude Code settings file sets, never their values. */
-export function settingsEnv(text: string | null): string[] {
+/** The forbidden names a settings file sets, never their values; null when it does not parse. */
+export function settingsEnv(text: string | null): string[] | null {
   if (text === null) return [];
   try {
     const env = (JSON.parse(text) as { env?: unknown } | null)?.env;
     return isObj(env) ? FORBIDDEN_ENV.filter((n) => env[n] !== undefined && env[n] !== '') : [];
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -111,13 +111,27 @@ function readSmall(path: string, max = 256 * 1024): string | null {
   }
 }
 
-function healthState(text: string | null): 'running' | 'down' | null {
+/** lead.sh's own words for a running session that is not taking its events. */
+const STALLS: Record<string, 'prompt' | 'wake'> = {
+  'the development channel prompt was not answered': 'prompt',
+  'a board wake is owed and the session is not idle': 'wake',
+};
+
+type Health = Pick<NonNullable<ProbeFacts['lead']>, 'health' | 'stalled'>;
+
+/** lead-health.json, with its reason as a name and never as text. */
+function healthOf(text: string | null): Health {
+  let h: unknown;
   try {
-    const state = (JSON.parse(text ?? '') as { state?: unknown } | null)?.state;
-    return state === 'running' || state === 'down' ? state : null;
+    h = JSON.parse(text ?? '');
   } catch {
-    return null;
+    return { health: null, stalled: null };
   }
+  if (!isObj(h) || (h.state !== 'running' && h.state !== 'down'))
+    return { health: null, stalled: null };
+  const on = typeof h.why === 'string' ? STALLS[h.why] : undefined;
+  const at = typeof h.at === 'number' ? h.at * 1000 : 0;
+  return { health: h.state, stalled: on ? { on, at } : null };
 }
 
 /** The lead's own files: settings, health, inbox and transcript. */
@@ -133,9 +147,10 @@ export function leadFiles(
   const inbox = statSync(join(root, 'board-inbox.md'), { throwIfNoEntry: false });
   const folder = join(home, '.claude/projects', work.replace(/[^a-zA-Z0-9]/g, '-'));
   const transcript = newestTranscript(folder);
+  const set = settings.map((p) => settingsEnv(readSmall(p)));
   return {
-    settingsEnv: [...new Set(settings.flatMap((p) => settingsEnv(readSmall(p))))],
-    health: healthState(readSmall(join(root, 'lead-health.json'), 1024)),
+    settingsEnv: set.includes(null) ? null : [...new Set(set.flatMap((names) => names ?? []))],
+    ...healthOf(readSmall(join(root, 'lead-health.json'), 1024)),
     inboxMinutes: inbox && inbox.size > 0 ? Math.max(0, (now - inbox.mtimeMs) / 60_000) : null,
     ...lastHeard(transcript === null ? [] : tailLines(transcript)),
   };
@@ -146,7 +161,8 @@ export interface Checkout {
   path: string;
   repo: string | null;
   have: string[];
-  empty: boolean;
+  /** Null when git would not read it, such as a folder another user owns. */
+  empty: boolean | null;
 }
 
 const SHA = /^[0-9a-f]{40}$/;
@@ -158,7 +174,7 @@ function git(path: string, args: string[]): { status: number; out: string } {
     maxBuffer: 1024 * 1024,
     env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
   });
-  return { status: r.status ?? 1, out: (r.stdout ?? '').trim() };
+  return { status: r.status ?? -1, out: (r.stdout ?? '').trim() };
 }
 
 export function checkouts(roots: readonly string[] = CLONE_ROOTS): Checkout[] {
@@ -174,14 +190,17 @@ export function checkouts(roots: readonly string[] = CLONE_ROOTS): Checkout[] {
     .filter((p) => existsSync(join(p, '.git', 'config')))
     .slice(0, MAX_CLONES)
     .map((path) => {
-      const shas = ['refs/remotes/origin/HEAD', 'refs/remotes/origin/main', 'HEAD']
-        .map((ref) => git(path, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).out)
-        .filter((s) => SHA.test(s));
+      const refs = ['refs/remotes/origin/HEAD', 'refs/remotes/origin/main', 'HEAD'].map((ref) =>
+        git(path, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]),
+      );
+      const shas = refs.map((r) => r.out).filter((s) => SHA.test(s));
+      // 1 says the ref is not there. Anything else is git failing.
+      const failed = refs.some((r) => r.status !== 0 && r.status !== 1);
       return {
         path,
         repo: githubRepos(readSmall(join(path, '.git', 'config')) ?? '')[0] ?? null,
         have: [...new Set(shas)],
-        empty: shas.length === 0,
+        empty: shas.length > 0 ? false : failed ? null : true,
       };
     });
 }

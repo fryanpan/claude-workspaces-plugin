@@ -32,8 +32,8 @@ export interface Timing {
 
 export interface CloneFacts {
   repo: string | null;
-  /** The clone holds no commit. */
-  empty: boolean;
+  /** The clone holds no commit; null when git would not read it. */
+  empty: boolean | null;
   /** How the lead's fetch went; null when no route is set up for the repo. */
   fetch: { via: 'relay' | 'key'; ok: boolean; code: string } | null;
 }
@@ -50,9 +50,11 @@ export interface ProbeFacts {
   } | null;
   /** What the lead's own files say. */
   lead: {
-    /** Forbidden names set in a Claude Code settings file. */
-    settingsEnv: string[];
+    /** Forbidden names set in a Claude Code settings file; null when one does not parse. */
+    settingsEnv: string[] | null;
     health: 'running' | 'down' | null;
+    /** What the supervisor says holds events back, and since when (epoch ms). */
+    stalled: { on: 'prompt' | 'wake'; at: number } | null;
     /** Minutes the board inbox has waited to be handed over; null when empty. */
     inboxMinutes: number | null;
     /** Epoch ms of the newest board event, by channel and by typed line. */
@@ -74,7 +76,8 @@ export interface ProbeFacts {
     policy: 'ok' | 'absent' | 'unparseable';
     repos: string[];
     proxy: boolean;
-    keys: boolean;
+    /** The server holds a usable push key for every listed repo; null when not read. */
+    keys: boolean | null;
   } | null;
   clones: CloneFacts[] | null;
   answer: { keySha: string | null; addressSha: string | null; owner: boolean } | null;
@@ -141,6 +144,12 @@ function oneOf<T extends string>(v: unknown, allowed: readonly T[]): T {
   return found;
 }
 
+const stalled = (v: unknown): NonNullable<ProbeFacts['lead']>['stalled'] => {
+  if (v === null) return null;
+  if (!isObj(v)) throw new Malformed();
+  return { on: oneOf(v.on, ['prompt', 'wake'] as const), at: need(v.at, isNum) };
+};
+
 const timing = (v: unknown): Timing => {
   if (!isObj(v)) throw new Malformed();
   return { status: need(v.status, isNum), ms: need(v.ms, isNum) };
@@ -152,7 +161,7 @@ const clone = (v: unknown): CloneFacts => {
   if (f !== null && !isObj(f)) throw new Malformed();
   return {
     repo: orNull(v.repo, isRepo),
-    empty: need(v.empty, isBool),
+    empty: orNull(v.empty, isBool),
     fetch:
       f === null
         ? null
@@ -194,8 +203,9 @@ export function parseProbe(stdout: string): ProbeFacts | ProbeMiss {
       startedAt: orNull(s.startedAt, isNum),
     })),
     lead: part(o.lead, (l) => ({
-      settingsEnv: forbidden(l.settingsEnv),
+      settingsEnv: l.settingsEnv === null ? null : forbidden(l.settingsEnv),
       health: l.health === null ? null : oneOf(l.health, ['running', 'down'] as const),
+      stalled: stalled(l.stalled),
       inboxMinutes: orNull(l.inboxMinutes, isNum),
       channelAt: orNull(l.channelAt, isNum),
       wakeAt: orNull(l.wakeAt, isNum),
@@ -216,7 +226,7 @@ export function parseProbe(stdout: string): ProbeFacts | ProbeMiss {
       policy: oneOf(g.policy, ['ok', 'absent', 'unparseable'] as const),
       repos: list(g.repos, 50, (r) => need(r, isRepo)),
       proxy: need(g.proxy, isBool),
-      keys: need(g.keys, isBool),
+      keys: orNull(g.keys, isBool),
     })),
     clones: listOf(o.clones, clone),
     answer: part(o.answer, (a) => ({

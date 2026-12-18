@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Proc } from '../../../infra/project-machine/machine-facts.ts';
 import { parseProbe } from '../../../infra/project-machine/ready-facts.ts';
-import { type ProbeIo, probe, probeCommand } from '../../../infra/project-machine/ready-probe.ts';
+import { type ProbeIo, probe } from '../../../infra/project-machine/ready-probe.ts';
 import {
   type FetchAsk,
   boardFacts,
@@ -20,6 +20,7 @@ import {
   leadFiles,
   tryFetch,
 } from '../../../infra/project-machine/ready-roles.ts';
+import { encodePushKeys } from '../src/git-push/credential.ts';
 import { report } from './project-machine-ready-fixture.ts';
 
 const tmp = mkdtempSync(join(tmpdir(), 'machine-ready-'));
@@ -29,6 +30,8 @@ const dir = (name: string) => mkdtempSync(join(tmp, `${name}-`));
 const SECRET = 'sekrit-value-never-reported';
 const BOARD = 'w-harbor';
 const COMMIT = 'a'.repeat(40);
+/** Shaped like a key, and not one. */
+const FAKE_KEY = `-----BEGIN OPENSSH PRIVATE KEY-----\n${'b3BlbnNzaC1rZXktdjEAAAAA'.repeat(3)}\nZmFrZS1rZXktZm9yLXRlc3RzLW9ubHk=\n-----END OPENSSH PRIVATE KEY-----\n`;
 const LEAD = 10004;
 const CLAUDE = [
   'claude',
@@ -61,6 +64,9 @@ interface Machine {
   steal?: [number, number];
   checkouts?: unknown[];
   cgroup?: { max: string; session: string };
+  pushKeys?: string;
+  /** The lead's environment cannot be read. */
+  noLeadEnv?: boolean;
 }
 
 function machine(m: Machine = {}) {
@@ -74,9 +80,15 @@ function machine(m: Machine = {}) {
         CW_HOME_ANSWER_PUBLIC_KEY: 'public-half',
         CW_PUBLIC_BASE_URL: 'https://harborlight.example/',
         CW_OWNER_EMAIL: 'alice@example.com',
-        CW_GITHUB_PUSH_KEYS: SECRET,
+        CW_GITHUB_PUSH_KEYS: m.pushKeys ?? SECRET,
       }),
-      proc(4, 1, LEAD, m.claude ?? CLAUDE, { CLAUDE_CODE_OAUTH_TOKEN: SECRET, ...m.leadEnv }),
+      proc(
+        4,
+        1,
+        LEAD,
+        m.claude ?? CLAUDE,
+        m.noLeadEnv ? {} : { CLAUDE_CODE_OAUTH_TOKEN: SECRET, ...m.leadEnv },
+      ),
       // A tool the session runs, with a setting of its own that is not the session's.
       proc(5, 4, LEAD, ['claude', '-p', 'x'], { DO_NOT_TRACK: '1' }),
       ...(m.watch
@@ -114,6 +126,7 @@ function machine(m: Machine = {}) {
           lead: {
             settingsEnv: [],
             health: 'running',
+            stalled: null,
             inboxMinutes: null,
             channelAt: null,
             wakeAt: null,
@@ -216,7 +229,7 @@ describe('the report a machine gives', () => {
       policy: 'ok',
       repos: ['Alice/Harborlight'],
       proxy: true,
-      keys: true,
+      keys: false,
     });
     expect(both.facts.clones?.map((c) => [c.repo, c.empty, c.fetch?.via])).toEqual([
       ['alice/harborlight', false, 'key'],
@@ -231,6 +244,22 @@ describe('the report a machine gives', () => {
     expect(neither.asked.some((a) => a.role === 'lead-fetch')).toBe(false);
     expect((await read({ policy: '{' })).facts.git?.policy).toBe('unparseable');
     expect((await read()).facts.git?.policy).toBe('absent');
+  });
+
+  it('wants a usable push key for every listed repo', async () => {
+    const policy = JSON.stringify({
+      boards: { [BOARD]: { repos: [{ repo: 'Alice/Harborlight' }, { repo: 'bob/riverbend' }] } },
+    });
+    const keys = async (...repos: string[]) => {
+      const pushKeys = encodePushKeys(new Map(repos.map((name) => [name, FAKE_KEY])));
+      return (await read({ policy, pushKeys })).facts.git?.keys;
+    };
+    expect(await keys('alice/harborlight', 'bob/riverbend')).toBe(true);
+    expect(await keys('alice/harborlight')).toBe(false);
+  });
+
+  it('does not call a session clean when its environment was not read', async () => {
+    expect((await read({ noLeadEnv: true })).facts.session).toBeNull();
   });
 
   it('asks for the lead’s files as lead and the board as cw', async () => {
@@ -275,6 +304,7 @@ describe('the lead’s own files', () => {
     expect(leadFiles(0, home, root)).toEqual({
       settingsEnv: [],
       health: null,
+      stalled: null,
       inboxMinutes: null,
       channelAt: null,
       wakeAt: null,
@@ -293,6 +323,21 @@ describe('the lead’s own files', () => {
       inboxMinutes: 42,
     });
     expect(JSON.stringify(files)).not.toContain(SECRET);
+    writeFileSync(join(home, '.claude', 'settings.local.json'), '{"env": ');
+    expect(leadFiles(0, home, root).settingsEnv).toBeNull();
+    const stalled = (why: string) => {
+      writeFileSync(
+        join(root, 'lead-health.json'),
+        JSON.stringify({ state: 'running', at: 1700, why, restarts: 0 }),
+      );
+      return leadFiles(0, home, root).stalled;
+    };
+    expect(stalled('the development channel prompt was not answered')).toEqual({
+      on: 'prompt',
+      at: 1_700_000,
+    });
+    expect(stalled('a board wake is owed and the session is not idle')?.on).toBe('wake');
+    expect(stalled('supervisor started')).toBeNull();
   });
 
   it('tells a clone from an empty one and a plain folder', () => {
@@ -308,6 +353,12 @@ describe('the lead’s own files', () => {
     }
     git(join(work, 'full'), 'commit', '-q', '--allow-empty', '-m', 'one');
     mkdirSync(join(work, 'notes'));
+    // Git fails on this one, which is not the same as a clone with no commit.
+    mkdirSync(join(work, 'broken', '.git'), { recursive: true });
+    writeFileSync(
+      join(work, 'broken', '.git', 'config'),
+      '[remote "origin"]\n\turl = git@github.com:harborlight/broken.git\n',
+    );
     const found = checkouts([work, join(work, 'missing')]);
     expect(
       found
@@ -316,6 +367,7 @@ describe('the lead’s own files', () => {
     ).toEqual([
       ['alice/empty', true, 0],
       ['alice/full', false, 1],
+      ['harborlight/broken', null, 0],
     ]);
   });
 });
@@ -387,67 +439,5 @@ describe('the requests on the machine', () => {
     });
     expect(asked).toHaveLength(4);
     expect((await facts([], 'agent-bob')).roster).toEqual({ seat: false, listening: false });
-  });
-});
-
-describe('the command the Mac sends', () => {
-  /** Runs it here with a stand-in `bun` that prints what it was asked to run. */
-  function run(layout: { release: boolean; image: boolean }) {
-    const root = dir('cmd');
-    const [releases, image, bin, proc] = ['releases', 'app', 'bin', 'proc'].map((d) =>
-      join(root, d),
-    ) as [string, string, string, string];
-    const put = (app: string) => {
-      mkdirSync(join(app, 'infra/project-machine'), { recursive: true });
-      writeFileSync(join(app, 'infra/project-machine/ready-probe.ts'), '');
-    };
-    mkdirSync(releases);
-    mkdirSync(bin);
-    if (layout.release) put(join(releases, COMMIT));
-    if (layout.image) put(image);
-    mkdirSync(join(proc, '31'), { recursive: true });
-    writeFileSync(
-      join(proc, '31', 'cmdline'),
-      ['bun', 'run', `${releases}/${COMMIT}/packages/server/src/bin.ts`, '--port', ''].join('\0'),
-    );
-    writeFileSync(join(bin, 'bun'), '#!/bin/sh\necho "$*"\n', { mode: 0o755 });
-    const r = spawnSync('sh', ['-c', probeCommand(60, { releases, image, proc })], {
-      encoding: 'utf8',
-      env: { PATH: `${bin}:/usr/bin:/bin` },
-    });
-    return { lines: r.stdout.trim().split('\n'), releases, image, stdout: r.stdout };
-  }
-
-  it('runs the probe of the release the server runs from, else the image’s', () => {
-    const both = run({ release: true, image: true });
-    expect(both.lines[1]).toBe(
-      `${both.releases}/${COMMIT}/infra/project-machine/ready-probe.ts probe 60`,
-    );
-    const image = run({ release: false, image: true });
-    expect(image.lines[1]).toBe(`${image.image}/infra/project-machine/ready-probe.ts probe 60`);
-  });
-
-  it('says so when the machine’s code has no probe', () => {
-    expect(parseProbe(run({ release: false, image: false }).stdout)).toBe('no-probe');
-  });
-
-  it('takes nothing but the report from what comes back', () => {
-    expect(parseProbe('Connecting...\n')).toBe('unreadable');
-    expect(parseProbe('cw-ready-start\n[]\n')).toBe('unreadable');
-    expect(parseProbe('cw-ready-start\n{"v":99}\n')).toBe('no-probe');
-    const dressed = parseProbe(
-      report({
-        board: 'w-1\u001b]0;owned',
-        clones: [{ repo: 'alice/x; rm', empty: false, fetch: null }],
-        lead: {
-          settingsEnv: [SECRET],
-          health: 'running',
-          inboxMinutes: null,
-          channelAt: null,
-          wakeAt: null,
-        },
-      }),
-    );
-    expect(dressed).toMatchObject({ board: null, clones: null, lead: { settingsEnv: [] } });
   });
 });

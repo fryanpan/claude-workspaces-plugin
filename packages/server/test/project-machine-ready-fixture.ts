@@ -27,8 +27,9 @@ export const healthyProbe = () => ({
     startedAt: NOW - 3_600_000,
   },
   lead: {
-    settingsEnv: [] as string[],
+    settingsEnv: [] as string[] | null,
     health: 'running' as const,
+    stalled: null as { on: 'prompt' | 'wake'; at: number } | null,
     inboxMinutes: null as number | null,
     channelAt: (NOW - 120_000) as number | null,
     wakeAt: null as number | null,
@@ -46,7 +47,7 @@ export const healthyProbe = () => ({
     { status: 200, ms: 90 },
     { status: 200, ms: 95 },
   ],
-  git: { policy: 'ok' as const, repos: [] as string[], proxy: true, keys: false },
+  git: { policy: 'ok' as const, repos: [] as string[], proxy: true, keys: true },
   clones: [
     {
       repo: 'alice/harborlight',

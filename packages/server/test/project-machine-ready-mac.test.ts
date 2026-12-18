@@ -86,7 +86,7 @@ const relayConfig = () => ({
 const homeConfig = (keyPath?: string) => ({
   address: 'https://one.example',
   self: 'origin.mac.example',
-  boardOrigins: { [BOARD]: ORIGIN },
+  boardOrigins: { [ORIGIN]: [BOARD] },
   boardTokens: { [BOARD]: HOME_TOKEN },
   addresses: { [ORIGIN]: ADDRESS },
   ...(keyPath ? { answerKeys: { [ORIGIN]: keyPath } } : {}),

@@ -103,6 +103,19 @@ describe('machine:ready', () => {
       (p) => set(p.lead, { inboxMinutes: 42 }),
     ],
     [
+      'a session waiting on the channel prompt',
+      'Board events',
+      /development channel prompt/,
+      (p) => set(p.lead, { channelAt: null, stalled: { on: 'prompt', at: NOW - 60_000 } }),
+    ],
+    [
+      'events owed to a session that is never idle',
+      'Board events',
+      /waited over 40 minutes/,
+      (p) =>
+        set(p.lead, { channelAt: NOW - 3_000_000, stalled: { on: 'wake', at: NOW - 2_400_000 } }),
+    ],
+    [
       'a memory watch over its share',
       'Background CPU',
       /watch used 6\.10%/,
@@ -199,8 +212,8 @@ describe('machine:ready', () => {
     [
       'a rule and no push key',
       'Git',
-      /holds no push keys/,
-      (p) => set(p.git, { repos: ['alice/harborlight'] }),
+      /holds no usable push key/,
+      (p) => set(p.git, { repos: ['alice/harborlight'], keys: false }),
     ],
     [
       'a git relay that is not connected',
@@ -324,6 +337,14 @@ describe('machine:ready', () => {
     ['the session', ['Board events', 'Lead session'], (p) => set(p, { session: null })],
     ["the lead's files", ['Board events', 'Lead session'], (p) => set(p, { lead: null })],
     ['the roster', ['Board events', 'Lead session'], (p) => set(p, { roster: 'nonsense' })],
+    [
+      'whether a busy lead takes its events',
+      ['Board events'],
+      (p) => set(p.lead, { channelAt: null, stalled: { on: 'wake', at: NOW - 600_000 } }),
+    ],
+    ['a settings file', ['Board events'], (p) => set(p.lead, { settingsEnv: null })],
+    ['a clone git refuses', ['Git'], (p) => set(p.clones[0], { empty: null, fetch: null })],
+    ['the push keys', ['Git'], (p) => set(p.git, { repos: ['alice/harborlight'], keys: null })],
     ['the CPU window', ['Background CPU'], (p) => set(p, { cpu: null })],
     ['a watch that restarted', ['Background CPU'], (p) => set(p.cpu, { watchPercent: null })],
     ['a malformed figure', ['Background CPU'], (p) => set(p.cpu, { stealPercent: 'low' })],
@@ -403,6 +424,13 @@ describe('machine:ready', () => {
     const before = await lineOf((p) => set(p.lead, { channelAt: NOW - 7_200_000 }));
     expect(before?.verdict).toBe('PASS');
     expect(before?.line).toContain('delivery itself was not seen');
+  });
+
+  it('drops a stall the supervisor noted before the last event arrived', async () => {
+    const r = await withChange((p) =>
+      set(p.lead, { stalled: { on: 'prompt', at: NOW - 600_000 } }),
+    );
+    expect(r.code).toBe(0);
   });
 
   it('refuses a name or window it cannot use, and asks no machine', async () => {
