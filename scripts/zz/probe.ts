@@ -48,6 +48,7 @@ if (what === 'synthetic') {
   const lists = all.slice(0, Math.ceil(20 * Number(limit)));
   const out = `/tmp/zz-${label}`;
   mkdirSync(out, { recursive: true });
+  writeFileSync('/tmp/chunk0.txt', (all[Number(process.env.ZZ_CHUNK ?? 3)] ?? []).join(' '));
   const t0 = performance.now();
   let next = 0, cpu = 0, pass = 0, fail = 0, skip = 0;
   await Promise.all(Array.from({ length: Number(procs) }, async () => {
@@ -65,6 +66,7 @@ if (what === 'synthetic') {
   for (const p of ps) for (const [k, v] of Object.entries(p.threads as Record<string, number>)) threads[k] = (threads[k] ?? 0) + v;
   console.log(`LANE ${label} procs=${procs} wall=${((performance.now() - t0) / 1000).toFixed(1)}s cpu=${(cpu / 1000).toFixed(1)}s boot=${(ps.reduce((a, p) => a + p.boot, 0) / 1000).toFixed(1)} load=${s('load')} gap=${s('gap')} body=${s('body')} pass=${pass} fail=${fail} skip=${skip} peak=${Math.max(...ps.map((p) => p.rss)).toFixed(0)}MB`);
   console.log(`  threads ${Object.entries(threads).sort((a, b) => b[1] - a[1]).slice(0, 9).map(([k, v]) => `${k}=${(v / 1000).toFixed(1)}`).join(' ')}`);
+  if (label.startsWith('chunk')) console.log('');
   if (label === 'base') {
     for (const k of ['load', 'gap', 'body']) {
       console.log(`  top ${k}`);
@@ -76,3 +78,4 @@ if (what === 'synthetic') {
     console.log(`  one process in order: ${p0.map(([, r]) => `${r.load.toFixed(0)}/${r.reg}`).join(' ')}`);
   }
 }
+export {};
