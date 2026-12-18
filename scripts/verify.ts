@@ -36,8 +36,8 @@
  * coverage step — which was half of this command's wall clock and all of
  * CI's; each now runs once and answers both questions.
  *
- * PARITY ACROSS JOBS. ci.yml is several jobs now (`gates`, `gates-build`,
- * `client`, `client-browser`, `server`, `ci`). `--parity` reads all of them except
+ * PARITY ACROSS JOBS. ci.yml is several jobs now (`ci`, `gates-build`,
+ * `client`, `client-browser`, `server`, …). `--parity` reads all of them except
  * the ones named in NON_GATE_JOBS, so a gate added to a NEW job is covered by
  * the same check that covers a gate added to an old one — a parity check
  * pinned to one job name would have gone quietly vacuous the moment CI was
@@ -56,6 +56,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BROWSER_TESTS_ENV, browserTestsEnabled } from './browser-tests.ts';
+import { EXPECTED_JOBS, OWN_JOB } from './ci-wait.ts';
 import { enterLane } from './verify-lane-lock.ts';
 
 // `import.meta.url`, not `import.meta.dir`: the colocated test runs under
@@ -283,6 +284,8 @@ export const CI_ONLY: Record<string, string> = {
   'scripts/collect-open-pr-versions.ts':
     'asks GitHub what version every OTHER open PR declares — needs a token and a PR number, ' +
     'so the collision half of the version gate is only ever checked on CI.',
+  'scripts/ci-wait.ts':
+    "asks GitHub whether this run's other jobs passed. There are none here: the members run in one process.",
 };
 
 /**
@@ -380,39 +383,94 @@ export function ciGateTokens(
   return { tokens, problems };
 }
 
-/** The job branch protection requires: it only reports the others' results. */
-export const REQUIRED_CHECK_JOB = 'ci';
+/** The lines of one job in the workflow, up to the next two-space key. */
+function jobLines(yaml: string, jobId: string): string[] {
+  const rest = yaml.split('\n');
+  const body = rest.slice(rest.indexOf(`  ${jobId}:`) + 1);
+  const end = body.findIndex((l) => /^ {2}\S/.test(l) || /^\S/.test(l));
+  return end === -1 ? body : body.slice(0, end);
+}
 
 /**
- * Jobs the required check does not wait for. Branch protection on main asks
- * for one check, `ci`, so a job missing from its `needs` can fail and the pull
- * request still merges. Every other job must be listed there.
+ * What stands between a failed job and a red `ci`, the one check branch
+ * protection on main asks for. `ci` starts with the run, so GitHub does not
+ * hold it for the others: scripts/ci-wait.ts does, against the names in its
+ * own table. So the table and ci.yml must name the same jobs and the same
+ * shards, and `ci` must run the script.
  */
-export function requiredCheckProblems(yaml: string, jobId: string = REQUIRED_CHECK_JOB): string[] {
+export function requiredCheckProblems(
+  yaml: string,
+  expected: Record<string, number | null> = EXPECTED_JOBS,
+  jobId: string = OWN_JOB,
+): string[] {
   const ids = ciJobIds(yaml);
   if (!ids.includes(jobId)) {
     return [`ci.yml has no \`${jobId}\` job, and branch protection requires a check of that name.`];
   }
-  const lines = yaml.split('\n');
-  const start = lines.indexOf(`  ${jobId}:`);
-  let needs: string[] = [];
-  for (let i = start + 1; i < lines.length; i++) {
-    const line = lines[i] ?? '';
-    if (/^ {2}\S/.test(line)) break;
-    const m = line.match(/^ {4}needs:\s*\[([^\]]*)\]\s*$/);
-    if (m)
-      needs = (m[1] ?? '')
-        .split(',')
-        .map((n) => n.trim())
-        .filter(Boolean);
-  }
-  return ids
-    .filter((id) => id !== jobId && !needs.includes(id))
-    .map(
-      (id) =>
-        `ci.yml's \`${jobId}\` job does not need \`${id}\`, so \`${id}\` can fail and a PR still merges.\n` +
-        `    Add \`${id}\` to the \`needs:\` list of the \`${jobId}\` job.`,
+  const problems: string[] = [];
+  const table = 'EXPECTED_JOBS in scripts/ci-wait.ts';
+  const required = jobLines(yaml, jobId);
+  // The whole command, so `|| true` or `--shards` after it is not a wait.
+  const wait = required.findIndex((l) => /^\s+(- )?run: bun run scripts\/ci-wait\.ts$/.test(l));
+  if (wait === -1) {
+    problems.push(
+      `ci.yml's \`${jobId}\` job does not run scripts/ci-wait.ts, so it can pass while another job fails.`,
     );
+  }
+  // A skipped job satisfies the branch rule, and a `ci` with `needs:` is
+  // skipped when one of them fails. So neither the job nor the wait may be
+  // conditional, or allowed to fail.
+  const isStep = (l: string): boolean => l.startsWith('      - ');
+  const from = required
+    .slice(0, wait + 1)
+    .map(isStep)
+    .lastIndexOf(true);
+  const to = required.findIndex((l, i) => i > wait && isStep(l));
+  const step = wait === -1 ? [] : required.slice(from, to === -1 ? undefined : to);
+  const loose = [
+    ...required.filter((l) => /^ {4}(needs|if|continue-on-error):/.test(l)),
+    ...step.filter((l) => /^ {6}(- | {2})(if|continue-on-error):/.test(l)),
+  ];
+  for (const line of loose) {
+    problems.push(
+      `ci.yml's \`${jobId}\` job has \`${line.trim()}\`, so it can be skipped or pass while another job fails.`,
+    );
+  }
+  for (const id of ids.filter((i) => i !== jobId)) {
+    if (!(id in expected)) {
+      problems.push(
+        `${table} does not name \`${id}\`, so nothing waits for it.\n    Add it there, with its number of shards.`,
+      );
+      continue;
+    }
+    const body = jobLines(yaml, id);
+    if (body.some((l) => /^ {4}name:/.test(l))) {
+      problems.push(
+        `ci.yml gives \`${id}\` a \`name:\`, and ${table} knows a job by its id. Drop the \`name:\`.`,
+      );
+    }
+    // Only a one-line `shard:` list gives the names the table expects.
+    const list = body
+      .map((l) => l.match(/^ {8}shard:\s*\[([^\]]*)\]\s*$/)?.[1])
+      .find((l) => l !== undefined);
+    const shards = list?.split(',').map((x) => x.trim());
+    const matrix = body.some((l) => /^ {4}strategy:/.test(l));
+    const counted = shards?.every((x, i) => x === String(i + 1)) ? shards.length : undefined;
+    const actual = matrix ? counted : null;
+    if (actual === undefined) {
+      problems.push(
+        `ci.yml's \`${id}\` has a matrix that is not \`shard: [1, 2, …]\` on one line, so its job names cannot be checked.`,
+      );
+    } else if (actual !== expected[id]) {
+      problems.push(
+        `ci.yml gives \`${id}\` ${actual ?? 'no'} shard(s) and ${table} says ${expected[id] ?? 'none'}.`,
+      );
+    }
+  }
+  for (const id of Object.keys(expected).filter((i) => !ids.includes(i))) {
+    problems.push(`${table} waits for \`${id}\`, which ci.yml does not have.`);
+  }
+  return problems;
 }
 
 /** Everything that makes MEMBERS and ci.yml disagree, as printable lines. */

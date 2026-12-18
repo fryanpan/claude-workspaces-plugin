@@ -48,8 +48,10 @@ import {
   uidRows,
 } from './wall-drift.ts';
 import { leadRows } from './wall-lead-rows.ts';
+import { pushListedRows } from './wall-push-listed.ts';
 import { pushOverlapRows } from './wall-push-overlap.ts';
 import type { CloudflareRead, FlyRead } from './wall-read.ts';
+import { boardHost, ownSignIn } from './wall-signin.ts';
 
 export interface DriftIo {
   /** `fly ips|machine list --app <app>`, with that app's own token. */
@@ -74,10 +76,31 @@ export interface DriftIo {
   now: () => number;
 }
 
+/** One project machine's facts, or null when it did not answer. */
+export type FactsReader = (project: string) => MachineFacts | null;
+
+/** Asks each machine once, however many checks want its answer. */
+export function factsReader(exec: DriftIo['exec']): FactsReader {
+  const read = new Map<string, MachineFacts | null>();
+  return (project) => {
+    const known = read.get(project);
+    if (known !== undefined) return known;
+    let facts: MachineFacts | null = null;
+    try {
+      facts = lastJson<MachineFacts>(exec(appFor(project), `${PROBE} machine`));
+    } catch {
+      // Null: each check names a machine it has no answer from.
+    }
+    read.set(project, facts);
+    return facts;
+  };
+}
+
 export async function driftRows(
   projects: readonly string[],
   outputs: TfOutputs,
   io: DriftIo,
+  factsOf: FactsReader = factsReader(io.exec),
 ): Promise<Row[]> {
   const rows: Row[] = [];
   const apps = io.apps();
@@ -99,19 +122,16 @@ export async function driftRows(
     }
   }
   rows.push(...flyRows(projects, view));
-  const leads = new Map<string, MachineFacts['lead']>();
-  const pushes = new Map<string, MachineFacts['gitPush']>();
+  const read = new Map<string, MachineFacts>();
   for (const p of projects) {
-    let facts: MachineFacts;
-    try {
-      facts = lastJson<MachineFacts>(io.exec(appFor(p), `${PROBE} machine`));
-    } catch {
+    const facts = factsOf(p);
+    if (!facts) {
       rows.push({ project: p, check: 'machine probe', answer: 'did not answer', ok: false });
       continue;
     }
-    leads.set(p, facts.lead);
-    pushes.set(p, facts.gitPush);
-    rows.push(...settingsRows(p, io.expected(p), facts));
+    read.set(p, facts);
+    const signIn = outputs.access[p] ? null : ownSignIn(facts, boardHost(outputs, p));
+    rows.push(...settingsRows(p, io.expected(p), facts, signIn));
     rows.push(...uidRows(p, facts));
     rows.push(...gitPushRows(p, facts));
     const keys: Record<string, RepoKeys> = {};
@@ -121,7 +141,18 @@ export async function driftRows(
     rows.push(...ingressRows(p, t?.public_host, t ? await io.ingress(t) : null, facts));
   }
   const machines = io.machines();
-  rows.push(...leadRows(machines, leads), ...pushOverlapRows(machines, pushes));
+  const each = <T>(f: (m: MachineFacts) => T) => new Map([...read].map(([p, m]) => [p, f(m)]));
+  rows.push(
+    ...leadRows(
+      machines,
+      each((m) => m.lead),
+    ),
+    ...pushOverlapRows(
+      machines,
+      each((m) => m.gitPush),
+    ),
+    ...pushListedRows(machines, read),
+  );
   const environments: { project: string; environment: string }[] = [];
   for (const p of projects) {
     const number = machines.find((m) => m.project === p)?.number;
