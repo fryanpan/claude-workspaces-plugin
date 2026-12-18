@@ -11,9 +11,10 @@
  * the Google client, and says so in its log.
  *
  * Before it switches to the service it asks the running server whether it
- * knows the service at all (an older one would refuse to boot), whether a new
- * release is still on trial (the restart would end the trial and boot the one
- * before), and the service whether it is ready. Going back to Google asks
+ * knows the service at all (an older one would refuse to boot), checks the
+ * same of the image the machine falls back to, and that no new release is on
+ * trial (the restart would end the trial and boot the one before). Then it
+ * asks the service whether it accepts this board's secret. Going back to Google asks
  * none of that, because it is what repairs a server that does not answer.
  * Afterwards it asks the server which way it uses. Accounts and sessions are
  * untouched either way: both lead to the same Google account id.
@@ -22,8 +23,10 @@
  * reads none and changes nothing.
  */
 import { SIGNIN_BROKER_ORIGIN } from '../../packages/server/src/auth/signin-broker-client.ts';
+import { isBoardHost } from '../board-router-worker/board-host.ts';
 import type { TfOutputs } from '../cloudflare/outputs.ts';
 import { PROJECT_NAME } from '../project-machine/deploy-plan.ts';
+import { machines } from '../project-machine/deploy.ts';
 import {
   asCw,
   flyJson,
@@ -33,14 +36,16 @@ import {
   onMachine,
 } from '../project-machine/mac-ops.ts';
 import { macOutputs } from '../project-machine/mac-outputs.ts';
-import { signInHost } from '../project-machine/settings.ts';
+import { imageKnowsService, signInHost } from '../project-machine/settings.ts';
 import {
   ASK_SERVER,
   type Way,
   brokerReady,
   entriesFor,
   isWay,
+  secretProblem,
   settingNames,
+  signInHostOf,
   valuesFor,
   wayOf,
 } from './way.ts';
@@ -57,6 +62,12 @@ export interface ProjectIo {
   ask: (app: string) => string;
   /** The machine's release state (`release-store.ts`). Throws when it has none. */
   releases: (app: string) => string;
+  /** The commits the app's machines' images were built from. */
+  images: (app: string) => string[];
+  /** Can an image built from this commit sign in through the service? */
+  imageKnows: (commit: string) => boolean;
+  /** Why the service would refuse this board's secret, or null. */
+  secretProblem: (host: string, secret: string) => Promise<string | null>;
   /** Does the sign-in service say it is ready? */
   brokerReady: () => Promise<boolean>;
   sleep: (ms: number) => Promise<void>;
@@ -86,12 +97,24 @@ export async function switchProject(
   const found = signInHost(io.outputs(), project);
   if ('error' in found) return refuse(found.error);
 
-  const running = attempt(() => wayOf(io.ask(app)));
+  const answer = attempt(() => io.ask(app)) ?? '';
+  const running = wayOf(answer);
   if (way === 'broker') {
     if (running === null) return refuse(`${app}'s server did not say which sign-in it uses`);
     if (running === 'too-old') {
       return refuse(
         `${app} runs a server older than the sign-in service; deploy or restart it first`,
+      );
+    }
+    const at = signInHostOf(answer);
+    if (at !== null && at !== found.host) {
+      return refuse(`${app} signs in at ${at}, not ${found.host}: set CW_SIGNIN_ORIGIN first`);
+    }
+    if (!isBoardHost(found.host)) return refuse(`the sign-in service does not serve ${found.host}`);
+    const images = io.images(app);
+    if (images.length === 0 || !images.every(io.imageKnows)) {
+      return refuse(
+        `${app}'s image predates the sign-in service, or is a commit this checkout does not have; run git fetch, or machine:deploy`,
       );
     }
     if (attempt(() => onTrial(io.releases(app))) === true) {
@@ -108,11 +131,27 @@ export async function switchProject(
     say(`would ${what}`);
     return 0;
   }
+  const values = valuesFor(way, found.host, io.read);
+  if (way === 'broker') {
+    const problem = await io.secretProblem(found.host, values.get('CW_SIGNIN_BROKER_SECRET') ?? '');
+    if (problem) return refuse(problem);
+  }
   say(what);
-  const lines = [...valuesFor(way, found.host, io.read)].map(([n, v]) => `${n}=${v}\n`);
-  io.fly(['secrets', 'import', '--app', app, '--stage'], lines.join(''));
-  if (gone.length > 0) io.fly(['secrets', 'unset', ...gone, '--app', app, '--stage']);
-  io.fly(['secrets', 'deploy', '--app', app]);
+  const lines = [...values].map(([n, v]) => `${n}=${v}\n`);
+  let step = `set ${set.join(', ')}`;
+  try {
+    io.fly(['secrets', 'import', '--app', app, '--stage'], lines.join(''));
+    step = `remove ${gone.join(', ')}`;
+    if (gone.length > 0) io.fly(['secrets', 'unset', ...gone, '--app', app, '--stage']);
+    step = 'apply them';
+    io.fly(['secrets', 'deploy', '--app', app]);
+  } catch (e) {
+    say(`Fly failed to ${step}: ${e instanceof Error ? e.message : String(e)}`);
+    say(
+      `Some changes may be staged, and ${app}'s next deploy applies them. Run this again to finish, or with ${way === 'broker' ? 'google' : 'broker'} to go back`,
+    );
+    return 1;
+  }
 
   if (running === 'none') {
     say(`done. ${app} has CW_SIGNIN off, so its sign-in is unchanged until that is set`);
@@ -170,6 +209,9 @@ if (import.meta.main) {
     // As cw: the server answers no other user on its loopback.
     ask: (app) => onMachine(app, asCw(ASK_SERVER)),
     releases: (app) => onMachine(app, asCw('cat /data/releases/state.json')),
+    images: (app) => machines(app).map((m) => m.imageTag),
+    imageKnows: (commit) => imageKnowsService(commit),
+    secretProblem: (host, secret) => secretProblem(host, secret),
     brokerReady,
     sleep: (ms) => Bun.sleep(ms),
     out: (s) => process.stdout.write(s),

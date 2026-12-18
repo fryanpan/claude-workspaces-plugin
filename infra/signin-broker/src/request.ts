@@ -7,19 +7,8 @@ import {
   BOARD_CALLBACK_PATH,
   brokerSecretFor,
 } from '../../../packages/server/src/auth/signin-broker-client.ts';
-import { projectOfHost } from '../../board-router-worker/worker.js';
+import { isBoardHost } from '../../board-router-worker/board-host.ts';
 import { sha256 } from './store.ts';
-
-/** The Mac's own board host, and the name every project's host is built from. */
-export const ONE_ADDRESS = 'workspaces.fryanpan.com';
-
-/**
- * May the board at `host` sign people in here? The Mac's address, and what
- * the board router accepts as a project's hostname: the same function reads
- * both, so the two cannot disagree.
- */
-export const isBoardHost = (host: string): boolean =>
-  host === ONE_ADDRESS || projectOfHost(host, ONE_ADDRESS) !== null;
 
 const boardCallback = (host: string): string => `https://${host}${BOARD_CALLBACK_PATH}`;
 

@@ -27,6 +27,7 @@ interface OwnerRecordBody {
   owner?: { email: string; at: string };
   configured: string;
   effective: string;
+  origin: string | null;
   google: string | null;
 }
 
@@ -119,6 +120,7 @@ describe('a switch to better-auth waits for the owner’s own sign-in', () => {
       configured: 'better-auth',
       effective: 'both',
       google: 'client',
+      origin: ORIGIN,
     });
   });
 

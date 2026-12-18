@@ -3,6 +3,7 @@
  * running server which one it uses. Shared by `project.ts` and `mac.ts`.
  */
 import {
+  BOARD_CALLBACK_PATH,
   BROKER_PATHS,
   SIGNIN_BROKER_ORIGIN,
   brokerSecretFor,
@@ -63,24 +64,72 @@ export const brokerReady = (): Promise<boolean> =>
 export const ASK_SERVER =
   "curl -s -m 10 -H 'host: localhost:8787' http://127.0.0.1:8787/api/signin/owner";
 
+/** What a running server answered, or null for no readable answer. */
+function read(answer: string): { google?: unknown; origin?: unknown } | null {
+  const line = answer
+    .split(/\r?\n/)
+    .reverse()
+    .find((l) => l.trim().startsWith('{'));
+  try {
+    const body = JSON.parse(line ?? '') as { configured?: unknown };
+    return typeof body.configured === 'string' ? body : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The host a running server signs in at, or null when it names none. */
+export function signInHostOf(answer: string): string | null {
+  const origin = read(answer)?.origin;
+  return typeof origin === 'string' ? new URL(origin).hostname : null;
+}
+
 /**
  * What a running server says its way is: `client` for `google`, or `none`
  * when its sign-in is off. Null for no readable answer. `too-old` for one
  * that predates the service, which would not boot on its secret alone.
  */
 export function wayOf(answer: string): Way | 'none' | 'too-old' | null {
-  const line = answer
-    .split(/\r?\n/)
-    .reverse()
-    .find((l) => l.trim().startsWith('{'));
-  let body: { configured?: unknown; google?: unknown };
-  try {
-    body = JSON.parse(line ?? '') as typeof body;
-  } catch {
-    return null;
-  }
-  if (typeof body.configured !== 'string') return null;
+  const body = read(answer);
+  if (body === null) return null;
   if (body.google === undefined) return 'too-old';
   if (body.google === 'broker') return 'broker';
   return body.google === 'client' ? 'google' : 'none';
+}
+
+/**
+ * Does the service know `host` by this secret? It redeems a code that was
+ * never issued: a service that accepts the secret refuses the code. Returns
+ * what is wrong, or null.
+ */
+export async function secretProblem(
+  host: string,
+  secret: string,
+  send: (request: Request) => Promise<Response> = fetch,
+): Promise<string | null> {
+  const unclear = `${SIGNIN_BROKER_ORIGIN} did not say whether it accepts this board's secret`;
+  try {
+    const res = await send(
+      new Request(`${SIGNIN_BROKER_ORIGIN}${BROKER_PATHS.token}`, {
+        method: 'POST',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(10_000),
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          client_id: host,
+          client_secret: secret,
+          redirect_uri: `https://${host}${BOARD_CALLBACK_PATH}`,
+          code: 'a-code-that-was-never-issued',
+          code_verifier: 'v'.repeat(43),
+        }).toString(),
+      }),
+    );
+    const { error } = (await res.json()) as { error?: unknown };
+    if (error === 'invalid_grant') return null;
+    if (error !== 'invalid_client') return unclear;
+    return `${SIGNIN_BROKER_ORIGIN} refuses the secret made for ${host}. Is its master key the one in the Keychain? Run keys.ts send and the workflow`;
+  } catch {
+    return unclear;
+  }
 }

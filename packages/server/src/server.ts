@@ -1854,6 +1854,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       configured: signInDoor.mode,
       effective: signInDoor.effectiveMode(),
       google: boardSignIn?.googleVia ?? null,
+      origin: boardSignIn?.origin ?? null,
     }),
     j,
     safeJson,

@@ -11,21 +11,23 @@
  * The edit is made to a copy, which replaces the plist only once it reads
  * back right, so a failed edit leaves the plist as it was. Before switching to
  * the service it asks the running server whether it knows the service, and the
- * service whether it is ready. Going back asks neither, as in `project.ts`.
+ * service whether it is ready and accepts this board's secret. Going back asks neither, as in `project.ts`.
  */
 import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, renameSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { ONE_ADDRESS } from '../board-router-worker/board-host.ts';
 import { keychainHas, keychainRead } from '../project-machine/mac-ops.ts';
-import { ONE_ADDRESS } from './src/request.ts';
 import {
   ASK_SERVER,
   type Way,
   brokerReady,
   entriesFor,
   isWay,
+  secretProblem,
   settingNames,
+  signInHostOf,
   valuesFor,
   wayOf,
 } from './way.ts';
@@ -44,6 +46,8 @@ export interface MacIo {
   drop: () => void;
   ask: () => string;
   brokerReady: () => Promise<boolean>;
+  /** Why the service would refuse this board's secret, or null. */
+  secretProblem: (host: string, secret: string) => Promise<string | null>;
   out: (s: string) => void;
 }
 
@@ -61,11 +65,19 @@ export async function switchMac(
     return 1;
   }
   if (way === 'broker') {
-    const running = wayOf(io.ask());
-    if (running === null || running === 'too-old') {
-      say(
-        'the running server does not know the sign-in service; deploy first. Nothing was changed.',
-      );
+    const answer = io.ask();
+    const running = wayOf(answer);
+    const at = signInHostOf(answer);
+    const why =
+      running === null
+        ? 'the server did not answer; start it first'
+        : running === 'too-old'
+          ? 'the running server does not know the sign-in service; deploy first'
+          : at !== null && at !== ONE_ADDRESS
+            ? `the server signs in at ${at}, not ${ONE_ADDRESS}: set CW_SIGNIN_ORIGIN first`
+            : null;
+    if (why) {
+      say(`${why}. Nothing was changed.`);
       return 1;
     }
     if (!(await io.brokerReady())) {
@@ -81,6 +93,16 @@ export async function switchMac(
     return 0;
   }
   const values = valuesFor(way, ONE_ADDRESS, io.read);
+  if (way === 'broker') {
+    const problem = await io.secretProblem(
+      ONE_ADDRESS,
+      values.get('CW_SIGNIN_BROKER_SECRET') ?? '',
+    );
+    if (problem) {
+      say(`${problem}. Nothing was changed.`);
+      return 1;
+    }
+  }
   const at = (name: string) => `:EnvironmentVariables:${name}`;
   // PlistBuddy reads a double-quoted value as it stands but for these two.
   const quoted = (v: string) => `"${v.replace(/[\\"]/g, '\\$&')}"`;
@@ -107,19 +129,31 @@ export async function switchMac(
   return 0;
 }
 
+/** The command line, or null when any part of it is not one this knows. */
+export function readArgs(argv: string[]): { way: Way; dryRun: boolean; plist?: string } | null {
+  const [way, ...rest] = argv;
+  if (!isWay(way)) return null;
+  let dryRun = false;
+  let plist: string | undefined;
+  for (let i = 0; i < rest.length; i++) {
+    if (rest[i] === '--dry-run') dryRun = true;
+    else if (rest[i] === '--plist' && rest[i + 1] && !rest[i + 1]?.startsWith('-')) {
+      plist = rest[++i];
+    } else return null;
+  }
+  return { way, dryRun, ...(plist === undefined ? {} : { plist }) };
+}
+
 if (import.meta.main) {
-  const args = process.argv.slice(2);
-  const dryRun = args.includes('--dry-run');
-  const at = args.indexOf('--plist');
-  const named = at >= 0 ? args[at + 1] : undefined;
-  const plist = named ?? join(homedir(), 'Library/LaunchAgents', `${LABEL}.plist`);
-  const way = args[0];
-  if (!isWay(way) || (at >= 0 && !named) || !existsSync(plist)) {
+  const parsed = readArgs(process.argv.slice(2));
+  const plist = parsed?.plist ?? join(homedir(), 'Library/LaunchAgents', `${LABEL}.plist`);
+  if (!parsed || !existsSync(plist)) {
     process.stderr.write(
       'usage: bun infra/signin-broker/mac.ts broker|google [--plist <path>] [--dry-run]\n',
     );
     process.exit(2);
   }
+  const { way, dryRun } = parsed;
   const copy = `${plist}.signin-draft`;
   const buddy = (file: string, commandArgs: string[], input?: string) =>
     spawnSync('/usr/libexec/PlistBuddy', [...commandArgs, file], {
@@ -147,6 +181,7 @@ if (import.meta.main) {
     drop: () => rmSync(copy, { force: true }),
     ask: () => spawnSync('/bin/sh', ['-c', ASK_SERVER], { encoding: 'utf8' }).stdout ?? '',
     brokerReady,
+    secretProblem: (host, secret) => secretProblem(host, secret),
     out: (s) => process.stdout.write(s),
   }).then(
     (code) => process.exit(code),

@@ -95,13 +95,14 @@ export interface OpsRoutesContext {
   /**
    * `CW_SIGNIN` as configured, the mode the guard lets run now, and which way
    * Google sign-in goes: this machine's own client, the shared sign-in
-   * service, or none. A server that predates the service leaves `google` out,
+   * service, or none, and the origin sign-in runs at. A server that predates the service leaves `google` out,
    * which is how `infra/signin-broker/project.ts` knows not to switch it.
    */
   signInModes: () => {
     configured: string;
     effective: string;
     google: 'client' | 'broker' | null;
+    origin: string | null;
   };
 
   /** JSON response helper — status plus body, no CORS (the per-request

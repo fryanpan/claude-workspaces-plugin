@@ -287,16 +287,21 @@ describe('machine:deploy sets the project settings', () => {
     keychain('cw-google-signin-client-id', 'shared-client');
     keychain('cw-google-signin-client-secret', 'stub-secret');
     const pair = ['CW_GOOGLE_CLIENT_ID', 'CW_GOOGLE_CLIENT_SECRET'];
-    const old = () => deployProject({ ...cfg, imageLabel: '0'.repeat(40) }, true, { outputs });
+    const served = (): TfOutputs => ({
+      ...outputs(),
+      access: { riverbend: { aud: AUD, hosts: ['riverbend-workspaces.fryanpan.com'] } },
+    });
+    const old = () =>
+      deployProject({ ...cfg, imageLabel: '0'.repeat(40) }, true, { outputs: served });
     for (const way of [pair, ['CW_SIGNIN_BROKER_SECRET']]) {
       flySecrets([...requiredSecrets('quick'), ...ALL, ...way]);
-      expect(await run(true)).toEqual([]);
+      expect(await run(true, served)).toEqual([]);
     }
     const refused = await old().catch((e: unknown) => e);
     expect(String(refused)).toContain('predates the shared sign-in service');
     // With neither, the service; and an old image is refused before it is set.
     flySecrets([...requiredSecrets('quick'), ...ALL]);
-    expect(await run(true)).toEqual([
+    expect(await run(true, served)).toEqual([
       { kind: 'set-secrets', names: ['CW_SIGNIN_BROKER_SECRET'] },
       { kind: 'deploy' },
     ]);

@@ -40,10 +40,12 @@ export const BOARD_CALLBACK_PATH = '/api/auth/callback/google';
 const KEY_DOMAIN = 'cw-signin-client-v1';
 /** Shorter than this is a paste error, not a key made by `keys.ts`. */
 const MIN_MASTER_KEY = 43;
+export const isMasterKey = (key: string | undefined): key is string =>
+  (key ?? '').length >= MIN_MASTER_KEY;
 
 /** The secret the board at `host` shows the service, from the master key. */
 export function brokerSecretFor(masterKey: string, host: string): string {
-  if (masterKey.length < MIN_MASTER_KEY) {
+  if (!isMasterKey(masterKey)) {
     throw new Error('the sign-in service master key is too short');
   }
   return tokenKey(masterKey, { keyDomain: `${KEY_DOMAIN}:${host.toLowerCase()}` });

@@ -19,6 +19,7 @@
 import {
   BROKER_PATHS,
   SIGNIN_BROKER_ORIGIN,
+  isMasterKey,
 } from '../../../packages/server/src/auth/signin-broker-client.ts';
 import {
   GOOGLE_URLS,
@@ -234,7 +235,9 @@ export function createBroker(deps: BrokerDeps = {}) {
   /** 200 only when a sign-in could really run: its secrets and its tables are there. */
   async function health(env: BrokerEnv): Promise<Response> {
     if (now() < readyUntil) return json(200, { ok: true });
-    const set = Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.MASTER_KEY);
+    const set = Boolean(
+      env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && isMasterKey(env.MASTER_KEY),
+    );
     const ready =
       set &&
       (await createStore(env.DB, now)

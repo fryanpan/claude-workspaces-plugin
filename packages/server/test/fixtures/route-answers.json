@@ -358,7 +358,7 @@
   "GET /api/reviews/*": "410 application/json error=gone {error,message,reason,serverVersion} cache=no-store | by stale-client.ts:handleStaleClient",
   "GET /api/sentry": "200 application/json {sentry} | by ops.ts:handleOpsRoutes",
   "GET /api/share": "404 application/json error=sharing not enabled {error} | by auth-share.ts:handleAuthShareRoutes",
-  "GET /api/signin/owner": "200 application/json {configured,effective,google,recorded} | by ops.ts:handleOpsRoutes",
+  "GET /api/signin/owner": "200 application/json {configured,effective,google,origin,recorded} | by ops.ts:handleOpsRoutes",
   "GET /api/tasks": "410 application/json error=gone {error,message,path,reason,serverVersion} cache=no-store | by stale-client.ts:handleStaleClient",
   "GET /api/tasks/*": "410 application/json error=gone {error,message,path,reason,serverVersion} cache=no-store | by stale-client.ts:handleStaleClient",
   "GET /api/threads": "404 application/json error=not found {error,hint,path} | by wrong-prefix.ts:handleWrongPrefix",

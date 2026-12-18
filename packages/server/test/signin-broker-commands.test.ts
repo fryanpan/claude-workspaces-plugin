@@ -11,11 +11,13 @@ import {
   GOOGLE_CLIENT_SECRET_ENTRY,
 } from '../../../infra/project-machine/settings.ts';
 import { type KeysIo, SENT, keys } from '../../../infra/signin-broker/keys.ts';
-import { type MacIo, switchMac } from '../../../infra/signin-broker/mac.ts';
+import { type MacIo, readArgs, switchMac } from '../../../infra/signin-broker/mac.ts';
 import { type ProjectIo, switchProject } from '../../../infra/signin-broker/project.ts';
-import { wayOf } from '../../../infra/signin-broker/way.ts';
+import { createBroker } from '../../../infra/signin-broker/src/broker.ts';
+import { secretProblem, wayOf } from '../../../infra/signin-broker/way.ts';
 import { brokerSecretFor } from '../src/auth/signin-broker-client.ts';
 import { CI_ENVIRONMENT } from '../src/provisioning/github-ci.ts';
+import { brokerHarness } from './signin-broker-harness.ts';
 
 const MASTER = 'fixture-master-key-Saltmarsh-0123456789abcdefghij';
 const HOST = 'riverbend-workspaces.fryanpan.com';
@@ -123,12 +125,12 @@ describe('keys.ts', () => {
   });
 });
 
-const says = (google?: string | null) =>
+const says = (google?: string | null, origin: string | null = null) =>
   JSON.stringify({
     recorded: true,
     configured: 'better-auth',
     effective: 'better-auth',
-    ...(google === undefined ? {} : { google }),
+    ...(google === undefined ? {} : { google, origin }),
   });
 
 describe('wayOf', () => {
@@ -139,6 +141,29 @@ describe('wayOf', () => {
     expect(wayOf(says())).toBe('too-old');
     expect(wayOf('')).toBeNull();
     expect(wayOf('{"error":"not found"}')).toBeNull();
+  });
+});
+
+describe('secretProblem', () => {
+  it('asks the real service, which knows a good secret from a bad one and spends nothing', async () => {
+    const h = brokerHarness();
+    h.env.MASTER_KEY = MASTER;
+    const broker = createBroker({ log: () => {} });
+    const send = (req: Request) => broker.fetch(req, h.env);
+    const good = brokerSecretFor(MASTER, HOST);
+    expect(await secretProblem(HOST, good, send)).toBeNull();
+    expect(await secretProblem(HOST, brokerSecretFor(`${MASTER}x`, HOST), send)).toContain(
+      'refuses the secret',
+    );
+    expect(await secretProblem('saltmarsh-workspaces.fryanpan.com', good, send)).toContain(
+      'refuses the secret',
+    );
+    for (const broken of [
+      async () => new Response('oops', { status: 500 }),
+      async () => Promise.reject(new Error('down')),
+    ]) {
+      expect(await secretProblem(HOST, good, broken)).toContain('did not say');
+    }
   });
 });
 
@@ -177,6 +202,9 @@ describe('project.ts', () => {
       },
       ask: () => opts.answer ?? says(way()),
       releases: () => '{"current":null,"trial":null}',
+      images: () => ['a-new-commit'],
+      imageKnows: (c) => c === 'a-new-commit',
+      secretProblem: async () => null,
       brokerReady: async () => true,
       sleep: async () => {},
       out: (s) => {
@@ -221,6 +249,19 @@ describe('project.ts', () => {
       ['riverbend', { answer: says() }],
       ['riverbend', { answer: 'no answer' }],
       ['riverbend', { brokerReady: async () => false }],
+      ['riverbend', { images: () => ['a-new-commit', 'an-old-commit'] }],
+      ['riverbend', { images: () => [] }],
+      ['riverbend', { secretProblem: async () => 'the service refuses it' }],
+      ['riverbend', { answer: says('client', 'https://saltmarsh-workspaces.fryanpan.com') }],
+      [
+        'riverbend',
+        {
+          outputs: () => ({
+            ...outputs(),
+            routerRoutes: { riverbend: 'riverbend-workspaces.harborlight.test/*' },
+          }),
+        },
+      ],
       ['riverbend', { releases: () => '{"trial":{"commit":"a","serial":7}}' }],
       ['riverbend', { has: () => false }],
       ['saltmarsh', {}],
@@ -242,6 +283,7 @@ describe('project.ts', () => {
   it('goes back for a server that does not answer, and one older than the service', async () => {
     let asked = 0;
     const silent = world([BROKER], {
+      images: () => ['an-old-commit'],
       ask: () => {
         // It boots again once it holds the old pair.
         if (++asked < 3) throw new Error('no answer');
@@ -253,6 +295,19 @@ describe('project.ts', () => {
     const old = world([BROKER], { answer: says() });
     expect(await switchProject('riverbend', 'google', false, old.io)).toBe(0);
     expect([...old.live].sort()).toEqual([...PAIR].sort());
+  });
+
+  it('says what was under way when Fly fails, and how to finish or go back', async () => {
+    const w = world(PAIR);
+    const fly = w.io.fly;
+    w.io.fly = (args, input) => {
+      if (args[1] === 'unset') throw new Error('fly said no');
+      fly(args, input);
+    };
+    expect(await switchProject('riverbend', 'broker', false, w.io)).toBe(1);
+    expect(w.printed()).toContain(`failed to remove ${PAIR.join(', ')}: fly said no`);
+    expect(w.printed()).toContain('may be staged');
+    expect([...w.live].sort()).toEqual([...PAIR].sort());
   });
 
   it('switches a machine that has never taken a release', async () => {
@@ -283,6 +338,7 @@ describe('mac.ts', () => {
       get: (n) => plist.get(n) ?? null,
       ask: () => says('client'),
       brokerReady: async () => true,
+      secretProblem: async () => null,
       draft: (commands) => {
         edits.push(commands);
         copy = new Map(plist);
@@ -338,9 +394,30 @@ describe('mac.ts', () => {
       { ask: () => says() },
       { ask: () => '' },
       { brokerReady: async () => false },
+      { secretProblem: async () => 'the service refuses it' },
+      { ask: () => says('client', `https://${HOST}`) },
     ]) {
       const w = world(before, opts);
       expect([await w.run('broker'), w.edits.length]).toEqual([1, 0]);
+    }
+  });
+
+  it('refuses a command line it does not know, so a mistyped dry run edits nothing', () => {
+    expect(readArgs(['broker', '--dry-run'])).toEqual({ way: 'broker', dryRun: true });
+    expect(readArgs(['google', '--plist', '/a.plist'])).toEqual({
+      way: 'google',
+      dryRun: false,
+      plist: '/a.plist',
+    });
+    for (const argv of [
+      [],
+      ['broker', '--dryrun'],
+      ['--dry-run', 'broker'],
+      ['broker', 'google'],
+      ['broker', '--plist'],
+      ['broker', '--plist', '--dry-run'],
+    ]) {
+      expect(readArgs(argv)).toBeNull();
     }
   });
 

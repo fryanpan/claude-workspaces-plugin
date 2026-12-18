@@ -4,10 +4,11 @@
  * `signin-broker-board.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
+import { ONE_ADDRESS, isBoardHost } from '../../../infra/board-router-worker/board-host.ts';
 import { MAC_HOST } from '../../../infra/project-machine/signin-callbacks.ts';
 import { createBroker } from '../../../infra/signin-broker/src/broker.ts';
 import { profileOf } from '../../../infra/signin-broker/src/google.ts';
-import { ONE_ADDRESS, callerKey, isBoardHost } from '../../../infra/signin-broker/src/request.ts';
+import { callerKey } from '../../../infra/signin-broker/src/request.ts';
 import { CookieJar } from './google-stub.ts';
 import {
   ALICE,
@@ -389,7 +390,11 @@ describe('what it keeps, and what it says', () => {
     expect((await h.get('/health')).status).toBe(200);
     h.clock.now += 1;
     expect((await h.get('/health')).status).toBe(503);
-    h.env.MASTER_KEY = 'x';
+    // Too short to derive a board's secret from, so /token could not answer.
+    const key = 'fixture-master-key-Saltmarsh-0123456789abcdefghij';
+    h.env.MASTER_KEY = key.slice(0, 42);
+    expect((await h.get('/health')).status).toBe(503);
+    h.env.MASTER_KEY = key;
     h.sqlite.exec('DROP TABLE grants');
     expect((await h.get('/health')).status).toBe(503);
   });

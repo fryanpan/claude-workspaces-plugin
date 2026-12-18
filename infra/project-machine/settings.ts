@@ -78,6 +78,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SIGNIN_BASE_PATH } from '../../packages/server/src/auth/board-signin.ts';
 import { brokerSecretFor } from '../../packages/server/src/auth/signin-broker-client.ts';
+import { isBoardHost } from '../board-router-worker/board-host.ts';
 import type { TfOutputs } from '../cloudflare/outputs.ts';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -285,6 +286,23 @@ function seedSettings(
   });
 }
 
+/** The outputs and the project's sign-in host in them, or why there is none. */
+function readOutputs(
+  src: SettingsSources,
+  project: string,
+): { outputs: TfOutputs | null; signIn: SignInHost } {
+  try {
+    const outputs = src.outputs();
+    return { outputs, signIn: signInHost(outputs, project) };
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    return {
+      outputs: null,
+      signIn: { error: `could not read the Terraform outputs (${why})` },
+    };
+  }
+}
+
 /** Read every source. Reads only: Keychain reads and the Terraform outputs. */
 export function readSettings(
   project: string,
@@ -305,7 +323,11 @@ export function readSettings(
     skipped.push(`CW_OWNER_EMAIL: the Keychain has no ${OWNER_EMAIL_ENTRY}`);
   }
   const deployed = machine.deployed ?? new Set<string>();
-  const master = src.keychainHas(BROKER_MASTER_ENTRY);
+  const read = readOutputs(src, project);
+  // A host the service would refuse keeps the old client.
+  const master =
+    src.keychainHas(BROKER_MASTER_ENTRY) &&
+    !('host' in read.signIn && !isBoardHost(read.signIn.host));
   const viaBroker = settingsWay(deployed, master) === 'broker';
   const google =
     !viaBroker && [GOOGLE_CLIENT_ID_ENTRY, GOOGLE_CLIENT_SECRET_ENTRY].every(src.keychainHas);
@@ -345,17 +367,13 @@ export function readSettings(
   }
   const notes: string[] = [];
 
-  let outputs: TfOutputs;
-  try {
-    outputs = src.outputs();
-  } catch (e) {
-    const why = e instanceof Error ? e.message : String(e);
+  const { outputs, signIn } = read;
+  if (outputs === null) {
     skipped.push(
-      `CW_PUBLIC_BASE_URL, CW_SIGNIN_ORIGIN, CW_SIGNIN, ${viaBroker ? 'CW_SIGNIN_BROKER_SECRET, ' : ''}${ACCESS_NAMES}: could not read the Terraform outputs (${why})`,
+      `CW_PUBLIC_BASE_URL, CW_SIGNIN_ORIGIN, CW_SIGNIN, ${viaBroker ? 'CW_SIGNIN_BROKER_SECRET, ' : ''}${ACCESS_NAMES}: ${'error' in signIn ? signIn.error : ''}`,
     );
     return { settings, skipped, notes };
   }
-  const signIn = signInHost(outputs, project);
   if ('error' in signIn) {
     skipped.push(
       `CW_PUBLIC_BASE_URL, CW_SIGNIN_ORIGIN${viaBroker ? ', CW_SIGNIN_BROKER_SECRET' : ''}: ${signIn.error}`,

@@ -283,11 +283,12 @@ describe('the sign-in settings machine:deploy derives', () => {
     const MASTER = 'fixture-master-key-Saltmarsh-0123456789abcdefghij';
     const PAIR = ['CW_GOOGLE_CLIENT_ID', 'CW_GOOGLE_CLIENT_SECRET'];
     const BROKER = 'CW_SIGNIN_BROKER_SECRET';
+    const SERVED = 'riverbend-workspaces.fryanpan.com';
     const routed = (): TfOutputs => ({
       access: {},
       accessTeamDomain: null,
       tunnels: {},
-      routerRoutes: { riverbend: `${HOST}/*` },
+      routerRoutes: { riverbend: `${SERVED}/*` },
     });
     const read = (deployed: string[], entries: Record<string, string>) => {
       const found = readSettings(
@@ -301,7 +302,7 @@ describe('the sign-in settings machine:deploy derives', () => {
 
     it('a new project gets its own secret, sign-in on, and no step in Google’s console', () => {
       const found = read([], withMaster);
-      expect(found.env[BROKER]).toBe(brokerSecretFor(MASTER, HOST));
+      expect(found.env[BROKER]).toBe(brokerSecretFor(MASTER, SERVED));
       for (const n of PAIR) expect(Object.keys(found.env)).not.toContain(n);
       expect(found.notes).toEqual([]);
       const signIn = signInFromEnv(found.env);
@@ -319,6 +320,16 @@ describe('the sign-in settings machine:deploy derives', () => {
       expect(found.skipped).toContainEqual(
         expect.stringMatching(/CW_SIGNIN_ORIGIN.*, CW_SIGNIN_BROKER_SECRET:/),
       );
+    });
+
+    it('a project whose host the service does not serve gets the old client', () => {
+      const found = readSettings('riverbend', {
+        outputs: () => ({ ...routed(), routerRoutes: { riverbend: `${HOST}/*` } }),
+        ...keychain(withMaster),
+      });
+      const names = found.settings.map((s) => s.name);
+      expect(names).not.toContain(BROKER);
+      expect(names).toEqual(expect.arrayContaining([...PAIR, 'CW_SIGNIN']));
     });
 
     it('a project on the old pair keeps it: a deploy switches nothing', () => {

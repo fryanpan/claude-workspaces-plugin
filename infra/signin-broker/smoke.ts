@@ -6,8 +6,8 @@
  * refused. Nothing it prints is a value.
  */
 import { BROKER_PATHS } from '../../packages/server/src/auth/signin-broker-client.ts';
+import { ONE_ADDRESS } from '../board-router-worker/board-host.ts';
 import { GOOGLE_URLS } from './src/google.ts';
-import { ONE_ADDRESS } from './src/request.ts';
 
 export interface SmokeIo {
   fetch: (request: Request) => Promise<Response>;

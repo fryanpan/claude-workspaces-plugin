@@ -32,6 +32,7 @@ on:
     paths:
       - 'infra/signin-broker/**'
       - 'infra/cloudflare/apps/signin-broker/**'
+      - 'infra/board-router-worker/board-host.ts'
       - 'infra/board-router-worker/worker.js'
       - 'packages/server/src/auth/signin-broker-client.ts'
       - 'packages/server/src/auth/signed-token.ts'
