@@ -11,6 +11,7 @@
  * The file is `<dataDir>/inbox/config.json`, written by hand:
  *
  *   { "readerAgentId": "<the reader session's agent id>",
+ *     "readerConfined": true,
  *     "posterAgentIds": ["<another agent that posts its own picks>"],
  *     "slack": [{ "workspace": "harborlight", "label": "Harborlight", "host": "harborlight" }] }
  *
@@ -18,6 +19,13 @@
  * rows and dismiss one as handled elsewhere, proved by its own token. With
  * neither nobody may post. A file with `readerAgentId` alone reads exactly
  * as it did before `posterAgentIds` existed.
+ *
+ * The reader is CONFINED: it reads outside people's mail, so the server
+ * refuses it every tool and route but its few
+ * (`middleware/confined-agent-door.ts`). That is the default, so a file with
+ * no `readerConfined` confines it, and only `"readerConfined": false` lifts
+ * it; any other value is logged and confines. A poster is never confined.
+ * What the file gets wrong never lifts it either: see `inboxConfigReader`.
  *
  * The server reads the file at boot and again whenever its mtime or size
  * changes (`inboxConfigReader`), so writing it takes effect on the next
@@ -42,6 +50,9 @@ export interface InboxConfig {
   /** The posters beside the reader, in file order, without the reader. */
   posterAgentIds: readonly string[];
   workspaces: ReadonlyMap<string, InboxWorkspace>;
+  /** The agents held to the confined list: the reader, unless the file
+   *  lifts it. Two only while a file that is not JSON names a new reader. */
+  confinedAgentIds: readonly string[];
 }
 
 const BUILT_IN: readonly InboxWorkspace[] = [
@@ -63,6 +74,10 @@ export function parseInboxConfig(raw: unknown): { config: InboxConfig; problems:
   const reader = o.readerAgentId;
   const readerAgentId = typeof reader === 'string' && AGENT_ID.test(reader) ? reader : null;
   if (reader !== undefined && readerAgentId === null) problems.push('readerAgentId is not an id');
+  const confine = o.readerConfined;
+  if (confine !== undefined && typeof confine !== 'boolean')
+    problems.push('readerConfined is not true or false, so the reader is confined');
+  const confinedAgentIds = readerAgentId === null || confine === false ? [] : [readerAgentId];
   const posterAgentIds: string[] = [];
   const posters = o.posterAgentIds;
   if (posters !== undefined && !Array.isArray(posters))
@@ -90,7 +105,7 @@ export function parseInboxConfig(raw: unknown): { config: InboxConfig; problems:
     }
     workspaces.set(workspace, { key: workspace, source: 'slack', label, slackHost: host });
   }
-  return { config: { readerAgentId, posterAgentIds, workspaces }, problems };
+  return { config: { readerAgentId, posterAgentIds, workspaces, confinedAgentIds }, problems };
 }
 
 /** Whether `agentId` may post rows: the reader, or a listed poster. */
@@ -104,15 +119,23 @@ export const hasInboxPoster = (config: InboxConfig): boolean =>
 
 export const INBOX_DIRNAME = 'inbox';
 
-/** The file's contents as JSON: `{}` when absent, null when not JSON, which
- *  is logged in one line ending with what follows from it. */
+/** A file that is not JSON, and the reader its text still names. */
+class BrokenFile {
+  constructor(readonly readerAgentId: string | null) {}
+}
+
+/** The file's contents as JSON: `{}` when absent, a `BrokenFile` when not JSON,
+ *  which is logged in one line ending with what follows from it. */
 function readRaw(path: string, log: (line: string) => void, verdict: string): unknown {
   if (!existsSync(path)) return {};
+  let text = '';
   try {
-    return JSON.parse(readFileSync(path, 'utf8'));
+    text = readFileSync(path, 'utf8');
+    return JSON.parse(text);
   } catch (e) {
-    log(`[inbox] ${path} is not JSON (${(e as Error).message}); ${verdict}`);
-    return null;
+    log(`[inbox] ${path} could not be read as JSON (${(e as Error).message}); ${verdict}`);
+    const id = text.match(/"readerAgentId"\s*:\s*"([^"]*)"/)?.[1] ?? '';
+    return new BrokenFile(AGENT_ID.test(id) ? id : null);
   }
 }
 
@@ -124,12 +147,29 @@ function fromRaw(raw: unknown, log: (line: string) => void): InboxConfig {
 
 const configPath = (dataDir: string) => join(dataDir, INBOX_DIRNAME, 'config.json');
 
+const named = (file: BrokenFile): string[] =>
+  file.readerAgentId === null ? [] : [file.readerAgentId];
+
 /** The config on disk, or the built-ins alone with nobody allowed to post. */
 export function loadInboxConfig(
   dataDir: string,
   log: (line: string) => void = (l) => console.warn(l),
 ): InboxConfig {
-  return fromRaw(readRaw(configPath(dataDir), log, 'nobody may post rows') ?? {}, log);
+  const raw = readRaw(configPath(dataDir), log, 'nobody may post rows');
+  if (!(raw instanceof BrokenFile)) return fromRaw(raw, log);
+  return { ...fromRaw({}, log), confinedAgentIds: named(raw) };
+}
+
+/** Says whom the config confines, when there is a file. Called at each boot,
+ *  because an id that is not the reader session's own confines nobody and
+ *  nothing else would show it. */
+export function logConfined(
+  dataDir: string,
+  config: InboxConfig,
+  log: (line: string) => void = (l) => console.log(l),
+): void {
+  if (!existsSync(configPath(dataDir))) return;
+  log(`[inbox] confined to the reader's tools: ${config.confinedAgentIds.join(', ') || 'nobody'}`);
 }
 
 /** What a stat says about the file: changes when it is written, created or
@@ -150,6 +190,13 @@ function stamp(path: string): string {
  * JSON keeps the last good config, and is logged once, since the stamp
  * does not move again until the file is next written. A removed file is
  * the built-ins alone, as at a boot with no file.
+ *
+ * While the server runs, a confined reader stays confined through every one
+ * of those: only a file that names a reader lifts it, by naming another one
+ * or by saying `"readerConfined": false` of this one. A file that is not
+ * JSON also confines the reader its text names, at a boot too, so a typo
+ * made before a restart does not lift it. A boot with no file, or with one
+ * whose reader cannot be read, confines nobody: the server cannot know whom.
  */
 export function inboxConfigReader(
   dataDir: string,
@@ -163,7 +210,13 @@ export function inboxConfigReader(
     if (now === seen) return current;
     seen = now;
     const raw = readRaw(path, log, 'keeping the last good config');
-    if (raw !== null) current = fromRaw(raw, log);
+    const held = current.confinedAgentIds;
+    if (raw instanceof BrokenFile) {
+      current = { ...current, confinedAgentIds: [...new Set([...held, ...named(raw)])] };
+      return current;
+    }
+    current = fromRaw(raw, log);
+    if (current.readerAgentId === null) current = { ...current, confinedAgentIds: held };
     return current;
   };
 }

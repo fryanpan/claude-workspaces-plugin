@@ -271,9 +271,11 @@ export async function handleWorkspaceAttachments(
     /^\/workspaces\/([^/]+)\/agents\/([^/]+)\/heartbeat$/,
   );
   if (wsAgentHeartbeatMatch && req.method === 'POST') {
-    if (visitor) return j(403, { error: 'not available to share visitors' });
     const workspaceId = safeDecodeSegment(wsAgentHeartbeatMatch[1] ?? '');
     const agentId = safeDecodeSegment(wsAgentHeartbeatMatch[2] ?? '');
+    // A board's own lead beats for the agent its token names, and no other.
+    if (visitor && !leadProvedAs(rq, workspaceId, agentId))
+      return j(403, { error: 'not available to share visitors' });
     const body = sent<HeartbeatBody>(await safeJson(req));
     const res = taskStore.heartbeat(workspaceId, agentId, {
       // Forwarded, not re-derived: the runtime knows when it last did
@@ -414,9 +416,11 @@ export async function handleWorkspaceAttachments(
   }
   const wsAgentDetachMatch = pathname.match(/^\/workspaces\/([^/]+)\/agents\/([^/]+)$/);
   if (wsAgentDetachMatch && req.method === 'DELETE') {
-    if (visitor) return j(403, { error: 'not available to share visitors' });
     const workspaceId = safeDecodeSegment(wsAgentDetachMatch[1] ?? '');
     const agentId = safeDecodeSegment(wsAgentDetachMatch[2] ?? '');
+    // A board's own lead may leave; it takes nobody else off the board.
+    if (visitor && !leadProvedAs(rq, workspaceId, agentId))
+      return j(403, { error: 'not available to share visitors' });
     // The board's own watch key goes with the row, whoever asked — the agent
     // leaving or the owner removing it. The watch set is what a respawned
     // session restores from, and a restore re-attaches to the boards it names,

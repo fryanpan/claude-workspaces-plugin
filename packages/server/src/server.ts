@@ -104,6 +104,7 @@ import { GithubHub, githubHubPath } from './github-hub.ts';
 import { moveTasksForMergedPr } from './github-merge-tasks.ts';
 import { HomeFeedFollowers } from './home-feed-followers.ts';
 import { homeFeedOf } from './home-feed.ts';
+import { createHomeLeadWatch } from './home-lead-watch.ts';
 import { createHomePane } from './home-pane.ts';
 import { HOME_REMOTE_TOKENS_FILE } from './home-remote-tokens.ts';
 import { createHomeRemotes } from './home-remotes.ts';
@@ -126,6 +127,7 @@ import { describeLiveness } from './liveness.ts';
 import { type LookupDoc, boardLookupDocs } from './meeting-lookup.ts';
 import { retitleClockTitlesAtBoot } from './meeting-titler.ts';
 import { wireMeetings } from './meeting-wiring.ts';
+import { confinedAgentDoor } from './middleware/confined-agent-door.ts';
 import { loopbackUidDoor } from './middleware/loopback-uid-door.ts';
 import { isBrowserRequest } from './middleware/write-gate.ts';
 import { boardLinkedItems } from './mockup-linked-items.ts';
@@ -870,6 +872,17 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     feedFollowed: (id) => homeFeedFollowers.followed(id),
   });
   const { leadPresence, readyNudger, stallNudger } = stallWiring;
+  // A lead joining or leaving reaches the machines that follow this board's
+  // feed (home-lead-watch.ts). Built after the stall wiring, whose
+  // `onAgentStreams` is a plain assignment this chains onto.
+  const homeLeadWatch = createHomeLeadWatch({
+    holds: (id) => taskStore.getWorkspace(id) !== undefined,
+    status: (id) => leadStatusOf(taskStore, id),
+    streams: sse,
+    onEvent: (listener) => taskStore.onEvent(listener),
+    onChange: () => landingChanges.notify('boards'),
+    ...(opts.leadDepartureGraceMs === undefined ? {} : { graceMs: opts.leadDepartureGraceMs }),
+  });
 
   // The scheduled-task loop (docs/architecture/scheduled-tasks.md). Built
   // beside the two nudgers because it is the third thing on this server that
@@ -1632,7 +1645,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         board?.name ?? id,
         items,
         stallWiring.deadBoard(id),
-        leadStatusOf(taskStore, id),
+        homeLeadWatch.read(id),
         board ? boardLastActivity(docStore, taskStore, board) : undefined,
       );
     },
@@ -2179,6 +2192,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       boardToken: (agentId, boardId) =>
         boardTokenLease(boardAgentTokens, agentId, boardId, (line) => console.error(line)),
       presentedBoardToken: (tokenId) => presentedBoardTokens.get(tokenId) ?? null,
+      isConfined: features.inbox.isConfined,
       log: (...args) => console.error('[connector]', ...args),
     }),
     fallbackPluginVersion: () => readReleasedPluginVersion() ?? '0.0.0',
@@ -2760,6 +2774,23 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     opts.peerUid,
   );
 
+  // A confined agent (the inbox reader) reaches its few tools and routes, and
+  // nothing else here: refused by default, before any route is looked up.
+  const refuseConfined = confinedAgentDoor({
+    isConfined: features.inbox.isConfined,
+    agentOfToken: (bearer) => verifyAgentToken(bearer, agentTokenKeyFor())?.agentId ?? null,
+    agentOfBoardToken: (bearer, viaEdge) =>
+      (bearer.startsWith('at3.')
+        ? agentGrantTokens.verify(bearer, viaEdge ? 'edge' : 'loopback')
+        : boardAgentTokens.verify(bearer)
+      )?.agentId ?? null,
+    agentOfSession: (sid) => {
+      const identity = connectorHost.sessionIdentity(sid);
+      return identity?.shared ? undefined : identity?.author.id;
+    },
+    log: (line) => console.warn(line),
+  });
+
   /** The device and location a browser request's analytics rows carry, in
    *  scope for exactly as long as the request is (event-origin.ts). */
   function handleWithOrigin(req: Request): Promise<Response | undefined> {
@@ -2776,7 +2807,11 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     // the fallback both call it — so one `finally` cannot leak an entry, not
     // even for an upgrade that answers `undefined`.
     const settled = inflight.enter(req);
-    return withEventOrigin(origin, () => handleRequest(req)).finally(settled);
+    const confined = refuseConfined(req);
+    const answer = confined
+      ? () => confined.then((refusal) => refusal ?? handleRequest(req))
+      : () => handleRequest(req);
+    return withEventOrigin(origin, answer).finally(settled);
   }
 
   // The router every request runs — see routes/hono-app.ts. Built
@@ -3155,6 +3190,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       folderWatches.dispose();
       coachWiring.stop();
       leadPresence.stop();
+      homeLeadWatch.stop();
       // The boot re-scoring pass runs for as long as there are stale rows, so
       // a short-lived server (every test) can still be mid-loop here. Setting
       // the flag is enough: the loop checks it either side of each call, so

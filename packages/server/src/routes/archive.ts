@@ -22,8 +22,16 @@
 import { attachmentIdOf } from '@claude-workspaces/core';
 import type { DocStore } from '../doc-store.ts';
 import type { ShareTarget } from '../middleware/host-guard.ts';
+import { isOutsider } from '../middleware/lead-scope.ts';
 import { type WorkspaceScope, matchRest, restIs } from '../middleware/workspace-scope.ts';
-import { listArchivedDocs, listArchivedReviews } from '../review-archive.ts';
+import {
+  type ArchivedDoc,
+  type ArchivedReview,
+  listArchivedDocs,
+  listArchivedReviews,
+  readArchiveManifest,
+  readDocArchiveManifest,
+} from '../review-archive.ts';
 import type { TaskProjection } from '../task-projection.ts';
 import type { BoardWorkspace, TaskStore } from '../tasks.ts';
 import type { ArchiveSetBody } from './attachments-contract.ts';
@@ -32,6 +40,45 @@ import { sent } from './route-contract.ts';
 
 /** Review-only delete. `DELETE /workspaces/<id>` still fronts both. */
 const REVIEW_DELETE = /^attachments\/([^/]+)$/;
+
+/**
+ * What a board's lead is told when it archives or restores something another
+ * board also holds. Archiving takes a doc off every board, and one board's
+ * lead does not change another board; on this machine the owner can.
+ */
+const ON_ANOTHER_BOARD = {
+  ok: false,
+  error: 'on-another-board',
+  message:
+    'This is not filed on your board alone, and archiving or restoring it would change the other board too. Ask the owner to do it.',
+} as const;
+
+/** Whether every board that holds this, or holds a member of it, is `board`. */
+function onlyOn(
+  board: string | undefined,
+  linked: readonly string[],
+  members: Readonly<Record<string, readonly string[]>> = {},
+): boolean {
+  return (
+    board !== undefined &&
+    linked.length > 0 &&
+    [...linked, ...Object.values(members).flat()].every((id) => id === board)
+  );
+}
+
+/** An archive record as a board's lead reads it: no other board's id, and no
+ *  folder on this machine. */
+function forLead<
+  T extends { linkedWorkspaces: string[]; root?: string; memberWorkspaces?: unknown },
+>(manifest: T, board: string): Omit<T, 'root' | 'memberWorkspaces'> {
+  const { root: _root, memberWorkspaces: _members, ...rest } = manifest;
+  return { ...rest, linkedWorkspaces: [board] };
+}
+
+const answerForLead = <T extends { manifest: ArchivedReview | ArchivedDoc }>(
+  res: T,
+  board: string,
+) => ({ ...res, manifest: forLead(res.manifest, board) });
 
 /** The long-lived collaborators these routes need. */
 export interface ArchiveRoutesContext {
@@ -71,6 +118,10 @@ export interface ArchiveRouteRequest {
   url: URL;
   /** The share target this request resolved to, or null for a member. */
   visitor: ShareTarget | null;
+  /** The board this request is that board's lead on, or null/absent. */
+  leadBoard?: string | null;
+  /** The agent a board token proved, or null/absent. */
+  boardAgent?: { agentId: string } | null;
 }
 
 /**
@@ -100,6 +151,16 @@ export function createArchiveRoutes(ctx: ArchiveRoutesContext): {
       .listWorkspaces()
       .filter((w) => w.docIds?.includes(attachmentId))
       .map((w) => w.id);
+  /** Boards that link a MEMBER of this review on its own, by member. */
+  const memberBoards = (setId: string): Record<string, string[]> => {
+    const out: Record<string, string[]> = {};
+    for (const meta of docStore.list()) {
+      if (attachmentIdOf(meta) !== setId || meta.docId === setId) continue;
+      const boards = boardsLinking(meta.docId);
+      if (boards.length > 0) out[meta.docId] = boards;
+    }
+    return out;
+  };
   /**
    * Retire a review WITHOUT destroying it: its members' `.ydoc` files
    * move to `data/_archive/`, out of the top level `hydrateFromDisk`
@@ -107,16 +168,18 @@ export function createArchiveRoutes(ctx: ArchiveRoutesContext): {
    * do not block it — a review is usually retired precisely because the
    * threads it still shows have stopped mattering.
    */
-  const archiveReview = (setId: string, by: string, reason: string | undefined): Response => {
+  const archiveReview = (
+    setId: string,
+    by: string,
+    reason: string | undefined,
+    /** Set when a board's lead asked from off this machine: the answer then
+     *  names that board alone and no folder. */
+    leadBoard?: string,
+  ): Response => {
     // Read the member links BEFORE the archive: the members leave
     // `docStore.list()` the moment it commits, and after that there is
     // nothing left to ask which boards were pointing at them.
-    const memberWorkspaces: Record<string, string[]> = {};
-    for (const meta of docStore.list()) {
-      if (attachmentIdOf(meta) !== setId || meta.docId === setId) continue;
-      const boards = boardsLinking(meta.docId);
-      if (boards.length > 0) memberWorkspaces[meta.docId] = boards;
-    }
+    const memberWorkspaces = memberBoards(setId);
     const res = docStore.workspaces.archiveReview(setId, {
       archivedBy: by,
       ...(reason !== undefined ? { reason } : {}),
@@ -133,7 +196,7 @@ export function createArchiveRoutes(ctx: ArchiveRoutesContext): {
     // with the rest — so the row it left behind addressed a doc the server
     // would not serve. See review-archive-member-links.test.ts.
     for (const docId of Object.keys(memberWorkspaces)) unlinkFromEveryBoardWorkspace(docId);
-    return j(200, res);
+    return j(200, leadBoard === undefined ? res : answerForLead(res, leadBoard));
   };
   // Delete a REVIEW as one unit (all-or-nothing open-thread guardrail;
   // ?force=true to override). Member SOURCE files are left untouched,
@@ -177,6 +240,12 @@ export function createArchiveRoutes(ctx: ArchiveRoutesContext): {
   };
   const handleArchiveRoutes = async (rq: ArchiveRouteRequest): Promise<Response | undefined> => {
     const { req, url, scope, visitor } = rq;
+    const board = scope?.workspaceId;
+    const outsider = isOutsider(visitor, rq.leadBoard, board);
+    /** Who the record names: a lead is the agent its token proves, whatever
+     *  name its body gives. */
+    const by = (author: { name?: string } | undefined): string =>
+      (visitor && rq.boardAgent?.agentId) || (author?.name ?? 'unknown');
     // Everything currently parked in `data/_archive/` with a manifest.
     // Read-only, and the answer to "what can I bring back".
     //
@@ -205,32 +274,40 @@ export function createArchiveRoutes(ctx: ArchiveRoutesContext): {
       req.method === 'GET' &&
       url.searchParams.get('archived') === 'true'
     ) {
-      if (visitor) return j(403, { error: 'not available to share visitors' });
-      const board = scope?.workspaceId;
+      if (outsider) return j(403, { error: 'not available to share visitors' });
       const onThisBoard = <T extends { linkedWorkspaces: string[] }>(m: T): boolean =>
         board !== undefined && m.linkedWorkspaces.includes(board);
+      const archived = listArchivedReviews(dataDir).filter(onThisBoard);
+      const docs = listArchivedDocs(dataDir).filter(onThisBoard);
       return j(200, {
-        archived: listArchivedReviews(dataDir).filter(onThisBoard),
-        docs: listArchivedDocs(dataDir).filter(onThisBoard),
+        archived: visitor ? archived.map((m) => forLead(m, board ?? '')) : archived,
+        docs: visitor ? docs.map((m) => forLead(m, board ?? '')) : docs,
       });
     }
     const reviewArchiveMatch = matchRest(scope, /^attachments\/([^/]+)\/archive$/);
     if (reviewArchiveMatch && req.method === 'POST') {
-      if (visitor) return j(403, { error: 'not available to share visitors' });
+      if (outsider) return j(403, { error: 'not available to share visitors' });
       const setId = decodeURIComponent(reviewArchiveMatch[1] ?? '');
       const body = sent<ArchiveSetBody>(await safeJson(req));
       const author = body?.author as { name?: string } | undefined;
       const reason = typeof body?.reason === 'string' ? (body.reason as string) : undefined;
-      return archiveReview(setId, author?.name ?? 'unknown', reason);
+      if (visitor && !onlyOn(board, boardsLinking(setId), memberBoards(setId)))
+        return j(409, ON_ANOTHER_BOARD);
+      return archiveReview(setId, by(author), reason, visitor ? board : undefined);
     }
     const reviewUnarchiveMatch = matchRest(scope, /^attachments\/([^/]+)\/unarchive$/);
     if (reviewUnarchiveMatch && req.method === 'POST') {
-      if (visitor) return j(403, { error: 'not available to share visitors' });
+      if (outsider) return j(403, { error: 'not available to share visitors' });
       const setId = decodeURIComponent(reviewUnarchiveMatch[1] ?? '');
       const body = sent<ArchiveSetBody>(await safeJson(req));
       const author = body?.author as { name?: string } | undefined;
+      if (visitor) {
+        const was = readArchiveManifest(dataDir, setId);
+        if (was && !onlyOn(board, was.linkedWorkspaces, was.memberWorkspaces))
+          return j(409, ON_ANOTHER_BOARD);
+      }
       const res = docStore.workspaces.unarchiveReview(setId, {
-        archivedBy: author?.name ?? 'unknown',
+        archivedBy: by(author),
       });
       if (!res.ok) return j(res.error === 'not-found' ? 404 : 409, res);
       // Put the review back on every board it was on when it was archived,
@@ -247,7 +324,7 @@ export function createArchiveRoutes(ctx: ArchiveRoutesContext): {
           }
         }
       }
-      return j(200, res);
+      return j(200, visitor && board ? answerForLead(res, board) : res);
     }
     // The same pair for ONE free-standing doc. They sit HERE rather than in
     // the `/api/docs/:id/...` block below because that block opens with
@@ -256,13 +333,14 @@ export function createArchiveRoutes(ctx: ArchiveRoutesContext): {
     // never be reached.
     const docArchiveMatch = matchRest(scope, /^docs\/([^/]+)\/archive$/);
     if (docArchiveMatch && req.method === 'POST') {
-      if (visitor) return j(403, { error: 'not available to share visitors' });
+      if (outsider) return j(403, { error: 'not available to share visitors' });
       const docId = canonicalDocId(decodeURIComponent(docArchiveMatch[1] ?? ''));
       const body = sent<ArchiveDocBody>(await safeJson(req));
       const author = body?.author as { name?: string } | undefined;
       const reason = typeof body?.reason === 'string' ? (body.reason as string) : undefined;
+      if (visitor && !onlyOn(board, boardsLinking(docId))) return j(409, ON_ANOTHER_BOARD);
       const res = docStore.workspaces.archiveDoc(docId, {
-        archivedBy: author?.name ?? 'unknown',
+        archivedBy: by(author),
         ...(reason !== undefined ? { reason } : {}),
         linkedWorkspaces: boardsLinking(docId),
       });
@@ -271,11 +349,11 @@ export function createArchiveRoutes(ctx: ArchiveRoutesContext): {
       // so archiving takes the row too — and the manifest remembers which
       // boards, so unarchiving puts it back rather than orphaning it.
       unlinkFromEveryBoardWorkspace(docId);
-      return j(200, res);
+      return j(200, visitor && board ? answerForLead(res, board) : res);
     }
     const docUnarchiveMatch = matchRest(scope, /^docs\/([^/]+)\/unarchive$/);
     if (docUnarchiveMatch && req.method === 'POST') {
-      if (visitor) return j(403, { error: 'not available to share visitors' });
+      if (outsider) return j(403, { error: 'not available to share visitors' });
       // Deliberately NOT canonicalized: an archived doc has no doc, so
       // there is nothing for an alias to resolve against. The canonical
       // id is what `list_archived_attachments` hands back, which is where a
@@ -284,14 +362,18 @@ export function createArchiveRoutes(ctx: ArchiveRoutesContext): {
       const docId = decodeURIComponent(docUnarchiveMatch[1] ?? '');
       const body = sent<ArchiveDocBody>(await safeJson(req));
       const author = body?.author as { name?: string } | undefined;
+      if (visitor) {
+        const was = readDocArchiveManifest(dataDir, docId);
+        if (was && !onlyOn(board, was.linkedWorkspaces)) return j(409, ON_ANOTHER_BOARD);
+      }
       const res = docStore.workspaces.unarchiveDoc(docId, {
-        archivedBy: author?.name ?? 'unknown',
+        archivedBy: by(author),
       });
       if (!res.ok) return j(res.error === 'not-found' ? 404 : 409, res);
       for (const workspaceId of res.manifest.linkedWorkspaces) {
         if (taskStore.attachDoc(workspaceId, docId).ok) taskProjection.ensureWorkspace(workspaceId);
       }
-      return j(200, res);
+      return j(200, visitor && board ? answerForLead(res, board) : res);
     }
     const reviewDeleteMatch = matchRest(scope, REVIEW_DELETE);
     if (reviewDeleteMatch && req.method === 'DELETE') {
