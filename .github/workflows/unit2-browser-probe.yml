@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 20
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.10
@@ -24,34 +24,19 @@ jobs:
         env:
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
         run: bun packages/workspaces-app/scripts/build.ts --outdir "$RUNNER_TEMP/cw-first-app"
-      - name: Every browser file
+      - name: Before and after, twice, on this one machine
         env:
           CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
           CW_BROWSER_TESTS: '1'
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
           CW_VITEST_KIND: browser
         run: |
-          for i in 1 2; do time bun scripts/ui-shot.ts --url 'data:text/html,hi' --settle 1 --eval 1; done
-          head -1 /proc/stat; date +%s.%N
-          bun run test:vitest --shard=1/1; code=$?
-          head -1 /proc/stat; date +%s.%N
+          grep -m1 'model name' /proc/cpuinfo
+          for i in 1 2; do bun scripts/ui-shot.ts --url 'data:text/html,hi' --settle 1 --eval 1; done
+          code=0
+          for at in 7120878ec "$GITHUB_SHA" 7120878ec "$GITHUB_SHA"; do
+            git checkout -q "$at"; echo "ARM $at"; head -1 /proc/stat
+            bun run test:vitest --shard=1/1 || code=1
+            head -1 /proc/stat
+          done
           exit $code
-      - name: Every browser file, node environment, eight workers
-        if: ${{ !cancelled() }}
-        env:
-          CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
-          CW_BROWSER_TESTS: '1'
-          CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
-          CW_VITEST_KIND: browser
-        run: |
-          sed -i "s/alone: 'happy-dom'/alone: 'node'/; s/maxWorkers: 4/maxWorkers: 8/" vitest.config.ts
-          for f in workspaces-app/test/board-nav-full-width-browser workspaces-app/test/library-row-names-browser workspaces-app/test/mdx-edit-placement-browser widget/test/widget-comment-click; do sed -i '1i // @vitest-environment happy-dom' packages/$f.test.ts; done
-          git diff --stat
-          head -1 /proc/stat
-          bun run test:vitest --shard=1/1; code=$?
-          head -1 /proc/stat
-          git checkout .
-          exit $code
-      - name: Types
-        if: always()
-        run: bun run typecheck
