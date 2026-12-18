@@ -4,10 +4,13 @@
  * dry run's redaction. The install itself is `relay-install.test.ts`.
  */
 import { describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { TfOutputs } from '../../../infra/cloudflare/outputs.ts';
 import { parseArgs } from '../../../infra/org-relay/install-cli.ts';
 import {
   homeAgentId,
+  inboxBody,
   localOutputs,
   outboxBody,
   parseSeatList,
@@ -97,6 +100,30 @@ describe('relay:install plan', () => {
     expect(reached('workspaces')).toBe('team-lead, riverbend-lead, saltmarsh-lead');
     // Listed second here, so this is the seat by its id and not the first one.
     expect(homeAgentId(parsed)).toBe('agent-team-lead');
+  });
+
+  it('gives actsForOwner to Team Lead’s seat and to no other', () => {
+    const text = readFileSync(join(import.meta.dir, '../../../infra/org-relay/seats.json'), 'utf8');
+    const projects = (JSON.parse(text) as { seats: Array<{ project?: string }> }).seats.flatMap(
+      (s) => s.project ?? [],
+    );
+    const acting = parseSeatList(text, projects).seats.filter((s) => s.actsForOwner);
+    expect(acting.map((s) => s.id)).toEqual(['team-lead']);
+    expect(list().seats[0]?.actsForOwner).toBe(false);
+    expect(() => list({ actsForOwner: 'yes' })).toThrow('actsForOwner');
+  });
+
+  it('tells a lead it can answer on the thread it received, in both tasks', () => {
+    const parsed = list();
+    const seat = parsed.seats[0];
+    if (!seat) throw new Error('no seat');
+    expect(outboxBody(parsed, seat)).toContain(
+      'reply on its thread in the task "Relay inbox: riverbend-lead"',
+    );
+    expect(inboxBody(seat)).toContain('To answer one, reply on its thread.');
+    expect(inboxBody(seat)).toContain(
+      'Reply only when you have something the sender needs; every reply wakes them.',
+    );
   });
 
   it('redacts token values and the service secret, keeping the record id', () => {

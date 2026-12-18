@@ -1938,6 +1938,15 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         activeAt: lastBoardActivityAt(w, taskStore.listTasks(w.id)),
       })),
     );
+  /** Marked private either way there is: the sharing lock, or a file set or
+   *  project on the board that keeps its bytes here. "Could not tell" is yes. */
+  const boardIsPrivate = (workspaceId: string): boolean => {
+    try {
+      return sharingGate.isBoardLocked(workspaceId) || localOnlyPlaces.board(workspaceId);
+    } catch {
+      return true;
+    }
+  };
   const features = startServerFeatures({
     dataDir,
     opts,
@@ -1956,6 +1965,8 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       return [first, ...ownerNoticeFallbacks().filter((b) => b !== first)];
     },
     isBoardLive,
+    homeProjects: () => crossReview.projects().projects,
+    boardIsPrivate,
     boardTokenHeld: (tokenId) => boardAgentTokens.isHeld(tokenId),
     settingsPage: (title) =>
       new Response(renderAccessShell(browserSentry, readAppAssetManifest(markdownAppDist), title), {

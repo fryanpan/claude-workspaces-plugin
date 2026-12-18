@@ -113,6 +113,76 @@ describe('post', () => {
   });
 });
 
+describe('when the urgency was judged', () => {
+  const DAY = 86_400_000;
+  const judged = (s: InboxStore) => s.list()[0]?.judgedAt;
+
+  it('is the first post, and a repeat of the same judgement keeps it', () => {
+    const s = store();
+    const r = input({ replyBy: 'this-week' });
+    s.post([r], 'p1');
+    expect(judged(s)).toBe(NOW);
+    clock = NOW + 2 * DAY;
+    s.post([{ ...r, purpose: 'Still wants the Saltmarsh dates' }], 'p2');
+    expect(judged(s)).toBe(NOW);
+    // Read back from the file, not from memory.
+    expect(judged(store())).toBe(NOW);
+  });
+
+  it('moves when a new message arrives, and when the judgement changes', () => {
+    const s = store();
+    const r = input({ replyBy: 'this-week' });
+    s.post([r], 'p1');
+    clock = NOW + DAY;
+    s.post([{ ...r, messageCount: 2 }], 'p2');
+    expect(judged(s)).toBe(NOW + DAY);
+    clock = NOW + 2 * DAY;
+    s.post([{ ...r, messageCount: 2, replyBy: 'tomorrow' }], 'p3');
+    expect(judged(s)).toBe(NOW + 2 * DAY);
+  });
+});
+
+describe('a new message on a row whose snooze ended', () => {
+  it('is why the row is on the list from then on; a repeated post is not', () => {
+    const s = store();
+    const r = input({ askKind: 'fyi' });
+    s.post([r], 'p1');
+    const id = s.list()[0]?.id ?? '';
+    s.act(id, { kind: 'snooze', until: NOW + 3_600_000 });
+    clock = NOW + 3_600_000;
+    s.post([{ ...r, replyBy: 'today' }], 'p2');
+    expect(s.get(id)?.history.at(-1)?.why).toBe('snooze-ended');
+    s.post([{ ...r, messageCount: 2 }], 'p3');
+    expect(s.get(id)?.state).toBe('open');
+    expect(s.get(id)?.history.at(-1)).toMatchObject({ by: 'reader', why: 'new-message' });
+    s.post([{ ...r, messageCount: 3 }], 'p4');
+    expect(s.get(id)?.history).toHaveLength(3);
+  });
+
+  it('counts after an undone tap too, and Bryan’s own reply does not reopen a sent row', () => {
+    const s = store();
+    const r = input();
+    s.post([r], 'p1');
+    const id = s.list()[0]?.id ?? '';
+    s.act(id, { kind: 'snooze', until: NOW + 3_600_000 });
+    clock = NOW + 3_600_000;
+    s.act(id, { kind: 'remove' });
+    s.act(id, { kind: 'undo' });
+    s.post([{ ...r, messageCount: 2 }], 'p2');
+    expect(s.get(id)?.history.at(-1)?.why).toBe('new-message');
+
+    const other = input();
+    s.post([other], 'p3');
+    const sentId = s.list().at(-1)?.id ?? '';
+    s.act(sentId, { kind: 'snooze', until: clock + 1000 });
+    clock += 1000;
+    s.list();
+    s.markSent(sentId, { channel: 'gmail', upstreamId: 'm-1' });
+    s.post([{ ...other, messageCount: 2, lastFromOwner: true }], 'p4');
+    expect(s.get(sentId)?.state).toBe('answered');
+  });
+});
+
 describe("Bryan's taps", () => {
   const seeded = () => {
     const s = store();

@@ -13,6 +13,9 @@
  *    draws what it acts on.
  *  - **At most five lines show**, then "N more", so the projects below stay
  *    in view at 1180x820.
+ *  - **What can wait folds under "Show N later"** (`layout.ts` says which):
+ *    the same lines, opened, snoozed and removed the same way, and outside
+ *    the open count.
  *  - **A line Bryan answered with Send stays where it was**, struck through
  *    and marked "clears at the next check", until the next pass.
  *  - **Remove (`e`) folds a line into "Removed"**, beside the snoozed fold,
@@ -25,17 +28,12 @@
  */
 import { escapeHtml } from '@claude-workspaces/core';
 import { type InboxConfig, hasInboxPoster } from './config.ts';
-import { type RankContext, rankRows } from './rank.ts';
+import { INBOX_VISIBLE_LINES, type InboxLayoutInput, layoutInbox } from './layout.ts';
 import type { InboxGoalRef, InboxRow } from './types.ts';
 
-export const INBOX_VISIBLE_LINES = 5;
-
-export interface InboxSectionInput extends RankContext {
-  rows: readonly InboxRow[];
+export interface InboxSectionInput extends InboxLayoutInput {
   config: InboxConfig;
   goalTitle: (goal: InboxGoalRef) => string | undefined;
-  lastPassAt: number | undefined;
-  now: number;
 }
 
 const ICON: Record<string, string> = {
@@ -90,11 +88,11 @@ function subLine(row: InboxRow, input: InboxSectionInput): string {
   return `<span class="board-review-row-sub">${where(row, input.config)}${label ? ' · ' : ' '}${parts.join(' · ')}</span>`;
 }
 
-function openLine(row: InboxRow, n: number, input: InboxSectionInput): string {
+function openLine(row: InboxRow, hidden: boolean, input: InboxSectionInput): string {
   const link = row.link ? ` data-link="${escapeHtml(row.link)}"` : '';
   return `<div class="inbox-row" data-row="${escapeHtml(row.id)}" data-channel="${escapeHtml(
     channelName(row, input.config),
-  )}" data-sender="${escapeHtml(row.senderLabel)}"${link}${n >= INBOX_VISIBLE_LINES ? ' hidden' : ''}><div class="inbox-line"><div class="inbox-swipe-under">${icon(
+  )}" data-sender="${escapeHtml(row.senderLabel)}"${link}${hidden ? ' hidden' : ''}><div class="inbox-line"><div class="inbox-swipe-under">${icon(
     'clock',
   )}<span>Snooze</span></div><button type="button" class="board-review-row" aria-expanded="false"><span class="board-review-row-title">${escapeHtml(
     row.purpose,
@@ -103,17 +101,8 @@ function openLine(row: InboxRow, n: number, input: InboxSectionInput): string {
   )}</button></div></div></div>`;
 }
 
-/** When Bryan's Send from the page answered this row, if no pass has run
- *  since: the line stays, struck through, until one does. */
-export function sentAt(row: InboxRow, lastPassAt: number | undefined): number | undefined {
-  if (row.state !== 'answered') return undefined;
-  const last = row.history.at(-1);
-  if (last?.by !== 'owner-send') return undefined;
-  return lastPassAt === undefined || last.at > lastPassAt ? last.at : undefined;
-}
-
-function sentLine(row: InboxRow, at: number, n: number, input: InboxSectionInput): string {
-  return `<div class="inbox-row inbox-cleared" data-row="${escapeHtml(row.id)}"${n >= INBOX_VISIBLE_LINES ? ' hidden' : ''}><div class="board-review-row"><span class="board-review-row-title">${escapeHtml(
+function sentLine(row: InboxRow, at: number, hidden: boolean, input: InboxSectionInput): string {
+  return `<div class="inbox-row inbox-cleared" data-row="${escapeHtml(row.id)}"${hidden ? ' hidden' : ''}><div class="board-review-row"><span class="board-review-row-title">${escapeHtml(
     row.purpose,
   )}</span><span class="board-review-row-sub">You replied on ${escapeHtml(
     channelName(row, input.config),
@@ -139,8 +128,9 @@ function removedLine(row: InboxRow): string {
   )}</time></span><button type="button" class="inbox-undo" data-act="reopen">Bring back</button></div></div>`;
 }
 
-/** A folded list under a one-line toggle: the snoozed lines, the removed ones. */
-function fold(kind: 'snoozed' | 'removed', lines: string[]): string {
+/** A folded list under a one-line toggle: what can wait, the snoozed lines,
+ *  the removed ones. */
+function fold(kind: 'later' | 'snoozed' | 'removed', lines: string[]): string {
   if (lines.length === 0) return '';
   return `<button type="button" class="inbox-fold-line" data-fold="${kind}" aria-expanded="false">Show ${lines.length} ${kind}</button><div class="inbox-fold" data-fold-body="${kind}" hidden>${lines.join('')}</div>`;
 }
@@ -151,16 +141,12 @@ export function renderInboxSection(input: InboxSectionInput): string {
   if (rows.length === 0 && !hasInboxPoster(config) && input.lastPassAt === undefined) {
     return '';
   }
-  const sent = new Map<string, number>();
-  for (const r of rows) {
-    const at = sentAt(r, input.lastPassAt);
-    if (at !== undefined) sent.set(r.id, at);
-  }
-  const shown = rankRows(
-    rows.filter((r) => r.state === 'open' || sent.has(r.id)),
-    input,
-  );
-  const open = shown.filter((r) => r.state === 'open');
+  const { main, later, sent } = layoutInbox(input);
+  const open = main.filter((r) => r.state === 'open');
+  const line = (r: InboxRow, hidden: boolean): string => {
+    const at = sent.get(r.id);
+    return at === undefined ? openLine(r, hidden, input) : sentLine(r, at, hidden, input);
+  };
   const snoozed = rows
     .filter((r) => r.state === 'snoozed')
     .sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0));
@@ -169,17 +155,12 @@ export function renderInboxSection(input: InboxSectionInput): string {
       ? 'Not checked yet'
       : `Last checked at <time data-at="${input.lastPassAt}" data-clock>${escapeHtml(clockText(input.lastPassAt))}</time>`;
   const lines =
-    shown.length === 0
+    main.length === 0
       ? '<p class="board-home-quiet">Nothing in your messages needs you right now.</p>'
-      : shown
-          .map((r, i) => {
-            const at = sent.get(r.id);
-            return at === undefined ? openLine(r, i, input) : sentLine(r, at, i, input);
-          })
-          .join('');
+      : main.map((r, i) => line(r, i >= INBOX_VISIBLE_LINES)).join('');
   const more =
-    shown.length > INBOX_VISIBLE_LINES
-      ? `<button type="button" class="inbox-more" data-more>${shown.length - INBOX_VISIBLE_LINES} more</button>`
+    main.length > INBOX_VISIBLE_LINES
+      ? `<button type="button" class="inbox-more" data-more>${main.length - INBOX_VISIBLE_LINES} more</button>`
       : '';
   // Removed by Bryan's tap, or by a poster as handled elsewhere: both are
   // his to bring back. One a pass retired is not.
@@ -191,6 +172,11 @@ export function renderInboxSection(input: InboxSectionInput): string {
     )
     .sort((a, b) => (b.history.at(-1)?.at ?? 0) - (a.history.at(-1)?.at ?? 0));
   const folds =
-    fold('snoozed', snoozed.map(snoozedLine)) + fold('removed', removed.map(removedLine));
+    fold(
+      'later',
+      later.map((r) => line(r, false)),
+    ) +
+    fold('snoozed', snoozed.map(snoozedLine)) +
+    fold('removed', removed.map(removedLine));
   return `<section id="inbox" class="inbox-front" data-module="inbox" aria-labelledby="inbox-h" tabindex="-1"><div class="inbox-head"><h2 id="inbox-h" class="board-home-heading">Incoming Messages</h2><span class="inbox-pass">${pass}</span></div><div class="inbox-rows">${lines}${more}</div>${folds}<div class="inbox-foot"><span class="inbox-pass inbox-count">${open.length} open</span></div></section>`;
 }

@@ -18,6 +18,7 @@
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { INBOX_DIRNAME } from './config.ts';
+import { snoozeReturn } from './due.ts';
 import { readJsonFile, writeJsonFile } from './json-file.ts';
 import {
   AGENT_DISMISS_REASON,
@@ -207,6 +208,7 @@ export class InboxStore {
           id: newRowId(),
           state: 'open',
           history: [],
+          judgedAt: at,
           firstSeenAt: at,
           lastSeenAt: at,
           pass,
@@ -220,11 +222,18 @@ export class InboxStore {
         continue;
       }
       const rose = input.messageCount > existing.messageCount;
+      // A repeat of the same judgement keeps its time, so "this-week" said
+      // again on Thursday does not push Monday's due day back.
+      if (rose || input.replyBy !== existing.replyBy) existing.judgedAt = at;
       Object.assign(existing, input, { lastSeenAt: at, pass });
       if (input.stated === undefined) existing.stated = undefined;
       if (input.lastFromOwner && (existing.state === 'open' || existing.state === 'snoozed')) {
         this.move(existing, 'answered', 'reader', at, { why: 'replied-in-app' });
       } else if (!input.lastFromOwner && rose && reopensOnNewMessage(existing)) {
+        this.move(existing, 'open', 'reader', at, { why: 'new-message' });
+      } else if (rose && existing.state === 'open' && snoozeReturn(existing)) {
+        // Already open: the entry records that the message, and no longer the
+        // snooze ending, is why the row is on the list (`due.ts`).
         this.move(existing, 'open', 'reader', at, { why: 'new-message' });
       }
       ids.push(existing.id);
