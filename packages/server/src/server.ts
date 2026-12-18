@@ -126,6 +126,7 @@ import { describeLiveness } from './liveness.ts';
 import { type LookupDoc, boardLookupDocs } from './meeting-lookup.ts';
 import { retitleClockTitlesAtBoot } from './meeting-titler.ts';
 import { wireMeetings } from './meeting-wiring.ts';
+import { confinedAgentDoor } from './middleware/confined-agent-door.ts';
 import { loopbackUidDoor } from './middleware/loopback-uid-door.ts';
 import { isBrowserRequest } from './middleware/write-gate.ts';
 import { boardLinkedItems } from './mockup-linked-items.ts';
@@ -2179,6 +2180,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       boardToken: (agentId, boardId) =>
         boardTokenLease(boardAgentTokens, agentId, boardId, (line) => console.error(line)),
       presentedBoardToken: (tokenId) => presentedBoardTokens.get(tokenId) ?? null,
+      isConfined: features.inbox.isConfined,
       log: (...args) => console.error('[connector]', ...args),
     }),
     fallbackPluginVersion: () => readReleasedPluginVersion() ?? '0.0.0',
@@ -2760,6 +2762,23 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     opts.peerUid,
   );
 
+  // A confined agent (the inbox reader) reaches its few tools and routes, and
+  // nothing else here: refused by default, before any route is looked up.
+  const refuseConfined = confinedAgentDoor({
+    isConfined: features.inbox.isConfined,
+    agentOfToken: (bearer) => verifyAgentToken(bearer, agentTokenKeyFor())?.agentId ?? null,
+    agentOfBoardToken: (bearer, viaEdge) =>
+      (bearer.startsWith('at3.')
+        ? agentGrantTokens.verify(bearer, viaEdge ? 'edge' : 'loopback')
+        : boardAgentTokens.verify(bearer)
+      )?.agentId ?? null,
+    agentOfSession: (sid) => {
+      const identity = connectorHost.sessionIdentity(sid);
+      return identity?.shared ? undefined : identity?.author.id;
+    },
+    log: (line) => console.warn(line),
+  });
+
   /** The device and location a browser request's analytics rows carry, in
    *  scope for exactly as long as the request is (event-origin.ts). */
   function handleWithOrigin(req: Request): Promise<Response | undefined> {
@@ -2776,7 +2795,11 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     // the fallback both call it — so one `finally` cannot leak an entry, not
     // even for an upgrade that answers `undefined`.
     const settled = inflight.enter(req);
-    return withEventOrigin(origin, () => handleRequest(req)).finally(settled);
+    const confined = refuseConfined(req);
+    const answer = confined
+      ? () => confined.then((refusal) => refusal ?? handleRequest(req))
+      : () => handleRequest(req);
+    return withEventOrigin(origin, answer).finally(settled);
   }
 
   // The router every request runs — see routes/hono-app.ts. Built

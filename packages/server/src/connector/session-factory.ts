@@ -35,6 +35,11 @@
  * (`presentedBoardToken`), never one minted here. So they reach exactly what
  * that token reaches — a member's scope on its board, not the lead scope a
  * socket session's held token has — and stop when it is revoked.
+ *
+ * A confined agent's session (`middleware/confined-agent-door.ts`) puts its
+ * token on every REST call rather than only on the paths that ask for one,
+ * so the door holds each call the session makes to the confined list. A
+ * board session's calls already name their agent: the board token does.
  */
 import { createConnectorSession } from '../../../mcp/src/connector-session.ts';
 import type { ConnectorSession } from '../../../mcp/src/connector-session.ts';
@@ -117,6 +122,26 @@ export interface SessionFactoryDeps {
   boardToken?: (agentId: string, boardId: string) => BoardTokenLease;
   /** The value last presented at `/mcp` for a board agent token, by id. */
   presentedBoardToken?: (tokenId: string) => string | null;
+  /** Whether this agent is confined. Asked on every REST call. */
+  isConfined?: (agentId: string) => boolean;
+}
+
+/** The REST fetch of an agent that may be confined: its own token on every
+ *  call for as long as it is. A call with no token would pass the door as
+ *  nobody's, so without one it is refused here. */
+export function confinedFetch(
+  inner: Fetch,
+  isConfined: () => boolean,
+  mint: () => string | null,
+): Fetch {
+  return async (url, init) => {
+    if (!isConfined()) return inner(url, init);
+    const token = mint();
+    if (token === null) return Response.json({ error: 'confined_no_token' }, { status: 403 });
+    const headers = new Headers(init?.headers);
+    headers.set('authorization', `Bearer ${token}`);
+    return inner(url, { ...init, headers });
+  };
 }
 
 /**
@@ -154,7 +179,11 @@ export function hostedSessionFactory(
     if (boardId === undefined) {
       return createConnectorSession({
         ...common(spec),
-        fetch: restFetch,
+        fetch: confinedFetch(
+          restFetch,
+          () => deps.isConfined?.(spec.author.id) ?? false,
+          () => deps.mintAgentToken?.(spec.author.id) ?? null,
+        ),
         eventsFetch,
         ...(deps.mintAgentToken
           ? { mintAgentToken: async () => deps.mintAgentToken?.(spec.author.id) ?? null }
