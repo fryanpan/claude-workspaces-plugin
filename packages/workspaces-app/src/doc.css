@@ -900,6 +900,60 @@ body.view-mode .format-bar {
   text-transform: uppercase;
   color: var(--fg-muted, #6b7280);
 }
+/* The names on the calendar invite, above the rows. `is-reserved` is a
+   section painted before its names came: its height is fixed, so nothing
+   below it moves when they do. */
+.speaker-menu-invited {
+  padding: 0 0.75rem 0.5rem;
+  border-bottom: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+}
+.speaker-menu-invited[hidden] {
+  display: none;
+}
+.speaker-menu-invited-head {
+  padding-bottom: 0.35rem;
+  font-size: 0.85em;
+  color: var(--fg-muted, #6b7280);
+}
+.speaker-menu-invited-names {
+  max-height: 9rem;
+  overflow-y: auto;
+}
+.speaker-menu-invited.is-reserved .speaker-menu-invited-names {
+  height: 5.5rem;
+}
+.speaker-menu-invited .speaker-menu-empty {
+  padding: 0;
+}
+.speaker-menu-invited-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding-bottom: 0.35rem;
+}
+.speaker-menu-invited-title {
+  flex-basis: 100%;
+  font-size: 0.85em;
+  font-weight: 600;
+}
+.speaker-menu-name {
+  min-height: 36px;
+  padding: 0.25rem 0.75rem;
+  font: inherit;
+  color: var(--fg, #111827);
+  background: var(--chip-bg, rgba(127, 127, 127, 0.12));
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+  border-radius: 999px;
+  cursor: pointer;
+}
+.speaker-menu-name:hover,
+.speaker-menu-name:focus-visible {
+  border-color: var(--accent, #2e7dd7);
+}
+.speaker-menu-name:disabled {
+  color: var(--fg-muted, #6b7280);
+  cursor: default;
+}
 .speaker-menu-voice,
 .speaker-menu-nobody {
   display: block;
@@ -993,6 +1047,9 @@ body.view-mode .format-bar {
   .speaker-menu-voice,
   .speaker-menu-nobody {
     padding: 0.75rem;
+  }
+  .speaker-menu-name {
+    min-height: 44px;
   }
 }
 

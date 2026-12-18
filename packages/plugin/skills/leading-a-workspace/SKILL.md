@@ -139,6 +139,8 @@ If a different agent holds the seat and is live, the call comes back `declined: 
 
 **Taking the seat includes setting up where the project keeps its docs.** A project's docs and meetings can live in its own folders — in the repo, beside the code — instead of the server's data dir, and the lead is the one who says so. Read `claude-workspaces:project-docs-layout` and do it from there: it carries the verbs, the order to call them in, and the two switches that are easy to confuse. When a board should not be mounted at all — no checkout, or a board that is purely a queue — say so on the board, so the next reader gets a decision rather than an omission.
 
+**Keep the board's key terms.** Meetings transcribe names better when they know them first. Keep one doc attached to the board and titled "Key terms", one term per line, at most 100 terms of 50 characters or fewer. Put people first under a "People" heading, then places and projects. Update it when a person or project joins; every recording on the board uses it from its next start.
+
 **Move old docs into those folders.** Docs made before the folders existed stay in the server's storage until you move them:
 
 1. Set the folders: `set_project_meetings` and `mount_folder`.
