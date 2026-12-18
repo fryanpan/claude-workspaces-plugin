@@ -9,6 +9,7 @@
  */
 import { join } from 'node:path';
 import type { createAgentSpots } from './agent-spots.ts';
+import { BOARD_TIMINGS, SPOKEN_PAUSES } from './board-timings.ts';
 import type { DocStore } from './doc-store.ts';
 import type { createHomePane } from './home-pane.ts';
 import { LeadChatFiles } from './lead-chat/files.ts';
@@ -280,6 +281,7 @@ export function wireVoice(ctx: VoiceWiringContext) {
         ? sse.sendToAgentTransient(`ws~${workspaceId}`, agentId, frame)
         : sse.sendToAgent(`ws~${workspaceId}`, agentId, frame),
     schedule: realTickScheduler,
+    batchMs: BOARD_TIMINGS.leadMeetingBatchMs,
   });
   const spokenEngines = opts.spokenReply ?? {
     listener: null,
@@ -298,6 +300,7 @@ export function wireVoice(ctx: VoiceWiringContext) {
     timings: spokenTimings,
     agentCallbacks,
     parseContext: parseVoiceContext,
+    pauses: SPOKEN_PAUSES,
     ...(opts.spokenKeepaliveMs !== undefined ? { keepaliveMs: opts.spokenKeepaliveMs } : {}),
     // The planning voice: a plan read at each pause, answers written in.
     interview: {
