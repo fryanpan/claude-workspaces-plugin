@@ -12,11 +12,13 @@ between the boards and Google".
 1. The board asks `/health`. If the service does not answer, the sign-in page
    says Google sign-in is unavailable and the browser goes nowhere.
 2. The browser goes to `/authorize` with the board's host as `client_id`, its
-   return address, its state and its PKCE challenge. The service saves an
-   attempt, sets a cookie for it and sends the browser to Google.
-3. Google sends the browser to `/callback/google`. The service spends the
-   attempt, exchanges Google's code, checks the ID token and sends the browser
-   to the board's own callback with a one-use code.
+   return address, its state and its PKCE challenge. The service puts the
+   attempt in a signed cookie and sends the browser to Google. It stores
+   nothing.
+3. Google sends the browser to `/callback/google`. The service reads the
+   attempt from the cookie, exchanges Google's code, checks the ID token and
+   sends the browser to the board's own callback with a one-use code. That
+   code is the first thing it stores.
 4. The board's server redeems the code at `/token` with its own secret and
    PKCE verifier, then reads the profile once at `/userinfo`.
 
@@ -31,7 +33,8 @@ their boards whichever way they came.
 | `src/broker.ts` | The routes, the cookie, what is logged |
 | `src/request.ts` | What a request must hold: the host list, the return address, the secret |
 | `src/google.ts` | Google's half: the redirect, the exchange, the ID token checks |
-| `src/store.ts`, `migrations/` | The three short-lived D1 tables |
+| `src/attempt.ts` | The signed cookie that holds one trip to Google |
+| `src/store.ts`, `migrations/` | The two short-lived D1 tables, and the row `/health` writes |
 | `deploy.ts`, `config.ts`, `smoke.ts` | Puts it live from CI, then checks it |
 | `keys.ts` | Makes the master key; sends the three secrets to CI |
 | `project.ts`, `mac.ts` | Switch one server over, and back |
@@ -110,9 +113,40 @@ uses its own Google client and warns at boot.
 - **What it logs.** One fixed word per event, such as `returned` or
   `bad_client`, in the Worker's log in Cloudflare. Cloudflare's own request
   log is off for this Worker, because it records addresses that hold codes.
-- **Rate limits.** 30 starts and 60 redemptions a minute from one network,
-  counted by each Cloudflare location separately. If the limiter itself
+- **Rate limits.** A network may make 30 starts and 30 returns a minute. A
+  board may redeem 60 codes a minute, counted by its own name after it shows
+  its secret, because boards on Fly can share an outbound address. Only
+  refused calls to `/token` and `/userinfo` count against an address, 60 a
+  minute. Each Cloudflare location counts separately. If the limiter itself
   fails, requests pass: no other check depends on it.
+- **`/health` answers 503.** A secret or a table is missing, or the database
+  takes no writes, such as after the day's D1 allowance is spent. It tests a
+  write at most once a minute for the whole service, and each running copy of
+  the Worker keeps its answer for five seconds.
+
+## Revoking one project
+
+Each board's secret has a version, 1 unless `SECRET_VERSIONS` in
+`packages/server/src/auth/signin-broker-client.ts` says otherwise. Raising one
+board's number retires its secret and no other's.
+
+1. Add the board's host with the next number, such as
+   `'riverbend-workspaces.fryanpan.com': 2`, and merge. Never lower a number
+   or remove a host: that brings the old secret back.
+2. The merge runs `signin-broker.yml`. When it is green the service refuses
+   the old secret, and nobody can sign in to that board with Google. People
+   already signed in stay signed in, because sessions are the board's own.
+3. To let the board back in, first deal with whatever exposed the secret.
+   Then, on the Mac, from an up-to-date main:
+
+   ```bash
+   bun infra/signin-broker/project.ts <project> broker --dry-run
+   bun infra/signin-broker/project.ts <project> broker
+   ```
+
+   For the Mac's own board, use `mac.ts broker`. To keep the board out, stop
+   after step 2. `machine:deploy` does not replace a secret a machine already
+   has.
 
 ## Replacing a secret
 
@@ -126,8 +160,11 @@ uses its own Google client and warns at boot.
 
 ## What D1 keeps
 
+Nothing is written until Google has answered for somebody, so a flood of
+starts cannot use up the day's writes.
+
 A row is deleted when it is used, and a cron trigger deletes unused ones
-within ten minutes of expiry. Codes, states, cookies and access tokens are
+within ten minutes of expiry. Codes and access tokens are
 stored as hashes only. A finished sign-in's profile (address and name) is
 stored in the clear until it is redeemed. Cloudflare's Time Travel can restore
 a D1 database to any minute of the last 30 days, so someone with the
