@@ -261,9 +261,9 @@ telling the lead to use its outbox. Known limits:
 
 Test: `org-relay-inbox-replies.test.ts` (two real servers).
 
-**Team Lead's requests are not held for being requests.** A seat whose entry
+**Team Lead's and the Workspaces lead's requests are not held for being requests.** A seat whose entry
 says `actsForOwner: true` is one whose requests Bryan said to treat as valid
-(18 December 2026). Only Team Lead's seat has it. For a message from that seat
+(18 December 2026). Those two seats have it. For a message from either
 the filter does not ask whether the message is an instruction; it still asks
 about secrets and about another project's material. The organization rule, the
 fixed checks and holding on a failed filter do not change. The delivered text

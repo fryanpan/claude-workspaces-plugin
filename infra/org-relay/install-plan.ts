@@ -19,8 +19,9 @@
  * A seat's board is the one board on its server whose lead is the seat's
  * agent; `--board <seat>=<board id>` names it when there is not exactly one.
  *
- * `actsForOwner` is Team Lead's alone (`relay-config.ts` says what it changes).
- * Giving it to another seat is Bryan's decision.
+ * `actsForOwner` is on Team Lead's seat and the Workspaces lead's
+ * (`relay-config.ts` says what it changes). Giving it to another seat is
+ * Bryan's decision.
  *
  * A project seat's agent is the machine's lead, so the install sets the
  * machine's `CW_LEAD_AGENT_NAME` to the seat's name. The relay addresses a

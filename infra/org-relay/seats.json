@@ -13,7 +13,8 @@
       "id": "workspaces",
       "server": "mac",
       "agentId": "agent-workspaces",
-      "crossOrganization": true
+      "crossOrganization": true,
+      "actsForOwner": true
     },
     {
       "id": "moi-lead",
