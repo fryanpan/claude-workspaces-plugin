@@ -67,7 +67,7 @@ export interface DriftIo {
   github: () => GithubView;
   /** The live Access applications, and each service token's name by id; null when unread. */
   accessApps: () => Promise<{ apps: LiveAccessApp[]; tokenNames: Map<string, string> } | null>;
-  /** The committed project list, for its lead-token pins and Remote Control (`wall-lead-rows.ts`). */
+  /** The private machine list, for its numbers, lead-token pins and Remote Control. */
   machines: () => Machine[];
   /** The environment's Access `name_prefix`: "" for prod. */
   namePrefix: string;
@@ -122,12 +122,22 @@ export async function driftRows(
   }
   const machines = io.machines();
   rows.push(...leadRows(machines, leads), ...pushOverlapRows(machines, pushes));
+  const environments: { project: string; environment: string }[] = [];
+  for (const p of projects) {
+    const number = machines.find((m) => m.project === p)?.number;
+    if (number !== undefined)
+      environments.push({ project: p, environment: environmentFor(number) });
+    else
+      rows.push({
+        project: p,
+        check: 'machine list',
+        answer: 'has a tunnel and no numbered entry, so no deploy reaches it',
+        ok: false,
+      });
+  }
   rows.push(
     ...ciTokenRows(
-      [
-        ...projects.map((p) => ({ project: p, environment: environmentFor(p) })),
-        { project: '(staging)', environment: STAGING_ENVIRONMENT },
-      ],
+      [...environments, { project: '(staging)', environment: STAGING_ENVIRONMENT }],
       io.github(),
       io.now(),
     ),

@@ -13,7 +13,6 @@
  * project's server reports this, and adding one is not free: it is a new path
  * to reach from outside.
  */
-import { readFileSync } from 'node:fs';
 import { LEAD_BOARD_SECRET, PROJECT_NAME } from './deploy-plan.ts';
 import {
   TOKEN_LABEL,
@@ -23,7 +22,7 @@ import {
   percent,
 } from './lead-usage.ts';
 import { flyJson, onMachine } from './mac-ops.ts';
-import { MACHINES_FILE, parseMachines } from './machines.ts';
+import { readMachines } from './machines.ts';
 
 export const LEAD_ROOT = '/data/lead';
 /** The image's PATH (oven/bun's debian base). */
@@ -67,8 +66,7 @@ export function parseLeadRead(stdout: string): LeadRead {
 }
 
 /** The projects machines.json declares. */
-export const declaredProjects = (): string[] =>
-  parseMachines(readFileSync(MACHINES_FILE, 'utf8')).map((m) => m.project);
+export const declaredProjects = (): string[] => readMachines().map((m) => m.project);
 
 /** The projects to read: those named, or every declared project whose app has a lead. */
 function projectsToRead(named: readonly string[], declared: () => string[]): string[] {

@@ -110,12 +110,6 @@ describe('machines.json carries the pins', () => {
       'remoteControl',
     );
   });
-
-  it('the committed file parses', async () => {
-    const { MACHINES_FILE } = await import('../../../infra/project-machine/machines.ts');
-    const { readFileSync } = await import('node:fs');
-    expect(() => parseMachines(readFileSync(MACHINES_FILE, 'utf8'))).not.toThrow();
-  });
 });
 
 describe('the machine reports its lead', () => {

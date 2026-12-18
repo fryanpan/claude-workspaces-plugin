@@ -3,7 +3,7 @@
  * stage copies a chosen set of paths and then runs `bun install
  * --frozen-lockfile`; a root workspace glob whose folder is not copied makes
  * bun see a different workspace set from the lockfile's, and it refuses the
- * build. That is how CI's first Fly deploy of MOI failed on 14 Nov, after
+ * build. That is how CI's first Fly deploy of a project failed on 14 Nov, after
  * `templates/*` became a workspace and the Dockerfile never copied it.
  *
  * This lays out exactly what the Dockerfile's build-stage COPY lines name and

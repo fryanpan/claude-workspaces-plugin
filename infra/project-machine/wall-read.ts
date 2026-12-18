@@ -232,7 +232,13 @@ async function main(): Promise<void> {
         const status = await runWrapper(
           'plan',
           { env: 'prod', ci: true },
-          { ...realIo('prod'), out: (s) => (summary += s), err: (s) => process.stderr.write(s) },
+          {
+            ...realIo('prod'),
+            // Sealed to the Mac, whose report names the resources that drifted.
+            showPlanKeys: true,
+            out: (s) => (summary += s),
+            err: (s) => process.stderr.write(s),
+          },
         );
         return { status, summary };
       },

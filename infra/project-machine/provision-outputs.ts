@@ -4,9 +4,9 @@
  * other): read what only this environment can, and seal it to `fly-org`.
  *
  *   bun infra/cloudflare/ci-credentials.ts --account-id -- \
- *     bun infra/project-machine/provision-outputs.ts --project <name>
+ *     bun infra/project-machine/provision-outputs.ts --number <n> | --project <name>
  *
- * For the project in machines.json it reads the Terraform outputs with the
+ * For that machine in the private list (`machine-list.ts`) it reads the Terraform outputs with the
  * state key, then
  *
  *   CLOUDFLARE_TUNNEL_TOKEN  for a named tunnel, from Cloudflare's API with
@@ -23,12 +23,12 @@
  * is public and so is the artifact; only `fly-org`'s HANDOFF_PRIVATE_KEY
  * opens it. Lines name secrets, never a value.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { type TfOutputs, readOutputs } from '../cloudflare/outputs.ts';
 import { HandoffSink, recipientKey } from '../handoff/items.ts';
 import { cloudflareApi } from './cloudflare.ts';
 import { type ProjectConfig, projectConfig } from './deploy-plan.ts';
-import { MACHINES_FILE, parseMachines } from './machines.ts';
+import { type NumberedMachine, readMachines, selected } from './machines.ts';
 import { readSettings } from './settings.ts';
 import {
   type AppliedTunnel,
@@ -38,7 +38,7 @@ import {
 } from './tunnel-plan.ts';
 
 export interface OutputsIo {
-  machines: () => string;
+  machines: () => NumberedMachine[];
   outputs: () => TfOutputs;
   tunnelToken: (t: AppliedTunnel) => Promise<string>;
   /** fly-org's public key. */
@@ -53,18 +53,27 @@ export async function provisionOutputs(
   env: Record<string, string | undefined>,
   io: OutputsIo,
 ): Promise<number> {
-  const i = argv.indexOf('--project');
-  const project = i >= 0 ? argv[i + 1] : undefined;
+  const after = (name: string) => {
+    const i = argv.indexOf(name);
+    return i >= 0 ? argv[i + 1] : undefined;
+  };
+  const named = after('--project');
+  const number = after('--number');
   const outPath = env.CW_PROVISION_HANDOFF_OUT?.trim();
-  if (!project || !outPath) {
-    io.out('usage: CW_PROVISION_HANDOFF_OUT=<file> provision-outputs.ts --project <name>\n');
+  if ((!named && !number) || !outPath) {
+    io.out(
+      'usage: CW_PROVISION_HANDOFF_OUT=<file> provision-outputs.ts --number <n> | --project <name>\n',
+    );
     return 2;
   }
   const say = (s: string) => io.out(`[provision-outputs] ${s}\n`);
   try {
-    const entry = parseMachines(io.machines()).find((m) => m.project === project);
-    if (!entry)
-      throw new Error(`machines.json lists no ${project}; add it in a pull request first`);
+    const [entry] = selected(io.machines(), {
+      ...(named ? { project: named } : {}),
+      ...(number ? { number } : {}),
+    });
+    if (!entry) throw new Error('machines.json lists no such machine');
+    const { project } = entry;
     const cfg: ProjectConfig = projectConfig({
       project,
       imageLabel: '0'.repeat(40),
@@ -101,7 +110,7 @@ export async function provisionOutputs(
 if (import.meta.main) {
   const token = process.env.CLOUDFLARE_API_TOKEN?.trim() ?? '';
   provisionOutputs(process.argv.slice(2), process.env, {
-    machines: () => readFileSync(MACHINES_FILE, 'utf8'),
+    machines: () => readMachines(),
     outputs: () => readOutputs('prod'),
     tunnelToken: (t) => {
       if (!token) throw new Error('CLOUDFLARE_API_TOKEN is not set');

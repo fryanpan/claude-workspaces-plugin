@@ -12,6 +12,7 @@ import {
   homeAgentId,
   inboxBody,
   localOutputs,
+  mergeSeats,
   outboxBody,
   parseSeatList,
   redacted,
@@ -104,13 +105,41 @@ describe('relay:install plan', () => {
 
   it('gives actsForOwner to Team Lead’s seat and the Workspaces lead’s, and to no other', () => {
     const text = readFileSync(join(import.meta.dir, '../../../infra/org-relay/seats.json'), 'utf8');
-    const projects = (JSON.parse(text) as { seats: Array<{ project?: string }> }).seats.flatMap(
-      (s) => s.project ?? [],
-    );
-    const acting = parseSeatList(text, projects).seats.filter((s) => s.actsForOwner);
+    const acting = parseSeatList(text, []).seats.filter((s) => s.actsForOwner);
     expect(acting.map((s) => s.id)).toEqual(['team-lead', 'workspaces']);
     expect(list().seats[0]?.actsForOwner).toBe(false);
     expect(() => list({ actsForOwner: 'yes' })).toThrow('actsForOwner');
+  });
+
+  it('adds the private seats to the committed ones, and a project seat may restart from either', () => {
+    const open = JSON.stringify({
+      relayAgentId: RELAY,
+      macOrganization: 'harborlight',
+      seats: [{ id: 'team-lead', server: 'mac', agentId: 'agent-team-lead' }],
+    });
+    const own = (seat: unknown) => JSON.stringify({ seats: [seat] });
+    const merged = mergeSeats(
+      open,
+      own({ id: 'riverbend-lead', project: 'riverbend', restartFrom: ['team-lead'] }),
+    );
+    expect(parseSeatList(merged, ['riverbend']).seats.map((s) => s.id)).toEqual([
+      'team-lead',
+      'riverbend-lead',
+    ]);
+    expect(parseSeatList(mergeSeats(open, '{"seats":[]}'), []).seats).toHaveLength(1);
+  });
+
+  it('refuses a project in the public list, and a Mac or owner seat in the unreviewed one', () => {
+    const mac = JSON.stringify({ seats: [{ id: 'team-lead', server: 'mac', agentId: 'a' }] });
+    const own = (seat: unknown) => JSON.stringify({ seats: [seat] });
+    expect(() => mergeSeats(own({ id: 'r', project: 'riverbend' }), mac)).toThrow(
+      'committed seats.json names a project',
+    );
+    expect(() => mergeSeats(mac, mac)).toThrow("is not a project's seat");
+    expect(() =>
+      mergeSeats(mac, own({ id: 'r', project: 'riverbend', actsForOwner: true })),
+    ).toThrow('takes a merge');
+    expect(() => mergeSeats(mac, '{')).toThrow('private seats.json is not JSON');
   });
 
   it('tells a lead it can answer on the thread it received, in both tasks', () => {

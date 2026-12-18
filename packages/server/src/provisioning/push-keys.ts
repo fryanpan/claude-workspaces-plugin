@@ -1,6 +1,6 @@
 /**
  * A project server's push credential: one write deploy key per repo, made
- * by `fly-provision.yml` for the project's `pushRepos` in `machines.json`
+ * by `fly-provision.yml` for the project's `pushRepos` in `machines.json` (the private list, `machine-list.ts`)
  * (`infra/project-machine/push-keys.ts`).
  *
  * For each repo it makes a new ed25519 key pair, registers the public half

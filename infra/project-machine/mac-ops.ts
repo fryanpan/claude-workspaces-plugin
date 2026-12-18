@@ -167,7 +167,7 @@ export interface FlyTokenSource {
 
 /**
  * The token a `fly` command runs with. FLY_API_TOKEN when set: in CI that is
- * the org token in `fly-org`, or one app's token in `fly-<project>`
+ * the org token in `fly-org`, or one app's token in `fly-p<number>`
  * (`ci-tokens.ts`). On the Mac, which holds no org token since the keeper
  * retired, the token CI cut for the one app the command names, pulled from
  * CI's handoff if it is missing or near its end. A command that names no

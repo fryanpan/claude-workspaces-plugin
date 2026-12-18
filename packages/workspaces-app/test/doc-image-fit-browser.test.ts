@@ -1,7 +1,7 @@
 /**
  * An image wider than the doc's text column draws at the column's width, at
  * 1180x820 and at 430 wide, on the real doc page in a real browser against a
- * real server (MOI: an 1800px PNG drew at 1800px against a 1083px column).
+ * real server (reported: an 1800px PNG drew at 1800px against a 1083px column).
  *
  * A picture that never loaded reads a natural width of 0, which fails the
  * first case rather than passing the others by drawing nothing.

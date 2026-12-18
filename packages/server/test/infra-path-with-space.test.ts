@@ -2,7 +2,7 @@
  * The infra scripts find their own files from `import.meta.url`. Prod's
  * checkout lives under `~/Library/Application Support/`, and a URL spells
  * that space `%20`: reading `.pathname` off it named a directory that does
- * not exist, so `machines.json` was ENOENT from there and nowhere else. This
+ * not exist, so a file beside a script was ENOENT from there alone. This
  * copies the scripts into a directory whose name has a space and runs them.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
@@ -39,11 +39,11 @@ function run(args: string[]) {
 }
 
 describe('infra scripts in a directory whose name has a space', () => {
-  it('reads machines.json', () => {
+  it('runs machines.ts over the list in its environment', () => {
     const r = run(['infra/project-machine/machines.ts', 'matrix']);
     expect(r.err).toBe('');
     expect(r.code).toBe(0);
-    expect(r.out.trim().length).toBeGreaterThan(0);
+    expect(r.out.trim()).toBe('matrix=[1,2,3]');
   });
 
   it('finds the terraform directory and the release key directory', () => {
