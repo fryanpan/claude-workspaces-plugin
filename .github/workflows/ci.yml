@@ -468,7 +468,9 @@ jobs:
         run: |
           nohup bash -c '
             t0=$(date +%s.%N)
-            find -L /opt/google/chrome -type f -exec cat {} + | wc -c
+            for f in /opt/google/chrome/{chrome,*.so,*.pak,*.dat,*.bin}; do
+              for (( at = 0; at * 4194304 < $(stat -Lc %s "$f"); at++ )); do echo "$f $at"; done
+            done | xargs -P 32 -L 1 sh -c "dd if=\$0 of=/dev/null bs=4M count=1 skip=\$1 status=none"
             t1=$(date +%s.%N)
             timeout 60 google-chrome --headless=new --no-sandbox --disable-dev-shm-usage \
               --user-data-dir="$RUNNER_TEMP/cw-first-chrome" --dump-dom about:blank
@@ -640,7 +642,9 @@ jobs:
         run: |
           nohup bash -c '
             t0=$(date +%s.%N)
-            find -L /opt/google/chrome -type f -exec cat {} + | wc -c
+            for f in /opt/google/chrome/{chrome,*.so,*.pak,*.dat,*.bin}; do
+              for (( at = 0; at * 4194304 < $(stat -Lc %s "$f"); at++ )); do echo "$f $at"; done
+            done | xargs -P 32 -L 1 sh -c "dd if=\$0 of=/dev/null bs=4M count=1 skip=\$1 status=none"
             t1=$(date +%s.%N)
             timeout 60 google-chrome --headless=new --no-sandbox --disable-dev-shm-usage \
               --user-data-dir="$RUNNER_TEMP/cw-first-chrome" --dump-dom about:blank
