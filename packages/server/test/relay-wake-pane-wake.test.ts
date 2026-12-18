@@ -163,6 +163,11 @@ describe('a relay wake reaches a project machine lead’s inbox', () => {
     boot();
     // At once: the lead's relay has not reconnected yet.
     expect(await sendWake(b, 'bbbbbbbbbbbb')).toBe(true);
+    // The case this test is for: no stream heard the wake live, so it waits
+    // on the lead's queue, unsent. Without this, a relay that reconnected
+    // first would pass the test with the fix absent.
+    const parked = h.tasks.listQueuedComments(b.ws);
+    expect(parked.map((q) => [q.agentId, q.emittedAt])).toEqual([[AGENT_ID, undefined]]);
     await waitFor(() => wakesIn(inbox) === 1, {
       timeout: 15_000,
       describe: 'the wake in the inbox after the restart',

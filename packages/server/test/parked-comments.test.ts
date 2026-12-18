@@ -6,6 +6,7 @@ import { describe, expect, it } from 'bun:test';
 import type { QueuedComment } from '../src/agent-comment-queue.ts';
 import { BOARD_FEEDBACK_DOC_ID } from '../src/doc-ids.ts';
 import { createParkedComments } from '../src/parked-comments.ts';
+import { SseBus } from '../src/sse.ts';
 
 const AGENT = 'agent-riverbend-lead';
 const BOARD = 'w-riverbend';
@@ -92,6 +93,49 @@ describe('parked comments', () => {
     expect(h.parked.send(BOARD, AGENT, [bare])).toBe(0);
     expect(h.sent).toEqual([]);
     expect(h.cleared).toEqual(['q1']);
+  });
+
+  it('counts a row that reached a stream but names no comment, and stamps nothing', () => {
+    const h = harness({ reach: 1 });
+    const noThread = { ...row('q1'), threadId: undefined };
+    const noComment = { ...row('q2'), payload: { event: 'thread.created', docId: 'task:t-inbox' } };
+    expect(h.parked.send(BOARD, AGENT, [noThread, noComment])).toBe(2);
+    expect(h.cleared).toEqual([]);
+    expect(h.stamped).toEqual([]);
+  });
+
+  it('resends under a frame id of its own, so a reconnect replays nothing twice', () => {
+    const bus = new SseBus();
+    const ids: string[] = [];
+    bus.add(
+      `ws~${BOARD}`,
+      { write: (_event, _data, id) => ids.push(id ?? ''), close: () => {} },
+      undefined,
+      AGENT,
+      undefined,
+    );
+    const original = { event: 'thread.created', eid: 'e-original', threadId: 'th-q1' };
+    bus.broadcast(`ws~${BOARD}`, original);
+    const later = { event: 'task.updated', eid: 'e-later' };
+    bus.broadcast(`ws~${BOARD}`, later);
+    const parked = createParkedComments({
+      takeQueuedComments: () => [{ ...row('q1'), payload: original }],
+      clearCommentEmitted: () => {},
+      sendToAgent: (channel, agentId, frame) => bus.sendToAgent(channel, agentId, frame),
+      markDelivered: () => 'stamped',
+      announce: () => {},
+      boardsForDoc: () => new Set([BOARD]),
+    });
+    expect(parked.offer(BOARD, AGENT)).toBe(1);
+    const resendId = ids[2] ?? '';
+    expect(ids.slice(0, 2)).toEqual(['e-original', 'e-later']);
+    expect(resendId).not.toBe('e-original');
+    // A reconnect from the resend: nothing after it, nothing twice.
+    const fromResend = bus.replayAfter(`ws~${BOARD}`, resendId, AGENT);
+    expect(fromResend.ok && fromResend.events.length).toBe(0);
+    // From the original: the later frame and the resend, once each.
+    const fromOriginal = bus.replayAfter(`ws~${BOARD}`, 'e-original', AGENT);
+    expect(fromOriginal.ok && fromOriginal.events.map((e) => e.id)).toEqual(['e-later', resendId]);
   });
 
   it('tells only the doc, not the board, of a feedback-doc comment the board does not hold', () => {
