@@ -53,8 +53,9 @@ export interface DocCacheStore {
   /** Send every edit still waiting on the database, for a page about to go. */
   flush(): void;
   delete(docId: string): Promise<void>;
-  /** Settles once every copy is gone, however long the open takes. */
-  clear(): Promise<void>;
+  /** Settles once every copy is gone, however long the open takes. `still`
+   *  is asked when the databases answer: false leaves them as they are. */
+  clear(still?: () => boolean): Promise<void>;
 }
 
 const DB_NAME = 'cw-doc-cache';
@@ -115,8 +116,7 @@ export function openDocCacheStore(
    * the server has not seen, so they are kept, unless the server has since
    * shed history it held (rule 1) or the copy is somebody else's.
    */
-  const keepUnread = async (docId: string, doc: CachedDoc): Promise<CachedDoc> => {
-    const old = await run('readonly', (s) => s.get(docId) as IDBRequest<CachedDoc | undefined>);
+  const keepUnread = (old: CachedDoc | undefined, doc: CachedDoc): CachedDoc => {
     if (!old || old.who !== doc.who) return doc;
     try {
       if (serverLostHistory(old.serverStateVector, doc.serverStateVector)) return doc;
@@ -188,8 +188,10 @@ export function openDocCacheStore(
     async put(docId, doc) {
       const covered = known.get(docId) ?? [];
       known.delete(docId);
-      const full = unread.has(docId) ? await keepUnread(docId, doc) : doc;
-      if ((await run('readwrite', (s) => s.put(full, docId))) === null) {
+      const wrote = unread.has(docId)
+        ? await docs.replace(docId, (old) => keepUnread(old as CachedDoc | undefined, doc))
+        : await run('readwrite', (s) => s.put(doc, docId));
+      if (wrote === null) {
         // Not written: the edits are still the only record of themselves.
         remember(docId, covered);
         return;
@@ -217,12 +219,12 @@ export function openDocCacheStore(
       await run('readwrite', (s) => s.delete(docId));
       await dropAppended(docId);
     },
-    async clear() {
+    async clear(still = () => true) {
       known.clear();
       // Both now, so a late open runs each before what this page writes next.
       await Promise.all([
-        run('readwrite', (s) => s.clear()),
-        updates.run('readwrite', (s) => s.clear()),
+        run('readwrite', (s) => (still() ? s.clear() : (s.count() as IDBRequest))),
+        updates.run('readwrite', (s) => (still() ? s.clear() : (s.count() as IDBRequest))),
       ]);
     },
   };
@@ -261,25 +263,33 @@ interface WhoStorage {
  * back to the last identity this browser confirmed. Databases that say
  * nothing hold the page no longer than `STORE_WAIT_MS`: the old copies name
  * another identity, so none is read, and the new one is recorded only once
- * they are gone, so a page closed first leaves the next to clear them.
+ * they are gone, so a page closed first leaves the next to clear them. A
+ * clear that comes late does nothing once another tab has recorded somebody:
+ * the copies there by then are that identity's.
  */
 export async function settleCacheIdentity(
   known: string | null,
   storage: WhoStorage,
   store: DocCacheStore | null,
 ): Promise<string> {
-  let last: string | null = null;
-  try {
-    last = storage.getItem(CACHE_WHO_KEY);
-  } catch {}
+  const recorded = (): string | null => {
+    try {
+      return storage.getItem(CACHE_WHO_KEY);
+    } catch {
+      return null;
+    }
+  };
+  const last = recorded();
   if (known === null) return last ?? 'anon';
   if (last !== known) {
+    const still = (): boolean => recorded() === last;
     const record = (): void => {
+      if (!still()) return;
       try {
         storage.setItem(CACHE_WHO_KEY, known);
       } catch {}
     };
-    if (store) await withinStoreWait(store.clear().then(record));
+    if (store) await withinStoreWait(store.clear(still).then(record));
     else record();
   }
   return known;

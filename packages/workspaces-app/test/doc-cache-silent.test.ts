@@ -34,7 +34,10 @@ function sleepyIdb() {
     data.set(name, rows);
     const store = {
       get: (k: string) => answered(rows.get(JSON.stringify(k))),
-      put: (v: unknown, k: unknown) => answered(void rows.set(JSON.stringify(k), v)),
+      put: (v: unknown, k: unknown) => {
+        rows.set(JSON.stringify(k), v);
+        return answered(k);
+      },
       clear: () => answered(rows.clear()),
       count: () => answered(rows.size),
       openCursor: () => answered(null),
@@ -151,6 +154,19 @@ describe('a database that answers after the page gave up', () => {
     const before = docSaying('harborlight');
     const rebuilt = docSaying('harborlight');
     expect(await writtenOver(copyOf(before, before), copyOf(rebuilt, rebuilt))).toBe('harborlight');
+  });
+
+  it("leaves another tab's copies alone once that tab has recorded who they are", async () => {
+    const { idb, data, wake } = sleepyIdb();
+    const storage = storageFor('user:alice');
+    void settleCacheIdentity('anon', storage, openDocCacheStore(idb));
+    await vi.advanceTimersByTimeAsync(STORE_WAIT_MS);
+    storage.setItem(CACHE_WHO_KEY, 'user:bob');
+    data.get('cw-doc-cache')?.set('"d1"', 'riverbend');
+    wake();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([...(data.get('cw-doc-cache')?.values() ?? [])]).toEqual(['riverbend']);
+    expect(storage.getItem(CACHE_WHO_KEY)).toBe('user:bob');
   });
 
   it("clears the old identity's copies first, then keeps what this page wrote", async () => {

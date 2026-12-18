@@ -46,6 +46,9 @@ export function openOne(
 ): {
   run: Run;
   read: Run;
+  /** Write over what `key` holds, made from it, in one transaction: another
+   *  tab's write cannot land between the two. Null when nothing was written. */
+  replace: (key: IDBValidKey, make: (old: unknown) => unknown) => Promise<IDBValidKey | null>;
   now: () => IDBDatabase | null;
   ready: Promise<unknown>;
   entries: (range: IDBKeyRange) => Promise<Entry[]>;
@@ -80,6 +83,19 @@ export function openOne(
         return null;
       }
     };
+  const replace = async (
+    key: IDBValidKey,
+    make: (old: unknown) => unknown,
+  ): Promise<IDBValidKey | null> => {
+    try {
+      const s = (await db)?.transaction(store, 'readwrite').objectStore(store);
+      if (!s) return null;
+      const old = await done(s.get(key));
+      return await done(s.put(make(old), key));
+    } catch {
+      return null;
+    }
+  };
   /** Every key and value in `range`, read in one transaction. */
   const entries = async (range: IDBKeyRange): Promise<Entry[]> => {
     try {
@@ -100,5 +116,12 @@ export function openOne(
       return [];
     }
   };
-  return { run: runOn(() => db), read: runOn(readable), now: () => ready, ready: db, entries };
+  return {
+    run: runOn(() => db),
+    read: runOn(readable),
+    replace,
+    now: () => ready,
+    ready: db,
+    entries,
+  };
 }
