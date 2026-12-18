@@ -101,11 +101,28 @@ describe('a database that never answers', () => {
     const settled = vi.fn();
     const signedOut = vi.fn();
     void settleCacheIdentity('user:bob', storage, openDocCacheStore(idb)).then(settled);
-    void clearDocCache(openDocCacheStore(idb)).then(signedOut);
+    void clearDocCache(openDocCacheStore(idb), storageFor('user:alice')).then(signedOut);
     await vi.advanceTimersByTimeAsync(STORE_WAIT_MS);
     expect(settled).toHaveBeenCalledWith('user:bob');
     expect(signedOut).toHaveBeenCalled();
     expect(storage.getItem(CACHE_WHO_KEY)).toBe('user:alice');
+  });
+});
+
+describe('a sign-out the databases did not answer', () => {
+  it("leaves the old reader's copies to nobody, offline included, and to the next page to clear", async () => {
+    const { idb, data, wake } = sleepyIdb();
+    const storage = storageFor('user:alice');
+    void clearDocCache(openDocCacheStore(idb), storage);
+    await vi.advanceTimersByTimeAsync(STORE_WAIT_MS);
+    // Offline, so no session says who this is.
+    expect(await settleCacheIdentity(null, storage, null)).not.toBe('user:alice');
+    // Bob signs in elsewhere and keeps a copy before the old clear wakes.
+    await settleCacheIdentity('user:bob', storage, null);
+    data.get('cw-doc-cache')?.set('"d1"', 'riverbend');
+    wake();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(data.get('cw-doc-cache')?.size).toBe(1);
   });
 });
 

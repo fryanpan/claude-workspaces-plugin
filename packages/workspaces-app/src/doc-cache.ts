@@ -230,14 +230,6 @@ export function openDocCacheStore(
   };
 }
 
-/** Every copy in this browser, gone — for sign-out, from any page. Databases
- *  that say nothing are left to the next page (`settleCacheIdentity`). */
-export async function clearDocCache(
-  store: DocCacheStore | null = openDocCacheStore(),
-): Promise<void> {
-  if (store) await withinStoreWait(store.clear());
-}
-
 /** Where the last identity a session confirmed is kept. */
 export const CACHE_WHO_KEY = 'cw.docCache.who';
 
@@ -257,6 +249,46 @@ interface WhoStorage {
   setItem(key: string, value: string): void;
 }
 
+/** The last identity recorded, or null when there is none to read. */
+function recordedWho(storage: WhoStorage): string | null {
+  try {
+    return storage.getItem(CACHE_WHO_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function recordWho(storage: WhoStorage, who: string): void {
+  try {
+    storage.setItem(CACHE_WHO_KEY, who);
+  } catch {}
+}
+
+/** Read on each use: a browser that blocks storage throws on reaching it. */
+const PAGE_STORAGE: WhoStorage = {
+  getItem: (key) => localStorage.getItem(key),
+  setItem: (key, value) => localStorage.setItem(key, value),
+};
+
+/** Recorded at sign-out. No copy is written as it by a page that knows who is
+ *  reading, and any identity a session names differs from it. */
+const SIGNED_OUT = 'signed-out';
+
+/**
+ * Every copy in this browser, gone — for sign-out, from any page. Databases
+ * that say nothing do not hold the sign-out: the record already names nobody,
+ * so no page reads the copies left, and the next to know who is reading
+ * clears them (`settleCacheIdentity`).
+ */
+export async function clearDocCache(
+  store: DocCacheStore | null = openDocCacheStore(),
+  storage: WhoStorage = PAGE_STORAGE,
+): Promise<void> {
+  recordWho(storage, SIGNED_OUT);
+  const mine = recordedWho(storage);
+  if (store) await withinStoreWait(store.clear(() => recordedWho(storage) === mine));
+}
+
 /**
  * The identity copies are read and written under. A known identity that
  * differs from the last one clears every copy first; an unknown one falls
@@ -272,22 +304,12 @@ export async function settleCacheIdentity(
   storage: WhoStorage,
   store: DocCacheStore | null,
 ): Promise<string> {
-  const recorded = (): string | null => {
-    try {
-      return storage.getItem(CACHE_WHO_KEY);
-    } catch {
-      return null;
-    }
-  };
-  const last = recorded();
+  const last = recordedWho(storage);
   if (known === null) return last ?? 'anon';
   if (last !== known) {
-    const still = (): boolean => recorded() === last;
+    const still = (): boolean => recordedWho(storage) === last;
     const record = (): void => {
-      if (!still()) return;
-      try {
-        storage.setItem(CACHE_WHO_KEY, known);
-      } catch {}
+      if (still()) recordWho(storage, known);
     };
     if (store) await withinStoreWait(store.clear(still).then(record));
     else record();
