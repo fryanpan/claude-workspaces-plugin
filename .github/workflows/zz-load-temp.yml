@@ -1,0 +1,20 @@
+name: zz-load-temp
+on:
+  push:
+    branches: [perf/unit2-load]
+permissions:
+  contents: read
+concurrency:
+  group: zz-load-temp
+  cancel-in-progress: true
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+      - run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
+      - run: bash scripts/zz/run.sh
