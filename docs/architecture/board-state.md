@@ -67,6 +67,14 @@ have moved an unnamed row: the attached agents or the identity roster changed,
 a row's notes trim window lapsed, or a row appeared or left unannounced.
 Heartbeats and tool calls name no row and project none.
 
+**A board doc is brought up to date as it loads.** An agent event (attach,
+detach, heartbeat) on a board whose doc has left memory does not load it back:
+the store already holds the change. Whatever loads the doc next, a page's
+socket or a server read, goes through `DocStore`'s `onDocWired`, which calls
+`TaskProjection.docLoaded`: it wires the revert guard and does one full pass
+before the doc is handed over. An event that names a row still loads the doc,
+so the history records that change under the person or agent who made it.
+
 **"Done when" is a field on the task, and it is what closes the task.** The
 list lives beside the body rather than inside it, so the server can read it:
 `task-done-when.ts` (`server`) is the verb family that writes the list, takes

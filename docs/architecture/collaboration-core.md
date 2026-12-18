@@ -140,7 +140,10 @@ current code reads nothing new and switching a board off loses nothing.
 each part since; `restore.ts` puts a past version back as one forward edit,
 which `recorder.ts` records as a change of its own. `recorder.ts` attaches to
 every doc the store wires (`DocStore`'s `onDocWired`) and records nothing
-for a board on the current code. A doc destroyed (a purge, a forced board
+for a board on the current code. Each time a doc comes back into memory, its
+first change checks the log against the doc, reading only the last full state
+in the log and the changes after it; past `REPLAY_LIMITS` it writes a new full
+state instead of replaying them. A doc destroyed (a purge, a forced board
 delete) takes its log with it (`onDocPurged`); an archived doc keeps it, as it
 keeps its `.ydoc`. No route serves it yet; `ServerHandle`'s
 `docHistory` is the server function.

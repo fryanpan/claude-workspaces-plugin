@@ -95,6 +95,32 @@ describe('the history log', () => {
     expect(log.records().map((r) => r.author.name)).toEqual(['Alice', 'Bob']);
   });
 
+  it('reads back only the last base and what followed it, before and after a reopen', () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'cw-history-log-'));
+    dirs.push(dataDir);
+    const store = new DiskHistoryStore(dataDir);
+    const { log } = HistoryLog.open(store, 'riverbend');
+    const [a, b, c] = threeUpdates();
+    const whole = new Y.Doc();
+    Y.applyUpdate(whole, a!);
+    log.append({ at: 1, kind: 'update', author: ALICE, update: a! });
+    expect(log.endUpdates()).toEqual([a!]);
+    const start = Y.encodeStateAsUpdate(whole);
+    log.append({ at: 2, kind: 'base', author: { kind: 'server' }, update: start });
+    expect(log.sinceBase).toEqual({ count: 0, bytes: 0 });
+    // Bob is first named after the base; Alice only before it.
+    log.append({ at: 3, kind: 'update', author: BOB, update: b! });
+    log.append({ at: 4, kind: 'restore', author: ALICE, update: c!, restoredTo: 0 });
+
+    const reopened = HistoryLog.open(store, 'riverbend').log;
+    for (const l of [log, reopened]) {
+      expect(l.endUpdates()).toEqual([start, b!, c!]);
+      expect(l.sinceBase.count).toBe(2);
+      expect(l.sinceBase.bytes).toBeGreaterThan(b!.length + c!.length);
+    }
+    expect(reopened.sinceBase).toEqual(log.sinceBase);
+  });
+
   it('keeps a disk log in a private file under the data folder', () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'cw-history-log-'));
     dirs.push(dataDir);

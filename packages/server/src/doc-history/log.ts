@@ -24,9 +24,12 @@
  */
 import {
   appendFileSync,
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  readSync,
   rmSync,
   statSync,
   truncateSync,
@@ -64,8 +67,9 @@ export interface HistoryRecord {
 
 /** Where the history files are kept. Synchronous, like the doc state store. */
 export interface HistoryStore {
-  /** The doc's whole history file, or null when it has none. */
-  read(docId: string): Uint8Array | null;
+  /** The doc's history file from byte `from` (default the start), or null
+   *  when it has none. */
+  read(docId: string, from?: number): Uint8Array | null;
   append(docId: string, bytes: Uint8Array): void;
   /** Cut the file to `length` bytes: only ever a torn last record. */
   truncate(docId: string, length: number): void;
@@ -89,9 +93,23 @@ export class DiskHistoryStore implements HistoryStore {
     return join(this.dir, `${docId}.yhist`);
   }
 
-  read(docId: string): Uint8Array | null {
+  read(docId: string, from = 0): Uint8Array | null {
     const path = this.pathOf(docId);
-    return existsSync(path) ? new Uint8Array(readFileSync(path)) : null;
+    if (!existsSync(path)) return null;
+    if (from === 0) return new Uint8Array(readFileSync(path));
+    const out = new Uint8Array(Math.max(0, statSync(path).size - from));
+    const fd = openSync(path, 'r');
+    try {
+      let got = 0;
+      while (got < out.length) {
+        const n = readSync(fd, out, got, out.length - got, from + got);
+        if (n === 0) break;
+        got += n;
+      }
+      return out.subarray(0, got);
+    } finally {
+      closeSync(fd);
+    }
   }
 
   append(docId: string, bytes: Uint8Array): void {
@@ -117,9 +135,9 @@ export class DiskHistoryStore implements HistoryStore {
 export class MemoryHistoryStore implements HistoryStore {
   private readonly files = new Map<string, Uint8Array>();
 
-  read(docId: string): Uint8Array | null {
+  read(docId: string, from = 0): Uint8Array | null {
     const f = this.files.get(docId);
-    return f ? f.slice() : null;
+    return f ? f.slice(from) : null;
   }
 
   append(docId: string, bytes: Uint8Array): void {
@@ -153,12 +171,15 @@ interface Tail {
   authors: Map<string, number>;
   lastAt: number;
   nextSeq: number;
+  /** Bytes up to the end of the last whole record. */
+  goodLength: number;
+  /** The last base: its seq, and the bytes its frame runs between. Before
+   *  the start of the log when it has none. */
+  base: { seq: number; start: number; end: number };
 }
 
 export interface ParsedLog extends Tail {
   records: HistoryRecord[];
-  /** Bytes up to the end of the last whole record. */
-  goodLength: number;
 }
 
 /** Read a history file. A torn or garbled last frame ends the read there. */
@@ -169,6 +190,7 @@ export function parseLog(bytes: Uint8Array | null): ParsedLog {
     lastAt: 0,
     nextSeq: 0,
     goodLength: 0,
+    base: { seq: -1, start: 0, end: 0 },
   };
   if (!bytes) return out;
   const byIndex: HistoryAuthor[] = [];
@@ -199,11 +221,30 @@ export function parseLog(bytes: Uint8Array | null): ParsedLog {
           ...(restoredTo !== undefined ? { restoredTo } : {}),
         });
         out.lastAt = at;
+        if (kind === 'base') {
+          out.base = { seq: out.nextSeq - 1, start: out.goodLength, end: dec.pos };
+        }
       }
       out.goodLength = dec.pos;
     } catch {
       break;
     }
+  }
+  return out;
+}
+
+/** The updates in a run of whole frames, without their authors or times. */
+function updatesIn(bytes: Uint8Array): Uint8Array[] {
+  const out: Uint8Array[] = [];
+  const dec = decoding.createDecoder(bytes);
+  while (decoding.hasContent(dec)) {
+    const f = decoding.createDecoder(decoding.readVarUint8Array(dec));
+    const tag = decoding.readVarUint(f);
+    if (tag === TAG_AUTHOR) continue;
+    decoding.readVarUint(f); // when
+    decoding.readVarUint(f); // who
+    if (tag === TAG_OF.restore) decoding.readVarUint(f);
+    out.push(decoding.readVarUint8Array(f));
   }
   return out;
 }
@@ -230,6 +271,8 @@ export class HistoryLog {
       authors: new Map(parsed.authors),
       lastAt: parsed.lastAt,
       nextSeq: parsed.nextSeq,
+      goodLength: parsed.goodLength,
+      base: parsed.base,
     };
     return { log: new HistoryLog(store, docId, tail), parsed };
   }
@@ -261,11 +304,29 @@ export class HistoryLog {
     if (rec.kind === 'restore') encoding.writeVarUint(r, rec.restoredTo ?? 0);
     encoding.writeVarUint8Array(r, rec.update);
     encoding.writeVarUint8Array(enc, encoding.toUint8Array(r));
-    this.store.append(this.docId, encoding.toUint8Array(enc));
+    const bytes = encoding.toUint8Array(enc);
+    this.store.append(this.docId, bytes);
     // Only after the write: a failed append leaves the tail as the file is.
     if (newAuthor) this.tail.authors.set(json, index);
     this.tail.lastAt = at;
-    return this.tail.nextSeq++;
+    const start = this.tail.goodLength;
+    this.tail.goodLength += bytes.length;
+    const seq = this.tail.nextSeq++;
+    if (rec.kind === 'base') this.tail.base = { seq, start, end: this.tail.goodLength };
+    return seq;
+  }
+
+  /** What replaying the log's end would take: the records after its last
+   *  base, and their bytes. */
+  get sinceBase(): { count: number; bytes: number } {
+    const { nextSeq, goodLength, base } = this.tail;
+    return { count: nextSeq - 1 - base.seq, bytes: goodLength - base.end };
+  }
+
+  /** The last base and every update after it, read without the rest of the
+   *  file. Applied in order they give the doc the log ends at. */
+  endUpdates(): Uint8Array[] {
+    return updatesIn(this.store.read(this.docId, this.tail.base.start) ?? new Uint8Array(0));
   }
 
   /** Every record, read fresh from the store. */

@@ -22,7 +22,8 @@
  * a doc instance, the recorder checks the log ends where the doc is now; when
  * it does not (no log yet, a period switched off, a compaction at load) it
  * writes a base of the doc's state first, so every later record replays onto
- * the state it was made on.
+ * the state it was made on. That check replays the log's end, on the request
+ * that loaded the doc, so past `REPLAY_LIMITS` it writes a base instead.
  */
 import type * as Y from 'yjs';
 import * as YJS from 'yjs';
@@ -39,6 +40,13 @@ const RESTORE_SKIPS: readonly string[] = ['meta', 'threads', 'heldThreads'];
 /** The transaction origin a restore writes under: agent-shaped, so the store
  *  treats it as authoring (revision bump, write-back) like an agent's edit. */
 export const RESTORE_ORIGIN = 'agent-history-restore';
+
+/**
+ * The most the check at a doc's first change replays, after the last base.
+ * Without it the check replayed every edit a board ever had: 775 ms and
+ * 180 MB of heap at 40,000 edits, on each reload of the board's doc.
+ */
+export const REPLAY_LIMITS = { count: 1000, bytes: 1024 * 1024 };
 
 export interface DocHistoryOptions {
   store: HistoryStore;
@@ -192,17 +200,20 @@ export class DocHistory {
     }
   }
 
-  /** Write a base when the log does not end where the doc is now. */
+  /** Write a base when the log does not end where the doc is now, or when
+   *  finding out would replay too much (`REPLAY_LIMITS`). */
   private catchUp(doc: LiveDoc): void {
-    const records = this.records(doc.docId);
-    let current = records.length > 0;
+    const log = this.logFor(doc.docId);
+    const { count, bytes } = log.sinceBase;
+    let current = log.length > 0 && count <= REPLAY_LIMITS.count && bytes <= REPLAY_LIMITS.bytes;
     if (current) {
-      const replayed = versionAt(records, records.length - 1);
+      const replayed = new YJS.Doc({ gc: false });
+      for (const update of log.endUpdates()) YJS.applyUpdate(replayed, update);
       current = YJS.equalSnapshots(YJS.snapshot(replayed), YJS.snapshot(doc.ydoc));
       replayed.destroy();
     }
     if (!current) {
-      this.logFor(doc.docId).append({
+      log.append({
         at: this.now(),
         kind: 'base',
         author: { kind: 'server', via: 'base' },

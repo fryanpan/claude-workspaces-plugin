@@ -1,6 +1,7 @@
 import { listThreads, prose } from '@claude-workspaces/core';
 import * as Y from 'yjs';
 import { BoardRowSync, type RowSyncStats, sameJson } from './board-row-sync.ts';
+import { isWorkspaceProjectionDoc } from './doc-ids.ts';
 import type { DocStore, LiveDoc } from './doc-store.ts';
 import { slimTaskRow } from './task-row-slim.ts';
 import {
@@ -134,22 +135,23 @@ export class TaskProjection {
   private tasks: TaskStore;
   private snapshotDebounceMs: number;
   /**
-   * The DOC a workspace's revert guard is wired to — keyed to the ydoc, not
+   * The board docs whose revert guard is wired — keyed to the ydoc, not
    * to the workspaceId. `docStore.getOrCreate` hands back a NEW Y.Doc whenever
    * the doc is no longer in the map (a `DELETE /api/docs/ws:<id>` drops
    * it), and a workspaceId-keyed "already wired" set then skips observing
    * the replacement: from that moment the board accepts and KEEPS arbitrary
-   * client writes, silently, until the process restarts.
+   * client writes, silently, until the process restarts. Weak, so a board
+   * evicted while nobody works on it leaves memory.
    */
-  private wired = new Map<string, Y.Doc>();
+  private wired = new WeakSet<Y.Doc>();
   /** Same identity rule for body docs: docId → the ydoc whose snapshot
    *  observer is wired. A recreated doc re-arms rather than going quiet. */
   private bodyWired = new Map<string, Y.Doc>();
   private snapshotTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private off: (() => void) | null = null;
   /** Which rows each board doc was last written against — keyed to the ydoc
-   *  for the same reason `wired` is: a recreated doc starts with a full pass. */
-  private rowSync = new Map<string, { ydoc: Y.Doc; sync: BoardRowSync<Task> }>();
+   *  for the reasons `wired` is: a recreated doc starts with a full pass. */
+  private rowSync = new WeakMap<Y.Doc, BoardRowSync<Task>>();
   private clock: () => number;
   /** How much projecting has happened. Read by tests to prove an event
    *  re-projected nothing, which a timing could only suggest. */
@@ -216,7 +218,12 @@ export class TaskProjection {
   }
 
   private onEvent(ev: TaskStoreEvent): void {
-    this.ensureWorkspace(ev.workspaceId, rowsNamedBy(ev));
+    const rows = rowsNamedBy(ev);
+    // Nothing but the roster can have moved, and whoever next loads the board
+    // reads that (`docLoaded`). Loading it here cost every heartbeat that
+    // came after an eviction a whole-board pass.
+    if (rows?.length === 0 && this.boardIsCold(ev.workspaceId)) return;
+    this.ensureWorkspace(ev.workspaceId, rows);
     if (ev.type === 'task.created') this.ensureTaskBody(ev.task);
   }
 
@@ -233,7 +240,10 @@ export class TaskProjection {
    * Returns a closure so the workspace's roster is read ONCE per request
    * rather than once per row.
    */
-  ownerKindReader(workspaceId: string): (task: Task) => OwnerKind {
+  ownerKindReader(
+    workspaceId: string,
+    ownerIdOf: (task: Task) => string | undefined = (task) => this.tasks.ownerIdOf(task),
+  ): (task: Task) => OwnerKind {
     const attached = this.tasks.listAttachments(workspaceId).map((a) => a.agentId);
     const isAttachedAgent = attachedAgentTest(attached);
     // The same roster, read by ID: an owner typed under a spelling only the
@@ -242,12 +252,23 @@ export class TaskProjection {
     // both resolve to one id.
     const attachedIds = new Set(attached.map((id) => this.tasks.resolveAgentId(id) ?? id));
     return (task) => {
-      const ownerId = this.tasks.ownerIdOf(task);
+      const ownerId = ownerIdOf(task);
       return resolveOwnerKind(
         task.assignee,
         task.assigneeKind,
         (name) => isAttachedAgent(name) || (ownerId !== undefined && attachedIds.has(ownerId)),
       );
+    };
+  }
+
+  /** `ownerIdOf`, asking the roster once per distinct owner: one pass over a
+   *  board asks it twice per row, and a miss scans every identity. */
+  private ownerIdReader(): (task: Task) => string | undefined {
+    const seen = new Map<string, string | undefined>();
+    return (task) => {
+      const key = JSON.stringify([task.assigneeId, task.assignee]);
+      if (!seen.has(key)) seen.set(key, this.tasks.ownerIdOf(task));
+      return seen.get(key);
     };
   }
 
@@ -338,14 +359,15 @@ export class TaskProjection {
   ensureWorkspace(workspaceId: string, rows: readonly string[] | null = null): void {
     const ws = this.tasks.getWorkspace(workspaceId);
     if (!ws) return;
+    const resident = this.docStore.peek(workspaceDocId(workspaceId)) !== undefined;
     const doc = this.docStore.getOrCreate(
       workspaceDocId(workspaceId),
       { type: 'workspace', title: ws.name },
       // The `ws:` namespace is the server's; the projection is the server.
       { authority: 'server' },
     );
-    if (this.wired.get(workspaceId) !== doc.ydoc) {
-      this.wired.set(workspaceId, doc.ydoc);
+    if (!this.wired.has(doc.ydoc)) {
+      this.wired.add(doc.ydoc);
       const guard = (_events: Y.YEvent<Y.AbstractType<unknown>>[], tr: Y.Transaction) => {
         if (tr.origin === PROJECTION_ORIGIN) return;
         // A foreign transaction touched server-owned state (client writes
@@ -374,7 +396,26 @@ export class TaskProjection {
       this.refresh(workspaceId);
       return;
     }
-    this.refresh(workspaceId, rows);
+    // A doc that just loaded was projected whole as it came in (`docLoaded`).
+    if (resident) this.refresh(workspaceId, rows);
+  }
+
+  /** Is the board's doc on disk and out of memory? */
+  private boardIsCold(workspaceId: string): boolean {
+    const docId = workspaceDocId(workspaceId);
+    return this.docStore.peek(docId) === undefined && this.docStore.docExists(docId);
+  }
+
+  /**
+   * A doc just came into memory: arm a body, or guard a board doc and bring
+   * it up to date. The server calls this from the doc store's wire hook, so
+   * every way of loading a board doc, a page's socket included, hands back
+   * the current board.
+   */
+  docLoaded(doc: Pick<LiveDoc, 'docId' | 'ydoc'>): void {
+    if (isWorkspaceProjectionDoc(doc.docId)) {
+      this.ensureWorkspace(doc.docId.slice(workspaceDocId('').length));
+    } else this.armLoadedBody(doc);
   }
 
   /**
@@ -449,7 +490,6 @@ export class TaskProjection {
       this.snapshotTimers.delete(docId);
       this.bodyWired.delete(docId);
     }
-    this.wired.delete(workspaceId);
     for (const docId of this.workspaceDocIds(workspaceId, taskIds)) {
       // force: a task body's discussion threads are part of what's being
       // deleted, so open ones are not a reason to refuse here — the refusal
@@ -487,7 +527,8 @@ export class TaskProjection {
     // / agent.detached are store events — so the derived half of an owner's
     // kind re-projects the moment the roster moves, rather than going stale
     // until something unrelated touches a task.
-    const ownerKindOf = this.ownerKindReader(workspaceId);
+    const ownerIdOf = this.ownerIdReader();
+    const ownerKindOf = this.ownerKindReader(workspaceId, ownerIdOf);
     // ARCHIVED ROWS ARE PROJECTED, deliberately, and the browser is what
     // leaves them out of the lanes (`taskVisible`). The alternative — dropping
     // them here — would mean the restore list, the ten-second Undo and the
@@ -505,12 +546,11 @@ export class TaskProjection {
     // `routes/task-detail.ts`.
     const now = this.clock();
     const attached = this.tasks.listAttachments(workspaceId).map((a) => a.agentId);
-    let sync = this.rowSync.get(workspaceId);
-    if (sync?.ydoc !== doc.ydoc) {
-      sync = { ydoc: doc.ydoc, sync: new BoardRowSync<Task>(this.rowStats) };
-      this.rowSync.set(workspaceId, sync);
+    let rowSync = this.rowSync.get(doc.ydoc);
+    if (!rowSync) {
+      rowSync = new BoardRowSync<Task>(this.rowStats);
+      this.rowSync.set(doc.ydoc, rowSync);
     }
-    const rowSync = sync.sync;
     // Each band rides out decorated with its goal ROW's status (and done
     // attribution), read through the store's public API. The board renders
     // bands from this array and nothing else, so a status only the store can
@@ -564,10 +604,7 @@ export class TaskProjection {
         roster: rosterSignature(attached, this.tasks.rosterRevision()),
         now,
         project: (t) =>
-          slimTaskRow(
-            projectTask(t, this.commentCount(t.id), ownerKindOf(t), this.tasks.ownerIdOf(t)),
-            now,
-          ),
+          slimTaskRow(projectTask(t, this.commentCount(t.id), ownerKindOf(t), ownerIdOf(t)), now),
       });
       for (const key of Array.from(wsMap.keys())) {
         if (!(key in wsFields)) wsMap.delete(key);
@@ -714,11 +751,11 @@ export class TaskProjection {
 
   /**
    * A task or goal body just came into memory: arm its snapshot observer,
-   * as `ensureTaskBody` would have. The server calls this from the doc
-   * store's wire hook, so a body loaded by anything — an editor, an MCP
-   * edit, a thread read — keeps the row's snapshot current without the
-   * projection having loaded every body to be sure. A body whose fragment
-   * is empty while its row holds text is seeded once the load returns.
+   * as `ensureTaskBody` would have. `docLoaded` calls this, so a body loaded
+   * by anything — an editor, an MCP edit, a thread read — keeps the row's
+   * snapshot current without the projection loading every body to be sure. A
+   * body whose fragment is empty while its row holds text is seeded once the
+   * load returns.
    */
   armLoadedBody(doc: Pick<LiveDoc, 'docId' | 'ydoc'>): void {
     const rowId = taskIdOfBodyDoc(doc.docId);
