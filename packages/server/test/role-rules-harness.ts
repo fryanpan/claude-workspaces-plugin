@@ -120,6 +120,19 @@ export const hiddenCases = (s: Seed): RouteCase[] =>
       .flatMap((method) => ROLES.map((role) => ({ row, method, role }))),
   );
 
+/** Requests in flight at once, where none of them can change another's answer. */
+const AT_ONCE = 24;
+
+/**
+ * Run `send` over every case, a batch at a time. One after another, each
+ * request waits for its own turn on a loaded machine; a batch shares one.
+ */
+export async function inBatches<T>(cases: T[], send: (c: T) => Promise<void>): Promise<void> {
+  for (let i = 0; i < cases.length; i += AT_ONCE) {
+    await Promise.all(cases.slice(i, i + AT_ONCE).map(send));
+  }
+}
+
 /** A server with one seeded board and a member at each of the three levels. */
 export async function roleRulesServer() {
   const access = await accessHarness(MEMBERS.view);

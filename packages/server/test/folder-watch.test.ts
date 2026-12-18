@@ -295,7 +295,10 @@ describe('folder watch decisions', () => {
     }
   }
 
-  it('an atomic save on a real folder refreshes nothing; a new file does', () => atomicSave());
+  // The server's own choice of watch: the platform's, or a timer at the suite's
+  // cadence where the platform's can go deaf.
+  it('an atomic save on a real folder refreshes nothing; a new file does', () =>
+    atomicSave(watchCanWedge() ? timerWatch(BOARD_TIMINGS.folderPollMs) : undefined));
 
   it('the same holds when the watch is a timer', () => atomicSave(timerWatch(50)));
 

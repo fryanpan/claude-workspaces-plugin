@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import {
   ROLE_REFUSALS,
   type RoleRulesServer,
+  inBatches,
   pathOf,
   refusedCases,
   roleRulesServer,
@@ -26,7 +27,7 @@ describe('every route answers each role as its rule says', () => {
   it('refuses each role every share-visible route its rule puts above it', async () => {
     const wrong: string[] = [];
     let refused = 0;
-    for (const { row, method, role } of refusedCases()) {
+    await inBatches(refusedCases(), async ({ row, method, role }) => {
       const got = await server.asMember(role, method, pathOf(row, server.shared));
       refused += 1;
       // Refused by the admission gate itself, not by a handler that
@@ -34,7 +35,7 @@ describe('every route answers each role as its rule says', () => {
       if (got.status !== 403 || !ROLE_REFUSALS.has(got.error ?? '') || got.gate !== 'role-rules') {
         wrong.push(`${role} ${method} ${row.pattern} → ${got.status} ${got.error}`);
       }
-    }
+    });
     expect(wrong).toEqual([]);
     expect(refused).toBeGreaterThan(100);
   }, 120_000);

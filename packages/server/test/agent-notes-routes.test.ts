@@ -362,12 +362,16 @@ describe('agent notes routes', () => {
     const wsId = await boardWithLead();
     const taskId = await inProgressRow(wsId, 'Long-running row');
     const total = TASK_NOTES_STORE_CAP + 3;
-    for (let i = 1; i <= total; i++) {
-      const res = await note(LEAD.name, `turn ${i}`);
-      expect(res.status).toBe(202);
-      // Read to the end, so the next of these two hundred takes the same
-      // connection rather than opening its own.
-      await res.arrayBuffer();
+    // All but the last ten go straight to the store the route writes to: two
+    // hundred requests in a row would be most of this file's time. The route
+    // takes the note count across the cap.
+    const ahead = total - 10;
+    for (let i = 1; i <= ahead; i++) {
+      const at = { kind: 'turn' as const, agent: LEAD.name, ts: Date.now() };
+      expect(handle.tasks.appendNote(taskId, { ...at, text: `turn ${i}` }).ok).toBe(true);
+    }
+    for (let i = ahead + 1; i <= total; i++) {
+      expect((await note(LEAD.name, `turn ${i}`)).status).toBe(202);
     }
     const stored = handle.tasks.getTask(taskId)?.notes ?? [];
     expect(stored).toHaveLength(TASK_NOTES_STORE_CAP);

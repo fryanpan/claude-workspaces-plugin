@@ -1,24 +1,38 @@
 import { describe, expect, it, spyOn } from 'bun:test';
 import { waitFor } from './wait-for.ts';
 
-/** The gaps `waitFor` asked for between its probes, oldest first. */
+/**
+ * The gaps `waitFor` asked for between its probes, oldest first. Only the one
+ * timer set straight after a probe is counted: servers that earlier files
+ * started in this process may set their own at any moment.
+ */
 async function gapsOver(probes: number, interval?: number): Promise<number[]> {
   const gaps: number[] = [];
+  let due = false;
+  const note = (ms: number) => {
+    if (due) gaps.push(ms);
+    due = false;
+  };
   const realTimeout = globalThis.setTimeout;
   const immediate = spyOn(globalThis, 'setImmediate').mockImplementation(((fn: () => void) => {
-    gaps.push(0);
+    note(0);
     return realTimeout(fn, 0);
   }) as unknown as typeof setImmediate);
   const timeout = spyOn(globalThis, 'setTimeout').mockImplementation(((
     fn: () => void,
     ms: number,
   ) => {
-    gaps.push(ms);
+    if (!due) return realTimeout(fn, ms);
+    note(ms);
     return realTimeout(fn, 0);
   }) as unknown as typeof setTimeout);
   try {
     let seen = 0;
-    await waitFor(() => ++seen > probes, interval === undefined ? {} : { interval });
+    const probe = () => {
+      due = true;
+      return ++seen > probes;
+    };
+    await waitFor(probe, interval === undefined ? {} : { interval });
   } finally {
     immediate.mockRestore();
     timeout.mockRestore();
