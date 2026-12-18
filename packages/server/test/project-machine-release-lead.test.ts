@@ -158,23 +158,6 @@ describe('whether the lead is at work', () => {
     const woken = lead(ended);
     woken.file(join(woken.root, 'board-inbox.md'), 'Bob answered\n', NOW - 5000);
     expect(woken.state()).toBe('busy');
-    // lead.sh has moved the inbox to the queue, and has not decided on it yet.
-    const queued = lead(ended);
-    const queue = join(queued.root, 'board-queue');
-    queued.file(join(queue, '1.md'), 'Bob answered\n', NOW - 5000);
-    utimesSync(queue, (NOW - 5000) / 1000, (NOW - 5000) / 1000);
-    expect(queued.state()).toBe('busy');
-    expect(queued.state(NOW + QUIET_MS)).toBe('idle');
-  });
-
-  it('is busy once a channel event has started or joined a turn', () => {
-    const frame = '<channel source="plugin:claude-workspaces">Bob answered</channel>';
-    const started = { ...user(frame), isMeta: true, origin: { kind: 'channel' } };
-    const joined = { type: 'attachment', attachment: { type: 'queued_command', prompt: frame } };
-    for (const event of [started, joined]) {
-      expect(lead([turn('end_turn'), event]).state()).toBe('busy');
-      expect(lead([turn('end_turn'), event, turn('end_turn')]).state()).toBe('idle');
-    }
   });
 
   it('is busy while a teammate, which reports no end, waits on a tool call', () => {

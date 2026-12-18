@@ -25,8 +25,15 @@ const supervisor = wakeFixture();
 const RULE = '────────────';
 const BOX = `${RULE}\n❯ LINE\n${RULE}\n`;
 
+/**
+ * The bottom of an idle lead's terminal, copied from a project machine (200
+ * columns, auto mode), no-break space after the ❯ included.
+ */
+const WIDE = '─'.repeat(200);
+const REAL = `${WIDE}\n❯\u00a0LINE\n${WIDE}\n  claude-account-1 7d 0%\n  ⏵⏵ auto mode on (shift+tab to cycle)\n`;
+
 /** What lead.sh's two screen checks say of a screen; LINE stands for the wake line. */
-function checks(screen: string, holds: 'line' | 'empty' = 'line') {
+function checks(screen: string, holds: 'line' | 'empty' = 'line', label = 'claude-account-1') {
   const script = `source "$1" || exit 70
 tmux() { [ "$1" = has-session ] || printf '%s' "\${SCREEN//LINE/$WAKE_LINE}"; }
 want=$WAKE_LINE; [ "$2" = line ] || want=""
@@ -42,7 +49,7 @@ exit 0`;
         PATH: process.env.PATH ?? '',
         HOME: '/home/lead',
         CW_LEAD_ROOT: '/data/lead',
-        CW_LEAD_TOKEN_LABEL: 'harborlight',
+        CW_LEAD_TOKEN_LABEL: label,
         SCREEN: screen,
       },
     },
@@ -59,11 +66,22 @@ describe.skipIf(BASH === null)('the input box check (lead.sh, input_box_holds)',
     for (const screen of [
       BOX,
       BOX.replace('❯ ', '❯\u00a0'),
-      `● Done.\n\n${BOX}  harborlight 5h 12% 7d 34%\n  ? for shortcuts\n`,
+      `● Done.\n\n${BOX}  claude-account-1 5h 12% 7d 34%\n  ? for shortcuts\n`,
       wrapped.replace('file in\n', `file in\n${rest}\n`),
     ]) {
       expect(checks(screen), screen).toEqual({ clear: true, box: true });
     }
+  });
+
+  it("passes a real lead's screen, with the line typed and empty", () => {
+    expect(checks(REAL)).toEqual({ clear: true, box: true });
+    const empty = REAL.replace('LINE', '');
+    expect(checks(empty, 'empty')).toEqual({ clear: true, box: true });
+    expect(checks(empty).box).toBe(false);
+    expect(checks(REAL, 'empty').box).toBe(false);
+    expect(checks(`${REAL}  Run it?\n`).box).toBe(false);
+    // The status line starts with this lead's own label, and only that one.
+    expect(checks(REAL, 'line', 'claude-account-2').box).toBe(false);
   });
 
   it('refuses a prompt under or around the box that the menu check lets through', () => {

@@ -332,12 +332,15 @@ screen_clear() {
 # (lead-usage.ts) and Claude Code's own hints. A prompt is none of those, so a
 # screen that has one under the box, or that this does not know, fails. So does
 # a word that asks in the 3 lines above, in case a prompt has such a box.
+# Text is compared as bytes (LC_ALL=C), so any awk reads it as the machine's
+# mawk does.
 input_box_holds() {
-  tmux capture-pane -p -t "$SESSION" 2>/dev/null | awk \
+  tmux capture-pane -p -t "$SESSION" 2>/dev/null | LC_ALL=C awk \
     -v want="$1" -v label="${CW_LEAD_TOKEN_LABEL:-}" -v nbsp=$'\xc2\xa0' '
     function asks(s) { return tolower(s) ~ /allow|approve|permission:|y\/n|enter|confirm|proceed/ }
     function footer(s) {
       if (s == "?forshortcuts" || s == "RemoteControlactive") return 1
+      if (s == "⏵⏵automodeon(shift+tabtocycle)") return 1
       if (s == "⏵⏵accepteditson(shift+tabtocycle)" || s == "⏸planmodeon(shift+tabtocycle)") return 1
       if (label != "" && index(s, label) == 1) s = substr(s, length(label) + 1)
       return s ~ /^(5h[0-9]+%)?(7d[0-9]+%)?$/
