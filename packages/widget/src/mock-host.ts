@@ -186,7 +186,9 @@ export function hostMock(env: HostEnv): void {
   };
   const bar = env.bar ?? null;
   const barState = (st: { open?: unknown; fresh?: unknown }): void => {
-    if (!bar) return;
+    // The page's right panel lists the threads and sets the bar itself
+    // (`right-panel/frame-comments.ts` in the app).
+    if (!bar || bar.hasAttribute('data-cw-host-list')) return;
     bar.setAttribute('aria-pressed', String(st.open === true));
     const dot = bar.querySelector<HTMLElement>('[data-cw-new]');
     if (dot) dot.hidden = st.fresh !== true;

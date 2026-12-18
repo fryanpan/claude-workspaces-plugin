@@ -9,6 +9,7 @@ import { type FeedbackClient, type User, createThread } from '@claude-workspaces
 import * as encoding from 'lib0/encoding';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { type HostEnv, hostMock } from '../../widget/src/mock-host.ts';
 import { MSG_ACCESS } from '../src/doc-access.ts';
 import { mountFrameComments } from '../src/right-panel/frame-comments.ts';
 import { publishPagePanel, retractPagePanel } from '../src/right-panel/page-panel.ts';
@@ -167,6 +168,42 @@ describe("a mock's comments in the right panel", () => {
     expect(panel.isOn('comments')).toBe(false);
     expect(bar.getAttribute('aria-pressed')).toBe('false');
     expect(frameViewTaps).toBe(0);
+  });
+
+  it("keeps the bar's button on while the comments show, whatever the frame's own view says late", () => {
+    // The real host around the frame, hearing the frame through `say`.
+    let say: (ev: MessageEvent) => void = () => {};
+    const placeholder = doc.createElement('iframe');
+    doc.body.append(placeholder);
+    const script = doc.createElement('script');
+    script.dataset.docId = 'd-ferry';
+    hostMock({
+      script,
+      placeholder,
+      bar,
+      location: { host: 'localhost:3000', protocol: 'http:' },
+      storage: () => localStorage,
+      session: () => sessionStorage,
+      onMessage: (fn) => {
+        say = fn;
+      },
+    } as Partial<HostEnv> as HostEnv);
+    const frame = doc.querySelector('iframe');
+    const viewShut = {
+      source: frame?.contentWindow ?? null,
+      data: { cw: 'comments-state', open: false, fresh: false },
+      ports: [],
+    } as unknown as MessageEvent;
+
+    panel.setOn('comments', true);
+    say(viewShut);
+    expect(bar.getAttribute('aria-pressed')).toBe('true');
+
+    // With the panel gone the frame's view has the bar again.
+    retractPagePanel(doc, page);
+    expect(bar.getAttribute('aria-pressed')).toBe('false');
+    say({ ...viewShut, data: { cw: 'comments-state', open: true } } as MessageEvent);
+    expect(bar.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('offers a Can view member no reply or resolve, as the doc page does', () => {
