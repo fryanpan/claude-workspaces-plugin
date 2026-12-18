@@ -12,6 +12,13 @@
  * (`LEAD_SEAT_STALE_MS`): off the wire, and no heartbeat or tool call inside
  * the window. An idle agent holds its stream open, so it is never stale.
  *
+ * The window is not the ten minutes of replay, because the two measure from
+ * different moments. Replay counts from the assignment. The clocks here move
+ * on a tool call, so an agent that has sat idle for half an hour and is
+ * reconnecting right now reads thirty minutes old and will still get the
+ * frame. The cost is an agent that closed under 45 minutes ago and stays
+ * closed past the replay: nobody is warned about that one.
+ *
  * The answer is words for the caller. The write goes through either way.
  *
  * Every sentence is decided from THIS board's attachments and members. An
