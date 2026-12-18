@@ -116,6 +116,9 @@ make one is refused before anything changes, naming the workflow.
    default), so no local `node_modules`, data dir or uncommitted file is in
    it. It is labelled with the commit; a run on the same commit and size does
    not rebuild.
+   Its `bun install` is stopped after three minutes and tried up to three
+   times (`image-install.sh`), because one that hung held every project's
+   build.
 
 A run over a finished project prints `nothing to do`. The last lines name the
 machine, its commit and size, and the tunnel address.
