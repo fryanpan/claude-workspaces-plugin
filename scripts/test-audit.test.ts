@@ -217,8 +217,9 @@ describe('the audit enumerates untracked files', () => {
     // the ratchet, so the tree was clean before it and the red is its doing.
     expect(run.stderr).toContain('fixedSleeps: 1 > 0');
     const over = [...run.stderr.matchAll(/^ {2}(\w+): \d+\w* > /gm)].map((m) => m[1]);
-    // The same 2.5s also takes the wait budget past its own ceiling.
-    expect(over).toEqual(['fixedSleeps', 'waitBudgetMs']);
+    // The same 2.5s may also take the wait budget past its ceiling, or not,
+    // once the suite waits less than its baseline allows.
+    expect(over.filter((id) => id !== 'waitBudgetMs')).toEqual(['fixedSleeps']);
   });
 
   it('goes red with the file and clean again without it', () => {
