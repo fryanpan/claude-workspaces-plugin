@@ -13,9 +13,9 @@ import {
 
 /**
  * GitHub's own answers, recorded on 18 Dec 2026 (the failures from probe runs
- * on a draft pull request) and cut down to the four fields the decision reads. The table
- * is the shape the workflow had that day, so a later change to the shards
- * does not touch these cases.
+ * on a draft pull request) and cut down to the four fields the decision
+ * reads. The table is the shape the workflow had that day, so a later change
+ * to the shards does not touch these cases.
  */
 const THAT_DAY = expectedJobNames({
   'gates-build': null,
