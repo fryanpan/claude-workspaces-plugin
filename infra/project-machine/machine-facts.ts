@@ -31,7 +31,7 @@
  * token, key or password. The report compares them and prints none.
  */
 import { join } from 'node:path';
-import { parsePolicy } from '../../packages/server/src/git-push/policy.ts';
+import { parsePolicy, proxyHashes } from '../../packages/server/src/git-push/policy.ts';
 import { TOKEN_LABEL } from './lead-usage.ts';
 
 export const SERVER_KEYS = [
@@ -55,7 +55,12 @@ export interface MachineFacts {
   users: Array<{ name: string; uid: number }>;
   gitPush:
     | { state: 'absent' | 'unparseable'; rules: [] }
-    | { state: 'ok'; rules: Array<{ board: string; repo: string; approval: boolean }> };
+    | {
+        state: 'ok';
+        rules: Array<{ board: string; repo: string; approval: boolean }>;
+        /** Boards whose other repos the Mac's git relay holds; absent when none. */
+        relayed?: string[];
+      };
   /** `<type> <base64>` of the lead's deploy key, or null when it has none. */
   deployKey: string | null;
   /** `owner/name` of each GitHub repo a clone of the lead's points at. */
@@ -202,12 +207,14 @@ export function readFacts(io: FactsIo): MachineFacts {
   let gitPush: MachineFacts['gitPush'] = { state: 'absent', rules: [] };
   if (policyText !== null) {
     const parsed = parsePolicy(policyText);
+    const relayed = [...proxyHashes(policyText).keys()];
     gitPush = parsed
       ? {
           state: 'ok',
           rules: [...parsed].flatMap(([board, rules]) =>
             rules.map((r) => ({ board, repo: r.repo, approval: r.approval })),
           ),
+          ...(relayed.length > 0 ? { relayed } : {}),
         }
       : { state: 'unparseable', rules: [] };
   }

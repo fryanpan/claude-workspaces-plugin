@@ -39,6 +39,7 @@ import { refusedWriteLine } from '../middleware/refused-write-log.ts';
 import { malformedPathSegment } from '../path-params.ts';
 import { captureServerError, routePatternForSpan, withRouteSpan } from '../sentry.ts';
 import { withShellTiming } from '../shell-timing.ts';
+import { isProxyPoll } from './git-proxy-link.ts';
 import type { HonoAppContext } from './hono-app-context.ts';
 import { honoGates } from './hono-gates.ts';
 
@@ -123,7 +124,7 @@ export function createHonoApp(
     // An HTML page learns how long this server spent on it, so its load
     // report can tell the server's share from the path's (shell-timing.ts).
     const response = withShellTiming(decorated, elapsedMs);
-    if (elapsedMs >= slowRequestMs) {
+    if (elapsedMs >= slowRequestMs && !isProxyPoll(pathname)) {
       // Path only — the query can carry a person's name (`?user=`), and
       // the line is for a grep over durations, not a record of who asked.
       console.error(

@@ -32,6 +32,8 @@ export interface RunInput {
    * the push for a person. Off only once a person has approved this push.
    */
   holdGithub: boolean;
+  /** Refuse a bundle whose tip is any other commit: the one a person approved. */
+  expectSha?: string;
 }
 
 export type RunResult =
@@ -133,6 +135,13 @@ async function judgeIn(
   const named = heads?.length === 1 && heads[0]?.[1] === ref ? heads[0] : undefined;
   if (!named) {
     return refused(400, 'bundle-heads', `the body must be a git bundle carrying one ref, ${ref}`);
+  }
+  if (input.expectSha && named[0] !== input.expectSha) {
+    return refused(
+      409,
+      'not-the-approved-commit',
+      'the bundle is not at the commit that was approved',
+    );
   }
   const fetches = [mirror.fetchUpstream(up, state.defaultBranch)];
   if (state.tip) fetches.push(mirror.fetchUpstream(up, branch));

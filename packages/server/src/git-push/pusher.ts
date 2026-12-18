@@ -30,19 +30,28 @@
  * person and never for an agent (`review-items/approver.ts`), so the lead
  * cannot approve its own push. An agent's answer is taken back: the push stays
  * held for a person.
+ *
+ * A repo that is not on this machine's list, on a board with a relay key
+ * (`policy.ts` `proxy`), goes to the git relay on the Mac (`proxy-link.ts`).
+ * The Mac holds that board's list, judges the push with the same `run.ts`
+ * and says whether a person must approve; the item is filed and answered
+ * here, the same way. An approved push waits for the Mac if it is away.
  */
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { classifyActor } from '../actor-identity.ts';
 import type { AccessRole } from '../share/board-access.ts';
 import type { TaskStore } from '../tasks.ts';
+import { approvalRefusal, byPerson } from './approval-check.ts';
+import { type JudgedPush, PUSH_REJECT, approvalItem } from './approval-item.ts';
 import type { PushAuth, PushCredential } from './credential.ts';
 import { type GitRunner, realGit } from './git.ts';
-import { type RepoRule, ruleFor } from './policy.ts';
+import { type WorkflowApprovers, proxyKeyHash, ruleFor } from './policy.ts';
+import type { PullRequestText, PushVerdict, Refusal } from './proxy-jobs.ts';
+import { ProxyGone, ProxyLink } from './proxy-link.ts';
+import { type PushRecord, PushRecords, type PushState } from './records.ts';
 import { type RunResult, githubUrlFor, runPush } from './run.ts';
 
-export const PUSH_APPROVE = 'o-push';
-export const PUSH_REJECT = 'o-no-push';
+export { PUSH_APPROVE, PUSH_REJECT } from './approval-item.ts';
+export type { PushRecord, PushState } from './records.ts';
 
 /** Who files the approval item: the server, on the lead's behalf. */
 export const GIT_PUSH_ACTOR = {
@@ -50,33 +59,6 @@ export const GIT_PUSH_ACTOR = {
   name: 'Claude Workspaces',
   kind: 'agent',
 };
-
-export type PushState =
-  | 'pushed'
-  | 'up-to-date'
-  | 'awaiting-approval'
-  | 'rejected'
-  | 'refused'
-  | 'failed';
-
-export interface PushRecord {
-  id: string;
-  boardId: string;
-  repo: string;
-  branch: string;
-  state: PushState;
-  /** Why it was refused or failed, in words a lead can act on. No credential. */
-  error?: string;
-  message?: string;
-  sha?: string;
-  taskId?: string;
-  reviewItemId?: string;
-  /** The paths under `.github/` a held push changes; empty when none. */
-  github?: string[];
-  requestedBy: string;
-  at: number;
-  updatedAt: number;
-}
 
 export interface PushOutcome {
   status: number;
@@ -92,16 +74,21 @@ export interface GitPusherOptions {
   /** Upstream's URL for `owner/name`. Tests point it at a local bare repo. */
   remoteUrlFor?: (repo: string, auth: PushAuth['kind']) => string;
   runGit?: GitRunner;
+  /** The Mac's relay, for a board that has one. Absent: none is ever connected. */
+  proxy?: ProxyLink;
   now?: () => number;
 }
 
-const MAX_RECORDS = 500;
+const GONE =
+  'the Mac that reaches GitHub went away before it answered; asking again with the same commits is safe, and answers up-to-date if this push landed';
+
 /** Pushes one board may have waiting for a person at once. */
 export const MAX_HELD_PER_BOARD = 5;
 
 export class GitPusher {
   private readonly root: string;
-  private readonly records = new Map<string, PushRecord>();
+  private readonly records: PushRecords;
+  private readonly proxy: ProxyLink;
   private readonly locks = new Map<string, Promise<unknown>>();
   private readonly remoteUrlFor: (repo: string, auth: PushAuth['kind']) => string;
   private readonly runGit: GitRunner;
@@ -112,20 +99,23 @@ export class GitPusher {
 
   constructor(private readonly o: GitPusherOptions) {
     this.root = join(o.dataDir, 'git-push');
-    mkdirSync(join(this.root, 'bundles'), { recursive: true, mode: 0o700 });
+    this.records = new PushRecords(this.root);
+    this.proxy = o.proxy ?? new ProxyLink();
     this.remoteUrlFor = o.remoteUrlFor ?? githubUrlFor;
     this.runGit = o.runGit ?? realGit;
     this.now = o.now ?? Date.now;
-    this.load();
     this.unsubscribe = o.taskStore.onEvent((e) => {
       if (e.type !== 'decision.answered' || !e.reviewItemId) return;
-      const held = [...this.records.values()].find(
-        (r) => r.state === 'awaiting-approval' && r.reviewItemId === e.reviewItemId,
-      );
-      if (held && !this.answering.has(held.id)) {
-        this.answering.add(held.id);
-        void this.answered(held).finally(() => this.answering.delete(held.id));
-      }
+      const held = this.records
+        .all()
+        .find((r) => r.state === 'awaiting-approval' && r.reviewItemId === e.reviewItemId);
+      if (held) this.once(held, () => this.answered(held));
+    });
+    // What a person approved while the Mac was away goes when it returns.
+    this.proxy.onConnect((boardId) => {
+      for (const r of this.records.all())
+        if (r.boardId === boardId && r.state === 'approved')
+          this.once(r, () => this.sendApproved(r));
     });
   }
 
@@ -133,9 +123,16 @@ export class GitPusher {
     this.unsubscribe();
   }
 
+  /** Run `act` on this record unless something is already acting on it. */
+  private once(record: PushRecord, act: () => Promise<void>): void {
+    if (this.answering.has(record.id)) return;
+    this.answering.add(record.id);
+    void act().finally(() => this.answering.delete(record.id));
+  }
+
   /** Where the route writes an incoming bundle before calling `submit`. */
   bundlePath(id: string): string {
-    return join(this.root, 'bundles', `${id}.bundle`);
+    return this.records.bundlePath(id);
   }
 
   get(boardId: string, id: string): PushRecord | null {
@@ -149,6 +146,7 @@ export class GitPusher {
     repo: string;
     branch: string;
     taskId?: string;
+    pr?: PullRequestText;
     requestedBy: string;
   }): Promise<PushOutcome> {
     const at = this.now();
@@ -162,14 +160,24 @@ export class GitPusher {
       at,
       updatedAt: at,
       ...(input.taskId ? { taskId: input.taskId } : {}),
+      ...(input.pr ? { pr: input.pr } : {}),
     };
     const rule = ruleFor(this.o.dataDir, input.boardId, input.repo);
     if (!rule) {
+      if (proxyKeyHash(this.o.dataDir, input.boardId)) return this.submitViaProxy(record);
       return this.finish(
         record,
         403,
         'repo-not-listed',
         `${input.repo} is not on this board's push list`,
+      );
+    }
+    if (record.pr) {
+      return this.finish(
+        record,
+        400,
+        'pull-request-needs-proxy',
+        `${input.repo} is pushed with a deploy key, which cannot open a pull request; push without &pr=1`,
       );
     }
     if (rule.approval) {
@@ -196,7 +204,94 @@ export class GitPusher {
       );
       if (cannot) return cannot;
     }
-    return this.hold(record, judged, rule);
+    return this.hold(record, judged, rule.workflowApprovers);
+  }
+
+  /** A push the Mac judges: it sends it, refuses it, or says a person must approve. */
+  private async submitViaProxy(record: PushRecord): Promise<PushOutcome> {
+    record.viaProxy = true;
+    if (!this.proxy.online(record.boardId)) {
+      return this.finish(
+        record,
+        503,
+        'proxy-offline',
+        'the Mac that reaches GitHub is not connected; nothing was sent or queued, so ask again later',
+      );
+    }
+    let r: PushVerdict | Refusal;
+    try {
+      r = await this.askProxy(record);
+    } catch (err) {
+      if (!(err instanceof ProxyGone)) throw err;
+      return this.finish(record, 504, 'proxy-gone', GONE, 'failed');
+    }
+    if (!r.ok) return this.finish(record, r.status, r.error, r.message);
+    record.sha = r.sha;
+    record.workflowApprovers = r.workflowApprovers;
+    if (!r.needsApproval) return this.settled(record, r);
+    const cannot = this.cannotHold(
+      record,
+      r.github.length
+        ? `this push changes ${r.github.join(', ')}, and a change under .github/ waits for a person's approval`
+        : `pushes and pull requests to ${record.repo} wait for a person's approval`,
+    );
+    return cannot ?? this.hold(record, r, r.workflowApprovers);
+  }
+
+  private async askProxy(record: PushRecord, approvedSha?: string): Promise<PushVerdict | Refusal> {
+    const answer = await this.proxy.request(
+      record.boardId,
+      {
+        // The approved push is its own job: the relay answers a job id it
+        // already sent to GitHub from its ledger.
+        id: approvedSha ? `${record.id}-approved` : record.id,
+        kind: 'push',
+        repo: record.repo,
+        branch: record.branch,
+        ...(approvedSha ? { approvedSha } : {}),
+        ...(record.pr ? { pr: record.pr } : {}),
+      },
+      this.bundlePath(record.id),
+    );
+    if (answer.ok && !('needsApproval' in answer)) throw new Error('not a push answer');
+    return answer;
+  }
+
+  /** Nothing is left to ask: the branch is on GitHub. */
+  private settled(record: PushRecord, r: PushVerdict): PushOutcome {
+    if (r.prUrl) record.prUrl = r.prUrl;
+    if (r.prError) record.prError = r.prError;
+    const pull = r.prUrl ? `; pull request ${r.prUrl}` : '';
+    const failed = r.prError ? `; the pull request was not opened: ${r.prError}` : '';
+    if (r.pushed) return this.pushed(record, r.sha, pull + failed);
+    record.state = 'up-to-date';
+    record.message = `${record.branch} is already at ${r.sha.slice(0, 12)}${pull}${failed}`;
+    record.error = undefined;
+    return this.done(record, 200);
+  }
+
+  /** Send what a person approved, or leave it `approved` for the Mac's return. */
+  private async sendApproved(record: PushRecord): Promise<void> {
+    const first = record.state !== 'approved';
+    record.state = 'approved';
+    record.updatedAt = this.now();
+    record.message = 'approved; it is sent as soon as the Mac that reaches GitHub is connected';
+    this.records.put(record);
+    let r: PushVerdict | Refusal;
+    try {
+      r = await this.askProxy(record, record.sha);
+    } catch (err) {
+      if (!(err instanceof ProxyGone)) throw err;
+      // Gone: it waits for the Mac. Still there and never answered: over.
+      if (!this.proxy.online(record.boardId)) {
+        if (first) this.note(record);
+        return;
+      }
+      r = { ok: false, status: 504, error: 'proxy-gone', message: GONE };
+    }
+    if (r.ok) this.settled(record, r);
+    else this.finish(record, r.status, r.error, r.message);
+    this.note(record);
   }
 
   /** Why `record` cannot be held for a person, or null when it can. */
@@ -251,57 +346,28 @@ export class GitPusher {
     return this.finish(record, r.status, r.error, r.message, state);
   }
 
-  private pushed(record: PushRecord, sha: string): PushOutcome {
+  private pushed(record: PushRecord, sha: string, more = ''): PushOutcome {
     record.state = 'pushed';
-    record.message = `pushed ${sha.slice(0, 12)} to ${record.repo} ${record.branch}`;
+    record.message = `pushed ${sha.slice(0, 12)} to ${record.repo} ${record.branch}${more}`;
     record.error = undefined;
     return this.done(record, 200);
   }
 
   private heldOn(boardId: string): number {
-    let n = 0;
-    for (const r of this.records.values()) {
-      if (r.boardId === boardId && r.state === 'awaiting-approval') n++;
-    }
-    return n;
+    const waiting = (r: PushRecord) => r.state === 'awaiting-approval' || r.state === 'approved';
+    return this.records.all().filter((r) => r.boardId === boardId && waiting(r)).length;
   }
 
   private hold(
     record: PushRecord,
-    judged: Extract<RunResult, { ok: true }>,
-    rule: RepoRule,
+    judged: JudgedPush,
+    workflowApprovers: WorkflowApprovers,
   ): PushOutcome {
     const taskId = record.taskId ?? '';
-    // The lead wrote these subjects. In a fenced block they render as text,
-    // and every line starts with `- `, so none can close the fence.
-    const commits = judged.subjects.length
-      ? `Newest commits:\n\n\`\`\`text\n${judged.subjects.map((s) => `- ${oneLine(s)}`).join('\n')}\n\`\`\``
-      : '';
-    const github = judged.github.length
-      ? `**This push changes files under \`.github/\`**, which run with the repo's Actions secrets once they land:\n\n\`\`\`text\n${judged.github.map((p) => `- ${oneLine(p)}`).join('\n')}\n\`\`\``
-      : '';
-    const res = this.o.taskStore.addReviewItem(
-      taskId,
-      {
-        review_type: 'decision',
-        headline: `Push ${record.branch} to ${record.repo}?`,
-        detail: [
-          `\`${record.requestedBy}\` asks this server to push \`${record.branch}\` to \`${record.repo}\` at \`${judged.sha.slice(0, 12)}\`, ${judged.tip ? `on top of \`${judged.tip.slice(0, 12)}\`` : 'as a new branch'}.`,
-          commits,
-          github,
-          'Only a person’s Push sends it. An agent’s answer sends nothing.',
-        ]
-          .filter(Boolean)
-          .join('\n\n'),
-        options: [
-          { id: PUSH_APPROVE, label: 'Push', detail: 'The server pushes this branch now' },
-          { id: PUSH_REJECT, label: 'Don’t push', detail: 'Nothing is sent, and the lead is told' },
-        ],
-        step: 'push',
-        ...(judged.github.length && rule.workflowApprovers === 'owner' ? { ownerOnly: true } : {}),
-      },
-      { actor: { ...GIT_PUSH_ACTOR } },
-    );
+    const ownerOnly = judged.github.length > 0 && workflowApprovers === 'owner';
+    const res = this.o.taskStore.addReviewItem(taskId, approvalItem(record, judged, ownerOnly), {
+      actor: { ...GIT_PUSH_ACTOR },
+    });
     if (!res.ok) {
       return this.finish(
         record,
@@ -315,8 +381,7 @@ export class GitPusher {
     record.github = judged.github;
     record.message = `waiting for a person to answer the review item on task ${taskId}`;
     record.error = undefined;
-    this.records.set(record.id, record);
-    this.save();
+    this.records.put(record);
     return { status: 202, record };
   }
 
@@ -331,7 +396,7 @@ export class GitPusher {
     // the answerer change an answer, so it is taken back in that answerer's
     // name (it stays in `priorAnswers`): the item is open again and the push
     // stays held for a person.
-    if (!this.byPerson(answer.answeredBy)) {
+    if (!byPerson(answer.answeredBy)) {
       this.o.taskStore.undoTaskReviewAnswer(record.taskId ?? '', record.reviewItemId ?? '', {
         actor: { id: GIT_PUSH_ACTOR.id, name: answer.by, kind: 'agent' },
       });
@@ -348,12 +413,13 @@ export class GitPusher {
       this.note(record);
       return;
     }
-    const refusal = this.approvalRefusal(record, answer);
+    const refusal = approvalRefusal(this.o, record, answer);
     if (refusal) {
       this.finish(record, 403, 'not-approved', `${refusal}; nothing was sent — ask again`);
       this.note(record);
       return;
     }
+    if (record.viaProxy) return this.sendApproved(record);
     record.updatedAt = this.now();
     const judged = await this.run(record, true, false);
     if (!judged.ok) this.refuse(record, judged);
@@ -362,53 +428,6 @@ export class GitPusher {
       this.done(record, 200);
     } else this.pushed(record, judged.sha);
     this.note(record);
-  }
-
-  /**
-   * Why this answer does not approve the push, or null when it does. It must
-   * choose Push, carry `answeredBy` (written only for a person proved by
-   * their own sign-in), name no agent id, and come from a human member of
-   * the push's board who may edit it — its owner when the board reserves the
-   * `push` step, or when the push changes `.github/` and the repo's rule
-   * does not let editors approve workflow changes. A comment or view member
-   * can answer the item, and their Push still sends nothing: publishing code
-   * is an edit.
-   */
-  private approvalRefusal(
-    record: PushRecord,
-    answer: { answeredWith?: string; answeredBy?: { id: string; email?: string } },
-  ): string | null {
-    if (answer.answeredWith !== PUSH_APPROVE) return 'the answer did not choose Push';
-    const who = answer.answeredBy;
-    if (!who || !this.byPerson(who)) return 'the item was answered by an agent, not a person';
-    const access = this.o.personAccessOn(record.boardId, who);
-    if (access === null) return 'the person who answered is not a member of this board';
-    if (access === 'comment' || access === 'view') {
-      return `the person who answered has ${access} access, which cannot approve a push`;
-    }
-    if (access !== 'owner' && this.o.taskStore.requireOwnerFor(record.boardId).includes('push')) {
-      return "this board reserves pushes for its owner's approval";
-    }
-    if (access !== 'owner' && this.workflowNeedsOwner(record)) {
-      return "this push changes .github/, and only the board's owner may approve a workflow change to this repo";
-    }
-    return null;
-  }
-
-  /**
-   * A held push changes `.github/` and its repo's rule, read now, does not
-   * say `"workflowApprovers": "editors"`. A record held before `github` was
-   * recorded counts as changing it, and a repo gone from the list counts as
-   * the owner's.
-   */
-  private workflowNeedsOwner(record: PushRecord): boolean {
-    if (record.github && record.github.length === 0) return false;
-    return ruleFor(this.o.dataDir, record.boardId, record.repo)?.workflowApprovers !== 'editors';
-  }
-
-  /** `answeredBy` is written only for a proven person; an agent id never counts. */
-  private byPerson(who: { id: string } | undefined): who is { id: string; email?: string } {
-    return !!who && classifyActor({ id: who.id, kind: 'person' }) === 'person';
   }
 
   private note(record: PushRecord): void {
@@ -437,9 +456,7 @@ export class GitPusher {
   /** A push that is over: its bundle goes (transient, so a hard delete). */
   private done(record: PushRecord, status: number): PushOutcome {
     record.updatedAt = this.now();
-    rmSync(this.bundlePath(record.id), { force: true });
-    this.records.set(record.id, record);
-    this.save();
+    this.records.finish(record);
     return { status, record };
   }
 
@@ -452,33 +469,4 @@ export class GitPusher {
     );
     return next;
   }
-
-  private get file(): string {
-    return join(this.root, 'pushes.json');
-  }
-
-  private load(): void {
-    try {
-      const rows = JSON.parse(readFileSync(this.file, 'utf8')) as PushRecord[];
-      if (Array.isArray(rows)) for (const r of rows) if (r?.id) this.records.set(r.id, r);
-    } catch {}
-  }
-
-  private save(): void {
-    const all = [...this.records.values()].sort((a, b) => a.at - b.at);
-    // A record pruned off the end takes its bundle with it, held or not.
-    for (const old of all.slice(0, Math.max(0, all.length - MAX_RECORDS))) {
-      rmSync(this.bundlePath(old.id), { force: true });
-      this.records.delete(old.id);
-    }
-    const rows = all.slice(-MAX_RECORDS);
-    const tmp = `${this.file}.tmp`;
-    writeFileSync(tmp, JSON.stringify(rows), { mode: 0o600 });
-    renameSync(tmp, this.file);
-  }
-}
-
-function oneLine(s: string): string {
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: commit subjects come from the lead
-  return s.replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g, '').slice(0, 120);
 }

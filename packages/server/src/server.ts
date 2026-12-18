@@ -97,6 +97,7 @@ import { createFolderWatches, liveSourceOf } from './folder-watch.ts';
 import { createFrameHost } from './frame-host.ts';
 import { frameKeys } from './frame-ticket.ts';
 import { personProofOf, refuseStaleSignIn } from './fresh-signin.ts';
+import { ProxyLink } from './git-push/proxy-link.ts';
 import { GithubHub, githubHubPath } from './github-hub.ts';
 import { moveTasksForMergedPr } from './github-merge-tasks.ts';
 import { HomeFeedFollowers } from './home-feed-followers.ts';
@@ -172,6 +173,7 @@ import { type CoachRoutesContext } from './routes/coach.ts';
 import { type DocMoveRoutesContext } from './routes/doc-move.ts';
 import type { DocRoutesContext } from './routes/docs-routes-context.ts';
 import { startServerFeatures } from './routes/features.ts';
+import { type GitProxyLinkRoutesContext } from './routes/git-proxy-link.ts';
 import { type GithubHubRoutesContext } from './routes/github-hub.ts';
 import { type HomeFeedRoutesContext } from './routes/home-feed.ts';
 import { createHonoApp } from './routes/hono-app.ts';
@@ -1648,6 +1650,13 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     port: () => server.port ?? port,
   });
 
+  /** The GitHub proxy on the Mac, for the boards that have one — routes/git-proxy-link.ts. */
+  const gitProxy = new ProxyLink(opts.gitPush?.proxyTimings);
+  const gitProxyLinkCtx: GitProxyLinkRoutesContext = {
+    ...{ dataDir, proxy: gitProxy, caller: homeFeedCtx, j },
+    boardExists: (id) => taskStore.getWorkspace(id) !== undefined,
+  };
+
   /** GitHub events for boards that hold no GitHub token — routes/github-hub.ts. */
   const githubHubCtx: GithubHubRoutesContext = {
     hub: new GithubHub(githubHubPath(dataDir), () => githubPushKeyKey(cookieKey())),
@@ -1933,6 +1942,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     // Forward reference: the board sockets are opened below.
     boardOfSocket: (req) => boardSockets?.boardOf(req) ?? null,
     personAccessOn,
+    gitProxy,
     agentTokenKey: agentTokenKeyFor,
     cookieKey,
     ownerNoticeBoards: () => {
@@ -2736,6 +2746,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         homeFeedCtx,
         boardImportCtx,
         githubHubCtx,
+        gitProxyLinkCtx,
         agentConnectRedeemCtx: {
           service: agentConnect,
           codes: connectCodes,

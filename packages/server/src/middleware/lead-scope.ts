@@ -55,7 +55,9 @@
  * - `POST /workspaces/<board>/git/push` and `GET …/git/pushes/<id>` — a push
  *   of a bundle the lead made, through the server's credential, to a repo on
  *   that board's list (`routes/git-push.ts`). The lead sends objects, never
- *   a path, so the server reads nothing the lead can write.
+ *   a path, so the server reads nothing the lead can write;
+ * - `GET /workspaces/<board>/git/fetch` — a branch of a repo the Mac's GitHub
+ *   proxy lists for that board, as a bundle (`routes/git-fetch.ts`).
  *
  * The binds and the rewrite have the server act on a file tree the lead
  * controls. That is safe because every read, listing and write under a
@@ -71,8 +73,8 @@
  * the seat — a board token, edge or loopback, cannot reach `PUT …/lead` — so
  * the seat is the operator's word that this agent leads this board. It
  * reaches everything above EXCEPT the two verbs marked `machine`: the folder
- * bind `POST /workspaces` and `git/push` (with its status read). The push
- * route itself answers only a board's own socket, so opening it here would
+ * bind `POST /workspaces` and `git/push` (with its status read and
+ * `git/fetch`). Those routes themselves answer only a board's own socket, so opening it here would
  * reach a refusal. The folder bind is held to the board's roots exactly as
  * `attach_markdown` and the diff review are, so opening it would not widen
  * what the server reads; it stays closed as the conservative default until
@@ -115,6 +117,7 @@ export function leadScopeAllows(
   if (rest === 'attachments') return m === 'POST';
   if (rest === 'agents') return m === 'POST';
   if (rest === 'git/push') return machineVerbs && m === 'POST';
+  if (rest === 'git/fetch') return machineVerbs && m === 'GET';
   if (/^git\/pushes\/[a-f0-9]{24}$/.test(rest)) return machineVerbs && m === 'GET';
   if (/^lead-chat\/files\/[^/]+$/.test(rest)) return m === 'GET';
   if (rest === 'person/show' || rest === 'person/watch') return m === 'POST';

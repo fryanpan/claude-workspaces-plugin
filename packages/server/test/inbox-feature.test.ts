@@ -12,6 +12,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FeatureRequest } from '../src/feature-module.ts';
+import { ProxyLink } from '../src/git-push/proxy-link.ts';
 import type { Identities } from '../src/identities.ts';
 import type { LandingPart } from '../src/landing-changes.ts';
 import type { FeatureDeps } from '../src/routes/feature-routes-context.ts';
@@ -31,6 +32,7 @@ const deps = (): FeatureDeps => ({
   dataDir: dir,
   opts: {},
   taskStore,
+  gitProxy: new ProxyLink(),
   identities: { displayNameFor: () => null } as unknown as Identities,
   notifyLanding: (part) => notified.push(part),
   requestAddress: () => address,

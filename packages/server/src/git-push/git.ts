@@ -91,9 +91,11 @@ export interface Upstream {
 /**
  * The scheme git may use for `url` with this credential, or null: https
  * carries a token, ssh a deploy key, and `file` (tests' local upstreams)
- * either.
+ * either. Plain http carries a token to 127.0.0.1 and nowhere else: it is
+ * how the Mac's git relay reaches the GitHub proxy beside it.
  */
 function schemeOf(url: string, auth: PushAuth): string | null {
+  if (/^http:\/\/127\.0\.0\.1:\d+\//.test(url)) return auth.kind === 'token' ? 'http' : null;
   const m = /^(https|ssh|file):\/\//.exec(url);
   const scheme = m?.[1] ?? null;
   if (scheme === 'https' && auth.kind !== 'token') return null;
@@ -211,20 +213,22 @@ export class ScratchRepo {
 
   /**
    * Upstream's default branch and the tip of `branch` there (null when the
-   * branch does not exist yet). Null when upstream cannot be read.
+   * branch does not exist yet), or why upstream could not be read. With no
+   * `branch`, the tip is the default branch's.
    */
   async upstreamState(
     upstream: Upstream,
-    branch: string,
+    branch?: string,
   ): Promise<{ defaultBranch: string; tip: string | null } | { error: string }> {
     const r = await this.git(
-      ['ls-remote', '--symref', upstream.url, 'HEAD', `refs/heads/${branch}`],
+      ['ls-remote', '--symref', upstream.url, 'HEAD', ...(branch ? [`refs/heads/${branch}`] : [])],
       upstream,
     );
     if (r.code !== 0) return { error: lastLine(r.stderr) };
     const head = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(r.stdout);
     if (!head?.[1]) return { error: 'upstream names no default branch' };
-    const tip = new RegExp(`^([0-9a-f]{40})\\trefs/heads/${escape(branch)}$`, 'm').exec(r.stdout);
+    const ref = branch ? `refs/heads/${escape(branch)}` : 'HEAD';
+    const tip = new RegExp(`^([0-9a-f]{40})\\t${ref}$`, 'm').exec(r.stdout);
     return { defaultBranch: head[1], tip: tip?.[1] ?? null };
   }
 
@@ -265,6 +269,14 @@ export class ScratchRepo {
       `+${ref}:refs/incoming/${id}`,
     ]);
     return r.code === 0;
+  }
+
+  /** Write `refs/heads/<branch>` at `sha`, less what `have` reaches, to `file`. */
+  async createBundle(file: string, branch: string, sha: string, have: string[]): Promise<boolean> {
+    const ref = `refs/heads/${branch}`;
+    if ((await this.git(['update-ref', ref, sha])).code !== 0) return false;
+    const args = ['bundle', 'create', '--quiet', file, ref, ...have.map((h) => `^${h}`)];
+    return (await this.git(args)).code === 0;
   }
 
   async isAncestor(older: string, newer: string): Promise<boolean> {

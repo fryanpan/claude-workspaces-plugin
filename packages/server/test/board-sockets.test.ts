@@ -12,9 +12,10 @@
  * C. Boards made, archived and deleted while the server runs open and close
  *    their sockets.
  * D. The socket folder: too long a path is refused, and the folder is private.
+ * E. A silent request is held, because a push waits minutes on GitHub.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { agentTokenKey, mintAgentToken } from '../src/auth/agent-token.ts';
@@ -255,4 +256,49 @@ describe('D. the socket folder', () => {
     expect(boardSocketDirError('relative/boards')).toContain('absolute');
     expect(boardSocketDirError('/private/tmp/cw-501-boards')).toBeNull();
   });
+});
+
+describe('E. a request that stays silent', () => {
+  const curl = (socket: string) =>
+    Bun.spawn(
+      ['curl', '-s', '--unix-socket', socket, 'http://board/workspaces/w-saltmarsh/git/fetch'],
+      { stdout: 'pipe', stderr: 'ignore' },
+    );
+
+  // The control is the same request on a listener with Bun's own idle limit.
+  // Its drop is the event this waits on, so no clock is read here.
+  it('is still answered after Bun would have dropped it on a default listener', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'cw-idle-'));
+    const dir = join(root, 's');
+    mkdirSync(dir, { mode: 0o700 });
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const answer = async () => {
+      await held;
+      return new Response('landed');
+    };
+    const controlPath = join(root, 'c.sock');
+    const control = Bun.serve({ unix: controlPath, fetch: answer });
+    const sockets = openBoardSockets({
+      dir,
+      handle: answer,
+      j: (status, body) => Response.json(body, { status }),
+    });
+    try {
+      sockets.sync(['w-saltmarsh']);
+      const ours = curl(boardSocketPath(dir, 'w-saltmarsh'));
+      const theirs = curl(controlPath);
+      expect(await theirs.exited).not.toBe(0);
+      release();
+      expect(await new Response(ours.stdout).text()).toBe('landed');
+      expect(await ours.exited).toBe(0);
+    } finally {
+      release();
+      sockets.stop();
+      control.stop(true);
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

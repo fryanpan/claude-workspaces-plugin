@@ -4,7 +4,7 @@
  * Security review finding H4: the server fetched any address it was handed,
  * so a planted link — a webhook URL, a push endpoint — could make it read a
  * service on the Mac, the LAN, the tailnet or a cloud metadata endpoint, and
- * hand back what it found. There are three ways out, and each one says why
+ * hand back what it found. There are four ways out, and each one says why
  * the address it accepts is safe:
  *
  *  - **`publicFetch`** — for an address that came from content or a person.
@@ -29,6 +29,8 @@
  *    loopback (`127.0.0.1`, `localhost`, `[::1]`); nothing is resolved, and it
  *    follows no redirect either. `loopbackSocket` is the same rule for a
  *    websocket, which `fetch` cannot open.
+ *  - **`localSocketFetch(path)`** — for a unix socket on this machine, named
+ *    by the operator's config: the git relay's calls to the gh proxy.
  *
  * `bun run check:outbound-fetch` fails on a reference to the global `fetch`
  * anywhere in `packages/server/src` but here. One request it cannot see:
@@ -449,6 +451,17 @@ export function loopbackFetch(purpose: LoopbackPurpose): GuardedFetch {
       throw new OutboundRefused(url.href, 'host', `${url.host} is not loopback (${purpose})`);
     }
     return globalThis.fetch(url.href, { ...init, redirect: 'manual' });
+  });
+}
+
+/**
+ * Requests over one unix socket on this machine. The URL's host is only the
+ * `Host` header: the bytes go to `path`, whatever the URL says.
+ */
+export function localSocketFetch(path: string): GuardedFetch {
+  return guarded(async (url, init) => {
+    const over: BunFetchRequestInit = { ...init, redirect: 'manual', unix: path };
+    return globalThis.fetch(url.href, over);
   });
 }
 

@@ -30,6 +30,7 @@ import type { WatchFactory } from './dispatch-registry.ts';
 import type { EffortEstimator } from './effort-estimator.ts';
 import type { PushCredential } from './git-push/credential.ts';
 import type { GitRunner } from './git-push/git.ts';
+import type { ProxyLinkTimings } from './git-push/proxy-link.ts';
 import type { GoogleOauthApp, RefreshTokenVault } from './google-oauth.ts';
 import type { FetchLike, HomeRemotesConfig } from './home-remotes.ts';
 import type { HonoFamily } from './hono-env.ts';
@@ -357,6 +358,8 @@ export interface ServerOptions {
     credential: PushCredential;
     remoteUrlFor?: (repo: string, auth: 'token' | 'ssh-key') => string;
     runGit?: GitRunner;
+    /** How long a relay's poll is held, and when it counts as gone. */
+    proxyTimings?: ProxyLinkTimings;
   };
   /**
    * Reads the machine-wide discovery slot — the file every local MCP client

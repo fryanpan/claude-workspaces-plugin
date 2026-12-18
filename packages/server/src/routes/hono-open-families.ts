@@ -1,9 +1,10 @@
 /**
  * ── The families Hono answers above admission (M12) ──
  *
- * The home feed, the board import, the GitHub hub and the connect link. Their callers name
+ * The home feed, the board import, the GitHub hub, the GitHub proxy's link
+ * and the connect link. Their callers name
  * nobody — a peer server, a relay, a loopback tool — so each family checks
- * its own caller, and all three are tried inside the gates
+ * its own caller, and all are tried inside the gates
  * (`hono-gates.ts`): below the CORS preflight and the cross-origin
  * write gates, above admission. That is where they sat in the chain, and this
  * app is tried from the same line, so nothing above or below them moved.
@@ -24,6 +25,7 @@ import {
   handleAgentConnectRedeemRoute,
 } from './agent-connect-redeem.ts';
 import { type BoardImportRoutesContext, handleBoardImportRoute } from './board-import.ts';
+import { type GitProxyLinkRoutesContext, handleGitProxyLinkRoute } from './git-proxy-link.ts';
 import { type GithubHubRoutesContext, handleGithubHubRoute } from './github-hub.ts';
 import { type HomeFeedRoutesContext, handleHomeFeedRoute } from './home-feed.ts';
 import { claimRowsWith } from './hono-families.ts';
@@ -35,6 +37,8 @@ export interface HonoOpenFamiliesContext {
    *  declines every address then. */
   boardImportCtx: BoardImportRoutesContext | undefined;
   githubHubCtx: GithubHubRoutesContext;
+  /** The Mac's end of a board's GitHub proxy (`git-proxy-link.ts`). */
+  gitProxyLinkCtx: GitProxyLinkRoutesContext;
   /** The connect link an agent redeems (`agent-connect-redeem.ts`). */
   agentConnectRedeemCtx: AgentConnectRedeemContext;
 }
@@ -69,6 +73,14 @@ export function honoOpenFamilies(ctx: HonoOpenFamiliesContext): HonoOpenFamily[]
         requestOf,
         'github-hub.ts',
         (v, row) => handleGithubHubRoute(ctx.githubHubCtx, v.req, row),
+      ),
+    // routes/git-proxy-link.ts — the Mac's relay taking a board's git jobs.
+    (app) =>
+      claimRowsWith<HonoOpenAppEnv, ReturnType<typeof requestOf>>(
+        app,
+        requestOf,
+        'git-proxy-link.ts',
+        (v, row) => handleGitProxyLinkRoute(ctx.gitProxyLinkCtx, v.req, row),
       ),
     // routes/agent-connect-redeem.ts — a board's connect link, which the
     // member's agent reads and redeems with no sign-in: the code is the proof.

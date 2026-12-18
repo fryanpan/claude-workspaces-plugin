@@ -118,6 +118,11 @@
  *   the `home-feed` caller check, then the board's live push key (`gp1`).
  *   A request carrying a cookie is refused before either. The Mac's GitHub
  *   relay is its one caller.
+ * - `git-proxy` — answered ABOVE the host guard by `routes/git-proxy-link.ts`:
+ *   no cookie and no browser, the `home-feed` caller check (which has no
+ *   stamp to read under `CW_SIGNIN=better-auth`, where the key is the whole
+ *   proof), then always the board's relay key, from loopback too. The Mac's
+ *   git relay is its one caller.
  * - `board-import` — answered ABOVE the host guard by `routes/board-import.ts`,
  *   and only on a project machine (`CW_BOARD_IMPORT_DIR`). Through the tunnel
  *   only (`cf-ray`), an Access stamp for the host's own application naming no
@@ -141,6 +146,7 @@ export type RouteGate =
   | 'recall-callback'
   | 'home-feed'
   | 'github-push'
+  | 'git-proxy'
   | 'board-import'
   | 'connect-code'
   | 'open';
