@@ -429,36 +429,48 @@ What the lead can reach:
   prompt. Without
   the flag, the lead attached and held the seat while a comment addressed to
   it started no turn.
-- **Woken by typing when channels are off.** The flag is not enough on its
-  own. On 4 December the Saltmarsh lead showed "Channels are not currently
-  available" and ignored it. The entrypoint was setting `DISABLE_TELEMETRY=1`,
-  which also stops Claude Code fetching the feature flags channels need; it
-  no longer does. In case channels are off for another reason, the relay also
-  keeps every channel frame it is sent in `$CW_LEAD_ROOT/board-inbox.md`
-  (`packages/mcp/src/relay/pane-wake.ts`). It keeps only frames the channel
-  already passed (no held, self-authored or bookkeeping ones), minus the
-  transport's own notices. Each event sits in a code fence longer than any
-  run of backticks in its text, so a comment cannot fake an event header.
-  Once that file has stopped growing for one 5s poll, the supervisor moves
-  it into `$CW_LEAD_ROOT/board-events/` (mode 700, outside the git work
-  tree, given to the session with `--add-dir` so reading it asks no one) and
-  types one fixed line into the terminal: "New board activity: read each
-  file in <that folder> you have not read yet, oldest first, and act on each
-  event in it." Board text never reaches the terminal, only the file. The
-  line is typed only while the session is idle at its input prompt: the
-  model's newest transcript record is a reply with `stop_reason: "end_turn"`
-  (`lead-idle.ts`), and no permission prompt, question menu or channel
-  prompt is on screen, because Enter there would choose an answer for the
-  owner. The same check runs again between typing the line and pressing
-  Enter; if it fails, Ctrl-U clears the line unsent and the wake stays
-  owed. A wake still owed to a session that has not read idle for 120s
-  (a reply cut off at `max_tokens`, say) is reported in `lead-health.json`. A wake stays
-  owed until the line shows in the transcript; one tmux refuses is tried at
-  the next poll, and one typed but never seen is typed again after 120s.
-  Nothing is typed while the inbox is empty, and no event file is ever
-  deleted. Only a session with `CW_LEAD=1` and `CW_LEAD_ROOT`
-  keeps an inbox, so a Mac session is unchanged. Where channels do work, a
-  lead hears an event twice: once on the channel and once in the file.
+- **Woken by typing when the channel fails.** The channel delivers each
+  event and costs the lead one turn. Typing is the fallback, for when channels
+  are switched off for the account, a Claude Code update stops taking them, or
+  a stream drops. The relay also keeps every channel frame it is sent in
+  `$CW_LEAD_ROOT/board-inbox.md` (`packages/mcp/src/relay/pane-wake.ts`). It
+  keeps only frames the channel already passed (no held, self-authored or
+  bookkeeping ones), minus the transport's own notices. Each event sits in a
+  code fence longer than any run of backticks in its text, so a comment cannot
+  fake an event header. Once that file has stopped growing for one 5s poll,
+  the supervisor moves it into `$CW_LEAD_ROOT/board-queue/`.
+- **How an event counts as delivered.** While an event is queued,
+  `lead-wake.ts` looks for it in the tail of the session's transcript. It is
+  delivered when a record there is that one channel frame and nothing else,
+  with the same ids and words, received no earlier than the event was sent,
+  and the turn that took it ended in a reply. A comment, file or tool result
+  that quotes a channel tag never counts. An event a busy session is working
+  on, or holds for its next step, is looked at again every 30s. One whose
+  session ended first, or whose API call failed, is missing.
+- **What is typed.** Once two polls in a row find an event missing and the
+  session idle, the missing events, and only those, are written into
+  `$CW_LEAD_ROOT/board-events/` (mode 700, outside the git work tree, given to
+  the session with `--add-dir` so reading it asks no one), and one fixed line
+  is typed into the terminal: "New board activity: read each file in <that
+  folder> you have not read yet, oldest first, and act on each event in it."
+  Board text never reaches the terminal, only the file. The line is typed only
+  while the session is idle at its input prompt: the model's newest transcript
+  record is a reply with `stop_reason: "end_turn"` (`lead-idle.ts`), and no
+  permission prompt, question menu or channel prompt is on screen, because
+  Enter there would choose an answer for the owner. The same check runs again
+  between typing the line and pressing Enter; if it fails, Ctrl-U clears the
+  line unsent and the wake stays owed. A transcript that cannot be read holds
+  the line back for 120s, and then only the screen decides.
+- **When a wake stays owed.** It is owed until the line shows in the
+  transcript, across a restart of the supervisor too
+  (`$CW_LEAD_ROOT/board-wake-owed`). One tmux refuses is tried at the next
+  poll, and one typed but never seen is typed again after 120s, then at
+  doubling intervals up to about an hour. A wake still owed to a session that
+  has not read idle for 120s (a reply cut off at `max_tokens`, say) is
+  reported in `lead-health.json`. Nothing is typed without an event, and no
+  event is ever deleted: settled batches are kept in
+  `$CW_LEAD_ROOT/board-delivered/`. Only a session with `CW_LEAD=1` and
+  `CW_LEAD_ROOT` keeps an inbox, so a Mac session is unchanged.
 - **Its board, and no other.** The server listens on one unix socket per
   board in `/data/boards`, which is `cw:cwboard` mode 710; the group
   `cwboard` holds `cw` and `lead` and nobody else. The lead may enter the
