@@ -93,6 +93,21 @@ describe('the workspaces list stays live', () => {
     expect(document.querySelector('#inbox')?.textContent).toBe('inbox');
   });
 
+  it('updates one project’s row in place when its board is on another server', async () => {
+    const list = (when: string) =>
+      `<div id="landing-review"></div><div id="landing-boards"><ul><li class="grp"><a class="grp-link" href="https://riverbend.harborlight.test/workspaces/w-riverbend/home"><span class="grp-name">Riverbend</span><span class="ago">${when}</span></a></li></ul></div>`;
+    open(list('5 hr ago, may be out of date'));
+    const ago = () => document.querySelector('#landing-boards .ago')?.textContent;
+    document.querySelector<HTMLAnchorElement>('.grp-link')?.focus();
+    served = list('just now');
+    stream.fire('landing.changed');
+    await until(() => ago() === 'just now');
+    expect(ago()).toBe('just now');
+    expect(names()).toEqual(['Riverbend']);
+    // The reader's place on the row survives the swap.
+    expect(document.activeElement?.getAttribute('href')).toContain('w-riverbend');
+  });
+
   it('keeps the tab and the folds the reader opened', async () => {
     open(page(['Pick the Harborlight name'], ['Harborlight']));
     document.querySelector<HTMLInputElement>('#goal-view-goals')!.checked = true;

@@ -112,6 +112,7 @@ import {
   placedRemoteKeys,
   remotePlacedItems,
   renderRemoteReview,
+  withRemoteBoards,
 } from './landing-remote.ts';
 import { LeadLineHolds, leadHoldArm } from './lead-chat/lead-line-holds.ts';
 import { meetingLeadFeedEnabled } from './lead-chat/meeting-feed.ts';
@@ -1609,6 +1610,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       homeRemotes
         ? renderRemoteReview(homeRemotes.boards(), Date.now(), placedRemoteKeys(review))
         : '',
+    landingBoards: (local) => (homeRemotes ? withRemoteBoards(local, homeRemotes.boards()) : local),
     appVoiceSeed,
   });
 
@@ -1618,12 +1620,14 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     boardName: (id) => taskStore.getWorkspace(id)?.name,
     feed: async (id) => {
       const { items } = await crossReview.queue();
+      const board = taskStore.getWorkspace(id);
       return homeFeedOf(
         id,
-        taskStore.getWorkspace(id)?.name ?? id,
+        board?.name ?? id,
         items,
         stallWiring.deadBoard(id),
         leadStatusOf(taskStore, id),
+        board ? boardLastActivity(docStore, taskStore, board) : undefined,
       );
     },
     verifier: staticAccessVerifier,

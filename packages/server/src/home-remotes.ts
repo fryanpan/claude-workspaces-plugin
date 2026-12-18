@@ -29,6 +29,13 @@
  * missed while it was down stays missed. A stream that drops is reopened
  * with a doubling wait, 1s to 30s.
  *
+ * **Recovering without news.** Two faults leave a stream looking open while
+ * Home shows old rows, and neither waits for the board to change. A feed read
+ * that fails while the stream stays open is tried again on the same doubling
+ * wait until one succeeds. And a stream that sends nothing for three
+ * keepalives is closed and reopened: the other machine may have restarted
+ * without its close ever arriving here.
+ *
  * **Without Access.** A server running `CW_SIGNIN=better-auth` has no Access
  * application in front of it, so a service token proves nothing there. A
  * board named in `boardTokens` is pulled with that board's own agent token
@@ -37,36 +44,23 @@
  *
  * Everything a remote answers goes through `readHomeFeed` before it is kept.
  */
-import { readFileSync, statSync } from 'node:fs';
-import { parseBoardOrigins } from '../../../infra/board-router-worker/worker.js';
 import {
   type HomeFeedEscalation,
   type HomeFeedLead,
   type HomeFeedRow,
   readHomeFeed,
 } from './home-feed.ts';
-import { BOARD_TOKEN, createHomeRemoteTokens } from './home-remote-tokens.ts';
+import { createHomeRemoteTokens } from './home-remote-tokens.ts';
+import type { HomeRemotesConfig } from './home-remotes-config.ts';
 import { configuredHostFetch } from './outbound-fetch.ts';
+import { SSE_KEEPALIVE_MS } from './sse.ts';
 
-export interface ServiceToken {
-  clientId: string;
-  clientSecret: string;
-}
-
-export interface HomeRemotesConfig {
-  /** The one address, as an https origin. */
-  address: string;
-  /** This machine's origin hostname in the table, or '' for none. */
-  self: string;
-  /** Board id → the origin hostname that holds it. */
-  table: Map<string, string>;
-  /** Origin hostname → the Access service token the Mac sends it. */
-  tokens: Map<string, ServiceToken>;
-  /** Board id → the board agent token (`at2`) the Mac pulls it with. */
-  boardTokens: Map<string, string>;
-  /** Origin hostname → its project's own address, as an https origin. */
-  addresses: Map<string, string>;
-}
+export {
+  type HomeRemotesConfig,
+  type ServiceToken,
+  homeRemotesFromEnv,
+  parseHomeRemotesConfig,
+} from './home-remotes-config.ts';
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -87,153 +81,43 @@ export interface RemoteBoardView {
   escalation?: HomeFeedEscalation;
   /** The board's lead as its server last reported it (`lead-status.ts`). */
   lead?: HomeFeedLead;
+  /** When something last happened on the board, epoch ms. Absent before the
+   *  first read, and from a server too old to send it. */
+  lastActivity?: number;
   /** The origin its rows' links open on: the board's project address when
    *  the config's `addresses` names one. Absent, a link stays a path on
    *  this server. Taken from the config only, never from the feed. */
   linkBase?: string;
 }
 
-const TOKEN_PART = /^[A-Za-z0-9._-]{1,256}$/;
 /** The most bytes one feed answer may be. */
 const MAX_FEED_BYTES = 1_000_000;
 /** The most bytes of stream held while waiting for a frame to end. */
 const MAX_FRAME_BYTES = 64_000;
 const FEED_TIMEOUT_MS = 10_000;
+/** How long a stream may send nothing before it is taken for dead. The other
+ *  end writes a keepalive every `SSE_KEEPALIVE_MS`. */
+export const SILENT_STREAM_MS = 3 * SSE_KEEPALIVE_MS;
 
-/**
- * The config file's contents, or a reason it was refused. Fails closed: any
- * bad part refuses the whole file, so a typo pulls nothing rather than
- * something unintended.
- *
- * ```json
- * {"address": "https://<one address>",
- *  "self": "<this machine's origin hostname>",
- *  "boardOrigins": {"<origin hostname>": ["<board id>", ...]},
- *  "serviceTokens": {"<origin hostname>": {"clientId": "…", "clientSecret": "…"}},
- *  "boardTokens": {"<board id>": "at2.…"},
- *  "addresses": {"<origin hostname>": "https://<its project's host>"}}
- * ```
- *
- * Every remote board needs a service token for its origin, a board token of
- * its own, or both. Either map may be left out when the other covers every
- * board.
- *
- * `addresses` is optional, and so is each entry: an origin it does not name is
- * pulled through the one address.
- */
-export function parseHomeRemotesConfig(raw: string): HomeRemotesConfig | { error: string } {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return { error: 'not JSON' };
-  }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { error: 'not a JSON object' };
-  }
-  const c = parsed as Record<string, unknown>;
-  let address: URL;
-  try {
-    address = new URL(String(c.address));
-  } catch {
-    return { error: 'address is not a URL' };
-  }
-  if (address.protocol !== 'https:' || address.origin !== String(c.address).replace(/\/$/, '')) {
-    return { error: 'address must be a bare https origin' };
-  }
-  const self = typeof c.self === 'string' ? c.self : '';
-  const table = parseBoardOrigins(JSON.stringify(c.boardOrigins ?? null));
-  if (!table) return { error: 'boardOrigins is not a valid routing table' };
-  const boardTokens = new Map<string, string>();
-  const rawBoardTokens = c.boardTokens ?? {};
-  if (!isPlainObject(rawBoardTokens)) return { error: 'boardTokens must be an object' };
-  for (const [boardId, value] of Object.entries(rawBoardTokens)) {
-    const origin = table.get(boardId);
-    if (origin === undefined || origin === self) {
-      return { error: `boardTokens names ${boardId}, which no other server holds` };
-    }
-    if (typeof value !== 'string' || !BOARD_TOKEN.test(value)) {
-      return { error: `the board token for ${boardId} is not an at2 token` };
-    }
-    boardTokens.set(boardId, value);
-  }
-  const tokens = new Map<string, ServiceToken>();
-  const rawTokens = c.serviceTokens ?? {};
-  if (!isPlainObject(rawTokens)) return { error: 'serviceTokens must be an object' };
-  for (const origin of new Set(table.values())) {
-    if (origin === self) continue;
-    const t = rawTokens[origin] as Record<string, unknown> | undefined;
-    const covered = [...table].every(([b, o]) => o !== origin || boardTokens.has(b));
-    if (t === undefined && covered) continue;
-    const clientId = t?.clientId;
-    const clientSecret = t?.clientSecret;
-    if (
-      typeof clientId !== 'string' ||
-      typeof clientSecret !== 'string' ||
-      !TOKEN_PART.test(clientId) ||
-      !TOKEN_PART.test(clientSecret)
-    ) {
-      return { error: `no valid service token for ${origin}` };
-    }
-    tokens.set(origin, { clientId, clientSecret });
-  }
-  const addresses = new Map<string, string>();
-  const rawAddresses = c.addresses ?? {};
-  if (rawAddresses === null || typeof rawAddresses !== 'object' || Array.isArray(rawAddresses)) {
-    return { error: 'addresses must be an object' };
-  }
-  const origins = new Set(table.values());
-  for (const [origin, value] of Object.entries(rawAddresses)) {
-    if (!origins.has(origin)) return { error: `addresses names ${origin}, which holds no board` };
-    const own = bareHttpsOrigin(value);
-    if (!own) return { error: `the address for ${origin} must be a bare https origin` };
-    addresses.set(origin, own);
-  }
-  return { address: address.origin, self, table, tokens, boardTokens, addresses };
+/** A failure this file names itself, so its words are safe to log. */
+class FeedError extends Error {}
+
+/** What went wrong, in words that can hold no address, header or token: our
+ *  own reason, or the error's code or class name. */
+function failureKind(err: unknown): string {
+  if (err instanceof FeedError) return err.message;
+  const { code, name } = (err ?? {}) as { code?: unknown; name?: unknown };
+  const kind = [code, name].find((v) => typeof v === 'string' && /^\w{1,64}$/.test(v));
+  return typeof kind === 'string' ? kind : 'error';
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
+/** Run `fn` after `ms`; the returned function cancels it. */
+export type Schedule = (fn: () => void, ms: number) => () => void;
 
-/** The value as an https origin with nothing after it, or null. */
-function bareHttpsOrigin(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return null;
-  }
-  return url.protocol === 'https:' && url.origin === value.replace(/\/$/, '') ? url.origin : null;
-}
-
-/**
- * The config `CW_HOME_REMOTES_FILE` names, or null when it is unset. A file
- * anyone but its owner can read is refused, since it holds service token
- * secrets. Every refusal is logged and pulls nothing.
- */
-export function homeRemotesFromEnv(
-  env: Record<string, string | undefined>,
-): HomeRemotesConfig | null {
-  const path = env.CW_HOME_REMOTES_FILE?.trim();
-  if (!path) return null;
-  try {
-    if ((statSync(path).mode & 0o077) !== 0) {
-      console.error(`[home-remotes] IGNORING ${path}: readable by others; chmod 600 it.`);
-      return null;
-    }
-    const config = parseHomeRemotesConfig(readFileSync(path, 'utf8'));
-    if ('error' in config) {
-      console.error(`[home-remotes] IGNORING ${path}: ${config.error}.`);
-      return null;
-    }
-    return config;
-  } catch {
-    console.error(`[home-remotes] IGNORING ${path}: it could not be read.`);
-    return null;
-  }
-}
+const onTimer: Schedule = (fn, ms) => {
+  const t = setTimeout(fn, ms);
+  return () => clearTimeout(t);
+};
 
 export interface HomeRemotes {
   /** Open every stream. Called once the server is bound. */
@@ -264,6 +148,8 @@ export function createHomeRemotes(opts: {
   onChange: () => void;
   retryMs?: number;
   maxRetryMs?: number;
+  /** Every wait this file makes, for a test that steps time itself. */
+  schedule?: Schedule;
   /** Where renewed board tokens are kept (`home-remote-tokens.ts`). */
   stateFile?: string;
   now?: () => number;
@@ -290,8 +176,21 @@ export function createHomeRemotes(opts: {
     });
   }
   const controllers = new Set<AbortController>();
-  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const pending = new Set<() => void>();
   let disposed = false;
+  const schedule = opts.schedule ?? onTimer;
+  const later: Schedule = (fn, ms) => {
+    const stop = schedule(() => {
+      pending.delete(cancel);
+      fn();
+    }, ms);
+    const cancel = (): void => {
+      pending.delete(cancel);
+      stop();
+    };
+    pending.add(cancel);
+    return cancel;
+  };
 
   const boardTokens = createHomeRemoteTokens({
     tokens: config.boardTokens,
@@ -334,9 +233,10 @@ export function createHomeRemotes(opts: {
     if (JSON.stringify(was) !== JSON.stringify(next)) onChange();
   };
 
-  const readFeed = async (boardId: string): Promise<void> => {
+  /** One read. True when the board answered with a feed. */
+  const readFeed = async (boardId: string): Promise<boolean> => {
     const prior = views.get(boardId);
-    if (!prior) return;
+    if (!prior) return false;
     const origin = config.table.get(boardId) ?? '';
     try {
       const res = await fetchFn(feedUrl(boardId), {
@@ -344,27 +244,49 @@ export function createHomeRemotes(opts: {
         redirect: 'manual',
         signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
       });
-      if (res.status !== 200) throw new Error(`status ${res.status}`);
-      if (Number(res.headers.get('content-length') ?? 0) > MAX_FEED_BYTES) throw new Error('large');
+      if (res.status !== 200) throw new FeedError(`status ${res.status}`);
+      if (Number(res.headers.get('content-length') ?? 0) > MAX_FEED_BYTES)
+        throw new FeedError('answer too large');
       const body = await res.text();
-      if (body.length > MAX_FEED_BYTES) throw new Error('large');
+      if (body.length > MAX_FEED_BYTES) throw new FeedError('answer too large');
       const feed = readHomeFeed(JSON.parse(body), boardId, held.get(origin) ?? new Set());
-      if (!feed) throw new Error('not a feed');
+      if (!feed) throw new FeedError('not a feed');
       if (feed.dropped > 0 || feed.linksRefused > 0) {
         console.error(
           `[home-remotes] ${boardId}: ${feed.dropped} row(s) refused, ${feed.linksRefused} link(s) removed`,
         );
       }
       const { linkBase } = prior;
+      if (prior.reached === false) console.error(`[home-remotes] ${boardId}: reached again.`);
       keep(boardId, { boardId, ...feed, reached: true, ...(linkBase ? { linkBase } : {}) });
-    } catch {
-      if (!disposed) keep(boardId, { ...prior, reached: false });
+      return true;
+    } catch (err) {
+      if (disposed) return false;
+      if (prior.reached !== false) {
+        console.error(`[home-remotes] ${boardId}: not reached (${failureKind(err)}); retrying.`);
+      }
+      keep(boardId, { ...prior, reached: false });
+      return false;
     }
   };
 
   // One read at a time per board; a frame during a read asks for one more.
   const reading = new Map<string, Promise<void>>();
   const again = new Set<string>();
+  // A read that failed while its board's stream is open has nothing else to
+  // repeat it, so it repeats itself. With no stream, `follow` reads each try.
+  const streaming = new Set<string>();
+  const retries = new Map<string, { delay: number; cancel: () => void }>();
+  const clearRetry = (boardId: string): void => {
+    retries.get(boardId)?.cancel();
+    retries.delete(boardId);
+  };
+  const retryRead = (boardId: string): void => {
+    const last = retries.get(boardId);
+    last?.cancel();
+    const delay = last ? Math.min(last.delay * 2, maxRetryMs) : retryMs;
+    retries.set(boardId, { delay, cancel: later(() => void refresh(boardId), delay) });
+  };
   const refresh = (boardId: string): Promise<void> => {
     const inflight = reading.get(boardId);
     if (inflight) {
@@ -372,11 +294,14 @@ export function createHomeRemotes(opts: {
       return inflight;
     }
     const run = (async () => {
+      let read = false;
       do {
         again.delete(boardId);
-        await readFeed(boardId);
+        read = await readFeed(boardId);
       } while (again.has(boardId) && !disposed);
       reading.delete(boardId);
+      if (read || !streaming.has(boardId)) clearRetry(boardId);
+      else if (!disposed) retryRead(boardId);
     })();
     reading.set(boardId, run);
     return run;
@@ -386,6 +311,7 @@ export function createHomeRemotes(opts: {
     body: ReadableStream<Uint8Array>,
     boardId: string,
     signal: AbortSignal,
+    heard: () => void,
   ): Promise<void> => {
     const reader = body.getReader();
     // A remote that ignores the abort still lets go of this reader.
@@ -395,6 +321,7 @@ export function createHomeRemotes(opts: {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) return;
+      heard();
       buf += decoder.decode(value, { stream: true });
       let sep = buf.indexOf('\n\n');
       while (sep >= 0) {
@@ -408,11 +335,7 @@ export function createHomeRemotes(opts: {
 
   const wait = (ms: number): Promise<void> =>
     new Promise((resolve) => {
-      const t = setTimeout(() => {
-        timers.delete(t);
-        resolve();
-      }, ms);
-      timers.add(t);
+      later(resolve, ms);
     });
 
   const follow = async (boardId: string): Promise<void> => {
@@ -420,20 +343,34 @@ export function createHomeRemotes(opts: {
     while (!disposed) {
       const ctrl = new AbortController();
       controllers.add(ctrl);
+      // Armed before the request, so one that is never answered ends too.
+      const listen = () => later(() => ctrl.abort(), SILENT_STREAM_MS);
+      let silence = listen();
+      const heard = (): void => {
+        silence();
+        silence = listen();
+      };
       try {
         const res = await fetchFn(feedUrl(boardId, '/events:stream'), {
           headers: await headersFor(boardId, 'text/event-stream'),
           redirect: 'manual',
           signal: ctrl.signal,
         });
-        if (res.status !== 200 || !res.body) throw new Error(`status ${res.status}`);
+        if (res.status !== 200 || !res.body) throw new FeedError(`status ${res.status}`);
+        heard();
         delay = retryMs;
+        streaming.add(boardId);
+        clearRetry(boardId);
         void refresh(boardId);
-        await readFrames(res.body, boardId, ctrl.signal);
+        await readFrames(res.body, boardId, ctrl.signal, heard);
+        if (ctrl.signal.aborted) throw new FeedError('silent');
       } catch {
-        // Unreachable, refused, or dropped: read once so Home says so.
+        // Unreachable, refused, dropped or silent: read once so Home says so.
+        streaming.delete(boardId);
         if (!disposed) await refresh(boardId);
       } finally {
+        silence();
+        streaming.delete(boardId);
         controllers.delete(ctrl);
       }
       if (disposed) return;
@@ -471,9 +408,8 @@ export function createHomeRemotes(opts: {
     dispose() {
       disposed = true;
       for (const c of controllers) c.abort();
-      for (const t of timers) clearTimeout(t);
+      for (const cancel of [...pending]) cancel();
       controllers.clear();
-      timers.clear();
     },
   };
 }

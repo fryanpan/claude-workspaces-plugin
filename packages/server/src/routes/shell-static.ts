@@ -44,7 +44,7 @@ import { injectSentryHead } from '../browser-sentry.ts';
 import type { DocStore } from '../doc-store.ts';
 import { type FrameHost, ownWindowHeaders } from '../frame-host.ts';
 import type { LandingReview } from '../landing-review.ts';
-import { buildLandingModel } from '../landing.ts';
+import { type LandingWorkspaceInput, buildLandingModel } from '../landing.ts';
 import type { ShareTarget } from '../middleware/host-guard.ts';
 import {
   captureMockup,
@@ -160,6 +160,9 @@ export interface ShellStaticContext {
   /** Review items on other servers, text only, or '' (landing-remote.ts).
    *  Handed the review bar's model so a row it already draws is left out. */
   landingRemote?: (review: LandingReview) => string;
+  /** The project list with the boards other servers hold added to it
+   *  (`withRemoteBoards`, landing-remote.ts). Never asked for a visitor. */
+  landingBoards?: (local: LandingWorkspaceInput[]) => LandingWorkspaceInput[];
   /** The app voice socket's path and a fresh token for one doc
    *  (`app-voice/`). Asked only for a frame whose reader may have one. */
   appVoiceSeed: (workspaceId: string, docId: string) => AppVoiceSeed;
@@ -215,6 +218,7 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
     defaultBoardWorkspaceName,
     landingInbox,
     landingRemote,
+    landingBoards,
     appVoiceSeed,
   } = ctx;
 
@@ -494,8 +498,9 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
     // Bryan's messages, for Bryan's own session only: never for an agent
     // reading `/` from this machine, which proves nobody.
     const inbox = ownerProven && landingInbox ? landingInbox(review.rankOf) : '';
+    const local = collectLandingWorkspaces(docStore, taskStore);
     const model = buildLandingModel(
-      collectLandingWorkspaces(docStore, taskStore),
+      feedback && landingBoards ? landingBoards(local) : local,
       collectLandingProjects(docStore),
       Date.now(),
     );

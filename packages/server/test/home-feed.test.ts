@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { CrossReviewItem } from '../src/cross-review-queue.ts';
 import { MAX_FEED_ROWS, boardHref, homeFeedOf, readHomeFeed } from '../src/home-feed.ts';
-import { renderRemoteReview } from '../src/landing-remote.ts';
+import { renderRemoteReview, withRemoteBoards } from '../src/landing-remote.ts';
 
 const BOARD = 'w-riverbend';
 const HELD = new Set([BOARD, 'w-river2']);
@@ -175,6 +175,33 @@ describe('homeFeedOf', () => {
   });
 });
 
+describe('lastActivity', () => {
+  const read = (lastActivity: unknown) => readHomeFeed(feed([], { lastActivity }), BOARD, HELD);
+
+  it('crosses whole, and is left out when the board has none', () => {
+    const out = homeFeedOf(BOARD, 'Riverbend board', [], undefined, undefined, SINCE);
+    expect(readHomeFeed(JSON.parse(JSON.stringify(out)), BOARD, HELD)?.lastActivity).toBe(SINCE);
+    expect('lastActivity' in homeFeedOf(BOARD, 'Riverbend board', [])).toBe(false);
+  });
+
+  it('reads a feed from a server too old to send it', () => {
+    const old = readHomeFeed(feed([row()]), BOARD, HELD);
+    expect(old?.rows).toHaveLength(1);
+    expect(old && 'lastActivity' in old).toBe(false);
+  });
+
+  it.each([
+    ['text', '<b>now</b>'],
+    ['a fraction', SINCE + 0.5],
+    ['1970', 5],
+    ['null', null],
+  ])('drops %s and keeps the feed', (_why, value) => {
+    const got = read(value);
+    expect(got?.boardName).toBe('Riverbend board');
+    expect(got && 'lastActivity' in got).toBe(false);
+  });
+});
+
 describe('readHomeFeed escalation', () => {
   const good = { deadSince: SINCE, stuck: 3, lead: 'agent-riverbend-lead' };
   const read = (escalation: unknown) =>
@@ -217,6 +244,43 @@ describe('readHomeFeed escalation', () => {
     ['a string', 'dead'],
   ])('refuses %s whole', (_why, escalation) => {
     expect(read(escalation)).toBeUndefined();
+  });
+});
+
+describe('withRemoteBoards', () => {
+  const unread = {
+    boardId: BOARD,
+    boardName: BOARD,
+    rows: [],
+    dropped: 0,
+    linksRefused: 0,
+    reached: null,
+  };
+  const here = { id: 'w-harbor', name: 'Harborlight', lastActivity: SINCE };
+
+  it('lists a moved board once among the live boards, keeping its retired copy', () => {
+    const copy = { id: BOARD, name: 'Riverbend here', lastActivity: SINCE };
+    const read = { ...unread, boardName: 'Riverbend', reached: true, lastActivity: SINCE };
+    const ids = (retired: boolean) =>
+      withRemoteBoards([here, { ...copy, ...(retired ? { retired } : {}) }], [read]).map((w) => [
+        w.name,
+        w.retired ?? false,
+      ]);
+    expect(ids(false)).toEqual([
+      ['Harborlight', false],
+      ['Riverbend', false],
+    ]);
+    expect(ids(true)).toEqual([
+      ['Harborlight', false],
+      ['Riverbend here', true],
+      ['Riverbend', false],
+    ]);
+  });
+
+  it('borrows the copy’s name until the remote has been read', () => {
+    const copy = { id: BOARD, name: 'Riverbend here', lastActivity: SINCE, retired: true };
+    expect(withRemoteBoards([copy], [unread]).at(-1)?.name).toBe('Riverbend here');
+    expect(withRemoteBoards([], [unread]).at(-1)?.name).toBe(BOARD);
   });
 });
 
