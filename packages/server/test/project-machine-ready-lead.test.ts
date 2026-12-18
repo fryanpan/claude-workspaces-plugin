@@ -196,6 +196,36 @@ describe('the lead’s own files', () => {
     expect(checkouts([work], late)?.[0]?.empty).toBeNull();
   });
 
+  it('reads a clone another user owns, which git alone refuses', () => {
+    const work = dir('work');
+    const clone = join(work, 'shared');
+    mkdirSync(clone);
+    const git = (...args: string[]) =>
+      spawnSync('git', [
+        '-C',
+        clone,
+        '-c',
+        'user.name=Bob',
+        '-c',
+        'user.email=b@x.example',
+        ...args,
+      ]);
+    git('init', '-q');
+    git('commit', '-q', '--allow-empty', '-m', 'one');
+    const before = process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
+    // Git's own switch for its ownership tests: every folder is someone else's.
+    process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = '1';
+    try {
+      const plain = spawnSync('git', ['-C', clone, 'rev-parse', 'HEAD'], { env: process.env });
+      expect(plain.status).toBe(128);
+      expect(checkouts([work])?.map((c) => [c.empty, c.have.length])).toEqual([[false, 1]]);
+    } finally {
+      if (before === undefined)
+        Reflect.deleteProperty(process.env, 'GIT_TEST_ASSUME_DIFFERENT_OWNER');
+      else process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = before;
+    }
+  });
+
   it('reports no list of clones when a folder cannot be listed', () => {
     const file = join(dir('work'), 'file');
     writeFileSync(file, '');

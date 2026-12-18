@@ -1185,7 +1185,9 @@ It changes nothing on the machine and wakes no agent. One script on the
 machine (`ready-probe.ts`) prints ids, numbers and yes/no, never a setting's
 value; `ready-judge.ts` decides on the Mac. The script runs as root, so only the
 image's copy is run, never a release's. A machine on an older image answers
-UNKNOWN until `bun run machine:deploy` gives it one that has the script. A new
+UNKNOWN until an image deploy gives it one that has the script: `fly.yml` runs
+one on a merge that changes `infra/project-machine`, or run
+`bun run machine:deploy`. Waiting for a release does not help. A new
 machine has sent no relay message yet: send one each way first.
 
 ## Moving a board onto the machine

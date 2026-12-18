@@ -3,7 +3,7 @@
  * the parser its answer goes through.
  */
 import { afterAll, describe, expect, it } from 'bun:test';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -41,8 +41,24 @@ describe('the command the Mac sends', () => {
     );
   });
 
-  it('runs nothing a release holds, because root runs it', () => {
-    expect(probeCommand(60)).not.toContain('/data');
+  it('does not run a release’s probe, though a running process names that release', () => {
+    const release = join(dir('releases'), 'a'.repeat(40));
+    mkdirSync(join(release, 'infra/project-machine'), { recursive: true });
+    writeFileSync(join(release, 'infra/project-machine/ready-probe.ts'), '');
+    const bin = join(release, 'packages/server/src/bin.ts');
+    // Waits on its input, so it runs until it is killed here.
+    const server = spawn('sh', ['-c', 'read line', 'bun', 'run', bin], {
+      stdio: ['pipe', 'ignore', 'ignore'],
+    });
+    try {
+      const withImage = run(true);
+      expect(withImage.stdout).toContain(`${withImage.image}/infra`);
+      expect(withImage.stdout).not.toContain(release);
+      expect(parseProbe(run(false).stdout)).toBe('no-probe');
+    } finally {
+      server.kill();
+    }
+    expect(probeCommand(60)).not.toContain('/data/releases');
   });
 
   it('says so when the image has no probe', () => {

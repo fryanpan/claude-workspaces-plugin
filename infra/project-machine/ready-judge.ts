@@ -149,7 +149,7 @@ export function judgeEvents(project: string, p: ProbeFacts, now: number): Check 
     );
   else
     f.fine.push(
-      'The transcript that was read shows no event since it started, so delivery itself was not seen.',
+      'Its transcript shows no event since it started, in the part that was read, so delivery itself was not seen.',
     );
   return settle('Board events', f);
 }
@@ -445,7 +445,7 @@ export function judgeLead(project: string, p: ProbeFacts): Check {
 
 const MISSED: Record<ProbeMiss, string> = {
   'no-probe':
-    "The machine's code has no matching probe. The probe comes with the image, not with a release: run machine:deploy.",
+    "The machine's code has no matching probe. The probe comes with the image, not with a release: wait for the image deploy fly.yml runs on the merge, or run machine:deploy.",
   unreadable:
     'The machine did not answer, or its probe failed. Check that it is started and that this Mac has its Fly token.',
 };

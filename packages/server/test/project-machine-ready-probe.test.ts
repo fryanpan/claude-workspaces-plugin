@@ -57,6 +57,7 @@ interface Machine {
   pushKeys?: string;
   /** The lead's environment cannot be read. */
   noLeadEnv?: boolean;
+  noServerEnv?: boolean;
 }
 
 function machine(m: Machine = {}) {
@@ -66,12 +67,20 @@ function machine(m: Machine = {}) {
     procs: () => [
       proc(1, 0, 0, ['tini', '--', '/app/infra/project-machine/entrypoint.sh']),
       proc(2, 1, 0, ['/bin/bash', '/app/infra/project-machine/entrypoint.sh'], { TOKEN: SECRET }),
-      proc(3, 2, 10001, ['bun', 'run', `/data/releases/${COMMIT}/packages/server/src/bin.ts`], {
-        CW_HOME_ANSWER_PUBLIC_KEY: 'public-half',
-        CW_PUBLIC_BASE_URL: 'https://harborlight.example/',
-        CW_OWNER_EMAIL: 'alice@example.com',
-        CW_GITHUB_PUSH_KEYS: m.pushKeys ?? SECRET,
-      }),
+      proc(
+        3,
+        2,
+        10001,
+        ['bun', 'run', `/data/releases/${COMMIT}/packages/server/src/bin.ts`],
+        m.noServerEnv
+          ? {}
+          : {
+              CW_HOME_ANSWER_PUBLIC_KEY: 'public-half',
+              CW_PUBLIC_BASE_URL: 'https://harborlight.example/',
+              CW_OWNER_EMAIL: 'alice@example.com',
+              CW_GITHUB_PUSH_KEYS: m.pushKeys ?? SECRET,
+            },
+      ),
       proc(
         4,
         1,
@@ -271,6 +280,13 @@ describe('the report a machine gives', () => {
 
   it('does not call a session clean when its environment was not read', async () => {
     expect((await read({ noLeadEnv: true })).facts.session).toBeNull();
+  });
+
+  it('does not call the server’s keys missing when its environment was not read', async () => {
+    const policy = JSON.stringify({ boards: { [BOARD]: { repos: [{ repo: 'bob/riverbend' }] } } });
+    const { facts } = await read({ noServerEnv: true, policy });
+    expect(facts.answer).toBeNull();
+    expect(facts.git?.keys).toBeNull();
   });
 
   it('asks for the lead’s files as lead and the board as cw', async () => {
