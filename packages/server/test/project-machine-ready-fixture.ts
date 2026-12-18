@@ -8,6 +8,7 @@ import {
   type ProbeFacts,
 } from '../../../infra/project-machine/ready-facts.ts';
 import type { MacFacts } from '../../../infra/project-machine/ready-mac.ts';
+import { runReady } from '../../../infra/project-machine/ready.ts';
 
 export const NOW = Date.UTC(2026, 11, 18, 12, 0, 0);
 export const BOARD = 'w-harbor';
@@ -33,6 +34,8 @@ export const healthyProbe = () => ({
     inboxMinutes: null as number | null,
     channelAt: (NOW - 120_000) as number | null,
     wakeAt: null as number | null,
+    transcript: 'whole' as const,
+    sent: { at: (NOW - 121_000) as number | null },
   },
   roster: { seat: true, listening: true },
   cpu: {
@@ -96,6 +99,7 @@ export const healthyMac = () => ({
     held: [] as string[],
     failing: [] as string[],
   },
+  gitRepos: ['alice/harborlight'] as string[] | null,
   release: { commit: NEWEST, serial: 1994, bun: '1.3.4', lock: LOCK },
 });
 
@@ -108,3 +112,37 @@ export const report = (probe: unknown): string =>
   `Connecting to fdaa::3...\n${PROBE_START}\n${JSON.stringify({ v: PROBE_VERSION, ...(probe as object) })}\n`;
 
 export const OLDER = { running: OLD, serial: 1990 };
+
+export type Probe = ReturnType<typeof healthyProbe>;
+export type Mac = ReturnType<typeof healthyMac>;
+
+export async function ready(stdout: string | (() => string), mac: unknown) {
+  const lines: string[] = [];
+  const apps: string[] = [];
+  const code = await runReady(['harborlight'], {
+    onMachine: (app) => {
+      apps.push(app);
+      return typeof stdout === 'string' ? stdout : stdout();
+    },
+    readMac: async () => mac as MacFacts,
+    now: () => NOW,
+    log: (l) => lines.push(l),
+  });
+  const rows = lines.flatMap((l) => {
+    const m = /^(PASS|FAIL|UNKNOWN) +(\S+(?: \S+)*) {2,}(.+)$/.exec(l);
+    return m ? [{ verdict: m[1], name: m[2], line: m[3] ?? '' }] : [];
+  });
+  return { code, apps, rows, last: lines.at(-1) };
+}
+
+/** The healthy pair with one change, and the checks that then do not pass. */
+export async function withChange(change: (p: Probe, m: Mac) => void) {
+  const p = healthyProbe();
+  const m = healthyMac();
+  change(p, m);
+  const r = await ready(report(p), m);
+  return { ...r, off: r.rows.filter((c) => c.verdict !== 'PASS') };
+}
+
+// biome-ignore lint/suspicious/noExplicitAny: a fault is often a shape the healthy type does not allow
+export const set = (o: any, values: Record<string, unknown>) => Object.assign(o, values);

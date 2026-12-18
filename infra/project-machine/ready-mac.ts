@@ -9,10 +9,14 @@
  * requests are the ones Home and the relay make themselves.
  */
 import { createPublicKey } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { ORG_RELAY_LABEL } from '../../packages/server/src/deploy-relays.ts';
+import {
+  GIT_RELAY_CONFIG,
+  loadGitRelayConfig,
+} from '../../packages/server/src/git-relay/config.ts';
 import { createHomeRemoteTokens } from '../../packages/server/src/home-remote-tokens.ts';
 import {
   type HomeRemotesConfig,
@@ -55,6 +59,7 @@ export interface LastMessage {
 export type HomeConfigFacts =
   | { state: 'unset' }
   | { state: 'refused' }
+  | { state: 'unread' }
   | {
       state: 'ok';
       /** The config routes the lead's board to another server. */
@@ -66,7 +71,7 @@ export type HomeConfigFacts =
     };
 
 export type RelayFacts =
-  | { state: 'absent' | 'refused' }
+  | { state: 'absent' | 'refused' | 'unread' }
   | {
       state: 'ok';
       running: boolean | null;
@@ -84,6 +89,8 @@ export interface MacFacts {
   homeConfig: HomeConfigFacts;
   publicPage: Timing[] | null;
   relay: RelayFacts;
+  /** The repos the Mac's git relay lets the project reach; null when not read. */
+  gitRepos: string[] | null;
   release: { commit: string; serial: number; bun: string; lock: string } | null;
 }
 
@@ -188,18 +195,25 @@ async function timePublic(
 const idText = (id: unknown): string =>
   typeof id === 'string' && /^[A-Za-z0-9_:.-]{1,300}$/.test(id) ? id : '(an id that is not one)';
 
+/** A file's text, or null when there is none. Throws when it is there and cannot be read. */
+function textIfAny(path: string): string | null {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch (err) {
+    if ((err as { code?: unknown }).code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
 function jsonLines(path: string): Array<Record<string, unknown>> {
-  if (!existsSync(path)) return [];
-  return readFileSync(path, 'utf8')
-    .split('\n')
-    .flatMap((line) => {
-      try {
-        const o = JSON.parse(line) as unknown;
-        return isObj(o) ? [o] : [];
-      } catch {
-        return [];
-      }
-    });
+  return (textIfAny(path) ?? '').split('\n').flatMap((line) => {
+    try {
+      const o = JSON.parse(line) as unknown;
+      return isObj(o) ? [o] : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
 const VERDICTS: readonly RelayVerdict[] = ['delivered', 'refused', 'held', 'released'];
@@ -249,13 +263,13 @@ async function seatFacts(io: MacIo, c: RelayConfig, seat: RelaySeat): Promise<Se
 
 async function readRelay(io: MacIo, project: string): Promise<RelayFacts> {
   const paths = relayPaths(io.home);
-  if (!existsSync(paths.config)) return { state: 'absent' };
+  if (textIfAny(paths.config) === null) return { state: 'absent' };
   const c = loadRelayConfig(paths.config);
   if ('error' in c) return { state: 'refused' };
   applySavedBearers(c, paths.stateDir);
   const mine = [...c.seats.values()].find((s) => s.server === project);
   const theirs = c.seats.get(WORKSPACES_SEAT);
-  const output = existsSync(paths.log) ? readFileSync(paths.log, 'utf8').slice(-LOG_TAIL) : '';
+  const output = (textIfAny(paths.log) ?? '').slice(-LOG_TAIL);
   return {
     state: 'ok',
     running: io.relayRunning(),
@@ -282,21 +296,49 @@ async function newestRelease(io: MacIo): Promise<MacFacts['release']> {
   }
 }
 
+/** The repos `git-relay.json` lists for the project; none when there is no such file. */
+function gitRelayRepos(io: MacIo, project: string): string[] | null {
+  const path = join(io.home, GIT_RELAY_CONFIG);
+  if (textIfAny(path) === null) return [];
+  const projects = loadGitRelayConfig(path);
+  if ('error' in projects) return null;
+  return projects.find((p) => p.name === project)?.repos.map((r) => r.repo) ?? [];
+}
+
+async function readHome(
+  io: MacIo,
+  board: string | null,
+): Promise<Pick<MacFacts, 'homeConfig' | 'publicPage'>> {
+  if (!io.homeRemotes) return { homeConfig: { state: 'unset' }, publicPage: null };
+  if (textIfAny(io.homeRemotes) === null)
+    return { homeConfig: { state: 'unread' }, publicPage: null };
+  const config = homeRemotesFromEnv({ CW_HOME_REMOTES_FILE: io.homeRemotes });
+  if (!config) return { homeConfig: { state: 'refused' }, publicPage: null };
+  return {
+    homeConfig: homeConfigFacts(config, board),
+    publicPage: board ? await timePublic(io, config, board) : null,
+  };
+}
+
+/** One read, or `otherwise` when it throws, so a bad file fails only its own check. */
+async function attempt<T>(read: () => T | Promise<T>, otherwise: T): Promise<T> {
+  try {
+    return await read();
+  } catch {
+    return otherwise;
+  }
+}
+
 /** Every read on the Mac, for the project whose lead is on `board`. */
 export async function readMac(io: MacIo, project: string, board: string | null): Promise<MacFacts> {
-  const config = io.homeRemotes
-    ? homeRemotesFromEnv({ CW_HOME_REMOTES_FILE: io.homeRemotes })
-    : undefined;
   return {
     boards: await readBoards(io),
-    homeConfig:
-      config === undefined
-        ? { state: 'unset' }
-        : config === null
-          ? { state: 'refused' }
-          : homeConfigFacts(config, board),
-    publicPage: config && board ? await timePublic(io, config, board) : null,
-    relay: await readRelay(io, project),
+    ...(await attempt<Awaited<ReturnType<typeof readHome>>>(() => readHome(io, board), {
+      homeConfig: { state: 'unread' },
+      publicPage: null,
+    })),
+    relay: await attempt<RelayFacts>(() => readRelay(io, project), { state: 'unread' }),
+    gitRepos: await attempt<string[] | null>(() => gitRelayRepos(io, project), null),
     release: await newestRelease(io),
   };
 }

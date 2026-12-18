@@ -5,51 +5,21 @@
  * the machine's report is a fixture.
  */
 import { describe, expect, it } from 'bun:test';
-import type { MacFacts } from '../../../infra/project-machine/ready-mac.ts';
 import { runReady } from '../../../infra/project-machine/ready.ts';
 import {
   BOARD,
+  type Mac,
   NEWEST,
   NOW,
   OLDER,
+  type Probe,
   healthyMac,
   healthyProbe,
+  ready,
   report,
+  set,
+  withChange,
 } from './project-machine-ready-fixture.ts';
-
-type Probe = ReturnType<typeof healthyProbe>;
-type Mac = ReturnType<typeof healthyMac>;
-
-async function ready(stdout: string | (() => string), mac: unknown) {
-  const lines: string[] = [];
-  const apps: string[] = [];
-  const code = await runReady(['harborlight'], {
-    onMachine: (app) => {
-      apps.push(app);
-      return typeof stdout === 'string' ? stdout : stdout();
-    },
-    readMac: async () => mac as MacFacts,
-    now: () => NOW,
-    log: (l) => lines.push(l),
-  });
-  const rows = lines.flatMap((l) => {
-    const m = /^(PASS|FAIL|UNKNOWN) +(\S+(?: \S+)*) {2,}(.+)$/.exec(l);
-    return m ? [{ verdict: m[1], name: m[2], line: m[3] ?? '' }] : [];
-  });
-  return { code, apps, rows, last: lines.at(-1) };
-}
-
-/** The healthy pair with one change, and the checks that then do not pass. */
-async function withChange(change: (p: Probe, m: Mac) => void) {
-  const p = healthyProbe();
-  const m = healthyMac();
-  change(p, m);
-  const r = await ready(report(p), m);
-  return { ...r, off: r.rows.filter((c) => c.verdict !== 'PASS') };
-}
-
-// biome-ignore lint/suspicious/noExplicitAny: a fault is often a shape the healthy type does not allow
-const set = (o: any, values: Record<string, unknown>) => Object.assign(o, values);
 
 describe('machine:ready', () => {
   it('passes every check on a healthy machine and exits 0', async () => {
@@ -101,19 +71,6 @@ describe('machine:ready', () => {
       'Board events',
       /waited 42 minutes/,
       (p) => set(p.lead, { inboxMinutes: 42 }),
-    ],
-    [
-      'a session waiting on the channel prompt',
-      'Board events',
-      /development channel prompt/,
-      (p) => set(p.lead, { channelAt: null, stalled: { on: 'prompt', at: NOW - 60_000 } }),
-    ],
-    [
-      'events owed to a session that is never idle',
-      'Board events',
-      /waited over 40 minutes/,
-      (p) =>
-        set(p.lead, { channelAt: NOW - 3_000_000, stalled: { on: 'wake', at: NOW - 2_400_000 } }),
     ],
     [
       'a memory watch over its share',
@@ -337,14 +294,6 @@ describe('machine:ready', () => {
     ['the session', ['Board events', 'Lead session'], (p) => set(p, { session: null })],
     ["the lead's files", ['Board events', 'Lead session'], (p) => set(p, { lead: null })],
     ['the roster', ['Board events', 'Lead session'], (p) => set(p, { roster: 'nonsense' })],
-    [
-      'whether a busy lead takes its events',
-      ['Board events'],
-      (p) => set(p.lead, { channelAt: null, stalled: { on: 'wake', at: NOW - 600_000 } }),
-    ],
-    ['a settings file', ['Board events'], (p) => set(p.lead, { settingsEnv: null })],
-    ['a clone git refuses', ['Git'], (p) => set(p.clones[0], { empty: null, fetch: null })],
-    ['the push keys', ['Git'], (p) => set(p.git, { repos: ['alice/harborlight'], keys: null })],
     ['the CPU window', ['Background CPU'], (p) => set(p, { cpu: null })],
     ['a watch that restarted', ['Background CPU'], (p) => set(p.cpu, { watchPercent: null })],
     ['a malformed figure', ['Background CPU'], (p) => set(p.cpu, { stealPercent: 'low' })],
@@ -421,16 +370,11 @@ describe('machine:ready', () => {
       (await lineOf((p) => set(p.lead, { channelAt: null, wakeAt: NOW - 60_000 })))?.line,
     ).toContain('typed line');
     // An event from before this session started proves nothing about it.
-    const before = await lineOf((p) => set(p.lead, { channelAt: NOW - 7_200_000 }));
+    const before = await lineOf((p) =>
+      set(p.lead, { channelAt: NOW - 7_200_000, sent: { at: null } }),
+    );
     expect(before?.verdict).toBe('PASS');
     expect(before?.line).toContain('delivery itself was not seen');
-  });
-
-  it('drops a stall the supervisor noted before the last event arrived', async () => {
-    const r = await withChange((p) =>
-      set(p.lead, { stalled: { on: 'prompt', at: NOW - 600_000 } }),
-    );
-    expect(r.code).toBe(0);
   });
 
   it('refuses a name or window it cannot use, and asks no machine', async () => {

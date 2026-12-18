@@ -14,6 +14,7 @@ import { relayPaths } from '../../../infra/org-relay/install.ts';
 import { type MacIo, messagesBetween, readMac } from '../../../infra/project-machine/ready-mac.ts';
 import { signChannel, tarballName } from '../../../infra/project-machine/release-manifest.ts';
 import { generateAnswerKeys } from '../src/auth/home-answer-signature.ts';
+import { GIT_RELAY_CONFIG } from '../src/git-relay/config.ts';
 
 const tmp = mkdtempSync(join(tmpdir(), 'machine-ready-mac-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -212,6 +213,49 @@ describe('the Mac’s reads', () => {
       BOARD,
     );
     expect(forged.release).toBeNull();
+  });
+});
+
+describe('a file on the Mac that cannot be read', () => {
+  it('is unread for its own check, and the others are still read', async () => {
+    // A folder where the file should be: there, and not readable as one.
+    mkdirSync(join(home, 'remotes.json'));
+    mkdirSync(relayPaths(home).config, { recursive: true });
+    mkdirSync(join(home, GIT_RELAY_CONFIG), { recursive: true });
+    const m = await readMac(io({ homeRemotes: join(home, 'remotes.json') }), 'harborlight', BOARD);
+    expect(m).toMatchObject({
+      relay: { state: 'unread' },
+      homeConfig: { state: 'unread' },
+      gitRepos: null,
+      release: { commit: COMMIT },
+    });
+  });
+
+  it('is unread when it is one of the relay’s logs', async () => {
+    put(relayPaths(home).config, relayConfig());
+    mkdirSync(join(relayPaths(home).stateDir, 'relay-log.jsonl'), { recursive: true });
+    expect((await readMac(io(), 'harborlight', BOARD)).relay).toEqual({ state: 'unread' });
+  });
+});
+
+describe('the repos the Mac’s git relay lists', () => {
+  it('names the project’s own, and none when the file or the project is missing', async () => {
+    const repos = async () => (await readMac(io(), 'harborlight', BOARD)).gitRepos;
+    expect(await repos()).toEqual([]);
+    const listed = (name: string) => ({
+      projects: {
+        [name]: {
+          baseUrl: ADDRESS,
+          workspaceId: BOARD,
+          accessInFront: false,
+          repos: [{ repo: 'alice/harborlight' }],
+        },
+      },
+    });
+    put(join(home, GIT_RELAY_CONFIG), listed('harborlight'));
+    expect(await repos()).toEqual(['alice/harborlight']);
+    put(join(home, GIT_RELAY_CONFIG), listed('saltmarsh'));
+    expect(await repos()).toEqual([]);
   });
 });
 

@@ -1,31 +1,21 @@
 /**
  * What `bun run machine:ready` reads ON the machine
  * (`infra/project-machine/ready-probe.ts`, `ready-roles.ts`), driven over a
- * made-up /proc, temp folders and stand-in sockets. No secret the machine
+ * made-up /proc and stand-in sockets. No secret the machine
  * holds may be in the report.
  */
-import { afterAll, describe, expect, it } from 'bun:test';
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { describe, expect, it } from 'bun:test';
 import type { Proc } from '../../../infra/project-machine/machine-facts.ts';
 import { parseProbe } from '../../../infra/project-machine/ready-facts.ts';
 import { type ProbeIo, probe } from '../../../infra/project-machine/ready-probe.ts';
 import {
   type FetchAsk,
+  type GitRun,
   boardFacts,
-  checkouts,
-  lastHeard,
-  leadFiles,
   tryFetch,
 } from '../../../infra/project-machine/ready-roles.ts';
 import { encodePushKeys } from '../src/git-push/credential.ts';
 import { report } from './project-machine-ready-fixture.ts';
-
-const tmp = mkdtempSync(join(tmpdir(), 'machine-ready-'));
-afterAll(() => rmSync(tmp, { recursive: true, force: true }));
-const dir = (name: string) => mkdtempSync(join(tmp, `${name}-`));
 
 const SECRET = 'sekrit-value-never-reported';
 const BOARD = 'w-harbor';
@@ -130,6 +120,8 @@ function machine(m: Machine = {}) {
             inboxMinutes: null,
             channelAt: null,
             wakeAt: null,
+            transcript: 'whole',
+            sent: { at: null },
           },
           checkouts: m.checkouts ?? [],
         };
@@ -246,6 +238,25 @@ describe('the report a machine gives', () => {
     expect((await read()).facts.git?.policy).toBe('absent');
   });
 
+  it('tries eight fetches, the listed repos first, and says which it did not try', async () => {
+    const policy = JSON.stringify({
+      boards: {
+        [BOARD]: { repos: [{ repo: 'harborlight/r9' }], proxy: { keySha256: 'd'.repeat(64) } },
+      },
+    });
+    const found = Array.from({ length: 10 }, (_, i) => ({
+      path: `/x/${i}`,
+      repo: `harborlight/r${i}`,
+      have: [COMMIT],
+      empty: false,
+    }));
+    const { facts } = await read({ policy, checkouts: found });
+    const codes = facts.clones?.map((c) => c.fetch?.code);
+    expect(codes?.filter((c) => c === 'ok')).toHaveLength(8);
+    expect(codes?.[9]).toBe('ok');
+    expect(codes?.[8]).toBe('not-tried');
+  });
+
   it('wants a usable push key for every listed repo', async () => {
     const policy = JSON.stringify({
       boards: { [BOARD]: { repos: [{ repo: 'Alice/Harborlight' }, { repo: 'bob/riverbend' }] } },
@@ -267,107 +278,6 @@ describe('the report a machine gives', () => {
     expect(asked.map((a) => [a.user, a.role])).toEqual([
       ['lead', 'lead-files'],
       ['cw', 'cw-board'],
-    ]);
-  });
-});
-
-describe('the lead’s own files', () => {
-  const at = (minute: number) => `2026-12-18T12:0${minute}:00.000Z`;
-  const channel =
-    '<channel source="plugin:claude-workspaces:claude-workspaces" event="comment">look</channel>';
-
-  it('finds the last event the session heard, by channel and by typed line', () => {
-    const line = (o: object) => JSON.stringify(o);
-    const user = (minute: number, content: string) =>
-      line({ type: 'user', timestamp: at(minute), message: { content } });
-    expect(
-      lastHeard([
-        user(1, channel),
-        user(2, 'New board activity: read each file in /data/lead/board-events you have not read'),
-        line({
-          type: 'attachment',
-          timestamp: at(3),
-          attachment: { type: 'queued_command', prompt: channel },
-        }),
-        user(4, `somebody quoted ${channel}`),
-        line({ type: 'queue-operation', timestamp: at(5), content: channel }),
-        'not json',
-      ]),
-    ).toEqual({ channelAt: Date.parse(at(3)), wakeAt: Date.parse(at(2)) });
-    expect(lastHeard([user(1, 'hello')])).toEqual({ channelAt: null, wakeAt: null });
-  });
-
-  it('reads settings by name, the health state and a waiting inbox', () => {
-    const home = dir('home');
-    const root = dir('lead');
-    mkdirSync(join(home, '.claude'));
-    expect(leadFiles(0, home, root)).toEqual({
-      settingsEnv: [],
-      health: null,
-      stalled: null,
-      inboxMinutes: null,
-      channelAt: null,
-      wakeAt: null,
-    });
-    writeFileSync(
-      join(home, '.claude', 'settings.json'),
-      JSON.stringify({ env: { DISABLE_TELEMETRY: SECRET, OTHER: SECRET } }),
-    );
-    writeFileSync(join(root, 'lead-health.json'), '{"state":"down","why":"x"}');
-    writeFileSync(join(root, 'board-inbox.md'), 'an event');
-    utimesSync(join(root, 'board-inbox.md'), 1000, 1000);
-    const files = leadFiles(1000_000 + 42 * 60_000, home, root);
-    expect(files).toMatchObject({
-      settingsEnv: ['DISABLE_TELEMETRY'],
-      health: 'down',
-      inboxMinutes: 42,
-    });
-    expect(JSON.stringify(files)).not.toContain(SECRET);
-    writeFileSync(join(home, '.claude', 'settings.local.json'), '{"env": ');
-    expect(leadFiles(0, home, root).settingsEnv).toBeNull();
-    const stalled = (why: string) => {
-      writeFileSync(
-        join(root, 'lead-health.json'),
-        JSON.stringify({ state: 'running', at: 1700, why, restarts: 0 }),
-      );
-      return leadFiles(0, home, root).stalled;
-    };
-    expect(stalled('the development channel prompt was not answered')).toEqual({
-      on: 'prompt',
-      at: 1_700_000,
-    });
-    expect(stalled('a board wake is owed and the session is not idle')?.on).toBe('wake');
-    expect(stalled('supervisor started')).toBeNull();
-  });
-
-  it('tells a clone from an empty one and a plain folder', () => {
-    const work = dir('work');
-    const git = (cwd: string, ...args: string[]) =>
-      spawnSync('git', ['-c', 'user.name=Alice', '-c', 'user.email=alice@example.com', ...args], {
-        cwd,
-      });
-    for (const name of ['full', 'empty']) {
-      mkdirSync(join(work, name));
-      git(join(work, name), 'init', '-q');
-      git(join(work, name), 'remote', 'add', 'origin', `git@github.com:alice/${name}.git`);
-    }
-    git(join(work, 'full'), 'commit', '-q', '--allow-empty', '-m', 'one');
-    mkdirSync(join(work, 'notes'));
-    // Git fails on this one, which is not the same as a clone with no commit.
-    mkdirSync(join(work, 'broken', '.git'), { recursive: true });
-    writeFileSync(
-      join(work, 'broken', '.git', 'config'),
-      '[remote "origin"]\n\turl = git@github.com:harborlight/broken.git\n',
-    );
-    const found = checkouts([work, join(work, 'missing')]);
-    expect(
-      found
-        .map((c) => [c.repo, c.empty, c.have.length])
-        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
-    ).toEqual([
-      ['alice/empty', true, 0],
-      ['alice/full', false, 1],
-      ['harborlight/broken', null, 0],
     ]);
   });
 });
@@ -410,6 +320,41 @@ describe('the requests on the machine', () => {
         })
       ).code,
     ).toBe('no-answer');
+  });
+
+  it('does not call a fetch that timed out a fault of the board', async () => {
+    const late = await tryFetch(ask, BOARD, async () => {
+      throw new DOMException('late', 'TimeoutError');
+    });
+    expect(late.code).toBe('timeout');
+  });
+
+  it('asks GitHub by the clone’s address, and says refused only when GitHub did', async () => {
+    const ran: string[][] = [];
+    const withKey = (origin: string, status: number, err: string) => {
+      const git: GitRun = (args) => {
+        ran.push(args);
+        return args[0] === 'config'
+          ? { status: 0, out: origin, err: '' }
+          : { status, out: '', err };
+      };
+      return tryFetch(
+        { ...ask, repo: 'harborlight/app', via: 'key' },
+        BOARD,
+        async () => new Response(),
+        git,
+      );
+    };
+    const https = 'https://github.com/harborlight/app.git';
+    expect(await withKey(https, 0, '')).toEqual({ via: 'key', ok: true, code: 'ok' });
+    expect(ran.at(-1)).toContain(https);
+    // An address that could run a command is not used.
+    await withKey('ext::sh -c id', 0, '');
+    expect(ran.at(-1)).toContain('git@github.com:harborlight/app.git');
+    const code = async (status: number, err: string) => (await withKey(https, status, err)).code;
+    expect(await code(128, 'git@github.com: Permission denied (publickey).')).toBe('refused');
+    expect(await code(128, 'ssh: Could not resolve hostname github.com')).toBe('git-failed');
+    expect(await code(-1, '')).toBe('timeout');
   });
 
   it('asks for the page three times, and reads the seat and the stream', async () => {

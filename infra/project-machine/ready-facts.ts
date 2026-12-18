@@ -25,6 +25,9 @@ export const FORBIDDEN_ENV = [
   'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
 ] as const;
 
+/** More checkouts than this are not reported, so the check is UNKNOWN. */
+export const MAX_CLONES = 50;
+
 export interface Timing {
   status: number;
   ms: number;
@@ -53,13 +56,17 @@ export interface ProbeFacts {
     /** Forbidden names set in a Claude Code settings file; null when one does not parse. */
     settingsEnv: string[] | null;
     health: 'running' | 'down' | null;
-    /** What the supervisor says holds events back, and since when (epoch ms). */
-    stalled: { on: 'prompt' | 'wake'; at: number } | null;
-    /** Minutes the board inbox has waited to be handed over; null when empty. */
+    /** What the supervisor says holds events back, and since when (epoch ms); `unknown` for words this does not know. */
+    stalled: { on: 'prompt' | 'wake' | 'unknown'; at: number } | null;
+    /** Minutes the oldest event in the board inbox has waited; null when empty. */
     inboxMinutes: number | null;
     /** Epoch ms of the newest board event, by channel and by typed line. */
     channelAt: number | null;
     wakeAt: number | null;
+    /** How much of the transcript was searched for them; null when none was read. */
+    transcript: 'whole' | 'cut' | null;
+    /** Epoch ms of the newest event the supervisor filed; null when not read. */
+    sent: { at: number | null } | null;
   } | null;
   /** From the board's own roster. */
   roster: { seat: boolean; listening: boolean } | null;
@@ -147,7 +154,7 @@ function oneOf<T extends string>(v: unknown, allowed: readonly T[]): T {
 const stalled = (v: unknown): NonNullable<ProbeFacts['lead']>['stalled'] => {
   if (v === null) return null;
   if (!isObj(v)) throw new Malformed();
-  return { on: oneOf(v.on, ['prompt', 'wake'] as const), at: need(v.at, isNum) };
+  return { on: oneOf(v.on, ['prompt', 'wake', 'unknown'] as const), at: need(v.at, isNum) };
 };
 
 const timing = (v: unknown): Timing => {
@@ -174,7 +181,7 @@ const clone = (v: unknown): CloneFacts => {
 };
 
 const listOf = <T>(v: unknown, each: (v: unknown) => T): T[] | null =>
-  part({ v }, (o) => list(o.v, 20, each));
+  part({ v }, (o) => list(o.v, MAX_CLONES, each));
 
 /** Why there is no report: the machine's code has no probe, or the answer was not one. */
 export type ProbeMiss = 'no-probe' | 'unreadable';
@@ -209,6 +216,8 @@ export function parseProbe(stdout: string): ProbeFacts | ProbeMiss {
       inboxMinutes: orNull(l.inboxMinutes, isNum),
       channelAt: orNull(l.channelAt, isNum),
       wakeAt: orNull(l.wakeAt, isNum),
+      transcript: l.transcript === null ? null : oneOf(l.transcript, ['whole', 'cut'] as const),
+      sent: part(l.sent, (s) => ({ at: orNull(s.at, isNum) })),
     })),
     roster: part(o.roster, (r) => ({
       seat: need(r.seat, isBool),

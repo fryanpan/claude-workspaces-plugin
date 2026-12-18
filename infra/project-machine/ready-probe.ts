@@ -33,10 +33,12 @@ import { runRole } from './ready-roles.ts';
 import { type ReleaseState, readImage, readState, sha256Hex } from './release-store.ts';
 import { realFactsIo } from './wall-probe.ts';
 
-const RELEASES = '/data/releases';
 const IMAGE = '/app';
+const RELEASES = '/data/releases';
 const LEAD_CGROUP = '/sys/fs/cgroup/cw-lead';
 const SOCKETS = '/data/boards';
+/** Fetches tried in one run; each is a request to GitHub. */
+const MAX_FETCHES = 8;
 const TICKS_PER_SECOND = 100;
 /** Passed from the lead's session to its fetch check: addresses of the machine's own proxy. */
 const PROXY_VARS = [
@@ -49,20 +51,15 @@ const PROXY_VARS = [
 ];
 
 /**
- * What the Mac runs on the machine. The probe is taken from the app the
- * server was started from, which its command line names, else from the image.
- * A machine whose code has none says so.
+ * What the Mac runs on the machine. Only the image's probe runs: root owns
+ * the image, and this runs as root with the machine's secrets. A release
+ * belongs to `cwrelease`, which talks to the network.
  */
-export function probeCommand(
-  seconds: number,
-  at = { releases: RELEASES, image: IMAGE, proc: '/proc' },
-): string {
-  const probe = 'infra/project-machine/ready-probe.ts';
-  const server = `s|^\\(${at.releases}/[0-9a-f]\\{40\\}\\)/packages/server/src/bin\\.ts$|\\1|p`;
+export function probeCommand(seconds: number, image = IMAGE): string {
+  const probe = `${image}/infra/project-machine/ready-probe.ts`;
   return [
-    `a=$(cat ${at.proc}/[0-9]*/cmdline 2>/dev/null | tr '\\000' '\\n' | sed -n '${server}' | head -n 1)`,
     `echo ${PROBE_START}`,
-    `for d in "$a" ${at.image}; do if [ -n "$d" ] && [ -f "$d/${probe}" ]; then exec bun "$d/${probe}" probe ${seconds}; fi; done`,
+    `if [ -f ${probe} ]; then cd ${image} && exec bun ${probe} probe ${seconds}; fi`,
     `echo ${NO_PROBE}`,
   ].join('; ');
 }
@@ -205,13 +202,18 @@ function cloneFacts(
   git: NonNullable<ProbeFacts['git']>,
   env: Record<string, string>,
 ): CloneFacts[] {
+  const listed = (repo: string) => git.repos.some((r) => sameRepo(r, repo));
   const asks = found.map((c): FetchAsk | null => {
     if (c.repo === null || c.empty !== false) return null;
     const { repo } = c;
-    const via = git.repos.some((r) => sameRepo(r, repo)) ? 'key' : git.proxy ? 'relay' : null;
+    const via = listed(repo) ? 'key' : git.proxy ? 'relay' : null;
     return via && { path: c.path, repo, have: c.have, via };
   });
-  const sent = asks.filter((a): a is FetchAsk => a !== null);
+  // The board's listed repos first, so the limit leaves out the others.
+  const sent = asks
+    .filter((a): a is FetchAsk => a !== null)
+    .sort((a, b) => Number(listed(b.repo)) - Number(listed(a.repo)))
+    .slice(0, MAX_FETCHES);
   const got =
     sent.length === 0
       ? []
@@ -225,7 +227,9 @@ function cloneFacts(
   return found.map((c, i) => {
     const ask = asks[i];
     const fetch = ask
-      ? (answers[sent.indexOf(ask)] ?? { via: ask.via, ok: false, code: 'not-read' })
+      ? sent.includes(ask)
+        ? (answers[sent.indexOf(ask)] ?? { via: ask.via, ok: false, code: 'not-read' })
+        : { via: ask.via, ok: false, code: 'not-tried' }
       : null;
     return { repo: c.repo, empty: c.empty, fetch };
   });

@@ -14,7 +14,6 @@ import { spawnSync } from 'node:child_process';
 import {
   constants,
   closeSync,
-  existsSync,
   fstatSync,
   openSync,
   readSync,
@@ -24,14 +23,23 @@ import {
 import { join } from 'node:path';
 import { newestTranscript, tailLines } from './lead-stuck.ts';
 import { githubRepos } from './machine-facts.ts';
-import { type CloneFacts, FORBIDDEN_ENV, type ProbeFacts, type Timing } from './ready-facts.ts';
+import {
+  type CloneFacts,
+  FORBIDDEN_ENV,
+  MAX_CLONES,
+  type ProbeFacts,
+  type Timing,
+} from './ready-facts.ts';
 
 const LEAD_ROOT = '/data/lead';
 const WORK = join(LEAD_ROOT, 'work');
 /** Where the lead's checkouts live: its work folder, and the dev server's. */
 const CLONE_ROOTS = [WORK, '/data/dev/work'];
-const MAX_CLONES = 8;
 const REQUEST_MS = 30_000;
+/** A fetch goes through the Mac to GitHub. Past this it is not known to fail. */
+const FETCH_MS = 120_000;
+/** The most commits one fetch may name (`MAX_HAVE`, git-push/proxy-jobs.ts). */
+const MAX_HAVE = 50;
 
 /** What opens a board event in the transcript, as Claude Code writes it. */
 const CHANNEL = /^\s*<channel source="(?:plugin:)?claude-workspaces[:"]/;
@@ -83,7 +91,7 @@ export function lastHeard(lines: readonly string[]): {
 
 /** The forbidden names a settings file sets, never their values; null when it does not parse. */
 export function settingsEnv(text: string | null): string[] | null {
-  if (text === null) return [];
+  if (text === null) return null;
   try {
     const env = (JSON.parse(text) as { env?: unknown } | null)?.env;
     return isObj(env) ? FORBIDDEN_ENV.filter((n) => env[n] !== undefined && env[n] !== '') : [];
@@ -92,18 +100,24 @@ export function settingsEnv(text: string | null): string[] | null {
   }
 }
 
-/** A regular file's first `max` bytes, or null. Never waits on a pipe. */
-function readSmall(path: string, max = 256 * 1024): string | null {
+const errorCode = (err: unknown): unknown => (err as { code?: unknown } | null)?.code;
+
+/**
+ * A regular file's text, `absent` when there is none, or null when it could
+ * not be read whole. Never waits on a pipe.
+ */
+function readSmall(path: string, max = 256 * 1024): { text: string } | 'absent' | null {
   let fd: number;
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
-  } catch {
-    return null;
+  } catch (err) {
+    return errorCode(err) === 'ENOENT' ? 'absent' : null;
   }
   try {
-    if (!fstatSync(fd).isFile()) return null;
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size > max) return null;
     const buf = Buffer.alloc(max);
-    return buf.toString('utf8', 0, readSync(fd, buf, 0, max, 0));
+    return { text: buf.toString('utf8', 0, readSync(fd, buf, 0, max, 0)) };
   } catch {
     return null;
   } finally {
@@ -111,10 +125,24 @@ function readSmall(path: string, max = 256 * 1024): string | null {
   }
 }
 
-/** lead.sh's own words for a running session that is not taking its events. */
+const textOf = (r: ReturnType<typeof readSmall>): string | null =>
+  r === null || r === 'absent' ? null : r.text;
+
+/** lead.sh's own words for a running session that takes its events. */
+const WELL = new Set([
+  'supervisor started',
+  'restarted on request',
+  'restarted after it was stuck',
+  'restarted after the session ended',
+  'the owed board wake was typed',
+  'the owed board events reached the session',
+]);
+/** And for one that may not be. Words in neither list are `unknown`. */
 const STALLS: Record<string, 'prompt' | 'wake'> = {
   'the development channel prompt was not answered': 'prompt',
   'a board wake is owed and the session is not idle': 'wake',
+  'a board wake was typed and has not been answered': 'wake',
+  'board events wait on a turn that has not ended': 'wake',
 };
 
 type Health = Pick<NonNullable<ProbeFacts['lead']>, 'health' | 'stalled'>;
@@ -129,30 +157,72 @@ function healthOf(text: string | null): Health {
   }
   if (!isObj(h) || (h.state !== 'running' && h.state !== 'down'))
     return { health: null, stalled: null };
-  const on = typeof h.why === 'string' ? STALLS[h.why] : undefined;
-  const at = typeof h.at === 'number' ? h.at * 1000 : 0;
-  return { health: h.state, stalled: on ? { on, at } : null };
+  const why = typeof h.why === 'string' ? h.why : '';
+  if (h.state === 'down' || WELL.has(why)) return { health: h.state, stalled: null };
+  const on = typeof h.at === 'number' && Object.hasOwn(STALLS, why) ? STALLS[why] : undefined;
+  return {
+    health: h.state,
+    stalled: { on: on ?? 'unknown', at: typeof h.at === 'number' ? h.at * 1000 : 0 },
+  };
 }
 
-/** The lead's own files: settings, health, inbox and transcript. */
+/** How long the oldest event in the inbox has waited, by its header's time, else the file's. */
+function inboxMinutes(path: string, now: number): number | null {
+  const st = statSync(path, { throwIfNoEntry: false });
+  if (!st || st.size === 0) return null;
+  const text = textOf(readSmall(path, 16 * 1024 * 1024)) ?? '';
+  const first = Date.parse(/^### (\S+)/.exec(text)?.[1] ?? '');
+  const at = Number.isFinite(first) ? Math.min(first, st.mtimeMs) : st.mtimeMs;
+  return Math.max(0, (now - at) / 60_000);
+}
+
+/** When the newest event the supervisor took from the inbox was written there. */
+function newestEvent(folder: string): { at: number | null } | null {
+  try {
+    const times = readdirSync(folder)
+      .filter((n) => n.endsWith('.md'))
+      .flatMap((n) => statSync(join(folder, n), { throwIfNoEntry: false })?.mtimeMs ?? []);
+    return { at: times.length > 0 ? times.reduce((a, b) => Math.max(a, b)) : null };
+  } catch (err) {
+    return errorCode(err) === 'ENOENT' ? { at: null } : null;
+  }
+}
+
+type Cut = NonNullable<ProbeFacts['lead']>['transcript'];
+
+function heardIn(folder: string): ReturnType<typeof lastHeard> & { transcript: Cut } {
+  const path = newestTranscript(folder);
+  try {
+    if (path !== null) {
+      const size = statSync(path).size;
+      const lines = tailLines(path);
+      // tailLines drops the first line only when it did not read from the start.
+      const read = lines.reduce((n, l) => n + Buffer.byteLength(l) + 1, -1);
+      const transcript = read < size ? 'cut' : 'whole';
+      return { ...lastHeard(lines), transcript };
+    }
+  } catch {
+    // Not read, which is said below.
+  }
+  return { channelAt: null, wakeAt: null, transcript: null };
+}
+
+/** The lead's own files: settings, health, inbox, filed events and transcript. */
 export function leadFiles(
   now: number,
   home = '/home/lead',
   root = LEAD_ROOT,
 ): NonNullable<ProbeFacts['lead']> {
   const work = join(root, 'work');
-  const settings = [join(home, '.claude'), join(work, '.claude')].flatMap((d) =>
-    ['settings.json', 'settings.local.json'].map((f) => join(d, f)),
-  );
-  const inbox = statSync(join(root, 'board-inbox.md'), { throwIfNoEntry: false });
-  const folder = join(home, '.claude/projects', work.replace(/[^a-zA-Z0-9]/g, '-'));
-  const transcript = newestTranscript(folder);
-  const set = settings.map((p) => settingsEnv(readSmall(p)));
+  const set = [join(home, '.claude'), join(work, '.claude')]
+    .flatMap((d) => ['settings.json', 'settings.local.json'].map((f) => readSmall(join(d, f))))
+    .map((r) => (r === 'absent' ? [] : settingsEnv(textOf(r))));
   return {
     settingsEnv: set.includes(null) ? null : [...new Set(set.flatMap((names) => names ?? []))],
-    ...healthOf(readSmall(join(root, 'lead-health.json'), 1024)),
-    inboxMinutes: inbox && inbox.size > 0 ? Math.max(0, (now - inbox.mtimeMs) / 60_000) : null,
-    ...lastHeard(transcript === null ? [] : tailLines(transcript)),
+    ...healthOf(textOf(readSmall(join(root, 'lead-health.json'), 4096))),
+    inboxMinutes: inboxMinutes(join(root, 'board-inbox.md'), now),
+    ...heardIn(join(home, '.claude/projects', work.replace(/[^a-zA-Z0-9]/g, '-'))),
+    sent: newestEvent(join(root, 'board-events')),
   };
 }
 
@@ -167,42 +237,91 @@ export interface Checkout {
 
 const SHA = /^[0-9a-f]{40}$/;
 
-function git(path: string, args: string[]): { status: number; out: string } {
-  const r = spawnSync('git', ['-C', path, ...args], {
+export type GitRun = (
+  args: string[],
+  ms?: number,
+  env?: Record<string, string>,
+) => { status: number; out: string; err: string };
+
+/** Git's exit status, or -1 when it did not finish. */
+const runGit: GitRun = (args, ms = REQUEST_MS, env = {}) => {
+  const r = spawnSync('git', args, {
     encoding: 'utf8',
-    timeout: REQUEST_MS,
+    timeout: ms,
     maxBuffer: 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...env },
   });
-  return { status: r.status ?? -1, out: (r.stdout ?? '').trim() };
+  return { status: r.status ?? -1, out: (r.stdout ?? '').trim(), err: r.stderr ?? '' };
+};
+
+/**
+ * A read of one clone's refs. Git refuses a folder another user owns, as the
+ * dev server's is, so this one path is trusted for this one command. Its
+ * config may be that user's, so nothing it could start may run: no transport,
+ * no lazy fetch, no hook and no file monitor.
+ */
+const readClone = (git: GitRun, path: string, args: string[]) =>
+  git(
+    [
+      ...['-C', path, '-c', `safe.directory=${path}`],
+      ...['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null'],
+      ...args,
+    ],
+    REQUEST_MS,
+    { GIT_ALLOW_PROTOCOL: 'none', GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0' },
+  );
+
+function checkout(path: string, git: GitRun): Checkout {
+  const config = textOf(readSmall(join(path, '.git', 'config')));
+  if (config === null) return { path, repo: null, have: [], empty: null };
+  const reads = [
+    ...['refs/remotes/origin/HEAD', 'refs/remotes/origin/main', 'HEAD'].map((ref) =>
+      readClone(git, path, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]),
+    ),
+    readClone(git, path, [
+      'for-each-ref',
+      `--count=${MAX_HAVE}`,
+      '--sort=-committerdate',
+      '--format=%(objectname)',
+      'refs/remotes/origin',
+    ]),
+  ];
+  const shas = reads.flatMap((r) => r.out.split('\n')).filter((s) => SHA.test(s));
+  // 1 says the ref is not there. Anything else is git failing.
+  const failed = reads.some((r) => r.status !== 0 && r.status !== 1);
+  return {
+    path,
+    repo: githubRepos(config)[0] ?? null,
+    have: [...new Set(shas)].slice(0, MAX_HAVE),
+    empty: shas.length > 0 ? false : failed ? null : true,
+  };
 }
 
-export function checkouts(roots: readonly string[] = CLONE_ROOTS): Checkout[] {
-  const inside = roots.flatMap((root) => {
+/** Whether a folder is a clone. One that cannot be looked into counts, and reads as unread. */
+function isClone(path: string): boolean {
+  try {
+    return statSync(join(path, '.git', 'config')).isFile();
+  } catch (err) {
+    return errorCode(err) !== 'ENOENT' && errorCode(err) !== 'ENOTDIR';
+  }
+}
+
+/** Every checkout in the roots, or null when a root cannot be listed or holds too many. */
+export function checkouts(
+  roots: readonly string[] = CLONE_ROOTS,
+  git: GitRun = runGit,
+): Checkout[] | null {
+  const found: string[] = [];
+  for (const root of roots) {
     try {
       const dirs = readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory());
-      return [root, ...dirs.map((d) => join(root, d.name))];
-    } catch {
-      return [];
+      found.push(root, ...dirs.map((d) => join(root, d.name)));
+    } catch (err) {
+      if (errorCode(err) !== 'ENOENT') return null;
     }
-  });
-  return inside
-    .filter((p) => existsSync(join(p, '.git', 'config')))
-    .slice(0, MAX_CLONES)
-    .map((path) => {
-      const refs = ['refs/remotes/origin/HEAD', 'refs/remotes/origin/main', 'HEAD'].map((ref) =>
-        git(path, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]),
-      );
-      const shas = refs.map((r) => r.out).filter((s) => SHA.test(s));
-      // 1 says the ref is not there. Anything else is git failing.
-      const failed = refs.some((r) => r.status !== 0 && r.status !== 1);
-      return {
-        path,
-        repo: githubRepos(readSmall(join(path, '.git', 'config')) ?? '')[0] ?? null,
-        have: [...new Set(shas)],
-        empty: shas.length > 0 ? false : failed ? null : true,
-      };
-    });
+  }
+  const clones = found.filter(isClone);
+  return clones.length > MAX_CLONES ? null : clones.map((path) => checkout(path, git));
 }
 
 export interface FetchAsk {
@@ -211,6 +330,10 @@ export interface FetchAsk {
   have: string[];
   via: 'relay' | 'key';
 }
+
+const GITHUB_URL = /^(git@github\.com:|ssh:\/\/git@github\.com\/|https:\/\/github\.com\/)/;
+/** What ssh and git print when GitHub itself says no. */
+const REFUSED = /Permission denied \(publickey\)|Repository not found|HTTP 40[13]/i;
 
 type SocketFetch = (path: string) => Promise<Response>;
 
@@ -224,10 +347,22 @@ export async function tryFetch(
   ask: FetchAsk,
   board: string,
   socket: SocketFetch,
+  git: GitRun = runGit,
 ): Promise<NonNullable<CloneFacts['fetch']>> {
   if (ask.via === 'key') {
-    const ok = git(ask.path, ['ls-remote', '--exit-code', 'origin', 'HEAD']).status === 0;
-    return { via: 'key', ok, code: ok ? 'ok' : 'refused' };
+    // By address and outside the clone, so the clone's config is not used.
+    const url = git(['config', '--file', join(ask.path, '.git/config'), 'remote.origin.url']).out;
+    const from = GITHUB_URL.test(url) ? url : `git@github.com:${ask.repo}.git`;
+    const r = git(['-C', '/', 'ls-remote', '--exit-code', '--', from, 'HEAD'], FETCH_MS);
+    const code =
+      r.status === 0
+        ? 'ok'
+        : r.status === -1
+          ? 'timeout'
+          : REFUSED.test(r.err)
+            ? 'refused'
+            : 'git-failed';
+    return { via: 'key', ok: code === 'ok', code };
   }
   const q = new URLSearchParams({ repo: ask.repo, have: ask.have.join(',') });
   try {
@@ -243,8 +378,9 @@ export async function tryFetch(
       ok: false,
       code: /^[a-z0-9-]{1,40}$/.test(code) ? code : `status-${res.status}`,
     };
-  } catch {
-    return { via: 'relay', ok: false, code: 'no-answer' };
+  } catch (err) {
+    const late = (err as { name?: unknown } | null)?.name === 'TimeoutError';
+    return { via: 'relay', ok: false, code: late ? 'timeout' : 'no-answer' };
   }
 }
 
@@ -294,7 +430,6 @@ export async function runRole(role: string, arg: string): Promise<unknown> {
     socket?: string;
     asks?: FetchAsk[];
   };
-  const signal = () => AbortSignal.timeout(REQUEST_MS);
   if (role === 'lead-files') return { lead: leadFiles(Date.now()), checkouts: checkouts() };
   if (role === 'lead-fetch') {
     const out: Array<CloneFacts['fetch']> = [];
@@ -303,7 +438,7 @@ export async function runRole(role: string, arg: string): Promise<unknown> {
         await tryFetch(ask, o.board ?? '', (path) =>
           fetch(`http://localhost${path}`, {
             unix: o.socket ?? '',
-            signal: signal(),
+            signal: AbortSignal.timeout(FETCH_MS),
           } as RequestInit),
         ),
       );
@@ -318,7 +453,7 @@ export async function runRole(role: string, arg: string): Promise<unknown> {
         fetch(`http://127.0.0.1:8787${path}`, {
           headers: { host: 'localhost:8787', accept },
           redirect: 'manual',
-          signal: signal(),
+          signal: AbortSignal.timeout(REQUEST_MS),
         }),
       () => performance.now(),
     );
