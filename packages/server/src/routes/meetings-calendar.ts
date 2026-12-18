@@ -303,8 +303,8 @@ export async function handleMeetingCalendarRoutes(
     const docId = docStore.get(addressed)?.docId ?? addressed;
     const meeting = meetingStore.list(docId).find((m) => m.meetingId === meetingId);
     if (!meeting) return j(404, { error: 'meeting not found' });
-    // Somebody here through a share sees only an event tied to this meeting,
-    // never what else the owner's calendar held at that hour.
+    // Somebody here through a share sees only the event whose call this
+    // is, never what else the owner's calendar held at that hour.
     const groups = await ctx.attendees.groups(docId, meeting.startedAt, visitor !== null);
     return j(200, { groups });
   }

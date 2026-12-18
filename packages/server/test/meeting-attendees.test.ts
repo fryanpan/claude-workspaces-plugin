@@ -106,7 +106,7 @@ describe('which event the meeting is', () => {
 });
 
 describe('asking the calendar', () => {
-  const rig = (raws: unknown[], title = '') => {
+  const rig = (raws: unknown[], title = '', meetingUrl = '') => {
     const state = { reads: 0, fail: false, now: AT, lines: [] as string[] };
     const attendees = createMeetingAttendees({
       eventsAt: async () => {
@@ -114,7 +114,7 @@ describe('asking the calendar', () => {
         if (state.fail) throw new Error(`refused for ${mail('alice')}`);
         return parsed(...raws);
       },
-      describe: () => ({ title }),
+      describe: () => ({ title, meetingUrl }),
       now: () => state.now,
       log: (l) => state.lines.push(l),
     });
@@ -140,10 +140,12 @@ describe('asking the calendar', () => {
     expect(await rig([two], 'Saltmarsh review').attendees.invited('d-1', AT)).toBe(2);
   });
 
-  it('leaves out events offered for their hour alone when asked to', async () => {
-    const raws = [event('Saltmarsh review')];
+  it('shows somebody from a share only the event whose call this is, whatever the doc is titled', async () => {
+    const url = 'https://meet.example.com/abc-defg-hij';
+    const raws = [event('Saltmarsh review', { hangoutLink: url })];
     expect(await rig(raws).attendees.groups('d-1', AT, true)).toEqual([]);
-    expect(await rig(raws, 'Saltmarsh review').attendees.groups('d-1', AT, true)).toHaveLength(1);
+    expect(await rig(raws, 'Saltmarsh review').attendees.groups('d-1', AT, true)).toEqual([]);
+    expect(await rig(raws, '', url).attendees.groups('d-1', AT, true)).toHaveLength(1);
   });
 
   it('offers nothing when the calendar fails, logs nothing it said, and asks again', async () => {

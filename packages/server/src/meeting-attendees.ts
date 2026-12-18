@@ -129,25 +129,25 @@ const words = (s: string): string =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
-/** The events this meeting may be, and whether something tied them to it. */
+/** The events this meeting may be, and what tied them to it: the call itself
+ *  (its Join or its link), the doc's title, or only the hour. */
 export function matchMeetingEvents(
   events: readonly MeetingEvent[],
   meeting: MeetingToMatch,
-): { events: MeetingEvent[]; tied: boolean } {
+): { events: MeetingEvent[]; tie: 'call' | 'title' | 'hour' } {
   const running = events.filter((e) => e.start <= meeting.at + EARLY_MS && e.end > meeting.at);
   const call = linksIn(meeting.meetingUrl ?? '');
   const offered = running.filter((e) => !e.isPrivate && !e.declined);
   const docTitle = ` ${words(meeting.title ?? '')} `;
-  const tiers = [
-    running.filter((e) => e.joinId !== undefined && meeting.joined?.(e.joinId) === true),
-    running.filter((e) => e.links.some((l) => call.includes(l))),
-    offered.filter((e) => {
-      const t = words(e.title);
-      return t.length >= MIN_TITLE && docTitle.includes(` ${t} `);
-    }),
-  ];
-  const tied = tiers.find((tier) => tier.length > 0);
-  return { events: tied ?? offered, tied: tied !== undefined };
+  const joined = running.filter((e) => e.joinId !== undefined && meeting.joined?.(e.joinId));
+  if (joined.length > 0) return { events: joined, tie: 'call' };
+  const linked = running.filter((e) => e.links.some((l) => call.includes(l)));
+  if (linked.length > 0) return { events: linked, tie: 'call' };
+  const titled = offered.filter((e) => {
+    const t = words(e.title);
+    return t.length >= MIN_TITLE && docTitle.includes(` ${t} `);
+  });
+  return titled.length > 0 ? { events: titled, tie: 'title' } : { events: offered, tie: 'hour' };
 }
 
 export interface MeetingAttendeesDeps {
@@ -161,8 +161,9 @@ export interface MeetingAttendeesDeps {
 
 export interface MeetingAttendees {
   /** The names to offer for the meeting that started at `at` on this doc.
-   *  `tiedOnly` leaves out events offered for their hour alone. */
-  groups(docId: string, at: number, tiedOnly?: boolean): Promise<AttendeeGroup[]>;
+   *  `callOnly` keeps to events tied by the call itself: a title is not enough,
+   *  because whoever may edit the doc may retitle it. */
+  groups(docId: string, at: number, callOnly?: boolean): Promise<AttendeeGroup[]>;
   /** How many people were invited, when an event is tied to this meeting. An
    *  unrelated event at the same hour says nothing about who is in the room. */
   invited(docId: string, at: number): Promise<number | undefined>;
@@ -203,17 +204,17 @@ export function createMeetingAttendees(deps: MeetingAttendeesDeps): MeetingAtten
   }
 
   return {
-    async groups(docId, at, tiedOnly = false) {
-      const { events, tied } = await match(docId, at);
-      if (tiedOnly && !tied) return [];
+    async groups(docId, at, callOnly = false) {
+      const { events, tie } = await match(docId, at);
+      if (callOnly && tie !== 'call') return [];
       return events
         .filter((e) => e.names.length > 0)
         .map((e) => ({ title: e.title.slice(0, 120), names: e.names }));
     },
     async invited(docId, at) {
-      const { events, tied } = await match(docId, at);
+      const { events, tie } = await match(docId, at);
       const most = Math.max(0, ...events.map((e) => e.names.length));
-      return tied && most > 0 ? most : undefined;
+      return tie !== 'hour' && most > 0 ? most : undefined;
     },
   };
 }
