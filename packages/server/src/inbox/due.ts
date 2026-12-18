@@ -39,7 +39,7 @@ export function pacificDay(instant: number): number {
 }
 
 /** The instant the Pacific clock reads `hour`:00 on a `pacificDay` number. */
-function instantOn(day: number, hour: number): number {
+export function pacificInstant(day: number, hour: number): number {
   const d = new Date(day * DAY_MS);
   return instantForLocal(
     INBOX_ZONE,
@@ -52,7 +52,7 @@ function instantOn(day: number, hour: number): number {
 }
 
 /** The first Pacific midnight after `now`. */
-export const nextPacificMidnight = (now: number): number => instantOn(pacificDay(now) + 1, 0);
+export const nextPacificMidnight = (now: number): number => pacificInstant(pacificDay(now) + 1, 0);
 
 /** Overdue by more than this many days is no longer "answer it today". */
 export const LONG_OVERDUE_DAYS = 7;
@@ -92,9 +92,9 @@ export function dueAt(
   const judged =
     ahead === undefined
       ? undefined
-      : instantOn(pacificDay(row.judgedAt ?? row.receivedAt) + ahead, DUE_HOUR);
+      : pacificInstant(pacificDay(row.judgedAt ?? row.receivedAt) + ahead, DUE_HOUR);
   const day = row.stated === undefined ? Number.NaN : Date.parse(`${row.stated}T00:00:00Z`);
-  const stated = Number.isNaN(day) ? undefined : instantOn(Math.floor(day / DAY_MS), DUE_HOUR);
+  const stated = Number.isNaN(day) ? undefined : pacificInstant(Math.floor(day / DAY_MS), DUE_HOUR);
   if (judged === undefined) return stated;
   return stated === undefined ? judged : Math.min(judged, stated);
 }

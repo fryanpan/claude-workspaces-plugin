@@ -18,6 +18,7 @@ import { authorizeAgentCaller, refuseNonLocalAgentCaller } from '../auth/agent-t
 import type { FeatureModule } from '../feature-module.ts';
 import { InboxBodies } from '../inbox/bodies.ts';
 import { inboxConfigReader, logConfined } from '../inbox/config.ts';
+import { FullReads } from '../inbox/full-read.ts';
 import { inboxSectionFor } from '../inbox/landing.ts';
 import { watchInbox } from '../inbox/live.ts';
 import { inboxReadback } from '../inbox/readback.ts';
@@ -69,6 +70,7 @@ export const inboxFeature: FeatureModule<FeatureDeps, InboxFeatureApi> = {
           now: Date.now(),
           offset,
         }),
+      fullReads: new FullReads(),
       config: inboxConfig,
       goalIsLive: (ws, goal) =>
         taskStore.getWorkspace(ws)?.goals.some((g) => g.id === goal) ?? false,

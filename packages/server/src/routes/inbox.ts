@@ -10,7 +10,9 @@ import { isValidAgentId } from '../agent-watches.ts';
  *                                  `dismiss` takes up to 40 rows off the
  *                                  list as handled elsewhere; an optional
  *                                  `order`, from the reader alone, sets
- *                                  the list's order (inbox/reader-order.ts)
+ *                                  the list's order (inbox/reader-order.ts),
+ *                                  if it has just read the whole list
+ *                                  (inbox/full-read.ts)
  *   GET  /inbox/rows?agentId=…     the reader's read-back: the open rows in
  *                                  Home's order, what became of recent ones,
  *                                  and the goals (inbox/readback.ts)
@@ -55,6 +57,7 @@ import { isValidAgentId } from '../agent-watches.ts';
 import type { AgentCallerVerdict } from '../auth/agent-token.ts';
 import type { InboxBodies } from '../inbox/bodies.ts';
 import { type InboxConfig, hasInboxPoster, isInboxPoster } from '../inbox/config.ts';
+import { type FullReads, ORDER_NOT_USED } from '../inbox/full-read.ts';
 import type { InboxReadback } from '../inbox/readback.ts';
 import { MAX_ORDER } from '../inbox/reader-order.ts';
 import type { InboxReplies } from '../inbox/reply.ts';
@@ -78,6 +81,8 @@ export interface InboxRoutesContext {
   /** What the reader may read back, built now (`inbox/readback.ts`), with
    *  the open rows from `offset`. */
   readback: (offset: number) => InboxReadback;
+  /** When the reader last read its whole list. */
+  fullReads: FullReads;
   config: () => InboxConfig;
   goalIsLive: ValidateContext['goalIsLive'];
   /** The board store a `run` is closed through, and the reader's name. */
@@ -237,10 +242,7 @@ async function handlePost(ctx: InboxRoutesContext, rq: InboxRouteRequest): Promi
   }
   // Last of the writes to rows, so it may name a row this pass posted and
   // leaves out one this pass dismissed.
-  const ordered = Array.isArray(order) ? store.setOrder(order) : undefined;
-  if (ordered) {
-    log(`[inbox] pass ${pass} order: ${ordered.placed} placed, ${ordered.ignored} ignored`);
-  }
+  const ordered = Array.isArray(order) ? takeOrder(ctx, order, agentId, pass, log) : undefined;
   // After the rows are stored, and never instead of them: a refused close
   // leaves the pass's rows in place and says why in `run`.
   const run = hasRun
@@ -252,6 +254,8 @@ async function handlePost(ctx: InboxRoutesContext, rq: InboxRouteRequest): Promi
       )
     : undefined;
   if (run) log(`[inbox] pass ${pass} run: ${run.closed ? `closed ${run.taskId}` : run.error}`);
+  const recheckDue =
+    agentId === config.readerAgentId ? ctx.fullReads.recheckDue(agentId) : undefined;
   return j(200, {
     ok: true,
     accepted: accepted.length,
@@ -261,7 +265,26 @@ async function handlePost(ctx: InboxRoutesContext, rq: InboxRouteRequest): Promi
     ...(dismissed ? { dismissed } : {}),
     ...(ordered ? { order: ordered } : {}),
     ...(run ? { run } : {}),
+    ...(recheckDue ? { recheckDue } : {}),
   });
+}
+
+/** Set the reader's order, or leave the one before it in place and say what
+ *  to do when the reader has not just read the whole list. */
+function takeOrder(
+  ctx: InboxRoutesContext,
+  order: readonly unknown[],
+  agentId: string,
+  pass: string,
+  log: (line: string) => void,
+) {
+  if (!ctx.fullReads.isFresh(agentId)) {
+    log(`[inbox] pass ${pass} order not used: no full read in the last 30 minutes`);
+    return { placed: 0, reason: 'no-full-read', message: ORDER_NOT_USED };
+  }
+  const set = ctx.store.setOrder(order);
+  log(`[inbox] pass ${pass} order: ${set.placed} placed, ${set.ignored} ignored`);
+  return set;
 }
 
 /** The reader's read-back. Who may have it is settled before any row is read. */
@@ -289,6 +312,7 @@ function handleReadback(ctx: InboxRoutesContext, rq: InboxRouteRequest): Respons
     return j(400, { error: 'offset must be a whole number from 0 to 9999' });
   }
   const out = ctx.readback(Number(offset));
+  ctx.fullReads.page(agentId, Number(offset), out.nextOffset);
   (ctx.log ?? ((l: string) => console.log(l)))(
     `[inbox] read-back: ${out.open.length} open, ${out.recent.length} recent, ${out.boards.length} boards`,
   );
