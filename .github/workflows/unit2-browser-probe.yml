@@ -14,6 +14,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 20
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.10
@@ -38,7 +40,7 @@ jobs:
           bun scripts/tmp-repeat.ts 8 24 $T/doc-save-race-identity-browser.test.ts $T/doc-save-race-tries-browser.test.ts $T/doc-offline-browser.test.ts || code=1
           sort "$CW_PROBE_LOG" | sed -E 's/^[0-9]+ //' | sort | uniq -c
           W=packages/widget/test
-          DRIVERS=$(git show --name-only --format= HEAD -- packages | grep -E -- '-driver\.ts$' | grep -vE 'voice-nav|save-race|doc-offline' | xargs -n1 basename)
+          DRIVERS=$(git show --name-only --format= 9da587fdd -- packages | grep -E -- '-driver\.ts$' | grep -vE 'voice-nav|save-race|doc-offline' | xargs -n1 basename)
           FILES=$(for d in $DRIVERS; do grep -rl --include='*.test.ts' "$d" packages scripts; done | sort -u)
           echo "$FILES"
           bun scripts/tmp-repeat.ts 4 5 scripts/browser-idle.test.ts $FILES || code=1
