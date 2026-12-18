@@ -114,7 +114,7 @@ export function inboxReadback(deps: ReadbackDeps): InboxReadback {
   const visible = projects.filter((p) => !deps.isPrivate(p.workspaceId));
   const visibleIds = new Set(visible.map((p) => p.workspaceId));
   const facts = (r: InboxRow): RowFacts => {
-    const due = dueAt(r);
+    const due = dueAt(r, now);
     return {
       dedupeKey: r.dedupeKey,
       purpose: r.purpose,

@@ -190,6 +190,24 @@ describe('recent rows', () => {
     expect(read().open).toHaveLength(1);
   });
 
+  it('a row back from its snooze leads the open rows, due when it came back', () => {
+    const ended = NOW + DAY;
+    store.act(post({ askKind: 'fyi', purpose: 'Back again' }), { kind: 'snooze', until: ended });
+    post({ replyBy: 'this-week' });
+    clock = ended;
+    const { open } = read();
+    expect(open[0]).toMatchObject({ purpose: 'Back again', place: 'top', dueAt: ended });
+    const html = inboxSectionFor({
+      store,
+      taskStore,
+      rankOf: new Map(),
+      config: CONFIG,
+      now: clock,
+    });
+    expect(html).not.toContain('data-fold="later"');
+    expect(html.indexOf('Back again')).toBeLessThan(html.indexOf('Wants a yes'));
+  });
+
   it('leave out what Bryan took back himself', () => {
     const id = post();
     store.act(id, { kind: 'remove' });

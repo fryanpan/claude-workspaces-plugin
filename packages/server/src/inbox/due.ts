@@ -9,12 +9,16 @@
  * A date the message itself names (`stated`) is due that day. When a row has
  * both, the earlier one is its due time.
  *
- * Every due time is 18:00 on the Pacific wall clock, and every comparison is
- * between Pacific calendar days, so daylight saving moves neither and a
- * row's group changes only at Pacific midnight.
+ * A row whose snooze has ended is due at that moment, whatever else it says:
+ * Bryan chose the time. That holds until he acts on the row, a new message
+ * arrives, or seven days pass (`snoozeReturnAt`).
+ *
+ * Every other due time is 18:00 on the Pacific wall clock, and every
+ * comparison is between Pacific calendar days, so daylight saving moves
+ * neither and a row's group changes only at Pacific midnight.
  */
 import { instantForLocal, zonedParts } from '@claude-workspaces/core/schedule-timezone';
-import type { InboxRow, ReplyBy } from './types.ts';
+import type { InboxHistoryEntry, InboxRow, ReplyBy } from './types.ts';
 
 const INBOX_ZONE = 'America/Los_Angeles';
 const DUE_HOUR = 18;
@@ -50,10 +54,40 @@ function instantOn(day: number, hour: number): number {
 /** The first Pacific midnight after `now`. */
 export const nextPacificMidnight = (now: number): number => instantOn(pacificDay(now) + 1, 0);
 
-/** When the row's answer is due, or undefined when nothing says. */
+/** Overdue by more than this many days is no longer "answer it today". */
+export const LONG_OVERDUE_DAYS = 7;
+
+/**
+ * The history entry that brought the row back from a snooze, while that is
+ * still why it is on the list. His next tap and the next message each add an
+ * entry after it. Two things do not count as one: a tap he undid, and his
+ * Send, whose struck-through line keeps its place until the next pass.
+ */
+export function snoozeReturn(row: Pick<InboxRow, 'history'>): InboxHistoryEntry | undefined {
+  let i = row.history.length - 1;
+  for (;;) {
+    const h = row.history[i];
+    if (h?.by === 'owner-send') i -= 1;
+    else if (h?.why === 'undo' && h.to === 'open') i -= 2;
+    else return h?.why === 'snooze-ended' ? h : undefined;
+  }
+}
+
+/** When the row's snooze ended, if that still places it: for seven Pacific
+ *  days after the return. */
+export function snoozeReturnAt(row: Pick<InboxRow, 'history'>, now: number): number | undefined {
+  const at = snoozeReturn(row)?.at;
+  if (at === undefined) return undefined;
+  return pacificDay(now) - pacificDay(at) <= LONG_OVERDUE_DAYS ? at : undefined;
+}
+
+/** When the row's answer is due as of `now`, or undefined when nothing says. */
 export function dueAt(
-  row: Pick<InboxRow, 'replyBy' | 'stated' | 'judgedAt' | 'receivedAt'>,
+  row: Pick<InboxRow, 'replyBy' | 'stated' | 'judgedAt' | 'receivedAt' | 'history'>,
+  now: number,
 ): number | undefined {
+  const returned = snoozeReturnAt(row, now);
+  if (returned !== undefined) return returned;
   const ahead = DAYS_ON[row.replyBy];
   const judged =
     ahead === undefined
@@ -64,9 +98,6 @@ export function dueAt(
   if (judged === undefined) return stated;
   return stated === undefined ? judged : Math.min(judged, stated);
 }
-
-/** Overdue by more than this many days is no longer "answer it today". */
-export const LONG_OVERDUE_DAYS = 7;
 
 /**
  * Which group of the list a due time belongs to now, 0 first: due today or

@@ -318,7 +318,9 @@ is earlier, at 18:00 Pacific. `rank.ts` groups by due time against now: due
 today or overdue by up to seven days, then tomorrow, then the next seven days
 and the longer overdue, then the rest; inside a group by project, goal, known
 sender and newest. `layout.ts` folds `fyi` rows, and undated rows a week old,
-under "Show N later"; nothing about the order or the fold is stored, so a row
+under "Show N later". A row whose snooze ended counts as due at that moment,
+whatever its kind or date, for seven days or until Bryan acts on it or a new
+message arrives; its history says so (`snoozeReturn`). Nothing about the order or the fold is stored, so a row
 moves with no post, and `live.ts` tells open pages when one does (Pacific
 midnight, or a row turning a week old). The front page and the read-back both
 call `layoutInbox` over `homeOrder` (`landing.ts`), so they cannot disagree.
