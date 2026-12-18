@@ -18,6 +18,11 @@
  *
  * A seat's board is the one board on its server whose lead is the seat's
  * agent; `--board <seat>=<board id>` names it when there is not exactly one.
+ *
+ * A project seat's agent is the machine's lead, so the install sets the
+ * machine's `CW_LEAD_AGENT_NAME` to the seat's name. The relay addresses a
+ * wake or a restart to the seat's agent id; a lead running under any other
+ * name is never told.
  */
 import { agentIdForName } from '../../packages/core/src/identity.ts';
 import { ORG_RELAY_LABEL } from '../../packages/server/src/deploy-relays.ts';
@@ -34,6 +39,8 @@ export const RELAY_LABEL = ORG_RELAY_LABEL;
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const PROJECT = /^[a-z][a-z0-9-]{1,30}$/;
 const TOKEN_NAME = /^[A-Za-z0-9 ._-]{1,128}$/;
+/** A lead's agent name. It is written into a Fly secret, one per line. */
+const AGENT_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
 
 export interface SeatSpec {
   id: string;
@@ -41,6 +48,8 @@ export interface SeatSpec {
   server: string;
   project?: string;
   agentId: string;
+  /** A project seat's lead name: the machine's `CW_LEAD_AGENT_NAME`. */
+  agentName?: string;
   accessToken?: string;
   crossOrganization: boolean;
   untrusted: boolean;
@@ -93,6 +102,7 @@ export function parseSeatList(text: string, projects: readonly string[]): SeatLi
       throw new Error(`seat ${id}: project is not one machines.json lists`);
     }
     let agentId: string;
+    let agentName: string | undefined;
     if (onMac) {
       if (typeof s.agentId !== 'string' || !ID.test(s.agentId)) {
         throw new Error(`seat ${id}: a Mac seat names its agentId`);
@@ -100,7 +110,10 @@ export function parseSeatList(text: string, projects: readonly string[]): SeatLi
       agentId = s.agentId;
     } else {
       const name = s.agentName ?? `${project}-lead`;
-      if (typeof name !== 'string') throw new Error(`seat ${id}: agentName is a name`);
+      if (typeof name !== 'string' || !AGENT_NAME.test(name)) {
+        throw new Error(`seat ${id}: agentName is a name`);
+      }
+      agentName = name;
       agentId = agentIdForName(name);
     }
     if (
@@ -118,6 +131,7 @@ export function parseSeatList(text: string, projects: readonly string[]): SeatLi
       server: onMac ? MAC_SERVER : (project as string),
       ...(onMac ? {} : { project: project as string }),
       agentId,
+      ...(agentName === undefined ? {} : { agentName }),
       ...(typeof s.accessToken === 'string' ? { accessToken: s.accessToken } : {}),
       crossOrganization: bool(id, s, 'crossOrganization'),
       untrusted: bool(id, s, 'untrusted'),

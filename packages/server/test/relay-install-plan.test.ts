@@ -12,6 +12,7 @@ import {
   redacted,
   serverPlans,
 } from '../../../infra/org-relay/install-plan.ts';
+import { agentIdForName } from '../../core/src/identity.ts';
 
 const RELAY = 'agent-relay';
 const OWNER = 'owner@harborlight.test';
@@ -51,6 +52,22 @@ describe('relay:install plan', () => {
       accessToken: 'relay riverbend',
     });
     expect(serverPlans(list(), OUTPUTS)[0]?.accessInFront).toBe(false);
+  });
+
+  it("a project seat's agent is the lead name the install sets on its machine", () => {
+    // The default is the name entrypoint.sh gives a lead with no
+    // CW_LEAD_AGENT_NAME; a named one is what the install sets it to.
+    expect(list().seats[0]).toMatchObject({
+      agentName: 'riverbend-lead',
+      agentId: agentIdForName('riverbend-lead'),
+    });
+    expect(list({ agentName: 'Riverbend Lead' }).seats[0]).toMatchObject({
+      agentName: 'Riverbend Lead',
+      agentId: 'agent-riverbend-lead',
+    });
+    // It goes into a Fly secrets import, one setting per line.
+    expect(() => list({ agentName: 'riverbend\nCW_RELAY_AGENT_ID=x' })).toThrow('agentName');
+    expect(() => list({ agentName: '' })).toThrow('agentName');
   });
 
   it('refuses a project machines.json does not list, and a restartFrom seat that does not exist', () => {

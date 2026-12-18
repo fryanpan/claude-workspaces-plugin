@@ -835,7 +835,8 @@ The org relay carries messages between the leads' seats
 seats in `infra/org-relay/seats.json`. That file names each seat by its role
 and never by a board or doc id. A Mac seat names its agent id. A project seat
 names its project in `machines.json`, and its agent is that project's lead
-(`<project>-lead`, or the seat's `agentName`). Only Team Lead's seat holds
+(`<project>-lead`, or the seat's `agentName`). The install sets that name on
+the machine as `CW_LEAD_AGENT_NAME`, so do not set it by hand. Only Team Lead's seat holds
 `crossOrganization`: a message crosses organizations only when one end holds
 it, so Team Lead reaches every lead and two leads in different organizations
 never reach each other. Run it from prod's checkout, with `--dry-run` first:
@@ -903,9 +904,12 @@ The script does these steps in order:
    relay whenever the deployed range changes a file it runs, so a merged
    relay change reaches it without a hand `kickstart -k` (see
    [delivery.md](delivery.md), "The relays restart with a deploy").
-5. **It sets the lead's two settings.** It sets `CW_LEAD_INBOX_DOC` and
-   `CW_RELAY_AGENT_ID` with `fly secrets import`, values on stdin, on each
-   project app whose lead is a seat. **This restarts that machine.** So the
+5. **It sets the lead's three settings.** It sets `CW_LEAD_INBOX_DOC`,
+   `CW_RELAY_AGENT_ID` and `CW_LEAD_AGENT_NAME` with `fly secrets import`,
+   values on stdin, on each project app whose lead is a seat. The name is the
+   seat's, so the lead runs as the agent the relay addresses: a lead under
+   any other name receives no wake and no restart, though the relay logs each
+   one delivered. **This restarts that machine.** So the
    script records what it set in `relay/installed.json` and skips an app
    whose values have not changed.
 6. **It checks the result.** The relay must log `running: N seats` after this
