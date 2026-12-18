@@ -17,7 +17,10 @@ jobs:
         if: ${{ !cancelled() }}
       - run: bun test packages/server/test/unit-preload.test.ts
         if: ${{ !cancelled() }}
-      - run: bun scripts/test-unit.ts --record --processes 4
+      - run: bun scripts/test-unit.ts --sweep 4,8,12,16
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+      - run: bun scripts/test-unit.ts --record --processes 8
         if: ${{ !cancelled() }}
         timeout-minutes: 12
       - uses: actions/upload-artifact@v4
