@@ -36,8 +36,9 @@ interface EngineOptions {
  * Answered at once unless there is a calendar to ask, so a recording with
  * none opens its session in the same turn its start arrived in.
  *
- * The cap is the number a person set, else the number of people known to be
- * in the room, else none: an uncapped session can split one voice in two, and
+ * The cap is the number a person set, else the number of people invited, else
+ * none. The "People" in the key-terms file say who the board meets with, not
+ * who came today, so they never set it: an uncapped session can split one voice in two, and
  * a cap that is too low puts two people under one label, which no rename can
  * undo. A page too old to send tuning keeps its fixed fallback.
  */
@@ -52,8 +53,11 @@ export function engineOptionsFor(args: {
   room: MeetingRoom | undefined;
 }): EngineOptions | Promise<EngineOptions> {
   const { room, docId, mode } = args;
-  const board = room?.keyTerms(docId);
-  const tuning = withKeyTerms(args.engineName, args.tuning ?? {}, board?.terms ?? []);
+  const tuning = withKeyTerms(
+    args.engineName,
+    args.tuning ?? {},
+    room?.keyTerms(docId).terms ?? [],
+  );
   const options = (maxSpeakers: number | undefined): EngineOptions => ({
     ...(maxSpeakers !== undefined ? { maxSpeakers } : {}),
     ...(Object.keys(tuning).length > 0 ? { tuning } : {}),
@@ -67,7 +71,7 @@ export function engineOptionsFor(args: {
   if (set !== undefined) return options(set);
   const known = (invited: number): EngineOptions =>
     options(
-      speakerCapFor(Math.max(invited, board?.people.length ?? 0)) ??
+      speakerCapFor(invited) ??
         (args.tuning === undefined ? maxSpeakersFor(mode, undefined) : undefined),
     );
   const asked = room?.invited?.(docId, args.at);

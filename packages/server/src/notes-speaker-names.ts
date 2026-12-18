@@ -59,11 +59,48 @@ function says(text: string, name: string): boolean {
   );
 }
 
-/** `name` as far as it was said: a surname nobody spoke is the model's own. */
-function saidPart(name: string, texts: readonly string[]): string {
+/**
+ * `name` as far as it was said: a surname nobody spoke is the model's own.
+ * Whole, though, when it is on the board's key terms or the meeting's invite
+ * and no other name there starts the same.
+ */
+function saidPart(name: string, texts: readonly string[], known: readonly string[]): string {
+  const listed = known.find((k) => sameName(k, name));
+  const alike = new Set(
+    known.map((k) => k.toLowerCase()).filter((k) => sameName(firstWord(k), firstWord(name))),
+  );
+  // "Alice" listed beside "Alice Riverbend" is the same person written short.
+  alike.delete(firstWord(name).toLowerCase());
+  if (listed && alike.size <= 1 && texts.some((text) => says(text, name))) return listed;
   const parts = name.split(/\s+/);
   const unsaid = parts.findIndex((word) => !texts.some((text) => says(text, word)));
   return (unsaid < 0 ? parts : parts.slice(0, unsaid)).join(' ');
+}
+
+const sameName = (a: string | undefined, b: string): boolean =>
+  a?.toLowerCase() === b.toLowerCase();
+
+/** "Alice" and "Alice Riverbend" may be one person. */
+function mayBeSame(a: string | undefined, b: string): boolean {
+  if (a === undefined) return false;
+  const [x, y] = [a.toLowerCase(), b.toLowerCase()];
+  const [short, long] = x.length < y.length ? [x, y] : [y, x];
+  return long === short || long.startsWith(`${short} `);
+}
+
+/** The other voices guessed to be whoever `name` now settles `speaker` as:
+ *  the guess was about this voice, so each goes back to having no name. */
+export function staleGuesses(
+  names: Readonly<Record<string, string>>,
+  speaker: string,
+  name: string,
+): string[] {
+  if (speakerIsGuess(name)) return [];
+  return Object.entries(names).flatMap(([label, held]) =>
+    label !== speaker && speakerIsGuess(held) && mayBeSame(speakerSureName(held), name)
+      ? [label]
+      : [],
+  );
 }
 
 /** Does the speaker of `text` give this name as their own? */
@@ -93,7 +130,10 @@ export interface VoiceNaming {
 
 /** `names` is the session's live map, read again at every call: a person may
  *  name a voice while a compose is out. */
-export function createVoiceNaming(names: Readonly<Record<string, string>>): VoiceNaming {
+export function createVoiceNaming(
+  names: Readonly<Record<string, string>>,
+  known: () => readonly string[] = () => [],
+): VoiceNaming {
   const openings = new Map<string, string[]>();
   const settled = (label: string): string | undefined => {
     const name = names[label];
@@ -103,7 +143,6 @@ export function createVoiceNaming(names: Readonly<Record<string, string>>): Voic
     const name = names[label];
     return name !== undefined && speakerIsGuess(name) ? speakerSureName(name) : undefined;
   };
-  const same = (a: string | undefined, b: string): boolean => a?.toLowerCase() === b.toLowerCase();
 
   return {
     heard(turns) {
@@ -132,25 +171,26 @@ export function createVoiceNaming(names: Readonly<Record<string, string>>): Voic
         const claimed = normalizeSpeakerName(speakerSureName(claim.name));
         if (claimed === undefined || NO_NAME.test(claimed)) continue;
         if (claimed.split(/\s+/).length > MAX_NAME_WORDS) continue;
-        const name = saidPart(claimed, [...said, ...now]);
+        const name = saidPart(claimed, [...said, ...now], known());
         if (name === '') continue;
         const { speaker } = claim;
         if (!openings.has(speaker) || settled(speaker) !== undefined || out.has(speaker)) continue;
         // One person, one voice: somebody else already settled as this name.
         const others = [...openings.keys()].filter((l) => l !== speaker);
-        if (others.some((l) => same(settled(l), name) || same(out.get(l), name))) continue;
+        if (others.some((l) => sameName(settled(l), name) || sameName(out.get(l), name))) continue;
         const own = [
           ...(openings.get(speaker) ?? []),
           ...tick.turns.filter((t) => t.speaker === speaker).map((t) => t.text),
         ];
-        const again = same(guessOf(speaker), name) && now.some((text) => says(text, name));
+        const again = sameName(guessOf(speaker), name) && now.some((text) => says(text, name));
         if (claim.sure && (again || own.some((text) => introduces(text, name)))) {
           out.set(speaker, name);
           continue;
         }
         const guess = speakerGuess(name);
-        if (same(names[speaker], guess)) continue;
-        if (others.some((l) => same(names[l], guess) || same(out.get(l), guess))) continue;
+        if (sameName(names[speaker], guess)) continue;
+        const taken = (l: string) => [names[l], out.get(l)].map((n) => n && speakerSureName(n));
+        if (others.some((l) => taken(l).some((n) => mayBeSame(n, name)))) continue;
         out.set(speaker, guess);
       }
       return [...out].map(([speaker, name]) => ({ speaker, name }));

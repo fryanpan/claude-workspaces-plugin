@@ -21,6 +21,8 @@ import { raceDeadline } from './race-deadline.ts';
 const EARLY_MS = 10 * 60_000;
 const CACHE_MS = 5 * 60_000;
 const CACHE_MAX = 200;
+/** Asking is a Keychain lookup, and the page asks on every menu it opens. */
+const CONNECTED_MS = 60_000;
 /** The longest a page waits on the calendar before it gets no names. */
 const READ_WAIT_MS = 4_000;
 const MIN_TITLE = 4;
@@ -154,6 +156,8 @@ export function matchMeetingEvents(
 export interface MeetingAttendeesDeps {
   /** The calendar's events running at `at`, or empty when none is connected. */
   eventsAt(at: number, earlyMs: number): Promise<MeetingEvent[]>;
+  /** Whether a calendar is connected at all. May be slow to ask. */
+  connected(): boolean;
   /** Everything but the hour that says which event a doc's meeting is. */
   describe(docId: string): Omit<MeetingToMatch, 'at'>;
   now?: () => number;
@@ -161,6 +165,8 @@ export interface MeetingAttendeesDeps {
 }
 
 export interface MeetingAttendees {
+  /** Whether there is a calendar to ask. With none, no page offers names. */
+  connected(): boolean;
   /** The names to offer for the meeting that started at `at` on this doc.
    *  `callOnly` keeps to events tied by the call itself: a title is not enough,
    *  because whoever may edit the doc may retitle it. */
@@ -168,6 +174,9 @@ export interface MeetingAttendees {
   /** How many people were invited, when an event is tied to this meeting. An
    *  unrelated event at the same hour says nothing about who is in the room. */
   invited(docId: string, at: number): Promise<number | undefined>;
+  /** The names on the event tied to this meeting, to check a name heard in it
+   *  against. Empty when only the hour matches. */
+  names(docId: string, at: number): Promise<string[]>;
 }
 
 export function createMeetingAttendees(deps: MeetingAttendeesDeps): MeetingAttendees {
@@ -175,6 +184,7 @@ export function createMeetingAttendees(deps: MeetingAttendeesDeps): MeetingAtten
   const log = deps.log ?? console.error;
   // By minute, so the start of a recording, which reads a moment before the
   // meeting has its own start time, and the menu share one read.
+  let link: { until: number; connected: boolean } | null = null;
   const held = new Map<number, { until: number; events: Promise<MeetingEvent[]> }>();
 
   function read(at: number): Promise<MeetingEvent[]> {
@@ -211,6 +221,16 @@ export function createMeetingAttendees(deps: MeetingAttendeesDeps): MeetingAtten
       return events
         .filter((e) => e.names.length > 0)
         .map((e) => ({ title: e.title.slice(0, 120), names: e.names }));
+    },
+    connected() {
+      if (!link || link.until <= now()) {
+        link = { until: now() + CONNECTED_MS, connected: deps.connected() };
+      }
+      return link.connected;
+    },
+    async names(docId, at) {
+      const { events, tie } = await match(docId, at);
+      return tie === 'hour' ? [] : events.flatMap((e) => e.names);
     },
     async invited(docId, at) {
       const { events, tie } = await match(docId, at);

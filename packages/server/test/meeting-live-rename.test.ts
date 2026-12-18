@@ -82,7 +82,7 @@ describe('renaming a voice from the notes page during a live meeting', () => {
       port: 0,
       dataDir,
       transcription: createMockTranscriptionEngine(SCRIPT),
-      meetingEvents: async () => calendar,
+      ownerCalendar: { connected: () => true, between: async () => calendar },
       meetingNotes: {
         composer: createStubNotesComposer(),
         quietMs: 1_000,
@@ -172,9 +172,8 @@ describe('renaming a voice from the notes page during a live meeting', () => {
     expect(agent.status).toBe(403);
     const offered = await invited(meetingId);
     expect(offered.status).toBe(200);
-    expect(await offered.json()).toEqual({
-      groups: [{ title: 'Saltmarsh review', names: ['Alice'] }],
-    });
+    // Only the hour ties the event, and this caller is not the owner's page.
+    expect(await offered.json()).toEqual({ groups: [] });
 
     const before = updates.length;
     schedule.fire();

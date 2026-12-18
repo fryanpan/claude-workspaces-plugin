@@ -130,8 +130,8 @@ describe('tuning through the relay', () => {
     expect(h.opens[0]?.tuning).toBeUndefined();
   });
 
-  const roomOf = (people: string[], invited?: () => Promise<number | undefined>): MeetingRoom => ({
-    keyTerms: () => ({ terms: [...people, 'Harborlight'], people }),
+  const roomOf = (terms: string[], invited?: () => Promise<number | undefined>): MeetingRoom => ({
+    keyTerms: () => ({ terms: [...terms, 'Harborlight'] }),
     ...(invited ? { invited } : {}),
   });
   const talking = { mode: 'conversation', tuning: {} };
@@ -152,12 +152,12 @@ describe('tuning through the relay', () => {
     expect(typed.opens[0]?.tuning).toEqual({ keyterms_prompt: ['Saltmarsh'] });
   });
 
-  it('caps the voices one above the people invited or listed, never past ten', async () => {
+  it('caps the voices one above the people invited, and never from the key terms', async () => {
     const cap = async (room: MeetingRoom, frame: Record<string, unknown> = talking) =>
       (await start('assemblyai', frame, true, room)).opens[0]?.maxSpeakers;
-    expect(await cap(roomOf(['Alice', 'Bob', 'Saltmarsh']))).toBe(4);
+    expect(await cap(roomOf(['Alice', 'Bob']))).toBeUndefined();
     expect(await cap(roomOf(['Alice'], async () => 5))).toBe(6);
-    expect(await cap(roomOf(['Alice', 'Bob', 'Saltmarsh'], async () => 2))).toBe(4);
+    expect(await cap(roomOf([], async () => 1))).toBe(DEFAULT_ROOM_SPEAKERS);
     expect(await cap(roomOf([], async () => 40))).toBe(10);
     // Nobody known, or a calendar that failed: no cap, so no voices merge.
     expect(await cap(roomOf([]))).toBeUndefined();

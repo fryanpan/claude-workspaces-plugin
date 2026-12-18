@@ -1,7 +1,4 @@
-/**
- * The board's key-terms file: how it is found, what is read out of it, and
- * how many people it says may be in the room.
- */
+/** The board's key-terms file: how it is found, and what is read out of it. */
 import { describe, expect, it } from 'bun:test';
 import { boardKeyTerms, parseKeyTerms } from '../src/board-key-terms.ts';
 
@@ -24,7 +21,6 @@ describe('reading a key-terms file', () => {
       ].join('\n'),
     );
     expect(read.terms).toEqual(['Alice', 'Bob', 'Harborlight', 'Riverbend', 'Saltmarsh']);
-    expect(read.people).toEqual(['Alice', 'Bob']);
   });
 
   it('takes a comma list, drops repeats, and ignores front matter, comments and code', () => {
@@ -42,7 +38,6 @@ describe('reading a key-terms file', () => {
       ].join('\n'),
     );
     expect(read.terms).toEqual(['Harborlight', 'Riverbend', 'Saltmarsh_North']);
-    expect(read.people).toEqual([]);
   });
 
   it('keeps within what the engine takes: 100 terms, 50 characters each', () => {

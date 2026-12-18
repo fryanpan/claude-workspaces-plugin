@@ -91,6 +91,9 @@ export interface SpeakerReassignOpts {
   /** The names on the meeting's calendar invite. Offered only with
    *  `renameSpeaker`: a name is for the voice, not the mention. */
   loadInvited?: () => Promise<InvitedGroup[]>;
+  /** Whether a calendar is connected, once the voices have loaded. The menu
+   *  holds room for its names only then. */
+  mayInvite?: () => boolean;
   /** Hear that a voice was named somewhere else, until the returned call. */
   watchNames?: (changed: () => void) => () => void;
 }
@@ -184,7 +187,7 @@ export function mountSpeakerReassign(opts: SpeakerReassignOpts): SpeakerReassign
     let painted: readonly RosterVoice[] | null = cached;
     if (cached) {
       renderVoices(list, [...cached], tag);
-      if (offersInvited) invited.reserve();
+      if (offersInvited && opts.mayInvite?.()) invited.reserve();
     } else list.textContent = 'Loading…';
     menu.append(list);
     root.append(scrim, menu);
@@ -203,7 +206,7 @@ export function mountSpeakerReassign(opts: SpeakerReassignOpts): SpeakerReassign
           // A refresh that says the same thing must not repaint: a row
           // rebuilt under a finger that is already on it is a mis-tap.
           if (painted && sameVoices(painted, voices)) return;
-          if (!painted && !invitedHere) invited.reserve();
+          if (!painted && !invitedHere && opts.mayInvite?.()) invited.reserve();
           painted = voices;
           invited.naming(nameOf(voices));
           renderVoices(list, voices, tag);

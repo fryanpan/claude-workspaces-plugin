@@ -109,6 +109,8 @@ export interface MeetingCalendarRouteRequest {
   visitor: ShareTarget | null;
   /** Whether the request came in on an agent's credential or a board socket. */
   fromAgent: boolean;
+  /** Whether the owner's own signed-in page is asking (`share/owner-proof.ts`). */
+  ownerPage: () => boolean;
 }
 
 /**
@@ -160,6 +162,8 @@ export async function handleMeetingCalendarRoutes(
       docId,
       meetings,
       ...(live ? { recording: live.meetingId } : {}),
+      // Whether the speaker menu has invited names to ask for.
+      ...(ctx.attendees.connected() ? { calendar: true } : {}),
     });
   }
   const meetingMatch = matchRest(scope, /^docs\/([^/]+)\/meetings\/([^/]+)$/);
@@ -307,9 +311,9 @@ export async function handleMeetingCalendarRoutes(
     const docId = docStore.get(addressed)?.docId ?? addressed;
     const meeting = meetingStore.list(docId).find((m) => m.meetingId === meetingId);
     if (!meeting) return j(404, { error: 'meeting not found' });
-    // Somebody here through a share sees only the event whose call this
-    // is, never what else the owner's calendar held at that hour.
-    const groups = await ctx.attendees.groups(docId, meeting.startedAt, visitor !== null);
+    // Anybody but the owner, on the owner's own page, sees only the event
+    // whose call this is, never what else the calendar held at that hour.
+    const groups = await ctx.attendees.groups(docId, meeting.startedAt, !rq.ownerPage());
     return j(200, { groups });
   }
 

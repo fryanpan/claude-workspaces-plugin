@@ -304,10 +304,10 @@ export function createServerDeps(
   const ownerGoogle = transcriptionOn
     ? googleTransport({ keychain: systemKeychain(), fetch: brokerGoogleFetch() })
     : null;
-  const meetingEvents = ownerGoogle
-    ? async (from: string, to: string) =>
-        ownerGoogle.ready('calendar') ? ownerGoogle.eventsBetween(from, to) : []
-    : null;
+  const ownerCalendar = ownerGoogle && {
+    connected: () => ownerGoogle.ready('calendar'),
+    between: ownerGoogle.eventsBetween,
+  };
   if (calendarBot) {
     if (calendarBot.google) {
       console.log(
@@ -452,7 +452,7 @@ export function createServerDeps(
     spokenReply,
     meetingBot,
     calendarBot,
-    meetingEvents,
+    ownerCalendar,
     notesComposer,
     meetingJudges: { titleNamer, coverageJudge },
     coachSummarizer,

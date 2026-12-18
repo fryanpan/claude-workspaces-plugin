@@ -43,8 +43,14 @@ export function mountDocSpeakerMenu(opts: DocSpeakerMenuOptions): void {
   // invite is asked for as soon as the meeting is known, beside its record.
   let roster: Promise<DocSpeakers | null> | null = null;
   let invite: { meetingId: string; groups: Promise<InvitedGroup[]>; empty: boolean } | null = null;
+  let calendar = false;
   const load = (): Promise<DocSpeakers | null> => {
-    const run = loadDocSpeakers(docId, fetch, (meetingId) => {
+    const run = loadDocSpeakers(docId, fetch, (meetingId, connected) => {
+      calendar = connected;
+      if (!connected) {
+        invite = null;
+        return;
+      }
       const had = invite?.meetingId === meetingId ? invite : null;
       if (had && !had.empty) return;
       const groups = loadInvited(docId, meetingId).catch(() => []);
@@ -53,9 +59,8 @@ export function mountDocSpeakerMenu(opts: DocSpeakerMenuOptions): void {
         asked.empty = g.length === 0;
         if (had && invite === had && !asked.empty) invite = asked;
       });
-      // An empty answer stands for this open, so a reader with no calendar
-      // gets no section, and is asked again behind it: the event may have
-      // been made since, or the calendar may have been away.
+      // An empty answer stands for this open, and is asked again behind it:
+      // the event may have been made since, or the calendar been away.
       if (!had) invite = asked;
     });
     const held = run.finally(() => {
@@ -71,6 +76,7 @@ export function mountDocSpeakerMenu(opts: DocSpeakerMenuOptions): void {
       const cast = await (roster ?? load());
       return cast && invite?.meetingId === cast.meetingId ? invite.groups : [];
     },
+    mayInvite: () => calendar,
     watchNames: (changed) => {
       if (!opts.openStream && typeof EventSource === 'undefined') return () => {};
       const url = api(`docs/${encodeURIComponent(docId)}/events:stream`);

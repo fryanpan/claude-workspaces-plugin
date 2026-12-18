@@ -6,6 +6,9 @@
  * board hands its terms to the transcription engine, on the microphone path
  * and the bot path, unless a person typed terms for that recording.
  *
+ * Only docs attached to the board are looked at, so a file in a mounted folder
+ * counts once somebody has opened it.
+ *
  * Read when a recording starts, so an edit counts from the next recording.
  */
 import { MAX_KEY_TERMS, clipTerm } from '@claude-workspaces/core';
@@ -14,8 +17,6 @@ import { basenameOfSourceUrl } from './link-titles.ts';
 export interface KeyTerms {
   /** What the engine is told to listen for, people first. */
   terms: readonly string[];
-  /** The ones under a "People" heading: who may be in the room. */
-  people: readonly string[];
 }
 
 export interface KeyTermSources {
@@ -26,7 +27,7 @@ export interface KeyTermSources {
   readBody(docId: string): string | null;
 }
 
-const NONE: KeyTerms = { terms: [], people: [] };
+const NONE: KeyTerms = { terms: [] };
 
 /** "Key terms", "key-terms.md" and "Key Terms" are one file's name. */
 function isKeyTerms(meta: ReturnType<KeyTermSources['docMeta']>): boolean {
@@ -89,10 +90,7 @@ export function parseKeyTerms(markdown: string): KeyTerms {
     }
   }
   for (const key of people.keys()) rest.delete(key);
-  return {
-    terms: [...people.values(), ...rest.values()].slice(0, MAX_KEY_TERMS),
-    people: [...people.values()],
-  };
+  return { terms: [...people.values(), ...rest.values()].slice(0, MAX_KEY_TERMS) };
 }
 
 /** The terms for a meeting recording into `docId`; empty when its board has

@@ -150,6 +150,19 @@ function finishEnded(
   const shown = speakerDisplayName(speaker, result.priorNames);
   const from = speakerProseName(speaker, result.priorNames);
   const to = speakerDisplayName(speaker, names);
+  for (const [label, guess] of Object.entries(result.priorNames)) {
+    // A guess this name proved wrong. Its tags say so too, unless another
+    // meeting here has a voice with that label: the tags cannot tell them apart.
+    if (label in names || labelElsewhere(deps.store, docId, meetingId, label)) continue;
+    deps.onRelabel?.({
+      docId,
+      meetingId,
+      label,
+      from: guess,
+      to: speakerDisplayName(label, names),
+      rewriteUntagged: false,
+    });
+  }
   if (shown !== to && deps.onRelabel) {
     // Two voices can collide on one name; then the words in the notes do not
     // say which voice they were, and only tagged mentions — which carry the

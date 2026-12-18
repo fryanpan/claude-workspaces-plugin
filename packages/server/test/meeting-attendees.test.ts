@@ -107,12 +107,16 @@ describe('which event the meeting is', () => {
 
 describe('asking the calendar', () => {
   const rig = (raws: unknown[], title = '', meetingUrl = '') => {
-    const state = { reads: 0, fail: false, now: AT, lines: [] as string[] };
+    const state = { reads: 0, asked: 0, fail: false, now: AT, lines: [] as string[] };
     const attendees = createMeetingAttendees({
       eventsAt: async () => {
         state.reads += 1;
         if (state.fail) throw new Error(`refused for ${mail('alice')}`);
         return parsed(...raws);
+      },
+      connected: () => {
+        state.asked += 1;
+        return true;
       },
       describe: () => ({ title, meetingUrl }),
       now: () => state.now,
@@ -138,6 +142,11 @@ describe('asking the calendar', () => {
     });
     expect(await rig([two]).attendees.invited('d-1', AT)).toBeUndefined();
     expect(await rig([two], 'Saltmarsh review').attendees.invited('d-1', AT)).toBe(2);
+    expect(await rig([two]).attendees.names('d-1', AT)).toEqual([]);
+    expect(await rig([two], 'Saltmarsh review').attendees.names('d-1', AT)).toEqual([
+      'Alice',
+      'Bob',
+    ]);
   });
 
   it('shows somebody from a share only the event whose call this is, whatever the doc is titled', async () => {
@@ -155,5 +164,14 @@ describe('asking the calendar', () => {
     expect(state.lines).toEqual(['[meeting-attendees] the calendar could not be read']);
     state.fail = false;
     expect(await attendees.groups('d-1', AT)).toHaveLength(1);
+  });
+
+  it('asks whether a calendar is connected once a minute at most', () => {
+    const { state, attendees } = rig([]);
+    expect([attendees.connected(), attendees.connected()]).toEqual([true, true]);
+    expect(state.asked).toBe(1);
+    state.now += MIN;
+    attendees.connected();
+    expect(state.asked).toBe(2);
   });
 });

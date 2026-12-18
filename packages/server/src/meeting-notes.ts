@@ -84,7 +84,12 @@ import {
 import { recentSpeech } from './notes-recent-speech.ts';
 import { type NoteReference, matchReferences } from './notes-references.ts';
 import { type SoloAsk, askedHeadingEdits, soloAsks } from './notes-solo-asks.ts';
-import { type SpeakerClaim, type VoiceToName, createVoiceNaming } from './notes-speaker-names.ts';
+import {
+  type SpeakerClaim,
+  type VoiceToName,
+  createVoiceNaming,
+  staleGuesses,
+} from './notes-speaker-names.ts';
 import { type MeetingSpend, meetingSpend } from './notes-spend.ts';
 import {
   type NotesCallUsage,
@@ -926,6 +931,12 @@ export interface MeetingNotesDeps {
    */
   labelElsewhere?: (speaker: string) => boolean;
   /**
+   * Full names the people in this meeting may have: the board's key terms and
+   * the meeting's invite. Only compared with a name already heard; nothing
+   * here reaches the model.
+   */
+  knownNames?: (docId: string) => Promise<readonly string[]>;
+  /**
    * Where a spoken correction of a note already written goes. Optional: a
    * session with no sink for it extracts corrections and drops them, which
    * is the same state as a session with no doc — there is nothing written to
@@ -1281,7 +1292,8 @@ export function beginNotesSession(
    * "Speaker B" someone has just typed as another voice's name.
    */
   const seen = new Set<string>();
-  const naming = createVoiceNaming(names);
+  let known: readonly string[] | undefined;
+  const naming = createVoiceNaming(names, () => known ?? []);
   /** The first voice heard, the turns it spoke while alone, and whether the
    *  notes it got with no tag have been tagged (`notes-speaker-backfill.ts`). */
   let firstVoice: string | undefined;
@@ -1774,6 +1786,16 @@ export function beginNotesSession(
       const heardBefore = priorRaw;
       naming.heard(raw);
       const voices = multi ? naming.voices() : [];
+      if (voices.length > 0 && known === undefined && deps.knownNames) {
+        known = [];
+        // Not waited for: a calendar that is slow costs a surname, not a tick.
+        void deps.knownNames(ids.docId).then(
+          (found) => {
+            known = found;
+          },
+          () => {},
+        );
+      }
       let claims: readonly SpeakerClaim[] = [];
       // Logged once each: a carried turn is in `raw` on the next tick too.
       for (const a of multi ? [] : soloAsks(raw)) {
@@ -2526,6 +2548,20 @@ export function beginNotesSession(
     const given = normalizeSpeakerName(name);
     if (given === undefined) return;
     names[speaker] = given;
+    for (const label of staleGuesses(names, speaker, given)) {
+      const guess = speakerDisplayName(label, names);
+      delete names[label];
+      onChain(() => {
+        deps.onRelabel?.({
+          docId: ids.docId,
+          meetingId: ids.meetingId,
+          label,
+          from: guess,
+          to: speakerDisplayName(label, names),
+          rewriteUntagged: false,
+        });
+      });
+    }
     const to = speakerDisplayName(speaker, names);
     if (shown === to || !backwards) return;
     // Two voices can be called the same thing — two people named Alex, or

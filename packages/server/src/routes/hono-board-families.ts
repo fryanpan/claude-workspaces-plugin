@@ -44,6 +44,7 @@ import type { Context, Hono } from 'hono';
 import { agentBearerOf } from '../auth/agent-token.ts';
 import type { HonoBoardAppEnv, HonoBoardFamily } from '../hono-env.ts';
 import { type WorkspaceScopeDeps, resolveWorkspaceScope } from '../middleware/workspace-scope.ts';
+import { ownerPageReads } from '../share/owner-proof.ts';
 import { askedAddress, renderBoardMemberNotFound, renderBoardNotFound } from '../shells.ts';
 import type { BoardWorkspace } from '../tasks.ts';
 import { type AppRoutesContext, handleAppRoutes } from './apps.ts';
@@ -438,6 +439,7 @@ export function honoBoardFamilies(ctx: HonoBoardFamiliesContext): HonoBoardFamil
             v.gate.boardAgent !== null ||
             agentBearerOf(v.req.headers) !== undefined ||
             v.req.headers.has('x-cw-agent'),
+          ownerPage: () => ownerPageReads(v.req, v.provenIdentityFor, v.requestOrigin),
         }),
       ),
     // routes/docs.ts — one doc and its threads: `docs/<id>` and below it.

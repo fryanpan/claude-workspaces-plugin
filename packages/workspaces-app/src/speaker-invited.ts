@@ -6,7 +6,7 @@
  * a finger. So the menu waits a moment for both; when the calendar is slower
  * than that, this section holds its full height from the first paint and
  * fills in place, and keeps that height when no names come. With no calendar
- * connected the answer is quick and empty, and there is no section.
+ * connected the server says so beside the meeting, and there is no section.
  */
 import { api } from './doc-path.ts';
 

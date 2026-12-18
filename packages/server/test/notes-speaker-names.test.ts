@@ -91,6 +91,22 @@ describe('what becomes of a claimed name', () => {
     expect(naming.judge(claims, { turns, recent: [] })).toEqual([{ speaker: 'A', name: 'Alice' }]);
   });
 
+  it('takes the fuller name when it is listed and nobody else there shares the first', () => {
+    const turns = [{ speaker: 'A', text: 'Alice here.' }];
+    const settledWith = (...known: string[]) => {
+      const naming = createVoiceNaming({}, () => known);
+      naming.heard(turns);
+      return naming.judge([claim('A', 'alice riverbend')], { turns, recent: [] })[0]?.name;
+    };
+    expect(settledWith('Alice', 'Alice Riverbend', 'Bob')).toBe('Alice Riverbend');
+    expect(settledWith('Alice Riverbend', 'Alice Saltmarsh')).toBe('alice');
+    expect(settledWith('Bob')).toBe('alice');
+    // Listed and never said: still nobody's name.
+    const quietOnes = createVoiceNaming({}, () => ['Bob Riverbend']);
+    quietOnes.heard(turns);
+    expect(quietOnes.judge([claim('A', 'Bob Riverbend')], { turns, recent: [] })).toEqual([]);
+  });
+
   it('gives one name to one voice', () => {
     expect(started().judge([claim('B', 'Bob'), claim('A', 'Bob')], quiet)).toEqual([
       { speaker: 'B', name: 'Bob?' },
@@ -175,6 +191,30 @@ describe('the next recording on the same doc', () => {
 });
 
 describe('a meeting replayed through the shipped note-taker', () => {
+  it('takes a guess back when another voice turns out to be that person', async () => {
+    const model = shippedNoteTaker({
+      1: [entry('A', 'Alice', false)],
+      2: [entry('B', 'Alice Riverbend', true)],
+    });
+    const h = createNotesTickHarness({
+      compose: model.compose,
+      voiceDeps: { knownNames: async () => ['Alice Riverbend'] },
+    });
+    await h.speak(
+      { speaker: 'A', text: 'Is Alice on the call?' },
+      { speaker: 'B', text: 'The survey closes on Friday.' },
+    );
+    expect(h.notes()).toContain('[@Alice?](speaker:A');
+    await h.speak({ speaker: 'B', text: "Yes, I'm Alice." }, { speaker: 'A', text: 'Good.' });
+    await h.end();
+    expect(h.notes()).not.toContain('Alice?](');
+    expect(h.notes()).toMatch(/\[@Speaker A\]\(speaker:A[^)]*\) Is Alice on the call/);
+    expect(h.notes()).toMatch(/\[@Alice Riverbend\]\(speaker:B[^)]*\) The survey closes/);
+    // The list is compared on the server and never sent.
+    expect(model.prompts.join('')).not.toContain('Riverbend');
+    expect(h.errors).toEqual([]);
+  });
+
   it('names every voice, and renames the notes written before it knew', async () => {
     const named: Array<{ speaker: string; name: string }> = [];
     const model = shippedNoteTaker({

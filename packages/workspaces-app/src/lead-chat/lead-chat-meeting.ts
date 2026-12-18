@@ -142,6 +142,11 @@ export function createLeadMeetingRun(opts: LeadMeetingRunOpts): LeadMeetingRun {
   let cancelTapWait: (() => void) | null = null;
   let generation = 0;
   const names: Record<string, string> = {};
+  /** The server sends every name it has, so one that is gone was a wrong guess. */
+  const renamed = (now: Record<string, string> | undefined): void => {
+    for (const label of Object.keys(names)) delete names[label];
+    Object.assign(names, now);
+  };
   const posted = new Set<number>();
 
   const set = (next: Partial<MeetingRunState>): void => {
@@ -232,7 +237,7 @@ export function createLeadMeetingRun(opts: LeadMeetingRunOpts): LeadMeetingRun {
     switch (msg.type) {
       case 'ready': {
         link.ready();
-        Object.assign(names, msg.speakers);
+        renamed(msg.speakers);
         const moved = docId !== meeting.docId;
         const changed = msg.meetingId !== recordingId || meeting.meetingId !== msg.meetingId;
         recordingId = msg.meetingId;
@@ -254,7 +259,7 @@ export function createLeadMeetingRun(opts: LeadMeetingRunOpts): LeadMeetingRun {
         break;
       }
       case 'speakers':
-        Object.assign(names, msg.speakers);
+        renamed(msg.speakers);
         break;
       case 'notes_doc':
         // The doc picked holds the person's own writing, so the note-taker

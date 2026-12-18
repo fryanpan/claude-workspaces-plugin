@@ -68,11 +68,11 @@ interface MeetingRecord {
 async function latestMeeting(
   docId: string,
   fetchImpl: typeof fetch,
-  onMeeting?: (meetingId: string) => void,
+  onMeeting?: (meetingId: string, calendar: boolean) => void,
 ): Promise<{ summary: MeetingSummary; record: MeetingRecord } | null> {
   const listed = await fetchImpl(api(`docs/${encodeURIComponent(docId)}/meetings`));
   if (!listed.ok) throw new Error(`meetings ${listed.status}`);
-  const body = (await listed.json()) as { meetings?: MeetingSummary[] };
+  const body = (await listed.json()) as { meetings?: MeetingSummary[]; calendar?: boolean };
   const meetings = body.meetings ?? [];
   if (meetings.length === 0) return null;
   // Latest by start, falling back to the order the index returned when a row
@@ -80,7 +80,7 @@ async function latestMeeting(
   const summary = meetings.reduce((best, m) =>
     (m.startedAt ?? 0) >= (best.startedAt ?? 0) ? m : best,
   );
-  onMeeting?.(summary.meetingId);
+  onMeeting?.(summary.meetingId, body.calendar === true);
   const detail = await fetchImpl(
     api(`docs/${encodeURIComponent(docId)}/meetings/${encodeURIComponent(summary.meetingId)}`),
   );
@@ -91,12 +91,13 @@ async function latestMeeting(
 /**
  * The voices of this doc's latest meeting — and WHICH meeting, because a
  * rename after the meeting is addressed to it. Null if the doc has never
- * held one. `onMeeting` hears which meeting it is before its record is read.
+ * held one. `onMeeting` hears which meeting it is before its record is read,
+ * and whether a calendar is connected that may know who was invited.
  */
 export async function loadDocSpeakers(
   docId: string,
   fetchImpl: typeof fetch = fetch,
-  onMeeting?: (meetingId: string) => void,
+  onMeeting?: (meetingId: string, calendar: boolean) => void,
 ): Promise<DocSpeakers | null> {
   const latest = await latestMeeting(docId, fetchImpl, onMeeting);
   if (!latest) return null;

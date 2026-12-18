@@ -30,6 +30,7 @@ function fakeServer(first: Groups | Promise<Groups> | 'refused') {
     posts: [] as unknown[],
     inviteReads: 0,
     invite: first,
+    calendar: true,
   };
   const ok = (body: unknown) =>
     ({ ok: true, status: 200, json: () => Promise.resolve(body) }) as unknown as Response;
@@ -45,7 +46,10 @@ function fakeServer(first: Groups | Promise<Groups> | 'refused') {
       return ok({ groups: await state.invite });
     }
     if (url.endsWith('/meetings')) {
-      return ok({ meetings: [{ meetingId: 'm-1', startedAt: 1 }] });
+      return ok({
+        meetings: [{ meetingId: 'm-1', startedAt: 1 }],
+        ...(state.calendar ? { calendar: true } : {}),
+      });
     }
     return ok({
       meetingId: 'm-1',
@@ -155,7 +159,16 @@ describe('the names on the calendar invite', () => {
     ]);
   });
 
-  it('have no section when there is no calendar, or the reader may not see it', async () => {
+  it('have no section with no calendar connected, however slow an empty answer would be', async () => {
+    const server = fakeServer(new Promise<Groups>(() => {}));
+    server.state.calendar = false;
+    await mount(server).open();
+    expect(rows()).toEqual(['Speaker A', 'Speaker B']);
+    expect(section()?.hidden).toBe(true);
+    expect(server.state.inviteReads).toBe(0);
+  });
+
+  it('have no section when the event names nobody, or the reader may not see it', async () => {
     for (const answer of [[], 'refused'] as const) {
       const server = fakeServer(answer === 'refused' ? answer : []);
       await mount(server).open();

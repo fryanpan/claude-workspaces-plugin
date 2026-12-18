@@ -48,6 +48,7 @@ import {
   segmentAudioFileName,
   writeCoverageJson,
 } from './meeting-raw.ts';
+import { staleGuesses } from './notes-speaker-names.ts';
 
 /** One settled turn, as stored. */
 export interface TranscriptTurn {
@@ -342,10 +343,27 @@ export function listMeetings(dataDir: string, docId: string): MeetingRecord[] {
       existing.speakers = { ...existing.speakers };
       for (const [label, name] of Object.entries(row.speakers as Record<string, unknown>)) {
         if (typeof name === 'string') existing.speakers[label] = name;
+        // A guess that turned out to be somebody else.
+        else if (name === null) delete existing.speakers[label];
       }
     }
   }
   return [...byId.values()].sort((a, b) => a.startedAt - b.startedAt);
+}
+
+/** Take the guesses `name` proves wrong out of `speakers`, and say so in the
+ *  form the index line carries: the label, with no name. */
+function clearStaleGuesses(
+  speakers: Record<string, string>,
+  speaker: string,
+  name: string,
+): Record<string, null> {
+  const cleared: Record<string, null> = {};
+  for (const label of staleGuesses(speakers, speaker, name)) {
+    delete speakers[label];
+    cleared[label] = null;
+  }
+  return cleared;
 }
 
 /**
@@ -1003,13 +1021,14 @@ export class MeetingStore {
         // "Room Speaker C" in a record as somebody's name.
         const given = normalizeSpeakerName(name);
         if (given === undefined) return;
+        const cleared = clearStaleGuesses(speakers, speaker, given);
         speakers[speaker] = given;
         appendLine(meetingIndexPath(dataDir, docId), {
           meetingId,
-          speakers: { [speaker]: given },
+          speakers: { [speaker]: given, ...cleared },
           ...(by ? { namedBy: by } : {}),
         });
-        store.onNamed(docId, { ...speakers });
+        store.onNamed(docId, { ...meeting.speakerNames });
       },
       recordGap(stream: string, state: 'lost' | 'restored', reason?: string, at?: number): void {
         if (stopped) return;
@@ -1174,12 +1193,14 @@ export class MeetingStore {
     // Validated BEFORE the live check, so the caller that hands a live
     // rename to the session holding the meeting hands it only a real one.
     if (this.active(docId)?.meetingId === meetingId) return { ok: false, reason: 'recording' };
+    const speakers = { ...priorNames, [speaker]: given };
+    const cleared = clearStaleGuesses(speakers, speaker, given);
     appendLine(meetingIndexPath(this.dataDir, docId), {
       meetingId,
-      speakers: { [speaker]: given },
+      speakers: { [speaker]: given, ...cleared },
     });
-    const speakers = { ...priorNames, [speaker]: given };
-    this.onNamed(docId, speakers);
+    // What the page recording here shows is its own meeting's names.
+    this.onNamed(docId, { ...(this.active(docId)?.speakerNames ?? speakers) });
     return { ok: true, priorNames, speakers };
   }
 

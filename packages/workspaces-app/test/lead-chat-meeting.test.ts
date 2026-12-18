@@ -112,9 +112,12 @@ describe('the lead chat meeting, on the device that records it', () => {
     s.say({ type: 'transcript', turn: 0, text: 'At nine.', final: true, speaker: 'A' });
     s.say({ type: 'speakers', speakers: { A: 'Alice' } });
     s.say({ type: 'transcript', turn: 1, text: 'Then Riverbend.', final: true, speaker: 'A' });
+    // The name was a wrong guess, and the server took it back.
+    s.say({ type: 'speakers', speakers: { B: 'Alice' } });
+    s.say({ type: 'transcript', turn: 2, text: 'Saltmarsh.', final: true, speaker: 'A' });
     await flush();
     const who = fake.calls.filter((c) => c.action === 'line').map((c) => c.body.who);
-    expect(who).toEqual(['Speaker A', 'Alice']);
+    expect(who).toEqual(['Speaker A', 'Alice', 'Speaker A']);
   });
 
   it('turns the note-taker off for a meeting with no notes', async () => {

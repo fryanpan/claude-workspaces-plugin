@@ -177,7 +177,7 @@ export interface NotesTickHarnessOptions {
    * compose chain does to the ticks behind it.
    */
   onRelabel?: (relabel: NotesRelabel) => void;
-  voiceDeps?: Pick<MeetingNotesDeps, 'onSpeakerNamed' | 'labelElsewhere'>;
+  voiceDeps?: Pick<MeetingNotesDeps, 'onSpeakerNamed' | 'labelElsewhere' | 'knownNames'>;
   /**
    * A caller's own lifecycle sink, run after the harness's own bookkeeping —
    * the seam a browser's `notes_progress` frames come off. It is here so a
