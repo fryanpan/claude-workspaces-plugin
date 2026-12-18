@@ -37,13 +37,15 @@
  * **The monitor answers a question the log could not.** A stall where a request
  * was in flight is a synchronous pass in that handler. A stall where NOTHING
  * was in flight is a timer callback, a garbage collection, or the OS
- * descheduling a process on a swapping machine — a different fault with a
- * different fix. Those two are indistinguishable in today's log, and the line
- * this module writes separates them.
+ * descheduling the process. The line also names the synchronous child
+ * processes and file calls that ran (`sync-waits.ts`) and the process
+ * counters across the block (`process-sample.ts`), which separate a wait
+ * from work.
  */
 
-import { createRequire } from 'node:module';
 import { HeapProbe, heapClause } from './heap-probe.ts';
+import { type ProcessSample, countersLine, processSample } from './process-sample.ts';
+import { type WaitTotal, syncWaits, waitsClause } from './sync-waits.ts';
 
 /** A request the front door has admitted and not yet answered. */
 export interface InflightRequest {
@@ -246,50 +248,11 @@ export interface LoopLagMonitorOptions {
   /** The background passes seen since the previous tick. Read on EVERY tick,
    *  so a pass that ran ten minutes ago is not blamed for this block. */
   passes?: () => string[];
+  /** The recorded synchronous waits since the previous tick, read on every
+   *  tick for the same reason. */
+  waits?: () => WaitTotal[];
   /** GC sentinel and heap walk for the report (`heap-probe.ts`); null for none. */
   heap?: HeapProbe | null;
-}
-
-/**
- * The counters that tell the three idle causes apart, read every tick and
- * compared across a block. CPU near the block's length is this process
- * running — a GC or a timer — and a falling heap says it was the GC. CPU
- * well short of it with major faults climbing is the process waiting on
- * page-ins; with neither, the OS had it descheduled. One `getrusage` and one
- * heap read, under a microsecond together.
- */
-export interface ProcessSample {
-  /** User plus system CPU time since boot. */
-  cpuMs: number;
-  /** Page faults that had to wait on disk, since boot. */
-  majorFaults: number;
-  heapMb: number;
-}
-
-/**
- * The live heap size. `bun:jsc`, not `memoryUsage().heapUsed`: that one is not
- * refreshed by a collection, so it cannot show the drop a GC leaves. Resolved
- * lazily and only under Bun, because the client suites import this module on
- * Node, where `bun:jsc` does not exist.
- */
-let heapBytes: (() => number) | undefined;
-export function readHeap(): number {
-  if (!heapBytes) {
-    heapBytes =
-      typeof (globalThis as { Bun?: unknown }).Bun === 'undefined'
-        ? () => process.memoryUsage().heapUsed
-        : (createRequire(import.meta.url)('bun:jsc') as { heapSize: () => number }).heapSize;
-  }
-  return heapBytes();
-}
-
-function processSample(): ProcessSample {
-  const r = process.resourceUsage();
-  return {
-    cpuMs: (r.userCPUTime + r.systemCPUTime) / 1000,
-    majorFaults: r.majorPageFault,
-    heapMb: readHeap() / 1024 / 1024,
-  };
 }
 
 /** How many in-flight requests a report names before it summarises the rest. */
@@ -312,6 +275,7 @@ export class LoopLagMonitor {
   private readonly inflight: () => InflightRequest[];
   private readonly sample: () => ProcessSample;
   private readonly passes: () => string[];
+  private readonly waits: () => WaitTotal[];
   private readonly heap: HeapProbe | null;
   /** The counters as the previous tick read them. */
   private last: ProcessSample;
@@ -330,6 +294,7 @@ export class LoopLagMonitor {
     this.inflight = opts.inflight ?? (() => []);
     this.sample = opts.sample ?? processSample;
     this.passes = opts.passes ?? (() => backgroundPasses.drain());
+    this.waits = opts.waits ?? (() => syncWaits.drain());
     this.heap = opts.heap === undefined ? new HeapProbe({ now: this.now }) : opts.heap;
     this.heap?.arm();
     this.last = this.sample();
@@ -351,6 +316,7 @@ export class LoopLagMonitor {
     const before = this.last;
     this.last = this.sample();
     const passes = this.passes();
+    const waits = this.waits();
     if (blockedMs < this.thresholdMs) {
       this.heap?.arm();
       return blockedMs > 0 ? blockedMs : 0;
@@ -358,7 +324,9 @@ export class LoopLagMonitor {
     this.reported++;
     const heap = this.heap ? `; ${heapClause(this.heap.gcSinceArm(), this.heap.read(at))}` : '';
     this.heap?.arm();
-    this.log(`${this.lineFor(blockedMs, at, passes)}; ${countersLine(before, this.last)}${heap}`);
+    this.log(
+      `${this.lineFor(blockedMs, at, passes)}; ${waitsClause(waits, blockedMs)}; ${countersLine(before, this.last)}${heap}`,
+    );
     return blockedMs;
   }
 
@@ -376,6 +344,10 @@ export class LoopLagMonitor {
    */
   start(): void {
     if (this.timer) return;
+    // Boot's own waits, passes and CPU came before the first watched turn.
+    this.waits();
+    this.passes();
+    this.last = this.sample();
     this.dueAt = this.now() + this.periodMs;
     const timer = setInterval(() => this.tick(), this.periodMs);
     (timer as unknown as { unref?: () => void }).unref?.();
@@ -397,17 +369,14 @@ export class LoopLagMonitor {
    * than an empty list, because "nothing in flight" is a FINDING and reads as
    * missing data otherwise.
    *
-   * A named background pass is reported beside the requests, and when one
-   * ran, the guess at "a timer, a GC, or the OS" gives way to its name.
+   * A named background pass is reported beside the requests.
    */
   private lineFor(blockedMs: number, at: number, passes: string[]): string {
     const held = this.inflight();
     const head = `${this.stamp()} [loop] blocked ${Math.round(blockedMs)}ms`;
     const inPass = passes.length > 0 ? `in pass: ${passes.join(', ')}` : '';
     if (held.length === 0) {
-      return inPass
-        ? `${head} — nothing in flight; ${inPass}`
-        : `${head} — nothing in flight; a timer, a GC, or the OS descheduling this process`;
+      return `${head} — nothing in flight${inPass ? `; ${inPass}` : ''}`;
     }
     const oldestFirst = [...held].sort((a, b) => a.startedAt - b.startedAt);
     const named = oldestFirst
@@ -418,13 +387,6 @@ export class LoopLagMonitor {
     const more = rest > 0 ? `, +${rest} more` : '';
     return `${head} — in flight: ${named}${more}${inPass ? `; ${inPass}` : ''}`;
   }
-}
-
-/** What the counters did across a block, for the end of its report. */
-function countersLine(before: ProcessSample, after: ProcessSample): string {
-  const cpu = Math.round(after.cpuMs - before.cpuMs);
-  const faults = after.majorFaults - before.majorFaults;
-  return `across it: cpu ${cpu}ms, ${faults} page-ins, heap ${Math.round(before.heapMb)}→${Math.round(after.heapMb)}MB`;
 }
 
 /**

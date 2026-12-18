@@ -2,6 +2,7 @@ import { execFile, spawnSync } from 'node:child_process';
 import type { DiffFileStatus } from '@claude-workspaces/core';
 import { containedGit, isSafeGitName } from './git-contained.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
+import { gitWait, syncWaits } from './sync-waits.ts';
 
 /**
  * Git plumbing for diff reviews. Every call shells out with an argv array
@@ -34,11 +35,13 @@ type GitSteps<T> = Generator<string[], T, GitResult>;
 
 function gitSync(repo: string, args: string[]): GitResult {
   if (gitBarred(repo)) return BARRED;
-  const res = spawnSync('git', hardenedGitArgs(['-C', repo, ...args]), {
-    env: hardenedGitEnv(),
-    encoding: 'utf8',
-    maxBuffer: MAX_GIT_BUFFER,
-  });
+  const res = syncWaits.time(gitWait(args, 'diff review'), () =>
+    spawnSync('git', hardenedGitArgs(['-C', repo, ...args]), {
+      env: hardenedGitEnv(),
+      encoding: 'utf8',
+      maxBuffer: MAX_GIT_BUFFER,
+    }),
+  );
   return {
     ok: res.status === 0,
     stdout: typeof res.stdout === 'string' ? res.stdout : '',

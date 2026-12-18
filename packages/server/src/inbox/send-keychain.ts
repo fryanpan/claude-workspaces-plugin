@@ -34,6 +34,7 @@
  */
 import { SECRET_ACCOUNT, storedSecretService } from '@claude-workspaces/core/secret-name';
 import { type KeychainRunner, readKeychainAccountPassword } from '../share/keychain.ts';
+import { syncWaits } from '../sync-waits.ts';
 
 export const GMAIL_SEND_SERVICE = 'claude-workspaces-inbox-gmail';
 export const SLACK_SEND_SERVICE = 'claude-workspaces-inbox-slack';
@@ -102,7 +103,9 @@ export function systemKeychain(): SendKeychain {
 /** No `security` binary (any host but a Mac) reads as no entry. */
 function spawnRunner(args: string[]): { status: number | null; stdout: string } {
   try {
-    const proc = Bun.spawnSync(['security', ...args], { stdout: 'pipe', stderr: 'ignore' });
+    const proc = syncWaits.time('security (send keys)', () =>
+      Bun.spawnSync(['security', ...args], { stdout: 'pipe', stderr: 'ignore' }),
+    );
     return { status: proc.exitCode, stdout: proc.stdout ? proc.stdout.toString() : '' };
   } catch {
     return { status: null, stdout: '' };

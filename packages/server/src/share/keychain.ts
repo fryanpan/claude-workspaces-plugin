@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import type { EnvLike } from '@claude-workspaces/core/env-names';
 import { isProjectServer } from '../project-profile.ts';
+import { syncWaits } from '../sync-waits.ts';
 
 /**
  * Read a generic-password entry from macOS Keychain.
@@ -90,7 +91,7 @@ function spawnKeychain(args: string[]): { status: number | null; stdout: string 
 }
 
 function spawnSecurity(args: string[]): { status: number | null; stdout: string } {
-  const proc = spawnSync('security', args);
+  const proc = syncWaits.time('security (keychain)', () => spawnSync('security', args));
   return { status: proc.status, stdout: proc.stdout ? proc.stdout.toString('utf8') : '' };
 }
 
