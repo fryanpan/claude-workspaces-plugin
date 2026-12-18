@@ -253,6 +253,9 @@ export interface WorkspaceRoutesContext {
    * this caller is on the box.
    */
   mountsBriefFor: (workspaceId: string, req: Request) => AttachMountsBrief;
+  /** Whether this agent is confined (`middleware/confined-agent-door.ts`).
+   *  The attach reads it: a confined agent claims no lead seat. */
+  isConfinedAgent: (agentId: string) => boolean;
   /** Which attachment sets keep their files on this machine
    *  (`attachment-privacy.ts`). The folder bind writes it. */
   attachmentPrivacy: AttachmentPrivacyStore;
