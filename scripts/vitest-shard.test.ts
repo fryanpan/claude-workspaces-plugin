@@ -4,11 +4,15 @@
  *
  * audit: no-text — the weights are given inline; nothing here reads a source file.
  */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   type Durations,
   PER_FILE_SECONDS,
   balancedShard,
+  loadDurations,
   longestFirst,
   weightOf,
 } from './vitest-shard.ts';
@@ -68,6 +72,34 @@ describe('longestFirst', () => {
   });
 });
 
+describe('loadDurations', () => {
+  const load = (table: unknown, core: boolean) => {
+    const dir = mkdtempSync(join(tmpdir(), 'vitest-shard-'));
+    const path = join(dir, 'table.json');
+    writeFileSync(path, JSON.stringify(table));
+    try {
+      return loadDurations(core, path).seconds;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const table = {
+    unmeasured: { browser: 10, other: 0.1 },
+    seconds: { 'dom:typing': 4, 'dom:same': 9 },
+    coreSeconds: { 'dom:typing': 25 },
+  };
+
+  it('gives a file its core-mode time only when asked for the core mode', () => {
+    expect(load(table, true)).toEqual({ 'dom:typing': 25, 'dom:same': 9 });
+    expect(load(table, false)).toEqual({ 'dom:typing': 4, 'dom:same': 9 });
+  });
+
+  it('reads a table with no core-mode times', () => {
+    const { coreSeconds: _, ...plain } = table;
+    expect(load(plain, true)).toEqual(plain.seconds);
+  });
+});
+
 describe('weightOf', () => {
   const table: Durations = {
     unmeasured: { browser: 12, other: 0.2 },
@@ -78,7 +110,7 @@ describe('weightOf', () => {
     expect(weightOf(table, 'dom:a.test.ts', false)).toBe(30 + PER_FILE_SECONDS);
   });
 
-  it('falls back to the median of its kind when it does not', () => {
+  it('falls back to the default for its kind when it does not', () => {
     expect(weightOf(table, 'dom:new.test.ts', true)).toBe(12 + PER_FILE_SECONDS);
     expect(weightOf(table, 'node:new.test.ts', false)).toBe(0.2 + PER_FILE_SECONDS);
   });
