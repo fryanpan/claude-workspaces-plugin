@@ -57,16 +57,18 @@ import {
   leadBoard,
   mintToken,
   revokeToken,
+  rewriteTask,
   taskTitled,
   tokenRecords,
 } from './install-api.ts';
 import { homeFeedAnswers, planHomeFeedTokens } from './install-home.ts';
 import {
-  MAC_SERVER,
   RELAY_LABEL,
   type ResolvedSeat,
   type ServerSecrets,
+  homeAgentId,
   inboxTitle,
+  outboxBody,
   outboxTitle,
   parseSeatList,
   redacted,
@@ -216,17 +218,20 @@ export async function runInstall(opts: InstallOptions, io: InstallIo): Promise<n
       }
       const board = found.board;
       const docFor = async (kind: string, title: string, body: string) => {
-        const id = await taskTitled(call, board, title);
-        if (id) return `task:${id}`;
+        const filed = await taskTitled(call, board, title);
+        if (filed) {
+          // A seat added since this task was filed changes who it names.
+          if (filed.body.trim() !== body.trim()) {
+            say(`${would}update the task "${title}" on ${server.id} board ${board}`);
+            if (!opts.dryRun) await rewriteTask(call, board, filed.id, body, list.relayAgentId);
+          }
+          return `task:${filed.id}`;
+        }
         say(`${would}file the task "${title}" on ${server.id} board ${board}`);
         if (opts.dryRun) return UNFILED(kind);
         return `task:${await fileTask(call, board, { title, body, assignee: seat.agentId, author: list.relayAgentId })}`;
       };
-      const outboxDoc = await docFor(
-        'outbox',
-        outboxTitle(seat.id),
-        `${seat.id} posts here to reach another seat; the org relay reads it.`,
-      );
+      const outboxDoc = await docFor('outbox', outboxTitle(seat.id), outboxBody(list, seat));
       const inboxDoc = await docFor(
         'inbox',
         inboxTitle(seat.id),
@@ -286,7 +291,7 @@ export async function runInstall(opts: InstallOptions, io: InstallIo): Promise<n
     seats,
     calls,
     records: recordsOf,
-    teamLead: list.seats.find((s) => s.server === MAC_SERVER)?.agentId ?? '',
+    teamLead: homeAgentId(list),
     path: opts.homeRemotes,
     renewedPath: paths.homeRenewed,
     remint: opts.remint,

@@ -836,10 +836,11 @@ seats in `infra/org-relay/seats.json`. That file names each seat by its role
 and never by a board or doc id. A Mac seat names its agent id. A project seat
 names its project in `machines.json`, and its agent is that project's lead
 (`<project>-lead`, or the seat's `agentName`). The install sets that name on
-the machine as `CW_LEAD_AGENT_NAME`, so do not set it by hand. Only Team Lead's seat holds
-`crossOrganization`: a message crosses organizations only when one end holds
-it, so Team Lead reaches every lead and two leads in different organizations
-never reach each other. Run it from prod's checkout, with `--dry-run` first:
+the machine as `CW_LEAD_AGENT_NAME`, so do not set it by hand. Two seats hold
+`crossOrganization`, Team Lead's and the Workspaces lead's: a message crosses
+organizations only when one end holds it, so those two reach every lead and
+two project leads in different organizations never reach each other. Each
+seat's outbox task says how to send and names the seats it reaches. Run it from prod's checkout, with `--dry-run` first:
 
 ```bash
 cd ~/Library/Application\ Support/claude-workspaces/repo
@@ -863,7 +864,8 @@ The script does these steps in order:
    board on the seat's server whose lead is the seat's agent. If there is not
    exactly one, the script stops and asks for `--board <seat>=<board id>`.
    The seat's outbox and inbox are the tasks "Relay outbox: <seat>" and
-   "Relay inbox: <seat>". The script files each one if it is missing. Then it
+   "Relay inbox: <seat>". The script files each one if it is missing, and
+   rewrites its text if a later change to the seats made it out of date. Then it
    mints the relay's `at2` (agent `relayAgentId`) on each board through
    `/api/board-tokens`. On the Mac it calls the server's loopback directly. On
    a project machine it runs curl on the machine's loopback, as `cw`, over

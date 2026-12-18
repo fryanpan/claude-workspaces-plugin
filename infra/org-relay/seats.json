@@ -9,6 +9,12 @@
       "crossOrganization": true
     },
     {
+      "id": "workspaces",
+      "server": "mac",
+      "agentId": "agent-workspaces",
+      "crossOrganization": true
+    },
+    {
       "id": "moi-lead",
       "project": "moi",
       "accessToken": "agent moi",
