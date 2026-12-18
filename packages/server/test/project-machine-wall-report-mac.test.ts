@@ -238,8 +238,8 @@ describe('wall-read.yml', () => {
       'Read Cloudflare and seal it to the Mac',
     ]);
     expect(holders(wf.jobs.fly)).toEqual([
-      'Read token is present',
       'Hide the project names',
+      'Read token is present',
       'Read fly apps list and seal it to the Mac',
     ]);
     // The presence check sees only whether the token is set, never its value.
