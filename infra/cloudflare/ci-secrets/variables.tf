@@ -71,7 +71,7 @@ variable "share_link_config" {
 }
 
 # No Fly token and no owner address here any more: fly.yml's jobs run in
-# `fly-<project>` environments holding a token for one app alone, which
+# `fly-p<number>` environments holding a token for one app alone, which
 # `../fly-ci/` writes (`bun run fly:ci-tokens apply`). Leaving them out
 # deletes an earlier apply's FLY_API_TOKEN and
 # CW_SECRET_CW_BOARD_OWNER_EMAIL from `cloudflare-prod` (with --drop), so

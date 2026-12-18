@@ -84,6 +84,8 @@ export interface WrapperIo {
   macSink: HandoffSink | null;
   /** The Mac's public handoff key. */
   macKey: () => string;
+  /** Name each project in the plan's summary: for `wall-read.ts`, which seals it. */
+  showPlanKeys?: boolean;
   out: (s: string) => void;
   err: (s: string) => void;
 }
@@ -155,7 +157,7 @@ export async function runWrapper(
     if (!step(io, 'plan', io.terraform(plan, env, true))) return 1;
     const shown = io.terraform(['show', '-json', planFile], env, true);
     if (!step(io, 'show', shown)) return 1;
-    const summary = planSummary(shown.stdout, opts.env);
+    const summary = planSummary(shown.stdout, opts.env, { hideKeys: !io.showPlanKeys });
     io.out(summary);
     const summaryFile = io.env.CF_PLAN_SUMMARY?.trim();
     if (summaryFile) writeFileSync(summaryFile, summary);

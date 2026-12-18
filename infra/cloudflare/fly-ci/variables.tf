@@ -14,14 +14,14 @@ variable "repository" {
 # deletes that environment and its token; the wrapper refuses that without
 # --drop.
 variable "deploy_tokens" {
-  description = "Each fly-<project> environment to make, and the app-scoped Fly token it holds."
+  description = "Each fly-p<number> environment to make, and the app-scoped Fly token it holds."
   type        = map(string)
   default     = {}
   sensitive   = true
 
   validation {
     condition     = alltrue([for name in nonsensitive(keys(var.deploy_tokens)) : can(regex("^fly-[a-z0-9][a-z0-9-]{0,40}$", name))])
-    error_message = "Every environment is fly-<project>: lower case letters, digits and hyphens."
+    error_message = "Every environment is fly- and lower case letters, digits and hyphens."
   }
 
   validation {

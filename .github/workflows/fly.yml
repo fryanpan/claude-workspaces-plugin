@@ -7,14 +7,21 @@
 #                 change needs a new image), or this file.
 #   dispatch      the same, on main only. Any other branch deploys nothing.
 #
-# One deploy job per machine in infra/project-machine/machines.json
-# (`machines.ts matrix`), each in the GitHub Environment `fly-<project>`. That
-# environment admits deployments from main alone and holds one secret,
-# FLY_DEPLOY_TOKEN: a Fly token cut down to that project's app, with no
-# WireGuard and so no `fly ssh`, valid 90 days. `bun run fly:ci-tokens apply`
-# on the Mac makes the environments and the tokens (infra/cloudflare/fly-ci/,
-# infra/project-machine/ci-tokens.ts). A job sees its own project's token and
-# nothing else: no org token, no Cloudflare token, no state key.
+# One deploy job per project machine (`machines.ts matrix`). The machine list
+# names Bryan's projects and this repository is public, so the list is the
+# repository secret CW_PROJECT_MACHINES, written by `bun run machine:projects`
+# on the Mac (infra/project-machine/machine-list.ts). A job's name, its
+# environment and its concurrency group are public too, so each carries the
+# machine's number, and a step hides every name from the log before one could
+# be printed (mask-names.ts). A missing or unreadable list fails the run.
+#
+# Each job runs in the GitHub Environment `fly-p<number>`. That environment
+# admits deployments from main alone and holds one secret, FLY_DEPLOY_TOKEN: a
+# Fly token cut down to that project's app, with no WireGuard and so no `fly
+# ssh`, valid 90 days. fly-ci-tokens.yml makes the environments and the tokens
+# (infra/cloudflare/fly-ci/, infra/project-machine/ci-tokens.ts). A job sees
+# its own project's token and the machine list, and nothing else: no org
+# token, no Cloudflare token, no state key.
 #
 # `machine:deploy` takes every credential from the environment
 # (CW_SECRETS_FROM_ENV=1, mac-ops.ts) and reads no Terraform output
@@ -25,8 +32,8 @@
 # deployed here: machines install the signed releases server-release.yml
 # publishes.
 #
-# Until a project's environment holds its token, its job skips the deploy
-# rather than failing.
+# A job whose environment holds no token fails: a skipped deploy would show
+# green with nothing deployed.
 
 name: fly
 
@@ -58,14 +65,20 @@ jobs:
         with:
           bun-version: 1.3.10
       - run: bun install --frozen-lockfile
+      # Before any step that could print a project's name: this log is public.
+      - name: Hide the project names
+        env:
+          CW_PROJECT_MACHINES: ${{ secrets.CW_PROJECT_MACHINES }}
+        run: bun infra/project-machine/mask-names.ts
       - name: One job per project machine
         id: list
+        env:
+          CW_PROJECT_MACHINES: ${{ secrets.CW_PROJECT_MACHINES }}
         run: bun infra/project-machine/machines.ts matrix >> "$GITHUB_OUTPUT"
 
   deploy:
     needs: projects
-    # An empty matrix is an error to GitHub, not zero jobs.
-    if: github.ref == 'refs/heads/main' && needs.projects.outputs.matrix != '[]'
+    if: github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
       # Every project's image comes from the same commit on one shared builder.
@@ -74,16 +87,17 @@ jobs:
       # on 18 Dec.
       max-parallel: 1
       matrix:
-        project: ${{ fromJSON(needs.projects.outputs.matrix) }}
+        # Numbers only: GitHub drops a job output that holds a hidden name.
+        machine: ${{ fromJSON(needs.projects.outputs.matrix) }}
     runs-on: ubuntu-latest
     # 45 successful deploy jobs (15 runs, 44848987285-45619413465) took
     # 0.3-9.6 minutes, median 6.5. Without a bound, a hung deploy holds a
     # runner for GitHub's 360-minute default: on 26 Nov one did, 08:02-14:02Z,
     # and every CI run in that window queued a job behind it.
     timeout-minutes: 30
-    environment: fly-${{ matrix.project }}
+    environment: fly-p${{ matrix.machine }}
     concurrency:
-      group: fly-${{ matrix.project }}
+      group: fly-p${{ matrix.machine }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -91,34 +105,31 @@ jobs:
     # and the setup actions never see it.
     steps:
       - name: Deploy token is present
-        id: secrets
         env:
           HAS_FLY: ${{ secrets.FLY_DEPLOY_TOKEN != '' }}
         run: |
-          if [ "$HAS_FLY" = true ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::No deploy: this project's environment holds no FLY_DEPLOY_TOKEN yet (bun run fly:ci-tokens apply)."
+          if [ "$HAS_FLY" != true ]; then
+            echo "::error::Nothing was deployed: this machine's environment holds no FLY_DEPLOY_TOKEN. Dispatch fly-provision.yml for a new machine, or fly-ci-tokens.yml for one that exists."
+            exit 1
           fi
       # The full history: the image records its serial, the commit's position
       # on main (release-publish.ts serialOf).
-      - if: steps.secrets.outputs.present == 'true'
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
           persist-credentials: false
-      - if: steps.secrets.outputs.present == 'true'
-        uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
+      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76 # v2.0.2
         with:
           bun-version: 1.3.10
-      - if: steps.secrets.outputs.present == 'true'
-        run: bun install --frozen-lockfile
-      - if: steps.secrets.outputs.present == 'true'
-        uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
+      - run: bun install --frozen-lockfile
+      # Before any step that could print a project's name: this log is public.
+      - name: Hide the project names
+        env:
+          CW_PROJECT_MACHINES: ${{ secrets.CW_PROJECT_MACHINES }}
+        run: bun infra/project-machine/mask-names.ts
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
       # mac-ops.ts runs `fly`; the action puts `flyctl` on the PATH.
       - name: fly on the PATH
-        if: steps.secrets.outputs.present == 'true'
         run: |
           if ! command -v fly >/dev/null; then
             mkdir -p "$RUNNER_TEMP/flybin"
@@ -126,9 +137,9 @@ jobs:
             echo "$RUNNER_TEMP/flybin" >> "$GITHUB_PATH"
           fi
       - name: Deploy the project machine
-        if: steps.secrets.outputs.present == 'true'
         env:
           CW_SECRETS_FROM_ENV: '1'
           FLY_API_TOKEN: ${{ secrets.FLY_DEPLOY_TOKEN }}
-          PROJECT: ${{ matrix.project }}
-        run: bun infra/project-machine/machines.ts deploy --project "$PROJECT" --ref "$GITHUB_SHA" --no-terraform-outputs
+          CW_PROJECT_MACHINES: ${{ secrets.CW_PROJECT_MACHINES }}
+          MACHINE: ${{ matrix.machine }}
+        run: bun infra/project-machine/machines.ts deploy --number "$MACHINE" --ref "$GITHUB_SHA" --no-terraform-outputs

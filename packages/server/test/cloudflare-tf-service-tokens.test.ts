@@ -128,20 +128,25 @@ const tfvars = (w: World) => JSON.parse(w.state['run.tfvars.json'] ?? '{}');
 
 describe('service tokens in cf:plan and the CI apply', () => {
   it('a plan shows the missing token and the command that makes it, and makes nothing', async () => {
-    const w = world({ tokens: ['agent moi'] });
+    const w = world({ tokens: ['agent harborlight'] });
     expect(await runWrapper('plan', { env: 'prod', ci: false }, w.io)).toBe(0);
     expect(w.tf.map((a) => a[0])).toEqual(['init', 'plan']);
     expect(w.posts).toEqual([]);
     expect(tfvars(w).service_token_ids).toEqual({});
-    expect(w.out.join('')).toContain('"agent moi" does not exist: the apply on main makes it');
-    expect(w.out.join('')).toContain('cw-agent-moi-access-secret');
+    expect(w.out.join('')).toContain(
+      '"agent harborlight" does not exist: the apply on main makes it',
+    );
+    expect(w.out.join('')).toContain('cw-agent-harborlight-access-secret');
   });
 
   it('a CI apply adopts an existing token by id and makes none', async () => {
-    const w = world({ tokens: ['agent moi'], existing: [{ id: 'token-1', name: 'agent moi' }] });
+    const w = world({
+      tokens: ['agent harborlight'],
+      existing: [{ id: 'token-1', name: 'agent harborlight' }],
+    });
     expect(await runWrapper('apply', { env: 'prod', ci: true }, w.io)).toBe(0);
     expect(w.posts).toEqual([]);
-    expect(tfvars(w).service_token_ids).toEqual({ 'agent moi': 'token-1' });
+    expect(tfvars(w).service_token_ids).toEqual({ 'agent harborlight': 'token-1' });
     expect(w.tf.map((a) => a[0])).toEqual(['init', 'plan', 'show', 'apply']);
   });
 
@@ -151,17 +156,17 @@ describe('service tokens in cf:plan and the CI apply', () => {
     const sink = new HandoffSink('mac', '/out/handoff.json');
     const flush = sink.flush.bind(sink);
     sink.flush = (key) => flush(key, (_p, t) => sealed.push(t));
-    const w = world({ tokens: ['agent moi'], sink, macKey: mac.publicKey });
+    const w = world({ tokens: ['agent harborlight'], sink, macKey: mac.publicKey });
     expect(await runWrapper('apply', { env: 'prod', ci: true }, w.io)).toBe(0);
-    expect(w.posts.map((p) => p.body)).toEqual([{ name: 'agent moi' }]);
-    expect(tfvars(w).service_token_ids).toEqual({ 'agent moi': NEW_ID });
+    expect(w.posts.map((p) => p.body)).toEqual([{ name: 'agent harborlight' }]);
+    expect(tfvars(w).service_token_ids).toEqual({ 'agent harborlight': NEW_ID });
     expect(w.tf.map((a) => a[0])).toEqual(['init', 'plan', 'show', 'apply']);
     expect(sealed).toHaveLength(1);
     expect(sealed[0]).not.toContain(NEW_SECRET);
     expect(openItems(mac.privateKey, sealed[0] ?? '').items).toEqual([
       {
         kind: 'service-token',
-        name: 'agent moi',
+        name: 'agent harborlight',
         clientId: NEW_CLIENT_ID,
         secret: NEW_SECRET,
         replace: false,
@@ -179,7 +184,7 @@ describe('service tokens in cf:plan and the CI apply', () => {
     const flush = sink.flush.bind(sink);
     sink.flush = (key) => flush(key, (_p, t) => sealed.push(t));
     const w = world({
-      tokens: ['agent moi', 'agent riverbend'],
+      tokens: ['agent harborlight', 'agent riverbend'],
       sink,
       macKey: mac.publicKey,
       failPost: 2,
@@ -192,7 +197,7 @@ describe('service tokens in cf:plan and the CI apply', () => {
     expect(openItems(mac.privateKey, sealed[0] ?? '').items).toEqual([
       {
         kind: 'service-token',
-        name: 'agent moi',
+        name: 'agent harborlight',
         clientId: NEW_CLIENT_ID,
         secret: NEW_SECRET,
         replace: false,
@@ -202,10 +207,13 @@ describe('service tokens in cf:plan and the CI apply', () => {
   });
 
   it('a CI apply makes no token where it cannot seal the pair: no sink, or no Mac key', async () => {
-    const noSink = world({ tokens: ['agent moi'] });
+    const noSink = world({ tokens: ['agent harborlight'] });
     expect(await runWrapper('apply', { env: 'prod', ci: true }, noSink.io)).toBe(1);
     expect(noSink.err.join('')).toContain('CW_HANDOFF_OUT');
-    const noKey = world({ tokens: ['agent moi'], sink: new HandoffSink('mac', '/out/x.json') });
+    const noKey = world({
+      tokens: ['agent harborlight'],
+      sink: new HandoffSink('mac', '/out/x.json'),
+    });
     expect(await runWrapper('apply', { env: 'prod', ci: true }, noKey.io)).toBe(1);
     expect(noKey.err.join('')).toContain('no key for mac');
     for (const w of [noSink, noKey]) {
@@ -215,7 +223,7 @@ describe('service tokens in cf:plan and the CI apply', () => {
   });
 
   it('CONTROL: a CI plan with a missing token still plans', async () => {
-    const w = world({ tokens: ['agent moi'] });
+    const w = world({ tokens: ['agent harborlight'] });
     expect(await runWrapper('plan', { env: 'prod', ci: true }, w.io)).toBe(0);
     expect(w.tf.map((a) => a[0])).toEqual(['init', 'plan', 'show']);
   });
@@ -223,9 +231,9 @@ describe('service tokens in cf:plan and the CI apply', () => {
 
 describe('tokenServices', () => {
   it('names both Keychain services from the token name', () => {
-    expect(tokenServices('agent moi')).toEqual({
-      clientId: 'cw-agent-moi-access-client-id',
-      secret: 'cw-agent-moi-access-secret',
+    expect(tokenServices('agent harborlight')).toEqual({
+      clientId: 'cw-agent-harborlight-access-client-id',
+      secret: 'cw-agent-harborlight-access-secret',
     });
     expect(tokenServices('staging Relay  Riverbend').secret).toBe(
       'cw-staging-relay-riverbend-access-secret',
@@ -256,36 +264,36 @@ touch "${flag}"
 
   it('sends the value on stdin, never as an argument, and refuses to replace an item', () => {
     const { bin, log } = fakeSecurity(false);
-    keychainAdd('cw-agent-moi-access-secret', NEW_SECRET, 'secret', bin);
+    keychainAdd('cw-agent-harborlight-access-secret', NEW_SECRET, 'secret', bin);
     const lines = readFileSync(log, 'utf8').split('\n');
     expect(lines.filter((l) => l.startsWith('args:')).join('\n')).not.toContain(NEW_SECRET);
     expect(lines).toContainEqual(
-      `stdin: add-generic-password -a claude-workspaces -s cw-agent-moi-access-secret -w "${NEW_SECRET}"`,
+      `stdin: add-generic-password -a claude-workspaces -s cw-agent-harborlight-access-secret -w "${NEW_SECRET}"`,
     );
     const taken = fakeSecurity(true);
     expect(() =>
-      keychainAdd('cw-agent-moi-access-secret', NEW_SECRET, 'secret', taken.bin),
+      keychainAdd('cw-agent-harborlight-access-secret', NEW_SECRET, 'secret', taken.bin),
     ).toThrow('already holds');
   });
 
   it('replaces an existing item with -U only when asked, still on stdin', () => {
     const taken = fakeSecurity(true);
-    keychainAdd('cw-agent-moi-access-secret', NEW_SECRET, 'secret', taken.bin, true);
+    keychainAdd('cw-agent-harborlight-access-secret', NEW_SECRET, 'secret', taken.bin, true);
     const lines = readFileSync(taken.log, 'utf8').split('\n');
     expect(lines.filter((l) => l.startsWith('args:')).join('\n')).not.toContain(NEW_SECRET);
     expect(lines).toContainEqual(
-      `stdin: add-generic-password -U -a claude-workspaces -s cw-agent-moi-access-secret -w "${NEW_SECRET}"`,
+      `stdin: add-generic-password -U -a claude-workspaces -s cw-agent-harborlight-access-secret -w "${NEW_SECRET}"`,
     );
   });
 
   it('stores a rotated secret that carries _ and -, as a rotation hands back', () => {
-    // A rotated "agent moi" secret on 30 Nov carried underscores; the old
+    // A rotated "agent harborlight" secret on 30 Nov carried underscores; the old
     // letters-and-digits shape refused it after Cloudflare had already rotated.
     const { bin, log } = fakeSecurity(true);
     const rotated = `${'Riverbend_0'.repeat(4)}-Harborlight`;
-    keychainAdd('cw-agent-moi-access-secret', rotated, 'secret', bin, true);
+    keychainAdd('cw-agent-harborlight-access-secret', rotated, 'secret', bin, true);
     expect(readFileSync(log, 'utf8').split('\n')).toContainEqual(
-      `stdin: add-generic-password -U -a claude-workspaces -s cw-agent-moi-access-secret -w "${rotated}"`,
+      `stdin: add-generic-password -U -a claude-workspaces -s cw-agent-harborlight-access-secret -w "${rotated}"`,
     );
   });
 
@@ -294,7 +302,7 @@ touch "${flag}"
     const hostile = `${NEW_SECRET}" -T /bin/sh "`;
     let message = '';
     try {
-      keychainAdd('cw-agent-moi-access-secret', hostile, 'secret', bin);
+      keychainAdd('cw-agent-harborlight-access-secret', hostile, 'secret', bin);
     } catch (e) {
       message = e instanceof Error ? e.message : '';
     }

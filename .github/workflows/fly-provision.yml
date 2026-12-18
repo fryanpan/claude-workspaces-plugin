@@ -2,12 +2,16 @@
 # (docs/process/project-machine.md, "Provisioning a project"). This is the job
 # the keeper's provisioning holds became (docs/process/keeper.md, "Retired").
 #
-#   dispatch   on main only, naming a project machines.json already lists.
-#              The two refreshes pass through to `machine:deploy`
+#   dispatch   on main only, with the number of a machine the private list
+#              holds (`bun run machine:projects add` gives it one; the list is
+#              the repository secret CW_PROJECT_MACHINES). A run's inputs are
+#              public, so the input is the number and never the name, and a
+#              step in each job hides the names from its log. The two
+#              refreshes pass through to `machine:deploy`
 #              (`machines.ts provisionFlags`). The repos the server pushes to
-#              are that project's `pushRepos` in machines.json, never an
-#              input: GH_ADMIN_TOKEN can put a write key on any repo it
-#              reaches, so only a merged change names one.
+#              are that project's `pushRepos` in the list, never an input:
+#              GH_ADMIN_TOKEN can put a write key on any repo it reaches, so
+#              only who may write this repository's secrets names one.
 #
 # Two jobs, because no one environment holds both halves:
 #
@@ -36,12 +40,12 @@ name: fly-provision
 on:
   workflow_dispatch:
     inputs:
-      project:
-        description: A project machines.json lists
+      machine:
+        description: The machine's number (bun run machine:projects list, on the Mac)
         required: true
         type: string
       refresh_push_keys:
-        description: Make the push keys again, for the pushRepos machines.json lists
+        description: Make the push keys again, for the pushRepos the machine list names
         required: false
         type: boolean
         default: false
@@ -54,7 +58,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: fly-provision-${{ inputs.project }}
+  group: fly-provision-${{ inputs.machine }}
   cancel-in-progress: false
 
 jobs:
@@ -72,6 +76,11 @@ jobs:
         with:
           bun-version: 1.3.10
       - run: bun install --frozen-lockfile
+      # Before any step that could print a project's name: this log is public.
+      - name: Hide the project names
+        env:
+          CW_PROJECT_MACHINES: ${{ secrets.CW_PROJECT_MACHINES }}
+        run: bun infra/project-machine/mask-names.ts
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_version: 1.17.1
@@ -83,10 +92,11 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           CF_TFSTATE_BUCKET: ${{ vars.CF_TFSTATE_BUCKET }}
           CW_PROVISION_HANDOFF_OUT: ${{ runner.temp }}/provision/provision.json
-          PROJECT: ${{ inputs.project }}
+          CW_PROJECT_MACHINES: ${{ secrets.CW_PROJECT_MACHINES }}
+          MACHINE: ${{ inputs.machine }}
         run: |
           mkdir -p "$RUNNER_TEMP/provision"
-          bun infra/cloudflare/ci-credentials.ts --account-id -- bun infra/project-machine/provision-outputs.ts --project "$PROJECT"
+          bun infra/cloudflare/ci-credentials.ts --account-id -- bun infra/project-machine/provision-outputs.ts --number "$MACHINE"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: provision-fly-org
@@ -100,7 +110,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: fly-org
     # fly-ci-tokens.yml's key: this job cuts and writes the same tokens, and
-    # two applies at once would race on every fly-<project> environment.
+    # two applies at once would race on every fly-p<number> environment.
     concurrency:
       group: fly-org
       cancel-in-progress: false
@@ -115,6 +125,11 @@ jobs:
         with:
           bun-version: 1.3.10
       - run: bun install --frozen-lockfile
+      # Before any step that could print a project's name: this log is public.
+      - name: Hide the project names
+        env:
+          CW_PROJECT_MACHINES: ${{ secrets.CW_PROJECT_MACHINES }}
+        run: bun infra/project-machine/mask-names.ts
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_version: 1.17.1
@@ -144,7 +159,8 @@ jobs:
           CW_SECRET_CW_TRANSCRIPT_STORE_KEYS: ${{ vars.STORE_KEYS }}
           CW_PROVISION_HANDOFF: ${{ runner.temp }}/provision/provision.json
           CW_HANDOFF_OUT: ${{ runner.temp }}/handoff-mac/handoff.json
-          PROJECT: ${{ inputs.project }}
+          CW_PROJECT_MACHINES: ${{ secrets.CW_PROJECT_MACHINES }}
+          MACHINE: ${{ inputs.machine }}
           REFRESH_PUSH_KEYS: ${{ inputs.refresh_push_keys }}
           REFRESH_TUNNEL_TOKEN: ${{ inputs.refresh_tunnel_token }}
         run: |
@@ -152,13 +168,14 @@ jobs:
           set --
           [ "$REFRESH_PUSH_KEYS" = true ] && set -- "$@" --refresh-push-keys
           [ "$REFRESH_TUNNEL_TOKEN" = true ] && set -- "$@" --refresh-tunnel-token
-          bun infra/project-machine/machines.ts deploy --project "$PROJECT" --ref "$GITHUB_SHA" --no-terraform-outputs -- "$@"
+          bun infra/project-machine/machines.ts deploy --number "$MACHINE" --ref "$GITHUB_SHA" --no-terraform-outputs -- "$@"
       - name: Cut the narrow tokens again, the new app's among them
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GH_ADMIN_TOKEN }}
           CW_TF_WORK_DIR: ${{ runner.temp }}/tf
           CW_HANDOFF_OUT: ${{ runner.temp }}/handoff-mac/tokens.json
+          CW_PROJECT_MACHINES: ${{ secrets.CW_PROJECT_MACHINES }}
         run: bun infra/project-machine/ci-tokens.ts apply
       # Also after a failure: what the deploy made before it stopped is sealed
       # there (deploy.ts flushes in a finally), and only the Mac can open it.

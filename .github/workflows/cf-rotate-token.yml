@@ -2,8 +2,12 @@
 # (infra/cloudflare/rotate-token.ts). This is the job the keeper's
 # `service-token-rotate` hold became (docs/process/keeper.md, "Retired").
 #
-#   dispatch   on main only, with the token's name. `bun run cf:rotate-token
-#              "<name>"` on the Mac dispatches it with Bryan's `gh` login.
+#   dispatch   on main only, with a request id. `bun run cf:rotate-token
+#              "<name>"` on the Mac writes the id and the token's name to the
+#              repository secret CF_ROTATE_REQUEST and dispatches this with
+#              Bryan's `gh` login. A run's inputs are public and a token's
+#              name carries its project's, so the name is never an input; a
+#              run whose id is not the secret's rotates nothing.
 #
 # It runs in `cloudflare-prod`, whose apply token already holds Access
 # Service Tokens Edit, and has no reviewer: a merged pull request is the
@@ -11,16 +15,16 @@
 # secret works for 24 hours more. The new pair is sealed to the Mac's
 # committed key (infra/handoff/) and uploaded as `handoff-mac`; only the Mac's
 # private key opens it, and `bun run handoff:pull` puts it over the old one in
-# the Keychain. No secret is printed: the name reaches the script through the
-# environment, never the shell's text.
+# the Keychain. No secret is printed, and the name is hidden from the log
+# (infra/project-machine/mask-names.ts).
 
 name: cf-rotate-token
 
 on:
   workflow_dispatch:
     inputs:
-      name:
-        description: The service token's name in Cloudflare
+      request:
+        description: The request id bun run cf:rotate-token wrote
         required: true
         type: string
 
@@ -44,14 +48,20 @@ jobs:
         with:
           bun-version: 1.3.10
       - run: bun install --frozen-lockfile
+      # Before any step that could print a project's name: this log is public.
+      - name: Hide the project names
+        env:
+          CF_ROTATE_REQUEST: ${{ secrets.CF_ROTATE_REQUEST }}
+        run: bun infra/project-machine/mask-names.ts
       - name: Rotate and seal the new pair to the Mac
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CW_HANDOFF_OUT: ${{ runner.temp }}/handoff-mac/handoff.json
-          TOKEN_NAME: ${{ inputs.name }}
+          CF_ROTATE_REQUEST: ${{ secrets.CF_ROTATE_REQUEST }}
+          REQUEST: ${{ inputs.request }}
         run: |
           mkdir -p "$RUNNER_TEMP/handoff-mac"
-          bun infra/cloudflare/rotate-token.ts --ci "$TOKEN_NAME"
+          bun infra/cloudflare/rotate-token.ts --ci "$REQUEST"
       - name: Hand the Mac the new pair
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -285,8 +285,9 @@ describe('runWrapper', () => {
     expect(r.calls[3]?.args).toEqual(['apply', '-input=false', '/state/plan.tfplan']);
     const summary = readFileSync(summaryFile, 'utf8');
     expect(summary).toContain('1 to import, 1 to add, 0 to change, 0 to replace, 0 to destroy');
-    expect(summary).toContain('cloudflare_workers_route.router["riverbend"]');
-    // The summary is public in CI: it names addresses, never a hostname.
+    expect(summary).toContain('cloudflare_workers_route.router["#1"]');
+    // The summary is public in CI: no hostname, and no project either.
+    expect([summary, ...r.out].join()).not.toContain('riverbend');
     expect([summary, ...r.out].join()).not.toContain(ZONE);
     expect(leaks(r)).toEqual([]);
   });
