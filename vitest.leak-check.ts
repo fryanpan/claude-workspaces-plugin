@@ -31,7 +31,7 @@ interface Baseline {
 
 interface Worker {
   /** Built-in and DOM classes and their prototypes, as they were before any test. */
-  classes: Map<object, Descriptors>;
+  classes: Map<object, { name: string; was: Descriptors }>;
   timers: Map<unknown, () => void>;
   /** What the file now running started from; null once it has been put back. */
   before: Baseline | null;
@@ -80,21 +80,19 @@ export function restore(
 }
 
 /** Every class on the global object, its prototype, and the plain toolboxes tests patch. */
-function patchable(): Map<object, Descriptors> {
-  const found = new Map<object, Descriptors>();
-  const add = (value: unknown) => {
-    if (value !== null && (typeof value === 'object' || typeof value === 'function')) {
-      found.set(value, describe(value));
-    }
-  };
+function patchable(): Worker['classes'] {
+  const found: Worker['classes'] = new Map();
+  const add = (name: string, value: object) => found.set(value, { name, was: describe(value) });
   for (const key of Object.getOwnPropertyNames(globalThis)) {
     if (!/^[A-Z]/.test(key)) continue;
     const value: unknown = Reflect.get(globalThis, key);
     if (typeof value !== 'function') continue;
-    add(value);
-    add(value.prototype);
+    add(key, value);
+    if (value.prototype) add(`${key}.prototype`, value.prototype);
   }
-  for (const box of [JSON, Math, Reflect, console, performance, crypto]) add(box);
+  for (const [name, box] of Object.entries({ JSON, Math, Reflect, console, performance, crypto })) {
+    add(name, box);
+  }
   return found;
 }
 
@@ -188,8 +186,7 @@ export async function endFile(): Promise<string[]> {
     globals,
     (key) => typeof key === 'symbol' || VITEST_OWN.test(String(key)),
   ).map((key) => `globalThis.${String(key)}`);
-  for (const [target, was] of worker.classes) {
-    const name = 'name' in target ? String(target.name) : (target.constructor?.name ?? 'object');
+  for (const [target, { name, was }] of worker.classes) {
     for (const key of restore(target, was)) stuck.push(`${name}.${String(key)}`);
   }
   restoreEnv(env);

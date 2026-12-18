@@ -82,7 +82,7 @@ if (hasDom) {
  * the floor under the ones that don't: 441 of the 451 views the suite leaked
  * when this was written were composers, spread over thirty-odd files.
  */
-afterAll(async ({ result }: { result?: { state?: string } } = {}) => {
+afterAll(async () => {
   if (hasDom) {
     const { destroyLiveComposers } = await import('./packages/workspaces-app/src/md-composer.ts');
     destroyLiveComposers();
