@@ -144,11 +144,7 @@ export function wireMeetings(deps: MeetingWiringDeps) {
     },
     onNamed: (docId, speakers) => {
       meetingRelay.showSpeakers(docId, speakers);
-      sse.broadcastTransient(
-        docId,
-        { event: MEETING_SPEAKERS_EVENT, docId },
-        { skipAgentStreams: true },
-      );
+      sse.broadcastTransient(docId, { event: MEETING_SPEAKERS_EVENT });
     },
   });
   /**

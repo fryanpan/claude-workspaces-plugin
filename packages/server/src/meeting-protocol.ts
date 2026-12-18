@@ -1260,7 +1260,7 @@ export class MeetingRelay {
 
     let streamSet: MeetingStreamSet;
     try {
-      const options = await engineOptionsFor({
+      const asked = engineOptionsFor({
         engineName: engine.name,
         docId,
         at: meeting.startedAt,
@@ -1269,6 +1269,7 @@ export class MeetingRelay {
         tuning,
         room: this.deps.room,
       });
+      const options = asked instanceof Promise ? await asked : asked;
       streamSet = await openMeetingStreamSet({
         engine,
         streams,

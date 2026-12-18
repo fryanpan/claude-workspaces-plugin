@@ -405,6 +405,7 @@ describe('a live meeting keeps the at-rest route out', () => {
       url: new URL(`http://localhost/workspaces/w-1/${rest}`),
       pathname: `/workspaces/w-1/${rest}`,
       visitor: null,
+      fromAgent: false,
     });
   }
 

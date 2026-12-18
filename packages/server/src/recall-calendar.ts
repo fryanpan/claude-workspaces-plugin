@@ -130,9 +130,9 @@ export function createRecallCalendarClient(
     const out: T[] = [];
     let url: string | null = firstUrl;
     for (let page = 0; url && page < MAX_LIST_PAGES; page++) {
-      const { events, next } = await listPage(url, parse);
-      out.push(...events);
-      url = next;
+      const got: { events: T[]; next: string | null } = await listPage(url, parse);
+      out.push(...got.events);
+      url = got.next;
     }
     return out;
   }

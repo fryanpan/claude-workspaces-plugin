@@ -2540,8 +2540,8 @@ export function beginNotesSession(
     );
     if (ambiguous) {
       deps.onError?.(
-        `notes: ${speaker} shared its name with another voice, so only its ` +
-          'tagged mentions were renamed',
+        `notes: ${speaker} shared its name with another voice, so only tagged ` +
+          'mentions of it were renamed',
       );
     }
     // On the chain, behind any compose in flight: that compose is still

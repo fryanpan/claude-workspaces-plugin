@@ -27,7 +27,21 @@ export interface MeetingRoom {
 /** The longest a recording waits on the calendar before opening without it. */
 const INVITED_WAIT_MS = 1_000;
 
-export async function engineOptionsFor(args: {
+interface EngineOptions {
+  maxSpeakers?: number;
+  tuning?: MeetingTuning;
+}
+
+/**
+ * Answered at once unless there is a calendar to ask, so a recording with
+ * none opens its session in the same turn its start arrived in.
+ *
+ * The cap is the number a person set, else the number of people known to be
+ * in the room, else none: an uncapped session can split one voice in two, and
+ * a cap that is too low puts two people under one label, which no rename can
+ * undo. A page too old to send tuning keeps its fixed fallback.
+ */
+export function engineOptionsFor(args: {
   engineName: string;
   docId: string;
   at: number;
@@ -36,41 +50,34 @@ export async function engineOptionsFor(args: {
   /** What the person set, sanitized. Undefined from a page that sends none. */
   tuning: MeetingTuning | undefined;
   room: MeetingRoom | undefined;
-}): Promise<{ maxSpeakers?: number; tuning?: MeetingTuning }> {
+}): EngineOptions | Promise<EngineOptions> {
   const { room, docId, mode } = args;
   const board = room?.keyTerms(docId);
   const tuning = withKeyTerms(args.engineName, args.tuning ?? {}, board?.terms ?? []);
-  const maxSpeakers = detectsSpeakers(mode) ? await cap() : undefined;
-  return {
+  const options = (maxSpeakers: number | undefined): EngineOptions => ({
     ...(maxSpeakers !== undefined ? { maxSpeakers } : {}),
     ...(Object.keys(tuning).length > 0 ? { tuning } : {}),
-  };
-
-  /**
-   * The number a person set, else the number of people known to be in the
-   * room, else none: an uncapped session can split one voice in two, and a
-   * cap that is too low puts two people under one label, which no rename can
-   * undo. A page too old to send tuning keeps its fixed fallback.
-   */
-  async function cap(): Promise<number | undefined> {
-    const set =
-      (args.tuning && maxSpeakersFromTuning(args.tuning)) ??
-      (args.tuning === undefined && args.speakers !== undefined
-        ? maxSpeakersFor(mode, args.speakers)
-        : undefined);
-    if (set !== undefined) return set;
-    let invited: number | undefined;
-    const asked = room?.invited?.(docId, args.at);
-    if (asked) {
-      const read = asked.then(
-        (n) => {
-          invited = n;
-        },
-        () => {},
-      );
-      await raceDeadline(read, INVITED_WAIT_MS);
-    }
-    const known = speakerCapFor(Math.max(invited ?? 0, board?.people.length ?? 0));
-    return known ?? (args.tuning === undefined ? maxSpeakersFor(mode, undefined) : undefined);
-  }
+  });
+  if (!detectsSpeakers(mode)) return options(undefined);
+  const set =
+    (args.tuning && maxSpeakersFromTuning(args.tuning)) ??
+    (args.tuning === undefined && args.speakers !== undefined
+      ? maxSpeakersFor(mode, args.speakers)
+      : undefined);
+  if (set !== undefined) return options(set);
+  const known = (invited: number): EngineOptions =>
+    options(
+      speakerCapFor(Math.max(invited, board?.people.length ?? 0)) ??
+        (args.tuning === undefined ? maxSpeakersFor(mode, undefined) : undefined),
+    );
+  const asked = room?.invited?.(docId, args.at);
+  if (!asked) return known(0);
+  let invited = 0;
+  const read = asked.then(
+    (n) => {
+      invited = n ?? 0;
+    },
+    () => {},
+  );
+  return raceDeadline(read, INVITED_WAIT_MS).then(() => known(invited));
 }
