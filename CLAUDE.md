@@ -184,7 +184,7 @@ That is what keeps this paragraph true.
 
 CI is eight jobs (`gates`, `gates-build`, `client` in six shards,
 `client-browser` in ten, `server` in four, the core-mode twins
-`server-core` in three and `client-browser-core` in eleven — every test board on
+`server-core` in four and `client-browser-core` in ten — every test board on
 the collab core, `scripts/server-core-mode.ts` — and `ci`, the one required
 check, which also runs the coverage ratchet) so that a verdict takes
 about two minutes rather than eleven; `bun run verify` is

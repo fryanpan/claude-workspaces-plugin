@@ -60,6 +60,7 @@ export default defineConfig({
     // in vitest 4 — they are not per-project options, and the pool's own
     // `poolOptions.forks.maxForks` is gone, folded into `maxWorkers`.
     pool: 'forks',
+    // CI's browser shards set CW_VITEST_WORKERS (ci.yml, the seventh pass).
     maxWorkers: Number(process.env.CW_VITEST_WORKERS ?? 4),
     // A test that clicks a link used to make happy-dom LOAD the target over
     // the network — `http://localhost:3000/w/…`, where nothing listens — and

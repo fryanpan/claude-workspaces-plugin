@@ -137,10 +137,16 @@ name: CI
 #      seconds, and spent 4.5s at its end on coverage that measured two lines
 #      nothing else did.
 #
-# `client` takes a sixth shard from `server-core`, whose four ended at 57-70s
-# against 72-83s for `client`. The total stays 36 (2 gates + 6 + 10 + 4 + 3
-# + 11). Every shard also varies by up to 1.7x with the runner it draws (the
-# same 192 files took 41-78s), which no split removes.
+#   4. A browser file mostly waits (one run alone uses 30-45% of a core), so
+#      four at once left 22-62% of a shard's CPU idle (/proc/stat, runs
+#      50240657434 and its second attempt). The two browser jobs now run six
+#      vitest workers (`CW_VITEST_WORKERS`, read by vitest.config.ts), which
+#      left 5-39% idle. Everything else keeps four.
+#
+# `client` takes a sixth shard from `client-browser-core`, which needs one
+# fewer at six workers. The total stays 36 (2 gates + 6 + 10 + 4 + 4 + 10).
+# Every shard also varies by up to 1.7x with the runner it draws (the same 192
+# files took 41-78s), which no split removes.
 #
 # WHAT DID NOT CHANGE. Every gate that ran before runs now — `bun run
 # verify:parity` is the enforcement, and it reads EVERY job in this file
@@ -388,7 +394,7 @@ jobs:
   # lost in 4 of this PR's first 5 runs, against about 15% of runs on other
   # branches. So the files that launch Chrome (`CW_VITEST_KIND=browser`, decided
   # per file in scripts/vitest-sequencer.ts) run in `client-browser`, and every
-  # other file runs here (`CW_VITEST_KIND=unit`). Both kinds run four workers.
+  # other file runs here (`CW_VITEST_KIND=unit`), on vitest.config.ts's four workers.
   # The browser step passed `--maxWorkers=2` until 18 Dec, but vitest 4 takes a
   # project's own `maxWorkers` (4, from vitest.config.ts) over the flag, and
   # every browser shard's log shows four files starting in its first second.
@@ -454,8 +460,8 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 3
         run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
-      # Before the tests, not by them: a shard starts four files at once, and
-      # with nothing published yet each of their drivers built the bundle, four
+      # Before the tests, not by them: a shard starts several files at once,
+      # and with nothing published yet each of their drivers built the bundle, four
       # builds of the same source on four cores. Plain `bun`, because this
       # prepares the shard and is no gate of its own.
       - name: Build the app bundle every driver shares
@@ -497,10 +503,7 @@ jobs:
           CW_VITEST_KIND: browser
           CW_VITEST_WORKERS: '6'
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
-        run: |
-          head -1 /proc/stat; nproc; rc=0
-          bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }} || rc=$?
-          head -1 /proc/stat; cat /proc/loadavg; free -m; exit $rc
+        run: bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   # The server suite, in four runners, each across processes.
   #
@@ -572,7 +575,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -590,9 +593,9 @@ jobs:
   # the real board and doc pages, so with CW_COLLAB_CORE_DEFAULT=on every page
   # they open syncs through the collab core. No coverage, for the reason
   # `server-core` gives. At 7 shards this was the slowest job of the run
-  # (110-128s). It has 11 shards, one more than `client-browser`, because
-  # its files run longer here: 2,448 file-seconds against 2,258 in run
-  # 48120559318. The total is the 40-job budget at the top of this file.
+  # (110-128s). It has as many as `client-browser`: the two now take about the
+  # same time (medians of 2,070 and 2,156 file-seconds over run 50238213873's
+  # five attempts). The total is the 40-job budget at the top of this file.
   client-browser-core:
     runs-on: ubuntu-latest
     permissions:
@@ -600,7 +603,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -619,13 +622,11 @@ jobs:
           CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
           CW_BROWSER_TESTS: '1'
           CW_VITEST_KIND: browser
+          CW_VITEST_WORKERS: '6'
           CW_COLLAB_CORE_DEFAULT: 'on'
           # One app build per job, as in `client-browser` above.
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
-        run: |
-          head -1 /proc/stat; nproc; rc=0
-          bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }} || rc=$?
-          head -1 /proc/stat; cat /proc/loadavg; free -m; exit $rc
+        run: bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   # The one check branch protection on main requires. It fails unless every
   # job it needs succeeded, so a cancelled, skipped or failed job fails it
