@@ -442,12 +442,14 @@ or a later post changes its `replyBy` or `stated`, and the whole order lapses
 after 36 hours, so a stopped reader cannot hold the list still.
 **An order needs a full read behind it.** `full-read.ts` watches the reader's
 `GET /inbox/rows` calls in memory: a full read is every page from offset 0,
-each at the `nextOffset` of the one before, with no ten-minute gap. An order
-posted more than 30 minutes after the last one is not used. The one before it
-stays, the rest of the post is handled as usual, and the answer says to read
-every page and post the order again. Each post's answer to the reader also carries
-`recheckDue` when no full read has finished since the latest 07:00 or 13:00
-Pacific. After a restart the reader has to read again. Nothing else
+each at the `nextOffset` of the one before, with no ten-minute gap, and every
+row open at the last page was on one of them; if not, that answer carries
+`readAgain`. An order posted more than 30 minutes after the last one is not
+used. The one before it stays, the rest of the post is handled as usual, and
+the answer says to read every page and post the order again. Each post's
+answer to the reader, and the first page of each read, carries `recheckDue`
+when no full read has finished since the latest 07:00 or 13:00 Pacific. After
+a restart the reader has to read again. Nothing else
 about the order or the fold is stored, so a row moves with no post, and
 `live.ts` tells open pages when one does (Pacific midnight, a row turning a
 week old, or the order lapsing). The front page and the read-back both

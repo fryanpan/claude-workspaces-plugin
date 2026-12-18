@@ -162,7 +162,7 @@ describe('POST /inbox/rows — the reader alone', () => {
         { index: 4, reason: 'purpose: over 140 characters' },
       ],
       // This reader never reads its list, so a recheck is always due.
-      recheckDue: expect.stringContaining('A full recheck is due'),
+      recheckDue: expect.stringContaining('Full recheck due'),
     });
     const page = await landingAsOwner();
     expect(page).toContain('Wants a yes on the Saltmarsh dates');
