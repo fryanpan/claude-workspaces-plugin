@@ -8,10 +8,11 @@
  * went red on a sleep in the file they had just written: CI checks out the
  * commit, where the file is tracked.
  *
- * This runs the real script as a subprocess against the real repo, because the
- * enumeration IS the thing under test and a unit test of a helper would not
- * have caught it. The script does its work at module load and can call
- * `process.exit`, so it cannot be imported.
+ * So ONE run here is the real script, as a subprocess, over the real repo:
+ * the enumeration is the thing under test there, and a unit test of a helper
+ * would not have caught it. Every other case is about what a detector counts,
+ * and hands `audit()` a few files from memory. They used to be nine real runs
+ * between them, each reading every test in the repository.
  *
  * The probe file is planted, asserted on, and removed both inline and in an
  * `afterEach`, so an assertion that throws still cleans up. It is named `.ts`
@@ -29,9 +30,10 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { exclusiveWindow } from './probe-lock.ts';
+import { type AuditReport, type AuditTree, audit, reportOf } from './test-audit.ts';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -44,7 +46,8 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const RUN_ID = `${process.pid}-${randomBytes(4).toString('hex')}`;
 
 /**
- * The plant/measure/clean window is exclusive across processes.
+ * The plant/measure/clean window is exclusive across processes, for the two
+ * describe blocks below that plant in the working tree.
  *
  * These tests measure a count over the whole working tree, and two
  * `bun run test:vitest` runs in one checkout - a lead's `verify` and a
@@ -53,7 +56,7 @@ const RUN_ID = `${process.pid}-${randomBytes(4).toString('hex')}`;
  * cannot fix that; only exclusion can. CI is unaffected either way, one
  * checkout per shard.
  *
- * One `beforeEach` and one `afterEach`, not two of each, because the ordering
+ * One hook to open and one to close, not two of each, because the ordering
  * that matters - the probes are gone BEFORE the next run is let in - would
  * otherwise be a property of the runner's `sequence.hooks` setting rather than
  * of this file. `exclusiveWindow` owns it instead.
@@ -64,9 +67,6 @@ const window = exclusiveWindow('test-audit', REPO, {
   enter: sweepLeftoverProbes,
   leave: removeOwnProbes,
 });
-
-beforeEach(() => window.open());
-afterEach(() => window.close());
 
 /**
  * Removes the three artifacts THIS run planted, and nothing else.
@@ -155,6 +155,33 @@ const PROBE_SOURCE = `import { sleep } from 'bun';\n\nexport async function wait
 
 type Run = { code: number | null; stdout: string; stderr: string };
 
+/** `audit()` over files held in memory. A git pathspec's `*` crosses slashes. */
+function auditOf(files: Record<string, string>): AuditReport {
+  const tree: AuditTree = {
+    list: (globs) => {
+      const res = globs.map(
+        (g) => new RegExp(`^${g.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`),
+      );
+      const bare = globs.map((g) => !g.includes('/'));
+      return Object.keys(files).filter((f) =>
+        res.some((re, i) => re.test(bare[i] ? (f.split('/').at(-1) ?? f) : f)),
+      );
+    },
+    read: (f) => files[f] ?? '',
+    has: (f) => f in files,
+  };
+  return reportOf(audit(tree), NOTHING_ALLOWED, true);
+}
+
+/** Every ratchet at zero, so one counted site is enough to fail the report. */
+const NOTHING_ALLOWED = {
+  fixedSleeps: 0,
+  sourceShape: 0,
+  wallClock: 0,
+  waitBudgetMs: 0,
+  localhostConnects: 0,
+};
+
 /** `node:child_process`, not `Bun.spawnSync`: this suite runs under vitest,
  *  where there is no `Bun` global. */
 function runAudit(...args: string[]): Run {
@@ -166,67 +193,86 @@ function runAudit(...args: string[]): Run {
 }
 
 describe('the audit enumerates untracked files', () => {
-  // This case spawns the real audit THREE times — a clean before-probe, the
-  // red after-probe, and a clean run once the probe is gone — where its two
-  // siblings spawn it once each. Each spawn walks the whole test tree, so at
-  // ~0.7s a run the case sits near three times a sibling's cost, and vitest's
-  // 5s default is not a budget it can hold on a loaded CI shard: it timed out
-  // at 6623ms in the `client (3)` shard of PR 865 while passing in 2.3s
-  // locally. The explicit number is per this case, not a global bump
-  // (.claude/rules/testing-standards.md standard 5), and it is a ceiling on a
-  // hang rather than a target — nothing here should approach it.
-  //
-  // The two cases after it spawn the audit once each and carried vitest's 5s
-  // default, until `still names tracked files` timed out at 5000ms in the
-  // `client (1)` shard of main's run 44490610665 (16 Nov's run 43821437268
-  // too), where one audit run cost ~3.7s. So they carry the same ceiling, and
-  // the audit itself got cheaper (`matchesOf` in scripts/test-audit.ts).
-  it('names an untracked test file, and fails on the sleep inside it', () => {
-    // CONTROL, in the same run: with no probe planted the audit is clean and
-    // does not name the path. Without this, "the audit named it" could be a
-    // leftover file from an interrupted run rather than this test's doing.
+  // One run of the real command for every claim about the real tree. It has
+  // the ceiling a spawned whole-tree walk needs on a loaded CI shard; a
+  // ceiling on a hang, not a target.
+  let run: Run;
+  beforeAll(async () => {
+    await window.open();
     expect(existsSync(PROBE_ABS)).toBe(false);
-    const before = runAudit('--list');
-    expect(before.stdout).not.toContain(PROBE_REL);
-    expect(before.code, `audit already failing before the probe:\n${before.stderr}`).toBe(0);
-
     writeFileSync(PROBE_ABS, PROBE_SOURCE);
-    const after = runAudit('--list');
+    mkdirSync(dirname(IGNORED_ABS), { recursive: true });
+    writeFileSync(IGNORED_ABS, PROBE_SOURCE);
+    run = runAudit('--list');
+  }, 30_000);
+  afterAll(() => window.close());
 
+  it('names an untracked test file, and fails on the sleep inside it', () => {
     // The site is named, with the file and the line the wait is on.
-    expect(after.stdout).toContain(`${PROBE_REL}:4`);
+    expect(run.stdout).toContain(`${PROBE_REL}:4`);
     // And it is not merely listed: the count moved past the ratchet, which is
     // what turns a local run red before CI has to.
-    expect(after.code).toBe(1);
-    expect(after.stderr).toContain('fixedSleeps');
+    expect(run.code).toBe(1);
+    // CONTROL, in the same run: the probe's one sleep is the only sleep over
+    // the ratchet, so the tree was clean before it and the red is its doing.
+    expect(run.stderr).toContain('fixedSleeps: 1 > 0');
+    const over = [...run.stderr.matchAll(/^ {2}(\w+): \d+\w* > /gm)].map((m) => m[1]);
+    // The same 2.5s also takes the wait budget past its own ceiling.
+    expect(over).toEqual(['fixedSleeps', 'waitBudgetMs']);
+  });
 
-    rmSync(PROBE_ABS);
-    // Back to clean once the file is gone, so the failure above was the probe.
-    expect(runAudit().code).toBe(0);
-  }, 30_000);
+  it('goes red with the file and clean again without it', () => {
+    const quiet = { 'packages/server/test/quiet.ts': 'export const nothing = 1;\n' };
+    expect(auditOf(quiet).code).toBe(0);
+    const red = auditOf({ ...quiet, [PROBE_REL]: PROBE_SOURCE });
+    expect(red.code).toBe(1);
+    expect(red.stdout).toContain(`${PROBE_REL}:4`);
+    expect(auditOf(quiet).code).toBe(0);
+  });
 
   it('still names tracked files', () => {
     // The positive control for the negative control below. Adding `--others`
     // could in principle have replaced the tracked list rather than extended
     // it, and every "the audit did not name it" assertion would still pass.
-    expect(runAudit('--list').stdout).toContain(TRACKED_SITE);
-  }, 30_000);
+    expect(run.stdout).toContain(TRACKED_SITE);
+  });
 
   it('does not name a file .gitignore ignores', () => {
     // `--others` without `--exclude-standard` drags in node_modules and build
     // output. The audit reads every file it lists, so that is a hang and a pile
     // of false sites, not just noise.
     //
-    // The probe is the same offending source as above at an ignored path, so
-    // the only difference between "named and red" and "unnamed and green" is
-    // the ignore rules.
-    mkdirSync(dirname(IGNORED_ABS), { recursive: true });
-    writeFileSync(IGNORED_ABS, PROBE_SOURCE);
-
-    const run = runAudit('--list');
+    // The ignored file holds the same offending source as the probe the same
+    // run named, so the only difference between them is the ignore rules.
+    expect(existsSync(IGNORED_ABS)).toBe(true);
     expect(run.stdout).not.toContain(IGNORED_REL);
-    expect(run.code, `audit went red on an ignored file:\n${run.stderr}`).toBe(0);
-  }, 30_000);
+    expect(run.stderr).not.toContain(IGNORED_REL);
+  });
+
+  it('holds the harness exemption on the real harnesses, not only on planted ones', () => {
+    // `board-island.test.tsx` imports `css-harness.ts` and asserts computed
+    // styles with `toBe`, so it matches every widened criterion except the one
+    // that matters — the harness's marker line over fully annotated exports.
+    // This is the exemption's real-tree positive control.
+    expect(run.stdout).not.toContain(join('packages', 'workspaces-app', 'test', 'board-island'));
+
+    // The COUNTED side of the transitive-import rule has no real instance left
+    // to name. It used to be `watch-coverage.test.ts`, which owned no read of
+    // its own and took every line it asserted on through
+    // `harness/mcp-source.ts`; that harness and its eight siblings now drive
+    // the built bundle instead, and the harness is deleted. So the counted
+    // transitive case is held by `via-harness.test.ts` among the probes below
+    // and nowhere else on the real tree. If a test ever imports a reading
+    // module again, name it here — a rule whose only positive is planted is a
+    // rule that can rot without a single test going red.
+
+    // The wrapped read — a read whose own parentheses run past the line biome
+    // broke them on — has no real instance left on the tree either. Its last
+    // one, `board-nav-widget-clearance-css.test.ts`, was replaced by a
+    // real-browser test. So it is held by the planted `wrapped.test.ts` and
+    // its bounding negative `split-statement.test.ts` below; if a wrapped read
+    // lands on the real tree again, name it here.
+  });
 });
 
 /**
@@ -248,9 +294,7 @@ const LOCALHOST_PROBE = [
 
 describe('the audit counts connects to localhost in the server suite', () => {
   it('names each connect by line, leaves Host and Origin values alone, and fails', () => {
-    expect(existsSync(PROBE_ABS)).toBe(false);
-    writeFileSync(PROBE_ABS, LOCALHOST_PROBE);
-    const run = runAudit('--list');
+    const run = auditOf({ [PROBE_REL]: LOCALHOST_PROBE });
 
     const named = run.stdout
       .split('\n')
@@ -259,29 +303,24 @@ describe('the audit counts connects to localhost in the server suite', () => {
     expect(named).toEqual([`${PROBE_REL}:2`, `${PROBE_REL}:3`]);
     expect(run.code).toBe(1);
     expect(run.stderr).toContain('localhostConnects: 2 > 0');
-  }, 30_000);
+  });
 });
 
 /**
  * The source-shape check's own blind spots, and the two negatives that keep
  * closing them from swallowing the whole suite.
  *
- * Everything below is planted under one throwaway directory inside an existing
- * test tree, run through the real script once, and removed. Ten probes in a
- * SINGLE run on purpose: "the audit did not name the fixture reader" is worth
- * nothing unless the same run named something, and the counted and uncounted
- * probes differ by exactly the property under test.
+ * Ten probes in a SINGLE audit on purpose: "the audit did not name the
+ * fixture reader" is worth nothing unless the same run named something, and
+ * the counted and uncounted probes differ by exactly the property under test.
  *
  * The probes are `.test.ts` because the check only enumerates `*.test.ts` and
- * `*.test.tsx` — unlike the sleep probe above, which is deliberately a plain
- * `.ts`. So each one is a real, passing, self-contained test: if a concurrent
- * `vitest run` collects one before `afterEach` removes it, it goes green
- * rather than breaking somebody else's gate.
+ * `*.test.tsx` — unlike the sleep probe above, which is a plain `.ts`.
  */
 const PROBE_DIR_REL = join('packages', 'workspaces-app', 'test', `zz-audit-source-probe-${RUN_ID}`);
 const PROBE_DIR_ABS = join(REPO, PROBE_DIR_REL);
 
-/** The stylesheet every probe points at: real, so a collected probe passes. */
+/** The stylesheet every probe points at. */
 const REAL_SOURCE = "'../../src/styles.css'";
 
 /**
@@ -603,8 +642,8 @@ const WRAPPED_READER = [
  * tests, and a detector that over-counts is as useless as one that
  * under-counts.
  *
- * It is planted in the same run as `WRAPPED_READER`, in the same directory
- * and with the same assertion shape, so "the audit did not name it" cannot
+ * It is in the same run as `WRAPPED_READER`, in the same directory and with
+ * the same assertion shape, so "the audit did not name it" cannot
  * mean the file was never enumerated.
  */
 const SPLIT_STATEMENT_READER = [
@@ -640,41 +679,38 @@ function lineOf(source: string, needle: string): number {
   return i + 1;
 }
 
-function plantSourceProbes(): void {
-  mkdirSync(join(PROBE_DIR_ABS, 'fixtures'), { recursive: true });
-  writeFileSync(join(PROBE_DIR_ABS, 'harness-text.ts'), HARNESS_TEXT);
-  writeFileSync(join(PROBE_DIR_ABS, 'harness-computed.ts'), HARNESS_COMPUTED);
-  writeFileSync(join(PROBE_DIR_ABS, 'via-harness.test.ts'), VIA_HARNESS);
-  writeFileSync(join(PROBE_DIR_ABS, 'via-computed.test.ts'), VIA_COMPUTED);
-  writeFileSync(join(PROBE_DIR_ABS, 'harness-liar.ts'), HARNESS_MARKED_LIAR);
-  writeFileSync(join(PROBE_DIR_ABS, 'harness-prose.ts'), HARNESS_PROSE);
-  writeFileSync(join(PROBE_DIR_ABS, 'via-prose.test.ts'), VIA_PROSE);
-  writeFileSync(join(PROBE_DIR_ABS, 'harness-unannotated.ts'), HARNESS_UNANNOTATED);
-  writeFileSync(join(PROBE_DIR_ABS, 'via-unannotated.test.ts'), VIA_UNANNOTATED);
-  writeFileSync(join(PROBE_DIR_ABS, 'via-liar.test.ts'), VIA_LIAR);
-  writeFileSync(join(PROBE_DIR_ABS, 'to-be.test.ts'), TO_BE_READER);
-  writeFileSync(join(PROBE_DIR_ABS, 'fixture.test.ts'), FIXTURE_READER);
-  writeFileSync(join(PROBE_DIR_ABS, 'marked.test.ts'), MARKED_READER);
-  writeFileSync(join(PROBE_DIR_ABS, 'bare-marker.test.ts'), BARE_MARKER_READER);
-  writeFileSync(join(PROBE_DIR_ABS, 'marked-via-harness.test.ts'), MARKED_VIA_HARNESS);
-  writeFileSync(join(PROBE_DIR_ABS, 'wrapped.test.ts'), WRAPPED_READER);
-  writeFileSync(join(PROBE_DIR_ABS, 'split-statement.test.ts'), SPLIT_STATEMENT_READER);
-  writeFileSync(join(PROBE_DIR_ABS, 'plain.txt'), 'not source\n');
-  writeFileSync(join(PROBE_DIR_ABS, 'fixtures', 'sample.css'), '.probe { color: red; }\n');
-}
+const SOURCE_PROBES: Record<string, string> = Object.fromEntries(
+  Object.entries({
+    'harness-text.ts': HARNESS_TEXT,
+    'harness-computed.ts': HARNESS_COMPUTED,
+    'via-harness.test.ts': VIA_HARNESS,
+    'via-computed.test.ts': VIA_COMPUTED,
+    'harness-liar.ts': HARNESS_MARKED_LIAR,
+    'harness-prose.ts': HARNESS_PROSE,
+    'via-prose.test.ts': VIA_PROSE,
+    'harness-unannotated.ts': HARNESS_UNANNOTATED,
+    'via-unannotated.test.ts': VIA_UNANNOTATED,
+    'via-liar.test.ts': VIA_LIAR,
+    'to-be.test.ts': TO_BE_READER,
+    'fixture.test.ts': FIXTURE_READER,
+    'marked.test.ts': MARKED_READER,
+    'bare-marker.test.ts': BARE_MARKER_READER,
+    'marked-via-harness.test.ts': MARKED_VIA_HARNESS,
+    'wrapped.test.ts': WRAPPED_READER,
+    'split-statement.test.ts': SPLIT_STATEMENT_READER,
+    'plain.txt': 'not source\n',
+    'fixtures/sample.css': '.probe { color: red; }\n',
+  }).map(([name, text]) => [join(PROBE_DIR_REL, name), text]),
+);
 
 describe('the audit sees a source read one module away', () => {
-  // Two audit runs in a child process, like the 30s cases above. On CI it
-  // shares a 4-vCPU runner with Chrome-launching files, and took 5.9s there.
   it('counts the eight ways a test reaches source text, and none of the four that do not', () => {
-    // CONTROL: nothing from the probe directory is named before it exists, so
-    // every "named" assertion below is this test's doing.
-    expect(existsSync(PROBE_DIR_ABS)).toBe(false);
-    const before = runAudit('--list');
-    expect(before.stdout).not.toContain(PROBE_DIR_REL);
+    // CONTROL: an audit without the probes names nothing from their
+    // directory, so every "named" assertion below is their doing.
+    expect(auditOf({}).stdout).not.toContain(PROBE_DIR_REL);
 
-    plantSourceProbes();
-    const run = runAudit('--list');
+    const run = auditOf(SOURCE_PROBES);
+    expect(run.stderr).toContain('sourceShape: 8 > 0');
 
     // Counted, with the line the read reaches the test on.
     expect(run.stdout).toContain(
@@ -735,32 +771,6 @@ describe('the audit sees a source read one module away', () => {
     // source literal is on the line straight after the read's closing paren,
     // so every window that is not the parentheses themselves matches it.
     expect(run.stdout).not.toContain(join(PROBE_DIR_REL, 'split-statement.test.ts'));
-  }, 30_000);
-
-  it('holds on the real harnesses, not only on planted ones', () => {
-    // `board-island.test.tsx` imports `css-harness.ts` and asserts computed
-    // styles with `toBe`, so it matches every widened criterion except the one
-    // that matters — the harness's marker line over fully annotated exports.
-    // This is the exemption's real-tree positive control.
-    const listed = runAudit('--list').stdout;
-    expect(listed).not.toContain(join('packages', 'workspaces-app', 'test', 'board-island'));
-
-    // The COUNTED side of the transitive-import rule has no real instance left
-    // to name. It used to be `watch-coverage.test.ts`, which owned no read of
-    // its own and took every line it asserted on through
-    // `harness/mcp-source.ts`; that harness and its eight siblings now drive
-    // the built bundle instead, and the harness is deleted. So the counted
-    // transitive case is held by `via-harness.test.ts` in the probe dir above
-    // and nowhere else on the real tree. If a test ever imports a reading
-    // module again, name it here — a rule whose only positive is planted is a
-    // rule that can rot without a single test going red.
-
-    // The wrapped read — a read whose own parentheses run past the line biome
-    // broke them on — has no real instance left on the tree. Its last one,
-    // `board-nav-widget-clearance-css.test.ts`, was replaced by a
-    // real-browser test. So it is held by the planted `wrapped.test.ts` and
-    // its bounding negative `split-statement.test.ts` above, and nowhere
-    // else; if a wrapped read lands on the real tree again, name it here.
   });
 });
 
@@ -774,10 +784,12 @@ describe('the audit sees a source read one module away', () => {
  * — every path is addressed by `RUN_ID`, and the one shared DIRECTORY, `dist`,
  * is released only when nothing is left in it.
  *
- * Planted inside the test rather than before it, because the `beforeEach`
- * sweep would otherwise (correctly) remove the stand-in first.
+ * Planted inside the test rather than before it, because the sweep on entry
+ * would otherwise (correctly) remove the stand-in first.
  */
 describe('a run cleans up its own probes only', () => {
+  beforeEach(() => window.open());
+
   const FOREIGN_ID = 'foreign-0000-deadbeef';
   const foreignProbe = join(
     REPO,
@@ -802,10 +814,11 @@ describe('a run cleans up its own probes only', () => {
     `zz-audit-source-probe-${FOREIGN_ID}`,
   );
 
-  afterEach(() => {
+  afterEach(async () => {
     rmSync(foreignProbe, { force: true });
     rmSync(foreignIgnored, { force: true });
     rmSync(foreignDir, { force: true, recursive: true });
+    await window.close();
   });
 
   it('leaves a concurrent run’s identically-shaped probes alone', () => {
