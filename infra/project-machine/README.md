@@ -12,6 +12,7 @@ scripts that stand it up. How to run them is
 | `bun run machine:drill --project <name>-test` | the Mac | Backs up, destroys the machine and volume, redeploys, restores, and compares the docs |
 | `entrypoint.sh`, `run-as.sh` | the machine | The process tree, supervised as root: the server as `cw`, cloudflared as `cwtunnel`, the lead agent as `lead`, so no child's user holds another's secrets |
 | `release-cli.ts`, `release-store.ts`, `release-manifest.ts` | the machine | As `cwrelease`: checks for a newer release CI signed, chooses which app the server boots, and rolls back a release that did not stay up |
+| `release-wait.sh`, `release-lead.ts` | the machine | Holds the restart into a new release until the lead is idle, 60 minutes at most. `bun run machine:lead take-release --project <name>` on the Mac ends the wait |
 | `release-publish.ts` | CI (`server-release.yml`) | Builds and signs a release; `keygen` makes the signing pair once |
 | `lead.sh` | the machine | Keeps the lead agent's Claude Code session running in tmux, and starts it again within a minute when it ends |
 | `lead-egress.ts`, `lead-egress-nft.ts`, `lead-egress-plan.ts`, `lead-egress.allow` | the machine | The lead's and the dev server's network wall: an nftables table matched by `meta skuid` (iptables' owner match as the fallback) that allows them loopback only, loaded and probed at boot |
@@ -29,6 +30,7 @@ scripts that stand it up. How to run them is
 | `bun run machine:tokens` (`tokens.ts`, `token-list.ts`, `token-move.ts`, `token-usage.ts`) | the Mac | The central list of long-lived Claude tokens, of accounts Bryan owns only: add one, read each token's usage, move a project to another (`docs/process/project-machine.md`) |
 | `lead-stuck.ts` | the machine | Whether the lead's session owes a reply past the window, from its transcript; `lead.sh` ends a stuck session |
 | `lead-idle.ts` | the machine | Whether the lead's model has ended its turn, from its transcript; `lead.sh` types the wake line only then |
+| `lead-wake.ts` | the machine | Which board events the lead's channel did not deliver, from its transcript; `lead.sh` types the wake line only for those |
 | `lead-ops.ts` | the Mac | `machine:lead`: each lead's health, and a restart through the Fly API |
 | `bun run machine:ready <project>` (`ready.ts`, `ready-mac.ts`, `ready-judge.ts`, `ready-facts.ts`) | the Mac | The last step of setting a machine up: PASS, FAIL or UNKNOWN for each thing a project needs working |
 | `ready-probe.ts`, `ready-roles.ts` | the machine | The report `machine:ready` judges: ids, numbers and yes/no, never a setting's value |

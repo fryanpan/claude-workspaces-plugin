@@ -1,13 +1,14 @@
 /**
- * A project machine's lead is woken by typing into its terminal, because the
- * Claude Code there drops channel frames: an account whose channel gate is
- * off ignores the channel flag ("Channels are not currently available"), and
- * an idle session hears nothing.
+ * A copy of what the channel carries to a project machine's lead, so an event
+ * the channel fails to deliver can still wake it.
  *
- * The relay keeps the session's channel frames in a file the lead user owns,
- * `$CW_LEAD_ROOT/board-inbox.md`, one block per frame. `lead.sh supervise`
- * moves that file into the working folder once it stops growing and types
- * one fixed line asking the session to read it (lead.sh, `wake_if_news`).
+ * The channel wakes the lead by itself. The relay also keeps the session's
+ * channel frames in a file the lead user owns, `$CW_LEAD_ROOT/board-inbox.md`,
+ * one block per frame. `lead.sh supervise` looks for each in the session's
+ * transcript, and for those that are not there it types one fixed line asking
+ * the session to read them from a file (lead.sh, `wake_if_news`). That check
+ * reads the blocks back (`parseBatch` in infra/project-machine/lead-wake.ts),
+ * so the two change together.
  * The typed line never carries board text: the words a frame holds reach the
  * session only as a file it reads, as they would have reached it as a frame.
  *

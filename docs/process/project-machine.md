@@ -17,6 +17,7 @@ script an agent runs from the Mac; the files are in `infra/project-machine/`.
 | `github-known-hosts.txt` | GitHub's SSH host keys, installed as `/etc/ssh/ssh_known_hosts` for the lead's git |
 | `backup-once.sh`, `backup.ts` | Tars the data dir and the agents' session transcripts and encrypts them to the project's public key as `cw`, then PUTs the file to the bucket as `cwbackup`. Every 6 hours, the first an hour after boot |
 | `release-cli.ts`, `release-store.ts`, `release-manifest.ts` | Checks for a newer signed release, chooses which app the server boots, and rolls a release back that did not stay up ("Releases", below) |
+| `release-wait.sh`, `release-lead.ts` | Holds the restart into a new release until the lead is idle, for an hour at most ("A release waits for the lead", below) |
 | `restore.ts` | Decrypts a downloaded snapshot onto a data dir (and a transcripts dir) that is missing or empty. Refuses anything else |
 | `store-uploader.ts`, `store-sender.ts`, `store-spool.ts` | Every minute, seals the new lines of each session transcript and analytics log into a spool, as the user that owns them (`cw`, then `lead`); `cwstore` puts what it finds there into the transcript store ("The transcript store", below) |
 
@@ -271,8 +272,10 @@ An image change (the Dockerfile, Bun, `bun.lock`, the release key,
    reads anything else, and refuses a release that is not newer than what it
    runs, that failed here before, or that was built with another Bun or
    another `bun.lock` (that release needs an image deploy). Otherwise it
-   downloads the tarball, checks its SHA-256 against the manifest, and exits;
-   the machine stops, and Fly's restart policy starts it again.
+   downloads the tarball into `/data/releases/incoming`, checking its SHA-256
+   against the manifest. When the lead is idle ("A release waits for the lead",
+   below) the check exits, the machine stops, and Fly's restart policy starts
+   it again.
 3. **The boot tries it.** `entrypoint.sh` asks `release-cli.ts select` which
    app the server runs. A downloaded release is verified again, unpacked into
    `/data/releases/<sha>`, linked to the image's `node_modules/.bun`, and put
@@ -290,6 +293,50 @@ is newer than the image, the image's own app. `machine:deploy` writes the
 image's serial into it (`image-release.json`), so a newer image beats an older
 release on the volume. `/data/releases/state.json` holds current, previous,
 the trial and the last 20 failures with their reasons.
+
+**A release waits for the lead.** The restart ends the lead's session, so
+`release-wait.sh` holds it until the lead is idle. While a release is in
+`incoming/`, it looks at the lead every 30 seconds (`release-lead.ts`, run as
+`lead`, 25 seconds at most). The lead is busy when any of these is true:
+
+- It has not ended its turn (`lead-idle.ts`).
+- A subagent, workflow or shell it started in the background in this session
+  has not reported its end. A shell that never ends, such as a server, counts;
+  a persistent monitor does not.
+- A subagent or teammate is waiting on a tool call it made in the last hour.
+- Its transcript or its board inbox changed in the last 30 seconds, or a
+  subagent's transcript in the last 2 minutes.
+
+The wait ends without an idle lead, and the log says which case it was, when:
+
+- The release has waited 60 minutes. `CW_RELEASE_MAX_WAIT_MINUTES` sets this,
+  from 0 (never wait) to 720. The wait counts from the first release
+  downloaded, kept in `/data/releases/waiting-since`, so a newer release does
+  not start it again.
+- No lead runs on the machine, or its tmux session is not running.
+- Three looks in a row could not tell.
+
+A newer release replaces the one waiting, and the channel is checked once more
+just before the restart, so several merges in one wait cost one restart.
+Anything else that restarts the machine also boots the release that is
+waiting. A release on trial does not wait, and neither does a roll-back. The
+lead can start a turn in the second or two between the last look and the stop;
+that turn is cut off.
+
+An image deploy does not wait: `fly.yml` replaces the machine when it merges.
+
+**To take a release now**, for an urgent fix, from the Mac:
+
+```bash
+bun run machine:lead take-release --project <name>
+```
+
+It writes `/data/releases/take-now` as `cwrelease` over `fly ssh console`,
+with the app's own token. The machine checks the channel within 10 seconds and
+restarts if there is a newer release, whatever the lead is doing. The release
+must be published first (`server-release.yml` has finished). The lead cannot
+write that file. Without ssh, `bun run machine:lead restart` boots the release
+that is already downloaded.
 
 Without `release-signing-key.pub` in the image the machine never updates
 itself and logs `this machine does not update itself`. To turn it on, once:
@@ -432,36 +479,55 @@ What the lead can reach:
   prompt. Without
   the flag, the lead attached and held the seat while a comment addressed to
   it started no turn.
-- **Woken by typing when channels are off.** The flag is not enough on its
-  own. On 4 December the Saltmarsh lead showed "Channels are not currently
-  available" and ignored it. The entrypoint was setting `DISABLE_TELEMETRY=1`,
-  which also stops Claude Code fetching the feature flags channels need; it
-  no longer does. In case channels are off for another reason, the relay also
-  keeps every channel frame it is sent in `$CW_LEAD_ROOT/board-inbox.md`
-  (`packages/mcp/src/relay/pane-wake.ts`). It keeps only frames the channel
-  already passed (no held, self-authored or bookkeeping ones), minus the
-  transport's own notices. Each event sits in a code fence longer than any
-  run of backticks in its text, so a comment cannot fake an event header.
-  Once that file has stopped growing for one 5s poll, the supervisor moves
-  it into `$CW_LEAD_ROOT/board-events/` (mode 700, outside the git work
-  tree, given to the session with `--add-dir` so reading it asks no one) and
-  types one fixed line into the terminal: "New board activity: read each
-  file in <that folder> you have not read yet, oldest first, and act on each
-  event in it." Board text never reaches the terminal, only the file. The
-  line is typed only while the session is idle at its input prompt: the
-  model's newest transcript record is a reply with `stop_reason: "end_turn"`
-  (`lead-idle.ts`), and no permission prompt, question menu or channel
-  prompt is on screen, because Enter there would choose an answer for the
-  owner. The same check runs again between typing the line and pressing
-  Enter; if it fails, Ctrl-U clears the line unsent and the wake stays
-  owed. A wake still owed to a session that has not read idle for 120s
-  (a reply cut off at `max_tokens`, say) is reported in `lead-health.json`. A wake stays
-  owed until the line shows in the transcript; one tmux refuses is tried at
-  the next poll, and one typed but never seen is typed again after 120s.
-  Nothing is typed while the inbox is empty, and no event file is ever
-  deleted. Only a session with `CW_LEAD=1` and `CW_LEAD_ROOT`
-  keeps an inbox, so a Mac session is unchanged. Where channels do work, a
-  lead hears an event twice: once on the channel and once in the file.
+- **Woken by typing when the channel fails.** The channel delivers each
+  event and costs the lead one turn. Typing is the fallback, for when channels
+  are switched off for the account, a Claude Code update stops taking them, or
+  a stream drops. The relay also keeps every channel frame it is sent in
+  `$CW_LEAD_ROOT/board-inbox.md` (`packages/mcp/src/relay/pane-wake.ts`). It
+  keeps only frames the channel already passed (no held, self-authored or
+  bookkeeping ones), minus the transport's own notices. Each event sits in a
+  code fence longer than any run of backticks in its text, so a comment cannot
+  fake an event header. Once that file has stopped growing for one 5s poll,
+  the supervisor moves it into `$CW_LEAD_ROOT/board-queue/`.
+- **How an event counts as delivered.** While an event is queued,
+  `lead-wake.ts` looks for it in the tail of the session's transcript. It is
+  delivered when a record there is that one channel frame and nothing else,
+  with the same ids and words, received no earlier than the event was sent,
+  and the turn that took it ended in a reply. A comment, file or tool result
+  that quotes a channel tag never counts. An event a busy session is working
+  on, or holds for its next step, is looked at again every 30s, and reported
+  in `lead-health.json` if that turn has not ended after 30 minutes. One whose
+  session ended first, whose turn was interrupted or cut short, or whose API
+  call failed, is missing.
+- **What is typed.** Once two polls in a row find an event missing and the
+  session idle, the missing events, and only those, are written into
+  `$CW_LEAD_ROOT/board-events/` (mode 700, outside the git work tree, given to
+  the session with `--add-dir` so reading it asks no one), and one fixed line
+  is typed into the terminal: "New board activity: read each file in <that
+  folder> you have not read yet, oldest first, and act on each event in it."
+  Board text never reaches the terminal, only the file. The line is typed only
+  while the session is idle at its input prompt: the model's newest transcript
+  record is a reply with `stop_reason: "end_turn"` (`lead-idle.ts`), and no
+  permission prompt, question menu or channel prompt is on screen, because
+  Enter there would choose an answer for the owner. The same check runs again
+  between typing the line and pressing Enter; if it fails, Ctrl-U clears the
+  line unsent and the wake stays owed. A transcript that cannot be read holds
+  the line back for 120s. It is then typed only into an empty input box, and
+  Enter is pressed only if the screen, read just before, shows the line alone
+  in that box with nothing but known footer lines below. Any other screen gets
+  no Enter, and the wake stays owed. A prompt that opens in the few
+  milliseconds between that read and the Enter is not covered.
+- **When a wake stays owed.** It is owed until the transcript shows a turn
+  that took the line and ended in a reply, across a restart of the supervisor
+  too (`$CW_LEAD_ROOT/board-wake-owed`). One tmux refuses is tried at the next
+  poll, and one typed but never answered is typed again after 120s, then at
+  doubling intervals up to about an hour. After the first
+  120s without an answer, as in a long API outage, `lead-health.json` says so. A wake still owed to a session that
+  has not read idle for 120s (a reply cut off at `max_tokens`, say) is
+  reported in `lead-health.json`. Nothing is typed without an event, and no
+  event is ever deleted: settled batches are kept in
+  `$CW_LEAD_ROOT/board-delivered/`. Only a session with `CW_LEAD=1` and
+  `CW_LEAD_ROOT` keeps an inbox, so a Mac session is unchanged.
 - **Its board, and no other.** The server listens on one unix socket per
   board in `/data/boards`, which is `cw:cwboard` mode 710; the group
   `cwboard` holds `cw` and `lead` and nobody else. The lead may enter the
@@ -583,6 +649,7 @@ reads from the board's home feed shows it going stale.
 ```bash
 bun run machine:lead status [--project <name>]...   # running or DOWN, why, restart count
 bun run machine:lead restart --project <name>       # fly machine restart, then wait for the supervisor
+bun run machine:lead take-release --project <name>  # take the newest release now ("Releases", above)
 ```
 
 `status` reads the health file as the `lead` user over `fly ssh console`,

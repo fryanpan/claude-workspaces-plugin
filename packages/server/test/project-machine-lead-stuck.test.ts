@@ -92,6 +92,10 @@ describe('the verdict on a transcript', () => {
     // own shapes, are owed a reply.
     for (const owed of [
       user('<channel source="claude-workspaces" event="comment">look at this</channel>'),
+      user('<channel source="plugin:claude-workspaces:claude-workspaces">look</channel>', {
+        isMeta: true,
+        origin: { kind: 'channel', server: 'plugin:claude-workspaces:claude-workspaces' },
+      }),
       user([{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'ok' }]),
     ]) {
       expect(judge([rec('assistant', START + 10), owed], at(START), late, 30 * MIN)).toBe('stuck');

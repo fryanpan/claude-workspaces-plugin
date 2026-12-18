@@ -54,37 +54,40 @@ function textsOf(content: unknown): string[] {
   });
 }
 
-/**
- * Words that open a user record no model call follows: an interrupt (Esc), a
- * person refusing a tool, and a slash command's own lines (/context, /mcp)
- * typed by someone attached through tmux.
- */
-const NO_REPLY = [
-  '[Request interrupted',
-  "The user doesn't want to proceed",
-  'User rejected',
+/** Words that open a user record that stops a turn: an interrupt (Esc), or a person refusing a tool. */
+const STOPS = ['[Request interrupted', "The user doesn't want to proceed", 'User rejected'];
+/** A slash command's own lines (/context, /mcp), typed by someone attached through tmux. */
+const COMMANDS = [
   '<command-name>',
   '<command-message>',
   '<local-command-stdout>',
   '<local-command-stderr>',
 ];
 
-/** Whether a user record is one the model owes a reply to. */
-export function owesReply(o: {
+interface UserRec {
   isCompactSummary?: unknown;
   toolUseResult?: unknown;
   message?: { content?: unknown };
-}): boolean {
-  if (o.isCompactSummary === true) return false;
-  if (
-    typeof o.toolUseResult === 'string' &&
-    NO_REPLY.some((w) => o.toolUseResult === w || (o.toolUseResult as string).startsWith(w))
-  ) {
-    return false;
-  }
-  const texts = textsOf(o.message?.content);
-  return !texts.some((t) => NO_REPLY.some((w) => t.trimStart().startsWith(w)));
 }
+
+function opensWith(o: UserRec, words: readonly string[]): boolean {
+  const result = o.toolUseResult;
+  if (typeof result === 'string' && words.some((w) => result.startsWith(w))) return true;
+  return textsOf(o.message?.content).some((t) => words.some((w) => t.trimStart().startsWith(w)));
+}
+
+/** Whether a user record stopped the turn it is in. */
+export const stopsTurn = (o: UserRec): boolean => opensWith(o, STOPS);
+
+/** Whether a user record is one the model owes a reply to. */
+export const owesReply = (o: UserRec): boolean =>
+  o.isCompactSummary !== true && !stopsTurn(o) && !opensWith(o, COMMANDS);
+
+/** Whether a record is a channel event that started a turn, which Claude Code marks `isMeta`. */
+export const isChannelTurn = (o: {
+  type?: unknown;
+  origin?: { kind?: unknown } | null;
+}): boolean => o.type === 'user' && o.origin?.kind === 'channel';
 
 function recOf(line: string): Rec | null {
   let o: {
@@ -94,6 +97,7 @@ function recOf(line: string): Rec | null {
     isMeta?: unknown;
     isCompactSummary?: unknown;
     toolUseResult?: unknown;
+    origin?: { kind?: unknown } | null;
     message?: { content?: unknown };
   };
   try {
@@ -103,8 +107,9 @@ function recOf(line: string): Rec | null {
   }
   if (o === null || typeof o !== 'object') return null;
   if (o.type !== 'user' && o.type !== 'assistant') return null;
-  // A subagent's records and Claude Code's own notes are not the session's turns.
-  if (o.isSidechain === true || o.isMeta === true) return null;
+  // A subagent's records and Claude Code's own notes are not the session's
+  // turns. A channel event carries the notes' mark and is one.
+  if (o.isSidechain === true || (o.isMeta === true && !isChannelTurn(o))) return null;
   const at = typeof o.timestamp === 'string' ? Date.parse(o.timestamp) : Number.NaN;
   if (!Number.isFinite(at)) return null;
   // A record no reply follows ends the turn as a reply would.
@@ -149,12 +154,12 @@ export function newestTranscript(dir: string): string | null {
   return best?.path ?? null;
 }
 
-/** The last `TAIL_BYTES` of a file as lines, the first (likely partial) one dropped when cut. */
-export function tailLines(path: string): string[] {
+/** The last `bytes` of a file as lines, the first (likely partial) one dropped when cut. */
+export function tailLines(path: string, bytes = TAIL_BYTES): string[] {
   const fd = openSync(path, 'r');
   try {
     const size = lstatSync(path).size;
-    const from = Math.max(0, size - TAIL_BYTES);
+    const from = Math.max(0, size - bytes);
     const buf = Buffer.alloc(size - from);
     readSync(fd, buf, 0, buf.length, from);
     const lines = buf.toString('utf8').split('\n');

@@ -4,8 +4,8 @@
 # loopback health check, the backup loop and the release check. If any of them
 # exits, everything stops and the machine exits, and Fly's restart policy
 # starts it again. The release check exits on purpose when it has downloaded
-# a newer signed release, so that restart is the upgrade
-# (docs/process/project-machine.md, "Releases").
+# a newer signed release and the lead is idle, so that restart is the upgrade
+# (release-wait.sh; docs/process/project-machine.md, "Releases").
 #
 # This shell stays root and supervises; each child runs as its own user and
 # gets only the secrets it uses:
@@ -51,6 +51,8 @@ APP="${CW_MACHINE_APP_ROOT:-/app}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=run-as.sh
 . "$HERE/run-as.sh"
+# shellcheck source=release-wait.sh
+. "$HERE/release-wait.sh"
 
 TRANSCRIPTS="${BACKUP_TRANSCRIPTS_DIR:-$DATA_ROOT/claude-projects}"
 # The lead's working folder and transcripts, on the volume.
@@ -328,6 +330,8 @@ lead_cgroup() {
 LEAD_ORG="${FLY_APP_NAME:-}"
 LEAD_ORG="${LEAD_ORG#cw-}"
 LEAD_TOKEN_LABEL=""
+# 1 once a lead is started, so a release waits for it (release-wait.sh).
+LEAD_RUNS=0
 lead_token_ok() {
   [ -n "$LEAD_ORG" ] || return 1
   local marker="${CW_LEAD_TOKEN_ORG:-}" sum
@@ -347,6 +351,7 @@ elif ! lead_token_ok; then
 elif ! wall_network; then
   log "no lead agent runs, because its network is not walled (CW_LEAD_EGRESS=open runs it without the wall)"
 else
+  LEAD_RUNS=1
   # Without a cgroup, a root watchdog kills the lead's processes once their
   # total passes the cap (lead-memory.sh). A watchdog that cannot run says
   # so and leaves the machine up.
@@ -593,22 +598,10 @@ else
   log "the transcript store is not set up on this machine (STORE_S3_ACCESS_KEY_ID, STORE_KEYS): fly-provision.yml sets it"
 fi
 
-# The release check: every CW_RELEASE_POLL_SECONDS (300 unless set), ask the
-# channel for a newer signed release. Exit 10 means one is downloaded; this
-# loop then exits, so the machine restarts and boots it.
+# The release check (release-wait.sh): it exits when a newer signed release is
+# downloaded and the lead is idle, so the machine restarts and boots it.
 if [ -f "$RELEASE_KEY" ]; then
-  (
-    poll="${CW_RELEASE_POLL_SECONDS:-300}"
-    while :; do
-      sleep "$poll"
-      status=0
-      (release_cli check) || status=$?
-      if [ "$status" = 10 ]; then
-        log "a newer release is downloaded; restarting the machine to boot it"
-        exit 0
-      fi
-    done
-  ) &
+  (release_loop) &
   pids+=($!)
 else
   log "no release key in the image: this machine does not update itself"
