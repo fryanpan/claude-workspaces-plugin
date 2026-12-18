@@ -17,10 +17,17 @@ const owners: Record<string, string[]> = {
   'river-plan': [RIVERBEND],
   'task:t-harbor': [HARBORLIGHT],
   'task:t-river': [RIVERBEND],
+  'harbor-set': [HARBORLIGHT],
+  'river-set': [RIVERBEND],
 };
 const workspacesOf = (id: string) => owners[id] ?? [];
 const allows = (path: string, method: string) =>
   leadScopeAllows(path, method, HARBORLIGHT, workspacesOf);
+
+/** One path under the board, on each of the two. */
+const bothBoards = (method: string, rest: string): Array<[string, string, string]> => [
+  [method, `/workspaces/${HARBORLIGHT}/${rest}`, `/workspaces/${RIVERBEND}/${rest}`],
+];
 
 /** Each new path, on Harborlight and the same path on Riverbend. */
 const CASES: Array<[string, string, string]> = [
@@ -105,6 +112,91 @@ const CASES: Array<[string, string, string]> = [
     `/workspaces/${HARBORLIGHT}/git/pushes/${'a'.repeat(24)}`,
     `/workspaces/${RIVERBEND}/git/pushes/${'a'.repeat(24)}`,
   ],
+  // The rest of the board's tools; `seat-lead-every-tool.test.ts` names each.
+  ...bothBoards('GET', 'next'),
+  ...bothBoards('GET', 'related-work'),
+  ...bothBoards('PUT', 'goals'),
+  ...bothBoards('POST', 'refs:backlinks'),
+  ...bothBoards('POST', 'point'),
+  ...bothBoards('POST', 'whiteboards'),
+  ...bothBoards('GET', 'library/folders'),
+  ...bothBoards('POST', 'library/folders'),
+  ...bothBoards('POST', 'library/folders/f-1/rename'),
+  ...bothBoards('POST', 'library/folders/f-1/unarchive'),
+  ...bothBoards('GET', 'attachments'),
+  ...bothBoards('GET', 'review-items/r-1'),
+  ...bothBoards('POST', 'agents/agent-alice/heartbeat'),
+  ...bothBoards('DELETE', 'agents/agent-alice'),
+  [
+    'PUT',
+    `/workspaces/${HARBORLIGHT}/docs/harbor-plan/title`,
+    `/workspaces/${RIVERBEND}/docs/river-plan/title`,
+  ],
+  [
+    'GET',
+    `/workspaces/${HARBORLIGHT}/docs/harbor-plan/metadata`,
+    `/workspaces/${RIVERBEND}/docs/river-plan/metadata`,
+  ],
+  [
+    'PUT',
+    `/workspaces/${HARBORLIGHT}/docs/harbor-plan/metadata`,
+    `/workspaces/${RIVERBEND}/docs/river-plan/metadata`,
+  ],
+  [
+    'GET',
+    `/workspaces/${HARBORLIGHT}/docs/harbor-plan/whiteboard`,
+    `/workspaces/${RIVERBEND}/docs/river-plan/whiteboard`,
+  ],
+  [
+    'POST',
+    `/workspaces/${HARBORLIGHT}/docs/harbor-plan/whiteboard`,
+    `/workspaces/${RIVERBEND}/docs/river-plan/whiteboard`,
+  ],
+  [
+    'GET',
+    `/workspaces/${HARBORLIGHT}/docs/harbor-plan/agent-components`,
+    `/workspaces/${RIVERBEND}/docs/river-plan/agent-components`,
+  ],
+  [
+    'POST',
+    `/workspaces/${HARBORLIGHT}/docs/harbor-plan/archive`,
+    `/workspaces/${RIVERBEND}/docs/river-plan/archive`,
+  ],
+  [
+    'POST',
+    `/workspaces/${HARBORLIGHT}/docs/harbor-plan/unarchive`,
+    `/workspaces/${RIVERBEND}/docs/river-plan/unarchive`,
+  ],
+  [
+    'POST',
+    `/workspaces/${HARBORLIGHT}/attachments/harbor-set/archive`,
+    `/workspaces/${RIVERBEND}/attachments/river-set/archive`,
+  ],
+  [
+    'POST',
+    `/workspaces/${HARBORLIGHT}/attachments/harbor-set/unarchive`,
+    `/workspaces/${RIVERBEND}/attachments/river-set/unarchive`,
+  ],
+  [
+    'POST',
+    `/workspaces/${HARBORLIGHT}/attachments/harbor-set/groups`,
+    `/workspaces/${RIVERBEND}/attachments/river-set/groups`,
+  ],
+  [
+    'GET',
+    `/workspaces/${HARBORLIGHT}/dispatches/t-harbor/report`,
+    `/workspaces/${RIVERBEND}/dispatches/t-river/report`,
+  ],
+  [
+    'POST',
+    `/workspaces/${HARBORLIGHT}/dispatches/t-harbor/report`,
+    `/workspaces/${RIVERBEND}/dispatches/t-river/report`,
+  ],
+  [
+    'PUT',
+    `/workspaces/${HARBORLIGHT}/library/docs/harbor-plan/folder`,
+    `/workspaces/${RIVERBEND}/library/docs/river-plan/folder`,
+  ],
 ];
 
 describe('leadScopeAllows', () => {
@@ -128,6 +220,16 @@ describe('leadScopeAllows', () => {
     expect(allows(`/workspaces/${HARBORLIGHT}/docs/river-plan/content`, 'POST')).toBe(false);
     expect(allows(`/workspaces/${HARBORLIGHT}/docs/harbor-plan/content`, 'GET')).toBe(false);
     expect(allows(`/workspaces/${HARBORLIGHT}/docs/river-plan/move-file`, 'POST')).toBe(false);
+    for (const [method, rest] of [
+      ['PUT', 'docs/river-plan/title'],
+      ['PUT', 'docs/river-plan/metadata'],
+      ['POST', 'docs/river-plan/archive'],
+      ['POST', 'attachments/river-set/archive'],
+      ['POST', 'attachments/river-set/groups'],
+      ['POST', 'dispatches/t-river/report'],
+      ['PUT', 'library/docs/river-plan/folder'],
+    ] as const)
+      expect(allows(`/workspaces/${HARBORLIGHT}/${rest}`, method), rest).toBe(false);
   });
 
   it('without the machine verbs, refuses the folder bind and the push, and keeps the rest', () => {
@@ -157,8 +259,20 @@ describe('leadScopeAllows', () => {
       ['POST', `/workspaces/${HARBORLIGHT}/docs/harbor-plan/reparse_from_disk`],
       ['GET', `/workspaces/${HARBORLIGHT}/docs/harbor-plan/content/extra`],
       ['GET', `/workspaces/${HARBORLIGHT}/agents/Harborlight%20Lead/notes`],
-      ['GET', `/workspaces/${HARBORLIGHT}/attachments`],
       ['POST', `/workspaces/${HARBORLIGHT}/mounts`],
+      ['PUT', `/workspaces/${HARBORLIGHT}/lead`],
+      ['DELETE', `/workspaces/${HARBORLIGHT}`],
+      ['DELETE', `/workspaces/${HARBORLIGHT}/attachments/harbor-set`],
+      ['POST', `/workspaces/${HARBORLIGHT}/attachments/harbor-set/refresh`],
+      ['GET', `/workspaces/${HARBORLIGHT}/dispatches`],
+      ['POST', `/workspaces/${HARBORLIGHT}/dispatches`],
+      ['DELETE', `/workspaces/${HARBORLIGHT}/dispatches/t-harbor`],
+      ['POST', `/workspaces/${HARBORLIGHT}/docs/harbor-plan/agent-components/place`],
+      ['POST', `/workspaces/${HARBORLIGHT}/docs/harbor-plan/component-grants`],
+      ['POST', `/workspaces/${HARBORLIGHT}/library/open`],
+      ['POST', `/workspaces/${HARBORLIGHT}/goals`],
+      // A verb that is a name every object has, not one of the list's.
+      ['POST', `/workspaces/${HARBORLIGHT}/docs/harbor-plan/constructor`],
       ['GET', `/workspaces/${HARBORLIGHT}/voice-queue/lc-1/answer`],
       ['POST', `/workspaces/${HARBORLIGHT}/lead-chat/meeting`],
       ['DELETE', `/workspaces/${HARBORLIGHT}/agents`],

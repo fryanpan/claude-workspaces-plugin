@@ -607,6 +607,10 @@ export interface ServerOptions {
    * right interval is a thing an owner discovers by living with it.
    */
   stallEscalateMs?: number;
+  /** How long a lead's closed event stream may take to come back before the
+   *  home feed reports the lead gone (ms). Default
+   *  `LISTENING_DEPARTURE_GRACE_MS` (`agent-listening.ts`). A test seam. */
+  leadDepartureGraceMs?: number;
   /** How long a dead board a Home elsewhere follows waits for that Home's
    *  Team Lead to say it holds the board, before filing for the owner (ms).
    *  Default `REMOTE_ACK_GRACE_MS` (`stall-escalation.ts`). A test seam. */

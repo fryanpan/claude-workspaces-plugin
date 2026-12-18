@@ -104,6 +104,7 @@ import { GithubHub, githubHubPath } from './github-hub.ts';
 import { moveTasksForMergedPr } from './github-merge-tasks.ts';
 import { HomeFeedFollowers } from './home-feed-followers.ts';
 import { homeFeedOf } from './home-feed.ts';
+import { createHomeLeadWatch } from './home-lead-watch.ts';
 import { createHomePane } from './home-pane.ts';
 import { HOME_REMOTE_TOKENS_FILE } from './home-remote-tokens.ts';
 import { createHomeRemotes } from './home-remotes.ts';
@@ -871,6 +872,17 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     feedFollowed: (id) => homeFeedFollowers.followed(id),
   });
   const { leadPresence, readyNudger, stallNudger } = stallWiring;
+  // A lead joining or leaving reaches the machines that follow this board's
+  // feed (home-lead-watch.ts). Built after the stall wiring, whose
+  // `onAgentStreams` is a plain assignment this chains onto.
+  const homeLeadWatch = createHomeLeadWatch({
+    holds: (id) => taskStore.getWorkspace(id) !== undefined,
+    status: (id) => leadStatusOf(taskStore, id),
+    streams: sse,
+    onEvent: (listener) => taskStore.onEvent(listener),
+    onChange: () => landingChanges.notify('boards'),
+    ...(opts.leadDepartureGraceMs === undefined ? {} : { graceMs: opts.leadDepartureGraceMs }),
+  });
 
   // The scheduled-task loop (docs/architecture/scheduled-tasks.md). Built
   // beside the two nudgers because it is the third thing on this server that
@@ -1633,7 +1645,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         board?.name ?? id,
         items,
         stallWiring.deadBoard(id),
-        leadStatusOf(taskStore, id),
+        homeLeadWatch.read(id),
         board ? boardLastActivity(docStore, taskStore, board) : undefined,
       );
     },
@@ -3178,6 +3190,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       folderWatches.dispose();
       coachWiring.stop();
       leadPresence.stop();
+      homeLeadWatch.stop();
       // The boot re-scoring pass runs for as long as there are stale rows, so
       // a short-lived server (every test) can still be mid-loop here. Setting
       // the flag is enough: the loop checks it either side of each call, so
