@@ -1161,7 +1161,7 @@ function landingShell(
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="theme-color" content="#2e7dd7">${sentryMeta}${preloadLinks}
-<style>${LANDING_CSS}${LANDING_REVIEW_CSS}${LANDING_REMOTE_CSS}${pageCss}</style>
+<style id="landing-css">${LANDING_CSS}${LANDING_REVIEW_CSS}${LANDING_REMOTE_CSS}${pageCss}</style>
 ${body}
 <footer>POST /workspaces/&lt;ws&gt;/docs · /widget.iife.js · /demos/mockup</footer>`;
 }
@@ -1226,6 +1226,20 @@ function renderLandingProjectLink(p: LandingProjectLink): string {
   return `<li class="grp"><a class="grp-link" href="${escape(p.href)}">
     <div class="grp-row"><span class="grp-name">${escape(p.label)}</span></div>
   </a></li>`;
+}
+
+/**
+ * Where an item another server holds opens on Home
+ * (`workspaces-app/src/reviews/remote-item.ts`). The card is the board's, so
+ * while it is up the page wears the board's stylesheets, in the board's
+ * order, and none of its own; they are named here because only the server
+ * knows the released file names. Outside `#landing-review`, so a redraw of
+ * the list never touches it.
+ */
+function remoteItemHost(assets: AssetManifest): string {
+  const css = ['board.css', 'styles.css', 'tokens.css'].map((f) => assetHref(assets, f)).join(' ');
+  return `<style>html.remote-item-open body>:not(#remote-item,claude-feedback-widget){display:none!important}</style>
+<section id="remote-item" aria-label="Review item" data-css="${css}" hidden></section>`;
 }
 
 export function renderLanding(
@@ -1317,6 +1331,7 @@ ${inbox}
 ${inactive}
 ${retired}
 ${projects}</div>
+${remoteItemHost(assets)}
 ${nav}`,
     sentry,
     assets,
