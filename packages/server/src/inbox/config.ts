@@ -160,6 +160,18 @@ export function loadInboxConfig(
   return { ...fromRaw({}, log), confinedAgentIds: named(raw) };
 }
 
+/** Says whom the config confines, when there is a file. Called at each boot,
+ *  because an id that is not the reader session's own confines nobody and
+ *  nothing else would show it. */
+export function logConfined(
+  dataDir: string,
+  config: InboxConfig,
+  log: (line: string) => void = (l) => console.log(l),
+): void {
+  if (!existsSync(configPath(dataDir))) return;
+  log(`[inbox] confined to the reader's tools: ${config.confinedAgentIds.join(', ') || 'nobody'}`);
+}
+
 /** What a stat says about the file: changes when it is written, created or
  *  removed. */
 function stamp(path: string): string {

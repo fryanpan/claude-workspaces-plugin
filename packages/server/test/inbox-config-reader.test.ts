@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { inboxConfigReader } from '../src/inbox/config.ts';
+import { inboxConfigReader, logConfined } from '../src/inbox/config.ts';
 
 let dir: string;
 let lines: string[];
@@ -128,5 +128,18 @@ describe('who is confined', () => {
     expect(config()).toMatchObject({ readerAgentId: null, confinedAgentIds: [READER] });
     write(JSON.stringify({ readerAgentId: 'agent-riverbend' }));
     expect(config().confinedAgentIds).toEqual(['agent-riverbend']);
+  });
+
+  it('is said in one line when there is a file, and not otherwise', () => {
+    const said = () => {
+      const out: string[] = [];
+      logConfined(dir, reader()(), (l) => out.push(l));
+      return out;
+    };
+    expect(said()).toEqual([]);
+    write(JSON.stringify({ readerAgentId: READER }));
+    expect(said()).toEqual([expect.stringContaining(READER)]);
+    write(JSON.stringify({ readerAgentId: READER, readerConfined: false }));
+    expect(said()).toEqual([expect.stringContaining('nobody')]);
   });
 });

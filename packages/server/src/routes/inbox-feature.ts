@@ -14,12 +14,10 @@
  * The reader is held to its token always, whatever `requireAgentToken` says:
  * the post is the only write path for text from outside the trust zone.
  */
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import { authorizeAgentCaller, refuseNonLocalAgentCaller } from '../auth/agent-token.ts';
 import type { FeatureModule } from '../feature-module.ts';
 import { InboxBodies } from '../inbox/bodies.ts';
-import { INBOX_DIRNAME, inboxConfigReader } from '../inbox/config.ts';
+import { inboxConfigReader, logConfined } from '../inbox/config.ts';
 import { inboxSectionFor } from '../inbox/landing.ts';
 import { watchInbox } from '../inbox/live.ts';
 import { inboxReadback } from '../inbox/readback.ts';
@@ -45,12 +43,7 @@ export const inboxFeature: FeatureModule<FeatureDeps, InboxFeatureApi> = {
     const { dataDir, opts, taskStore, identities, requestAddress, agentTokenKey, j, safeJson } =
       deps;
     const inboxConfig = inboxConfigReader(dataDir);
-    // Said at every boot of a server with an inbox, because an id that is not
-    // the reader session's own confines nobody and looks like nothing.
-    if (existsSync(join(dataDir, INBOX_DIRNAME, 'config.json'))) {
-      const confined = inboxConfig().confinedAgentIds.join(', ') || 'nobody';
-      console.log(`[inbox] confined to the reader's tools: ${confined}`);
-    }
+    logConfined(dataDir, inboxConfig());
     const inboxStore = new InboxStore(dataDir);
     const unwatchInbox = watchInbox({
       store: inboxStore,
