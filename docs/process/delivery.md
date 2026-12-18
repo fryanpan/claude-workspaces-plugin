@@ -570,6 +570,23 @@ launch environment (read once at session start, so it needs a restart).
 Staging data never migrates to prod: evaluate pre-merge, then do the real work
 once, after.
 
+### The one check a merge waits for
+
+Branch protection on main requires one check, `ci`. That job starts with the
+run, does the static gates, then waits for every other job and runs the
+coverage ratchet. `scripts/ci-wait.ts` does the waiting and holds the names of
+the jobs it expects. It passes only when GitHub reports each of them completed
+and successful in the current attempt, and fails as soon as one is failed,
+cancelled, skipped or missing.
+
+- **Adding or removing a job or a shard** means changing ci.yml and
+  `EXPECTED_JOBS` in that script together. `bun run verify:parity` fails until
+  they agree.
+- **To run a failed job again, choose "Re-run failed jobs"**
+  (`gh run rerun <run-id> --failed`). `ci` failed with it, so both run again.
+  Re-running the one job alone leaves `ci` red, because GitHub no longer sees
+  `ci` as depending on it.
+
 ## Shipping checklist
 
 - [ ] Touched `packages/mcp/src/**`? → `bun run build:mcp`, commit

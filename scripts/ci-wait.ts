@@ -81,7 +81,8 @@ export function expectedJobNames(table: Record<string, number | null> = EXPECTED
  *
  * Red as soon as one job is, whatever the others are doing. An absent job is
  * only `missing` here; `waitForJobs` turns that red once the grace is over,
- * because GitHub lists a new attempt's jobs a moment after it starts.
+ * because GitHub lists a new attempt's jobs a few at a time: a recorded
+ * re-run answered with 12 of its 36 jobs, then 24, then all of them.
  */
 export function decide(jobs: JobAnswer[], expected: string[]): Decision {
   const problems: string[] = [];
@@ -181,7 +182,9 @@ export async function waitForJobs(expected: string[], deps: WaitDeps): Promise<b
         for (const name of missing) log(`::error::${name}: missing from this run`);
         return false;
       }
-      const line = `waiting for ${[...pending, ...missing].join(', ')}`;
+      const left = [...pending, ...missing];
+      const names = left.length <= 6 ? `: ${left.join(', ')}` : '';
+      const line = `waiting for ${left.length} job(s)${names}`;
       if (line !== lastLine) log(line);
       lastLine = line;
       if (queued) pause = POLL_QUEUED_MS;

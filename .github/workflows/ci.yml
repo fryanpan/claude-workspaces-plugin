@@ -158,6 +158,15 @@ name: CI
 #     in three, because a slow `client` or `server` shard ends as late as a
 #     browser one.
 #
+# THE EIGHTH PASS, 2026-12-18. In 65 runs of one day (50270788051-50299797429,
+# median 158s) the verdict came 18s after the last test job at the median: 7s
+# for `ci` to get a runner, 44s or more in a tenth of the runs, and then 10s
+# of work. So `ci` starts with the run. A runner that only waits would be a
+# 37th and make the others queue, so it takes the static gates, which were
+# the `gates` job, and the total stays 36 (1 gates-build + 6 + 10 + 4 + 4 +
+# 10 + ci). GitHub no longer holds `ci` for the others: scripts/ci-wait.ts
+# does, and its own header says how it avoids passing too much.
+#
 # WHAT DID NOT CHANGE. Every gate that ran before runs now — `bun run
 # verify:parity` is the enforcement, and it reads EVERY job in this file
 # (except the ones scripts/verify.ts documents as non-gating), so a gate
@@ -174,14 +183,15 @@ on:
 # Dec waited 64-210s for a runner). The group is the PR's ref, so one PR
 # never cancels another's run. A push to main is grouped by its own run id,
 # so no main run is ever cancelled or held: every main commit keeps its full
-# verdict. The `ci` job keeps `if: always()`, so a cancelled run's `ci` reports
-# a failure on the superseded commit and never a skip that could read as a pass.
+# verdict. A cancelled run cancels its `ci` job with it, so the superseded
+# commit's check reads cancelled, which branch protection does not take for a
+# pass.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The gates that build or run something: the leak gate's self-test, the
+  # The gates that build or run something (the static ones are in `ci`, last): the leak gate's self-test, the
   # Terraform config, the widget bundle, the client build id, and the two
   # headless-Chrome checks. Also the plugin-version gate, which is here and not
   # with the static gates in `ci` so that `ci` holds no pull-request permission.
