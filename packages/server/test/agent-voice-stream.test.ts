@@ -1,7 +1,8 @@
 /**
  * `agentStream(...).heard(transcript)`: the frame for one question, matched
  * as frames arrive. The browser drivers that ask several questions in a row
- * wait on it, so it must never hand back an earlier question's frame.
+ * wait on it, so it must hand back each question's own frame, and say so
+ * promptly when the stream it waits on goes away.
  */
 import { afterEach, describe, expect, it } from 'bun:test';
 import { agentStream } from './agent-voice-stream.ts';
@@ -78,5 +79,14 @@ describe('agentStream heard', () => {
     await expect(lead.heard('something nobody said', 50)).rejects.toThrow(
       /never heard "something nobody said".*is Saltmarsh signed up\?/,
     );
+  });
+
+  it('rejects a pending wait when the stream is closed, rather than at its bound', async () => {
+    const board = fakeBoard();
+    const lead = await agentStream(board.base, 'board-d', 'harborlight-lead');
+    open.push({ close: () => {}, stop: board.stop });
+    const waiting = lead.heard('is Harborlight live?', 60_000);
+    lead.close();
+    await expect(waiting).rejects.toThrow(/stream was closed/);
   });
 });

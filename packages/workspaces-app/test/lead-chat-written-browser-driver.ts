@@ -337,13 +337,17 @@ async function main(): Promise<void> {
         const said = `Where is the summary, ${way} at ${width}?`;
         step(`  say it (listeners opened: ${opened.length})`);
         opened.at(-1)?.onTurn({ turn: 0, text: said, final: true });
-        // Matched as each frame arrives, not by polling `voice.find` with a
-        // closure over `said`: on CI that poll handed back the open case's
-        // frame from the third case on, so the answer went to a question
-        // already answered and the case left before its own was sent.
         const frame = await stream.heard(said);
+        // A tripwire, cause unknown. On CI (18 Dec and 8 Dec) the old poll,
+        // `until(() => stream.voice.find((v) => v.transcript === said))`,
+        // returned the open case's frame at once from the third case on,
+        // while the trace's own filter over the same array matched nothing.
+        // `heard` makes the same match; if a frame that does not match comes
+        // back again, stop here with the whole stream rather than answer it.
         if (frame.transcript !== said) {
-          throw new Error(`asked for ${JSON.stringify(said)}, got ${JSON.stringify(frame)}`);
+          throw new Error(
+            `asked for ${JSON.stringify(said)}, got ${JSON.stringify(frame)}; the lead holds ${JSON.stringify(stream.voice.map((v) => `${v.queueId}: ${v.transcript}`))}`,
+          );
         }
         // Away from the page that asked: its socket goes with it.
         if (way === 'left') await load();
