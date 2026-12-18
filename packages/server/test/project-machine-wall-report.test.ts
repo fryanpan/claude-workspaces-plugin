@@ -225,7 +225,7 @@ describe("Cloudflare's config", () => {
       }),
     ).toEqual([
       '(all): Access team domain: none in the outputs',
-      'harborlight: Access application: none',
+      "harborlight: Access application: none, and the machine's sign-in settings could not be read",
       'harborlight: tunnel: none in the outputs',
       'riverbend: tunnel: cw-harborlight -> riverbend-origin.harborlight.test',
     ]);
