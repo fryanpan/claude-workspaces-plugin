@@ -8,9 +8,10 @@
  * finishes.
  *
  * A full read is the pages chained from offset 0, each at the offset the one
- * before gave, to the page that gives none. A page at any other offset
- * neither counts nor breaks the chain, and ten minutes without the next page
- * ends it.
+ * before gave, to the page that gives none. The last page may be read again,
+ * as a retry does, and its new answer is the one to follow. A page at any
+ * other offset neither counts nor breaks the chain, and ten minutes without
+ * the next page ends it.
  *
  * Kept in memory: after a restart the reader reads again.
  */
@@ -24,11 +25,11 @@ const ABANDONED_MS = 10 * 60_000;
 const RECHECK_HOURS = [7, 13] as const;
 
 export const ORDER_NOT_USED =
-  'Your order was not used, and the order before it still stands: you have not read the whole list in the last 30 minutes. Everything else in this post was handled as usual. Call read_inbox_rows without offset, then with each nextOffset it gives until an answer has none, and post the order again.';
+  'Your order was not used, and your last order was left as it was: the server has no full read of the list by you in the last 30 minutes. Everything else in this post was handled as usual. Call read_inbox_rows without offset, then with each nextOffset it gives until an answer has none. Then check your order against what you read and post it again on its own, without the rows, dismiss or run of this post.';
 
 interface AgentReads {
-  /** The page the chain waits for, and when the last one was read. */
-  chain?: { next: number; at: number };
+  /** The page last read and when, and the page the chain waits for. */
+  chain?: { last: number; next: number; at: number };
   finishedAt?: number;
 }
 
@@ -53,11 +54,16 @@ export class FullReads {
     const at = this.now();
     const reads = this.byAgent.get(agentId) ?? {};
     const { chain } = reads;
-    const follows = chain !== undefined && chain.next === offset && at - chain.at < ABANDONED_MS;
+    const follows =
+      chain !== undefined &&
+      (offset === chain.next || offset === chain.last) &&
+      at - chain.at < ABANDONED_MS;
     if (offset !== 0 && !follows) return;
     this.byAgent.set(
       agentId,
-      nextOffset === undefined ? { finishedAt: at } : { ...reads, chain: { next: nextOffset, at } },
+      nextOffset === undefined
+        ? { finishedAt: at }
+        : { ...reads, chain: { last: offset, next: nextOffset, at } },
     );
   }
 
@@ -73,6 +79,6 @@ export class FullReads {
     const finishedAt = this.byAgent.get(agentId)?.finishedAt;
     if (finishedAt !== undefined && finishedAt >= at) return undefined;
     const clock = `${String(hour).padStart(2, '0')}:00`;
-    return `A full recheck is due: you have not read the whole list since ${clock} Pacific. Call read_inbox_rows without offset, then with each nextOffset it gives until an answer has none, judge every open row again, and post a new order.`;
+    return `A full recheck is due: the server has no full read of the list by you since ${clock} Pacific. Call read_inbox_rows without offset, then with each nextOffset it gives until an answer has none, judge every open row again, and post a new order.`;
   }
 }

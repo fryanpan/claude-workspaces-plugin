@@ -445,7 +445,7 @@ after 36 hours, so a stopped reader cannot hold the list still.
 each at the `nextOffset` of the one before, with no ten-minute gap. An order
 posted more than 30 minutes after the last one is not used. The one before it
 stays, the rest of the post is handled as usual, and the answer says to read
-every page and post the order again. Each answer to the reader also carries
+every page and post the order again. Each post's answer to the reader also carries
 `recheckDue` when no full read has finished since the latest 07:00 or 13:00
 Pacific. After a restart the reader has to read again. Nothing else
 about the order or the fold is stored, so a row moves with no post, and

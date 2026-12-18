@@ -59,6 +59,16 @@ describe('what counts as a full read', () => {
     expect(r.isFresh(READER)).toBe(true);
   });
 
+  it('follows the new answer when the last page is read again', () => {
+    const r = reads();
+    r.page(READER, 0, 20);
+    r.page(READER, 20, 38);
+    // The same page again, with longer rows, so one fewer fits.
+    r.page(READER, 20, 37);
+    r.page(READER, 37, undefined);
+    expect(r.isFresh(READER)).toBe(true);
+  });
+
   it('is not a chain left for ten minutes between pages', () => {
     const r = reads();
     r.page(READER, 0, 20);

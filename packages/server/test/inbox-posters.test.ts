@@ -318,6 +318,7 @@ describe('the order of the list', () => {
 
   it('may name a row of its own pass, and not one its pass dismisses', async () => {
     const fresh = live({ purpose: 'Asks to move the Saltmarsh walk' });
+    await readAll();
     const res = await postAs(READER, {
       pass: 'o-4',
       rows: [fresh],
