@@ -2,10 +2,11 @@
  * The order of the lines inside Incoming Messages. Agents rank the lines
  * and nothing else: the front page's sections keep a fixed order.
  *
- * `fyi` lines never rank above a line that asks for something, except one
- * whose snooze has just ended, which is in the first group. Then when the
- * answer is due, measured from now (`due.ts`), so a line climbs as its day
- * comes. Then the project order the front page shows, then that board's goal
+ * A line whose snooze has ended comes first, the newest return before the
+ * others: Bryan chose that moment, so he sees the line when it comes. After
+ * those, `fyi` lines never rank above a line that asks for something. Then
+ * when the answer is due, measured from now (`due.ts`), so a line climbs as
+ * its day comes. Then the project order the front page shows, then that board's goal
  * order, then a sender Bryan has written to before, then the newest message.
  */
 import { dueAt, dueGroup, snoozeReturnAt } from './due.ts';
@@ -22,9 +23,13 @@ export interface RankContext {
 }
 
 export function rankRows(rows: readonly InboxRow[], ctx: RankContext): InboxRow[] {
+  const first = (r: InboxRow): [number, number] => {
+    const returned = snoozeReturnAt(r, ctx.now);
+    if (returned !== undefined) return [0, -returned];
+    return [r.askKind === 'fyi' ? 2 : 1, dueGroup(dueAt(r, ctx.now), ctx.now)];
+  };
   const key = (r: InboxRow): number[] => [
-    r.askKind === 'fyi' && snoozeReturnAt(r, ctx.now) === undefined ? 1 : 0,
-    dueGroup(dueAt(r, ctx.now), ctx.now),
+    ...first(r),
     r.goal ? (ctx.projectRank(r.goal.workspaceId) ?? LAST) : LAST,
     r.goal ? (ctx.goalIndex(r.goal) ?? LAST) : LAST,
     r.senderKnown ? 0 : 1,
