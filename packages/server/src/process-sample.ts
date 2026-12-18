@@ -80,7 +80,7 @@ export function createRunnableReader(opts: RunnableReaderOptions = {}): () => nu
         tickNs = (opts.tickNs ?? loadTickNs)();
         call = (opts.load ?? loadLibprocRusage)();
       }
-      if (call(process.pid, RUSAGE_INFO_V4, buf) !== 0) return null;
+      if (call(process.pid, RUSAGE_INFO_V4, buf) !== 0) throw new Error('proc_pid_rusage');
       return (Number(view.getBigUint64(RUNNABLE_OFFSET, true)) * tickNs) / 1e6;
     } catch {
       broken = true;

@@ -62,6 +62,22 @@ describe('createRunnableReader', () => {
     expect(loads).toBe(1);
   });
 
+  it('stops calling the kernel once it has refused', () => {
+    let calls = 0;
+    const refused = () => {
+      calls++;
+      return -1;
+    };
+    const read = createRunnableReader({
+      platform: 'darwin',
+      tickNs: () => 1,
+      load: () => refused,
+    });
+    expect(read()).toBeNull();
+    expect(read()).toBeNull();
+    expect(calls).toBe(1);
+  });
+
   it.skipIf(!onDarwin)('covers at least the CPU time this process has used', () => {
     // Runnable time includes running, so a wrong offset or unit shows here.
     const { cpuMs } = processSample();
