@@ -17,6 +17,7 @@ script an agent runs from the Mac; the files are in `infra/project-machine/`.
 | `github-known-hosts.txt` | GitHub's SSH host keys, installed as `/etc/ssh/ssh_known_hosts` for the lead's git |
 | `backup-once.sh`, `backup.ts` | Tars the data dir and the agents' session transcripts and encrypts them to the project's public key as `cw`, then PUTs the file to the bucket as `cwbackup`. Every 6 hours, the first an hour after boot |
 | `release-cli.ts`, `release-store.ts`, `release-manifest.ts` | Checks for a newer signed release, chooses which app the server boots, and rolls a release back that did not stay up ("Releases", below) |
+| `release-wait.sh`, `release-lead.ts` | Holds the restart into a new release until the lead is idle, for an hour at most ("A release waits for the lead", below) |
 | `restore.ts` | Decrypts a downloaded snapshot onto a data dir (and a transcripts dir) that is missing or empty. Refuses anything else |
 | `store-uploader.ts`, `store-sender.ts`, `store-spool.ts` | Every minute, seals the new lines of each session transcript and analytics log into a spool, as the user that owns them (`cw`, then `lead`); `cwstore` puts what it finds there into the transcript store ("The transcript store", below) |
 
@@ -271,8 +272,10 @@ An image change (the Dockerfile, Bun, `bun.lock`, the release key,
    reads anything else, and refuses a release that is not newer than what it
    runs, that failed here before, or that was built with another Bun or
    another `bun.lock` (that release needs an image deploy). Otherwise it
-   downloads the tarball, checks its SHA-256 against the manifest, and exits;
-   the machine stops, and Fly's restart policy starts it again.
+   downloads the tarball into `/data/releases/incoming`, checking its SHA-256
+   against the manifest. When the lead is idle ("A release waits for the lead",
+   below) the check exits, the machine stops, and Fly's restart policy starts
+   it again.
 3. **The boot tries it.** `entrypoint.sh` asks `release-cli.ts select` which
    app the server runs. A downloaded release is verified again, unpacked into
    `/data/releases/<sha>`, linked to the image's `node_modules/.bun`, and put
@@ -290,6 +293,49 @@ is newer than the image, the image's own app. `machine:deploy` writes the
 image's serial into it (`image-release.json`), so a newer image beats an older
 release on the volume. `/data/releases/state.json` holds current, previous,
 the trial and the last 20 failures with their reasons.
+
+**A release waits for the lead.** The restart ends the lead's session, so
+`release-wait.sh` holds it until the lead is idle. While a release is in
+`incoming/`, it looks at the lead every 30 seconds (`release-lead.ts`, run as
+`lead`, 25 seconds at most). The lead is busy when any of these is true:
+
+- It has not ended its turn (`lead-idle.ts`).
+- A subagent, workflow or shell it started in the background in this session
+  has not reported its end. A shell that never ends, such as a server, counts;
+  a persistent monitor does not.
+- Its transcript, a subagent's transcript or its board inbox changed in the
+  last 30 seconds.
+
+The wait ends without an idle lead, and the log says which case it was, when:
+
+- The release has waited 60 minutes. `CW_RELEASE_MAX_WAIT_MINUTES` sets this,
+  from 0 (never wait) to 720. The wait counts from the first release
+  downloaded, kept in `/data/releases/waiting-since`, so a newer release does
+  not start it again.
+- No lead runs on the machine, or its tmux session is not running.
+- Three looks in a row could not tell.
+
+A newer release replaces the one waiting, and the channel is checked once more
+just before the restart, so several merges in one wait cost one restart.
+Anything else that restarts the machine also boots the release that is
+waiting. A release on trial does not wait, and neither does a roll-back. The
+lead can start a turn in the second or two between the last look and the stop;
+that turn is cut off.
+
+An image deploy does not wait: `fly.yml` replaces the machine when it merges.
+
+**To take a release now**, for an urgent fix, from the Mac:
+
+```bash
+bun run machine:lead take-release --project <name>
+```
+
+It writes `/data/releases/take-now` as `cwrelease` over `fly ssh console`,
+with the app's own token. The machine checks the channel within 10 seconds and
+restarts if there is a newer release, whatever the lead is doing. The release
+must be published first (`server-release.yml` has finished). The lead cannot
+write that file. Without ssh, `bun run machine:lead restart` boots the release
+that is already downloaded.
 
 Without `release-signing-key.pub` in the image the machine never updates
 itself and logs `this machine does not update itself`. To turn it on, once:
@@ -580,6 +626,7 @@ reads from the board's home feed shows it going stale.
 ```bash
 bun run machine:lead status [--project <name>]...   # running or DOWN, why, restart count
 bun run machine:lead restart --project <name>       # fly machine restart, then wait for the supervisor
+bun run machine:lead take-release --project <name>  # take the newest release now ("Releases", above)
 ```
 
 `status` reads the health file as the `lead` user over `fly ssh console`,
