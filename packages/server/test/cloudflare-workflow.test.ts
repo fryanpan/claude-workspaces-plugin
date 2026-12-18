@@ -231,6 +231,10 @@ describe('fly.yml', () => {
     expect(fly.jobs.projects?.environment).toBeUndefined();
   });
 
+  it('deploys one project at a time, and one that fails does not stop the rest', () => {
+    expect(fly.jobs.deploy?.strategy).toMatchObject({ 'max-parallel': 1, 'fail-fast': false });
+  });
+
   it("hands the project's own token to the deploy step alone, and nothing else", () => {
     const steps = fly.jobs.deploy?.steps ?? [];
     const values = (env?: Record<string, string>) => Object.values(env ?? {}).join(' ');
