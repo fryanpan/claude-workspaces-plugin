@@ -1,0 +1,310 @@
+/**
+ * The commands a person runs for the shared sign-in service: `keys.ts` sends
+ * its secrets to CI, `project.ts` and `mac.ts` switch one server over and
+ * back. The Keychain, `gh`, `fly`, PlistBuddy and the servers are fakes.
+ */
+import { describe, expect, it } from 'bun:test';
+import type { TfOutputs } from '../../../infra/cloudflare/outputs.ts';
+import {
+  BROKER_MASTER_ENTRY,
+  GOOGLE_CLIENT_ID_ENTRY,
+  GOOGLE_CLIENT_SECRET_ENTRY,
+} from '../../../infra/project-machine/settings.ts';
+import { type KeysIo, SENT, keys } from '../../../infra/signin-broker/keys.ts';
+import { type MacIo, switchMac } from '../../../infra/signin-broker/mac.ts';
+import { type ProjectIo, switchProject } from '../../../infra/signin-broker/project.ts';
+import { wayOf } from '../../../infra/signin-broker/way.ts';
+import { brokerSecretFor } from '../src/auth/signin-broker-client.ts';
+import { CI_ENVIRONMENT } from '../src/provisioning/github-ci.ts';
+
+const MASTER = 'fixture-master-key-Saltmarsh-0123456789abcdefghij';
+const HOST = 'riverbend-workspaces.fryanpan.com';
+const ENTRIES: Record<string, string> = {
+  'signin-broker-google-client-id': '1234-fixture.apps.googleusercontent.com',
+  'signin-broker-google-client-secret': 'fixture-google-secret-Riverbend',
+  [BROKER_MASTER_ENTRY]: MASTER,
+  [GOOGLE_CLIENT_ID_ENTRY]: 'old-client-Harborlight',
+  [GOOGLE_CLIENT_SECRET_ENTRY]: 'old-secret-Harborlight',
+};
+
+describe('keys.ts', () => {
+  const MAIN_ONLY = {
+    rules: {
+      deployment_branch_policy: { custom_branch_policies: true, protected_branches: false },
+    },
+    policies: { branch_policies: [{ name: 'main', type: 'branch' }] },
+  };
+  function run(
+    argv: string[],
+    entries: Record<string, string> = { ...ENTRIES },
+    github: { rules: unknown; policies: unknown } = MAIN_ONLY,
+  ) {
+    const set: { args: string[]; input?: string }[] = [];
+    let read = 0;
+    let printed = '';
+    const io: KeysIo = {
+      has: (e) => e in entries,
+      read: (e) => {
+        read++;
+        return entries[e] ?? '';
+      },
+      create: (e, v) => {
+        entries[e] = v;
+      },
+      random: () => 'r'.repeat(43),
+      gh: (args, input) => {
+        if (args[0] === 'api') {
+          const body = args[1]?.endsWith('policies') ? github.policies : github.rules;
+          return { status: 0, stdout: JSON.stringify(body), stderr: '' };
+        }
+        set.push({ args, ...(input === undefined ? {} : { input }) });
+        return { status: 0, stdout: '', stderr: '' };
+      },
+      out: (s) => {
+        printed += s;
+      },
+    };
+    return { code: keys(argv, io), set, read, printed, entries };
+  }
+
+  it('sends all three to the deploy environment on stdin, and prints names only', () => {
+    const r = run(['send']);
+    expect(r.code).toBe(0);
+    expect(r.set.map((s) => s.input)).toEqual(SENT.map((s) => ENTRIES[s.entry]));
+    for (const [i, s] of r.set.entries()) {
+      expect(s.args.slice(0, 3)).toEqual(['secret', 'set', SENT[i]?.github ?? '']);
+      expect(s.args).toContain(CI_ENVIRONMENT);
+    }
+    const shown = r.printed + JSON.stringify(r.set.map((s) => s.args));
+    for (const s of SENT) expect(shown).not.toContain(ENTRIES[s.entry]);
+  });
+
+  it('a dry run reads no value and writes none', () => {
+    const r = run(['send', '--dry-run']);
+    expect([r.code, r.read, r.set.length]).toEqual([0, 0, 0]);
+    for (const s of SENT) expect(r.printed).toContain(s.github);
+  });
+
+  it('writes nothing with an entry missing, a malformed value, or an environment other branches can use', () => {
+    const { [BROKER_MASTER_ENTRY]: _gone, ...noMaster } = ENTRIES;
+    const swapped = { ...ENTRIES, 'signin-broker-google-client-id': 'fixture-not-an-id' };
+    const anyBranch = { ...MAIN_ONLY, rules: { deployment_branch_policy: null } };
+    const alsoDev = {
+      ...MAIN_ONLY,
+      policies: { branch_policies: [{ name: 'main' }, { name: 'dev' }] },
+    };
+    for (const r of [
+      run(['send'], noMaster),
+      run(['send'], swapped),
+      run(['send'], { ...ENTRIES }, anyBranch),
+      run(['send'], { ...ENTRIES }, alsoDev),
+      run(['send'], { ...ENTRIES }, { rules: null, policies: null }),
+    ]) {
+      expect(r.code).toBe(1);
+      expect(r.set).toEqual([]);
+      expect(r.printed).not.toContain('fixture-not-an-id');
+    }
+  });
+
+  it('makes the master key once and never replaces it', () => {
+    expect(run(['make-master', '--dry-run'], {}).entries).toEqual({});
+    const made = run(['make-master'], {});
+    expect(made.entries[BROKER_MASTER_ENTRY]).toBe('r'.repeat(43));
+    expect(made.printed).not.toContain('r'.repeat(43));
+    const again = run(['make-master'], { [BROKER_MASTER_ENTRY]: MASTER });
+    expect([again.code, again.entries[BROKER_MASTER_ENTRY]]).toEqual([0, MASTER]);
+  });
+
+  it('refuses a command or a flag it does not know', () => {
+    for (const argv of [[], ['sned'], ['send', '--dryrun']]) {
+      const r = run(argv);
+      expect([r.code, r.read, r.set.length]).toEqual([2, 0, 0]);
+    }
+  });
+});
+
+const says = (google?: string | null) =>
+  JSON.stringify({
+    recorded: true,
+    configured: 'better-auth',
+    effective: 'better-auth',
+    ...(google === undefined ? {} : { google }),
+  });
+
+describe('wayOf', () => {
+  it('reads the server’s answer past what fly ssh prints, and knows an older server', () => {
+    expect(wayOf(`Connecting to fdaa::1...\n${says('broker')}\n`)).toBe('broker');
+    expect(wayOf(says('client'))).toBe('google');
+    expect(wayOf(says(null))).toBe('none');
+    expect(wayOf(says())).toBe('too-old');
+    expect(wayOf('')).toBeNull();
+    expect(wayOf('{"error":"not found"}')).toBeNull();
+  });
+});
+
+describe('project.ts', () => {
+  const outputs = (): TfOutputs => ({
+    access: {},
+    accessTeamDomain: null,
+    tunnels: {},
+    routerRoutes: { riverbend: `${HOST}/*` },
+  });
+  /** A project on Fly: its secrets, staged and live, and its one server. */
+  function world(held: string[], opts: Partial<ProjectIo> & { answer?: string } = {}) {
+    const live = new Set(held);
+    const staged = new Map<string, string | null>();
+    const calls: string[] = [];
+    const inputs: string[] = [];
+    let printed = '';
+    const way = () => {
+      if (live.has('CW_GOOGLE_CLIENT_ID')) return 'client';
+      return live.has('CW_SIGNIN_BROKER_SECRET') ? 'broker' : null;
+    };
+    const io: ProjectIo = {
+      outputs,
+      has: (e) => e in ENTRIES,
+      read: (e) => ENTRIES[e] ?? '',
+      secretNames: () => [...live],
+      fly: (args, input) => {
+        calls.push(args.join(' '));
+        if (input !== undefined) inputs.push(input);
+        if (args[1] === 'import')
+          for (const l of (input ?? '').trim().split('\n')) staged.set(l.split('=')[0] ?? '', l);
+        if (args[1] === 'unset')
+          for (const n of args.slice(2)) if (live.has(n)) staged.set(n, null);
+        if (args[1] === 'deploy')
+          for (const [n, v] of staged) v === null ? live.delete(n) : live.add(n);
+      },
+      ask: () => opts.answer ?? says(way()),
+      brokerReady: async () => true,
+      sleep: async () => {},
+      out: (s) => {
+        printed += s;
+      },
+      ...opts,
+    };
+    return { io, live, calls, inputs, printed: () => printed };
+  }
+  const PAIR = ['CW_GOOGLE_CLIENT_ID', 'CW_GOOGLE_CLIENT_SECRET'];
+  const BROKER = 'CW_SIGNIN_BROKER_SECRET';
+
+  it('switches to the service with one restart, then back to exactly the old pair', async () => {
+    const w = world([...PAIR, 'CW_SIGNIN']);
+    expect(await switchProject('riverbend', 'broker', false, w.io)).toBe(0);
+    expect([...w.live].sort()).toEqual(['CW_SIGNIN', BROKER]);
+    expect(w.inputs).toEqual([`${BROKER}=${brokerSecretFor(MASTER, HOST)}\n`]);
+    expect(w.calls.map((c) => c.split(' ')[1])).toEqual(['import', 'unset', 'deploy']);
+    expect(w.calls.slice(0, 2).every((c) => c.endsWith('--stage'))).toBe(true);
+
+    expect(await switchProject('riverbend', 'google', false, w.io)).toBe(0);
+    expect([...w.live].sort()).toEqual([...PAIR, 'CW_SIGNIN'].sort());
+    const shown = w.printed() + w.calls.join();
+    for (const value of [...Object.values(ENTRIES), brokerSecretFor(MASTER, HOST)]) {
+      expect(shown).not.toContain(value);
+    }
+  });
+
+  it('a dry run says what it would do and reads no value', async () => {
+    const w = world(PAIR, {
+      read: () => {
+        throw new Error('read a value');
+      },
+    });
+    expect(await switchProject('riverbend', 'broker', true, w.io)).toBe(0);
+    expect(w.calls).toEqual([]);
+    expect(w.printed()).toContain(`would set ${BROKER} for ${HOST}, remove ${PAIR.join(', ')}`);
+  });
+
+  it('changes nothing for a server or a service that is not ready for it', async () => {
+    for (const [project, opts] of [
+      ['riverbend', { answer: says() }],
+      ['riverbend', { answer: 'no answer' }],
+      ['riverbend', { brokerReady: async () => false }],
+      ['riverbend', { has: () => false }],
+      ['saltmarsh', {}],
+      ['River bend', {}],
+    ] as [string, Parameters<typeof world>[1]][]) {
+      const w = world(PAIR, opts);
+      expect(await switchProject(project, 'broker', false, w.io)).toBe(1);
+      expect(w.calls).toEqual([]);
+      expect(w.printed()).toContain('Nothing was changed');
+    }
+  });
+
+  it('goes back to Google even when the service is down, which is when it matters', async () => {
+    const w = world([BROKER], { brokerReady: async () => false });
+    expect(await switchProject('riverbend', 'google', false, w.io)).toBe(0);
+    expect([...w.live].sort()).toEqual([...PAIR].sort());
+  });
+
+  it('says so when the server never confirms, and names the way back', async () => {
+    const w = world(PAIR, { answer: says('client') });
+    expect(await switchProject('riverbend', 'broker', false, w.io)).toBe(1);
+    expect(w.printed()).toContain('run this again with google');
+  });
+});
+
+describe('mac.ts', () => {
+  function world(env: Record<string, string>, answer = says('client'), broken = false) {
+    const plist = new Map(Object.entries(env));
+    const edits: string[] = [];
+    let printed = '';
+    const io: MacIo = {
+      has: (e) => e in ENTRIES,
+      read: (e) => ENTRIES[e] ?? '',
+      get: (n) => plist.get(n) ?? null,
+      ask: () => answer,
+      edit: (commands) => {
+        edits.push(commands);
+        if (broken) return 1;
+        for (const line of commands.split('\n')) {
+          const name = /:EnvironmentVariables:(\w+)/.exec(line)?.[1] ?? '';
+          if (line.startsWith('Delete')) plist.delete(name);
+          if (line.startsWith('Add')) plist.set(name, /string "(.*)"$/.exec(line)?.[1] ?? '');
+        }
+        return 0;
+      },
+      out: (s) => {
+        printed += s;
+      },
+    };
+    const run = (way: 'broker' | 'google', dryRun = false) =>
+      switchMac(way, dryRun, '/fixture.plist', io);
+    return { run, plist, edits, printed: () => printed };
+  }
+  const before = {
+    CW_SIGNIN: 'better-auth',
+    CW_GOOGLE_CLIENT_ID: 'old-client-Harborlight',
+    CW_GOOGLE_CLIENT_SECRET: 'old-secret-Harborlight',
+  };
+
+  it('moves the plist over and back, and prints the restart but no value', () => {
+    const w = world(before);
+    expect(w.run('broker')).toBe(0);
+    const secret = brokerSecretFor(MASTER, 'workspaces.fryanpan.com');
+    expect(Object.fromEntries(w.plist)).toEqual({
+      CW_SIGNIN: 'better-auth',
+      CW_SIGNIN_BROKER_SECRET: secret,
+    });
+    expect(w.run('google')).toBe(0);
+    expect(Object.fromEntries(w.plist)).toEqual(before);
+    expect(w.printed()).toContain('launchctl bootstrap');
+    for (const value of [secret, MASTER, before.CW_GOOGLE_CLIENT_SECRET]) {
+      expect(w.printed()).not.toContain(value);
+    }
+  });
+
+  it('edits nothing on a dry run, or for a server that predates the service', () => {
+    const dry = world(before);
+    expect([dry.run('broker', true), dry.edits.length]).toEqual([0, 0]);
+    const old = world(before, says());
+    expect([old.run('broker'), old.edits.length]).toEqual([1, 0]);
+  });
+
+  it('says not to restart when the plist did not take the change', () => {
+    const w = world(before, says('client'), true);
+    expect(w.run('broker')).toBe(1);
+    expect(w.printed()).toContain('do not restart');
+    expect(w.printed()).not.toContain('launchctl');
+  });
+});
