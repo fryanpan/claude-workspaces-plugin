@@ -126,8 +126,10 @@ export function excerptHeight(excerpt: ReviewExcerpt): number {
 /** Tags renamed to inert `x-` elements before the excerpt is framed. The CSP
  *  covers fetches but not navigation or DNS: `<meta refresh>` navigates
  *  without a tap, `<a>`/`<area>` navigate on one, `<link>` can prefetch DNS
- *  or preconnect, `<form>` submits, and `<base>` re-points relative URLs. */
-const INERT_TAGS = /<(\/?)(meta|base|a|area|link|form)(?=[\s/>]|$)/gi;
+ *  or preconnect, `<form>` submits, `<base>` re-points relative URLs, and
+ *  `<iframe>`, `<frame>`, `<object>` and `<embed>` open a document inside
+ *  this one. */
+const INERT_TAGS = /<(\/?)(meta|base|a|area|link|form|iframe|frame|object|embed)(?=[\s/>]|$)/gi;
 
 /**
  * The document the frame loads. The CSP comes first, so no tag in the
