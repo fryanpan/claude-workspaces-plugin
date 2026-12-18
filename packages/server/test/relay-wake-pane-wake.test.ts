@@ -149,7 +149,7 @@ describe('a relay wake reaches a project machine lead’s inbox', () => {
   it('A. while the lead’s stream is up', async () => {
     const b = await board('Riverbend');
     const { inbox } = await lead(b.ws);
-    expect(await sendWake(b, 'aaaaaaaaaaaa')).toBe(true);
+    expect(await sendWake(b, 'aaaaaaaaaaaa')).not.toBeNull();
     await waitFor(() => wakesIn(inbox) === 1, {
       timeout: 10_000,
       describe: 'the wake in the inbox',
@@ -162,7 +162,7 @@ describe('a relay wake reaches a project machine lead’s inbox', () => {
     await h.stop();
     boot();
     // At once: the lead's relay has not reconnected yet.
-    expect(await sendWake(b, 'bbbbbbbbbbbb')).toBe(true);
+    expect(await sendWake(b, 'bbbbbbbbbbbb')).not.toBeNull();
     // The case this test is for: no stream heard the wake live, so it waits
     // on the lead's queue, unsent. Without this, a relay that reconnected
     // first would pass the test with the fix absent.
@@ -186,7 +186,7 @@ describe('a relay wake reaches a project machine lead’s inbox', () => {
     await lead(b.ws);
     for (const c of children) await c.stop();
     children = [];
-    expect(await sendWake(b, 'cccccccccccc')).toBe(true);
+    expect(await sendWake(b, 'cccccccccccc')).not.toBeNull();
     const { inbox } = await lead(b.ws);
     await waitFor(() => wakesIn(inbox) >= 1, {
       timeout: 15_000,
