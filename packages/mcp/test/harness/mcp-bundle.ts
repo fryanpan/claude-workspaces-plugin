@@ -3,7 +3,7 @@
  *
  * It ran the committed bundle, `packages/plugin/mcp/index.js`, until the
  * plugin stopped shipping it (git tag `mcp-full-child-rollback`). It now
- * runs the same child from source under bun (`full-child.ts`). The names
+ * runs the same child, joined from source, under bun (`full-child.ts`). The names
  * below (`startBundle`, `BundleHarness`) are kept so thirty callers did not
  * move for a rename.
  *
@@ -34,7 +34,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 import { isBackgroundRequest } from './background-requests.ts';
-import { BUN_BIN, MCP_SOURCE } from './full-child.ts';
+import { BUN_BIN, mcpChild } from './full-child.ts';
 
 /** One request the bundle made of the server, as the stub saw it. */
 export type Recorded = {
@@ -218,7 +218,7 @@ export async function startBundle(
   const stream: StreamHolder = { res: null };
   const { server, port } = await startStub(requests, respond, stream);
 
-  const child: ChildProcess = spawn(BUN_BIN, [MCP_SOURCE], {
+  const child: ChildProcess = spawn(BUN_BIN, [mcpChild()], {
     env: {
       PATH: process.env.PATH ?? '',
       HOME: process.env.HOME ?? '',

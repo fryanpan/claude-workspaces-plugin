@@ -1,25 +1,8 @@
 import { createRequire } from 'node:module';
 import { defineConfig } from 'vitest/config';
+import { DOM_FILES, EXCLUDE, NODE_EXCLUDE, NODE_FILES } from './scripts/vitest-files.ts';
 import { aloneProject, filesAlone } from './scripts/vitest-isolation.ts';
 import { DurationSequencer } from './scripts/vitest-sequencer.ts';
-
-// A DOM is not free: creating a happy-dom window costs ~170ms of CPU per test
-// FILE, and vitest builds one per file. Measured 2026-09-10 over packages/core
-// alone (76 files): 12.84s of `environment` time against 9ms under `node`.
-// Most of this suite never touches a document — the MCP client, the repo
-// scripts, most of core — so the DOM is opt-in by PACKAGE, and one core file
-// asks for it in its own docblock (`@vitest-environment happy-dom` in
-// element.test.ts, which is about anchoring to real elements). A docblock
-// still wins over the project's environment, and gives the file its own worker.
-//
-// A file that needs a DOM and does not get one fails loudly on `document is
-// not defined`, so this cannot silently weaken a test.
-const DOM_PACKAGES = ['workspaces-app', 'widget', 'components'];
-
-const testFilesIn = (pkg: string) => [
-  `packages/${pkg}/test/**/*.test.{ts,tsx}`,
-  `packages/${pkg}/src/**/*.test.{ts,tsx}`,
-];
 
 // `core/plot-chart.ts` imports Plot from the esm.sh address a doc build
 // accepts. Here it is the copy workspaces-app installs, the same version, as
@@ -28,34 +11,6 @@ const PLOT_FROM_ESM_SH = 'https://esm.sh/@observablehq/plot@0.6.17';
 const installedPlot = createRequire(
   new URL('./packages/workspaces-app/package.json', import.meta.url),
 ).resolve('@observablehq/plot');
-
-const EXCLUDE = ['packages/server/test/**', 'node_modules/**', 'dist/**'];
-
-const DOM_FILES = DOM_PACKAGES.flatMap(testFilesIn);
-
-const NODE_FILES = [
-  'packages/*/test/**/*.test.{ts,tsx}',
-  'packages/*/src/**/*.test.{ts,tsx}',
-  // Repo-level scripts are gates (release, leak, bundle size); they
-  // need covering too, and they are not under packages/.
-  'scripts/**/*.test.ts',
-  // Starter apps copied into new repos (templates/signin). Each runs
-  // its own Worker code in node against a local workerd D1.
-  'templates/*/test/**/*.test.ts',
-  // The sign-in test app (infra/signin-test), the template made live.
-  'infra/signin-test/test/**/*.test.ts',
-  // The shared sign-in service (infra/signin-broker), run by workerd.
-  'infra/signin-broker/test/**/*.test.ts',
-];
-
-const NODE_EXCLUDE = [
-  ...EXCLUDE,
-  ...DOM_PACKAGES.map((pkg) => `packages/${pkg}/**`),
-  // The design-kit trial's tests are `bun test` files: they import
-  // bun:test and drive Bun.build and Bun.serve, which node has not
-  // got. The kit runs them itself (`bun run test` in its folder).
-  'templates/design-kit/**',
-];
 
 /**
  * One set of files as two projects: most share a worker (`isolate: false`),
@@ -135,6 +90,10 @@ export default defineConfig({
       happyDOM: { settings: { navigation: { disableMainFrameNavigation: true } } },
     },
     setupFiles: ['./vitest.setup.ts'],
+    // A script that asks the login shell for its PATH gets the plain one, not
+    // the developer's profile. `lead-sandbox-owner-bins.ts` asks once per
+    // config a test writes, about 4s of a run's CPU on a CI runner.
+    env: { SHELL: '/bin/sh' },
     // `--shard` splits by measured duration and each shard starts its longest
     // files first, across both projects. Why, measured: scripts/vitest-shard.ts.
     sequence: { sequencer: DurationSequencer },

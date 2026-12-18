@@ -224,7 +224,21 @@ async function openThreadAt(
 }
 
 /** Let the (0ms in tests) markup debounce fire and the view repaint. */
-const tick = () => new Promise((r) => setTimeout(r, 25));
+const tick = async () => {
+  for (let turn = 0; turn < 4; turn++) await new Promise((r) => setTimeout(r, 1));
+};
+
+/** Scroll the column, and step over the pause the margin waits for before it
+ *  restacks. The timers are faked for that pause only. */
+async function scrolledAndRested(parent: Element): Promise<void> {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    parent.dispatchEvent(new Event('scroll'));
+    await vi.advanceTimersByTimeAsync(150);
+  } finally {
+    vi.useRealTimers();
+  }
+}
 
 /** Balloons rest collapsed (Word-style) — expand one the way a user does:
  *  click it. Rebuilds the margin DOM, so re-query the balloon afterwards. */
@@ -1943,8 +1957,7 @@ describe('mountMarkupMargin — fit-to-fold keeps the composer reachable', () =>
     // happy-dom reports offsetHeight 0 — pin the measured card height, then
     // drive the scroll restack (positions only, no rebuild, so the pin holds).
     Object.defineProperty(balloon, 'offsetHeight', { value: 560, configurable: true });
-    parent.dispatchEvent(new Event('scroll'));
-    await new Promise((r) => setTimeout(r, 150));
+    await scrolledAndRested(parent);
 
     // Viewport bottom 800 - gap 8 - height 560 = 232 — lifted off the 600
     // anchor so the footer (composer + Answer) sits inside the fold.
@@ -1993,8 +2006,7 @@ describe('mountMarkupMargin — fit-to-fold keeps the composer reachable', () =>
 
     const balloon = parent.querySelector('.cw-balloon-comment') as HTMLElement;
     Object.defineProperty(balloon, 'offsetHeight', { value: 560, configurable: true });
-    parent.dispatchEvent(new Event('scroll'));
-    await new Promise((r) => setTimeout(r, 150));
+    await scrolledAndRested(parent);
 
     // Without the reservation this card sits at 232 and its last 120px lie
     // under the strip. The fold it fits inside now ends 120px higher.

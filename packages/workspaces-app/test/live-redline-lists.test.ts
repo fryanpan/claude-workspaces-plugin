@@ -40,7 +40,9 @@ function mount(baseText: string, md: string) {
   return { parent, surface };
 }
 
-const tick = () => new Promise((r) => setTimeout(r, 25));
+const tick = async () => {
+  for (let turn = 0; turn < 4; turn++) await new Promise((r) => setTimeout(r, 1));
+};
 
 /** The text of every list item that carries an insertion mark. */
 const markedItems = (parent: HTMLElement): string[] =>

@@ -3,7 +3,7 @@ import { type Harness, PASSWORD, signUpVerified, startHarness } from './harness.
 
 let h: Harness;
 beforeAll(async () => {
-  h = await startHarness();
+  h = await startHarness({ realPasswordCost: true });
 }, 60_000);
 afterAll(() => h.dispose());
 

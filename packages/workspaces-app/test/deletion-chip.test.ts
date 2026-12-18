@@ -42,7 +42,9 @@ function mount(baseText: string, md: string, debounceMs = 0) {
 }
 
 /** Let the (0ms in tests) markup debounce fire and the view repaint. */
-const tick = () => new Promise((r) => setTimeout(r, 25));
+const tick = async () => {
+  for (let turn = 0; turn < 4; turn++) await new Promise((r) => setTimeout(r, 1));
+};
 
 describe('live markup — mobile deletion chip decoration', () => {
   it('renders one chip at the deletion position with a line-count label', async () => {

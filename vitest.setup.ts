@@ -1,4 +1,4 @@
-import { afterAll, inject } from 'vitest';
+import { afterAll, inject, vi } from 'vitest';
 import { beginFile, endFile } from './vitest.leak-check.ts';
 
 /**
@@ -8,6 +8,24 @@ import { beginFile, endFile } from './vitest.leak-check.ts';
  */
 const sharesWorker = inject('sharesWorker');
 if (sharesWorker) await beginFile();
+
+/**
+ * `vi.waitFor` looks again every 5ms rather than every 50. Most of what the
+ * suite waits for is a few turns away, so the first second look found it and
+ * the rest of the 50ms was the worker standing still: hundreds of waits a run.
+ * On a faked clock each look also moves the clock by the interval, so there
+ * the default stays, and an interval a test names always wins.
+ */
+const LOOK_AGAIN = Symbol.for('cw.vitest.lookAgain');
+type Waits = typeof vi & { [LOOK_AGAIN]?: true };
+if (!(vi as Waits)[LOOK_AGAIN]) {
+  const asked = vi.waitFor;
+  vi.waitFor = (check, options) => {
+    const named = typeof options === 'number' ? { timeout: options } : options;
+    return asked(check, vi.isFakeTimers() ? named : { interval: 5, ...named });
+  };
+  (vi as Waits)[LOOK_AGAIN] = true;
+}
 
 /**
  * Composers reach their markdown editor through a dynamic `import()` — the

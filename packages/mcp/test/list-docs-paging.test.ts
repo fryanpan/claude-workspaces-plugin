@@ -13,13 +13,9 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { type Server, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { isBackgroundRequest } from './harness/background-requests.ts';
-
-const HERE = dirname(fileURLToPath(import.meta.url));
-const MCP_ENTRY = join(HERE, '../src/mcp.ts');
+import { mcpChild } from './harness/full-child.ts';
 
 type Recorded = { method: string; path: string };
 type Reply = {
@@ -90,7 +86,7 @@ beforeAll(async () => {
   });
   await new Promise<void>((r) => stub.listen(0, '127.0.0.1', r));
   const port = (stub.address() as AddressInfo).port;
-  child = spawn('bun', ['run', MCP_ENTRY], {
+  child = spawn('bun', ['run', mcpChild()], {
     env: {
       ...process.env,
       CW_BASE_URL: `http://127.0.0.1:${port}`,

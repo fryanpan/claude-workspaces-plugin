@@ -32,6 +32,7 @@ import {
   mountHomeActivityIsland,
 } from '../src/board/home-activity-island.tsx';
 import { IPAD, PHONE, attach, installSheets, setViewport, styleOf } from './css-harness.ts';
+import { selectionSettled } from './support/selection-settle.ts';
 
 /** All fixtures are synthetic — invented agents, short fake ids. */
 
@@ -91,9 +92,6 @@ function mount(
   return { host, h, unmount };
 }
 
-/** The pill keys off `selectionchange`, debounced — wait it out. */
-const settle = () => new Promise((r) => setTimeout(r, 160));
-
 /** Select `phrase` inside `el` the way a finger does, and let the pill hear. */
 async function select(el: HTMLElement, phrase: string): Promise<void> {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -112,8 +110,7 @@ async function select(el: HTMLElement, phrase: string): Promise<void> {
   const sel = window.getSelection();
   sel?.removeAllRanges();
   sel?.addRange(r);
-  document.dispatchEvent(new Event('selectionchange'));
-  await settle();
+  await selectionSettled();
 }
 
 function threadOn(phrase: string, text: string, id = 'th-1'): Thread {
@@ -599,8 +596,7 @@ describe('commenting on a note like a doc', () => {
       const sel = window.getSelection();
       sel?.removeAllRanges();
       sel?.addRange(r);
-      document.dispatchEvent(new Event('selectionchange'));
-      await settle();
+      await selectionSettled();
     };
     await selectAll(g.querySelector('.acti-age') as Element);
     expect(pillShown(host), 'pill on an age').toBe(false);
@@ -663,8 +659,7 @@ describe('commenting on a note like a doc', () => {
     const sel = window.getSelection();
     sel?.removeAllRanges();
     sel?.addRange(r);
-    document.dispatchEvent(new Event('selectionchange'));
-    await settle();
+    await selectionSettled();
     expect(pillShown(host)).toBe(false);
     pillIn(host).click();
     await tick();

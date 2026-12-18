@@ -51,6 +51,7 @@ import {
   server,
   settle as settleBoot,
 } from './support/board-drive.ts';
+import { selectionSettled } from './support/selection-settle.ts';
 
 const NOW = 1_700_000_000_000;
 const DETAIL = 'The mockup shows one and the build ships the other. Which do we keep?';
@@ -131,9 +132,6 @@ function strip(over: Partial<ReviewStripHandlers> = {}): ReviewStripHandlers {
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
-/** The pill keys off `selectionchange`, debounced — wait it out. */
-const settle = () => new Promise((r) => setTimeout(r, 160));
-
 let root: HTMLElement;
 let dispose: (() => void) | null = null;
 
@@ -179,8 +177,7 @@ async function select(el: HTMLElement, phrase: string): Promise<void> {
   const sel = window.getSelection();
   sel?.removeAllRanges();
   sel?.addRange(r);
-  document.dispatchEvent(new Event('selectionchange'));
-  await settle();
+  await selectionSettled();
 }
 
 beforeEach(() => {

@@ -2,7 +2,7 @@
  * `say_in_meeting` — the board's lead says one line into the meeting its
  * board's chat is running (`routes/workspace-lead-chat.ts`, `leadSays`).
  *
- * Driven from SOURCE (`bun run src/mcp.ts`), as answer-voice-tool.test.ts
+ * Driven from source (`harness/full-child.ts`), as answer-voice-tool.test.ts
  * is, against a stub that records what reached it. The assertions are the
  * route and the body, and what the agent is told when the server refuses.
  *
@@ -11,13 +11,10 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { type Server, createServer } from 'node:http';
 import { type AddressInfo } from 'node:net';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { isBackgroundRequest } from './harness/background-requests.ts';
+import { mcpChild } from './harness/full-child.ts';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const MCP_ENTRY = join(HERE, '../src/mcp.ts');
 const AGENT = 'Harborlight Lead';
 
 type Recorded = {
@@ -132,7 +129,7 @@ beforeAll(async () => {
   await new Promise<void>((r) => stub.listen(0, '127.0.0.1', r));
   const port = (stub.address() as AddressInfo).port;
 
-  child = spawn('bun', ['run', MCP_ENTRY], {
+  child = spawn('bun', ['run', mcpChild()], {
     env: {
       ...process.env,
       CW_BASE_URL: `http://127.0.0.1:${port}`,

@@ -42,7 +42,9 @@ function mount(baseText: string, md: string, debounceMs = 0, isAdded = false) {
 }
 
 /** Let the (0ms in tests) debounce fire and the view repaint. */
-const tick = () => new Promise((r) => setTimeout(r, 25));
+const tick = async () => {
+  for (let turn = 0; turn < 4; turn++) await new Promise((r) => setTimeout(r, 1));
+};
 
 describe('createLiveRedlineEditor — editable collaborative surface', () => {
   it('mounts an EDITABLE editor whose typing lands in the prose fragment', async () => {

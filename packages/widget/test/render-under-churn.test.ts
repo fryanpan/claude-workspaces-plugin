@@ -22,8 +22,20 @@ import { thread, widgetAt } from './page-fixture.ts';
 
 const THREADS = 120;
 
+/** One frame at 60 a second, on the driven clock. */
+const FRAME_MS = 16;
+
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.useFakeTimers({
+    toFake: [
+      'Date',
+      'performance',
+      'setTimeout',
+      'clearTimeout',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+    ],
+  });
 });
 
 afterEach(() => {
@@ -34,11 +46,9 @@ afterEach(() => {
 
 /** Every frame for `ms`, call `change`. */
 async function everyFrame(ms: number, change: (i: number) => void): Promise<void> {
-  const end = performance.now() + ms;
-  let i = 0;
-  while (performance.now() < end) {
-    change(i++);
-    await new Promise((r) => requestAnimationFrame(r));
+  for (let i = 0; i * FRAME_MS < ms; i++) {
+    change(i);
+    await vi.advanceTimersByTimeAsync(FRAME_MS);
   }
 }
 
@@ -97,7 +107,7 @@ describe('a page that changes every frame', () => {
     document.body.append(foreign);
     // The page's change asks for a render in 500ms...
     foreign.replaceChildren(document.createElement('span'));
-    await new Promise((r) => setTimeout(r, 0));
+    await vi.advanceTimersByTimeAsync(0);
     expect(renders.mock.calls.length, 'CONTROL: nothing rendered yet').toBe(0);
     // ...and a new thread asks for one now.
     const ydoc = (el as unknown as { client: { ydoc: Y.Doc } }).client.ydoc;
@@ -111,10 +121,9 @@ describe('a page that changes every frame', () => {
     const foreign = document.createElement('grammarly-desktop-integration');
     document.body.append(foreign);
     foreign.replaceChildren(document.createElement('span'));
-    await new Promise((r) => setTimeout(r, 0));
+    await vi.advanceTimersByTimeAsync(0);
     el.remove();
-    await new Promise((r) => setTimeout(r, 650));
-    await new Promise((r) => requestAnimationFrame(r));
+    await vi.advanceTimersByTimeAsync(650 + FRAME_MS);
     expect(renders.mock.calls.length).toBe(0);
   });
 
@@ -127,7 +136,7 @@ describe('a page that changes every frame', () => {
     // splitting and rejoining its text does.
     for (let k = 0; k < 11; k++) {
       editor.append(document.createTextNode('s'));
-      await new Promise((r) => setTimeout(r, 90));
+      await vi.advanceTimersByTimeAsync(90);
     }
     expect(renders.mock.calls.length).toBeGreaterThan(0);
     expect(renders.mock.calls.length).toBeLessThanOrEqual(3);
