@@ -70,6 +70,15 @@ export interface AgentMuxStreamOptions {
   /** Subscribe to watch-set changes for this agent; returns an unsubscribe.
    *  Omitted in tests that do not exercise the live-update path. */
   onWatchSetChanged?: (cb: () => void) => () => void;
+  /**
+   * Called once for each board this stream starts carrying, after its
+   * catch-up: on open, and when the watch set gains a board. A comment
+   * addressed to the agent while it had no stream on that board is still on
+   * its queue, and this is the moment the agent can be sent it
+   * (`parked-comments.ts`). Without it, only a heartbeat sent the row, and an
+   * idle agent sends none.
+   */
+  onBoardJoined?: (workspaceId: string) => void;
   /** Injectable so a test does not hold a 15s interval open. */
   keepaliveMs?: number;
   /** Rewrites each frame before it is written, live and replayed alike, or
@@ -128,8 +137,9 @@ export function openAgentMuxStream(opts: AgentMuxStreamOptions): Response {
    * hundred sinks — and, more importantly, cannot drop a frame in the gap
    * between a remove and a re-add.
    */
-  const sync = (): void => {
+  const sync = (): string[] => {
     const want = new Set(keys());
+    const joined: string[] = [];
     for (const [key, dispose] of subscribed) {
       if (want.has(key)) continue;
       dispose();
@@ -137,6 +147,7 @@ export function openAgentMuxStream(opts: AgentMuxStreamOptions): Response {
     }
     for (const key of want) {
       if (subscribed.has(key)) continue;
+      if (registersAgentId(key)) joined.push(key.slice('ws:'.length));
       subscribed.set(
         key,
         bus.add(
@@ -148,6 +159,19 @@ export function openAgentMuxStream(opts: AgentMuxStreamOptions): Response {
         ),
       );
     }
+    return joined;
+  };
+
+  /** Hand each newly joined board to `onBoardJoined`. A failure there costs
+   *  that board's queued rows a wait for the next heartbeat, never the stream. */
+  const boardsJoined = (workspaceIds: string[]): void => {
+    for (const workspaceId of workspaceIds) {
+      try {
+        opts.onBoardJoined?.(workspaceId);
+      } catch (err) {
+        console.error(`[sse-mux] queued comments for ${agentId} on ${workspaceId}:`, err);
+      }
+    }
   };
 
   const stream = new ReadableStream<Uint8Array>({
@@ -156,7 +180,7 @@ export function openAgentMuxStream(opts: AgentMuxStreamOptions): Response {
       // Flush headers through any proxy before anything else, exactly as the
       // per-key stream does.
       out.write(':ok\n\n');
-      sync();
+      const joined = sync();
       // Catch-up, BETWEEN registration and the first live write, and
       // synchronous for the same reason `openSseStream` gives: nothing can be
       // broadcast between `bus.add` above and the replay below, so the
@@ -187,10 +211,13 @@ export function openAgentMuxStream(opts: AgentMuxStreamOptions): Response {
           }
         }
       }
+      // After the catch-up, so a queued row cannot overtake the replayed
+      // tail it may duplicate; the receiving process's dedup collapses that.
+      boardsJoined(joined);
       // A watch/unwatch reaches this stream without a reconnect. Without it
       // every `watch_doc` would cost a hang-up and a fresh connect, which is
       // the socket storm this route exists to end wearing a different hat.
-      unsubscribeWatchSet = opts.onWatchSetChanged?.(() => sync()) ?? null;
+      unsubscribeWatchSet = opts.onWatchSetChanged?.(() => boardsJoined(sync())) ?? null;
       keepalive = setInterval(() => {
         try {
           out?.write(':ka\n\n');
