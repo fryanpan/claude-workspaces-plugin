@@ -323,7 +323,7 @@ describe('the size of the answer', () => {
     expect(out.boards[1]).not.toHaveProperty('goalsLeftOut');
   });
 
-  // Four bytes a character is the most the checks let a field take.
+  // One byte a character, and four: the widest letters a field may hold.
   for (const [name, ch] of [
     ['plain', 'a'],
     ['four-byte', '𠀀'],
