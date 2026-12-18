@@ -40,6 +40,8 @@ export const READBACK_PAST_MS = 14 * 86_400_000;
 /** The most the whole answer may take. A longer tool answer is written to a
  *  file, which the reader has no tool to open. */
 export const READBACK_MAX_BYTES = 20_000;
+/** Kept free of it for what the route adds (`recheckDue`, `readAgain`). */
+export const READBACK_NOTES_BYTES = 1_000;
 export const READBACK_OPEN = 20;
 export const READBACK_RECENT = 40;
 export const READBACK_BOARDS = 12;
@@ -48,9 +50,10 @@ export const READBACK_GOALS = 8;
 const TITLE_MAX = 80;
 
 /** What each list may take, in bytes, when the answer is over the limit; only
- *  a list over its share is cut. They add up to 500 less than the limit, which
- *  the counts fit in, so an answer over the limit has a list over its share. */
-const SHARE = { open: 9_000, recent: 5_000, boards: 5_500 };
+ *  a list over its share is cut. They add up to 500 less than the limit
+ *  without the notes, which the counts fit in, so an answer over the limit has
+ *  a list over its share. */
+const SHARE = { open: 8_500, recent: 5_000, boards: 5_000 };
 
 /** Where Home shows an open row: among the visible lines, behind "N more",
  *  or under "Show N later". */
@@ -158,7 +161,7 @@ function fit(
       boards,
       boardsLeftOut: all.boards.length - boards.length,
     };
-    if (bytes(out) < READBACK_MAX_BYTES) return out;
+    if (bytes(out) < READBACK_MAX_BYTES - READBACK_NOTES_BYTES) return out;
     const [longest] = [
       { list: open, over: bytes(open) - SHARE.open },
       { list: recent, over: bytes(recent) - SHARE.recent },

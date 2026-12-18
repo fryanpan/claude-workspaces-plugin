@@ -9,7 +9,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inboxSectionFor } from '../src/inbox/landing.ts';
-import { READBACK_MAX_BYTES, READBACK_PAST_MS, inboxReadback } from '../src/inbox/readback.ts';
+import {
+  READBACK_MAX_BYTES,
+  READBACK_NOTES_BYTES,
+  READBACK_PAST_MS,
+  inboxReadback,
+} from '../src/inbox/readback.ts';
 import { InboxStore } from '../src/inbox/store.ts';
 import { validateRow } from '../src/inbox/validate.ts';
 import { TaskStore } from '../src/tasks.ts';
@@ -390,7 +395,7 @@ describe('the size of the answer', () => {
       const seen: string[] = [];
       while (offset !== undefined) {
         const out = read(offset);
-        expect(size(out)).toBeLessThan(READBACK_MAX_BYTES);
+        expect(size(out)).toBeLessThan(READBACK_MAX_BYTES - READBACK_NOTES_BYTES);
         expect(out.open.length).toBeGreaterThan(0);
         expect(out.recent.length).toBeGreaterThan(0);
         expect(out.boards.length).toBeGreaterThan(0);

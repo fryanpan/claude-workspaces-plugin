@@ -273,9 +273,28 @@ describe('the order of the list', () => {
   ];
   const keys = rows.map((r) => r.dedupeKey as string);
   const order = () => new InboxStore(dataDir).order()?.keys;
+  /** The reader reads its whole list, which is one page here. */
+  const readAll = async () => {
+    const res = await req(`/inbox/rows?agentId=${READER}`, local(), {
+      headers: { authorization: `Bearer ${await tokenFor(READER)}` },
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).not.toHaveProperty('nextOffset');
+  };
+
+  it('is not taken before the reader has read the whole list', async () => {
+    const res = await postAs(READER, { pass: 'o-0', rows, order: keys });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      accepted: 2,
+      order: { placed: 0, reason: 'no-full-read' },
+    });
+    expect(order()).toBeUndefined();
+  });
 
   it('is the reader’s to set, with no rows, and Home follows it', async () => {
     expect((await postAs(READER, { pass: 'o-1', rows })).status).toBe(200);
+    await readAll();
     for (const given of [keys, [...keys].reverse()]) {
       const res = await postAs(READER, { pass: 'o-2', rows: [], order: [...given, 'gmail:none'] });
       expect(res.status).toBe(200);
@@ -299,6 +318,7 @@ describe('the order of the list', () => {
 
   it('may name a row of its own pass, and not one its pass dismisses', async () => {
     const fresh = live({ purpose: 'Asks to move the Saltmarsh walk' });
+    await readAll();
     const res = await postAs(READER, {
       pass: 'o-4',
       rows: [fresh],

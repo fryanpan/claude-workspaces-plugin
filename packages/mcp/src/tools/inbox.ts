@@ -18,7 +18,8 @@
  * with it the pass may carry no rows either.
  *
  * `order` is the reader's own order for the open rows, by thread id; the
- * server refuses it from any other poster. It too may come with no rows.
+ * server refuses it from any other poster, and does not use it unless the
+ * reader has just read its whole list. It too may come with no rows.
  *
  * `read_inbox_rows` — the reader reads its own list back, in the order Home
  * shows it (`GET /inbox/rows`). Its one argument is `offset`, the open
