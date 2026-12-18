@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Mail } from '../../../templates/signin/src/mail.ts';
+import { cheapPasswords } from '../../../templates/signin/test/cheap-passwords.ts';
 import { type LocalDatabase, localDatabase } from '../../../templates/signin/test/local-d1.ts';
 import {
   type Stubs,
@@ -20,14 +21,17 @@ const CLIENT_ID = 'fixture-client-harborlight';
 
 let db: LocalDatabase;
 let stubs: Stubs;
+let undoPasswords = () => {};
 let ipSeq = 0;
 const mails: Mail[] = [];
 
 beforeAll(async () => {
+  undoPasswords = cheapPasswords();
   db = await localDatabase({ applyMigrations: true });
   stubs = await startStubs();
 }, 60_000);
 afterAll(async () => {
+  undoPasswords();
   await stubs?.close();
   await db?.dispose();
 });

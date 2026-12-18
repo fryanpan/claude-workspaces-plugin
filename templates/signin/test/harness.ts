@@ -1,6 +1,7 @@
 import { createApp } from '../src/app.ts';
 import type { Env } from '../src/env.ts';
 import type { Mail, MailKind } from '../src/mail.ts';
+import { cheapPasswords } from './cheap-passwords.ts';
 import { type LocalDatabase, localDatabase } from './local-d1.ts';
 import { type Stubs, TURNSTILE_DUMMY_TOKEN, TURNSTILE_PASS_SECRET, startStubs } from './stubs.ts';
 
@@ -21,7 +22,10 @@ export interface Harness {
 
 let ipSeq = 0;
 
-export async function startHarness(opts: { turnstileSecret?: string } = {}): Promise<Harness> {
+export async function startHarness(
+  opts: { turnstileSecret?: string; realPasswordCost?: boolean } = {},
+): Promise<Harness> {
+  const undoPasswords = opts.realPasswordCost ? () => {} : cheapPasswords();
   const db: LocalDatabase = await localDatabase({ applyMigrations: true });
   const stubs = await startStubs();
   const mails: Mail[] = [];
@@ -65,6 +69,7 @@ export async function startHarness(opts: { turnstileSecret?: string } = {}): Pro
       return mail;
     },
     async dispose() {
+      undoPasswords();
       await stubs.close();
       await db.dispose();
     },
