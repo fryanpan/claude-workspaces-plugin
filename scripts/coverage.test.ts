@@ -118,6 +118,16 @@ describe('codeLines — the stand-in for a file no tool ever loaded', () => {
   });
 });
 
+/**
+ * The summary of a run that measured nothing, worked out once. It reads every
+ * source file in the repository, and six cases below start from it.
+ */
+let nothingRan: ReturnType<typeof summarize> | undefined;
+function unmeasured(): ReturnType<typeof summarize> {
+  nothingRan ??= summarize({ vitest: '', bun: '' });
+  return nothingRan;
+}
+
 describe('summarize', () => {
   /** Every real source file of a package, measured, so the shape is the real
    *  one — the fixture below only has to be a subset of it. */
@@ -134,7 +144,7 @@ describe('summarize', () => {
   it('attributes each package to exactly one runner', () => {
     // The server suite is bun's and vitest cannot see it; measuring server
     // sources from the vitest lcov would report the package as untested.
-    const packages = summarize({ vitest: '', bun: '' });
+    const packages = unmeasured();
     expect(packages.map((p) => `${p.package}:${p.runner}`)).toEqual([
       'core:vitest',
       'workspaces-app:vitest',
@@ -148,7 +158,7 @@ describe('summarize', () => {
     // The failure this stops: a denominator built from the coverage report
     // itself can only contain files somebody already tested, so it can only
     // ever read 100%.
-    const packages = summarize({ vitest: '', bun: '' });
+    const packages = unmeasured();
     for (const p of packages) {
       expect(p.linesFound).toBeGreaterThan(0);
       expect(p.linesHit).toBe(0);
@@ -158,7 +168,7 @@ describe('summarize', () => {
   });
 
   it('reads a package’s hits only from its own runner’s lcov', () => {
-    const core = summarize({ vitest: '', bun: '' }).find((p) => p.package === 'core');
+    const core = unmeasured().find((p) => p.package === 'core');
     const files = (core?.files ?? []).map((f) => f.file);
     // The same records, offered to the wrong runner, must change nothing.
     const wrongRunner = summarize({ vitest: '', bun: lcovFor(files, true) }).find(
@@ -173,7 +183,7 @@ describe('summarize', () => {
   });
 
   it('counts a line as hit only when somebody ran it', () => {
-    const core = summarize({ vitest: '', bun: '' }).find((p) => p.package === 'core');
+    const core = unmeasured().find((p) => p.package === 'core');
     const files = (core?.files ?? []).map((f) => f.file);
     const cold = summarize({ vitest: lcovFor(files, false), bun: '' }).find(
       (p) => p.package === 'core',
@@ -192,9 +202,7 @@ describe('the denominator a shard cannot move', () => {
     );
 
   const filesOf = (pkg: string) =>
-    (summarize({ vitest: '', bun: '' }).find((p) => p.package === pkg)?.files ?? []).map(
-      (f) => f.file,
-    );
+    (unmeasured().find((p) => p.package === pkg)?.files ?? []).map((f) => f.file);
 
   it('names where each runner’s denominator comes from', () => {
     expect(DENOMINATOR.vitest).toBe('lcov');

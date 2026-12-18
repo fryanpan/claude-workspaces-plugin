@@ -58,6 +58,9 @@ afterEach(() => {
   dir = undefined;
 });
 
+/** The file child `id` writes just before it asks for the lane. */
+const asked = (log: string, id: string): string => `${log}.asked-${id}`;
+
 function scratch(): string {
   dir = mkdtempSync(join(tmpdir(), 'cw-verify-lane-test-'));
   return dir;
@@ -71,14 +74,20 @@ function scratch(): string {
  * `process.exit` — which is right for the command and unusable from a test
  * harness. What is under test here is the exclusion, and both paths take the
  * same lock with the same key and scope.
+ *
+ * It says it is about to ask by writing `asked(log, id)`. With `until`, it
+ * starts counting `holdMs` only once that file is there.
  */
-function holder(scope: string, log: string, id: string, holdMs: number) {
+function holder(scope: string, log: string, id: string, holdMs: number, until?: string) {
   const src = `
     import { acquireProbeLock } from ${JSON.stringify(PROBE_MODULE)};
-    import { appendFileSync } from 'node:fs';
+    import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
+    writeFileSync(${JSON.stringify(asked(log, id))}, '');
     const lock = await acquireProbeLock(${JSON.stringify(LANE_KEY)}, ${JSON.stringify(scope)}, { timeoutMs: 30000 });
     appendFileSync(${JSON.stringify(log)}, 'enter ${id}\\n');
     process.on('SIGTERM', () => process.exit(0));
+    const until = ${JSON.stringify(until ?? null)};
+    while (until !== null && !existsSync(until)) await Bun.sleep(10);
     await Bun.sleep(${holdMs});
     appendFileSync(${JSON.stringify(log)}, 'exit ${id}\\n');
     lock.release();
@@ -118,11 +127,13 @@ describe('the verify lane excludes', () => {
     const scope = scratch();
     const log = join(scope, 'window.log');
 
-    const a = holder(scope, log, 'a', 1_500);
+    // A holds until B has asked, and a quarter of a second more: time for an
+    // unserialised B to write its enter inside A's window.
+    const a = holder(scope, log, 'a', 250, asked(log, 'b'));
     // Let A get in first, so the assertion is about B waiting rather than
     // about which of two simultaneous starts happened to win.
     await until(() => lines(log).includes('enter a'));
-    const b = holder(scope, log, 'b', 200);
+    const b = holder(scope, log, 'b', 50);
 
     await until(() => lines(log).length === 4, 40_000);
     a.kill('SIGTERM');

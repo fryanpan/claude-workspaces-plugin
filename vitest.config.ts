@@ -133,6 +133,10 @@ export default defineConfig({
       happyDOM: { settings: { navigation: { disableMainFrameNavigation: true } } },
     },
     setupFiles: ['./vitest.setup.ts'],
+    // A script that asks the login shell for its PATH gets the plain one, not
+    // the developer's profile. `lead-sandbox-owner-bins.ts` asks once per
+    // config a test writes, about 4s of a run's CPU on a CI runner.
+    env: { SHELL: '/bin/sh' },
     // `--shard` splits by measured duration and each shard starts its longest
     // files first, across both projects. Why, measured: scripts/vitest-shard.ts.
     sequence: { sequencer: DurationSequencer },

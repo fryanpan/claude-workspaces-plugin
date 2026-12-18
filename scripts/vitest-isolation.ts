@@ -25,7 +25,10 @@ const BROWSER_GATE = 'chromeForSuite(';
 export const LAUNCHES_CHROME_UNGATED: readonly string[] = ['scripts/chrome-orphans.test.ts'];
 
 /** Files that need a worker of their own, and why. Every row is a file that costs its own startup. */
-export const ALONE: Readonly<Record<string, string>> = {};
+export const ALONE: Readonly<Record<string, string>> = {
+  'packages/workspaces-app/test/presence-strip-webawesome.test.ts':
+    'Web Awesome stays loaded with the worker and registers its elements only in the first page it meets',
+};
 
 /** Does this file's text launch a browser? */
 export function launchesBrowser(path: string, text: string): boolean {
