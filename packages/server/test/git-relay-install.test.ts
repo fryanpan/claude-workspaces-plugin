@@ -6,7 +6,14 @@
  * prints, and what it refuses.
  */
 import { describe, expect, it } from 'bun:test';
-import { appendFileSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from '../../../infra/git-relay/install-cli.ts';
@@ -87,6 +94,15 @@ describe('git-relay:install', () => {
     const printed = [...h.out, ...again.out].join('\n');
     expect(printed).toContain('board-key.sha256');
     for (const s of [...secrets, SECRET]) expect(`${printed}${plist}`).not.toContain(s);
+  });
+
+  it('points the relay at the port the GitHub proxy is configured for', async () => {
+    const h = harness(tmp());
+    const dir = join(h.io.home, '.config/claude-workspaces');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'lead-sandbox.json'), JSON.stringify({ gitProxyPort: 8797 }));
+    await runGitRelayInstall({ dryRun: false, config: source() }, h.io);
+    expect(readFileSync(h.paths.plist, 'utf8')).toContain('http://127.0.0.1:8797');
   });
 
   it('refuses a config whose Access secret this Mac does not hold, writing nothing', async () => {

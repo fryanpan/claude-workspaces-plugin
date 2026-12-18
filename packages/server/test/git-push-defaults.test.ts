@@ -12,11 +12,14 @@
  * workflow change.
  */
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { registerOwnerIdentity, resetOwnerIdentities } from '../src/actor-identity.ts';
 import type { Task } from '../src/tasks.ts';
 import {
   PUSH_TEST_TIMEOUT_MS,
   type PushWorld,
+  git,
   pushPath,
   startPushWorld,
 } from './git-push-fixture.ts';
@@ -139,5 +142,20 @@ describe('which pushes wait for a person when nobody asked', () => {
     });
     expect(await statusOf(r.body.id)).toMatchObject({ state: 'pushed' });
     expect(w.upstreamTip(DEFAULTED, 'feature-wf')).toBe(r.body.sha);
+  });
+
+  it('pushes at once to a repo that has workflows already, when the push leaves them alone', async () => {
+    const upstream = join(w.upstreamRoot, `${DEFAULTED}.git`);
+    const clone = join(w.work, 'owner');
+    git(w.work, 'clone', '--quiet', upstream, clone);
+    mkdirSync(join(clone, '.github/workflows'), { recursive: true });
+    writeFileSync(join(clone, '.github/workflows/ci.yml'), WORKFLOW);
+    git(clone, 'add', '.');
+    git(clone, 'commit', '--quiet', '-m', 'Add a workflow');
+    git(clone, 'push', '--quiet', 'origin', 'HEAD:main');
+    const r = await send(DEFAULTED, 'feature-beside', w.leadBundle(DEFAULTED, 'feature-beside'));
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.state).toBe('pushed');
+    expect(w.upstreamTip(DEFAULTED, 'feature-beside')).toBe(r.body.sha);
   });
 });

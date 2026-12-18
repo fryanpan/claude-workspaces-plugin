@@ -57,11 +57,15 @@ export const realGit: GitRunner = async ({ args, env, timeoutMs = GIT_TIMEOUT_MS
   const read = async (from: ReadableStream<Uint8Array<ArrayBuffer>>) => {
     const parts: Uint8Array[] = [];
     let size = 0;
-    for await (const part of from) {
+    const reader = from.getReader();
+    for (;;) {
+      const { done, value: part } = await reader.read();
+      if (done) break;
       size += part.byteLength;
       if (size > MAX_GIT_OUTPUT) {
         over = true;
         proc.kill();
+        await reader.cancel().catch(() => undefined);
         break;
       }
       parts.push(part);

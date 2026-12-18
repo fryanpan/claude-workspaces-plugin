@@ -297,6 +297,34 @@ describe('the poll loop', () => {
     expect(dropped).toBe(true);
     expect(logs.join('\n')).toContain('not a job');
   });
+
+  it('takes at most 60 jobs a minute from a server that offers them without end', async () => {
+    const stop = new AbortController();
+    const waits: number[] = [];
+    let offered = 0;
+    await runGitRelay(
+      {
+        board: board({
+          fetch: async () => ({ ok: false, status: 403, error: 'repo-not-listed', message: '' }),
+        }),
+        fetch: async (url) => {
+          if (url.endsWith('/result')) return new Response(null, { status: 200 });
+          offered += 1;
+          const id = offered.toString(16).padStart(24, '0');
+          return Response.json({ job: { id, kind: 'fetch', repo: REPO, have: [] } });
+        },
+        log: () => {},
+        sleep: async (ms) => {
+          waits.push(ms);
+          stop.abort();
+        },
+      },
+      stop.signal,
+    );
+    expect(offered).toBe(60);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toBeGreaterThan(0);
+  });
 });
 
 describe('relay-bin.ts', () => {
