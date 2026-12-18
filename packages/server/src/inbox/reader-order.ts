@@ -6,7 +6,8 @@
  * it did not name are placed by the due-time rule (`rank.ts`): one due today
  * or overdue goes above the first placed row that is not due today, and any
  * other goes after the placed rows. A row whose snooze has ended stays above
- * them all, named or not, because Bryan chose that time.
+ * them all, named or not, the newest return first, because Bryan chose that
+ * time.
  *
  * An order lapses after 36 hours, so a reader that stops cannot hold the
  * list still. One row's place lapses sooner, when a later post changes what

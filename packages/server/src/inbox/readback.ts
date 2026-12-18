@@ -14,9 +14,9 @@
  * may hold, rows come off the end of a list that is too long in bytes, and a
  * count beside each list says how many were left out.
  *
- * A board is left out when it is retired (`projects` holds none) or private
- * (`isPrivate`), and a row matched to a private board reads as matched to no
- * goal.
+ * A board is left out when it is retired (`projects` holds none), private
+ * (`isPrivate`) or without a live goal, and a row matched to a private board
+ * reads as matched to no goal.
  */
 import { isArchived } from '../task-fields.ts';
 import { isReservedGoalId } from '../task-goals.ts';
@@ -230,21 +230,25 @@ export function inboxReadback(deps: ReadbackDeps): InboxReadback {
     })
     .sort((a, b) => b.at - a.at);
 
-  const boards = visible.map((p): ReadbackBoard => {
+  const boards = visible.flatMap((p): ReadbackBoard[] => {
     const rows = new Map(taskStore.listGoalRows(p.workspaceId).map((g) => [g.id, g]));
     const live = (taskStore.getWorkspace(p.workspaceId)?.goals ?? []).filter((g) => {
       const row = rows.get(g.id);
       if (isReservedGoalId(g.id)) return false;
       return !row || (row.status !== 'done' && !isArchived(row));
     });
+    // With no goal to match a message to, it would only take another's place.
+    if (live.length === 0) return [];
     const leftOut = live.length - READBACK_GOALS;
-    return {
-      workspaceId: p.workspaceId,
-      goals: live
-        .slice(0, READBACK_GOALS)
-        .map((g) => ({ goalId: g.id, title: shortTitle(g.title) })),
-      ...(leftOut > 0 ? { goalsLeftOut: leftOut } : {}),
-    };
+    return [
+      {
+        workspaceId: p.workspaceId,
+        goals: live
+          .slice(0, READBACK_GOALS)
+          .map((g) => ({ goalId: g.id, title: shortTitle(g.title) })),
+        ...(leftOut > 0 ? { goalsLeftOut: leftOut } : {}),
+      },
+    ];
   });
   return fit({ open, recent, boards }, deps.offset ?? 0);
 }

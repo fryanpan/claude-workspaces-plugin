@@ -85,18 +85,17 @@ describe('the list around the reader’s order', () => {
   });
 
   it('keeps a row back from its snooze above the order, named or not', () => {
-    const back = (): InboxRow =>
+    const back = (at: number): InboxRow =>
       stored({
         askKind: 'fyi',
         history: [
-          { at: NOW - DAY, from: 'open', to: 'snoozed', by: 'owner', snoozedUntil: NOW - HOUR },
-          { at: NOW - HOUR, from: 'snoozed', to: 'open', by: 'owner', why: 'snooze-ended' },
+          { at: at - DAY, from: 'open', to: 'snoozed', by: 'owner', snoozedUntil: at },
+          { at, from: 'snoozed', to: 'open', by: 'owner', why: 'snooze-ended' },
         ],
       });
-    const [named, unnamed, top] = [back(), back(), today()];
+    const [named, unnamed, top] = [back(NOW - 2 * HOUR), back(NOW - HOUR), today()];
     const out = layout([top, named, unnamed], [top, named]);
-    expect(out.main.slice(0, 2).sort()).toEqual([named.id, unnamed.id].sort());
-    expect(out.main[2]).toBe(top.id);
+    expect(out.main).toEqual([unnamed.id, named.id, top.id]);
     expect(out.placed).toEqual([top.id]);
   });
 

@@ -244,6 +244,7 @@ describe('boards', () => {
   it('come in Home’s order with their live goals in order', () => {
     const a = board('Harborlight');
     const b = board('Riverbend');
+    const only = goal(b, 'Riverbend goal');
     const goals = [goal(a, 'First'), goal(a, 'Second'), goal(a, 'Landed'), goal(a, 'Dropped')];
     for (const to of ['todo', 'done'] as const)
       expect(taskStore.transition(goals[2] ?? '', to, { actor: PERSON }).ok).toBe(true);
@@ -256,12 +257,13 @@ describe('boards', () => {
           { goalId: goals[1] ?? '', title: 'Second' },
         ],
       },
-      { workspaceId: b, goals: [] },
+      { workspaceId: b, goals: [{ goalId: only, title: 'Riverbend goal' }] },
     ]);
   });
 
   it('leave out a private board, and a row matched to it reads as matched to none', () => {
     const open = board('Harborlight');
+    goal(open, 'A public goal');
     const shut = board('Saltmarsh records');
     const g = goal(shut, 'A private goal');
     post({ goal: { workspaceId: shut, goalId: g } });
@@ -313,6 +315,7 @@ describe('the size of the answer', () => {
     const ids = Array.from({ length: 14 }, (_, i) => board(`Riverbend ${i}`));
     for (let i = 0; i < 10; i += 1) goal(ids[0] ?? '', `Goal ${i}`);
     goal(ids[1] ?? '', 'S'.repeat(300));
+    for (const id of ids.slice(2)) goal(id, 'One goal');
     const out = read();
     expect(out.boards.map((b) => b.workspaceId)).toEqual(ids.slice(0, 12));
     expect(out.boardsLeftOut).toBe(2);
@@ -322,6 +325,19 @@ describe('the size of the answer', () => {
     expect(out.boards[0]?.goalsLeftOut).toBe(2);
     expect(out.boards[1]?.goals[0]?.title).toBe(`${'S'.repeat(79)}…`);
     expect(out.boards[1]).not.toHaveProperty('goalsLeftOut');
+  });
+
+  it('gives no board place to a board with no live goal, and does not count it', () => {
+    const ids = Array.from({ length: 16 }, (_, i) => board(`Riverbend ${i}`));
+    const without = new Set([ids[0], ids[3], ids[15]]);
+    const withGoals = ids.filter((id) => !without.has(id));
+    for (const id of withGoals) goal(id, 'One goal');
+    const landed = goal(ids[3] ?? '', 'Landed');
+    for (const to of ['todo', 'done'] as const)
+      expect(taskStore.transition(landed, to, { actor: PERSON }).ok).toBe(true);
+    const out = read();
+    expect(out.boards.map((b) => b.workspaceId)).toEqual(withGoals.slice(0, 12));
+    expect(out.boardsLeftOut).toBe(1);
   });
 
   // One byte a character, and four: the widest letters a field may hold.
