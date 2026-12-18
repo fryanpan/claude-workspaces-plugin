@@ -259,9 +259,13 @@ function installIncoming(
     const why = refusal(m, state, image);
     if (why) throw new Error(why);
     const tarball = join(dir, tarballName(m.commit));
-    const bytes = readFileSync(tarball);
-    if (bytes.length !== m.size || sha256Hex(bytes) !== m.sha256)
-      throw new Error('the tarball does not match its manifest');
+    const bytes = existsSync(tarball) ? readFileSync(tarball) : new Uint8Array();
+    if (bytes.length !== m.size || sha256Hex(bytes) !== m.sha256) {
+      // It matched when it was downloaded, so the disk lost part of it, as a
+      // crash can. The release is not at fault: the next check fetches it again.
+      log.push(`dropped the downloaded release ${m.commit}: its tarball is damaged`);
+      return;
+    }
     unpack(root, m, tarball, image);
     state.trial = ref(m);
     log.push(`release ${m.commit} (serial ${m.serial}) installed; booting it on trial`);
