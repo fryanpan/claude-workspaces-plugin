@@ -5,6 +5,7 @@ import {
   isAttachmentMember,
 } from '@claude-workspaces/core';
 import { isBoardOwnedDoc } from './doc-ids.ts';
+import { hasMockPage } from './mockup-capture.ts';
 
 /**
  * Every attachment set belongs to a workspace — including the ones made before that
@@ -57,11 +58,11 @@ export function attachmentIdsNeedingFiling(
 /**
  * Would this doc get a `reviewUrl` if a board held it? The same rule
  * `withReviewUrl` applies once it HAS a board: server-held content (markdown,
- * code, diff) or a mockup bound to a source. A mockup with no source has no
+ * code, diff) or a mockup bound to a source or sent as HTML. A mockup with neither has no
  * page to open, so filing it would add a row that leads nowhere.
  */
-export function holdsContent(meta: Pick<DocMeta, 'type' | 'sourceUrl'>): boolean {
-  return contentKind(meta.type) !== 'none' || (meta.type === 'mockup' && !!meta.sourceUrl);
+export function holdsContent(meta: Pick<DocMeta, 'type' | 'sourceUrl' | 'mockBoard'>): boolean {
+  return contentKind(meta.type) !== 'none' || hasMockPage(meta);
 }
 
 /**

@@ -264,7 +264,7 @@ async function emit(buildId: string): Promise<boolean> {
 
   // What a mock or a dev server's host page loads (renderMockHost): the
   // coach's card and the lead chat (a share visitor's: only `presence.js`),
-  // `src/<name>-page.ts` → `<name>.js`, each its own unsplit entry.
+  // each its own entry; the lead chat's comment list is a chunk of its own.
   for (const name of ['coach', 'lead-chat', 'presence']) {
     const entry = `${name}.js`;
     const result = await Bun.build({
@@ -272,7 +272,7 @@ async function emit(buildId: string): Promise<boolean> {
       outdir: dist,
       target: 'browser',
       format: 'esm',
-      splitting: false,
+      splitting: name === 'lead-chat',
       sourcemap: 'external',
       define,
       naming: { entry, chunk: '[name]-[hash].js', asset: '[name].[ext]' },

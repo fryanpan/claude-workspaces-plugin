@@ -449,9 +449,8 @@ async function serveApp(
       };
       return appFrameResponse(frame, nested === 'yes');
     }
-    // A person opening the address gets the host page. A fetch of HTML from
-    // inside the app (a partial, relayed through the host) gets the bytes.
-    // Never on the frame hostname, which only holds frames (`frame-host.ts`).
+    // A person gets the host page, an in-app fetch of HTML the bytes; never on
+    // the frame hostname, which only holds frames (`frame-host.ts`).
     if ((dest === null || dest === 'document') && !onFrameHost) {
       const assets = readAppAssetManifest(ctx.markdownAppDist);
       const frame =
@@ -475,6 +474,7 @@ async function serveApp(
           visitor: rq.visitor,
           coachHref: assetHref(assets, 'coach.js'),
           leadChatHref: assetHref(assets, 'lead-chat.js'),
+          styleHrefs: [assetHref(assets, 'styles.css'), assetHref(assets, 'tokens.css')],
           presenceHref: assetHref(assets, 'presence.js'),
           frame,
         }),

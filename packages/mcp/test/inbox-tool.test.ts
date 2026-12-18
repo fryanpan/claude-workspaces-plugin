@@ -1,7 +1,7 @@
 /**
  * `post_inbox_rows` sends the reader's pass to the one route that stores
  * message rows, under this session's own id, and lets the server judge the
- * rows and the caller.
+ * rows and the caller. `read_inbox_rows` reads that list back the same way.
  */
 import { describe, expect, it } from 'vitest';
 import { handleInboxTool } from '../src/tools/inbox.ts';
@@ -75,6 +75,15 @@ describe('post_inbox_rows', () => {
     ]);
   });
 
+  it('forwards order, and with order alone sends an empty rows list', async () => {
+    const r = recorder(() => ({ ok: true, order: { placed: 2, ignored: 0 } }));
+    const order = ['gmail:abc', 'slack:def'];
+    await handleInboxTool('post_inbox_rows', { pass: 'p4', order }, r.ctx as never);
+    expect(r.calls).toEqual([
+      ['POST', '/inbox/rows', { agentId: 'agent-reader', pass: 'p4', rows: [], order }],
+    ]);
+  });
+
   it("surfaces the server's refusal of a caller that is not the reader", async () => {
     const r = recorder(() => {
       throw new Error('POST /inbox/rows → 403: not-the-inbox-reader');
@@ -87,5 +96,39 @@ describe('post_inbox_rows', () => {
   it('answers undefined for a name that is not its own', async () => {
     const r = recorder(() => ({}));
     expect(await handleInboxTool('post_status', {}, r.ctx as never)).toBeUndefined();
+  });
+});
+
+describe('read_inbox_rows', () => {
+  it('asks for this session’s own list, whatever the arguments say, and returns it whole', async () => {
+    const answer = { open: [{ dedupeKey: 'gmail:abc', place: 'top' }], recent: [], boards: [] };
+    const r = recorder(() => answer);
+    const out = await handleInboxTool(
+      'read_inbox_rows',
+      { agentId: 'agent-riverbend' },
+      r.ctx as never,
+    );
+    expect(r.calls.map(([method, path]) => [method, path])).toEqual([
+      ['GET', '/inbox/rows?agentId=agent-reader'],
+    ]);
+    const first = out?.content[0];
+    expect(first?.type === 'text' ? JSON.parse(first.text) : null).toEqual(answer);
+  });
+
+  it('asks for the page the offset names', async () => {
+    const r = recorder(() => ({ open: [] }));
+    await handleInboxTool('read_inbox_rows', { offset: 20 }, r.ctx as never);
+    expect(r.calls.map(([method, path]) => [method, path])).toEqual([
+      ['GET', '/inbox/rows?agentId=agent-reader&offset=20'],
+    ]);
+  });
+
+  it("surfaces the server's refusal", async () => {
+    const r = recorder(() => {
+      throw new Error('GET /inbox/rows → 403: not-the-inbox-reader');
+    });
+    await expect(handleInboxTool('read_inbox_rows', {}, r.ctx as never)).rejects.toThrow(
+      'not-the-inbox-reader',
+    );
   });
 });

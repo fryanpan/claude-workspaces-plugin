@@ -129,6 +129,26 @@ describe('the on-machine reader', () => {
     expect(f.repos).toEqual(['alice/riverbend']);
   });
 
+  it('names a board whose repos the Mac holds, and never its key hash', () => {
+    const keySha256 = 'ab'.repeat(32);
+    const read = io().read;
+    const f = readFacts(
+      io({
+        read: (path: string) =>
+          path.endsWith('git-push.json')
+            ? JSON.stringify({ boards: { 'w-saltmarsh': { proxy: { keySha256 }, repos: [] } } })
+            : read(path),
+      }),
+    );
+    expect(f.gitPush).toEqual({ state: 'ok', rules: [], relayed: ['w-saltmarsh'] });
+    expect(JSON.stringify(f)).not.toContain(keySha256);
+    const rows = gitPushRows('saltmarsh', f);
+    expect(rows.map((r) => r.answer)).toEqual([
+      "board w-saltmarsh: the repos in the Mac's git-relay.json; a .github/ change waits",
+    ]);
+    expect(failing(rows)).toEqual([]);
+  });
+
   it('says when there is no server, a quick tunnel, or a policy that does not parse', () => {
     const f = readFacts(
       io({

@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { formatLoads, loadsInWindow } from './doc-load-sites.ts';
-import { backgroundPasses, readHeap } from './event-loop.ts';
+import { backgroundPasses } from './event-loop.ts';
 /**
  * The `[doc-store] mem` line: what this process costs, sampled often enough
  * to catch a burst, and what the server did in the window that cost it.
@@ -40,6 +40,7 @@ import { backgroundPasses, readHeap } from './event-loop.ts';
  * increment per request, and `DocStore.stats()` only when a line prints.
  */
 import { type Footprint, createFootprintReader } from './memory-footprint.ts';
+import { readHeap } from './process-sample.ts';
 
 export const MEMORY_SAMPLE_MS = 30_000;
 export const MEMORY_PRINT_MAX_GAP_MS = 5 * 60_000;

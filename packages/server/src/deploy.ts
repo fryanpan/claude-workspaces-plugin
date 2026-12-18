@@ -107,6 +107,7 @@ import {
   parseStatusPorcelainZ,
   readDeploySource,
 } from './deploy-source.ts';
+import { gitWait, syncWaits } from './sync-waits.ts';
 
 /** The launchd job this machine supervises the server with. A deploy
  *  restarts it by exiting non-zero (`deploy-restart.ts`), which re-runs `scripts/serve.ts --no-watch`, which rebuilds the browser
@@ -695,7 +696,9 @@ export class Deployer {
 function spawnGit(cwd: string): GitRunner {
   return (args) => {
     try {
-      const r = Bun.spawnSync(['git', ...args], { cwd, stdout: 'pipe', stderr: 'pipe' });
+      const r = syncWaits.time(gitWait(args, 'deploy'), () =>
+        Bun.spawnSync(['git', ...args], { cwd, stdout: 'pipe', stderr: 'pipe' }),
+      );
       return { ok: r.exitCode === 0, stdout: r.stdout.toString() };
     } catch {
       return { ok: false, stdout: '' };

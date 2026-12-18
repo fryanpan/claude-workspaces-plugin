@@ -63,6 +63,19 @@ describe('an attach watches the doc it made', () => {
     expect(watched).toEqual([]);
   });
 
+  it('unarchive_doc watches the doc once it is back, and not before', async () => {
+    const before: string[] = [];
+    await maybeAutoWatch(async (d) => before.push(d), 'unarchive_doc', { docId: 'harbor-plan' });
+    expect(before).toEqual([]);
+    const watched: string[] = [];
+    await handleDocsTool(
+      'unarchive_doc',
+      { workspaceId: 'w-1', docId: 'harbor-plan' },
+      ctx({ ok: true }, watched),
+    );
+    expect(watched).toEqual(['harbor-plan']);
+  });
+
   it('watches nothing before the call for any of them', async () => {
     for (const name of ATTACH_THEN_WATCH_TOOLS) {
       expect(NO_AUTO_WATCH_TOOLS.has(name)).toBe(true);

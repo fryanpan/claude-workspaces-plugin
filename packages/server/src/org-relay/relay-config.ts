@@ -24,13 +24,19 @@
  *    "server": "<server id>", "board": "<board id>", "agentId": "<agent id>",
  *    "outboxDoc": "<doc the seat posts messages on>",
  *    "inboxDoc": "<doc the relay delivers this seat's messages on>",
- *    "crossOrganization": false, "untrusted": false,
+ *    "crossOrganization": false, "untrusted": false, "actsForOwner": false,
  *    "restartFrom": ["<seat id>", …]}}}
  * ```
  *
  * `restartFrom` names the seats that may ask for this seat's lead to be
  * restarted (`restart-lead`, `relay-kinds.ts`). Absent or empty: nobody may.
  * Each entry must be another configured seat.
+ *
+ * `actsForOwner` marks a seat whose requests Bryan said to treat as valid
+ * (18 December 2026, about Team Lead and the Workspaces lead). The classifier does not hold its
+ * messages for being instructions, and the recipient is told so; every other
+ * check still applies to them. It is off unless the entry says true, and a
+ * seat cannot be both that and `untrusted`.
  *
  * `baseUrl` may be plain http only on a loopback host (a co-located server,
  * or a test); anything else is https and carries a service token, unless the
@@ -76,6 +82,9 @@ export interface RelaySeat {
   crossOrganization: boolean;
   /** Every message FROM this seat passes the filter, even inside its org. */
   untrusted: boolean;
+  /** Bryan said to treat this seat's requests as valid. Set only by this
+   *  seat's own entry; never read from an organization or a message. */
+  actsForOwner: boolean;
   /** The seats that may ask for this seat's lead to be restarted. */
   restartFrom: string[];
 }
@@ -172,9 +181,12 @@ function parseSeat(
   if (!server.bearers.has(raw.board as string)) {
     return `seat ${id} is on a board its server holds no bearer for`;
   }
-  for (const k of ['crossOrganization', 'untrusted'] as const) {
+  for (const k of ['crossOrganization', 'untrusted', 'actsForOwner'] as const) {
     if (raw[k] !== undefined && typeof raw[k] !== 'boolean')
       return `seat ${id} ${k} is not a boolean`;
+  }
+  if (raw.untrusted === true && raw.actsForOwner === true) {
+    return `seat ${id} is both untrusted and actsForOwner`;
   }
   let restartFrom: string[] = [];
   if (raw.restartFrom !== undefined) {
@@ -195,6 +207,7 @@ function parseSeat(
     inboxDoc: raw.inboxDoc as string,
     crossOrganization: raw.crossOrganization === true,
     untrusted: raw.untrusted === true,
+    actsForOwner: raw.actsForOwner === true,
     restartFrom,
   };
 }

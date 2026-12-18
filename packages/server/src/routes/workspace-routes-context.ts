@@ -23,6 +23,7 @@ import type { MeetingRetention } from '../meeting-home.ts';
 import type { ShareTarget } from '../middleware/host-guard.ts';
 import type { WorkspaceScope } from '../middleware/workspace-scope.ts';
 import type { PageLoadLog } from '../page-loads.ts';
+import type { ParkedComments } from '../parked-comments.ts';
 import type { PersonPresence } from '../person-presence.ts';
 import type { FeaturesOff } from '../project-profile.ts';
 import type { AnswerProofInputs } from '../review-items/answer-proof.ts';
@@ -216,6 +217,8 @@ export interface WorkspaceRoutesContext {
    * hold it.
    */
   boardsForDoc: (docId: string) => Set<string>;
+  /** Sends an agent its queued comments (`parked-comments.ts`). */
+  parkedComments: ParkedComments;
   /** File a doc under a board — the requested one, else the default — and
    *  answer which board it landed on. */
   fileUnderBoardWorkspace: (attachmentId: string, requested?: string) => string;

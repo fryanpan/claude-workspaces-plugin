@@ -1,5 +1,5 @@
 /**
- * Corvane, a project machine that takes one existing board from the Mac and
+ * Ggca, a project machine that takes one existing board from the Mac and
  * signs its people in with the board's own sign-in, with no Access
  * application in front, so a member's agent can connect by link
  * (docs/architecture/agent-connect.md). Its lead stays on the Mac and
@@ -20,22 +20,22 @@ import {
 import { vmSizeFor } from '../../../infra/project-machine/vm-size.ts';
 import { signInFromEnv } from '../src/middleware/signin-door.ts';
 
-const corvane = () => {
-  const m = readMachines().find((x) => x.project === 'corvane');
-  if (!m) throw new Error('machines.json lists no corvane');
+const ggca = () => {
+  const m = readMachines().find((x) => x.project === 'ggca');
+  if (!m) throw new Error('machines.json lists no ggca');
   return m;
 };
 
-describe('the committed machines.json lists Corvane', () => {
+describe('the committed machines.json lists Ggca', () => {
   it('on a named tunnel, sized for a board server with no lead', () => {
-    const m = corvane();
+    const m = ggca();
     expect(m.tunnel).toBe('named');
     expect(m.memory).toBe(1024);
     expect(vmSizeFor(m.memory ?? 0)).toBe('shared-cpu-1x');
   });
 
   it('runs no lead and holds no write key: the board arrives by move, not by seed', () => {
-    const m = corvane();
+    const m = ggca();
     expect(m.leadBoard).toBeUndefined();
     expect(m.leadToken).toBeUndefined();
     expect(m.seedBoard).toBeUndefined();
@@ -44,9 +44,9 @@ describe('the committed machines.json lists Corvane', () => {
   });
 
   it("fly-provision's deploy arguments are the entry's and nothing more", () => {
-    expect(deployArgs(corvane(), 'a'.repeat(40), false, true)).toEqual([
+    expect(deployArgs(ggca(), 'a'.repeat(40), false, true)).toEqual([
       '--project',
-      'corvane',
+      'ggca',
       '--tunnel',
       'named',
       '--ref',
@@ -58,13 +58,13 @@ describe('the committed machines.json lists Corvane', () => {
   });
 });
 
-describe('with its route applied and no Access application, Corvane signs in on its own host', () => {
-  const HOST = 'corvane-workspaces.harborlight.test';
+describe('with its route applied and no Access application, Ggca signs in on its own host', () => {
+  const HOST = 'ggca-workspaces.harborlight.test';
   const routed = (): TfOutputs => ({
     access: { moi: { aud: 'aud-moi', hosts: ['moi-workspaces.harborlight.test'] } },
     accessTeamDomain: 'harborlight.cloudflareaccess.test',
     tunnels: {},
-    routerRoutes: { corvane: `${HOST}/*` },
+    routerRoutes: { ggca: `${HOST}/*` },
   });
   const KEYCHAIN: Record<string, string> = {
     [OWNER_EMAIL_ENTRY]: 'owner@harborlight.test',
@@ -72,7 +72,7 @@ describe('with its route applied and no Access application, Corvane signs in on 
     [GOOGLE_CLIENT_SECRET_ENTRY]: 'stub-secret',
   };
   const read = () =>
-    readSettings(corvane().project, {
+    readSettings(ggca().project, {
       outputs: routed,
       keychainHas: (n) => n in KEYCHAIN,
       keychainRead: (n) => KEYCHAIN[n] ?? '',

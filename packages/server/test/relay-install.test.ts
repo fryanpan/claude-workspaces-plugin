@@ -386,7 +386,7 @@ describe('relay:install', () => {
     const secrets = h.fly.filter((c) => c.args[0] === 'secrets');
     expect(secrets.map((c) => c.args)).toEqual([['secrets', 'import', '--app', 'cw-riverbend']]);
     expect(secrets[0]?.input).toBe(
-      `CW_LEAD_INBOX_DOC=${seat?.inboxDoc}\nCW_RELAY_AGENT_ID=${RELAY}\n`,
+      `CW_LEAD_INBOX_DOC=${seat?.inboxDoc}\nCW_RELAY_AGENT_ID=${RELAY}\nCW_LEAD_AGENT_NAME=riverbend-lead\n`,
     );
     const text = h.out.join('\n');
     expect(text).toContain('logged "running: 2 seats"');
@@ -410,7 +410,30 @@ describe('relay:install', () => {
     expect(text0(h)).toContain("keeps Home's token");
     expect(h.out.join('\n')).toContain('logged "running: 2 seats"');
     expect(h.out.join('\n')).toContain('already set');
+    expect(h.out.join('\n')).not.toContain('update the task');
     expect(h.out.join('\n')).toContain("keeps the relay's token on riverbend");
+  });
+
+  it('brings an outbox filed by an earlier install up to date', async () => {
+    const outbox = async () =>
+      (
+        (await send(machine, 'GET', `/workspaces/${machineBoard}/tasks?format=json`)).body
+          .tasks as Array<{ id: string; title: string; body: string }>
+      ).find((t) => t.title === 'Relay outbox: riverbend-lead');
+    const current = await outbox();
+    const path = `/workspaces/${machineBoard}/tasks/${current?.id}/body`;
+    const author = { id: RELAY, name: 'Relay', kind: 'agent' };
+    const stale = 'Text from before a seat was added.';
+    expect((await send(machine, 'POST', path, { markdown: stale, author })).status).toBe(200);
+    const dry = harness(home);
+    expect(await runInstall(opts(home, { dryRun: true }), dry.io)).toBe(0);
+    expect(text0(dry)).toContain('would update the task "Relay outbox: riverbend-lead"');
+    expect((await outbox())?.body.trim()).toBe(stale);
+    const h = harness(home);
+    expect(await runInstall(opts(home), h.io)).toBe(0);
+    const after = await outbox();
+    expect([after?.id, after?.body.trim()]).toEqual([current?.id, current?.body.trim()]);
+    expect(await titles(machine, machineBoard)).toHaveLength(2);
   });
 
   it('a dry run over an install prints no token value', async () => {

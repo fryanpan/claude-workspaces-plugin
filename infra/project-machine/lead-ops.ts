@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 /**
- * `bun run machine:lead`: a project lead's health, read from the Mac, and a
+ * `bun run machine:lead`: a project lead's health, read from the Mac, a
  * restart through the Fly API for a machine whose supervisor cannot restart
- * the lead itself.
+ * the lead itself, and a request to take the newest release now.
  *
  * The health is `/data/lead/lead-health.json`, which `lead.sh supervise`
  * rewrites on every start, restart and stop. It is read as the `lead` user,
@@ -15,6 +15,9 @@
  * (`mac-ops.ts flyTokenFor`), so it works when ssh does not and when the
  * supervisor is down or gone. It restarts the whole machine: the board is
  * down for a boot, and the lead resumes its conversation.
+ *
+ * A release waits until the lead is idle (`release-wait.sh`). `take-release`
+ * writes the file that ends the wait, as `cwrelease`, whose folder it is in.
  */
 import { PROJECT_NAME } from './deploy-plan.ts';
 import { flyJson, flyOk, onMachine } from './mac-ops.ts';
@@ -31,12 +34,27 @@ export const HELP = `bun run machine:lead <command>
       Restart the project's machine through the Fly API, for a lead that is
       DOWN or a supervisor that does not answer, then wait for the lead's
       supervisor to report again. The board is down for a boot.
+
+  take-release --project <name>
+      Have the machine take the newest signed release now, without waiting for
+      its lead to be idle. The lead's turn is cut off. Does nothing when the
+      machine already runs the newest.
 `;
 
 const START = 'cw-lead-health-start';
 
 export const healthReadCommand = (root = LEAD_ROOT, path = MACHINE_PATH): string =>
   asLead(`echo ${START}; ${boundedRead(`${root}/lead-health.json`, 1024)}; exit 0`, path);
+
+const ASKED = 'cw-release-asked';
+const OLD_IMAGE = 'cw-release-old-image';
+
+/** Writes release-wait.sh's take-now file. An image from before it has no wait to end. */
+const takeReleaseCommand = (path = MACHINE_PATH): string =>
+  [
+    `if [ ! -f /app/infra/project-machine/release-wait.sh ]; then echo ${OLD_IMAGE}; exit 0; fi`,
+    `env -i PATH=${path} setpriv --reuid=cwrelease --regid=cwrelease --init-groups -- touch /data/releases/take-now && echo ${ASKED}`,
+  ].join('; ');
 
 export interface Health {
   state: 'running' | 'down';
@@ -190,6 +208,28 @@ async function restart(args: string[], io: LeadOpsIo): Promise<number> {
   return 1;
 }
 
+function takeRelease(args: string[], io: LeadOpsIo): number {
+  const log = io.log ?? console.log;
+  const [project, more] = named(args);
+  if (!project || more !== undefined) {
+    console.error(HELP);
+    return 2;
+  }
+  const app = `cw-${checkProject(project)}`;
+  const answer = (io.onMachine ?? onMachine)(app, takeReleaseCommand()).split(/\r?\n/);
+  if (answer.includes(ASKED)) {
+    log(
+      `[lead] ${app}: asked. It checks for a release within 10 seconds and restarts if there is a newer one; read fly logs -a ${app}`,
+    );
+    return 0;
+  }
+  if (answer.includes(OLD_IMAGE)) {
+    log(`[lead] ${app}: its image has no wait for the lead; it takes a release at its next check`);
+    return 0;
+  }
+  throw new Error(`${app} did not confirm the request`);
+}
+
 export async function runLeadOps(args: string[], io: LeadOpsIo = {}): Promise<number> {
   const [command, ...rest] = args;
   try {
@@ -198,6 +238,8 @@ export async function runLeadOps(args: string[], io: LeadOpsIo = {}): Promise<nu
         return status(rest, io);
       case 'restart':
         return await restart(rest, io);
+      case 'take-release':
+        return takeRelease(rest, io);
       case 'help':
       case '--help':
         console.log(HELP);

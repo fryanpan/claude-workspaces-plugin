@@ -2,10 +2,15 @@
 /**
  * Runs the plugin's shipped mock render check against a real board server.
  *
- * Three mocks, each served the way a reader gets it — host page, sandboxed
+ * Four mocks, each served the way a reader gets it — host page, sandboxed
  * frame, widget injected into the frame:
  *   - one that fits a phone,
  *   - one with a 1000px-wide table, which scrolls sideways at 430,
+ *   - one linking a hashed `/app/` stylesheet and script a deploy has renamed,
+ *     so both answer 404, plus a stylesheet on another origin that also
+ *     answers 404 and must not count, and an iframe of its own carrying the
+ *     host page's `data-cw-mock-frame` marker, as copied board markup can; checked on
+ *     the board, and again from a plain static server with no host page,
  *   - the fitting one again, from a server that has no widget build, so the
  *     widget never appears.
  * The check is spawned as a separate process, with `node` as the skill tells
@@ -29,7 +34,14 @@ export interface CheckRun {
   verdict: {
     pass: boolean;
     /** `documents`: what the check read at that size, the host page and the mock's frame. */
-    results: Array<{ size: string; pass: boolean; failures: string[]; documents: unknown[] }>;
+    results: Array<{
+      size: string;
+      pass: boolean;
+      failures: string[];
+      documents: unknown[];
+      /** Every stylesheet and script response; `fromMock` is false for the host page's own. */
+      linked: Array<{ url: string; status: number; fromMock: boolean }>;
+    }>;
   } | null;
   stderr: string;
 }
@@ -38,6 +50,13 @@ export interface RenderReading {
   fits: CheckRun;
   wide: CheckRun;
   noWidget: CheckRun;
+  deadLinks: CheckRun;
+  /** The same mock from a plain static server: no host page, no widget. */
+  deadLinksAlone: CheckRun;
+  /** The origin of the board that served `deadLinks`, of the static server, and of the other board. */
+  boardOrigin: string;
+  staticOrigin: string;
+  otherOrigin: string;
 }
 
 const CHECK = join(import.meta.dirname, '../skills/building-a-mock/check-mock-render.mjs');
@@ -56,6 +75,12 @@ const FITS = page('<h1>Harborlight berths</h1><p>Riverbend: 3 free. Saltmarsh: f
 const WIDE = page(
   '<h1>Harborlight berths</h1><table style="width:1000px"><tr><td>Riverbend</td><td>Saltmarsh</td></tr></table>',
 );
+
+/** A captured surface whose hashed files a later deploy renamed. */
+const deadLinks = (otherOrigin: string) =>
+  page(
+    `<link rel="stylesheet" href="/app/board-0123abcd.css"><script src="/app/board-0123abcd.js"></script><link rel="stylesheet" href="${otherOrigin}/app/vendor-0123abcd.css"><iframe data-cw-mock-frame srcdoc="<p>Saltmarsh</p>" style="width:200px;height:60px;border:0"></iframe><h1>Harborlight berths</h1><p>Riverbend: 3 free.</p>`,
+  );
 
 async function buildWidget(dist: string): Promise<void> {
   const src = (f: string) => join(import.meta.dirname, '../../widget/src', f);
@@ -161,20 +186,49 @@ function runCheck(url: string, out: string, timeoutMs = WIDGET_WAIT_MS): Promise
 async function main(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'mock-render-check-'));
   const handles: ServerHandle[] = [];
+  const stops: Array<() => unknown> = [];
   try {
     const dist = join(dir, 'widget');
     await buildWidget(dist);
-    const withWidget = await serve(dir, 'board', dist, { fits: FITS, wide: WIDE });
-    handles.push(withWidget.handle);
     const bare = await serve(dir, 'bare', undefined, { fits: FITS });
     handles.push(bare.handle);
+    const otherOrigin = new URL(bare.urls.fits ?? '').origin;
+    const withWidget = await serve(dir, 'board', dist, {
+      fits: FITS,
+      wide: WIDE,
+      deadLinks: deadLinks(otherOrigin),
+    });
+    handles.push(withWidget.handle);
+    // A board's frame address opened at top level answers the host page, so
+    // a mock with no host page needs a server that is not a board.
+    const html = deadLinks(otherOrigin);
+    const plain = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch: (req) =>
+        new URL(req.url).pathname === '/mock.html'
+          ? new Response(html, { headers: { 'content-type': 'text/html' } })
+          : new Response('not found', { status: 404 }),
+    });
+    stops.push(() => plain.stop(true));
+    const staticOrigin = `http://127.0.0.1:${plain.port}`;
     const reading: RenderReading = {
+      boardOrigin: new URL(withWidget.urls.fits ?? '').origin,
+      otherOrigin,
+      staticOrigin,
       fits: await runCheck(withWidget.urls.fits ?? '', join(dir, 'fits')),
       wide: await runCheck(withWidget.urls.wide ?? '', join(dir, 'wide')),
       noWidget: await runCheck(bare.urls.fits ?? '', join(dir, 'bare'), ABSENT_WIDGET_WAIT_MS),
+      deadLinks: await runCheck(withWidget.urls.deadLinks ?? '', join(dir, 'dead')),
+      deadLinksAlone: await runCheck(
+        `${staticOrigin}/mock.html`,
+        join(dir, 'dead-alone'),
+        ABSENT_WIDGET_WAIT_MS,
+      ),
     };
     process.stdout.write(`\n${JSON.stringify(reading)}\n`);
   } finally {
+    for (const stop of stops) await stop();
     for (const h of handles) await h.stop();
     rmSync(dir, { recursive: true, force: true });
   }

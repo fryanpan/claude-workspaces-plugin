@@ -8,7 +8,9 @@
  * goes on working. A resolve goes straight to the server over the REST route
  * the MCP tool calls.
  *
- * Six arms on one open page, a thread each:
+ * Six arms, a thread each. The second argument says which: `told` plays the
+ * first five on one open page, and `silent` plays the last on a page of its
+ * own, because it waits most of `READ_MS` and can do so beside the others:
  *
  * - `live`: nothing wrong with the connection.
  * - `panel`: the same, with the comment list open on the thread.
@@ -20,10 +22,10 @@
  *   work. The page is then told it is visible again.
  * - `silent`: the same with no such word, so the page has no event at all.
  *
- * The frame is the opaque one, or with `frame-host` as the first argument the
+ * The frame is the opaque one (`opaque`), or with `frame-host` as the first argument the
  * one on the frame-only hostname.
  *
- * Spawned by `app-resolve.test.ts`, which reads the JSON it prints.
+ * Spawned by `app-resolve-cases.ts`, which reads the JSON it prints.
  *
  * audit: no-text — nothing here reads a source file, a bundle or a
  * stylesheet; every value it returns came from the running page and server.
@@ -75,14 +77,22 @@ export interface Arm {
   sameDocument: boolean;
 }
 
-export interface Reading {
-  frameOrigin: string | null;
+export interface Arms {
   live: Arm;
   panel: Arm;
   reloaded: Arm;
   closed: Arm;
   woken: Arm;
   silent: Arm;
+}
+
+/** The five arms where something tells the page, or the one where nothing does. */
+export type ArmSet = 'told' | 'silent';
+
+/** What one driver process prints. */
+export interface Reading {
+  frameOrigin: string | null;
+  arms: Partial<Arms>;
 }
 
 const BOARD_HOST = 'harborlight.board.localhost';
@@ -167,6 +177,8 @@ let browser: { proc: ChildProcess; profile: string } | undefined;
 
 async function main(): Promise<void> {
   const onFrameHost = process.argv[2] === 'frame-host';
+  const set = process.argv[3];
+  if (set !== 'told' && set !== 'silent') throw new Error('which arms? told or silent');
   const dir = mkdtempSync(join(tmpdir(), 'app-resolve-'));
   const net = forwarder();
   let handle: ServerHandle | undefined;
@@ -258,22 +270,12 @@ async function main(): Promise<void> {
     const resolve = (id: string) =>
       post(`/workspaces/${ws}/docs/${docId}/threads/${id}/resolve`, { author: agent });
 
-    const threads = {
-      live: await threadOn('one'),
-      panel: await threadOn('two'),
-      reloaded: await threadOn('three'),
-      closed: await threadOn('four'),
-      woken: await threadOn('five'),
-      silent: await threadOn('six'),
-    };
-    const allPinned = async () => {
-      for (const id of Object.values(threads)) {
+    const allPinned = async (ids: string[]) => {
+      for (const id of ids) {
         await poll(`the pin of ${id} shows`, async () => ((await pinned(id)) ? true : null), 300);
       }
     };
-    await allPinned();
     const mark = () => frame.eval('(window.__cwSameDocument = 1)');
-    await mark();
 
     /** Read the page until `gone` says the thread left it, from `t0`. */
     const watch = async (
@@ -296,80 +298,98 @@ async function main(): Promise<void> {
     };
     const pinGone = (id: string) => async () => !(await pinned(id));
 
-    step('resolve with the connection up');
-    const shownLive = await pinned(threads.live);
-    let t0 = performance.now();
-    await resolve(threads.live);
-    const live = { shownBefore: shownLive, ...(await watch(pinGone(threads.live), t0)) };
+    const playTold = async (): Promise<Omit<Arms, 'silent'>> => {
+      const threads = {
+        live: await threadOn('one'),
+        panel: await threadOn('two'),
+        reloaded: await threadOn('three'),
+        closed: await threadOn('four'),
+        woken: await threadOn('five'),
+      };
+      await allPinned(Object.values(threads));
+      await mark();
 
-    step('resolve with the comment list open');
-    await frame.eval(`window.dispatchEvent(new Event('cw-comments'))`);
-    const openRow = `${SHADOW}?.querySelector('.thread.status-open[data-thread-id="${threads.panel}"]')`;
-    const shownPanel = await poll(
-      'the thread is listed as open',
-      async () => ((await frame.eval(`!!${openRow}`)) === true ? true : null),
-      300,
-    );
-    t0 = performance.now();
-    await resolve(threads.panel);
-    const panel = {
-      shownBefore: shownPanel,
-      ...(await watch(async () => (await frame.eval(`!${openRow}`)) === true, t0)),
+      step('resolve with the connection up');
+      const shownLive = await pinned(threads.live);
+      let t0 = performance.now();
+      await resolve(threads.live);
+      const live = { shownBefore: shownLive, ...(await watch(pinGone(threads.live), t0)) };
+
+      step('resolve with the comment list open');
+      await frame.eval(`window.dispatchEvent(new Event('cw-comments'))`);
+      const openRow = `${SHADOW}?.querySelector('.thread.status-open[data-thread-id="${threads.panel}"]')`;
+      const shownPanel = await poll(
+        'the thread is listed as open',
+        async () => ((await frame.eval(`!!${openRow}`)) === true ? true : null),
+        300,
+      );
+      t0 = performance.now();
+      await resolve(threads.panel);
+      const panel = {
+        shownBefore: shownPanel,
+        ...(await watch(async () => (await frame.eval(`!${openRow}`)) === true, t0)),
+      };
+      await frame.eval(`window.dispatchEvent(new Event('cw-comments'))`);
+
+      step('resolve after the frame reloaded');
+      await frame.eval('location.reload()');
+      await poll(
+        'the frame reloaded',
+        async () => ((await frame.eval('window.__cwSameDocument === 1')) === false ? true : null),
+        300,
+      );
+      await ready(frame);
+      await poll(
+        'the reloaded frame shows its pin',
+        async () => ((await pinned(threads.reloaded)) ? true : null),
+        300,
+      ).catch(() => null);
+      const shownReloaded = await pinned(threads.reloaded);
+      await mark();
+      t0 = performance.now();
+      await resolve(threads.reloaded);
+      const reloaded = {
+        shownBefore: shownReloaded,
+        ...(await watch(pinGone(threads.reloaded), t0)),
+      };
+
+      step('resolve with the connection cut');
+      const shownClosed = await pinned(threads.closed);
+      net.cut();
+      await resolve(threads.closed);
+      await sleep(1500);
+      net.restore();
+      const closed = {
+        shownBefore: shownClosed,
+        ...(await watch(pinGone(threads.closed), performance.now())),
+      };
+
+      step('resolve with the connection silent, then wake the page');
+      const shownWoken = await pinned(threads.woken);
+      net.silence();
+      await resolve(threads.woken);
+      t0 = performance.now();
+      await cdp.evaluate(`document.dispatchEvent(new Event('visibilitychange'))`);
+      const woken = { shownBefore: shownWoken, ...(await watch(pinGone(threads.woken), t0)) };
+
+      return { live, panel, reloaded, closed, woken };
     };
-    await frame.eval(`window.dispatchEvent(new Event('cw-comments'))`);
 
-    step('resolve after the frame reloaded');
-    await frame.eval('location.reload()');
-    await poll(
-      'the frame reloaded',
-      async () => ((await frame.eval('window.__cwSameDocument === 1')) === false ? true : null),
-      300,
-    );
-    await ready(frame);
-    await poll(
-      'the reloaded frame shows its pin',
-      async () => ((await pinned(threads.reloaded)) ? true : null),
-      300,
-    ).catch(() => null);
-    const shownReloaded = await pinned(threads.reloaded);
-    await mark();
-    t0 = performance.now();
-    await resolve(threads.reloaded);
-    const reloaded = {
-      shownBefore: shownReloaded,
-      ...(await watch(pinGone(threads.reloaded), t0)),
+    const playSilent = async (): Promise<Pick<Arms, 'silent'>> => {
+      const thread = await threadOn('six');
+      await allPinned([thread]);
+      await mark();
+
+      step('resolve with the connection silent');
+      const shownBefore = await pinned(thread);
+      net.silence();
+      await resolve(thread);
+      return { silent: { shownBefore, ...(await watch(pinGone(thread), performance.now())) } };
     };
 
-    step('resolve with the connection cut');
-    const shownClosed = await pinned(threads.closed);
-    net.cut();
-    await resolve(threads.closed);
-    await sleep(1500);
-    net.restore();
-    const closed = {
-      shownBefore: shownClosed,
-      ...(await watch(pinGone(threads.closed), performance.now())),
-    };
-
-    step('resolve with the connection silent, then wake the page');
-    const shownWoken = await pinned(threads.woken);
-    net.silence();
-    await resolve(threads.woken);
-    t0 = performance.now();
-    await cdp.evaluate(`document.dispatchEvent(new Event('visibilitychange'))`);
-    const woken = { shownBefore: shownWoken, ...(await watch(pinGone(threads.woken), t0)) };
-
-    step('resolve with the connection silent');
-    const shownSilent = await pinned(threads.silent);
-    net.silence();
-    await resolve(threads.silent);
-    const silent = {
-      shownBefore: shownSilent,
-      ...(await watch(pinGone(threads.silent), performance.now())),
-    };
-
+    const arms = set === 'told' ? await playTold() : await playSilent();
     cdp.close();
-    const reading: Reading = { frameOrigin, live, panel, reloaded, closed, woken, silent };
+    const reading: Reading = { frameOrigin, arms };
     process.stdout.write(`\n${JSON.stringify(reading)}\n`);
   } finally {
     if (browser) await stopBrowser(browser.proc, browser.profile);

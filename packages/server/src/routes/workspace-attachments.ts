@@ -25,8 +25,6 @@ import { isValidAgentId } from '../agent-watches.ts';
 import { attachNotes } from '../attach-notes.ts';
 import { localDay } from '../chat-audit.ts';
 import { clientReleaseStatus } from '../client-release.ts';
-import { commentIdOfReplay, recordDelivery } from '../comment-receipt.ts';
-import { BOARD_FEEDBACK_DOC_ID } from '../doc-ids.ts';
 import {
   agentsBehind,
   checkableAttachments,
@@ -81,8 +79,6 @@ export async function handleWorkspaceAttachments(
 ): Promise<Response | undefined> {
   const {
     taskStore,
-    sse,
-    docStore,
     agentWatches,
     chatAudit,
     clientReleaseRootDir,
@@ -93,7 +89,7 @@ export async function handleWorkspaceAttachments(
     voiceLatency,
     leadChat,
     authorizeAgent,
-    boardsForDoc,
+    parkedComments,
   } = ctx;
   const { req, pathname, visitor } = rq;
   // --- REST: agent attachments (§4) ---
@@ -275,9 +271,11 @@ export async function handleWorkspaceAttachments(
     /^\/workspaces\/([^/]+)\/agents\/([^/]+)\/heartbeat$/,
   );
   if (wsAgentHeartbeatMatch && req.method === 'POST') {
-    if (visitor) return j(403, { error: 'not available to share visitors' });
     const workspaceId = safeDecodeSegment(wsAgentHeartbeatMatch[1] ?? '');
     const agentId = safeDecodeSegment(wsAgentHeartbeatMatch[2] ?? '');
+    // A board's own lead beats for the agent its token names, and no other.
+    if (visitor && !leadProvedAs(rq, workspaceId, agentId))
+      return j(403, { error: 'not available to share visitors' });
     const body = sent<HeartbeatBody>(await safeJson(req));
     const res = taskStore.heartbeat(workspaceId, agentId, {
       // Forwarded, not re-derived: the runtime knows when it last did
@@ -288,64 +286,10 @@ export async function handleWorkspaceAttachments(
     // Parked comments ride the observation, as ADDRESSED frames — the
     // response body would not do (the keepalive that carries most
     // heartbeats discards it), and a broadcast would bill every peer
-    // for a message that names one of them. Each frame replays the
-    // original payload plus this row's id; the receiving MCP's ack is
-    // what clears it.
-    //
-    // `sendToAgent` returning 0 is a REAL answer — the agent holds no
-    // stream (its keepalive still lands as plain HTTP while its SSE
-    // reconnect fails) — and the hand-over above already stamped the
-    // row emitted. Left stamped, the row waits out a full grace window
-    // per heartbeat while never actually going anywhere: an
-    // SSE-or-nothing loop wearing delivery bookkeeping. Same lesson as
-    // setTriageDelivery above ("0 is a real answer"): roll the mark
-    // back, so the NEXT heartbeat is a fresh attempt rather than a
-    // grace-window wait. Rows the route cannot even frame (no replay
-    // payload) are rolled back for the same reason — nothing was sent.
-    for (const q of res.queuedComments ?? []) {
-      let sent = 0;
-      const original =
-        q.payload && typeof q.payload === 'object'
-          ? (q.payload as Record<string, unknown>)
-          : undefined;
-      if (original && typeof original.event === 'string') {
-        const frame: Record<string, unknown> & { event: string } = {
-          ...original,
-          event: original.event,
-          workspaceId,
-          commentQueueId: q.id,
-        };
-        sent = sse.sendToAgent(`ws~${workspaceId}`, agentId, frame);
-      }
-      if (sent === 0) taskStore.clearCommentEmitted(workspaceId, q.id);
-      // The second tick, on the path that carries most of them. A person
-      // comments on a board nobody is watching and an agent picks the work up
-      // minutes later; THIS is the moment their words reached a session, and
-      // the live path in stall-wiring.ts never runs for it. The row is
-      // addressed to somebody other than the author by construction (see
-      // `queueCommentRows`), so a hand-over here needs no author test.
-      const commentId = sent > 0 ? commentIdOfReplay(q.payload) : undefined;
-      if (commentId !== undefined && q.threadId !== undefined) {
-        // The feedback doc reaches its owner board's lead without being on
-        // that board (`feedback-owner.ts`), so that board's pages are not told.
-        const quietBoard =
-          q.docId === BOARD_FEEDBACK_DOC_ID && !boardsForDoc(q.docId).has(workspaceId);
-        recordDelivery(
-          {
-            docId: q.docId,
-            threadId: q.threadId,
-            commentId,
-            channels: quietBoard ? [q.docId] : [q.docId, `ws~${workspaceId}`],
-            at: Date.now(),
-          },
-          {
-            markDelivered: (d, t, c, at) => docStore.docThreads.markCommentDelivered(d, t, c, at),
-            announce: (channel, f) =>
-              sse.broadcastTransient(channel, f, { skipAgentStreams: true }),
-          },
-        );
-      }
-    }
+    // for a message that names one of them. The receiving MCP's ack is
+    // what clears each row. See parked-comments.ts, which the agent's
+    // stream joining the board also calls.
+    parkedComments.send(workspaceId, agentId, res.queuedComments ?? []);
     return j(200, res);
   }
   // The receipt that clears a queued comment — mirror of the voice ack
@@ -472,9 +416,11 @@ export async function handleWorkspaceAttachments(
   }
   const wsAgentDetachMatch = pathname.match(/^\/workspaces\/([^/]+)\/agents\/([^/]+)$/);
   if (wsAgentDetachMatch && req.method === 'DELETE') {
-    if (visitor) return j(403, { error: 'not available to share visitors' });
     const workspaceId = safeDecodeSegment(wsAgentDetachMatch[1] ?? '');
     const agentId = safeDecodeSegment(wsAgentDetachMatch[2] ?? '');
+    // A board's own lead may leave; it takes nobody else off the board.
+    if (visitor && !leadProvedAs(rq, workspaceId, agentId))
+      return j(403, { error: 'not available to share visitors' });
     // The board's own watch key goes with the row, whoever asked — the agent
     // leaving or the owner removing it. The watch set is what a respawned
     // session restores from, and a restore re-attaches to the boards it names,

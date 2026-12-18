@@ -67,6 +67,8 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/api/github-push-keys` | POST | `routes/github-hub.ts` | loopback-only |  |
 | `/api/goals` | GET, POST, PUT, DELETE | `routes/stale-client.ts` | trusted-local |  |
 | `/api/goals/*` | GET, POST, PUT, DELETE | `routes/stale-client.ts` | trusted-local |  |
+| `/api/home-remote-item` | GET | `routes/home-remote-items.ts` | trusted-local |  |
+| `/api/home-remote-item/answer` | POST | `routes/home-remote-items.ts` | trusted-local |  |
 | `/api/home-remotes` | GET | `routes/ops.ts` | trusted-local |  |
 | `/api/load-reports` | POST | `routes/load-reports.ts` | trusted-local |  |
 | `/api/load-reports/slowest` | GET | `routes/load-reports.ts` | loopback-only |  |
@@ -150,6 +152,7 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/icon-192.png` | GET | `routes/shell-static.ts` | share-scope |  |
 | `/icon-512.png` | GET | `routes/shell-static.ts` | share-scope |  |
 | `/icon.svg` | GET | `routes/shell-static.ts` | share-scope |  |
+| `/inbox/rows` | GET | `routes/inbox.ts` | loopback-only |  |
 | `/inbox/rows` | POST | `routes/inbox.ts` | loopback-only |  |
 | `/inbox/rows/:id/body` | GET | `routes/inbox.ts` | trusted-local |  |
 | `/inbox/rows/:id/reply` | POST | `routes/inbox.ts` | trusted-local |  |
@@ -311,6 +314,9 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/workspaces/:ws/embeds` | PUT | `routes/workspace-embeds.ts` | trusted-local |  |
 | `/workspaces/:ws/events` | GET | `routes/workspace-next.ts` | share-scope |  |
 | `/workspaces/:ws/events:stream` | GET | `routes/upgrade-stream.ts` | share-scope |  |
+| `/workspaces/:ws/git-proxy/jobs/:id/bundle` | GET, POST | `routes/git-proxy-link.ts` | git-proxy |  |
+| `/workspaces/:ws/git-proxy/jobs/:id/result` | POST | `routes/git-proxy-link.ts` | git-proxy |  |
+| `/workspaces/:ws/git-proxy/next` | GET | `routes/git-proxy-link.ts` | git-proxy |  |
 | `/workspaces/:ws/github-subscriptions` | GET, PUT | `routes/github-hub.ts` | loopback-only |  |
 | `/workspaces/:ws/github/events` | POST | `routes/github-hub.ts` | github-push |  |
 | `/workspaces/:ws/github/subscriptions` | GET | `routes/github-hub.ts` | github-push |  |
@@ -324,6 +330,7 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/workspaces/:ws/goals/reorder` | POST | `routes/workspace-goals.ts` | share-scope |  |
 | `/workspaces/:ws/home` | GET | `routes/workspace-home.ts` | share-scope |  |
 | `/workspaces/:ws/home-feed` | GET | `routes/home-feed.ts` | home-feed |  |
+| `/workspaces/:ws/home-feed/answer` | POST | `routes/home-answer.ts` | home-feed |  |
 | `/workspaces/:ws/home-feed/escalation-ack` | POST | `routes/home-feed.ts` | home-feed |  |
 | `/workspaces/:ws/home-feed/events:stream` | GET | `routes/home-feed.ts` | home-feed |  |
 | `/workspaces/:ws/home/instructions` | PUT | `routes/workspace-home.ts` | share-scope |  |

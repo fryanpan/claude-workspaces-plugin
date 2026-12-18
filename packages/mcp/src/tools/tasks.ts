@@ -311,8 +311,8 @@ export async function handleTaskTool(
         // the KEY before checking the count reads "no failures" as "the
         // field is missing because this build doesn't report them".
         failures: res.failures,
-        // Rows filed with no done-when lines, by the index the caller sent.
-        // Absent when every row has a list (or is a decision).
+        // Rows filed with no done-when lines, and rows whose owner will not
+        // hear of them, by the index the caller sent. Absent when neither.
         ...(res.warnings !== undefined ? { warnings: res.warnings } : {}),
         // Absent when every row was placed. One band list for the whole
         // call — the same answer repeated per row in a hundred-row burst
@@ -380,6 +380,7 @@ export async function handleTaskTool(
         ...(res.placement?.goals !== undefined ? { goals: res.placement.goals } : {}),
         title: res.task.title,
         quote: res.task.quote,
+        ...(res.warning !== undefined ? { warning: res.warning } : {}),
       });
     }
     case 'next_tasks': {
@@ -608,6 +609,7 @@ export async function handleTaskTool(
         assignee: res.task.assignee,
         changed: res.changed,
         ...(res.ownerKind !== undefined ? { ownerKind: res.ownerKind } : {}),
+        ...(res.warning !== undefined ? { warning: res.warning } : {}),
       });
     }
     case 'block_task': {

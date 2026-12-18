@@ -6,6 +6,7 @@
 
 import { isReviewPayloadGated, pendingDeclaration } from '@claude-workspaces/core';
 import { type AnsweredAsk, type Lift, liftOf } from './blockage-lift.ts';
+import { hasOpenBuilder } from './dispatch-registry.ts';
 import type { ReviewItemRow } from './keep-moving.ts';
 import { isReviewItemOnQueue } from './review-items/queries.ts';
 import { STALL_ESCALATION_ACTOR } from './stall-escalation.ts';
@@ -305,13 +306,15 @@ export function createStallVerdict(
     // those the gate judges on the builder-silence clock (stall-gate.ts). A
     // dispatch whose watcher failed to arm or died is deliberately left out:
     // its activity cannot be seen, so its row keeps the ordinary clock — a
-    // degraded signal must not loosen detection. The registry is fleet-wide
+    // degraded signal must not loosen detection. A builder on another machine
+    // is on the same clock, from its registration (`hasOpenBuilder`). The
+    // registry is fleet-wide
     // rather than per-board; task ids are opaque and unique, so a foreign
     // board's ids simply never match.
     const watchingDispatchTaskIds = new Set(
       dispatches
         .list()
-        .filter((d) => d.watching)
+        .filter(hasOpenBuilder)
         .map((d) => d.taskId),
     );
     // The cap and the board's own priority order, so the gate judges only

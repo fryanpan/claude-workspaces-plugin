@@ -145,6 +145,13 @@ export interface DocMeta {
    * stripped, which is what a static site with relative links wants.
    */
   appServesPrefix?: boolean;
+  /**
+   * A mockup whose HTML was sent to the server instead of bound to a file
+   * (`packages/server/src/routes/mockup-upload.ts`): the board it was sent
+   * to, the only one that may replace it. The page is the server's own copy,
+   * so `sourceUrl` is absent. Private, so no editor of the doc can set it.
+   */
+  mockBoard?: string;
   title?: string;
   /**
    * Optional review tag. Docs that share a `setId` show up in each

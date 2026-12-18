@@ -174,6 +174,18 @@ function resolveOne(
   return here.length === 1 ? (here[0] ?? null) : null;
 }
 
+/** Whether a person on this board (the owner or an active member) goes by
+ *  this id, email or display name. Two members sharing a name still count. */
+export function isPersonOnBoard(board: string, who: string, roster: AddresseeRoster): boolean {
+  const key = who.trim().toLowerCase();
+  const rec = roster.identities.byEmail(who.trim());
+  if (rec?.kind === 'person' && rec.status === 'active' && roster.isMember(board, rec)) return true;
+  return mentionTargets(board, roster).some(
+    (t) =>
+      t.kind === 'person' && (t.id.toLowerCase() === key || t.name.trim().toLowerCase() === key),
+  );
+}
+
 /** One row of a composer's @ list. */
 export interface MentionTarget extends Addressee {
   /** The board's lead agent: the list offers it first among the agents. */

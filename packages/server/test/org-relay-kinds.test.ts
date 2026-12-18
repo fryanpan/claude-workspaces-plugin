@@ -149,17 +149,20 @@ describe('delivering addressed to the seat’s agent', () => {
 
   it('posts once, addressed, when the server takes it', async () => {
     const { bodies, fetchFn } = posting([]);
-    expect(await deliverToInbox(fetchFn, server, BOARD, 'task:t-in', 'hi', 'r-1', 'agent-a')).toBe(
-      true,
-    );
+    expect(
+      await deliverToInbox(fetchFn, server, BOARD, 'task:t-in', 'hi', 'r-1', 'agent-a'),
+    ).toEqual({ threadId: null });
     expect(bodies.map((b) => b.to)).toEqual([['agent-a']]);
   });
 
   it('posts again unaddressed when the agent is not attached there', async () => {
-    const { bodies, fetchFn } = posting([badAddressee()]);
-    expect(await deliverToInbox(fetchFn, server, BOARD, 'task:t-in', 'hi', 'r-2', 'agent-a')).toBe(
-      true,
-    );
+    const { bodies, fetchFn } = posting([
+      badAddressee(),
+      Response.json({ thread: { id: 'th-again' } }),
+    ]);
+    expect(
+      await deliverToInbox(fetchFn, server, BOARD, 'task:t-in', 'hi', 'r-2', 'agent-a'),
+    ).toEqual({ threadId: 'th-again' });
     expect(bodies.map((b) => b.to)).toEqual([['agent-a'], undefined]);
     expect(bodies[1]?.requestId).toBe('r-2');
   });
@@ -167,7 +170,7 @@ describe('delivering addressed to the seat’s agent', () => {
   it('does not retry another refusal', async () => {
     const { bodies, fetchFn } = posting([Response.json({ error: 'bad_text' }, { status: 400 })]);
     expect(await deliverToInbox(fetchFn, server, BOARD, 'task:t-in', 'hi', 'r-3', 'agent-a')).toBe(
-      false,
+      null,
     );
     expect(bodies).toHaveLength(1);
   });

@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 /**
- * Render a served mock the way its reader will, and fail on the two defects a
+ * Render a served mock the way its reader will, and fail on the three defects a
  * local render cannot show: the comment widget the board injects is missing or
- * hidden, or the mock scrolls sideways on a phone.
+ * hidden, the mock scrolls sideways on a phone, or a stylesheet or script the
+ * mock loads from its own origin answers 4xx (a hashed `/app/` file a deploy
+ * renamed leaves the mock unstyled). A 5xx may be passing, and a failed request
+ * to another origin is not the mock's, so neither is counted.
  *
  * Usage:
  *   node check-mock-render.mjs --url <the mock's URL on the board> [--out <dir>]
  *        [--sizes 1900x1200,1180x820,430x932] [--timeout <ms>] [--chrome <path>]
  *
- * Exit 0: the widget showed at every size and nothing scrolled sideways at the
- * narrowest. Exit 1: a check failed; each line says which and where. Exit 2:
- * the check could not run (bad arguments, no Chrome, Chrome never came up).
+ * Exit 0: the widget showed at every size, every own stylesheet and script
+ * loaded, and nothing scrolled sideways at the narrowest. Exit 1: a check
+ * failed; each line says which and where. Exit 2: the check could not run (bad arguments, no Chrome, Chrome never came up).
  *
  * The page is loaded in a throwaway headless Chrome with its own profile, never
  * in a browser a person is using. The URL must open without a sign-in, so use
@@ -171,7 +174,10 @@ const PROBE = `(() => {
         && getComputedStyle(el).visibility !== 'hidden') { widget = true; break; }
   }
   const se = document.scrollingElement || document.documentElement;
-  return JSON.stringify({ url: location.href, widget, scrollWidth: se.scrollWidth, clientWidth: se.clientWidth });
+  // The board's host page: its mock frame points at ?cw-frame=1, loaded or not.
+  const host = [...document.querySelectorAll('iframe[data-cw-mock-frame]')].some((f) =>
+    /[?&]cw-frame=1(&|#|$)/.test(f.getAttribute('data-src') || f.getAttribute('src') || ''));
+  return JSON.stringify({ url: location.href, widget, host, scrollWidth: se.scrollWidth, clientWidth: se.clientWidth });
 })()`;
 
 async function evaluate(cdp, sessionId, contextId) {
@@ -198,7 +204,8 @@ async function probeAll(cdp, pageSession, childSessions) {
         { frameId: frame.id, worldName: 'cw-mock-check' },
         pageSession,
       );
-      docs.push(await evaluate(cdp, pageSession, executionContextId));
+      const doc = await evaluate(cdp, pageSession, executionContextId);
+      docs.push({ ...doc, top: frame.id === frameTree.frame.id });
     } catch {
       // An out-of-process frame: read through its own session below.
     }
@@ -213,14 +220,60 @@ async function probeAll(cdp, pageSession, childSessions) {
   return docs.filter((d) => d.url !== 'about:blank');
 }
 
+const LINKED = new Set(['Stylesheet', 'Script']);
+/** The board's address for the mock itself, inside its host page. */
+const MOCK_FRAME = /[?&]cw-frame=1(&|#|$)/;
+
+/**
+ * The mock's own stylesheet and script responses with a 4xx status, as sorted
+ * failure lines. Own means the origin of the URL checked, or of the mock's
+ * frame (`?cw-frame=1`, which may sit on a frame-only hostname).
+ */
+function deadLinks(responses, docs, mockUrl) {
+  const frames = docs.filter((d) => MOCK_FRAME.test(d.url)).map((d) => d.url);
+  const own = new Set([mockUrl, ...frames].map(originOf));
+  const lines = new Set();
+  for (const r of responses) {
+    if (r.fromMock && r.status >= 400 && r.status < 500 && own.has(originOf(r.url))) {
+      lines.add(`dead link: ${r.status} ${r.url}`);
+    }
+  }
+  return [...lines].sort();
+}
+
+function originOf(url) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return '';
+  }
+}
+
 async function checkSize(cdp, opts, size, narrowest) {
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
   const children = new Set();
+  const responses = [];
   cdp.on((method, params, from) => {
-    if (method === 'Target.attachedToTarget' && from === sessionId) children.add(params.sessionId);
+    if (method === 'Target.attachedToTarget' && from === sessionId) {
+      children.add(params.sessionId);
+      // An out-of-process frame starts paused, so its own requests are seen.
+      cdp
+        .send('Network.enable', {}, params.sessionId)
+        .catch(() => {})
+        .finally(() =>
+          cdp.send('Runtime.runIfWaitingForDebugger', {}, params.sessionId).catch(() => {}),
+        );
+    }
+    if (method === 'Network.responseReceived' && (from === sessionId || children.has(from))) {
+      if (LINKED.has(params.type)) {
+        const { url, status } = params.response;
+        responses.push({ url, status, frameId: params.frameId });
+      }
+    }
   });
   await cdp.send('Page.enable', {}, sessionId);
+  await cdp.send('Network.enable', {}, sessionId);
   await cdp.send(
     'Emulation.setDeviceMetricsOverride',
     { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.width <= 500 },
@@ -228,7 +281,7 @@ async function checkSize(cdp, opts, size, narrowest) {
   );
   await cdp.send(
     'Target.setAutoAttach',
-    { autoAttach: true, waitForDebuggerOnStart: false, flatten: true },
+    { autoAttach: true, waitForDebuggerOnStart: true, flatten: true },
     sessionId,
   );
   await cdp.send('Page.navigate', { url: opts.url }, sessionId);
@@ -249,6 +302,18 @@ async function checkSize(cdp, opts, size, narrowest) {
   const sideways = docs.filter((d) => d.scrollWidth > d.clientWidth + 1);
   const failures = [];
   if (!docs.some((d) => d.widget)) failures.push('widget missing or hidden');
+  // On the board's host page the mock is its child frame at `?cw-frame=1`, so
+  // the host page's own requests are left out. The host is known by that
+  // frame's document, or by its own markup when the frame never loaded.
+  // Opened alone, the page is the mock, even one whose markup holds an iframe
+  // copied from the board's.
+  const hosted = docs.some((d) => (d.top && d.host) || (!d.top && MOCK_FRAME.test(d.url)));
+  const linked = responses.map((r) => ({
+    url: r.url,
+    status: r.status,
+    fromMock: !hosted || r.frameId !== targetId,
+  }));
+  failures.push(...deadLinks(linked, docs, opts.url));
   if (narrowest && sideways.length > 0) {
     failures.push(
       `scrolls sideways: ${sideways.map((d) => `${d.scrollWidth}px content in ${d.clientWidth}px`).join(', ')}`,
@@ -260,6 +325,7 @@ async function checkSize(cdp, opts, size, narrowest) {
     failures,
     screenshot: file,
     documents: docs,
+    linked,
   };
 }
 

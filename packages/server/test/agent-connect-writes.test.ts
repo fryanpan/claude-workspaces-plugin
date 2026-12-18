@@ -52,6 +52,7 @@ const BELOW_ADMISSION = new Set([
 const ABOVE_ADMISSION = new Set([
   'routes/github-hub.ts',
   'routes/home-feed.ts',
+  'routes/home-answer.ts',
   'routes/board-import.ts',
   'routes/agent-connect-redeem.ts',
 ]);

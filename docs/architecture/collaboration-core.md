@@ -56,6 +56,11 @@ A made app also carries a role table and presence, with no board:
 and person in its own SQLite (the first to open a doc owns it; the owner
 sets the rest at `POST /docs/<id>/roles`), and `src/presence.ts` runs the
 core's presence hub on `/docs/<id>/presence`, scoped by the same function.
+A Worker app runs the same hub in a hibernating Durable Object with
+`app-kit/do`'s `createDurablePresence`, beside `createDurableRoom` in one
+object (each socket's grant and last spot are its attachment, tagged so the
+room skips it), and the page side is `connectPresence`;
+`app-kit/test/sketch-room-do.test.ts` drives both, through an eviction.
 Its four words are the board's `AccessRole`, so an app reached through a
 board swaps the table for a read of that board's membership and nothing that
 calls it changes. `server/test/app-kit-roles.test.ts` signs two people in,
@@ -128,14 +133,21 @@ file `workspaces-app/src/wa-theme.css`, built to `/app/wa-theme.css` by
 records every saved change to a doc of a board on the core, with who made it:
 the identity a socket's upgrade proved, or the identity the request being
 answered proved (`event-origin.ts` carries it below the route), never a name
-a page sends. `log.ts` is one append-only file per doc,
-`_history/<docId>.yhist`, beside the `.ydoc` and never instead of it, so the
-current code reads nothing new and switching a board off loses nothing.
+a page sends. `log.ts` is one append-only log per doc,
+beside the `.ydoc` and never instead of it, so the current code reads nothing
+new and switching a board off loses nothing. The log is cut into segments,
+`_history/<docId>.yhist` then `.yhist.1`, `.2` and so on, each after the first
+starting with the doc's full state. Recording reads and appends to the newest
+only, and never reads one over 16 MB (`SEGMENT_LIMITS`): an older, larger file
+is left as it is and a new segment begun. Reading a past version reads them all.
 `replay.ts` reads a doc as it was after any record and names who changed
 each part since; `restore.ts` puts a past version back as one forward edit,
 which `recorder.ts` records as a change of its own. `recorder.ts` attaches to
 every doc the store wires (`DocStore`'s `onDocWired`) and records nothing
-for a board on the current code. A doc destroyed (a purge, a forced board
+for a board on the current code. Each time a doc comes back into memory, its
+first change checks the log against the doc, reading only the last full state
+in the newest segment and the changes after it; past `REPLAY_LIMIT` records it
+writes a new full state instead of replaying them. A doc destroyed (a purge, a forced board
 delete) takes its log with it (`onDocPurged`); an archived doc keeps it, as it
 keeps its `.ydoc`. No route serves it yet; `ServerHandle`'s
 `docHistory` is the server function.

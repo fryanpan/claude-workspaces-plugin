@@ -10,13 +10,23 @@
  * `setpriv`, `cloudflared` and `curl` are stubs. `bun` is a stub that runs
  * `release-cli.ts` with the real Bun and stands in for the server, writing
  * down the app directory it was started from. `curl` answering 200 is a
- * server that stays up; answering 000 is one that never binds.
+ * server that stays up; answering 000 is one that never binds. A look at the
+ * lead (`release-lead.ts`) answers with the code in the file `.lead`.
  */
 import { afterAll, describe, expect, it } from 'bun:test';
 import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { EXIT } from '../../../infra/project-machine/release-lead.ts';
 import { readState } from '../../../infra/project-machine/release-store.ts';
 import { BASH, SECRETS, lines, machineDir, machineEnv, stubs } from './project-machine-harness.ts';
 import { Store } from './project-machine-release-channel.ts';
@@ -59,22 +69,42 @@ case "$*" in
     echo "$*" >> "$log/.server"
     ${failRelease ? 'case "$*" in */releases/*) exit 1 ;; esac' : ''}
     exec /bin/sleep 1000 ;;
+  *"lead-proxy.ts serve"*) exec /bin/sleep 1000 ;;
+  *release-lead.ts*)
+    echo "\${STUB_UID:-root}" >> "$log/.looks"
+    exit "$(cat "$log/.lead")" ;;
 esac
 exit 0`;
 }
 
-function machine(opts: { answers: boolean; failRelease?: boolean }) {
+function machine(opts: { answers: boolean; failRelease?: boolean; lead?: boolean }) {
   const image = writeImage(mkdtempSync(join(scratch, 'image-')), keys, 1);
   const { bin, log, volume } = stubs(scratch, '0', [], {
     bun: bunStub(opts.failRelease ?? false),
     curl: opts.answers ? 'printf 200' : 'printf 000',
+    // coreutils timeout, which macOS does not have, as far as these scripts use it.
+    timeout: '[ "$1" = -k ] && shift 2; shift; exec "$@"',
   });
+  // A machine with no processes to read and no cgroup, for the lead's memory cap.
+  const proc = mkdtempSync(join(scratch, 'proc-'));
+  mkdirSync(join(proc, 'self'));
+  writeFileSync(join(proc, 'self', 'status'), 'Uid:\t0\t0\t0\t0\n');
   const env = {
     ...machineEnv(bin, volume),
     CW_MACHINE_APP_ROOT: image,
     CW_RELEASE_CHANNEL_URL: store.url,
     // The sleep stub turns a 10s sleep into 0.2s: the poll and the probes run at once.
     CW_RELEASE_POLL_SECONDS: '10',
+    ...(opts.lead
+      ? {
+          CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat-fixture-riverbend-lead',
+          CW_LEAD_BOARD: 'w-riverbend',
+          FLY_APP_NAME: 'cw-riverbend',
+          CW_LEAD_TOKEN_ORG: 'riverbend',
+          CW_MACHINE_PROC_ROOT: proc,
+          CW_MACHINE_CGROUP_ROOT: join(proc, 'no-cgroup'),
+        }
+      : {}),
   };
   const releases = join(volume, 'releases');
   /** One boot of the machine. Resolves with its exit code, if it exits. */
@@ -124,6 +154,25 @@ describe.skipIf(BASH === null)('a project machine updating itself', () => {
       expect(text).toContain('uid=cwrelease');
       for (const secret of Object.values(SECRETS)) expect(text).not.toContain(secret);
     }
+  }, 60_000);
+
+  it('keeps running what it ran while its lead works, and restarts when the lead is idle', async () => {
+    const m = machine({ answers: true, lead: true });
+    const lead = (code: number) => writeFileSync(join(m.log, '.lead'), `${code}\n`);
+    lead(EXIT.busy);
+    publish(scratch, store, keys, 6);
+    const first = m.boot();
+    const looks = () => lines(m.log, '.looks');
+    await waitFor(() => looks().length >= 4, { timeout: 20_000, describe: 'four looks' });
+    expect(existsSync(join(m.releases, 'incoming', 'channel.json'))).toBe(true);
+    expect(first.child.exitCode).toBeNull();
+    expect(new Set(looks())).toEqual(new Set(['lead']));
+
+    lead(EXIT.idle);
+    expect(await first.exited).toBe(1);
+    const second = m.boot();
+    expect(await m.serverRanFrom(2)).toBe(binOf(join(m.releases, commitFor(6))));
+    second.kill();
   }, 60_000);
 
   it('rolls back to the release before when the new one fails to boot', async () => {

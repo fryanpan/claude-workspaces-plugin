@@ -176,6 +176,9 @@ const BOOKKEEPING_EVENTS = new Set([
   'comment.delivered',
   'agent.listening',
   'replay.gap',
+  // A mock's page changed, which its open pages redraw. The agent that changed
+  // it hears this too, and the frame names nobody and says nothing.
+  'mockup.updated',
   // A page's list going stale (`packages/server/src/page-nudges.ts`). Sent to
   // pages only, but a review set's channel reaches an agent's stream without
   // its id, so the child drops these by name as well.

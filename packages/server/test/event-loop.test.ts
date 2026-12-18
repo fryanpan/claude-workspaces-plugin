@@ -6,6 +6,7 @@ import {
   SLICE_BUDGET_MS,
   timeSlice,
 } from '../src/event-loop.ts';
+import { SyncWaits } from '../src/sync-waits.ts';
 
 /**
  * The clock is injected everywhere in this module precisely so these cases
@@ -124,7 +125,8 @@ describe('LoopLagMonitor', () => {
   it('reports what the process counters did across the block, not since boot', () => {
     const clock = fakeClock();
     const lines: string[] = [];
-    let counters = { cpuMs: 10_000, majorFaults: 500, heapMb: 170 };
+    const still = { runnableMs: null, voluntarySwitches: 4, involuntarySwitches: 9 };
+    let counters = { ...still, cpuMs: 10_000, majorFaults: 500, heapMb: 170 };
     const m = new LoopLagMonitor({
       periodMs: 250,
       thresholdMs: 1000,
@@ -135,13 +137,21 @@ describe('LoopLagMonitor', () => {
     // An on-time tick moves the baseline, so the report below is the block's
     // own deltas and not everything since the monitor was built.
     clock.advance(250);
-    counters = { cpuMs: 10_050, majorFaults: 510, heapMb: 172 };
+    counters = { ...still, cpuMs: 10_050, majorFaults: 510, heapMb: 172 };
     m.tick();
     // A 2.4s block: 300ms of CPU, 14,000 page-ins, and the heap collected.
     clock.advance(2_650);
-    counters = { cpuMs: 10_350, majorFaults: 14_510, heapMb: 60 };
+    counters = {
+      ...still,
+      cpuMs: 10_350,
+      majorFaults: 14_510,
+      heapMb: 60,
+      involuntarySwitches: 30,
+    };
     m.tick();
-    expect(lines[0]).toContain('across it: cpu 300ms, 14000 page-ins, heap 172→60MB');
+    expect(lines[0]).toContain(
+      'across it: cpu 300ms, 14000 page-ins, heap 172→60MB, 0 voluntary and 21 involuntary',
+    );
   });
 
   it('summarises the tail rather than printing every held request', () => {
@@ -217,14 +227,6 @@ describe('LoopLagMonitor naming the background pass', () => {
     expect(lines[0]).toContain(
       'blocked 1650ms — nothing in flight; in pass: stall-tick (held 1900ms)',
     );
-    expect(lines[0]).not.toContain('a timer, a GC');
-  });
-
-  it('keeps the old sentence when no pass ran', () => {
-    const { clock, lines, m } = monitored();
-    clock.advance(1_900);
-    m.tick();
-    expect(lines[0]).toContain('nothing in flight; a timer, a GC, or the OS descheduling');
   });
 
   it('does not blame a pass that ran before the previous tick', () => {
@@ -265,6 +267,75 @@ describe('LoopLagMonitor naming the background pass', () => {
     expect(lines[0]).toContain(
       'in flight: GET /workspaces (2000ms); in pass: file-poll (held 2000ms)',
     );
+  });
+});
+
+describe('LoopLagMonitor naming what the loop waited on', () => {
+  function monitored() {
+    const clock = fakeClock();
+    const lines: string[] = [];
+    const waits = new SyncWaits(clock.now);
+    const m = new LoopLagMonitor({
+      periodMs: 250,
+      thresholdMs: 1000,
+      now: clock.now,
+      log: (l) => lines.push(l),
+      passes: () => [],
+      waits: () => waits.drain(),
+      heap: null,
+    });
+    return { clock, lines, waits, m };
+  }
+
+  it('names a synchronous child process and how long it ran', () => {
+    const { clock, lines, waits, m } = monitored();
+    waits.time('git status (doc copies)', () => clock.advance(1_900));
+    m.tick();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(
+      'nothing in flight; waited on: git status (doc copies) 1.9s; across it:',
+    );
+  });
+
+  it('says outright when nothing recorded ran', () => {
+    const { clock, lines, m } = monitored();
+    clock.advance(1_900);
+    m.tick();
+    expect(lines[0]).toContain(
+      'nothing in flight; no recorded child process or file call ran for 1ms or more; across it:',
+    );
+    expect(lines[0]).toContain('involuntary context switches');
+  });
+
+  it('orders two labels by the time each held, not the order they ran', () => {
+    const { clock, lines, waits, m } = monitored();
+    waits.time('events log append', () => clock.advance(300));
+    waits.time('git ls-files (folder scan)', () => clock.advance(1_200));
+    m.tick();
+    expect(lines[0]).toContain(
+      'waited on: git ls-files (folder scan) 1.2s, events log append 300ms;',
+    );
+  });
+
+  it('does not blame the first block on what boot did before start', () => {
+    const { clock, lines, waits, m } = monitored();
+    waits.time('doc state read', () => clock.advance(9_000));
+    m.start();
+    clock.advance(250 + 1_350);
+    m.tick();
+    m.stop();
+    expect(lines[0]).toContain('blocked 1350ms');
+    expect(lines[0]).toContain('no recorded child process or file call');
+  });
+
+  it('does not blame a wait that ended before the previous tick', () => {
+    const { clock, lines, waits, m } = monitored();
+    waits.time('doc state write', () => clock.advance(250));
+    m.tick(); // on time: reads, and forgets, the write
+    clock.advance(1_900);
+    m.tick();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toContain('doc state write');
   });
 });
 

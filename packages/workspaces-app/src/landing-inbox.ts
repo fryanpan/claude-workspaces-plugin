@@ -43,14 +43,18 @@ const VISIBLE_LINES = 5;
 interface ViewState {
   open: string | null;
   cursor: string | null;
+  /** The chosen line left his sight by itself: keys act on no line until he
+   *  chooses another. */
+  lost: boolean;
   expanded: boolean;
-  /** Which folds are open: `snoozed`, `removed`. */
+  /** Which folds are open: `later`, `snoozed`, `removed`. */
   folds: Set<string>;
 }
 
 const state: ViewState = {
   open: null,
   cursor: null,
+  lost: false,
   expanded: false,
   folds: new Set(),
 };
@@ -58,12 +62,22 @@ const state: ViewState = {
 const section = (): HTMLElement | null => document.querySelector<HTMLElement>(SECTION);
 const rowEl = (id: string): HTMLElement | null =>
   section()?.querySelector<HTMLElement>(`.inbox-row[data-row="${CSS.escape(id)}"]`) ?? null;
-/** The lines a cursor can rest on: open ones, not one already answered. */
+/** The lines that open, snooze and remove: the list's, and the ones under
+ *  "Show N later". */
+const LATER_LINE = '[data-fold-body="later"] > .inbox-row';
+const LINES = `.inbox-rows > .inbox-row, ${LATER_LINE}`;
+const inLater = (id: string | null): boolean => !!id && !!rowEl(id)?.matches(LATER_LINE);
+/** The lines a cursor can rest on: ones on show, not one already answered. */
 const openRows = (): HTMLElement[] =>
-  [
-    ...(section()?.querySelectorAll<HTMLElement>('.inbox-rows > .inbox-row:not(.inbox-cleared)') ??
-      []),
-  ].filter((r) => !r.hidden);
+  [...(section()?.querySelectorAll<HTMLElement>(LINES) ?? [])].filter(
+    (r) => !r.matches('.inbox-cleared, [hidden], [hidden] > .inbox-row'),
+  );
+const listRows = (): HTMLElement[] => [
+  ...(section()?.querySelectorAll<HTMLElement>('.inbox-rows > .inbox-row') ?? []),
+];
+/** Whether a line sits behind "N more" while the list is not expanded. */
+const pastVisible = (id: string | null): boolean =>
+  !!id && listRows().findIndex((r) => r.dataset.row === id) >= VISIBLE_LINES;
 /** Set by `r`: the next card to open puts the caret in its reply box. */
 let focusReply = false;
 
@@ -138,7 +152,10 @@ export function swapInboxFrom(doc: Document): boolean {
 function applyView(): void {
   const s = section();
   if (!s) return;
-  for (const [n, r] of [...s.querySelectorAll<HTMLElement>('.inbox-rows > .inbox-row')].entries()) {
+  // The line he is reading may move behind "N more", or under "later", as its
+  // row changes: whatever hides it opens with it, so the message stays.
+  if (pastVisible(state.open)) state.expanded = true;
+  for (const [n, r] of listRows().entries()) {
     r.hidden = !state.expanded && n >= VISIBLE_LINES;
   }
   const more = s.querySelector<HTMLButtonElement>('[data-more]');
@@ -146,6 +163,7 @@ function applyView(): void {
     more.dataset.label ??= more.textContent ?? '';
     more.textContent = state.expanded ? 'Show fewer' : more.dataset.label;
   }
+  if (inLater(state.open)) state.folds.add('later');
   for (const toggle of s.querySelectorAll<HTMLButtonElement>('[data-fold]')) {
     const kind = toggle.dataset.fold ?? '';
     const open = state.folds.has(kind);
@@ -154,8 +172,13 @@ function applyView(): void {
     toggle.setAttribute('aria-expanded', String(open));
     toggle.textContent = toggle.textContent?.replace(/^(Show|Hide)/, open ? 'Hide' : 'Show') ?? '';
   }
-  if (state.open && !rowEl(state.open)?.closest('.inbox-rows')) state.open = null;
-  for (const r of s.querySelectorAll<HTMLElement>('.inbox-rows > .inbox-row')) {
+  if (state.open && !rowEl(state.open)?.matches(LINES)) state.open = null;
+  // A key never acts on a line he cannot see, nor on another in its place.
+  if (state.cursor) {
+    state.lost = !openRows().some((r) => r.dataset.row === state.cursor);
+    if (state.lost) state.cursor = null;
+  }
+  for (const r of s.querySelectorAll<HTMLElement>(LINES)) {
     const id = r.dataset.row ?? '';
     r.classList.toggle('inbox-row-cursor', id === state.cursor);
     const isOpen = id === state.open;
@@ -360,10 +383,13 @@ function onClick(ev: MouseEvent): void {
     void post(id, { action: 'reopen' }).then((ok) => (ok ? refresh() : undefined));
   } else if (t.closest('[data-more]')) {
     state.expanded = !state.expanded;
+    if (!state.expanded && pastVisible(state.open)) state.open = null;
     applyView();
   } else if (t.closest('[data-fold]')) {
     const kind = t.closest<HTMLElement>('[data-fold]')?.dataset.fold ?? '';
     if (!state.folds.delete(kind)) state.folds.add(kind);
+    // Put away with its lines: an open one would hold the fold open.
+    else if (kind === 'later' && inLater(state.open)) state.open = null;
     applyView();
   } else if (t.closest('.inbox-line > .board-review-row') && id) toggleOpen(id);
 }
@@ -371,9 +397,11 @@ function onClick(ev: MouseEvent): void {
 function step(delta: number): void {
   let ids = openRows().map((r) => r.dataset.row ?? '');
   let i = ids.indexOf(state.cursor ?? '');
+  // Past the last visible line come the ones behind "N more", before any
+  // under an open "later".
   if (
     delta > 0 &&
-    i === ids.length - 1 &&
+    i === ids.filter((id) => !inLater(id)).length - 1 &&
     !state.expanded &&
     section()?.querySelector('[data-more]')
   ) {
@@ -381,6 +409,7 @@ function step(delta: number): void {
     applyView();
     ids = openRows().map((r) => r.dataset.row ?? '');
   }
+  state.lost = false;
   i = i < 0 ? 0 : Math.max(0, Math.min(ids.length - 1, i + delta));
   state.cursor = ids[i] ?? null;
   applyView();
@@ -408,7 +437,7 @@ function onKey(ev: KeyboardEvent): void {
     ev.preventDefault();
     return;
   }
-  const cursor = state.cursor ?? openRows()[0]?.dataset.row ?? null;
+  const cursor = state.cursor ?? (state.lost ? null : (openRows()[0]?.dataset.row ?? null));
   const onControl = t instanceof HTMLButtonElement || t instanceof HTMLAnchorElement;
   if (k === 'j' || k === 'k') step(k === 'j' ? 1 : -1);
   else if ((k === 'o' || (k === 'Enter' && !onControl)) && cursor) {
@@ -452,6 +481,7 @@ export function startInbox(): void {
   // No cursor until the first j/k, so the first j lands on the first line.
   // A key that acts on a line with no cursor acts on the first (onKey).
   state.cursor = null;
+  state.lost = false;
   applyView();
   if (!document.activeElement || document.activeElement === document.body) takeFocus();
   if (listening) return;

@@ -6,6 +6,7 @@ import {
   placeComponent,
   setComponentState,
 } from '../doc-components-agent.ts';
+import { isOutsider } from '../middleware/lead-scope.ts';
 import { browserCannotBindBody, isBrowserRequest } from '../middleware/write-gate.ts';
 import { proposalReply, proposingAgent } from '../share/access-proposals.ts';
 import { boundFiles } from '../slow-fs.ts';
@@ -68,7 +69,13 @@ export async function handleDocComponentAgentRoute(
   // component's state and nothing else here, capped at its member's level
   // (`board-doc-edit-scope.ts`, `agent-grant-limits.ts`).
   const agent = rq.boardAgent ?? null;
-  if (visitor && !(agent && state)) {
+  // The board's own lead may also list a doc's components. Placing one reads a
+  // file on this machine, and a grant opens a folder of it, so both stay shut.
+  const listing =
+    rest === 'agent-components' &&
+    req.method === 'GET' &&
+    !isOutsider(visitor, rq.leadBoard, rq.scope?.workspaceId);
+  if (visitor && !(agent && state) && !listing) {
     return j(403, { error: 'component tools are not available to share visitors' });
   }
 

@@ -1,7 +1,7 @@
 # @claude-workspaces/components
 
 Components that run unchanged in a Claude Workspaces doc and on any site.
-Today there are two:
+Today there are three:
 
 - The street map a board doc's `<StreetMap>` draws, with markers, popups,
   radius rings, category-coloured points and a legend, plus GeoJSON line,
@@ -9,6 +9,9 @@ Today there are two:
   switch on and off.
 - [Footnotes](#footnotes) that sit in a page's margin, or open in a popover
   on a phone, as the notes in a board doc do.
+- A [shared sketch](#shared-sketch) for a MapLibre map: highlighter strokes
+  on named layers that everyone in a room sees, with its side panel and
+  links to one stroke.
 
 A site mounts the map from a JSON snapshot of its state and needs no Workspaces
 server. In a board doc the same file runs with live state, so a write from an
@@ -16,16 +19,17 @@ agent or another reader redraws every open page.
 
 ## Install
 
-The package is a tarball. It has no dependencies (Leaflet is bundled in), so
+The package is a tarball. It has no dependencies (Leaflet and Terra Draw are
+bundled in), so
 it installs offline from the file alone:
 
 ```bash
-mkdir -p vendor && cp claude-workspaces-components-0.6.0.tgz vendor/
-bun add ./vendor/claude-workspaces-components-0.6.0.tgz   # or npm install
+mkdir -p vendor && cp claude-workspaces-components-0.7.1.tgz vendor/
+bun add ./vendor/claude-workspaces-components-0.7.1.tgz   # or npm install
 ```
 
 Your `package.json` then names it as
-`"@claude-workspaces/components": "file:./vendor/claude-workspaces-components-0.6.0.tgz"`.
+`"@claude-workspaces/components": "file:./vendor/claude-workspaces-components-0.7.1.tgz"`.
 
 ## Mount the map
 
@@ -449,6 +453,58 @@ underline. To match your site, set any of these on `:root`:
 A dark page that does not declare `color-scheme: dark` should set
 `--cw-fn-bg` and `--cw-fn-muted`.
 
+## Shared sketch
+
+People draw on a MapLibre map together: freehand strokes and straight
+lines, in highlighter colours, on named layers each of them can show, hide,
+rename or link to. Strokes live in a Yjs doc, so they sync through whatever
+room the app runs (the app kit's `connectDoc` and `createDurableRoom` fit).
+
+```ts
+import { connectDoc, connectPresence } from '@claude-workspaces/app-kit/client';
+import { createSketch } from '@claude-workspaces/components/sketch-model';
+import { mountSketch } from '@claude-workspaces/components/sketch-maplibre';
+import { mountSketchPanel } from '@claude-workspaces/components/sketch-panel';
+import { openFromLink, sketchLink } from '@claude-workspaces/components/sketch-link';
+
+const sync = connectDoc(`wss://${location.host}/rooms/harborlight/ws`);
+const people = connectPresence(`wss://${location.host}/rooms/harborlight/presence`);
+people.publish({ page: 'map' });
+
+const sketch = createSketch(sync.doc, { me: { id: me.id, name: me.name } });
+const view = mountSketch(map, sketch);            // map: the page's loaded maplibregl.Map
+mountSketchPanel(document.getElementById('sketch'), {
+  model: sketch,
+  view,
+  presence: people,
+  linkFor: (target) => sketchLink(location.href, target),
+});
+await sync.synced;
+openFromLink(sketch, view, new URLSearchParams(location.search));
+```
+
+- `./sketch-model`: `createSketch(doc, { me })`. Layers and strokes as two
+  root maps (`sketch.layers`, `sketch.strokes`) of plain JSON values, each
+  replaced whole. `undo()` and `redo()` touch only this page's own changes,
+  and skip a step somebody else has since changed. It imports nothing at
+  run time, so the page keeps one copy of Yjs (the one that made `doc`).
+- `./sketch-maplibre`: `mountSketch(map, model, opts)`. Tools `pan`,
+  `freehand` (press and drag), `line` (click points, finish on the last
+  point or Enter) and `eraser` (tap a stroke). Strokes draw 8px wide at 0.5
+  opacity; a selected stroke gets a white casing. It never imports MapLibre:
+  pass the page's map, after its `load` event.
+- `./sketch-panel`: `mountSketchPanel(el, opts)`. Who else is here, the
+  tools, undo and redo, the colours, and the layers with their strokes, each
+  with a Link button that copies the address `linkFor` builds.
+- `./sketch-link`: the `sk` (layer) and `st` (stroke) query keys, kept
+  beside the host's own; `openFromLink` waits for the linked stroke to sync,
+  then selects it and fits the map to it.
+
+The default palette is `HIGHLIGHTER_OBSERVABLE10_NO_RED`: five Observable
+10 colours (blue, yellow, green, purple, pink) with no red, so a stroke
+never reads as an alarm. Pass `palette` (and `paletteNames`) for your own;
+check each colour's contrast against your basemap.
+
 ## Versions
 
 It is distributed as a tarball, `claude-workspaces-components-<version>.tgz`,
@@ -457,6 +513,13 @@ built from the claude-workspaces repo with
 `package.json` and moves to a new version by replacing the tarball and that
 line.
 
+- 0.7.1: the map's own buttons (zoom, full screen) and popups work while a
+  sketch tool is on.
+- 0.7.0: a shared sketch for a MapLibre map (`./sketch-model`,
+  `./sketch-maplibre`, `./sketch-panel`, `./sketch-link`). Terra Draw is
+  bundled into the packed `./sketch-maplibre`; in this repo it is an
+  optional peer, so a page that uses only the map installs nothing new.
+  The map and footnotes are unchanged.
 - 0.6.0: footnotes for a published page (`./footnotes`: `mountFootnotes`).
   The map is unchanged.
 - 0.5.0: what a page moving off MapLibre needs. `cooperativeGestures`

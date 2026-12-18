@@ -65,6 +65,7 @@ import {
   type ReviewQueue,
   type SecretsGate,
   askedMeta,
+  askedMetaLine,
   reviewCardHeadline,
   reviewHeadline,
   reviewItemAnchorTarget,
@@ -197,6 +198,29 @@ export interface WalkChrome {
   /** The card on screen was answered or withdrawn elsewhere while open: it
    *  keeps its place and is drawn closed, with nothing left to answer. */
   closed?: boolean;
+  /** The card is an item another server holds, opened on Home. */
+  remote?: WalkRemote;
+}
+
+/**
+ * An item another server holds (`reviews/remote-item.ts`). Its words came
+ * from that server, so none of them is drawn as markdown. A question, a
+ * comment on a phrase, Skip and the seen beacon all write to this server's
+ * own items, so this card has none of them.
+ */
+export interface WalkRemote {
+  askedBy: string;
+  /** The task or doc the question is about. */
+  about: string;
+  /** The item on its own board, opened in a tab of its own. */
+  href?: string;
+  /** What the reader has to know about this copy: not reached, cut short. */
+  note: string;
+  /** `open` takes an answer; `held` keeps the box and what is in it and takes
+   *  none; `none` has no box. */
+  answer: 'open' | 'held' | 'none';
+  /** What became of the answer, or why none can be given. */
+  status: string;
 }
 
 /** The one bar: every stop up to the chosen one filled, the chosen one
@@ -227,9 +251,9 @@ function SizeBar(props: { level: ReviewSize; onPick: (size: ReviewSize) => void 
 }
 
 /** A closed walkthrough answers nothing, which is what the signal holds until
- *  the loader's first write. Not exported: nobody outside should be handing
- *  these to anything. */
-const IDLE_HANDLERS: WalkthroughHandlers = {
+ *  the loader's first write. A card for an item another server holds starts
+ *  from these too, and fills in only the two it has. */
+export const IDLE_HANDLERS: WalkthroughHandlers = {
   onAnswer: () => Promise.resolve(false),
   onAskOnItem: () => Promise.resolve(false),
   onQuestionOnItem: () => Promise.resolve(false),
@@ -522,8 +546,8 @@ export function dueLabel(at: number): string {
   return new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-function WalkCardHead(props: { item: ReviewItem; now: number }) {
-  const { item, now } = props;
+function WalkCardHead(props: { item: ReviewItem; now: number; remote?: WalkRemote }) {
+  const { item, now, remote } = props;
   const badge = reviewItemBadge(item);
   return (
     <div class="board-walk-card-head">
@@ -542,7 +566,7 @@ function WalkCardHead(props: { item: ReviewItem; now: number }) {
           asked and how long ago — replacing both the bare wait chip and the old
           left-bordered context block (approved design, review-flow-mock-v1). */}
       <span class="board-walk-wait">
-        {askedMeta(item, now)}
+        {remote ? askedMetaLine(remote.askedBy, true, item.since, now) : askedMeta(item, now)}
         {item.dueAt !== undefined && ` · Due ${dueLabel(item.dueAt)}`}
       </span>
     </div>
@@ -581,15 +605,37 @@ function WalkWhere(props: { item: ReviewItem; handlers: WalkthroughHandlers }) {
   );
 }
 
+/** The same pointer for an item another server holds: its link, on that
+ *  server's own address, and what to know about the copy shown here. */
+function WalkRemoteWhere(props: { remote: WalkRemote }) {
+  const { about, href, note } = props.remote;
+  return (
+    <Fragment>
+      <p class="board-walk-where">
+        {href ? (
+          <a class="board-walk-where-link" href={href} target="_blank" rel="noopener noreferrer">
+            {`${about} ↗`}
+          </a>
+        ) : (
+          about
+        )}
+      </p>
+      <p class="board-walk-remote-note">{note}</p>
+    </Fragment>
+  );
+}
+
 /** The asker's candidates. Full-width targets, label + optional detail; the
  *  LABEL is the verbatim answer and the id says which candidate it was, so a
  *  tap and typed words land in the same field. */
 function WalkOptions(props: {
   options: BoardDecisionOption[];
   onPick: (option: BoardDecisionOption) => void;
+  /** Shown to be read, and not to be pressed. */
+  off?: boolean;
 }) {
   return (
-    <div class="board-walk-options">
+    <div class="board-walk-options" inert={props.off === true}>
       {props.options.map((o) => (
         <button key={o.id} type="button" class="board-walk-option" onClick={() => props.onPick(o)}>
           <span class="board-walk-option-label">{o.label}</span>
@@ -642,11 +688,13 @@ function WalkReviewBody(props: {
   /** The revised phrase to mark — the editor's resolved-range treatment on
    *  the words the owner changed. Left unmarked when it cannot be found. */
   mark?: string;
+  /** The words came from another server: draw them as text. */
+  plain?: boolean;
 }) {
   const own = useRef<HTMLDivElement | null>(null);
   const bodyRef = props.bodyRef ?? own;
   const markdown = reviewItemBodyMarkdown(props.review);
-  const html = markdown === '' ? '' : renderCommentMarkdown(markdown);
+  const html = markdown === '' || props.plain ? '' : renderCommentMarkdown(markdown);
   const mark = props.mark;
   // After the HTML is in place (and again whenever it or the phrase
   // changes): take the old mark out, put the new one in. A mark is
@@ -663,12 +711,21 @@ function WalkReviewBody(props: {
     !props.expanded && markdown.split(/\s+/).length > REVIEW_LIMITS.detailTargetWords.review;
   return (
     <Fragment>
-      <div
-        ref={bodyRef}
-        class={clamped ? 'board-walk-body board-walk-body-clamp' : 'board-walk-body'}
-        // biome-ignore lint/security/noDangerouslySetInnerHtml: renderCommentMarkdown escapes first and re-adds only known-safe tags.
-        dangerouslySetInnerHTML={{ __html: html }}
-      />
+      {props.plain ? (
+        <div
+          ref={bodyRef}
+          class={`board-walk-body board-walk-body-plain${clamped ? ' board-walk-body-clamp' : ''}`}
+        >
+          {markdown}
+        </div>
+      ) : (
+        <div
+          ref={bodyRef}
+          class={clamped ? 'board-walk-body board-walk-body-clamp' : 'board-walk-body'}
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: renderCommentMarkdown escapes first and re-adds only known-safe tags.
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
+      )}
       {clamped && (
         <button type="button" class="board-walk-body-expand" onClick={props.onExpand}>
           Show the whole ask
@@ -807,8 +864,9 @@ function WalkCard(props: {
   now: number;
   handlers: WalkthroughHandlers;
   secretsGate: SecretsGate;
+  remote?: WalkRemote;
 }) {
-  const { item, index, progress, now, handlers, secretsGate } = props;
+  const { item, index, progress, now, handlers, secretsGate, remote } = props;
   // Both expansions are STATE, not a reading of the DOM. The vanilla renderer
   // snapshotted them off the nodes a line before `replaceChildren` destroyed
   // them, because there was nowhere else to keep them; here the instance is
@@ -932,14 +990,18 @@ function WalkCard(props: {
         {progress.last && <AdvancedBanner last={progress.last} handlers={handlers} />}
         {/* ONE anatomy (approved design): head row — kind badge, headline, goal
           chip, asked-by meta — then one markdown body. */}
-        <WalkCardHead item={item} now={now} />
+        <WalkCardHead item={item} now={now} {...(remote ? { remote } : {})} />
         {/* Under the headline: what the reader asked, when the item came back
           revised — and the way to the thread. */}
         <WalkRevision item={item} handlers={handlers} />
         {/* The same pointer out on every kind. Answering here is the point —
           going through the queue must not mean leaving the queue on every
           item — but a comment sometimes only makes sense in place. */}
-        <WalkWhere item={item} handlers={handlers} />
+        {remote ? (
+          <WalkRemoteWhere remote={remote} />
+        ) : (
+          <WalkWhere item={item} handlers={handlers} />
+        )}
         {/* How these words got here: how often the gate held them, and the
             filer's own note when that is what let them through. Absent on an
             item the gate simply passed, which is most of them. */}
@@ -1001,6 +1063,7 @@ function WalkCard(props: {
                   onExpand={() => setBodyExpanded(true)}
                   bodyRef={bodyRef}
                   mark={revisedPhrase(item)}
+                  plain={remote !== undefined}
                 />
                 <ReviewExcerptFrame excerpt={review.excerpt} />
                 {anchorable && !asking && !isAccess && (
@@ -1026,6 +1089,7 @@ function WalkCard(props: {
                 {review.options && review.options.length > 0 && (
                   <WalkOptions
                     options={review.options}
+                    off={remote !== undefined && remote.answer !== 'open'}
                     onPick={(o) => void handlers.onReply(item, o.label, o.id)}
                   />
                 )}
@@ -1043,8 +1107,8 @@ function WalkCard(props: {
               )
             )}
             {questionBox}
-            <div class={answering}>
-              {allowRules ? (
+            <div class={answering} inert={remote?.answer === 'held'}>
+              {remote?.answer === 'none' ? null : allowRules ? (
                 // A GRANT item: Approve or Decline, never the composer.
                 <ReviewGrantBlock
                   rules={allowRules}
@@ -1081,11 +1145,14 @@ function WalkCard(props: {
                   onSubmit={(text) => handlers.onReply(item, text)}
                 />
               )}
-              <div class="board-walk-actions">
-                {questionLink}
-                {skip}
-              </div>
+              {!remote && (
+                <div class="board-walk-actions">
+                  {questionLink}
+                  {skip}
+                </div>
+              )}
             </div>
+            {remote && <output class="board-walk-remote-status">{remote.status}</output>}
           </Fragment>
         )}
       </div>
@@ -1181,12 +1248,14 @@ function Walkthrough(props: { host: HTMLElement }) {
         <Fragment>
           <div class="board-walk-head">
             <h2 class="board-walk-heading">{chrome?.heading ?? 'Review'}</h2>
-            <WalkStepper
-              index={index}
-              total={queue.items.length}
-              cleared={(chrome?.tally ?? true) ? progress.cleared : 0}
-              handlers={handlers}
-            />
+            {!chrome?.remote && (
+              <WalkStepper
+                index={index}
+                total={queue.items.length}
+                cleared={(chrome?.tally ?? true) ? progress.cleared : 0}
+                handlers={handlers}
+              />
+            )}
           </div>
           {/* Keyed on `ReviewItem.key` — the one id that survives a re-fetch,
               a reorder and a peer's answer. See the head of the file. */}
@@ -1208,6 +1277,7 @@ function Walkthrough(props: { host: HTMLElement }) {
               now={now}
               handlers={handlers}
               secretsGate={secretsGate}
+              {...(chrome?.remote ? { remote: chrome.remote } : {})}
             />
           )}
         </Fragment>

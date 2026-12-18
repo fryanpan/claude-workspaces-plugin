@@ -24,6 +24,7 @@ import type { AnswerProofInputs } from '../review-items/answer-proof.ts';
 import type { SecretWriter } from '../secret-store.ts';
 import type { AccessProposals } from '../share/access-proposals.ts';
 import { type BoardRole, refuseOwnerOnlyWrite } from '../share/board-role.ts';
+import type { AssigneeWarningFor } from '../task-assignee-reach.ts';
 import type { TaskProjection } from '../task-projection.ts';
 import type { BoardWorkspace, ParallelismCapChange, Task, TaskStore } from '../tasks.ts';
 
@@ -192,6 +193,9 @@ export interface TaskRoutesContext {
   /** A review item's `assignee` (an id, email or name, or `all`), resolved
    *  against the roster of the board this doc is on (`addressees.ts`). */
   assigneeFor: (docId: string, raw: unknown) => AssigneeResult;
+  /** What to tell the caller when a task's new owner will not hear of it, or
+   *  undefined (`task-assignee-reach.ts`). */
+  assigneeWarningFor: AssigneeWarningFor;
   judgeReviewItem: (
     task: Task,
     item: TaskReviewItem,
@@ -272,6 +276,8 @@ export interface TaskRouteRequest {
   /** The board this request is that board's lead on (the admission gate's
    *  `leadBoard`, `middleware/lead-scope.ts`), or null/absent. */
   leadBoard?: string | null;
+  /** The agent a board token or board socket proved, or null/absent. */
+  boardAgent?: { agentId: string } | null;
   /**
    * The PERSON this request proved — the Access email or the signed session
    * cookie — or null. Never a body's claim, a widget token or an agent

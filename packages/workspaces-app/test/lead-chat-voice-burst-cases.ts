@@ -3,8 +3,9 @@
  * whole (Bryan, 4 Nov: "your voice answers are not playing").
  *
  * `lead-chat-voice-burst-browser-driver.ts` drives a real server and the real
- * bundles for one way at both sizes; these cases assert on its JSON, which it
- * reads from the page's own audio graph.
+ * bundles for one way at one size; these cases assert on its JSON, which it
+ * reads from the page's own audio graph. The two sizes run side by side:
+ * nearly all of each is the answers playing in real time.
  *
  * One test file per way (`lead-chat-voice-burst-{quiet,slow,talking}-browser.test.ts`),
  * not one file for all three: the three ways in one driver run took 98-114s
@@ -12,12 +13,12 @@
  * alone set the slowest browser shard's time. As three files the shards run
  * them side by side.
  */
-import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 // Types only: importing a value would run the driver in this process.
 import type { BurstCase, BurstRun } from './lead-chat-voice-burst-browser-driver.ts';
 import type { BurstWay } from './lead-chat-voice-burst-ways.ts';
+import { sideBySide } from './side-by-side-drivers.ts';
 
 const DRIVER = join(import.meta.dirname, 'lead-chat-voice-burst-browser-driver.ts');
 const SUITE_MS = 300_000;
@@ -40,10 +41,16 @@ export function describeBurst(chrome: string | null, way: BurstWay): void {
       return run;
     };
 
-    beforeAll(() => {
-      const r = spawnSync('bun', [DRIVER, way], { encoding: 'utf8', timeout: SPAWN_MS });
-      expect(r.status, r.stderr).toBe(0);
-      run = JSON.parse(r.stdout.trim().split('\n').pop() ?? '') as BurstRun;
+    beforeAll(async () => {
+      const sizes = [
+        [way, '1180'],
+        [way, '430'],
+      ];
+      const runs = await sideBySide<BurstRun>(DRIVER, sizes, SPAWN_MS);
+      run = {
+        chunksPerAnswer: runs[0]?.chunksPerAnswer ?? 0,
+        cases: runs.flatMap((r) => r.cases),
+      };
     }, SUITE_MS);
 
     it('runs at both sizes, with four delivered answers inside two seconds', () => {

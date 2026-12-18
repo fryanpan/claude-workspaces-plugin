@@ -12,6 +12,10 @@
  * is a real unresponsive path, and the write side of that is what hung a
  * runner once already. Every test restores the method in a `finally`.
  *
+ * The replacement counts and holds only writes to this file's own document. A
+ * test file that ran earlier in the same process can still have a write-back
+ * due, and counting that one made `started` pass 1 before it was read.
+ *
  * Paths and contents are invented.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
@@ -86,6 +90,7 @@ describe('the bound-file write lane', () => {
       open = resolve;
     });
     patchable.write = async (p, text) => {
+      if (p !== path) return original(p, text);
       started++;
       await held;
       return original(p, text);
@@ -130,6 +135,7 @@ describe('the bound-file write lane', () => {
     let started = 0;
     let settled = false;
     patchable.write = (p, text) => {
+      if (p !== path) return original(p, text);
       started++;
       const landing = held.then(() => original(p, text));
       void landing.finally(() => {

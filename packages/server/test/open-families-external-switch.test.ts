@@ -1,11 +1,11 @@
 /**
- * The external-access master switch covers the three families answered above
- * admission: the home feed, the GitHub relay and a project machine's board
- * import (`routes/hono-open-families.ts`).
+ * The external-access master switch covers four of the families answered above
+ * admission: the home feed, the GitHub relay, the GitHub proxy's link and a
+ * project machine's board import (`routes/hono-open-families.ts`).
  *
  * Each is driven through one real server whose caller would be admitted: an
- * Access service token through the tunnel, and for the relay the board's push
- * key as well. With the switch on each answers as it always did. With it off
+ * Access service token through the tunnel, and for the two relays the board's
+ * key for that relay as well. With the switch on each answers as it always did. With it off
  * each answers admission's `403 sharing_disabled` instead, the same answer a
  * request with no credential at all gets, while a process on this machine
  * still reads the home feed and the relay's list. Turning the switch back on
@@ -15,10 +15,12 @@
  * All fixtures synthetic; port 0; no request leaves the machine.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { GIT_PUSH_POLICY_FILE } from '../src/git-push/policy.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 
 const TEAM_DOMAIN = 'test.cloudflareaccess.com';
@@ -55,6 +57,9 @@ const tunnel = (path: string, stamp: string | null, init: RequestInit = {}) =>
       ...((init.headers as Record<string, string>) ?? {}),
     },
   });
+/** The git relay's key for this board: a fixture, and the server holds its hash. */
+const GIT_KEY = 'riverbend-fixture-git-relay-key';
+const gitKeyed = () => ({ headers: { authorization: `Bearer ${GIT_KEY}` } });
 const keyed = () => ({ headers: { authorization: `Bearer ${pushKey}` } });
 
 /**
@@ -109,6 +114,11 @@ beforeAll(async () => {
     body: JSON.stringify({ name: 'Riverbend board' }),
   });
   board = ((await made.json()) as { workspace: { id: string } }).workspace.id;
+  const keySha256 = createHash('sha256').update(GIT_KEY).digest('hex');
+  writeFileSync(
+    join(dataDir, GIT_PUSH_POLICY_FILE),
+    JSON.stringify({ boards: { [board]: { proxy: { keySha256 }, repos: [] } } }),
+  );
   const minted = await local('/api/github-push-keys', {
     method: 'POST',
     body: JSON.stringify({ workspaceId: board }),
@@ -124,15 +134,20 @@ afterAll(async () => {
 describe('the families above admission obey the external-access switch', () => {
   const feed = () => `/workspaces/${board}/home-feed`;
   const relay = () => `/workspaces/${board}/github/subscriptions`;
+  // A job nobody asked for: the answer past every check is 404.
+  const gitJob = () => `/workspaces/${board}/git-proxy/jobs/${'a'.repeat(24)}/bundle`;
   const imported = `/api/board-import/${IMPORT_BOARD}`;
 
   it('answer an admitted tunnel caller while the switch is on', async () => {
     expect(await answer(await tunnel(feed(), serviceJwt))).toBe('200');
     expect(await answer(await tunnel(relay(), serviceJwt, keyed()))).toBe('200');
+    expect(await answer(await tunnel(gitJob(), serviceJwt, gitKeyed()))).toBe('404 no_such_job');
     expect(await answer(await tunnel(imported, serviceJwt))).toBe('200');
     // And refuse a caller with no stamp as they always did.
     expect(await answer(await tunnel(feed(), null))).toBe('403 forbidden');
     expect(await answer(await tunnel(imported, null))).toBe('403 forbidden');
+    expect(await answer(await tunnel(gitJob(), null, gitKeyed()))).toBe('403 forbidden');
+    expect(await answer(await tunnel(gitJob(), serviceJwt))).toBe('401 relay_key_required');
   });
 
   it('refuse every tunnel caller with sharing_disabled while it is off, stamp or not', async () => {
@@ -153,11 +168,15 @@ describe('the families above admission obey the external-access switch', () => {
             }),
           ),
         ).toBe('403 sharing_disabled');
+        expect(await answer(await tunnel(gitJob(), stamp, gitKeyed()))).toBe(
+          '403 sharing_disabled',
+        );
         expect(await answer(await tunnel(imported, stamp))).toBe('403 sharing_disabled');
       }
       // A process on this machine is not external reach.
       expect(await answer(await local(feed()))).toBe('200');
       expect(await answer(await local(relay(), keyed()))).toBe('200');
+      expect(await answer(await local(gitJob(), gitKeyed()))).toBe('404 no_such_job');
     } finally {
       await setSwitch(true);
     }

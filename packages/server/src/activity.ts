@@ -6,6 +6,7 @@ import type { DocMeta } from '@claude-workspaces/core';
 import type { ActorKind } from './actor-identity.ts';
 import { type EventDevice, stampEventOrigin } from './event-origin.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
+import { syncWaits } from './sync-waits.ts';
 
 /**
  * The "hands-on activity" event stream. One JSON object per line, append-only,
@@ -193,15 +194,19 @@ function gitRepoFor(dir: string): EventDocRepo | null {
   let result: EventDocRepo | null = null;
   if (gitBarred(dir)) return null;
   try {
-    const top = spawnSync('git', hardenedGitArgs(['-C', dir, 'rev-parse', '--show-toplevel']), {
-      env: hardenedGitEnv(),
-      encoding: 'utf8',
-    });
-    if (top.status === 0 && typeof top.stdout === 'string' && top.stdout.trim()) {
-      const remote = spawnSync('git', hardenedGitArgs(['-C', dir, 'remote', 'get-url', 'origin']), {
+    const top = syncWaits.time('git rev-parse (activity)', () =>
+      spawnSync('git', hardenedGitArgs(['-C', dir, 'rev-parse', '--show-toplevel']), {
         env: hardenedGitEnv(),
         encoding: 'utf8',
-      });
+      }),
+    );
+    if (top.status === 0 && typeof top.stdout === 'string' && top.stdout.trim()) {
+      const remote = syncWaits.time('git remote (activity)', () =>
+        spawnSync('git', hardenedGitArgs(['-C', dir, 'remote', 'get-url', 'origin']), {
+          env: hardenedGitEnv(),
+          encoding: 'utf8',
+        }),
+      );
       if (remote.status === 0 && typeof remote.stdout === 'string' && remote.stdout.trim()) {
         result = parseRemote(remote.stdout.trim());
       }

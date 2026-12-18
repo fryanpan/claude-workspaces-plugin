@@ -32,6 +32,7 @@ import {
   type RoomHost,
   createRoomHost,
 } from '../collab/index.ts';
+import { isPresenceAttachment } from './durable-presence.ts';
 
 /** The slice of a Workers WebSocket the adapter uses. */
 export interface HibernatingSocket {
@@ -180,7 +181,10 @@ export function createDurableRoom<WS extends HibernatingSocket>(
 
   // A new instance: put back every socket the runtime kept open for us.
   for (const ws of opts.ctx.getWebSockets()) {
-    const grant = grantOf(ws.deserializeAttachment());
+    const attachment = ws.deserializeAttachment();
+    // A presence socket in the same object is `createDurablePresence`'s.
+    if (isPresenceAttachment(attachment)) continue;
+    const grant = grantOf(attachment);
     if (!grant || !connect(ws, grant).ok) {
       try {
         ws.close(1008, 'no grant');

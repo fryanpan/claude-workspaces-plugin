@@ -10,6 +10,6 @@
       "seedBoard": "Saltmarsh lead",
       "seedOwnerOnly": true
     },
-    { "project": "corvane", "memory": 1024 }
+    { "project": "ggca", "memory": 1024 }
   ]
 }

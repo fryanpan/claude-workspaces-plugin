@@ -303,6 +303,7 @@ describe('the classifier', () => {
       fromOrganization: 'o1',
       toSeat: 'b',
       toOrganization: 'o2',
+      senderActsForOwner: false,
     };
     const down = haikuRelayFilter({ apiKey: 'k-test', fetchImpl: answer(529, {}) });
     await expect(down?.(input)).rejects.toThrow('HTTP 529');

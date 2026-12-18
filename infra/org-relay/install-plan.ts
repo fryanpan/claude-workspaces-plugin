@@ -10,7 +10,7 @@
  *   {"relayAgentId": "agent-relay", "macOrganization": "<org id>",
  *    "seats": [
  *      {"id": "team-lead", "server": "mac", "agentId": "agent-team-lead",
- *       "crossOrganization": true},
+ *       "crossOrganization": true, "actsForOwner": true},
  *      {"id": "<project>-lead", "project": "<project in machines.json>",
  *       "agentName": "<optional, default <project>-lead>",
  *       "accessToken": "<Cloudflare service token name, where Access is in front>",
@@ -18,6 +18,15 @@
  *
  * A seat's board is the one board on its server whose lead is the seat's
  * agent; `--board <seat>=<board id>` names it when there is not exactly one.
+ *
+ * `actsForOwner` is on Team Lead's seat and the Workspaces lead's
+ * (`relay-config.ts` says what it changes). Giving it to another seat is
+ * Bryan's decision.
+ *
+ * A project seat's agent is the machine's lead, so the install sets the
+ * machine's `CW_LEAD_AGENT_NAME` to the seat's name. The relay addresses a
+ * wake or a restart to the seat's agent id; a lead running under any other
+ * name is never told.
  */
 import { agentIdForName } from '../../packages/core/src/identity.ts';
 import { ORG_RELAY_LABEL } from '../../packages/server/src/deploy-relays.ts';
@@ -34,6 +43,8 @@ export const RELAY_LABEL = ORG_RELAY_LABEL;
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const PROJECT = /^[a-z][a-z0-9-]{1,30}$/;
 const TOKEN_NAME = /^[A-Za-z0-9 ._-]{1,128}$/;
+/** A lead's agent name. It is written into a Fly secret, one per line. */
+const AGENT_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
 
 export interface SeatSpec {
   id: string;
@@ -41,9 +52,12 @@ export interface SeatSpec {
   server: string;
   project?: string;
   agentId: string;
+  /** A project seat's lead name: the machine's `CW_LEAD_AGENT_NAME`. */
+  agentName?: string;
   accessToken?: string;
   crossOrganization: boolean;
   untrusted: boolean;
+  actsForOwner: boolean;
   restartFrom: string[];
 }
 
@@ -93,6 +107,7 @@ export function parseSeatList(text: string, projects: readonly string[]): SeatLi
       throw new Error(`seat ${id}: project is not one machines.json lists`);
     }
     let agentId: string;
+    let agentName: string | undefined;
     if (onMac) {
       if (typeof s.agentId !== 'string' || !ID.test(s.agentId)) {
         throw new Error(`seat ${id}: a Mac seat names its agentId`);
@@ -100,7 +115,10 @@ export function parseSeatList(text: string, projects: readonly string[]): SeatLi
       agentId = s.agentId;
     } else {
       const name = s.agentName ?? `${project}-lead`;
-      if (typeof name !== 'string') throw new Error(`seat ${id}: agentName is a name`);
+      if (typeof name !== 'string' || !AGENT_NAME.test(name)) {
+        throw new Error(`seat ${id}: agentName is a name`);
+      }
+      agentName = name;
       agentId = agentIdForName(name);
     }
     if (
@@ -118,9 +136,11 @@ export function parseSeatList(text: string, projects: readonly string[]): SeatLi
       server: onMac ? MAC_SERVER : (project as string),
       ...(onMac ? {} : { project: project as string }),
       agentId,
+      ...(agentName === undefined ? {} : { agentName }),
       ...(typeof s.accessToken === 'string' ? { accessToken: s.accessToken } : {}),
       crossOrganization: bool(id, s, 'crossOrganization'),
       untrusted: bool(id, s, 'untrusted'),
+      actsForOwner: bool(id, s, 'actsForOwner'),
       restartFrom: [...(restartFrom as string[])],
     };
   });
@@ -221,6 +241,42 @@ export function serverPlans(list: SeatList, outputs: TfOutputs): ServerPlan[] {
 export const outboxTitle = (seat: string) => `Relay outbox: ${seat}`;
 export const inboxTitle = (seat: string) => `Relay inbox: ${seat}`;
 
+/** The seat Home's board tokens are minted for. */
+const HOME_SEAT = 'team-lead';
+
+/** Home's agent, found by its seat id: the Mac holds more than one seat. */
+export function homeAgentId(list: SeatList): string {
+  return list.seats.find((s) => s.id === HOME_SEAT && s.server === MAC_SERVER)?.agentId ?? '';
+}
+
+/**
+ * The outbox task's words, which are where a lead reads how to send and whom
+ * it can reach: the seats `relay-rule.ts` delivers to from this one.
+ */
+export function outboxBody(list: SeatList, seat: SeatSpec): string {
+  const organization = (s: SeatSpec) => s.project ?? list.macOrganization;
+  const reaches = list.seats.filter(
+    (s) =>
+      s.id !== seat.id &&
+      (organization(s) === organization(seat) || s.crossOrganization || seat.crossOrganization),
+  );
+  return [
+    `${seat.id} posts here to reach another seat; the org relay reads it.`,
+    'To send, open a new thread on this task. Its first line is `to: <seat>`, and the message follows on the next lines.',
+    `To answer a message you received, reply on its thread in the task "${inboxTitle(seat.id)}". The relay sends that reply to the seat the message came from.`,
+    `Seats this one reaches: ${reaches.map((s) => s.id).join(', ') || 'none'}.`,
+  ].join('\n\n');
+}
+
+/** The inbox task's words, which are where a lead reads how to answer. */
+export function inboxBody(seat: SeatSpec): string {
+  return [
+    `The org relay delivers messages for ${seat.id} here, each as its own thread.`,
+    `To answer one, reply on its thread. The relay sends every reply ${seat.id} posts there to the seat the message came from, and then posts on the thread whether it was delivered, held for Bryan or refused. Reply only when you have something the sender needs; every reply wakes them. A new thread on this task is not sent.`,
+    `To start a new message, or to reach another seat, use the task "${outboxTitle(seat.id)}".`,
+  ].join('\n\n');
+}
+
 export interface ResolvedSeat extends SeatSpec {
   board: string;
   outboxDoc: string;
@@ -266,6 +322,7 @@ export function relayConfigText(
           inboxDoc: s.inboxDoc,
           crossOrganization: s.crossOrganization,
           untrusted: s.untrusted,
+          ...(s.actsForOwner ? { actsForOwner: true } : {}),
           ...(s.restartFrom.length ? { restartFrom: s.restartFrom } : {}),
         },
       ]),

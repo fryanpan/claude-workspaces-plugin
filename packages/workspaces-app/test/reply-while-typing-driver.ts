@@ -3,13 +3,15 @@
  * Typing a reply on a doc thread while an agent replies, in headless Chromium
  * against a real server and the real doc bundle.
  *
- * The reader opens a thread at 1180x820 and at 430x932, presses keys one at a
+ * The reader opens a thread at 1180x820 or at 430x932, whichever width is the
+ * only argument (`bun <driver> 430`), presses keys one at a
  * time into its reply box, and an agent posts through the same REST route
  * `post_reply` calls while keys are still going in. The reader finishes the
  * sentence and presses Enter. The server's own list of the thread's comments
  * is the reading: it is what the reader saw posted.
  *
- * Spawned by `reply-while-typing-browser.test.ts`, which reads the JSON it
+ * Spawned by `reply-while-typing-{1180,430}-browser.test.ts` through
+ * `reply-while-typing-cases.ts`, which reads the JSON it
  * prints. `REPLY_TYPING_APP=<dir>` builds the doc bundle from another
  * checkout's `packages/workspaces-app`, which is how the base commit runs.
  */
@@ -34,10 +36,11 @@ import {
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
 import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
 import { ABOVE, HELPERS, PLAN, TARGET, scrollAnchorTo } from './comment-focus-remote-edit-page.ts';
-import type {
-  ReplyDelivery,
-  ReplyTypingRun,
-  ReplyTypingScenario,
+import {
+  REPLY_TYPING_HEIGHTS,
+  type ReplyDelivery,
+  type ReplyTypingRun,
+  type ReplyTypingScenario,
 } from './reply-while-typing-reading.ts';
 
 /** The reported sentence. */
@@ -313,6 +316,9 @@ async function scenario(
 }
 
 async function main(): Promise<void> {
+  const size = Object.entries(REPLY_TYPING_HEIGHTS).find(([w]) => w === process.argv[2]);
+  if (!size) throw new Error(`which width? one of ${Object.keys(REPLY_TYPING_HEIGHTS).join(', ')}`);
+  const [width, height] = [Number(size[0]), size[1]];
   const dir = mkdtempSync(join(tmpdir(), 'reply-typing-'));
   let handle: ServerHandle | undefined;
   try {
@@ -351,13 +357,8 @@ async function main(): Promise<void> {
     ).workspace.id;
     const s: Server = { base, ws, post, handle };
     const scenarios: ReplyTypingScenario[] = [];
-    for (const [width, height] of [
-      [1180, 820],
-      [430, 932],
-    ] as const) {
-      for (const delivery of DELIVERIES) {
-        scenarios.push(await scenario(s, dir, width, height, delivery));
-      }
+    for (const delivery of DELIVERIES) {
+      scenarios.push(await scenario(s, dir, width, height, delivery));
     }
     const run: ReplyTypingRun = { scenarios };
     process.stdout.write(`\n${JSON.stringify(run)}\n`);

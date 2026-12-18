@@ -9,7 +9,12 @@
  */
 import type { DurableObjectNamespace, DurableObjectState } from '@cloudflare/workers-types';
 import type { CollabRole } from '../../src/collab/index.ts';
-import { type DurableRoom, createDurableRoom, sqlCollabStorage } from '../../src/do/index.ts';
+import {
+  type DurableRoom,
+  type SqlStorageLike,
+  createDurableRoom,
+  sqlCollabStorage,
+} from '../../src/do/index.ts';
 
 interface Env {
   DOC: DurableObjectNamespace;
@@ -38,11 +43,11 @@ export class DocRoom {
     const state = ctx as unknown as {
       acceptWebSocket(ws: HibernatingWebSocket): void;
       getWebSockets(): HibernatingWebSocket[];
-      storage: { sql: Parameters<typeof sqlCollabStorage>[0] };
+      storage: SqlStorageLike;
     };
     this.room = createDurableRoom({
       ctx: state,
-      storage: sqlCollabStorage(state.storage.sql),
+      storage: sqlCollabStorage(state.storage),
     });
   }
 

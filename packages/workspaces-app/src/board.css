@@ -1894,6 +1894,30 @@ html[data-lc-full] .board-nav-dock {
   font-size: 12px;
   color: var(--fg-muted);
 }
+/* An item another server holds: its words as text, the lines its author
+   broke kept. */
+.board-walk-body-plain {
+  white-space: pre-wrap;
+}
+/* What to know about this copy, and what became of the answer. Each keeps
+   one line when it has nothing to say, so nothing under it moves. */
+.board-walk-remote-note,
+.board-walk-remote-status {
+  margin: 0;
+  min-height: 1.45em;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+.board-walk-remote-status {
+  display: block;
+  color: var(--fg);
+}
+.board-walk-options[inert],
+.board-walk-answering[inert] {
+  opacity: 0.6;
+}
 /* A long detail (the API stopped refusing them) clamps on the MOBILE TIER
    ONLY — at 430px an unbounded body buries the options and the composer,
    while wider screens render everything and never see the affordance. The

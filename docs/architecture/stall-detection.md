@@ -65,6 +65,13 @@ the quiet pill beside every task's title (`activity-model.ts`,
 escalation is untouched: it fires on liveness alone, and a board owing a
 check-in escalates nothing it would not have escalated anyway.
 
+A builder a lead registered from another machine has no worktree here to
+watch. Its dispatch counts as open work on the same clocks, started at its
+registration and moved on by the task's notes, reports and comments, so the
+check-in and then `builder-silent` name it when it says nothing. It ends when
+the lead closes it or the task is done or archived (`hasOpenBuilder` in
+`dispatch-registry.ts`).
+
 The silence it reads is the MERGED one. Check-in candidates go through the
 loop's second pass beside the stalled and unfiled tasks, so a builder churning
 a checkout the board cannot see, an agent rewriting a linked doc, and somebody

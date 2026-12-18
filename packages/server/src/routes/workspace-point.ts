@@ -163,14 +163,20 @@ export async function handleWorkspacePoint(
   } catch {
     return ctx.j(400, { error: 'bad board id' });
   }
-  // The board's own lead, by its board token, may move and hear the owner on
-  // its board (`middleware/lead-scope.ts`); every other visitor is refused.
-  const byLead = verb !== 'point' && rq.leadBoard === workspaceId;
+  // The board's own lead, by its board token, may point, and move and hear the
+  // owner, on its board (`middleware/lead-scope.ts`); every other visitor is
+  // refused.
+  const byLead = rq.leadBoard === workspaceId;
   if (visitor && !byLead) return ctx.j(403, { error: 'not available to share visitors' });
   const body: Sent<PersonShowBody & PersonWatchBody & PointBody> =
     sent(await ctx.safeJson(req)) ?? {};
   const agentId = typeof body.agentId === 'string' ? body.agentId : '';
   if (!isValidAgentId(agentId)) return ctx.j(400, { error: 'agentId required' });
+  // A visitor points only as the agent it proved: `point` asks no agent token
+  // of a caller on this machine, so the check below would let a lead point as
+  // somebody else.
+  if (visitor && verb === 'point' && !leadProvedAs(rq, workspaceId, agentId))
+    return ctx.j(403, { error: 'a board token points only as its own agent' });
   // Hearing where the owner is and moving the tab they are reading are new
   // routes no tokenless client ever called, so they hold to the token.
   if (!(byLead && leadProvedAs(rq, workspaceId, agentId))) {

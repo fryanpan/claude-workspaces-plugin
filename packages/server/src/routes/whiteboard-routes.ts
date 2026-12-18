@@ -13,8 +13,10 @@
  *    (`draw_on_whiteboard`).
  *
  * The two `docs/<id>/…` routes sit in the doc resource chain, so they inherit
- * its membership check, and a share visitor reaches neither: neither name is
- * in the share allowlist. People draw over the doc socket, not through here.
+ * its membership check. No name here is in the share allowlist: the only
+ * visitor that reaches them is the board's own lead
+ * (`middleware/lead-scope.ts`). People draw over the doc socket, not through
+ * here.
  */
 import { newDocId } from '../doc-ids.ts';
 import { restIs } from '../middleware/workspace-scope.ts';
@@ -43,7 +45,7 @@ export async function handleWhiteboardCreateRoute(
   ctx: DocRoutesContext,
   rq: DocRouteRequest,
 ): Promise<Response | undefined> {
-  const { scope, req } = rq;
+  const { scope, req, visitor } = rq;
   if (!restIs(scope, 'whiteboards') || req.method !== 'POST') return undefined;
   const { docStore, j, safeJson, withReviewUrl, fileUnderBoardWorkspace } = ctx;
   const body = sent<CreateWhiteboardBody>(await safeJson(req));
@@ -54,12 +56,15 @@ export async function handleWhiteboardCreateRoute(
   const docId = newDocId();
   const doc = docStore.getOrCreate(docId, { type: 'whiteboard', title, titleSource: 'given' });
   fileUnderBoardWorkspace(doc.docId, scope.workspaceId);
+  const full = withReviewUrl(doc.meta, scope.workspaceId);
   return j(
     200,
     answerAs<CreateWhiteboardAnswer>({
       docId: doc.docId,
       url: whiteboardHref(scope.workspaceId, doc.docId),
-      meta: withReviewUrl(doc.meta, scope.workspaceId),
+      // A lead off this machine is sent the id, kind and link only: the full
+      // meta is this server's own record of the doc.
+      meta: visitor ? { docId: doc.docId, type: doc.meta.type, reviewUrl: full.reviewUrl } : full,
     }),
   );
 }

@@ -10,6 +10,7 @@ import {
   setDocFolder,
   unarchiveFolder,
 } from '../library-folders.ts';
+import { isOutsider } from '../middleware/lead-scope.ts';
 import { type WorkspaceScope, matchRest, restIs } from '../middleware/workspace-scope.ts';
 import type { BoardWorkspace } from '../tasks.ts';
 import type {
@@ -39,7 +40,8 @@ import type { LibraryRouteRequest, LibraryRoutesContext } from './workspace-libr
  *
  * Trusted-local, like the board's other configuration writes: none of these
  * paths is on `shareScopeAllows`, and a share visitor is refused here as
- * well. A member still SEES the folders, through `library/items`.
+ * well, unless it is the board's own lead (`middleware/lead-scope.ts`). A
+ * member still SEES the folders, through `library/items`.
  */
 
 /** A folder id as this server mints it, or the built-in `meetings`. */
@@ -69,7 +71,8 @@ export async function handleLibraryFolderRoutes(
   const doc = matchRest(scope, /^library\/docs\/([^/]+)\/folder$/);
   if (!list && !verb && !doc) return undefined;
   const { j } = ctx;
-  if (visitor) return j(403, { error: 'library folders are not available to share visitors' });
+  if (isOutsider(visitor, rq.leadBoard, scope.workspaceId))
+    return j(403, { error: 'library folders are not available to share visitors' });
   const board = scope as WorkspaceScope<BoardWorkspace>;
   const answer = (res: FolderResult<object> | { ok: false; error: string }) => {
     if (!res.ok) {

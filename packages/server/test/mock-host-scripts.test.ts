@@ -34,4 +34,24 @@ describe('the mock host page', () => {
     expect(visitor).toContain(presence);
     expect(owner).not.toContain('data-presence-page');
   });
+
+  it("links the app's stylesheets for the comments in the panel, before its own style, and never for a visitor", () => {
+    const args = {
+      workspaceId: 'w-harbor',
+      docId: 'd-mock',
+      html: '<html><head><title>Harborlight mock</title></head><body></body></html>',
+      url: new URL('http://b.test/workspaces/w-harbor/mockups/d-mock'),
+      items: [],
+      leadChatHref: '/app/lead-chat-0123456789abcdef.js',
+      styleHrefs: ['/app/styles-0123456789abcdef.css', '/app/tokens-0123456789abcdef.css'],
+    };
+    const [owner, visitor] = [false, true].map((v) => renderMockHost({ ...args, visitor: v }));
+    const links =
+      '<link rel="stylesheet" href="/app/styles-0123456789abcdef.css">' +
+      '<link rel="stylesheet" href="/app/tokens-0123456789abcdef.css">';
+    expect(owner).toContain(links);
+    // The host's own rules come after, so its bar keeps its look.
+    expect(owner.indexOf(links)).toBeLessThan(owner.indexOf('<style>'));
+    expect(visitor).not.toContain('stylesheet');
+  });
 });

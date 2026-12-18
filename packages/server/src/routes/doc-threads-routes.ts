@@ -56,6 +56,7 @@ import { refuseOwnerOnlyWrite } from '../share/board-role.ts';
 import { MAX_ESTIMATE_MINUTES } from '../slow-comments.ts';
 import { isCategoryAuthor } from '../task-owner.ts';
 import { taskIdOfBodyDoc } from '../task-row.ts';
+import type { OpenerProofKind } from '../thread-opener-proofs.ts';
 import type {
   ThreadAnswerBody,
   ThreadAuthorBody,
@@ -301,29 +302,40 @@ export async function handleDocThreadRoutes(
     }
     return { opt: got.addressedTo ? { addressedTo: got.addressedTo } : {} };
   };
-  /** Record a thread the opener's own token opened, for the org relay: a
+  /** The agent token behind this request, for the org relay's proofs: a
    *  real `at2` (an agent a board socket named holds no token), or, for a
    *  caller with no board token and no visitor identity, a verified `at1`
-   *  from this machine naming the opener, on the board the request is on.
-   *  A tokenless loopback caller's claimed author is never enough. */
-  const recordOpener = (thread: Thread | null | undefined): void => {
-    const opener = thread?.comments[0];
-    if (!thread || !opener) return;
+   *  from this machine, on the board the request is on. Null for a
+   *  tokenless caller, whose claimed author is never enough. */
+  const callerToken = (): {
+    kind: OpenerProofKind;
+    grant: { agentId: string; boardId: string };
+  } | null => {
     const grant = rq.boardAgent?.tokenId === BOARD_SOCKET_TOKEN_ID ? null : rq.boardAgent;
-    if (grant) {
-      if (opener.author.id === grant.agentId) {
-        threadOpenerProofs.record(docId, thread.id, grant, opener.text);
-      }
-      return;
-    }
-    if (visitor || rq.boardAgent) return;
+    if (grant) return { kind: 'board-token', grant };
+    if (visitor || rq.boardAgent) return null;
     const agentId = ctx.sessionAgentOf(req);
     // The board the path named, which workspace-scope has checked holds
     // the doc; the resolver only for a route that named none.
     const boardId = rq.scope?.workspaceId ?? resolveWorkspaceForDoc(docId);
-    if (agentId && boardId && opener.author.id === agentId) {
-      threadOpenerProofs.record(docId, thread.id, { agentId, boardId }, opener.text, 'agent-token');
-    }
+    return agentId && boardId ? { kind: 'agent-token', grant: { agentId, boardId } } : null;
+  };
+  /** Record a thread its opener's own token opened. */
+  const recordOpener = (thread: Thread | null | undefined): void => {
+    const opener = thread?.comments[0];
+    const token = opener ? callerToken() : null;
+    if (!thread || !opener || !token || opener.author.id !== token.grant.agentId) return;
+    threadOpenerProofs.record(docId, thread.id, token.grant, opener.text, token.kind);
+  };
+  /** Record a reply its author's own token posted: the newest comment of
+   *  that author's with these words, which is the one just written. */
+  const recordReply = (thread: Thread | null, text: string): void => {
+    const token = thread ? callerToken() : null;
+    if (!thread || !token) return;
+    const posted = thread.comments
+      .filter((c) => c.author.id === token.grant.agentId && c.text === text)
+      .at(-1);
+    if (posted) threadOpenerProofs.recordReply(docId, thread, posted, token.grant, token.kind);
   };
   /** A blocking ask carries the goal it stops (`review-blocks.ts`): its
    *  task's, a goal thread's own, else the asker's if that goal is on this
@@ -514,6 +526,7 @@ export async function handleDocThreadRoutes(
           ...addressed.opt,
           ...(declared.review ? { review: declared.review } : {}),
         });
+        recordReply(t, text);
       }
       // The quality gate, on the same terms the ticket form gets: the
       // reply that DECLARES an ask is judged before anything says the
@@ -778,14 +791,27 @@ export async function handleDocThreadRoutes(
     //
     // Agents only. A withdrawal is a statement about what its author
     // meant to ask, and a share visitor is a reader — the person a
-    // review item is FOR — so the door they get is /answer.
+    // review item is FOR — so the door they get is /answer. A board
+    // agent token also arrives as a visitor; the door has already held it
+    // to its own board, and it is an agent, so it passes.
     if ((threadRest === '/withdraw' || threadRest === '/withdraw/undo') && req.method === 'POST') {
-      if (visitor) return j(403, { error: 'not available to share visitors' });
+      if (visitor && !rq.boardAgent) return j(403, { error: 'not available to share visitors' });
       const body = sent<ThreadWithdrawBody>(await safeJson(req));
       const user = authorFor(body?.author);
       const commentId = body?.commentId as string | undefined;
       if (!user || !commentId) return j(400, { error: 'author + commentId required' });
       if (isCategoryAuthor(user)) return refuseCategoryAuthor();
+      // A board agent takes back only its own ask; the local agents keep
+      // the wider cleanup `withdrawCommentReview` describes.
+      if (rq.boardAgent) {
+        const asked = docStore.getThread(docId, threadId)?.comments.find((c) => c.id === commentId);
+        if (asked && asked.author.id !== rq.boardAgent.agentId) {
+          return j(403, {
+            error: 'not_your_ask',
+            message: 'A board agent withdraws only its own asks.',
+          });
+        }
+      }
       const reason = body?.reason;
       if (reason !== undefined && typeof reason !== 'string') {
         return j(400, { error: 'reason must be a string' });
@@ -844,7 +870,15 @@ export async function handleDocThreadRoutes(
       // On-demand generation. The scheduled path is debounced and
       // fire-and-forget; this one blocks and reports what happened,
       // because an agent asked for it and is waiting.
-      if (visitor) return j(403, { error: 'not available to share visitors' });
+      if (visitor && !rq.boardAgent) return j(403, { error: 'not available to share visitors' });
+      const force = sent<ThreadSummaryBody>(await safeJson(req))?.force === true;
+      // A board agent may ask for a missing summary, not pay for a redo.
+      if (force && rq.boardAgent) {
+        return j(403, {
+          error: 'force_not_available',
+          message: 'force is for this machine’s agents.',
+        });
+      }
       const t = docStore.getThread(docId, threadId);
       if (!t) return j(404, { error: 'thread not found' });
       if (!summarizer?.enabled) {
@@ -859,7 +893,6 @@ export async function handleDocThreadRoutes(
       // `needsCall`; an agent that polls this route was the one caller
       // that could bill on every retry. `force` is the deliberate
       // "that line is wrong, do it again" escape hatch.
-      const force = sent<ThreadSummaryBody>(await safeJson(req))?.force === true;
       if (!force && !needsCall(t, t.summary)) {
         return j(200, { thread: t, summary: t.summary, cached: true });
       }
@@ -894,7 +927,8 @@ export async function handleDocThreadRoutes(
     if (threadRest === '/progress' && req.method === 'POST') {
       // An agent's mark on a person's comment (`thread-progress.ts`). Not a
       // share visitor's to set: the mark speaks for whoever is doing the work.
-      if (visitor) return j(403, { error: 'not available to share visitors' });
+      // A board agent token is an agent held to its own board, so it may.
+      if (visitor && !rq.boardAgent) return j(403, { error: 'not available to share visitors' });
       const body = sent<ThreadProgressBody>(await safeJson(req));
       const state = body?.state;
       if (state !== 'working' && state !== 'done' && state !== 'open') {

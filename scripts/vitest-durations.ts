@@ -4,9 +4,12 @@
  *
  *   bun run scripts/vitest-durations.ts <run-id> [<run-id> ...]
  *
- * Reads every `client (N)` and `client-browser (N)` job's log with `gh`
- * (read only), takes the per-file time vitest prints for each file, and
- * writes the table `scripts/vitest-shard.ts` balances shards with. Given
+ * Reads every `client (N)`, `client-browser (N)` and `client-browser-core (N)`
+ * job's log with `gh` (read only), takes the per-file time vitest prints for
+ * each file, and writes the table `scripts/vitest-shard.ts` balances shards
+ * with: `seconds` from the first two, `coreSeconds` from the third, because
+ * the core mode's times are its own. A file no longer in the tree is left out.
+ * Given
  * several runs, each file's row is its median across them: one run's times
  * carry that run's neighbours and that runner's speed, and a browser file
  * varied by up to a third between runs of the same commit. Refuses a run
@@ -19,7 +22,7 @@
  * uneven.
  */
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { callsBrowserGate } from './vitest-sequencer.ts';
 import { DURATIONS_FILE, type Durations } from './vitest-shard.ts';
@@ -60,7 +63,19 @@ export function median(values: readonly number[]): number {
   return sorted.length % 2 ? (sorted[mid] ?? 0) : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
 }
 
-/** The table, with the default for an unmeasured file taken from the measured ones of its kind. */
+/** The time three quarters of `values` are at or under. */
+export function upperQuartile(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.ceil(sorted.length * 0.75) - 1] ?? 0;
+}
+
+/**
+ * The table, with the default for an unmeasured file taken from the measured
+ * ones of its kind. A browser file's is the upper quartile, not the median:
+ * guessed too heavy, a new file starts early and costs nothing; guessed too
+ * light, it starts last and runs on alone. new-tab-click-browser.test.ts
+ * (30-39s, guessed 10) ended two of a run's shards that way.
+ */
 export function buildTable(
   seconds: Record<string, number>,
   isBrowser: (key: string) => boolean,
@@ -68,12 +83,15 @@ export function buildTable(
   const browser: number[] = [];
   const other: number[] = [];
   for (const [key, s] of Object.entries(seconds)) (isBrowser(key) ? browser : other).push(s);
-  const sortedSeconds: Record<string, number> = {};
-  for (const key of Object.keys(seconds).sort()) sortedSeconds[key] = seconds[key] ?? 0;
   return {
-    unmeasured: { browser: median(browser), other: median(other) },
-    seconds: sortedSeconds,
+    unmeasured: { browser: upperQuartile(browser), other: median(other) },
+    seconds: sortKeys(seconds),
   };
+}
+
+/** Rows in key order, so a refresh's diff shows only the times that moved. */
+function sortKeys(rows: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(Object.entries(rows).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
 /** Each file's median across runs; a file seen in only some runs is the median of those. */
@@ -89,15 +107,32 @@ function gh(args: string[]): string {
   return execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 }
 
-function readRun(run: string): Record<string, number> {
+/** Which of the table's two columns a job's times belong to, or null for neither. */
+export function columnOf(jobName: string): 'seconds' | 'coreSeconds' | null {
+  if (jobName.startsWith('client-browser-core')) return 'coreSeconds';
+  return jobName.startsWith('client') ? 'seconds' : null;
+}
+
+/** The rows whose file `exists`, so a renamed or split file leaves no row behind. */
+export function keepExisting(
+  rows: Record<string, number>,
+  exists: (path: string) => boolean,
+): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(rows).filter(([key]) => exists(key.slice(key.indexOf(':') + 1))),
+  );
+}
+
+interface RunTimes {
+  seconds: Record<string, number>;
+  coreSeconds: Record<string, number>;
+}
+
+function readRun(run: string): RunTimes {
   const jobs = JSON.parse(
     gh(['api', `repos/{owner}/{repo}/actions/runs/${run}/jobs?per_page=100`, '--jq', '.jobs']),
   ) as { id: number; name: string; conclusion: string | null }[];
-  const client = jobs.filter(
-    // Core-mode twins run the same files on a different sync path; mixing their
-    // times into the rows would make each row whichever job the API listed last.
-    (j) => j.name.startsWith('client') && !j.name.startsWith('client-browser-core'),
-  );
+  const client = jobs.filter((j) => columnOf(j.name) !== null);
   const bad = client.filter((j) => j.conclusion !== 'success');
   if (client.length === 0 || bad.length > 0) {
     console.error(
@@ -105,10 +140,14 @@ function readRun(run: string): Record<string, number> {
     );
     process.exit(1);
   }
-  const seconds: Record<string, number> = {};
-  for (const job of client)
-    Object.assign(seconds, parseDurations(gh(['run', 'view', '--job', String(job.id), '--log'])));
-  return seconds;
+  const times: RunTimes = { seconds: {}, coreSeconds: {} };
+  for (const job of client) {
+    const column = columnOf(job.name);
+    if (column === null) continue;
+    const log = gh(['run', 'view', '--job', String(job.id), '--log']);
+    Object.assign(times[column], parseDurations(log));
+  }
+  return times;
 }
 
 function main(): void {
@@ -117,14 +156,17 @@ function main(): void {
     console.error('usage: bun run scripts/vitest-durations.ts <run-id> [<run-id> ...]');
     process.exit(2);
   }
-  const seconds = mergeRuns(runs.map(readRun));
   const root = join(import.meta.dirname, '..');
+  const inTree = (path: string) => existsSync(join(root, path));
+  const read = runs.map(readRun);
+  const seconds = keepExisting(mergeRuns(read.map((r) => r.seconds)), inTree);
+  const core = keepExisting(mergeRuns(read.map((r) => r.coreSeconds)), inTree);
   const table = buildTable(seconds, (key) =>
     callsBrowserGate(join(root, key.slice(key.indexOf(':') + 1))),
   );
   writeFileSync(
     DURATIONS_FILE,
-    `${JSON.stringify({ source: { runs: runs.map(Number) }, ...table }, null, 2)}\n`,
+    `${JSON.stringify({ source: { runs: runs.map(Number) }, ...table, coreSeconds: sortKeys(core) }, null, 2)}\n`,
   );
   console.log(
     `wrote ${Object.keys(table.seconds).length} file(s) from ${runs.length} run(s); ` +

@@ -129,9 +129,9 @@ async function tabsOnDoc(
 }
 
 /**
- * On a mock or an app the comments are the widget's, in the frame: the
- * Comments tab closes the panel and opens that view, and the agent button
- * brings the chat back and closes it. Close then shuts the panel.
+ * On a mock or an app the Comments tab shows the frame's threads in the
+ * panel, as the host page lists them, and the agent button brings the chat
+ * back. Close then shuts the panel.
  */
 async function tabsOnFrame(
   cdp: Cdp,
@@ -165,9 +165,9 @@ async function tabsOnFrame(
     (r) => r.chat && r.at.comments !== null,
   );
   const comments = await after(
-    'the frame comments open',
+    'the frame comments in the panel',
     chat.at.comments,
-    (r) => !r.open && r.frameView,
+    (r) => r.open && r.comments && r.frameView,
   );
   const back = await after('the chat back', comments.at.agent, (r) => r.chat && !r.frameView);
   // Shut, so the next page does not open with the chat already up.

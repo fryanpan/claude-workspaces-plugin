@@ -158,7 +158,7 @@ describe.skipIf(CHROME === null)('the right panel in a browser', () => {
     }
   });
 
-  it('on a mock and an app, has a Comments tab that opens the widget view in the frame, and the agent button switches back', () => {
+  it("on a mock and an app, has a Comments tab that lists the frame's threads in the panel, and the agent button switches back", () => {
     const runs = result().frameTabs;
     expect(runs.map((r) => `${r.surface}@${r.width}`)).toEqual([
       'mock@1180',
@@ -170,7 +170,13 @@ describe.skipIf(CHROME === null)('the right panel in a browser', () => {
       const at = (step: string) => `${surface}:${step}@${width}`;
       expect(steps.chat.tabs, at('tabs')).toEqual(['comments', 'chat']);
       expect(steps.chat, at('chat')).toMatchObject({ chat: true, frameView: false });
-      expect(steps.comments, at('comments')).toMatchObject({ open: false, frameView: true });
+      expect(steps.comments, at('comments')).toMatchObject({
+        open: true,
+        selected: ['comments'],
+        comments: true,
+        chat: false,
+        frameView: true,
+      });
       expect(steps.back, at('back')).toMatchObject({ chat: true, frameView: false });
     }
   });

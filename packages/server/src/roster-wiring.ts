@@ -1,7 +1,8 @@
 /**
  * Who a request's people are, as presence and comment addressing read them:
  * the presence roster, the addressee roster, and the three resolvers a
- * comment's `to`, `mentions` and assignee go through.
+ * comment's `to`, `mentions` and assignee go through. Also the warning a task
+ * hand-over answers with, which reads the same roster.
  *
  * Lifted verbatim out of `createServer`, which composes it.
  */
@@ -9,6 +10,7 @@ import type { User } from '@claude-workspaces/core';
 import { ownerDisplayNames, ownerIdentityIds } from './actor-identity.ts';
 import {
   type AddresseeRoster,
+  isPersonOnBoard,
   mergeAddressees,
   resolveAddressees,
   resolveAssignee,
@@ -18,6 +20,8 @@ import type { createBoardMembership } from './board-membership.ts';
 import type { Identities } from './identities.ts';
 import { isLoopbackAddress } from './middleware/host-guard.ts';
 import { type PresenceRoster, presenceUserFor, resolveStamp } from './presence-identity.ts';
+import { LEAD_SEAT_STALE_MS } from './task-agents.ts';
+import { type AssigneeWarningFor, assigneeWarning } from './task-assignee-reach.ts';
 import { taskIdOfBodyDoc } from './task-row.ts';
 import type { TaskStore } from './tasks.ts';
 
@@ -84,6 +88,25 @@ export function wireRosters(ctx: RosterWiringContext) {
   };
   const assigneeFor = (docId: string, raw: unknown) =>
     resolveAssignee(raw, boardsOfDoc(docId), addresseeRoster);
+  // What a task hand-over or create answers when its new owner will not hear
+  // of it (`task-assignee-reach.ts`).
+  const assigneeWarningFor: AssigneeWarningFor = (task, author) => {
+    const { workspaceId, assignee, assigneeKind, needs } = task;
+    return assigneeWarning(
+      { workspaceId, assignee, assigneeKind, needs, author },
+      {
+        attachments: (board) => taskStore.listAttachments(board),
+        listening: (board, agentId) => taskStore.agentStreamProbe?.(board, agentId) ?? false,
+        resolveAgentId: (idOrName) => taskStore.resolveAgentId(idOrName),
+        isPerson: (board, name) =>
+          ownerDisplayNames().some((n) => n.toLowerCase() === name.toLowerCase()) ||
+          isPersonOnBoard(board, name, addresseeRoster),
+        leadAgentId: (board) => taskStore.getWorkspace(board)?.leadAgentId,
+        staleAfterMs: () => taskStore.attachmentThresholds.leadSeatStaleMs ?? LEAD_SEAT_STALE_MS,
+        now: () => taskStore.now(),
+      },
+    );
+  };
   const unprovenBrowserAuthor = (req: Request, claimed: unknown): User => {
     const u = resolveStamp(
       presenceUserFor({
@@ -100,5 +123,12 @@ export function wireRosters(ctx: RosterWiringContext) {
     return { id: u.id, name: u.name, color: u.color, kind: u.kind === 'guest' ? 'anon' : 'known' };
   };
 
-  return { presenceRoster, addresseeRoster, addresseesFor, assigneeFor, unprovenBrowserAuthor };
+  return {
+    presenceRoster,
+    addresseeRoster,
+    addresseesFor,
+    assigneeFor,
+    assigneeWarningFor,
+    unprovenBrowserAuthor,
+  };
 }
