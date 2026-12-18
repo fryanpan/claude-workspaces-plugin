@@ -70,7 +70,9 @@ export function takesWords(item: CrossReviewItem): boolean {
 /** One item's content before the budget is applied. */
 export function itemContent(item: CrossReviewItem): HomeItemContent {
   const { review } = item;
-  let cut = false;
+  // A mock excerpt is HTML, and this feed carries only text. It stays on its
+  // own board, and `cut` makes the card say something was left out.
+  let cut = Boolean(review?.excerpt);
   const keep = (value: string, max: number): string => {
     const s = sendable(value, max);
     cut ||= s.cut;

@@ -26,6 +26,7 @@ export * from './review-item.ts';
 export * from './review-blocks.ts';
 export * from './review-stale.ts';
 export * from './review-item-id.ts';
+export * from './review-item-excerpt.ts';
 export * from './review-judge-prompt.ts';
 export * from './notes-cleanup-report.ts';
 export * from './review-hold.ts';

@@ -357,6 +357,13 @@ export async function handleTaskReviewItems(
       // one sentence the caller wrote for a person to read — the
       // accepted-and-discarded shape this file refuses everywhere else
       // (codex review).
+      if (body?.excerpt !== undefined) {
+        return j(400, {
+          error: 'bad-review',
+          message:
+            "a ticket's own decision cannot carry an excerpt — file the UX ask with add_review_item and attach it there",
+        });
+      }
       if (reply !== undefined) {
         return j(400, {
           error: 'no-thread',
@@ -416,7 +423,12 @@ export async function handleTaskReviewItems(
     const res = taskStore.reviseReviewItem(
       taskId,
       reviewItemId,
-      { headline: body?.headline, detail: body?.detail, options: body?.options },
+      {
+        headline: body?.headline,
+        detail: body?.detail,
+        options: body?.options,
+        excerpt: body?.excerpt,
+      },
       { actor: author, ...(revisedRange ? { revisedRange } : {}) },
     );
     if (!res.ok) return j(res.error === 'not-found' ? 404 : 400, res);

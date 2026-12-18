@@ -99,6 +99,7 @@ import { panelReviewQueue } from './board-review-render.ts';
 import { takeReviewFocus } from './board-url.ts';
 import { ComposerForm, Discussion, useFill } from './detail-parts.tsx';
 import { DoneWhenList } from './done-when-list.tsx';
+import { ReviewExcerptFrame } from './review-excerpt.tsx';
 import { GateHoldLine, GateLessSpecificNote } from './review-gate-note.tsx';
 import { ReviewGrantBlock } from './review-grant-block.tsx';
 import { markPhrase } from './review-item-phrase.ts';
@@ -415,6 +416,7 @@ function ReviewCard(props: {
           dangerouslySetInnerHTML={{ __html: renderCommentMarkdown(bodyMarkdown) }}
         />
       )}
+      <ReviewExcerptFrame excerpt={item.excerpt} />
       {item.answered ? (
         <ThreadAnsweredNote task={task} item={item} answered={item.answered} handlers={handlers} />
       ) : (

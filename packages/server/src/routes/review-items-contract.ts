@@ -36,6 +36,8 @@ export interface ReviseReviewItemBody {
   headline?: string;
   detail?: string;
   options?: unknown;
+  /** `{ html, height? }` — see `review-item-excerpt.ts` in core. */
+  excerpt?: unknown;
   revisedRange?: { start: number; end: number };
   lessSpecific?: string;
   reply?: string;

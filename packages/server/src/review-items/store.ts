@@ -335,7 +335,7 @@ export class ReviewItemStore {
   reviseReviewItem(
     taskId: string,
     reviewItemId: string,
-    patch: { headline?: unknown; detail?: unknown; options?: unknown },
+    patch: { headline?: unknown; detail?: unknown; options?: unknown; excerpt?: unknown },
     opts: {
       actor: { id: string; name: string; kind?: string };
       revisedRange?: { start: number; end: number };
@@ -373,6 +373,7 @@ export class ReviewItemStore {
       at: ts,
       ...(opts.revisedRange ? { revisedRange: opts.revisedRange } : {}),
       ...(question?.threadId !== undefined ? { threadId: question.threadId } : {}),
+      ...(item.revisions ? { history: item.revisions } : {}),
     });
     if (!applied.ok) {
       return applied.error === 'answered'
