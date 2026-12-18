@@ -151,7 +151,9 @@ describe('every route-table row is answered as recorded', () => {
     const ws = handle.tasks.createWorkspace(`Riverbend ${n}`).id;
     const actor = { id: 'agent-harborlight', name: 'Harborlight', kind: 'agent' } as const;
     const built: Seed = { ws };
-    if (pattern.includes(':taskId') || pattern.includes(':itemId')) {
+    // Deleting a board is refused while it holds an open task, so the board's
+    // own address gets one too.
+    if (/:(taskId|itemId)|:ws$/.test(pattern)) {
       const filed = handle.tasks.createTask(ws, {
         title: 'Harborlight survey',
         assignee: 'human',

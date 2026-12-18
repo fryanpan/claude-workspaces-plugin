@@ -11,7 +11,7 @@
  */
 import { generateKeyPair } from 'jose';
 
-type SigningKeyPair = Awaited<ReturnType<typeof generateKeyPair>>;
+export type SigningKeyPair = Awaited<ReturnType<typeof generateKeyPair>>;
 
 let made: Promise<SigningKeyPair> | undefined;
 

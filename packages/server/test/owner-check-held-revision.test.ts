@@ -31,11 +31,14 @@ let base = '';
 let ws = '';
 let judge: () => ReviewJudgeVerdict = () => ({ ok: true, reason: 'fine' });
 
-afterEach(async () => {
+/** Also between the two boards of one case: a server left running keeps its timers. */
+async function closeServer(): Promise<void> {
   await handle?.stop();
   handle = undefined;
-  rmSync(dataDir, { recursive: true, force: true });
-});
+  if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+}
+
+afterEach(closeServer);
 
 const post = (path: string, body: unknown) =>
   fetch(`${base}${path}`, {
@@ -45,6 +48,7 @@ const post = (path: string, body: unknown) =>
   });
 
 async function fresh(): Promise<void> {
+  await closeServer();
   dataDir = mkdtempSync(join(tmpdir(), 'owner-revision-'));
   judge = () => ({ ok: true, reason: 'fine' });
   handle = createServer({
