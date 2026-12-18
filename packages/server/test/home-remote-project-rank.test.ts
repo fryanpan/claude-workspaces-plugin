@@ -59,7 +59,7 @@ describe('a board on another server in the project order', () => {
           title: `Waiting on ${boardId}`,
           ask: 'Look at this',
           askedBy: 'Alice',
-          since: 1,
+          since: Date.UTC(2026, 10, 1),
         },
       ],
       lastActivity: Date.now() - (boardId === RIVER ? 1 : 2) * HOUR,
