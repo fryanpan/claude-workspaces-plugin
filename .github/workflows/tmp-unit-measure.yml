@@ -22,33 +22,42 @@ jobs:
         with:
           bun-version: 1.3.10
       - run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
-      - name: base tree
+      - name: fast cold
+        run: bun scripts/vitest-fast.ts --processes 4 2>&1 | tail -150 | grep -vE '^[·x*-]+$'
+      - name: fast warm
         run: |
-          git clone -q . /tmp/base && cd /tmp/base
-          git checkout -q ${{ github.sha }} 2>/dev/null; git checkout -q 0342de17c
-          bun install --frozen-lockfile > /dev/null
-      - name: head
+          bun scripts/vitest-fast.ts --processes 4 2>&1 | tail -8
+          bun scripts/vitest-fast.ts --processes 4 2>&1 | tail -4
+      - name: fast warm 10 workers with memory
         run: |
-          /usr/bin/time -f 'HEAD wall %e user %U sys %S rss %M' node $RUN > /tmp/o.txt 2>&1 || true
-          grep -aE 'FAIL |Error:|Duration|Tests |Test Files|Unhandled|HEAD wall' /tmp/o.txt | sort | uniq -c | head -120
-      - name: base
+          free -m
+          (while true; do awk '/MemAvailable/{print $2}' /proc/meminfo; sleep 0.5; done > /tmp/mem.txt) & M=$!
+          bun scripts/vitest-fast.ts --processes 10 2>&1 | tail -4
+          kill $M; sort -n /tmp/mem.txt | sed -n '1p;$p'
+          (while true; do awk '/MemAvailable/{print $2}' /proc/meminfo; sleep 0.5; done > /tmp/mem.txt) & M=$!
+          bun scripts/vitest-fast.ts --processes 4 2>&1 | tail -4
+          kill $M; sort -n /tmp/mem.txt | sed -n '1p;$p'
+      - name: changed
         run: |
-          cd /tmp/base
-          /usr/bin/time -f 'BASE wall %e user %U sys %S rss %M' node $RUN > /tmp/o2.txt 2>&1 || true
-          grep -aE 'FAIL |Duration|Tests |Test Files|BASE wall' /tmp/o2.txt | sort | uniq -c | head -40
-      - name: semi space
-        run: |
-          /usr/bin/time -f 'SEMI wall %e user %U sys %S rss %M' node $RUN --execArgv=--max-semi-space-size=32 > /tmp/o3.txt 2>&1 || true
-          grep -aE 'FAIL |Duration|Tests |Test Files|SEMI wall' /tmp/o3.txt | sort | uniq -c | head -40
+          for f in packages/workspaces-app/src/board/board-review-model.ts packages/widget/src/widget-mic.ts scripts/loc-audit.ts; do
+            echo '// touched' >> $f
+            bun scripts/vitest-fast.ts --processes 4 --changed HEAD 2>&1 | grep -vE '^[·x*-]+$' | tail -12
+            git checkout $f
+          done
+      - name: typecheck
+        if: ${{ !cancelled() }}
+        run: bun run typecheck
       - name: cpu
-        run: CW_PROF=cpu node $RUN > /tmp/o4.txt 2>&1; node scripts/tmp-measure/summary.mjs
+        if: ${{ !cancelled() }}
+        run: CW_PROF=cpu node $RUN --reporter=default --reporter=./scripts/tmp-measure/reporter.mjs > /tmp/o4.txt 2>&1 || true; grep -a 'FAIL ' /tmp/o4.txt; node scripts/tmp-measure/summary.mjs | head -50
       - name: profiled
-        run: CW_PROF=full node $RUN > /tmp/o5.txt 2>&1; node scripts/tmp-measure/summary.mjs | sed -n '/by package/,$p'
+        if: ${{ !cancelled() }}
+        run: CW_PROF=full node $RUN > /tmp/o5.txt 2>&1 || true; grep -a 'FAIL ' /tmp/o5.txt; node scripts/tmp-measure/summary.mjs | sed -n '/by package/,$p'
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: measure
           path: |
-            /tmp/o.txt
-            /tmp/o2.txt
-            /tmp/cpu.jsonl
+            /tmp/rows.json
+            /tmp/prof.jsonl
+            /tmp/o5.txt
