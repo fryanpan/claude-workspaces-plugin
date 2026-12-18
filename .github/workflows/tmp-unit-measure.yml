@@ -37,7 +37,7 @@ jobs:
           go() { bun scripts/vitest-fast.ts "$@" > /tmp/x.txt 2>&1; echo "ARGS $*"; grep -aE 'FAIL|pass,|affected|EVERYTHING|workers|✅|❌' /tmp/x.txt | head -20; }
           git config user.email a@example.com; git config user.name Alice
           go; go
-          for f in packages/workspaces-app/src/board-detail.ts packages/mcp/src/mcp.ts packages/workspaces-app/src/board.css scripts/coverage.ts; do
+          for f in packages/workspaces-app/src/board/board-detail-panel.ts packages/mcp/src/mcp.ts packages/workspaces-app/src/board.css scripts/coverage.ts; do
             ls $f; echo "" >> $f; go --changed HEAD; git checkout -q $f
           done
       - name: types

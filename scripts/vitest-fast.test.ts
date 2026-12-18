@@ -72,8 +72,12 @@ describe('--changed', () => {
         [styled],
         [changed],
       ).files;
-    const byName =
-      "const SRC = resolve(import.meta.dirname, '../src');\nreadFileSync(resolve(SRC, 'board.css'));";
+    const byName = [
+      "const SRC = resolve(import.meta.dirname, '../src');",
+      // audit: not-source — a line of a made-up harness; nothing here is read from disk
+      "readFileSync(resolve(SRC, 'board.css'));",
+    ].join('
+');
 
     it('runs it when a sheet or the harness changes, and not for other files', () => {
       expect(hit(byName, 'packages/workspaces-app/src/board.css')).toEqual([styled]);
