@@ -76,7 +76,7 @@ export function scaleTimings<K extends string>(
   defaults: Readonly<Record<K, number>>,
   scale: string | undefined,
 ): Record<K, number> {
-  const out = { ...defaults };
+  const out: Record<K, number> = { ...defaults };
   if (scale === undefined || scale.trim() === '') return out;
   const factor = Number(scale);
   if (!Number.isFinite(factor) || factor <= 0 || factor > 1) return out;

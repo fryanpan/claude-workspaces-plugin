@@ -7,7 +7,9 @@
  * which keeps the same number as its own default for anyone building it
  * directly. Unset, the variable changes nothing.
  *
- * The listening departure is left out on purpose
+ * Two are not scaled. The page nudge (`pageNudgeMs`) gathers the frames of
+ * one refresh, whose later rows arrive when their docs persist: shorter than
+ * that, one refresh sends two frames. The listening departure is left out
  * (`LISTENING_DEPARTURE_GRACE_MS`): it is set against the MCP child's
  * reconnect delay, which is in another process and is not scaled.
  */
@@ -44,7 +46,7 @@ export const DEFAULT_BOARD_TIMINGS: BoardTimings = {
 };
 
 /** Resolved once, at module load, as `DOC_STORE_TIMINGS` is. */
-export const BOARD_TIMINGS: BoardTimings = scaleTimings(
-  DEFAULT_BOARD_TIMINGS,
-  process.env.CW_TEST_TIMING_SCALE,
-);
+export const BOARD_TIMINGS: BoardTimings = {
+  ...scaleTimings(DEFAULT_BOARD_TIMINGS, process.env.CW_TEST_TIMING_SCALE),
+  pageNudgeMs: DEFAULT_BOARD_TIMINGS.pageNudgeMs,
+};

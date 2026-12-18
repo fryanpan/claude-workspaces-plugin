@@ -61,12 +61,12 @@ describe('board timings', () => {
     });
   });
 
-  it('runs this suite scaled by the one factor, order kept', () => {
+  it('runs this suite scaled by the one factor, the page nudge aside', () => {
     expect(process.env.CW_TEST_TIMING_SCALE).toBe('0.1');
     expect(BOARD_TIMINGS).toEqual({
       taskSaveMs: 20,
       bodySnapshotMs: 30,
-      pageNudgeMs: 15,
+      pageNudgeMs: 150,
       landingMs: 25,
       folderSettleMs: 15,
       folderMaxWaitMs: 50,
