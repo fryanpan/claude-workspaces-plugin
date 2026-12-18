@@ -212,17 +212,24 @@ describe('the lead’s own files', () => {
       ]);
     git('init', '-q');
     git('commit', '-q', '--allow-empty', '-m', 'one');
-    const before = process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
-    // Git's own switch for its ownership tests: every folder is someone else's.
-    process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = '1';
+    const env = {
+      // Git's own switch for its ownership tests: every folder is someone else's.
+      GIT_TEST_ASSUME_DIFFERENT_OWNER: '1',
+      // A CI runner's own config can trust every folder.
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: '/dev/null',
+    };
+    const before = Object.keys(env).map((name) => [name, process.env[name]] as const);
+    Object.assign(process.env, env);
     try {
       const plain = spawnSync('git', ['-C', clone, 'rev-parse', 'HEAD'], { env: process.env });
       expect(plain.status).toBe(128);
       expect(checkouts([work])?.map((c) => [c.empty, c.have.length])).toEqual([[false, 1]]);
     } finally {
-      if (before === undefined)
-        Reflect.deleteProperty(process.env, 'GIT_TEST_ASSUME_DIFFERENT_OWNER');
-      else process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = before;
+      for (const [name, value] of before) {
+        if (value === undefined) Reflect.deleteProperty(process.env, name);
+        else process.env[name] = value;
+      }
     }
   });
 
