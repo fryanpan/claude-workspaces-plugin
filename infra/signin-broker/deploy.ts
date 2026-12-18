@@ -25,18 +25,12 @@ import { DEFAULT_STATE_BUCKET, backendConfig } from '../cloudflare/credentials.t
 import { planSummary } from '../cloudflare/plan-summary.ts';
 import { APP_DIRS, type TfResult, spawnTerraform } from '../cloudflare/terraform.ts';
 import { type CloudflareApi, cloudflareApi } from '../project-machine/cloudflare.ts';
+import { APP, wranglerConfig } from './config.ts';
 import { SENT, badValue } from './keys.ts';
 import { smoke } from './smoke.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
-
-export const APP = {
-  name: 'signin-broker',
-  zone: 'fryanpan.com',
-  hostname: new URL(SIGNIN_BROKER_ORIGIN).hostname,
-  compatibilityDate: '2026-11-01',
-} as const;
 
 const CREDENTIALS = [
   'CLOUDFLARE_API_TOKEN',
@@ -59,38 +53,6 @@ export interface DeployIo {
     googleClientId: string;
   }) => Promise<{ ok: boolean; lines: string[] }>;
   out: (s: string) => void;
-}
-
-/** The wrangler config this run deploys with; the D1 id comes from Terraform. */
-export function wranglerConfig(d1DatabaseId: string) {
-  return {
-    name: APP.name,
-    main: join(HERE, 'src', 'worker.ts'),
-    compatibility_date: APP.compatibilityDate,
-    compatibility_flags: ['nodejs_compat'],
-    // Terraform owns the custom domain; wrangler deploys code alone.
-    workers_dev: false,
-    preview_urls: false,
-    d1_databases: [
-      {
-        binding: 'DB',
-        database_name: APP.name,
-        database_id: d1DatabaseId,
-        migrations_dir: join(HERE, 'migrations'),
-      },
-    ],
-    // Per network and per Cloudflare location, so a brake and not a quota. A
-    // sign-in is two starts (there and back) and two redemptions.
-    ratelimits: [
-      { name: 'START_LIMIT', namespace_id: '7101', simple: { limit: 30, period: 60 } },
-      { name: 'TOKEN_LIMIT', namespace_id: '7102', simple: { limit: 60, period: 60 } },
-    ],
-    // Deletes rows nobody used.
-    triggers: { crons: ['*/10 * * * *'] },
-    // An invocation log records the request's URL, and /callback/google's
-    // holds Google's code. The service's own lines (`BrokerEvent`) are kept.
-    observability: { enabled: true, logs: { enabled: true, invocation_logs: false } },
-  };
 }
 
 class Stop extends Error {}

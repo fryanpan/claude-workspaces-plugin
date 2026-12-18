@@ -32,7 +32,7 @@ their boards whichever way they came.
 | `src/request.ts` | What a request must hold: the host list, the return address, the secret |
 | `src/google.ts` | Google's half: the redirect, the exchange, the ID token checks |
 | `src/store.ts`, `migrations/` | The three short-lived D1 tables |
-| `deploy.ts`, `smoke.ts` | Puts it live from CI, then checks it |
+| `deploy.ts`, `config.ts`, `smoke.ts` | Puts it live from CI, then checks it |
 | `keys.ts` | Makes the master key; sends the three secrets to CI |
 | `project.ts`, `mac.ts` | Switch one server over, and back |
 | `../cloudflare/apps/signin-broker/` | Its Terraform root: D1, a placeholder Worker, the custom domain |

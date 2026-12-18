@@ -17,7 +17,7 @@ import {
   SIGNIN_BROKER_ORIGIN,
   brokerSecretFor,
 } from '../../../packages/server/src/auth/signin-broker-client.ts';
-import { wranglerConfig } from '../deploy.ts';
+import { wranglerConfig } from '../config.ts';
 import { startProblem } from '../smoke.ts';
 import { sha256 } from '../src/store.ts';
 

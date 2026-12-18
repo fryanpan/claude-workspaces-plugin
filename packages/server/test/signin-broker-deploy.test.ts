@@ -6,7 +6,8 @@
  */
 import { describe, expect, it } from 'bun:test';
 import type { CloudflareApi } from '../../../infra/project-machine/cloudflare.ts';
-import { APP, type DeployIo, deploy } from '../../../infra/signin-broker/deploy.ts';
+import { APP } from '../../../infra/signin-broker/config.ts';
+import { type DeployIo, deploy } from '../../../infra/signin-broker/deploy.ts';
 import { smoke } from '../../../infra/signin-broker/smoke.ts';
 import { createBroker } from '../../../infra/signin-broker/src/broker.ts';
 import { SIGNIN_BROKER_ORIGIN } from '../src/auth/signin-broker-client.ts';
