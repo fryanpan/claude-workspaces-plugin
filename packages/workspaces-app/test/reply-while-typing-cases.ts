@@ -8,31 +8,35 @@
  * comment on its thread rebuilds it. That rebuild carried the draft's words
  * but not the caret, so focus fell to `body` and every later key went nowhere.
  *
+ * One test file per width (`reply-while-typing-1180-browser.test.ts`,
+ * `reply-while-typing-430-browser.test.ts`), not one file for both: the ten
+ * scenarios run one after another and took 44-74s on CI, which set the slowest
+ * browser shard's time. Each width's five scenarios moved whole.
+ *
  * audit: no-text — the driver reads a running page and the server's thread
  * list; nothing here reads a source file, a bundle or a stylesheet.
  */
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { chromeForSuite } from '../../../scripts/browser-tests.ts';
-import type { ReplyTypingRun, ReplyTypingScenario } from './reply-while-typing-reading.ts';
-
-/** The browser these cases may launch, or null to skip them.
- *  The gate, and why it defaults off, is `scripts/browser-tests.ts`. */
-const CHROME = chromeForSuite();
+import type {
+  ReplyTypingRun,
+  ReplyTypingScenario,
+  ReplyTypingWidth,
+} from './reply-while-typing-reading.ts';
 
 const DRIVER = join(import.meta.dirname, 'reply-while-typing-driver.ts');
-/** Ten launches, two builds and a sentence typed a key at a time. */
+/** Five launches, two builds and a sentence typed a key at a time. */
 const SUITE_MS = 240_000;
 const SPAWN_MS = 235_000;
 
-let run: ReplyTypingRun = { scenarios: [] };
-
 /** Awaited rather than `spawnSync`: a worker blocked on a browser launch stops
  *  answering vitest's RPC. */
-function drive(): Promise<{ code: number | null; stdout: string; stderr: string }> {
+function drive(
+  width: ReplyTypingWidth,
+): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn('bun', [DRIVER], { timeout: SPAWN_MS });
+    const child = spawn('bun', [DRIVER, String(width)], { timeout: SPAWN_MS });
     let stdout = '';
     let stderr = '';
     child.stdout.setEncoding('utf8').on('data', (d: string) => {
@@ -46,23 +50,29 @@ function drive(): Promise<{ code: number | null; stdout: string; stderr: string 
   });
 }
 
-const scenarioOf = (width: number, delivery: string): ReplyTypingScenario => {
-  const hit = run.scenarios.find((s) => s.width === width && s.delivery === delivery);
-  if (!hit) throw new Error(`no reading for ${width} ${delivery}`);
-  return hit;
-};
+/**
+ * The cases at one width. `chrome` is the caller's `chromeForSuite()`: the
+ * call stays in each test file, because that call is how
+ * `scripts/vitest-sequencer.ts` knows a file launches a browser.
+ */
+export function describeReplyTyping(chrome: string | null, width: ReplyTypingWidth): void {
+  describe.skipIf(chrome === null)('typing a reply while an agent replies', () => {
+    let run: ReplyTypingRun = { scenarios: [] };
+    const scenarioOf = (delivery: string): ReplyTypingScenario => {
+      const hit = run.scenarios.find((s) => s.width === width && s.delivery === delivery);
+      if (!hit) throw new Error(`no reading for ${width} ${delivery}`);
+      return hit;
+    };
 
-describe.skipIf(CHROME === null)('typing a reply while an agent replies', () => {
-  beforeAll(async () => {
-    const r = await drive();
-    expect(r.code, r.stderr).toBe(0);
-    run = JSON.parse(r.stdout.trim().split('\n').at(-1) ?? '{}') as ReplyTypingRun;
-  }, SUITE_MS);
+    beforeAll(async () => {
+      const r = await drive(width);
+      expect(r.code, r.stderr).toBe(0);
+      run = JSON.parse(r.stdout.trim().split('\n').at(-1) ?? '{}') as ReplyTypingRun;
+    }, SUITE_MS);
 
-  for (const width of [1180, 430]) {
     for (const delivery of ['same-thread', 'mid-word', 'other-thread', 'burst']) {
       it(`${width}, ${delivery}: one comment posts, whole`, () => {
-        const s = scenarioOf(width, delivery);
+        const s = scenarioOf(delivery);
         expect(s.focusLost).toEqual([]);
         expect(s.boxBeforeSend).toBe(s.composed);
         expect(s.sent).toEqual([s.composed]);
@@ -74,10 +84,10 @@ describe.skipIf(CHROME === null)('typing a reply while an agent replies', () => 
     // An agent's ask makes the box an answer box, and an answer needs a
     // signed-in person, so this fixture's send is refused after it leaves.
     it(`${width}, an ask lands: one send, whole, from the same box`, () => {
-      const s = scenarioOf(width, 'same-thread-ask');
+      const s = scenarioOf('same-thread-ask');
       expect(s.focusLost).toEqual([]);
       expect(s.boxBeforeSend).toBe(s.composed);
       expect(s.sent).toEqual([s.composed]);
     });
-  }
-});
+  });
+}

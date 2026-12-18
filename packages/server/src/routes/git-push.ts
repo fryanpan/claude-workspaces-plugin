@@ -3,6 +3,10 @@
  *
  *   POST /workspaces/<board>/git/push?repo=<owner/name>&branch=<name>[&task=<taskId>]
  *        body: a git bundle, e.g. `git bundle create - origin/main..my-branch`
+ *        with `&pr=1`: one line of JSON, `{"title","body"}`, then the bundle. A
+ *        pull request into the default branch is opened once the branch is
+ *        there, or the branch's open one is named. Only for a repo the board
+ *        reaches through the GitHub proxy on the Mac.
  *   GET  /workspaces/<board>/git/pushes/<id>
  *
  * The same request serves a walled lead on the Mac and the `lead` user on a
@@ -21,9 +25,15 @@
  * member's scope gains it.
  */
 import { randomBytes } from 'node:crypto';
-import { closeSync, openSync, rmSync, writeSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import type { FeatureRequest } from '../feature-module.ts';
+import { saveBody, takeFirstLine } from '../git-push/body-file.ts';
 import { isBranchName, isRepoName } from '../git-push/policy.ts';
+import {
+  MAX_PR_LINE_BYTES,
+  type PullRequestText,
+  parsePullRequestText,
+} from '../git-push/proxy-jobs.ts';
 import type { GitPusher } from '../git-push/pusher.ts';
 
 export interface GitPushRoutesContext {
@@ -79,7 +89,21 @@ export async function handleGitPushRoutes(
   const path = ctx.pusher.bundlePath(id);
   let kept = false;
   try {
-    const size = await saveBody(req, path);
+    let body = req.body;
+    let pr: PullRequestText | undefined;
+    if (url.searchParams.get('pr') === '1') {
+      const split = await takeFirstLine(body, MAX_PR_LINE_BYTES);
+      const text = parsePullRequestText(split ? parseJson(split.line) : null);
+      if (!split || typeof text === 'string') {
+        return ctx.j(400, {
+          error: 'bad-pull-request',
+          message: `with pr=1 the first line of the body is {"title","body"}: ${text}`,
+        });
+      }
+      body = split.rest;
+      pr = text;
+    }
+    const size = await saveBody(body, path, MAX_BUNDLE_BYTES);
     if (size === 'too-large') return ctx.j(413, { error: 'bundle-too-large' });
     if (size === 0) return ctx.j(400, { error: 'the body must be a git bundle' });
     const out = await ctx.pusher.submit({
@@ -88,6 +112,7 @@ export async function handleGitPushRoutes(
       repo,
       branch,
       ...(task ? { taskId: task } : {}),
+      ...(pr ? { pr } : {}),
       requestedBy: requesterLabel(req, caller.who),
     });
     kept = true;
@@ -99,34 +124,21 @@ export async function handleGitPushRoutes(
   }
 }
 
-/**
- * Write the body to `path` (mode 600) as it arrives, stopping at the cap,
- * so a chunked body with no length is never buffered whole first.
- */
-async function saveBody(req: Request, path: string): Promise<number | 'too-large'> {
-  const fd = openSync(path, 'w', 0o600);
-  let size = 0;
+function parseJson(text: string): unknown {
   try {
-    if (!req.body) return 0;
-    const reader = req.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return size;
-      size += value.byteLength;
-      if (size > MAX_BUNDLE_BYTES) {
-        await reader.cancel().catch(() => undefined);
-        return 'too-large';
-      }
-      writeSync(fd, value);
-    }
-  } finally {
-    closeSync(fd);
+    return JSON.parse(text);
+  } catch {
+    return null;
   }
 }
 
 type Caller = { ok: true; who: string } | { ok: false; error: string; message: string };
 
-function callerOf(ctx: GitPushRoutesContext, req: Request, boardId: string): Caller {
+export function callerOf(
+  ctx: Pick<GitPushRoutesContext, 'boardOfSocket'>,
+  req: Request,
+  boardId: string,
+): Caller {
   const socketBoard = ctx.boardOfSocket(req);
   if (socketBoard === null) {
     return {

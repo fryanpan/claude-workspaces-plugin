@@ -3,6 +3,7 @@ import { realpathSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { containedGit } from './git-contained.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv, repoOf } from './git-hardening.ts';
+import { gitWait, syncWaits } from './sync-waits.ts';
 
 /**
  * Was the content a reconcile is about to overwrite written by GIT rather
@@ -95,22 +96,24 @@ function git(
   if (gitBarred(cwd)) return { ok: false, stdout: '' };
   const env = hardenedGitEnv();
   try {
-    const res = spawnSync('git', hardenedGitArgs(args), {
-      cwd,
-      env,
-      input,
-      encoding: 'utf8',
-      timeout: Math.min(GIT_CALL_TIMEOUT_MS, left),
-      // SIGKILL, not the default SIGTERM. `timeout` sends `killSignal` and then
-      // KEEPS WAITING — it does not guarantee the child dies — so a process
-      // that ignores SIGTERM blocks this synchronous call for as long as it
-      // likes. Measured: a child running `trap '' TERM; sleep 30` held the
-      // event loop for 30,352ms against this 1,200ms budget; the same child
-      // under SIGKILL returns on time. SIGKILL cannot be trapped, so the
-      // budget becomes enforceable rather than advisory.
-      killSignal: 'SIGKILL',
-      maxBuffer: 8 * 1024 * 1024,
-    });
+    const res = syncWaits.time(gitWait(args, 'provenance'), () =>
+      spawnSync('git', hardenedGitArgs(args), {
+        cwd,
+        env,
+        input,
+        encoding: 'utf8',
+        timeout: Math.min(GIT_CALL_TIMEOUT_MS, left),
+        // SIGKILL, not the default SIGTERM. `timeout` sends `killSignal` and then
+        // KEEPS WAITING — it does not guarantee the child dies — so a process
+        // that ignores SIGTERM blocks this synchronous call for as long as it
+        // likes. Measured: a child running `trap '' TERM; sleep 30` held the
+        // event loop for 30,352ms against this 1,200ms budget; the same child
+        // under SIGKILL returns on time. SIGKILL cannot be trapped, so the
+        // budget becomes enforceable rather than advisory.
+        killSignal: 'SIGKILL',
+        maxBuffer: 8 * 1024 * 1024,
+      }),
+    );
     return { ok: res.status === 0, stdout: typeof res.stdout === 'string' ? res.stdout : '' };
   } catch {
     // git absent, cwd gone, spawn refused — provenance sniffing must never

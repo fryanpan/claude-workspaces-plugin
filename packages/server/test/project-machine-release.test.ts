@@ -21,7 +21,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { STAGED_EXIT, check } from '../../../infra/project-machine/release-cli.ts';
+import { STAGED_EXIT, TRIAL_EXIT, check } from '../../../infra/project-machine/release-cli.ts';
 import { signChannel, verifyChannel } from '../../../infra/project-machine/release-manifest.ts';
 import { keygen, serialOf } from '../../../infra/project-machine/release-publish.ts';
 import {
@@ -97,6 +97,44 @@ describe('a machine checking for a release', () => {
     expect(existsSync(join(box.root, 'incoming'))).toBe(false);
   });
 
+  it('keeps the release already waiting until a newer one is published', async () => {
+    const box = machine();
+    const since = () => readFileSync(join(box.root, 'waiting-since'), 'utf8').trim();
+    const at = (seconds: number) =>
+      check(box.root, box.image, keys.publicKey, store.url, seconds * 1000);
+    const three = publish(scratch, store, keys, 3);
+    expect(await at(1000)).toBe(STAGED_EXIT);
+    expect(since()).toBe('1000');
+    // Not fetched again: its tarball is gone from the store, and it still waits.
+    rmSync(join(store.dir, three.tarball));
+    expect(await at(1300)).toBe(STAGED_EXIT);
+    // A channel answering with an older release does not bring it back.
+    publish(scratch, store, keys, 2);
+    expect(await at(1600)).toBe(STAGED_EXIT);
+    // A newer one that cannot be fetched whole leaves the one waiting.
+    const four = publish(scratch, store, keys, 4);
+    const tarball = readFileSync(join(store.dir, four.tarball));
+    writeFileSync(join(store.dir, four.tarball), 'not the release');
+    expect(await at(1900)).toBe(0);
+    writeFileSync(join(store.dir, four.tarball), tarball);
+    expect(await at(2200)).toBe(STAGED_EXIT);
+    // The wait is counted from the first of them, and the boot ends it.
+    expect(since()).toBe('1000');
+    expect(box.boot()).toBe(join(box.root, commitFor(4)));
+    expect(existsSync(join(box.root, 'waiting-since'))).toBe(false);
+  });
+
+  it('drops a download the disk damaged, and takes the same release again', async () => {
+    const box = machine();
+    const m = publish(scratch, store, keys, 2);
+    expect(await box.check()).toBe(STAGED_EXIT);
+    writeFileSync(join(box.root, 'incoming', m.tarball), 'cut short');
+    expect(box.boot()).toBe(box.image);
+    expect(readState(box.root).failed).toEqual([]);
+    expect(await box.check()).toBe(STAGED_EXIT);
+    expect(box.boot()).toBe(join(box.root, commitFor(2)));
+  });
+
   it('refuses a downloaded release whose signature no longer verifies at boot', async () => {
     const box = machine();
     publish(scratch, store, keys, 2);
@@ -139,7 +177,7 @@ describe('a machine booting a release', () => {
     );
     // While a release is on trial the machine downloads nothing else.
     publish(scratch, store, keys, 3);
-    expect(await box.check()).toBe(0);
+    expect(await box.check()).toBe(TRIAL_EXIT);
 
     promote(box.root);
     expect(readState(box.root).current?.commit).toBe(commitFor(2));

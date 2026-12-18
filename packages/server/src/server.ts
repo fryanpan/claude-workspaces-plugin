@@ -5,6 +5,8 @@ import {
   type WebhookPayload,
   agentIdForName,
   attachmentIdOf,
+  emailIdentityId,
+  isEmailLike,
   parseThreadReviewItemId,
 } from '@claude-workspaces/core';
 import { REVIEW_QUEUE_RANKED_EVENT } from '@claude-workspaces/core/review-blocks';
@@ -97,10 +99,12 @@ import { createFolderWatches, liveSourceOf } from './folder-watch.ts';
 import { createFrameHost } from './frame-host.ts';
 import { frameKeys } from './frame-ticket.ts';
 import { personProofOf, refuseStaleSignIn } from './fresh-signin.ts';
+import { ProxyLink } from './git-push/proxy-link.ts';
 import { GithubHub, githubHubPath } from './github-hub.ts';
 import { moveTasksForMergedPr } from './github-merge-tasks.ts';
 import { HomeFeedFollowers } from './home-feed-followers.ts';
 import { homeFeedOf } from './home-feed.ts';
+import { createHomeLeadWatch } from './home-lead-watch.ts';
 import { createHomePane } from './home-pane.ts';
 import { HOME_REMOTE_TOKENS_FILE } from './home-remote-tokens.ts';
 import { createHomeRemotes } from './home-remotes.ts';
@@ -112,6 +116,7 @@ import {
   placedRemoteKeys,
   remotePlacedItems,
   renderRemoteReview,
+  withRemoteBoards,
 } from './landing-remote.ts';
 import { LeadLineHolds, leadHoldArm } from './lead-chat/lead-line-holds.ts';
 import { meetingLeadFeedEnabled } from './lead-chat/meeting-feed.ts';
@@ -122,6 +127,7 @@ import { describeLiveness } from './liveness.ts';
 import { type LookupDoc, boardLookupDocs } from './meeting-lookup.ts';
 import { retitleClockTitlesAtBoot } from './meeting-titler.ts';
 import { wireMeetings } from './meeting-wiring.ts';
+import { confinedAgentDoor } from './middleware/confined-agent-door.ts';
 import { loopbackUidDoor } from './middleware/loopback-uid-door.ts';
 import { isBrowserRequest } from './middleware/write-gate.ts';
 import { boardLinkedItems } from './mockup-linked-items.ts';
@@ -137,6 +143,7 @@ import {
   createPageNudger,
   wirePageNudges,
 } from './page-nudges.ts';
+import { createParkedComments } from './parked-comments.ts';
 import { PermissionGrants, wirePermissionGrantRelease } from './permission-grants.ts';
 import { readReleasedPluginVersion } from './plugin-release.ts';
 import { FilePrivateMessageStore } from './private-messages.ts';
@@ -171,7 +178,10 @@ import { type CoachRoutesContext } from './routes/coach.ts';
 import { type DocMoveRoutesContext } from './routes/doc-move.ts';
 import type { DocRoutesContext } from './routes/docs-routes-context.ts';
 import { startServerFeatures } from './routes/features.ts';
+import { type GitProxyLinkRoutesContext } from './routes/git-proxy-link.ts';
 import { type GithubHubRoutesContext } from './routes/github-hub.ts';
+import { recordHomeAnswer } from './routes/home-answer-record.ts';
+import { homeAnswerContext } from './routes/home-answer.ts';
 import { type HomeFeedRoutesContext } from './routes/home-feed.ts';
 import { createHonoApp } from './routes/hono-app.ts';
 import { honoBoardFamilies } from './routes/hono-board-families.ts';
@@ -516,10 +526,10 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   let commentHoldFor: CommentHoldFor | null = null;
   let announceHeld: ((docId: string) => void) | null = null;
   let trustBoardsFor: ((docId: string) => Set<string>) | null = null;
-  // Late-bound too: a task body loaded after boot is armed by the projection
-  // as it wires (`TaskProjection.armLoadedBody`), so the projection need not
-  // load every body on a board to arm them.
-  let armLoadedBody: ((doc: LiveDoc) => void) | null = null;
+  // Late-bound too: the projection arms a task body, and brings a board doc
+  // up to date, as it loads (`TaskProjection.docLoaded`), so it need not load
+  // either one ahead of a reader.
+  let projectLoadedDoc: ((doc: LiveDoc) => void) | null = null;
   // Built before the store so it attaches to every doc the store wires. Which
   // docs it records is late-bound: the core switch and the board membership
   // are built further down. Until then it records nothing.
@@ -535,12 +545,16 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     dataDir,
     onDocWired: (doc) => {
       docHistory.attach(doc);
-      armLoadedBody?.(doc);
+      projectLoadedDoc?.(doc);
     },
     onDocPurged: (docId) => docHistory.forget(docId),
     sse,
     webhooks,
-    decorateDocMeta: withReviewUrl,
+    // These go out in live frames, which a share visitor may hear.
+    decorateDocMeta: (meta) => {
+      const { mockBoard: _board, ...shown } = withReviewUrl(meta);
+      return shown;
+    },
     onDocEvent: (docId, payload) => onLiveDocEvent?.(docId, payload),
     // A task's comments name the task. Read at fire time, after taskStore exists.
     docTitle: (docId) => {
@@ -733,7 +747,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   // docs. init() runs after both stores hydrated, so the sidecar is
   // authoritative for gated fields on restart.
   const taskProjection = new TaskProjection({ docStore, tasks: taskStore });
-  armLoadedBody = (doc) => taskProjection.armLoadedBody(doc);
+  projectLoadedDoc = (doc) => taskProjection.docLoaded(doc);
   taskProjection.init();
   // The board the deploy settings name, and the people let into it.
   applySeedBoardAtBoot({ opts, taskStore, taskProjection, shareLinks, dataDir });
@@ -862,6 +876,17 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     feedFollowed: (id) => homeFeedFollowers.followed(id),
   });
   const { leadPresence, readyNudger, stallNudger } = stallWiring;
+  // A lead joining or leaving reaches the machines that follow this board's
+  // feed (home-lead-watch.ts). Built after the stall wiring, whose
+  // `onAgentStreams` is a plain assignment this chains onto.
+  const homeLeadWatch = createHomeLeadWatch({
+    holds: (id) => taskStore.getWorkspace(id) !== undefined,
+    status: (id) => leadStatusOf(taskStore, id),
+    streams: sse,
+    onEvent: (listener) => taskStore.onEvent(listener),
+    onChange: () => landingChanges.notify('boards'),
+    ...(opts.leadDepartureGraceMs === undefined ? {} : { graceMs: opts.leadDepartureGraceMs }),
+  });
 
   // The scheduled-task loop (docs/architecture/scheduled-tasks.md). Built
   // beside the two nudgers because it is the third thing on this server that
@@ -1546,14 +1571,20 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
    */
   // The presence and addressee rosters, and the resolvers a comment's `to`,
   // `mentions` and assignee go through (roster-wiring.ts).
-  const { presenceRoster, addresseeRoster, addresseesFor, assigneeFor, unprovenBrowserAuthor } =
-    wireRosters({
-      identities,
-      taskStore,
-      personAccessOn,
-      boardsForDoc,
-      requestAddress: (req) => server.requestIP(req)?.address,
-    });
+  const {
+    presenceRoster,
+    addresseeRoster,
+    addresseesFor,
+    assigneeFor,
+    assigneeWarningFor,
+    unprovenBrowserAuthor,
+  } = wireRosters({
+    identities,
+    taskStore,
+    personAccessOn,
+    boardsForDoc,
+    requestAddress: (req) => server.requestIP(req)?.address,
+  });
   const { attributeRequest } = createRequestAttribution({
     identities,
     taskStore,
@@ -1608,6 +1639,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       homeRemotes
         ? renderRemoteReview(homeRemotes.boards(), Date.now(), placedRemoteKeys(review))
         : '',
+    landingBoards: (local) => (homeRemotes ? withRemoteBoards(local, homeRemotes.boards()) : local),
     appVoiceSeed,
   });
 
@@ -1617,12 +1649,14 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     boardName: (id) => taskStore.getWorkspace(id)?.name,
     feed: async (id) => {
       const { items } = await crossReview.queue();
+      const board = taskStore.getWorkspace(id);
       return homeFeedOf(
         id,
-        taskStore.getWorkspace(id)?.name ?? id,
+        board?.name ?? id,
         items,
         stallWiring.deadBoard(id),
-        leadStatusOf(taskStore, id),
+        homeLeadWatch.read(id),
+        board ? boardLastActivity(docStore, taskStore, board) : undefined,
       );
     },
     verifier: staticAccessVerifier,
@@ -1646,6 +1680,13 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     externalAccessOpen: () => sharingGate.isEnabled(),
     port: () => server.port ?? port,
   });
+
+  /** The GitHub proxy on the Mac, for the boards that have one — routes/git-proxy-link.ts. */
+  const gitProxy = new ProxyLink(opts.gitPush?.proxyTimings);
+  const gitProxyLinkCtx: GitProxyLinkRoutesContext = {
+    ...{ dataDir, proxy: gitProxy, caller: homeFeedCtx, j },
+    boardExists: (id) => taskStore.getWorkspace(id) !== undefined,
+  };
 
   /** GitHub events for boards that hold no GitHub token — routes/github-hub.ts. */
   const githubHubCtx: GithubHubRoutesContext = {
@@ -1698,12 +1739,24 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     return (opts.identifyAgentCaller ?? identifyCallerAgent)(peer, server.port ?? 0);
   };
 
+  /** An agent's queued comments, sent on a heartbeat or when its stream
+   *  joins a board (parked-comments.ts). */
+  const parkedComments = createParkedComments({
+    takeQueuedComments: (ws, agentId) => taskStore.takeQueuedComments(ws, agentId),
+    clearCommentEmitted: (ws, id) => taskStore.clearCommentEmitted(ws, id),
+    sendToAgent: (channel, agentId, frame) => sse.sendToAgent(channel, agentId, frame),
+    markDelivered: (d, t, c, at) => docStore.docThreads.markCommentDelivered(d, t, c, at),
+    announce: (channel, f) => sse.broadcastTransient(channel, f, { skipAgentStreams: true }),
+    boardsForDoc,
+  });
+
   const { serveUpgradeAndStreamRoutes } = createUpgradeStream({
     server: { upgrade: (req, options) => server.upgrade(req, options) },
     docStore,
     taskStore,
     sse,
     agentWatches,
+    parkedComments,
     watchKeyExists,
     recallRelay,
     policyFor,
@@ -1910,6 +1963,15 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         activeAt: lastBoardActivityAt(w, taskStore.listTasks(w.id)),
       })),
     );
+  /** Marked private either way there is: the sharing lock, or a file set or
+   *  project on the board that keeps its bytes here. "Could not tell" is yes. */
+  const boardIsPrivate = (workspaceId: string): boolean => {
+    try {
+      return sharingGate.isBoardLocked(workspaceId) || localOnlyPlaces.board(workspaceId);
+    } catch {
+      return true;
+    }
+  };
   const features = startServerFeatures({
     dataDir,
     opts,
@@ -1920,6 +1982,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     // Forward reference: the board sockets are opened below.
     boardOfSocket: (req) => boardSockets?.boardOf(req) ?? null,
     personAccessOn,
+    gitProxy,
     agentTokenKey: agentTokenKeyFor,
     cookieKey,
     ownerNoticeBoards: () => {
@@ -1927,6 +1990,8 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       return [first, ...ownerNoticeFallbacks().filter((b) => b !== first)];
     },
     isBoardLive,
+    homeProjects: () => crossReview.projects().projects,
+    boardIsPrivate,
     boardTokenHeld: (tokenId) => boardAgentTokens.isHeld(tokenId),
     settingsPage: (title) =>
       new Response(renderAccessShell(browserSentry, readAppAssetManifest(markdownAppDist), title), {
@@ -2125,6 +2190,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
           channelFor: (key) => channelForWatchKey(key, canonicalDocId),
           cursors: parseMuxCursor(lastEventId ?? undefined),
           onWatchSetChanged: (cb) => agentWatches.onChange(agentId, cb),
+          onBoardJoined: (workspaceId) => parkedComments.offer(workspaceId, agentId),
         }),
       // Hosted sessions mint in-process: their REST calls come from this
       // process, which the loopback mint refuses (auth/agent-caller.ts). The
@@ -2136,6 +2202,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       boardToken: (agentId, boardId) =>
         boardTokenLease(boardAgentTokens, agentId, boardId, (line) => console.error(line)),
       presentedBoardToken: (tokenId) => presentedBoardTokens.get(tokenId) ?? null,
+      isConfined: features.inbox.isConfined,
       log: (...args) => console.error('[connector]', ...args),
     }),
     fallbackPluginVersion: () => readReleasedPluginVersion() ?? '0.0.0',
@@ -2308,6 +2375,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     resolveWorkspaceForDoc,
     addresseesFor,
     assigneeFor,
+    assigneeWarningFor,
     pageOpened,
     withReviewUrl,
     boardIndexForListing,
@@ -2511,6 +2579,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     judgeReviewItem,
     judgeTaskDecision,
     assigneeFor,
+    assigneeWarningFor,
     mergedHold,
     parallelismCapView,
     proposeAllowRule,
@@ -2563,6 +2632,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     inflight: () => inflight.snapshot(),
   });
   const workspaceRoutesCtx: WorkspaceRoutesContext = {
+    parkedComments,
     agentConnect: {
       service: agentConnect,
       accessOf: (boardId, person) => personAccessOn(boardId, person),
@@ -2665,6 +2735,37 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     onBoardPromptsChanged: pageNudges.promptsChanged,
   };
 
+  /** The owner's answer given on Home on another machine — routes/home-answer.ts. */
+  const homeAnswerCtx = homeAnswerContext(
+    {
+      publicKey: opts.homeAnswerPublicKey,
+      publicBaseUrl: opts.publicBaseUrl,
+      startedAt: opts.homeAnswerStartedAt,
+    },
+    {
+      caller: homeFeedCtx,
+      crossReview,
+      j,
+      recordFor: (origin) => {
+        const { ownerEmail } = opts;
+        if (!ownerEmail || !isEmailLike(ownerEmail)) return undefined;
+        return (item, claims) =>
+          recordHomeAnswer(
+            {
+              docs: docRoutesCtx,
+              tasks: taskRoutesCtx,
+              owner: () => identities.get(emailIdentityId(ownerEmail)) ?? null,
+              board: (id) => taskStore.getWorkspace(id),
+              prewarm: (docId) => docStore.prewarmHydration(docId),
+              origin,
+            },
+            item,
+            claims,
+          );
+      },
+    },
+  );
+
   /**
    * The front door: everything every request passes through, whatever
    * address it named.
@@ -2685,6 +2786,23 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     opts.peerUid,
   );
 
+  // A confined agent (the inbox reader) reaches its few tools and routes, and
+  // nothing else here: refused by default, before any route is looked up.
+  const refuseConfined = confinedAgentDoor({
+    isConfined: features.inbox.isConfined,
+    agentOfToken: (bearer) => verifyAgentToken(bearer, agentTokenKeyFor())?.agentId ?? null,
+    agentOfBoardToken: (bearer, viaEdge) =>
+      (bearer.startsWith('at3.')
+        ? agentGrantTokens.verify(bearer, viaEdge ? 'edge' : 'loopback')
+        : boardAgentTokens.verify(bearer)
+      )?.agentId ?? null,
+    agentOfSession: (sid) => {
+      const identity = connectorHost.sessionIdentity(sid);
+      return identity?.shared ? undefined : identity?.author.id;
+    },
+    log: (line) => console.warn(line),
+  });
+
   /** The device and location a browser request's analytics rows carry, in
    *  scope for exactly as long as the request is (event-origin.ts). */
   function handleWithOrigin(req: Request): Promise<Response | undefined> {
@@ -2701,7 +2819,11 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     // the fallback both call it — so one `finally` cannot leak an entry, not
     // even for an upgrade that answers `undefined`.
     const settled = inflight.enter(req);
-    return withEventOrigin(origin, () => handleRequest(req)).finally(settled);
+    const confined = refuseConfined(req);
+    const answer = confined
+      ? () => confined.then((refusal) => refusal ?? handleRequest(req))
+      : () => handleRequest(req);
+    return withEventOrigin(origin, answer).finally(settled);
   }
 
   // The router every request runs — see routes/hono-app.ts. Built
@@ -2719,8 +2841,10 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     honoOpenFront: createHonoFront<HonoOpenAppEnv>(
       honoOpenFamilies({
         homeFeedCtx,
+        homeAnswerCtx,
         boardImportCtx,
         githubHubCtx,
+        gitProxyLinkCtx,
         agentConnectRedeemCtx: {
           service: agentConnect,
           codes: connectCodes,
@@ -2759,6 +2883,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         brokerRoutes: features.brokerRoutes,
         promptRoutesCtx,
         reviewQueueRoutesCtx,
+        homeRemoteItemsCtx: { remotes: homeRemotes, j },
         voicePageRoutesCtx,
         voiceApiRoutesCtx,
         accessRoutesCtx,
@@ -3077,6 +3202,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       folderWatches.dispose();
       coachWiring.stop();
       leadPresence.stop();
+      homeLeadWatch.stop();
       // The boot re-scoring pass runs for as long as there are stale rows, so
       // a short-lived server (every test) can still be mid-loop here. Setting
       // the flag is enough: the loop checks it either side of each call, so

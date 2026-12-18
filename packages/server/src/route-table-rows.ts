@@ -117,6 +117,9 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
     ['home-feed', '/workspaces/:ws/home-feed/events:stream', 'GET'],
     ['home-feed', '/workspaces/:ws/home-feed/escalation-ack', 'POST'],
   ]),
+  // The owner's answer from that Home. The caller check is not the proof:
+  // the handler also needs the owner's signature, and answers 404 unset.
+  ...family('routes/home-answer.ts', [['home-feed', '/workspaces/:ws/home-feed/answer', 'POST']]),
   // A board pushed from the Mac onto a project machine: above the host guard,
   // its own gate, and claimed only where CW_BOARD_IMPORT_DIR is set.
   ...family('routes/board-import.ts', [
@@ -130,6 +133,13 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
     ['loopback-only', '/workspaces/:ws/github-subscriptions', 'GET PUT'],
     ['github-push', '/workspaces/:ws/github/subscriptions', 'GET'],
     ['github-push', '/workspaces/:ws/github/events', 'POST'],
+  ]),
+  // The Mac's git relay: it takes a board's push and fetch jobs, does them
+  // with a GitHub login this server never holds, and answers.
+  ...family('routes/git-proxy-link.ts', [
+    ['git-proxy', '/workspaces/:ws/git-proxy/next', 'GET'],
+    ['git-proxy', '/workspaces/:ws/git-proxy/jobs/:id/bundle', 'GET POST'],
+    ['git-proxy', '/workspaces/:ws/git-proxy/jobs/:id/result', 'POST'],
   ]),
   // ElevenLabs' agent asking for setup 4's reply: the callback host's third
   // address, armed only while setup 4 is configured; its own bearer secret.
@@ -204,6 +214,12 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
     ['trusted-local', '/api/review-size', 'GET PUT'],
     ['trusted-local', '/review', 'GET'],
   ]),
+  // One item another server holds. The answer also needs the owner's proof
+  // (`ownerProof`), checked in the handler.
+  ...family('routes/home-remote-items.ts', [
+    ['trusted-local', '/api/home-remote-item', 'GET'],
+    ['trusted-local', '/api/home-remote-item/answer', 'POST'],
+  ]),
   // The owner's alone: a share visitor and a proven non-owner are refused,
   // and a browser that proved nobody is sent to sign in where sign-in is on.
   ...family('routes/voice-page.ts', [
@@ -248,10 +264,12 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
     ['trusted-local', '/coach/stream', 'GET'],
     ['trusted-local', '/coach/moments/:id/answer', 'POST'],
   ]),
-  // The post is the reader's alone and checks its peer address and token
-  // (`authorizeAgentCaller`); the read and the taps are trusted-local and
+  // The post is the listed posters' and the read-back the reader's alone;
+  // both check their peer address and token (`authorizeAgentCaller`). The
+  // body read and the taps are trusted-local and
   // then refuse every caller but the owner's own signed-in front page.
   ...family('routes/inbox.ts', [
+    ['loopback-only', '/inbox/rows', 'GET'],
     ['loopback-only', '/inbox/rows', 'POST'],
     ['trusted-local', '/inbox/rows/:id/body', 'GET'],
     ['trusted-local', '/inbox/rows/:id/state', 'POST'],

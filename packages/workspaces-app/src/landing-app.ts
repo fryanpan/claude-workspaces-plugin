@@ -9,6 +9,9 @@
  *
  * The list redraws itself when any board changes (`landing-live.ts`).
  *
+ * A row for an item another server holds opens that item's card on this page
+ * (`landing-remote-item.ts`), in a chunk of its own.
+ *
  * The owner's list also carries the Workspaces feedback widget the board
  * does (`renderLanding`). It is imported only when the shell rendered it,
  * as its own chunk, so the first chunk carries only the loader.
@@ -20,6 +23,7 @@
  */
 import { startInbox } from './landing-inbox.ts';
 import { startLandingLive } from './landing-live.ts';
+import { startRemoteItems } from './landing-remote-item.ts';
 import './meeting-banner.ts';
 import { startPageLoadReport } from './page-load-report.ts';
 import { keepFollowingHere } from './presence/carried-follow.ts';
@@ -32,6 +36,7 @@ startPageLoadReport({ page: 'home', workspaceId: null }).contentShown();
 wireStandaloneViewportHeal();
 startInbox();
 startLandingLive();
+startRemoteItems();
 keepFollowingHere();
 const leadDock = document.querySelector<HTMLElement>(
   '.home-nav > .board-nav-dock[data-lead-board]',

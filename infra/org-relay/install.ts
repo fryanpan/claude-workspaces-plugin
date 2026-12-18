@@ -57,16 +57,19 @@ import {
   leadBoard,
   mintToken,
   revokeToken,
+  rewriteTask,
   taskTitled,
   tokenRecords,
 } from './install-api.ts';
 import { homeFeedAnswers, planHomeFeedTokens } from './install-home.ts';
 import {
-  MAC_SERVER,
   RELAY_LABEL,
   type ResolvedSeat,
   type ServerSecrets,
+  homeAgentId,
+  inboxBody,
   inboxTitle,
+  outboxBody,
   outboxTitle,
   parseSeatList,
   redacted,
@@ -216,22 +219,21 @@ export async function runInstall(opts: InstallOptions, io: InstallIo): Promise<n
       }
       const board = found.board;
       const docFor = async (kind: string, title: string, body: string) => {
-        const id = await taskTitled(call, board, title);
-        if (id) return `task:${id}`;
+        const filed = await taskTitled(call, board, title);
+        if (filed) {
+          // A seat added since this task was filed changes who it names.
+          if (filed.body.trim() !== body.trim()) {
+            say(`${would}update the task "${title}" on ${server.id} board ${board}`);
+            if (!opts.dryRun) await rewriteTask(call, board, filed.id, body, list.relayAgentId);
+          }
+          return `task:${filed.id}`;
+        }
         say(`${would}file the task "${title}" on ${server.id} board ${board}`);
         if (opts.dryRun) return UNFILED(kind);
         return `task:${await fileTask(call, board, { title, body, assignee: seat.agentId, author: list.relayAgentId })}`;
       };
-      const outboxDoc = await docFor(
-        'outbox',
-        outboxTitle(seat.id),
-        `${seat.id} posts here to reach another seat; the org relay reads it.`,
-      );
-      const inboxDoc = await docFor(
-        'inbox',
-        inboxTitle(seat.id),
-        `The org relay delivers messages for ${seat.id} here.`,
-      );
+      const outboxDoc = await docFor('outbox', outboxTitle(seat.id), outboxBody(list, seat));
+      const inboxDoc = await docFor('inbox', inboxTitle(seat.id), inboxBody(seat));
       seats.push({ ...seat, board, outboxDoc, inboxDoc });
       if (bearers.has(board)) continue;
       const held = existing.held(server.id, board);
@@ -286,7 +288,7 @@ export async function runInstall(opts: InstallOptions, io: InstallIo): Promise<n
     seats,
     calls,
     records: recordsOf,
-    teamLead: list.seats.find((s) => s.server === MAC_SERVER)?.agentId ?? '',
+    teamLead: homeAgentId(list),
     path: opts.homeRemotes,
     renewedPath: paths.homeRenewed,
     remint: opts.remint,
@@ -320,7 +322,12 @@ export async function runInstall(opts: InstallOptions, io: InstallIo): Promise<n
       if (leads.length !== 1)
         throw new Error(`${s.id} has ${leads.length} seats; one lead seat per project`);
       const lead = leads[0] as ResolvedSeat;
-      const input = `CW_LEAD_INBOX_DOC=${lead.inboxDoc}\nCW_RELAY_AGENT_ID=${list.relayAgentId}\n`;
+      if (!lead.agentName) throw new Error(`${s.id}: seat ${lead.id} names no lead`);
+      // The lead's name too, so the machine's lead is the agent the relay
+      // addresses: a seat and a lead that disagree drop every wake.
+      const input =
+        `CW_LEAD_INBOX_DOC=${lead.inboxDoc}\nCW_RELAY_AGENT_ID=${list.relayAgentId}\n` +
+        `CW_LEAD_AGENT_NAME=${lead.agentName}\n`;
       return {
         app: s.app as string,
         input,
@@ -335,8 +342,8 @@ export async function runInstall(opts: InstallOptions, io: InstallIo): Promise<n
     for (const p of secretPlan) {
       say(
         p.same
-          ? `${p.app}: CW_LEAD_INBOX_DOC and CW_RELAY_AGENT_ID already set`
-          : `would set on ${p.app}: ${p.input.trim().replace('\n', ', ')} (restarts the machine)`,
+          ? `${p.app}: CW_LEAD_INBOX_DOC, CW_RELAY_AGENT_ID and CW_LEAD_AGENT_NAME already set`
+          : `would set on ${p.app}: ${p.input.trim().replaceAll('\n', ', ')} (restarts the machine)`,
       );
     }
     if (home.text !== null) {
@@ -392,11 +399,11 @@ export async function runInstall(opts: InstallOptions, io: InstallIo): Promise<n
     if (r.status !== 0) throw new Error(`launchctl kickstart failed: ${r.stderr.trim()}`);
     say(`restarted ${RELAY_LABEL}`);
   }
-  // 4. The lead's two settings on each project app.
+  // 4. The lead's three settings on each project app.
   const done: Record<string, string> = { ...installed.secrets };
   for (const p of secretPlan) {
     if (p.same) {
-      say(`${p.app}: CW_LEAD_INBOX_DOC and CW_RELAY_AGENT_ID already set`);
+      say(`${p.app}: CW_LEAD_INBOX_DOC, CW_RELAY_AGENT_ID and CW_LEAD_AGENT_NAME already set`);
       continue;
     }
     const r = await io.fly(['secrets', 'import', '--app', p.app], p.input);

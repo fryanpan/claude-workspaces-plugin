@@ -18,7 +18,8 @@
  * guaranteed to be the same for all of them. A stale table can make the split
  * uneven again; it cannot drop a test, because every file is placed in
  * exactly one shard whatever its weight. A file the table has never seen gets
- * the measured median for its kind (browser-launching or not).
+ * a default for its kind (browser-launching or not), which
+ * `scripts/vitest-durations.ts` takes from the measured files.
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -41,16 +42,26 @@ export interface Durations {
   unmeasured: { browser: number; other: number };
   /** `<project>:<repo-relative path>` → seconds of test time on CI. */
   seconds: Record<string, number>;
+  /**
+   * The same for a file run with every board on the collab core
+   * (`client-browser-core`), where it differs: a file can take 4s in one mode
+   * and 25s in the other. Absent, `seconds` stands for both.
+   */
+  coreSeconds?: Record<string, number>;
 }
 
 const NO_TABLE: Durations = { unmeasured: { browser: 10, other: 0.1 }, seconds: {} };
 
-/** The committed table, or an empty one (every file then weighs its kind's default). */
-export function loadDurations(path = DURATIONS_FILE): Durations {
+/**
+ * The committed table, or an empty one (every file then weighs its kind's
+ * default). With `core`, a file's core-mode time replaces its usual one.
+ */
+export function loadDurations(core = false, path = DURATIONS_FILE): Durations {
   try {
     const raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<Durations>;
     if (!raw.unmeasured || !raw.seconds) throw new Error('missing `unmeasured` or `seconds`');
-    return { unmeasured: raw.unmeasured, seconds: raw.seconds };
+    const seconds = core ? { ...raw.seconds, ...raw.coreSeconds } : raw.seconds;
+    return { unmeasured: raw.unmeasured, seconds };
   } catch (err) {
     console.warn(
       `vitest-shard: no usable duration table at ${path} (${String(err)}); shards will be uneven.`,

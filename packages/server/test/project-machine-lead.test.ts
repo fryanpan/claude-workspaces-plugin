@@ -172,10 +172,17 @@ describe.skipIf(BASH === null)('the lead on the machine', () => {
     expect(lead?.env.get('HOME')).toBe(join(homes, 'lead'));
     expect(lead?.env.get('SHELL')).toBe('/bin/bash');
     expect(lead?.env.get('DISABLE_AUTOUPDATER')).toBe('1');
-    // Off the telemetry and connector hosts the proxy refuses, and not off
-    // Remote Control (CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC would be).
-    expect(lead?.env.get('DISABLE_TELEMETRY')).toBe('1');
-    expect(lead?.env.has('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC')).toBe(false);
+    // Nothing that stops Claude Code fetching its feature flags: channels,
+    // which carry board events to the lead, are off without them.
+    for (const v of [
+      'DISABLE_TELEMETRY',
+      'DO_NOT_TRACK',
+      'DISABLE_GROWTHBOOK',
+      'CLAUDE_CODE_DISABLE_FEATURE_FLAGS',
+      'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
+    ]) {
+      expect(lead?.env.has(v)).toBe(false);
+    }
     // Out through the machine's proxy, by every spelling its tools read.
     for (const v of ['HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy']) {
       expect(lead?.env.get(v)).toBe('http://127.0.0.1:3128');
@@ -206,7 +213,6 @@ describe.skipIf(BASH === null)('the lead on the machine', () => {
         'CW_LEAD_TOKEN_LABEL',
         'CW_WORKSPACE_ID',
         'DISABLE_AUTOUPDATER',
-        'DISABLE_TELEMETRY',
         'ENABLE_CLAUDEAI_MCP_SERVERS',
         'HOME',
         'HTTPS_PROXY',

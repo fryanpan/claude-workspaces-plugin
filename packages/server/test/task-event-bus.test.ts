@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { syncWaits } from '../src/sync-waits.ts';
 import {
   TaskEventBus,
   type TaskEventBusPersistence,
@@ -88,7 +89,9 @@ describe('TaskEventBus', () => {
 
   it('emit appends to the audit log at the real path', () => {
     const { bus, dataDir } = setup();
+    syncWaits.drain();
     bus.emit(renamedEvent());
+    expect(syncWaits.drain().map((w) => w.label)).toContain('events log append');
     const rows = readAudit(dataDir, 'ws-1');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ event: 'workspace.renamed', workspaceId: 'ws-1', name: 'New' });

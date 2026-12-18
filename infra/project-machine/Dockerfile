@@ -23,7 +23,8 @@ COPY infra/board-router-worker ./infra/board-router-worker
 # read it. A build folder can arrive with its folders at 0700, which root's
 # own checks pass and `cw` cannot enter; the last step here sets the modes
 # whatever the build folder's were.
-RUN bun install --frozen-lockfile \
+# image-install.sh is `bun install --frozen-lockfile` with a time limit.
+RUN sh infra/project-machine/image-install.sh \
   && bun run packages/widget/scripts/build.ts \
   && bun run packages/workspaces-app/scripts/build.ts \
   && chmod -R a+rX /app

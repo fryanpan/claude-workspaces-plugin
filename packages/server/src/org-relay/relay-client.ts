@@ -1,8 +1,9 @@
 /**
- * The relay's calls to project servers. Three, each an existing board verb,
+ * The relay's calls to project servers. Four, each an existing board verb,
  * so no route was added for the relay:
  *
  *   GET  /workspaces/<board>/docs/<outbox>/threads           read a seat's outbox
+ *   GET  /workspaces/<board>/docs/<inbox>/threads            read a seat's replies
  *   POST /workspaces/<board>/docs/<inbox>/threads            deliver (a subject thread)
  *   POST /workspaces/<board>/docs/<doc>/threads/<t>/comments tell the sender the verdict
  *
@@ -24,16 +25,26 @@ export type RelayFetch = (input: string, init?: RequestInit) => Promise<Response
  */
 export const RELAY_AUTHOR = { id: 'agent-relay', name: 'Relay', kind: 'agent' } as const;
 
-export interface OutboxComment {
-  authorId: string;
-  text: string;
+/** The agent and board whose own token posted a comment, as the server
+ *  recorded it outside the doc (`thread-opener-proofs.ts`). */
+export interface TokenProof {
+  agentId: string;
+  boardId: string;
 }
 
-export interface OutboxThread {
+export interface RelayComment {
+  id: string;
+  authorId: string;
+  text: string;
+  /** A reply's proof. Null on an opener, whose proof is the thread's. */
+  authorProof: TokenProof | null;
+}
+
+export interface RelayThread {
   id: string;
   status: string;
   createdById: string;
-  comments: OutboxComment[];
+  comments: RelayComment[];
   /**
    * The agent and board whose own token opened the thread (a board token,
    * or the agent's session token on that board's server), as the server
@@ -41,12 +52,14 @@ export interface OutboxThread {
    * author id alone is not this: loopback and a writable socket can both
    * write one without a token.
    */
-  openerProof: { agentId: string; boardId: string } | null;
+  openerProof: TokenProof | null;
 }
 
 const REQUEST_TIMEOUT_MS = 10_000;
-/** The most bytes one outbox read may be. */
-const MAX_OUTBOX_BYTES = 2_000_000;
+/** The most characters one outbox read may be. */
+const MAX_OUTBOX_CHARS = 2_000_000;
+/** The same for an inbox, which is read with its resolved threads. */
+const MAX_INBOX_CHARS = 16_000_000;
 
 function headers(server: RelayServer, board: string, json: boolean): Record<string, string> {
   return {
@@ -85,59 +98,86 @@ async function call(
   });
 }
 
-/** A seat's open outbox threads, rebuilt field by field; null on any failure. */
-export async function readOutbox(
+function tokenProof(raw: unknown): TokenProof | null {
+  const proof = raw as { kind?: unknown; agentId?: unknown; boardId?: unknown } | null | undefined;
+  return (proof?.kind === 'board-token' || proof?.kind === 'agent-token') &&
+    typeof proof.agentId === 'string' &&
+    typeof proof.boardId === 'string'
+    ? { agentId: proof.agentId, boardId: proof.boardId }
+    : null;
+}
+
+/** A seat's open outbox threads; null on any failure. */
+export function readOutbox(
   fetchFn: RelayFetch,
   server: RelayServer,
   board: string,
   doc: string,
-): Promise<OutboxThread[] | null> {
-  let res: Response;
-  try {
-    res = await call(fetchFn, server, board, `${docPath(doc)}/threads?status=open`, {
-      method: 'GET',
-    });
-  } catch {
-    return null;
-  }
-  if (!res.ok) return null;
-  const text = await res.text();
-  if (text.length > MAX_OUTBOX_BYTES) return null;
+): Promise<RelayThread[] | null> {
+  return readThreads(fetchFn, server, board, `${docPath(doc)}/threads?status=open`, {
+    maxChars: MAX_OUTBOX_CHARS,
+  });
+}
+
+/** Every thread on a seat's inbox; null on any failure. Resolved ones too: a
+ *  lead may reply and resolve the thread before the next pass. */
+export function readInbox(
+  fetchFn: RelayFetch,
+  server: RelayServer,
+  board: string,
+  doc: string,
+): Promise<RelayThread[] | null> {
+  return readThreads(fetchFn, server, board, `${docPath(doc)}/threads`, {
+    maxChars: MAX_INBOX_CHARS,
+  });
+}
+
+/** A thread list, rebuilt field by field. */
+async function readThreads(
+  fetchFn: RelayFetch,
+  server: RelayServer,
+  board: string,
+  path: string,
+  { maxChars }: { maxChars: number },
+): Promise<RelayThread[] | null> {
   let body: unknown;
   try {
+    const res = await call(fetchFn, server, board, path, { method: 'GET' });
+    if (!res.ok) return null;
+    const text = await res.text();
+    if (text.length > maxChars) return null;
     body = JSON.parse(text);
   } catch {
     return null;
   }
   const raw = (body as { threads?: unknown })?.threads;
   if (!Array.isArray(raw)) return null;
-  const out: OutboxThread[] = [];
+  const out: RelayThread[] = [];
   for (const t of raw) {
     if (!t || typeof t !== 'object') continue;
     const r = t as Record<string, unknown>;
     const createdBy = r.createdBy as { id?: unknown } | undefined;
     if (typeof r.id !== 'string' || typeof createdBy?.id !== 'string') continue;
     if (!Array.isArray(r.comments)) continue;
-    const comments: OutboxComment[] = [];
+    const comments: RelayComment[] = [];
     for (const c of r.comments) {
-      const author = (c as { author?: { id?: unknown } })?.author;
-      const words = (c as { text?: unknown })?.text;
-      if (typeof author?.id === 'string' && typeof words === 'string') {
-        comments.push({ authorId: author.id, text: words });
-      }
+      if (!c || typeof c !== 'object') continue;
+      const raw = c as Record<string, unknown>;
+      const author = raw.author as { id?: unknown } | undefined;
+      if (typeof author?.id !== 'string' || typeof raw.text !== 'string') continue;
+      comments.push({
+        id: typeof raw.id === 'string' ? raw.id : '',
+        authorId: author.id,
+        text: raw.text,
+        authorProof: tokenProof(raw.authorProof),
+      });
     }
-    const proof = r.openerProof as { kind?: unknown; agentId?: unknown; boardId?: unknown } | null;
     out.push({
       id: r.id,
       status: typeof r.status === 'string' ? r.status : '',
       createdById: createdBy.id,
       comments,
-      openerProof:
-        (proof?.kind === 'board-token' || proof?.kind === 'agent-token') &&
-        typeof proof.agentId === 'string' &&
-        typeof proof.boardId === 'string'
-          ? { agentId: proof.agentId, boardId: proof.boardId }
-          : null,
+      openerProof: tokenProof(r.openerProof),
     });
   }
   return out;
@@ -145,7 +185,8 @@ export async function readOutbox(
 
 /**
  * Open a subject thread on the recipient's inbox doc, addressed to `agentId`
- * when one is given. True when it landed.
+ * when one is given. Null when it did not land; otherwise the thread it
+ * landed as, whose id is null when the answer named none.
  *
  * The board refuses an address naming an agent it does not list as attached
  * (`bad_addressee`, `addressees.ts`); that answer delivers again without the
@@ -160,7 +201,11 @@ export async function deliverToInbox(
   text: string,
   requestId: string,
   agentId?: string,
-): Promise<boolean> {
+): Promise<{ threadId: string | null } | null> {
+  const landed = async (res: Response) => {
+    const body = (await res.json().catch(() => null)) as { thread?: { id?: unknown } } | null;
+    return { threadId: typeof body?.thread?.id === 'string' ? body.thread.id : null };
+  };
   const post = (to: string | undefined) =>
     call(fetchFn, server, board, `${docPath(doc)}/threads`, {
       method: 'POST',
@@ -175,17 +220,21 @@ export async function deliverToInbox(
     });
   try {
     const res = await post(agentId);
-    if (res.ok || res.status !== 400 || agentId === undefined) return res.ok;
+    if (res.ok) return landed(res);
+    if (res.status !== 400 || agentId === undefined) return null;
     const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
-    if (body?.error !== 'bad_addressee') return false;
-    return (await post(undefined)).ok;
+    if (body?.error !== 'bad_addressee') return null;
+    const again = await post(undefined);
+    return again.ok ? landed(again) : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
-/** Reply on the sender's outbox thread. Best effort: the log is the record. */
-export async function replyOnOutbox(
+/** Tell the sender the verdict, on the thread it sent from: its outbox
+ *  thread, or the inbox thread it replied on. Best effort: the log is the
+ *  record. */
+export async function replyToSender(
   fetchFn: RelayFetch,
   server: RelayServer,
   board: string,

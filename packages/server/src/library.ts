@@ -1,7 +1,6 @@
 import { homedir } from 'node:os';
 import { basename, posix } from 'node:path';
-import type { DocMeta } from '@claude-workspaces/core';
-import { attachmentIdOf, isAttachmentMember } from '@claude-workspaces/core';
+import { type DocMeta, attachmentIdOf, isAttachmentMember } from '@claude-workspaces/core';
 import { isReservedDocId } from './doc-ids.ts';
 import { makeDocKey, parseDocKey } from './doc-key.ts';
 import { type FolderState, type FolderView, folderOfDoc, liveFolders } from './library-folders.ts';
@@ -13,6 +12,7 @@ import {
   placeAll,
   placedDoc,
 } from './library-location.ts';
+import { hasMockPage } from './mockup-capture.ts';
 
 /**
  * A board's Library: the meetings and the files a person comes to the board to
@@ -333,7 +333,7 @@ function docHref(workspaceId: string, meta: DocMeta): string | undefined {
   const base = `/workspaces/${encodeURIComponent(workspaceId)}`;
   const id = encodeURIComponent(meta.docId);
   if (meta.type === 'markdown') return `${base}/docs/${id}`;
-  if (meta.type === 'mockup' && meta.sourceUrl) return `${base}/mockups/${id}`;
+  if (hasMockPage(meta)) return `${base}/mockups/${id}`;
   if (meta.type === 'whiteboard') return `${base}/whiteboards/${id}`;
   if (meta.type === 'app' && meta.sourceUrl) return `${base}/apps/${id}/`;
   return undefined;

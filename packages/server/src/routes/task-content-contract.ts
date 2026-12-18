@@ -51,7 +51,8 @@ export interface TaskBatchAnswer {
   ignoredLinks?: Array<{ taskId: string; ignored: unknown[] }>;
   shapeGaps?: Array<{ taskId: string; gaps: string[] }>;
   reviewAdvice?: Array<{ taskId: string; advice: string }>;
-  /** Rows filed with no done-when lines; `index` is the row as sent. */
+  /** Rows filed with no done-when lines, or whose owner will not hear of them;
+   *  `index` is the row as sent, and a row can appear twice. */
   warnings?: Array<{ index: number; taskId: string; text: string }>;
   held?: Array<{ taskId: string; reviewItemId: string; heldReason: string; message: string }>;
   visibility?: Array<{ taskId: string; note: string }>;

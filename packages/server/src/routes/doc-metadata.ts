@@ -12,6 +12,7 @@ import {
   frontMatterOf,
   setDocMetadata,
 } from '../doc-metadata.ts';
+import { isOutsider } from '../middleware/lead-scope.ts';
 import { boundFiles } from '../slow-fs.ts';
 import type { DocMetadataBody } from './doc-file-contract.ts';
 import type { DocResourceRouteRequest, DocRoutesContext } from './docs-routes-context.ts';
@@ -37,7 +38,9 @@ import { sent } from './route-contract.ts';
  * armed binding, and reading only the binding answered such a doc null. The
  * GET is a read: `docs.ts` hands it `getForRead`, so it arms no binding.
  *
- * **The gate is trusted-local**, as for the title next door. A share visitor
+ * **The gate is trusted-local**, as for the title next door, and the board's
+ * own lead by its board token. No path on this machine is in the answer. Any
+ * other share visitor
  * is refused here as well as by the admission layer: the schema search reads
  * the doc's folders, and a set writes the file.
  */
@@ -49,7 +52,8 @@ export async function handleDocMetadataRoute(
   const { j } = ctx;
   if (rest !== 'metadata') return undefined;
   if (req.method !== 'GET' && req.method !== 'PUT') return j(405, { error: 'method not allowed' });
-  if (visitor) return j(403, { error: 'not available to share visitors' });
+  if (isOutsider(visitor, rq.leadBoard, rq.scope?.workspaceId))
+    return j(403, { error: 'not available to share visitors' });
 
   const path =
     contentKind(doc.meta.type) === 'prose'

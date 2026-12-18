@@ -14,6 +14,7 @@ import { deployLogPath, readDeployLog, writeDeployLog } from '../src/deploy-log.
 import {
   ALL_RELAYS,
   GITHUB_RELAY_LABEL,
+  GIT_RELAY_LABEL,
   type LaunchctlResult,
   ORG_RELAY_LABEL,
   RELAY_AGENTS,
@@ -104,13 +105,22 @@ describe('relayModuleGraph', () => {
     expect(gh.has('packages/server/src/github-relay/relay.ts')).toBe(true);
     expect(gh.has('packages/server/src/github-hub.ts')).toBe(true);
     expect(gh.has('packages/server/src/org-relay/relay-client.ts')).toBe(false);
+    const git = relayModuleGraph(REPO_ROOT, 'packages/server/src/git-relay/relay-bin.ts');
+    expect(git.has('packages/server/src/git-relay/jobs.ts')).toBe(true);
+    // The judge it shares with the board server.
+    expect(git.has('packages/server/src/git-push/run.ts')).toBe(true);
+    expect(git.has('packages/server/src/server.ts')).toBe(false);
   });
 });
 
 describe('the installers and the deploy name the same agents', () => {
   it('labels', () => {
     expect(RELAY_LABEL).toBe(ORG_RELAY_LABEL);
-    expect(RELAY_AGENTS.map((a) => a.label)).toEqual([ORG_RELAY_LABEL, GITHUB_RELAY_LABEL]);
+    expect(RELAY_AGENTS.map((a) => a.label)).toEqual([
+      ORG_RELAY_LABEL,
+      GITHUB_RELAY_LABEL,
+      GIT_RELAY_LABEL,
+    ]);
   });
 });
 
@@ -169,6 +179,7 @@ describe('restartChangedRelays', () => {
         changed: ['packages/server/src/org-relay/relay-client.ts'],
       },
       { id: 'github-relay', label: GITHUB_RELAY_LABEL, state: 'unchanged' },
+      { id: 'git-relay', label: GIT_RELAY_LABEL, state: 'not-installed' },
     ]);
   });
 
@@ -176,7 +187,7 @@ describe('restartChangedRelays', () => {
     const l = fakeLaunchctl({ [ORG_RELAY_LABEL]: REPO });
     const rows = restart(l, ['packages/server/src/github-relay/relay.ts']);
     expect(kicks(l)).toEqual([]);
-    expect(rows.map((r) => r.state)).toEqual(['unchanged', 'not-installed']);
+    expect(rows.map((r) => r.state)).toEqual(['unchanged', 'not-installed', 'not-installed']);
   });
 
   it('leaves a relay loaded from another checkout alone', () => {
@@ -217,7 +228,7 @@ describe('restartChangedRelays', () => {
     const l = fakeLaunchctl({ [GITHUB_RELAY_LABEL]: REPO });
     const rows = restart(l, ALL_RELAYS);
     expect(kicks(l)).toEqual([['kickstart', '-k', `gui/501/${GITHUB_RELAY_LABEL}`]]);
-    expect(rows.map((r) => r.state)).toEqual(['not-installed', 'restarted']);
+    expect(rows.map((r) => r.state)).toEqual(['not-installed', 'restarted', 'not-installed']);
   });
 
   it('reads the working directory launchctl prints', () => {
@@ -353,7 +364,7 @@ describe('runDeploy and the relays', () => {
           restartChangedRelays({ repoRoot: REPO_ROOT, uid: 501, launchctl: l.run }, paths),
       }),
     );
-    expect(res.relays?.map((r) => r.state)).toEqual(['unchanged', 'restarted']);
+    expect(res.relays?.map((r) => r.state)).toEqual(['unchanged', 'restarted', 'not-installed']);
     expect(l.calls.filter((c) => c[0] === 'kickstart')).toEqual([
       ['kickstart', '-k', `gui/501/${GITHUB_RELAY_LABEL}`],
     ]);

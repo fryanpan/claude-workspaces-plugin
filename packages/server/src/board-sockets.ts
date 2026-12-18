@@ -31,6 +31,16 @@ export const SOCKET_PATH_MAX_BYTES = 103;
 /** The longest board id the directory is checked against (`w-` and 12 more is today's). */
 const BOARD_ID_BUDGET = 32;
 
+/**
+ * A lead's push or fetch answers once GitHub has, which through the Mac's
+ * proxy can be minutes, and Bun drops a silent connection after ten seconds.
+ * `server.timeout(req, 0)` does not lift that on a unix socket (measured on
+ * Bun 1.3.10), so the whole listener has no idle limit; the proxy link and
+ * git's own timeout bound the work. Typed `object` because Bun's types allow
+ * `idleTimeout` only with a port, though it reads it for both.
+ */
+const NO_IDLE_LIMIT: object = { idleTimeout: 0 };
+
 /** A board id that is safe as a file name. */
 const BOARD_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -101,6 +111,7 @@ export function openBoardSockets(opts: BoardSocketsOptions): BoardSockets {
       try {
         server = Bun.serve({
           unix: path,
+          ...NO_IDLE_LIMIT,
           async fetch(req) {
             if (req.headers.get('upgrade')) return j(403, { error: 'board_socket_no_upgrade' });
             boardFor.set(req, boardId);

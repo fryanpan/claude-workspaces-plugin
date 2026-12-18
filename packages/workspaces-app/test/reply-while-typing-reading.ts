@@ -1,3 +1,7 @@
+/** The viewport heights the driver runs at, by width; it plays one per process. */
+export const REPLY_TYPING_HEIGHTS = { 1180: 820, 430: 932 } as const;
+export type ReplyTypingWidth = keyof typeof REPLY_TYPING_HEIGHTS;
+
 /** What `reply-while-typing-driver.ts` prints and the test reads. */
 export type ReplyDelivery =
   | 'same-thread'

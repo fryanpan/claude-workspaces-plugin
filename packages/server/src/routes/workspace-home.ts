@@ -1,6 +1,7 @@
 import { parseThreadReviewItemId } from '@claude-workspaces/core';
 import { classifyActor } from '../actor-identity.ts';
 import { forYouRowOf } from '../for-you.ts';
+import { isOutsider } from '../middleware/lead-scope.ts';
 import { matchRest, restIs } from '../middleware/workspace-scope.ts';
 import { reviewItemViewedEvent } from '../review-items/analytics.ts';
 import { recentTicketAnswers } from '../review-items/answer-change.ts';
@@ -99,7 +100,8 @@ export async function handleWorkspaceHome(
   // nothing and is refused by name.
   const reviewItemResolveMatch = matchRest(scope, /^review-items\/([^/]+)$/);
   if (reviewItemResolveMatch && req.method === 'GET') {
-    if (visitor) return j(403, { error: 'not available to share visitors' });
+    if (isOutsider(visitor, rq.leadBoard, scope?.workspaceId))
+      return j(403, { error: 'not available to share visitors' });
     const reviewItemId = decodeURIComponent(reviewItemResolveMatch[1] ?? '');
     if (reviewItemId === LEGACY_REVIEW_ITEM_ID) {
       return j(400, {
@@ -113,7 +115,10 @@ export async function handleWorkspaceHome(
       const { docId, threadId, commentId } = threadAddress;
       const comment = docStore.getThread(docId, threadId)?.comments.find((c) => c.id === commentId);
       if (!comment?.review) return j(404, { error: 'unknown-review-item' });
-      const workspaceId = resolveWorkspaceForDoc(docId);
+      // The workspace scope has already held the id to this board. A lead is
+      // told this board even when the doc is on another one too: it may act
+      // only here, and the other board is not its business.
+      const workspaceId = visitor ? scope?.workspaceId : resolveWorkspaceForDoc(docId);
       return j(
         200,
         answerAs<ResolveReviewItemAnswer>({

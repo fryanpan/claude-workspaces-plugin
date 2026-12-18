@@ -17,9 +17,10 @@
 import { authorizeAgentCaller, refuseNonLocalAgentCaller } from '../auth/agent-token.ts';
 import type { FeatureModule } from '../feature-module.ts';
 import { InboxBodies } from '../inbox/bodies.ts';
-import { inboxConfigReader } from '../inbox/config.ts';
+import { inboxConfigReader, logConfined } from '../inbox/config.ts';
 import { inboxSectionFor } from '../inbox/landing.ts';
 import { watchInbox } from '../inbox/live.ts';
+import { inboxReadback } from '../inbox/readback.ts';
 import { InboxReplies } from '../inbox/reply.ts';
 import { systemTransport } from '../inbox/send-transport.ts';
 import { InboxSends } from '../inbox/sends.ts';
@@ -31,6 +32,9 @@ export interface InboxFeatureApi {
   /** The front page's Incoming Messages section, ranked against the page's
    *  own project order. '' when there is no inbox. */
   landingSection: (rankOf: ReadonlyMap<string, number>) => string;
+  /** Whether the config holds this agent to the confined list
+   *  (`middleware/confined-agent-door.ts`). */
+  isConfined: (agentId: string) => boolean;
 }
 
 export const inboxFeature: FeatureModule<FeatureDeps, InboxFeatureApi> = {
@@ -39,6 +43,7 @@ export const inboxFeature: FeatureModule<FeatureDeps, InboxFeatureApi> = {
     const { dataDir, opts, taskStore, identities, requestAddress, agentTokenKey, j, safeJson } =
       deps;
     const inboxConfig = inboxConfigReader(dataDir);
+    logConfined(dataDir, inboxConfig());
     const inboxStore = new InboxStore(dataDir);
     const unwatchInbox = watchInbox({
       store: inboxStore,
@@ -55,6 +60,15 @@ export const inboxFeature: FeatureModule<FeatureDeps, InboxFeatureApi> = {
       store: inboxStore,
       bodies: inboxBodies,
       replies: inboxReplies,
+      readback: (offset) =>
+        inboxReadback({
+          store: inboxStore,
+          taskStore,
+          projects: deps.homeProjects(),
+          isPrivate: deps.boardIsPrivate,
+          now: Date.now(),
+          offset,
+        }),
       config: inboxConfig,
       goalIsLive: (ws, goal) =>
         taskStore.getWorkspace(ws)?.goals.some((g) => g.id === goal) ?? false,
@@ -75,6 +89,7 @@ export const inboxFeature: FeatureModule<FeatureDeps, InboxFeatureApi> = {
     return {
       routes: (rq) => handleInboxRoutes(inboxRoutesCtx, rq),
       stop: unwatchInbox,
+      isConfined: (agentId) => inboxConfig().confinedAgentIds.includes(agentId),
       landingSection: (rankOf) =>
         inboxSectionFor({ store: inboxStore, config: inboxConfig(), taskStore, rankOf }),
     };

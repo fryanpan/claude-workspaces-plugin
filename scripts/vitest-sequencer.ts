@@ -5,9 +5,8 @@
  *
  * TWO KINDS OF SHARD. `CW_VITEST_KIND=browser` keeps only the files that
  * launch Chrome, and `CW_VITEST_KIND=unit` keeps every other file. Each kind
- * is then split across its own shards. CI runs the browser shards with two
- * workers, so no runner has more than two Chrome-launching files running at
- * once. The unit shards keep the full worker count. This file decides which
+ * is then split across its own shards. Both kinds run
+ * vitest.config.ts's four workers. This file decides which
  * kind a file is; the ordering decides nothing about where it runs. Unset,
  * every file is in the run, as `bun run verify` has it.
  *
@@ -79,7 +78,7 @@ export class DurationSequencer extends BaseSequencer {
     key: (s: TestSpecification) => string;
     weight: (s: TestSpecification) => number;
   } {
-    this.durations ??= loadDurations();
+    this.durations ??= loadDurations(process.env.CW_COLLAB_CORE_DEFAULT === 'on');
     const durations = this.durations;
     const root = this.ctx.config.root;
     const key = (s: TestSpecification) => specKey(s.project.name, root, s.moduleId);

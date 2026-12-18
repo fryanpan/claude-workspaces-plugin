@@ -47,6 +47,7 @@
 import { resolveBaseUrl } from '../http-client.ts';
 import { autoAttachPlan, createAutoAttacher } from './auto-attach.ts';
 import type { BoardTokenSource } from './board-token-source.ts';
+import { type MockRead, inlineMock } from './mock-inline.ts';
 import { createPaneWake, paneWakeInbox } from './pane-wake.ts';
 import {
   type Rpc,
@@ -86,6 +87,9 @@ export interface RelayDeps {
   /** Appends to a file, creating it mode 600: a project machine lead's inbox
    *  (pane-wake.ts). Without it, no inbox is kept. */
   appendFile?: (path: string, text: string) => void;
+  /** Reads a mock's HTML here, for a session whose files the server cannot
+   *  read (mock-inline.ts). Without it, the path is sent as given. */
+  readMock?: (path: string) => MockRead;
 }
 
 export interface Relay {
@@ -449,9 +453,11 @@ export function createRelay(deps: RelayDeps): Relay {
       return;
     }
     const isCall = msg.method === 'tools/call';
+    const mock = isCall && deps.readMock ? inlineMock(msg, deps.readMock) : null;
+    if (mock?.refusal) return deps.write(mock.refusal);
     if (isCall) toolCalls += 1;
     try {
-      const answer = await forward(msg, line);
+      const answer = await forward(msg, mock?.line ?? line);
       if (answer !== null) deps.write(answer);
     } finally {
       if (isCall) {

@@ -231,6 +231,7 @@ describe('maybeAutoWatch answers on the argument shape alone', () => {
       'bind_mock',
       'create_review_doc',
       'observe_url',
+      'unarchive_doc',
       'unwatch_doc',
       'watch_doc',
     ]);

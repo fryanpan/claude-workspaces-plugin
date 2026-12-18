@@ -28,6 +28,27 @@ describe('wireRosters', () => {
     expect(rosters.addresseesFor('d-tides', undefined)).toEqual({ ok: true });
   });
 
+  it('warns about an owner nobody here knows, and not about a member', () => {
+    s = wiringStores('roster-wiring');
+    const identities = new Identities({ dataDir: s.dataDir });
+    const alice = identities.upsertByEmail('alice@example.com', { displayName: 'Alice' });
+    identities.upsertByEmail('bob@example.com', { displayName: 'Bob' });
+    const { id: workspaceId } = s.taskStore.createWorkspace('Riverbend');
+    const { assigneeWarningFor } = wireRosters({
+      identities,
+      taskStore: s.taskStore,
+      personAccessOn: (_board, person) => (person.id === alice.id ? 'edit' : null),
+      boardsForDoc: () => new Set<string>(),
+      requestAddress: () => '127.0.0.1',
+    });
+    expect(assigneeWarningFor({ workspaceId, assignee: 'alice' }, null)).toBeUndefined();
+    expect(
+      assigneeWarningFor({ workspaceId, assignee: 'alice@example.com' }, null),
+    ).toBeUndefined();
+    // Known to the server, not a member of this board.
+    expect(assigneeWarningFor({ workspaceId, assignee: 'Bob' }, null)).toContain('does not know');
+  });
+
   it('stamps an unproven loopback browser as a known author', () => {
     s = wiringStores('roster-wiring');
     const rosters = wireRosters({

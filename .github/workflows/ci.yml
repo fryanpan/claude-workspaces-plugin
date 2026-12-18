@@ -120,6 +120,44 @@ name: CI
 # core shard actually drew in that run. The total stays 36
 # (2 gates + 5 + 10 + 4 + 4 + 11).
 #
+# THE SEVENTH PASS, 2026-12-18. Clean runs on 17 Dec took 132s on average
+# and the slowest shard was a different one each time. Thirteen green runs'
+# logs gave three causes:
+#
+#   1. The duration table was ten days old, and files added since weighed the
+#      default. new-tab-click-browser.test.ts (30-39s, weighed 10) started
+#      last and ended two shards alone. Replayed, the old table's slowest
+#      browser shard was 87s of files and a fresh one's 73s. The core shards
+#      now have their own times, since a file can take 4s in one mode and 25s
+#      in the other.
+#   2. With the table fresh, the heaviest single file was the floor: 57-85s in
+#      app-resolve, footnote-margin and reply-while-typing, and about 45-50s
+#      in doc-scroll-return, new-tab-click and the three voice bursts. Each
+#      is split into two files or plays its two halves side by side, every
+#      case kept. On a runner at half speed a 50s file is most of a shard.
+#   3. Every browser shard built the app bundle up to four times in its first
+#      seconds, and spent 4.5s at its end on coverage that measured two lines
+#      nothing else did.
+#
+#   4. Chrome was read off a cold disk by the first files of every browser
+#      shard. Of 320 browser shards, the slowest ran their first files 2-5x
+#      their best time, all ending together, and the later files near theirs.
+#      Reading Chrome's 479 MB took 4-36s on these runners, one file at a time
+#      (run 50249725666). Read in 32 pieces at once it takes 1-4s, so each
+#      browser shard does that, then launches Chrome once, behind the install.
+#
+# `client` takes a sixth shard from `client-browser-core`, so the total stays
+# 36 (2 gates + 6 + 10 + 4 + 4 + 10). Runners still vary: the same 192 client
+# files took 41-78s, which no split removes.
+#
+# Tried and not kept:
+#   - Five or six vitest workers on the browser shards. Four leave 22-62% of
+#     the CPU idle, but the files' timing windows are lost more often.
+#   - Coverage as a job of its own beside the browser shards, now that they
+#     write no lcov. In the four attempts of run 50246114782 it ended the run
+#     in three, because a slow `client` or `server` shard ends as late as a
+#     browser one.
+#
 # WHAT DID NOT CHANGE. Every gate that ran before runs now — `bun run
 # verify:parity` is the enforcement, and it reads EVERY job in this file
 # (except the ones scripts/verify.ts documents as non-gating), so a gate
@@ -179,10 +217,17 @@ jobs:
       # added it, rather than on somebody else's PR weeks later.
       - name: Local `bun run verify` covers this workflow
         run: bun run verify:parity
-      - name: Typecheck
-        run: bun run typecheck
-      - name: Lint
-        run: bun run lint
+      # Side by side: tsc keeps one core busy for 41-56s and biome took 9-12s
+      # after it. `wait` returns each one's own exit code, so either failing
+      # fails the step, and both always finish and print.
+      - name: Typecheck and lint
+        run: |
+          bun run typecheck & typecheck=$!
+          bun run lint & lint=$!
+          failed=0
+          wait "$typecheck" || { echo "::error::typecheck failed"; failed=1; }
+          wait "$lint" || { echo "::error::lint failed"; failed=1; }
+          exit "$failed"
       # Mechanical half of .claude/rules/testing-standards.md. Ratchets on
       # scripts/test-audit.baseline.json, so the counts it tracks cannot grow
       # back once they have been paid down.
@@ -270,8 +315,6 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 3
         run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
-      - name: Leak gate can still see
-        run: bun run check:scrub-gate
       # The Cloudflare Terraform config (infra/cloudflare): fmt, validate
       # every environment, and the plan tests against a mock provider. No
       # token is configured here; cloudflare.yml plans and applies.
@@ -279,8 +322,17 @@ jobs:
         with:
           terraform_version: 1.17.1
           terraform_wrapper: false
-      - name: Cloudflare Terraform config is valid
-        run: bun run check:cloudflare-tf
+      # The Terraform check and the leak gate's self-test, side by side: one waits on provider
+      # downloads (14-27s) and the other on git (11-14s), and neither reads
+      # what the other writes. Each keeps its own exit code through `wait`.
+      - name: Leak gate can still see, and the Cloudflare Terraform config is valid
+        run: |
+          bun run check:scrub-gate & scrub=$!
+          bun run check:cloudflare-tf & terraform=$!
+          failed=0
+          wait "$scrub" || { echo "::error::check:scrub-gate failed"; failed=1; }
+          wait "$terraform" || { echo "::error::check:cloudflare-tf failed"; failed=1; }
+          exit "$failed"
       - name: Build widget
         run: bun run build:widget
       - name: Widget bundle size
@@ -351,14 +403,17 @@ jobs:
   # files at once, but as a mix of heavy and light. Browser timing windows
   # lost in 4 of this PR's first 5 runs, against about 15% of runs on other
   # branches. So the files that launch Chrome (`CW_VITEST_KIND=browser`, decided
-  # per file in scripts/vitest-sequencer.ts) run in `client-browser`: two
-  # workers per runner, lighter than main's four. Every other file runs here
-  # (`CW_VITEST_KIND=unit`) with the full four workers. Replaying the table:
-  # 130 browser files, 2,076s, were at most ~76s per shard across 14 shards of
-  # two workers. The 817 unit files measured more than the table said: each
-  # file pays transform, setup, import and a happy-dom environment, about
-  # 200s per 270-file shard, so three unit shards ran 67-103s of vitest
-  # (run 43611626411). Five bring them to the browser shards' time.
+  # per file in scripts/vitest-sequencer.ts) run in `client-browser`, and every
+  # other file runs here (`CW_VITEST_KIND=unit`). Both kinds run four workers.
+  # The browser step passed `--maxWorkers=2` until 18 Dec, but vitest 4 takes a
+  # project's own `maxWorkers` (4, from vitest.config.ts) over the flag, and
+  # every browser shard's log shows four files starting in its first second.
+  #
+  # The 817 unit files measured more than the table said: each file pays
+  # transform, setup, import and a happy-dom environment, about 200s per
+  # 270-file shard, so three unit shards ran 67-103s of vitest (run
+  # 43611626411). Five, then six (the seventh pass above), bring them to the
+  # browser shards' time.
   client:
     runs-on: ubuntu-latest
     permissions:
@@ -369,7 +424,7 @@ jobs:
       fail-fast: false
       matrix:
         # Add a shard here and the `ci` job's expected lcov count below too.
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -393,13 +448,12 @@ jobs:
         # measured, and its lcov stays in the run's artifacts to be read.
         if: ${{ !cancelled() }}
         with:
-          name: lcov-client-unit-${{ matrix.shard }}
+          name: lcov-client-${{ matrix.shard }}
           path: .coverage/vitest/lcov.info
           if-no-files-found: error
 
-  # The Chrome-launching files of the client suite: two workers per runner, so
-  # no runner has more than two of them running at once. Why they are apart:
-  # the comment above `client`.
+  # The Chrome-launching files of the client suite, four at a time per runner.
+  # Why they are apart: the comment above `client`.
   client-browser:
     runs-on: ubuntu-latest
     permissions:
@@ -407,9 +461,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Add a shard here and the `ci` job's expected lcov count below too.
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
+      # First, and in the background: the install and the bundle build run while
+      # this does. Why: cause 4 of the seventh pass at the top of this file.
+      # It gates nothing: if it fails, the first test file reads Chrome itself.
+      - name: Start reading Chrome off the disk
+        run: |
+          nohup bash -c '
+            t0=$(date +%s.%N)
+            for f in /opt/google/chrome/{chrome,*.so,*.pak,*.dat,*.bin}; do
+              for (( at = 0; at * 4194304 < $(stat -Lc %s "$f"); at++ )); do echo "$f $at"; done
+            done | xargs -P 32 -L 1 sh -c "dd if=\$0 of=/dev/null bs=4M count=1 skip=\$1 status=none"
+            t1=$(date +%s.%N)
+            timeout 60 google-chrome --headless=new --no-sandbox --disable-dev-shm-usage \
+              --user-data-dir="$RUNNER_TEMP/cw-first-chrome" --dump-dom about:blank
+            echo "first launch exit $?"
+            t2=$(date +%s.%N)
+            echo "warm: read $(echo "$t1 - $t0" | bc)s, launch $(echo "$t2 - $t1" | bc)s"
+          ' > "$RUNNER_TEMP/first-chrome.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/first-chrome.pid"
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
@@ -417,6 +488,19 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 3
         run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
+      # Before the tests, not by them: a shard starts several files at once,
+      # and with nothing published yet each of their drivers built the bundle, four
+      # builds of the same source on four cores. Plain `bun`, because this
+      # prepares the shard and is no gate of its own.
+      - name: Build the app bundle every driver shares
+        env:
+          CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
+        run: bun packages/workspaces-app/scripts/build.ts --outdir "$RUNNER_TEMP/cw-first-app"
+      - name: Wait for Chrome's first launch
+        run: |
+          t=$(date +%s)
+          timeout 60 tail --pid="$(cat "$RUNNER_TEMP/first-chrome.pid")" -f /dev/null || true
+          echo "waited $(( $(date +%s) - t ))s"; grep -E 'warm:|exit|^[0-9]+$' "$RUNNER_TEMP/first-chrome.log" || true
       - name: Test (browser)
         # The same pair the gates job's client-boot step sets, and for the same
         # reason: these files launch the runner's own Chrome, and a container
@@ -434,25 +518,24 @@ jobs:
         # tailnet address) would; that is a product issue, not this flag's.
         #
         # CW_TEST_APP_BUNDLE: every browser driver builds the same app bundle
-        # from the same source, two passes each, several per shard. The first
-        # build in the job is kept there and the rest link to it
+        # from the same source, two passes each, several per shard. The step
+        # above builds it there once and every driver links to it
         # (packages/workspaces-app/scripts/shared-test-bundle.ts). Set only in
         # CI, where the source cannot change mid-job.
+        #
+        # NO COVERAGE HERE. These files drive Chrome and spawned servers, which
+        # vitest's instrumentation does not see. Main run 50225806402's lcov
+        # with and without the ten browser shards: 24362 against 24361 lines
+        # hit in workspaces-app, 9077 against 9076 in core, the same in mcp
+        # and widget. It cost each of these shards about 4.5s at the end, on
+        # the jobs the verdict waits for. Leaving those lines out can only
+        # lower the number the floor is held to, never raise it.
         env:
           CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
           CW_BROWSER_TESTS: '1'
           CW_VITEST_KIND: browser
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
-        run: |
-          bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }} --maxWorkers=2 \
-            --coverage.enabled --coverage.reporter=lcovonly \
-            --coverage.reportsDirectory=.coverage/vitest
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: lcov-client-browser-${{ matrix.shard }}
-          path: .coverage/vitest/lcov.info
-          if-no-files-found: error
+        run: bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   # The server suite, in four runners, each across processes.
   #
@@ -542,9 +625,9 @@ jobs:
   # the real board and doc pages, so with CW_COLLAB_CORE_DEFAULT=on every page
   # they open syncs through the collab core. No coverage, for the reason
   # `server-core` gives. At 7 shards this was the slowest job of the run
-  # (110-128s). It has 11 shards, one more than `client-browser`, because
-  # its files run longer here: 2,448 file-seconds against 2,258 in run
-  # 48120559318. The total is the 40-job budget at the top of this file.
+  # (110-128s). It has as many as `client-browser`: the two now take about the
+  # same time (medians of 2,070 and 2,156 file-seconds over run 50238213873's
+  # five attempts). The total is the 40-job budget at the top of this file.
   client-browser-core:
     runs-on: ubuntu-latest
     permissions:
@@ -552,8 +635,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
+      # First, and in the background: the install and the bundle build run while
+      # this does. Why: cause 4 of the seventh pass at the top of this file.
+      # It gates nothing: if it fails, the first test file reads Chrome itself.
+      - name: Start reading Chrome off the disk
+        run: |
+          nohup bash -c '
+            t0=$(date +%s.%N)
+            for f in /opt/google/chrome/{chrome,*.so,*.pak,*.dat,*.bin}; do
+              for (( at = 0; at * 4194304 < $(stat -Lc %s "$f"); at++ )); do echo "$f $at"; done
+            done | xargs -P 32 -L 1 sh -c "dd if=\$0 of=/dev/null bs=4M count=1 skip=\$1 status=none"
+            t1=$(date +%s.%N)
+            timeout 60 google-chrome --headless=new --no-sandbox --disable-dev-shm-usage \
+              --user-data-dir="$RUNNER_TEMP/cw-first-chrome" --dump-dom about:blank
+            echo "first launch exit $?"
+            t2=$(date +%s.%N)
+            echo "warm: read $(echo "$t1 - $t0" | bc)s, launch $(echo "$t2 - $t1" | bc)s"
+          ' > "$RUNNER_TEMP/first-chrome.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/first-chrome.pid"
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
@@ -561,6 +662,16 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 3
         run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
+      # Why it is built first: `client-browser` above.
+      - name: Build the app bundle every driver shares
+        env:
+          CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
+        run: bun packages/workspaces-app/scripts/build.ts --outdir "$RUNNER_TEMP/cw-first-app"
+      - name: Wait for Chrome's first launch
+        run: |
+          t=$(date +%s)
+          timeout 60 tail --pid="$(cat "$RUNNER_TEMP/first-chrome.pid")" -f /dev/null || true
+          echo "waited $(( $(date +%s) - t ))s"; grep -E 'warm:|exit|^[0-9]+$' "$RUNNER_TEMP/first-chrome.log" || true
       - name: Test (browser, every board on the collab core)
         env:
           CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
@@ -569,7 +680,7 @@ jobs:
           CW_COLLAB_CORE_DEFAULT: 'on'
           # One app build per job, as in `client-browser` above.
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
-        run: bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }} --maxWorkers=2
+        run: bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   # The one check branch protection on main requires. It fails unless every
   # job it needs succeeded, so a cancelled, skipped or failed job fails it
@@ -628,8 +739,8 @@ jobs:
           cat .lcov/lcov-server-*/lcov.info > .coverage/server/lcov.info
           client=$(ls -d .lcov/lcov-client-* | wc -l)
           server=$(ls -d .lcov/lcov-server-* | wc -l)
-          if [ "$client" -ne 15 ] || [ "$server" -ne 4 ]; then
-            echo "::error::merged $client client and $server server lcov file(s), expected 15 (5 unit + 10 browser) and 4 — the coverage number would be measured from part of the suite."
+          if [ "$client" -ne 6 ] || [ "$server" -ne 4 ]; then
+            echo "::error::merged $client client and $server server lcov file(s), expected 6 and 4 — the coverage number would be measured from part of the suite."
             exit 1
           fi
           wc -c .coverage/vitest/lcov.info .coverage/server/lcov.info

@@ -4,14 +4,20 @@
  * dry run's redaction. The install itself is `relay-install.test.ts`.
  */
 import { describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { TfOutputs } from '../../../infra/cloudflare/outputs.ts';
 import { parseArgs } from '../../../infra/org-relay/install-cli.ts';
 import {
+  homeAgentId,
+  inboxBody,
   localOutputs,
+  outboxBody,
   parseSeatList,
   redacted,
   serverPlans,
 } from '../../../infra/org-relay/install-plan.ts';
+import { agentIdForName } from '../../core/src/identity.ts';
 
 const RELAY = 'agent-relay';
 const OWNER = 'owner@harborlight.test';
@@ -53,9 +59,71 @@ describe('relay:install plan', () => {
     expect(serverPlans(list(), OUTPUTS)[0]?.accessInFront).toBe(false);
   });
 
+  it("a project seat's agent is the lead name the install sets on its machine", () => {
+    // The default is the name entrypoint.sh gives a lead with no
+    // CW_LEAD_AGENT_NAME; a named one is what the install sets it to.
+    expect(list().seats[0]).toMatchObject({
+      agentName: 'riverbend-lead',
+      agentId: agentIdForName('riverbend-lead'),
+    });
+    expect(list({ agentName: 'Riverbend Lead' }).seats[0]).toMatchObject({
+      agentName: 'Riverbend Lead',
+      agentId: 'agent-riverbend-lead',
+    });
+    // It goes into a Fly secrets import, one setting per line.
+    expect(() => list({ agentName: 'riverbend\nCW_RELAY_AGENT_ID=x' })).toThrow('agentName');
+    expect(() => list({ agentName: '' })).toThrow('agentName');
+  });
+
   it('refuses a project machines.json does not list, and a restartFrom seat that does not exist', () => {
     expect(() => parseSeatList(SEATS, [])).toThrow('machines.json');
     expect(() => list({ restartFrom: ['nobody'] })).toThrow('restartFrom');
+  });
+
+  it('an outbox names the seats its lead reaches, and Home keeps the Team Lead seat', () => {
+    const seats = [
+      { id: 'workspaces', server: 'mac', agentId: 'agent-workspaces', crossOrganization: true },
+      { id: 'team-lead', server: 'mac', agentId: 'agent-team-lead', crossOrganization: true },
+      { id: 'riverbend-lead', project: 'riverbend' },
+      { id: 'saltmarsh-lead', project: 'saltmarsh' },
+    ];
+    const parsed = parseSeatList(
+      JSON.stringify({ relayAgentId: RELAY, macOrganization: 'harborlight', seats }),
+      ['riverbend', 'saltmarsh'],
+    );
+    const reached = (id: string) => {
+      const seat = parsed.seats.find((s) => s.id === id);
+      if (!seat) throw new Error(`no seat ${id}`);
+      return outboxBody(parsed, seat).match(/reaches: (.*)\.$/)?.[1];
+    };
+    expect(reached('riverbend-lead')).toBe('workspaces, team-lead');
+    expect(reached('workspaces')).toBe('team-lead, riverbend-lead, saltmarsh-lead');
+    // Listed second here, so this is the seat by its id and not the first one.
+    expect(homeAgentId(parsed)).toBe('agent-team-lead');
+  });
+
+  it('gives actsForOwner to Team Lead’s seat and to no other', () => {
+    const text = readFileSync(join(import.meta.dir, '../../../infra/org-relay/seats.json'), 'utf8');
+    const projects = (JSON.parse(text) as { seats: Array<{ project?: string }> }).seats.flatMap(
+      (s) => s.project ?? [],
+    );
+    const acting = parseSeatList(text, projects).seats.filter((s) => s.actsForOwner);
+    expect(acting.map((s) => s.id)).toEqual(['team-lead']);
+    expect(list().seats[0]?.actsForOwner).toBe(false);
+    expect(() => list({ actsForOwner: 'yes' })).toThrow('actsForOwner');
+  });
+
+  it('tells a lead it can answer on the thread it received, in both tasks', () => {
+    const parsed = list();
+    const seat = parsed.seats[0];
+    if (!seat) throw new Error('no seat');
+    expect(outboxBody(parsed, seat)).toContain(
+      'reply on its thread in the task "Relay inbox: riverbend-lead"',
+    );
+    expect(inboxBody(seat)).toContain('To answer one, reply on its thread.');
+    expect(inboxBody(seat)).toContain(
+      'Reply only when you have something the sender needs; every reply wakes them.',
+    );
   });
 
   it('redacts token values and the service secret, keeping the record id', () => {

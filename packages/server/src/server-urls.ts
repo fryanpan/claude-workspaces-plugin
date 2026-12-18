@@ -11,6 +11,7 @@
 import { type DocType, contentKind } from '@claude-workspaces/core';
 import type { DocStore } from './doc-store.ts';
 import { taskDeepLink } from './home-brief.ts';
+import { hasMockPage } from './mockup-capture.ts';
 import { publicBaseUrl } from './public-host.ts';
 import type { ServerOptions } from './server-options.ts';
 import type { TaskStore } from './tasks.ts';
@@ -104,7 +105,9 @@ export function createServerUrls(ctx: ServerUrlsContext) {
   // on its own stopped being an address in the canonical-routes cutover, so a
   // doc no board holds gets no URL, exactly like a mockup without a sourceUrl
   // (e.g. dev-server surfaces hosted elsewhere) — there's nothing to serve.
-  function withReviewUrl<T extends { docId: string; type: DocType; sourceUrl?: string }>(
+  function withReviewUrl<
+    T extends { docId: string; type: DocType; sourceUrl?: string; mockBoard?: string },
+  >(
     meta: T,
     /**
      * The doc's board, when the caller already knows it. A LISTING knows it:
@@ -137,7 +140,7 @@ export function createServerUrls(ctx: ServerUrlsContext) {
       // the SPA route; the app branches the editor on the doc's type at boot.
       return { ...meta, reviewUrl: `${ws}/docs/${id}` };
     }
-    if (meta.type === 'mockup' && meta.sourceUrl) {
+    if (hasMockPage(meta)) {
       return { ...meta, reviewUrl: `${ws}/mockups/${id}` };
     }
     if (meta.type === 'app' && meta.sourceUrl) {

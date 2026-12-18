@@ -17,6 +17,7 @@ script an agent runs from the Mac; the files are in `infra/project-machine/`.
 | `github-known-hosts.txt` | GitHub's SSH host keys, installed as `/etc/ssh/ssh_known_hosts` for the lead's git |
 | `backup-once.sh`, `backup.ts` | Tars the data dir and the agents' session transcripts and encrypts them to the project's public key as `cw`, then PUTs the file to the bucket as `cwbackup`. Every 6 hours, the first an hour after boot |
 | `release-cli.ts`, `release-store.ts`, `release-manifest.ts` | Checks for a newer signed release, chooses which app the server boots, and rolls a release back that did not stay up ("Releases", below) |
+| `release-wait.sh`, `release-lead.ts` | Holds the restart into a new release until the lead is idle, for an hour at most ("A release waits for the lead", below) |
 | `restore.ts` | Decrypts a downloaded snapshot onto a data dir (and a transcripts dir) that is missing or empty. Refuses anything else |
 | `store-uploader.ts`, `store-sender.ts`, `store-spool.ts` | Every minute, seals the new lines of each session transcript and analytics log into a spool, as the user that owns them (`cw`, then `lead`); `cwstore` puts what it finds there into the transcript store ("The transcript store", below) |
 
@@ -115,6 +116,9 @@ make one is refused before anything changes, naming the workflow.
    default), so no local `node_modules`, data dir or uncommitted file is in
    it. It is labelled with the commit; a run on the same commit and size does
    not rebuild.
+   Its `bun install` is stopped after three minutes and tried up to three
+   times (`image-install.sh`), because one that hung held every project's
+   build.
 
 A run over a finished project prints `nothing to do`. The last lines name the
 machine, its commit and size, and the tunnel address.
@@ -271,8 +275,10 @@ An image change (the Dockerfile, Bun, `bun.lock`, the release key,
    reads anything else, and refuses a release that is not newer than what it
    runs, that failed here before, or that was built with another Bun or
    another `bun.lock` (that release needs an image deploy). Otherwise it
-   downloads the tarball, checks its SHA-256 against the manifest, and exits;
-   the machine stops, and Fly's restart policy starts it again.
+   downloads the tarball into `/data/releases/incoming`, checking its SHA-256
+   against the manifest. When the lead is idle ("A release waits for the lead",
+   below) the check exits, the machine stops, and Fly's restart policy starts
+   it again.
 3. **The boot tries it.** `entrypoint.sh` asks `release-cli.ts select` which
    app the server runs. A downloaded release is verified again, unpacked into
    `/data/releases/<sha>`, linked to the image's `node_modules/.bun`, and put
@@ -290,6 +296,50 @@ is newer than the image, the image's own app. `machine:deploy` writes the
 image's serial into it (`image-release.json`), so a newer image beats an older
 release on the volume. `/data/releases/state.json` holds current, previous,
 the trial and the last 20 failures with their reasons.
+
+**A release waits for the lead.** The restart ends the lead's session, so
+`release-wait.sh` holds it until the lead is idle. While a release is in
+`incoming/`, it looks at the lead every 30 seconds (`release-lead.ts`, run as
+`lead`, 25 seconds at most). The lead is busy when any of these is true:
+
+- It has not ended its turn (`lead-idle.ts`).
+- A subagent, workflow or shell it started in the background in this session
+  has not reported its end. A shell that never ends, such as a server, counts;
+  a persistent monitor does not.
+- A subagent or teammate is waiting on a tool call it made in the last hour.
+- Its transcript or its board inbox changed in the last 30 seconds, or a
+  subagent's transcript in the last 2 minutes.
+
+The wait ends without an idle lead, and the log says which case it was, when:
+
+- The release has waited 60 minutes. `CW_RELEASE_MAX_WAIT_MINUTES` sets this,
+  from 0 (never wait) to 720. The wait counts from the first release
+  downloaded, kept in `/data/releases/waiting-since`, so a newer release does
+  not start it again.
+- No lead runs on the machine, or its tmux session is not running.
+- Three looks in a row could not tell.
+
+A newer release replaces the one waiting, and the channel is checked once more
+just before the restart, so several merges in one wait cost one restart.
+Anything else that restarts the machine also boots the release that is
+waiting. A release on trial does not wait, and neither does a roll-back. The
+lead can start a turn in the second or two between the last look and the stop;
+that turn is cut off.
+
+An image deploy does not wait: `fly.yml` replaces the machine when it merges.
+
+**To take a release now**, for an urgent fix, from the Mac:
+
+```bash
+bun run machine:lead take-release --project <name>
+```
+
+It writes `/data/releases/take-now` as `cwrelease` over `fly ssh console`,
+with the app's own token. The machine checks the channel within 10 seconds and
+restarts if there is a newer release, whatever the lead is doing. The release
+must be published first (`server-release.yml` has finished). The lead cannot
+write that file. Without ssh, `bun run machine:lead restart` boots the release
+that is already downloaded.
 
 Without `release-signing-key.pub` in the image the machine never updates
 itself and logs `this machine does not update itself`. To turn it on, once:
@@ -319,6 +369,9 @@ half: a project machine takes new code from signed releases, "Releases"
 above, and never from `POST /api/deploy`). `cat /data/releases/state.json`
 over the same console names the release it runs. Then add the project's boards under the machine's origin hostname in
 the router's `BOARD_ORIGINS`.
+
+After the lead, the relays and Home are set up, finish with
+`bun run machine:ready <project>` ("Checking the machine is ready", below).
 
 ## The lead agent
 
@@ -429,35 +482,55 @@ What the lead can reach:
   prompt. Without
   the flag, the lead attached and held the seat while a comment addressed to
   it started no turn.
-- **Woken by typing when channels are off.** The flag is not enough on its
-  own. On 4 December the Saltmarsh lead showed "Channels are not currently
-  available" and ignored it, because Claude Code turns channels off when the
-  account's channel gate is off. So the relay also keeps every channel frame
-  it is sent in `$CW_LEAD_ROOT/board-inbox.md`
-  (`packages/mcp/src/relay/pane-wake.ts`). It keeps only frames the channel
-  already passed (no held, self-authored or bookkeeping ones), minus the
-  transport's own notices. Each event sits in a code fence longer than any
-  run of backticks in its text, so a comment cannot fake an event header.
-  Once that file has stopped growing for one 5s poll, the supervisor moves
-  it into `$CW_LEAD_ROOT/board-events/` (mode 700, outside the git work
-  tree, given to the session with `--add-dir` so reading it asks no one) and
-  types one fixed line into the terminal: "New board activity: read each
-  file in <that folder> you have not read yet, oldest first, and act on each
-  event in it." Board text never reaches the terminal, only the file. The
-  line is typed only while the session is idle at its input prompt: the
-  model's newest transcript record is a reply with `stop_reason: "end_turn"`
-  (`lead-idle.ts`), and no permission prompt, question menu or channel
-  prompt is on screen, because Enter there would choose an answer for the
-  owner. The same check runs again between typing the line and pressing
-  Enter; if it fails, Ctrl-U clears the line unsent and the wake stays
-  owed. A wake still owed to a session that has not read idle for 120s
-  (a reply cut off at `max_tokens`, say) is reported in `lead-health.json`. A wake stays
-  owed until the line shows in the transcript; one tmux refuses is tried at
-  the next poll, and one typed but never seen is typed again after 120s.
-  Nothing is typed while the inbox is empty, and no event file is ever
-  deleted. Only a session with `CW_LEAD=1` and `CW_LEAD_ROOT`
-  keeps an inbox, so a Mac session is unchanged. Where channels do work, a
-  lead hears an event twice: once on the channel and once in the file.
+- **Woken by typing when the channel fails.** The channel delivers each
+  event and costs the lead one turn. Typing is the fallback, for when channels
+  are switched off for the account, a Claude Code update stops taking them, or
+  a stream drops. The relay also keeps every channel frame it is sent in
+  `$CW_LEAD_ROOT/board-inbox.md` (`packages/mcp/src/relay/pane-wake.ts`). It
+  keeps only frames the channel already passed (no held, self-authored or
+  bookkeeping ones), minus the transport's own notices. Each event sits in a
+  code fence longer than any run of backticks in its text, so a comment cannot
+  fake an event header. Once that file has stopped growing for one 5s poll,
+  the supervisor moves it into `$CW_LEAD_ROOT/board-queue/`.
+- **How an event counts as delivered.** While an event is queued,
+  `lead-wake.ts` looks for it in the tail of the session's transcript. It is
+  delivered when a record there is that one channel frame and nothing else,
+  with the same ids and words, received no earlier than the event was sent,
+  and the turn that took it ended in a reply. A comment, file or tool result
+  that quotes a channel tag never counts. An event a busy session is working
+  on, or holds for its next step, is looked at again every 30s, and reported
+  in `lead-health.json` if that turn has not ended after 30 minutes. One whose
+  session ended first, whose turn was interrupted or cut short, or whose API
+  call failed, is missing.
+- **What is typed.** Once two polls in a row find an event missing and the
+  session idle, the missing events, and only those, are written into
+  `$CW_LEAD_ROOT/board-events/` (mode 700, outside the git work tree, given to
+  the session with `--add-dir` so reading it asks no one), and one fixed line
+  is typed into the terminal: "New board activity: read each file in <that
+  folder> you have not read yet, oldest first, and act on each event in it."
+  Board text never reaches the terminal, only the file. The line is typed only
+  while the session is idle at its input prompt: the model's newest transcript
+  record is a reply with `stop_reason: "end_turn"` (`lead-idle.ts`), and no
+  permission prompt, question menu or channel prompt is on screen, because
+  Enter there would choose an answer for the owner. The same check runs again
+  between typing the line and pressing Enter; if it fails, Ctrl-U clears the
+  line unsent and the wake stays owed. A transcript that cannot be read holds
+  the line back for 120s. It is then typed only into an empty input box, and
+  Enter is pressed only if the screen, read just before, shows the line alone
+  in that box with nothing but known footer lines below. Any other screen gets
+  no Enter, and the wake stays owed. A prompt that opens in the few
+  milliseconds between that read and the Enter is not covered.
+- **When a wake stays owed.** It is owed until the transcript shows a turn
+  that took the line and ended in a reply, across a restart of the supervisor
+  too (`$CW_LEAD_ROOT/board-wake-owed`). One tmux refuses is tried at the next
+  poll, and one typed but never answered is typed again after 120s, then at
+  doubling intervals up to about an hour. After the first
+  120s without an answer, as in a long API outage, `lead-health.json` says so. A wake still owed to a session that
+  has not read idle for 120s (a reply cut off at `max_tokens`, say) is
+  reported in `lead-health.json`. Nothing is typed without an event, and no
+  event is ever deleted: settled batches are kept in
+  `$CW_LEAD_ROOT/board-delivered/`. Only a session with `CW_LEAD=1` and
+  `CW_LEAD_ROOT` keeps an inbox, so a Mac session is unchanged.
 - **Its board, and no other.** The server listens on one unix socket per
   board in `/data/boards`, which is `cw:cwboard` mode 710; the group
   `cwboard` holds `cw` and `lead` and nobody else. The lead may enter the
@@ -532,10 +605,13 @@ What the lead can reach:
   lead nor the dev server. `fly secrets set CW_LEAD_EGRESS=open` runs both
   without the wall, and the log says so on every boot. Each host the proxy
   refuses is a line `[lead-proxy] refused <host>:<port>: <why>`, at most once
-  a minute per host. Claude Code runs with `DISABLE_TELEMETRY=1` and
-  `ENABLE_CLAUDEAI_MCP_SERVERS=false`, so it does not try the telemetry and
-  connector hosts; not `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, which
-  turns Remote Control off as well. A dev server or a package that needs
+  a minute per host. Claude Code runs with `ENABLE_CLAUDEAI_MCP_SERVERS=false`, so it
+  does not try the connector hosts. **Never set `DISABLE_TELEMETRY`,
+  `DO_NOT_TRACK` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` for the
+  lead:** each also stops Claude Code fetching its feature flags from
+  `api.anthropic.com`, and without them channels are off and the lead hears
+  board events late. So Claude Code sends its usage telemetry, as it does on
+  the Mac. A dev server or a package that needs
   another host needs a line in the list and an image deploy. What the wall
   leaves open is in [security.md](../architecture/security.md), under the
   project machine's lead.
@@ -576,6 +652,7 @@ reads from the board's home feed shows it going stale.
 ```bash
 bun run machine:lead status [--project <name>]...   # running or DOWN, why, restart count
 bun run machine:lead restart --project <name>       # fly machine restart, then wait for the supervisor
+bun run machine:lead take-release --project <name>  # take the newest release now ("Releases", above)
 ```
 
 `status` reads the health file as the `lead` user over `fly ssh console`,
@@ -754,6 +831,21 @@ look. The session runs in Claude Code's default permission mode, so it asks
 before each tool; nobody answers unless a person attaches or uses Remote
 Control.
 
+## Mocks and builders from the lead
+
+The lead calls `attach_mockup(docId, sourceHtmlPath)` with the path of a file
+on the machine. The plugin reads the file as the `lead` user and sends the
+page to the board; the server never reads the path. It takes one `.html` file
+of up to 4 MB. After editing the file the lead calls it again with the same
+`docId`, and open pages change in place. This needs plugin 0.1.417 or later;
+an older one is told to update.
+
+The lead calls `register_dispatch(taskId)` when it starts a builder and
+`close_dispatch(taskId)` when the builder ends. It leaves out `worktreePath`,
+which the server ignores. The board sees such a builder only through its
+notes, comments and `report_dispatch`, so a builder that says nothing for 30
+minutes is named to the lead.
+
 ## A dev server for review
 
 A collaborator opens the project's dev server through the board, with the
@@ -827,6 +919,77 @@ also unsets `CW_GITHUB_PUSH_TOKEN` if the app still has one: a project
 machine holds no classic token. The request and the file are in
 [lead-sandbox.md](lead-sandbox.md), "A lead pushes through its board server".
 
+A repo where nobody here can add a deploy key, or one whose pull requests
+should open from the machine, goes through the Mac's GitHub proxy instead:
+the next section.
+
+## Installing the git relay
+
+The git relay lets the lead on a project machine fetch, push and open pull
+requests on listed repos with the GitHub login that stays on the Mac. It is a
+process on the Mac that polls each project's server for work, does it through
+the GitHub proxy, and holds no GitHub login itself. The design is in
+[security.md](../architecture/security.md) ("A project machine reaches GitHub
+through the Mac"), and the lead's requests are in
+[lead-sandbox.md](lead-sandbox.md) ("Through the Mac's login").
+
+The machine's server and the Mac's checkout must both run a version that has
+it, and the GitHub proxy must have been restarted on that version once.
+
+1. **Write the config**, mode 600, outside any repo:
+
+   ```json
+   {"projects": {"<project>": {
+     "baseUrl": "https://<project>-workspaces.<zone>",
+     "workspaceId": "<board id>",
+     "serviceToken": {"clientId": "<client id>.access", "secretService": "cw-<project>-access-secret"},
+     "repos": [{"repo": "<owner>/<repo>", "approval": true}]}}}
+   ```
+
+   `repos` is the whole list of what this project can reach, and only this
+   file decides it. `approval` and `workflowApprovers` mean what they mean in
+   `git-push.json`. The service token is the one the GitHub relay uses. For a
+   server with no Access in front, write `"accessInFront": false` in place of
+   `serviceToken`.
+
+2. **Install it**, from prod's checkout, `--dry-run` first:
+
+   ```bash
+   cd ~/Library/Application\ Support/claude-workspaces/repo
+   bun run git-relay:install --config <path> --dry-run
+   bun run git-relay:install --config <path>
+   ```
+
+   It makes each project's two secrets under
+   `~/.config/claude-workspaces/git-relay/<project>/`, prints no value, loads
+   the LaunchAgent and checks that the relay logged
+   `running: N project(s)`. It takes the proxy's port from `gitProxyPort` in
+   `lead-sandbox.json` (8793 if unset), and does not touch the GitHub proxy. Until step 3
+   the relay's polls are refused and it logs that.
+
+3. **Give the board the key's hash.** Add this to the board's entry in the
+   machine's `/data/cw/git-push.json`, keeping any `repos` already there. The
+   value is in `board-key.sha256` in that folder. It opens nothing by itself:
+
+   ```json
+   { "boards": { "<board id>": { "proxy": { "keySha256": "<64 hex>" }, "repos": [] } } }
+   ```
+
+   The server reads the file on every request, so nothing restarts.
+
+4. **Check it** from the lead: a fetch of a listed repo answers a bundle, and
+   one of a repo off the list answers 403.
+
+**Changing it.** A repo added to or removed from the installed
+`~/.config/claude-workspaces/git-relay.json` counts from the next request. A
+new project, address or Access token needs `git-relay:install` again.
+
+**Turning it off.** Removing `proxy` from the machine's file stops one board
+at once. `launchctl bootout gui/$(id -u)/com.fryanpan.claude-workspaces-git-relay`
+stops every project, and leads are told the Mac is offline. To replace a key,
+delete the project's `board-key` and `board-key.sha256`, run the install with
+`--restart`, and repeat step 3.
+
 ## Installing the org relay
 
 The org relay carries messages between the leads' seats
@@ -835,10 +998,16 @@ The org relay carries messages between the leads' seats
 seats in `infra/org-relay/seats.json`. That file names each seat by its role
 and never by a board or doc id. A Mac seat names its agent id. A project seat
 names its project in `machines.json`, and its agent is that project's lead
-(`<project>-lead`, or the seat's `agentName`). Only Team Lead's seat holds
-`crossOrganization`: a message crosses organizations only when one end holds
-it, so Team Lead reaches every lead and two leads in different organizations
-never reach each other. Run it from prod's checkout, with `--dry-run` first:
+(`<project>-lead`, or the seat's `agentName`). The install sets that name on
+the machine as `CW_LEAD_AGENT_NAME`, so do not set it by hand. Two seats hold
+`crossOrganization`, Team Lead's and the Workspaces lead's: a message crosses
+organizations only when one end holds it, so those two reach every lead and
+two project leads in different organizations never reach each other. Each
+seat's outbox task says how to send and names the seats it reaches, and its
+inbox task says that a reply on a delivered message's thread is sent back.
+Team Lead's seat alone holds `actsForOwner`, so the classifier does not hold
+its messages for being requests; giving it to another seat is Bryan's
+decision. Run the script from prod's checkout, with `--dry-run` first:
 
 ```bash
 cd ~/Library/Application\ Support/claude-workspaces/repo
@@ -862,7 +1031,8 @@ The script does these steps in order:
    board on the seat's server whose lead is the seat's agent. If there is not
    exactly one, the script stops and asks for `--board <seat>=<board id>`.
    The seat's outbox and inbox are the tasks "Relay outbox: <seat>" and
-   "Relay inbox: <seat>". The script files each one if it is missing. Then it
+   "Relay inbox: <seat>". The script files each one if it is missing, and
+   rewrites its text if a later change to the seats made it out of date. Then it
    mints the relay's `at2` (agent `relayAgentId`) on each board through
    `/api/board-tokens`. On the Mac it calls the server's loopback directly. On
    a project machine it runs curl on the machine's loopback, as `cw`, over
@@ -903,9 +1073,12 @@ The script does these steps in order:
    relay whenever the deployed range changes a file it runs, so a merged
    relay change reaches it without a hand `kickstart -k` (see
    [delivery.md](delivery.md), "The relays restart with a deploy").
-5. **It sets the lead's two settings.** It sets `CW_LEAD_INBOX_DOC` and
-   `CW_RELAY_AGENT_ID` with `fly secrets import`, values on stdin, on each
-   project app whose lead is a seat. **This restarts that machine.** So the
+5. **It sets the lead's three settings.** It sets `CW_LEAD_INBOX_DOC`,
+   `CW_RELAY_AGENT_ID` and `CW_LEAD_AGENT_NAME` with `fly secrets import`,
+   values on stdin, on each project app whose lead is a seat. The name is the
+   seat's, so the lead runs as the agent the relay addresses: a lead under
+   any other name receives no wake and no restart, though the relay logs each
+   one delivered. **This restarts that machine.** So the
    script records what it set in `relay/installed.json` and skips an app
    whose values have not changed.
 6. **It checks the result.** The relay must log `running: N seats` after this
@@ -922,6 +1095,57 @@ The relay runs as the Mac's own user, so any process of that user can read
 its config. The separate macOS user that
 [security.md](../architecture/security.md) asks for needs a `sudo` step from
 Bryan; it is named there under Known gaps.
+
+## Answering this machine's items from Home
+
+Bryan's Home on the Mac shows this machine's review items with no setup beyond
+the feed. Answering them there takes a key pair: the Mac keeps the private
+half and this machine gets the public half. Until both are installed, the card
+shows the item and says to answer it on its own board. The design is in
+[security.md](../architecture/security.md) ("Bryan can answer another server's
+item from Home"). Make one pair per project.
+
+1. On the Mac, in prod's checkout, make the pair. The folder must be outside
+   any repository, and the file must not exist yet:
+
+   ```bash
+   mkdir -p -m 700 ~/.config/claude-workspaces/home-answer
+   bun run home-answer:keygen --private-key-file ~/.config/claude-workspaces/home-answer/<project>.pem
+   ```
+
+   It writes the private key at mode 600 and prints one line,
+   `CW_HOME_ANSWER_PUBLIC_KEY=<public key>`. The public key is not a secret.
+2. Set that line on the machine. This restarts it:
+
+   ```bash
+   printf 'CW_HOME_ANSWER_PUBLIC_KEY=%s\n' '<public key>' | fly secrets import --app cw-<project>
+   ```
+
+   `CW_OWNER_EMAIL` and `CW_PUBLIC_BASE_URL` must be set there too, which
+   `machine:deploy` does. Without either one, the machine accepts no answers.
+3. In the file `CW_HOME_REMOTES_FILE` names on the Mac, add the private key's
+   absolute path (no `~`) under the project's origin hostname, the same name
+   `boardOrigins` uses. Keep the file at mode 600:
+
+   ```json
+   "answerKeys": { "<origin hostname>": "/Users/<you>/.config/claude-workspaces/home-answer/<project>.pem" }
+   ```
+
+   `addresses` must name the same origin, and its value must be the machine's
+   `CW_PUBLIC_BASE_URL`: the machine refuses an answer signed for any other
+   address.
+4. Restart the Mac's server, which reads the file and the keys only at start.
+   A key it cannot use is logged as `[home-remotes] no answers to <origin>
+   from Home: …`.
+5. Check it: open one of the project's items on Home. The card has an answer
+   box, and an answer takes the row off Home. A refusal is logged on the
+   machine as `[home-answer] <board>: refused (<reason>).`; `wrong_server`
+   means step 3's address does not match, and `bad_signature` means the two
+   halves are not one pair.
+
+To stop answers from Home, remove the `answerKeys` entry and restart the Mac's
+server, or unset the machine's `CW_HOME_ANSWER_PUBLIC_KEY`. To replace a key,
+make a new pair at a new path and repeat steps 2 to 4.
 
 ## GitHub events for a board here
 
@@ -1017,6 +1241,39 @@ the rest on the Mac.
    broker never needs to know about it. `POST /api/deploy` restarts it when
    the deployed range changes a file it runs ([delivery.md](delivery.md),
    "The relays restart with a deploy").
+
+## Checking the machine is ready
+
+This is the last step of setting a machine up. Run it on the Mac, in prod's
+checkout, once the lead, the relays and Home are set up:
+
+```bash
+bun run machine:ready <project> --home-remotes <the file CW_HOME_REMOTES_FILE names>
+```
+
+It prints PASS, FAIL or UNKNOWN for each check, with what is wrong and what to
+do. It exits 0 only when every check passes. UNKNOWN means the check could not
+be read. It is not a pass: fix what stopped the read and run it again.
+
+| Check | Passes when |
+| --- | --- |
+| Board events | The lead's session has none of `DISABLE_TELEMETRY`, `DO_NOT_TRACK` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` set, in its environment or its settings files. It was started with the plugin's channel, its event stream is connected, and no event waits to be handed over or is missing from its transcript. The line says when the last event reached it |
+| Background CPU | Over 60 seconds, the memory watch used under 0.5% of one CPU and the host withheld under 5% of CPU time. `--seconds` sets a longer window |
+| Board speed | Three requests each take under 2 seconds: the board's page on the machine's loopback, and its home feed at the project's public address |
+| Home | Home lists the board and reaches it, and the key pair that answers its items matches on both sides |
+| Git | The work folder holds a clone of a repo listed for the project, with commits, a fetch of it works by the lead's own route, and the push path is set up. No push is tried |
+| Relay messages | The relay runs, the project's seat and the Workspaces lead's seat answer, and the last message each way was delivered. Messages the filter holds are counted and named by id |
+| Release | The machine runs the newest signed release |
+| Lead session | The session runs and holds its board's lead seat |
+
+It changes nothing on the machine and wakes no agent. One script on the
+machine (`ready-probe.ts`) prints ids, numbers and yes/no, never a setting's
+value; `ready-judge.ts` decides on the Mac. The script runs as root, so only the
+image's copy is run, never a release's. A machine on an older image answers
+UNKNOWN until an image deploy gives it one that has the script: `fly.yml` runs
+one on a merge that changes `infra/project-machine`, or run
+`bun run machine:deploy`. Waiting for a release does not help. A new
+machine has sent no relay message yet: send one each way first.
 
 ## Moving a board onto the machine
 
@@ -1441,7 +1698,7 @@ changes nothing. Per machine:
 | Admission settings | each setting `settings.ts` names matches what the deploy would set now | the server's environment, through `wall-probe.ts machine` |
 | Trusted emails | `CW_PROXIED_TRUSTED_EMAILS` is unset or holds the owner alone | the same |
 | Loopback uid policy | the lead's uid is refused and `CW_LOOPBACK_SKIPS_ACCESS` is `1`; the users it still admits are listed | the same, and `/etc/passwd` |
-| `git-push.json` | it parses; each repo is listed with whether every push waits (a `.github/` change always does) | the file on the volume |
+| `git-push.json` | it parses; each repo is listed with whether every push waits (a `.github/` change always does), and a board served by the Mac's git relay is named without its repos, which only the Mac lists | the file on the volume |
 | Push repo is this project's alone | no other machine's `git-push.json` names the same repo, unless every project naming it lists it in `sharePushRepos` | the same file on each machine, and `machines.json` |
 | Deploy key | the lead's key is read-only on GitHub | its public half, matched against `gh api repos/<repo>/keys` for each repo the lead clones or may push to |
 | Tunnel ingress | cloudflared runs the named tunnel, whose ingress sends the project's host to the server and everything else to a 404 | Cloudflare's API |

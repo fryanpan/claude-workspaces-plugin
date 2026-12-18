@@ -70,6 +70,16 @@ export function isHtmlMockupSource(path: string): boolean {
   return extname(path).toLowerCase() === '.html';
 }
 
+/** Whether a doc is a mockup this server has a page for: one bound to a file,
+ *  or one whose HTML was sent to it (`routes/mockup-upload.ts`). */
+export function hasMockPage(meta: {
+  type: string;
+  sourceUrl?: string;
+  mockBoard?: string;
+}): boolean {
+  return meta.type === 'mockup' && (!!meta.sourceUrl || !!meta.mockBoard);
+}
+
 export type MockupSourceCheck = { ok: true } | { ok: false; reason: string };
 
 /**

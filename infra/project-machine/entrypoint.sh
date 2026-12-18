@@ -4,8 +4,8 @@
 # loopback health check, the backup loop and the release check. If any of them
 # exits, everything stops and the machine exits, and Fly's restart policy
 # starts it again. The release check exits on purpose when it has downloaded
-# a newer signed release, so that restart is the upgrade
-# (docs/process/project-machine.md, "Releases").
+# a newer signed release and the lead is idle, so that restart is the upgrade
+# (release-wait.sh; docs/process/project-machine.md, "Releases").
 #
 # This shell stays root and supervises; each child runs as its own user and
 # gets only the secrets it uses:
@@ -51,6 +51,8 @@ APP="${CW_MACHINE_APP_ROOT:-/app}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=run-as.sh
 . "$HERE/run-as.sh"
+# shellcheck source=release-wait.sh
+. "$HERE/release-wait.sh"
 
 TRANSCRIPTS="${BACKUP_TRANSCRIPTS_DIR:-$DATA_ROOT/claude-projects}"
 # The lead's working folder and transcripts, on the volume.
@@ -328,6 +330,8 @@ lead_cgroup() {
 LEAD_ORG="${FLY_APP_NAME:-}"
 LEAD_ORG="${LEAD_ORG#cw-}"
 LEAD_TOKEN_LABEL=""
+# 1 once a lead is started, so a release waits for it (release-wait.sh).
+LEAD_RUNS=0
 lead_token_ok() {
   [ -n "$LEAD_ORG" ] || return 1
   local marker="${CW_LEAD_TOKEN_ORG:-}" sum
@@ -347,6 +351,7 @@ elif ! lead_token_ok; then
 elif ! wall_network; then
   log "no lead agent runs, because its network is not walled (CW_LEAD_EGRESS=open runs it without the wall)"
 else
+  LEAD_RUNS=1
   # Without a cgroup, a root watchdog kills the lead's processes once their
   # total passes the cap (lead-memory.sh). A watchdog that cannot run says
   # so and leaves the machine up.
@@ -384,12 +389,13 @@ else
           CW_AGENT_NAME="${CW_LEAD_AGENT_NAME:-${app#cw-}-lead}" \
           CW_LEAD_ROOT="$LEAD_ROOT" CW_LEAD_TOKEN_LABEL="$LEAD_TOKEN_LABEL" \
           DISABLE_AUTOUPDATER=1 TERM=xterm-256color SHELL=/bin/bash \
-          DISABLE_TELEMETRY=1 ENABLE_CLAUDEAI_MCP_SERVERS=false \
+          ENABLE_CLAUDEAI_MCP_SERVERS=false \
           PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
-        # DISABLE_TELEMETRY and ENABLE_CLAUDEAI_MCP_SERVERS keep Claude Code
-        # off the telemetry and connector hosts the proxy refuses. Not
-        # CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, which turns off Remote
-        # Control as well. The two PLAYWRIGHT_ variables point a project's
+        # ENABLE_CLAUDEAI_MCP_SERVERS keeps Claude Code off the connector
+        # hosts the proxy refuses. Never set DISABLE_TELEMETRY, DO_NOT_TRACK,
+        # or CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC here: each also stops
+        # Claude Code fetching its feature flags, and channels, which carry
+        # board events to the lead, need them. The two PLAYWRIGHT_ variables point a project's
         # Playwright at the Chromium the image installed (the Dockerfile's
         # PLAYWRIGHT_VERSION) and stop it downloading one: its CDN is not on
         # lead-egress.allow.
@@ -398,7 +404,7 @@ else
         only_env PATH TERM SHELL CLAUDE_CODE_OAUTH_TOKEN CW_BOARD_SOCKET CW_WORKSPACE_ID CW_LEAD \
           CW_AGENT_NAME CW_LEAD_ROOT CW_LEAD_TOKEN_LABEL CW_LEAD_REMOTE_CONTROL \
           CW_LEAD_GITHUB_DEPLOY_KEY CW_LEAD_INBOX_DOC CW_RELAY_AGENT_ID \
-          DISABLE_AUTOUPDATER DISABLE_TELEMETRY ENABLE_CLAUDEAI_MCP_SERVERS \
+          DISABLE_AUTOUPDATER ENABLE_CLAUDEAI_MCP_SERVERS \
           PLAYWRIGHT_BROWSERS_PATH PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD $PROXY_VARS
         # 007, not 077: a file's group is the lead's own group, which holds
         # nobody else, except in the setgid dev folder, where it is
@@ -592,22 +598,10 @@ else
   log "the transcript store is not set up on this machine (STORE_S3_ACCESS_KEY_ID, STORE_KEYS): fly-provision.yml sets it"
 fi
 
-# The release check: every CW_RELEASE_POLL_SECONDS (300 unless set), ask the
-# channel for a newer signed release. Exit 10 means one is downloaded; this
-# loop then exits, so the machine restarts and boots it.
+# The release check (release-wait.sh): it exits when a newer signed release is
+# downloaded and the lead is idle, so the machine restarts and boots it.
 if [ -f "$RELEASE_KEY" ]; then
-  (
-    poll="${CW_RELEASE_POLL_SECONDS:-300}"
-    while :; do
-      sleep "$poll"
-      status=0
-      (release_cli check) || status=$?
-      if [ "$status" = 10 ]; then
-        log "a newer release is downloaded; restarting the machine to boot it"
-        exit 0
-      fi
-    done
-  ) &
+  (release_loop) &
   pids+=($!)
 else
   log "no release key in the image: this machine does not update itself"

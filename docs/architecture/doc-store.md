@@ -137,8 +137,8 @@ the caller that brought each doc into memory — the first stack frame outside
 `/api/metrics` carries the since-boot `loads`. `held=` says what keeps a
 resident doc; this says what loaded it, which is the question when the count
 jumps. It found the board projection re-arming every task body whenever a
-board doc came back into memory (`TaskProjection.armLoadedBody` now arms a body
-as it loads instead).
+board doc came back into memory (`TaskProjection.docLoaded` now arms a body as
+it loads instead, and projects a board doc as it loads).
 
 `doc-residency.ts` joins the doc-store group and moves no boundary. It is the
 eviction WINDOWS as a pure function over each resident doc's clocks — a week

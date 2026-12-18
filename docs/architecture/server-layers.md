@@ -141,7 +141,9 @@ server through its board's unix socket (`CW_BOARD_SOCKET`), as a walled lead
 on the Mac does, and runs as a user of its own, so it holds none of the
 server's credentials and the server holds none of its.
 `middleware/loopback-uid-door.ts` joins the HTTP row and moves no boundary:
-it refuses loopback TCP from that user, by uid, at the front door. The runbook is
+it refuses loopback TCP from that user, by uid, at the front door.
+`middleware/confined-agent-door.ts` sits beside it and holds the inbox reader to
+its few tools and routes. The runbook is
 [docs/process/project-machine.md](../process/project-machine.md). Which Claude
 account a lead runs on comes from the Mac's central token list
 (`infra/project-machine/token-list.ts`); `machine:tokens` moves a project

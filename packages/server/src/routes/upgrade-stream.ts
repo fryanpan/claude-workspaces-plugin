@@ -67,6 +67,7 @@ import { type ShareTarget, isLoopbackAddress } from '../middleware/host-guard.ts
 import { isBrowserRequest, signInRequiredBody } from '../middleware/write-gate.ts';
 import { socketViaOf } from '../mockup-frame.ts';
 import { parseMuxCursor } from '../mux-cursor.ts';
+import type { ParkedComments } from '../parked-comments.ts';
 import { type PresenceRoster, type PresenceStamp, presenceUserFor } from '../presence-identity.ts';
 import type { RecallMeetingRelay } from '../recall-meeting.ts';
 import {
@@ -114,6 +115,8 @@ export interface UpgradeStreamContext {
   /** One agent's durable watch set, which is what the agent-level stream
    *  fans out and what `onWatchSetChanged` re-reads. */
   agentWatches: AgentWatches;
+  /** Sends an agent its queued comments when its stream joins a board. */
+  parkedComments: Pick<ParkedComments, 'offer'>;
   /** Whether a watched key still addresses something, so a stale watch does
    *  not open a channel for a doc that is gone. */
   watchKeyExists: (key: string) => boolean;
@@ -924,6 +927,7 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
           channelFor: (key) => channelForWatchKey(key, canonicalDocId),
           cursors: parseMuxCursor(sseLastEventId(req, url)),
           onWatchSetChanged: (cb) => agentWatches.onChange(streamAgentId, cb),
+          onBoardJoined: (workspaceId) => ctx.parkedComments.offer(workspaceId, streamAgentId),
           ...(offBox(req) ? { transform: offBoxView } : {}),
         });
       }

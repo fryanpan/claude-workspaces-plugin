@@ -19,8 +19,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as Y from 'yjs';
 import { getProseFragment } from '../../core/src/prose.ts';
-import { MemoryHistoryStore } from '../src/doc-history/log.ts';
-import { DocHistory } from '../src/doc-history/recorder.ts';
+import { MemoryHistoryStore, SEGMENT_LIMITS } from '../src/doc-history/log.ts';
+import { DocHistory, REPLAY_LIMIT } from '../src/doc-history/recorder.ts';
 import { MemoryDocStateStore } from '../src/doc-state/memory.ts';
 import { DocStore, type FeedbackWs, type LiveDoc } from '../src/doc-store.ts';
 import { SseBus } from '../src/sse.ts';
@@ -270,6 +270,86 @@ describe('the log keeps step with the doc', () => {
     second.attach(fake);
     reopened.getMap('extra').set('b', 2);
     expect(second.versions(doc.docId).map((v) => v.kind)).toEqual(['base', 'update', 'update']);
+  });
+
+  it('checks a reloaded doc against the end of its log, however long the log is', () => {
+    const { store, history, historyStore } = setup();
+    const reads: number[] = [];
+    const read = historyStore.read.bind(historyStore);
+    historyStore.read = (docId, segment, from) => {
+      const bytes = read(docId, segment, from);
+      reads.push(bytes?.length ?? 0);
+      return bytes;
+    };
+    const docId = 'saltmarsh-log';
+    const reload = () => {
+      store.evictDoc(docId);
+      return store.getOrCreate(docId, { type: 'markdown', title: 'Saltmarsh' });
+    };
+    const kindsFrom = (seq: number) =>
+      history
+        .versions(docId)
+        .slice(seq)
+        .map((v) => v.kind);
+    const first = store.getOrCreate(docId, { type: 'markdown', title: 'Saltmarsh' });
+    for (let i = 0; i <= REPLAY_LIMIT; i++) first.ydoc.getMap('extra').set('tide', i);
+
+    // Too much to replay: the first change after the reload starts from a base.
+    const long = history.versions(docId).length;
+    reload().ydoc.getMap('extra').set('tide', 'high');
+    expect(kindsFrom(long)).toEqual(['base', 'update']);
+
+    // Little since that base: the check reads the log's end and needs no base.
+    const again = reload();
+    reads.length = 0;
+    again.ydoc.getMap('extra').set('tide', 'low');
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toBeGreaterThan(0);
+    expect(reads[0]).toBeLessThan(historyStore.size(docId) / 10);
+    expect(kindsFrom(long)).toEqual(['base', 'update', 'update']);
+
+    const past = history.read(docId, { seq: long - 1 });
+    expect(past.doc.getMap('extra').get('tide')).toBe(REPLAY_LIMIT);
+    expect(past.changes.map((c) => c.key)).toContain('tide');
+    past.doc.destroy();
+  });
+
+  it('starts a new segment when one is full, and a restart reads only that one', () => {
+    const { store, history, historyStore } = setup();
+    const docId = 'riverbend-long';
+    const doc = store.getOrCreate(docId, { type: 'markdown', title: 'Riverbend' });
+    const extra = doc.ydoc.getMap('extra');
+    const alice = socketOf(doc, ALICE);
+    const words = 'x'.repeat(1024 * 1024);
+    for (let i = 0; historyStore.segments(docId) < 2; i++) {
+      expect(i).toBeLessThan(100);
+      doc.ydoc.transact(() => extra.set('tide', `${i}${words}`), alice);
+    }
+    expect(historyStore.size(docId, 0)).toBeGreaterThan(SEGMENT_LIMITS.grow);
+    const versions = history.versions(docId);
+    expect(versions.map((v) => v.seq)).toEqual(versions.map((_v, i) => i));
+    // The new segment opens with a base, and Alice's change is still hers.
+    expect(versions.slice(-2).map((v) => [v.kind, v.author.name])).toEqual([
+      ['base', undefined],
+      ['update', 'Alice'],
+    ]);
+
+    const segments: number[] = [];
+    const read = historyStore.read.bind(historyStore);
+    historyStore.read = (id, segment, from) => {
+      segments.push(segment);
+      return read(id, segment, from);
+    };
+    const second = new DocHistory({ store: historyStore, inScope: () => true, scopeTtlMs: 0 });
+    const reopened = new Y.Doc();
+    Y.applyUpdate(reopened, Y.encodeStateAsUpdate(doc.ydoc));
+    second.attach({ ...doc, ydoc: reopened, conns: new Set<FeedbackWs>() } as LiveDoc);
+    reopened.getMap('extra').set('tide', 'low');
+    expect(new Set(segments)).toEqual(new Set([1]));
+    expect(second.versions(docId).map((v) => v.kind)).toEqual([
+      ...versions.map((v) => v.kind),
+      'update',
+    ]);
   });
 
   it('refuses a restore on a doc it does not record', () => {

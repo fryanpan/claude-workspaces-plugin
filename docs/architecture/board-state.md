@@ -67,6 +67,22 @@ have moved an unnamed row: the attached agents or the identity roster changed,
 a row's notes trim window lapsed, or a row appeared or left unannounced.
 Heartbeats and tool calls name no row and project none.
 
+**A board doc is brought up to date as it loads.** An agent event (attach,
+detach, heartbeat) on a board whose doc has left memory does not load it back:
+the store already holds the change. Whatever loads the doc next, a page's
+socket or a server read, goes through `DocStore`'s `onDocWired`, which calls
+`TaskProjection.docLoaded`: it wires the revert guard and does one full pass
+before the doc is handed over. That pass writes under its own origin
+(`BOARD_LOAD_ORIGIN`), which the doc history credits to the server: whoever
+opened the board changed nothing. When a change is what loads the doc, the pass
+leaves that change's own rows for it to write, so its author keeps the credit.
+So a GET of a board that left memory can write: a save of the board's `.ydoc`
+and, on the collab core, a history record, when something moved meanwhile. It
+moves no clock a person or agent reads. Home and the idle check read task and
+thread times, and the stall check counts only authoring origins
+(`lastContentChangeFor`); only the board doc's own `lastActivityAt`, the
+`.ydoc` file's time, moves.
+
 **"Done when" is a field on the task, and it is what closes the task.** The
 list lives beside the body rather than inside it, so the server can read it:
 `task-done-when.ts` (`server`) is the verb family that writes the list, takes

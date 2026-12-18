@@ -593,9 +593,10 @@ export class DocStore {
    * touch, a formatting-only save, or a rebind to a byte-identical file leaves
    * every open page exactly where it was.
    */
-  private recordMockupRound(doc: LiveDoc, html: string): void {
+  private recordMockupRound(doc: LiveDoc, html: string): boolean {
     const outcome = recordMockupVersion(this.cfg.dataDir, doc.docId, html);
-    if (!outcome.recorded || outcome.version === null) return;
+    if (outcome.version === null) return false;
+    if (!outcome.recorded) return true;
     // `allowEmpty`: this content was read from the bound file moments ago and
     // is what the page now IS. The serve-time refusal exists to stop a
     // half-written source emptying the fallback; here the round is already
@@ -611,6 +612,24 @@ export class DocStore {
       at: Date.now(),
       seq: doc.seq,
     });
+    return true;
+  }
+
+  /**
+   * Keep `html` as this mockup's page and tell whoever has it open: the mock
+   * a lead sends instead of a file (`routes/mockup-upload.ts`). `boardId` is
+   * the board that may replace it. False when the data directory refused the
+   * write; sending it again then repairs both copies.
+   */
+  storeMockup(docId: string, boardId: string, html: string): boolean {
+    const doc = this.resolveDoc(docId);
+    if (!doc || doc.meta.type !== 'mockup' || doc.meta.sourceUrl) return false;
+    if (doc.meta.mockBoard !== boardId) {
+      doc.meta.mockBoard = boardId;
+      this.saveToDisk(doc);
+    }
+    const kept = captureMockup(this.cfg.dataDir, docId, html, { allowEmpty: true });
+    return this.recordMockupRound(doc, html) && kept !== 'failed';
   }
   /**
    * Who hears about a change to a doc, and over which channel

@@ -36,6 +36,7 @@ import {
 } from './bound-path-checked.ts';
 import { stampOf } from './file-stamp.ts';
 import { GuardRefused } from './guard-refused.ts';
+import { syncWaits } from './sync-waits.ts';
 import { createTree, existsTree } from './tree-fs-create.ts';
 import {
   type Contained,
@@ -146,14 +147,16 @@ export class PathGuards {
    * `existsSync`.
    */
   exists(path: string): boolean {
-    const c = this.containedOf(path);
-    if (!c) return existsSync(path);
-    try {
-      return existsTree(c);
-    } catch (err) {
-      if (err instanceof GuardRefused) return true;
-      throw err;
-    }
+    return syncWaits.time('bound file check', () => {
+      const c = this.containedOf(path);
+      if (!c) return existsSync(path);
+      try {
+        return existsTree(c);
+      } catch (err) {
+        if (err instanceof GuardRefused) return true;
+        throw err;
+      }
+    });
   }
 
   /**
@@ -174,20 +177,22 @@ export class PathGuards {
 
   /** `statSync` with `{ bigint: true }`, judged as `statSync` judges one. */
   statBigSync(path: string): BigIntStats {
-    if (!this.allows(path)) throw new GuardRefused(path);
-    if (!this.covers(path)) return statSync(path, { bigint: true });
-    const c = this.tree(path);
-    if (c) {
-      const { fd, st } = openFileSync(c);
-      closeSync(fd);
-      return st;
-    }
-    const fd = openCheckedSync(path, (real) => this.landsAll(path, real));
-    try {
-      return fstatSync(fd, { bigint: true });
-    } finally {
-      closeSync(fd);
-    }
+    return syncWaits.time('bound file check', () => {
+      if (!this.allows(path)) throw new GuardRefused(path);
+      if (!this.covers(path)) return statSync(path, { bigint: true });
+      const c = this.tree(path);
+      if (c) {
+        const { fd, st } = openFileSync(c);
+        closeSync(fd);
+        return st;
+      }
+      const fd = openCheckedSync(path, (real) => this.landsAll(path, real));
+      try {
+        return fstatSync(fd, { bigint: true });
+      } finally {
+        closeSync(fd);
+      }
+    });
   }
 
   /** `path` as a root holds it, for a caller that lists or reads it
@@ -203,10 +208,12 @@ export class PathGuards {
   }
 
   landsAllowedSync(path: string): boolean {
-    if (!this.allows(path)) return false;
-    if (!this.covers(path)) return true;
-    const real = nearestRealpathSync(path);
-    return real !== null && this.landsAll(path, real);
+    return syncWaits.time('bound file check', () => {
+      if (!this.allows(path)) return false;
+      if (!this.covers(path)) return true;
+      const real = nearestRealpathSync(path);
+      return real !== null && this.landsAll(path, real);
+    });
   }
 
   /** The check a covered path's real location must pass, for a caller
@@ -253,16 +260,18 @@ export class PathGuards {
 
   /** `stat` on the calling thread; throws as `statSync` does, and `GuardRefused`. */
   statSync(path: string): Stats {
-    if (!this.allows(path)) throw new GuardRefused(path);
-    if (!this.covers(path)) return statSync(path);
-    const c = this.tree(path);
-    if (c) return statTreeSync(c);
-    const fd = openCheckedSync(path, (real) => this.landsAll(path, real));
-    try {
-      return fstatSync(fd);
-    } finally {
-      closeSync(fd);
-    }
+    return syncWaits.time('bound file check', () => {
+      if (!this.allows(path)) throw new GuardRefused(path);
+      if (!this.covers(path)) return statSync(path);
+      const c = this.tree(path);
+      if (c) return statTreeSync(c);
+      const fd = openCheckedSync(path, (real) => this.landsAll(path, real));
+      try {
+        return fstatSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+    });
   }
 
   /** At most `max` bytes of a bound file's text on the calling thread, or
@@ -275,34 +284,38 @@ export class PathGuards {
 
   /** `readBoundedSync`, as bytes. */
   readBoundedBytesSync(path: string, max: number): Uint8Array<ArrayBuffer> | 'too-large' {
-    if (!this.allows(path)) throw new GuardRefused(path);
-    const c = this.containedOf(path);
-    if (c) return readTreeSync(c, max);
-    const fd = this.covers(path)
-      ? openCheckedSync(path, (real) => this.landsAll(path, real))
-      : openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
-    try {
-      const st = fstatSync(fd);
-      if (!st.isFile()) throw new GuardRefused(path);
-      if (st.size > max) return 'too-large';
-      return readFileSync(fd);
-    } finally {
-      closeSync(fd);
-    }
+    return syncWaits.time('bound file read', () => {
+      if (!this.allows(path)) throw new GuardRefused(path);
+      const c = this.containedOf(path);
+      if (c) return readTreeSync(c, max);
+      const fd = this.covers(path)
+        ? openCheckedSync(path, (real) => this.landsAll(path, real))
+        : openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+      try {
+        const st = fstatSync(fd);
+        if (!st.isFile()) throw new GuardRefused(path);
+        if (st.size > max) return 'too-large';
+        return readFileSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+    });
   }
 
   /** `read` on the calling thread; throws `GuardRefused` where a guard
    *  refuses the path. */
   readSync(path: string): string {
-    if (!this.allows(path)) throw new GuardRefused(path);
-    const c = this.containedOf(path);
-    if (c) {
-      const got = readTreeSync(c, GUARDED_TEXT_MAX);
-      if (got === 'too-large') throw new GuardRefused(path, 'it is too large to be a doc');
-      return UTF8.decode(got);
-    }
-    const lands = (real: string) => this.landsAll(path, real);
-    return readCheckedSync(path, this.covers(path) ? lands : null);
+    return syncWaits.time('bound file read', () => {
+      if (!this.allows(path)) throw new GuardRefused(path);
+      const c = this.containedOf(path);
+      if (c) {
+        const got = readTreeSync(c, GUARDED_TEXT_MAX);
+        if (got === 'too-large') throw new GuardRefused(path, 'it is too large to be a doc');
+        return UTF8.decode(got);
+      }
+      const lands = (real: string) => this.landsAll(path, real);
+      return readCheckedSync(path, this.covers(path) ? lands : null);
+    });
   }
 
   /**
@@ -312,41 +325,43 @@ export class PathGuards {
    * are made as `mkdirSync` makes them.
    */
   mkdirSync(dir: string): void {
-    if (!this.covers(dir)) {
-      mkdirSync(dir, { recursive: true });
-      return;
-    }
-    if (!this.allows(dir)) throw new GuardRefused(dir);
-    const c = this.tree(dir);
-    if (c) {
-      mkdirTreeSync(c);
-      return;
-    }
-    const lands = (real: string) => this.landsAll(dir, real);
-    const missing: string[] = [];
-    let at = dir;
-    for (;;) {
-      let exists = true;
-      try {
-        lstatSync(at);
-      } catch {
-        exists = false;
+    syncWaits.time('bound file write', () => {
+      if (!this.covers(dir)) {
+        mkdirSync(dir, { recursive: true });
+        return;
       }
-      if (exists) break;
-      missing.unshift(at);
-      const up = dirname(at);
-      if (up === at) break;
-      at = up;
-    }
-    if (!lands(realpathSync(at))) throw new GuardRefused(dir);
-    for (const folder of missing) {
-      try {
-        mkdirSync(folder);
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      if (!this.allows(dir)) throw new GuardRefused(dir);
+      const c = this.tree(dir);
+      if (c) {
+        mkdirTreeSync(c);
+        return;
       }
-      if (!lands(realpathSync(folder))) throw new GuardRefused(dir);
-    }
+      const lands = (real: string) => this.landsAll(dir, real);
+      const missing: string[] = [];
+      let at = dir;
+      for (;;) {
+        let exists = true;
+        try {
+          lstatSync(at);
+        } catch {
+          exists = false;
+        }
+        if (exists) break;
+        missing.unshift(at);
+        const up = dirname(at);
+        if (up === at) break;
+        at = up;
+      }
+      if (!lands(realpathSync(at))) throw new GuardRefused(dir);
+      for (const folder of missing) {
+        try {
+          mkdirSync(folder);
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+        }
+        if (!lands(realpathSync(folder))) throw new GuardRefused(dir);
+      }
+    });
   }
 
   /**
@@ -356,20 +371,24 @@ export class PathGuards {
    * holds, which has no contained create.
    */
   createNewSync(path: string, bytes: Uint8Array): BigIntStats {
-    if (!this.allows(path)) throw new GuardRefused(path);
-    const c = this.containedOf(path);
-    if (!c) throw new GuardRefused(path, 'no root holds it');
-    return createTree(c, bytes);
+    return syncWaits.time('bound file write', () => {
+      if (!this.allows(path)) throw new GuardRefused(path);
+      const c = this.containedOf(path);
+      if (!c) throw new GuardRefused(path, 'no root holds it');
+      return createTree(c, bytes);
+    });
   }
 
   /** `write` on the calling thread, through `lane`'s own temp file. Returns
    *  the stat of the bytes written, taken before the rename. */
   writeSync(path: string, text: string, lane: 'flush' | 'export'): BigIntStats {
-    if (!this.allows(path)) throw new GuardRefused(path);
-    const c = this.containedOf(path);
-    if (c) return writeTreeSync(c, Buffer.from(text, 'utf8'), lane);
-    const lands = (real: string) => this.landsAll(path, real);
-    return writeCheckedSync(path, text, lane, this.covers(path) ? lands : null);
+    return syncWaits.time('bound file write', () => {
+      if (!this.allows(path)) throw new GuardRefused(path);
+      const c = this.containedOf(path);
+      if (c) return writeTreeSync(c, Buffer.from(text, 'utf8'), lane);
+      const lands = (real: string) => this.landsAll(path, real);
+      return writeCheckedSync(path, text, lane, this.covers(path) ? lands : null);
+    });
   }
 
   /** Write a bound file, checked where a guard covers it. */

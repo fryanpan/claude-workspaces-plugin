@@ -117,11 +117,20 @@ export const TREE_FS_TABLE: Readonly<Record<string, TreeFsLabel>> = {
   'packages/server/src/git-diff.ts': 'tree-fs',
   'packages/server/src/git-hardening.ts': 'refused-when-covered',
   'packages/server/src/git-provenance.ts': 'refused-when-covered',
+  // `<dataDir>/git-push/`: bundles and records under ids the server makes.
+  'packages/server/src/git-push/body-file.ts': 'data-dir',
   'packages/server/src/git-push/credential.ts': 'not-in-inventory',
   'packages/server/src/git-push/git.ts': 'owner-checkout',
   'packages/server/src/git-push/policy.ts': 'not-in-inventory',
-  'packages/server/src/git-push/pusher.ts': 'not-in-inventory',
+  'packages/server/src/git-push/records.ts': 'data-dir',
   'packages/server/src/git-push/run.ts': 'not-in-inventory',
+  // The git relay's own process, on the Mac: its config and secrets under
+  // `~/.config/claude-workspaces/` and its scratch repos under its state
+  // folder. No job from a project machine can name a path.
+  'packages/server/src/git-relay/config.ts': 'data-dir',
+  'packages/server/src/git-relay/jobs.ts': 'data-dir',
+  'packages/server/src/git-relay/ledger.ts': 'data-dir',
+  'packages/server/src/git-relay/relay.ts': 'data-dir',
   'packages/server/src/github-hub.ts': 'not-in-inventory',
   'packages/server/src/github-relay/relay-config.ts': 'not-in-inventory',
   // One fixed file under prod's own root, `~/Library/Application Support/
@@ -132,7 +141,7 @@ export const TREE_FS_TABLE: Readonly<Record<string, TreeFsLabel>> = {
   'packages/server/src/google-oauth.ts': 'not-in-inventory',
   'packages/server/src/home-brief.ts': 'not-in-inventory',
   'packages/server/src/home-remote-tokens.ts': 'data-dir',
-  'packages/server/src/home-remotes.ts': 'not-in-inventory',
+  'packages/server/src/home-remotes-config.ts': 'not-in-inventory',
   'packages/server/src/identities.ts': 'not-in-inventory',
   'packages/server/src/identity-links.ts': 'not-in-inventory',
   'packages/server/src/inbox/config.ts': 'not-in-inventory',
@@ -200,6 +209,7 @@ export const TREE_FS_TABLE: Readonly<Record<string, TreeFsLabel>> = {
   'packages/server/src/routes/doc-assets.ts': 'tree-fs',
   'packages/server/src/routes/doc-components.ts': 'data-dir',
   'packages/server/src/routes/doc-voice-feedback.ts': 'not-in-inventory',
+  'packages/server/src/routes/git-proxy-link.ts': 'data-dir',
   'packages/server/src/routes/git-push.ts': 'not-in-inventory',
   'packages/server/src/routes/library-routes-context.ts': 'tree-fs',
   'packages/server/src/routes/meetings-calendar.ts': 'not-in-inventory',

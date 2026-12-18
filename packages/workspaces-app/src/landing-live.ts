@@ -29,6 +29,9 @@ import { swapInboxFrom } from './landing-inbox.ts';
 type Part = 'boards' | 'inbox' | 'meeting';
 const PARTS: readonly Part[] = ['boards', 'inbox', 'meeting'];
 const BOARD_REGIONS = ['#landing-review', '#landing-boards'];
+/** Sent on the document after the review bar and the board list are redrawn:
+ *  an open card of an item on another server re-reads that item then. */
+export const BOARDS_REDRAWN = 'landing:boards-redrawn';
 export const LANDING_STREAM_URL = '/landing/events:stream';
 
 /** The parts a frame names; none named is the board list, as before. */
@@ -70,8 +73,13 @@ function carryState(here: Element, fresh: Element): void {
 }
 
 function carryFocus(active: Element | null, here: Element, fresh: Element): void {
-  if (!(active instanceof HTMLAnchorElement) || !here.contains(active)) return;
-  const href = active.getAttribute('href');
+  if (!(active instanceof HTMLElement) || !here.contains(active)) return;
+  const item = active.dataset.remoteItem;
+  if (item) {
+    fresh.querySelector<HTMLElement>(`[data-remote-item="${CSS.escape(item)}"]`)?.focus();
+    return;
+  }
+  const href = active instanceof HTMLAnchorElement ? active.getAttribute('href') : null;
   if (href) fresh.querySelector<HTMLElement>(`a[href="${CSS.escape(href)}"]`)?.focus();
 }
 
@@ -104,7 +112,10 @@ async function redraw(parts: ReadonlySet<Part>, held: () => boolean): Promise<Pa
   if (!res.ok) return [];
   const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
   if (held()) return fromPage;
-  if (parts.has('boards')) swapRegions(doc, BOARD_REGIONS);
+  if (parts.has('boards')) {
+    swapRegions(doc, BOARD_REGIONS);
+    document.dispatchEvent(new Event(BOARDS_REDRAWN));
+  }
   if (parts.has('inbox') && !swapInboxFrom(doc)) return ['inbox'];
   return [];
 }

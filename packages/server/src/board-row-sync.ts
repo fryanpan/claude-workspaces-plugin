@@ -77,6 +77,8 @@ export class BoardRowSync<T extends SyncRow> {
     roster: string | null;
     now: number;
     project: (row: T) => ProjectedTaskRow;
+    /** Ids a full pass leaves alone, because the caller writes them next. */
+    held?: readonly string[];
   }): void {
     const { tasksMap, rows, named, roster, now, project } = opts;
     if (named !== null && this.canScope(tasksMap, rows, named, roster, now)) {
@@ -92,11 +94,14 @@ export class BoardRowSync<T extends SyncRow> {
     this.stats.fullPasses++;
     this.roster = roster;
     this.reprojectAt = Number.POSITIVE_INFINITY;
+    const held = new Set(opts.held);
     const ids = new Set(rows.map((r) => r.id));
     for (const key of Array.from(tasksMap.keys())) {
-      if (!ids.has(key)) tasksMap.delete(key);
+      if (!ids.has(key) && !held.has(key)) tasksMap.delete(key);
     }
-    for (const row of rows) this.write(tasksMap, row.id, project(row), now);
+    for (const row of rows) {
+      if (!held.has(row.id)) this.write(tasksMap, row.id, project(row), now);
+    }
   }
 
   private canScope(

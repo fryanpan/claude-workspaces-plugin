@@ -1,11 +1,12 @@
 {
   "name": "@claude-workspaces/app-kit",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "The collab core, its Durable Object adapter, a page's client, the shared Web Awesome theme and the shared password sign-in options, for apps made with `bun run new-app` and for Worker apps.",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
   "exports": {
+    "./access": "./src/access/index.ts",
     "./agent": "./src/agent/index.ts",
     "./auth": "./src/auth/password.ts",
     "./client": "./src/client/index.ts",
@@ -39,6 +40,7 @@
   },
   "devDependencies": {
     "@awesome.me/webawesome": "3.14.0",
+    "@claude-workspaces/components": "workspace:*",
     "@cloudflare/workers-types": "5.20261113.1",
     "esbuild": "0.25.12",
     "miniflare": "5.20261110.2-beta"

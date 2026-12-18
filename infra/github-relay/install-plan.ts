@@ -9,6 +9,7 @@
  */
 import { join } from 'node:path';
 import { GITHUB_RELAY_LABEL, RELAY_AGENTS } from '../../packages/server/src/deploy-relays.ts';
+import { relayPlist } from '../relay-install/install.ts';
 
 export { GITHUB_RELAY_LABEL };
 
@@ -43,45 +44,7 @@ export function githubRelayPaths(home: string): GithubRelayPaths {
   };
 }
 
-const xml = (s: string) =>
-  s
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
-
-/** The relay's LaunchAgent: `relay-bin.ts` from prod's checkout, started at
- *  load, restarted when it exits, its stderr (the "running" line) in the log. */
 export function githubRelayPlist(p: GithubRelayPaths): string {
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key>
-  <string>${GITHUB_RELAY_LABEL}</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>${xml(p.bun)}</string>
-    <string>${xml(`${p.repo}/${GITHUB_RELAY_ENTRY}`)}</string>
-  </array>
-  <key>WorkingDirectory</key>
-  <string>${xml(p.repo)}</string>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>CW_GITHUB_RELAY_CONFIG</key>
-    <string>${xml(p.config)}</string>
-  </dict>
-  <key>RunAtLoad</key>
-  <true/>
-  <key>KeepAlive</key>
-  <true/>
-  <key>ThrottleInterval</key>
-  <integer>30</integer>
-  <key>StandardOutPath</key>
-  <string>${xml(p.log)}</string>
-  <key>StandardErrorPath</key>
-  <string>${xml(p.log)}</string>
-</dict>
-</plist>
-`;
+  const env = { CW_GITHUB_RELAY_CONFIG: p.config };
+  return relayPlist(GITHUB_RELAY_LABEL, GITHUB_RELAY_ENTRY, env, p);
 }

@@ -376,7 +376,7 @@ async function caseAt(
   return { width, way, delivered, sentWithinMs, chunks, listensAgain };
 }
 
-async function main(way: BurstWay): Promise<void> {
+async function main(way: BurstWay, width: number, height: number): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'lead-chat-voice-burst-'));
   let handle: ServerHandle | undefined;
   let lead: Awaited<ReturnType<typeof agentStream>> | undefined;
@@ -435,13 +435,7 @@ async function main(way: BurstWay): Promise<void> {
     const docId = String(((await doc.json()) as { docId: string }).docId);
     const docUrl = `${base}/workspaces/${ws}/docs/${docId}`;
 
-    const cases: BurstCase[] = [];
-    for (const [width, height] of [
-      [1180, 820],
-      [430, 932],
-    ] as const) {
-      cases.push(await caseAt(width, height, way, { opened, stream, docUrl, ws, post }));
-    }
+    const cases = [await caseAt(width, height, way, { opened, stream, docUrl, ws, post })];
     const run: BurstRun = { chunksPerAnswer: CHUNKS, cases };
     process.stdout.write(`\n${JSON.stringify(run)}\n`);
   } finally {
@@ -463,5 +457,10 @@ if (!isBurstWay(way)) {
   step(`name one way: ${BURST_WAYS.join(', ')}; got ${way ?? 'none'}`);
   process.exit(2);
 }
-await main(way);
+const height = { 1180: 820, 430: 932 }[process.argv[3] ?? ''];
+if (height === undefined) {
+  step(`name one width: 1180, 430; got ${process.argv[3] ?? 'none'}`);
+  process.exit(2);
+}
+await main(way, Number(process.argv[3]), height);
 process.exit(0);

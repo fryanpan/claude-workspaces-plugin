@@ -92,7 +92,8 @@ const SHARING_SWITCH_ARGS = new Set(['enabled', 'workspaceId', 'reason', 'taskId
 const BOARD_LOCK_ARGS = new Set(['locked', 'workspaceId', 'reason', 'taskId', 'why']);
 
 /**
- * Watch a doc an attach just made, by the id the server answered with. The
+ * Watch a doc an attach just made, by the id the server answered with, or one
+ * just restored from the archive, by its own. The
  * pre-call auto-watch skips these tools (`ATTACH_THEN_WATCH_TOOLS`): before
  * the create, the alias names no doc, and a board token's watch set refuses a
  * key on no board. Honours `subscribe: false` as the auto-watch does.
@@ -484,14 +485,17 @@ export async function handleDocsTool(
     // only — one name for one thing in the table an agent reads.
     case 'bind_mock':
     case 'attach_mockup': {
-      const { docId, sourceHtmlPath, title } = a as {
+      const { docId, sourceHtmlPath, html, title } = a as {
         docId: string;
         sourceHtmlPath?: string;
+        html?: string;
         title?: string;
       };
       // Same POST /workspaces/<ws>/docs route as attach_markdown, type='mockup'.
       // The server's getOrCreate accepts both shapes; `sourceUrl` is optional
       // for mockups (mockups are served via /demos/ rather than file-watched).
+      // `html` is the page itself, from a lead whose files this server cannot
+      // read: its relay fills it in from sourceHtmlPath (relay/mock-inline.ts).
       const res = await boardDocs()
         .docs.$post({
           param: { ws: encodeURIComponent(boardId()) },
@@ -500,6 +504,7 @@ export async function handleDocsTool(
             type: 'mockup',
             owner: CWD,
             sourceUrl: sourceHtmlPath || undefined,
+            html,
             title: title || undefined,
           },
         })
@@ -685,6 +690,7 @@ export async function handleDocsTool(
       const res = await lifecycleApi()
         .unarchive.$post({ param: docParam(docId), json: { author: AUTHOR } })
         .then((r) => r.json());
+      await watchCreated(watchDoc, a, {});
       return ok(res);
     }
     case 'list_archived_reviews':

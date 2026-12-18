@@ -127,38 +127,35 @@ export async function handleDispatchAndNoteRoutes(
   /** A note route's 202, as the contract declares it. */
   const noted = (body: AgentNoteAnswer) => j(202, body);
   // A visitor that is this board's own lead (`middleware/lead-scope.ts`) is
-  // the session whose notes these are, so the two notes routes below let it
-  // through on that board. Every other route here refuses it as a visitor.
+  // the session whose notes these are, so the notes, the build report and its
+  // own builders' dispatches let it through. The dispatch list refuses it.
   const noteVisitor = visitor && rq.leadBoard !== rq.scope?.workspaceId ? visitor : null;
   const promptMark = await handlePromptMarkRoute(ctx, rq);
   if (promptMark) return promptMark;
   const leadMirror = await handleLeadMirrorRoute(ctx, rq);
   if (leadMirror) return leadMirror;
   // --- REST: builder dispatches ---
-  // The lead's statement that a builder is working a task in a private
-  // worktree, so the stall loop can read worktree churn as the row
-  // moving. POST registers {taskId, worktreePath} (re-POST replaces);
-  // DELETE /workspaces/<ws>/dispatches/<taskId> closes on terminal. The registry
-  // validates paths and prunes dispatches whose worktree is gone. See
-  // dispatch-registry.ts.
+  // The lead's statement that a builder is working a task. POST registers
+  // {taskId, worktreePath} (re-POST replaces), so the stall loop can read
+  // worktree churn as the row moving; DELETE …/dispatches/<taskId> closes on
+  // terminal. A visitor here is a lead whose builders are on its own
+  // machine: its path is ignored, never read. See dispatch-registry.ts.
   if (restIs(scope, 'dispatches')) {
-    // Same defense-in-depth posture as the agent-watches route: no
-    // share host reaches here today, and this keeps a later
-    // allowlisting from exposing host filesystem paths to an external
-    // reviewer.
-    if (visitor) return j(403, { error: 'not available to share visitors' });
+    // The list carries folders of this machine and every board's builders,
+    // so no visitor reads it, a lead included.
+    if (noteVisitor || (visitor && req.method === 'GET'))
+      return j(403, { error: 'not available to share visitors' });
     if (req.method === 'GET') {
       return j(200, { dispatches: dispatches.list() });
     }
     if (req.method === 'POST') {
       const body = sent<RegisterDispatchBody>(await safeJson(req));
       const taskId = body?.taskId;
-      const worktreePath = body?.worktreePath;
+      const worktreePath = visitor ? undefined : body?.worktreePath;
       const agentName = typeof body?.agentName === 'string' ? body.agentName.trim() : '';
       if (!isValidDispatchTaskId(taskId)) return j(400, { error: 'bad-task-id' });
-      if (typeof worktreePath !== 'string' || worktreePath.length === 0) {
+      if (!visitor && (typeof worktreePath !== 'string' || worktreePath.length === 0))
         return j(400, { error: 'path-not-absolute' });
-      }
       // The workspace's parallelism cap (Bryan, 2026-08-31), checked before
       // the registry ever sees the call. Re-registering the SAME task
       // replaces its own slot rather than taking a second one, so it is
@@ -172,6 +169,7 @@ export async function handleDispatchAndNoteRoutes(
       // the ready-gate takes with an unreadable row, applied here to a
       // dispatch instead of a wake.
       const task = taskStore.getTask(taskId);
+      if (visitor && task?.workspaceId !== rq.leadBoard) return j(404, { error: 'no-such-task' });
       const view = task ? parallelismCapView(task.workspaceId, taskId) : undefined;
       // The moment the lead decided to run this row, recorded whichever way
       // the request goes. Deferred and error-swallowing (see
@@ -204,19 +202,20 @@ export async function handleDispatchAndNoteRoutes(
           holders: view.holders,
         });
       }
-      const res = dispatches.register(taskId, worktreePath, agentName || undefined);
+      const path = typeof worktreePath === 'string' ? worktreePath : undefined;
+      const res = dispatches.register(taskId, path, agentName || undefined);
       if (!res.ok) {
         noteRequest('refused');
         return j(400, { error: res.error });
       }
       noteRequest('registered');
-      return j(200, res);
+      return j(200, visitor && body?.worktreePath ? { ...res, worktreePathIgnored: true } : res);
     }
     return j(405, { error: 'method not allowed' });
   }
   const dispatchCloseMatch = matchRest(scope, /^dispatches\/([^/]+)$/);
   if (dispatchCloseMatch) {
-    if (visitor) return j(403, { error: 'not available to share visitors' });
+    if (noteVisitor) return j(403, { error: 'not available to share visitors' });
     if (req.method === 'DELETE') {
       const taskId = decodeURIComponent(dispatchCloseMatch[1] ?? '');
       return j(200, dispatches.close(taskId));
@@ -246,7 +245,7 @@ export async function handleDispatchAndNoteRoutes(
     // The same defense-in-depth posture the dispatch routes above take: a
     // report names a PR, a commit and a builder, none of which belongs to an
     // external reviewer.
-    if (visitor) return j(403, { error: 'not available to share visitors' });
+    if (noteVisitor) return j(403, { error: 'not available to share visitors' });
     const taskId = decodeURIComponent(dispatchReportMatch[1] ?? '');
     if (req.method === 'GET') {
       return j(200, { taskId, reports: dispatchReports.forTask(taskId) });
@@ -264,7 +263,7 @@ export async function handleDispatchAndNoteRoutes(
       headCommit: body?.headCommit,
       checks: body?.checks,
       doneWhen: body?.doneWhen,
-      agentName: body?.agentName,
+      agentName: (visitor && rq.boardAgent?.agentId) || body?.agentName,
       // `classifyActor` rather than the author's own `kind`: a `User`'s kind
       // says how the identity was PROVEN (`known` / `anon`), not whether a
       // person typed it. Same resolver `markPersonRelease` reads, so the two

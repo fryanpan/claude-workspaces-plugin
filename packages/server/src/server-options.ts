@@ -30,6 +30,7 @@ import type { WatchFactory } from './dispatch-registry.ts';
 import type { EffortEstimator } from './effort-estimator.ts';
 import type { PushCredential } from './git-push/credential.ts';
 import type { GitRunner } from './git-push/git.ts';
+import type { ProxyLinkTimings } from './git-push/proxy-link.ts';
 import type { GoogleOauthApp, RefreshTokenVault } from './google-oauth.ts';
 import type { FetchLike, HomeRemotesConfig } from './home-remotes.ts';
 import type { HonoFamily } from './hono-env.ts';
@@ -357,6 +358,10 @@ export interface ServerOptions {
     credential: PushCredential;
     remoteUrlFor?: (repo: string, auth: 'token' | 'ssh-key') => string;
     runGit?: GitRunner;
+    /** How long a relay's poll is held, and when it counts as gone. */
+    proxyTimings?: ProxyLinkTimings;
+    /** The first wait before an approved push is sent to the relay again. */
+    approvedRetryMs?: number;
   };
   /**
    * Reads the machine-wide discovery slot — the file every local MCP client
@@ -602,6 +607,10 @@ export interface ServerOptions {
    * right interval is a thing an owner discovers by living with it.
    */
   stallEscalateMs?: number;
+  /** How long a lead's closed event stream may take to come back before the
+   *  home feed reports the lead gone (ms). Default
+   *  `LISTENING_DEPARTURE_GRACE_MS` (`agent-listening.ts`). A test seam. */
+  leadDepartureGraceMs?: number;
   /** How long a dead board a Home elsewhere follows waits for that Home's
    *  Team Lead to say it holds the board, before filing for the owner (ms).
    *  Default `REMOTE_ACK_GRACE_MS` (`stall-escalation.ts`). A test seam. */
@@ -726,6 +735,15 @@ export interface ServerOptions {
    * `CW_HOME_FEED_CLIENT_ID`). Absent, only a loopback caller reads it.
    */
   homeFeedClientId?: string;
+  /**
+   * The public half of the key the owner's Home signs its answers with
+   * (`routes/home-answer.ts`, from `CW_HOME_ANSWER_PUBLIC_KEY`). Absent, or
+   * not a key, the route answers 404. `homeAnswerStartedAt` is a seam for
+   * tests: the time before which a signed answer is refused as one this
+   * process may have forgotten, the boot time when absent.
+   */
+  homeAnswerPublicKey?: string;
+  homeAnswerStartedAt?: number;
   /**
    * The Google Maps JavaScript API browser key (`google-maps-key.ts`), handed
    * only to a doc page whose content draws a `<StreetMap>` on Google, which a

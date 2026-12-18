@@ -50,6 +50,8 @@ describe('the packed kit', () => {
     expect(listing.filter((p) => p.endsWith('.ts') && !p.endsWith('.d.ts'))).toEqual([]);
     expect(listing).toContain('lib/do/index.js');
     expect(listing).toContain('lib/do/index.d.ts');
+    expect(listing).toContain('lib/access/index.js');
+    expect(listing).toContain('lib/do/durable-presence.js');
     // Relative imports name the compiled files, in the code and its types.
     expect(readFromTarball('lib/markdown-file/markdown-file.js')).toMatch(
       /from ["']\.\.\/text\/splice\.js["']/,

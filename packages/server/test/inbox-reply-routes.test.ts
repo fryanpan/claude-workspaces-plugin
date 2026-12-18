@@ -53,6 +53,9 @@ const transport: ReplyTransport = {
 
 const CONFIG = {
   readerAgentId: READER,
+  // Off, so the refusals below are the owner gate's own and not the
+  // confined-agent door's, which has its own tests.
+  readerConfined: false,
   slack: [{ workspace: 'harbor', label: 'Harbor', host: 'harborlight' }],
 };
 

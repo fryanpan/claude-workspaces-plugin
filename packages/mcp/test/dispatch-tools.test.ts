@@ -35,12 +35,14 @@ describe('dispatch tools', () => {
     expect(mcp.tool('register_dispatch_that_never_existed')).toBeUndefined();
   });
 
-  it('register_dispatch requires the task and the worktree path, and takes a reason', () => {
+  it('register_dispatch requires the task, and takes a worktree path and a reason', () => {
     const decl = mcp.tool('register_dispatch');
     expect(decl).toBeDefined();
     // `reason` is a property and NOT required: it feeds the board's timing
     // marker, and a lead that leaves it out must still get its lane.
-    expect(decl?.inputSchema?.required).toEqual(['workspaceId', 'taskId', 'worktreePath']);
+    // Nor is the path: a lead on another machine has none this server can
+    // read. The route still asks a caller on the server's machine for one.
+    expect(decl?.inputSchema?.required).toEqual(['workspaceId', 'taskId']);
     expect(Object.keys(decl?.inputSchema?.properties ?? {}).sort()).toEqual([
       'reason',
       'taskId',

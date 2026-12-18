@@ -93,12 +93,33 @@ schema both ends spell, and the check the Mac runs on every row: named fields
 only, each type- and length-checked, a bad row dropped and counted, and a link
 kept only when it is a same-origin path to a board the table says that server
 holds. `landing-remote.ts` draws the rows as escaped text inside
-`#landing-review`, so the page's existing swap redraws them. A row's link
-opens on the board's own project address when the config's `addresses` names
+`#landing-review`, so the page's existing swap redraws them. A press on a row
+opens the item's card on Home (below); its link, for a new tab, opens on the board's own project address when the config's `addresses` names
 its origin, and stays a path on the Mac otherwise, since a moved board's copy
 here is archived; the host comes from the config, never from the feed. The
 board's name links to its Home on that address too, and is plain text without
 one.
+
+Home's project list carries these boards too (`withRemoteBoards` in
+`landing-remote.ts`), in the same numbered list as the boards here: name, last
+activity, and a link to the board's Home on its own address. The plan ranks
+only boards on this server, so a remote board takes the place any unranked
+board does, after the ranked ones and newest first. It has no one-line summary,
+because `board-summary.ts` writes one from a board's own events. The feed's
+optional `lastActivity` is the time; a server too old to send it gets a row
+that says the time is not known. When the last read failed, the row keeps what
+was last read and adds "may be out of date". What was read is held in memory
+only, so after a restart here a row has no time until its server answers. A
+live copy of the board on this server gives way to the remote's row, and a
+retired copy stays in its fold. Only the owner's `/` draws the list: a member's
+`/` is their own page (`member-home.ts`).
+
+The link recovers without waiting for the board to change. A read that fails
+while the stream is open is repeated, 1s doubling to 30s, until one succeeds.
+A stream that has sent nothing for three keepalives (`SILENT_STREAM_MS`, 45s)
+is closed and reopened, because the other machine can restart without its close
+arriving here. The log gets one line when a board stops being reached, with the
+status or the error's code, and one when it is reached again.
 
 The lead ranks and tags a remote row the same way as a local one. The rank
 route looks for an open local item first, then a row in the boards Home last
@@ -110,8 +131,8 @@ board it does not hold. The rank is stored under the row's feed key in the
 same `review-ranks.json`. `remotePlacedItems` and `mergeRemotePlaced`
 (`landing-remote.ts`) fold every ranked or tagged remote row into the goal
 view: ranked rows go among the local ranked in rank order, and tag-only rows
-go after the local items. Such a row opens on its own server rather than on
-`/review`, which cannot walk a remote board. Once the goal view draws, a
+go after the local items. Such a row opens its card on Home (below) and never
+on `/review`, which cannot walk a remote board. Once the goal view draws, a
 placed row leaves the "On other servers" box so it is drawn once. Unplaced
 rows stay in the box. With no tags, the plain bar counts local items only, and
 every remote row stays in the box. A remote row has no task on this server, so
@@ -129,6 +150,59 @@ route admits an `at2` only for the board its path names. The org relay's
 `at2` needs no service token there either: the board agent door skips the
 Access check when no Access is in front.
 
+**Another server's item opens and is answered on Home.** A feed row carries
+the item's `content` (`home-feed-item.ts`): its kind, its detail and its
+options with their ids. So the Mac already holds everything the card shows,
+and a press asks the other server for nothing. Every part is optional, so
+either end can be older than the other. The sender keeps one answer under
+900,000 bytes and the reader refuses one over 1,000,000. When the content does
+not fit, details are cut first, the content is marked `cut`, and the card says
+part of it is left out; the row itself always stays.
+
+`landing-remote-item.ts` takes a press on any `[data-remote-item]` row, in the
+"On other servers" box or the goal view, and `reviews/remote-item.ts` draws
+the board's own card (`walkthrough-island.tsx`) from
+`GET /api/home-remote-item`, which reads the feed the Mac holds. The card
+stands in `#remote-item`, outside the regions `landing-live.ts` swaps, so a
+redraw of the list changes neither the card nor the words typed in it. After
+each redraw the card reads its item again. It draws the other server's text as
+plain text and keeps a link to the item on its own board.
+
+```mermaid
+sequenceDiagram
+  participant B as Bryan's browser
+  participant M as The Mac's server
+  participant P as The project server
+  P-->>M: feed row with content, pulled earlier
+  B->>M: GET /api/home-remote-item
+  M-->>B: the item, as held
+  B->>M: POST /api/home-remote-item/answer
+  M->>P: signed answer
+  P->>P: check the signature, record as the owner
+  P-->>M: recorded, and whether it is still open
+  M-->>B: the same
+  Note over M: the row leaves Home, and the feed is read again
+```
+
+The Mac's answer route accepts the owner's own sign-in from its own page and
+looks the item up in the rows it holds (`routes/home-remote-items.ts`).
+`home-remote-answers.ts` signs the answer with the private key the config's
+`answerKeys` names for that server. The project server checks it with the
+public half (`CW_HOME_ANSWER_PUBLIC_KEY`, `routes/home-answer.ts`) and records
+it through the same handlers a press on its own board reaches
+(`routes/home-answer-record.ts`), so the asking agent is woken as usual. With
+no key for a server, its cards are read-only and say to answer on the item's
+own board. So is a secret, a grant, an access change or a held merge, with or
+without a key. The keys and checks are in [security.md](security.md); the
+setup is in [project-machine.md](../process/project-machine.md).
+
+An answer is shown as sent only once the project server confirms it. A
+connection that was never made, or a refusal, is "Not sent" and the words stay
+in the box. A timeout is "Not confirmed", because the answer may have been
+recorded: no second try is taken until a feed read that began after it has
+succeeded. A feed read that began before an answer cannot bring the answered
+row back.
+
 **The relay between organizations.** `org-relay/` carries agent messages
 between project servers, and runs as a process of its own, not inside the
 server: it holds every project's token so that no lead has to. A seat sends by
@@ -138,8 +212,8 @@ the outbox's seat, never a name the message gives. `relay-config.ts` reads a
 mode-600 file naming the servers, their organizations and the seats on them;
 a seat's organization is its server's. `relay-rule.ts` delivers inside an
 organization, refuses across one unless the sender or the recipient holds
-cross-organization access (only Team Lead's seat does, so two leads in
-different organizations never reach each other), and runs the fixed checks. `relay-filter.ts` is the Haiku classifier,
+cross-organization access (Team Lead's and the Workspaces lead's seats do, so
+two project leads in different organizations never reach each other), and runs the fixed checks. `relay-filter.ts` is the Haiku classifier,
 on the review judge's model and key path, which every cross-organization or
 untrusted message passes; a flag, an error or a timeout holds the message.
 `relay.ts` delivers onto the recipient's inbox doc as a quoted subject thread
@@ -160,12 +234,53 @@ proof, whatever author it claims. It joins the doc-store group and moves no
 boundary. Tests: `org-relay-two-servers.test.ts` (two real servers),
 `org-relay-units.test.ts`, `org-relay-sender.test.ts`.
 
+**A lead can also answer on the thread it received.** The relay reads each
+seat's inbox doc as well, resolved threads included, and sends a reply there
+to the seat the message came from. It finds that seat in its own log: each
+`delivered` or `released` line records the inbox thread the message was posted
+as (`inboxThread`). The server proves a reply the way it proves an outbox
+thread, and returns the proof on the comment as `authorProof`. It records one
+only on a thread another agent opened with a board token, which is how every
+relayed message is opened. A reply then takes the outbox path: the
+organization rule, the fixed checks, the filter, the hold queue, the log, and a
+retry when delivery fails. Its id is `<seat>:<thread>:<comment>`, and its
+verdict is posted on the thread it was written on. Comments by the relay, a
+person or another agent are never sent. A comment under the seat's own agent
+id with no proof (edited before the relay read it, or posted without the
+token) is refused once (`no-author-proof`), with a comment asking the lead to
+post it again. The relay refuses it on the second pass that finds no proof,
+because the server writes a comment just before its proof. A reply is always a
+plain message: a kind's line in it is quoted text, and a reply that starts
+with `to:` is refused (`addressed-reply`). The cut-off is the log's thread
+ids. On a message delivered before the log kept them, a reply with no proof is
+ignored, and a proved one is refused (`no-delivery-record`) with a comment
+telling the lead to use its outbox. Known limits:
+
+- A reply posted in the gap before a delivery is logged is refused, with a note.
+- An inbox past 16 million characters stops being read, and only the relay's log says so.
+
+Test: `org-relay-inbox-replies.test.ts` (two real servers).
+
+**Team Lead's requests are not held for being requests.** A seat whose entry
+says `actsForOwner: true` is one whose requests Bryan said to treat as valid
+(18 December 2026). Only Team Lead's seat has it. For a message from that seat
+the filter does not ask whether the message is an instruction; it still asks
+about secrets and about another project's material. The organization rule, the
+fixed checks and holding on a failed filter do not change. The delivered text
+says the relay verified the seat's own key, and that anything needing Bryan's
+approval on the receiving board still needs it. Messages to that seat are
+filtered as before. Test: `org-relay-owner-seat.test.ts`.
+
 The line after `to:` may name a kind (`relay-kinds.ts`): `dispatch: t-…`
 (one task id, then optional text), `wake` (optional text) or `restart-lead`
 (no text at all). The kind and the task id go in the delivered header,
 outside the quote. A message delivered to a seat is addressed to that seat's
 agent (`to: [agentId]`), so it lands on the agent's durable comment queue and
-wakes the session; the server refuses an agent not attached to the board,
+wakes the session. A session whose stream is off the board when the message
+lands (its server was restarting, say) is sent the queued row when its stream
+joins the board again (`parked-comments.ts`), not only at its next tool call,
+which an idle project lead never makes (`relay-wake-pane-wake.test.ts`).
+The server refuses an agent not attached to the board,
 and the relay then posts it unaddressed, which still reaches the board's
 lead. A restart request is allowed only from a seat the recipient's
 `restartFrom` list names (`relay-rule.ts`), and is delivered as one fixed
@@ -211,7 +326,18 @@ whether its session can be reached, and when it last sent a heartbeat and
 called a tool. On the Mac, `GET /api/home-remotes` (trusted-local, refused
 to share visitors) lists each followed board with whether it was reached, its
 lead, its escalation and how many items wait there, with no remote text, so
-Team Lead can read every lead's state from one place. Tests:
+Team Lead can read every lead's state from one place.
+
+A lead joining or going away sends the follower one `landing.changed` frame,
+so that read is right within a minute (`home-lead-watch.ts`). Attaching and
+the lead's event stream opening are seen at once. Going away has no event:
+the lead's stream closing is the sign, reported after three seconds so a
+reconnect is not, and a sweep every 15 seconds finds a lead that never opened
+a stream. Only a changed pair of lead id and `live` sends the frame, never a
+heartbeat or a tool call, and only for a board whose feed has been read.
+Here `live` is false once the lead's stream has closed, unless it has been
+heard from since. The delivery check the board itself uses still says yes for
+up to fifteen minutes while any tab is open. Tests: `home-lead-watch.test.ts`,
 `remote-escalations.test.ts`, `remote-team-lead-hold.test.ts`,
 `lead-status.test.ts`, `remote-escalation-across-servers.test.ts`.
 
@@ -262,16 +388,68 @@ person is a member of the board. Only the board's
 socket may ask; loopback TCP is refused. Tests: `git-push-route.test.ts`, `git-push-approval.test.ts`,
 `git-push-units.test.ts`.
 
+**A lead on a project machine reaches GitHub through the Mac's login.** For a
+board whose `git-push.json` entry names a `proxy`, a push to a repo not in its
+`repos` becomes a job (`git-push/proxy-jobs.ts`) that waits for the Mac, and
+`GET /workspaces/<board>/git/fetch` (`routes/git-fetch.ts`) does the same for
+reads. `git-relay/` runs on the Mac as a process of its own: it holds one long
+poll per project server (`routes/git-proxy-link.ts`, `git-push/proxy-link.ts`),
+moves the bundle either way, judges the job against the Mac's own repo list,
+and runs git and the pull request calls against the GitHub proxy with that
+project's token. The proxy alone holds the login. The Mac answers "needs
+approval" where its rules ask for a person; the server files the same review
+item as before and, after a Push, offers the job again naming the approved
+commit, which is the only one the Mac then sends. A job the relay was handed
+and does not name in its next poll is offered again, and the relay remembers
+finished pushes by job id (`git-relay/ledger.ts`), so a lost answer does not
+push twice. With no poll open the lead gets 503 at once and nothing is queued.
+Tests: `git-relay-push.test.ts` and `git-relay-link.test.ts` (a real server,
+both real proxies, the relay and a fake GitHub), `git-proxy-link-units.test.ts`,
+`git-relay-units.test.ts`, `git-relay-install.test.ts`.
+
 **Incoming Messages** is a section on the landing page that lists the
 message threads an inbox reader agent judged worth Bryan's time. It is not a
 board feature. `inbox/` holds the store (`rows.json`, with
 the message text kept apart in `bodies.json`, both mode 600, soft delete
 only), the per-field checks the reader's rows pass, the rank and the
-server-drawn section. `routes/inbox.ts` has two gates that never overlap.
+server-drawn section. **Order.** `due.ts` turns a row into a due time: the
+reader's `replyBy` counted from `judgedAt` (the first post, a new message, or
+a changed answer; a repeat keeps it), or the date the message names, whichever
+is earlier, at 18:00 Pacific. `rank.ts` groups by due time against now: due
+today or overdue by up to seven days, then tomorrow, then the next seven days
+and the longer overdue, then the rest; inside a group by project, goal, known
+sender and newest. `layout.ts` folds `fyi` rows, and undated rows a week old,
+under "Show N later". A row whose snooze ended counts as due at that moment,
+whatever its kind or date, for seven days or until Bryan acts on it or a new
+message arrives; its history says so (`snoozeReturn`). Such rows lead the whole
+list, the newest return first, because Bryan chose that moment.
+**The reader's own order comes first.** Its post may carry `order`, up to 40
+thread ids best first, and the store keeps the latest one with its time.
+`reader-order.ts` shows those rows in that order, never folded. The due rule
+places the rest: one due today or overdue goes above the first placed row that
+is not due today, any other goes after the placed rows, and a row back from a
+snooze stays above them all. A row's place lapses when a new message arrives
+or a later post changes its `replyBy` or `stated`, and the whole order lapses
+after 36 hours, so a stopped reader cannot hold the list still. Nothing else
+about the order or the fold is stored, so a row moves with no post, and
+`live.ts` tells open pages when one does (Pacific midnight, a row turning a
+week old, or the order lapsing). The front page and the read-back both
+call `layoutInbox` over `homeOrder` (`landing.ts`), so they cannot disagree.
+
+`routes/inbox.ts` has three gates that never overlap.
 `POST /inbox/rows` is the one write path, open only to the configured
 posters, each with its own agent token: the reader, and the agents in
 `posterAgentIds` (Job Search posts the recruiter leads it judges worth his
 time). The MCP verb for it is `post_inbox_rows` (`mcp/src/tools/inbox.ts`).
+`GET /inbox/rows` (`read_inbox_rows`, `inbox/readback.ts`) is the reader's
+alone: its open rows in Home's order, what became of rows in the last 14 days,
+and the live goals of boards that are neither private nor retired. It never
+holds the message text, the sender key or the link. The answer stays under
+20,000 bytes, because Claude Code writes a longer tool answer to a file the
+reader cannot open. It holds 20 open rows a page (`offset` asks for the next
+page), 40 recent rows, and 8 goals on each of the first 12 boards that have a live one; when long
+rows would pass the limit, rows come off the end of the list furthest over its
+share. A count beside each list says how many were left out.
 A post may also dismiss rows as handled elsewhere, by thread id; the move
 is a history entry by `agent`, and the row waits in the removed fold for
 Bryan to bring back. A post may name the poster's own scheduled run,
