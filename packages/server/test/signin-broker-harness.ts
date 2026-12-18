@@ -75,6 +75,8 @@ export function brokerHarness() {
   const codes = new Map<string, GoogleExchange>();
   /** Attempts as Google saw them, by the state it was sent. */
   const seen = new Map<string, { nonce: string; challenge: string }>();
+  /** Boards' secret versions; a test raises one. */
+  const versions: Record<string, number> = {};
   const clock = { now: 1_800_000_000_000 };
   let issued = 0;
   const env: BrokerEnv = {
@@ -118,6 +120,7 @@ export function brokerHarness() {
       google: { authorize: GOOGLE.authorize, token: GOOGLE.token },
       fetch: googleToken,
       now: () => clock.now,
+      versions,
       log: (e) => events.push(e),
     });
   let broker = make();
@@ -158,6 +161,7 @@ export function brokerHarness() {
     events,
     exchanges,
     clock,
+    versions,
     get,
     returnFrom,
     throughGoogle,

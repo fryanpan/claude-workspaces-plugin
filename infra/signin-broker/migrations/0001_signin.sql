@@ -1,7 +1,8 @@
 -- The sign-in service's two short-lived tables and its write check (README.md
 -- beside this folder). A row is deleted when it is used; `expires_at` is in
 -- milliseconds, and the cron trigger deletes what nobody used. Nothing here is
--- an account, and nothing is written until Google has answered for somebody.
+-- an account. But for /health's one row, nothing is written until Google has
+-- answered for somebody.
 
 -- A finished sign-in, waiting for its board's server. 60 seconds.
 CREATE TABLE grants (

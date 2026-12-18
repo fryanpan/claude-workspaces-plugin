@@ -132,7 +132,7 @@ export async function secretProblem(
     const { error } = (await res.json()) as { error?: unknown };
     if (error === 'invalid_grant') return null;
     if (error !== 'invalid_client') return unclear;
-    return `${SIGNIN_BROKER_ORIGIN} refuses the secret made for ${host}. Is its master key the one in the Keychain? Run keys.ts send and the workflow`;
+    return `${SIGNIN_BROKER_ORIGIN} refuses the secret made for ${host}. Update this checkout from main first. If it still refuses, its master key is not the one in the Keychain: run keys.ts send and the workflow`;
   } catch {
     return unclear;
   }

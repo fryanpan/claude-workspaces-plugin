@@ -35,11 +35,12 @@ export function wranglerConfig(d1DatabaseId: string) {
       },
     ],
     // Counted by each Cloudflare location, so a brake and not a quota. Starts
-    // are per network, two to a sign-in (there and back). Redemptions are per
-    // board, one to a sign-in; a refused call counts against its network.
+    // and returns are per network, each with its own count. Redemptions are per
+    // board, one to a sign-in; a refused call counts against its network. A
+    // stranger's junk return makes a board redeem, so a board has room for it.
     ratelimits: [
       { name: 'START_LIMIT', namespace_id: '7101', simple: { limit: 30, period: 60 } },
-      { name: 'TOKEN_LIMIT', namespace_id: '7102', simple: { limit: 60, period: 60 } },
+      { name: 'TOKEN_LIMIT', namespace_id: '7102', simple: { limit: 300, period: 60 } },
     ],
     // Deletes rows nobody used.
     triggers: { crons: ['*/10 * * * *'] },

@@ -65,7 +65,7 @@ describe('the limits', () => {
     expect(full.keys).toEqual([`refused:${SHARED}`, `refused:${SHARED}`, `board:${RIVERBEND}`]);
   });
 
-  it('counts a board by its own name, which only its secret can spend', async () => {
+  it('counts a board by its own name, and a caller without its secret by address', async () => {
     const full = limiter([`board:${RIVERBEND}`]);
     h.env.TOKEN_LIMIT = full;
     const code = await codeFor(RIVERBEND);

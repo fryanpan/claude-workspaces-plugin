@@ -19,8 +19,10 @@
 import {
   BROKER_PATHS,
   SIGNIN_BROKER_ORIGIN,
+  type SecretVersions,
   isMasterKey,
 } from '../../../packages/server/src/auth/signin-broker-client.ts';
+import { isAccessToken, newAccessToken } from './access-token.ts';
 import { ATTEMPT_TTL_MS, attemptCookie, attemptSecrets, readAttempt } from './attempt.ts';
 import {
   GOOGLE_URLS,
@@ -78,6 +80,7 @@ export interface BrokerDeps {
   google?: GoogleUrls;
   fetch?: (request: Request) => Promise<Response>;
   now?: () => number;
+  versions?: SecretVersions;
   log?: (event: BrokerEvent) => void;
 }
 
@@ -202,7 +205,9 @@ export function createBroker(deps: BrokerDeps = {}) {
 
   async function token(req: Request, env: BrokerEnv): Promise<Response> {
     const form = await readForm(req);
-    const asked = form ? readToken(form, env.MASTER_KEY) : { error: 'invalid_request' as const };
+    const asked = form
+      ? readToken(form, env.MASTER_KEY, deps.versions)
+      : { error: 'invalid_request' as const };
     // Boards on one host can share an outbound address. So a board that shows
     // its secret is counted by its own name, and only refusals by address.
     if ('error' in asked) {
@@ -223,10 +228,12 @@ export function createBroker(deps: BrokerDeps = {}) {
       log('bad_code');
       return json(400, { error: 'invalid_grant' });
     }
+    const accessToken = newAccessToken(env.MASTER_KEY);
+    await store.saveToken(accessToken, grant.profile);
     log('redeemed');
     // No id_token: the board would read it instead of asking /userinfo.
     return json(200, {
-      access_token: await store.issueToken(grant.profile),
+      access_token: accessToken,
       token_type: 'Bearer',
       expires_in: GRANT_TTL_MS / 1000,
       scope: 'openid email profile',
@@ -241,11 +248,15 @@ export function createBroker(deps: BrokerDeps = {}) {
 
   /**
    * A live token needs no limit: it works once, and its board was counted when
-   * it redeemed the code for it.
+   * it redeemed the code for it. One this service did not sign is refused
+   * before the database is asked.
    */
   async function userinfo(req: Request, env: BrokerEnv): Promise<Response> {
     const bearer = bearerOf(req.headers);
-    const profile = bearer ? await createStore(env.DB, now).takeToken(bearer) : null;
+    const profile =
+      bearer && isAccessToken(env.MASTER_KEY, bearer)
+        ? await createStore(env.DB, now).takeToken(bearer)
+        : null;
     if (!profile) {
       log('bad_access_token');
       return refused(req, env, 401, 'invalid_token');

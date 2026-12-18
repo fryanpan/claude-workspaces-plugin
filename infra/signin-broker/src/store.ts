@@ -80,14 +80,12 @@ export function createStore(db: Db, now: () => number) {
       return row && row.expiresAt > now() ? row : null;
     },
 
-    /** A one-use token for `/userinfo`. `profile` is the grant's stored JSON. */
-    async issueToken(profile: string): Promise<string> {
-      const token = randomValue();
+    /** Keep `token` for one read of `/userinfo`. `profile` is the grant's stored JSON. */
+    async saveToken(token: string, profile: string): Promise<void> {
       await db
         .prepare('INSERT INTO access_tokens (token_hash, profile, expires_at) VALUES (?, ?, ?)')
         .bind(sha256(token), profile, now() + GRANT_TTL_MS)
         .run();
-      return token;
     },
 
     async takeToken(token: string): Promise<Profile | null> {

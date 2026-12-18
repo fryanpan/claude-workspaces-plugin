@@ -85,7 +85,7 @@ export const sameSecret = (a: string, b: string): boolean =>
 
 /** The bearer token a request shows, or null. */
 export const bearerOf = (headers: Headers): string | null =>
-  /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(headers.get('authorization') ?? '')?.[1] ?? null;
+  /^Bearer ([A-Za-z0-9._-]{1,200})$/i.exec(headers.get('authorization') ?? '')?.[1] ?? null;
 
 const cookiePairs = (headers: Headers): string[] =>
   (headers.get('cookie') ?? '').split(';').map((pair) => pair.trim());

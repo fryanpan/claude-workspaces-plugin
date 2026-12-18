@@ -7,9 +7,9 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { ONE_ADDRESS, isBoardHost } from '../../../infra/board-router-worker/board-host.ts';
 import { MAC_HOST } from '../../../infra/project-machine/signin-callbacks.ts';
+import { newAccessToken } from '../../../infra/signin-broker/src/access-token.ts';
 import { createBroker } from '../../../infra/signin-broker/src/broker.ts';
 import { profileOf } from '../../../infra/signin-broker/src/google.ts';
-import { readToken } from '../../../infra/signin-broker/src/request.ts';
 import { brokerSecretFor } from '../src/auth/signin-broker-client.ts';
 import { CookieJar } from './google-stub.ts';
 import {
@@ -285,17 +285,33 @@ describe('/token and /userinfo', () => {
     expect((await h.redeem(good)).status).toBe(200);
   });
 
-  it('raising one board’s secret version retires its secret and no other’s', () => {
-    const shown = (host: string, versions: Record<string, number>) =>
-      readToken(new URLSearchParams(redemption(host, 'c')), MASTER, versions);
+  it('raising one board’s secret version retires its secret and no other’s', async () => {
     const raised = { [RIVERBEND]: 2 };
-    expect(shown(RIVERBEND, {})).not.toHaveProperty('error');
-    expect(shown(RIVERBEND, raised)).toEqual({ error: 'invalid_client' });
-    expect(shown(SALTMARSH, raised)).not.toHaveProperty('error');
-    const next = { client_secret: brokerSecretFor(MASTER, RIVERBEND, raised) };
-    expect(
-      readToken(new URLSearchParams(redemption(RIVERBEND, 'c', next)), MASTER, raised),
-    ).not.toHaveProperty('error');
+    const form = redemption(RIVERBEND, await codeFor(RIVERBEND));
+    const other = redemption(SALTMARSH, await codeFor(SALTMARSH));
+    Object.assign(h.versions, raised);
+    expect((await h.redeem(form)).status).toBe(401);
+    expect((await h.redeem(other)).status).toBe(200);
+    const next = brokerSecretFor(MASTER, RIVERBEND, raised);
+    expect((await h.redeem({ ...form, client_secret: next })).status).toBe(200);
+  });
+
+  it('refuses a token it did not sign without asking the database', async () => {
+    const real = await tokenFor(RIVERBEND);
+    const { DB } = h.env;
+    h.env.DB = {
+      prepare: () => {
+        throw new Error('asked');
+      },
+    };
+    const who = (token: string) => h.get('/userinfo', { authorization: `Bearer ${token}` });
+    for (const junk of ['t'.repeat(43), `su1.${'t'.repeat(43)}.${'m'.repeat(43)}`, `${real}x`]) {
+      expect((await who(junk)).status).toBe(401);
+    }
+    // CONTROL: a real one does ask.
+    expect((await who(real)).status).toBe(500);
+    h.env.DB = DB;
+    expect((await who(real)).status).toBe(200);
   });
 
   it('refuses a body that is not a small form', async () => {
@@ -341,7 +357,7 @@ describe('what it keeps, and what it says', () => {
       await real.fetch(new Request(`${h.origin()}/callback/google?code=c&state=s`), h.env);
       await real.fetch(
         new Request(`${h.origin()}/userinfo`, {
-          headers: { authorization: `Bearer ${'t'.repeat(43)}` },
+          headers: { authorization: `Bearer ${newAccessToken(MASTER)}` },
         }),
         {
           ...h.env,

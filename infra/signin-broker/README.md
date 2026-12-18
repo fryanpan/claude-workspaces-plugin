@@ -34,6 +34,7 @@ their boards whichever way they came.
 | `src/request.ts` | What a request must hold: the host list, the return address, the secret |
 | `src/google.ts` | Google's half: the redirect, the exchange, the ID token checks |
 | `src/attempt.ts` | The signed cookie that holds one trip to Google |
+| `src/access-token.ts` | The signature on the `/userinfo` token, checked before the database |
 | `src/store.ts`, `migrations/` | The two short-lived D1 tables, and the row `/health` writes |
 | `deploy.ts`, `config.ts`, `smoke.ts` | Puts it live from CI, then checks it |
 | `keys.ts` | Makes the master key; sends the three secrets to CI |
@@ -114,9 +115,9 @@ uses its own Google client and warns at boot.
   `bad_client`, in the Worker's log in Cloudflare. Cloudflare's own request
   log is off for this Worker, because it records addresses that hold codes.
 - **Rate limits.** A network may make 30 starts and 30 returns a minute. A
-  board may redeem 60 codes a minute, counted by its own name after it shows
+  board may redeem 300 codes a minute, counted by its own name after it shows
   its secret, because boards on Fly can share an outbound address. Only
-  refused calls to `/token` and `/userinfo` count against an address, 60 a
+  refused calls to `/token` and `/userinfo` count against an address, 300 a
   minute. Each Cloudflare location counts separately. If the limiter itself
   fails, requests pass: no other check depends on it.
 - **`/health` answers 503.** A secret or a table is missing, or the database
@@ -136,6 +137,9 @@ board's number retires its secret and no other's.
 2. The merge runs `signin-broker.yml`. When it is green the service refuses
    the old secret, and nobody can sign in to that board with Google. People
    already signed in stay signed in, because sessions are the board's own.
+   Check it: Google sign-in on that board must now fail. A misspelled host
+   revokes nothing. Never re-run an older run of the workflow, which would
+   bring the old secret back; dispatch it on main instead.
 3. To let the board back in, first deal with whatever exposed the secret.
    Then, on the Mac, from an up-to-date main:
 
@@ -160,10 +164,12 @@ board's number retires its secret and no other's.
 
 ## What D1 keeps
 
-Nothing is written until Google has answered for somebody, so a flood of
-starts cannot use up the day's writes.
+Apart from the one row `/health` rewrites, nothing is written until Google has
+answered for somebody, so a flood of anonymous starts cannot use up the day's
+writes. Somebody who scripts thousands of finished sign-ins with a real Google
+account still could, on a plan with a daily limit.
 
-A row is deleted when it is used, and a cron trigger deletes unused ones
+A sign-in's row is deleted when it is used, and a cron trigger deletes unused ones
 within ten minutes of expiry. Codes and access tokens are
 stored as hashes only. A finished sign-in's profile (address and name) is
 stored in the clear until it is redeemed. Cloudflare's Time Travel can restore

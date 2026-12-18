@@ -1,6 +1,8 @@
 /** The shared sign-in service's names and keys (`auth/signin-broker-client.ts`). */
 import { describe, expect, it } from 'bun:test';
+import { isBoardHost } from '../../../infra/board-router-worker/board-host.ts';
 import {
+  SECRET_VERSIONS,
   SIGNIN_BROKER_ORIGIN,
   brokerGoogleClient,
   brokerSecretFor,
@@ -25,6 +27,13 @@ describe('brokerSecretFor', () => {
     expect(new Set([at(1), at(2), at(3)]).size).toBe(3);
     expect(at(2, HOST.toUpperCase())).toBe(at(2));
     expect(at(2, other)).toBe(brokerSecretFor(MASTER, other, {}));
+  });
+
+  it('every raised version names a board the service knows, and a later number', () => {
+    for (const [host, version] of Object.entries(SECRET_VERSIONS)) {
+      expect(isBoardHost(host), host).toBe(true);
+      expect(Number.isInteger(version) && version >= 2, host).toBe(true);
+    }
   });
 
   it('refuses a master key too short to be one', () => {
