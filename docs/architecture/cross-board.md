@@ -93,8 +93,8 @@ schema both ends spell, and the check the Mac runs on every row: named fields
 only, each type- and length-checked, a bad row dropped and counted, and a link
 kept only when it is a same-origin path to a board the table says that server
 holds. `landing-remote.ts` draws the rows as escaped text inside
-`#landing-review`, so the page's existing swap redraws them. A row's link
-opens on the board's own project address when the config's `addresses` names
+`#landing-review`, so the page's existing swap redraws them. A press on a row
+opens the item's card on Home (below); its link, for a new tab, opens on the board's own project address when the config's `addresses` names
 its origin, and stays a path on the Mac otherwise, since a moved board's copy
 here is archived; the host comes from the config, never from the feed. The
 board's name links to its Home on that address too, and is plain text without
@@ -131,8 +131,8 @@ board it does not hold. The rank is stored under the row's feed key in the
 same `review-ranks.json`. `remotePlacedItems` and `mergeRemotePlaced`
 (`landing-remote.ts`) fold every ranked or tagged remote row into the goal
 view: ranked rows go among the local ranked in rank order, and tag-only rows
-go after the local items. Such a row opens on its own server rather than on
-`/review`, which cannot walk a remote board. Once the goal view draws, a
+go after the local items. Such a row opens its card on Home (below) and never
+on `/review`, which cannot walk a remote board. Once the goal view draws, a
 placed row leaves the "On other servers" box so it is drawn once. Unplaced
 rows stay in the box. With no tags, the plain bar counts local items only, and
 every remote row stays in the box. A remote row has no task on this server, so
@@ -149,6 +149,59 @@ its life and keeps the renewed value in the data directory, mode 600. The feed
 route admits an `at2` only for the board its path names. The org relay's
 `at2` needs no service token there either: the board agent door skips the
 Access check when no Access is in front.
+
+**Another server's item opens and is answered on Home.** A feed row carries
+the item's `content` (`home-feed-item.ts`): its kind, its detail and its
+options with their ids. So the Mac already holds everything the card shows,
+and a press asks the other server for nothing. Every part is optional, so
+either end can be older than the other. The sender keeps one answer under
+900,000 bytes and the reader refuses one over 1,000,000. When the content does
+not fit, details are cut first, the content is marked `cut`, and the card says
+part of it is left out; the row itself always stays.
+
+`landing-remote-item.ts` takes a press on any `[data-remote-item]` row, in the
+"On other servers" box or the goal view, and `reviews/remote-item.ts` draws
+the board's own card (`walkthrough-island.tsx`) from
+`GET /api/home-remote-item`, which reads the feed the Mac holds. The card
+stands in `#remote-item`, outside the regions `landing-live.ts` swaps, so a
+redraw of the list changes neither the card nor the words typed in it. After
+each redraw the card reads its item again. It draws the other server's text as
+plain text and keeps a link to the item on its own board.
+
+```mermaid
+sequenceDiagram
+  participant B as Bryan's browser
+  participant M as The Mac's server
+  participant P as The project server
+  P-->>M: feed row with content, pulled earlier
+  B->>M: GET /api/home-remote-item
+  M-->>B: the item, as held
+  B->>M: POST /api/home-remote-item/answer
+  M->>P: signed answer
+  P->>P: check the signature, record as the owner
+  P-->>M: recorded, and whether it is still open
+  M-->>B: the same
+  Note over M: the row leaves Home, and the feed is read again
+```
+
+The Mac's answer route accepts the owner's own sign-in from its own page and
+looks the item up in the rows it holds (`routes/home-remote-items.ts`).
+`home-remote-answers.ts` signs the answer with the private key the config's
+`answerKeys` names for that server. The project server checks it with the
+public half (`CW_HOME_ANSWER_PUBLIC_KEY`, `routes/home-answer.ts`) and records
+it through the same handlers a press on its own board reaches
+(`routes/home-answer-record.ts`), so the asking agent is woken as usual. With
+no key for a server, its cards are read-only and say to answer on the item's
+own board. So is a secret, a grant, an access change or a held merge, with or
+without a key. The keys and checks are in [security.md](security.md); the
+setup is in [project-machine.md](../process/project-machine.md).
+
+An answer is shown as sent only once the project server confirms it. A
+connection that was never made, or a refusal, is "Not sent" and the words stay
+in the box. A timeout is "Not confirmed", because the answer may have been
+recorded: no second try is taken until a feed read that began after it has
+succeeded. A feed read that began before an answer cannot bring the answered
+row back.
 
 **The relay between organizations.** `org-relay/` carries agent messages
 between project servers, and runs as a process of its own, not inside the

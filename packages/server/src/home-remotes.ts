@@ -42,14 +42,24 @@
  * instead (`Authorization: Bearer at2…`), renewed before it runs out and
  * kept in the data directory (`home-remote-tokens.ts`).
  *
+ * **Answering.** The owner's answer to a remote item goes out through
+ * `answer`, signed with that server's own key (`home-remote-answers.ts`).
+ *
  * Everything a remote answers goes through `readHomeFeed` before it is kept.
  */
 import {
   type HomeFeedEscalation,
   type HomeFeedLead,
   type HomeFeedRow,
+  MAX_FEED_BYTES,
   readHomeFeed,
 } from './home-feed.ts';
+import {
+  type RemoteAnswer,
+  type RemoteAnswerResult,
+  createRemoteAnswers,
+  loadAnswerKeys,
+} from './home-remote-answers.ts';
 import { createHomeRemoteTokens } from './home-remote-tokens.ts';
 import type { HomeRemotesConfig } from './home-remotes-config.ts';
 import { configuredHostFetch } from './outbound-fetch.ts';
@@ -90,8 +100,6 @@ export interface RemoteBoardView {
   linkBase?: string;
 }
 
-/** The most bytes one feed answer may be. */
-const MAX_FEED_BYTES = 1_000_000;
 /** The most bytes of stream held while waiting for a frame to end. */
 const MAX_FRAME_BYTES = 64_000;
 const FEED_TIMEOUT_MS = 10_000;
@@ -127,6 +135,14 @@ export interface HomeRemotes {
   /** Tell a remote board's server that Team Lead here holds the dead
    *  stretch that began at `deadSince`; true when it took the word. */
   acknowledge(boardId: string, deadSince: number): Promise<boolean>;
+  /** Whether Home holds a key to answer this board's server with. */
+  canAnswer(boardId: string): boolean;
+  /** An answer to this item may have landed and the feed has not been read
+   *  since. */
+  unconfirmed(key: string): boolean;
+  /** Send the owner's answer. The caller has proved the owner and that the
+   *  item is in `boards()`. */
+  answer(boardId: string, answer: RemoteAnswer): Promise<RemoteAnswerResult>;
   dispose(): void;
 }
 
@@ -233,11 +249,38 @@ export function createHomeRemotes(opts: {
     if (JSON.stringify(was) !== JSON.stringify(next)) onChange();
   };
 
+  const answerKeys = loadAnswerKeys(config.answerKeys);
+  const answers = createRemoteAnswers({
+    keyFor: (boardId) => answerKeys.get(config.table.get(boardId) ?? ''),
+    originFor: baseFor,
+    post: async (boardId, body, signal) =>
+      fetchFn(feedUrl(boardId, '/answer'), {
+        method: 'POST',
+        headers: {
+          ...(await headersFor(boardId, 'application/json')),
+          'content-type': 'application/json',
+        },
+        body,
+        redirect: 'manual',
+        signal,
+      }),
+    remove: (boardId, key) => {
+      const view = views.get(boardId);
+      if (view) keep(boardId, { ...view, rows: view.rows.filter((r) => r.key !== key) });
+    },
+    refresh: (boardId) => {
+      if (!disposed) void refresh(boardId);
+    },
+    onChange,
+    ...(opts.now ? { now: opts.now } : {}),
+  });
+
   /** One read. True when the board answered with a feed. */
   const readFeed = async (boardId: string): Promise<boolean> => {
     const prior = views.get(boardId);
     if (!prior) return false;
     const origin = config.table.get(boardId) ?? '';
+    const stillWaiting = answers.reading(boardId);
     try {
       const res = await fetchFn(feedUrl(boardId), {
         headers: await headersFor(boardId, 'application/json'),
@@ -258,14 +301,16 @@ export function createHomeRemotes(opts: {
       }
       const { linkBase } = prior;
       if (prior.reached === false) console.error(`[home-remotes] ${boardId}: reached again.`);
-      keep(boardId, { boardId, ...feed, reached: true, ...(linkBase ? { linkBase } : {}) });
+      const rows = stillWaiting(feed.rows);
+      keep(boardId, { boardId, ...feed, rows, reached: true, ...(linkBase ? { linkBase } : {}) });
       return true;
     } catch (err) {
       if (disposed) return false;
       if (prior.reached !== false) {
         console.error(`[home-remotes] ${boardId}: not reached (${failureKind(err)}); retrying.`);
       }
-      keep(boardId, { ...prior, reached: false });
+      // The view as it is now: an answer may have removed a row meanwhile.
+      keep(boardId, { ...(views.get(boardId) ?? prior), reached: false });
       return false;
     }
   };
@@ -405,6 +450,9 @@ export function createHomeRemotes(opts: {
     },
     boards: () => [...views.values()],
     acknowledge,
+    canAnswer: answers.canAnswer,
+    unconfirmed: answers.unconfirmed,
+    answer: answers.answer,
     dispose() {
       disposed = true;
       for (const c of controllers) c.abort();

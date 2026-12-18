@@ -12,6 +12,11 @@
  * board's name links to its Home on that address too, and is plain text
  * without one: a relative link would open the archived copy here.
  *
+ * **A row opens here.** `data-remote-item` carries the row's key, and the page's
+ * script (`workspaces-app/src/landing-remote-item.ts`) draws the item's card
+ * from what this server already holds, so a press never waits on the other
+ * server. The link is for a new tab, and for a page whose script is not there.
+ *
  * **Ranked rows join the goal view.** Team Lead ranks and tags a remote row
  * by its feed key (`routes/review-queue.ts`). `remotePlacedItems` turns each
  * row with a rank or tag that counts into a goal-view item, and
@@ -151,9 +156,10 @@ export function placedRemoteKeys(review: LandingReview): Set<string> {
 
 function renderRow(row: RemoteBoardView['rows'][number], now: number, linkBase = ''): string {
   const title = escapeHtml(row.title);
+  const opens = `data-remote-item="${escapeHtml(row.key)}"`;
   const head = row.href
-    ? `<a class="rr-title" href="${escapeHtml(`${linkBase}${row.href}`)}">${title}</a>`
-    : `<span class="rr-title">${title}</span>`;
+    ? `<a class="rr-title" href="${escapeHtml(`${linkBase}${row.href}`)}" ${opens}>${title}</a>`
+    : `<button type="button" class="rr-title" ${opens}>${title}</button>`;
   const ask = row.ask ? `<span class="rr-ask">${escapeHtml(row.ask)}</span>` : '';
   const by = row.askedBy ? `${escapeHtml(row.askedBy)} · ` : '';
   return `<li class="rr">${head}${ask}<span class="rr-by">${by}${agoText(row.since, now)}</span></li>`;
@@ -200,7 +206,8 @@ export const LANDING_REMOTE_CSS = `
 .remote-review ul{list-style:none;margin:0;padding:0}
 .rr{display:flex;flex-direction:column;gap:2px;padding:6px 0;border-top:1px solid #eaeef2;overflow-wrap:anywhere}
 .rr-title{font-size:14px;font-weight:600;color:#1b1f23}
-a.rr-title,a.rb-link{color:#2e7dd7}
+a.rr-title,button.rr-title,a.rb-link{color:#2e7dd7}
+button.rr-title{align-self:flex-start;padding:0;border:0;background:none;font-family:inherit;text-align:left;cursor:pointer}
 .rr-ask{font-size:13px;color:#1b1f23;white-space:pre-wrap}
 .rr-by{font-size:12px;color:#8b95a1}
 `;

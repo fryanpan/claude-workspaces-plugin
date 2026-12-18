@@ -732,6 +732,15 @@ export interface ServerOptions {
    */
   homeFeedClientId?: string;
   /**
+   * The public half of the key the owner's Home signs its answers with
+   * (`routes/home-answer.ts`, from `CW_HOME_ANSWER_PUBLIC_KEY`). Absent, or
+   * not a key, the route answers 404. `homeAnswerStartedAt` is a seam for
+   * tests: the time before which a signed answer is refused as one this
+   * process may have forgotten, the boot time when absent.
+   */
+  homeAnswerPublicKey?: string;
+  homeAnswerStartedAt?: number;
+  /**
    * The Google Maps JavaScript API browser key (`google-maps-key.ts`), handed
    * only to a doc page whose content draws a `<StreetMap>` on Google, which a
    * tag with no `basemap` does (`routes/doc-map-key.ts`). Absent, such a map

@@ -247,7 +247,7 @@ const MAX_ACK_BYTES = 256;
 
 /** The body as text, or null once it passes `max` bytes; never reads more
  *  than one chunk past the cap. */
-async function readBounded(req: Request, max: number): Promise<string | null> {
+export async function readBounded(req: Request, max: number): Promise<string | null> {
   if (Number(req.headers.get('content-length') ?? 0) > max) return null;
   if (!req.body) return '';
   const reader = req.body.getReader();

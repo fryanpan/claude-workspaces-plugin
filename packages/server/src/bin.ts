@@ -73,6 +73,8 @@ const cfg = resolveServerConfig({ env: process.env, repoRoot, arg });
 // routes/home-feed.ts). Either unset turns that half off.
 const homeRemotesConfig = homeRemotesFromEnv(process.env);
 const homeFeedClientId = process.env.CW_HOME_FEED_CLIENT_ID?.trim() || undefined;
+// The public key an answer given on that Home is signed for (routes/home-answer.ts).
+const homeAnswerPublicKey = process.env.CW_HOME_ANSWER_PUBLIC_KEY?.trim() || undefined;
 // A browser key, restricted by Google to the board's site; sent only to a doc
 // that draws a Google map (routes/doc-map-key.ts). From CW_GOOGLE_MAPS_KEY, or
 // the file infra/gcp-maps writes (google-maps-key.ts).
@@ -300,6 +302,7 @@ while (!handle) {
       ...(testOpts ?? {}),
       ...(homeRemotesConfig ? { homeRemotes: { config: homeRemotesConfig } } : {}),
       ...(homeFeedClientId ? { homeFeedClientId } : {}),
+      ...(homeAnswerPublicKey ? { homeAnswerPublicKey } : {}),
       ...(googleMapsKey ? { googleMapsKey } : {}),
       ...(boardImportDir
         ? {

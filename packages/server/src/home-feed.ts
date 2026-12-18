@@ -11,6 +11,9 @@
  *  - **Field by field.** Each row is rebuilt from the fields named here, each
  *    checked for type and length. A field not named here is dropped. A row
  *    missing or failing a required field is dropped whole and counted.
+ *  - **Content part by part.** A row's optional detail and options
+ *    (`home-feed-item.ts`) are checked the same way, but a bad one is dropped
+ *    alone: the row stays, and its card says something is missing.
  *  - **Text only.** Nothing here is markup. The renderer
  *    (`landing-remote.ts`) escapes every field and never parses one as
  *    markdown or HTML.
@@ -22,10 +25,12 @@
  * The remote side builds the same shape from its own queue (`homeFeedOf`),
  * so both ends spell the schema from one file.
  */
+import type { HomeItemContent } from '@claude-workspaces/core';
 import { pageThreadHref } from '@claude-workspaces/core/page-thread-link';
 import { boardIdOfPath } from '../../../infra/board-router-worker/worker.js';
 import type { CrossReviewItem } from './cross-review-queue.ts';
 import { taskDeepLink } from './home-brief.ts';
+import { UNSAFE_TEXT, clip, contentsWithin, readItemContent, text } from './home-feed-item.ts';
 import { AGENT_ID_RE } from './identities.ts';
 
 export const HOME_FEED_VERSION = 1;
@@ -35,6 +40,12 @@ export const MAX_FEED_ROWS = 200;
 
 const ROW_KINDS = ['task-review', 'task-thread', 'goal-thread', 'doc-thread'] as const;
 export type HomeFeedRowKind = (typeof ROW_KINDS)[number];
+
+/** The most bytes one feed answer may be: what Home reads, at most. */
+export const MAX_FEED_BYTES = 1_000_000;
+/** What the sending side keeps its own answer under, leaving room for the
+ *  board's name, its lead and its escalation. */
+const FEED_BUDGET = 900_000;
 
 /** One review item, as Home on another machine may show it. */
 export interface HomeFeedRow {
@@ -49,6 +60,10 @@ export interface HomeFeedRow {
   since: number;
   /** Where the item opens on its own board, when the link passed the check. */
   href?: string;
+  /** The item's detail and options, for its card on Home
+   *  (`home-feed-item.ts`). Additive: a server too old to send it leaves the
+   *  row with its question and its link. */
+  content?: HomeItemContent;
 }
 
 /**
@@ -95,21 +110,6 @@ export interface HomeFeed {
 /** The longest text each field keeps. Longer is refused, not clipped, so a
  *  row is never shown as something the remote did not send. */
 const LIMITS = { key: 512, title: 500, ask: 4000, askedBy: 200, boardName: 200, href: 2048 };
-
-/** C0 and C1 controls other than tab, newline and carriage return, and the
- *  bidi overrides that make text read differently from the characters it
- *  holds. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the class is the point
-const UNSAFE_TEXT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f‪-‮⁦-⁩]/;
-
-function text(value: unknown, max: number, minLength = 1): string | null {
-  if (typeof value !== 'string' || value.length < minLength || value.length > max) return null;
-  return UNSAFE_TEXT.test(value) ? null : value;
-}
-
-/** The remote clips to the same limits, so its own long rows still arrive. */
-const clip = (value: string, max: number): string =>
-  value.length > max ? `${value.slice(0, max - 1)}…` : value;
 
 /** Any epoch-ms time from 2000 to 2100. */
 function time(value: unknown): number | null {
@@ -237,6 +237,8 @@ export function readHomeFeed(
     const href = boardHref((entry as Record<string, unknown>).href, boards);
     if (href) row.href = href;
     else if ((entry as Record<string, unknown>).href !== undefined) linksRefused += 1;
+    const content = readItemContent((entry as Record<string, unknown>).content);
+    if (content) row.content = content;
     rows.push(row);
   }
   const escalation = readEscalation(feed.escalation);
@@ -292,20 +294,25 @@ export function homeFeedOf(
   lead?: HomeFeedLead,
   lastActivity?: number,
 ): HomeFeed {
-  const rows: HomeFeedRow[] = [];
-  for (const item of items) {
-    if (item.workspaceId !== boardId) continue;
-    if (rows.length >= MAX_FEED_ROWS) break;
-    rows.push({
-      key: item.key,
-      kind: item.kind,
-      title: clip(item.title || item.key, LIMITS.title),
-      ask: clip(item.ask, LIMITS.ask),
-      askedBy: clip(item.askedBy, LIMITS.askedBy),
-      since: item.since,
-      href: itemHref(item),
-    });
-  }
+  const sent = items.filter((i) => i.workspaceId === boardId).slice(0, MAX_FEED_ROWS);
+  const rows: HomeFeedRow[] = sent.map((item) => ({
+    key: item.key,
+    kind: item.kind,
+    title: clip(item.title || item.key, LIMITS.title),
+    ask: clip(item.ask, LIMITS.ask),
+    askedBy: clip(item.askedBy, LIMITS.askedBy),
+    since: item.since,
+    href: itemHref(item),
+  }));
+  // The rows come first; their content takes what is left of the answer.
+  const budget = FEED_BUDGET - Buffer.byteLength(JSON.stringify(rows));
+  const contents = contentsWithin(sent, budget);
+  rows.forEach((row, i) => {
+    const content = contents[i];
+    if (!content) return;
+    const askCut = (sent[i]?.ask.length ?? 0) > LIMITS.ask;
+    row.content = askCut ? { ...content, cut: true } : content;
+  });
   return {
     v: HOME_FEED_VERSION,
     boardId,
