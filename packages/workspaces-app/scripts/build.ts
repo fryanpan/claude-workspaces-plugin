@@ -10,6 +10,7 @@ import {
   hashedAssetName,
   rewriteAssetRefs,
 } from '@claude-workspaces/core/asset-manifest';
+import '../../../scripts/browser-timing.ts';
 import { computeBuildId } from '../src/build-id.ts';
 import { OPEN_PROPS_FILES } from '../src/tokens-manifest.ts';
 import { buildWaTheme } from './build-wa-theme.ts';

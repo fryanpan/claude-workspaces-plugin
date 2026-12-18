@@ -30,10 +30,14 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { mark, slept, timed, timing, treeCpu } from './browser-timing.ts';
 import { reapOrphanedChromes, startWatchdog, stopWatchdog } from './chrome-orphans.ts';
 import { profilePrefix } from './ui-shot-lib.ts';
 
-export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(() => r(), ms));
+export const sleep = (ms: number): Promise<void> => {
+  slept(ms);
+  return new Promise((r) => setTimeout(() => r(), ms));
+};
 
 export type CdpResult = Record<string, unknown>;
 
@@ -76,6 +80,10 @@ export class Cdp {
     sessionId?: string,
   ): Promise<CdpResult> {
     const id = ++this.id;
+    if (timing && (method === 'Page.navigate' || method === 'Page.reload')) {
+      const t = Date.now();
+      void this.once('Page.loadEventFired').then(() => mark('load', t));
+    }
     this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
   }
@@ -185,6 +193,11 @@ export function killAndRemove(proc: ChildProcess | undefined, profile: string): 
  * `KILL_WAIT_MS`.
  */
 export async function stopBrowser(proc: ChildProcess, profile: string): Promise<void> {
+  treeCpu(proc.pid);
+  await timed('stop', () => stopIt(proc, profile));
+}
+
+async function stopIt(proc: ChildProcess, profile: string): Promise<void> {
   if (proc.exitCode === null && proc.signalCode === null) {
     const gone = new Promise<void>((r) => proc.once('exit', () => r()));
     proc.kill('SIGKILL');
@@ -247,13 +260,16 @@ export async function launchChrome(
   onSpawn?: (b: Browser) => void,
   launches = 2,
 ): Promise<Browser> {
+  const began = Date.now();
   reapOnce();
   let live: Browser | undefined;
   try {
-    return await launchLoop(bin, args, timeoutMs, runId, launches, (b) => {
+    const b = await launchLoop(bin, args, timeoutMs, runId, launches, (b) => {
       live = b;
       onSpawn?.(b);
     });
+    mark('launch', began);
+    return b;
   } catch (e) {
     if (!onSpawn && live) await stopBrowser(live.proc, live.profile);
     throw e;
@@ -309,6 +325,10 @@ async function launchLoop(
 }
 
 export async function pageSocketUrl(port: number, timeoutMs: number): Promise<string> {
+  return timed('pageSocket', () => socketUrl(port, timeoutMs));
+}
+
+async function socketUrl(port: number, timeoutMs: number): Promise<string> {
   const deadline = Date.now() + timeoutMs;
   let lastErr = 'no page target listed';
   while (Date.now() < deadline) {

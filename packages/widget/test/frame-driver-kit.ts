@@ -7,11 +7,16 @@
  */
 import { renameSync } from 'node:fs';
 import { join } from 'node:path';
+import { timed } from '../../../scripts/browser-timing.ts';
 import { type Cdp, drawn, sleep } from '../../../scripts/headless-chrome.ts';
 
 export { sleep };
 
 export async function buildWidget(dist: string): Promise<void> {
+  await timed('buildWidget', () => buildIt(dist));
+}
+
+async function buildIt(dist: string): Promise<void> {
   const src = (f: string) => join(import.meta.dirname, '../src', f);
   const built = await Bun.build({
     entrypoints: [
