@@ -320,6 +320,9 @@ above, and never from `POST /api/deploy`). `cat /data/releases/state.json`
 over the same console names the release it runs. Then add the project's boards under the machine's origin hostname in
 the router's `BOARD_ORIGINS`.
 
+After the lead, the relays and Home are set up, finish with
+`bun run machine:ready <project>` ("Checking the machine is ready", below).
+
 ## The lead agent
 
 The project's lead agent is a Claude Code session on the machine, beside the
@@ -1153,6 +1156,36 @@ the rest on the Mac.
    broker never needs to know about it. `POST /api/deploy` restarts it when
    the deployed range changes a file it runs ([delivery.md](delivery.md),
    "The relays restart with a deploy").
+
+## Checking the machine is ready
+
+This is the last step of setting a machine up. Run it on the Mac, in prod's
+checkout, once the lead, the relays and Home are set up:
+
+```bash
+bun run machine:ready <project> --home-remotes <the file CW_HOME_REMOTES_FILE names>
+```
+
+It prints PASS, FAIL or UNKNOWN for each check, with what is wrong and what to
+do. It exits 0 only when every check passes. UNKNOWN means the check could not
+be read. It is not a pass: fix what stopped the read and run it again.
+
+| Check | Passes when |
+| --- | --- |
+| Board events | The lead's session has none of `DISABLE_TELEMETRY`, `DO_NOT_TRACK` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` set, in its environment or its settings files. It was started with the plugin's channel, its event stream is connected, and no event waits to be handed over. The line says when the last event reached it |
+| Background CPU | Over 60 seconds, the memory watch used under 0.5% of one CPU and the host withheld under 5% of CPU time. `--seconds` sets a longer window |
+| Board speed | Three requests each take under 2 seconds: the board's page on the machine's loopback, and its home feed at the project's public address |
+| Home | Home lists the board and reaches it, and the key pair that answers its items matches on both sides |
+| Git | The work folder holds a clone with commits, a fetch of it works by the lead's own route, and the push path is set up. No push is tried |
+| Relay messages | The relay runs, the project's seat and the Workspaces lead's seat answer, and the last message each way was delivered. Messages the filter holds are counted and named by id |
+| Release | The machine runs the newest signed release |
+| Lead session | The session runs and holds its board's lead seat |
+
+It changes nothing on the machine and wakes no agent. One script on the
+machine (`ready-probe.ts`) prints ids, numbers and yes/no, never a setting's
+value; `ready-judge.ts` decides on the Mac. The script ships in the releases,
+so a machine on an older one answers UNKNOWN until it installs a release that
+has it. A new machine has sent no relay message yet: send one each way first.
 
 ## Moving a board onto the machine
 

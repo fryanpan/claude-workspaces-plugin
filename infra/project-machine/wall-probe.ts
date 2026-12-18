@@ -128,7 +128,7 @@ const readOrNull = (path: string): string | null => {
 };
 
 /** /proc, /etc/passwd and the volume, read as root. */
-const realFactsIo: FactsIo = {
+export const realFactsIo: FactsIo = {
   procs: () =>
     readdirSync('/proc')
       .filter((d) => /^\d+$/.test(d))
