@@ -42,7 +42,7 @@
  */
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Rec, type TurnState, atOf, endOf, parseRecord, turnOf } from './lead-idle.ts';
+import { type Rec, type TurnState, atOf, endOf, recordOf, stateOf } from './lead-idle.ts';
 import { newestTranscript, tailLines } from './lead-stuck.ts';
 
 /** The server name Claude Code gives the plugin's relay, inline or installed. */
@@ -158,7 +158,7 @@ export function readTranscript(
   // As stateIn in lead-idle.ts, in the same pass over the lines.
   let state: TurnState = 'unknown';
   for (const line of lines) {
-    const o = parseRecord(line);
+    const o = recordOf(line);
     if (o === null || o.isSidechain === true) continue;
     const at = atOf(o);
     if (o.type === 'queue-operation') {
@@ -166,7 +166,7 @@ export function readTranscript(
       if (o.operation === 'enqueue' && key !== null && at >= startMs) held.push({ key, at });
       continue;
     }
-    const turn = turnOf(o);
+    const turn = stateOf(o);
     if (turn === null) continue;
     state = at < startMs ? 'idle' : turn;
     if (!inSession && at >= startMs) {

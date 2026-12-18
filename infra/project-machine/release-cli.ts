@@ -8,8 +8,10 @@
  *   bun release-cli.ts promote --root <dir>
  *       Once the server has stayed up: the trial becomes current.
  *   bun release-cli.ts check   --root <dir> --image <app dir> [--public-key <pem>]
- *       Each poll. Exits 10 when it downloaded a newer signed release, so the
- *       machine restarts into it; 0 otherwise, including on every refusal.
+ *       Each poll. Exits 10 when a newer signed release is in incoming/,
+ *       downloaded now or before, and the machine is to restart into it once
+ *       its lead is idle (release-wait.sh); 11 while a release is on trial,
+ *       when nothing is checked; 0 otherwise, including on every refusal.
  *
  * The public key defaults to `release-signing-key.pub` beside this file, which
  * is to say the one baked into the image. Without it nothing is installed and
@@ -24,6 +26,7 @@ import { MAX_TARBALL_BYTES, verifyChannel } from './release-manifest.ts';
 import {
   promote,
   readImage,
+  readStaged,
   readState,
   refusal,
   select,
@@ -34,6 +37,7 @@ import {
 export const DEFAULT_CHANNEL_URL =
   'https://github.com/fryanpan/claude-workspaces-plugin/releases/download/server-channel';
 export const STAGED_EXIT = 10;
+export const TRIAL_EXIT = 11;
 export const BAKED_KEY = join(dirname(fileURLToPath(import.meta.url)), 'release-signing-key.pub');
 
 const say = (line: string) => console.error(`[release] ${line}`);
@@ -66,13 +70,14 @@ export async function check(
   imageDir: string,
   key: string | null,
   channelUrl: string,
+  nowMs: number = Date.now(),
 ): Promise<number> {
   if (!key) {
     say('no release key in this image: self-update is off');
     return 0;
   }
   const state = readState(root);
-  if (state.trial) return 0;
+  if (state.trial) return TRIAL_EXIT;
   const base = channelUrl.replace(/\/+$/, '');
   const channel = await download(`${base}/channel.json`, 64 * 1024);
   if (!channel) return 0;
@@ -90,13 +95,19 @@ export async function check(
     if (!why.startsWith('serial')) say(`not installing ${m.commit}: ${why}`);
     return 0;
   }
+  // One already waiting stays unless this is newer: it is not fetched twice,
+  // and a channel that answers with an older release does not bring it back.
+  const waiting = readStaged(root, key);
+  if (waiting && waiting.serial >= m.serial) return STAGED_EXIT;
   const tarball = await download(`${base}/${m.tarball}`, Math.min(m.size, MAX_TARBALL_BYTES));
   if (!tarball || tarball.length !== m.size || sha256Hex(tarball) !== m.sha256) {
     say(`refused ${m.commit}: its tarball does not match the signed manifest`);
     return 0;
   }
-  stage(root, text, tarball, m);
-  say(`downloaded release ${m.commit} (serial ${m.serial}); restarting to boot it`);
+  stage(root, text, tarball, m, { nowMs, replacing: waiting !== null });
+  say(
+    `downloaded release ${m.commit} (serial ${m.serial})${waiting ? `, replacing ${waiting.commit}, which was waiting` : ''}`,
+  );
   return STAGED_EXIT;
 }
 

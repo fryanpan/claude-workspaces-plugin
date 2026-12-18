@@ -12,6 +12,7 @@ scripts that stand it up. How to run them is
 | `bun run machine:drill --project <name>-test` | the Mac | Backs up, destroys the machine and volume, redeploys, restores, and compares the docs |
 | `entrypoint.sh`, `run-as.sh` | the machine | The process tree, supervised as root: the server as `cw`, cloudflared as `cwtunnel`, the lead agent as `lead`, so no child's user holds another's secrets |
 | `release-cli.ts`, `release-store.ts`, `release-manifest.ts` | the machine | As `cwrelease`: checks for a newer release CI signed, chooses which app the server boots, and rolls back a release that did not stay up |
+| `release-wait.sh`, `release-lead.ts` | the machine | Holds the restart into a new release until the lead is idle, 60 minutes at most. `bun run machine:lead take-release --project <name>` on the Mac ends the wait |
 | `release-publish.ts` | CI (`server-release.yml`) | Builds and signs a release; `keygen` makes the signing pair once |
 | `lead.sh` | the machine | Keeps the lead agent's Claude Code session running in tmux, and starts it again within a minute when it ends |
 | `lead-egress.ts`, `lead-egress-nft.ts`, `lead-egress-plan.ts`, `lead-egress.allow` | the machine | The lead's and the dev server's network wall: an nftables table matched by `meta skuid` (iptables' owner match as the fallback) that allows them loopback only, loaded and probed at boot |

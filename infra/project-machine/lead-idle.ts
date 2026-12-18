@@ -35,7 +35,7 @@ import { isChannelTurn, newestTranscript, owesReply, stopsTurn, tailLines } from
 
 export type TurnState = 'idle' | 'busy' | 'unknown';
 
-/** The parts of a transcript record read here and in lead-wake.ts. */
+/** The parts of a transcript record read here, in lead-wake.ts and in release-lead.ts. */
 export interface Rec {
   type?: unknown;
   timestamp?: unknown;
@@ -51,7 +51,8 @@ export interface Rec {
   content?: unknown;
 }
 
-export function parseRecord(line: string): Rec | null {
+/** A transcript line's record, or null when it holds none. */
+export function recordOf(line: string): Rec | null {
   try {
     const o = JSON.parse(line);
     return o !== null && typeof o === 'object' ? o : null;
@@ -65,7 +66,7 @@ export const atOf = (o: Rec): number =>
   typeof o.timestamp === 'string' ? Date.parse(o.timestamp) : Number.NaN;
 
 /** The state one record leaves the session in, or null for one that is not of its turns. */
-export function turnOf(o: Rec): 'idle' | 'busy' | null {
+export function stateOf(o: Rec): 'idle' | 'busy' | null {
   // A subagent's records are not the session's turns.
   if (o.isSidechain === true) return null;
   if (o.type === 'attachment') return o.attachment?.type === 'queued_command' ? 'busy' : null;
@@ -82,10 +83,10 @@ export function turnOf(o: Rec): 'idle' | 'busy' | null {
 
 /** How a record ended the turn it is in: with a reply, or without one. Null when it did not. */
 export function endOf(o: Rec): 'ended' | 'died' | null {
-  if (turnOf(o) === null || o.type === 'attachment') return null;
+  if (stateOf(o) === null || o.type === 'attachment') return null;
   if (o.type === 'user') return stopsTurn(o) ? 'died' : null;
   if (o.isApiErrorMessage === true) return 'died';
-  if (turnOf(o) === 'idle') return 'ended';
+  if (stateOf(o) === 'idle') return 'ended';
   // A reply cut short (max_tokens, refusal) is no answer. The rest go on.
   const why = o.message?.stop_reason;
   return typeof why === 'string' && !['tool_use', 'pause_turn', 'end_turn'].includes(why)
@@ -97,8 +98,8 @@ export function endOf(o: Rec): 'ended' | 'died' | null {
 export function stateIn(lines: readonly string[], startMs = 0): TurnState {
   let last: TurnState = 'unknown';
   for (const line of lines) {
-    const o = parseRecord(line);
-    const turn = o && turnOf(o);
+    const o = recordOf(line);
+    const turn = o && stateOf(o);
     if (o && turn) last = atOf(o) < startMs ? 'idle' : turn;
   }
   return last;

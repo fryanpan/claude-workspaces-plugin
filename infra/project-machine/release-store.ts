@@ -5,12 +5,16 @@
  *   <root>/incoming/            one downloaded release, not yet installed:
  *       channel.json            its signed manifest
  *       cw-server-<sha>.tar.gz
+ *   <root>/waiting-since        when the release in incoming/, or the first it
+ *                               replaced, was downloaded (seconds since the epoch)
+ *   <root>/take-now             asks release-wait.sh to take the newest release at once
  *   <root>/<commit>/            an installed release: the app the server runs
  *
  * The cycle, driven by `release-cli.ts` from `entrypoint.sh`:
  *
- *   check    (every poll) a newer signed release is downloaded into incoming/
- *            and the machine restarts.
+ *   check    (every poll) a newer signed release is downloaded into incoming/,
+ *            replacing an older one there, and the machine restarts once its
+ *            lead is idle (release-wait.sh).
  *   select   (every boot) a release in incoming/ is verified again, unpacked
  *            and put on trial; the server runs from the trial if there is one,
  *            else from `current` when it is newer than the image, else from
@@ -124,19 +128,43 @@ export function refusal(m: ReleaseManifest, state: ReleaseState, image: ImageFac
 
 const incomingDir = (root: string) => join(root, 'incoming');
 
-/** Puts a downloaded release in incoming/, replacing any there. Call only after `refusal` is null. */
+const WAITING_SINCE = 'waiting-since';
+
+/** The release waiting in incoming/, or null when there is none or it is not whole. */
+export function readStaged(root: string, publicKey: string): ReleaseManifest | null {
+  const dir = incomingDir(root);
+  try {
+    const m = verifyChannel(readFileSync(join(dir, 'channel.json'), 'utf8'), publicKey);
+    return lstatSync(join(dir, tarballName(m.commit))).size === m.size ? m : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Puts a downloaded release in incoming/, replacing any there. Call only after
+ * `refusal` is null. It is written beside incoming/ and moved in, so a write
+ * that fails leaves the release that was waiting. `replacing` keeps the time
+ * the wait began.
+ */
 export function stage(
   root: string,
   channelText: string,
   tarball: Uint8Array,
   m: ReleaseManifest,
+  wait: { nowMs: number; replacing: boolean },
 ): void {
   const dir = incomingDir(root);
+  const next = join(root, '.incoming-next');
+  rmSync(next, { recursive: true, force: true });
+  mkdirSync(next, { recursive: true, mode: 0o755 });
+  writeFileSync(join(next, m.tarball), tarball, { mode: 0o644 });
+  writeFileSync(join(next, 'channel.json'), channelText, { mode: 0o644 });
+  if (!wait.replacing) {
+    writeFileSync(join(root, WAITING_SINCE), `${Math.floor(wait.nowMs / 1000)}\n`, { mode: 0o644 });
+  }
   rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true, mode: 0o755 });
-  writeFileSync(join(dir, m.tarball), tarball, { mode: 0o644 });
-  // The manifest last: it is what marks incoming/ as complete.
-  writeFileSync(join(dir, 'channel.json'), channelText, { mode: 0o644 });
+  renameSync(next, dir);
 }
 
 function fail(state: ReleaseState, r: ReleaseRef, reason: string): void {
@@ -265,6 +293,7 @@ export function select(root: string, image: ImageFacts, publicKey: string | null
     log.push(`release ${t.commit} did not stay up; rolling back`);
   }
   if (publicKey) installIncoming(root, image, publicKey, state, log);
+  rmSync(join(root, WAITING_SINCE), { force: true });
   writeState(root, state);
   const pick =
     state.trial ?? (state.current && state.current.serial > image.serial ? state.current : null);
@@ -286,7 +315,13 @@ export function promote(root: string): string[] {
   state.current = t;
   state.trial = null;
   writeState(root, state);
-  const keep = new Set([state.current?.commit, state.previous?.commit, 'incoming', 'state.json']);
+  const keep = new Set([
+    state.current?.commit,
+    state.previous?.commit,
+    'incoming',
+    'state.json',
+    'take-now',
+  ]);
   for (const name of readdirSync(root)) {
     if (keep.has(name) || name.startsWith('.state.')) continue;
     rmSync(join(root, name), { recursive: true, force: true });
