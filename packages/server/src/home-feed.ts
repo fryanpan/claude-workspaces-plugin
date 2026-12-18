@@ -86,6 +86,10 @@ export interface HomeFeed {
   escalation?: HomeFeedEscalation;
   /** Additive, like `escalation`. */
   lead?: HomeFeedLead;
+  /** When something last happened on the board (`boardLastActivity`), epoch
+   *  ms. Additive, like `escalation`: a server too old to send it leaves Home
+   *  without a time for the board, and an older Mac drops it. */
+  lastActivity?: number;
 }
 
 /** The longest text each field keeps. Longer is refused, not clipped, so a
@@ -152,6 +156,8 @@ export interface ReadFeed {
   escalation?: HomeFeedEscalation;
   /** Present only when the remote sent one that passed `readLead`. */
   lead?: HomeFeedLead;
+  /** Present only when the remote sent a plausible epoch-ms time. */
+  lastActivity?: number;
 }
 
 /** The most stuck tasks an escalation may claim; more is refused. */
@@ -235,6 +241,7 @@ export function readHomeFeed(
   }
   const escalation = readEscalation(feed.escalation);
   const lead = readLead(feed.lead);
+  const lastActivity = time(feed.lastActivity);
   return {
     boardName,
     rows,
@@ -242,6 +249,7 @@ export function readHomeFeed(
     linksRefused,
     ...(escalation ? { escalation } : {}),
     ...(lead ? { lead } : {}),
+    ...(lastActivity !== null ? { lastActivity } : {}),
   };
 }
 
@@ -274,13 +282,15 @@ export function itemHref(item: CrossReviewItem): string {
 }
 
 /** The remote side: one board's open items in the fixed schema, queue order,
- *  its escalation while nobody is on it, and its lead's status. */
+ *  its escalation while nobody is on it, its lead's status, and when
+ *  something last happened on it. */
 export function homeFeedOf(
   boardId: string,
   boardName: string,
   items: readonly CrossReviewItem[],
   escalation?: HomeFeedEscalation,
   lead?: HomeFeedLead,
+  lastActivity?: number,
 ): HomeFeed {
   const rows: HomeFeedRow[] = [];
   for (const item of items) {
@@ -303,5 +313,6 @@ export function homeFeedOf(
     rows,
     ...(escalation ? { escalation } : {}),
     ...(lead ? { lead } : {}),
+    ...(lastActivity ? { lastActivity } : {}),
   };
 }

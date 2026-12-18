@@ -1174,10 +1174,35 @@ function renderLandingWorkspaceRow(w: LandingWorkspaceRow): string {
   // phone.
   const activity =
     w.lastActivity > 0 ? `active ${formatRelative(w.lastActivity)}` : 'no activity yet';
-  return `<li class="grp grp-flex"><a class="grp-link" href="${escape(w.href)}">
-    <div class="grp-row"><span class="grp-name">${escape(w.name)}</span></div>
-    <div class="grp-meta">${escape(activity)}</div>
-  </a></li>`;
+  return `<li class="grp grp-flex">${rowLink(
+    w,
+    `<div class="grp-row"><span class="grp-name">${escape(w.name)}</span></div>
+    <div class="grp-meta">${escape(activity)}${mayBeOld(w)}</div>`,
+  )}</li>`;
+}
+
+/** The row's tap target, or the same box with no link for a board on another
+ *  server whose address is not configured. */
+function rowLink(w: LandingWorkspaceRow, inner: string): string {
+  return w.href
+    ? `<a class="grp-link" href="${escape(w.href)}">
+    ${inner}
+  </a>`
+    : `<div class="grp-link">
+    ${inner}
+  </div>`;
+}
+
+/** Said after the time on a row whose server did not answer the last read. */
+const mayBeOld = (w: LandingWorkspaceRow): string =>
+  w.remote?.reached === false ? ', may be out of date' : '';
+
+/** A project's last-active time, or why a board elsewhere has none. */
+function lastActiveText(w: LandingWorkspaceRow): string {
+  if (w.lastActivity > 0) return `${agoText(w.lastActivity, Date.now())}${mayBeOld(w)}`;
+  if (!w.remote) return 'no activity yet';
+  if (w.remote.reached === null) return 'not read yet';
+  return w.remote.reached ? 'last activity not known' : 'not reached';
 }
 
 /** The active boards in project order — the order the review flow walks. A
@@ -1190,11 +1215,11 @@ function prioritized(rows: LandingWorkspaceRow[], review: LandingReview): Landin
 /** One numbered project: its name, then the last hour in a sentence ending in
  *  the grey last-active time — or the time alone for a board gone quiet. */
 function renderPrioritizedRow(w: LandingWorkspaceRow, n: number, summary?: string): string {
-  const ago = w.lastActivity > 0 ? agoText(w.lastActivity, Date.now()) : 'no activity yet';
-  return `<li class="grp grp-flex"><span class="rank">${n}</span><a class="grp-link" href="${escape(w.href)}">
-    <div class="grp-row"><span class="grp-name">${escape(w.name)}</span></div>
-    <div class="grp-summary">${summary ? `${escape(summary)} ` : ''}<span class="ago">${escape(ago)}</span></div>
-  </a></li>`;
+  return `<li class="grp grp-flex"><span class="rank">${n}</span>${rowLink(
+    w,
+    `<div class="grp-row"><span class="grp-name">${escape(w.name)}</span></div>
+    <div class="grp-summary">${summary ? `${escape(summary)} ` : ''}<span class="ago">${escape(lastActiveText(w))}</span></div>`,
+  )}</li>`;
 }
 
 function renderLandingProjectLink(p: LandingProjectLink): string {
@@ -1242,7 +1267,11 @@ export function renderLanding(
         : `<div class="empty">Nothing active in the last ${days} days (${total} inactive below).</div>`
       : `<div class="prio-label">Prioritized Projects</div>
 <ul>${prioritized(model.active, review)
-          .map((w, i) => renderPrioritizedRow(w, i + 1, review.summaryOf(w.id)))
+          // A summary is written from a board's own events, so a board on
+          // another server has none; a copy here may hold an old one.
+          .map((w, i) =>
+            renderPrioritizedRow(w, i + 1, w.remote ? undefined : review.summaryOf(w.id)),
+          )
           .join('')}</ul>`;
   const inactive =
     model.inactive.length === 0

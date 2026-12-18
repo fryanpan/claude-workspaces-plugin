@@ -263,6 +263,7 @@ real HTTP route — sharing the same fixture builders. That is one harness.
 | File | Lines | Verdict | Reason / seam |
 |---|---|---|---|
 | `packages/workspaces-app/test/board-render.test.ts` | 3907 | Exception | Twelve describes over one harness: the module-scope `task()` factory and the `root` beforeEach, asserting rendered DOM. The six that `readFileSync` `styles.css` and board source and assert on text moved to `board-source-contract.test.ts` in B1 — they were the second harness this row named. |
+| `packages/server/test/home-across-servers.test.ts` | 514 | Exception | One harness: two real servers joined by a stand-in for Access, the Worker and the tunnel, plus a planted third. Every case, Home's and the feed gate's, needs both servers and the signer, so a split would copy the 200 lines that build them. It crossed 500 with the case that a board's activity reaches Home's project list. |
 
 The remaining 112 are exceptions. Each row names the one harness its cases share.
 

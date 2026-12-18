@@ -81,9 +81,9 @@ describe.skipIf(BASH === null)('the lead memory watchdog', () => {
 
   it("kills all the lead's processes once their total passes a small cap, and only theirs", async () => {
     const proc = fakeProc([
-      { pid: 301, uid: LEAD, pssKb: 40 },
-      { pid: 302, uid: LEAD, pssKb: 30 },
-      { pid: 401, uid: '10001', pssKb: 500 },
+      { pid: 301, uid: LEAD, rssKb: 60, pssKb: 40 },
+      { pid: 302, uid: LEAD, rssKb: 50, pssKb: 30 },
+      { pid: 401, uid: '10001', rssKb: 600, pssKb: 500 },
     ]);
     const killed = join(scratch, `killed-${Date.now()}`);
     const kill = join(scratch, `kill-${Date.now()}.sh`);
@@ -116,10 +116,11 @@ describe.skipIf(BASH === null)('the lead memory watchdog', () => {
   });
 
   it('kills nothing while the lead is under its cap', async () => {
-    // POSITIVE CONTROL for the case above: the same processes, a cap above them.
+    // POSITIVE CONTROL for the case above: the same 70K, under a 128K cap. Their
+    // RSS totals 150K, so a watchdog that stopped at the cheap total would kill.
     const proc = fakeProc([
-      { pid: 301, uid: LEAD, pssKb: 40 },
-      { pid: 302, uid: LEAD, pssKb: 30 },
+      { pid: 301, uid: LEAD, rssKb: 80, pssKb: 40 },
+      { pid: 302, uid: LEAD, rssKb: 70, pssKb: 30 },
     ]);
     const killed = join(scratch, `under-${Date.now()}`);
     const polled = join(scratch, `polls-${Date.now()}`);
