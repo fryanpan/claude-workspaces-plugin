@@ -16,6 +16,9 @@ const card = {
   rereadOpenItem: vi.fn(async () => {}),
 };
 const load = vi.fn(async () => card);
+/** Where the script sent the page. happy-dom follows a link even when its
+ *  press was prevented, so the address itself proves nothing here. */
+const wentTo: string[] = [];
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const press = (init: MouseEventInit = {}) => {
   const ev = new MouseEvent('click', { bubbles: true, cancelable: true, ...init });
@@ -25,12 +28,15 @@ const press = (init: MouseEventInit = {}) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  location.hash = '';
+  wentTo.length = 0;
+  vi.spyOn(window.location, 'assign').mockImplementation((u: string | URL) => {
+    wentTo.push(String(u));
+  });
 });
 afterEach(() => {
   stop();
   document.body.innerHTML = '';
-  location.hash = '';
+  vi.restoreAllMocks();
 });
 
 describe('a row on another server', () => {
@@ -42,7 +48,7 @@ describe('a row on another server', () => {
     expect(press().defaultPrevented).toBe(true);
     await flush();
     expect(card.openRemoteItem).toHaveBeenCalledWith(KEY);
-    expect(location.hash).toBe('');
+    expect(wentTo).toEqual([]);
   });
 
   it('leaves a press meant for a new tab to the browser', async () => {
@@ -62,7 +68,7 @@ describe('a row on another server', () => {
     press();
     await flush();
     await flush();
-    expect(location.hash).toBe('#own-board');
+    expect(wentTo).toEqual(['#own-board']);
   });
 
   it('loads nothing until there is such a row, then reads an open card again on each redraw', async () => {

@@ -5,6 +5,8 @@ import {
   type WebhookPayload,
   agentIdForName,
   attachmentIdOf,
+  emailIdentityId,
+  isEmailLike,
   parseThreadReviewItemId,
 } from '@claude-workspaces/core';
 import { REVIEW_QUEUE_RANKED_EVENT } from '@claude-workspaces/core/review-blocks';

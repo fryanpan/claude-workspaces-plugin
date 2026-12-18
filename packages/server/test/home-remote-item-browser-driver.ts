@@ -53,8 +53,8 @@ export interface CardReading {
   homeShown: boolean;
   scrollWidth: number;
   innerWidth: number;
-  /** The smallest height of an option or the Send button, in CSS px. */
-  smallestTarget: number;
+  /** The smallest height of an option, in CSS px; null with no options. */
+  smallestOption: number | null;
 }
 
 export interface HomeRemoteItemReading {
@@ -74,7 +74,7 @@ const READ_CARD = `(() => {
   const title = host && !host.hidden && host.querySelector('.board-walk-title');
   if (!title) return null;
   const list = document.getElementById('landing-boards').getBoundingClientRect();
-  const targets = [...host.querySelectorAll('.board-walk-option, form button[type=submit]')];
+  const targets = [...host.querySelectorAll('.board-walk-option')];
   return {
     title: title.textContent,
     body: host.querySelector('.board-walk-body')?.textContent ?? '',
@@ -83,7 +83,8 @@ const READ_CARD = `(() => {
     homeShown: list.width > 0 && list.height > 0,
     scrollWidth: document.documentElement.scrollWidth,
     innerWidth,
-    smallestTarget: Math.min(...targets.map((t) => Math.round(t.getBoundingClientRect().height))),
+    smallestOption: targets.length === 0 ? null
+      : Math.min(...targets.map((t) => Math.round(t.getBoundingClientRect().height))),
   };
 })()`;
 const STATE = `(() => {

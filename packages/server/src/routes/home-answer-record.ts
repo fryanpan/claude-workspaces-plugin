@@ -105,7 +105,7 @@ export async function recordHomeAnswer(
       : await handleDocResourceRoutes(deps.docs, {
           ...common,
           refuseBelow: () => null,
-          metaFor: (meta) => ({ ...meta }),
+          metaFor: (meta) => Object.fromEntries(Object.entries(meta)),
           withTaskChips: (_docId, thread) => thread,
         });
   if (!res || res.status !== 200) {

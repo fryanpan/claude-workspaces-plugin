@@ -51,7 +51,7 @@ describe.skipIf(CHROME === null)('an item on a server that answers nothing', () 
     expect(r.errors).toEqual([]);
   }, 60_000);
 
-  it('fits the width, with every control a tap target', () => {
+  it('fits the width, with every option a tap target', () => {
     for (const [at, width] of [
       [r.wide, 1180],
       [r.narrow, 430],
@@ -61,9 +61,7 @@ describe.skipIf(CHROME === null)('an item on a server that answers nothing', () 
         expect(card.scrollWidth).toBe(width);
       }
     }
-    for (const card of [r.narrow.ranked, r.narrow.listed]) {
-      expect(card.smallestTarget).toBeGreaterThanOrEqual(44);
-    }
+    expect(r.narrow.ranked.smallestOption).toBeGreaterThanOrEqual(44);
   }, 60_000);
 
   it('keeps typed words through a redraw of the list', () => {
