@@ -32,13 +32,13 @@ import * as Y from 'yjs';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { BODY_PROJECTION_LIMIT, taskBodyDocId, workspaceDocId } from '../src/task-projection.ts';
 import { eventsLogPath } from '../src/tasks.ts';
+import { pastSave, waitFor } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 const PERSON = { id: 'known-bryan', name: 'Bryan', kind: 'known', color: '#2e7dd7' };
 const AGENT = { id: 'agent-search-revamp', name: 'Search Revamp', kind: 'known', color: '#888888' };
 
 const MSG_SYNC = 0;
-const settle = (ms = 400) => new Promise((r) => setTimeout(r, ms));
 
 async function waitForOpen(ws: WebSocket): Promise<void> {
   if (ws.readyState === WebSocket.OPEN) return;
@@ -352,7 +352,6 @@ describe('ydoc projection + workspace doc', () => {
     try {
       await waitForOpen(client.ws);
       await client.ready;
-      await settle(200);
       // POSITIVE CONTROL: the client really syncs the map — it can see the
       // task, so a later "the forgery is gone" is not vacuous.
       const synced = client.ydoc.getMap('tasks').get(taskId) as ProjectedTask | undefined;
@@ -365,7 +364,14 @@ describe('ydoc projection + workspace doc', () => {
           .getMap('tasks')
           .set('t-forged', { id: 't-forged', title: 'Forged', status: 'done' });
       });
-      await settle();
+      // The revert comes back to the writer, so its own map is the thing to
+      // watch: it holds the forgery until the server has answered it.
+      await waitFor(
+        () =>
+          client.ydoc.getMap('tasks').get('t-forged') === undefined &&
+          (client.ydoc.getMap('tasks').get(taskId) as ProjectedTask).status === 'triage',
+        { describe: 'the forged write to be reverted at its writer' },
+      );
 
       // Server state reverted…
       const doc = handle.docStore.get(workspaceDocId(wsId));
@@ -391,11 +397,16 @@ describe('ydoc projection + workspace doc', () => {
         author: AGENT,
       });
       expect(t.status).toBe(200);
-      await settle(300);
-      expect(sse.events).toContain('task.transitioned');
+      await waitFor(() => sse.events.includes('task.transitioned'));
+      // One stream delivers in order, so this frame arriving first says the
+      // reverted write sent none, not only that none had come yet.
+      expect(sse.events.filter((e) => e.startsWith('task.'))[0]).toBe('task.transitioned');
+      await waitFor(() => auditLines(dataDir, wsId) > auditBefore);
       expect(auditLines(dataDir, wsId)).toBe(auditBefore + 1);
-      const clientAfter = client.ydoc.getMap('tasks').get(taskId) as ProjectedTask;
-      expect(clientAfter.status).toBe('in-progress');
+      await waitFor(
+        () => (client.ydoc.getMap('tasks').get(taskId) as ProjectedTask).status === 'in-progress',
+        { describe: 'the real change to reach the client' },
+      );
     } finally {
       client.close();
       sse.stop();
@@ -424,8 +435,9 @@ describe('ydoc projection + workspace doc', () => {
       markdown: '## Steps\n\nRevised: verify on a phone as well.\n',
     });
     expect(r.status).toBe(200);
-    await settle(700);
-    expect(handle.tasks.getTask(taskId)?.body).toContain('verify on a phone');
+    await waitFor(() => handle.tasks.getTask(taskId)?.body?.includes('verify on a phone'), {
+      describe: 'the live edit to reach the row',
+    });
   });
 
   /**
@@ -470,8 +482,9 @@ describe('ydoc projection + workspace doc', () => {
       markdown: 'Agent can read the revised description so that it stays current.\n',
     });
     expect(r.status).toBe(200);
-    await settle(700);
-    expect(full(taskId).body).toContain('stays current');
+    await waitFor(() => full(taskId).body?.includes('stays current'), {
+      describe: 'the rewrite to reach the row a reader is handed',
+    });
   });
 
   /**
@@ -510,7 +523,9 @@ describe('ydoc projection + workspace doc', () => {
       markdown: 'Agent can read the SECOND description so that it stays current.\n',
     });
     expect(r.status).toBe(200);
-    await settle(700);
+    await waitFor(() => row().bodyWrittenAt !== undefined, {
+      describe: 'the board row to move with its body',
+    });
 
     const after = row();
     // Body typing is not board activity, and this is what makes the token
@@ -582,7 +597,7 @@ describe('ydoc projection + workspace doc', () => {
 
     // Restart on the same dataDir: the body doc rehydrates from its .ydoc,
     // the seed path is gated on an empty fragment, so identity survives.
-    await settle(600); // let the debounced .ydoc + sidecar writes land
+    await new Promise((r) => setTimeout(r, pastSave())); // let the debounced .ydoc + sidecar writes land
     await handle.stop();
     handle = createServer({ port: 0, dataDir });
     base = `http://127.0.0.1:${handle.port}`;
@@ -599,7 +614,7 @@ describe('ydoc projection + workspace doc', () => {
   it('the sidecar is authoritative on hydrate: forged .ydoc state is reasserted away', async () => {
     const wsId = await makeWorkspace('crash-forgery');
     const taskId = await makeTask(wsId, { title: 'Honest task' });
-    await settle(600); // persist .ydoc + sidecar
+    await new Promise((r) => setTimeout(r, pastSave())); // persist .ydoc + sidecar
     await handle.stop();
 
     // Forge the persisted ws doc offline — the crash-leaves-fake-state shape.

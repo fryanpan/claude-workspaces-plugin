@@ -54,6 +54,7 @@ import type { CfApi } from './share/cf-api.ts';
 import type { ShareConfig } from './share/types.ts';
 import type { MeetingEars } from './spoken-reply/meeting-ears.ts';
 import type { SpokenEngines } from './spoken-reply/session.ts';
+import type { SseBus } from './sse.ts';
 import type { ThreadSummarizer } from './summarize.ts';
 import type { TranscriptionEngine } from './transcribe.ts';
 import type { TidyComplete } from './voice-feedback-tidy.ts';
@@ -1113,6 +1114,19 @@ export interface ServerOptions {
    * once per request — whichever router answers — counts these.
    */
   observeAdmission?: (pathname: string, admitted: boolean) => void;
+  /**
+   * Handed the event bus as the server is built. Production passes none; a
+   * test proving a stream stayed silent sends a marker frame down the same
+   * channel and reads what came before it (`test/sse-frames.ts`).
+   */
+  observeBus?: (bus: SseBus) => void;
+  /**
+   * How long a closed agent stream is held before the board hears of it.
+   * Default `LISTENING_DEPARTURE_GRACE_MS`, set against the MCP child's
+   * reconnect delay. Only a test sets it, to see a real departure announced
+   * without waiting the window out.
+   */
+  listeningGraceMs?: number;
   /** Called once, when the first doc or board `/y/` socket opens. `bin.ts`
    *  writes it into this start's record (`server-starts.ts`). */
   onFirstClientSocket?: (at: number) => void;

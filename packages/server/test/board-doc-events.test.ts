@@ -24,37 +24,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { taskBodyDocId, workspaceDocId } from '../src/task-projection.ts';
+import { type Frame, type FrameListener, listenFrames, streamMarkers } from './sse-frames.ts';
+import { waitFor } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 const PERSON = { id: 'known-reviewer', name: 'Reviewer', kind: 'known', color: '#2e7dd7' };
 
-const settle = (ms = 400) => new Promise((r) => setTimeout(r, ms));
+/** A comment's frames go out inside the request that posts it, so a marker sent
+ *  after the request is behind them. */
+const markers = streamMarkers();
 
-/** Read an SSE stream, collecting `event:` names until stop(). */
-function listen(res: Response): { events: string[]; stop: () => void } {
-  const events: string[] = [];
-  const reader = (res.body as ReadableStream<Uint8Array>).getReader();
-  const decoder = new TextDecoder();
-  let stopped = false;
-  void (async () => {
-    try {
-      while (!stopped) {
-        const { done, value } = await reader.read();
-        if (done) return;
-        for (const line of decoder.decode(value).split('\n')) {
-          if (line.startsWith('event: ')) events.push(line.slice('event: '.length).trim());
-        }
-      }
-    } catch {}
-  })();
-  return {
-    events,
-    stop: () => {
-      stopped = true;
-      void reader.cancel().catch(() => {});
-    },
-  };
-}
+const names = (frames: readonly Frame[]): string[] => frames.map((f) => f.event);
 
 const countOf = (events: string[], name: string) => events.filter((e) => e === name).length;
 
@@ -79,7 +59,7 @@ describe('a doc thread reaches the boards holding the doc', () => {
   beforeEach(async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'board-doc-events-'));
     srcDir = mkdtempSync(join(tmpdir(), 'board-doc-src-'));
-    handle = createServer({ port: 0, dataDir });
+    handle = createServer({ port: 0, dataDir, observeBus: markers.observeBus });
     base = `http://127.0.0.1:${handle.port}`;
     WS = await seedBoard(base);
   });
@@ -95,7 +75,7 @@ describe('a doc thread reaches the boards holding the doc', () => {
   async function seatLead(
     name: string,
     agentId = 'agent-board-lead',
-  ): Promise<{ workspaceId: string; heard: ReturnType<typeof listen> }> {
+  ): Promise<{ workspaceId: string; heard: FrameListener }> {
     const w = await post('/workspaces', { name, goal: 'Ship the index.' });
     const { workspace } = (await w.json()) as { workspace: { id: string } };
     WS = workspace.id;
@@ -109,8 +89,9 @@ describe('a doc thread reaches the boards holding the doc', () => {
 
     const stream = await get(`/workspaces/${encodeURIComponent(workspace.id)}/events:stream`);
     expect(stream.status).toBe(200);
-    await settle(150);
-    return { workspaceId: workspace.id, heard: listen(stream) };
+    const heard = listenFrames(stream);
+    await heard.open;
+    return { workspaceId: workspace.id, heard };
   }
 
   /** `attach_markdown(docId, path, hubWorkspaceId)` over the real route. */
@@ -148,17 +129,15 @@ describe('a doc thread reaches the boards holding the doc', () => {
 
     // Control on the same stream, before the doc exists: it is live.
     await post(`/workspaces/${workspaceId}/tasks`, { author: PERSON, title: 'Control task' });
-    await settle();
-    expect(heard.events).toContain('task.created');
+    expect(names(await markers.before(heard))).toContain('task.created');
 
     await makeDoc('plan-doc', workspaceId);
-    await settle(150);
     expect((await comment('plan-doc', 'This contradicts the goal.')).status).toBe(200);
-    await settle();
-    heard.stop();
+    const events = names(await markers.before(heard));
+    await heard.stop();
 
-    expect(heard.events).toContain('thread.created');
-    expect(countOf(heard.events, 'thread.created')).toBe(1);
+    expect(events).toContain('thread.created');
+    expect(countOf(events, 'thread.created')).toBe(1);
   });
 
   /**
@@ -186,14 +165,13 @@ describe('a doc thread reaches the boards holding the doc', () => {
     if (!memberDocId) throw new Error('folder bind produced no entry doc');
     expect(handle.docStore.get(memberDocId)?.meta.workspaceId).toBe(boundJson.workspaceId);
 
-    const before = heard.events.length;
-    await settle(150);
+    const before = (await markers.before(heard)).length;
     expect((await comment(memberDocId, 'This hunk is wrong.')).status).toBe(200);
-    await settle();
-    heard.stop();
+    const events = names(await markers.before(heard));
+    await heard.stop();
 
-    expect(heard.events.slice(before)).toContain('thread.created');
-    expect(countOf(heard.events, 'thread.created')).toBe(1);
+    expect(events.slice(before)).toContain('thread.created');
+    expect(countOf(events, 'thread.created')).toBe(1);
   });
 
   /**
@@ -208,18 +186,19 @@ describe('a doc thread reaches the boards holding the doc', () => {
       title: 'Wire the index',
     });
     const { task } = (await t.json()) as { task: { id: string } };
-    await settle();
 
     const boardDoc = handle.docStore.get(workspaceDocId(workspaceId));
     if (!boardDoc) throw new Error('board doc missing');
     const projected = () => boardDoc.ydoc.getMap('tasks').get(task.id) as { commentCount?: number };
+    await waitFor(() => projected(), { describe: 'the row to be projected' });
     expect(projected().commentCount ?? 0).toBe(0);
 
     await comment(taskBodyDocId(task.id), 'Is this still above the API work?');
-    await settle();
-    heard.stop();
+    await waitFor(() => projected().commentCount === 1, { describe: 'the row to count it' });
+    const events = names(await markers.before(heard));
+    await heard.stop();
 
-    expect(countOf(heard.events, 'thread.created')).toBe(1);
+    expect(countOf(events, 'thread.created')).toBe(1);
     expect(projected().commentCount).toBe(1);
   });
 
@@ -233,17 +212,17 @@ describe('a doc thread reaches the boards holding the doc', () => {
     expect(w1).not.toBe(w2);
 
     await makeDoc('other-doc', w2);
-    await settle(150);
-    const before = heard.events.length;
+    const before = (await markers.before(heard)).length;
     await comment('other-doc', 'Filed on the other board.');
-    await settle();
-    heard.stop();
-    heardTwo.stop();
+    const two = names(await markers.before(heardTwo));
+    const one = names(await markers.before(heard));
+    await heard.stop();
+    await heardTwo.stop();
 
     // The event fired — the board that HOLDS the doc heard it.
-    expect(heardTwo.events).toContain('thread.created');
+    expect(two).toContain('thread.created');
     // …and this board, which does not, heard nothing new at all.
-    expect(heard.events.slice(before)).toEqual([]);
+    expect(one.slice(before)).toEqual([]);
   });
 
   /**
@@ -264,13 +243,13 @@ describe('a doc thread reaches the boards holding the doc', () => {
 
     const stream = await get(`/workspaces/${encodeURIComponent(groupingId)}/events:stream`);
     expect(stream.status).toBe(200);
-    const heard = listen(stream);
-    await settle(150);
+    const heard = listenFrames(stream);
+    await heard.open;
 
     await comment(memberDocId, 'Grouped docs already fan out.');
-    await settle();
-    heard.stop();
+    const events = names(await markers.before(heard));
+    await heard.stop();
 
-    expect(countOf(heard.events, 'thread.created')).toBe(1);
+    expect(countOf(events, 'thread.created')).toBe(1);
   });
 });

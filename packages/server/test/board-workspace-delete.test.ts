@@ -43,7 +43,7 @@ import {
   tasksSidecarPath,
   voiceQueuePath,
 } from '../src/tasks.ts';
-import { waitForFile } from './wait-for.ts';
+import { pastSave, waitForFile } from './wait-for.ts';
 
 const AGENT: User = {
   id: 'agent-search-revamp',
@@ -107,9 +107,9 @@ describe('DELETE /workspaces/:id — board workspace', () => {
    * the removal gone.
    */
   const awaitFile = async (path: string): Promise<boolean> => {
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 400; i++) {
       if (existsSync(path)) return true;
-      await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 5));
     }
     return false;
   };
@@ -181,11 +181,11 @@ describe('DELETE /workspaces/:id — board workspace', () => {
     await handle?.stop();
     handle = undefined;
     // `stop()` flushes the task store and the body snapshots, but a doc's
-    // `.ydoc` write sits on its own 200ms debounce that nothing cancels — so
+    // `.ydoc` write sits on its own debounce that nothing cancels — so
     // removing the data dir immediately makes that write log an ENOENT into
     // the next test's output. Let it land first. (The gap itself is real and
     // pre-existing: a restart inside the window drops the last writes.)
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, pastSave()));
     if (dataDir) rmSync(dataDir, { recursive: true, force: true });
     dataDir = undefined;
   });

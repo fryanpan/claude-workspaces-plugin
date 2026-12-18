@@ -21,7 +21,7 @@ import * as Y from 'yjs';
 import { readPrivateMeta } from '../src/private-meta.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { type AccessHarness, accessHarness, mintAccessShare } from './access-share.ts';
-import { waitForFile } from './wait-for.ts';
+import { pastSave, waitFor, waitForFile } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 const MSG_SYNC = 0;
@@ -200,7 +200,7 @@ describe('the sync channel leaks no host metadata', () => {
   it('still knows the binding server-side, from the sidecar', async () => {
     // The values didn't get dropped, they moved. The doc has to stay bound —
     // a doc that silently stops writing back to disk is the worse bug.
-    await new Promise((r) => setTimeout(r, 400)); // saveToDisk is debounced
+    await new Promise((r) => setTimeout(r, pastSave())); // saveToDisk is debounced
     const doc = await (await local(`/workspaces/${boardId}/docs/leaky?format=json`)).json();
     expect(doc.meta.sourceUrl).toBe(docPath);
     expect(doc.meta.owner).toBe(OWNER);
@@ -276,7 +276,8 @@ describe('legacy docs are migrated, not grandfathered', () => {
     close();
 
     // And the lift is persisted, so a restart doesn't lose the binding.
-    await new Promise((r) => setTimeout(r, 400));
-    expect(readPrivateMeta(dataDir, 'legacy').owner).toBe(OWNER);
+    await waitFor(() => readPrivateMeta(dataDir, 'legacy').owner === OWNER, {
+      describe: 'the lifted owner to be saved',
+    });
   });
 });

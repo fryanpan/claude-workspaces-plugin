@@ -265,15 +265,17 @@ describe('per-doc timers', () => {
     writeFileSync(paths[0], '# Doc 0\n\nedited once\n');
     const t = new Date(Date.now() + 2000);
     utimesSync(paths[0], t, t);
+    // Control: the edit really landed. Without it, "nothing is active" could
+    // just mean the poll never noticed anything at all. Waited for, because a
+    // loaded disk answers the sweep's stat late.
+    await waitFor(() => markdownOf(docStore, docIds[0]).includes('edited once'), {
+      describe: 'the external edit to land',
+    });
     // timed: the assertion below is that no binding stays active, and an
     // undrained write-back timer counts as active — so this waits out the
-    // sweep, the 150ms read debounce and the 800ms write-back deliberately.
+    // sweep, the read debounce and the write-back after the edit landed.
     // Polling for "drained" would assert the very thing under test.
     await sleep(pastExternalRead());
-
-    // Control: the edit really landed. Without it, "nothing is active" could
-    // just mean the poll never noticed anything at all.
-    expect(markdownOf(docStore, docIds[0])).toContain('edited once');
 
     // `markdownOf` calls `docStore.get`, which is a genuine access — clear the
     // access stamps so only a leftover timer could still hold the binding.

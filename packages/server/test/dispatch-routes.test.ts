@@ -21,6 +21,8 @@ import type { DispatchRecord } from '../src/dispatch-registry.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { BUILDER_SILENT_BUCKET } from '../src/stall-gate.ts';
 import { STALL_EVENT } from '../src/stall-nudge.ts';
+import { type Frame, listenFrames, streamMarkers, waitForFrames } from './sse-frames.ts';
+import { steppedClock } from './stepped-clock.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 const PERSON = { id: 'known-jordan', name: 'Jordan', kind: 'person' };
@@ -29,73 +31,17 @@ const LEAD = { id: 'agent-cartographer', name: 'Cartographer', kind: 'agent' };
 /**
  * Rows must out-quiet this window before the fake activity can matter.
  *
- * Halved from 250ms when the wake gained its second window: a frame is not
- * spent while every task it would name moved inside the moved-within window,
- * which the wiring derives as twice this one (`stall-frame-news.ts`). The
- * waits that want a frame therefore say `2 * QUIET_MS`, and halving the
- * window keeps each of them at the wall-clock cost it always had.
+ * A frame is not spent while every task it would name moved inside the
+ * moved-within window, which the wiring derives as twice this one
+ * (`stall-frame-news.ts`). The steps that want a frame therefore say
+ * `2 * QUIET_MS`. The window is passed by stepping the clock, so its length
+ * costs nothing, and it is long enough that a slow request never spends it.
  */
-const QUIET_MS = 150;
+const QUIET_MS = 20_000;
 
-type Frame = { event: string; data?: Record<string, unknown> };
-
-function listenFrames(res: Response): { frames: Frame[]; stop: () => Promise<void> } {
-  const frames: Frame[] = [];
-  const reader = (res.body as ReadableStream<Uint8Array>).getReader();
-  const decoder = new TextDecoder();
-  let stopped = false;
-  let buf = '';
-  const pump = (async () => {
-    try {
-      while (!stopped) {
-        const { done, value } = await reader.read();
-        if (done) return;
-        buf += decoder.decode(value, { stream: true });
-        let sep = buf.indexOf('\n\n');
-        while (sep >= 0) {
-          const raw = buf.slice(0, sep);
-          buf = buf.slice(sep + 2);
-          sep = buf.indexOf('\n\n');
-          const frame: Frame = { event: 'message' };
-          for (const line of raw.split('\n')) {
-            if (line.startsWith(':')) continue;
-            if (line.startsWith('event:')) frame.event = line.slice(6).trim();
-            else if (line.startsWith('data:')) {
-              try {
-                frame.data = JSON.parse(line.slice(5).trimStart()) as Record<string, unknown>;
-              } catch {}
-            }
-          }
-          if (frame.event !== 'message') frames.push(frame);
-        }
-      }
-    } catch {}
-  })();
-  return {
-    frames,
-    stop: async () => {
-      stopped = true;
-      await reader.cancel().catch(() => {});
-      await pump;
-    },
-  };
-}
-
-const settle = (ms = 60) => new Promise((r) => setTimeout(r, ms));
-
-async function waitForFrames(
-  frames: Frame[],
-  event: string,
-  n: number,
-  timeoutMs = 15_000,
-): Promise<Frame[]> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const got = frames.filter((f) => f.event === event);
-    if (got.length >= n || Date.now() > deadline) return got;
-    await settle(20);
-  }
-}
+/** A stall pass runs to its end inside the call, so a marker sent after one is
+ *  behind any wake that pass sent. */
+const markers = streamMarkers();
 
 /** The board this file's docs, tasks and reviews are filed under. */
 let WS = '';
@@ -109,6 +55,7 @@ describe('builder dispatches through the server', () => {
   /** Paths whose watcher refuses to arm — the degraded, non-WATCHING
    *  dispatch, which must keep the pre-dispatch clock. */
   let failArm: Set<string>;
+  let clock: ReturnType<typeof steppedClock>;
 
   const post = (path: string, body: unknown) =>
     fetch(`${base}${path}`, {
@@ -127,6 +74,9 @@ describe('builder dispatches through the server', () => {
       port: 0,
       dataDir,
       stallNudgeQuietMs: QUIET_MS,
+      // Read at each call, so a step of `Date.now` steps the pass.
+      stallNow: () => Date.now(),
+      observeBus: markers.observeBus,
       ...(builderSilentMultiplier !== undefined
         ? { stallBuilderSilentMultiplier: builderSilentMultiplier }
         : {}),
@@ -144,11 +94,13 @@ describe('builder dispatches through the server', () => {
     dataDir = mkdtempSync(join(tmpdir(), 'dispatch-routes-'));
     fired = new Map();
     failArm = new Set();
+    clock = steppedClock();
     await boot();
   });
 
   afterEach(async () => {
     await handle.stop();
+    clock.restore();
     rmSync(dataDir, { recursive: true, force: true });
   });
 
@@ -269,7 +221,7 @@ describe('builder dispatches through the server', () => {
       // (This test out-quieted the single window until the builder-silence
       // clock landed — a watching dispatch now buys one extra window, and its
       // silence past that is a missed check-in under its own name.)
-      await settle(2 * QUIET_MS + 150);
+      clock.step(2 * QUIET_MS + 1);
 
       handle.nudgeStalls();
       const got = await waitForFrames(ctx.lead.frames, STALL_EVENT, 1);
@@ -286,11 +238,11 @@ describe('builder dispatches through the server', () => {
   });
 
   it('inside the builder’s window a watching builder is not yet stalled', async () => {
-    // At the default two windows, "past one, inside two" left 100ms between
-    // this wait and the builder's window; a loaded CI runner spent that on
-    // the register call and a late timer, and the row read builder-silent
-    // (run 40756379991). Ten windows keep the claim — past the ordinary
-    // window, inside the builder's — with 1.3s to spare. The rule that the
+    // At the default two windows, "past one, inside two" once left 100ms
+    // between this and the builder's window; a loaded CI runner spent that on
+    // the register call, and the row read builder-silent (run 40756379991).
+    // Ten windows keep the claim — past the ordinary window, inside the
+    // builder's — with room to spare. The rule that the
     // builder's window is a multiple is stall-gate.test.ts's.
     await handle.stop();
     await boot(10);
@@ -302,13 +254,13 @@ describe('builder dispatches through the server', () => {
       // Past the ordinary window — where an undispatched row would be named
       // (the non-watching test below proves this harness fires there) — but
       // inside the builder's.
-      await settle(QUIET_MS + 50);
+      clock.step(QUIET_MS + 1);
 
       handle.nudgeStalls();
       // The builder-silent test above is the positive control: same board,
-      // same harness, longer silence, frame observed. Here the same wait must
+      // same harness, longer silence, frame observed. Here the pass must
       // produce none.
-      await settle(300);
+      await markers.before(ctx.lead);
       expect(stalls(ctx.lead.frames)).toHaveLength(0);
       await ctx.lead.stop();
     } finally {
@@ -332,7 +284,7 @@ describe('builder dispatches through the server', () => {
       // reads `in-progress`. The wait is the moved-within window rather than
       // the gate's own, because no frame goes out under that one any more —
       // the not-yet-stalled case above is what still holds inside the builder’s window.
-      await settle(2 * QUIET_MS + 150);
+      clock.step(2 * QUIET_MS + 1);
 
       handle.nudgeStalls();
       const got = await waitForFrames(ctx.lead.frames, STALL_EVENT, 1);
@@ -354,16 +306,16 @@ describe('builder dispatches through the server', () => {
       await jj(await post(`/workspaces/${WS}/dispatches`, { taskId, worktreePath: worktree }));
       // Out-quiet even the doubled window, so nothing but the watcher event
       // below can be what keeps the row off the list.
-      await settle(2 * QUIET_MS + 150);
+      clock.step(2 * QUIET_MS + 1);
       // The builder just touched a file: the watcher speaks, the board stays
       // silent — exactly the false-positive shape.
       fired.get(worktree)?.();
 
       handle.nudgeStalls();
       // The builder-silent test above is the positive control: same board,
-      // same window, same harness, frame observed. Here the same wait must
+      // same window, same harness, frame observed. Here the pass must
       // produce none.
-      await settle(300);
+      await markers.before(ctx.lead);
       expect(stalls(ctx.lead.frames)).toHaveLength(0);
       await ctx.lead.stop();
     } finally {
@@ -542,7 +494,7 @@ describe('builder dispatches through the server', () => {
       const ctx = await boardWithLead();
       const taskId = await inProgressRow(ctx.workspaceId, 'Rank results by recency');
       await jj(await post(`/workspaces/${WS}/dispatches`, { taskId, worktreePath: worktree }));
-      await settle(2 * QUIET_MS + 150);
+      clock.step(2 * QUIET_MS + 1);
       fired.get(worktree)?.();
       await jj(
         await fetch(`${base}/workspaces/${WS}/dispatches/${encodeURIComponent(taskId)}`, {

@@ -25,7 +25,10 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ServerHandle, createServer } from '../src/server.ts';
+import type { SseBus } from '../src/sse.ts';
 import { MAX_QUEUED_COMMENTS, TaskStore, commentQueuePath } from '../src/tasks.ts';
+import { listenFrames, streamMarkers } from './sse-frames.ts';
+import { waitFor } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 const PERSON = { id: 'known-reviewer', name: 'Reviewer', kind: 'known', color: '#2e7dd7' };
@@ -270,59 +273,17 @@ describe('a comment for an agent is written down, addressed, and cleared only on
 // open stream is written down too, and its frame carries the row id to ack.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Read an SSE stream, collecting parsed {event, data} frames until stop(). */
-function listenFrames(res: Response): {
-  frames: Array<{ event: string; data: Record<string, unknown> }>;
-  stop: () => void;
-} {
-  const frames: Array<{ event: string; data: Record<string, unknown> }> = [];
-  const reader = (res.body as ReadableStream<Uint8Array>).getReader();
-  const decoder = new TextDecoder();
-  let stopped = false;
-  let buf = '';
-  void (async () => {
-    try {
-      while (!stopped) {
-        const { done, value } = await reader.read();
-        if (done) return;
-        buf += decoder.decode(value, { stream: true });
-        let sep = buf.indexOf('\n\n');
-        while (sep >= 0) {
-          const frame = buf.slice(0, sep);
-          buf = buf.slice(sep + 2);
-          let ev = 'message';
-          const dataParts: string[] = [];
-          for (const line of frame.split('\n')) {
-            if (line.startsWith('event:')) ev = line.slice(6).trim();
-            else if (line.startsWith('data:')) dataParts.push(line.slice(5).trimStart());
-          }
-          if (dataParts.length > 0) {
-            try {
-              frames.push({ event: ev, data: JSON.parse(dataParts.join('\n')) });
-            } catch {}
-          }
-          sep = buf.indexOf('\n\n');
-        }
-      }
-    } catch {}
-  })();
-  return {
-    frames,
-    stop: () => {
-      stopped = true;
-      void reader.cancel().catch(() => {});
-    },
-  };
-}
-
-const settle = (ms = 300) => new Promise((r) => setTimeout(r, ms));
+/** A comment's frames go out inside the request that posts it, so a marker sent
+ *  after the request is behind them. */
+const markers = streamMarkers();
 
 describe('a comment posted while the subscriber is disconnected is delivered after reconnect', () => {
   let handle: ServerHandle;
   let dataDir: string;
   let srcDir: string;
   let base: string;
-  const stops: Array<() => void> = [];
+  const stops: Array<() => Promise<void>> = [];
+  let bus: SseBus;
 
   const post = (path: string, body: unknown) =>
     fetch(`${base}${path}`, {
@@ -336,13 +297,20 @@ describe('a comment posted while the subscriber is disconnected is delivered aft
   beforeAll(async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'comment-durable-live-'));
     srcDir = mkdtempSync(join(tmpdir(), 'comment-durable-src-'));
-    handle = createServer({ port: 0, dataDir });
+    handle = createServer({
+      port: 0,
+      dataDir,
+      observeBus: (b) => {
+        bus = b;
+        markers.observeBus(b);
+      },
+    });
     base = `http://127.0.0.1:${handle.port}`;
     WS = await seedBoard(base);
   });
 
-  afterEach(() => {
-    for (const stop of stops.splice(0)) stop();
+  afterEach(async () => {
+    for (const stop of stops.splice(0)) await stop();
   });
 
   afterAll(async () => {
@@ -378,6 +346,16 @@ describe('a comment posted while the subscriber is disconnected is delivered aft
     expect(res.status).toBe(200);
   }
 
+  /** The board's queue once it holds `n` rows. */
+  const queuedRows = (workspaceId: string, n: number) =>
+    waitFor(
+      () => {
+        const rows = handle.tasks.listQueuedComments(workspaceId);
+        return rows.length >= n && rows;
+      },
+      { describe: `${n} queued comment(s)` },
+    );
+
   const comment = (docId: string, text: string, author: Record<string, unknown> = PERSON) =>
     post(`/workspaces/${WS}/docs/${encodeURIComponent(docId)}/threads`, {
       author,
@@ -392,9 +370,8 @@ describe('a comment posted while the subscriber is disconnected is delivered aft
     // The stream is DOWN — the agent attached, then its process lost the
     // connection. The comment must not be a broadcast to nobody.
     expect((await comment('reconnect-doc', 'This contradicts the goal.')).status).toBe(200);
-    await settle();
 
-    const queued = handle.tasks.listQueuedComments(workspaceId);
+    const queued = await queuedRows(workspaceId, 1);
     expect(queued).toHaveLength(1);
     expect(queued[0]?.agentId).toBe('agent-owner');
     expect(queued[0]?.text).toBe('This contradicts the goal.');
@@ -407,24 +384,23 @@ describe('a comment posted while the subscriber is disconnected is delivered aft
     expect(stream.status).toBe(200);
     const heard = listenFrames(stream);
     stops.push(heard.stop);
-    await settle(150);
+    await heard.open;
 
     // …and the next heartbeat hands the parked comment over as an addressed
     // frame carrying the row id to acknowledge.
     const beat = await post(`/workspaces/${workspaceId}/agents/agent-owner/heartbeat`, {});
     expect(beat.status).toBe(200);
-    await settle();
 
-    const delivered = heard.frames.find((f) => f.data.commentQueueId === rowId);
+    const delivered = (await markers.before(heard)).find((f) => f.data?.commentQueueId === rowId);
     expect(delivered).toBeDefined();
     expect(delivered?.event).toBe('thread.created');
     // The frame is the ORIGINAL broadcast payload replayed — and a
     // thread.created carries its opening comment inside the thread, not on
     // the payload's `comment` field (doc-store.ts fireEvent call sites).
-    const threadComments = (delivered?.data.thread as { comments?: Array<{ text?: string }> })
+    const threadComments = (delivered?.data?.thread as { comments?: Array<{ text?: string }> })
       ?.comments;
     expect(threadComments?.[threadComments.length - 1]?.text).toBe('This contradicts the goal.');
-    expect(delivered?.data.workspaceId).toBe(workspaceId);
+    expect(delivered?.data?.workspaceId).toBe(workspaceId);
 
     // The receipt — sent by the receiving process once the frame is in its
     // hands — is what takes the row off.
@@ -447,23 +423,23 @@ describe('a comment posted while the subscriber is disconnected is delivered aft
     const tab = await get(`/workspaces/${encodeURIComponent(workspaceId)}/events:stream`);
     const tabHeard = listenFrames(tab);
     stops.push(tabHeard.stop);
-    await settle(150);
+    await heard.open;
+    await tabHeard.open;
 
     expect((await comment('live-doc', 'Rename this heading.')).status).toBe(200);
-    await settle();
 
     // On the queue despite having been delivered live.
-    const queued = handle.tasks.listQueuedComments(workspaceId);
+    const queued = await queuedRows(workspaceId, 1);
     expect(queued).toHaveLength(1);
     const rowId = queued[0]?.id as string;
     // …and marked emitted, because the addressee's stream was open.
     expect(typeof queued[0]?.emittedAt).toBe('number');
 
-    const live = heard.frames.find((f) => f.event === 'thread.created');
-    expect(live?.data.commentQueueId).toBe(rowId);
-    const tabFrame = tabHeard.frames.find((f) => f.event === 'thread.created');
+    const live = (await markers.before(heard)).find((f) => f.event === 'thread.created');
+    expect(live?.data?.commentQueueId).toBe(rowId);
+    const tabFrame = (await markers.before(tabHeard)).find((f) => f.event === 'thread.created');
     expect(tabFrame).toBeDefined();
-    expect(tabFrame?.data.commentQueueId).toBeUndefined();
+    expect(tabFrame?.data?.commentQueueId).toBeUndefined();
 
     expect(handle.tasks.ackComment(workspaceId, rowId)).toBe(true);
   });
@@ -478,13 +454,12 @@ describe('a comment posted while the subscriber is disconnected is delivered aft
       kind: 'agent',
     });
     expect(mine.status).toBe(200);
-    await settle();
     expect(handle.tasks.listQueuedComments(workspaceId)).toHaveLength(0);
 
-    // POSITIVE CONTROL on the same board: a person's comment does queue.
+    // POSITIVE CONTROL on the same board: a person's comment does queue. It is
+    // posted second, so a row for the agent's own would be in ahead of it.
     expect((await comment('self-doc', 'Please tighten the intro.')).status).toBe(200);
-    await settle();
-    expect(handle.tasks.listQueuedComments(workspaceId).map((q) => q.text)).toEqual([
+    expect((await queuedRows(workspaceId, 1)).map((q) => q.text)).toEqual([
       'Please tighten the intro.',
     ]);
   });
@@ -499,8 +474,7 @@ describe('a comment posted while the subscriber is disconnected is delivered aft
     await makeDoc('starve-doc', workspaceId);
 
     expect((await comment('starve-doc', 'Anyone listening?')).status).toBe(200);
-    await settle();
-    const rowId = handle.tasks.listQueuedComments(workspaceId)[0]?.id as string;
+    const rowId = (await queuedRows(workspaceId, 1))[0]?.id as string;
 
     // Heartbeat with NO stream open: the hand-over happens, the send finds
     // nobody, and the emitted mark is rolled back rather than left burning.
@@ -521,11 +495,12 @@ describe('a comment posted while the subscriber is disconnected is delivered aft
     );
     const heard = listenFrames(stream);
     stops.push(heard.stop);
-    await settle(150);
+    await heard.open;
     const third = await post(`/workspaces/${workspaceId}/agents/agent-starve/heartbeat`, {});
     expect(third.status).toBe(200);
-    await settle();
-    expect(heard.frames.find((f) => f.data.commentQueueId === rowId)).toBeDefined();
+    expect(
+      (await markers.before(heard)).find((f) => f.data?.commentQueueId === rowId),
+    ).toBeDefined();
     expect(typeof handle.tasks.listQueuedComments(workspaceId)[0]?.emittedAt).toBe('number');
   });
 
@@ -535,9 +510,8 @@ describe('a comment posted while the subscriber is disconnected is delivered aft
 
     // Open the stream for real, then sever the CONNECTION — an aborted
     // fetch is what a dying process or dropped socket looks like, and it
-    // fires the server stream's cancel() → board removal within ~1ms
-    // (measured; a bare reader.cancel() does NOT sever in Bun, it leaves
-    // the connection open and the sink live). The headline test above never
+    // fires the server stream's cancel() → board removal (a bare
+    // reader.cancel() does NOT sever in Bun, it leaves the connection open and the sink live). The headline test above never
     // opens a stream before commenting, so a regression where removal stops
     // firing on abrupt disconnects (leaving a stale sink that agentsOn
     // still counts) would sail through it.
@@ -549,16 +523,16 @@ describe('a comment posted while the subscriber is disconnected is delivered aft
     expect(stream.status).toBe(200);
     const heard = listenFrames(stream);
     stops.push(heard.stop);
-    await settle(150);
+    const onBoard = () => bus.agentsOn(`ws~${workspaceId}`).has('agent-sever');
+    await waitFor(onBoard, { describe: 'the stream to be registered' });
     ac.abort();
-    await settle(150);
+    await waitFor(() => !onBoard(), { describe: 'the server to see the disconnect' });
 
     expect((await comment('sever-doc', 'Posted into the gap.')).status).toBe(200);
-    await settle();
 
     // Queued for the addressee — and NOT marked emitted, which is the proof
     // the server saw the disconnect instead of counting the dead sink.
-    const queued = handle.tasks.listQueuedComments(workspaceId);
+    const queued = await queuedRows(workspaceId, 1);
     expect(queued.map((q) => q.agentId)).toEqual(['agent-sever']);
     expect(queued[0]?.emittedAt).toBeUndefined();
     const rowId = queued[0]?.id as string;
@@ -569,12 +543,13 @@ describe('a comment posted while the subscriber is disconnected is delivered aft
     );
     const rejoined = listenFrames(back);
     stops.push(rejoined.stop);
-    await settle(150);
+    await rejoined.open;
     expect((await post(`/workspaces/${workspaceId}/agents/agent-sever/heartbeat`, {})).status).toBe(
       200,
     );
-    await settle();
-    expect(rejoined.frames.find((f) => f.data.commentQueueId === rowId)).toBeDefined();
+    expect(
+      (await markers.before(rejoined)).find((f) => f.data?.commentQueueId === rowId),
+    ).toBeDefined();
     const acked = await post(`/workspaces/${workspaceId}/comment-queue/${rowId}/ack`, {});
     expect((await acked.json()) as { cleared: boolean }).toMatchObject({ cleared: true });
     expect(handle.tasks.listQueuedComments(workspaceId)).toHaveLength(0);
@@ -602,12 +577,8 @@ describe('a comment posted while the subscriber is disconnected is delivered aft
     await makeDoc('addressing-doc', workspaceId);
 
     expect((await comment('addressing-doc', 'Who owns this?')).status).toBe(200);
-    await settle();
 
-    const byAgent = handle.tasks
-      .listQueuedComments(workspaceId)
-      .map((q) => q.agentId)
-      .sort();
+    const byAgent = (await queuedRows(workspaceId, 2)).map((q) => q.agentId).sort();
     expect(byAgent).toEqual(['agent-lead', 'agent-watcher']);
   });
 });

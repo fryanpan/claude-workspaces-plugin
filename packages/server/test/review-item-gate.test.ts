@@ -25,6 +25,8 @@ import { type ServerHandle, createServer } from '../src/server.ts';
 import { REVIEW_ITEM_HELD_EVENT, STALL_EVENT } from '../src/stall-nudge.ts';
 import { projectTask } from '../src/task-projection.ts';
 import { signedInPerson } from './signed-in-person.ts';
+import { listenFrames, streamMarkers, waitForFrames } from './sse-frames.ts';
+import { waitFor } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 /** Alice, signed in on the board page: replaced with the signed identity at boot. */
@@ -60,62 +62,6 @@ const BAD = {
   ],
 };
 
-type Frame = { event: string; data?: Record<string, unknown> };
-
-function listenFrames(res: Response): {
-  frames: Frame[];
-  /** Resolves on the stream's first bytes — see `agentStream`. */
-  open: Promise<void>;
-  stop: () => Promise<void>;
-} {
-  const frames: Frame[] = [];
-  const reader = (res.body as ReadableStream<Uint8Array>).getReader();
-  const decoder = new TextDecoder();
-  let stopped = false;
-  let buf = '';
-  let opened!: () => void;
-  const open = new Promise<void>((resolve) => {
-    opened = resolve;
-  });
-  const pump = (async () => {
-    try {
-      while (!stopped) {
-        const { done, value } = await reader.read();
-        if (done) return;
-        opened();
-        buf += decoder.decode(value, { stream: true });
-        let sep = buf.indexOf('\n\n');
-        while (sep >= 0) {
-          const raw = buf.slice(0, sep);
-          buf = buf.slice(sep + 2);
-          sep = buf.indexOf('\n\n');
-          const frame: Frame = { event: 'message' };
-          for (const line of raw.split('\n')) {
-            if (line.startsWith(':')) continue;
-            if (line.startsWith('event:')) frame.event = line.slice(6).trim();
-            else if (line.startsWith('data:')) {
-              try {
-                frame.data = JSON.parse(line.slice(5).trimStart()) as Record<string, unknown>;
-              } catch {}
-            }
-          }
-          if (frame.event !== 'message') frames.push(frame);
-        }
-      }
-    } catch {}
-  })();
-  return {
-    frames,
-    open,
-    stop: async () => {
-      stopped = true;
-      opened();
-      await reader.cancel().catch(() => {});
-      await pump;
-    },
-  };
-}
-
 const settle = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 
 /** SSE frames are pushed, not polled for, so this returns the moment the
@@ -125,14 +71,9 @@ const settle = (ms = 60) => new Promise((r) => setTimeout(r, ms));
  *  Tests that wait on frames pass `SSE_TEST_TIMEOUT_MS` for that reason. */
 const SSE_TEST_TIMEOUT_MS = 30_000;
 
-async function waitForFrames(frames: Frame[], event: string, n: number, timeoutMs = 10_000) {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const got = frames.filter((f) => f.event === event);
-    if (got.length >= n || Date.now() > deadline) return got;
-    await settle(20);
-  }
-}
+/** Pushes run inside the request or the pass that causes them, so a marker
+ *  sent afterwards is behind any frame that was sent. */
+const markers = streamMarkers();
 
 interface QueueRow {
   kind: string;
@@ -197,6 +138,7 @@ describe('the review-item quality gate', () => {
       // wall clock is pinned in the unit test next door.
       heldReviewItemMs: 0,
       stallNudgeQuietMs: 60 * 60_000,
+      observeBus: markers.observeBus,
     });
     base = `http://127.0.0.1:${handle.port}`;
     const personSigned = signedInPerson(handle, dataDir, base, {
@@ -490,7 +432,7 @@ describe('the review-item quality gate', () => {
         review: BAD,
         author: FILER,
       });
-      while (parked.length < 1) await settle(10);
+      await waitFor(() => parked.length >= 1, { describe: 'the judge to be asked' });
       expect(await queue(workspaceId)).toEqual([]);
       const { tasks } = await jj<{
         tasks: Array<{ id: string; reviews?: Array<{ id: string; judge?: { verdict: string } }> }>;
@@ -515,7 +457,7 @@ describe('the review-item quality gate', () => {
         review: BAD,
         author: FILER,
       }).catch(() => undefined);
-      while (parked.length < 1) await settle(10);
+      await waitFor(() => parked.length >= 1, { describe: 'the judge to be asked' });
       // The process dies with the call out: stop() flushes the store with
       // `pending` on disk, and the parked judge never answers. A real process
       // death takes the caller's connection with it, and so does this — the
@@ -548,7 +490,7 @@ describe('the review-item quality gate', () => {
       });
       // The route is awaiting the judge; the item already exists in the
       // store, so a revision can land on it now.
-      while (parked.length < 1) await settle(10);
+      await waitFor(() => parked.length >= 1, { describe: 'the judge to be asked' });
       const { tasks } = await jj<{ tasks: Array<{ id: string; reviews?: Array<{ id: string }> }> }>(
         await get(`/workspaces/${workspaceId}/tasks?format=json`),
       );
@@ -561,7 +503,7 @@ describe('the review-item quality gate', () => {
           author: FILER,
         },
       );
-      while (parked.length < 2) await settle(10);
+      await waitFor(() => parked.length >= 2, { describe: 'the judge to be asked' });
       // The revision's judge answers first: ok. Then the ORIGINAL filing's
       // judge comes back holding — about words that are gone.
       parked[1]?.({ ok: true, reason: 'fine' });
@@ -587,7 +529,7 @@ describe('the review-item quality gate', () => {
         review: BAD,
         author: FILER,
       });
-      while (parked.length < 1) await settle(10);
+      await waitFor(() => parked.length >= 1, { describe: 'the judge to be asked' });
       const { tasks } = await jj<{ tasks: Array<{ id: string; reviews?: Array<{ id: string }> }> }>(
         await get(`/workspaces/${workspaceId}/tasks?format=json`),
       );
@@ -600,7 +542,7 @@ describe('the review-item quality gate', () => {
           author: FILER,
         },
       );
-      while (parked.length < 2) await settle(10);
+      await waitFor(() => parked.length >= 2, { describe: 'the judge to be asked' });
       parked[1]?.({ ok: false, reason: 'Still a ticket id.' });
       const revised = await jj<{ held?: boolean; heldReason?: string }>(await revising);
       expect(revised.held).toBe(true);
@@ -814,7 +756,7 @@ describe('the review-item quality gate', () => {
         review: BAD,
         author: FILER,
       });
-      while (parked.length < 1) await settle(10);
+      await waitFor(() => parked.length >= 1, { describe: 'the judge to be asked' });
       const { tasks } = await jj<{ tasks: Array<{ id: string; reviews?: Array<{ id: string }> }> }>(
         await get(`/workspaces/${workspaceId}/tasks?format=json`),
       );
@@ -948,7 +890,8 @@ describe('the review-item quality gate', () => {
           // part of the 11% of fleet spend repeat reminders were measured at.
           // The overdue nudge below is the control: this stream does carry
           // held frames, for the telling nobody asked for.
-          await settle();
+          await markers.before(filer);
+          await markers.before(lead);
           expect(filer.frames.filter((f) => f.event === REVIEW_ITEM_HELD_EVENT)).toEqual([]);
           // And the lead was never in it: the item is not theirs to fix.
           expect(lead.frames.filter((f) => f.event === REVIEW_ITEM_HELD_EVENT)).toEqual([]);
@@ -1040,13 +983,14 @@ describe('the review-item quality gate', () => {
           // short enough to wait out. Before step 4 of the stall-check
           // rebuild this same pass handed the lead the hold at the filer's
           // window, twenty minutes before the verdict counted it.
-          await settle(200);
+          await markers.before(lead);
           expect(lead.frames.filter((f) => f.event === STALL_EVENT)).toEqual([]);
 
           // A second pass says nothing new to anybody.
           handle.nudgeStalls();
-          await settle(200);
+          await markers.before(lead);
           expect(lead.frames.filter((f) => f.event === STALL_EVENT)).toEqual([]);
+          await markers.before(filer);
           expect(filer.frames.filter((f) => f.event === REVIEW_ITEM_HELD_EVENT)).toHaveLength(1);
 
           // Revising it away clears the finding; the board falls silent.
@@ -1061,7 +1005,7 @@ describe('the review-item quality gate', () => {
             ),
           );
           handle.nudgeStalls();
-          await settle(200);
+          await markers.before(lead);
           expect(lead.frames.filter((f) => f.event === STALL_EVENT)).toEqual([]);
         } finally {
           await filer.stop();
@@ -1309,7 +1253,8 @@ describe('the review-item quality gate', () => {
           // And nothing is pushed at anybody: not at the filer, which read it
           // in the reply, and not at the lead, whose copy — the stall report
           // past the quiet window — is held-item-finding.test.ts.
-          await settle();
+          await markers.before(filer);
+          await markers.before(lead);
           expect(filer.frames.filter((f) => f.event === REVIEW_ITEM_HELD_EVENT)).toEqual([]);
           expect(lead.frames.filter((f) => f.event === REVIEW_ITEM_HELD_EVENT)).toEqual([]);
         } finally {

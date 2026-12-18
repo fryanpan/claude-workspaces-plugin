@@ -155,8 +155,20 @@ async function main(): Promise<void> {
     };
     const openMessages = (cdp: Cdp) =>
       ev(cdp, `document.getElementById('board-nav-messages').click()`);
+    // The button is disabled until a second channel arrives, and a click on a
+    // disabled button is dropped without a word. So wait until it can open.
+    const clickChannels = (cdp: Cdp) =>
+      waitFor(
+        () =>
+          ev<boolean | null>(
+            cdp,
+            inChat(`const button = root.querySelector('.lc-chan-btn');
+            if (!button || button.disabled) return false; button.click(); return true;`),
+          ),
+        { timeout: 10_000, describe: 'a channel button that can be clicked' },
+      );
     const pick = async (cdp: Cdp, name: string) => {
-      await ev(cdp, inChat(`root.querySelector('.lc-chan-btn').click(); return true;`));
+      await clickChannels(cdp);
       await waitFor(
         () =>
           ev<boolean>(
@@ -194,7 +206,7 @@ async function main(): Promise<void> {
 
     step('Alice opens Messages, picks Bob and sends');
     await openMessages(alicePage);
-    await ev(alicePage, inChat(`root.querySelector('.lc-chan-btn').click(); return true;`));
+    await clickChannels(alicePage);
     const aliceChannels = await waitFor(
       () =>
         ev<string[] | null>(
@@ -205,7 +217,7 @@ async function main(): Promise<void> {
       { timeout: 10_000, describe: "Alice's channel list" },
     );
     await shoot(alicePage, 'alice-channels');
-    await ev(alicePage, inChat(`root.querySelector('.lc-chan-btn').click(); return true;`));
+    await clickChannels(alicePage);
     await pick(alicePage, 'Bob');
     await ev(
       alicePage,

@@ -15,14 +15,15 @@
  * here either, even when the assertion is that one was attempted.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElementAnchor, User } from '@claude-workspaces/core';
 import { EVAL_KEY_ENV } from '../src/claude-key-source.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
-import { DEBOUNCE_MS, ThreadSummarizer } from '../src/summarize.ts';
+import { ThreadSummarizer } from '../src/summarize.ts';
+import { pastSummary, waitFor } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 const bryan: User = { id: 'known-bryan', name: 'Bryan', kind: 'known', color: '#2e7dd7' };
@@ -109,9 +110,14 @@ describe('createServer builds no summarizer of its own', () => {
     // nothing either.
     const summarizer = new ThreadSummarizer({ debounceMs: 5 });
     expect(summarizer.enabled).toBe(true);
+    // The spy the case below relies on: a thread on a server that HAS a
+    // summarizer goes through `schedule`.
+    const asked = spyOn(ThreadSummarizer.prototype, 'schedule');
     const handle = createServer({ port: 0, dataDir, summarizer });
     await seed(handle, 'ctl-doc');
-    await new Promise((r) => setTimeout(r, 200));
+    expect(asked).toHaveBeenCalled();
+    asked.mockRestore();
+    await waitFor(() => outbound.length > 0, { describe: 'the summary request' });
     expect(outbound).toHaveLength(1);
     expect(outbound[0]).toContain('a fixture comment body');
     summarizer.dispose();
@@ -120,12 +126,15 @@ describe('createServer builds no summarizer of its own', () => {
 
   it('makes no outbound call when no summarizer is supplied', async () => {
     outbound = [];
+    const asked = spyOn(ThreadSummarizer.prototype, 'schedule');
     const handle = createServer({ port: 0, dataDir });
     await seed(handle, 'nodefault-doc');
-    // Past the REAL debounce: the old default used it, so a shorter wait would
-    // report a clean run for a call that was merely still pending.
-    await new Promise((r) => setTimeout(r, DEBOUNCE_MS + 500));
+    // No summarizer of any delay was asked, so nothing is merely pending.
+    expect(asked).not.toHaveBeenCalled();
+    asked.mockRestore();
+    // timed: past the summary delay a deployment builds its summarizer with.
+    await new Promise((r) => setTimeout(r, pastSummary()));
     expect(outbound).toHaveLength(0);
     await handle.stop();
-  }, 20_000);
+  });
 });
