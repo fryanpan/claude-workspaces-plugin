@@ -432,6 +432,18 @@ describe('the lead chat voice, asking the server which voices it has', () => {
     expect(reports).toHaveLength(0);
   });
 
+  it('a tab that gets the reader back while the request is open goes on waiting for it', async () => {
+    const { voice, asked, sockets, tabs, tick } = asking();
+    voice.start();
+    tabs.set(false);
+    tabs.set(true);
+    expect(voice.state()).toMatchObject({ phase: 'listening', notice: '' });
+    asked[0]?.answer(voices([1]));
+    await tick();
+    expect(voice.state()).toMatchObject({ phase: 'listening', notice: '' });
+    expect(sockets).toHaveLength(1);
+  });
+
   it('a request from before a stop neither ends nor doubles the voice turned on since', async () => {
     const { voice, asked, sockets, socket, tick } = asking();
     voice.start();
