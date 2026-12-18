@@ -9,11 +9,11 @@
  * doc. Before `doc/scroll-return.ts` every one of them came back to the doc's
  * title at scrollTop 0.
  */
-import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { chromeForSuite } from '../../../scripts/browser-tests.ts';
-import type { ReturnReading, ScrollReturnRun } from './doc-scroll-return-browser-driver.ts';
+import type { Held, ReturnReading, Returns } from './doc-scroll-return-browser-driver.ts';
+import { sideBySide } from './side-by-side-drivers.ts';
 
 /** The browser these cases may launch, or null to skip them.
  *  The gate, and why it defaults off, is `scripts/browser-tests.ts`. */
@@ -26,8 +26,8 @@ const CASE_MS = 60_000;
 /** How far the line may sit from where it was left, in CSS pixels. */
 const PX = 4;
 
-let run: ScrollReturnRun | null = null;
-const result = (): ScrollReturnRun => {
+let run: (Returns & Held) | null = null;
+const result = (): Returns & Held => {
   if (!run) throw new Error('the driver printed nothing');
   return run;
 };
@@ -41,13 +41,14 @@ function expectSameLine(r: ReturnReading): void {
 }
 
 describe.skipIf(CHROME === null)('coming back to a doc with late-sizing content', () => {
-  beforeAll(() => {
-    const r = spawnSync('bun', [join(import.meta.dirname, 'doc-scroll-return-browser-driver.ts')], {
-      encoding: 'utf8',
-      timeout: SPAWN_MS,
-    });
-    expect(r.status, r.stderr).toBe(0);
-    run = JSON.parse(r.stdout.trim().split('\n').pop() ?? '') as ScrollReturnRun;
+  beforeAll(async () => {
+    const driver = join(import.meta.dirname, 'doc-scroll-return-browser-driver.ts');
+    const runs = await sideBySide<Partial<Returns & Held>>(
+      driver,
+      [['returns'], ['held']],
+      SPAWN_MS,
+    );
+    run = Object.assign({}, ...runs) as Returns & Held;
   }, SUITE_MS);
 
   it(

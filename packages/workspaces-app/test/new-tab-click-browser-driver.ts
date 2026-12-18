@@ -7,7 +7,8 @@
  * trusted mouse input (`Input.dispatchMouseEvent`), so the browser's own
  * link handling is what answers an anchor.
  *
- * Spawned by `new-tab-click-browser.test.ts`, which reads the JSON it prints.
+ * Spawned by `new-tab-click-browser.test.ts` once per width, which it takes
+ * as its argument; the test reads the JSON it prints.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
@@ -56,6 +57,8 @@ export interface NewTabRun {
 }
 
 const step = (what: string): void => phase('new-tab-driver', what);
+
+const WIDTH = Number(process.argv[2]);
 
 /** CDP modifier bits: Alt 1, Ctrl 2, Meta 4, Shift 8. The new-tab modifier is
  *  Cmd on a Mac and Ctrl elsewhere; Ctrl-click on a Mac is a right click. */
@@ -229,7 +232,7 @@ async function main(): Promise<void> {
   ];
   const steps: ClickStep[] = [];
   try {
-    for (const [width, height] of SIZES) {
+    for (const [width, height] of SIZES.filter(([w]) => w === WIDTH)) {
       step(`walking at ${width}`);
       const cdp = await openPerson(width, height, {
         anonId: `new-tab-${width}`,
@@ -350,5 +353,9 @@ async function main(): Promise<void> {
   }
 }
 
+if (!SIZES.some(([w]) => w === WIDTH)) {
+  step(`name one width: ${SIZES.map(([w]) => w).join(', ')}; got ${process.argv[2] ?? 'none'}`);
+  process.exit(2);
+}
 await main();
 process.exit(0);

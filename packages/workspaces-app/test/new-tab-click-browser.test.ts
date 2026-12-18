@@ -4,12 +4,12 @@
  * conventions." `new-tab-click-browser-driver.ts` clicks each surface in a
  * real browser at 1180x820 and 430x932; these cases read its JSON.
  */
-import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { chromeForSuite } from '../../../scripts/browser-tests.ts';
 // Types only: importing a value would run the driver in this process.
 import type { NewTabRun } from './new-tab-click-browser-driver.ts';
+import { sideBySide } from './side-by-side-drivers.ts';
 
 const CHROME = chromeForSuite();
 const DRIVER = join(import.meta.dirname, 'new-tab-click-browser-driver.ts');
@@ -21,10 +21,9 @@ const result = (): NewTabRun => {
 };
 
 describe.skipIf(CHROME === null)('in-app places follow the browser link conventions', () => {
-  beforeAll(() => {
-    const r = spawnSync('bun', [DRIVER], { encoding: 'utf8', timeout: 230_000 });
-    expect(r.status, r.stderr).toBe(0);
-    run = JSON.parse(r.stdout.trim().split('\n').pop() ?? '') as NewTabRun;
+  beforeAll(async () => {
+    const runs = await sideBySide<NewTabRun>(DRIVER, [['1180'], ['430']], 230_000);
+    run = { surfaces: runs[0]?.surfaces ?? [], steps: runs.flatMap((r) => r.steps) };
   }, 240_000);
 
   it('opens the place in one new tab or window and leaves this page where it was', () => {
