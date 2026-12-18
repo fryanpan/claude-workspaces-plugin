@@ -163,21 +163,21 @@ name: CI
 # for `ci` to get a runner, 44s or more in a tenth of the runs, and then 10s
 # of work. So `ci` starts with the run. A runner that only waits would be a
 # 37th and make the others queue, so it takes the static gates, which were
-# the `gates` job, and the total stays 36. GitHub no longer holds `ci` for the
-# others: scripts/ci-wait.ts does, and its own header says how it avoids
-# passing too much.
+# the `gates` job. GitHub no longer holds `ci` for the others:
+# scripts/ci-wait.ts does, and its header says how it avoids a false pass.
 #
 # In the 32 of those runs where no job waited over 31s for a runner, a
 # `server` shard was the last job in 25: the kind ended at 109s at the median
-# and `client` at 87s. So `server` takes a fifth shard from `client`
-# (1 gates-build + 5 + 10 + 5 + 4 + 10 + ci). Fewer, fuller jobs were replayed
-# on the day's arrivals and are slower: 26 jobs put the median at 141s and 18
-# at 190s, against 123s. Taking the runners from the browser kinds instead
-# (9 and 9) was tried and not kept: the doc-save-race pair, which reloads a
-# page at 25x CPU throttle, failed in 2 of its 3 runs against 2 of about 90.
-# What slows the other half of the runs is the 40-job budget: a run beside a
-# fly deploy's four jobs and one more waits, and every push that overlaps
-# another run does.
+# and the browser kinds at 87s. So `server` takes a fifth shard. `client`
+# gives up three: its jobs took 66s at the median and 43s once its files
+# shared warm workers (#2009), 17s of it before the first test.
+#
+# That makes 34 jobs (1 gates-build + 3 + 10 + 5 + 4 + 10 + ci), and the two
+# spare runners matter. In the other half of the runs the 40-job budget was
+# spent: a fly deploy holds four runners, so with our 36 any other job made
+# one of ours wait ~60s for another to end. Far fewer, fuller jobs do not
+# pay: replayed on the day's arrivals, 27 jobs put the median about 10s
+# later, because the server shards are then the run.
 #
 # WHAT DID NOT CHANGE. Every gate that ran before runs now — `bun run
 # verify:parity` is the enforcement, and it reads EVERY job in this file
@@ -346,7 +346,7 @@ jobs:
   # transform, setup, import and a happy-dom environment, about 200s per
   # 270-file shard, so three unit shards ran 67-103s of vitest (run
   # 43611626411). Five, then six (the seventh pass above), brought them to the
-  # browser shards' time; five again since the eighth pass.
+  # browser shards' time; three since the eighth pass.
   client:
     runs-on: ubuntu-latest
     permissions:
@@ -357,7 +357,7 @@ jobs:
       fail-fast: false
       matrix:
         # Change this and EXPECTED_JOBS in scripts/ci-wait.ts together.
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2

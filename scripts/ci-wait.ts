@@ -35,7 +35,7 @@
 /** Every job `ci` waits for, and its number of shards (null: not a matrix). */
 export const EXPECTED_JOBS: Record<string, number | null> = {
   'gates-build': null,
-  client: 5,
+  client: 3,
   'client-browser': 10,
   server: 5,
   'server-core': 4,
