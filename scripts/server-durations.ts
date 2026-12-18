@@ -28,7 +28,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { median, mergeRuns } from './vitest-durations.ts';
-import { balancedShard } from './vitest-shard.ts';
+import { balancedShard, longestFirst } from './vitest-shard.ts';
 
 export const SERVER_DURATIONS_FILE = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -94,8 +94,7 @@ export function loadServerDurations(path = SERVER_DURATIONS_FILE): ServerDuratio
 
 /**
  * Shard `index` of `count` (1-based), balanced on measured time, in the order
- * the files came in. Keeping the caller's order keeps the chunks a shard runs
- * in the same hashed company `interleave` gave them.
+ * the files came in.
  */
 export function serverShard(
   files: readonly string[],
@@ -103,9 +102,36 @@ export function serverShard(
   count: number,
   durations: ServerDurations,
 ): string[] {
-  const weight = (f: string) => (durations.seconds[f] ?? durations.unmeasured) + PER_FILE_SECONDS;
-  const mine = new Set(balancedShard(files, (f) => f, weight, index, count));
+  const mine = new Set(balancedShard(files, (f) => f, serverWeight(durations), index, count));
   return files.filter((f) => mine.has(f));
+}
+
+/** A file's expected seconds, startup included. */
+export function serverWeight(durations: ServerDurations): (file: string) => number {
+  return (f) => (durations.seconds[f] ?? durations.unmeasured) + PER_FILE_SECONDS;
+}
+
+/**
+ * `files` in at most `count` lists of about equal weight: longest first, each
+ * into the list with the least so far. The heaviest list comes first, no list
+ * is empty, and the answer depends only on the files and their weights.
+ */
+export function packLists(
+  files: readonly string[],
+  count: number,
+  weight: (file: string) => number,
+): string[][] {
+  const lists = Array.from({ length: Math.min(Math.max(1, count), files.length) }, () => ({
+    files: [] as string[],
+    load: 0,
+  }));
+  for (const file of longestFirst(files, (f) => f, weight)) {
+    let lightest = lists[0];
+    for (const l of lists) if (lightest && l.load < lightest.load) lightest = l;
+    lightest?.files.push(file);
+    if (lightest) lightest.load += weight(file);
+  }
+  return lists.sort((a, b) => b.load - a.load).map((l) => l.files);
 }
 
 export function buildServerTable(seconds: Record<string, number>): ServerDurations {
