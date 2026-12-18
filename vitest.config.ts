@@ -31,7 +31,10 @@ const installedPlot = createRequire(
 
 const EXCLUDE = ['packages/server/test/**', 'node_modules/**', 'dist/**'];
 
-const DOM_FILES = DOM_PACKAGES.flatMap(testFilesIn);
+/** The few repo-script tests that need a page. */
+const DOM_SCRIPTS = 'scripts/**/*.dom.test.ts';
+
+const DOM_FILES = [...DOM_PACKAGES.flatMap(testFilesIn), DOM_SCRIPTS];
 
 const NODE_FILES = [
   'packages/*/test/**/*.test.{ts,tsx}',
@@ -48,6 +51,7 @@ const NODE_FILES = [
 
 const NODE_EXCLUDE = [
   ...EXCLUDE,
+  DOM_SCRIPTS,
   ...DOM_PACKAGES.map((pkg) => `packages/${pkg}/**`),
   // The design-kit trial's tests are `bun test` files: they import
   // bun:test and drive Bun.build and Bun.serve, which node has not
@@ -146,7 +150,9 @@ export default defineConfig({
       ...sharedAndAlone('node', NODE_FILES, NODE_EXCLUDE, { shared: 'node', alone: 'node' }),
     ],
     coverage: {
-      provider: 'v8',
+      // Vitest's V8 provider, trimmed for shared workers: vitest.coverage.ts.
+      provider: 'custom',
+      customProviderModule: './vitest.coverage.ts',
       reporter: ['text', 'html'],
       // These globs are also what makes a source file no test imports count as
       // 0% rather than vanishing from the denominator: vitest 4 removed

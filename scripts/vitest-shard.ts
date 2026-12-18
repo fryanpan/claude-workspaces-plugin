@@ -32,10 +32,12 @@ export const DURATIONS_FILE = join(
 
 /**
  * Seconds each file pays beyond its tests: transform, setup, import and the
- * test environment. Run 43605001679's six shards summed 600s of those across
- * 946 files.
+ * test environment. A file with a worker of its own loads everything again
+ * (run 43605001679's six shards summed 600s of that across 946 files). One
+ * that shares a worker evaluates only the source it imports (163s across 972
+ * files, run 50302801149).
  */
-export const PER_FILE_SECONDS = 0.6;
+export const PER_FILE_SECONDS = { alone: 0.6, shared: 0.17 };
 
 export interface Durations {
   /** Seconds for a file the table has no row for, by kind. */
@@ -71,10 +73,15 @@ export function loadDurations(core = false, path = DURATIONS_FILE): Durations {
 }
 
 /** A file's expected cost in seconds. */
-export function weightOf(durations: Durations, key: string, browser: boolean): number {
+export function weightOf(
+  durations: Durations,
+  key: string,
+  browser: boolean,
+  alone = browser,
+): number {
   const measured = durations.seconds[key];
   const base = measured ?? (browser ? durations.unmeasured.browser : durations.unmeasured.other);
-  return base + PER_FILE_SECONDS;
+  return base + (alone ? PER_FILE_SECONDS.alone : PER_FILE_SECONDS.shared);
 }
 
 interface Ranked<T> {
@@ -138,4 +145,39 @@ export function longestFirst<T>(
   weight: (t: T) => number,
 ): T[] {
   return rank(items, key, weight).map((r) => r.item);
+}
+
+/** A file at or over this many seconds starts before the shuffled ones. */
+const LONG_SECONDS = 2;
+
+/**
+ * The files in an order `seed` decides, except that the long ones still come
+ * first, longest first: one drawn last would run on alone.
+ */
+export function shuffledAfterLong<T>(
+  items: readonly T[],
+  key: (t: T) => string,
+  weight: (t: T) => number,
+  seed: number,
+): T[] {
+  const ranked = rank(items, key, weight).map((r) => r.item);
+  const long = ranked.filter((item) => weight(item) >= LONG_SECONDS);
+  const rest = ranked.slice(long.length);
+  const next = randomFrom(seed);
+  for (let i = rest.length - 1; i > 0; i--) {
+    const j = Math.floor(next() * (i + 1));
+    [rest[i], rest[j]] = [rest[j] as T, rest[i] as T];
+  }
+  return [...long, ...rest];
+}
+
+/** Numbers in [0, 1) that the same seed always repeats (mulberry32). */
+function randomFrom(seed: number): () => number {
+  let state = seed | 0;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }

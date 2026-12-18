@@ -13,6 +13,7 @@
  */
 import { globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { browserTestsEnabled } from './browser-tests.ts';
 
 /** The call a file must make to launch a browser (`scripts/browser-tests.ts`). */
 const BROWSER_GATE = 'chromeForSuite(';
@@ -31,13 +32,19 @@ export function launchesBrowser(path: string, text: string): boolean {
   return text.includes(BROWSER_GATE) || LAUNCHES_CHROME_UNGATED.includes(path);
 }
 
-/** Why the file at `path` needs its own worker, or null when it can share one. */
+/**
+ * Why the file at `path` needs its own worker, or null when it can share one.
+ * With `browsers` off (`scripts/browser-tests.ts`), a browser file skips its
+ * cases and shares a worker like any other.
+ */
 export function whyAlone(
   path: string,
   text: string,
+  browsers: boolean,
   listed: Readonly<Record<string, string>> = ALONE,
 ): string | null {
-  if (launchesBrowser(path, text)) return 'it drives a real browser';
+  const ungated = LAUNCHES_CHROME_UNGATED.includes(path);
+  if (ungated || (browsers && launchesBrowser(path, text))) return 'it drives a real browser';
   if (/\bvi\s*\.\s*(?:mock|doMock)\(/.test(text)) {
     return 'vitest keeps a mocked module for the life of the worker';
   }
@@ -50,10 +57,11 @@ export function filesAlone(
   root: string,
   include: readonly string[],
   exclude: readonly string[],
+  browsers = browserTestsEnabled(),
 ): string[] {
   return globSync([...include], { cwd: root, exclude: [...exclude] })
     .map((path) => path.split('\\').join('/'))
-    .filter((path) => whyAlone(path, readFileSync(join(root, path), 'utf8')) !== null)
+    .filter((path) => whyAlone(path, readFileSync(join(root, path), 'utf8'), browsers) !== null)
     .sort();
 }
 

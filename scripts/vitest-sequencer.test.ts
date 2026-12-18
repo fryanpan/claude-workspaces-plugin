@@ -5,13 +5,40 @@
  * audit: no-text — the reader is injected; nothing here reads a source file.
  */
 import { describe, expect, it } from 'vitest';
-import { callsBrowserGate, kindFromEnv, kindOf, specKey } from './vitest-sequencer.ts';
+import {
+  callsBrowserGate,
+  inWorkerOrder,
+  kindFromEnv,
+  kindOf,
+  specKey,
+} from './vitest-sequencer.ts';
 
 describe('specKey', () => {
   it('is the project and the repo-relative path', () => {
     expect(specKey('dom', '/repo', '/repo/packages/widget/test/a.test.ts')).toBe(
       'dom:packages/widget/test/a.test.ts',
     );
+  });
+
+  it('is the same row whether the file shares a worker or has its own', () => {
+    expect(specKey('dom-alone', '/repo', '/repo/a.test.ts')).toBe('dom:a.test.ts');
+  });
+});
+
+describe('inWorkerOrder', () => {
+  const asIs = (group: readonly string[]) => [...group];
+  const project = (file: string) => file.split(':')[0] ?? '';
+
+  it('starts the files with their own worker, then each sharing project in one run', () => {
+    const files = ['node:1', 'dom:1', 'dom-alone:1', 'node:2', 'dom:2', 'node-alone:1'];
+    expect(inWorkerOrder(files, project, asIs, asIs)).toEqual([
+      'dom-alone:1',
+      'node-alone:1',
+      'dom:1',
+      'dom:2',
+      'node:1',
+      'node:2',
+    ]);
   });
 });
 

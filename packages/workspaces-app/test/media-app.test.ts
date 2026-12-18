@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isMediaDoc, mountMedia } from '../src/media/media-app.ts';
 import type { MountContext } from '../src/mount-context.ts';

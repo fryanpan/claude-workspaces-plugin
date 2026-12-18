@@ -32,6 +32,7 @@ import {
   balancedShard,
   loadDurations,
   longestFirst,
+  shuffledAfterLong,
   weightOf,
 } from './vitest-shard.ts';
 
@@ -82,14 +83,15 @@ export function specKey(project: string, root: string, moduleId: string): string
 export function inWorkerOrder<T>(
   files: readonly T[],
   project: (file: T) => string,
-  order: (group: readonly T[]) => T[],
+  orderAlone: (group: readonly T[]) => T[],
+  orderSharing: (group: readonly T[]) => T[],
 ): T[] {
   const alone = files.filter((file) => isAloneProject(project(file)));
   const sharing = files.filter((file) => !isAloneProject(project(file)));
   const projects = [...new Set(sharing.map(project))].sort();
   return [
-    ...order(alone),
-    ...projects.flatMap((name) => order(sharing.filter((file) => project(file) === name))),
+    ...orderAlone(alone),
+    ...projects.flatMap((name) => orderSharing(sharing.filter((file) => project(file) === name))),
   ];
 }
 
@@ -105,7 +107,7 @@ export class DurationSequencer extends BaseSequencer {
     const root = this.ctx.config.root;
     const key = (s: TestSpecification) => specKey(s.project.name, root, s.moduleId);
     const weight = (s: TestSpecification) =>
-      weightOf(durations, key(s), callsBrowserGate(s.moduleId));
+      weightOf(durations, key(s), callsBrowserGate(s.moduleId), isAloneProject(s.project.name));
     return { key, weight };
   }
 
@@ -126,10 +128,17 @@ export class DurationSequencer extends BaseSequencer {
 
   override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
     const { key, weight } = this.weigh();
+    const longest = (group: readonly TestSpecification[]) => longestFirst(group, key, weight);
+    // CI draws a new order each run, so a file that leans on what ran before
+    // it is found there. Locally the order is the same every time.
+    if (!process.env.CI) return inWorkerOrder(files, (s) => s.project.name, longest, longest);
+    const seed = this.ctx.config.sequence.seed;
+    console.log(`Shared-worker files run in a random order; --sequence.seed=${seed} repeats it.`);
     return inWorkerOrder(
       files,
       (s) => s.project.name,
-      (group) => longestFirst(group, key, weight),
+      longest,
+      (group) => shuffledAfterLong(group, key, weight, seed),
     );
   }
 }
