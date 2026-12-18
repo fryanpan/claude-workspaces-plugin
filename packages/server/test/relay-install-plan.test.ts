@@ -121,6 +121,9 @@ describe('relay:install plan', () => {
       'reply on its thread in the task "Relay inbox: riverbend-lead"',
     );
     expect(inboxBody(seat)).toContain('To answer one, reply on its thread.');
+    expect(inboxBody(seat)).toContain(
+      'Reply only when you have something the sender needs; every reply wakes them.',
+    );
   });
 
   it('redacts token values and the service secret, keeping the record id', () => {

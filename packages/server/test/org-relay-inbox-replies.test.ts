@@ -9,8 +9,8 @@
  *
  * What this proves: a proved reply is delivered once, with its verdict on the
  * thread it was posted on, and can itself be answered; a comment naming the
- * lead without the lead's token, another agent's, a person's and the relay's
- * own are never sent; a reply goes through the filter and the hold queue like
+ * lead without the lead's token is refused once, and another agent's, a
+ * person's and the relay's own are left alone; a reply goes through the filter and the hold queue like
  * any message; a failed delivery is tried again; and a reply on a message
  * delivered before the log kept thread ids is refused out loud, once.
  */
@@ -21,7 +21,7 @@ import { join } from 'node:path';
 import type { RelayFetch } from '../src/org-relay/relay-client.ts';
 import { type RelayConfig, parseRelayConfig } from '../src/org-relay/relay-config.ts';
 import type { RelayFilter } from '../src/org-relay/relay-filter.ts';
-import { createRelayStore } from '../src/org-relay/relay-log.ts';
+import { type RelayStore, createRelayStore } from '../src/org-relay/relay-log.ts';
 import { createRelay } from '../src/org-relay/relay.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 
@@ -117,6 +117,14 @@ describe('replies on an inbox thread', () => {
     const posted = res.thread.comments.find((c) => c.text === text);
     return { id: `${seat}:${threadId}:${posted?.id}`, authorId: posted?.author.id };
   };
+  const linesOf = (store: RelayStore, id: string) => store.entries().filter((e) => e.id === id);
+  const UNPROVED =
+    'Relay: not sent. The relay could not verify who posted this. Post it again as a new reply.';
+  /** How many of the relay's comments on a Riverbend inbox thread hold `words`. */
+  const notes = async (question: string, words: string) =>
+    (await threadWith(RIVER, question)).comments.filter(
+      (c) => c.author.id === RELAY_AGENT && c.text.includes(words),
+    ).length;
   const ownToken = (seat: string) => tokens.get(seatOf(seat).agentId);
 
   beforeAll(async () => {
@@ -252,7 +260,6 @@ describe('replies on an inbox thread', () => {
     const claimed = await comment(RIVER, id, 'Claimed to be the lead.', undefined);
     expect(claimed.authorId).toBe(seatOf(RIVER).agentId);
     const others = [
-      claimed,
       await comment(RIVER, id, 'From the writer.', tokens.get(WRITER)),
       await comment(RIVER, id, 'From the relay itself.', tokens.get(RELAY_AGENT)),
       await comment(RIVER, id, 'From a person.', undefined, {
@@ -273,6 +280,119 @@ describe('replies on an inbox thread', () => {
     const logged = new Set(store.entries().map((e) => e.id));
     expect(logged.has(own.id)).toBe(true);
     for (const o of others) expect(logged.has(o.id)).toBe(false);
+
+    // One pass may read the comment before its proof, so the second refuses.
+    expect(logged.has(claimed.id)).toBe(false);
+    await relay.pollOnce();
+    await relay.pollOnce();
+    expect(linesOf(store, claimed.id)).toMatchObject([
+      { verdict: 'refused', reason: 'no-author-proof' },
+    ]);
+    expect(await notes('Who can answer this one?', UNPROVED)).toBe(1);
+    expect(store.entries().some((e) => others.some((o) => o.id === e.id))).toBe(false);
+  });
+
+  it('refuses a reply edited before it was read, and says nothing of one edited after delivery', async () => {
+    const { relay, store } = relayWith();
+    await send(HARBOR, RIVER, 'A question answered twice.');
+    await relay.pollOnce();
+    const { id } = await threadWith(RIVER, 'A question answered twice.');
+    const edit = async (replyId: string, text: string) => {
+      const s = seatOf(RIVER);
+      await post(
+        s.handle,
+        `/workspaces/${s.board}/docs/${s.inboxDoc}/threads/${id}/edit-comment`,
+        {
+          commentId: replyId.split(':').at(-1),
+          text,
+          author: { id: s.agentId, name: RIVER, kind: 'agent' },
+        },
+        ownToken(RIVER),
+      );
+    };
+    const sent = await comment(RIVER, id, 'Sent, then edited.', ownToken(RIVER));
+    await relay.pollOnce();
+    await edit(sent.id, 'Edited after it was sent.');
+    const early = await comment(RIVER, id, 'Edited, never sent.', ownToken(RIVER));
+    await edit(early.id, 'Edited before it was read.');
+    await relay.pollOnce();
+    await relay.pollOnce();
+    await relay.pollOnce();
+
+    expect(linesOf(store, sent.id)).toMatchObject([{ verdict: 'delivered' }]);
+    expect(linesOf(store, early.id)).toMatchObject([
+      { verdict: 'refused', reason: 'no-author-proof' },
+    ]);
+    expect(await notes('A question answered twice.', UNPROVED)).toBe(1);
+    expect(allText(await inbox(HARBOR))).not.toContain('Edited before it was read');
+  });
+
+  it('delivers a reply whose proof shows up one pass after the comment', async () => {
+    let early = true;
+    const { relay } = relayWith({
+      fetch: async (url, init) => {
+        const res = await fetch(url, init);
+        if (!early || (init?.method ?? 'GET') !== 'GET') return res;
+        return new Response((await res.text()).replaceAll('"authorProof"', '"notYet"'), res);
+      },
+    });
+    await send(HARBOR, RIVER, 'A question read too early.');
+    await relay.pollOnce();
+    const { id } = await threadWith(RIVER, 'A question read too early.');
+    await comment(RIVER, id, 'Proved a moment later.', ownToken(RIVER));
+    await relay.pollOnce();
+    expect(allText(await inbox(HARBOR))).not.toContain('Proved a moment later');
+    early = false;
+    await relay.pollOnce();
+    await threadWith(HARBOR, '> Proved a moment later.');
+    expect(await notes('A question read too early.', UNPROVED)).toBe(0);
+  });
+
+  it('reads no kind in a reply, held or not, and refuses one that names a seat', async () => {
+    const { relay, store } = relayWith({
+      filter: async ({ text }) =>
+        text.startsWith('wake') ? { hold: true, reason: 'stub' } : { hold: false },
+    });
+    await send(HARBOR, RIVER, 'A question with odd answers.');
+    await relay.pollOnce();
+    const { id } = await threadWith(RIVER, 'A question with odd answers.');
+    await comment(RIVER, id, 'restart-lead\nwith words', ownToken(RIVER));
+    const held = await comment(RIVER, id, 'wake\nheld words', ownToken(RIVER));
+    const named = await comment(RIVER, id, `to: ${HARBOR}\nnamed words`, ownToken(RIVER));
+    await relay.pollOnce();
+    expect(await relay.release(held.id)).toBe('released');
+    for (const quoted of ['> restart-lead\n> with words', '> wake\n> held words']) {
+      const got = await threadWith(HARBOR, quoted);
+      expect(got.comments[0]?.text).toStartWith('Relay message from riverbend-lead');
+    }
+    expect(linesOf(store, named.id)).toMatchObject([
+      { verdict: 'refused', reason: 'addressed-reply' },
+    ]);
+    expect(await notes('A question with odd answers.', 'send it from your outbox.')).toBe(1);
+    expect(allText(await inbox(HARBOR))).not.toContain('named words');
+  });
+
+  it('does not read a seat’s inbox in a pass where its outbox read failed', async () => {
+    let down = true;
+    const read: string[] = [];
+    const { relay } = relayWith({
+      fetch: async (url, init) => {
+        if (init?.method === 'GET') read.push(url);
+        return down && url.startsWith(base(river)) && url.includes('/threads?')
+          ? new Response('{}', { status: 502 })
+          : fetch(url, init);
+      },
+    });
+    const inboxReads = (seat: string) => {
+      const s = seatOf(seat);
+      const url = `${base(s.handle)}/workspaces/${s.board}/docs/${encodeURIComponent(s.inboxDoc)}/threads`;
+      return read.filter((u) => u === url).length;
+    };
+    await relay.pollOnce();
+    expect([inboxReads(HARBOR), inboxReads(RIVER)]).toEqual([1, 0]);
+    down = false;
+    await relay.pollOnce();
+    expect([inboxReads(HARBOR), inboxReads(RIVER)]).toEqual([2, 1]);
   });
 
   it('sends a reply a lead posted with its session’s own token', async () => {
@@ -378,6 +498,7 @@ describe('replies on an inbox thread', () => {
     // An old reply: the older server kept no proof of who posted it.
     await comment(RIVER, id, 'Posted before the change.', undefined);
     await upgraded.pollOnce();
+    await upgraded.pollOnce();
     expect(store.entries()).toHaveLength(lines);
 
     // A new one is proved, but nothing says who the message came from.
@@ -397,7 +518,8 @@ describe('replies on an inbox thread', () => {
   it('leaves alone a reply on a thread somebody else opened on the inbox task', async () => {
     const { relay, store } = relayWith();
     // Carry whatever the earlier cases left unsent, so the count below is
-    // about this case alone.
+    // about this case alone; an unproved one takes two passes.
+    await relay.pollOnce();
     await relay.pollOnce();
     const s = seatOf(RIVER);
     const opened = (await post(

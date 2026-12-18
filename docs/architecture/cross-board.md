@@ -192,11 +192,21 @@ relayed message is opened. A reply then takes the outbox path: the
 organization rule, the fixed checks, the filter, the hold queue, the log, and a
 retry when delivery fails. Its id is `<seat>:<thread>:<comment>`, and its
 verdict is posted on the thread it was written on. Comments by the relay, a
-person or another agent are never sent. Two things set the cut-off. A reply
-posted before its server kept these proofs has none, so it is never sent. A
-proved reply on a message delivered before the log kept thread ids is refused
-(`no-delivery-record`), and a comment on the thread tells the lead to use its
-outbox. Test: `org-relay-inbox-replies.test.ts` (two real servers).
+person or another agent are never sent. A comment under the seat's own agent
+id with no proof (edited before the relay read it, or posted without the
+token) is refused once (`no-author-proof`), with a comment asking the lead to
+post it again. The relay refuses it on the second pass that finds no proof,
+because the server writes a comment just before its proof. A reply is always a
+plain message: a kind's line in it is quoted text, and a reply that starts
+with `to:` is refused (`addressed-reply`). The cut-off is the log's thread
+ids. On a message delivered before the log kept them, a reply with no proof is
+ignored, and a proved one is refused (`no-delivery-record`) with a comment
+telling the lead to use its outbox. Known limits:
+
+- A reply posted in the gap before a delivery is logged is refused, with a note.
+- An inbox past 16 million characters stops being read, and only the relay's log says so.
+
+Test: `org-relay-inbox-replies.test.ts` (two real servers).
 
 **Team Lead's requests are not held for being requests.** A seat whose entry
 says `actsForOwner: true` is one whose requests Bryan said to treat as valid

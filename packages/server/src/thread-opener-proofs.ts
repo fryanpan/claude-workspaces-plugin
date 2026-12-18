@@ -28,8 +28,8 @@
  * A REPLY gets the same record, under its comment's own id, when the thread
  * it is on was opened by another agent's board token. That is the shape of a
  * message the org relay delivered, whose replies the relay carries back. A
- * reply on any other thread is not recorded: nothing reads it, and one row
- * per agent comment would push the opener rows out of the cap. The thread
+ * reply on any other thread is not recorded, since nothing reads it. Recorded
+ * replies count toward the cap with the openers. The thread
  * list carries it back on the comment as `authorProof`, under the same rule
  * as the opener's: only while the comment still reads as it was posted.
  */
@@ -59,8 +59,10 @@ interface ProofRow {
   ts: number;
 }
 
-/** The most rows kept. The oldest go first; a relay reads a thread within
- *  seconds of its creation, so this is far past any it still needs. */
+/** The most rows kept, openers and replies together. The oldest go first. A
+ *  relay reads a new thread or reply within seconds, but a reply also needs
+ *  its thread's opener row: one posted after that row is gone is not proved,
+ *  and the relay refuses it. */
 export const MAX_OPENER_PROOFS = 20_000;
 
 export function threadOpenerProofsPath(dataDir: string): string {

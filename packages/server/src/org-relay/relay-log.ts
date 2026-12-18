@@ -43,6 +43,8 @@ export interface HeldMessage {
   to: string;
   reason: string;
   text: string;
+  /** True for a reply, which a release must also read as a plain message. */
+  plain?: boolean;
 }
 
 export interface RelayStore {

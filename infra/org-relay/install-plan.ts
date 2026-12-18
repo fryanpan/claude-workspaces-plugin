@@ -271,7 +271,7 @@ export function outboxBody(list: SeatList, seat: SeatSpec): string {
 export function inboxBody(seat: SeatSpec): string {
   return [
     `The org relay delivers messages for ${seat.id} here, each as its own thread.`,
-    `To answer one, reply on its thread. The relay sends every reply ${seat.id} posts there to the seat the message came from, and then posts on the thread whether it was delivered, held for Bryan or refused. A new thread on this task is not sent.`,
+    `To answer one, reply on its thread. The relay sends every reply ${seat.id} posts there to the seat the message came from, and then posts on the thread whether it was delivered, held for Bryan or refused. Reply only when you have something the sender needs; every reply wakes them. A new thread on this task is not sent.`,
     `To start a new message, or to reach another seat, use the task "${outboxTitle(seat.id)}".`,
   ].join('\n\n');
 }
