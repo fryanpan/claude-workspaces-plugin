@@ -11,7 +11,8 @@
  * feed.
  *
  * Time moves rows too: a due day comes nearer at Pacific midnight, and an
- * undated row folds when it turns a week old (`layout.ts`). The same timer
+ * undated row folds when it turns a week old, and the reader's order lapses
+ * after 36 hours (`layout.ts`). The same timer
  * waits for whichever comes first. Nothing is written then, so the firing
  * tells the feed itself.
  *
@@ -26,7 +27,7 @@ import type { InboxStore } from './store.ts';
 const MAX_DELAY_MS = 2 ** 31 - 1;
 
 export interface InboxLiveDeps {
-  store: Pick<InboxStore, 'list' | 'nextSnoozeEnd' | 'onChange'>;
+  store: Pick<InboxStore, 'list' | 'nextSnoozeEnd' | 'onChange' | 'order'>;
   notify: () => void;
   now?: () => number;
   schedule?: (fn: () => void, ms: number) => () => void;
@@ -47,7 +48,9 @@ export function watchInbox(deps: InboxLiveDeps): () => void {
   const arm = (): void => {
     // Read before the old timer is dropped: the read may end a snooze, and
     // that write arms a timer of its own.
-    const moves = stopped ? undefined : nextLayoutChange(deps.store.list(), now());
+    const moves = stopped
+      ? undefined
+      : nextLayoutChange(deps.store.list(), now(), deps.store.order());
     const ends = stopped ? undefined : deps.store.nextSnoozeEnd();
     cancel?.();
     cancel = null;

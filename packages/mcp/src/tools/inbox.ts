@@ -17,6 +17,9 @@
  * `dismiss` takes rows off Bryan's list by thread id, as handled elsewhere;
  * with it the pass may carry no rows either.
  *
+ * `order` is the reader's own order for the open rows, by thread id; the
+ * server refuses it from any other poster. It too may come with no rows.
+ *
  * `read_inbox_rows` — the reader reads its own list back, in the order Home
  * shows it (`GET /inbox/rows`). Its one argument is `offset`, the open
  * rows to skip: whose list it is comes from this session's own id, proved by
@@ -40,15 +43,15 @@ export async function handleInboxTool(
 ): Promise<CallToolResult | undefined> {
   switch (name) {
     case 'post_inbox_rows': {
-      const { pass, run, dismiss } = a;
-      const rows = a.rows ?? (dismiss !== undefined ? [] : undefined);
+      const { pass, run, dismiss, order } = a;
+      const rows = a.rows ?? (dismiss !== undefined || order !== undefined ? [] : undefined);
       if (typeof pass !== 'string' || pass === '') return ctx.err('pass is required');
       if (!Array.isArray(rows)) return ctx.err('rows must be a list');
-      if (rows.length === 0 && run === undefined && dismiss === undefined)
-        return ctx.err('rows must be a non-empty list unless run or dismiss is given');
-      // An absent run or dismiss is undefined, and JSON drops it.
+      if (rows.length === 0 && run === undefined && dismiss === undefined && order === undefined)
+        return ctx.err('rows must be a non-empty list unless run, dismiss or order is given');
+      // An absent run, dismiss or order is undefined, and JSON drops it.
       const res = await inboxClient(ctx.http).inbox.rows.$post({
-        json: { agentId: ctx.AUTHOR.id, pass, rows, run, dismiss },
+        json: { agentId: ctx.AUTHOR.id, pass, rows, run, dismiss, order },
       });
       return ctx.ok(await res.json());
     }

@@ -120,6 +120,7 @@ describe('open rows', () => {
       'goal',
       'messageCount',
       'place',
+      'placedByReader',
       'purpose',
       'receivedAt',
       'replyBy',

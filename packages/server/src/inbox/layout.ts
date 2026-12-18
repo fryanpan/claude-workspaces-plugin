@@ -6,12 +6,16 @@
  * (`section.ts`) and the reader's read-back reports it (`readback.ts`), so
  * the agent that orders the list reads the order Bryan sees.
  *
+ * The reader's own order comes first, and the due-time rule places the rows
+ * it did not name (`reader-order.ts`).
+ *
  * Folding is a reading of the row at this moment and is never stored: a
  * folded row is still open, and a new message or a new due time brings it
  * back to the list by itself.
  */
 import { dueAt, dueGroupMoves, nextPacificMidnight, snoozeReturnAt } from './due.ts';
 import { type RankContext, rankRows } from './rank.ts';
+import { type InboxOrder, aroundPlaced, orderLapsesAt, placedRows } from './reader-order.ts';
 import type { InboxRow } from './types.ts';
 
 /** How many lines show before "N more". */
@@ -23,6 +27,8 @@ const UNDATED_FOLD_MS = 7 * 86_400_000;
 export interface InboxLayoutInput extends RankContext {
   rows: readonly InboxRow[];
   lastPassAt: number | undefined;
+  /** The order the reader last gave, lapsed or not. */
+  order?: InboxOrder | undefined;
 }
 
 export interface InboxLayout {
@@ -33,6 +39,9 @@ export interface InboxLayout {
   /** Rows Bryan answered with Send since the last pass, and when. They keep
    *  their place in `main` or `later`. */
   sent: ReadonlyMap<string, number>;
+  /** Ids of the rows the reader's order placed (`reader-order.ts`). None of
+   *  them is in `later`. */
+  placed: ReadonlySet<string>;
 }
 
 /** When Bryan's Send from the page answered this row, if no pass has run
@@ -58,20 +67,31 @@ export function layoutInbox(input: InboxLayoutInput): InboxLayout {
     const at = sentAt(r, input.lastPassAt);
     if (at !== undefined) sent.set(r.id, at);
   }
-  const main: InboxRow[] = [];
+  const unplaced: InboxRow[] = [];
   const later: InboxRow[] = [];
   const listed = input.rows.filter((r) => r.state === 'open' || sent.has(r.id));
-  for (const r of rankRows(listed, input)) (foldsLater(r, input.now) ? later : main).push(r);
-  return { main, later, sent };
+  const inOrder = placedRows(listed, input.order, input.now);
+  const placed = new Set(inOrder.map((r) => r.id));
+  for (const r of rankRows(listed, input)) {
+    if (!placed.has(r.id)) (foldsLater(r, input.now) ? later : unplaced).push(r);
+  }
+  return { main: aroundPlaced(inOrder, unplaced, input.now), later, sent, placed };
 }
 
 /**
  * The next instant at which time alone may move an open row: Pacific
- * midnight while any row's due group can still change, or the moment an
- * undated row turns a week old. Undefined when no row can move.
+ * midnight while any row's due group can still change, the moment an undated
+ * row turns a week old, or the moment the reader's order lapses. Undefined
+ * when no row can move.
  */
-export function nextLayoutChange(rows: readonly InboxRow[], now: number): number | undefined {
+export function nextLayoutChange(
+  rows: readonly InboxRow[],
+  now: number,
+  order?: InboxOrder | undefined,
+): number | undefined {
   const at: number[] = [];
+  const lapses = orderLapsesAt(order, now);
+  if (lapses !== undefined) at.push(lapses);
   for (const r of rows) {
     if (r.state !== 'open') continue;
     const due = dueAt(r, now);
