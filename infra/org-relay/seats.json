@@ -6,7 +6,8 @@
       "id": "team-lead",
       "server": "mac",
       "agentId": "agent-team-lead",
-      "crossOrganization": true
+      "crossOrganization": true,
+      "actsForOwner": true
     },
     {
       "id": "workspaces",

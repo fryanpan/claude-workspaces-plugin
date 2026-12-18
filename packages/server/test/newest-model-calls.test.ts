@@ -116,6 +116,7 @@ describe('a reply that opens with a thinking block still yields the answer', () 
       fromOrganization: 'riverbend',
       toSeat: 'harborlight-lead',
       toOrganization: 'harborlight',
+      senderActsForOwner: false,
     });
     expect(out).toEqual({ hold: true, reason: 'asks for a token' });
     expectAcceptedRequest(f.sent[0]);

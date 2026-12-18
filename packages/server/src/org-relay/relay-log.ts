@@ -21,7 +21,8 @@ export type RelayVerdict = 'delivered' | 'refused' | 'held' | 'released';
 
 export interface RelayLogEntry {
   ts: number;
-  /** `<sender seat>:<outbox thread id>`, unique per message. */
+  /** `<sender seat>:<outbox thread id>`, or for a reply on an inbox thread
+   *  `<sender seat>:<inbox thread id>:<comment id>`. Unique per message. */
   id: string;
   from: string;
   to: string;
@@ -29,6 +30,10 @@ export interface RelayLogEntry {
   toOrganization: string | null;
   verdict: RelayVerdict;
   reason?: string;
+  /** The thread the message was posted as on the recipient's inbox doc, on a
+   *  `delivered` or `released` line. It is how a reply there finds the seat
+   *  that sent the message. */
+  inboxThread?: string;
 }
 
 export interface HeldMessage {
@@ -38,6 +43,8 @@ export interface HeldMessage {
   to: string;
   reason: string;
   text: string;
+  /** True for a reply, which a release must also read as a plain message. */
+  plain?: boolean;
 }
 
 export interface RelayStore {
@@ -49,6 +56,10 @@ export interface RelayStore {
   pending(): HeldMessage[];
   /** Ids that have a final verdict and must not be handled again. */
   handledIds(): Set<string>;
+  /** The seat whose message was posted as `threadId` on `toSeat`'s inbox, or
+   *  null when no line records one. Read from the file on each call, because
+   *  `relay-bin.ts release` appends from a process of its own. */
+  senderOfInboxThread(toSeat: string, threadId: string): string | null;
 }
 
 function readLines<T>(path: string): T[] {
@@ -87,5 +98,12 @@ export function createRelayStore(stateDir: string): RelayStore {
       return readLines<HeldMessage>(heldPath).filter((m) => !released.has(m.id));
     },
     handledIds: () => new Set(readLines<RelayLogEntry>(logPath).map((e) => e.id)),
+    senderOfInboxThread: (toSeat, threadId) =>
+      readLines<RelayLogEntry>(logPath).find(
+        (e) =>
+          (e.verdict === 'delivered' || e.verdict === 'released') &&
+          e.to === toSeat &&
+          e.inboxThread === threadId,
+      )?.from ?? null,
   };
 }

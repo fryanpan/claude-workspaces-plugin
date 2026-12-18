@@ -30,6 +30,12 @@ import type { RelayConfig, RelayServer } from './relay-config.ts';
 const REQUEST_TIMEOUT_MS = 10_000;
 const TOKEN = /^at2\.[A-Za-z0-9._-]{1,512}$/;
 
+/** The agent the token says it speaks for, or null. */
+export function bearerAgentId(token: string): string | null {
+  const fields = token.split('.');
+  return fields[0] === 'at2' && fields.length >= 5 && fields[2] ? fields[2] : null;
+}
+
 /** ms epoch the token says it expires at, or null when it carries none. */
 export function bearerExpiresAt(token: string): number | null {
   const fields = token.split('.');
