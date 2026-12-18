@@ -92,8 +92,17 @@ export interface OpsRoutesContext {
    * first Better Auth sign-in here, or null. Read by `GET /api/signin/owner`.
    */
   ownerSignIn: () => OwnerSignIn | null;
-  /** `CW_SIGNIN` as configured, and the mode the guard lets run now. */
-  signInModes: () => { configured: string; effective: string };
+  /**
+   * `CW_SIGNIN` as configured, the mode the guard lets run now, and which way
+   * Google sign-in goes: this machine's own client, the shared sign-in
+   * service, or none. A server that predates the service leaves `google` out,
+   * which is how `infra/signin-broker/project.ts` knows not to switch it.
+   */
+  signInModes: () => {
+    configured: string;
+    effective: string;
+    google: 'client' | 'broker' | null;
+  };
 
   /** JSON response helper — status plus body, no CORS (the per-request
    *  wrapper in createServer adds that, because it knows the Origin). */
