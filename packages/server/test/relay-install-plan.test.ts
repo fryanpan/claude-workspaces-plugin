@@ -7,7 +7,9 @@ import { describe, expect, it } from 'bun:test';
 import type { TfOutputs } from '../../../infra/cloudflare/outputs.ts';
 import { parseArgs } from '../../../infra/org-relay/install-cli.ts';
 import {
+  homeAgentId,
   localOutputs,
+  outboxBody,
   parseSeatList,
   redacted,
   serverPlans,
@@ -73,6 +75,28 @@ describe('relay:install plan', () => {
   it('refuses a project machines.json does not list, and a restartFrom seat that does not exist', () => {
     expect(() => parseSeatList(SEATS, [])).toThrow('machines.json');
     expect(() => list({ restartFrom: ['nobody'] })).toThrow('restartFrom');
+  });
+
+  it('an outbox names the seats its lead reaches, and Home keeps the Team Lead seat', () => {
+    const seats = [
+      { id: 'workspaces', server: 'mac', agentId: 'agent-workspaces', crossOrganization: true },
+      { id: 'team-lead', server: 'mac', agentId: 'agent-team-lead', crossOrganization: true },
+      { id: 'riverbend-lead', project: 'riverbend' },
+      { id: 'saltmarsh-lead', project: 'saltmarsh' },
+    ];
+    const parsed = parseSeatList(
+      JSON.stringify({ relayAgentId: RELAY, macOrganization: 'harborlight', seats }),
+      ['riverbend', 'saltmarsh'],
+    );
+    const reached = (id: string) => {
+      const seat = parsed.seats.find((s) => s.id === id);
+      if (!seat) throw new Error(`no seat ${id}`);
+      return outboxBody(parsed, seat).match(/reaches: (.*)\.$/)?.[1];
+    };
+    expect(reached('riverbend-lead')).toBe('workspaces, team-lead');
+    expect(reached('workspaces')).toBe('team-lead, riverbend-lead, saltmarsh-lead');
+    // Listed second here, so this is the seat by its id and not the first one.
+    expect(homeAgentId(parsed)).toBe('agent-team-lead');
   });
 
   it('redacts token values and the service secret, keeping the record id', () => {

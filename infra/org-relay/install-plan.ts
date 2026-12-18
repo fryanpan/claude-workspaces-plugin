@@ -235,6 +235,32 @@ export function serverPlans(list: SeatList, outputs: TfOutputs): ServerPlan[] {
 export const outboxTitle = (seat: string) => `Relay outbox: ${seat}`;
 export const inboxTitle = (seat: string) => `Relay inbox: ${seat}`;
 
+/** The seat Home's board tokens are minted for. */
+const HOME_SEAT = 'team-lead';
+
+/** Home's agent, found by its seat id: the Mac holds more than one seat. */
+export function homeAgentId(list: SeatList): string {
+  return list.seats.find((s) => s.id === HOME_SEAT && s.server === MAC_SERVER)?.agentId ?? '';
+}
+
+/**
+ * The outbox task's words, which are where a lead reads how to send and whom
+ * it can reach: the seats `relay-rule.ts` delivers to from this one.
+ */
+export function outboxBody(list: SeatList, seat: SeatSpec): string {
+  const organization = (s: SeatSpec) => s.project ?? list.macOrganization;
+  const reaches = list.seats.filter(
+    (s) =>
+      s.id !== seat.id &&
+      (organization(s) === organization(seat) || s.crossOrganization || seat.crossOrganization),
+  );
+  return [
+    `${seat.id} posts here to reach another seat; the org relay reads it.`,
+    'To send, open a new thread on this task. Its first line is `to: <seat>`, and the message follows on the next lines.',
+    `Seats this one reaches: ${reaches.map((s) => s.id).join(', ') || 'none'}.`,
+  ].join('\n\n');
+}
+
 export interface ResolvedSeat extends SeatSpec {
   board: string;
   outboxDoc: string;

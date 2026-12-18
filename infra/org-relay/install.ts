@@ -62,11 +62,12 @@ import {
 } from './install-api.ts';
 import { homeFeedAnswers, planHomeFeedTokens } from './install-home.ts';
 import {
-  MAC_SERVER,
   RELAY_LABEL,
   type ResolvedSeat,
   type ServerSecrets,
+  homeAgentId,
   inboxTitle,
+  outboxBody,
   outboxTitle,
   parseSeatList,
   redacted,
@@ -222,11 +223,7 @@ export async function runInstall(opts: InstallOptions, io: InstallIo): Promise<n
         if (opts.dryRun) return UNFILED(kind);
         return `task:${await fileTask(call, board, { title, body, assignee: seat.agentId, author: list.relayAgentId })}`;
       };
-      const outboxDoc = await docFor(
-        'outbox',
-        outboxTitle(seat.id),
-        `${seat.id} posts here to reach another seat; the org relay reads it.`,
-      );
+      const outboxDoc = await docFor('outbox', outboxTitle(seat.id), outboxBody(list, seat));
       const inboxDoc = await docFor(
         'inbox',
         inboxTitle(seat.id),
@@ -286,7 +283,7 @@ export async function runInstall(opts: InstallOptions, io: InstallIo): Promise<n
     seats,
     calls,
     records: recordsOf,
-    teamLead: list.seats.find((s) => s.server === MAC_SERVER)?.agentId ?? '',
+    teamLead: homeAgentId(list),
     path: opts.homeRemotes,
     renewedPath: paths.homeRenewed,
     remint: opts.remint,
