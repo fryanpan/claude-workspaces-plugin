@@ -44,6 +44,15 @@ board's app address when one exists. `attach_app` runs the same detector on
 the app's root page, fetched once, and warns about links outside
 `/workspaces/<ws>/apps/<doc>/`: a dev server started without that base path.
 
+A lead on another machine has no file the server can read, so its mock is
+sent as HTML (`routes/mockup-upload.ts`). The stored copy `mockup-capture.ts`
+keeps is then the page itself, with no file behind it. Sending it again under
+the same docId is what changes it: open pages hear `mockup.updated` as they do
+for a file, and earlier rounds stay at `?v=<n>`. `attach_mockup` is called the
+same way, with `sourceHtmlPath`; the relay reads the file beside the lead.
+The stored mock does not move with a board to another server; the lead there
+sends it again under the same docId, and its comments stay.
+
 `mockup-capture.ts`
 still keeps the single fallback copy that lets a link outlive its scratch
 directory; `mockup-versions.ts` keeps the history beside it, so the page a

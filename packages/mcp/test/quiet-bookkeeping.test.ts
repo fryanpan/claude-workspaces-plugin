@@ -189,6 +189,24 @@ describe("a page's stale-list notice wakes nobody", () => {
   );
 });
 
+describe('a mock changing wakes nobody', () => {
+  it('says nothing to a session watching the mock, and a comment on it still does', async () => {
+    const { frames, messages } = renderer();
+    await messages.emitChannelMessage('mockup.updated', {
+      event: 'mockup.updated',
+      docId: 'doc-mock',
+      version: 2,
+    });
+    expect(frames).toEqual([]);
+    await messages.emitChannelMessage('thread.created', {
+      event: 'thread.created',
+      docId: 'doc-mock',
+      thread: { id: 'th1', comments: [{ id: 'c1', author: actor(PERSON), text: 'Bigger title?' }] },
+    });
+    expect(frames).toHaveLength(1);
+  });
+});
+
 describe('a gap in the event history wakes nobody', () => {
   it('writes no channel line for a gap naming a doc', async () => {
     const { notified, emitted, handle } = handler();

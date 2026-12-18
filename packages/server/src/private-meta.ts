@@ -23,6 +23,7 @@ import * as Y from 'yjs';
 export const PRIVATE_META_KEYS = [
   'sourceUrl',
   'appServesPrefix',
+  'mockBoard',
   'owner',
   'workspaceRoot',
   'producedBy',

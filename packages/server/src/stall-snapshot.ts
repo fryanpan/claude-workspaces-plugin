@@ -244,7 +244,12 @@ export function createStallSnapshot(ctx: StallSnapshotContext): StallSnapshotRea
   /** Each open dispatch's checkout and baseline, by task, for the dispatches
    *  that hold their checkout alone. */
   function soleDispatchWorktrees(): Map<string, { path: string; since: string | undefined }> {
-    const open = dispatches.list();
+    const open = dispatches
+      .list()
+      // A builder on another machine has no checkout here to read.
+      .flatMap((d) =>
+        d.worktreePath === undefined ? [] : [{ ...d, worktreePath: d.worktreePath }],
+      );
     // Two live dispatches in one checkout are one pile of edits with no way
     // to say whose, and a stylesheet written for either would convict both.
     // Ambiguous evidence is no evidence: both rows go unjudged.

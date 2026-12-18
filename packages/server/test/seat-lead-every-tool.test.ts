@@ -206,7 +206,7 @@ function argsOf(): Record<string, Record<string, unknown>> {
     broker_call: { verb: 'gmail.get_thread', args: { id: 'x' } },
     attach_app: { docId: 'saltmarsh-app', origin: 'http://localhost:4173' },
     attach_markdown: { docId: 'harbor-new', path: join(workDir, 'harbor-new.md') },
-    attach_mockup: { docId: 'harbor-mock', sourceHtmlPath: join(workDir, 'mock.html') },
+    attach_mockup: { docId: 'harbor-mock', html: '<h1>Harborlight</h1>' },
     create_diff_review: { repo: workDir, base: 'HEAD' },
     set_doc_content: { markdown: '# harbor-plan\n\nBody.\n' },
     block_task: { blockedBy: ids.otherTask },

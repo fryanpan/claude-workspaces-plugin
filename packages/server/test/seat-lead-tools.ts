@@ -55,8 +55,6 @@ const DELETES =
   'It destroys records for good. The archive tools do the same job and can be undone.';
 const BOARDS = 'It makes, retires or restores a whole board, which the owner decides.';
 const OTHER_BOARDS = 'It reads or writes records that belong to no single board.';
-const DISPATCH =
-  'A dispatch names a worktree on the server’s disk, and the server reads that folder. A lead on another machine has no worktree there.';
 
 export const SEAT_LEAD_TOOLS: Readonly<Record<string, ToolRow>> = {
   // What to do next, and this session's own place on the board.
@@ -92,6 +90,9 @@ export const SEAT_LEAD_TOOLS: Readonly<Record<string, ToolRow>> = {
   link_refs: open,
   unlink_refs: open,
   list_backlinks: sends('POST', /\/refs:backlinks$/),
+  // The builder is on the lead's machine; the server reads no folder for it.
+  register_dispatch: sends('POST', /\/dispatches$/),
+  close_dispatch: sends('DELETE', /\/dispatches\/[^/]+$/),
   report_dispatch: sends('POST', /\/dispatches\/[^/]+\/report$/),
 
   // Goals.
@@ -113,6 +114,8 @@ export const SEAT_LEAD_TOOLS: Readonly<Record<string, ToolRow>> = {
   doc_status: open,
   read_doc_outline: open,
   attach_doc: open,
+  // The mock travels as HTML; a path for one is refused, and not read.
+  attach_mockup: sends('POST', /\/docs$/),
   attach_markdown: ROOTS,
   set_doc_content: ROOTS,
   create_diff_review: ROOTS,
@@ -190,9 +193,6 @@ export const SEAT_LEAD_TOOLS: Readonly<Record<string, ToolRow>> = {
 
   // Closed: the machine the server runs on.
   attach_folder: refused(`${HOST} A remote lead’s flow has not needed it.`),
-  attach_mockup: refused(
-    'It reads an HTML file off the server’s disk, outside the folders registered for the board.',
-  ),
   attach_app: refused('It points the server at a dev server on its own loopback address.'),
   refresh_attachment_set: refused(
     `${HOST} It runs git again in the folder the set was made from, and nothing checks that folder against the board’s own.`,
@@ -216,8 +216,6 @@ export const SEAT_LEAD_TOOLS: Readonly<Record<string, ToolRow>> = {
   read_project_conventions: refused(HOST),
   set_project_meetings: refused(HOST),
   request_plugin_refresh: refused('It changes the plugin installed on the server’s machine.'),
-  register_dispatch: refused(DISPATCH),
-  close_dispatch: refused(DISPATCH),
   broker_call: refused(
     'The broker answers only a lead on the server’s machine, through its board’s own socket.',
   ),

@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { readKeychainSecret, serverFetch } from '../access-headers.ts';
 import { readDiscoveryText, resolveBaseUrl } from '../http-client.ts';
 import { boardTokenSource, startBoardTokenRenewal } from './board-token-source.ts';
+import { readMockFile } from './mock-inline.ts';
 import { createRelay } from './relay-core.ts';
 import { unixSocketFetch } from './unix-fetch.ts';
 
@@ -42,6 +43,8 @@ const relay = createRelay({
   fetch: toServer,
   ...(boardSocket ? { boardSocket } : {}),
   ...(boardToken ? { boardToken } : {}),
+  // Both name a session the server treats as a board's, never as this user.
+  ...(boardSocket || boardToken ? { readMock: readMockFile } : {}),
   write: (line) => {
     process.stdout.write(`${line}\n`);
   },

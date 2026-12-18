@@ -535,7 +535,7 @@ export async function handleWorkspaceTool(
     case 'register_dispatch': {
       const { taskId, worktreePath, reason } = a as {
         taskId: string;
-        worktreePath: string;
+        worktreePath?: string;
         reason?: string;
       };
       // `author` and `reason` ride along for the timing marker the server

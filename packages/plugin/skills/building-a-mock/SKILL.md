@@ -13,7 +13,7 @@ A mock exists so a person can act on it and comment on it. Each step leaves a pr
 
 1. **Start from the real surface.** For a change to an existing screen, copy its served markup and its own stylesheets, then change the copy. Inline the CSS in a `<style>` block: the hashed `/app/` files are renamed on each deploy, and a link to one then returns 404 and the mock shows unstyled. Keep the source file outside the session scratchpad, which gets cleaned. Later rounds edit the file the mock serves from. *Check (manual):* every stylesheet is the app's own, inlined, and the file sits in a durable directory.
 2. **Make every state reachable by acting on the page.** *Check (manual):* reach each state the task names in the rendered page by tapping or typing (a CDP click, headless). Captioned scenes fail.
-3. **Serve it, and render it as the reader sees it.** `attach_mockup` on the first round only; later, a reload shows your edit. Then run:
+3. **Serve it, and render it as the reader sees it.** `attach_mockup` on the first round only; later, a reload shows your edit. If you lead a board from another machine, call it again with the same `docId` after each edit: the server holds a copy of the page, not your file. Then run:
 
    ```bash
    node <this skill's base directory>/check-mock-render.mjs --url <mock URL> --out <dir>

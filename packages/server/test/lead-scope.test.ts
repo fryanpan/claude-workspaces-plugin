@@ -192,6 +192,12 @@ const CASES: Array<[string, string, string]> = [
     `/workspaces/${HARBORLIGHT}/dispatches/t-harbor/report`,
     `/workspaces/${RIVERBEND}/dispatches/t-river/report`,
   ],
+  ...bothBoards('POST', 'dispatches'),
+  [
+    'DELETE',
+    `/workspaces/${HARBORLIGHT}/dispatches/t-harbor`,
+    `/workspaces/${RIVERBEND}/dispatches/t-river`,
+  ],
   [
     'PUT',
     `/workspaces/${HARBORLIGHT}/library/docs/harbor-plan/folder`,
@@ -227,6 +233,7 @@ describe('leadScopeAllows', () => {
       ['POST', 'attachments/river-set/archive'],
       ['POST', 'attachments/river-set/groups'],
       ['POST', 'dispatches/t-river/report'],
+      ['DELETE', 'dispatches/t-river'],
       ['PUT', 'library/docs/river-plan/folder'],
     ] as const)
       expect(allows(`/workspaces/${HARBORLIGHT}/${rest}`, method), rest).toBe(false);
@@ -265,8 +272,8 @@ describe('leadScopeAllows', () => {
       ['DELETE', `/workspaces/${HARBORLIGHT}/attachments/harbor-set`],
       ['POST', `/workspaces/${HARBORLIGHT}/attachments/harbor-set/refresh`],
       ['GET', `/workspaces/${HARBORLIGHT}/dispatches`],
-      ['POST', `/workspaces/${HARBORLIGHT}/dispatches`],
-      ['DELETE', `/workspaces/${HARBORLIGHT}/dispatches/t-harbor`],
+      ['POST', `/workspaces/${HARBORLIGHT}/dispatches/t-harbor`],
+      ['DELETE', `/workspaces/${HARBORLIGHT}/dispatches`],
       ['POST', `/workspaces/${HARBORLIGHT}/docs/harbor-plan/agent-components/place`],
       ['POST', `/workspaces/${HARBORLIGHT}/docs/harbor-plan/component-grants`],
       ['POST', `/workspaces/${HARBORLIGHT}/library/open`],

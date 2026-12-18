@@ -437,6 +437,10 @@ function startBoardTokenRenewal(opts) {
   return () => clearInterval(timer);
 }
 
+// packages/mcp/src/relay/mock-inline.ts
+import { constants as constants2, closeSync as closeSync2, fstatSync as fstatSync2, openSync as openSync2, readFileSync, realpathSync } from "node:fs";
+import { extname, isAbsolute } from "node:path";
+
 // packages/mcp/src/relay/relay-wire.ts
 var SUPPORTED_VERSIONS = [
   "2025-11-25",
@@ -520,6 +524,59 @@ function localInitialize(msg, version, reason) {
       instructions: `The claude-workspaces server did not answer when this session started (${reason}). Its tools appear here once it does.`
     }
   });
+}
+
+// packages/mcp/src/relay/mock-inline.ts
+var MOCK_FILE_MAX_BYTES = 4 * 1024 * 1024;
+var MOCK_TOOLS = ["attach_mockup", "bind_mock"];
+function readMockFile(path) {
+  if (!isAbsolute(path))
+    return { problem: "the path must be absolute" };
+  if (extname(path).toLowerCase() !== ".html")
+    return { problem: "the file must end in .html" };
+  let fd;
+  try {
+    const real = realpathSync(path);
+    if (extname(real).toLowerCase() !== ".html")
+      return { problem: "it links to a file that does not end in .html" };
+    fd = openSync2(real, constants2.O_RDONLY | constants2.O_NONBLOCK);
+  } catch (e) {
+    return { problem: `it cannot be read (${e.code ?? "error"})` };
+  }
+  try {
+    const stat = fstatSync2(fd);
+    if (!stat.isFile())
+      return { problem: "it is not a regular file" };
+    if (stat.size > MOCK_FILE_MAX_BYTES)
+      return { problem: `it is larger than ${MOCK_FILE_MAX_BYTES / (1024 * 1024)} MB` };
+    return { html: readFileSync(fd, "utf8") };
+  } catch (e) {
+    return { problem: `it cannot be read (${e.code ?? "error"})` };
+  } finally {
+    closeSync2(fd);
+  }
+}
+function inlineMock(msg, read) {
+  const params = isRecord(msg.params) ? msg.params : {};
+  const args = isRecord(params.arguments) ? params.arguments : {};
+  if (!MOCK_TOOLS.includes(params.name))
+    return null;
+  const { sourceHtmlPath, ...rest } = args;
+  if (typeof sourceHtmlPath !== "string" || sourceHtmlPath === "" || args.html !== undefined)
+    return null;
+  const got = read(sourceHtmlPath);
+  if ("html" in got) {
+    const sent = { ...msg, params: { ...params, arguments: { ...rest, html: got.html } } };
+    return { line: JSON.stringify(sent) };
+  }
+  const text = `The mock at ${sourceHtmlPath} was not sent: ${got.problem}. Nothing on the board changed.`;
+  return {
+    refusal: JSON.stringify({
+      jsonrpc: "2.0",
+      id: msg.id ?? null,
+      result: { content: [{ type: "text", text }], isError: true }
+    })
+  };
 }
 
 // packages/mcp/src/relay/auto-attach.ts
@@ -989,10 +1046,13 @@ function createRelay(deps) {
       return;
     }
     const isCall = msg.method === "tools/call";
+    const mock = isCall && deps.readMock ? inlineMock(msg, deps.readMock) : null;
+    if (mock?.refusal)
+      return deps.write(mock.refusal);
     if (isCall)
       toolCalls += 1;
     try {
-      const answer = await forward(msg, line);
+      const answer = await forward(msg, mock?.line ?? line);
       if (answer !== null)
         deps.write(answer);
     } finally {
@@ -1114,6 +1174,7 @@ var relay = createRelay({
   fetch: toServer,
   ...boardSocket ? { boardSocket } : {},
   ...boardToken ? { boardToken } : {},
+  ...boardSocket || boardToken ? { readMock: readMockFile } : {},
   write: (line) => {
     process.stdout.write(`${line}
 `);

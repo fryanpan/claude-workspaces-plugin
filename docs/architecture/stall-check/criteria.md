@@ -258,7 +258,7 @@ reader drops every task whose worktree another open dispatch also names, so
 both go unjudged.
 
 **And when there is no diff, the gate says nothing.** No registered dispatch,
-a worktree that has gone, a directory that is not a repo: the changed-file
+a builder on another machine, a worktree that has gone, a directory that is not a repo: the changed-file
 read answers "cannot tell", and the task goes unjudged. Two alternatives were
 weighed and rejected:
 

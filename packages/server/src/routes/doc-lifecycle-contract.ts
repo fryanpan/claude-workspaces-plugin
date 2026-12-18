@@ -14,6 +14,8 @@ export interface DocCreateBody {
   /** The route refuses `app` and `diff`, which have their own. */
   type?: DocType;
   sourceUrl?: string;
+  /** A mockup's page itself, in place of a path (`mockup-upload.ts`). */
+  html?: string;
   title?: string;
   setId?: string;
   webhookUrl?: string;
