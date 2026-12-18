@@ -26,7 +26,7 @@ jobs:
           cp .github/tmp-prof-start.ts $T/zz-prof-start.test.ts
           bun scripts/test-unit.ts --list | awk '$1=="in"{print "./"$2}' | grep -v zz-prof > /tmp/lane.txt
           shuf --random-source=<(yes) /tmp/lane.txt > /tmp/shuf.txt
-          run() { name=$1; shift; PROF_OUT=/tmp/prof/$name.json timeout -k 5 300 bun test "$@" > /tmp/prof/$name.log 2>&1; echo "=== $name exit $?"; tail -2 /tmp/prof/$name.log; python3 .github/tmp-prof-read.py /tmp/prof/$name.json || true; }
+          run() { name=$1; shift; PROF_OUT=/tmp/prof/$name.json timeout -k 5 300 bun test --preload ./.github/tmp-prof-preload.ts "$@" > /tmp/prof/$name.log 2>&1; echo "=== $name exit $?"; tail -2 /tmp/prof/$name.log; python3 .github/tmp-prof-read.py /tmp/prof/$name.json || true; }
           run route-alone ./$T/zz-prof-start.test.ts ./$T/route-answers.test.ts
           run route-after ./$T/access-page.test.ts $(sed -n 1,30p /tmp/shuf.txt | grep -v route-answers) ./$T/zz-prof-start.test.ts ./$T/route-answers.test.ts
           for f in private-messages-every-route notes-long-topic signin-password review-item-gate ready-nudge-routes; do run $f ./$T/zz-prof-start.test.ts ./$T/$f.test.ts; done
