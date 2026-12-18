@@ -290,3 +290,27 @@ describe('tool results', () => {
     expect(r.content[0].text).toBe('unknown tool: watch_dock');
   });
 });
+
+describe('ok: a review item mock excerpt', () => {
+  it('reaches the agent as its size and height, never its HTML, history included', () => {
+    const html = '<div style="padding:8px"><b>Riverbend sign-up</b></div>';
+    const task = {
+      id: 't-1',
+      reviews: [
+        {
+          id: 'r-1',
+          review: { headline: 'Which header?', excerpt: { html, height: 180 } },
+          revisions: [{ headline: 'old', excerpt: { html: '<p>first round</p>' } }],
+        },
+      ],
+    };
+    const text = ok({ tasks: [task] }).content[0]?.text ?? '';
+    expect(text).not.toContain('Riverbend sign-up');
+    expect(text).not.toContain('first round');
+    const back = JSON.parse(text);
+    expect(back.tasks[0].reviews[0].review.excerpt).toEqual({ chars: html.length, height: 180 });
+    expect(back.tasks[0].reviews[0].revisions[0].excerpt.chars).toBe('<p>first round</p>'.length);
+    // Control: the rest of the item is untouched.
+    expect(back.tasks[0].reviews[0].review.headline).toBe('Which header?');
+  });
+});

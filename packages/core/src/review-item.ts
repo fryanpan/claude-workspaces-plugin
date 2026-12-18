@@ -24,6 +24,7 @@
  */
 
 import { type ReviewCheck, checkReviewPayload, reviewPayloadMessage } from './review-item-check.ts';
+import { excerptHistoryFull, filedExcerpt, sameExcerpt } from './review-item-excerpt.ts';
 import { withoutHoldHistory } from './review-item-gate.ts';
 import { reviewAnswered, reviewWithdrawn } from './review-item-retired.ts';
 import type {
@@ -172,12 +173,13 @@ export function sameJudgedContent(a: ReviewPayload, b: ReviewPayload): boolean {
 
 export function applyReviewRevision(
   current: ReviewPayload,
-  patch: { headline?: unknown; detail?: unknown; options?: unknown },
+  patch: { headline?: unknown; detail?: unknown; options?: unknown; excerpt?: unknown },
   opts: {
     by: string;
     at: number;
     revisedRange?: { start: number; end: number };
     threadId?: string;
+    history?: readonly ReviewItemRevision[]; // a ticket item's, kept on its wrapper
   },
 ): ReviseReviewResult {
   // An answered item is not revised: the answer is an answer to the words it
@@ -206,23 +208,24 @@ export function applyReviewRevision(
       message: 'this review item was withdrawn — reinstate it before revising, or raise a new item',
     };
   }
-  const touches = (['headline', 'detail', 'options'] as const).filter(
+  const touches = (['headline', 'detail', 'options', 'excerpt'] as const).filter(
     (k) => patch[k] !== undefined,
   );
   if (touches.length === 0) return { ok: false, error: 'empty-patch' };
 
   const merged: Record<string, unknown> = { ...current };
   for (const k of touches) merged[k] = patch[k];
+  if (patch.excerpt === null) merged.excerpt = undefined; // cleared; the old one is filed below
   const check = checkReviewPayload(merged);
   if (!check.ok) return { ok: false, error: 'bad-review', message: reviewPayloadMessage(check) };
   const next = readReviewPayload(merged);
   if (!next) return { ok: false, error: 'bad-review', message: reviewPayloadMessage(check) };
-  if (sameJudgedContent(current, next)) {
+  if (sameJudgedContent(current, next) && sameExcerpt(current.excerpt, next.excerpt)) {
     return {
       ok: false,
       error: 'no-change',
       message:
-        'this revision leaves the headline, detail and options exactly as they are — say what changed, or the gate judges the same words again',
+        'this revision leaves the headline, detail, options and excerpt exactly as they are — say what changed, or the gate judges the same words again',
     };
   }
 
@@ -237,6 +240,8 @@ export function applyReviewRevision(
       message: `revisedRange ${opts.revisedRange.start}\u2013${opts.revisedRange.end} runs past the new detail (${detailLength} characters)`,
     };
   }
+  const full = excerptHistoryFull(current, next, opts.history ?? current.revisions);
+  if (full) return { ok: false, error: 'bad-review', message: full };
   const range =
     opts.revisedRange ??
     (next.detail !== current.detail
@@ -248,6 +253,7 @@ export function applyReviewRevision(
     headline: current.headline,
     ...(current.detail !== undefined ? { detail: current.detail } : {}),
     ...(current.options !== undefined ? { options: current.options } : {}),
+    ...filedExcerpt(current, next), // only a replaced one, not a copy per headline fix
     ...(opts.threadId !== undefined ? { threadId: opts.threadId } : {}),
     ...(range !== undefined ? { revisedRange: range } : {}),
   };

@@ -10,7 +10,13 @@
  * `PanelReviewItem`), and this file imports neither of them.
  */
 import { type ReviewPayload, threadReviewItemId } from '@claude-workspaces/core';
-import type { ReviewSecretField, ReviewShape, Thread, User } from '@claude-workspaces/core';
+import type {
+  ReviewExcerpt,
+  ReviewSecretField,
+  ReviewShape,
+  Thread,
+  User,
+} from '@claude-workspaces/core';
 import {
   EFFORT_MIN_SAMPLES_FOR_CALIBRATION,
   type EffortCalibration,
@@ -1348,6 +1354,8 @@ export interface PanelReviewItem {
   secrets?: readonly ReviewSecretField[];
   /** A GRANT ask's allow lines, exactly as they will be written. */
   allowRules?: readonly string[];
+  /** The part of the mock the ask is about — `ReviewExcerptFrame`. */
+  excerpt?: ReviewExcerpt;
   /** An ACCESS item's change, echoed back to the access door. */
   access?: ReviewAccessChange;
   headline: string;

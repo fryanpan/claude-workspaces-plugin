@@ -1,5 +1,6 @@
 import { readAccessChange } from './review-access.ts';
 import { readReviewBlocks } from './review-blocks.ts';
+import { readReviewExcerpt } from './review-item-excerpt.ts';
 import { applySecretShape } from './review-item-secret-wire.ts';
 import type {
   ReviewAnswerUndone,
@@ -159,6 +160,8 @@ function readRevisions(value: unknown): ReviewItemRevision[] | undefined {
     if (typeof raw.detail === 'string') rev.detail = raw.detail;
     const options = readReviewPayload({ headline: raw.headline, options: raw.options })?.options;
     if (options) rev.options = options;
+    const excerpt = readReviewExcerpt(raw.excerpt);
+    if (excerpt) rev.excerpt = excerpt;
     if (typeof raw.threadId === 'string' && raw.threadId !== '') rev.threadId = raw.threadId;
     const span = readSpan(raw.revisedRange);
     if (span) rev.revisedRange = span;
@@ -311,6 +314,8 @@ export function readReviewPayload(value: unknown): ReviewPayload | undefined {
     }
     if (options.length > 0) out.options = options;
   }
+  const excerpt = readReviewExcerpt(value.excerpt);
+  if (excerpt) out.excerpt = excerpt;
 
   // The secret shape's own reading — fields and the owner-only flag — lives
   // in the module the widget swaps out, behind the flag that lets its bundler

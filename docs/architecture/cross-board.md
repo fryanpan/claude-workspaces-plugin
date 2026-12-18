@@ -157,7 +157,9 @@ and a press asks the other server for nothing. Every part is optional, so
 either end can be older than the other. The sender keeps one answer under
 900,000 bytes and the reader refuses one over 1,000,000. When the content does
 not fit, details are cut first, the content is marked `cut`, and the card says
-part of it is left out; the row itself always stays.
+part of it is left out; the row itself always stays. A mock excerpt is
+HTML and the feed carries only text, so an item with one is sent without it and
+marked `cut` too.
 
 `landing-remote-item.ts` takes a press on any `[data-remote-item]` row, in the
 "On other servers" box or the goal view, and `reviews/remote-item.ts` draws

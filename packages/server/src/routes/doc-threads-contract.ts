@@ -45,6 +45,7 @@ export interface ThreadReviseBody {
   headline?: string;
   detail?: string;
   options?: unknown;
+  excerpt?: unknown;
   lessSpecific?: unknown;
   revisedRange?: unknown;
 }

@@ -1,3 +1,5 @@
+import { readRenamedEnv } from '@claude-workspaces/core/env-names';
+import { discoveryCandidates, resolveDiscoveryFile } from '@claude-workspaces/core/machine-paths';
 /**
  * Where the feedback server is, how this process talks to it, and the two
  * result shapes every tool answers with.
@@ -15,8 +17,7 @@
  * string `not found`, which explodes `JSON.parse` and buries the HTTP error
  * that was the actual news.
  */
-import { readRenamedEnv } from '@claude-workspaces/core/env-names';
-import { discoveryCandidates, resolveDiscoveryFile } from '@claude-workspaces/core/machine-paths';
+import { agentExcerptView } from '@claude-workspaces/core/review-item-excerpt';
 import { readSmallFile } from '@claude-workspaces/core/safe-file';
 
 /**
@@ -151,7 +152,9 @@ export function createHttp(
  */
 export function ok(data: unknown) {
   return {
-    content: [{ type: 'text' as const, text: JSON.stringify(data) }],
+    // A review item's mock excerpt is HTML for a person's card; the agent
+    // sees its size and height only (`agentExcerptView`).
+    content: [{ type: 'text' as const, text: JSON.stringify(data, agentExcerptView) }],
   };
 }
 

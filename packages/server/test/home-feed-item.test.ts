@@ -59,6 +59,20 @@ describe('what the sending side puts in the feed', () => {
     expect(readItemContent(JSON.parse(JSON.stringify(sent)))).toEqual(sent);
   });
 
+  it('leaves a mock excerpt on its own board, at both ends, and says something is left out', () => {
+    const excerpt = { html: '<b>Save</b>', height: 120 };
+    const sent = itemContent(
+      item({ review: { shape: 'review', headline: 'Look', detail: 'The new button', excerpt } }),
+    );
+    expect(sent).toEqual({
+      shape: 'review',
+      detail: 'The new button',
+      cut: true,
+      answerable: true,
+    });
+    expect(readItemContent({ ...sent, excerpt })).toEqual(sent);
+  });
+
   it('cuts a detail past the limit and says so', () => {
     const long = itemContent(
       item({ review: { shape: 'review', headline: 'Read', detail: 'x'.repeat(30_000) } }),

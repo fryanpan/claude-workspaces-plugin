@@ -70,6 +70,7 @@ Why: A question that is not on a queue gets no answer.
   - The item has to be actionable on its own. 
     - The review item details should briefly present all information that's essential for making the decision
     - Every link the reviewer needs to see should be in the payload `detail` as an inline markdown link 
+  - When an item asks about UX, attach the part of the mock it is about as `review.excerpt: { html, height }`. Copy only that part (a form, a row, a header) with its styles inline, and set `height` to its height in pixels. The card shows it under your words, so the reader judges the change without opening the mock. Scripts do not run in it, and it loads nothing from the network: stylesheet links, web fonts and remote images do not appear, so use inline styles and data: images. Still link the whole mock in `detail`. When the mock changes, send the new part with `revise_review_item(excerpt)`.
 
 ## Picking Up Work
 

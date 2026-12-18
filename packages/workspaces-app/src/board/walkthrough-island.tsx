@@ -77,6 +77,7 @@ import {
 } from './board-review-model.ts';
 import { requireText } from './board-review-render.ts';
 import { undoTarget } from './recent-answers.ts';
+import { ReviewExcerptFrame } from './review-excerpt.tsx';
 import { GateHoldLine, GateLessSpecificNote } from './review-gate-note.tsx';
 import { ReviewGrantBlock } from './review-grant-block.tsx';
 import { markPhrase, unmarkPhrase } from './review-item-phrase.ts';
@@ -1064,6 +1065,7 @@ function WalkCard(props: {
                   mark={revisedPhrase(item)}
                   plain={remote !== undefined}
                 />
+                <ReviewExcerptFrame excerpt={review.excerpt} />
                 {anchorable && !asking && !isAccess && (
                   // The editor's pill, on the card: fixed-position, placed by
                   // the hook beside the selection's end. `mousedown` is

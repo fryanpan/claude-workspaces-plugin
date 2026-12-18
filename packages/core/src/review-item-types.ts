@@ -116,6 +116,12 @@ export interface ReviewPayload {
   /** `decision` only, at least two — a "choice" of one is a statement. */
   options?: ReviewOption[];
   /**
+   * The part of a mock this ask is about, as HTML, rendered under the body in
+   * a sandboxed frame — never in the page's DOM. Rules and rendering are
+   * `review-item-excerpt.ts`.
+   */
+  excerpt?: ReviewExcerpt;
+  /**
    * `secret` only, one to six — the fields the reader fills in.
    *
    * A secret item is NOT a decision, and the difference is structural rather
@@ -378,8 +384,17 @@ export interface ReviewItemRevision {
   headline: string;
   detail?: string;
   options?: ReviewOption[];
+  /** The PREVIOUS excerpt, when the item had one. */
+  excerpt?: ReviewExcerpt;
   threadId?: string;
   revisedRange?: { start: number; end: number };
+}
+
+/** HTML for the part of a mock an ask is about, and the frame's height in
+ *  CSS px when the filer gave one. */
+export interface ReviewExcerpt {
+  html: string;
+  height?: number;
 }
 /**
  * One review item ATTACHED to something — today a ticket.
