@@ -263,6 +263,11 @@ async function main(): Promise<void> {
       if (!t) return { url: null, origin: null, storage: false, loaded: false };
       const loaded = wantLoad && (await otherRan()) === true;
       const c = await Cdp.connect(t.webSocketDebuggerUrl);
+      // Chrome lists a tab at the address it is going to while the tab still
+      // holds its first `about:blank`, so wait for the page itself to be there.
+      await poll('the tab shows its page', async () =>
+        (await c.evaluate('location.href').catch(() => null)) === t.url ? true : null,
+      ).catch(() => null);
       const said = (await c.evaluate(`(() => {
         let storage = false;
         try { localStorage.setItem('cw-own', '1'); storage = localStorage.getItem('cw-own') === '1'; } catch {}
