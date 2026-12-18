@@ -73,9 +73,14 @@
  * Values are read into memory and handed to `fly secrets import` on stdin.
  * Nothing here prints one; a dry run prints names and sources.
  */
+import { spawnSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { SIGNIN_BASE_PATH } from '../../packages/server/src/auth/board-signin.ts';
 import { brokerSecretFor } from '../../packages/server/src/auth/signin-broker-client.ts';
 import type { TfOutputs } from '../cloudflare/outputs.ts';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 export const OWNER_EMAIL_ENTRY = 'cw-board-owner-email';
 export const GOOGLE_CLIENT_ID_ENTRY = 'cw-google-signin-client-id';
@@ -241,6 +246,17 @@ export function settingsWay(
   return holdsMasterKey ? 'broker' : 'google';
 }
 
+/**
+ * Whether the image built from `commit` can sign in through the service. An
+ * older server refuses to boot on its secret alone. An unknown commit counts
+ * as older.
+ */
+export function imageKnowsService(commit: string, repo = REPO): boolean {
+  if (!/^[0-9a-f]{40}$/.test(commit)) return false;
+  const path = `${commit}:packages/server/src/auth/signin-broker-client.ts`;
+  return spawnSync('git', ['-C', repo, 'cat-file', '-e', path], { stdio: 'ignore' }).status === 0;
+}
+
 /** The seed board's two settings, or the line saying why neither is set. */
 function seedSettings(
   seedBoard: string,
@@ -335,13 +351,15 @@ export function readSettings(
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
     skipped.push(
-      `CW_PUBLIC_BASE_URL, CW_SIGNIN_ORIGIN, CW_SIGNIN, ${ACCESS_NAMES}: could not read the Terraform outputs (${why})`,
+      `CW_PUBLIC_BASE_URL, CW_SIGNIN_ORIGIN, CW_SIGNIN, ${viaBroker ? 'CW_SIGNIN_BROKER_SECRET, ' : ''}${ACCESS_NAMES}: could not read the Terraform outputs (${why})`,
     );
     return { settings, skipped, notes };
   }
   const signIn = signInHost(outputs, project);
   if ('error' in signIn) {
-    skipped.push(`CW_PUBLIC_BASE_URL, CW_SIGNIN_ORIGIN: ${signIn.error}`);
+    skipped.push(
+      `CW_PUBLIC_BASE_URL, CW_SIGNIN_ORIGIN${viaBroker ? ', CW_SIGNIN_BROKER_SECRET' : ''}: ${signIn.error}`,
+    );
   } else {
     const { host, from } = signIn;
     // The origin is set without the client: it is not a secret, password

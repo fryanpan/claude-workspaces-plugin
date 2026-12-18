@@ -130,7 +130,7 @@ import { type ApprovalIo, approveOrgSignIn } from './org-signin.ts';
 import { flushMacHandoff, provisionPresets } from './provision.ts';
 import { makePushKeys } from './push-keys.ts';
 import { writeImageRelease } from './release-publish.ts';
-import { type Setting, readSettings } from './settings.ts';
+import { GOOGLE_PAIR, type Setting, imageKnowsService, readSettings } from './settings.ts';
 import { generateSnapshotKeys } from './snapshot.ts';
 import { STORE_SECRETS, STORE_WRITER_SECRET } from './store-plan.ts';
 import {
@@ -513,6 +513,14 @@ export async function deployProject(
   }
   if (listed && !imageHasTokenList(cfg.imageLabel)) {
     throw new Error(`${cfg.imageLabel.slice(0, 9)} cannot start a lead on a listed token`);
+  }
+  const viaService =
+    (settings.has('CW_SIGNIN_BROKER_SECRET') || seen.secrets.has('CW_SIGNIN_BROKER_SECRET')) &&
+    !GOOGLE_PAIR.some((n) => seen.secrets.has(n));
+  if (viaService && !imageKnowsService(cfg.imageLabel)) {
+    throw new Error(
+      `${cfg.imageLabel.slice(0, 9)} predates the shared sign-in service, so ${cfg.app}'s server would not boot: deploy a newer commit`,
+    );
   }
   const observed = { ...seen, listedToken: listed !== undefined };
   const actions = plan(cfg, observed, refresh, [...settings.keys()]);

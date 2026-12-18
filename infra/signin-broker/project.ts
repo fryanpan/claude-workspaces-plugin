@@ -10,18 +10,18 @@
  * restart. That order is safe to stop anywhere: with both set the server uses
  * the Google client, and says so in its log.
  *
- * Before it changes anything it asks the running server whether it knows the
- * service at all (an older one would refuse to boot), and the service whether
- * it is ready. Afterwards it asks the server which way it uses. Accounts and
- * sessions are untouched either way: both lead to the same Google account id.
+ * Before it switches to the service it asks the running server whether it
+ * knows the service at all (an older one would refuse to boot), whether a new
+ * release is still on trial (the restart would end the trial and boot the one
+ * before), and the service whether it is ready. Going back to Google asks
+ * none of that, because it is what repairs a server that does not answer.
+ * Afterwards it asks the server which way it uses. Accounts and sessions are
+ * untouched either way: both lead to the same Google account id.
  *
  * Values go to `fly secrets import` on stdin. Nothing prints one; a dry run
  * reads none and changes nothing.
  */
-import {
-  BROKER_PATHS,
-  SIGNIN_BROKER_ORIGIN,
-} from '../../packages/server/src/auth/signin-broker-client.ts';
+import { SIGNIN_BROKER_ORIGIN } from '../../packages/server/src/auth/signin-broker-client.ts';
 import type { TfOutputs } from '../cloudflare/outputs.ts';
 import { PROJECT_NAME } from '../project-machine/deploy-plan.ts';
 import {
@@ -34,7 +34,16 @@ import {
 } from '../project-machine/mac-ops.ts';
 import { macOutputs } from '../project-machine/mac-outputs.ts';
 import { signInHost } from '../project-machine/settings.ts';
-import { ASK_SERVER, type Way, entriesFor, isWay, settingNames, valuesFor, wayOf } from './way.ts';
+import {
+  ASK_SERVER,
+  type Way,
+  brokerReady,
+  entriesFor,
+  isWay,
+  settingNames,
+  valuesFor,
+  wayOf,
+} from './way.ts';
 
 export interface ProjectIo {
   outputs: () => TfOutputs;
@@ -46,6 +55,8 @@ export interface ProjectIo {
   fly: (args: string[], input?: string) => void;
   /** The running server's answer to `ASK_SERVER`. Throws when unreachable. */
   ask: (app: string) => string;
+  /** The machine's release state (`release-store.ts`). Throws when it has none. */
+  releases: (app: string) => string;
   /** Does the sign-in service say it is ready? */
   brokerReady: () => Promise<boolean>;
   sleep: (ms: number) => Promise<void>;
@@ -76,14 +87,17 @@ export async function switchProject(
   if ('error' in found) return refuse(found.error);
 
   const running = attempt(() => wayOf(io.ask(app)));
-  if (running === null) return refuse(`${app}'s server did not say which sign-in it uses`);
-  if (running === 'too-old') {
-    return refuse(
-      `${app} runs a server older than the sign-in service; deploy or restart it first`,
-    );
-  }
-  if (way === 'broker' && !(await io.brokerReady())) {
-    return refuse(`${SIGNIN_BROKER_ORIGIN} is not ready`);
+  if (way === 'broker') {
+    if (running === null) return refuse(`${app}'s server did not say which sign-in it uses`);
+    if (running === 'too-old') {
+      return refuse(
+        `${app} runs a server older than the sign-in service; deploy or restart it first`,
+      );
+    }
+    if (attempt(() => onTrial(io.releases(app))) === true) {
+      return refuse(`${app} has a new release on trial; try again in a minute`);
+    }
+    if (!(await io.brokerReady())) return refuse(`${SIGNIN_BROKER_ORIGIN} is not ready`);
   }
 
   const { set, unset } = settingNames(way);
@@ -106,7 +120,9 @@ export async function switchProject(
   }
   for (let i = 0; i < CONFIRM_TRIES; i++) {
     if (i > 0) await io.sleep(CONFIRM_WAIT_MS);
-    if (attempt(() => wayOf(io.ask(app))) === way) {
+    const now = attempt(() => wayOf(io.ask(app)));
+    // A server older than the service can only be using Google.
+    if (now === way || (way === 'google' && now === 'too-old')) {
       say(
         `done: ${app} says it signs in through ${way === 'broker' ? SIGNIN_BROKER_ORIGIN : 'Google directly'}`,
       );
@@ -118,6 +134,10 @@ export async function switchProject(
   );
   return 1;
 }
+
+/** Is a release installed that the machine has not yet made its current one? */
+const onTrial = (state: string): boolean =>
+  Boolean((JSON.parse(state) as { trial?: unknown } | null)?.trial);
 
 /** A machine that is restarting answers nothing, which is not an error here. */
 function attempt<T>(ask: () => T): T | null {
@@ -149,13 +169,8 @@ if (import.meta.main) {
     fly: (a, input) => void flyOk(a, input === undefined ? {} : { input }),
     // As cw: the server answers no other user on its loopback.
     ask: (app) => onMachine(app, asCw(ASK_SERVER)),
-    brokerReady: () =>
-      fetch(`${SIGNIN_BROKER_ORIGIN}${BROKER_PATHS.health}`, {
-        signal: AbortSignal.timeout(10_000),
-      }).then(
-        (r) => r.status === 200,
-        () => false,
-      ),
+    releases: (app) => onMachine(app, asCw('cat /data/releases/state.json')),
+    brokerReady,
     sleep: (ms) => Bun.sleep(ms),
     out: (s) => process.stdout.write(s),
   }).then(

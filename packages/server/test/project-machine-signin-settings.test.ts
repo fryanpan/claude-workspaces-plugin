@@ -310,6 +310,17 @@ describe('the sign-in settings machine:deploy derives', () => {
       expect(JSON.stringify(found.settings.map((s) => [s.name, s.from]))).not.toContain(MASTER);
     });
 
+    it('says the secret was not set when the project has no hostname yet', () => {
+      const found = readSettings('riverbend', {
+        outputs: () => ({ ...routed(), routerRoutes: {} }),
+        ...keychain(withMaster),
+      });
+      expect(found.settings.map((s) => s.name)).not.toContain(BROKER);
+      expect(found.skipped).toContainEqual(
+        expect.stringMatching(/CW_SIGNIN_ORIGIN.*, CW_SIGNIN_BROKER_SECRET:/),
+      );
+    });
+
     it('a project on the old pair keeps it: a deploy switches nothing', () => {
       const found = read([...PAIR, 'CW_SIGNIN'], withMaster);
       expect(Object.keys(found.env)).not.toContain(BROKER);

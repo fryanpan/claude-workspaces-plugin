@@ -85,6 +85,8 @@ export interface BrokerDeps {
   log?: (event: BrokerEvent) => void;
 }
 
+const READY_FOR_MS = 5_000;
+
 const COOKIE_PREFIX = '__Host-cw-signin-';
 /** One cookie per attempt, so two tabs signing in do not undo each other. */
 const cookieName = (state: string): string => `${COOKIE_PREFIX}${sha256(state).slice(0, 16)}`;
@@ -100,6 +102,8 @@ export function createBroker(deps: BrokerDeps = {}) {
   const now = deps.now ?? Date.now;
   const log =
     deps.log ?? ((event: BrokerEvent) => console.log(JSON.stringify({ signin_broker: event })));
+  /** A yes from `/health` is kept this long, so a flood of asks is few reads. */
+  let readyUntil = 0;
   const returnAddress = `${origin}${BROKER_PATHS.callback}`;
 
   /**
@@ -229,13 +233,15 @@ export function createBroker(deps: BrokerDeps = {}) {
 
   /** 200 only when a sign-in could really run: its secrets and its tables are there. */
   async function health(env: BrokerEnv): Promise<Response> {
+    if (now() < readyUntil) return json(200, { ok: true });
     const set = Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.MASTER_KEY);
     const ready =
       set &&
       (await createStore(env.DB, now)
         .ready()
         .catch(() => false));
-    if (!ready) log('not_ready');
+    if (ready) readyUntil = now() + READY_FOR_MS;
+    else log('not_ready');
     return json(ready ? 200 : 503, { ok: ready });
   }
 

@@ -384,6 +384,10 @@ describe('what it keeps, and what it says', () => {
   it('is healthy only with its tables and all three secrets', async () => {
     expect((await h.get('/health')).status).toBe(200);
     h.env.MASTER_KEY = '';
+    // A yes is kept for five seconds, so a flood of asks is few reads. A no is not.
+    h.clock.now += 4_999;
+    expect((await h.get('/health')).status).toBe(200);
+    h.clock.now += 1;
     expect((await h.get('/health')).status).toBe(503);
     h.env.MASTER_KEY = 'x';
     h.sqlite.exec('DROP TABLE grants');

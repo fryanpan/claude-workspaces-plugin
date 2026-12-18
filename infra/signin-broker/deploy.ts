@@ -161,9 +161,11 @@ if (import.meta.main) {
   const dir = mkdtempSync(join(tmpdir(), 'signin-broker-'));
   const wranglerBin = join(REPO, 'templates', 'signin', 'node_modules', '.bin', 'wrangler');
   // Read once, then dropped: terraform and wrangler inherit this environment,
-  // and neither needs the service's secrets.
+  // and `deploy` hands each the credentials it needs.
   const env = { ...process.env };
-  for (const s of SENT) Reflect.deleteProperty(process.env, s.github);
+  for (const name of Object.keys(env)) {
+    if (/^(AWS|R2|SIGNIN_BROKER|CLOUDFLARE)_/.test(name)) Reflect.deleteProperty(process.env, name);
+  }
   deploy({
     env,
     cf: cloudflareApi(env.CLOUDFLARE_API_TOKEN?.trim() ?? ''),

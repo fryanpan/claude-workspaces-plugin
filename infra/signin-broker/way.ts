@@ -2,7 +2,11 @@
  * What a board's server is given for each way to Google, and how to ask a
  * running server which one it uses. Shared by `project.ts` and `mac.ts`.
  */
-import { brokerSecretFor } from '../../packages/server/src/auth/signin-broker-client.ts';
+import {
+  BROKER_PATHS,
+  SIGNIN_BROKER_ORIGIN,
+  brokerSecretFor,
+} from '../../packages/server/src/auth/signin-broker-client.ts';
 import {
   BROKER_MASTER_ENTRY,
   GOOGLE_CLIENT_ID_ENTRY,
@@ -45,6 +49,15 @@ export function valuesFor(
   }
   return new Map(values);
 }
+
+/** Does the sign-in service say it is ready? */
+export const brokerReady = (): Promise<boolean> =>
+  fetch(`${SIGNIN_BROKER_ORIGIN}${BROKER_PATHS.health}`, {
+    signal: AbortSignal.timeout(10_000),
+  }).then(
+    (r) => r.status === 200,
+    () => false,
+  );
 
 /** The server's own answer, on its loopback (`GET /api/signin/owner`). */
 export const ASK_SERVER =

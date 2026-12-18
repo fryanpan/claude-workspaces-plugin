@@ -74,9 +74,10 @@ bun infra/signin-broker/project.ts <project> google     # back
 ```
 
 Each changes the app's Fly secrets in one restart and then asks the server
-which way it uses. It refuses, changing nothing, when the server is too old to
-know the service or the service is not ready. Going back asks nothing of the
-service, so it works while the service is down. Sessions and accounts are
+which way it uses. Switching to the service is refused, changing nothing, when
+the server is too old to know it, when a new release is still on trial there,
+or when the service is not ready. Going back asks none of that, so it works
+while the service is down and for a server that does not answer. Sessions and accounts are
 untouched both ways. The project's old return address must stay in Google's
 console for as long as going back should be possible. A project that
 started on the service never had one there: add
@@ -91,7 +92,8 @@ bun infra/signin-broker/mac.ts broker --dry-run
 bun infra/signin-broker/mac.ts broker                   # or google, to go back
 ```
 
-It edits the agent's plist, keeps it mode 600, and prints the two `launchctl`
+It edits a copy of the agent's plist, puts it in place once it reads back
+right, mode 600, and prints the two `launchctl`
 lines to run. If `bootstrap` answers with an input/output error, the old
 process is still stopping: run that line again. `scripts/launchd/install.sh`
 writes the plist afresh without sign-in settings, so run this again after it.
