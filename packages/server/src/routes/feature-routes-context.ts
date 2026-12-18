@@ -9,6 +9,7 @@
  * edit to `server.ts` a family can need, and only when this server has never
  * handed that value to any family before.
  */
+import type { ProxyLink } from '../git-push/proxy-link.ts';
 import type { Identities } from '../identities.ts';
 import type { LandingPart } from '../landing-changes.ts';
 import type { ServerOptions } from '../server-options.ts';
@@ -37,6 +38,8 @@ export interface FeatureDeps {
     workspaceId: string,
     person: { id: string; email?: string },
   ) => AccessRole | null;
+  /** The Mac's GitHub proxy, for the boards that have one. */
+  gitProxy: ProxyLink;
   /** The key an agent-stream token is checked against. */
   agentTokenKey: () => string;
   /** The server's one key file, from which each protocol derives its own

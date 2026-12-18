@@ -131,6 +131,13 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
     ['github-push', '/workspaces/:ws/github/subscriptions', 'GET'],
     ['github-push', '/workspaces/:ws/github/events', 'POST'],
   ]),
+  // The Mac's git relay: it takes a board's push and fetch jobs, does them
+  // with a GitHub login this server never holds, and answers.
+  ...family('routes/git-proxy-link.ts', [
+    ['git-proxy', '/workspaces/:ws/git-proxy/next', 'GET'],
+    ['git-proxy', '/workspaces/:ws/git-proxy/jobs/:id/bundle', 'GET POST'],
+    ['git-proxy', '/workspaces/:ws/git-proxy/jobs/:id/result', 'POST'],
+  ]),
   // ElevenLabs' agent asking for setup 4's reply: the callback host's third
   // address, armed only while setup 4 is configured; its own bearer secret.
   ...family('routes/voice-agent-llm.ts', [

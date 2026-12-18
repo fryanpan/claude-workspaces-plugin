@@ -311,6 +311,9 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/workspaces/:ws/embeds` | PUT | `routes/workspace-embeds.ts` | trusted-local |  |
 | `/workspaces/:ws/events` | GET | `routes/workspace-next.ts` | share-scope |  |
 | `/workspaces/:ws/events:stream` | GET | `routes/upgrade-stream.ts` | share-scope |  |
+| `/workspaces/:ws/git-proxy/jobs/:id/bundle` | GET, POST | `routes/git-proxy-link.ts` | git-proxy |  |
+| `/workspaces/:ws/git-proxy/jobs/:id/result` | POST | `routes/git-proxy-link.ts` | git-proxy |  |
+| `/workspaces/:ws/git-proxy/next` | GET | `routes/git-proxy-link.ts` | git-proxy |  |
 | `/workspaces/:ws/github-subscriptions` | GET, PUT | `routes/github-hub.ts` | loopback-only |  |
 | `/workspaces/:ws/github/events` | POST | `routes/github-hub.ts` | github-push |  |
 | `/workspaces/:ws/github/subscriptions` | GET | `routes/github-hub.ts` | github-push |  |

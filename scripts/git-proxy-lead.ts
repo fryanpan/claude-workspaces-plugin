@@ -183,6 +183,8 @@ export interface ProxyLead {
   gh: boolean;
   /** Its projects, from the owner's config: where the proxy may make it a worktree. */
   projects: readonly string[];
+  /** A project machine's, through the git relay (`git-proxy-projects.ts`). */
+  remote?: true;
 }
 
 /** The lead holding `password`, compared in constant time, or null. */

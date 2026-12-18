@@ -424,6 +424,58 @@ classic token. Without a credential for the repo, the push is refused with 503.
 Mechanics and limits: [security.md](../architecture/security.md), "A sandboxed
 lead pushes through its board server".
 
+### Through the Mac's login, from a project machine
+
+A board whose entry in the machine's `git-push.json` has a `proxy` uses the
+GitHub proxy on the Mac for every repo not in `repos`. The Mac holds that
+board's repo list (`git-relay.json`), decides every request, and sends
+nothing of the login to the machine. Setting it up is in
+[project-machine.md](project-machine.md), "Installing the git relay".
+
+The push request is the one above. A board with a proxy can also fetch a
+listed repo, private ones included, and open a pull request with the push.
+
+**Fetch one branch.** `have` names commits the lead holds, so the bundle
+carries only what is new; leave it out for a first clone, and leave `branch`
+out for the default branch:
+
+```bash
+curl -sS -f -D headers.txt -o new.bundle --unix-socket "$CW_BOARD_SOCKET" \
+  "http://board/workspaces/$CW_WORKSPACE_ID/git/fetch?repo=<owner>/<name>&branch=main&have=$(git rev-parse origin/main)"
+git fetch new.bundle 'refs/heads/*:refs/remotes/origin/*'
+```
+
+`200` is a bundle and `204` means `have` is current; both name the tip in
+`x-cw-sha` and the branch in `x-cw-branch`. On a `204` there is nothing to
+fetch. A bundle is at most 95 MiB.
+
+**Push and open a pull request.** Add `&pr=1` and put one line of JSON before
+the bundle:
+
+```bash
+{ jq -cn --arg title "<title>" --arg body "<body>" '{title: $title, body: $body}'
+  git bundle create - origin/main..my-branch
+} | curl -sS --unix-socket "$CW_BOARD_SOCKET" --data-binary @- \
+  "http://board/workspaces/$CW_WORKSPACE_ID/git/push?repo=<owner>/<name>&branch=my-branch&task=<taskId>&pr=1"
+```
+
+The pull request is against the default branch, and the answer carries its
+link. If the branch already has an open one, that one is returned. On a repo
+that waits for approval, the review item shows the title and body, and one
+Push approves the push and the pull request together. Keep that body under
+1,900 words: the review item holds it whole, and a longer one is refused.
+
+**What the lead sees when the Mac is away.** `503 proxy-offline`, at once:
+nothing was queued, so send it again later. `504 proxy-gone` means the Mac
+went away while it worked. The push may have landed; sending it again is safe,
+because a push GitHub already has answers `up-to-date`. A push a person
+approves while the Mac is away is kept and sent when it reconnects, and one
+the Mac could not look at is tried again for half an hour.
+
+**What is refused**: a repo not on the board's list on the Mac, the default
+branch, any push that is not a fast-forward, and every delete. `&pr=1` on a
+repo in the machine's own `repos` answers `400 pull-request-needs-proxy`.
+
 ## GitHub through the proxy
 
 A lead whose entry names repos fetches and pushes them through
@@ -475,6 +527,7 @@ the profiles and the proxy together.
 | a repo not in that lead's `githubRepos` (GitHub's names match without case) | 403 |
 | a push that deletes a ref | 403 |
 | a push that moves the default branch other than forward (a force-push, a reset back) | 403 |
+| with a project machine's token: any push to the default branch, any push that is not a fast-forward, and any push while the default branch cannot be read | 403 |
 | `POST /-/worktree` with a lead's token | a worktree of its own project, made here (below) |
 | everything else | sent to `https://github.com` with Bryan's credential |
 
@@ -485,6 +538,11 @@ capability of its `git-upload-pack` ref advertisement (the receive-pack one
 names no HEAD). If that cannot be read, every branch gets the fast-forward
 rule. One refused command refuses the whole push. The proxy reads its config and every token file on each request, so a
 new lead or a changed list needs no restart.
+
+Project machines have tokens here too, one each, held on the Mac by the git
+relay and never sent to a machine. Their repo lists are in
+`~/.config/claude-workspaces/git-relay.json`, read on every request as well
+(`scripts/git-proxy-projects.ts`).
 
 **How it tells a fast-forward on the default branch.** The client's old sha cannot tell: git sends
 the ref's current value as old for a force-push too. So the proxy asks

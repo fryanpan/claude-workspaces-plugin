@@ -64,6 +64,7 @@ const CASES: Array<[string, string, string]> = [
     `/workspaces/${RIVERBEND}/tasks/t-river/notes`,
   ],
   ['POST', `/workspaces/${HARBORLIGHT}/git/push`, `/workspaces/${RIVERBEND}/git/push`],
+  ['GET', `/workspaces/${HARBORLIGHT}/git/fetch`, `/workspaces/${RIVERBEND}/git/fetch`],
   // The voice verbs: `answer_voice`, the queued request's receipt, `say_in_meeting`.
   [
     'POST',
@@ -134,6 +135,7 @@ describe('leadScopeAllows', () => {
       '/workspaces',
       `/workspaces/${HARBORLIGHT}/git/push`,
       `/workspaces/${HARBORLIGHT}/git/pushes/${'a'.repeat(24)}`,
+      `/workspaces/${HARBORLIGHT}/git/fetch`,
     ]);
     const edge = (path: string, method: string) =>
       leadScopeAllows(path, method, HARBORLIGHT, workspacesOf, false);
@@ -142,9 +144,9 @@ describe('leadScopeAllows', () => {
       expect(edge(own, method), own).toBe(!machine.has(own));
       expect(edge(other, method), other).toBe(false);
     }
-    // The control: the same calls with the machine verbs reach all three.
+    // The control: the same calls with the machine verbs reach all four.
     for (const path of machine) {
-      expect(allows(path, path.includes('pushes') ? 'GET' : 'POST'), path).toBe(true);
+      expect(allows(path, /pushes|fetch/.test(path) ? 'GET' : 'POST'), path).toBe(true);
     }
   });
 
@@ -164,6 +166,8 @@ describe('leadScopeAllows', () => {
       ['POST', `/workspaces/${HARBORLIGHT}/comment-queue/cq-1/drain`],
       ['POST', '/api/board-tokens'],
       ['GET', `/workspaces/${HARBORLIGHT}/git/push`],
+      ['POST', `/workspaces/${HARBORLIGHT}/git/fetch`],
+      ['GET', `/workspaces/${HARBORLIGHT}/git-proxy/next`],
       ['POST', `/workspaces/${HARBORLIGHT}/git/pushes/${'a'.repeat(24)}`],
       ['GET', `/workspaces/${HARBORLIGHT}/git/pushes/../push`],
     ] as const)

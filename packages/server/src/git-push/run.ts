@@ -19,6 +19,7 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PushAuth, PushCredential } from './credential.ts';
 import { type GitRunner, ScratchRepo, type Upstream, redact } from './git.ts';
+import { githubPaths } from './github-paths.ts';
 
 export interface RunInput {
   /** The push's id; names its work repo. */
@@ -32,6 +33,8 @@ export interface RunInput {
    * the push for a person. Off only once a person has approved this push.
    */
   holdGithub: boolean;
+  /** Refuse a bundle whose tip is any other commit: the one a person approved. */
+  expectSha?: string;
 }
 
 export type RunResult =
@@ -134,6 +137,13 @@ async function judgeIn(
   if (!named) {
     return refused(400, 'bundle-heads', `the body must be a git bundle carrying one ref, ${ref}`);
   }
+  if (input.expectSha && named[0] !== input.expectSha) {
+    return refused(
+      409,
+      'not-the-approved-commit',
+      'the bundle is not at the commit that was approved',
+    );
+  }
   const fetches = [mirror.fetchUpstream(up, state.defaultBranch)];
   if (state.tip) fetches.push(mirror.fetchUpstream(up, branch));
   for (const r of await Promise.all(fetches)) {
@@ -166,10 +176,15 @@ async function judgeIn(
       `${sha.slice(0, 12)} does not descend from ${repo}'s ${branch} at ${state.tip.slice(0, 12)}; this server never force-pushes`,
     );
   }
-  const base = state.tip ?? (await mirror.revParse(`refs/up/${state.defaultBranch}`));
+  const main = await mirror.revParse(`refs/up/${state.defaultBranch}`);
+  const base = state.tip ?? main;
+  // Named one by one: the work repo borrows the mirror's objects, not its refs.
+  const upstream = [main, state.tip].filter((s) => s !== null);
   const subjects = await work.subjects(base, sha, 10);
   // Git that cannot list the paths counts as touching `.github/`.
-  const github = (await work.githubPaths(base, sha, 10)) ?? ['.github/ (could not be read)'];
+  const github = (await githubPaths(work, base, sha, upstream, 10)) ?? [
+    '.github/ (could not be read)',
+  ];
   const judged = { ok: true as const, sha, tip: state.tip, subjects, upToDate: false, github };
   // A workflow file runs with the repo's Actions secrets the moment it lands
   // on any branch, so a change under `.github/` waits for a person.
