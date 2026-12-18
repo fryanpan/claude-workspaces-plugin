@@ -8,7 +8,15 @@
  */
 import { afterAll, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseHealth, runLeadOps } from '../../../infra/project-machine/lead-ops.ts';
@@ -191,5 +199,56 @@ describe('machine:lead restart', () => {
     expect(await runLeadOps(['restart', '--project', 'saltmarsh'], { ...f })).toBe(1);
     expect(f.calls.filter((c) => c[1] === 'restart')).toEqual([]);
     expect(await runLeadOps(['restart'], { ...f })).toBe(2);
+  });
+});
+
+describe('machine:lead take-release', () => {
+  /** A machine's root folder, the command run in it as `fly ssh console` would. */
+  function releaseMachine(image: 'new' | 'old') {
+    const root = mkdtempSync(join(tmp, 'release-'));
+    const infra = join(root, 'app', 'infra', 'project-machine');
+    mkdirSync(infra, { recursive: true });
+    mkdirSync(join(root, 'data', 'releases'), { recursive: true });
+    if (image === 'new') writeFileSync(join(infra, 'release-wait.sh'), '');
+    writeFileSync(
+      join(root, 'setpriv'),
+      `#!/bin/sh\necho "$*" >> "${root}/setpriv.log"\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n`,
+    );
+    chmodSync(join(root, 'setpriv'), 0o755);
+    const apps: string[] = [];
+    const onMachine = (app: string, command: string) => {
+      apps.push(app);
+      const local = command
+        .replaceAll('/app/', `${root}/app/`)
+        .replaceAll('/data/', `${root}/data/`)
+        .replace(/PATH=\S+/, `PATH=${root}:/usr/bin:/bin`);
+      return spawnSync('sh', ['-c', local], { encoding: 'utf8' }).stdout;
+    };
+    return { root, apps, onMachine, asked: join(root, 'data', 'releases', 'take-now') };
+  }
+
+  it('leaves the request as cwrelease, the one user besides root that can', async () => {
+    const m = releaseMachine('new');
+    const out: string[] = [];
+    const io = { onMachine: m.onMachine, log: (l: string) => out.push(l) };
+    expect(await runLeadOps(['take-release', '--project', 'saltmarsh'], io)).toBe(0);
+    expect(existsSync(m.asked)).toBe(true);
+    expect(m.apps).toEqual(['cw-saltmarsh']);
+    expect(readFileSync(join(m.root, 'setpriv.log'), 'utf8')).toContain('--reuid=cwrelease');
+    expect(out[0]).toContain('asked');
+  });
+
+  it('says so when the image has no wait, and fails when nothing confirms', async () => {
+    const m = releaseMachine('old');
+    const out: string[] = [];
+    const io = { onMachine: m.onMachine, log: (l: string) => out.push(l) };
+    expect(await runLeadOps(['take-release', '--project', 'saltmarsh'], io)).toBe(0);
+    expect(existsSync(m.asked)).toBe(false);
+    expect(out[0]).toContain('no wait for the lead');
+
+    const silent = { ...io, onMachine: () => '' };
+    expect(await runLeadOps(['take-release', '--project', 'saltmarsh'], silent)).toBe(1);
+    expect(await runLeadOps(['take-release'], io)).toBe(2);
+    expect(await runLeadOps(['take-release', '--project', '../etc'], io)).toBe(1);
   });
 });
