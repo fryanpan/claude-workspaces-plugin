@@ -5,9 +5,9 @@
  *
  * TWO KINDS OF SHARD. `CW_VITEST_KIND=browser` keeps only the files that
  * launch Chrome, and `CW_VITEST_KIND=unit` keeps every other file. Each kind
- * is then split across its own shards. CI gives the browser kind five workers
- * and the other vitest.config.ts's four (ci.yml, the seventh pass). This file
- * decides which kind a file is, not how many workers it gets. Unset,
+ * is then split across its own shards. Both kinds run
+ * vitest.config.ts's four workers. This file decides which
+ * kind a file is; the ordering decides nothing about where it runs. Unset,
  * every file is in the run, as `bun run verify` has it.
  *
  * Why the split exists: with every file in one pool, longest-first started

@@ -139,23 +139,24 @@ name: CI
 #      seconds, and spent 4.5s at its end on coverage that measured two lines
 #      nothing else did.
 #
-#   4. A browser file mostly waits (one run alone uses 30-45% of a core), so
-#      four at once left 22-62% of a shard's CPU idle (/proc/stat, runs
-#      50240657434 and its second attempt). The two browser jobs now run five
-#      vitest workers (`CW_VITEST_WORKERS`, read by vitest.config.ts). Six
-#      left as little as 5% idle, and replayed on the table it ends the
-#      slowest shard no sooner: the longest file sets that. Everything else
-#      keeps four.
+#   4. Chrome was read off a cold disk by the first files of every browser
+#      shard. Of 320 browser shards, the slowest ran their first files 2-5x
+#      their best time, all ending together, and the later files near theirs.
+#      Reading Chrome's 479 MB took 4-36s on these runners, one file at a time
+#      (run 50249725666). Read in 32 pieces at once it takes 1-4s, so each
+#      browser shard does that, then launches Chrome once, behind the install.
 #
-# Tried and not kept: coverage as a job of its own beside the browser shards,
-# now that they write no lcov. In the four attempts of run 50246114782 it ended
-# the run in three, at 111-121s, because a slow `client` or `server` shard ends
-# as late as a browser one.
+# `client` takes a sixth shard from `client-browser-core`, so the total stays
+# 36 (2 gates + 6 + 10 + 4 + 4 + 10). Runners still vary: the same 192 client
+# files took 41-78s, which no split removes.
 #
-# `client` takes a sixth shard from `client-browser-core`, which needs one
-# fewer at five workers. The total stays 36 (2 gates + 6 + 10 + 4 + 4 + 10).
-# Every shard also varies by up to 1.7x with the runner it draws (the same 192
-# files took 41-78s), which no split removes.
+# Tried and not kept:
+#   - Five or six vitest workers on the browser shards. Four leave 22-62% of
+#     the CPU idle, but the files' timing windows are lost more often.
+#   - Coverage as a job of its own beside the browser shards, now that they
+#     write no lcov. In the four attempts of run 50246114782 it ended the run
+#     in three, because a slow `client` or `server` shard ends as late as a
+#     browser one.
 #
 # WHAT DID NOT CHANGE. Every gate that ran before runs now — `bun run
 # verify:parity` is the enforcement, and it reads EVERY job in this file
@@ -403,7 +404,7 @@ jobs:
   # lost in 4 of this PR's first 5 runs, against about 15% of runs on other
   # branches. So the files that launch Chrome (`CW_VITEST_KIND=browser`, decided
   # per file in scripts/vitest-sequencer.ts) run in `client-browser`, and every
-  # other file runs here (`CW_VITEST_KIND=unit`), on vitest.config.ts's four workers.
+  # other file runs here (`CW_VITEST_KIND=unit`). Both kinds run four workers.
   # The browser step passed `--maxWorkers=2` until 18 Dec, but vitest 4 takes a
   # project's own `maxWorkers` (4, from vitest.config.ts) over the flag, and
   # every browser shard's log shows four files starting in its first second.
@@ -463,7 +464,8 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       # First, and in the background: the install and the bundle build run while
-      # this does. Why: cause 5 of the seventh pass at the top of this file.
+      # this does. Why: cause 4 of the seventh pass at the top of this file.
+      # It gates nothing: if it fails, the first test file reads Chrome itself.
       - name: Start reading Chrome off the disk
         run: |
           nohup bash -c '
@@ -532,7 +534,6 @@ jobs:
           CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
           CW_BROWSER_TESTS: '1'
           CW_VITEST_KIND: browser
-          CW_VITEST_WORKERS: '5'
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
         run: bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
@@ -637,7 +638,8 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       # First, and in the background: the install and the bundle build run while
-      # this does. Why: cause 5 of the seventh pass at the top of this file.
+      # this does. Why: cause 4 of the seventh pass at the top of this file.
+      # It gates nothing: if it fails, the first test file reads Chrome itself.
       - name: Start reading Chrome off the disk
         run: |
           nohup bash -c '
@@ -675,7 +677,6 @@ jobs:
           CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
           CW_BROWSER_TESTS: '1'
           CW_VITEST_KIND: browser
-          CW_VITEST_WORKERS: '5'
           CW_COLLAB_CORE_DEFAULT: 'on'
           # One app build per job, as in `client-browser` above.
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
