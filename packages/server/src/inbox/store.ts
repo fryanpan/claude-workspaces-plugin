@@ -207,6 +207,7 @@ export class InboxStore {
           id: newRowId(),
           state: 'open',
           history: [],
+          judgedAt: at,
           firstSeenAt: at,
           lastSeenAt: at,
           pass,
@@ -220,6 +221,9 @@ export class InboxStore {
         continue;
       }
       const rose = input.messageCount > existing.messageCount;
+      // A repeat of the same judgement keeps its time, so "this-week" said
+      // again on Thursday does not push Monday's due day back.
+      if (rose || input.replyBy !== existing.replyBy) existing.judgedAt = at;
       Object.assign(existing, input, { lastSeenAt: at, pass });
       if (input.stated === undefined) existing.stated = undefined;
       if (input.lastFromOwner && (existing.state === 'open' || existing.state === 'snoozed')) {

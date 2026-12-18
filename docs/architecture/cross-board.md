@@ -311,11 +311,27 @@ message threads an inbox reader agent judged worth Bryan's time. It is not a
 board feature. `inbox/` holds the store (`rows.json`, with
 the message text kept apart in `bodies.json`, both mode 600, soft delete
 only), the per-field checks the reader's rows pass, the rank and the
-server-drawn section. `routes/inbox.ts` has two gates that never overlap.
+server-drawn section. **Order.** `due.ts` turns a row into a due time: the
+reader's `replyBy` counted from `judgedAt` (the first post, a new message, or
+a changed answer; a repeat keeps it), or the date the message names, whichever
+is earlier, at 18:00 Pacific. `rank.ts` groups by due time against now: due
+today or overdue by up to seven days, then tomorrow, then the next seven days
+and the longer overdue, then the rest; inside a group by project, goal, known
+sender and newest. `layout.ts` folds `fyi` rows, and undated rows a week old,
+under "Show N later"; nothing about the order or the fold is stored, so a row
+moves with no post, and `live.ts` tells open pages when one does (Pacific
+midnight, or a row turning a week old). The front page and the read-back both
+call `layoutInbox` over `homeOrder` (`landing.ts`), so they cannot disagree.
+
+`routes/inbox.ts` has three gates that never overlap.
 `POST /inbox/rows` is the one write path, open only to the configured
 posters, each with its own agent token: the reader, and the agents in
 `posterAgentIds` (Job Search posts the recruiter leads it judges worth his
 time). The MCP verb for it is `post_inbox_rows` (`mcp/src/tools/inbox.ts`).
+`GET /inbox/rows` (`read_inbox_rows`, `inbox/readback.ts`) is the reader's
+alone: its open rows in Home's order, what became of rows in the last 14 days,
+and the live goals of every board that is neither private nor retired. It never
+holds the message text, the sender key or the link.
 A post may also dismiss rows as handled elsewhere, by thread id; the move
 is a history entry by `agent`, and the row waits in the removed fold for
 Bryan to bring back. A post may name the poster's own scheduled run,

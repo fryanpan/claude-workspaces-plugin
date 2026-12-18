@@ -255,10 +255,12 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
     ['trusted-local', '/coach/stream', 'GET'],
     ['trusted-local', '/coach/moments/:id/answer', 'POST'],
   ]),
-  // The post is the reader's alone and checks its peer address and token
-  // (`authorizeAgentCaller`); the read and the taps are trusted-local and
+  // The post is the listed posters' and the read-back the reader's alone;
+  // both check their peer address and token (`authorizeAgentCaller`). The
+  // body read and the taps are trusted-local and
   // then refuse every caller but the owner's own signed-in front page.
   ...family('routes/inbox.ts', [
+    ['loopback-only', '/inbox/rows', 'GET'],
     ['loopback-only', '/inbox/rows', 'POST'],
     ['trusted-local', '/inbox/rows/:id/body', 'GET'],
     ['trusted-local', '/inbox/rows/:id/state', 'POST'],

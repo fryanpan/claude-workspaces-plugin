@@ -46,6 +46,8 @@ const deps = (): FeatureDeps => ({
   nudgePage: () => {},
   ownerNoticeBoards: () => [],
   isBoardLive: () => true,
+  homeProjects: () => [],
+  boardIsPrivate: () => false,
   j,
   safeJson: async (req) => {
     try {
@@ -89,7 +91,7 @@ describe('inboxFeature', () => {
   it('answers its own paths', async () => {
     const inbox = inboxFeature.start(deps());
     try {
-      const res = await inbox.routes?.(rq('/inbox/rows'));
+      const res = await inbox.routes?.(rq('/inbox/rows', { method: 'PUT' }));
       expect(res?.status).toBe(405);
     } finally {
       inbox.stop?.();
@@ -123,7 +125,7 @@ describe('inboxFeature', () => {
 describe('startServerFeatures', () => {
   it('hands Hono the inbox routes, keeps them off the chain, and stops them', async () => {
     const features = startServerFeatures(deps());
-    expect((await features.inboxRoutes(rq('/inbox/rows')))?.status).toBe(405);
+    expect((await features.inboxRoutes(rq('/inbox/rows', { method: 'PUT' })))?.status).toBe(405);
     expect(await features.inboxRoutes(rq('/settings/prompts'))).toBeNull();
     // The chain's feature routes are git push's alone now.
     expect(await features.routes(rq('/inbox/rows'))).toBeNull();

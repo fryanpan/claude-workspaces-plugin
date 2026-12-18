@@ -1,5 +1,7 @@
 /**
- * `post_inbox_rows` — an inbox poster's one verb: a pass of Incoming
+ * The inbox verbs: `post_inbox_rows`, and the reader's `read_inbox_rows`.
+ *
+ * `post_inbox_rows` — an inbox poster's one write: a pass of Incoming
  * Messages rows, upserted by source thread id (`POST /inbox/rows`).
  *
  * Only the posters the server's inbox config names (the reader and its
@@ -14,6 +16,11 @@
  *
  * `dismiss` takes rows off Bryan's list by thread id, as handled elsewhere;
  * with it the pass may carry no rows either.
+ *
+ * `read_inbox_rows` — the reader reads its own list back, in the order Home
+ * shows it (`GET /inbox/rows`). It takes no arguments: whose list it is comes
+ * from this session's own id, proved by its token, and the server answers
+ * the reader and no other agent.
  */
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { AgentAuthor } from '../author.ts';
@@ -42,6 +49,12 @@ export async function handleInboxTool(
       // An absent run or dismiss is undefined, and JSON drops it.
       const res = await inboxClient(ctx.http).inbox.rows.$post({
         json: { agentId: ctx.AUTHOR.id, pass, rows, run, dismiss },
+      });
+      return ctx.ok(await res.json());
+    }
+    case 'read_inbox_rows': {
+      const res = await inboxClient(ctx.http).inbox.rows.$get({
+        query: { agentId: ctx.AUTHOR.id },
       });
       return ctx.ok(await res.json());
     }

@@ -150,6 +150,7 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/icon-192.png` | GET | `routes/shell-static.ts` | share-scope |  |
 | `/icon-512.png` | GET | `routes/shell-static.ts` | share-scope |  |
 | `/icon.svg` | GET | `routes/shell-static.ts` | share-scope |  |
+| `/inbox/rows` | GET | `routes/inbox.ts` | loopback-only |  |
 | `/inbox/rows` | POST | `routes/inbox.ts` | loopback-only |  |
 | `/inbox/rows/:id/body` | GET | `routes/inbox.ts` | trusted-local |  |
 | `/inbox/rows/:id/reply` | POST | `routes/inbox.ts` | trusted-local |  |

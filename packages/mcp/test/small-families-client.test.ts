@@ -299,6 +299,8 @@ async function typeProbes(http: never): Promise<void> {
   void made.reviewUrl;
   // @ts-expect-error -- a pass's rows are `rows`.
   await inboxClient(http).inbox.rows.$post({ json: { agentId: 'a', pass: 'p', items: [] } });
+  // @ts-expect-error -- the read-back names whose list it is.
+  await inboxClient(http).inbox.rows.$get({ query: {} });
   const got = await (
     await leadChatFilesClient(http).workspaces[':ws']['lead-chat'].files[':id'].$get({
       param: { ...ws, id: 'f' },
