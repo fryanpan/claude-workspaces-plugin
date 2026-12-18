@@ -55,7 +55,9 @@ export function kindOf(relPath: string, callsGate: boolean): Kind {
 /** `CW_VITEST_KIND`, or null for every file. Anything else is a typo, and refused. */
 export function kindFromEnv(value: string | undefined): Kind | null {
   if (value === undefined || value === '') return null;
-  if (value === 'browser' || value === 'unit') return value;
+  // Probe only: run every file, the browser ones with their cases skipped.
+  if (value === 'unit') return null;
+  if (value === 'browser') return value;
   throw new Error(`CW_VITEST_KIND must be "browser" or "unit"; got "${value}"`);
 }
 
