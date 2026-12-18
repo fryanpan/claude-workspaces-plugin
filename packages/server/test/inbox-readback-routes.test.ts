@@ -137,6 +137,20 @@ describe('the reader', () => {
     const out = JSON.parse(text) as InboxReadback;
     expect(out.open.map((r) => [r.purpose, r.place])).toEqual([['Asks where to meet', 'top']]);
   });
+
+  it('skips the open rows its offset names, and is refused a bad one', async () => {
+    const at = async (offset: string) =>
+      req(`/inbox/rows?agentId=${READER}&offset=${offset}`, local(), {
+        headers: await bearer(READER),
+      });
+    expect(((await (await at('0')).json()) as InboxReadback).open).toHaveLength(1);
+    expect(((await (await at('1')).json()) as InboxReadback).open).toHaveLength(0);
+    for (const bad of ['-1', '1.5', 'two', '', '10000', '1e3']) {
+      const res = await at(bad);
+      expect([bad, res.status]).toEqual([bad, 400]);
+      expect(await errorOf(res)).toContain('offset');
+    }
+  });
 });
 
 describe('everyone else is refused', () => {

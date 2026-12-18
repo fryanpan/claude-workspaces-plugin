@@ -14,10 +14,13 @@ export interface InboxPostBody {
   rows: unknown[];
   run?: unknown;
   dismiss?: unknown;
+  /** Open rows by `dedupeKey`, best first; from the reader alone. */
+  order?: unknown;
 }
 
-/** The read-back's query: whose list, proved by that agent's token. */
-export type InboxReadQuery = { agentId: string };
+/** The read-back's query: whose list, proved by that agent's token, and how
+ *  many open rows to skip. */
+export type InboxReadQuery = { agentId: string; offset?: string };
 
 export const inboxContract = new Hono()
   .post('/inbox/rows', json<InboxPostBody>(), contractOnly)

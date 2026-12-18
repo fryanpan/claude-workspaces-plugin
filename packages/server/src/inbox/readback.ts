@@ -10,6 +10,10 @@
  * The order is `layoutInbox` over `homeOrder`, the two calls the front page
  * makes, so this cannot report an order Bryan does not see.
  *
+ * The whole answer stays under `READBACK_MAX_BYTES`: each list has a most it
+ * may hold, rows come off the end of a list that is too long in bytes, and a
+ * count beside each list says how many were left out.
+ *
  * A board is left out when it is retired (`projects` holds none) or private
  * (`isPrivate`), and a row matched to a private board reads as matched to no
  * goal.
@@ -33,11 +37,29 @@ import type {
 /** How far back the read-back says what became of a row. */
 export const READBACK_PAST_MS = 14 * 86_400_000;
 
+/** The most the whole answer may take. A longer tool answer is written to a
+ *  file, which the reader has no tool to open. */
+export const READBACK_MAX_BYTES = 20_000;
+export const READBACK_OPEN = 20;
+export const READBACK_RECENT = 40;
+export const READBACK_BOARDS = 12;
+export const READBACK_GOALS = 8;
+/** A goal title has no limit of its own, so one is cut here, in characters. */
+const TITLE_MAX = 80;
+
+/** What each list may take, in bytes, when the answer is over the limit; only
+ *  a list over its share is cut. They add up to 500 less than the limit, which
+ *  the counts fit in, so an answer over the limit has a list over its share. */
+const SHARE = { open: 9_000, recent: 5_000, boards: 5_500 };
+
 /** Where Home shows an open row: among the visible lines, behind "N more",
  *  or under "Show N later". */
 export type InboxPlace = 'top' | 'more' | 'later';
 
-interface RowFacts {
+export interface ReadbackRow {
+  place: InboxPlace;
+  /** Whether the reader's own order put it there, rather than the due rule. */
+  placedByReader: boolean;
   dedupeKey: string;
   purpose: string;
   senderLabel: string;
@@ -51,41 +73,48 @@ interface RowFacts {
   messageCount: number;
 }
 
-export interface ReadbackRow extends RowFacts {
-  place: InboxPlace;
-}
-
-export interface ReadbackOutcome extends RowFacts {
+export interface ReadbackOutcome {
+  dedupeKey: string;
+  senderLabel: string;
   what: 'snoozed' | 'removed' | 'dismissed' | 'answered';
   at: number;
   /** `owner` is Bryan, on the page or in the message's own app. */
   by: 'owner' | 'agent';
   /** True when the row is open again: the snooze ended, or a new message. */
   openAgain: boolean;
-  snoozedUntil?: number;
   reason?: DismissReason;
 }
 
 export interface ReadbackBoard {
   workspaceId: string;
-  name: string;
   goals: Array<{ goalId: string; title: string }>;
+  /** Live goals of this board past `READBACK_GOALS`; absent when none. */
+  goalsLeftOut?: number;
 }
 
 export interface InboxReadback {
+  /** One page of the open rows, from `offset`. */
   open: ReadbackRow[];
+  /** Open rows after this page. */
+  openLeftOut: number;
+  /** The `offset` of the next page; absent on the last one. */
+  nextOffset?: number;
   recent: ReadbackOutcome[];
+  recentLeftOut: number;
   boards: ReadbackBoard[];
+  boardsLeftOut: number;
 }
 
 export interface ReadbackDeps {
-  store: Pick<InboxStore, 'list' | 'lastPass'>;
+  store: Pick<InboxStore, 'list' | 'lastPass' | 'order'>;
   taskStore: Pick<TaskStore, 'getWorkspace' | 'listGoalRows'>;
   /** Home's projects, best first, retired boards already left out. */
-  projects: ReadonlyArray<{ workspaceId: string; name: string; rank: number }>;
+  projects: ReadonlyArray<{ workspaceId: string; rank: number }>;
   /** Whether a board's content is marked to stay where it is. */
   isPrivate: (workspaceId: string) => boolean;
   now: number;
+  /** How many open rows to skip. */
+  offset?: number;
 }
 
 /** A row's last move off the list, unless Bryan took it back himself. A
@@ -103,6 +132,43 @@ function whatHappened(h: InboxHistoryEntry): ReadbackOutcome['what'] {
   return h.dismissReason === undefined ? 'removed' : 'dismissed';
 }
 
+const bytes = (v: unknown): number => Buffer.byteLength(JSON.stringify(v));
+
+function shortTitle(title: string): string {
+  const chars = [...title];
+  return chars.length <= TITLE_MAX ? title : `${chars.slice(0, TITLE_MAX - 1).join('')}…`;
+}
+
+/** The answer for these lists, each cut from its end until the whole fits. */
+function fit(
+  all: { open: ReadbackRow[]; recent: ReadbackOutcome[]; boards: ReadbackBoard[] },
+  offset: number,
+): InboxReadback {
+  const open = all.open.slice(offset, offset + READBACK_OPEN);
+  const recent = all.recent.slice(0, READBACK_RECENT);
+  const boards = all.boards.slice(0, READBACK_BOARDS);
+  for (;;) {
+    const openLeftOut = Math.max(0, all.open.length - offset - open.length);
+    const out: InboxReadback = {
+      open,
+      openLeftOut,
+      ...(openLeftOut === 0 ? {} : { nextOffset: offset + open.length }),
+      recent,
+      recentLeftOut: all.recent.length - recent.length,
+      boards,
+      boardsLeftOut: all.boards.length - boards.length,
+    };
+    if (bytes(out) < READBACK_MAX_BYTES) return out;
+    const [longest] = [
+      { list: open, over: bytes(open) - SHARE.open },
+      { list: recent, over: bytes(recent) - SHARE.recent },
+      { list: boards, over: bytes(boards) - SHARE.boards },
+    ].sort((a, b) => b.over - a.over);
+    if (!longest || longest.list.length === 0) return out;
+    longest.list.pop();
+  }
+}
+
 export function inboxReadback(deps: ReadbackDeps): InboxReadback {
   const { store, taskStore, projects, now } = deps;
   const order = homeOrder({
@@ -111,11 +177,14 @@ export function inboxReadback(deps: ReadbackDeps): InboxReadback {
     rankOf: new Map(projects.map((p) => [p.workspaceId, p.rank])),
     now,
   });
+  const { main, later, placed: byReader } = layoutInbox(order);
   const visible = projects.filter((p) => !deps.isPrivate(p.workspaceId));
   const visibleIds = new Set(visible.map((p) => p.workspaceId));
-  const facts = (r: InboxRow): RowFacts => {
+  const readRow = (place: InboxPlace, r: InboxRow): ReadbackRow => {
     const due = dueAt(r, now);
     return {
+      place,
+      placedByReader: byReader.has(r.id),
       dedupeKey: r.dedupeKey,
       purpose: r.purpose,
       senderLabel: r.senderLabel,
@@ -132,7 +201,6 @@ export function inboxReadback(deps: ReadbackDeps): InboxReadback {
     };
   };
 
-  const { main, later } = layoutInbox(order);
   // The place is counted before answered lines are dropped: one Bryan has
   // just answered still takes a visible line on Home.
   const placed: Array<[InboxPlace, InboxRow]> = [];
@@ -141,7 +209,7 @@ export function inboxReadback(deps: ReadbackDeps): InboxReadback {
   for (const row of later) placed.push(['later', row]);
   const open = placed
     .filter(([, row]) => row.state === 'open')
-    .map(([place, row]): ReadbackRow => ({ place, ...facts(row) }));
+    .map(([place, row]) => readRow(place, row));
 
   const recent = order.rows
     .flatMap((row): ReadbackOutcome[] => {
@@ -149,14 +217,14 @@ export function inboxReadback(deps: ReadbackDeps): InboxReadback {
       if (!h || now - h.at > READBACK_PAST_MS) return [];
       return [
         {
+          dedupeKey: row.dedupeKey,
+          senderLabel: row.senderLabel,
           what: whatHappened(h),
           at: h.at,
           // The reader's own `answered` records a reply Bryan sent elsewhere.
           by: h.by === 'agent' ? 'agent' : 'owner',
           openAgain: row.state === 'open',
-          ...(h.snoozedUntil === undefined ? {} : { snoozedUntil: h.snoozedUntil }),
           ...(h.dismissReason === undefined ? {} : { reason: h.dismissReason }),
-          ...facts(row),
         },
       ];
     })
@@ -164,18 +232,19 @@ export function inboxReadback(deps: ReadbackDeps): InboxReadback {
 
   const boards = visible.map((p): ReadbackBoard => {
     const rows = new Map(taskStore.listGoalRows(p.workspaceId).map((g) => [g.id, g]));
-    const goals = taskStore.getWorkspace(p.workspaceId)?.goals ?? [];
+    const live = (taskStore.getWorkspace(p.workspaceId)?.goals ?? []).filter((g) => {
+      const row = rows.get(g.id);
+      if (isReservedGoalId(g.id)) return false;
+      return !row || (row.status !== 'done' && !isArchived(row));
+    });
+    const leftOut = live.length - READBACK_GOALS;
     return {
       workspaceId: p.workspaceId,
-      name: p.name,
-      goals: goals
-        .filter((g) => {
-          const row = rows.get(g.id);
-          if (isReservedGoalId(g.id)) return false;
-          return !row || (row.status !== 'done' && !isArchived(row));
-        })
-        .map((g) => ({ goalId: g.id, title: g.title })),
+      goals: live
+        .slice(0, READBACK_GOALS)
+        .map((g) => ({ goalId: g.id, title: shortTitle(g.title) })),
+      ...(leftOut > 0 ? { goalsLeftOut: leftOut } : {}),
     };
   });
-  return { open, recent, boards };
+  return fit({ open, recent, boards }, deps.offset ?? 0);
 }

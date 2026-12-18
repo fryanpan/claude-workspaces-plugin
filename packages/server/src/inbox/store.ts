@@ -11,7 +11,8 @@
  *  - a poster (the reader or another listed agent), through `post` —
  *    content, and the two state moves a pass can see (Bryan replied in the
  *    app; a new message arrived) — and through `dismissByAgent`, which takes
- *    an open row off his list as handled elsewhere;
+ *    an open row off his list as handled elsewhere; the reader alone also
+ *    sets the order, through `setOrder`;
  *  - Bryan, through `act` — snooze, dismiss, remove, mark answered, reopen, undo —
  *    and through `markSent`, once his Send from the page has gone out.
  */
@@ -20,6 +21,7 @@ import { join } from 'node:path';
 import { INBOX_DIRNAME } from './config.ts';
 import { snoozeReturn } from './due.ts';
 import { readJsonFile, writeJsonFile } from './json-file.ts';
+import type { InboxOrder } from './reader-order.ts';
 import {
   AGENT_DISMISS_REASON,
   ARCHIVE_AFTER_MS,
@@ -38,6 +40,8 @@ interface RowsFile {
   rows: InboxRow[];
   /** When the last pass posted, and its run id: the header's "Last checked". */
   lastPass?: { at: number; pass: string };
+  /** The order the reader last gave (`reader-order.ts`). */
+  order?: InboxOrder;
 }
 
 export type OwnerAction =
@@ -87,6 +91,7 @@ export class InboxStore {
       version: 1,
       rows,
       ...(read.value?.lastPass ? { lastPass: read.value.lastPass } : {}),
+      ...(Array.isArray(read.value?.order?.keys) ? { order: read.value.order } : {}),
     };
     this.loadError = read.error;
   }
@@ -157,6 +162,27 @@ export class InboxStore {
     return this.file.lastPass;
   }
 
+  order(): InboxOrder | undefined {
+    return this.file.order;
+  }
+
+  /**
+   * The reader's order, replacing the one before it. A key that names no
+   * open row, or repeats one, is left out and counted.
+   */
+  setOrder(keys: readonly unknown[]): { placed: number; ignored: number } {
+    this.sweep();
+    const open = new Set<unknown>(
+      this.file.rows.filter((r) => r.state === 'open').map((r) => r.dedupeKey),
+    );
+    const kept = [...new Set(keys)].filter(
+      (k): k is string => typeof k === 'string' && open.has(k),
+    );
+    this.file.order = { at: this.now(), keys: kept };
+    this.save();
+    return { placed: kept.length, ignored: keys.length - kept.length };
+  }
+
   /** When the soonest snooze ends, if any row is snoozed. */
   nextSnoozeEnd(): number | undefined {
     let soonest: number | undefined;
@@ -200,6 +226,7 @@ export class InboxStore {
     let created = 0;
     let updated = 0;
     const ids: string[] = [];
+    const rejudged = new Set<string>();
     for (const input of rows) {
       const existing = byKey.get(input.dedupeKey);
       if (!existing) {
@@ -225,6 +252,9 @@ export class InboxStore {
       // A repeat of the same judgement keeps its time, so "this-week" said
       // again on Thursday does not push Monday's due day back.
       if (rose || input.replyBy !== existing.replyBy) existing.judgedAt = at;
+      // What the reader placed it by has changed, so its place lapses.
+      if (rose || input.replyBy !== existing.replyBy || input.stated !== existing.stated)
+        rejudged.add(existing.dedupeKey);
       Object.assign(existing, input, { lastSeenAt: at, pass });
       if (input.stated === undefined) existing.stated = undefined;
       if (input.lastFromOwner && (existing.state === 'open' || existing.state === 'snoozed')) {
@@ -238,6 +268,10 @@ export class InboxStore {
       }
       ids.push(existing.id);
       updated += 1;
+    }
+    if (this.file.order && rejudged.size > 0) {
+      const { at: given, keys } = this.file.order;
+      this.file.order = { at: given, keys: keys.filter((k) => !rejudged.has(k)) };
     }
     if (stampPass) this.file.lastPass = { at, pass };
     this.save();
