@@ -186,6 +186,43 @@ describe('the reader, with nothing in the config but its id', () => {
     expect((await restPost(later, other, {})).status).toBe(404);
   });
 
+  it('attaches without taking an empty seat, where another agent takes it', async () => {
+    const desk = handle.tasks.createWorkspace('Saltmarsh Lead Desk').id;
+    const seat = () => handle.tasks.getWorkspace(desk)?.leadAgentId;
+
+    const attached = await call(reader, 'attach_agent', { workspaceId: desk });
+    expect(attached).toMatchObject({ failed: false, out: { agentId: READER } });
+    expect(handle.tasks.listAttachments(desk).map((a) => a.agentId)).toContain(READER);
+    expect(seat()).toBeUndefined();
+
+    const direct = await restPost(`/workspaces/${desk}/agents`, reader, {
+      agentId: READER,
+      runtime: 'claude-code-local',
+    });
+    expect(direct.status).toBe(200);
+    expect(await direct.json()).toMatchObject({ lead: false });
+    expect(seat()).toBeUndefined();
+
+    const asked = await call(reader, 'attach_agent', { workspaceId: desk, claimSeat: true });
+    expect(asked).toMatchObject({ failed: true, out: { error: 'agent-confined' } });
+    expect(seat()).toBeUndefined();
+
+    expect((await call(other, 'attach_agent', { workspaceId: desk })).failed).toBe(false);
+    expect(seat()).toBe(idOf(OTHER_NAME));
+  });
+
+  it('keeps a seat it already holds when it attaches again', async () => {
+    const desk = handle.tasks.createWorkspace('Harborlight Own Desk', { leadAgentId: READER }).id;
+    for (let i = 0; i < 2; i++) {
+      const res = await restPost(`/workspaces/${desk}/agents`, reader, {
+        agentId: READER,
+        runtime: 'claude-code-local',
+      });
+      expect(await res.json()).toMatchObject({ lead: true });
+      expect(handle.tasks.getWorkspace(desk)?.leadAgentId).toBe(READER);
+    }
+  });
+
   // The limit's edge, pinned so nobody reads more into it: loopback with no
   // token is trusted here, whoever sent it (docs/architecture/security.md).
   it('does not cover a request on this machine that names nobody', async () => {
