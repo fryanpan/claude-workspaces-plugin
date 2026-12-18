@@ -26,39 +26,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bootNonce, newEventId } from '../src/event-id.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
+import { type FrameListener, listenFrames, streamMarkers } from './sse-frames.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 const PERSON = { id: 'known-reviewer', name: 'Reviewer', kind: 'known', color: '#2e7dd7' };
-const settle = (ms = 400) => new Promise((r) => setTimeout(r, ms));
-
-/** Read an SSE stream, collecting parsed `data:` payloads. */
-function listenData(res: Response): { frames: Array<Record<string, unknown>>; stop: () => void } {
-  const frames: Array<Record<string, unknown>> = [];
-  const reader = (res.body as ReadableStream<Uint8Array>).getReader();
-  const decoder = new TextDecoder();
-  let stopped = false;
-  void (async () => {
-    try {
-      while (!stopped) {
-        const { done, value } = await reader.read();
-        if (done) return;
-        for (const line of decoder.decode(value).split('\n')) {
-          if (!line.startsWith('data: ')) continue;
-          try {
-            frames.push(JSON.parse(line.slice('data: '.length)) as Record<string, unknown>);
-          } catch {}
-        }
-      }
-    } catch {}
-  })();
-  return {
-    frames,
-    stop: () => {
-      stopped = true;
-      void reader.cancel().catch(() => {});
-    },
-  };
-}
+const markers = streamMarkers();
 
 /** The board this file's docs, tasks and reviews are filed under. */
 let WS = '';
@@ -81,7 +53,7 @@ describe('broadcast event ids', () => {
   beforeEach(async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'event-id-'));
     srcDir = mkdtempSync(join(tmpdir(), 'event-id-src-'));
-    handle = createServer({ port: 0, dataDir });
+    handle = createServer({ port: 0, dataDir, observeBus: markers.observeBus });
     base = `http://127.0.0.1:${handle.port}`;
     WS = await seedBoard(base);
   });
@@ -107,9 +79,8 @@ describe('broadcast event ids', () => {
 
     const docStream = await get(`/workspaces/${workspace.id}/docs/doc-one/events:stream`);
     const boardStream = await get(`/workspaces/${encodeURIComponent(workspace.id)}/events:stream`);
-    const onDoc = listenData(docStream);
-    const onBoard = listenData(boardStream);
-    await settle(150);
+    const onDoc = listenFrames(docStream);
+    const onBoard = listenFrames(boardStream);
 
     const comment = (text: string) =>
       post(`/workspaces/${WS}/docs/doc-one/threads`, {
@@ -118,14 +89,14 @@ describe('broadcast event ids', () => {
         anchor: { kind: 'subject' },
       });
     await comment('First.');
-    await settle();
     await comment('Second.');
-    await settle();
-    onDoc.stop();
-    onBoard.stop();
-
-    const docEids = onDoc.frames.filter((f) => f.event === 'thread.created').map((f) => f.eid);
-    const boardEids = onBoard.frames.filter((f) => f.event === 'thread.created').map((f) => f.eid);
+    const heardOn = async (stream: FrameListener) => {
+      const heard = await markers.before(stream);
+      await stream.stop();
+      return heard.filter((f) => f.event === 'thread.created').map((f) => f.data?.eid);
+    };
+    const docEids = await heardOn(onDoc);
+    const boardEids = await heardOn(onBoard);
     expect(docEids.length).toBe(2);
     expect(docEids.every((e) => typeof e === 'string' && e.length > 0)).toBe(true);
     // The identity a two-channel subscriber collapses on: one broadcast, one

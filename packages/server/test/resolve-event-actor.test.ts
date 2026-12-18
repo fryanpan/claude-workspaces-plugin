@@ -22,41 +22,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Thread, User } from '@claude-workspaces/core';
 import { type ServerHandle, createServer } from '../src/server.ts';
+import { listenFrames, streamMarkers } from './sse-frames.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 const creator: User = { id: 'known-casey', name: 'Casey', kind: 'known', color: '#2e7dd7' };
 const resolver: User = { id: 'agent-fix-bot', name: 'Fix Bot', kind: 'known', color: '#888' };
 
-const settle = (ms = 400) => new Promise((r) => setTimeout(r, ms));
-
-/** Read an SSE stream, collecting parsed `data:` payloads. */
-function listenData(res: Response): { frames: Array<Record<string, unknown>>; stop: () => void } {
-  const frames: Array<Record<string, unknown>> = [];
-  const reader = (res.body as ReadableStream<Uint8Array>).getReader();
-  const decoder = new TextDecoder();
-  let stopped = false;
-  void (async () => {
-    try {
-      while (!stopped) {
-        const { done, value } = await reader.read();
-        if (done) return;
-        for (const line of decoder.decode(value).split('\n')) {
-          if (!line.startsWith('data: ')) continue;
-          try {
-            frames.push(JSON.parse(line.slice('data: '.length)) as Record<string, unknown>);
-          } catch {}
-        }
-      }
-    } catch {}
-  })();
-  return {
-    frames,
-    stop: () => {
-      stopped = true;
-      void reader.cancel().catch(() => {});
-    },
-  };
-}
+const markers = streamMarkers();
 
 /** The board this file's docs, tasks and reviews are filed under. */
 let WS = '';
@@ -79,7 +51,7 @@ describe('resolve/reopen broadcast actor', () => {
   beforeEach(async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'resolve-actor-'));
     srcDir = mkdtempSync(join(tmpdir(), 'resolve-actor-src-'));
-    handle = createServer({ port: 0, dataDir });
+    handle = createServer({ port: 0, dataDir, observeBus: markers.observeBus });
     base = `http://127.0.0.1:${handle.port}`;
     WS = await seedBoard(base);
   });
@@ -106,16 +78,15 @@ describe('resolve/reopen broadcast actor', () => {
   it('thread.resolved carries the resolver as actor, not the creator, and no comment', async () => {
     const threadId = await seedThread('doc-resolve');
     const stream = await get(`/workspaces/${WS}/docs/doc-resolve/events:stream`);
-    const on = listenData(stream);
-    await settle(150);
+    const on = listenFrames(stream);
 
     await post(`/workspaces/${WS}/docs/doc-resolve/threads/${threadId}/resolve`, {
       author: resolver,
     });
-    await settle();
-    on.stop();
+    const heard = await markers.before(on);
+    await on.stop();
 
-    const frame = on.frames.find((f) => f.event === 'thread.resolved');
+    const frame = heard.find((f) => f.event === 'thread.resolved')?.data;
     expect(frame).toBeDefined();
     const actor = frame?.actor as User | undefined;
     // The whole bug: with no actor on the frame, the renderer's only
@@ -135,16 +106,15 @@ describe('resolve/reopen broadcast actor', () => {
     });
 
     const stream = await get(`/workspaces/${WS}/docs/doc-reopen/events:stream`);
-    const on = listenData(stream);
-    await settle(150);
+    const on = listenFrames(stream);
 
     await post(`/workspaces/${WS}/docs/doc-reopen/threads/${threadId}/reopen`, {
       author: resolver,
     });
-    await settle();
-    on.stop();
+    const heard = await markers.before(on);
+    await on.stop();
 
-    const frame = on.frames.find((f) => f.event === 'thread.reopened');
+    const frame = heard.find((f) => f.event === 'thread.reopened')?.data;
     expect(frame).toBeDefined();
     expect((frame?.actor as User | undefined)?.name).toBe(resolver.name);
   });
@@ -155,17 +125,16 @@ describe('resolve/reopen broadcast actor', () => {
   it('thread.replied still carries the replying author on the comment', async () => {
     const threadId = await seedThread('doc-reply');
     const stream = await get(`/workspaces/${WS}/docs/doc-reply/events:stream`);
-    const on = listenData(stream);
-    await settle(150);
+    const on = listenFrames(stream);
 
     await post(`/workspaces/${WS}/docs/doc-reply/threads/${threadId}/comments`, {
       author: resolver,
       text: 'done, removed it',
     });
-    await settle();
-    on.stop();
+    const heard = await markers.before(on);
+    await on.stop();
 
-    const frame = on.frames.find((f) => f.event === 'thread.replied');
+    const frame = heard.find((f) => f.event === 'thread.replied')?.data;
     const comment = frame?.comment as { author?: User; text?: string } | undefined;
     expect(comment?.author?.name).toBe(resolver.name);
     expect(comment?.text).toBe('done, removed it');

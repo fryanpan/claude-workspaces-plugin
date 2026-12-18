@@ -18,10 +18,19 @@ export interface FrameListener {
   /** Resolves on the stream's first bytes, which the server writes as it
    *  registers the stream: from then on a frame sent to it arrives. */
   open: Promise<void>;
-  /** The bus channel this stream is on, when its address names one board. */
+  /** The bus channel this stream is on, when its address names one board, one
+   *  review or one doc. */
   channel?: string;
   /** Hang up, the way a session ending does. */
   stop: () => Promise<void>;
+}
+
+/** A board's and a review's stream are on `ws~<id>`, a doc's on its own id. */
+function channelOf(url: string): string | undefined {
+  const doc = /\/docs\/([^/?]+)\/events:stream/.exec(url)?.[1];
+  if (doc) return decodeURIComponent(doc);
+  const board = /\/workspaces\/([^/?]+)\/events:stream/.exec(url)?.[1];
+  return board ? `ws~${decodeURIComponent(board)}` : undefined;
 }
 
 /** Attach to an already-open `text/event-stream` response. */
@@ -66,11 +75,11 @@ export function listenFrames(res: Response): FrameListener {
       opened();
     }
   })();
-  const board = /\/workspaces\/([^/?]+)\/events:stream/.exec(res.url)?.[1];
+  const channel = channelOf(res.url);
   return {
     frames,
     open,
-    ...(board ? { channel: `ws~${decodeURIComponent(board)}` } : {}),
+    ...(channel ? { channel } : {}),
     stop: async () => {
       stopped = true;
       await reader.cancel().catch(() => {});
