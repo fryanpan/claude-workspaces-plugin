@@ -357,7 +357,8 @@ and the longer overdue, then the rest; inside a group by project, goal, known
 sender and newest. `layout.ts` folds `fyi` rows, and undated rows a week old,
 under "Show N later". A row whose snooze ended counts as due at that moment,
 whatever its kind or date, for seven days or until Bryan acts on it or a new
-message arrives; its history says so (`snoozeReturn`).
+message arrives; its history says so (`snoozeReturn`). Such rows lead the whole
+list, the newest return first, because Bryan chose that moment.
 **The reader's own order comes first.** Its post may carry `order`, up to 40
 thread ids best first, and the store keeps the latest one with its time.
 `reader-order.ts` shows those rows in that order, never folded. The due rule
@@ -382,7 +383,7 @@ and the live goals of boards that are neither private nor retired. It never
 holds the message text, the sender key or the link. The answer stays under
 20,000 bytes, because Claude Code writes a longer tool answer to a file the
 reader cannot open. It holds 20 open rows a page (`offset` asks for the next
-page), 40 recent rows, and 8 goals on each of the first 12 boards; when long
+page), 40 recent rows, and 8 goals on each of the first 12 boards that have a live one; when long
 rows would pass the limit, rows come off the end of the list furthest over its
 share. A count beside each list says how many were left out.
 A post may also dismiss rows as handled elsewhere, by thread id; the move

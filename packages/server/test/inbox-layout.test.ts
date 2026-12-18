@@ -85,6 +85,28 @@ describe('a row whose snooze ended', () => {
     expect(out.later).toEqual([]);
   });
 
+  it('leads the list, newest return first, so six rows due today cannot hide it', () => {
+    const board = { workspaceId: 'ws-harbor', goalId: 'g-1' };
+    const due = Array.from({ length: 6 }, () =>
+      stored({ replyBy: 'today', judgedAt: NOW, receivedAt: NOW, goal: board }),
+    );
+    const earlier = stored({
+      history: ended.map((h) => ({ ...h, at: h.at - 3_600_000 })),
+      receivedAt: NOW,
+      goal: board,
+    });
+    const { main } = layoutInbox({
+      rows: [...due, earlier, old],
+      lastPassAt: NOW,
+      now: NOW,
+      projectRank: () => 1,
+      goalIndex: () => 0,
+    });
+    // `old` has no goal and the oldest message: only its return puts it first.
+    expect(main.slice(0, 2).map((r) => r.id)).toEqual([old.id, earlier.id]);
+    expect(main).toHaveLength(8);
+  });
+
   it('keeps its place when he answers with Send, and when he undoes a tap', () => {
     const tapped = (entry: InboxRow['history']) =>
       stored({ askKind: 'fyi', history: [...ended, ...entry] });
