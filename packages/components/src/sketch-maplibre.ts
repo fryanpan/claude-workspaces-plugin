@@ -17,8 +17,9 @@
  * While a drawing tool or the eraser is on, the map's own mouse and touch
  * handlers are held off (Terra Draw listens to pointer events, which
  * MapLibre does not use), so a pen stroke neither pans the map nor fires
- * the host page's own click handlers. With `pickOnClick`, a click on a
- * stroke with the move tool selects it.
+ * the host page's own click handlers. Only presses on the map itself are
+ * held: its buttons (zoom, full screen) and popups keep working. With
+ * `pickOnClick`, a click on a stroke with the move tool selects it.
  *
  * The map is the host's, already loaded: this module never imports
  * MapLibre, so the host's copy is the only one on the page. Terra Draw is
@@ -56,8 +57,12 @@ export interface SketchMapLike {
     opts: { layers: string[] },
   ): Array<{ properties?: Record<string, unknown> | null }>;
   getCanvas(): { style: { cursor: string } };
-  /** The map's container element. Without it, the map's own handlers are
-   *  not held off while drawing, and the eraser works through `click`. */
+  /** The element that holds the map's canvas, beside its controls and
+   *  popups. Presses inside it are held off the map while drawing. */
+  getCanvasContainer?(): SketchEventTarget;
+  /** The map's container element, used when there is no
+   *  `getCanvasContainer`; its controls are then held off too. With
+   *  neither, nothing is held off and the eraser works through `click`. */
   getContainer?(): SketchEventTarget;
 }
 
@@ -333,9 +338,9 @@ export function mountSketch(
     if (selectedId === id) view.select(null);
   };
 
-  const container = map.getContainer?.() ?? null;
+  const surface = map.getCanvasContainer?.() ?? map.getContainer?.() ?? null;
   const onClick: Handler = (ev) => {
-    if (tool === 'eraser' && !container) erase(ev.point.x, ev.point.y);
+    if (tool === 'eraser' && !surface) erase(ev.point.x, ev.point.y);
     else if (tool === 'pan' && opts.pickOnClick) {
       const id = strokeAt(ev.point.x, ev.point.y);
       if (id) view.select(id);
@@ -347,13 +352,13 @@ export function mountSketch(
   const hold = (e: SketchDomEvent): void => {
     if (tool === 'pan' || readOnly) return;
     e.stopPropagation();
-    if (tool === 'eraser' && e.type === 'click' && container) {
-      const r = container.getBoundingClientRect();
+    if (tool === 'eraser' && e.type === 'click' && surface) {
+      const r = surface.getBoundingClientRect();
       erase((e.clientX ?? 0) - r.left, (e.clientY ?? 0) - r.top);
     }
   };
-  if (container) {
-    for (const t of MAP_EVENTS) container.addEventListener(t, hold, { capture: true });
+  if (surface) {
+    for (const t of MAP_EVENTS) surface.addEventListener(t, hold, { capture: true });
   }
 
   const applyTool = (): void => {
@@ -416,8 +421,8 @@ export function mountSketch(
     destroy() {
       stopObserving();
       map.off('click', onClick);
-      if (container) {
-        for (const t of MAP_EVENTS) container.removeEventListener(t, hold, { capture: true });
+      if (surface) {
+        for (const t of MAP_EVENTS) surface.removeEventListener(t, hold, { capture: true });
       }
       map.off('styledata', onStyle);
       draw?.stop();

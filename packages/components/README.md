@@ -24,12 +24,12 @@ bundled in), so
 it installs offline from the file alone:
 
 ```bash
-mkdir -p vendor && cp claude-workspaces-components-0.7.0.tgz vendor/
-bun add ./vendor/claude-workspaces-components-0.7.0.tgz   # or npm install
+mkdir -p vendor && cp claude-workspaces-components-0.7.1.tgz vendor/
+bun add ./vendor/claude-workspaces-components-0.7.1.tgz   # or npm install
 ```
 
 Your `package.json` then names it as
-`"@claude-workspaces/components": "file:./vendor/claude-workspaces-components-0.7.0.tgz"`.
+`"@claude-workspaces/components": "file:./vendor/claude-workspaces-components-0.7.1.tgz"`.
 
 ## Mount the map
 
@@ -513,6 +513,8 @@ built from the claude-workspaces repo with
 `package.json` and moves to a new version by replacing the tarball and that
 line.
 
+- 0.7.1: the map's own buttons (zoom, full screen) and popups work while a
+  sketch tool is on.
 - 0.7.0: a shared sketch for a MapLibre map (`./sketch-model`,
   `./sketch-maplibre`, `./sketch-panel`, `./sketch-link`). Terra Draw is
   bundled into the packed `./sketch-maplibre`; in this repo it is an
