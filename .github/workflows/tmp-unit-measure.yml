@@ -20,18 +20,12 @@ jobs:
         with:
           bun-version: 1.3.10
       - run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
-      - name: plain
+      - name: cpu
         if: ${{ !cancelled() }}
-        run: node --version; lscpu | grep -E 'Model name|^CPU\(s\)'; /usr/bin/time -v node $RUN
+        run: CW_PROF=cpu /usr/bin/time -v node $RUN > /tmp/o.txt; tail -40 /tmp/o.txt; node scripts/tmp-measure/summary.mjs; rm /tmp/cpu.jsonl
       - name: profiled
         if: ${{ !cancelled() }}
-        run: CW_PROF=1 node --cpu-prof --cpu-prof-dir=/tmp/mainprof $RUN > /tmp/o.txt; tail -5 /tmp/o.txt; node scripts/tmp-measure/summary.mjs
-      - name: cached cold
-        if: ${{ !cancelled() }}
-        run: /usr/bin/time -v node $RUN --experimental.fsModuleCache
-      - name: cached warm
-        if: ${{ !cancelled() }}
-        run: /usr/bin/time -v node $RUN --experimental.fsModuleCache
+        run: CW_PROF=full node $RUN > /tmp/o.txt; tail -5 /tmp/o.txt; node scripts/tmp-measure/summary.mjs
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
