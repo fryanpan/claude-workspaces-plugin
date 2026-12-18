@@ -18,8 +18,8 @@ const TAILSCALE_BINARIES = [
 ];
 
 /** What each installed `tailscale status --json` prints, one per binary. */
-function* tailscaleStatus(): Generator<string> {
-  for (const bin of TAILSCALE_BINARIES) {
+function* tailscaleStatus(binaries: readonly string[]): Generator<string> {
+  for (const bin of binaries) {
     if (!existsSync(bin)) continue;
     let out: string;
     try {
@@ -37,11 +37,12 @@ function* tailscaleStatus(): Generator<string> {
 
 /** `CW_TEST_BIND_HOST` (`server.ts`): every server of a `bun test` run is on
  *  loopback, which no tailnet name reaches, so none of them asks for one. */
-const statusSource = (): Iterable<string> =>
-  process.env.CW_TEST_BIND_HOST ? [] : tailscaleStatus();
+export const tailscaleStatuses = (
+  binaries: readonly string[] = TAILSCALE_BINARIES,
+): Iterable<string> => (process.env.CW_TEST_BIND_HOST ? [] : tailscaleStatus(binaries));
 
 /** This machine's MagicDNS name, from the first status that has one. */
-export function tailscaleHost(statuses: Iterable<string> = statusSource()): string | null {
+export function tailscaleHost(statuses: Iterable<string> = tailscaleStatuses()): string | null {
   for (const status of statuses) {
     try {
       const j = JSON.parse(status) as { Self?: { DNSName?: string } };

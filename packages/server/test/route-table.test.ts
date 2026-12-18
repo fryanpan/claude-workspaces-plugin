@@ -211,6 +211,55 @@ describe('mountRouteTable()', () => {
       for (const s of servers) await s.stop(true);
     }
   });
+
+  it('hands on a body and opens a socket as a server with no table does', async () => {
+    // Nearly every server of the suite has no table, and the product's always
+    // has one, so a request body and an upgrade are proved through the table here.
+    type SocketData = { url: string };
+    const serve = (mount: boolean) => {
+      const server: Bun.Server<SocketData> = Bun.serve<SocketData>({
+        port: 0,
+        hostname: '127.0.0.1',
+        routes: mount ? mountRouteTable(ROUTE_TABLE, answer) : {},
+        fetch: (req) => answer(req),
+        websocket: {
+          message(ws, message) {
+            ws.send(`heard ${message}`);
+          },
+        },
+      });
+      async function answer(req: Request): Promise<Response | undefined> {
+        await Promise.resolve();
+        if (server.upgrade(req, { data: { url: req.url } })) return undefined;
+        return new Response(`read ${await req.text()}`);
+      }
+      return server;
+    };
+    const talk = (port: number | undefined, path: string): Promise<unknown> =>
+      new Promise((resolve, reject) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
+        ws.addEventListener('open', () => ws.send('Riverbend'));
+        ws.addEventListener('message', (ev) => {
+          ws.close();
+          resolve(ev.data);
+        });
+        ws.addEventListener('error', () => reject(new Error(`${path} was not upgraded`)));
+      });
+    const paths = ['/workspaces/:ws', '/workspaces/:ws/docs/:docId'].map(exampleFor);
+    for (const mount of [false, true]) {
+      const server = serve(mount);
+      try {
+        for (const path of paths) {
+          const url = `http://127.0.0.1:${server.port}${path}`;
+          const res = await fetch(url, { method: 'POST', body: 'Saltmarsh' });
+          expect(await res.text(), `${mount} ${path}`).toBe('read Saltmarsh');
+          expect(await talk(server.port, path), `${mount} ${path}`).toBe('heard Riverbend');
+        }
+      } finally {
+        await server.stop(true);
+      }
+    }
+  });
 });
 
 describe('docs/architecture/routes.md', () => {
