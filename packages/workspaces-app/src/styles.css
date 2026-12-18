@@ -1031,6 +1031,21 @@ body.threads-resizing {
   padding: 8px;
   padding-bottom: calc(40px + var(--safe-bottom));
 }
+/* A mock's or an app's comments in the right panel
+   (right-panel/frame-comments.ts): the drawer's header, tabs and list as a
+   doc's comments wear them in the panel, on the host page that links this
+   file for them. */
+[data-lead-chat="layer"] > .frame-threads {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--bg-panel);
+}
+[data-lead-chat="layer"] > .frame-threads .threads-header {
+  padding-top: 8px;
+}
 .section-heading {
   font-size: 11px;
   font-weight: 600;

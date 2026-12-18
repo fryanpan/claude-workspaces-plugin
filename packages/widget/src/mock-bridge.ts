@@ -54,6 +54,7 @@
  * frame's window so a test can hand it a stand-in.
  */
 import { type Nest, nestOf } from './mock-nest.ts';
+import { linkHostPanel } from './mock-panel-link.ts';
 import { openLinkedThread } from './mock-thread-link.ts';
 import { type MockAt, reportWhere, showAt } from './mock-where.ts';
 
@@ -419,10 +420,15 @@ export function installBridge(window: Window & typeof globalThis, nestToken?: st
   }
   window.EventSource = RelayES as unknown as typeof EventSource;
 
-  // --- The board's Comments button ---
+  // --- The board's Comments button, and the host panel's thread list ---
+  const panel =
+    !nested && typeof window.addEventListener === 'function'
+      ? linkHostPanel(window, boardOrigin, post)
+      : null;
   (window as unknown as { cwHostBar: unknown }).cwHostBar = {
     tell: (state: { open?: unknown; fresh?: unknown }) =>
       post({ cw: 'comments-state', open: state.open === true, fresh: state.fresh === true }),
+    pin: (id: string) => panel?.pin(id),
   };
   if (!nested && typeof window.addEventListener === 'function') {
     window.addEventListener('message', (ev) => {

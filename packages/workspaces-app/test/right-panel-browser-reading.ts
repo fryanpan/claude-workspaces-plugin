@@ -59,11 +59,12 @@ export interface TabsRead {
   /** The tabs, in order, and which one is selected. */
   tabs: string[];
   selected: string[];
-  /** On screen inside the panel: the doc's comments, the chat's list. */
+  /** On screen inside the panel: the doc's comments (or a mock's or an
+   *  app's, listed by the host page), the chat's list. */
   comments: boolean;
   chat: boolean;
-  /** On a mock or an app: the widget's comment view in the frame is open,
-   *  as the host bar's Comments button reports it. */
+  /** On a mock or an app: the comments are showing, as the host bar's
+   *  Comments button reports it. */
   frameView: boolean;
   /** The doc's comments drawer has moved into the panel: the doc's script
    *  has wired its Comments button and the chat has built the panel. */
@@ -116,7 +117,7 @@ export const TABS_READ = `(() => {
     open: !!p,
     tabs: tabs.map((t) => t.dataset.tab),
     selected: tabs.filter((t) => t.getAttribute('aria-selected') === 'true').map((t) => t.dataset.tab),
-    comments: inside(document.getElementById('threads-pane')),
+    comments: inside(document.getElementById('threads-pane') || (layer && layer.querySelector(':scope > .frame-threads'))),
     chat: inside(sr && sr.querySelector('.lc-list')),
     drawerPref: sessionStorage.getItem('lf:drawer'),
     frameView: (document.querySelector('.cw-bar [data-cw-comments]') || { getAttribute: () => null }).getAttribute('aria-pressed') === 'true',

@@ -18,6 +18,7 @@ import {
 import { mountBadges, pageLinks } from './link-badges.ts';
 import { refreshAnchors } from './widget-anchor-refresh.ts';
 import { goTo, offerItsState, takeGoTo } from './widget-goto.ts';
+import { type HostBar, followHostList, hostLists, reachSpot } from './widget-host-list.ts';
 import { IGNORE_ATTR } from './widget-picker.ts';
 import type { ThreadRow } from './widget-threads.ts';
 import type { FeedbackWidgetEl } from './widget.ts';
@@ -55,11 +56,6 @@ import type { FeedbackWidgetEl } from './widget.ts';
  * board mounts it beside its mic; the budgeted bundle hands each render's
  * threads to `listHook` and draws no list of its own.
  */
-
-/** The bridge's line to the board's bar around a mock (`mock-bridge.ts`). */
-interface HostBar {
-  tell(state: { open: boolean; fresh: boolean }): void;
-}
 
 const narrow = (): boolean => matchMedia('(max-width: 1100px)').matches;
 
@@ -112,8 +108,11 @@ export function mountPageList(el: FeedbackWidgetEl): void {
 
   const isOpen = (): boolean => !!panel?.classList.contains('open');
   const tellHost = (): void => {
+    // The page gives the view its width back however it closed; with the
+    // host listing, the bar is the host's to set.
+    document.documentElement.classList.toggle('cw-view-open', inFrame && isOpen() && !hostLists());
+    if (hostLists()) return;
     host?.tell({ open: isOpen(), fresh: !!model?.fresh.some((r) => r.isNew) });
-    document.documentElement.classList.toggle('cw-view-open', inFrame && isOpen());
   };
   const toggle: (force?: boolean) => void =
     el.togglePanel?.bind(el) ?? ((force) => panel?.classList.toggle('open', force ?? !isOpen()));
@@ -131,7 +130,18 @@ export function mountPageList(el: FeedbackWidgetEl): void {
     render();
     tellHost();
   };
-  addEventListener('cw-comments', () => el.togglePanel());
+  addEventListener('cw-comments', () => hostLists() || el.togglePanel());
+  // The host page lists the threads in its right panel (`widget-host-list.ts`).
+  followHostList({
+    host,
+    open: () => (el.activeThread ? (threads.get(el.activeThread) ?? null) : null),
+    closeView: () => isOpen() && el.togglePanel(false),
+    show: (t) => show(t),
+    go: (id) => {
+      const t = threads.get(id);
+      if (t) go(t);
+    },
+  });
 
   /** The thread whose pin is ringed, until the next tap on the page. */
   let ringed: string | null = null;
@@ -161,7 +171,8 @@ export function mountPageList(el: FeedbackWidgetEl): void {
       const t = pin && threads.get(pin.dataset.threadId ?? '');
       if (!t) return;
       ev.stopPropagation();
-      if (!isOpen()) toggle(true);
+      if (hostLists()) host?.pin?.(t.id);
+      else if (!isOpen()) toggle(true);
       show(t);
     },
     true,
@@ -181,7 +192,8 @@ export function mountPageList(el: FeedbackWidgetEl): void {
 
   const latest = (t: Thread): number => t.comments[t.comments.length - 1]?.ts ?? 0;
 
-  /** Open `t` in the view, on this page: its spot, its pin, its card. */
+  /** Open `t` in the view, on this page: its spot, its pin, its card. With
+   *  the host listing the threads, only its spot and its pin. */
   function show(t: Thread): void {
     if (narrow() && !el.activeThread && list) listScroll = list.scrollTop;
     if (justResolved !== t.id) justResolved = null;
@@ -190,18 +202,9 @@ export function mountPageList(el: FeedbackWidgetEl): void {
     el.activeThread = t.id;
     ringed = t.id;
     seen.mark(t.id, latest(t));
-    // At once, on a phone into the half the sheet leaves showing, and once the
-    // spot has a box: popstate renders this before the hashchange a page shows
-    // its section on. Each frame for 1.5s, while this thread stays open.
-    const until = performance.now() + 1500;
-    const reach = (now: number): void => {
-      const spot = el.threadPositions.get(t.id)?.el;
-      if (el.activeThread !== t.id) return;
-      if (!spot?.getClientRects().length) return void (now < until && requestAnimationFrame(reach));
-      spot.scrollIntoView({ block: narrow() ? 'start' : 'center' });
-      if (narrow()) scrollBy(0, -48);
-    };
-    requestAnimationFrame(reach);
+    reachSpot(el, t.id, narrow());
+    ring();
+    if (hostLists()) return;
     drawn = '';
     render();
     ring();
@@ -485,8 +488,9 @@ export function mountPageList(el: FeedbackWidgetEl): void {
     if (row) {
       wanted = null;
       if (contextMatches(contextOf(row.thread), cur)) {
-        if (!isOpen()) toggle(true);
+        if (!isOpen() && !hostLists()) toggle(true);
         show(row.thread);
+        if (hostLists()) host?.pin?.(row.thread.id);
       }
     }
     ring();

@@ -239,15 +239,12 @@ const NAV_ROOM =
   `@media (max-width:1100px){iframe{height:calc(100% - ${BAR_H}px - ${NAV_BAR_H}px - env(safe-area-inset-bottom,0px))}}`;
 
 /**
- * The host page. It draws the board's bar and one frame under it — and, for a
- * share visitor only, one link in the bar back to the board the mock is
- * filed on: a reader who arrived on a mock or a dev server from a share link
- * had no way to the board but the address bar. The owner's page draws the
- * board's nav beside the frame instead (`hostNav`), so neither sits over the
- * mock; it loads the coach's card (`coachHref`) and the lead chat
- * (`leadChatHref`), which the sandboxed frame cannot show, and each stops
- * itself for anyone but the owner. Its script builds the frame, so it can hand
- * the frame the reader's name before the widget reads it (`mock-host.ts`).
+ * The host page: the board's bar and one frame under it, and for a share
+ * visitor a link in the bar back to the mock's board. The owner's page draws
+ * the board's nav beside the frame (`hostNav`), so neither sits over the
+ * mock, and loads the coach's card, the lead chat and the app's stylesheets
+ * for the panel's comments. Its script builds the frame, so it hands the
+ * reader's name in first (`mock-host.ts`).
  */
 export function renderMockHost(args: {
   workspaceId: string;
@@ -263,8 +260,10 @@ export function renderMockHost(args: {
   visitor: boolean;
   /** The coach card's script, on every page but a share visitor's. */
   coachHref?: string;
-  /** The lead chat's script (`lead-chat-page.ts`), on the same pages. */
+  /** The lead chat's script (`lead-chat-page.ts`), on the same pages, and
+   *  the app's stylesheets for its panel's thread cards. */
   leadChatHref?: string;
+  styleHrefs?: string[];
   /** The presence room's script (`presence-page.ts`), on a visitor's page only. */
   presenceHref?: string;
   /**
@@ -294,6 +293,8 @@ export function renderMockHost(args: {
         ` data-workspace-id="${escapeAttr(args.workspaceId)}" data-doc-id="${escapeAttr(args.docId)}"${extra}></script>`
       : '';
   const name = args.docTitle?.trim() || title;
+  const css = args.leadChatHref && !args.visitor ? (args.styleHrefs ?? []) : [];
+  const styles = css.map((h) => `<link rel="stylesheet" href="${escapeAttr(h)}">`).join('');
   const coach = args.visitor ? '' : page(args.coachHref, 'data-coach-page');
   const leadChat = args.visitor
     ? ''
@@ -305,6 +306,7 @@ export function renderMockHost(args: {
     // `<` escaped: a browser ends <title> at `</title/>`, which TITLE does not
     // stop at, on this unsandboxed page. Entities still read as written.
     `<title>${(args.workspaceName ? `${args.workspaceName} · ${name} · Workspaces` : title).replace(/</g, '&lt;')}</title>` +
+    styles +
     '<style>html,body{margin:0;height:100%;overflow:hidden;background:#fff}' +
     `iframe{border:0;width:100%;height:calc(100% - ${BAR_H}px);display:block}${BAR_STYLE}${boardLink.style}</style></head><body>` +
     boardLink.anchor +

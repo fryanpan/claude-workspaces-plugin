@@ -43,6 +43,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   document.body.innerHTML = '';
   (window as { cwHostBar?: unknown }).cwHostBar = undefined;
+  (window as { cwHostList?: unknown }).cwHostList = undefined;
   history.replaceState(null, '', '/');
 });
 
@@ -210,5 +211,91 @@ describe('the comment view', () => {
     expect(told.at(-1)).toEqual({ open: true, fresh: false });
     dispatchEvent(new Event('cw-comments'));
     expect(told.at(-1)).toEqual({ open: false, fresh: false });
+  });
+});
+
+/** The host page around the mock lists the threads in its own right panel
+ *  (`widget-host-list.ts`): the view stays shut, a pin is told to the host,
+ *  and a thread the host picks is ringed at its pin. */
+describe('the comment view, with the host listing the threads', () => {
+  const hostBar = () => {
+    const pinned: string[] = [];
+    const told: unknown[] = [];
+    (window as { cwHostBar?: unknown }).cwHostBar = {
+      tell: (s: unknown) => told.push(s),
+      pin: (id: string) => pinned.push(id),
+    };
+    return { pinned, told };
+  };
+  const isOpen = (el: FeedbackWidgetEl) =>
+    !!el.shadow.querySelector('.panel')?.classList.contains('open');
+
+  it('tells the host about a tapped pin, rings it, and keeps the view shut', () => {
+    const { pinned, told } = hostBar();
+    (window as { cwHostList?: boolean }).cwHostList = true;
+    const { el } = seeded();
+    pinOf(el, 't-seats')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(pinned).toEqual(['t-seats']);
+    expect(isOpen(el)).toBe(false);
+    expect(pinOf(el, 't-seats')?.hasAttribute('data-hl')).toBe(true);
+    expect(el.activeThread).toBe('t-seats');
+    // The bar is the host's now: the frame says nothing about it.
+    expect(told).toEqual([]);
+  });
+
+  it('rings the pin of a thread the host picks, on this page, without opening the view', () => {
+    hostBar();
+    (window as { cwHostList?: boolean }).cwHostList = true;
+    const { el } = seeded();
+    dispatchEvent(new CustomEvent('cw-thread', { detail: 't-seats' }));
+    expect(pinOf(el, 't-seats')?.hasAttribute('data-hl')).toBe(true);
+    expect(el.activeThread).toBe('t-seats');
+    expect(isOpen(el)).toBe(false);
+  });
+
+  it('closes a view opened before the host took over, and hands the host its thread', () => {
+    const { pinned } = hostBar();
+    const { el } = seeded();
+    pinOf(el, 't-seats')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(isOpen(el)).toBe(true);
+    expect(pinned).toEqual([]);
+    (window as { cwHostList?: boolean }).cwHostList = true;
+    dispatchEvent(new Event('cw-host-list'));
+    expect(isOpen(el)).toBe(false);
+    expect(pinned).toEqual(['t-seats']);
+    expect(pinOf(el, 't-seats')?.hasAttribute('data-hl')).toBe(true);
+  });
+
+  it('goes to the page of a thread the host picks on another, and hands the host it again there', () => {
+    const { pinned } = hostBar();
+    (window as { cwHostList?: boolean }).cwHostList = true;
+    const { el } = seeded();
+    dispatchEvent(new CustomEvent('cw-thread', { detail: 't-pay' }));
+    expect(location.hash).toBe('#pay');
+    // The widget's history hook, stood in for here, moves its context there.
+    el.currentContext = { url: `${MOCK}?cw-frame=1#pay` };
+    renderThreadsInto(el);
+    expect(el.activeThread).toBe('t-pay');
+    expect(isOpen(el)).toBe(false);
+    expect(pinned).toEqual(['t-pay']);
+  });
+
+  it("leaves the view shut when the bar's Comments reaches the frame while the host lists", () => {
+    hostBar();
+    (window as { cwHostList?: boolean }).cwHostList = true;
+    const { el } = seeded();
+    dispatchEvent(new Event('cw-comments'));
+    expect(isOpen(el)).toBe(false);
+    (window as { cwHostList?: boolean }).cwHostList = false;
+    dispatchEvent(new Event('cw-comments'));
+    expect(isOpen(el)).toBe(true);
+  });
+
+  it('ignores a picked thread while the frame keeps its own view', () => {
+    hostBar();
+    const { el } = seeded();
+    dispatchEvent(new CustomEvent('cw-thread', { detail: 't-seats' }));
+    expect(el.activeThread).toBe(null);
+    expect(pinOf(el, 't-seats')?.hasAttribute('data-hl')).toBe(false);
   });
 });

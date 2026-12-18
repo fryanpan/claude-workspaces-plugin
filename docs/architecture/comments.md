@@ -149,6 +149,31 @@ the frame answers with `{cw:'comments-state'}` after each render. All of it
 ships in `mockup-live.js` and `mic.js`, outside the budgeted bundle. No new
 route and no new fetch.
 
+**On a board member's page the host lists the mock's threads, in the right
+panel.** The view above is what a share visitor sees, since a visitor's host
+page loads no lead chat and so has no panel. A member's host page
+(`right-panel/frame-comments.ts`, loaded by `lead-chat-page.ts`) opens its own
+doc socket to the mock's doc and draws the threads with the doc's own
+`ThreadPanel` and cards, in a Comments tab beside the lead chat; the bar's
+Comments button opens that tab, and the page links the app's `styles.css` and
+`tokens.css` for the cards (`mockup-frame.ts`). Three messages tie it to the
+frame. The host posts `{cw:'host-list'}` when it adopts the panel and on
+every `frame-start`, and the frame's view then stays shut
+(`widget-host-list.ts`): a view already open closes and gives the page its
+width back, and the bar's Comments no longer opens one. When the chat
+takes its panel down the host posts `{cw:'host-unlist'}`, and the frame's
+own view works again. A tap on a card posts `{cw:'thread', id}`, and the
+frame shows that thread's page, spot and ringed pin. A tap on a pin in the
+frame posts `{cw:'pin', thread}` up, and the panel opens that card. The
+frame's end is `mock-panel-link.ts`, in `mock-bridge.js`, and it accepts a
+message only when `ev.source === window.parent` and `ev.origin` is the
+board's origin. The host's end is `right-panel/frame-thread-link.ts`, and it
+accepts one only when `ev.source` is the frame's window and `ev.origin` is
+the frame's origin (`'null'` for a sandboxed frame without
+`allow-same-origin`). Both check a thread id against
+`/^[A-Za-z0-9:_.~-]{1,200}$/`. The budgeted bundle is unchanged. No new
+route.
+
 **An agent marks a person's comment in progress or done, and resolves it
 in the same turn as the done mark once the change is made.** The mark itself
 resolves nothing; a thread that holds an answer, or waits on a person, stays
