@@ -7,6 +7,8 @@
  * door. One copy, since the thing being read is the wire format rather than
  * anything about a particular wake.
  */
+import { pollGap } from './wait-for.ts';
+
 export type Frame = { event: string; data?: Record<string, unknown> };
 
 export interface FrameListener {
@@ -81,9 +83,9 @@ export async function waitForFrames(
   timeoutMs = 15_000,
 ): Promise<Frame[]> {
   const deadline = Date.now() + timeoutMs;
-  for (;;) {
+  for (let retry = 0; ; retry++) {
     const got = frames.filter((f) => f.event === event);
     if (got.length >= n || Date.now() > deadline) return got;
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, pollGap(retry)));
   }
 }

@@ -27,13 +27,28 @@ export type WaitOptions = {
    * slowest healthy wait measured across the server suite is ~350ms.
    */
   timeout?: number;
-  /** Gap between probes. Default 20ms. */
+  /**
+   * A fixed gap between probes. Unset, the gaps grow from nothing to 16ms
+   * (`pollGap`). Set one only where a probe writes something or reads
+   * something large, and so must not run often.
+   */
   interval?: number;
   /** Named in the timeout error, so a failure says what never happened. */
   describe?: string;
 };
 
-const DEFAULTS = { timeout: 4000, interval: 20 };
+const DEFAULT_TIMEOUT_MS = 4000;
+
+/**
+ * The wait before retry `n` (the first retry is 0): at once, then 1, 2, 4, 8
+ * and 16ms, and 16ms from there on. Most of what the suite waits for is one
+ * loopback round trip away, so a first look 20ms later was mostly idle.
+ */
+export const pollGap = (n: number): number => (n === 0 ? 0 : Math.min(16, 2 ** (n - 1)));
+
+/** Let the event loop run once, then wait `ms` when there is any to wait. */
+const pause = (ms: number): Promise<void> =>
+  new Promise((r) => (ms === 0 ? setImmediate(r) : setTimeout(r, ms)));
 
 /**
  * Resolve as soon as `probe` returns a value that is neither `false`,
@@ -45,12 +60,12 @@ export async function waitFor<T>(
   probe: () => T | Promise<T>,
   options: WaitOptions = {},
 ): Promise<Exclude<NonNullable<T>, false>> {
-  const { timeout, interval } = { ...DEFAULTS, ...options };
+  const timeout = options.timeout ?? DEFAULT_TIMEOUT_MS;
   const label = options.describe ?? 'condition';
   const deadline = Date.now() + timeout;
   let last: unknown;
   let lastError: unknown;
-  for (;;) {
+  for (let retry = 0; ; retry++) {
     try {
       const value = await probe();
       if (value !== false && value !== undefined && value !== null) {
@@ -67,7 +82,7 @@ export async function waitFor<T>(
         : `last value: ${JSON.stringify(last)}`;
       throw new Error(`waitFor timed out after ${timeout}ms waiting for ${label} — ${detail}`);
     }
-    await new Promise((r) => setTimeout(r, interval));
+    await pause(options.interval ?? pollGap(retry));
   }
 }
 
