@@ -1,0 +1,62 @@
+name: tmp-starts
+on:
+  push:
+    branches: [perf/unit2-starts]
+concurrency:
+  group: tmp-starts
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+      - run: bun install --frozen-lockfile
+      - name: branch lane, recording starts
+        if: ${{ !cancelled() }}
+        run: |
+          sed -i 's/slice(0, 10)/slice(0, 150)/' scripts/test-unit.ts
+          bun scripts/test-unit.ts --record --processes 8 > /tmp/branch.log 2>&1 || true
+          grep -A400 'slowest files' /tmp/branch.log || tail -50 /tmp/branch.log
+          grep -nE '\(fail\)|error:' /tmp/branch.log | head -60 || true
+          git diff -U0 scripts/unit-durations.json | grep -E '"(git|bun|sh|ps|security|fly|mkfifo|tar)"' || true
+          git checkout scripts
+      - name: main lane, recording starts
+        if: ${{ !cancelled() }}
+        run: |
+          git worktree add -q /tmp/main origin/main && cd /tmp/main && bun install --frozen-lockfile > /dev/null
+          sed -i 's/slice(0, 10)/slice(0, 150)/' scripts/test-unit.ts
+          bun scripts/test-unit.ts --record --processes 8 > /tmp/main.log 2>&1 || true
+          grep -A400 'slowest files' /tmp/main.log || tail -50 /tmp/main.log
+      - name: pipe control, before the fix
+        if: ${{ !cancelled() }}
+        run: |
+          cd /tmp/main
+          for i in 1 2 3; do timeout -k 2 60 bun test ./packages/server/test/park-reason.test.ts ./packages/server/test/component-build.test.ts > /tmp/p.log 2>&1; echo "main $i exit $?"; tail -5 /tmp/p.log; done
+      - name: pipe control, after the fix
+        if: ${{ !cancelled() }}
+        run: |
+          for i in 1 2 3 4 5; do timeout -k 2 60 bun test ./packages/server/test/park-reason.test.ts ./packages/server/test/component-build.test.ts > /tmp/p.log 2>&1; echo "branch $i exit $?"; tail -5 /tmp/p.log; done
+      - name: profiles
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p /tmp/prof
+          for f in route-answers ready-nudge-routes notes-long-topic signin-password agent-listening; do
+            bun --cpu-prof --cpu-prof-dir=/tmp/prof/$f test ./packages/server/test/$f.test.ts > /tmp/prof/$f.log 2>&1 || true
+            tail -6 /tmp/prof/$f.log; ls -la /tmp/prof/$f || true
+          done
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: measure
+          path: |
+            /tmp/prof
+            /tmp/branch.log
+            /tmp/main.log
