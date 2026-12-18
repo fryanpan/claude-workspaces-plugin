@@ -79,3 +79,21 @@ export function normalizeSpeakerName(raw: string | undefined): string | undefine
 export function speakerDisplayName(label: string, names: Readonly<Record<string, string>>): string {
   return speakerGivenName(label, names) ?? speakerPlaceholderName(label);
 }
+
+/**
+ * A name read off the conversation and not yet confirmed is saved with a
+ * "?" on the end, so it reads as a guess on every surface that shows a name
+ * and is replaced by the ordinary rename once somebody settles it.
+ */
+export function speakerGuess(name: string): string {
+  return `${speakerSureName(name)}?`;
+}
+
+export function speakerIsGuess(name: string): boolean {
+  return name.trimEnd().endsWith('?');
+}
+
+/** The name without its "?". */
+export function speakerSureName(name: string): string {
+  return name.replace(/[?\s]+$/, '');
+}

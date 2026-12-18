@@ -22,7 +22,7 @@
  * meeting's voice in the notes too. That is refused as `ambiguous`, before
  * anything is written.
  */
-import { normalizeSpeakerName, speakerDisplayName } from '@claude-workspaces/core';
+import { normalizeSpeakerName, speakerDisplayName, speakerIsGuess } from '@claude-workspaces/core';
 import type { NotesRelabel } from './meeting-notes.ts';
 import type { MeetingStore } from './meetings.ts';
 
@@ -131,7 +131,15 @@ function finishEnded(
     const ambiguous = [...labels].some(
       (label) => label !== speaker && speakerDisplayName(label, names) === from,
     );
-    deps.onRelabel({ docId, meetingId, label: speaker, from, to, rewriteUntagged: !ambiguous });
+    deps.onRelabel({
+      docId,
+      meetingId,
+      label: speaker,
+      from,
+      to,
+      // Only the tags of a guess: see `applyName` in meeting-notes.ts.
+      rewriteUntagged: !ambiguous && !speakerIsGuess(from),
+    });
   }
   return { ok: true, speakers: names };
 }

@@ -74,6 +74,7 @@ import { reasonDirective } from './notes-reason-ask.ts';
 import { recentBlock } from './notes-recent-speech.ts';
 import { regroupDirective } from './notes-regroup-ask.ts';
 import { soloAskBlock } from './notes-solo-asks.ts';
+import { voiceNamesDirective } from './notes-speaker-names.ts';
 
 /**
  * How many blocks at the live end of the doc stay OUT of the cached half.
@@ -251,6 +252,8 @@ export function buildNotesPrompt(
   if (dictation) parts.push(dictation);
   const reason = reasonDirective(input.tick.turns);
   if (reason) parts.push(reason);
+  const voices = voiceNamesDirective(input.voices);
+  if (voices) parts.push(voices);
   // A misheard name, and what a solo speaker asked the note-taker to do.
   for (const block of [respellBlock(input), soloAskBlock(input)]) if (block) parts.push(block);
 

@@ -60,6 +60,7 @@ import {
   normalizeSpeakerTags,
   notesMethodTraceLine,
   speakerDisplayName,
+  speakerIsGuess,
 } from '@claude-workspaces/core';
 import type { prose } from '@claude-workspaces/core';
 import type { ClaudeKeySlot } from './claude-key-slot.ts';
@@ -82,6 +83,7 @@ import {
 import { recentSpeech } from './notes-recent-speech.ts';
 import { type NoteReference, matchReferences } from './notes-references.ts';
 import { type SoloAsk, askedHeadingEdits, soloAsks } from './notes-solo-asks.ts';
+import { type SpeakerClaim, type VoiceToName, createVoiceNaming } from './notes-speaker-names.ts';
 import { type MeetingSpend, meetingSpend } from './notes-spend.ts';
 import {
   type NotesCallUsage,
@@ -476,6 +478,11 @@ export interface NotesComposeInput {
    * the prompt.
    */
   measure?: (m: NotesComposeMeasure) => void;
+  /** The voices with no settled name, for the composer to put a name to if
+   *  the speech shows one. Absent in a solo meeting and once all have one. */
+  voices?: readonly VoiceToName[];
+  /** Where a composer reports the names it found (`notes-speaker-names.ts`). */
+  onSpeakers?: (claims: readonly SpeakerClaim[]) => void;
 }
 
 export interface NotesComposer {
@@ -906,6 +913,12 @@ export interface MeetingNotesDeps {
    */
   onRelabel?: (relabel: NotesRelabel) => void;
   /**
+   * A voice the notes named from the conversation, a guess ending in "?". The
+   * relay holding the meeting saves it and tells the pages; the notes
+   * themselves are already being rewritten.
+   */
+  onSpeakerNamed?: (named: { speaker: string; name: string }) => void;
+  /**
    * Where a spoken correction of a note already written goes. Optional: a
    * session with no sink for it extracts corrections and drops them, which
    * is the same state as a session with no doc — there is nothing written to
@@ -1261,6 +1274,7 @@ export function beginNotesSession(
    * "Speaker B" someone has just typed as another voice's name.
    */
   const seen = new Set<string>();
+  const naming = createVoiceNaming(names);
   /** The first voice heard, the turns it spoke while alone, and whether the
    *  notes it got with no tag have been tagged (`notes-speaker-backfill.ts`). */
   let firstVoice: string | undefined;
@@ -1750,6 +1764,10 @@ export function beginNotesSession(
             }
           : undefined;
       if (!multi) for (const t of raw) soloTurns.add(t.turn);
+      const heardBefore = priorRaw;
+      naming.heard(raw);
+      const voices = multi ? naming.voices() : [];
+      let claims: readonly SpeakerClaim[] = [];
       // Logged once each: a carried turn is in `raw` on the next tick too.
       for (const a of multi ? [] : soloAsks(raw)) {
         if (askLog.length < 24 && !askLog.some((x) => x.sentence === a.sentence)) askLog.push(a);
@@ -1960,6 +1978,14 @@ export function beginNotesSession(
         beforeComposeMs = composeCallStart - composeStart;
         const composed = await deps.composer.compose({
           ...input,
+          ...(voices.length > 0
+            ? {
+                voices,
+                onSpeakers: (found: readonly SpeakerClaim[]) => {
+                  claims = found;
+                },
+              }
+            : {}),
           measure: (m) => {
             measured = { ...measured, ...m };
             // A usage block is the composer saying what the API charged, and
@@ -1978,6 +2004,16 @@ export function beginNotesSession(
           },
         });
         composeMs = clock() - composeCallStart;
+        // Named before the tags below are rendered, so this tick's notes are
+        // written with the name; the notes above them follow on the chain.
+        for (const named of naming.judge(claims, { turns: raw, recent: heardBefore })) {
+          applyName(named.speaker, named.name);
+          try {
+            deps.onSpeakerNamed?.(named);
+          } catch (err) {
+            deps.onError?.(err instanceof Error ? err.message : 'speaker name not saved');
+          }
+        }
         // The deterministic gate on a model-made claim: a tag naming a voice
         // this meeting never carried is unwrapped to plain words, and a tag
         // naming a real one is re-rendered from the name map rather than
@@ -2468,6 +2504,54 @@ export function beginNotesSession(
     });
   };
 
+  const applyName = (speaker: string, name: string): void => {
+    // Read the OLD display name before the map moves — that is the string
+    // the composer actually wrote, whether it was "Speaker B" or an
+    // earlier name being corrected.
+    const from = speakerDisplayName(speaker, names);
+    // The map holds the NAME, never a display string: a placeholder or a
+    // group suffix arriving from a client is not an answer, and storing it
+    // is what made the composer write "@John (Room) (Room)".
+    const given = normalizeSpeakerName(name);
+    if (given === undefined) return;
+    names[speaker] = given;
+    const to = speakerDisplayName(speaker, names);
+    if (from === to) return;
+    // Two voices can be called the same thing — two people named Alex, or
+    // a slip. Then the WORDS "Alex" in the notes do not say which of them,
+    // and rewriting them would silently reattribute the other's speech.
+    // A TAGGED mention is not in that position: it carries the label, so
+    // it renames whatever the display names collide to. So ambiguity no
+    // longer refuses the retroactive rewrite — it narrows it to the
+    // mentions that can prove which voice they are.
+    const ambiguous = [...seen, ...Object.keys(names)].some(
+      (label) => label !== speaker && speakerDisplayName(label, names) === from,
+    );
+    if (ambiguous) {
+      deps.onError?.(
+        `notes: "${from}" is more than one voice, so only tagged mentions of ` +
+          `${speaker} were renamed`,
+      );
+    }
+    // On the chain, behind any compose in flight: that compose is still
+    // going to return edits written with the old name (it read the outline
+    // before the rename), and the rewrite has to land after it, not under
+    // it. Every later tick then reads an outline that already says the new
+    // name, so it never comes back.
+    onChain(() => {
+      deps.onRelabel?.({
+        docId: ids.docId,
+        meetingId: ids.meetingId,
+        label: speaker,
+        from,
+        to,
+        // A guess is a name followed by a question mark, which a sentence
+        // can hold by itself ("ask Alice?"), so only its tags are renamed.
+        rewriteUntagged: !ambiguous && !speakerIsGuess(from),
+      });
+    });
+  };
+
   return {
     onTurn: (turn, spokenAt) => {
       if (turn.speaker !== undefined) seen.add(turn.speaker);
@@ -2516,51 +2600,7 @@ export function beginNotesSession(
     noteAside(markdown) {
       writeAside(markdown);
     },
-    nameSpeaker(speaker, name) {
-      // Read the OLD display name before the map moves — that is the string
-      // the composer actually wrote, whether it was "Speaker B" or an
-      // earlier name being corrected.
-      const from = speakerDisplayName(speaker, names);
-      // The map holds the NAME, never a display string: a placeholder or a
-      // group suffix arriving from a client is not an answer, and storing it
-      // is what made the composer write "@John (Room) (Room)".
-      const given = normalizeSpeakerName(name);
-      if (given === undefined) return;
-      names[speaker] = given;
-      const to = speakerDisplayName(speaker, names);
-      if (from === to) return;
-      // Two voices can be called the same thing — two people named Alex, or
-      // a slip. Then the WORDS "Alex" in the notes do not say which of them,
-      // and rewriting them would silently reattribute the other's speech.
-      // A TAGGED mention is not in that position: it carries the label, so
-      // it renames whatever the display names collide to. So ambiguity no
-      // longer refuses the retroactive rewrite — it narrows it to the
-      // mentions that can prove which voice they are.
-      const ambiguous = [...seen, ...Object.keys(names)].some(
-        (label) => label !== speaker && speakerDisplayName(label, names) === from,
-      );
-      if (ambiguous) {
-        deps.onError?.(
-          `notes: "${from}" is more than one voice, so only tagged mentions of ` +
-            `${speaker} were renamed`,
-        );
-      }
-      // On the chain, behind any compose in flight: that compose is still
-      // going to return edits written with the old name (it read the outline
-      // before the rename), and the rewrite has to land after it, not under
-      // it. Every later tick then reads an outline that already says the new
-      // name, so it never comes back.
-      onChain(() => {
-        deps.onRelabel?.({
-          docId: ids.docId,
-          meetingId: ids.meetingId,
-          label: speaker,
-          from,
-          to,
-          rewriteUntagged: !ambiguous,
-        });
-      });
-    },
+    nameSpeaker: applyName,
     async end(): Promise<void> {
       // THE SUMMARY IS EMITTED WHATEVER HAPPENS ABOVE IT, and this try is the
       // whole reason. Every line below it is instrumentation — the last

@@ -28,6 +28,7 @@
 import { hashToColor } from '@claude-workspaces/core';
 import type { MeetingCoverageLive, User } from '@claude-workspaces/core';
 import { ownerIdentityIds } from './actor-identity.ts';
+import { type KeyTerms, boardKeyTerms } from './board-key-terms.ts';
 import type { BoardMembership } from './board-membership.ts';
 import { parseDocKey } from './doc-key.ts';
 import type { DocStore } from './doc-store.ts';
@@ -164,6 +165,17 @@ export function wireMeetings(deps: MeetingWiringDeps) {
     ...(opts.voiceKeepGraceMs !== undefined ? { keepGraceMs: opts.voiceKeepGraceMs } : {}),
     log: (line) => console.log(line),
   });
+  /** The key-terms file of the board a recording is on, for both relays. */
+  const keyTermsOf = (docId: string): KeyTerms =>
+    boardKeyTerms(
+      {
+        boardOf: (id) => late.backTargetFor(id)?.id,
+        docIds: (workspaceId) => late.taskStore().getWorkspace(workspaceId)?.docIds,
+        docTitle: (id) => late.docStore().peekMeta(id)?.title,
+        readBody: (id) => late.docStore().readMarkdownBody(id),
+      },
+      docId,
+    );
   // A planning meeting's transcript, lent to the planning voice on its doc.
   const meetingEars = new MeetingEars();
   const meetingRelay = new MeetingRelay({
@@ -293,6 +305,7 @@ export function wireMeetings(deps: MeetingWiringDeps) {
           },
         })
       : null,
+    room: { keyTerms: keyTermsOf },
     // Lifecycle only. The words never touch this bus — see meeting-protocol.
     broadcast: (docId, payload) => sse.broadcast(docId, payload),
     // Whether audio is still arriving, onto the lead chat's meeting for that
@@ -348,6 +361,7 @@ export function wireMeetings(deps: MeetingWiringDeps) {
     notes: meetingRelay.notesDeps,
     client: opts.meetingBot ?? null,
     unreachable: recallUnreachable,
+    keyTermsFor: (docId) => keyTermsOf(docId).terms,
     broadcast: (docId, payload) => sse.broadcast(docId, payload),
     // The bot's words DO touch this bus — unlike the microphone's — because a
     // bot has no socket to any browser. Transient: live fan-out, no buffer,

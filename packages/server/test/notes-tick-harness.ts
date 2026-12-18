@@ -176,6 +176,8 @@ export interface NotesTickHarnessOptions {
    * compose chain does to the ticks behind it.
    */
   onRelabel?: (relabel: NotesRelabel) => void;
+  /** Told of each voice the notes named from the conversation, as the relay is. */
+  onSpeakerNamed?: (named: { speaker: string; name: string }) => void;
   /**
    * A caller's own lifecycle sink, run after the harness's own bookkeeping —
    * the seam a browser's `notes_progress` frames come off. It is here so a
@@ -371,6 +373,7 @@ export function createNotesTickHarness(opts: NotesTickHarnessOptions): NotesTick
         summary = s;
       },
       ...(opts.onRelabel ? { onRelabel: opts.onRelabel } : {}),
+      ...(opts.onSpeakerNamed ? { onSpeakerNamed: opts.onSpeakerNamed } : {}),
       onTickLifecycle: (event) => {
         // Every terminal phase, `empty` included: this set is what `tick()`
         // waits on, and a tick that composed nothing is as finished as one

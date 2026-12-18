@@ -103,6 +103,8 @@ export interface RecallMeetingDeps {
    * does — the invite must not be offered, not merely warned about.
    */
   unreachable?: string | null;
+  /** The board's key terms for a meeting on this doc (`board-key-terms.ts`). */
+  keyTermsFor?: (docId: string) => readonly string[];
   /** "Claude, …" from the owner, answered into the call. Absent: bots never speak. */
   claude?: MeetingClaude | null;
 }
@@ -299,6 +301,7 @@ export class RecallMeetingRelay {
         realtimeUrl: `${wsBase}/recall/${token}`,
         permissionDeniedTimeoutSec: PERMISSION_DENIED_TIMEOUT_SEC,
         speaks: this.deps.claude?.speaks ?? false,
+        keyTerms: this.deps.keyTermsFor?.(args.docId) ?? [],
         ...(args.botName !== undefined ? { botName: args.botName } : {}),
       });
       rec.botId = bot.id;
@@ -322,6 +325,11 @@ export class RecallMeetingRelay {
     rec.updatedAt = this.now();
     this.broadcastBot(rec);
     return { ok: true, status: toStatus(rec) };
+  }
+
+  /** The call this doc's bot was sent to, for matching a calendar event. */
+  meetingUrlOf(docId: string): string | undefined {
+    return this.byDoc.get(docId)?.meetingUrl;
   }
 
   /** Take the bot out of the call. Irreversible, per the vendor. */
