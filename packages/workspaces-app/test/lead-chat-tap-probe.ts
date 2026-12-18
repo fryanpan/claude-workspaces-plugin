@@ -63,6 +63,16 @@ const PRESSES = `(() => {
 })()`;
 
 /**
+ * Two frames on: the first draws what the page shows now. Chrome picks the
+ * document that gets a press, and separately the one that gets its release,
+ * from the last frame drawn. Straight after the panel opens over a mock, that
+ * frame still has the mock's own frame there, and it took the press, the
+ * release or both. A reader cannot tap what is not drawn yet.
+ */
+const DRAWN =
+  'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))';
+
+/**
  * A real tap at the centre of a box, so a covered control fails the caller's
  * next wait. A tap the page never saw (no pointerdown anywhere on it) is input
  * lost before the page, not something the page did, so it is sent again, at
@@ -76,6 +86,7 @@ export async function tapDelivered(
 ): Promise<void> {
   const x = r.left + r.width / 2;
   const y = r.top + r.height / 2;
+  await cdp.evaluate(DRAWN);
   for (let attempt = 1; ; attempt++) {
     const before = Number(await cdp.evaluate(PRESSES));
     for (const type of ['mousePressed', 'mouseReleased']) {
