@@ -32,6 +32,8 @@ scripts that stand it up. How to run them is
 | `lead-idle.ts` | the machine | Whether the lead's model has ended its turn, from its transcript; `lead.sh` types the wake line only then |
 | `lead-wake.ts` | the machine | Which board events the lead's channel did not deliver, from its transcript; `lead.sh` types the wake line only for those |
 | `lead-ops.ts` | the Mac | `machine:lead`: each lead's health, and a restart through the Fly API |
+| `bun run machine:ready <project>` (`ready.ts`, `ready-mac.ts`, `ready-judge.ts`, `ready-facts.ts`) | the Mac | The last step of setting a machine up: PASS, FAIL or UNKNOWN for each thing a project needs working |
+| `ready-probe.ts`, `ready-roles.ts` | the machine | The report `machine:ready` judges: ids, numbers and yes/no, never a setting's value |
 | `lead-usage.ts` | the machine | The lead's status line command: keeps the session's rate limits for `machine:tokens usage` |
 
 ## Why Tigris for the bucket
