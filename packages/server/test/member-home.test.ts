@@ -18,8 +18,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { type FetchLike, parseHomeRemotesConfig } from '../src/home-remotes.ts';
 import { BOARD_FEEDBACK_DOC_ID, type ServerHandle, createServer } from '../src/server.ts';
 import { ACCESS_SHARE_CONFIG, mockCfApi } from './access-share.ts';
+import { waitFor } from './wait-for.ts';
 
 const TEAM_DOMAIN = 'test.cloudflareaccess.com';
 const KID = 'member-home-kid';
@@ -37,6 +39,19 @@ const OWNER_EMAIL = 'owner@example.test';
 const ALICE = 'alice@harborlight.example';
 /** Admitted by Access, a member of nothing. */
 const BOB = 'bob@riverbend.example';
+
+/** A board another server holds, which only the owner's Home lists. */
+const ELSEWHERE = { id: 'w-elsewhere', name: 'Saltmarsh on another server' };
+const elsewhere: FetchLike = async (url) =>
+  url.endsWith('/events:stream')
+    ? new Response(new ReadableStream<Uint8Array>())
+    : Response.json({
+        v: 1,
+        boardId: ELSEWHERE.id,
+        boardName: ELSEWHERE.name,
+        rows: [],
+        lastActivity: Date.now(),
+      });
 
 let jwks: JSONWebKeySet;
 let signJwt: (aud: string, email: string | null) => Promise<string>;
@@ -124,6 +139,17 @@ describe('a member at the main address', () => {
 
   beforeAll(async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'member-home-'));
+    const remotes = parseHomeRemotesConfig(
+      JSON.stringify({
+        address: 'https://workspaces.example.test',
+        self: '',
+        boardOrigins: { 'elsewhere.example.test': [ELSEWHERE.id] },
+        serviceTokens: {
+          'elsewhere.example.test': { clientId: 'test.access', clientSecret: 'test-secret' },
+        },
+      }),
+    );
+    if ('error' in remotes) throw new Error(remotes.error);
     handle = createServer({
       port: 0,
       dataDir,
@@ -134,6 +160,7 @@ describe('a member at the main address', () => {
       proxiedTrustedEmails: [OWNER_EMAIL],
       accessTunnelHosts: [COLLAB_HOST],
       share: { config: ACCESS_SHARE_CONFIG, cfApi: mockCfApi() },
+      homeRemotes: { config: remotes, fetch: elsewhere },
     });
     base = `http://127.0.0.1:${handle.port}`;
     harborlight = await board('Harborlight research');
@@ -170,6 +197,20 @@ describe('a member at the main address', () => {
       const owner = await (await page(OWNER_EMAIL, '/')).text();
       expect(owner).toContain('POST /workspaces/');
       expect(owner).toContain('Riverbend launch');
+    });
+
+    it('lists a board on another server for the owner and for no member', async () => {
+      await waitFor(
+        async () => (await (await page(OWNER_EMAIL, '/')).text()).includes(ELSEWHERE.name),
+        { describe: 'the remote board on the owner’s Home' },
+      );
+      for (const host of [MAIN_HOST, COLLAB_HOST, SHARE_HOST]) {
+        for (const email of [ALICE, BOB]) {
+          const html = await (await page(email, '/', host)).text();
+          expect(html).not.toContain(ELSEWHERE.name);
+          expect(html).not.toContain(ELSEWHERE.id);
+        }
+      }
     });
 
     // The Workspaces feedback doc is shared by every board, and a Yjs peer

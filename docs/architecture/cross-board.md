@@ -100,6 +100,27 @@ here is archived; the host comes from the config, never from the feed. The
 board's name links to its Home on that address too, and is plain text without
 one.
 
+Home's project list carries these boards too (`withRemoteBoards` in
+`landing-remote.ts`), in the same numbered list as the boards here: name, last
+activity, and a link to the board's Home on its own address. The plan ranks
+only boards on this server, so a remote board takes the place any unranked
+board does, after the ranked ones and newest first. It has no one-line summary,
+because `board-summary.ts` writes one from a board's own events. The feed's
+optional `lastActivity` is the time; a server too old to send it gets a row
+that says the time is not known. When the last read failed, the row keeps what
+was last read and adds "may be out of date". What was read is held in memory
+only, so after a restart here a row has no time until its server answers. A
+live copy of the board on this server gives way to the remote's row, and a
+retired copy stays in its fold. Only the owner's `/` draws the list: a member's
+`/` is their own page (`member-home.ts`).
+
+The link recovers without waiting for the board to change. A read that fails
+while the stream is open is repeated, 1s doubling to 30s, until one succeeds.
+A stream that has sent nothing for three keepalives (`SILENT_STREAM_MS`, 45s)
+is closed and reopened, because the other machine can restart without its close
+arriving here. The log gets one line when a board stops being reached, with the
+status or the error's code, and one when it is reached again.
+
 The lead ranks and tags a remote row the same way as a local one. The rank
 route looks for an open local item first, then a row in the boards Home last
 pulled (`findRemoteRow` in `review-key.ts`), and only then answers why a local

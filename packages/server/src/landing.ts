@@ -55,10 +55,23 @@ export interface LandingWorkspaceInput {
    * acts differently on each.
    */
   retired?: boolean;
+  /**
+   * Set for a board another server holds (`landing-remote.ts`). Its row opens
+   * there, and a `lastActivity` of 0 means the time is not known, so it does
+   * not fold the board away.
+   */
+  remote?: {
+    /** The board's own address, or undefined for a row with no link. */
+    linkBase?: string;
+    /** As `RemoteBoardView.reached`: false when the row may be out of date. */
+    reached: boolean | null;
+  };
 }
 
 /** One row of the page: a place to go, not its contents. */
 export interface LandingWorkspaceRow extends LandingWorkspaceInput {
+  /** '' for a board on another server whose address is not configured: a
+   *  path here would open this server's archived copy. */
   href: string;
 }
 
@@ -103,7 +116,9 @@ export interface LandingModel {
  * means.
  */
 function toRow(w: LandingWorkspaceInput): LandingWorkspaceRow {
-  return { ...w, href: `/workspaces/${encodeURIComponent(w.id)}/home` };
+  const path = `/workspaces/${encodeURIComponent(w.id)}/home`;
+  if (!w.remote) return { ...w, href: path };
+  return { ...w, href: w.remote.linkBase ? `${w.remote.linkBase}${path}` : '' };
 }
 
 /** Newest first; name then id break ties so the page is deterministic across
@@ -133,7 +148,8 @@ export function buildLandingModel(
     // `>=` on the boundary: activity exactly window-old still counts. The
     // failure mode of counting too much is one extra row; of counting too
     // little, a board Bryan is working vanishing from the page.
-    (w.lastActivity >= now - ACTIVE_WINDOW_MS ? active : inactive).push(toRow(w));
+    const unknown = w.remote !== undefined && w.lastActivity === 0;
+    (unknown || w.lastActivity >= now - ACTIVE_WINDOW_MS ? active : inactive).push(toRow(w));
   }
   active.sort(byRecency);
   inactive.sort(byRecency);

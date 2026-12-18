@@ -27,6 +27,30 @@ import type { RemoteBoardView } from './home-remotes.ts';
 import { type GoalReviewItem, hasGoalTags } from './landing-goals.ts';
 import type { LandingReview } from './landing-review.ts';
 import { agoText } from './landing-review.ts';
+import type { LandingWorkspaceInput } from './landing.ts';
+
+/**
+ * The project list with every board another server holds added to it. The
+ * routing table says who holds a board, so a live copy of one here gives way
+ * to the remote's row. A retired copy stays in its fold, and lends its name
+ * until the remote has been read once.
+ */
+export function withRemoteBoards(
+  local: readonly LandingWorkspaceInput[],
+  boards: readonly RemoteBoardView[],
+): LandingWorkspaceInput[] {
+  const here = new Map(local.map((w) => [w.id, w]));
+  const held = new Set(boards.map((b) => b.boardId));
+  return [
+    ...local.filter((w) => w.retired || !held.has(w.id)),
+    ...boards.map((b) => ({
+      id: b.boardId,
+      name: b.boardName === b.boardId ? (here.get(b.boardId)?.name ?? b.boardName) : b.boardName,
+      lastActivity: b.lastActivity ?? 0,
+      remote: { reached: b.reached, ...(b.linkBase ? { linkBase: b.linkBase } : {}) },
+    })),
+  ];
+}
 
 /** What `remotePlacedItems` reads of the lead's ranks (`review-ranks.ts`). */
 export interface RemoteRankReader {
