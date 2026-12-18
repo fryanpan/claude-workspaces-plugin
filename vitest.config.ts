@@ -31,10 +31,7 @@ const installedPlot = createRequire(
 
 const EXCLUDE = ['packages/server/test/**', 'node_modules/**', 'dist/**'];
 
-/** The few repo-script tests that need a page. */
-const DOM_SCRIPTS = 'scripts/**/*.dom.test.ts';
-
-const DOM_FILES = [...DOM_PACKAGES.flatMap(testFilesIn), DOM_SCRIPTS];
+const DOM_FILES = DOM_PACKAGES.flatMap(testFilesIn);
 
 const NODE_FILES = [
   'packages/*/test/**/*.test.{ts,tsx}',
@@ -51,7 +48,6 @@ const NODE_FILES = [
 
 const NODE_EXCLUDE = [
   ...EXCLUDE,
-  DOM_SCRIPTS,
   ...DOM_PACKAGES.map((pkg) => `packages/${pkg}/**`),
   // The design-kit trial's tests are `bun test` files: they import
   // bun:test and drive Bun.build and Bun.serve, which node has not

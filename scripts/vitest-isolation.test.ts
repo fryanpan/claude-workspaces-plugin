@@ -9,6 +9,8 @@ import { aloneProject, baseProject, isAloneProject, whyAlone } from './vitest-is
 const PLAIN = "import { it } from 'vitest';\nit('x', () => {});";
 const BROWSER = 'const CHROME = chromeForSuite();';
 const path = 'packages/x/test/a.test.ts';
+// Built, not written out: vitest reads the tag from any test file that spells it.
+const ENVIRONMENT = ['@vitest', 'environment'].join('-');
 
 describe('whyAlone', () => {
   it('lets a plain file share a worker — the control', () => {
@@ -31,8 +33,8 @@ describe('whyAlone', () => {
   });
 
   it('keeps a file alone that names its own environment', () => {
-    expect(whyAlone(path, `// @vitest-environment node\n${PLAIN}`, false)).toContain('page');
-    expect(whyAlone(path, `// @vitest-environment-options {}\n${PLAIN}`, false)).toContain('page');
+    expect(whyAlone(path, `// ${ENVIRONMENT} node\n${PLAIN}`, false)).toContain('page');
+    expect(whyAlone(path, `// ${ENVIRONMENT}-options {}\n${PLAIN}`, false)).toContain('page');
   });
 
   it('gives a listed file its listed reason', () => {

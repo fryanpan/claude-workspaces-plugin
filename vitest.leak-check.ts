@@ -176,11 +176,24 @@ export async function endFile(): Promise<string[]> {
   const { env, globals, listeners } = worker.before;
   worker.before = null;
   vi.useRealTimers();
+  const stopTimers = () => {
+    for (const stop of worker.timers.values()) stop();
+    worker.timers.clear();
+  };
+  stopTimers();
+  if (world[PAGE]) {
+    const { settleEffects } = await import(
+      './packages/workspaces-app/test/support/settle-effects.ts'
+    );
+    // Twice: an effect can set state, which renders and queues another.
+    settleEffects();
+    await Promise.resolve();
+    settleEffects();
+    stopTimers();
+  }
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
-  for (const stop of worker.timers.values()) stop();
-  worker.timers.clear();
   const stuck = restore(
     globalThis,
     globals,

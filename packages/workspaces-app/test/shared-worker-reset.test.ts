@@ -5,10 +5,12 @@
  * the next one would see. It runs in the `dom` project, on the page the shared
  * files use.
  */
+import { h, render } from 'preact';
+import { useEffect } from 'preact/hooks';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { beginFile, endFile, restore } from '../vitest.leak-check.ts';
+import { beginFile, endFile, restore } from '../../../vitest.leak-check.ts';
 
-const here = 'scripts/vitest-leak-check.dom.test.ts';
+const here = 'packages/workspaces-app/test/shared-worker-reset.test.ts';
 
 /** What the file after this one would find. */
 async function nextFile(): Promise<string[]> {
@@ -94,6 +96,24 @@ describe('globals', () => {
     expect(process.env.CW_LEFT_BEHIND).toBeUndefined();
     expect(process.env.PATH).toBe(path);
     expect(process.listeners('SIGUSR2')).not.toContain(heard);
+  });
+});
+
+describe('effects', () => {
+  const Reader = ({ saw }: { saw: () => void }) => {
+    useEffect(saw);
+    return null;
+  };
+
+  it('still run in the file after one that ended with an effect queued', async () => {
+    vi.useFakeTimers();
+    render(h(Reader, { saw: () => {} }), document.body);
+
+    await nextFile();
+
+    const saw = vi.fn();
+    render(h(Reader, { saw }), document.body);
+    await vi.waitFor(() => expect(saw).toHaveBeenCalled());
   });
 });
 

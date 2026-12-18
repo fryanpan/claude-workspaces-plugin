@@ -132,7 +132,7 @@ export class DurationSequencer extends BaseSequencer {
     // CI draws a new order each run, so a file that leans on what ran before
     // it is found there. Locally the order is the same every time.
     if (!process.env.CI) return inWorkerOrder(files, (s) => s.project.name, longest, longest);
-    const seed = this.ctx.config.sequence.seed;
+    const seed = this.ctx.config.sequence.seed ?? Date.now();
     console.log(`Shared-worker files run in a random order; --sequence.seed=${seed} repeats it.`);
     return inWorkerOrder(
       files,
