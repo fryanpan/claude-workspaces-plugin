@@ -30,7 +30,8 @@ whole_number() {
 
 release_staged() { [ -f "$RELEASES/incoming/channel.json" ]; }
 
-# What the lead is doing: none, down, idle, busy or unreadable. Its output goes
+# What the lead is doing: none, down, idle, busy, unreadable, or timed-out when
+# the look was still running at its limit. Its output goes
 # nowhere, so a process it leaves behind cannot hold this shell open.
 release_lead() {
   local status=0
@@ -48,6 +49,7 @@ release_lead() {
     20) echo idle ;;
     21) echo busy ;;
     22) echo down ;;
+    124 | 137) echo timed-out ;;
     *) echo unreadable ;;
   esac
 }
@@ -73,17 +75,16 @@ release_due() {
     return 0
   fi
   lead=$(release_lead)
-  if [ "$lead" = unreadable ]; then
-    unreadable=$((unreadable + 1))
-  else
-    unreadable=0
-  fi
+  case $lead in
+    unreadable | timed-out) unreadable=$((unreadable + 1)) ;;
+    *) unreadable=0 ;;
+  esac
   case $lead in
     idle) why="the lead is idle" ;;
     none) why="no lead runs here" ;;
     down) why="the lead's session is not running" ;;
-    unreadable)
-      [ "$unreadable" -lt 3 ] || why="the lead could not be read $unreadable times in a row"
+    unreadable | timed-out)
+      [ "$unreadable" -lt 3 ] || why="the lead could not be read $unreadable times in a row (last look: $lead)"
       ;;
   esac
   [ -n "$why" ]
@@ -91,7 +92,7 @@ release_due() {
 
 release_loop() {
   local poll="${CW_RELEASE_POLL_SECONDS:-300}" max_wait="${CW_RELEASE_MAX_WAIT_MINUTES:-60}"
-  local tick=10 ticks=0 since_poll=0 polled status
+  local tick=10 ticks=0 since_poll=0 polled checked=0 status
   # release_due reads and sets these.
   local take_now=0 unreadable=0 lead="" why="" told=0
   if ! whole_number "$poll" 1 86400; then
@@ -121,6 +122,7 @@ release_loop() {
     if [ "$since_poll" -ge "$poll" ] || { [ "$take_now" = 1 ] && [ $((ticks % 3)) = 0 ]; }; then
       since_poll=0
       polled=1
+      checked=1
       status=0
       (release_cli check) || status=$?
       if [ "$take_now" = 1 ] && [ "$status" = 0 ] && ! release_staged; then
@@ -128,7 +130,9 @@ release_loop() {
         take_now=0
       fi
     fi
-    if ! release_staged; then
+    # One left by the boot, which clears it, means the boot failed: no sooner
+    # than the first check, so that cannot restart the machine every 30s.
+    if [ "$checked" = 0 ] || ! release_staged; then
       told=0
       continue
     fi
@@ -149,7 +153,7 @@ release_loop() {
       # The check took time, and the lead may have started a turn in it. A
       # look that cannot tell is left for the next one to count.
       if [ "$why" = "the lead is idle" ]; then
-        case $(release_lead) in busy | unreadable) continue ;; esac
+        case $(release_lead) in busy | unreadable | timed-out) continue ;; esac
       fi
     fi
     log "a newer release is downloaded and $why; restarting the machine to boot it"

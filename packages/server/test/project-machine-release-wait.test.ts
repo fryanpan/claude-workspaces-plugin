@@ -58,6 +58,8 @@ const keys = makeKeys();
 
 const START = 1_000_000;
 const UNREADABLE = 1;
+/** What `timeout` exits with when it ends a look. */
+const TIMED_OUT = 124;
 const POLL = 300;
 
 /** One poll of the channel, at the pretend time. */
@@ -161,6 +163,7 @@ shift; exec "$@"`,
     publish: (n: number) => publish(scratch, store, keys, n),
     /** The codes the next looks answer with; the last one stays. */
     lead: (...codes: number[]) => put(join(s.log, '.lead'), `${codes.join('\n')}\n`),
+    now,
     limits: () => new Set(lines(s.log, '.limits')),
     looks: () => lines(s.log, '.looks'),
     unreachable: () => writeFileSync(url, 'http://127.0.0.1:1/nothing'),
@@ -320,6 +323,16 @@ describe.skipIf(BASH === null)('a release on a machine with no lead to wait for'
     expect(m.looks()).toEqual([]);
   }, 60_000);
 
+  it('is not taken before the first check when a boot left it there', async () => {
+    const m = machine({ leadRuns: false });
+    m.publish(2);
+    await m.restart();
+    // The boot fails to clear the download, and the loop starts again.
+    const from = m.now();
+    m.reboot();
+    expect((await m.restart()) + START - from).toBe(POLL);
+  }, 60_000);
+
   it("is taken at once when the lead's session is not running", async () => {
     const m = machine();
     m.lead(EXIT.down);
@@ -330,10 +343,10 @@ describe.skipIf(BASH === null)('a release on a machine with no lead to wait for'
 
   it('is taken after three unreadable looks in a row, and not after one', async () => {
     const m = machine();
-    m.lead(UNREADABLE, UNREADABLE, EXIT.busy, UNREADABLE, UNREADABLE, UNREADABLE);
+    m.lead(UNREADABLE, UNREADABLE, EXIT.busy, UNREADABLE, UNREADABLE, TIMED_OUT);
     m.publish(2);
     await m.restart();
-    await m.said('could not be read 3 times in a row');
+    await m.said('could not be read 3 times in a row (last look: timed-out)');
     expect(m.looks()).toHaveLength(6);
   }, 60_000);
 
