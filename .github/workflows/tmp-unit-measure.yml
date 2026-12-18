@@ -10,26 +10,45 @@ permissions:
 jobs:
   measure:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       CW_VITEST_KIND: unit
-      RUN: node_modules/vitest/vitest.mjs run --shard=1/1 --reporter=default --reporter=./scripts/tmp-measure/reporter.mjs
+      RUN: node_modules/vitest/vitest.mjs run --shard=1/1
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.10
       - run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
+      - name: base tree
+        run: |
+          git clone -q . /tmp/base && cd /tmp/base
+          git checkout -q ${{ github.sha }} 2>/dev/null; git checkout -q 0342de17c
+          bun install --frozen-lockfile > /dev/null
+      - name: head
+        run: |
+          /usr/bin/time -f 'HEAD wall %e user %U sys %S rss %M' node $RUN > /tmp/o.txt 2>&1 || true
+          grep -aE 'FAIL |Error:|Duration|Tests |Test Files|Unhandled|HEAD wall' /tmp/o.txt | sort | uniq -c | head -120
+      - name: base
+        run: |
+          cd /tmp/base
+          /usr/bin/time -f 'BASE wall %e user %U sys %S rss %M' node $RUN > /tmp/o2.txt 2>&1 || true
+          grep -aE 'FAIL |Duration|Tests |Test Files|BASE wall' /tmp/o2.txt | sort | uniq -c | head -40
+      - name: semi space
+        run: |
+          /usr/bin/time -f 'SEMI wall %e user %U sys %S rss %M' node $RUN --execArgv=--max-semi-space-size=32 > /tmp/o3.txt 2>&1 || true
+          grep -aE 'FAIL |Duration|Tests |Test Files|SEMI wall' /tmp/o3.txt | sort | uniq -c | head -40
       - name: cpu
-        if: ${{ !cancelled() }}
-        run: CW_PROF=cpu /usr/bin/time -v node $RUN > /tmp/o.txt; tail -40 /tmp/o.txt; node scripts/tmp-measure/summary.mjs; rm /tmp/cpu.jsonl
+        run: CW_PROF=cpu node $RUN > /tmp/o4.txt 2>&1; node scripts/tmp-measure/summary.mjs
       - name: profiled
-        if: ${{ !cancelled() }}
-        run: CW_PROF=full node $RUN > /tmp/o.txt; tail -5 /tmp/o.txt; node scripts/tmp-measure/summary.mjs
+        run: CW_PROF=full node $RUN > /tmp/o5.txt 2>&1; node scripts/tmp-measure/summary.mjs | sed -n '/by package/,$p'
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: measure
           path: |
-            /tmp/rows.json
-            /tmp/prof.jsonl
+            /tmp/o.txt
+            /tmp/o2.txt
+            /tmp/cpu.jsonl
