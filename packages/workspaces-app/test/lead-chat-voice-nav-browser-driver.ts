@@ -176,7 +176,6 @@ const NAV_TASKS = topmost(
   `[...document.querySelectorAll('.board-nav-item')].find((n) => /Tasks/.test(n.textContent || '') && n.getBoundingClientRect().width > 0)`,
 );
 
-const holds = new Map<string, number>();
 /** Microphone frames sent by the page under test, across its loads. */
 const mic = { frames: 0 };
 
@@ -218,49 +217,9 @@ async function openBrowser(width: number, height: number): Promise<Cdp> {
     deviceScaleFactor: 1,
     mobile: width <= 1100,
   });
-  // PROBE: hold back an answer by kind, to widen the moment between a tap and the next page.
-  for (const [kind, ms] of (process.env.CW_PROBE_HOLD ?? '')
-    .split(',')
-    .filter(Boolean)
-    .map((x) => x.split(':') as [string, string]))
-    holds.set(kind, Number(ms));
-  if (holds.size > 0) {
-    cdp.on('Fetch.requestPaused', (p) => {
-      const e = p as unknown as {
-        requestId: string;
-        resourceType: string;
-        request: { url: string };
-      };
-      const kind = e.request.url.endsWith('/voice/timings')
-        ? 'timings'
-        : e.request.url.endsWith('/lead-chat')
-          ? 'chat'
-          : e.resourceType === 'Document' && e.request.url.includes('/docs/')
-            ? 'doc'
-            : '';
-      setTimeout(
-        () => void cdp.send('Fetch.continueRequest', { requestId: e.requestId }).catch(() => {}),
-        holds.get(kind) ?? 0,
-      );
-    });
-    await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
-    if (holds.has('gum'))
-      await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
-        source: `(() => { const g = navigator.mediaDevices?.getUserMedia?.bind(navigator.mediaDevices); if (g) navigator.mediaDevices.getUserMedia = (c) => new Promise((r) => setTimeout(r, ${holds.get('gum')})).then(() => g(c)); })()`,
-      });
-  }
   // A returning reader on a Voice first device.
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
-    source: `try { localStorage.setItem('feedback-user-name', 'Alice'); localStorage.setItem('cw.lead-chat.mode', 'voice'); } catch {}
-    (() => {
-      const set = Storage.prototype.setItem, rm = Storage.prototype.removeItem;
-      const note = (what) => { try { const l = JSON.parse(localStorage.getItem('probe') || '[]'); l.push([Date.now() % 1e6, location.pathname.slice(-12), what]); set.call(localStorage, 'probe', JSON.stringify(l.slice(-60))); } catch (e) {} };
-      Storage.prototype.setItem = function (k, v) { if (k === 'cw.lead-chat.voice') note('set'); return set.call(this, k, v); };
-      Storage.prototype.removeItem = function (k) { if (k === 'cw.lead-chat.voice') note('rm ' + new Error().stack.split('\\n').slice(2, 7).map((x) => x.trim().slice(0, 90)).join(' < ')); return rm.call(this, k); };
-      note('new doc voice=' + sessionStorage.getItem('cw.lead-chat.voice'));
-      addEventListener('pagehide', () => note('pagehide'));
-      const f = window.fetch; window.fetch = (u, i) => { const p = f(u, i); if (String(u).endsWith('/lead-chat')) p.then(async (r) => { const b = await r.clone().text(); note('chat ' + r.status + ' ' + (b.match(/"canTalk":[a-z]+/) || [''])[0] + (/"meeting":\\{/.test(b) ? ' MEETING' : '')); }, (e) => note('chat err ' + e)); return p; };
-    })();`,
+    source: `try { localStorage.setItem('feedback-user-name', 'Alice'); localStorage.setItem('cw.lead-chat.mode', 'voice'); } catch {}`,
   });
   return cdp;
 }
@@ -396,7 +355,6 @@ async function main(): Promise<void> {
           return (await cdp.evaluate(BUTTON)) as { x: number; y: number } | null;
         });
         // Voice first: the first tap brings the bar out and listens.
-        const still = mic.frames;
         await tap(cdp, btn);
         await until('listening from the bar', async () => {
           const r = await read(cdp);
@@ -412,10 +370,6 @@ async function main(): Promise<void> {
             return r.listening && r.paneOpen ? r : null;
           });
         }
-        // "Listening" is drawn at the tap. Voice is on once the microphone
-        // streams: until then the page is still asking which voices there
-        // are, and a link followed in that moment turns voice off.
-        await until('the microphone streaming', () => (mic.frames > still ? true : null));
         const before = await read(cdp);
         if (shots) await shot(cdp, join(shots, `voice-nav-${how}-${link}-${width}-before.png`));
         // Follow a link on the page, with a real tap: a link to one of the
@@ -483,9 +437,6 @@ async function main(): Promise<void> {
           6000,
         ).catch(() => read(cdp));
         if (shots) await shot(cdp, join(shots, `voice-nav-${how}-${link}-${width}-after.png`));
-        if (!after.listening || fresh() === 0) {
-          after.status = `${after.status} PROBE ${String(await cdp.evaluate(`localStorage.getItem('probe')`))} now ${Date.now() % 1e6} frames ${fresh()} later ${JSON.stringify(await sleep(5000).then(() => read(cdp)))}`;
-        }
         cases.push({ width, how, link, before, after, landed, fullLoad, framesAfter: fresh() });
       }
       cdp.close();
