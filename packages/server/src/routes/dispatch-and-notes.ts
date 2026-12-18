@@ -264,7 +264,7 @@ export async function handleDispatchAndNoteRoutes(
       headCommit: body?.headCommit,
       checks: body?.checks,
       doneWhen: body?.doneWhen,
-      agentName: body?.agentName,
+      agentName: (visitor && rq.boardAgent?.agentId) || body?.agentName,
       // `classifyActor` rather than the author's own `kind`: a `User`'s kind
       // says how the identity was PROVEN (`known` / `anon`), not whether a
       // person typed it. Same resolver `markPersonRelease` reads, so the two

@@ -871,6 +871,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   // feed (home-lead-watch.ts). Built after the stall wiring, whose
   // `onAgentStreams` is a plain assignment this chains onto.
   const homeLeadWatch = createHomeLeadWatch({
+    holds: (id) => taskStore.getWorkspace(id) !== undefined,
     status: (id) => leadStatusOf(taskStore, id),
     streams: sse,
     onEvent: (listener) => taskStore.onEvent(listener),

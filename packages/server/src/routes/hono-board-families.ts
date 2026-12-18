@@ -313,6 +313,7 @@ export function honoBoardFamilies(ctx: HonoBoardFamiliesContext): HonoBoardFamil
         handleDispatchAndNoteRoutes(ctx.taskRoutesCtx, {
           ...scoped(v),
           leadBoard: v.leadBoard,
+          boardAgent: v.boardAgent,
           refuseCategoryAuthor: v.refuseCategoryAuthor,
         }),
       ),

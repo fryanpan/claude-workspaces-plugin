@@ -136,6 +136,24 @@ describe('the lead acts as its own agent and no other', () => {
     });
   });
 
+  it('files a build report as itself, whatever name the body gives', async () => {
+    const task = (
+      await here('POST', `/workspaces/${harbor}/tasks`, {
+        author: OPERATOR,
+        title: 'Reader can read the coast table',
+      })
+    ).body.task as { id: string };
+    const filed = await asLead('POST', `/workspaces/${harbor}/dispatches/${task.id}/report`, {
+      prNumber: 7,
+      headCommit: 'abcdef1',
+      checks: [{ name: 'lint', status: 'pass' }],
+      doneWhen: [{ id: 'd-1', verdict: 'met', note: 'Read the table.' }],
+      agentName: BUILDER,
+    });
+    expect(filed.status, filed.text).toBe(200);
+    expect(filed.body.report).toMatchObject({ agentName: LEAD });
+  });
+
   it('cannot move the seat', async () => {
     const moved = await asLead('PUT', `/workspaces/${harbor}/lead`, { leadAgentId: BUILDER });
     expect(moved.status).toBe(403);

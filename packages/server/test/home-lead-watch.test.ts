@@ -26,6 +26,7 @@ describe('the watch on a followed board', () => {
   const world = () => {
     let at = 1000;
     let frames = 0;
+    let held = true;
     /** The attachment table: `live` is what the delivery check would say. */
     let lead: HomeFeedLead | undefined = {
       agentId: LEAD,
@@ -38,6 +39,7 @@ describe('the watch on a followed board', () => {
     const timers = new Set<{ due: number; run: () => void }>();
     const streams: LeadStreams = { onAgentStreams: null, agentsOn: () => open };
     const watch = createHomeLeadWatch({
+      holds: () => held,
       status: (id) => (id === BOARD ? lead : undefined),
       streams,
       onEvent: (l) => {
@@ -61,6 +63,10 @@ describe('the watch on a followed board', () => {
       timers,
       listeners,
       frames: () => frames,
+      deleteBoard: () => {
+        held = false;
+        lead = undefined;
+      },
       set: (patch: Partial<HomeFeedLead> | undefined) => {
         lead = patch === undefined ? undefined : { live: false, ...lead, ...patch };
       },
@@ -186,6 +192,32 @@ describe('the watch on a followed board', () => {
     w.set({ agentId: LEAD });
     w.emit('workspace.lead_changed');
     expect(w.watch.read(BOARD)?.live).toBe(true);
+  });
+
+  it('reports an agent gone when it takes the seat after its stream closed', () => {
+    const w = world();
+    w.set({ live: true });
+    w.watch.read(BOARD);
+    w.stream('agent-saltmarsh', true);
+    w.stream('agent-saltmarsh', false);
+    w.pass(GRACE);
+    w.set({ agentId: 'agent-saltmarsh' });
+    w.emit('workspace.lead_changed');
+    expect(w.frames()).toBe(1);
+    expect(w.watch.read(BOARD)).toMatchObject({ agentId: 'agent-saltmarsh', live: false });
+  });
+
+  it('forgets a deleted board, and cancels what it was waiting on', () => {
+    const w = world();
+    w.set({ live: true });
+    w.stream(LEAD, true);
+    w.watch.read(BOARD);
+    w.stream(LEAD, false);
+    w.deleteBoard();
+    w.watch.sweep();
+    expect(w.timers.size).toBe(0);
+    w.emit('workspace.lead_changed');
+    expect(w.frames()).toBe(0);
   });
 
   it('ignores the streams of an agent that is not the lead', () => {

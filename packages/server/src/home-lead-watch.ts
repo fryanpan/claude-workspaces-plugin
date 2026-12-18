@@ -13,7 +13,9 @@
  * - joining: `agent.attached`, or the lead's own event stream opening;
  * - a lead with no stream being heard from again: `agent.heartbeat`, or the
  *   sweep, because a tool call has no event;
- * - the seat moving: `workspace.lead_changed`;
+ * - the seat moving: `workspace.lead_changed`. Closed streams are kept for
+ *   every agent, so a seat that moves to one already gone reads as gone, and
+ *   one that has come back reads as back;
  * - going away: no event says it. The lead's event stream closing is the
  *   sign. It is held for a few seconds, so a reconnect is not reported. A lead
  *   that never opens a stream is gone when its observed window closes, which
@@ -30,6 +32,7 @@
  */
 import { LISTENING_DEPARTURE_GRACE_MS } from './agent-listening.ts';
 import type { HomeFeedLead } from './home-feed.ts';
+import { OBSERVED_LIVE_MS } from './task-agents.ts';
 
 /** The store events after which a board's lead or its state can differ. */
 const LEAD_EVENTS = new Set([
@@ -46,6 +49,8 @@ export interface LeadStreams {
 }
 
 export interface HomeLeadWatchDeps {
+  /** Whether this server still holds the board. */
+  holds(workspaceId: string): boolean;
   /** The board's lead off the attachment table (`leadStatusOf`). */
   status(workspaceId: string): HomeFeedLead | undefined;
   streams: LeadStreams;
@@ -69,13 +74,16 @@ export interface HomeLeadWatch {
   stop(): void;
 }
 
-/** A lead whose last event stream closed; `settled` once the grace is over. */
+/** An agent whose last event stream closed; `settled` once the grace is over. */
 interface Departure {
-  agentId: string;
   at: number;
   settled: boolean;
   cancel: () => void;
 }
+
+/** How long a departure is kept: past the delivery check's own window
+ *  (`OBSERVED_LIVE_MS`), that check says "not live" without it. */
+const FORGET_DEPARTURE_MS = 4 * OBSERVED_LIVE_MS;
 
 const onTimer = (fn: () => void, ms: number): (() => void) => {
   const timer = setTimeout(fn, ms);
@@ -89,17 +97,16 @@ export function createHomeLeadWatch(deps: HomeLeadWatchDeps): HomeLeadWatch {
   const graceMs = deps.graceMs ?? LISTENING_DEPARTURE_GRACE_MS;
   /** Board → the pair its feed last reported, as one string. */
   const told = new Map<string, string>();
-  /** Board → its lead's closed stream. One per board at most. */
-  const departures = new Map<string, Departure>();
+  /** Board → the agents whose stream closed and has not reopened. Every agent,
+   *  not only the lead: the seat can move to one that has already gone. */
+  const departures = new Map<string, Map<string, Departure>>();
   let stopped = false;
 
   const current = (workspaceId: string): HomeFeedLead | undefined => {
     const lead = deps.status(workspaceId);
-    const gone = departures.get(workspaceId);
+    const gone = departures.get(workspaceId)?.get(lead?.agentId ?? '');
     // No `lastSeenAt` is no attachment: it left by name, with nothing to hold.
-    if (!lead || !gone || gone.agentId !== lead.agentId || lead.lastSeenAt === undefined) {
-      return lead;
-    }
+    if (!lead || !gone || lead.lastSeenAt === undefined) return lead;
     if (!gone.settled) return { ...lead, live: true };
     const heard = Math.max(lead.lastSeenAt, lead.lastToolCallAt ?? 0);
     return heard > gone.at ? lead : { ...lead, live: false };
@@ -117,8 +124,14 @@ export function createHomeLeadWatch(deps: HomeLeadWatchDeps): HomeLeadWatch {
     deps.onChange();
   };
 
-  const forget = (workspaceId: string): void => {
-    departures.get(workspaceId)?.cancel();
+  const forget = (workspaceId: string, agentId: string): void => {
+    const board = departures.get(workspaceId);
+    board?.get(agentId)?.cancel();
+    board?.delete(agentId);
+    if (board?.size === 0) departures.delete(workspaceId);
+  };
+  const forgetBoard = (workspaceId: string): void => {
+    for (const departure of departures.get(workspaceId)?.values() ?? []) departure.cancel();
     departures.delete(workspaceId);
   };
 
@@ -127,13 +140,11 @@ export function createHomeLeadWatch(deps: HomeLeadWatchDeps): HomeLeadWatch {
     inner?.(channel, agentId);
     if (stopped || !channel.startsWith('ws~')) return;
     const workspaceId = channel.slice('ws~'.length);
-    // Back on the wire, whether or not it holds the seat just now.
-    if (departures.get(workspaceId)?.agentId === agentId) forget(workspaceId);
-    if (deps.status(workspaceId)?.agentId !== agentId) return;
-    forget(workspaceId);
+    forget(workspaceId, agentId);
     if (!deps.streams.agentsOn(channel).has(agentId)) {
-      const departure: Departure = { agentId, at: now(), settled: false, cancel: () => {} };
-      departures.set(workspaceId, departure);
+      const departure: Departure = { at: now(), settled: false, cancel: () => {} };
+      const board = departures.get(workspaceId) ?? new Map<string, Departure>();
+      departures.set(workspaceId, board.set(agentId, departure));
       departure.cancel = schedule(() => {
         departure.settled = true;
         check(workspaceId);
@@ -147,7 +158,17 @@ export function createHomeLeadWatch(deps: HomeLeadWatchDeps): HomeLeadWatch {
   });
 
   const sweep = (): void => {
-    for (const workspaceId of [...told.keys()]) check(workspaceId);
+    for (const workspaceId of new Set([...told.keys(), ...departures.keys()])) {
+      if (!deps.holds(workspaceId)) {
+        told.delete(workspaceId);
+        forgetBoard(workspaceId);
+        continue;
+      }
+      for (const [agentId, { at, settled }] of [...(departures.get(workspaceId) ?? [])]) {
+        if (settled && now() - at > FORGET_DEPARTURE_MS) forget(workspaceId, agentId);
+      }
+      check(workspaceId);
+    }
   };
   const sweepMs = deps.sweepMs ?? 15_000;
   const timer = sweepMs > 0 ? setInterval(sweep, sweepMs) : null;
@@ -166,7 +187,7 @@ export function createHomeLeadWatch(deps: HomeLeadWatchDeps): HomeLeadWatch {
       stopped = true;
       unsubscribe();
       if (timer) clearInterval(timer);
-      for (const workspaceId of [...departures.keys()]) forget(workspaceId);
+      for (const workspaceId of [...departures.keys()]) forgetBoard(workspaceId);
       told.clear();
     },
   };
