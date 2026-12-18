@@ -11,7 +11,9 @@
  * Home, follows a link in the lead's reply to a doc (a full page load), and
  * reads what the new page shows: whether the bar or the panel is out, whether
  * the agent button is listening, whether the microphone streams again,
- * whether anything of a meeting is drawn, and whether a tap was needed.
+ * whether anything of a meeting is drawn, and whether a tap was needed. One
+ * case follows the link while the page still waits to hear which voices the
+ * server has: that request is held open until the page goes.
  *
  * No real device and no billed engine: Chrome's fake microphone, muted
  * output, a listener that only counts the frames it is sent.
@@ -67,6 +69,8 @@ export interface VoiceNavCase {
   how: 'bar' | 'panel';
   /** The link followed: one to a doc, or the side nav's Tasks. */
   link: 'doc' | 'nav';
+  /** The link was followed with the voices request still open. */
+  held: boolean;
   before: VoiceNavRead;
   after: VoiceNavRead;
   /** The page the link landed on. */
@@ -179,6 +183,9 @@ const NAV_TASKS = topmost(
 /** Microphone frames sent by the page under test, across its loads. */
 const mic = { frames: 0 };
 
+/** The page's `GET …/voice/timings`: the next one is never answered. */
+const voices = { holdNext: false, held: 0 };
+
 const browsers: Array<{ proc: ChildProcess; profile: string }> = [];
 
 async function openBrowser(width: number, height: number): Promise<Cdp> {
@@ -211,6 +218,16 @@ async function openBrowser(width: number, height: number): Promise<Cdp> {
     if (voiceSockets.has(e.requestId) && e.response.opcode === 2) mic.frames++;
   });
   await cdp.send('Network.enable');
+  cdp.on('Fetch.requestPaused', (p) => {
+    if (voices.holdNext) {
+      voices.holdNext = false;
+      voices.held++;
+      return;
+    }
+    // A request whose page has gone has nothing to go on to.
+    void cdp.send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {});
+  });
+  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/voice/timings' }] });
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width,
     height,
@@ -336,14 +353,19 @@ async function main(): Promise<void> {
       // On a phone the open panel is a full-screen sheet over the page's
       // links, so the only page link a finger reaches from it is the nav's.
       const ways = [
-        ['bar', 'doc'],
-        ['panel', 'doc'],
-        ['panel', 'nav'],
+        ['bar', 'doc', false],
+        ['bar', 'doc', true],
+        ['panel', 'doc', false],
+        ['panel', 'nav', false],
       ] as const;
-      for (const [how, link] of ways.filter(
+      for (const [how, link, held] of ways.filter(
         ([h, l]) => width > 1100 || h !== 'panel' || l !== 'doc',
       )) {
-        step(`${how}, ${link} link, at ${width}`);
+        const name = `${how}-${link}${held ? '-held' : ''}-${width}`;
+        step(name);
+        const shoot = async (when: string): Promise<void> => {
+          if (shots) await shot(cdp, join(shots, `voice-nav-${name}-${when}.png`));
+        };
         // A fresh tab state for each case: nothing kept from the last one.
         for (let i = 0; i < 2; i++) {
           if (i === 1) await cdp.evaluate(FORGET_TAB);
@@ -356,6 +378,8 @@ async function main(): Promise<void> {
         });
         // Voice first: the first tap brings the bar out and listens.
         const still = mic.frames;
+        const heldBefore = voices.held;
+        voices.holdNext = held;
         await tap(cdp, btn);
         await until('listening from the bar', async () => {
           const r = await read(cdp);
@@ -373,10 +397,11 @@ async function main(): Promise<void> {
         }
         // "Listening" is drawn at the tap. Voice is on once the microphone
         // streams: until then the page is still asking which voices there
-        // are, and a link followed in that moment turns voice off.
-        await until('the microphone streaming', () => (mic.frames > still ? true : null));
+        // are, which is the moment the held case follows its link in.
+        if (held) await until('the request held', () => (voices.held > heldBefore ? true : null));
+        else await until('the microphone streaming', () => (mic.frames > still ? true : null));
         const before = await read(cdp);
-        if (shots) await shot(cdp, join(shots, `voice-nav-${how}-${link}-${width}-before.png`));
+        await shoot('before');
         // Follow a link on the page, with a real tap: a link to one of the
         // board's docs, or the side nav's Tasks.
         await cdp.evaluate('window.__cwSamePage = true');
@@ -441,8 +466,9 @@ async function main(): Promise<void> {
           },
           6000,
         ).catch(() => read(cdp));
-        if (shots) await shot(cdp, join(shots, `voice-nav-${how}-${link}-${width}-after.png`));
-        cases.push({ width, how, link, before, after, landed, fullLoad, framesAfter: fresh() });
+        await shoot('after');
+        const move = { landed, fullLoad, framesAfter: fresh() };
+        cases.push({ width, how, link, held, before, after, ...move });
       }
       cdp.close();
     }
