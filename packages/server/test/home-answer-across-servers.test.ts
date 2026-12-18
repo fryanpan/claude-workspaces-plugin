@@ -79,7 +79,7 @@ const call = (handle: ServerHandle, path: string, body?: unknown, headers = {}) 
   });
 const ok = async <T>(pending: Promise<Response>): Promise<T> => {
   const res = await pending;
-  expect(res.status, await res.clone().text()).toBe(200);
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
   return (await res.json()) as T;
 };
 /** Into the project server as the tunnel carries it. */

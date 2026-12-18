@@ -20,14 +20,12 @@
  */
 import {
   type KeyObject,
-  createPrivateKey,
   createPublicKey,
   generateKeyPairSync,
   randomBytes,
   sign,
   verify,
 } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
 
 const DOMAIN = 'cw-home-answer-v1\n';
 const VERSION = 1;
@@ -83,23 +81,6 @@ export function parseAnswerPublicKey(value: string): KeyObject | null {
     return createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: value }, format: 'jwk' });
   } catch {
     return null;
-  }
-}
-
-/**
- * The private key in the file at `path`, or the reason it was refused. A file
- * anyone but its owner can open is refused. The reason never holds any of the
- * file's contents.
- */
-export function readAnswerKey(path: string): KeyObject | { error: string } {
-  try {
-    const stat = statSync(path);
-    if (!stat.isFile()) return { error: 'it is not a file' };
-    if ((stat.mode & 0o077) !== 0) return { error: 'others can read it; chmod 600 it' };
-    const key = createPrivateKey(readFileSync(path, 'utf8'));
-    return key.asymmetricKeyType === 'ed25519' ? key : { error: 'it is not an Ed25519 key' };
-  } catch {
-    return { error: 'it could not be read as a private key' };
   }
 }
 

@@ -15,10 +15,10 @@ import {
   type SignedHomeAnswer,
   generateAnswerKeys,
   parseAnswerPublicKey,
-  readAnswerKey,
   signHomeAnswer,
   verifyHomeAnswer,
 } from '../src/auth/home-answer-signature.ts';
+import { readAnswerKey } from '../src/home-remotes-config.ts';
 
 const T0 = 1_800_000_000_000;
 const ORIGIN = 'https://riverbend.harborlight.test';

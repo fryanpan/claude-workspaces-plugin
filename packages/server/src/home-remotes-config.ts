@@ -1,8 +1,10 @@
 /**
  * The file that tells Home which boards other servers hold and how to reach
- * them: its shape, its check, and the read that refuses one others can open.
+ * them: its shape, its check, and the reads that refuse a file others can
+ * open, for it and for the private keys it names.
  * `home-remotes.ts` does the pulling.
  */
+import { type KeyObject, createPrivateKey } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { parseBoardOrigins } from '../../../infra/board-router-worker/worker.js';
@@ -183,5 +185,22 @@ export function homeRemotesFromEnv(
   } catch {
     console.error(`[home-remotes] IGNORING ${path}: it could not be read.`);
     return null;
+  }
+}
+
+/**
+ * The private key in the file at `path`, or the reason it was refused. A file
+ * anyone but its owner can open is refused. The reason never holds any of the
+ * file's contents.
+ */
+export function readAnswerKey(path: string): KeyObject | { error: string } {
+  try {
+    const stat = statSync(path);
+    if (!stat.isFile()) return { error: 'it is not a file' };
+    if ((stat.mode & 0o077) !== 0) return { error: 'others can read it; chmod 600 it' };
+    const key = createPrivateKey(readFileSync(path, 'utf8'));
+    return key.asymmetricKeyType === 'ed25519' ? key : { error: 'it is not an Ed25519 key' };
+  } catch {
+    return { error: 'it could not be read as a private key' };
   }
 }

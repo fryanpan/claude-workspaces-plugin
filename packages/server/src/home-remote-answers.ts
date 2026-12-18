@@ -19,7 +19,8 @@
  *    afterwards succeeds.
  */
 import type { KeyObject } from 'node:crypto';
-import { readAnswerKey, signHomeAnswer } from './auth/home-answer-signature.ts';
+import { signHomeAnswer } from './auth/home-answer-signature.ts';
+import { readAnswerKey } from './home-remotes-config.ts';
 
 /** The other server may ask a model which questions an answer covers before
  *  it records it (`answer-coverage.ts`), so this is longer than a feed read. */

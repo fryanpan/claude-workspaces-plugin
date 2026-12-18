@@ -8,7 +8,8 @@ import { sign, verify } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseAnswerPublicKey, readAnswerKey } from '../src/auth/home-answer-signature.ts';
+import { parseAnswerPublicKey } from '../src/auth/home-answer-signature.ts';
+import { readAnswerKey } from '../src/home-remotes-config.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'home-answer-keygen-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
