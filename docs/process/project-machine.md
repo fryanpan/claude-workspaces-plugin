@@ -119,6 +119,54 @@ Mac, and GitHub gets a copy as the secret `CW_PROJECT_MACHINES`
 - **A job hides every name on the list from its log** before it runs anything
   else that has the list (`mask-names.ts`).
 
+### Moving to the private list, once
+
+The list was committed until December 2026. Run these on the Mac, in order.
+
+**Before the merge**
+
+1. Write the two private files from the committed ones. `<old>` is the commit on main just before the merge:
+   ```bash
+   D="$HOME/Library/Application Support/claude-workspaces/project-machines"
+   mkdir -p -m 700 "$D" && umask 077
+   git show <old>:infra/project-machine/machines.json | jq '{nextNumber: ((.machines | length) + 1), machines: [.machines | to_entries[] | {number: (.key + 1)} + .value], retired: []}' > "$D/machines.json"
+   git show <old>:infra/org-relay/seats.json | jq '{seats: [.seats[] | select(.project)]}' > "$D/seats.json"
+   ```
+2. From a checkout of the branch: `bun run machine:projects list`, check it, then `bun run machine:projects sync`. The old workflows do not read the secret.
+3. Check that no `fly.yml`, `fly-provision.yml` or `fly-ci-tokens.yml` run is in progress, then `gh workflow disable fly.yml`. The merge would otherwise start it at once, and each deploy job would fail for want of a token. The new environments cannot be made before the merge: the org token's environment admits main alone.
+
+**Merge, then straight away**
+
+4. `gh workflow run fly-ci-tokens.yml --ref main`. It makes each `fly-p<n>` environment, its main-only rule and its token. It deletes nothing: the old environments and tokens stay.
+5. When it passes: `gh workflow enable fly.yml`, then `gh workflow run fly.yml --ref main`. Every deploy job must pass. This also covers any merge that landed while it was disabled.
+6. Deploy the Mac's server, run `bun run handoff:pull`, dispatch `wall-read.yml`, then run the daily wall report.
+7. Only when 5 and 6 pass, delete the old environments and their deployment records. **This cannot be undone**, and it ends the way back below:
+   ```bash
+   R=fryanpan/claude-workspaces-plugin
+   D="$HOME/Library/Application Support/claude-workspaces/project-machines"
+   jq -r '.machines[].project' "$D/machines.json" | while read -r p; do
+     ids=$(gh api --paginate "repos/$R/deployments?environment=fly-$p&per_page=100" --jq '.[].id')
+     echo "$ids" | while read -r id; do
+       [ -n "$id" ] || continue
+       gh api -X POST "repos/$R/deployments/$id/statuses" -f state=inactive --silent </dev/null
+       gh api -X DELETE "repos/$R/deployments/$id" --silent </dev/null
+     done
+     gh api -X DELETE "repos/$R/environments/fly-$p" --silent </dev/null
+   done
+   gh api "repos/$R/environments?per_page=100" --jq '.environments[].name'
+   ```
+   The last line must show no project's name. It leaves `fly-p<n>`, `fly-org`, `fly-org-read` and `fly-appkit-staging`. Old workflow runs still show the old job names.
+
+**If a step fails**
+
+| Failed | State | Do |
+| --- | --- | --- |
+| 1 or 2 | no deploy changed | fix the file, run `sync` again |
+| merged without 2 | nothing deployed; `fly-ci-tokens.yml` fails without the list | run step 2, go on from 4 |
+| 4 | machines run on as they were; some `fly-p<n>` may exist; `fly.yml` is still disabled | dispatch it again; it writes every token afresh |
+| 5 | a failed machine is handled by the deploy as before; the others are unaffected | fix and dispatch again |
+| any before 7, to go back | old environments and tokens work for up to 90 days from their last cut | revert the pull request, which commits the names again, and run `gh workflow enable fly.yml` |
+
 ## What the deploy needs
 
 Since the keeper retired ([keeper.md](keeper.md), "Retired"), the Mac holds
