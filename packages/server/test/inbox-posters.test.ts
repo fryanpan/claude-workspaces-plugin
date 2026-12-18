@@ -6,8 +6,7 @@
  * token, always — and each may take a row off Bryan's list as handled
  * elsewhere. That dismiss is a history entry by `agent`, and Bryan's Undo
  * or Bring back reopens the row. The order of the list is the reader's alone.
- * The owner is proven as in
- * `inbox-routes.test.ts`.
+ * The owner is proven as in `inbox-routes.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

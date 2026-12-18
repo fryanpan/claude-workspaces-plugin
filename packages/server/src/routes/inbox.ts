@@ -8,7 +8,9 @@ import { isValidAgentId } from '../agent-watches.ts';
  *                                  closes the poster's own scheduled run
  *                                  (inbox/run-close.ts); an optional
  *                                  `dismiss` takes up to 40 rows off the
- *                                  list as handled elsewhere.
+ *                                  list as handled elsewhere; an optional
+ *                                  `order`, from the reader alone, sets
+ *                                  the list's order (inbox/reader-order.ts)
  *   GET  /inbox/rows?agentId=…     the reader's read-back: the open rows in
  *                                  Home's order, what became of recent ones,
  *                                  and the goals (inbox/readback.ts)
