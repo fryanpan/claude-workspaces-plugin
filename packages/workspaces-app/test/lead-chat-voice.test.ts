@@ -322,3 +322,144 @@ describe('the lead chat voice, as its page unloads', () => {
     expect(reports).toHaveLength(0);
   });
 });
+
+describe('the lead chat voice, asking the server which voices it has', () => {
+  const FAILED = 'Voice could not start. Tap the mic to try again.';
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  /** Voice over the page's own `fetch`, each request answered by the test. */
+  const asking = () => {
+    vi.useFakeTimers();
+    const asked: Array<{ answer: (r: Response) => void; fail: () => void }> = [];
+    vi.stubGlobal(
+      'fetch',
+      () =>
+        new Promise<Response>((answer, reject) => {
+          asked.push({ answer, fail: () => reject(new TypeError('Failed to fetch')) });
+        }),
+    );
+    const fake = fakeVoice();
+    const { fetchSetups: _, ...seams } = fake.seams;
+    const reports: Error[] = [];
+    const v = createLeadVoice({
+      ...seams,
+      report: (e) => reports.push(e),
+      workspaceId: 'w-harbor',
+      author: ME,
+      getContext: () => ({ surface: 'board' }),
+      agent: () => 'harborlight-lead',
+      onChange: () => {},
+    });
+    voice = v;
+    const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+    /** Fail every request from `from` on, until voice gives up. */
+    const failFrom = async (from: number): Promise<void> => {
+      for (let i = from; i < from + 10 && v.state().phase !== 'off'; i++) {
+        asked[i]?.fail();
+        await tick(1_000);
+      }
+    };
+    return { ...fake, voice: v, asked, reports, tick, failFrom };
+  };
+  const voices = (setups: number[]): Response => Response.json({ setups });
+
+  it('stays on when leaving the page ends the request, which the page hears before its pagehide', async () => {
+    const { voice, asked, reports, tick } = asking();
+    voice.start();
+    asked[0]?.fail();
+    await tick();
+    expect(voice.state()).toMatchObject({ phase: 'listening', notice: '' });
+    window.dispatchEvent(new Event('pagehide'));
+    expect(voice.state().phase).toBe('listening');
+    expect(reports).toHaveLength(0);
+    window.dispatchEvent(new Event('pageshow'));
+  });
+
+  it('asks again by itself after one failure, and listens', async () => {
+    const { voice, asked, sockets, tick } = asking();
+    voice.start();
+    asked[0]?.fail();
+    await tick(1_000);
+    expect(asked).toHaveLength(2);
+    asked[1]?.answer(voices([1]));
+    await tick();
+    expect(voice.state()).toMatchObject({ phase: 'listening', notice: '' });
+    expect(sockets).toHaveLength(1);
+  });
+
+  it('says it could not start when the request keeps failing, and a second tap asks again', async () => {
+    const { voice, asked, reports, mic, sockets, tick, failFrom } = asking();
+    voice.start();
+    await failFrom(0);
+    expect(voice.state()).toMatchObject({ phase: 'off', notice: FAILED });
+    expect(mic.stops).toBe(mic.starts);
+    expect(reports.map((e) => e.message)).toEqual([expect.stringContaining('Failed to fetch')]);
+    const before = asked.length;
+    voice.start();
+    expect(asked).toHaveLength(before + 1);
+    asked[before]?.answer(voices([1]));
+    await tick();
+    expect(voice.state()).toMatchObject({ phase: 'listening', notice: '' });
+    expect(sockets).toHaveLength(1);
+  });
+
+  it('tells a server error from a server that answers with no voices', async () => {
+    const { voice, asked, tick } = asking();
+    voice.start();
+    for (let i = 0; i < 10 && voice.state().phase !== 'off'; i++) {
+      asked[i]?.answer(new Response('busy', { status: 503 }));
+      await tick(1_000);
+    }
+    expect(voice.state()).toMatchObject({ phase: 'off', notice: FAILED });
+    voice.start();
+    asked.at(-1)?.answer(voices([]));
+    await tick();
+    expect(voice.state()).toMatchObject({ phase: 'off', notice: NO_VOICE });
+  });
+
+  it('a stop while the request is open stays stopped, with nothing said or asked again', async () => {
+    const { voice, asked, reports, sockets, tick } = asking();
+    voice.start();
+    voice.stop();
+    asked[0]?.fail();
+    await tick(5_000);
+    expect(voice.state()).toMatchObject({ phase: 'off', notice: '' });
+    expect(asked).toHaveLength(1);
+    expect(sockets).toHaveLength(0);
+    expect(reports).toHaveLength(0);
+  });
+
+  it('a tab that gets the reader back while the request is open goes on waiting for it', async () => {
+    const { voice, asked, sockets, tabs, tick } = asking();
+    voice.start();
+    tabs.set(false);
+    tabs.set(true);
+    expect(voice.state()).toMatchObject({ phase: 'listening', notice: '' });
+    asked[0]?.answer(voices([1]));
+    await tick();
+    expect(voice.state()).toMatchObject({ phase: 'listening', notice: '' });
+    expect(sockets).toHaveLength(1);
+  });
+
+  it('a request from before a stop neither ends nor doubles the voice turned on since', async () => {
+    const { voice, asked, sockets, socket, tick } = asking();
+    voice.start();
+    voice.stop();
+    voice.start();
+    asked[1]?.answer(voices([1]));
+    await tick();
+    asked[0]?.answer(voices([1]));
+    await tick(1_000);
+    expect(voice.state()).toMatchObject({ phase: 'listening', notice: '' });
+    expect(sockets).toHaveLength(1);
+    socket().open();
+    expect(
+      socket()
+        .messages()
+        .filter((m) => m.type === 'start'),
+    ).toHaveLength(1);
+  });
+});

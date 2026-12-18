@@ -70,17 +70,19 @@ import {
   type LeadVoice,
   type LeadVoiceOpts,
   type LeadVoiceState,
+  NOT_STARTED,
   NO_SOUND,
   NO_VOICE,
   OWED_RETRIES,
   OWED_RETRY_MS,
   TAP_TO_LISTEN,
+  WORKING_MS,
 } from './lead-chat-voice-api.ts';
 import {
   PLAYBACK_REPORTS,
+  askSetups,
   audioContext,
   closeClock,
-  defaultSetups,
   onPageReturn,
   playbackError,
   reportToPage,
@@ -93,11 +95,6 @@ export * from './lead-chat-voice-api.ts';
 
 /** Said, and reported, when the voice socket closes while the page stays. */
 const CLOSED = 'The connection closed. Tap the mic to try again.';
-/** How long a question may show working with nothing said before the next
- *  one listens anyway, so a router or voice that never answers does not
- *  leave voice deaf (Bryan, 3 Nov: "stopping often after I say one thing").
- *  A board answer takes seconds; a slow one plays its filler cue inside it. */
-export const WORKING_MS = 30_000;
 /** The route of the lead's later answer (`spoken-reply/lead-answer.ts`). */
 const LEAD_ANSWER = 'lead-answer';
 const LEAD_SETUPS: readonly SpokenSetup[] = [1, 2];
@@ -107,6 +104,8 @@ const MAX_HELD = 400;
 export function createLeadVoice(opts: LeadVoiceOpts): LeadVoice {
   const st: LeadVoiceState = { phase: 'off', heard: '', notice: '', paused: false };
   let on = false;
+  /** Counts the times voice was turned on: a late answer is for its own. */
+  let turn = 0;
   let setups: SpokenSetup[] | null = null;
   let socket: SpokenSocket | null = null;
   let queue: Array<string | Int16Array> = [];
@@ -305,6 +304,7 @@ export function createLeadVoice(opts: LeadVoiceOpts): LeadVoice {
 
   /** One question: name the lead, and send what the mic hears. */
   const listen = (): void => {
+    if (!setups) return; // still asking: the answer listens (`start`)
     const setup = pickSetup();
     if (setup === null) {
       halt(NO_VOICE, '', true);
@@ -452,16 +452,16 @@ export function createLeadVoice(opts: LeadVoiceOpts): LeadVoice {
       set({ phase: 'listening', heard: '', notice: '', paused: !tab.hears() });
       // Inside the tap, before any await: make and resume the context, ask for the mic.
       mic.open(makeGestureContext(), how?.gesture === false);
-      const go = (): void => {
-        if (!on) return;
-        if (pickSetup() === null) halt(NO_VOICE, '', true);
-        else listen();
-      };
-      if (setups) return go();
-      void (opts.fetchSetups ?? (() => defaultSetups(opts.workspaceId)))().then((s) => {
-        setups = s;
-        go();
-      });
+      const mine = ++turn;
+      if (setups) return listen();
+      const current = (): boolean => on && mine === turn;
+      void askSetups(opts, current).then(
+        (s) => {
+          setups = s;
+          if (current()) listen();
+        },
+        (err) => current() && halt(NOT_STARTED, String(err)),
+      );
     },
     stop() {
       const asked = st.phase === 'working' || st.phase === 'speaking' || awaiting > 0;

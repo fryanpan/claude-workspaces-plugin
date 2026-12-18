@@ -5,18 +5,40 @@
  */
 import type { SpokenSetup } from '@claude-workspaces/core/spoken-reply';
 import type { PlaybackFacts } from '../board/spoken-reply-audio.ts';
+import type { LeadVoiceOpts } from './lead-chat-voice-api.ts';
 
 function voiceBase(workspaceId: string): string {
   return `/workspaces/${encodeURIComponent(workspaceId)}/voice`;
 }
 
-export async function defaultSetups(workspaceId: string): Promise<SpokenSetup[]> {
-  try {
-    const res = await fetch(`${voiceBase(workspaceId)}/timings`, { credentials: 'same-origin' });
-    const body = res.ok ? ((await res.json()) as { setups?: SpokenSetup[] }) : null;
-    return Array.isArray(body?.setups) ? body.setups : [];
-  } catch {
-    return [];
+/** The voices this server has: none is an answer, and a request that failed
+ *  throws instead. */
+async function defaultSetups(workspaceId: string): Promise<SpokenSetup[]> {
+  const res = await fetch(`${voiceBase(workspaceId)}/timings`, { credentials: 'same-origin' });
+  if (!res.ok) throw new Error(`voices request answered ${res.status}`);
+  const body = (await res.json()) as { setups?: SpokenSetup[] } | null;
+  if (!Array.isArray(body?.setups)) throw new Error('voices request answered with no list');
+  return body.setups;
+}
+
+/** How long a failed voices request waits before it counts. Following a link
+ *  ends the request before the page hears its own `pagehide`, so a failure
+ *  may be the page leaving; in that case the wait never ends. */
+const SETUPS_WAIT_MS = 1_000;
+
+/** Ask which voices there are, once more if the first try fails, while
+ *  `wanted`. Throws once the last failure has waited too. */
+export async function askSetups(
+  opts: Pick<LeadVoiceOpts, 'workspaceId' | 'fetchSetups'>,
+  wanted: () => boolean,
+): Promise<SpokenSetup[]> {
+  for (let left = 1; ; left--) {
+    try {
+      return await (opts.fetchSetups ?? (() => defaultSetups(opts.workspaceId)))();
+    } catch (err) {
+      await new Promise((r) => setTimeout(r, SETUPS_WAIT_MS));
+      if (left === 0 || !wanted()) throw err;
+    }
   }
 }
 
