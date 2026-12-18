@@ -211,11 +211,7 @@ export function mountFrameComments(o: FrameComments): () => void {
     };
     installSlotRemeasure(scope, [pane]);
     let shown = false;
-    // The bar said what the frame's view last told it; from here it is ours,
-    // and `mock-host.ts` leaves it alone. The frame can still send its own
-    // view's state before it hears the claim, and that said "closed" over
-    // comments the reader had just opened here.
-    o.bar?.setAttribute('data-cw-host-list', '');
+    // The bar said what the frame's view last told it; from here it is ours.
     o.bar?.setAttribute('aria-pressed', String(host.showing('comments')));
     const off = host.onChange(() => {
       const now = host.showing('comments');
@@ -241,9 +237,6 @@ export function mountFrameComments(o: FrameComments): () => void {
       for (const c of cleanups.splice(0)) c();
       doc.removeEventListener('click', bar, true);
       pane.remove();
-      // The frame's own view, which the claim kept shut, has the bar again.
-      o.bar?.removeAttribute('data-cw-host-list');
-      o.bar?.setAttribute('aria-pressed', 'false');
       rp = null;
     };
     const undo = leave;

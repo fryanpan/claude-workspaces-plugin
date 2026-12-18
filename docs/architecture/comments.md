@@ -175,9 +175,7 @@ every `frame-start`, and the frame's view then stays shut
 (`widget-host-list.ts`): a view already open closes and gives the page its
 width back, and the bar's Comments no longer opens one. When the chat
 takes its panel down the host posts `{cw:'host-unlist'}`, and the frame's
-own view works again. While the panel lists the threads the bar's button
-carries `data-cw-host-list`, and `mock-host.ts` ignores `comments-state`, which
-the frame can still send before it hears the claim. A tap on a card posts `{cw:'thread', id}`, and the
+own view works again. A tap on a card posts `{cw:'thread', id}`, and the
 frame shows that thread's page, spot and ringed pin. A tap on a pin in the
 frame posts `{cw:'pin', thread}` up, and the panel opens that card. The
 frame's end is `mock-panel-link.ts`, in `mock-bridge.js`, and it accepts a
