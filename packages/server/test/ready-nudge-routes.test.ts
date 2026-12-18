@@ -21,7 +21,7 @@ import { READY_IDLE_EVENT, REVIEW_ANSWERED_EVENT } from '../src/ready-nudge.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { seedGoalsOverHttp } from './goal-seed.ts';
 import { signedInPerson } from './signed-in-person.ts';
-import { type Frame, listenFrames, waitForFrames } from './sse-frames.ts';
+import { type Frame, listenFrames, streamMarkers, waitForFrames } from './sse-frames.ts';
 
 /** Alice, signed in on the board page: replaced with the signed identity at boot. */
 let PERSON: { id: string; name: string; kind?: string; color?: string } = {
@@ -34,7 +34,9 @@ const proofFor = (body: unknown): Record<string, string> =>
   PROOF.get((body as { author?: { id?: string } } | undefined)?.author?.id ?? '') ?? {};
 const LEAD = { id: 'agent-cartographer', name: 'Cartographer', kind: 'agent' };
 
-const settle = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+/** Every nudge pass runs to its end inside the call, so a marker sent after one
+ *  is behind any wake that pass sent. */
+const markers = streamMarkers();
 
 describe('the board wakes its lead over the wire', () => {
   let handle: ServerHandle;
@@ -61,7 +63,12 @@ describe('the board wakes its lead over the wire', () => {
     // read. The wall-clock gap is the one input a test cannot wait out, and
     // the arming rules — which are what actually keep this quiet — are
     // unaffected by the window's size.
-    handle = createServer({ port: 0, dataDir, readyNudgeIdleMs: 0 });
+    handle = createServer({
+      port: 0,
+      dataDir,
+      readyNudgeIdleMs: 0,
+      observeBus: markers.observeBus,
+    });
     base = `http://127.0.0.1:${handle.port}`;
     const personSigned = signedInPerson(handle, dataDir, base, {
       email: 'alice@harborlight.example',
@@ -138,7 +145,8 @@ describe('the board wakes its lead over the wire', () => {
       author: LEAD,
       workspaceId,
     });
-    await settle();
+    await markers.before(lead);
+    await markers.before(tab);
     return { workspaceId, taskId: task.id, lead, tab };
   }
 
@@ -196,7 +204,7 @@ describe('the board wakes its lead over the wire', () => {
       expectHeld: Record<string, number>,
     ): Promise<Frame> {
       handle.nudgeReadyWork();
-      await settle(400);
+      await markers.before(ctx.lead);
       // Named, not counted: a bare length says "1 !== 0" and leaves the next
       // reader to work out WHICH row the gate let through, which is the only
       // fact the failure is about.
@@ -206,7 +214,7 @@ describe('the board wakes its lead over the wire', () => {
       ).toEqual([]);
 
       const freeId = await addReadyRow(ctx.workspaceId, 'Cache the facet counts');
-      await settle();
+      await markers.before(ctx.lead);
       handle.nudgeReadyWork();
       const got = await waitForFrames(ctx.lead.frames, READY_IDLE_EVENT, 1);
 
@@ -230,7 +238,7 @@ describe('the board wakes its lead over the wire', () => {
           workspaceId,
         }),
       );
-      await settle();
+      await markers.before(lead);
 
       await expectHeldThenReady({ workspaceId, lead }, { 'awaiting-person': 1 });
 
@@ -258,7 +266,7 @@ describe('the board wakes its lead over the wire', () => {
           },
         }),
       );
-      await settle();
+      await markers.before(lead);
 
       await expectHeldThenReady({ workspaceId, lead }, { 'awaiting-answer': 1 });
 
@@ -294,7 +302,7 @@ describe('the board wakes its lead over the wire', () => {
           },
         ),
       );
-      await settle();
+      await markers.before(lead);
 
       await expectHeldThenReady({ workspaceId, lead }, { 'awaiting-answer': 1 });
 
@@ -321,9 +329,9 @@ describe('the board wakes its lead over the wire', () => {
           },
         }),
       );
-      await settle();
+      await markers.before(lead);
       handle.nudgeReadyWork();
-      await settle(400);
+      await markers.before(lead);
       expect(nudges(lead.frames, READY_IDLE_EVENT)).toHaveLength(0);
 
       await jj(
@@ -335,7 +343,7 @@ describe('the board wakes its lead over the wire', () => {
           },
         ),
       );
-      await settle();
+      await markers.before(lead);
 
       // The answer does NOT produce an idle nudge of its own, and that is the
       // existing frugality rule rather than the gate still holding the row:
@@ -344,7 +352,7 @@ describe('the board wakes its lead over the wire', () => {
       // same fact. So the row rejoining the queue is proven on the next pass
       // the board earns — here, when a sibling row arrives.
       const freeId = await addReadyRow(workspaceId, 'Cache the facet counts');
-      await settle();
+      await markers.before(lead);
       handle.nudgeReadyWork();
       const got = await waitForFrames(lead.frames, READY_IDLE_EVENT, 1);
 
@@ -371,7 +379,7 @@ describe('the board wakes its lead over the wire', () => {
           author: PERSON,
         }),
       );
-      await settle();
+      await markers.before(lead);
 
       handle.nudgeReadyWork();
       const got = await waitForFrames(lead.frames, READY_IDLE_EVENT, 1);
@@ -409,7 +417,7 @@ describe('the board wakes its lead over the wire', () => {
       // purpose — which is exactly why nothing downstream had ever seen it.
       const corrupt = handle.tasks.getTask(taskId) as { reviews?: unknown[] };
       corrupt.reviews = [{ id: 42, review: { shape: 'decision' } }];
-      await settle();
+      await markers.before(lead);
 
       handle.nudgeReadyWork();
       const got = await waitForFrames(lead.frames, READY_IDLE_EVENT, 1);
@@ -440,7 +448,7 @@ describe('the board wakes its lead over the wire', () => {
       const { taskId, lead, tab } = await boardWithReadyWork();
       const corrupt = handle.tasks.getTask(taskId) as { reviews?: unknown[] };
       corrupt.reviews = [{ id: 42 }];
-      await settle();
+      await markers.before(lead);
 
       handle.nudgeReadyWork();
       const got = await waitForFrames(lead.frames, READY_IDLE_EVENT, 1);
@@ -480,10 +488,10 @@ describe('the board wakes its lead over the wire', () => {
           workspaceId,
         }),
       );
-      await settle();
+      await markers.before(lead);
 
       handle.nudgeReadyWork();
-      await settle(400);
+      await markers.before(lead);
 
       expect(nudges(lead.frames, READY_IDLE_EVENT)).toHaveLength(0);
 
@@ -511,17 +519,17 @@ describe('the board wakes its lead over the wire', () => {
           workspaceId,
         }),
       );
-      await settle();
+      await markers.before(lead);
 
       handle.nudgeReadyWork();
-      await settle(400);
+      await markers.before(lead);
       expect(handle.readyNudgeTally().suppressed).toEqual({ 'awaiting-person': 1 });
       expect(handle.readyNudgeTally().passed).toBe(0);
 
       // Positive control: the same counter has to move the other way, or
       // "passed: 0" is a statement about the wiring rather than about the gate.
       await addReadyRow(workspaceId, 'Cache the facet counts');
-      await settle();
+      await markers.before(lead);
       handle.nudgeReadyWork();
       await waitForFrames(lead.frames, READY_IDLE_EVENT, 1);
 
@@ -589,7 +597,7 @@ describe('the board wakes its lead over the wire', () => {
           author: LEAD,
         }),
       );
-      await settle();
+      await markers.before(lead);
 
       handle.nudgeReadyWork();
       const got = await waitForFrames(lead.frames, READY_IDLE_EVENT, 1);
@@ -610,9 +618,10 @@ describe('the board wakes its lead over the wire', () => {
 
     handle.nudgeReadyWork();
     await waitForFrames(lead.frames, READY_IDLE_EVENT, 1);
-    // A window after the arrival, so a duplicate — or a copy broadcast to the
-    // tab — has had the same chance to land as the frame did.
-    await settle();
+    // Both streams read to a marker, so a duplicate — or a copy broadcast to
+    // the tab — would already be in.
+    await markers.before(lead);
+    await markers.before(tab);
 
     const got = nudges(lead.frames, READY_IDLE_EVENT);
     expect(got).toHaveLength(1);
@@ -634,7 +643,7 @@ describe('the board wakes its lead over the wire', () => {
     handle.nudgeReadyWork();
     handle.nudgeReadyWork();
     await waitForFrames(lead.frames, READY_IDLE_EVENT, 1);
-    await settle();
+    await markers.before(lead);
 
     expect(nudges(lead.frames, READY_IDLE_EVENT)).toHaveLength(1);
 
@@ -652,9 +661,9 @@ describe('the board wakes its lead over the wire', () => {
       author: LEAD,
       workspaceId,
     });
-    await settle();
+    await markers.before(lead);
     handle.nudgeReadyWork();
-    await settle();
+    await markers.before(lead);
 
     // Claimed work is not ready work — no second wake, whatever the clock says.
     expect(nudges(lead.frames, READY_IDLE_EVENT)).toHaveLength(1);
@@ -674,9 +683,9 @@ describe('the board wakes its lead over the wire', () => {
       }),
     );
     expect(workspace.retiredAt).toBeGreaterThan(0);
-    await settle();
+    await markers.before(lead);
     handle.nudgeReadyWork();
-    await settle();
+    await markers.before(lead);
 
     expect(nudges(lead.frames, READY_IDLE_EVENT)).toHaveLength(0);
 
@@ -689,7 +698,7 @@ describe('the board wakes its lead over the wire', () => {
         body: JSON.stringify({ retired: false, author: PERSON }),
       }),
     );
-    await settle();
+    await markers.before(lead);
     handle.nudgeReadyWork();
     expect(await waitForFrames(lead.frames, READY_IDLE_EVENT, 1)).toHaveLength(1);
 
@@ -728,7 +737,7 @@ describe('the board wakes its lead over the wire', () => {
       ),
     );
     await waitForFrames(lead.frames, 'decision.answered', 1);
-    await settle();
+    await markers.before(lead);
 
     const answered = nudges(lead.frames, 'decision.answered');
     expect(answered).toHaveLength(1);
@@ -766,9 +775,9 @@ describe('the board wakes its lead over the wire', () => {
         author: PERSON,
       }),
     );
-    await settle();
+    await markers.before(lead);
     handle.nudgeReadyWork();
-    await settle();
+    await markers.before(lead);
 
     expect(nudges(lead.frames, READY_IDLE_EVENT)).toHaveLength(0);
 
@@ -810,9 +819,9 @@ describe('the board wakes its lead over the wire', () => {
         toolCallAt: Date.now(),
       }),
     );
-    await settle();
+    await markers.before(lead);
     handle.nudgeReadyWork();
-    await settle();
+    await markers.before(lead);
 
     expect(nudges(lead.frames, READY_IDLE_EVENT)).toHaveLength(1);
 
@@ -835,7 +844,12 @@ describe('the board wakes its lead over the wire', () => {
 
     // A deploy: same data dir, new process.
     await handle.stop();
-    handle = createServer({ port: 0, dataDir, readyNudgeIdleMs: 0 });
+    handle = createServer({
+      port: 0,
+      dataDir,
+      readyNudgeIdleMs: 0,
+      observeBus: markers.observeBus,
+    });
     base = `http://127.0.0.1:${handle.port}`;
     await jj(
       await post(`/workspaces/${workspaceId}/agents`, {
@@ -849,9 +863,9 @@ describe('the board wakes its lead over the wire', () => {
         { headers: { accept: 'text/event-stream' } },
       ),
     );
-    await settle();
+    await markers.before(revived);
     handle.nudgeReadyWork();
-    await settle();
+    await markers.before(revived);
 
     expect(nudges(revived.frames, READY_IDLE_EVENT)).toHaveLength(0);
 
@@ -866,7 +880,7 @@ describe('the board wakes its lead over the wire', () => {
         author: LEAD,
       }),
     );
-    await settle();
+    await markers.before(revived);
     handle.nudgeReadyWork();
     expect(await waitForFrames(revived.frames, READY_IDLE_EVENT, 1)).toHaveLength(1);
 

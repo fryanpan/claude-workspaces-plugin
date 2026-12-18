@@ -22,6 +22,8 @@ import { type ServerHandle, createServer } from '../src/server.ts';
 import { STALL_EVENT } from '../src/stall-nudge.ts';
 import { seedGoalsOverHttp } from './goal-seed.ts';
 import { signedInPerson } from './signed-in-person.ts';
+import { type Frame, listenFrames, streamMarkers, waitForFrames } from './sse-frames.ts';
+import { steppedClock } from './stepped-clock.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 /** Signed in on the board page in `beforeEach`: a person's answer is recorded
@@ -30,75 +32,9 @@ let PERSON = { id: 'known-alice', name: 'Alice', kind: 'person' };
 const signIns = new Map<string, Record<string, string>>();
 const LEAD = { id: 'agent-cartographer', name: 'Cartographer', kind: 'agent' };
 
-type Frame = { event: string; data?: Record<string, unknown> };
-
-/** Read a workspace stream, keeping every frame's event name and payload. */
-function listenFrames(res: Response): { frames: Frame[]; stop: () => Promise<void> } {
-  const frames: Frame[] = [];
-  const reader = (res.body as ReadableStream<Uint8Array>).getReader();
-  const decoder = new TextDecoder();
-  let stopped = false;
-  let buf = '';
-  const pump = (async () => {
-    try {
-      while (!stopped) {
-        const { done, value } = await reader.read();
-        if (done) return;
-        buf += decoder.decode(value, { stream: true });
-        let sep = buf.indexOf('\n\n');
-        while (sep >= 0) {
-          const raw = buf.slice(0, sep);
-          buf = buf.slice(sep + 2);
-          sep = buf.indexOf('\n\n');
-          const frame: Frame = { event: 'message' };
-          for (const line of raw.split('\n')) {
-            if (line.startsWith(':')) continue;
-            if (line.startsWith('event:')) frame.event = line.slice(6).trim();
-            else if (line.startsWith('data:')) {
-              try {
-                frame.data = JSON.parse(line.slice(5).trimStart()) as Record<string, unknown>;
-              } catch {}
-            }
-          }
-          if (frame.event !== 'message') frames.push(frame);
-        }
-      }
-    } catch {}
-  })();
-  return {
-    frames,
-    stop: async () => {
-      stopped = true;
-      await reader.cancel().catch(() => {});
-      await pump;
-    },
-  };
-}
-
-const settle = (ms = 60) => new Promise((r) => setTimeout(r, ms));
-
-/**
- * Wait until at least `n` frames of `event` have arrived, or give up.
- *
- * A fixed settle is a bet that this machine delivers an SSE frame inside a
- * window, and under a full parallel load it does not — which shows up as a
- * wake test failing on a branch that never touched the wake. Polling asserts
- * the same thing without the bet, and cannot make a SILENCE test pass by
- * accident: those still wait a fixed window and then look.
- */
-async function waitForFrames(
-  frames: Frame[],
-  event: string,
-  n: number,
-  timeoutMs = 15_000,
-): Promise<Frame[]> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const got = frames.filter((f) => f.event === event);
-    if (got.length >= n || Date.now() > deadline) return got;
-    await settle(20);
-  }
-}
+/** A stall pass runs to its end inside the call, so a marker sent after one is
+ *  behind any wake that pass sent. */
+const markers = streamMarkers();
 
 interface StalledRowFrame {
   id: string;
@@ -139,7 +75,14 @@ describe('the board tells its lead which rows have stopped', () => {
     // the conditions that actually decide what is named — a filed question, a
     // park, a dependency — are unaffected by the window's size. One test
     // below builds its own server to prove the window is real.
-    handle = createServer({ port: 0, dataDir, stallNudgeQuietMs: 0 });
+    handle = createServer({
+      port: 0,
+      dataDir,
+      stallNudgeQuietMs: 0,
+      // Read at each call, so a case that steps `Date.now` steps the pass.
+      stallNow: () => Date.now(),
+      observeBus: markers.observeBus,
+    });
     base = `http://127.0.0.1:${handle.port}`;
     WS = await seedBoard(base);
     const signed = signedInPerson(handle, dataDir, base, {
@@ -234,7 +177,7 @@ describe('the board tells its lead which rows have stopped', () => {
   it('names an in-progress row that has gone quiet, and names it to the LEAD alone', async () => {
     const ctx = await boardWithLead();
     const taskId = await addRow(ctx.workspaceId, 'Rank results by recency', 'in-progress');
-    await settle();
+    await markers.before(ctx.lead);
 
     handle.nudgeStalls();
     const got = await waitForFrames(ctx.lead.frames, STALL_EVENT, 1);
@@ -277,10 +220,10 @@ describe('the board tells its lead which rows have stopped', () => {
     const taskId = await addRow(ctx.workspaceId, 'Rank results by recency', 'in-progress', {
       goal: goalId,
     });
-    await settle();
+    await markers.before(ctx.lead);
 
     handle.nudgeStalls();
-    await settle(400);
+    await markers.before(ctx.lead);
     expect(stalls(ctx.lead.frames)).toHaveLength(0);
 
     // POSITIVE CONTROL, and the release: the same row, the same silence, the
@@ -292,7 +235,7 @@ describe('the board tells its lead which rows have stopped', () => {
         workspaceId: ctx.workspaceId,
       }),
     );
-    await settle();
+    await markers.before(ctx.lead);
     handle.nudgeStalls();
     const got = await waitForFrames(ctx.lead.frames, STALL_EVENT, 1);
     expect(got).toHaveLength(1);
@@ -307,7 +250,13 @@ describe('the board tells its lead which rows have stopped', () => {
     // Its own server, because this is the one assertion the zero-length
     // window above cannot make: that the threshold is consulted at all.
     const dir = mkdtempSync(join(tmpdir(), 'stall-window-'));
-    const own = createServer({ port: 0, dataDir: dir, stallNudgeQuietMs: 60 * 60_000 });
+    const quiet = streamMarkers();
+    const own = createServer({
+      port: 0,
+      dataDir: dir,
+      stallNudgeQuietMs: 60 * 60_000,
+      observeBus: quiet.observeBus,
+    });
     const ownBase = `http://127.0.0.1:${own.port}`;
     WS = await seedBoard(ownBase);
     try {
@@ -347,10 +296,10 @@ describe('the board tells its lead which rows have stopped', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ to: 'todo', author: PERSON, workspaceId: workspace.id }),
       });
-      await settle();
+      await quiet.before(lead);
 
       own.nudgeStalls();
-      await settle(400);
+      await quiet.before(lead);
 
       expect(stalls(lead.frames)).toHaveLength(0);
       await lead.stop();
@@ -377,17 +326,17 @@ describe('the board tells its lead which rows have stopped', () => {
         },
       }),
     );
-    await settle();
+    await markers.before(ctx.lead);
 
     handle.nudgeStalls();
-    await settle(400);
+    await markers.before(ctx.lead);
     expect(stalls(ctx.lead.frames)).toHaveLength(0);
 
     // The positive control: the same pass that stayed silent still names a row
     // that has no question outstanding. Without it, a gate that suppressed
     // everything would satisfy the assertion above perfectly.
     const freeId = await addRow(ctx.workspaceId, 'Cache the facet counts');
-    await settle();
+    await markers.before(ctx.lead);
     handle.nudgeStalls();
     const got = await waitForFrames(ctx.lead.frames, STALL_EVENT, 1);
 
@@ -433,13 +382,13 @@ describe('the board tells its lead which rows have stopped', () => {
         },
       }),
     );
-    await settle();
+    await markers.before(ctx.lead);
 
     // The precondition, asserted rather than assumed: while the ask stands,
     // the row is excused. A test that only checked the after-state would pass
     // just as well on a board where the row was never parked at all.
     handle.nudgeStalls();
-    await settle(400);
+    await markers.before(ctx.lead);
     expect(stalls(ctx.lead.frames)).toHaveLength(0);
 
     await jj(
@@ -448,7 +397,7 @@ describe('the board tells its lead which rows have stopped', () => {
         reason: 'the retention window came down from legal, so nobody needs to choose',
       }),
     );
-    await settle();
+    await markers.before(ctx.lead);
 
     handle.nudgeStalls();
     const got = await waitForFrames(ctx.lead.frames, STALL_EVENT, 1);
@@ -485,16 +434,16 @@ describe('the board tells its lead which rows have stopped', () => {
         },
       }),
     );
-    await settle();
+    await markers.before(ctx.lead);
 
     handle.nudgeStalls();
-    await settle(400);
+    await markers.before(ctx.lead);
     expect(stalls(ctx.lead.frames)).toHaveLength(0);
 
     // The positive control, exactly as on the ticket-borne test above: the
     // same pass still names a row with nothing outstanding.
     const freeId = await addRow(ctx.workspaceId, 'Cache the facet counts');
-    await settle();
+    await markers.before(ctx.lead);
     handle.nudgeStalls();
     const got = await waitForFrames(ctx.lead.frames, STALL_EVENT, 1);
 
@@ -557,7 +506,7 @@ describe('the board tells its lead which rows have stopped', () => {
         author: PERSON,
       }),
     );
-    await settle();
+    await markers.before(ctx.lead);
 
     handle.nudgeStalls();
     const got = await waitForFrames(ctx.lead.frames, STALL_EVENT, 1);
@@ -589,7 +538,7 @@ describe('the board tells its lead which rows have stopped', () => {
       }),
     );
     const freeId = await addRow(ctx.workspaceId, 'Cache the facet counts');
-    await settle();
+    await markers.before(ctx.lead);
 
     handle.nudgeStalls();
     const got = await waitForFrames(ctx.lead.frames, STALL_EVENT, 1);
@@ -645,7 +594,7 @@ describe('the board tells its lead which rows have stopped', () => {
     await jj(
       await post(`/workspaces/${WS}/tasks/${freeId}/goal`, { goal: G.agreed, author: PERSON }),
     );
-    await settle();
+    await markers.before(ctx.lead);
 
     handle.nudgeStalls();
     const got = await waitForFrames(ctx.lead.frames, STALL_EVENT, 1);
@@ -661,37 +610,42 @@ describe('the board tells its lead which rows have stopped', () => {
   it('counts a comment on the row as the row moving', async () => {
     const ctx = await boardWithLead();
     const taskId = await addRow(ctx.workspaceId, 'Rank results by recency', 'in-progress');
-    // Wide enough that the reading below is unmistakably smaller than this
-    // one, without the test waiting on anything a loaded machine could
-    // stretch: the comparison is against a gap we created on purpose.
-    await settle(1200);
+    // The clock steps on, for every stamp written from here as well as for
+    // the pass that reads them, so the reading after the comment is
+    // unmistakably smaller than this one: the comparison is against a gap we
+    // created on purpose.
+    const clock = steppedClock();
+    clock.step(60_000);
+    try {
+      handle.nudgeStalls();
+      const before = await waitForFrames(ctx.lead.frames, STALL_EVENT, 1);
+      const quietBefore = rowsOf(before[0] as Frame).find((r) => r.id === taskId)?.quietMs ?? 0;
+      expect(quietBefore).toBeGreaterThan(1000);
 
-    handle.nudgeStalls();
-    const before = await waitForFrames(ctx.lead.frames, STALL_EVENT, 1);
-    const quietBefore = rowsOf(before[0] as Frame).find((r) => r.id === taskId)?.quietMs ?? 0;
-    expect(quietBefore).toBeGreaterThan(1000);
+      // A comment is the row moving. It changes nothing the store records about
+      // the row, so this is the one activity source the snapshot has to go and
+      // look for — and the only place that lookup can be proven is here.
+      await jj(
+        await post(`/workspaces/${WS}/docs/${encodeURIComponent(`task:${taskId}`)}/threads`, {
+          text: 'Holding this until the ranking spike lands.',
+          author: LEAD,
+          anchor: { kind: 'subject' },
+        }),
+      );
+      // A second row, so the stalled SET changes and the wake is owed again —
+      // the arming rule is doing its job, and without this the pass would
+      // correctly stay silent and prove nothing.
+      await addRow(ctx.workspaceId, 'Cache the facet counts');
+      await markers.before(ctx.lead);
 
-    // A comment is the row moving. It changes nothing the store records about
-    // the row, so this is the one activity source the snapshot has to go and
-    // look for — and the only place that lookup can be proven is here.
-    await jj(
-      await post(`/workspaces/${WS}/docs/${encodeURIComponent(`task:${taskId}`)}/threads`, {
-        text: 'Holding this until the ranking spike lands.',
-        author: LEAD,
-        anchor: { kind: 'subject' },
-      }),
-    );
-    // A second row, so the stalled SET changes and the wake is owed again —
-    // the arming rule is doing its job, and without this the pass would
-    // correctly stay silent and prove nothing.
-    await addRow(ctx.workspaceId, 'Cache the facet counts');
-    await settle();
-
-    handle.nudgeStalls();
-    const after = await waitForFrames(ctx.lead.frames, STALL_EVENT, 2);
-    expect(after).toHaveLength(2);
-    const quietAfter = rowsOf(after[1] as Frame).find((r) => r.id === taskId)?.quietMs ?? 0;
-    expect(quietAfter).toBeLessThan(quietBefore);
+      handle.nudgeStalls();
+      const after = await waitForFrames(ctx.lead.frames, STALL_EVENT, 2);
+      expect(after).toHaveLength(2);
+      const quietAfter = rowsOf(after[1] as Frame).find((r) => r.id === taskId)?.quietMs ?? 0;
+      expect(quietAfter).toBeLessThan(quietBefore);
+    } finally {
+      clock.restore();
+    }
 
     await ctx.lead.stop();
     await ctx.tab.stop();
@@ -704,13 +658,12 @@ describe('the board tells its lead which rows have stopped', () => {
     // that ignores the option entirely.
     const ctx = await boardWithLead();
     await addRow(ctx.workspaceId, 'Rank results by recency', 'in-progress');
-    await settle();
+    await markers.before(ctx.lead);
 
     handle.nudgeStalls();
     await waitForFrames(ctx.lead.frames, STALL_EVENT, 1);
-    await settle(60);
     handle.nudgeStalls();
-    await settle(400);
+    await markers.before(ctx.lead);
     // Default window: the board has not changed, so it is not said again.
     expect(stalls(ctx.lead.frames)).toHaveLength(1);
     await ctx.lead.stop();
@@ -720,9 +673,11 @@ describe('the board tells its lead which rows have stopped', () => {
     // lands the oldest row in a new bucket, so the same unchanged board is
     // owed the wake again.
     const dir = mkdtempSync(join(tmpdir(), 'stall-repeat-'));
+    const repeating = streamMarkers();
     const own = createServer({
       port: 0,
       dataDir: dir,
+      observeBus: repeating.observeBus,
       stallNudgeQuietMs: 0,
       stallNudgeRepeatMs: 1,
     });
@@ -765,11 +720,12 @@ describe('the board tells its lead which rows have stopped', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ to: 'in-progress', author: PERSON, workspaceId: workspace.id }),
       });
-      await settle();
+      await repeating.before(lead);
 
       own.nudgeStalls();
       await waitForFrames(lead.frames, STALL_EVENT, 1);
-      await settle(60);
+      // Past the one-millisecond repeat window.
+      await new Promise((r) => setTimeout(r, 5));
       own.nudgeStalls();
       const twice = await waitForFrames(lead.frames, STALL_EVENT, 2);
       expect(twice).toHaveLength(2);

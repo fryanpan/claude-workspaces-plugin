@@ -25,6 +25,7 @@ import {
 } from '../src/agent-notes.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { workspaceDocId } from '../src/task-projection.ts';
+import { waitFor, waitForFile } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 const PERSON = { id: 'known-jordan', name: 'Jordan', kind: 'person' };
@@ -34,7 +35,8 @@ type ProjectedNote = { at: number; kind: string; text: string; agent: string };
 type ProjectedTask = { id: string; notes?: ProjectedNote[] };
 type RingNote = ProjectedNote & { taskId?: string; sessionId?: string; needsFiling?: boolean };
 
-const settle = (ms = 150) => new Promise((r) => setTimeout(r, ms));
+/** One tick of the clock between two claims, so one is the newer. */
+const nextStamp = () => new Promise((r) => setTimeout(r, 5));
 
 /** The board this file's docs, tasks and reviews are filed under. */
 let WS = '';
@@ -179,7 +181,6 @@ describe('agent notes routes', () => {
       cwd: '/somewhere/private',
     });
     expect(second.status).toBe(202);
-    await settle();
 
     // The store: append order, the raw session id kept for the pane.
     const stored = handle.tasks.getTask(taskId);
@@ -200,7 +201,9 @@ describe('agent notes routes', () => {
     expect(JSON.stringify(row.notes)).not.toContain('/somewhere/private');
 
     // The audit trail carries it as an event of its own.
-    const log = await Bun.file(join(dataDir, 'workspaces', `${wsId}.events.jsonl`)).text();
+    const log = await waitForFile(join(dataDir, 'workspaces', `${wsId}.events.jsonl`), (t) =>
+      t.includes('"event":"task.noted"'),
+    );
     expect(log).toContain('"event":"task.noted"');
     expect(log).toContain('Read the scout digest');
   });
@@ -211,7 +214,7 @@ describe('agent notes routes', () => {
     // wrong ~3 times in 4. Ambiguity now files nowhere rather than wrongly.
     const wsId = await boardWithLead();
     const older = await inProgressRow(wsId, 'Older claim');
-    await settle(5);
+    await nextStamp();
     const newer = await inProgressRow(wsId, 'Newer claim');
 
     // A lowercase spelling still resolves through the claim transition's
@@ -221,7 +224,6 @@ describe('agent notes routes', () => {
     const body = (await r.json()) as { taskId?: string; needsFiling?: boolean };
     expect(body.taskId).toBeUndefined();
     expect(body.needsFiling).toBe(true);
-    await settle();
     expect(handle.tasks.getTask(newer)?.notes ?? []).toHaveLength(0);
     expect(handle.tasks.getTask(older)?.notes ?? []).toHaveLength(0);
     const { notes } = await ring(LEAD.name);
@@ -236,7 +238,6 @@ describe('agent notes routes', () => {
     const r = await note('cartographer', 'Pushed the branch');
     expect(r.status).toBe(202);
     expect(await r.json()).toMatchObject({ taskId: only });
-    await settle();
     expect(projected(wsId, only).notes?.map((n) => n.text)).toEqual(['Pushed the branch']);
     const { notes } = await ring(LEAD.name);
     expect(notes[0]?.needsFiling).toBeUndefined();
@@ -245,12 +246,11 @@ describe('agent notes routes', () => {
   it('an explicit taskId on the hook route addresses the row, beating ambiguity', async () => {
     const wsId = await boardWithLead();
     const older = await inProgressRow(wsId, 'Older claim');
-    await settle(5);
+    await nextStamp();
     const newer = await inProgressRow(wsId, 'Newer claim');
     const r = await note(LEAD.name, 'About the older row', { taskId: older });
     expect(r.status).toBe(202);
     expect(await r.json()).toMatchObject({ taskId: older, workspaceId: wsId });
-    await settle();
     expect(handle.tasks.getTask(older)?.notes?.map((n) => n.text)).toEqual(['About the older row']);
     expect(handle.tasks.getTask(newer)?.notes ?? []).toHaveLength(0);
     // An address that names nothing is a caller error, not a silent ring drop.
@@ -288,7 +288,6 @@ describe('agent notes routes', () => {
     const theirs = await note(LEAD.name, 'Lead is elsewhere');
     const body = (await theirs.json()) as { taskId?: string };
     expect(body.taskId).toBeUndefined();
-    await settle();
     expect(handle.tasks.getTask(handed)?.notes?.map((n) => n.text)).toEqual(['Nomad is on it']);
   });
 
@@ -324,7 +323,6 @@ describe('agent notes routes', () => {
     const body = (await r.json()) as { ok: boolean; taskId?: string };
     expect(body.ok).toBe(true);
     expect(body.taskId).toBeUndefined();
-    await settle();
     expect(handle.tasks.getTask(taskId)?.notes ?? []).toHaveLength(0);
 
     const { notes } = await ring('Nomad');
@@ -367,7 +365,6 @@ describe('agent notes routes', () => {
     for (let i = 1; i <= total; i++) {
       expect((await note(LEAD.name, `turn ${i}`)).status).toBe(202);
     }
-    await settle();
     const stored = handle.tasks.getTask(taskId)?.notes ?? [];
     expect(stored).toHaveLength(TASK_NOTES_STORE_CAP);
     expect(stored[0]?.text).toBe('turn 4');
@@ -386,7 +383,6 @@ describe('agent notes routes', () => {
     const leaky = 'set token to sk-test-FAKE0000000000000000';
     expect((await note(LEAD.name, leaky)).status).toBe(202);
     expect((await note('Nomad', leaky)).status).toBe(202);
-    await settle();
     expect(handle.tasks.getTask(taskId)?.notes?.[0]?.text).toBe(leaky);
     expect(projected(wsId, taskId).notes?.[0]?.text).toBe(leaky);
     expect((await ring('Nomad')).notes[0]?.text).toBe(leaky);
@@ -405,7 +401,6 @@ describe('agent notes routes', () => {
       headers: { host: `localhost:${handle.port}` },
     });
     expect(stream.status).toBe(200);
-    await settle();
     const heard: string[] = [];
     const reader = (stream.body as ReadableStream<Uint8Array>).getReader();
     const decoder = new TextDecoder();
@@ -430,13 +425,17 @@ describe('agent notes routes', () => {
         workspaceId: wsId,
       }),
     );
-    await settle(400);
+    // Sent after the note and on the same stream, so once it is in, a frame for
+    // the note would be in ahead of it.
+    await waitFor(() => heard.includes('task.transitioned'));
     void reader.cancel().catch(() => {});
 
     expect(heard).toContain('task.transitioned');
     expect(heard).not.toContain('task.noted');
     expect(projected(wsId, taskId).notes?.map((n) => n.text)).toEqual(['Quiet on the wire']);
-    const log = await Bun.file(join(dataDir, 'workspaces', `${wsId}.events.jsonl`)).text();
+    const log = await waitForFile(join(dataDir, 'workspaces', `${wsId}.events.jsonl`), (t) =>
+      t.includes('"event":"task.noted"'),
+    );
     expect(log).toContain('"event":"task.noted"');
   });
 

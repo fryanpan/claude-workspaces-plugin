@@ -206,7 +206,9 @@ describe('the synchronous write-back and an outside write after its rename', () 
 
   /** `d1` edited to `word`, its pool write held with `deadlineMs`, then edited
    *  to `flushed` and evicted: the eviction flush writes `flushed` inside the
-   *  held write's deadline, and no doc owns the path afterwards. */
+   *  held write's deadline, and no doc owns the path afterwards. The last look
+   *  for the held write is due well before the deadline is, and timers due in
+   *  order fire in order, so a slow machine cannot put the deadline first. */
   async function evictWithHeldWrite(word: string, flushed: string, deadlineMs: number) {
     const before = store.getDoc('d1')?.plainText.match(/needs (\w+ )?lamps/)?.[0] ?? '';
     expect(
@@ -239,7 +241,7 @@ describe('the synchronous write-back and an outside write after its rename', () 
   it('a pool write that misses its deadline and lands after an eviction flush is written over', async () => {
     // No doc owns the path any more, so nothing polls it: the restore waits
     // out the quarantine itself.
-    const h = await evictWithHeldWrite('amber', 'sodium', 1_000);
+    const h = await evictWithHeldWrite('amber', 'sodium', 200);
     await landLate(h);
     expect(readFileSync(path, 'utf8')).toContain('amber lamps');
     boundFiles.reset();
@@ -247,7 +249,7 @@ describe('the synchronous write-back and an outside write after its rename', () 
   });
 
   it('a stopped store cancels a late restore still waiting on the quarantine', async () => {
-    const h = await evictWithHeldWrite('amber', 'sodium', 1_000);
+    const h = await evictWithHeldWrite('amber', 'sodium', 200);
     await landLate(h);
     // CONTROL: the restore is waiting, the one timer the bindings hold (no
     // doc is bound any more).
@@ -271,7 +273,7 @@ describe('the synchronous write-back and an outside write after its rename', () 
     });
     store.getOrCreate('d1', { type: 'markdown', sourceUrl: path });
     expect(store.attachFile('d1', path).ok).toBe(true);
-    const h = await evictWithHeldWrite('amber', 'sodium', 1_000);
+    const h = await evictWithHeldWrite('amber', 'sodium', 200);
     await landLate(h);
     const logged: string[] = [];
     const realError = console.error;
@@ -294,7 +296,7 @@ describe('the synchronous write-back and an outside write after its rename', () 
   });
 
   it('keeps one pending restore per path: a newer late landing replaces the older', async () => {
-    const first = await evictWithHeldWrite('amber', 'sodium', 2_000);
+    const first = await evictWithHeldWrite('amber', 'sodium', 600);
     // Back in memory and bound again before the first write's deadline.
     store.getOrCreate('d1', { type: 'markdown', sourceUrl: path });
     expect(store.attachFile('d1', path).ok).toBe(true);
