@@ -124,6 +124,17 @@ describe('a machine checking for a release', () => {
     expect(existsSync(join(box.root, 'waiting-since'))).toBe(false);
   });
 
+  it('drops a download the disk damaged, and takes the same release again', async () => {
+    const box = machine();
+    const m = publish(scratch, store, keys, 2);
+    expect(await box.check()).toBe(STAGED_EXIT);
+    writeFileSync(join(box.root, 'incoming', m.tarball), 'cut short');
+    expect(box.boot()).toBe(box.image);
+    expect(readState(box.root).failed).toEqual([]);
+    expect(await box.check()).toBe(STAGED_EXIT);
+    expect(box.boot()).toBe(join(box.root, commitFor(2)));
+  });
+
   it('refuses a downloaded release whose signature no longer verifies at boot', async () => {
     const box = machine();
     publish(scratch, store, keys, 2);
