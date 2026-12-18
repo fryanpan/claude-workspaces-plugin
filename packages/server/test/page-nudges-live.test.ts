@@ -12,10 +12,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DOC_STORE_TIMINGS } from '../src/doc-store-timings.ts';
-import { NUDGE_COALESCE_MS } from '../src/page-nudges.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
-import { waitFor } from './wait-for.ts';
+import { pastPageNudge, waitFor } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 const PERSON = { id: 'known-reviewer', name: 'Riverbend', kind: 'person' };
@@ -190,7 +188,7 @@ describe('page nudges', () => {
       const { setId } = (await first.json()) as { setId: string };
       // timed: past the first bind's own persist and coalesced frame, so the
       // frame awaited below can only be the re-bind's.
-      await new Promise((r) => setTimeout(r, DOC_STORE_TIMINGS.persistMs + NUDGE_COALESCE_MS * 2));
+      await new Promise((r) => setTimeout(r, pastPageNudge()));
       const page = await open(`/workspaces/${setId}/events:stream`);
       try {
         // A file that only appears on disk changes no member doc: the sidebar

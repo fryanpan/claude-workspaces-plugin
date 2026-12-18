@@ -10,6 +10,7 @@
  * See .claude/rules/testing-standards.md, standard 2.
  */
 
+import { BOARD_TIMINGS } from '../src/board-timings.ts';
 import { DOC_STORE_TIMINGS } from '../src/doc-store-timings.ts';
 
 export type WaitOptions = {
@@ -152,6 +153,29 @@ export const afterPersist = (): number =>
 
 /** Late in the write-back window but before it fires — where a racing write must land. */
 export const insideWriteBack = (): number => Math.round(DOC_STORE_TIMINGS.writeBackMs * 0.875);
+
+/** Long enough that a task sidecar and a doc's `.ydoc` would both be on disk. */
+export const pastSave = (): number =>
+  Math.ceil(Math.max(BOARD_TIMINGS.taskSaveMs, DOC_STORE_TIMINGS.persistMs) * 2);
+
+/** Long enough that a description's edit would have reached its row and been saved. */
+export const pastBodySnapshot = (): number => BOARD_TIMINGS.bodySnapshotMs * 2 + pastSave();
+
+/** Long enough that a page's list-is-stale frame would have gone out, after the
+ *  save that can set one off. */
+export const pastPageNudge = (): number =>
+  DOC_STORE_TIMINGS.persistMs + BOARD_TIMINGS.pageNudgeMs * 2;
+
+/**
+ * Past one burst's whole journey on a watched folder: the tick that notices it
+ * where the watch is a timer, the burst, the pass and the frame. The last 300ms
+ * is for the pass's own reads, which no scale shortens.
+ */
+export const pastFolderBurst = (): number =>
+  BOARD_TIMINGS.folderPollMs + BOARD_TIMINGS.folderMaxWaitMs + BOARD_TIMINGS.pageNudgeMs * 2 + 300;
+
+/** Long enough that a thread's summary request would have gone out. */
+export const pastSummary = (): number => Math.ceil(BOARD_TIMINGS.summaryMs * 1.25);
 
 /** Long enough that the thread re-anchor sweep would have run. */
 export const pastReanchor = (): number => Math.ceil(DOC_STORE_TIMINGS.reanchorMs * 2);

@@ -77,7 +77,9 @@ export type {
   StallWiringContext,
 } from './stall-wiring-context.ts';
 
-export function createStallWiring(ctx: StallWiringContext): StallWiring {
+export function createStallWiring(
+  ctx: StallWiringContext & { listeningGraceMs?: number },
+): StallWiring {
   const { taskStore, docStore, sse, dataDir, boardsForDoc, backTargetFor } = ctx;
   const stallNow = ctx.stallNow ?? Date.now;
 
@@ -121,8 +123,9 @@ export function createStallWiring(ctx: StallWiringContext): StallWiring {
   // deploy — still reached every attached agent's stream, and an agent can do
   // nothing with another session's circle. The streams an agent opens carry
   // its agentId and a tab's do not (agent-listening.ts), so that is the cut.
-  const listeningAnnouncer = new ListeningAnnouncer((frame) =>
-    sse.broadcastTransient(`ws~${frame.workspaceId}`, frame, { skipAgentStreams: true }),
+  const listeningAnnouncer = new ListeningAnnouncer(
+    (frame) => sse.broadcastTransient(`ws~${frame.workspaceId}`, frame, { skipAgentStreams: true }),
+    ctx.listeningGraceMs,
   );
   sse.onAgentStreams = (channel, agentId) => {
     if (!channel.startsWith('ws~')) return;

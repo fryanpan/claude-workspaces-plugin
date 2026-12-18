@@ -32,11 +32,11 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { taskBodyDocId, workspaceDocId } from '../src/task-projection.ts';
+import { pastSave, waitFor } from './wait-for.ts';
 
 const CANARY = 'CANARY-9271 the contents of a private file\n';
 
 const MSG_SYNC = 0;
-const settle = (ms = 400) => new Promise((r) => setTimeout(r, ms));
 
 async function waitForOpen(ws: WebSocket): Promise<void> {
   if (ws.readyState === WebSocket.OPEN) return;
@@ -118,7 +118,7 @@ describe('board docs defend everything the server owns', () => {
     local(path, { method: 'POST', body: JSON.stringify(body) });
 
   const restart = async () => {
-    await settle(600); // let the debounced .ydoc + sidecar writes land
+    await new Promise((r) => setTimeout(r, pastSave())); // let the debounced .ydoc + sidecar writes land
     await handle.stop();
     handle = createServer({ port: 0, dataDir });
     base = `http://127.0.0.1:${handle.port}`;
@@ -136,6 +136,9 @@ describe('board docs defend everything the server owns', () => {
     expect(r.status).toBe(200);
     return ((await r.json()) as { task: { id: string } }).task.id;
   }
+
+  const metaOf = (docId: string, key: string): unknown =>
+    handle.docStore.get(docId)?.ydoc.getMap('meta').get(key);
 
   beforeEach(async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'board-guard-'));
@@ -158,14 +161,13 @@ describe('board docs defend everything the server owns', () => {
     try {
       await waitForOpen(client.ws);
       await client.ready;
-      await settle(200);
       client.ydoc.transact(() => {
         const meta = client.ydoc.getMap('meta');
         meta.set('type', 'markdown');
         meta.set('sourceUrl', secretPath);
         meta.set('probeReachedTheServer', 'yes');
       });
-      await settle(400);
+      await waitFor(() => metaOf(boardDocId, 'probeReachedTheServer') === 'yes');
     } finally {
       client.close();
     }
@@ -217,12 +219,11 @@ describe('board docs defend everything the server owns', () => {
     try {
       await waitForOpen(client.ws);
       await client.ready;
-      await settle(200);
       client.ydoc.transact(() => {
         client.ydoc.getMap('meta').set('sourceUrl', secretPath);
         client.ydoc.getMap('meta').set('probeReachedTheServer', 'yes');
       });
-      await settle(400);
+      await waitFor(() => metaOf(docId, 'probeReachedTheServer') === 'yes');
     } finally {
       client.close();
     }
@@ -252,11 +253,14 @@ describe('board docs defend everything the server owns', () => {
       try {
         await waitForOpen(client.ws);
         await client.ready;
-        await settle(200);
         client.ydoc.transact(() => {
           client.ydoc.getMap('tasks').set(id, { id, title: 'Forged', status: 'done' });
         });
-        await settle(400);
+        // The writer holds its own forgery until the server's revert comes
+        // back, so a guard that never armed times out here.
+        await waitFor(() => client.ydoc.getMap('tasks').get(id) === undefined, {
+          describe: `${id} to be reverted at its writer`,
+        });
       } finally {
         client.close();
       }

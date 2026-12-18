@@ -62,6 +62,7 @@ import { createBoardProject } from './board-project.ts';
 import { BoardSocketRoots, boardSocketRootsPath } from './board-socket-roots.ts';
 import { openBoardSockets } from './board-sockets.ts';
 import { createBoardSummaries } from './board-summary.ts';
+import { BOARD_TIMINGS } from './board-timings.ts';
 import {
   backfillAttachmentsAtBoot,
   startParkMigration,
@@ -95,7 +96,7 @@ import { DocStore, type LiveDoc } from './doc-store.ts';
 import { createEffortScoring } from './effort-scoring.ts';
 import { InflightRegistry, LoopLagMonitor } from './event-loop.ts';
 import { originOfHeaders, withEventOrigin } from './event-origin.ts';
-import { createFolderWatches, liveSourceOf } from './folder-watch.ts';
+import { createFolderWatches, liveSourceOf, timerWatch, watchCanWedge } from './folder-watch.ts';
 import { createFrameHost } from './frame-host.ts';
 import { frameKeys } from './frame-ticket.ts';
 import { personProofOf, refuseStaleSignIn } from './fresh-signin.ts';
@@ -414,6 +415,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     (shares?.list() ?? []).some((sh) => sh.workspaceId === workspaceId);
 
   const sse = new SseBus();
+  opts.observeBus?.(sse);
   // Pick up where the last clean shutdown left off, so a deploy is silent on
   // every channel nothing happened on. Discarded automatically if that process
   // died instead of stopping — see sse-marks.ts for why that direction is the
@@ -426,6 +428,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       const frame = { event: LANDING_CHANGED_EVENT, parts };
       sse.broadcastTransient(LANDING_CHANNEL, frame);
     },
+    coalesceMs: BOARD_TIMINGS.landingMs,
   });
   sse.tap(landingChanges.observe);
   // Home across servers: pulled from each other server, never pushed here
@@ -596,6 +599,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   // persisted as per-workspace sidecars under <dataDir>/workspaces/.
   const taskStore = new TaskStore({
     dataDir,
+    debounceMs: BOARD_TIMINGS.taskSaveMs,
     ...(opts.heartbeatFreshMs !== undefined ? { heartbeatFreshMs: opts.heartbeatFreshMs } : {}),
     ...(opts.observedWorkFreshMs !== undefined
       ? { observedWorkFreshMs: opts.observedWorkFreshMs }
@@ -746,7 +750,11 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   // writes and defends (foreign writes reverted), plus task:<taskId> body
   // docs. init() runs after both stores hydrated, so the sidecar is
   // authoritative for gated fields on restart.
-  const taskProjection = new TaskProjection({ docStore, tasks: taskStore });
+  const taskProjection = new TaskProjection({
+    docStore,
+    tasks: taskStore,
+    snapshotDebounceMs: BOARD_TIMINGS.bodySnapshotMs,
+  });
   projectLoadedDoc = (doc) => taskProjection.docLoaded(doc);
   taskProjection.init();
   // The board the deploy settings name, and the people let into it.
@@ -874,6 +882,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       : {}),
     // …and a board here followed from another machine waits for its word.
     feedFollowed: (id) => homeFeedFollowers.followed(id),
+    listeningGraceMs: opts.listeningGraceMs,
   });
   const { leadPresence, readyNudger, stallNudger } = stallWiring;
   // A lead joining or leaving reaches the machines that follow this board's
@@ -1839,6 +1848,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   // is a plain assignment this chains onto.
   const pageNudger = createPageNudger({
     send: (channel, frame) => sse.broadcastTransient(channel, frame, { skipAgentStreams: true }),
+    coalesceMs: BOARD_TIMINGS.pageNudgeMs,
   });
   const pageNudges = wirePageNudges({
     nudger: pageNudger,
@@ -1862,10 +1872,17 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
 
   // An open review follows its folder on disk while a page holds its stream
   // (folder-watch.ts); the refresh's own `onSetRescanned` nudges the page.
-  const folderWatches = createFolderWatches({
-    sourceOf: (setId) => liveSourceOf(docStore.list(), setId),
-    refresh: (setId) => docStore.refreshWorkspace(setId),
-  });
+  const folderWatches = createFolderWatches(
+    {
+      sourceOf: (setId) => liveSourceOf(docStore.list(), setId),
+      refresh: (setId) => docStore.refreshWorkspace(setId),
+    },
+    {
+      settleMs: BOARD_TIMINGS.folderSettleMs,
+      maxWaitMs: BOARD_TIMINGS.folderMaxWaitMs,
+      ...(watchCanWedge() ? { watch: timerWatch(BOARD_TIMINGS.folderPollMs) } : {}),
+    },
+  );
   const unwatchStreams = sse.watchStreams((channel) => {
     if (channel.startsWith('ws~')) folderWatches.sync(channel.slice(3), sse.pagesOn(channel));
   });

@@ -14,15 +14,9 @@ import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { attachmentIdOf } from '@claude-workspaces/core';
-import { DOC_STORE_TIMINGS } from '../src/doc-store-timings.ts';
-import { MAX_WAIT_MS } from '../src/folder-watch.ts';
-import { NUDGE_COALESCE_MS } from '../src/page-nudges.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { framesOf } from './stream-frames.ts';
-import { waitFor } from './wait-for.ts';
-
-/** Past one burst's whole journey: settle, the pass, the coalesced frame. */
-const PAST_A_BURST = MAX_WAIT_MS + NUDGE_COALESCE_MS * 2 + 300;
+import { pastFolderBurst, pastPageNudge, waitFor } from './wait-for.ts';
 
 describe('diff watch, through the server', () => {
   let handle: ServerHandle;
@@ -90,7 +84,7 @@ describe('diff watch, through the server', () => {
     reviewId = bound.reviewId;
     // timed: past the bind's own persist and coalesced frame, so a frame
     // counted below can only come from the disk.
-    await new Promise((r) => setTimeout(r, DOC_STORE_TIMINGS.persistMs + NUDGE_COALESCE_MS * 2));
+    await new Promise((r) => setTimeout(r, pastPageNudge()));
   });
 
   afterEach(async () => {
@@ -107,28 +101,34 @@ describe('diff watch, through the server', () => {
       // A first edit to a tracked file: the git listing does not move.
       // Saved again until a frame lands: Bun on Linux arms a recursive watch
       // a moment late, and a repeat of the same bytes moves no count.
-      await waitFor(() => {
-        save('guide.md', '# Saltmarsh guide\n\nOne.\n');
-        return changes(page) >= 1;
-      });
+      await waitFor(
+        () => {
+          save('guide.md', '# Saltmarsh guide\n\nOne.\n');
+          return changes(page) >= 1;
+        },
+        { interval: 20 },
+      );
       // timed: a whole burst window, to prove the edit sent one frame.
-      await new Promise((r) => setTimeout(r, PAST_A_BURST));
+      await new Promise((r) => setTimeout(r, pastFolderBurst()));
       expect(changes(page)).toBe(1);
       expect(row('guide.md')?.diffAdditions).toBe(2);
 
-      await waitFor(() => {
-        save('guide.md', '# Saltmarsh guide\n\nOne.\nTwo.\n');
-        return changes(page) >= 2;
-      });
+      await waitFor(
+        () => {
+          save('guide.md', '# Saltmarsh guide\n\nOne.\nTwo.\n');
+          return changes(page) >= 2;
+        },
+        { interval: 20 },
+      );
       // timed: a whole burst window, to prove the save sent one frame.
-      await new Promise((r) => setTimeout(r, PAST_A_BURST));
+      await new Promise((r) => setTimeout(r, pastFolderBurst()));
       expect(changes(page)).toBe(2);
       expect(row('guide.md')?.diffAdditions).toBe(3);
 
       // The same bytes again: an event, and nothing for the page.
       save('guide.md', '# Saltmarsh guide\n\nOne.\nTwo.\n');
       // timed: two burst windows, long enough for the pass to have run.
-      await new Promise((r) => setTimeout(r, PAST_A_BURST * 2));
+      await new Promise((r) => setTimeout(r, pastFolderBurst() * 2));
       expect(changes(page)).toBe(2);
     } finally {
       page.stop();
@@ -139,12 +139,12 @@ describe('diff watch, through the server', () => {
   it('opening the review checks a diff that moved while nobody had it open, once', async () => {
     writeFileSync(join(repo, 'guide.md'), '# Saltmarsh guide\n\nOne.\n');
     // timed: past a burst, so no watch opened below can hear this write.
-    await new Promise((r) => setTimeout(r, PAST_A_BURST));
+    await new Promise((r) => setTimeout(r, pastFolderBurst()));
     const page = await open();
     try {
       await waitFor(() => changes(page) >= 1);
       // timed: a whole burst window, to prove the open sent one frame.
-      await new Promise((r) => setTimeout(r, PAST_A_BURST));
+      await new Promise((r) => setTimeout(r, pastFolderBurst()));
       expect(changes(page)).toBe(1);
       expect(row('guide.md')?.diffAdditions).toBe(2);
     } finally {
@@ -155,7 +155,7 @@ describe('diff watch, through the server', () => {
     try {
       await waitFor(() => handle.folderWatches.size() === 1);
       // timed: a whole burst window, long enough for the opening pass.
-      await new Promise((r) => setTimeout(r, PAST_A_BURST));
+      await new Promise((r) => setTimeout(r, pastFolderBurst()));
       expect(changes(again)).toBe(0);
     } finally {
       again.stop();
