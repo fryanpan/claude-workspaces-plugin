@@ -7,9 +7,9 @@ import { describe, expect, it } from 'vitest';
 import { aloneProject, baseProject, isAloneProject, whyAlone } from './vitest-isolation.ts';
 
 const PLAIN = "import { it } from 'vitest';\nit('x', () => {});";
-const BROWSER = 'const CHROME = chromeForSuite();';
+// Both built, not written out: each is read from any test file that spells it.
+const BROWSER = ['const CHROME = chromeForSuite', '();'].join('');
 const path = 'packages/x/test/a.test.ts';
-// Built, not written out: vitest reads the tag from any test file that spells it.
 const ENVIRONMENT = ['@vitest', 'environment'].join('-');
 
 describe('whyAlone', () => {
