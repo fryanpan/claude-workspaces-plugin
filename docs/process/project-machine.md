@@ -445,8 +445,10 @@ What the lead can reach:
   with the same ids and words, received no earlier than the event was sent,
   and the turn that took it ended in a reply. A comment, file or tool result
   that quotes a channel tag never counts. An event a busy session is working
-  on, or holds for its next step, is looked at again every 30s. One whose
-  session ended first, or whose API call failed, is missing.
+  on, or holds for its next step, is looked at again every 30s, and reported
+  in `lead-health.json` if that turn has not ended after 30 minutes. One whose
+  session ended first, whose turn was interrupted or cut short, or whose API
+  call failed, is missing.
 - **What is typed.** Once two polls in a row find an event missing and the
   session idle, the missing events, and only those, are written into
   `$CW_LEAD_ROOT/board-events/` (mode 700, outside the git work tree, given to
@@ -461,10 +463,11 @@ What the lead can reach:
   between typing the line and pressing Enter; if it fails, Ctrl-U clears the
   line unsent and the wake stays owed. A transcript that cannot be read holds
   the line back for 120s, and then only the screen decides.
-- **When a wake stays owed.** It is owed until the line shows in the
-  transcript, across a restart of the supervisor too
+- **When a wake stays owed.** It is owed until the transcript shows a turn
+  that took the line and ended in a reply, across a restart of the supervisor
+  too
   (`$CW_LEAD_ROOT/board-wake-owed`). One tmux refuses is tried at the next
-  poll, and one typed but never seen is typed again after 120s, then at
+  poll, and one typed but never answered is typed again after 120s, then at
   doubling intervals up to about an hour. A wake still owed to a session that
   has not read idle for 120s (a reply cut off at `max_tokens`, say) is
   reported in `lead-health.json`. Nothing is typed without an event, and no

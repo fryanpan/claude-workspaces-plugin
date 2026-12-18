@@ -181,8 +181,29 @@ describe('an event the session has not had', () => {
     expect(judge(inbox(A), lines, START + 30_000)).toEqual(['missing']);
     const later = [...lines, typed(40, 'hello'), reply(41)];
     expect(judge(inbox(A), later, START + 30_000)).toEqual(['missing']);
-    const failed = rec(12, { type: 'assistant', isApiErrorMessage: true, message: {} });
-    expect(judge(inbox(A), [starts(10, frame(A)), failed, reply(20)])).toEqual(['missing']);
+  });
+
+  it('is missing when its turn stopped without a reply, whatever a later turn did', () => {
+    const stops = [
+      rec(12, { type: 'assistant', isApiErrorMessage: true, message: {} }),
+      rec(12, { type: 'assistant', message: { content: [], stop_reason: 'refusal' } }),
+      rec(12, { type: 'assistant', message: { content: [], stop_reason: 'max_tokens' } }),
+      typed(12, '[Request interrupted by user]'),
+    ];
+    for (const stop of stops) {
+      const lines = [starts(10, frame(A)), stop, typed(20, 'hello'), reply(21)];
+      expect(judge(inbox(A), lines)).toEqual(['missing']);
+    }
+  });
+
+  it('is still being worked on through a compact or a slash command', () => {
+    const during = [
+      rec(12, { type: 'user', isCompactSummary: true, message: { content: 'Summary.' } }),
+      typed(13, '<command-name>/context</command-name>'),
+    ];
+    const lines = [starts(10, frame(A)), toolCall(11), ...during];
+    expect(judge(inbox(A), lines)).toEqual(['taken']);
+    expect(judge(inbox(A), [...lines, reply(20)])).toEqual(['delivered']);
   });
 
   it('is missing when its block cannot be parsed', () => {
@@ -198,16 +219,31 @@ describe('an event the session has not had', () => {
 });
 
 describe('the typed line', () => {
-  const seen = (lines: string[], typedAt = 10) =>
-    readTranscript(lines, START, START + typedAt * 1000, LINE).lineSeen;
+  const line = (lines: string[], start = START) =>
+    readTranscript(lines, start, START + 10_000, LINE).line;
 
   it('is seen only as a prompt, at or after the time it was typed', () => {
-    expect(seen([typed(10, LINE)])).toBe(true);
-    expect(seen([joins(12, LINE).replace(/,"origin":\{[^}]*\}/, '')])).toBe(true);
-    expect(seen([typed(9, LINE)])).toBe(false);
-    expect(seen([toolResult(12, LINE), reply(13, LINE)])).toBe(false);
-    expect(seen([starts(12, frame(ev(12, 'm4', LINE)))])).toBe(false);
-    expect(seen([joins(12, frame(ev(12, 'm4', LINE)))])).toBe(false);
+    expect(line([typed(10, LINE), reply(20)])).toBe('seen');
+    expect(line([joins(12, LINE), reply(20)])).toBe('seen');
+    expect(line([typed(9, LINE), reply(20)])).toBe('unseen');
+    const compact = { type: 'user', isCompactSummary: true, message: { content: LINE } };
+    for (const quote of [
+      toolResult(12, LINE),
+      starts(12, frame(ev(12, 'm4', LINE))),
+      joins(12, frame(ev(12, 'm4', LINE))),
+      rec(12, compact),
+    ]) {
+      expect(line([quote, reply(13, LINE)])).toBe('unseen');
+    }
+  });
+
+  it('is taken while its turn runs, and owed again when that turn dies', () => {
+    const running = [typed(10, LINE), toolCall(11)];
+    expect(line(running)).toBe('taken');
+    expect(line(running, START + 30_000)).toBe('unseen');
+    const failed = rec(12, { type: 'assistant', isApiErrorMessage: true, message: {} });
+    expect(line([...running, failed])).toBe('unseen');
+    expect(line([...running, failed, typed(30, LINE), reply(31)])).toBe('seen');
   });
 });
 

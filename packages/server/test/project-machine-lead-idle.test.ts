@@ -69,6 +69,11 @@ describe('whether the model has ended its turn (lead-idle.ts)', () => {
     expect(stateIn([reply('end_turn'), channel])).toBe('busy');
     const joined = JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command' } });
     expect(stateIn([reply('end_turn'), joined])).toBe('busy');
+    // A compact and a slash command in the middle of a turn do not end it.
+    const compact = line('user', { content: 'Summary.' }, { isCompactSummary: true });
+    const command = line('user', { content: '<command-name>/context</command-name>' });
+    expect(stateIn([result, compact, command])).toBe('busy');
+    expect(stateIn([reply('end_turn'), compact, command])).toBe('idle');
     // A turn an earlier session was in is not this one's.
     const old = line('user', { content: 'x' }, { timestamp: '2026-12-04T03:00:00Z' });
     expect(stateIn([old], Date.parse('2026-12-04T03:00:01Z'))).toBe('idle');

@@ -100,8 +100,10 @@ MENU_TEXT="$ASK_TEXT|Esc to cancel|Enter to select|$CURSOR_TEXT"
 # A wake owed this long to a session that is not idle is reported, and a
 # transcript that could not be read for this long no longer holds one back.
 WAKE_RETYPE=120
-# Seconds between two looks at an event whose turn is still running.
+# Seconds between two looks at an event whose turn is still running, and how
+# long such a turn may run before lead-health.json says so.
 TAKEN_EVERY=30
+TAKEN_REPORT=1800
 IDLE_CHECK_TIMEOUT=10
 
 log() { echo "[lead] $(date -u +%FT%TZ) $*"; }
@@ -283,14 +285,18 @@ stuck_verdict() {
 #
 # The line is typed only when the session is idle at its input, and checked
 # again between the typing and the Enter that submits it. It stays owed until
-# it shows in the transcript; one typed into a session that never read it is
-# typed again after WAKE_RETYPE seconds, then less and less often. Nothing is typed without an event, and
-# no event is ever deleted.
+# the transcript shows it answered; one that was not is typed again after
+# WAKE_RETYPE seconds, then less and less often. So an API failure, or a
+# session that ends halfway, leaves it owed. Nothing is typed without an
+# event, and no event is ever deleted.
 #
 # The line holds no digit on the machine (/data/lead/board-events), because a
 # digit typed into a numbered choice can select it.
 inbox_size=""
 wakes=0
+# What is waited for, since when, and whether lead-health.json says so:
+# missing (the session must go idle) or taken (a turn must end).
+owed_as=""
 owed_since=0
 owed_reported=0
 typed_at=0
@@ -345,7 +351,7 @@ type_wake() {
     fi
     typed_at=$now
     log "woke the session for board events its channel did not deliver"
-    if [ "$owed_reported" = 1 ]; then
+    if [ "$owed_reported" != 0 ]; then
       owed_reported=0
       health running "the owed board wake was typed"
     fi
@@ -386,7 +392,7 @@ release_all() {
 
 # One poll's work for a session that started at $1.
 wake_if_news() {
-  local now release events line state
+  local now release queued=0 events line state
   queue_inbox
   if ! compgen -G "$QUEUE/*.md" >/dev/null && [ ! -e "$WAKE_OWED" ]; then
     missing_idle=0
@@ -395,8 +401,10 @@ wake_if_news() {
     return 0
   fi
   now=$(date +%s)
-  [ "$now" -ge "$next_look" ] || return 0
+  # Neither time may lie ahead of a clock that was set back.
+  if [ "$now" -lt "$next_look" ] && [ $((next_look - now)) -le "$TAKEN_EVERY" ]; then return 0; fi
   next_look=0
+  if [ "$typed_at" -gt "$now" ]; then typed_at=$now; fi
 
   release=0
   if [ "$unsure_since" -gt 0 ] && [ $((now - unsure_since)) -ge "$WAKE_RETYPE" ]; then
@@ -405,14 +413,17 @@ wake_if_news() {
     release=1
   fi
   missing_idle=0
+  ! compgen -G "$QUEUE/*.md" >/dev/null || queued=1
   [ "$release" = 0 ] || screen_clear || release=0
   read -r events line state < <(timeout "$IDLE_CHECK_TIMEOUT" \
     bun "$APP/infra/project-machine/lead-wake.ts" \
     "$LEAD_ROOT" "$(convo_dir)" "$1" "$typed_at" "$release" "$WAKE_LINE" 2>/dev/null)
   if [ -z "$state" ]; then
-    # It may have moved files before it failed, so an owed line is typed anew.
-    events=failed line=unseen state=unknown typed_at=0
-    if [ "$release" = force ] && compgen -G "$QUEUE/*.md" >/dev/null && release_all; then
+    events=failed line=unseen state=unknown
+    # It may have released some events before it failed, and a line typed
+    # before that did not ask for them: only one typed from now on counts.
+    if [ "$queued" = 1 ] && [ "$release" != 0 ] && [ "$typed_at" -gt 0 ]; then typed_at=$now; fi
+    if [ "$release" = force ] && [ "$queued" = 1 ] && release_all; then
       events=released
       log "could not check the transcript for board events; handing them all over"
     fi
@@ -434,36 +445,46 @@ wake_if_news() {
     rm -f "$WAKE_OWED"
     typed_at=0
   fi
-  if [ ! -e "$WAKE_OWED" ]; then
-    case $events in
-      none | taken)
-        wake_settled
-        [ "$events" = none ] || next_look=$((now + TAKEN_EVERY))
-        return 0
-        ;;
-    esac
+  if [ "$events" = none ] && [ ! -e "$WAKE_OWED" ]; then
+    wake_settled
+    return 0
   fi
-  [ "$owed_since" -gt 0 ] || owed_since=$now
+  if [[ $events =~ ^(none|taken)$ ]] && { [ "$line" = taken ] || [ ! -e "$WAKE_OWED" ]; }; then
+    # A turn is at work on it: nothing to type unless that turn dies.
+    waiting taken "$now" "$TAKEN_REPORT" "board events wait on a turn that has not ended"
+    next_look=$((now + TAKEN_EVERY))
+    return 0
+  fi
   if [ -e "$WAKE_OWED" ]; then
     if [ "$typed_at" -gt 0 ] && [ $((now - typed_at)) -lt "$retype_after" ]; then return 0; fi
-    if { [ "$state" = idle ] || [ "$release" = force ]; } && [ "$state" != busy ] && screen_clear; then
+    if { [ "$state" = idle ] && screen_clear; } ||
+      { [ "$state" = unknown ] && [ "$release" = force ] && still_idle "$1" unknown; }; then
       type_wake "$1" "$state"
       return 0
     fi
   fi
   # A session that never reads idle (a stop reason other than end_turn, or a
   # screen that keeps a menu) would hold the wake with no sign of it.
-  if [ "$owed_reported" = 0 ] && [ $((now - owed_since)) -ge "$WAKE_RETYPE" ]; then
-    owed_reported=1
-    log "a board wake has been owed for ${WAKE_RETYPE}s and the session has not been idle"
-    health running "a board wake is owed and the session is not idle"
+  waiting missing "$now" "$WAKE_RETYPE" "a board wake is owed and the session is not idle"
+}
+
+# Waiting for $1 at the time $2: after $3 seconds of it, say $4 once.
+waiting() {
+  if [ "$owed_as" != "$1" ]; then
+    owed_as=$1
+    owed_since=$2
+  fi
+  if [ "$owed_reported" != "$1" ] && [ $(($2 - owed_since)) -ge "$3" ]; then
+    owed_reported=$1
+    log "$4, for ${3}s"
+    health running "$4"
   fi
 }
 
 # Nothing is owed any more: the events reached the session.
 wake_settled() {
-  owed_since=0
-  if [ "$owed_reported" = 1 ]; then
+  owed_as=""
+  if [ "$owed_reported" != 0 ]; then
     owed_reported=0
     health running "the owed board events reached the session"
   fi
@@ -504,11 +525,12 @@ supervise() {
   # end_session first, so a process that ignores tmux's hangup does not
   # outlive its supervisor and run beside the next one's session.
   trap 'end_session; tmux kill-server 2>/dev/null; exit 0' TERM INT
-  local fails=0 stuck_row=0 started now delay polls ended
+  local fails=0 stuck_row=0 started turns_from now delay polls ended
   mkdir -p "$LEAD_ROOT" 2>/dev/null
   health running "supervisor started"
   while :; do
     started=$(date +%s)
+    turns_from=$started
     polls=0
     ended=""
     # A session left by a supervisor that was killed is kept, not doubled.
@@ -518,7 +540,10 @@ supervise() {
       # from when this supervisor took it over.
       local was
       was=$(head -c 20 "$LEAD_ROOT/session-started" 2>/dev/null)
-      if [[ $was =~ ^[0-9]+$ ]] && [ "$was" -le "$started" ]; then started=$was; fi
+      # With no start on record, every turn in the transcript may be this
+      # session's, so none is taken for an earlier one's.
+      turns_from=1
+      if [[ $was =~ ^[0-9]+$ ]] && [ "$was" -le "$started" ]; then started=$was turns_from=$was; fi
     elif prepare &&
       # The command as separate words, so tmux runs it itself rather than
       # through a shell, and the lead's login shell (nologin) is never asked.
@@ -532,7 +557,7 @@ supervise() {
     while tmux has-session -t "$SESSION" 2>/dev/null; do
       pause "$POLL"
       polls=$((polls + 1))
-      wake_if_news "$started"
+      wake_if_news "$turns_from"
       [ $((polls % RESTART_EVERY)) -eq 0 ] || continue
       if restart_requested; then
         log "restart requested through the relay; ending the session"

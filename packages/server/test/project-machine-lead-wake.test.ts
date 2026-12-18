@@ -406,7 +406,7 @@ describe.skipIf(BASH === null)('the supervisor types only for what the channel m
     // Far past the time a wake held by a busy session is reported.
     await pollsGo(sup, 40);
     expect(sup.keys()).toEqual([]);
-    expect(sup.text()).not.toContain('a board wake has been owed');
+    expect(sup.text()).not.toContain('a board wake is owed');
     sup.raw({ type: 'attachment', attachment: { type: 'queued_command', prompt: a.frame } });
     endTurn(sup);
     await settles(sup, 1);
@@ -427,6 +427,19 @@ describe.skipIf(BASH === null)('the supervisor types only for what the channel m
     await waitFor(() => sup.keys().length === 2, { timeout: 15_000, describe: 'the wake' });
     expect(sup.keys()).toEqual(sup.typedWake);
   }, 45_000);
+
+  it('types the line again when the turn that took it failed', async () => {
+    const sup = supervisor();
+    await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
+    writeFileSync(sup.inbox, block(WORDS[0] as string));
+    await waitFor(() => sup.keys().length === 2, { timeout: 10_000, describe: 'the wake' });
+    sup.record('user', sup.wakeLine);
+    sup.raw({ type: 'assistant', isApiErrorMessage: true, message: { content: [] } });
+    await waitFor(() => sup.keys().length === 4, { timeout: 15_000, describe: 'the retype' });
+    takeWake(sup);
+    await pollsGo(sup, 60);
+    expect(sup.keys()).toHaveLength(4);
+  }, 60_000);
 
   it('types when the transcript cannot be read, after the retype window', async () => {
     const sup = supervisor();
@@ -449,5 +462,12 @@ describe.skipIf(BASH === null)('the supervisor types only for what the channel m
     await waitFor(() => sup.keys().length === 2, { timeout: 15_000, describe: 'the wake' });
     expect(sup.keys()).toEqual(sup.typedWake);
     expect(sup.eventFiles()).toHaveLength(1);
-  }, 45_000);
+    // With no way to see the line arrive it is typed again, ever less often.
+    await waitFor(() => sup.keys().length === 6, { timeout: 30_000, describe: 'two retypes' });
+    const [first, second, third] = lines(sup.log, '.keys-at')
+      .filter((l) => l.endsWith(' Enter'))
+      .map((l) => Number(l.split(' ')[0])) as [number, number, number];
+    expect(second - first).toBeGreaterThanOrEqual(120);
+    expect(third - second).toBeGreaterThanOrEqual(240);
+  }, 60_000);
 });

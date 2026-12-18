@@ -24,14 +24,16 @@
  * a comment, a file or a tool's result that quotes a channel tag is never a
  * delivery.
  *
- * An event whose turn died (the session was ended first, or the API call
- * failed) counts as missing. One whose turn is still running, or that Claude
- * Code holds for the model's next step (an `enqueue` record), is `taken`:
- * nothing is typed yet, and it is judged again later.
+ * An event whose turn died (the session was ended first, the turn was
+ * interrupted or cut short, or the API call failed) counts as missing. One
+ * whose turn is still running, or that Claude Code holds for the model's next
+ * step (an `enqueue` record), is `taken`: nothing is typed yet, and it is
+ * judged again later.
  *
  * Prints three words: `<events> <line> <state>`.
  *   events  none, taken, missing, or released (moved to board-events/)
- *   line    seen when the typed line is in the transcript, else unseen
+ *   line    the typed line: seen once a turn that took it ended in a reply,
+ *           taken while that turn runs, else unseen
  *   state   idle, busy or unknown (lead-idle.ts)
  *
  * Missing events are released only when asked: `1` releases them if the
@@ -40,7 +42,7 @@
  */
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Rec, type TurnState, atOf, parseRecord, turnOf } from './lead-idle.ts';
+import { type Rec, type TurnState, atOf, endOf, parseRecord, turnOf } from './lead-idle.ts';
 import { newestTranscript, tailLines } from './lead-stuck.ts';
 
 /** The server name Claude Code gives the plugin's relay, inline or installed. */
@@ -119,18 +121,21 @@ function promptsOf(o: Rec): string[] {
   return content.flatMap((b) => (b?.type === 'text' && typeof b.text === 'string' ? [b.text] : []));
 }
 
-interface Seen {
-  key: string;
+interface Prompt {
   at: number;
   /** open: its turn is running; ended: it ended in a reply; died: it ended without one. */
   turn: 'open' | 'ended' | 'died';
 }
 
+interface Frame extends Prompt {
+  key: string;
+}
+
 export interface Transcript {
-  frames: Seen[];
+  frames: Frame[];
   /** Frames Claude Code holds for the model's next step. */
   held: { key: string; at: number }[];
-  lineSeen: boolean;
+  line: 'seen' | 'taken' | 'unseen';
   state: TurnState;
 }
 
@@ -141,10 +146,10 @@ export function readTranscript(
   typedMs: number,
   wakeLine: string,
 ): Transcript {
-  const frames: Seen[] = [];
+  const frames: Frame[] = [];
+  const typed: Prompt[] = [];
   const held: Transcript['held'] = [];
-  let lineSeen = false;
-  let open: Seen[] = [];
+  let open: Prompt[] = [];
   const close = (turn: 'ended' | 'died') => {
     for (const f of open) f.turn = turn;
     open = [];
@@ -172,7 +177,7 @@ export function readTranscript(
     for (const text of promptsOf(o)) {
       const key = frameKey(text);
       if (key !== null) {
-        const frame: Seen = { key, at, turn: 'open' };
+        const frame: Frame = { key, at, turn: 'open' };
         frames.push(frame);
         open.push(frame);
       } else if (
@@ -182,13 +187,21 @@ export function readTranscript(
         !text.trimStart().startsWith('<channel ') &&
         text.includes(wakeLine)
       ) {
-        lineSeen = true;
+        const prompt: Prompt = { at, turn: 'open' };
+        typed.push(prompt);
+        open.push(prompt);
       }
     }
-    if (turn === 'idle') close(o.isApiErrorMessage === true ? 'died' : 'ended');
+    const end = endOf(o);
+    if (end !== null) close(end);
   }
   if (!inSession) close('died');
-  return { frames, held, lineSeen, state };
+  const line = typed.some((p) => p.turn === 'ended')
+    ? 'seen'
+    : typed.some((p) => p.turn === 'open')
+      ? 'taken'
+      : 'unseen';
+  return { frames, held, line, state };
 }
 
 export type Fate = 'delivered' | 'taken' | 'missing';
@@ -213,7 +226,7 @@ export function fates(events: readonly QueuedEvent[], t: Transcript): Fate[] {
   return events.map((e) => out.get(e) as Fate);
 }
 
-const NOTHING_READ: Transcript = { frames: [], held: [], lineSeen: false, state: 'unknown' };
+const NOTHING_READ: Transcript = { frames: [], held: [], line: 'unseen', state: 'unknown' };
 
 function look(dir: string, startMs: number, typedMs: number, wakeLine: string): Transcript {
   const file = newestTranscript(dir);
@@ -268,7 +281,7 @@ export function run(
       word = 'taken';
     }
   }
-  return `${word} ${t.lineSeen ? 'seen' : 'unseen'} ${t.state}`;
+  return `${word} ${t.line} ${t.state}`;
 }
 
 if (import.meta.main) {

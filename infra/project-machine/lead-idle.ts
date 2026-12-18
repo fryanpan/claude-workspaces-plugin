@@ -17,10 +17,10 @@
  * is one whose newest record is a channel event, or a prompt that reached a
  * running turn (a `queued_command` attachment).
  *
- * Two other ends of a turn also count as idle: a user record no model call
- * follows (an interrupt, a refused tool, a slash command's own output; the
- * same list lead-stuck.ts uses) and an API error record. So does a session
- * with no turn of its own yet: a folder with no transcript, or one whose
+ * Two other ends of a turn also count as idle: an interrupt or a refused tool,
+ * and an API error record. A slash command's own lines and a compact's summary
+ * can be written in the middle of a turn, so they change nothing. A session
+ * with no turn of its own yet is idle too: a folder with no transcript, or one whose
  * newest turn was written before this session started, because `--continue`
  * does not take up the turn an earlier session was in.
  *
@@ -31,7 +31,7 @@
  * that cannot be read or has no turn records in its tail; lead.sh takes it for
  * idle only after that same window, and only with no menu on the screen.
  */
-import { newestTranscript, owesReply, tailLines } from './lead-stuck.ts';
+import { isChannelTurn, newestTranscript, owesReply, stopsTurn, tailLines } from './lead-stuck.ts';
 
 export type TurnState = 'idle' | 'busy' | 'unknown';
 
@@ -72,12 +72,25 @@ export function turnOf(o: Rec): 'idle' | 'busy' | null {
   if (o.type !== 'user' && o.type !== 'assistant') return null;
   // Nor are Claude Code's own notes. A channel event is marked as one, and
   // starts a turn.
-  if (o.isMeta === true) return o.type === 'user' && o.origin?.kind === 'channel' ? 'busy' : null;
-  if (o.type === 'user') return owesReply(o) ? 'busy' : 'idle';
+  if (o.isMeta === true) return isChannelTurn(o) ? 'busy' : null;
+  if (o.type === 'user') return stopsTurn(o) ? 'idle' : owesReply(o) ? 'busy' : null;
   const content = o.message?.content;
   if (Array.isArray(content) && content.some((b) => b?.type === 'tool_use')) return 'busy';
   if (o.isApiErrorMessage === true) return 'idle';
   return o.message?.stop_reason === 'end_turn' ? 'idle' : 'busy';
+}
+
+/** How a record ended the turn it is in: with a reply, or without one. Null when it did not. */
+export function endOf(o: Rec): 'ended' | 'died' | null {
+  if (turnOf(o) === null || o.type === 'attachment') return null;
+  if (o.type === 'user') return stopsTurn(o) ? 'died' : null;
+  if (o.isApiErrorMessage === true) return 'died';
+  if (turnOf(o) === 'idle') return 'ended';
+  // A reply cut short (max_tokens, refusal) is no answer. The rest go on.
+  const why = o.message?.stop_reason;
+  return typeof why === 'string' && !['tool_use', 'pause_turn', 'end_turn'].includes(why)
+    ? 'died'
+    : null;
 }
 
 /** The state a transcript's lines leave a session started at `startMs` in. */
