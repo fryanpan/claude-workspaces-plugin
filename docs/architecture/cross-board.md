@@ -138,8 +138,8 @@ the outbox's seat, never a name the message gives. `relay-config.ts` reads a
 mode-600 file naming the servers, their organizations and the seats on them;
 a seat's organization is its server's. `relay-rule.ts` delivers inside an
 organization, refuses across one unless the sender or the recipient holds
-cross-organization access (only Team Lead's seat does, so two leads in
-different organizations never reach each other), and runs the fixed checks. `relay-filter.ts` is the Haiku classifier,
+cross-organization access (Team Lead's and the Workspaces lead's seats do, so
+two project leads in different organizations never reach each other), and runs the fixed checks. `relay-filter.ts` is the Haiku classifier,
 on the review judge's model and key path, which every cross-organization or
 untrusted message passes; a flag, an error or a timeout holds the message.
 `relay.ts` delivers onto the recipient's inbox doc as a quoted subject thread
