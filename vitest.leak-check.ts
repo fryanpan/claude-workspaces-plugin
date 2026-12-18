@@ -205,16 +205,6 @@ export async function endFile(): Promise<string[]> {
   dropListeners(listeners);
   await world[PAGE]?.renew();
   vi.resetModules();
-  if (process.env.CI) {
-    const { setFlagsFromString } = await import('node:v8');
-    const { runInNewContext } = await import('node:vm');
-    setFlagsFromString('--expose-gc');
-    (runInNewContext('gc') as () => void)();
-    const m = process.memoryUsage();
-    process.stdout.write(
-      `MEM ${process.pid} ${Math.round(m.rss / 1e6)} ${Math.round(m.heapUsed / 1e6)}\n`,
-    );
-  }
   return stuck;
 }
 
