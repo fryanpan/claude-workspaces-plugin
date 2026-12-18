@@ -21,8 +21,11 @@ function heldStream(bus: SseBus): FrameListener & { deliver: () => void } {
   });
   return {
     frames,
+    open: Promise.resolve(),
     channel: CHANNEL,
-    deliver: () => void frames.push(...held.splice(0)),
+    deliver: () => {
+      frames.push(...held.splice(0));
+    },
     stop: async () => {},
   };
 }
