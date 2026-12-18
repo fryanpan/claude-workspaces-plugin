@@ -10,6 +10,9 @@
  *     The server is the process run as `cw` whose parent is the root
  *     supervisor (`entrypoint.sh` under tini), never one picked by its
  *     command line, which any user can copy (wall L4)
+ *   whether the board's own sign-in is on there, as the server itself reads
+ *     its settings (`signInFacts`): the mode and the address, never the client
+ *   the repos that server holds a write deploy key for, by name, never a key
  *   how cloudflared runs: `run` with the named tunnel's remote ingress, or a
  *     quick tunnel
  *   the machine's login users and their uids, for the loopback uid policy
@@ -31,7 +34,12 @@
  * token, key or password. The report compares them and prints none.
  */
 import { join } from 'node:path';
+import { PUSH_KEYS_ENV, parsePushKeys } from '../../packages/server/src/git-push/credential.ts';
 import { parsePolicy, proxyHashes } from '../../packages/server/src/git-push/policy.ts';
+import {
+  type SignInMode,
+  signInFromEnv,
+} from '../../packages/server/src/middleware/signin-door.ts';
 import { TOKEN_LABEL } from './lead-usage.ts';
 
 export const SERVER_KEYS = [
@@ -48,9 +56,22 @@ export const SERVER_KEYS = [
 ] as const;
 export type ServerKey = (typeof SERVER_KEYS)[number];
 
+/** The board's own sign-in (`CW_SIGNIN`), as the server reads its settings. */
+export type SignInFacts =
+  | { state: 'off' }
+  | { state: 'refused' }
+  | { state: 'on'; mode: SignInMode; origin: string };
+
 export interface MachineFacts {
   /** The server's settings, by name; null when no server process was found. */
   server: Partial<Record<ServerKey, string>> | null;
+  /** Absent with no server process, and from a probe older than this field. */
+  signIn?: SignInFacts;
+  /**
+   * The repos the server holds a write deploy key for, lower-cased; null when
+   * they could not be read. Absent from a probe older than this field.
+   */
+  pushKeyRepos?: string[] | null;
   cloudflared: 'named' | 'quick' | 'none';
   users: Array<{ name: string; uid: number }>;
   gitPush:
@@ -183,16 +204,40 @@ function remoteControlSeen(procs: readonly Proc[], leadUid: number | undefined):
     .some((p) => (p.environ().CLAUDE_CODE_BRIDGE_SESSION_ID ?? '').trim() !== '');
 }
 
+/** The board's own sign-in, by the server's own reading of its settings. */
+function signInFacts(env: Record<string, string>): SignInFacts {
+  const r = signInFromEnv(env);
+  // The refusal's text can quote a value, so only the fact of it leaves.
+  if ('error' in r) return { state: 'refused' };
+  return r.setting
+    ? { state: 'on', mode: r.setting.mode, origin: r.setting.origin }
+    : { state: 'off' };
+}
+
+/** The repos in the push-keys secret, names alone; null when it could not be read. */
+function pushKeyRepos(env: Record<string, string>): string[] | null {
+  // A process always has some environment, so an empty one was not readable.
+  if (Object.keys(env).length === 0) return null;
+  const value = env[PUSH_KEYS_ENV]?.trim() ?? '';
+  if (value === '') return [];
+  const keys = parsePushKeys(value);
+  return keys ? [...keys.keys()].sort() : null;
+}
+
 export function readFacts(io: FactsIo): MachineFacts {
   const procs = io.procs();
   const users = loginUsers(io.read('/etc/passwd') ?? '');
   const uidOf = (name: string) => users.find((u) => u.name === name)?.uid;
   const server = findServer(procs, uidOf('cw'));
   let settings: MachineFacts['server'] = null;
+  let signIn: SignInFacts | undefined;
+  let keyRepos: string[] | null = null;
   if (server) {
     const env = server.environ();
     settings = {};
     for (const k of SERVER_KEYS) if (env[k] !== undefined) settings[k] = env[k];
+    signIn = signInFacts(env);
+    keyRepos = pushKeyRepos(env);
   }
   const tunnel = procs.find((p) => (p.cmdline[0] ?? '').endsWith('cloudflared'));
   const cloudflared = !tunnel
@@ -230,6 +275,8 @@ export function readFacts(io: FactsIo): MachineFacts {
 
   return {
     server: settings,
+    ...(signIn ? { signIn } : {}),
+    pushKeyRepos: keyRepos,
     cloudflared,
     users,
     gitPush,

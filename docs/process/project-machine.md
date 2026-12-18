@@ -85,7 +85,11 @@ Mac, and GitHub gets a copy as the secret `CW_PROJECT_MACHINES`
    has no tunnel".
 6. **Deploy from the Mac.** `bun infra/project-machine/machines.ts deploy
    --project <project>`, without `--no-terraform-outputs`: this is the deploy
-   that sets the sign-in address and the owner.
+   that sets the sign-in address and the owner. With the sign-in service's
+   master key in the Keychain (`infra/signin-broker/README.md`) it also gives
+   the project its secret for that service, and Google sign-in works with no
+   step in Google's console. Without the key it sets the old Google client
+   and prints the return address to add there by hand.
 7. **Move the board**, if the project has one on the Mac ("Moving a board
    onto the machine", below), or take the id of the board the machine seeded
    ("The lead agent", below). Put the id in the entry's `leadBoard`, run
@@ -256,8 +260,10 @@ project's own hostname:
 | `CF_ACCESS_HOST_AUDS` | each of the project's hosts, to that audience |
 | `CW_PROXIED_TRUSTED_HOSTS` | the project's hosts |
 | `CW_SIGNIN` | `better-auth`, for a project with no Access application only |
+| `CW_SIGNIN_BROKER_SECRET` | derived from the Keychain's `signin-broker-master-key` for the router host |
+| `CW_GOOGLE_CLIENT_ID`, `CW_GOOGLE_CLIENT_SECRET` | the Keychain's `cw-google-signin-client-id` and `-secret`, instead of the row above (next section) |
 
-Every row but the first comes from the Terraform outputs, so deploy reads no
+Every row but the first and the last two comes from the Terraform outputs, so deploy reads no
 Cloudflare API for them. Where they come from depends on whether the run
 holds the state bucket's credential (`AWS_ACCESS_KEY_ID` /
 `AWS_SECRET_ACCESS_KEY`, or `cloudflare-r2-tfstate` or the secret card's two
@@ -288,9 +294,9 @@ Such a project has only Better Auth in front of it, so the run trusts its
 router host (`CW_PROXIED_TRUSTED_HOSTS`, the `CW_SIGNIN_ORIGIN` host) and
 turns sign-in on (`CW_SIGNIN=better-auth`). Without both, the server answers
 every browser `403 unknown_host`. `CW_SIGNIN` is set only by a run that also
-holds the Google client, because the server refuses to boot on `better-auth`
+has a way to Google, because the server refuses to boot on `better-auth`
 without one. fly-provision.yml's run reads no Keychain, so it sets the trusted
-host and leaves `CW_SIGNIN`, the client and the owner's address to the Mac's
+host and leaves `CW_SIGNIN`, the way to Google and the owner's address to the Mac's
 next `bun run machine:deploy --project <name>`, which reads all three from the
 Keychain. A project with an Access application gets exactly what it got
 before: its Access hosts, and `CW_SIGNIN` left unset.
@@ -311,6 +317,30 @@ Not set by deploy: `CW_PROXIED_TRUSTED_EMAILS`, which defaults to
 a share application this repo does not make per project. A setting that
 exists is never set again, so a value that changed (an application made
 again, a host added) takes `fly secrets unset <name>` and another run.
+
+### The way to Google, and switching it
+
+A server signs in with Google through the shared sign-in service
+(`CW_SIGNIN_BROKER_SECRET`) or through its own copy of the old Google client
+(`CW_GOOGLE_CLIENT_ID` and `CW_GOOGLE_CLIENT_SECRET`). `machine:deploy` keeps
+whichever a project has. A project with neither gets the service when the
+Keychain holds the master key, and the old client otherwise. With both set by
+hand, the old client wins and the server warns at boot.
+
+To switch a project, from the Mac:
+
+```bash
+bun infra/signin-broker/project.ts <project> broker --dry-run
+bun infra/signin-broker/project.ts <project> broker
+```
+
+It restarts the machine once and waits until the server says it uses the
+service. To go back, run it with `google` in place of `broker`: it restores
+the old pair from the Keychain. Nobody is signed out either way, and each
+person keeps their account. `infra/signin-broker/README.md` has the service's
+own set-up and the Mac's switch.
+
+### Sizes
 
 Volume size: 1 GB holds a board; a project with a staging site wants 20. Fly
 keeps its own daily volume snapshots for five days on top of these backups.
@@ -1835,6 +1865,18 @@ the tunnel's public host must be one its own application gates. Its board
 router route must point at a host its own application gates. The Access
 team domain must be set. Audiences are compared and never printed.
 
+A project with no Access application (every new one) runs the board's own
+Google sign-in instead, so it passes those Access checks, and the three
+`CF_ACCESS_*` checks below, only when its machine says that sign-in is on
+(`wall-signin.ts`). The probe reads the running server's settings with the
+server's own parser: `CW_SIGNIN` must be `better-auth`, with a Google client
+and secret, and `CW_SIGNIN_ORIGIN` must be the project's own address, which
+`CW_PROXIED_TRUSTED_HOSTS` must hold. Any other mode or address fails, and so does a `CF_ACCESS_*` value left on that
+server, a machine that does not answer, and one whose image is older than
+the check. The report asks these machines with `--no-drift` too. Only the
+mode and the address leave the machine, never the client or its secret. A
+project that has an Access application is judged on it alone.
+
 **Drift**, because `machine:deploy` never sets a secret that already exists,
 so a hand-set value would otherwise go unnoticed. The report flags drift and
 changes nothing. Per machine:
@@ -1848,6 +1890,7 @@ changes nothing. Per machine:
 | Loopback uid policy | the lead's uid is refused and `CW_LOOPBACK_SKIPS_ACCESS` is `1`; the users it still admits are listed | the same, and `/etc/passwd` |
 | `git-push.json` | it parses; each repo is listed with whether every push waits (a `.github/` change always does), and a board served by the Mac's git relay is named without its repos, which only the Mac lists | the file on the volume |
 | Push repo is this project's alone | no other machine's `git-push.json` names the same repo, unless every project naming it lists it in `sharePushRepos` | the same file on each machine, and the Mac's machine list |
+| Push repos are on the machine list | every repo in `git-push.json`, and every repo the server holds a write deploy key for (`CW_GITHUB_PUSH_KEYS`, names only), is in the project's `pushRepos` | the machine, and the Mac's machine list |
 | Deploy key | the lead's key is read-only on GitHub | its public half, matched against `gh api repos/<repo>/keys` for each repo the lead clones or may push to |
 | Tunnel ingress | cloudflared runs the named tunnel, whose ingress sends the project's host to the server and everything else to a 404 | Cloudflare's API |
 
@@ -1863,7 +1906,12 @@ or any environment other than `fly-org` is named `FLY_API_TOKEN`: CI deploys wit
 token per app (`bun run fly:ci-tokens apply`, `infra/cloudflare/README.md`
 "Fly's CI tokens"), and the org token stays in `fly-org`. The staging app's
 environment, `fly-appkit-staging`, gets the same row as a project's. When
-the router config has more than one origin, `ONE_ADDRESS_ORIGIN` must be set to one of them. No
+the router config has more than one origin and binds the one address's board
+paths (`bindBoardPaths`), `ONE_ADDRESS_ORIGIN` must be set: unset, the router
+answers 404 there for every board, so no machine is handed another's stamp
+and no board opens. With those paths unbound the router never sees the one
+address, and unset passes. A value that is not one of the origins always
+fails. No
 service token may be admitted by two projects' Access applications. A
 Cloudflare plan in CI mode (no lock, nothing applied) must have no changes,
 which shows that the live Access applications and policies, the tunnel

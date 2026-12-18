@@ -10,8 +10,14 @@
  *   CW_PROXIED_TRUSTED_HOSTS  the project's hosts, so the owner is admitted on them
  *
  * And, for Better Auth sign-in (`packages/server/src/auth/board-signin.ts`),
- * the one Google client every machine shares, from the Keychain, plus this
+ * one way to Google, never both (`settingsWay` below), plus this
  * machine's own sign-in origin:
+ *
+ *   CW_SIGNIN_BROKER_SECRET   this host's secret for the shared sign-in
+ *                             service (`infra/signin-broker/`), derived from
+ *                             the Keychain's `signin-broker-master-key`
+ *
+ * or, for a server that holds the old pair or a Mac with no master key,
  *
  *   CW_GOOGLE_CLIENT_ID       the Keychain's `cw-google-signin-client-id`
  *   CW_GOOGLE_CLIENT_SECRET   the Keychain's `cw-google-signin-client-secret`
@@ -48,8 +54,9 @@
  *                             without one)
  *
  * Google sends a sign-in result only to a return address
- * the client lists, so a run that sets the client prints the one this
- * machine names (`notes`), for the owner to add in Google's console.
+ * the client lists, so a run that sets the old client prints the one this
+ * machine names (`notes`), for the owner to add in Google's console. The
+ * shared service needs no such step.
  *
  * All but the first come from the Terraform outputs (`infra/cloudflare/outputs.ts`),
  * so this asks Cloudflare nothing. The server admits the owner on a proxied
@@ -66,12 +73,21 @@
  * Values are read into memory and handed to `fly secrets import` on stdin.
  * Nothing here prints one; a dry run prints names and sources.
  */
+import { spawnSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { SIGNIN_BASE_PATH } from '../../packages/server/src/auth/board-signin.ts';
+import { brokerSecretFor } from '../../packages/server/src/auth/signin-broker-client.ts';
+import { isBoardHost } from '../board-router-worker/board-host.ts';
 import type { TfOutputs } from '../cloudflare/outputs.ts';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 export const OWNER_EMAIL_ENTRY = 'cw-board-owner-email';
 export const GOOGLE_CLIENT_ID_ENTRY = 'cw-google-signin-client-id';
 export const GOOGLE_CLIENT_SECRET_ENTRY = 'cw-google-signin-client-secret';
+/** The sign-in service's master key, made by `infra/signin-broker/keys.ts`. */
+export const BROKER_MASTER_ENTRY = 'signin-broker-master-key';
 /** The collaborator addresses a seeded board lets in. Never in the repo. */
 export const SEED_MEMBERS_ENTRY = 'cw-test-collaborator-email';
 
@@ -101,6 +117,7 @@ export const SIGNIN_SETTING_NAMES = [
   'CW_SIGNIN',
   'CW_GOOGLE_CLIENT_ID',
   'CW_GOOGLE_CLIENT_SECRET',
+  'CW_SIGNIN_BROKER_SECRET',
   'CW_SIGNIN_ORIGIN',
   ...(Object.keys(PASSWORD_ENTRIES) as (keyof typeof PASSWORD_ENTRIES)[]),
 ] as const;
@@ -167,14 +184,14 @@ export function signInHost(outputs: TfOutputs, project: string): SignInHost {
 /**
  * A project with no Access application: the server admits a browser on its
  * router host only behind Better Auth, so that host is trusted from the same
- * source as CW_SIGNIN_ORIGIN, and sign-in is turned on when this run holds
- * the Google client. Without the client CW_SIGNIN stays unset, because the
- * server refuses to boot on `better-auth` with no client; the Mac's next
+ * source as CW_SIGNIN_ORIGIN, and sign-in is turned on when the server has a
+ * way to Google (`settingsWay`). Without one CW_SIGNIN stays unset, because
+ * the server refuses to boot on `better-auth` with none; the Mac's next
  * `machine:deploy` sets both.
  */
 function betterAuthSettings(
   signIn: SignInHost,
-  google: boolean,
+  hasGoogle: boolean,
   settings: Setting[],
   skipped: string[],
 ): void {
@@ -184,15 +201,15 @@ function betterAuthSettings(
   }
   const { host, from } = signIn;
   settings.push({ name: 'CW_PROXIED_TRUSTED_HOSTS', from, value: () => host });
-  if (google) {
+  if (hasGoogle) {
     settings.push({
       name: 'CW_SIGNIN',
-      from: 'no Access application, and the Google client is set',
+      from: 'no Access application, and a way to Google is set',
       value: () => 'better-auth',
     });
   } else {
     skipped.push(
-      `CW_SIGNIN: better-auth needs ${GOOGLE_CLIENT_ID_ENTRY} and ${GOOGLE_CLIENT_SECRET_ENTRY}, which this run does not hold; the Mac's machine:deploy sets it`,
+      `CW_SIGNIN: better-auth needs ${BROKER_MASTER_ENTRY}, or ${GOOGLE_CLIENT_ID_ENTRY} and ${GOOGLE_CLIENT_SECRET_ENTRY}, which this run does not hold; the Mac's machine:deploy sets it`,
     );
   }
 }
@@ -207,6 +224,38 @@ export interface SettingsFor {
   seedBoard?: string;
   /** Let nobody into it but the owner (`seedOwnerOnly`). */
   seedOwnerOnly?: boolean;
+  /** The secret names the app already holds. Absent for a project with no app. */
+  deployed?: ReadonlySet<string>;
+}
+
+/** The old way to Google: this machine's own copy of the shared client. */
+export const GOOGLE_PAIR = ['CW_GOOGLE_CLIENT_ID', 'CW_GOOGLE_CLIENT_SECRET'] as const;
+
+/**
+ * Which way to Google a deploy gives a server. One it already has is kept: a
+ * deploy never switches a project, and adding the old pair beside the
+ * service's secret would switch it back, because the pair wins
+ * (`signInFromEnv`). `infra/signin-broker/project.ts` switches. A server with
+ * neither gets the service when the Mac holds its master key.
+ */
+export function settingsWay(
+  deployed: ReadonlySet<string>,
+  holdsMasterKey: boolean,
+): 'broker' | 'google' {
+  if (GOOGLE_PAIR.some((n) => deployed.has(n))) return 'google';
+  if (deployed.has('CW_SIGNIN_BROKER_SECRET')) return 'broker';
+  return holdsMasterKey ? 'broker' : 'google';
+}
+
+/**
+ * Whether the image built from `commit` can sign in through the service. An
+ * older server refuses to boot on its secret alone. An unknown commit counts
+ * as older.
+ */
+export function imageKnowsService(commit: string, repo = REPO): boolean {
+  if (!/^[0-9a-f]{40}$/.test(commit)) return false;
+  const path = `${commit}:packages/server/src/auth/signin-broker-client.ts`;
+  return spawnSync('git', ['-C', repo, 'cat-file', '-e', path], { stdio: 'ignore' }).status === 0;
 }
 
 /** The seed board's two settings, or the line saying why neither is set. */
@@ -237,6 +286,23 @@ function seedSettings(
   });
 }
 
+/** The outputs and the project's sign-in host in them, or why there is none. */
+function readOutputs(
+  src: SettingsSources,
+  project: string,
+): { outputs: TfOutputs | null; signIn: SignInHost } {
+  try {
+    const outputs = src.outputs();
+    return { outputs, signIn: signInHost(outputs, project) };
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    return {
+      outputs: null,
+      signIn: { error: `could not read the Terraform outputs (${why})` },
+    };
+  }
+}
+
 /** Read every source. Reads only: Keychain reads and the Terraform outputs. */
 export function readSettings(
   project: string,
@@ -256,8 +322,18 @@ export function readSettings(
   } else {
     skipped.push(`CW_OWNER_EMAIL: the Keychain has no ${OWNER_EMAIL_ENTRY}`);
   }
-  const google = [GOOGLE_CLIENT_ID_ENTRY, GOOGLE_CLIENT_SECRET_ENTRY].every(src.keychainHas);
-  if (google) {
+  const deployed = machine.deployed ?? new Set<string>();
+  const read = readOutputs(src, project);
+  // A host the service would refuse keeps the old client.
+  const master =
+    src.keychainHas(BROKER_MASTER_ENTRY) &&
+    !('host' in read.signIn && !isBoardHost(read.signIn.host));
+  const viaBroker = settingsWay(deployed, master) === 'broker';
+  const google =
+    !viaBroker && [GOOGLE_CLIENT_ID_ENTRY, GOOGLE_CLIENT_SECRET_ENTRY].every(src.keychainHas);
+  if (viaBroker) {
+    skipped.push(`${GOOGLE_PAIR.join(', ')}: sign-in goes through the shared sign-in service`);
+  } else if (google) {
     settings.push(
       {
         name: 'CW_GOOGLE_CLIENT_ID',
@@ -291,19 +367,17 @@ export function readSettings(
   }
   const notes: string[] = [];
 
-  let outputs: TfOutputs;
-  try {
-    outputs = src.outputs();
-  } catch (e) {
-    const why = e instanceof Error ? e.message : String(e);
+  const { outputs, signIn } = read;
+  if (outputs === null) {
     skipped.push(
-      `CW_PUBLIC_BASE_URL, CW_SIGNIN_ORIGIN, CW_SIGNIN, ${ACCESS_NAMES}: could not read the Terraform outputs (${why})`,
+      `CW_PUBLIC_BASE_URL, CW_SIGNIN_ORIGIN, CW_SIGNIN, ${viaBroker ? 'CW_SIGNIN_BROKER_SECRET, ' : ''}${ACCESS_NAMES}: ${'error' in signIn ? signIn.error : ''}`,
     );
     return { settings, skipped, notes };
   }
-  const signIn = signInHost(outputs, project);
   if ('error' in signIn) {
-    skipped.push(`CW_PUBLIC_BASE_URL, CW_SIGNIN_ORIGIN: ${signIn.error}`);
+    skipped.push(
+      `CW_PUBLIC_BASE_URL, CW_SIGNIN_ORIGIN${viaBroker ? ', CW_SIGNIN_BROKER_SECRET' : ''}: ${signIn.error}`,
+    );
   } else {
     const { host, from } = signIn;
     // The origin is set without the client: it is not a secret, password
@@ -312,6 +386,13 @@ export function readSettings(
       { name: 'CW_PUBLIC_BASE_URL', from, value: () => `https://${host}` },
       { name: 'CW_SIGNIN_ORIGIN', from, value: () => `https://${host}` },
     );
+    if (viaBroker && master) {
+      settings.push({
+        name: 'CW_SIGNIN_BROKER_SECRET',
+        from: `Keychain ${BROKER_MASTER_ENTRY}, derived for ${host}`,
+        value: () => brokerSecretFor(src.keychainRead(BROKER_MASTER_ENTRY).trim(), host),
+      });
+    }
     if (google) {
       notes.push(
         `Google sign-in returns to ${googleRedirectUri(host)}: add it to the shared client's authorized redirect URIs in Google's console`,
@@ -324,7 +405,7 @@ export function readSettings(
     skipped.push(
       `${ACCESS_ONLY_NAMES}: the Terraform state has no Access application for ${project}`,
     );
-    betterAuthSettings(signIn, google, settings, skipped);
+    betterAuthSettings(signIn, google || viaBroker, settings, skipped);
     return { settings, skipped, notes };
   }
   const team = outputs.accessTeamDomain;

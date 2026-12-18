@@ -438,6 +438,7 @@ export function resolveServerConfig(opts: {
     console.error(`[feedback] CW_SIGNIN refused: ${signInResolved.error}.`);
     process.exit(1);
   }
+  if (signInResolved.warning) console.error(`[feedback] WARNING: ${signInResolved.warning}.`);
   // The local test sign-in (`CW_TEST_SIGNIN`, auth/test-signin.ts): Alice and
   // Bob through a fake Google, for a staging server. FATAL when asked for
   // anywhere it must not run — prod's port, a wide bind, a real Google client.
