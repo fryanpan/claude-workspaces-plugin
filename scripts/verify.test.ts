@@ -185,33 +185,63 @@ describe('ciJobIds and ciGateTokens', () => {
 });
 
 describe('requiredCheckProblems', () => {
-  const wf = (needs: string) =>
+  const wf = (opts: { b?: string[]; ci?: string[] } = {}) =>
     [
       'jobs:',
       '  a:',
       '    runs-on: x',
       '  b:',
-      '    runs-on: x',
+      ...(opts.b ?? ['    strategy:', '      matrix:', '        shard: [1, 2]']),
       '  ci:',
-      `    needs: ${needs}`,
-      '    if: always()',
+      '    steps:',
+      ...(opts.ci ?? ['      - run: bun run scripts/ci-wait.ts']),
       '',
     ].join('\n');
+  const table = { a: null, b: 2 };
+  /** The problems, which must be exactly one. */
+  const only = (yaml: string, expected: Record<string, number | null> = table): string => {
+    const problems = requiredCheckProblems(yaml, expected);
+    expect(problems).toHaveLength(1);
+    return problems[0] ?? '';
+  };
 
-  it('is quiet when the required check needs every other job', () => {
-    expect(requiredCheckProblems(wf('[a, b]'))).toEqual([]);
+  it('is quiet when the table names every job and shard', () => {
+    expect(requiredCheckProblems(wf(), table)).toEqual([]);
+  });
+
+  it('holds for the real workflow and the real table', () => {
+    expect(requiredCheckProblems(readFileSync(CI_WORKFLOW, 'utf8'))).toEqual([]);
   });
 
   it('names a job the required check does not wait for', () => {
-    const problems = requiredCheckProblems(wf('[a]'));
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain('`b`');
+    expect(only(wf(), { a: null })).toContain('`b`');
+  });
+
+  it('names a job the table expects and the workflow lost', () => {
+    expect(only(wf(), { ...table, gone: 3 })).toContain('`gone`');
+  });
+
+  it('names a job whose shards were added or removed on one side', () => {
+    expect(only(wf(), { a: null, b: 3 })).toContain('`b` 2 shard(s)');
+    expect(only(wf(), { a: 1, b: 2 })).toContain('`a` no shard(s)');
+    expect(only(wf(), { a: null, b: null })).toContain('`b` 2 shard(s)');
+  });
+
+  it('refuses a matrix or a name it cannot turn into job names', () => {
+    const matrix = ['    strategy:', '      matrix:', '        os: [x, y]'];
+    expect(only(wf({ b: matrix }))).toContain('matrix');
+    const gap = ['    strategy:', '      matrix:', '        shard: [1, 3]'];
+    expect(only(wf({ b: gap }))).toContain('matrix');
+    const named = ['    name: B', '    strategy:', '      matrix:', '        shard: [1, 2]'];
+    expect(only(wf({ b: named }))).toContain('`name:`');
+  });
+
+  it('says so when the required job does not wait at all', () => {
+    expect(only(wf({ ci: ['      - run: bun run coverage'] }))).toContain('scripts/ci-wait.ts');
   });
 
   it('says so when the required job is missing', () => {
-    const problems = requiredCheckProblems('jobs:\n  a:\n    runs-on: x\n');
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain('no `ci` job');
+    expect(only('jobs:\n  a:\n    runs-on: x\n')).toContain('no `ci` job');
   });
 });
 
