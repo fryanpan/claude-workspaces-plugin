@@ -22,7 +22,7 @@ let dir: string;
 let clock: number;
 let store: InboxStore;
 let taskStore: TaskStore;
-let projects: Array<{ workspaceId: string; rank: number }>;
+let projects: Array<{ workspaceId: string; rank: number; remote?: true }>;
 let privateBoards: Set<string>;
 
 const input = (over: Record<string, unknown> = {}) => {
@@ -309,6 +309,19 @@ describe('the size of the answer', () => {
     const out = read();
     expect(out.recent.map((r) => r.at)).toEqual(Array.from({ length: 40 }, (_, i) => NOW + 42 - i));
     expect(out.recentLeftOut).toBe(3);
+  });
+
+  it('leaves out a board another server holds, though its old copy here has goals', () => {
+    const here = board('Harborlight');
+    goal(here, 'Open the ferry');
+    const moved = board('Riverbend');
+    goal(moved, 'Stale copy');
+    const place = projects.find((p) => p.workspaceId === moved);
+    if (!place) throw new Error('no place for the moved board');
+    // The control: listed until it is marked as held elsewhere.
+    expect(read().boards.map((b) => b.workspaceId)).toEqual([here, moved]);
+    place.remote = true;
+    expect(read().boards.map((b) => b.workspaceId)).toEqual([here]);
   });
 
   it('holds 8 goals a board and the first 12 boards, and counts the rest', () => {

@@ -51,6 +51,7 @@ import {
   whyNotQueued,
 } from './review-key.ts';
 import {
+  type PlanBoardInput,
   type RankedProject,
   ReviewPlanStore,
   rankProjects,
@@ -73,6 +74,9 @@ export interface CrossReviewContext {
   /** Newest real activity per board, the landing page's own reading. */
   lastActivityOf: (workspace: BoardWorkspace) => number;
   spawnerAgentId: string | null;
+  /** The boards other servers hold, as last read (`remotePlanBoards`). They
+   *  take a place in the project order and bring no items to this queue. */
+  remoteBoards?: () => PlanBoardInput[];
   /** The plan lead's rank for one item, when one counts (`review-ranks.ts`).
    *  Absent, or undefined for every item, leaves the order unchanged. */
   leadRank?: (item: CrossReviewItem) => number | undefined;
@@ -87,7 +91,8 @@ export interface CrossReviewContext {
 
 export interface CrossReview {
   plan: ReviewPlanStore;
-  /** Every live board in project order, with the plan board they came from. */
+  /** Every live board and every board on another server, in project order,
+   *  with the plan board they came from. */
   projects(): { planWorkspaceId?: string; projects: RankedProject[] };
   /** Every open item on every live board, top project first. */
   queue(): Promise<CrossReviewQueue & { planWorkspaceId?: string }>;
@@ -176,10 +181,17 @@ export function createCrossReview(ctx: CrossReviewContext): CrossReview {
     }));
     const planWorkspaceId = resolvePlanBoard(inputs, plan.get(), ctx.spawnerAgentId ?? '');
     const planBoard = planWorkspaceId ? taskStore.getWorkspace(planWorkspaceId) : undefined;
+    // One place per board: Home draws the other server's row over a live copy
+    // here (`withRemoteBoards`), so that row's links and activity decide.
+    const remote = new Map((ctx.remoteBoards?.() ?? []).map((b) => [b.id, b]));
+    const here = new Map(inputs.map((b) => [b.id, b]));
     const projects = rankProjects(
-      inputs,
+      [
+        ...inputs.filter((b) => !remote.has(b.id)),
+        ...[...remote.values()].map((b) => ({ ...b, name: here.get(b.id)?.name ?? b.name })),
+      ],
       planBoard ? { goals: planBoard.goals, goalRows: taskStore.listGoalRows(planBoard.id) } : null,
-    );
+    ).map((p) => (here.has(p.workspaceId) ? p : { ...p, remote: true as const }));
     return { ...(planWorkspaceId ? { planWorkspaceId } : {}), projects };
   };
 
@@ -227,7 +239,7 @@ export function createCrossReview(ctx: CrossReviewContext): CrossReview {
           return goalTag ? { ...item, goalTag } : item;
         })
       : ranked;
-    return { ...q, items, ...(planWorkspaceId ? { planWorkspaceId } : {}) };
+    return { projects, items, ...(planWorkspaceId ? { planWorkspaceId } : {}) };
   };
 
   /**

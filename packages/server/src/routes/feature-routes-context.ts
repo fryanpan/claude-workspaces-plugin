@@ -62,8 +62,13 @@ export interface FeatureDeps {
   /** Whether a board exists and is not retired. */
   isBoardLive: (workspaceId: string) => boolean;
   /** Home's projects in the order it shows them, 1-based rank, without the
-   *  retired boards (`cross-review.ts`). */
-  homeProjects: () => ReadonlyArray<{ workspaceId: string; name: string; rank: number }>;
+   *  retired boards (`cross-review.ts`). `remote` marks one on another server. */
+  homeProjects: () => ReadonlyArray<{
+    workspaceId: string;
+    name: string;
+    rank: number;
+    remote?: true;
+  }>;
   /** Whether a board is marked private: locked never-shareable, or holding
    *  anything local-only. True when that cannot be told. */
   boardIsPrivate: (workspaceId: string) => boolean;

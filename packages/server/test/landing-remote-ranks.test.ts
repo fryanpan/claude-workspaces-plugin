@@ -62,7 +62,7 @@ describe('remotePlacedItems', () => {
 });
 
 describe('mergeRemotePlaced', () => {
-  it('puts ranked rows in rank order, local first on a tie, tag-only rows last', () => {
+  it('puts ranked rows in rank order, local first on a tie, a lower project’s tag-only rows last', () => {
     const local = [
       { workspaceId: 'w-h', project: 'H', key: 'a', leadRank: 1 },
       { workspaceId: 'w-h', project: 'H', key: 'b', leadRank: 3 },
@@ -73,13 +73,44 @@ describe('mergeRemotePlaced', () => {
       { workspaceId: 'w-r', project: 'R', key: 'y', leadRank: 3, remote: true as const },
       { workspaceId: 'w-r', project: 'R', key: 'z', leadRank: 2, remote: true as const },
     ];
-    expect(mergeRemotePlaced(local, remote).map((i) => i.key)).toEqual([
+    const order = new Map([
+      ['w-h', 1],
+      ['w-r', 2],
+    ]);
+    expect(mergeRemotePlaced(local, remote, order).map((i) => i.key)).toEqual([
       'a',
       'z',
       'b',
       'y',
       'c',
       'x',
+    ]);
+  });
+
+  it('puts a tag-only row at its board’s place, after the asks that stop work', () => {
+    const blocking = {
+      shape: 'review' as const,
+      headline: 'Stopped',
+      blocks: { what: 'the Saltmarsh rollout' },
+    };
+    const local = [
+      { workspaceId: 'w-salt', project: 'S', key: 'stops', review: blocking },
+      { workspaceId: 'w-h', project: 'H', key: 'first' },
+      { workspaceId: 'w-salt', project: 'S', key: 'last' },
+    ];
+    const remote = [
+      { workspaceId: 'w-r', project: 'R', key: 'tagged', goalTag: 'urgent', remote: true as const },
+    ];
+    const order = new Map([
+      ['w-h', 1],
+      ['w-r', 2],
+      ['w-salt', 3],
+    ]);
+    expect(mergeRemotePlaced(local, remote, order).map((i) => i.key)).toEqual([
+      'stops',
+      'first',
+      'tagged',
+      'last',
     ]);
   });
 });

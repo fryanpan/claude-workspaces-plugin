@@ -337,20 +337,35 @@ function orderByRank(
  * on the board itself they stay ahead of them. A board with no blocking item
  * lifts nothing, so a board lead's rank never passes another board's items.
  */
-export function blockingFirst<
-  T extends { review?: ReviewPayload; leadRank?: number; boardRank?: number; workspaceId?: string },
->(items: T[]): T[] {
+export function blockingFirst<T extends BlockingOrderItem>(items: readonly T[]): T[] {
+  const { ranked, rising, rest } = blockingParts(items);
+  return [...ranked, ...rising, ...rest];
+}
+
+/** What `blockingFirst` reads of an item. */
+export interface BlockingOrderItem {
+  review?: ReviewPayload;
+  leadRank?: number;
+  boardRank?: number;
+  workspaceId?: string;
+}
+
+/** The three parts `blockingFirst` puts in order. `rest` is in project order,
+ *  where Home places another server's unranked row (`mergeRemotePlaced`). */
+export function blockingParts<T extends BlockingOrderItem>(
+  items: readonly T[],
+): { ranked: T[]; rising: T[]; rest: T[] } {
   const unranked = items.filter((i) => i.leadRank === undefined);
   const blockingBoards = new Set(
     unranked.filter((i) => isBlockingAsk(i.review)).map((i) => i.workspaceId),
   );
   const rises = (i: T) =>
     isBlockingAsk(i.review) || (i.boardRank !== undefined && blockingBoards.has(i.workspaceId));
-  return [
-    ...items.filter((i) => i.leadRank !== undefined),
-    ...unranked.filter(rises),
-    ...unranked.filter((i) => !rises(i)),
-  ];
+  return {
+    ranked: items.filter((i) => i.leadRank !== undefined),
+    rising: unranked.filter(rises),
+    rest: unranked.filter((i) => !rises(i)),
+  };
 }
 
 /** How many of `items` are at or under each size — the per-level count a
