@@ -21,7 +21,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { type JSONWebKeySet, type JWK, SignJWT, exportJWK } from 'jose';
 import { exportBoard } from '../../../infra/project-machine/board-bundle.ts';
 import {
   type ImportPlace,
@@ -34,6 +34,7 @@ import { moveBoard } from '../../../infra/project-machine/move-board.ts';
 import { pushTarget } from '../../../infra/project-machine/push-board.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { ACCESS_SHARE_CONFIG, mockCfApi } from './access-share.ts';
+import { signingKeyPair } from './signing-key.ts';
 import { waitFor } from './wait-for.ts';
 
 const TEAM_DOMAIN = 'test.cloudflareaccess.com';
@@ -147,7 +148,7 @@ let boardId = '';
 let saltBoard = '';
 
 beforeAll(async () => {
-  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const { publicKey, privateKey } = await signingKeyPair();
   const jwk = (await exportJWK(publicKey)) as JWK;
   Object.assign(jwk, { kid: KID, alg: 'RS256', use: 'sig' });
   jwks = { keys: [jwk] };

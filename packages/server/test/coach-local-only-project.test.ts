@@ -20,11 +20,12 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { agentIdForName } from '@claude-workspaces/core';
-import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { type JSONWebKeySet, type JWK, SignJWT, exportJWK } from 'jose';
 import { resetOwnerIdentities } from '../src/actor-identity.ts';
 import { parseDocKey } from '../src/doc-key.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { ACCESS_SHARE_CONFIG, mockCfApi } from './access-share.ts';
+import { signingKeyPair } from './signing-key.ts';
 import { waitFor } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
@@ -69,7 +70,7 @@ function project(name: string, file: string, markdown: string): string {
 }
 
 beforeAll(async () => {
-  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const { publicKey, privateKey } = await signingKeyPair();
   const jwk = (await exportJWK(publicKey)) as JWK;
   jwk.kid = KID;
   jwk.alg = 'RS256';

@@ -9,9 +9,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { type JSONWebKeySet, type JWK, SignJWT, exportJWK } from 'jose';
 import { createCfAccessVerifier, parseHostAudiences } from '../src/middleware/cf-access.ts';
 import { resolveServerConfig } from '../src/server-config.ts';
+import { signingKeyPair } from './signing-key.ts';
 
 const TEAM_DOMAIN = 'test.cloudflareaccess.com';
 const KID = 'host-aud-kid';
@@ -52,7 +53,7 @@ describe('createCfAccessVerifier with hostAudiences', () => {
     });
 
   beforeAll(async () => {
-    const { publicKey, privateKey } = await generateKeyPair('RS256');
+    const { publicKey, privateKey } = await signingKeyPair();
     const jwk = (await exportJWK(publicKey)) as JWK;
     jwk.kid = KID;
     jwk.alg = 'RS256';

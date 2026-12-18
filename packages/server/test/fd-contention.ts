@@ -68,24 +68,54 @@ export function fdContentionError(): Error | null {
 /**
  * Open and immediately release one TCP listener, the cheapest thing that
  * makes the kernel allocate a protocol control block and hand it back.
- * Measured at ~18us per cycle on this machine, so the whole server suite
- * pays under 100ms for the probe.
+ * Measured at ~18us per cycle on this machine and 750us on a CI runner.
  */
-function openAndCloseListener(): void {
+export function openAndCloseListener(): void {
   const server = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
   server.stop(true);
+}
+
+/**
+ * How long a probe that found room is trusted. The probe runs after every
+ * test, and at 750us each it was 8 s of CPU over a server run. An exhausted
+ * table stays exhausted (52 minutes, the day it happened), so one look in
+ * each window still names it in every run it spoils.
+ */
+export const SOCKET_PROBE_EVERY_MS = 250;
+
+/**
+ * `probe`, run at most once per {@link SOCKET_PROBE_EVERY_MS} while it finds
+ * room. One that finds none is asked again every time, so each test that
+ * fails while the table is full carries the cause.
+ */
+export function probeInWindows(
+  probe: () => Error | null,
+  now: () => number = () => performance.now(),
+): () => Error | null {
+  let trustedUntil = Number.NEGATIVE_INFINITY;
+  return () => {
+    if (now() < trustedUntil) return null;
+    const err = probe();
+    if (!err) trustedUntil = now() + SOCKET_PROBE_EVERY_MS;
+    return err;
+  };
 }
 
 /**
  * An Error naming socket-table contention when the machine cannot allocate
  * one more socket, null when it can.
  *
+ * With no `open` it looks at the real table, in windows; see `probeInWindows`.
  * `open` is injectable so the ENOBUFS path has a test: exhausting the real
  * kernel table is what took this machine down, and a guard whose failure
  * branch is never exercised is decoration. Any failure other than a known
  * exhaustion code is ignored — this probe accuses nothing it cannot prove.
  */
-export function socketContentionError(open: () => void = openAndCloseListener): Error | null {
+export function socketContentionError(open?: () => void): Error | null {
+  return open ? probeWith(open) : afterEachTest();
+}
+
+function probeWith(open: () => void): Error | null {
   try {
     open();
   } catch (err) {
@@ -104,6 +134,8 @@ export function socketContentionError(open: () => void = openAndCloseListener): 
   }
   return null;
 }
+
+const afterEachTest = probeInWindows(() => probeWith(openAndCloseListener));
 
 /** Matches a test-runner command line: `bun test ...` or a vitest run. */
 const RUNNER_RE = /\bbun(?:-[a-z]+)?(?:\.exe)? test\b|\bvitest\b/;

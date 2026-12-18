@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer as tlsServer } from 'node:tls';
 import { emailIdentityId } from '@claude-workspaces/core';
-import { type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { type JWK, SignJWT, exportJWK } from 'jose';
 import { Cdp, launchChrome, pageSocketUrl, stopBrowser } from '../../../scripts/headless-chrome.ts';
 import {
   STARTUP_TIMEOUT_MS,
@@ -34,6 +34,7 @@ import {
 } from '../../../scripts/ui-shot-lib.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { ACCESS_SHARE_CONFIG, mockCfApi } from './access-share.ts';
+import { signingKeyPair } from './signing-key.ts';
 import { waitFor } from './wait-for.ts';
 
 const TAG = 'claude-feedback-widget';
@@ -149,7 +150,7 @@ async function main(): Promise<void> {
   try {
     const dist = join(dir, 'widget');
     await buildWidget(dist);
-    const { publicKey, privateKey } = await generateKeyPair('RS256');
+    const { publicKey, privateKey } = await signingKeyPair();
     const publicJwk = (await exportJWK(publicKey)) as JWK;
     Object.assign(publicJwk, { kid: KID, alg: 'RS256', use: 'sig' });
     const jwt = await new SignJWT({ email: EMAIL })

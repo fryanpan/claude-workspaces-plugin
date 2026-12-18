@@ -17,10 +17,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { type JSONWebKeySet, type JWK, SignJWT, exportJWK } from 'jose';
 import { handleBoardRequest } from '../../../infra/board-router-worker/worker.js';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { ACCESS_SHARE_CONFIG, mockCfApi } from './access-share.ts';
+import { signingKeyPair } from './signing-key.ts';
 
 const TEAM_DOMAIN = 'test.cloudflareaccess.com';
 const KID = 'board-router-kid';
@@ -38,7 +39,7 @@ let sign: Sign;
 let forge: Sign;
 
 const signer = async (kid: string): Promise<{ jwk: JWK; sign: Sign }> => {
-  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const { publicKey, privateKey } = await signingKeyPair();
   const jwk = (await exportJWK(publicKey)) as JWK;
   jwk.kid = kid;
   jwk.alg = 'RS256';

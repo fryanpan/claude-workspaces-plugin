@@ -27,10 +27,11 @@
  * THE STATE each request meets. `:ws`, `:taskId` and `:docId` are a real
  * board, a task on it and a doc filed on it, `:setId` a folder attachment
  * on it, `:goalId` a goal band on it and `:itemId` a review item on the task
- * (each built only for the rows that name one), so most rows reach their own
+ * (all but the board built only for the rows that name one, or with the
+ * probes the file would make 1,243 of each), so most rows reach their own
  * handler rather than the workspace scope's 404. Every other parameter is
  * `exampleFor`'s stand-in, which names nothing. Reads share one seed. Every
- * write (POST, PUT, DELETE) gets a board, task and doc of its own, so an
+ * write (POST, PUT, DELETE) gets a seed of its own, so an
  * archive or a delete earlier in the table cannot change a later answer and
  * adding a row cannot shift the rows after it.
  *
@@ -64,8 +65,10 @@ const SEED_BATCH = 16;
 
 interface Seed {
   ws: string;
-  taskId: string;
-  docId: string;
+  /** A task on the board, for the rows that name one. */
+  taskId?: string;
+  /** A doc filed on the board, for the rows that name one. */
+  docId?: string;
   /** A browsed folder attached to the board, for the rows that name one. */
   setId?: string;
   /** A goal band on the board, for the rows that name one. */
@@ -121,8 +124,8 @@ async function answerOf(
 function addressFor(pattern: string, seed: Seed): string {
   const real: Record<string, string> = {
     ':ws': seed.ws,
-    ':taskId': seed.taskId,
-    ':docId': encodeURIComponent(seed.docId),
+    ...(seed.taskId ? { ':taskId': seed.taskId } : {}),
+    ...(seed.docId ? { ':docId': encodeURIComponent(seed.docId) } : {}),
     ...(seed.setId ? { ':setId': encodeURIComponent(seed.setId) } : {}),
     ...(seed.goalId ? { ':goalId': encodeURIComponent(seed.goalId) } : {}),
     ...(seed.itemId ? { ':itemId': encodeURIComponent(seed.itemId) } : {}),
@@ -147,34 +150,39 @@ describe('every route-table row is answered as recorded', () => {
     const n = seeds;
     const ws = handle.tasks.createWorkspace(`Riverbend ${n}`).id;
     const actor = { id: 'agent-harborlight', name: 'Harborlight', kind: 'agent' } as const;
-    const filed = handle.tasks.createTask(ws, {
-      title: 'Harborlight survey',
-      assignee: 'human',
-      actor,
-    });
-    if (!filed.ok) throw new Error('seed: task create refused');
-    let goal: { goalId?: string; itemId?: string } = {};
+    const built: Seed = { ws };
+    if (pattern.includes(':taskId') || pattern.includes(':itemId')) {
+      const filed = handle.tasks.createTask(ws, {
+        title: 'Harborlight survey',
+        assignee: 'human',
+        actor,
+      });
+      if (!filed.ok) throw new Error('seed: task create refused');
+      built.taskId = filed.task.id;
+    }
     if (pattern.includes(':goalId')) {
       const added = handle.tasks.addGoal(ws, { title: 'Saltmarsh' }, { actor });
       if (!added.ok) throw new Error('seed: goal add refused');
-      goal = { goalId: added.goal.id };
+      built.goalId = added.goal.id;
     }
-    if (pattern.includes(':itemId')) {
+    if (built.taskId && pattern.includes(':itemId')) {
       const review = { shape: 'review', headline: 'Is the Riverbend timetable right?' };
-      const item = handle.tasks.addReviewItem(filed.task.id, review, { actor });
+      const item = handle.tasks.addReviewItem(built.taskId, review, { actor });
       if (!item.ok) throw new Error('seed: review item refused');
-      goal = { ...goal, itemId: item.item.id };
+      built.itemId = item.item.id;
     }
-    const file = join(dataDir, `saltmarsh-${n}.md`);
-    writeFileSync(file, '# Saltmarsh\n\nBody.\n');
-    const res = await fetch(`${base}/workspaces/${ws}/docs`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ docId: `saltmarsh-${n}`, sourceUrl: file }),
-    });
-    if (res.status !== 200) throw new Error(`seed: doc create → ${res.status}`);
-    const { docId } = (await res.json()) as { docId: string };
-    if (!pattern.includes(':setId')) return { ws, taskId: filed.task.id, docId, ...goal };
+    if (pattern.includes(':docId')) {
+      const file = join(dataDir, `saltmarsh-${n}.md`);
+      writeFileSync(file, '# Saltmarsh\n\nBody.\n');
+      const res = await fetch(`${base}/workspaces/${ws}/docs`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ docId: `saltmarsh-${n}`, sourceUrl: file }),
+      });
+      if (res.status !== 200) throw new Error(`seed: doc create → ${res.status}`);
+      built.docId = ((await res.json()) as { docId: string }).docId;
+    }
+    if (!pattern.includes(':setId')) return built;
     const folder = join(dataDir, `riverbend-${n}`);
     mkdirSync(folder);
     writeFileSync(join(folder, 'notes.md'), '# Riverbend\n');
@@ -185,7 +193,7 @@ describe('every route-table row is answered as recorded', () => {
     });
     if (set.status !== 200) throw new Error(`seed: attachment → ${set.status}`);
     const { reviewId } = (await set.json()) as { reviewId: string };
-    return { ws, taskId: filed.task.id, docId, setId: reviewId, ...goal };
+    return { ...built, setId: reviewId };
   };
 
   beforeAll(async () => {
@@ -233,7 +241,7 @@ describe('every route-table row is answered as recorded', () => {
     base = `http://127.0.0.1:${handle.port}`;
 
     // The shared read seed carries every optional fixture.
-    const shared = await seed(':setId :goalId :itemId');
+    const shared = await seed(':taskId :docId :setId :goalId :itemId');
     // Every row's own methods, plus a HEAD beside every GET: Hono answers a
     // HEAD from a GET handler by itself, so a family that moves would start
     // answering HEAD where the chain did something else.
@@ -256,7 +264,7 @@ describe('every route-table row is answered as recorded', () => {
       ...rows.filter((r) => !READS.has(r.method)),
     ];
     // Every write's seed is built before any recorded request, in bounded
-    // parallel batches: seeding is about half the work, and the spy only
+    // parallel batches: the spy only
     // attributes one request at a time, so the recorded requests themselves
     // stay sequential.
     const writes = ordered.filter((r) => !READS.has(r.method));
@@ -284,24 +292,25 @@ describe('every route-table row is answered as recorded', () => {
         text
           .replaceAll(base, '<base>')
           .replaceAll(at.ws, ':ws')
-          .replaceAll(at.taskId, ':taskId')
+          .replaceAll(at.taskId ?? ':taskId', ':taskId')
           .replaceAll(at.setId ?? ':setId', ':setId')
           .replaceAll(at.goalId ?? ':goalId', ':goalId')
           .replaceAll(at.itemId ?? ':itemId', ':itemId')
-          .replaceAll(encodeURIComponent(at.docId), ':docId')
-          .replaceAll(at.docId, ':docId');
+          .replaceAll(encodeURIComponent(at.docId ?? ':docId'), ':docId')
+          .replaceAll(at.docId ?? ':docId', ':docId');
       answers.set(key, await answerOf(res, method, normalize, spy.answeredBy()));
     }
     if (UPDATE) {
       const sorted = Object.fromEntries([...answers].sort(([a], [b]) => a.localeCompare(b)));
       writeFileSync(FIXTURE, `${JSON.stringify(sorted, null, 2)}\n`);
     }
-    // About 670 requests and 300 seeds. Locally this hook takes 0.4-0.5s; on
+    // About 2,000 requests and 1,200 seeds. On
     // a loaded CI shard it overran bun's 5s hook default (main at ebbc4422b).
     // The bound is a ceiling for a starved runner, not a measurement.
   }, 60_000);
 
   afterAll(async () => {
+    spy.stop();
     await handle.stop();
     boundFiles.deadlineMs = DOC_STORE_TIMINGS.boundReadDeadlineMs;
     rmSync(dataDir, { recursive: true, force: true });

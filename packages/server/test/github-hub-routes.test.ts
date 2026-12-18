@@ -16,10 +16,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { type JSONWebKeySet, type JWK, SignJWT, exportJWK } from 'jose';
 import { type ChannelNotification, createChannelMessages } from '../../mcp/src/channel-messages.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { workspaceDocId } from '../src/task-projection.ts';
+import { signingKeyPair } from './signing-key.ts';
 import { type FrameListener, listenFrames } from './sse-frames.ts';
 import { waitFor } from './wait-for.ts';
 
@@ -84,7 +85,7 @@ const event = (over: Record<string, unknown> = {}) =>
   });
 
 beforeAll(async () => {
-  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const { publicKey, privateKey } = await signingKeyPair();
   const jwk = (await exportJWK(publicKey)) as JWK;
   jwk.kid = KID;
   jwk.alg = 'RS256';

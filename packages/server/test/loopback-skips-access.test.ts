@@ -7,15 +7,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type JSONWebKeySet, type JWK, exportJWK, generateKeyPair } from 'jose';
+import { type JSONWebKeySet, type JWK, exportJWK } from 'jose';
 import { resolveServerConfig } from '../src/server-config.ts';
 import { createServer } from '../src/server.ts';
+import { signingKeyPair } from './signing-key.ts';
 import { seedBoardOnHandle } from './workspace-seed.ts';
 
 const noArgs = (_name: string, fallback?: string) => fallback;
 
 async function boot(loopbackSkipsAccess: boolean) {
-  const { publicKey } = await generateKeyPair('RS256');
+  const { publicKey } = await signingKeyPair();
   const jwk = (await exportJWK(publicKey)) as JWK;
   jwk.kid = 'k';
   const jwks: JSONWebKeySet = { keys: [jwk] };

@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bu
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { type JSONWebKeySet, type JWK, SignJWT, exportJWK } from 'jose';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { VOICE_AGENT_LLM_PATH } from '../src/spoken-reply/agent-llm.ts';
 import {
@@ -20,6 +20,7 @@ import {
   createElevenLabsAgent,
 } from '../src/spoken-reply/elevenlabs-agent.ts';
 import { SPOKEN_TIMINGS_FILE } from '../src/spoken-reply/timings.ts';
+import { signingKeyPair } from './signing-key.ts';
 import { waitFor } from './wait-for.ts';
 
 setDefaultTimeout(30_000);
@@ -88,7 +89,7 @@ describe('setup 4: the custom-LLM route', () => {
     });
 
   beforeAll(async () => {
-    const { publicKey, privateKey } = await generateKeyPair('RS256');
+    const { publicKey, privateKey } = await signingKeyPair();
     const publicJwk = (await exportJWK(publicKey)) as JWK;
     publicJwk.kid = KID;
     publicJwk.alg = 'RS256';

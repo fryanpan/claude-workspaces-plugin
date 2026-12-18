@@ -20,6 +20,7 @@ import { mintSession, sessionKey, signSession } from '../src/auth/session.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { loadCookieKey } from '../src/share/link-session.ts';
 import { ACCESS_SHARE_CONFIG, mockCfApi } from './access-share.ts';
+import { signingKeyPair } from './signing-key.ts';
 
 const TEAM_DOMAIN = 'test.cloudflareaccess.com';
 const KID = 'fresh-signin-kid';
@@ -38,7 +39,7 @@ let ownerToken: (ageSeconds: number | null, opts?: { forged?: boolean }) => Prom
 let memberToken: () => Promise<string>;
 
 beforeAll(async () => {
-  const real = await generateKeyPair('RS256');
+  const real = await signingKeyPair();
   const forger = await generateKeyPair('RS256');
   const publicJwk = (await exportJWK(real.publicKey)) as JWK;
   Object.assign(publicJwk, { kid: KID, alg: 'RS256', use: 'sig' });

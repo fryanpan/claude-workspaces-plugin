@@ -66,6 +66,9 @@ export interface RouteHandlerSpy {
   begin(): void;
   /** Who answered the request since `begin`. */
   answeredBy(): string;
+  /** Stop recording. The copies stay for the process's life; they cost a
+   *  later file's requests one check. */
+  stop(): void;
 }
 
 type Fn = (...args: unknown[]) => unknown;
@@ -73,9 +76,11 @@ type Fn = (...args: unknown[]) => unknown;
 export async function spyOnRouteHandlers(): Promise<RouteHandlerSpy> {
   let depth = 0;
   let frames: Array<{ depth: number; label: string }> = [];
+  let stopped = false;
 
   const wrap = (fn: Fn, label: string, answered: (r: unknown) => boolean): Fn =>
     function spied(this: unknown, ...args: unknown[]) {
+      if (stopped) return fn.apply(this, args);
       const at = depth++;
       const settle = (r: unknown) => {
         depth = at;
@@ -177,6 +182,10 @@ export async function spyOnRouteHandlers(): Promise<RouteHandlerSpy> {
   }
 
   return {
+    stop() {
+      stopped = true;
+      frames = [];
+    },
     begin() {
       depth = 0;
       frames = [];

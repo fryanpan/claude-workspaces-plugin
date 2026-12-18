@@ -8,6 +8,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { join } from 'node:path';
 import { type ShareTarget, shareScopeAllows } from '../src/middleware/host-guard.ts';
 import { ROUTE_TABLE } from '../src/route-table-rows.ts';
@@ -172,6 +173,43 @@ describe('mountRouteTable()', () => {
     const expected = new Set(ROUTE_TABLE.map((e) => e.pattern).filter((p) => p !== '*'));
     expect(new Set(Object.keys(mounted))).toEqual(expected);
     for (const value of Object.values(mounted)) expect(value).toBe(handler);
+  });
+
+  it('answers every address as a server with no table does', async () => {
+    // `routesForServer` mounts the table on a process's first server only, so
+    // the two kinds have to be one to a caller. Raw sockets, because `fetch`
+    // would tidy the odd addresses before they were sent.
+    const echo = (req: Request) => Response.json([req.method, req.url]);
+    const servers = [{}, { routes: mountRouteTable(ROUTE_TABLE, echo) }].map((extra) =>
+      Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: echo, ...extra }),
+    );
+    const ask = (port: number, method: string, path: string): Promise<string> =>
+      new Promise((resolve, reject) => {
+        let got = '';
+        const socket = connect(port, '127.0.0.1', () =>
+          socket.write(`${method} ${path} HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n`),
+        );
+        socket.on('data', (chunk) => {
+          got += chunk;
+        });
+        socket.on('close', () => resolve(got.replace(/^Date:.*$/im, '')));
+        socket.on('error', reject);
+      });
+    const rows = ['/', '/workspaces/:ws', '/workspaces/:ws/docs/:docId', '/recall/:token'];
+    const odd = ['/workspaces/%zz/docs', '/workspaces/a%2Fb/docs/x', '//workspaces/a', '/nowhere'];
+    try {
+      for (const path of [...rows.map(exampleFor), ...odd]) {
+        for (const method of ['GET', 'HEAD', 'POST', 'OPTIONS']) {
+          const [bare, mounted] = await Promise.all(
+            servers.map((s) => ask(s.port ?? 0, method, path)),
+          );
+          expect(bare, `${method} ${path}`).toStartWith('HTTP/1.1 200');
+          expect(mounted, `${method} ${path}`).toBe(bare ?? '');
+        }
+      }
+    } finally {
+      for (const s of servers) await s.stop(true);
+    }
   });
 });
 

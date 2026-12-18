@@ -10,10 +10,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { type JSONWebKeySet, type JWK, SignJWT, exportJWK } from 'jose';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { ACCESS_SHARE_CONFIG, mockCfApi } from './access-share.ts';
 import { CookieJar, type GoogleStub, signInWithGoogle, startGoogleStub } from './google-stub.ts';
+import { signingKeyPair } from './signing-key.ts';
 
 const HOST = 'workspaces.harborlight.test';
 const ORIGIN = `https://${HOST}`;
@@ -83,7 +84,7 @@ describe('a switch to better-auth waits for the owner’s own sign-in', () => {
   beforeAll(async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'signin-lockout-guard-'));
     google = startGoogleStub();
-    const { publicKey, privateKey } = await generateKeyPair('RS256');
+    const { publicKey, privateKey } = await signingKeyPair();
     const jwk = (await exportJWK(publicKey)) as JWK;
     jwk.kid = 'guard-kid';
     jwk.alg = 'RS256';

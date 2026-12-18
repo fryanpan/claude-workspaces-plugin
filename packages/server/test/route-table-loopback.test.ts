@@ -45,11 +45,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { type JWK, SignJWT, exportJWK } from 'jose';
 import { Deployer } from '../src/deploy.ts';
 import { PluginRefresher } from '../src/plugin-refresh.ts';
 import { ROUTE_TABLE } from '../src/route-table-rows.ts';
 import { type ServerHandle, type ServerOptions, createServer } from '../src/server.ts';
+import { signingKeyPair } from './signing-key.ts';
 
 /** This machine's first non-loopback IPv4 address, if it has one. */
 const offBoxAddress = Object.values(networkInterfaces())
@@ -191,7 +192,7 @@ describe('every loopback-only row refuses a request through the edge', () => {
   let jwt: string;
 
   beforeAll(async () => {
-    const { publicKey, privateKey } = await generateKeyPair('RS256');
+    const { publicKey, privateKey } = await signingKeyPair();
     const publicJwk = (await exportJWK(publicKey)) as JWK;
     publicJwk.kid = KID;
     publicJwk.alg = 'RS256';
