@@ -35,7 +35,7 @@
  * `doc-save-race-cases.ts`, which read the JSON it prints.
  */
 import { type ChildProcess, spawnSync } from 'node:child_process';
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -59,7 +59,7 @@ import {
   DOC_SAVE_RACE_PART_NAMES,
   isDocSaveRacePart,
 } from './doc-save-race-parts.ts';
-import { keptForOffline, notKeptYet } from './offline-kept.ts';
+import { keptForOffline } from './offline-kept.ts';
 
 const DOC = '# Saltmarsh field notes\n\nThe tide table for Harborlight.\n';
 const TEXT = `document.querySelector('#editor .ProseMirror')?.textContent ?? ''`;
@@ -242,12 +242,6 @@ async function main(): Promise<void> {
       })()`);
     const probesOffline: string[] = [];
     const goOffline = async () => {
-      if (process.env.CW_PROBE_NO_SHELL && probesOffline.length === 0)
-        await cdp.evaluate(`caches.open('cw-shell-v1').then((c) => c.delete('/__cw/doc-shell'))`);
-      const unkept = `at the cut, not kept yet: ${JSON.stringify(await notKeptYet(cdp))}`;
-      step(unkept);
-      if (process.env.CW_PROBE_LOG)
-        appendFileSync(process.env.CW_PROBE_LOG, `${process.pid} ${PART} ${unkept}\n`);
       await handle?.stop();
       handle = undefined;
       await net(true);
@@ -290,7 +284,7 @@ async function main(): Promise<void> {
       (await cdp.evaluate('!!navigator.serviceWorker.controller')) ? true : null,
     );
     await until('the copy kept', async () => ((await copySavedAt()) > 0 ? true : null));
-    await until('everything the page needs offline kept', () => keptForOffline(cdp));
+    await until('the doc bundle and the shell kept', () => keptForOffline(cdp));
 
     const tries: SaveRaceTry[] = [];
     let rate = SLOW_CPU;
@@ -383,8 +377,6 @@ async function main(): Promise<void> {
     };
     if (CHECKS_IDENTITY) Object.assign(run, await identityChange());
     cdp.close();
-    if (process.env.CW_PROBE_LOG)
-      appendFileSync(process.env.CW_PROBE_LOG, `${process.pid} ${PART} finished\n`);
     process.stdout.write(`\n${JSON.stringify(run)}\n`);
   } finally {
     if (browser) await stopBrowser(browser.proc, browser.profile);

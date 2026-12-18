@@ -28,6 +28,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
+import { idle, watchIdle } from '../../../scripts/browser-idle.ts';
 import {
   Cdp,
   launchChrome,
@@ -259,6 +260,7 @@ async function main(): Promise<void> {
     );
     const cdp = await Cdp.connect(await pageSocketUrl(b.port, STARTUP_TIMEOUT_MS));
     await cdp.send('Page.enable');
+    await watchIdle(cdp);
     await cdp.send('Runtime.enable');
     await cdp.send('Network.enable');
     // Every load fetches the images afresh, so each return waits on them.
@@ -320,7 +322,7 @@ async function main(): Promise<void> {
       })()`);
     const readTo = async (target = TARGET, below = 0): Promise<TopBlock> => {
       await scrollTo(target, below);
-      await sleep(400);
+      await idle(cdp, 400);
       return top();
     };
 
@@ -347,7 +349,7 @@ async function main(): Promise<void> {
       loaded = cdp.once('Page.loadEventFired');
       await cdp.send('Page.navigate', { url: `${base}/workspaces/${ws}` });
       await loaded;
-      await sleep(1000);
+      await idle(cdp, 1000);
       loaded = cdp.once('Page.loadEventFired');
       await cdp.evaluate('history.back()');
       await loaded;
@@ -367,7 +369,7 @@ async function main(): Promise<void> {
           `(document.querySelector('#editor .ProseMirror:not(.doc-first-paint)')?.textContent || '').includes('Alice and Bob')`,
         ),
       );
-      await sleep(800);
+      await idle(cdp, 800);
       await cdp.evaluate('history.back()');
       lateN = await firstPaint();
       await settled('the in-app back to settle');

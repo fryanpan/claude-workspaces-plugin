@@ -11,7 +11,7 @@ concurrency:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,27 +24,51 @@ jobs:
         env:
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
         run: bun packages/workspaces-app/scripts/build.ts --outdir "$RUNNER_TEMP/cw-first-app"
-      - name: Repeat
+      - name: Every browser file
         env:
           CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
           CW_BROWSER_TESTS: '1'
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
-          CW_PROBE_LOG: ${{ runner.temp }}/probe.log
+          CW_VITEST_KIND: browser
+          CW_BROWSER_TIMING: ${{ runner.temp }}/timing
+        run: |
+          mkdir -p "$CW_BROWSER_TIMING"
+          head -1 /proc/stat; date +%s.%N
+          bun run test:vitest --shard=1/1; code=$?
+          head -1 /proc/stat; date +%s.%N
+          exit $code
+      - name: Every browser file, node environment, eight workers
+        if: ${{ !cancelled() }}
+        env:
+          CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
+          CW_BROWSER_TESTS: '1'
+          CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
+          CW_VITEST_KIND: browser
+        run: |
+          sed -i "s/alone: 'happy-dom'/alone: 'node'/; s/maxWorkers: 4/maxWorkers: 8/" vitest.config.ts
+          git diff --stat
+          head -1 /proc/stat
+          bun run test:vitest --shard=1/1; code=$?
+          head -1 /proc/stat
+          git checkout vitest.config.ts
+          exit $code
+      - name: Repeat
+        if: ${{ !cancelled() }}
+        env:
+          CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
+          CW_BROWSER_TESTS: '1'
+          CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
         run: |
           T=packages/workspaces-app/test
           code=0
-          for h in timings:1500 timings:1500,doc:500 doc:4000 gum:1500 gum:1500,doc:4000 chat:1500 timings:1500,doc:4000; do
-            echo "HOLD $h"; CW_PROBE_HOLD=$h bun scripts/tmp-repeat.ts 4 4 $T/lead-chat-voice-nav-browser.test.ts > out.txt || true
-            grep -oE 'PROBE.{0,1500}|TALLY.*|never (happened|reached).*' out.txt | sort -u | head -12
-          done
-          bun scripts/tmp-repeat.ts 8 24 $T/doc-save-race-identity-browser.test.ts $T/doc-save-race-tries-browser.test.ts $T/doc-offline-browser.test.ts || code=1
-          sort "$CW_PROBE_LOG" | sed -E 's/^[0-9]+ //' | sort | uniq -c
-          W=packages/widget/test
-          DRIVERS=$(git show --name-only --format= 9da587fdd -- packages | grep -E -- '-driver\.ts$' | grep -vE 'voice-nav|save-race|doc-offline' | xargs -n1 basename)
-          FILES=$(for d in $DRIVERS; do grep -rl --include='*.test.ts' "$d" packages scripts; done | sort -u)
-          echo "$FILES"
-          bun scripts/tmp-repeat.ts 4 5 scripts/browser-idle.test.ts $FILES || code=1
+          CW_PROBE_HOLD=timings:1500 bun scripts/tmp-repeat.ts 4 4 $T/lead-chat-voice-nav-browser.test.ts || code=1
+          bun scripts/tmp-repeat.ts 8 24 $T/lead-chat-voice-nav-browser.test.ts $T/doc-save-race-identity-browser.test.ts $T/doc-save-race-tries-browser.test.ts $T/doc-offline-browser.test.ts || code=1
           exit $code
       - name: Types
         if: always()
         run: bun run typecheck
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: timing
+          path: ${{ runner.temp }}/timing

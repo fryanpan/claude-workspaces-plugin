@@ -11,8 +11,8 @@
  * asserts on their text, and every export is a type.
  */
 // audit: no-text
-import { type ChildProcess, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -21,8 +21,9 @@ import {
   launchChrome,
   pageSocketUrl,
   sleep,
+  stopBrowser,
 } from '../../../scripts/headless-chrome.ts';
-import { chromeLaunchArgs, profilesOfRun, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
+import { chromeLaunchArgs, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
 import type { Reading } from './walk-phone-floats-page.ts';
 
 export type { HandOver, Reading, Sweep } from './walk-phone-floats-page.ts';
@@ -104,16 +105,7 @@ try {
   cdp.close();
   console.log(JSON.stringify(readings));
 } finally {
-  const proc: ChildProcess | undefined = browser?.proc;
-  try {
-    proc?.kill();
-  } catch {}
-  await sleep(400);
+  if (browser) await stopBrowser(browser.proc, browser.profile);
   rmSync(dir, { recursive: true, force: true });
-  for (const name of profilesOfRun(readdirSync(tmpdir()), runId)) {
-    try {
-      rmSync(join(tmpdir(), name), { recursive: true, force: true });
-    } catch {}
-  }
 }
 process.exit(0);

@@ -191,7 +191,7 @@ async function main(): Promise<void> {
     );
     await until('the copy kept', async () => ((await copySavedAt()) > 0 ? true : null));
     // The worker keeps the page's files in the background after it is told.
-    await until('everything the page needs offline kept', () => keptForOffline(cdp));
+    await until('the doc bundle and the shell kept', () => keptForOffline(cdp));
 
     step('cut the network: stop the server, reload');
     await handle.stop();
