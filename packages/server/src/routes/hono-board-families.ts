@@ -1,4 +1,3 @@
-import type { Context, Hono } from 'hono';
 /**
  * ── The board app: the workspace scope and the families below it (M12) ──
  *
@@ -41,6 +40,7 @@ import type { Context, Hono } from 'hono';
  * every such address, so the family tried next answers it as before;
  * `test/route-answers.test.ts` records them (`route-off-row-probes.ts`).
  */
+import type { Context, Hono } from 'hono';
 import { agentBearerOf } from '../auth/agent-token.ts';
 import type { HonoBoardAppEnv, HonoBoardFamily } from '../hono-env.ts';
 import { type WorkspaceScopeDeps, resolveWorkspaceScope } from '../middleware/workspace-scope.ts';
