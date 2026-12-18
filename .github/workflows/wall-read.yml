@@ -30,8 +30,9 @@
 # What either reads holds hostnames, ids and Access policy rules and no
 # credential. The repository is public and so are these logs and artifacts,
 # so each read is sealed to the Mac's committed key (infra/handoff/) and the
-# log names counts only. These artifacts are not `handoff-mac`: nothing here
-# is stored, and `handoff:pull` never reads them.
+# log names counts only; a step hides the project names in case an error would
+# show one (mask-names.ts). These artifacts are not `handoff-mac`: nothing
+# here is stored, and `handoff:pull` never reads them.
 
 name: wall-read
 
@@ -57,6 +58,14 @@ jobs:
         with:
           bun-version: 1.3.10
       - run: bun install --frozen-lockfile
+      # Before any step that could print a project's name: this log is public.
+      - name: Hide the project names
+        env:
+          CF_ROUTER_CONFIG: ${{ secrets.CF_ROUTER_CONFIG }}
+          CF_ACCESS_CONFIG: ${{ secrets.CF_ACCESS_CONFIG }}
+          # A project taken off the router config is only on this list.
+          CW_PROJECT_MACHINES: ${{ secrets.CW_PROJECT_MACHINES }}
+        run: bun infra/project-machine/mask-names.ts
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_version: 1.17.1
@@ -97,6 +106,11 @@ jobs:
         with:
           bun-version: 1.3.10
       - run: bun install --frozen-lockfile
+      # Before any step that could print a project's name: this log is public.
+      - name: Hide the project names
+        env:
+          CW_PROJECT_MACHINES: ${{ secrets.CW_PROJECT_MACHINES }}
+        run: bun infra/project-machine/mask-names.ts
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
       - name: fly on the PATH
         run: |

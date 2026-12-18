@@ -16,7 +16,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { localOutputs } from './install-plan.ts';
+import { localOutputs, mergeSeats } from './install-plan.ts';
 import { type InstallOptions, runInstall } from './install.ts';
 
 export function parseArgs(argv: readonly string[]): InstallOptions {
@@ -45,15 +45,24 @@ if (import.meta.main) {
   const { homedir } = await import('node:os');
   const { fly } = await import('../project-machine/mac-ops.ts');
   const { macOutputs } = await import('../project-machine/mac-outputs.ts');
-  const { readMachines } = await import('../project-machine/machines.ts');
+  const { readMachines, seatsFile } = await import('../project-machine/machine-list.ts');
   const { readKeychainPassword } = await import('../../packages/server/src/share/keychain.ts');
   try {
     const opts = parseArgs(process.argv.slice(2));
     opts.homeRemotes ??= process.env.CW_HOME_REMOTES_FILE?.trim() || undefined;
+    // Its absence is refused: an install without the project seats would drop them.
+    const seats = seatsFile();
+    if (!existsSync(seats))
+      throw new Error(
+        `no private seat list at ${seats}; write {"seats": []} there if no project has a seat`,
+      );
     const code = await runInstall(opts, {
       home: homedir(),
       uid: process.getuid?.() ?? 501,
-      seatsText: readFileSync(join(import.meta.dir, 'seats.json'), 'utf8'),
+      seatsText: mergeSeats(
+        readFileSync(join(import.meta.dir, 'seats.json'), 'utf8'),
+        readFileSync(seats, 'utf8'),
+      ),
       projects: readMachines().map((m) => m.project),
       outputs: () => macOutputs('prod'),
       localOutputs: () =>

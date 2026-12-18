@@ -1,13 +1,11 @@
 /**
- * The committed list of project machines CI deploys
- * (`infra/project-machine/machines.ts`): what a valid list is, the
- * `machine:deploy` arguments each entry becomes, and that the committed file
- * itself parses. Nothing here runs a deploy.
+ * One entry of the project machine list, and the `machine:deploy` arguments
+ * it becomes (`infra/project-machine/machines.ts`). The numbers, and where the
+ * list is read from, are project-machine-numbers.test.ts. Nothing here runs a
+ * deploy.
  */
 import { describe, expect, it } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import {
-  MACHINES_FILE,
   deployArgs,
   listedArgs,
   matrixLine,
@@ -19,10 +17,6 @@ import {
 const list = (machines: unknown) => JSON.stringify({ machines });
 
 describe('the machine list', () => {
-  it('the committed file parses', () => {
-    expect(Array.isArray(parseMachines(readFileSync(MACHINES_FILE, 'utf8')))).toBe(true);
-  });
-
   it('defaults a machine to a named tunnel and turns each entry into deploy arguments', () => {
     const [river, salt] = parseMachines(
       list([{ project: 'riverbend' }, { project: 'saltmarsh', memory: 2048, leadBoard: 'w-salt' }]),
@@ -60,12 +54,22 @@ describe('the machine list', () => {
     expect(() => parseMachines(list([{ project: 'riverbend', memory: '2g' }]))).toThrow('memory');
   });
 
-  it('gives fly.yml one job per project, and a job deploys its own project alone', () => {
-    const machines = parseMachines(list([{ project: 'riverbend' }, { project: 'saltmarsh' }]));
-    expect(matrixLine(machines)).toBe('matrix=["riverbend","saltmarsh"]');
-    expect(selected(machines, 'saltmarsh').map((m) => m.project)).toEqual(['saltmarsh']);
-    expect(selected(machines, undefined)).toHaveLength(2);
-    expect(() => selected(machines, 'harborlight')).toThrow('no project harborlight');
+  it('gives fly.yml one job per machine by number, and a job deploys its own machine alone', () => {
+    const machines = [
+      { project: 'riverbend', tunnel: 'named' as const, number: 2 },
+      { project: 'saltmarsh', tunnel: 'named' as const, number: 5 },
+    ];
+    expect(matrixLine(machines)).toBe('matrix=[2,5]');
+    const names = (want: { project?: string; number?: string }) =>
+      selected(machines, want).map((m) => m.project);
+    expect(names({ project: 'saltmarsh' })).toEqual(['saltmarsh']);
+    expect(names({ number: '5' })).toEqual(['saltmarsh']);
+    expect(names({})).toEqual(['riverbend', 'saltmarsh']);
+    expect(() => names({ project: 'harborlight' })).toThrow('no project harborlight');
+    expect(() => names({ number: '3' })).toThrow('no machine 3');
+    for (const bad of ['0', '05', 'saltmarsh', '2 5', ''])
+      expect(() => names({ number: bad })).toThrow('--number');
+    expect(() => names({ project: 'saltmarsh', number: '2' })).toThrow('not both');
     // CI's jobs hold no key to the Terraform state, so they read no outputs.
     expect(deployArgs(machines[0] as never, 'abc123', false, true).at(-1)).toBe(
       '--no-terraform-outputs',
@@ -73,7 +77,7 @@ describe('the machine list', () => {
   });
 });
 
-describe('push repos come from the committed list alone', () => {
+describe('push repos come from the machine list alone', () => {
   it('a machine pushes to the repos machines.json lists, each its own --push-repo', () => {
     const [river, salt] = parseMachines(
       list([

@@ -36,17 +36,17 @@ function fakeCloudflare(tokens: { id: string; name: string }[]) {
 describe('rotateServiceToken', () => {
   it('rotates the one token with that name, keeping the old secret for 24 hours', async () => {
     const f = fakeCloudflare([
-      { id: 'tok-1', name: 'agent moi' },
+      { id: 'tok-1', name: 'agent harborlight' },
       { id: 'tok-2', name: 'agent riverbend' },
     ]);
-    const r = await rotateServiceToken(f.cf, 'agent moi', NOW);
+    const r = await rotateServiceToken(f.cf, 'agent harborlight', NOW);
     expect(r.status).toBe(200);
     const post = f.calls.find((c) => c.method === 'POST');
     expect(post?.path).toBe(`/accounts/${ACCOUNT}/access/service_tokens/tok-1/rotate`);
     const expires = new Date(NOW + PREVIOUS_SECRET_MS).toISOString();
     expect(JSON.parse(post?.body ?? '{}')).toEqual({ previous_client_secret_expires_at: expires });
     expect(JSON.parse(r.body)).toEqual({
-      name: 'agent moi',
+      name: 'agent harborlight',
       id: 'tok-1',
       clientId: 'c0ffee.access',
       secret: SECRET,
@@ -58,19 +58,19 @@ describe('rotateServiceToken', () => {
     for (const tokens of [
       [],
       [
-        { id: 'a', name: 'agent moi' },
-        { id: 'b', name: 'agent moi' },
+        { id: 'a', name: 'agent harborlight' },
+        { id: 'b', name: 'agent harborlight' },
       ],
     ]) {
       const f = fakeCloudflare(tokens);
-      const r = await rotateServiceToken(f.cf, 'agent moi', NOW);
+      const r = await rotateServiceToken(f.cf, 'agent harborlight', NOW);
       expect(r.status).toBe(404);
       expect(f.calls.some((c) => c.method === 'POST')).toBe(false);
     }
   });
 
   it('refuses a name that is not a token name', () => {
-    expect(classifyRotate('agent moi')).toEqual({ kind: 'ok', name: 'agent moi' });
+    expect(classifyRotate('agent harborlight')).toEqual({ kind: 'ok', name: 'agent harborlight' });
     for (const bad of ['', '../x', 'a\nb', 'x'.repeat(101), 7])
       expect(classifyRotate(bad).kind).toBe('refused');
   });

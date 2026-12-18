@@ -54,7 +54,7 @@ const nowS = Math.floor(NOW / 1000);
 const SHOW = JSON.stringify({
   resource_changes: [
     {
-      address: 'github_actions_environment_secret.deploy_token["fly-harborlight"]',
+      address: 'github_actions_environment_secret.deploy_token["fly-p1"]',
       change: { actions: ['create'] },
     },
   ],
@@ -62,7 +62,7 @@ const SHOW = JSON.stringify({
 const SHOW_DELETE = JSON.stringify({
   resource_changes: [
     {
-      address: 'github_repository_environment.fly["fly-saltmarsh"]',
+      address: 'github_repository_environment.fly["fly-p3"]',
       change: { actions: ['delete'] },
     },
   ],
@@ -91,7 +91,10 @@ function fake(
   const ids = opts.ids ?? IDS;
   const io: CiTokensIo = {
     env: opts.env ?? { GITHUB_TOKEN: GH_TOKEN },
-    projects: () => ['harborlight', 'riverbend'],
+    machines: () => [
+      { number: 1, project: 'harborlight' },
+      { number: 2, project: 'riverbend' },
+    ],
     orgToken: () => ORG,
     appId: async (app, token) => {
       expect(token).toBe(ORG);
@@ -133,8 +136,8 @@ describe('fly:ci-tokens', () => {
     const r = fake();
     expect(await ciTokens(['apply'], r.io)).toBe(0);
     expect(tokensHanded(r)).toEqual({
-      'fly-harborlight': cutFor('101'),
-      'fly-riverbend': cutFor('202'),
+      'fly-p1': cutFor('101'),
+      'fly-p2': cutFor('202'),
       [STAGING_ENVIRONMENT]: cutFor('303'),
     });
     expect(verbs(r)).toEqual(['init', 'plan', 'show', 'apply']);
@@ -170,7 +173,7 @@ describe('fly:ci-tokens', () => {
   it('skips an app the org does not have, and refuses the deletion that follows without --drop', async () => {
     const r = fake({ ids: { ...IDS, 'cw-riverbend': null }, show: SHOW_DELETE });
     expect(await ciTokens(['apply'], r.io)).toBe(1);
-    expect(Object.keys(tokensHanded(r))).not.toContain('fly-riverbend');
+    expect(Object.keys(tokensHanded(r))).not.toContain('fly-p2');
     expect(r.printed()).toContain('cw-riverbend: the org has no such app');
     expect(r.printed()).toContain('pass --drop');
     expect(verbs(r)).toEqual(['init', 'plan', 'show']);
@@ -406,9 +409,12 @@ describe('fly:ci-tokens, the read token (wall-off review H1, M5)', () => {
     }
   });
 
-  it('refuses a project whose environment would be the read token’s', async () => {
+  it('refuses a project named after the read token’s environment', async () => {
     const r = fake();
-    r.io.projects = () => ['harborlight', 'org-read'];
+    r.io.machines = () => [
+      { number: 1, project: 'harborlight' },
+      { number: 2, project: 'org-read' },
+    ];
     expect(await ciTokens(['apply'], r.io)).toBe(1);
     expect(r.cut).toEqual([]);
     expect(r.calls).toEqual([]);

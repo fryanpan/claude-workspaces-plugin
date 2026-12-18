@@ -16,6 +16,7 @@
 import './timing.preload.ts';
 import './fd-contention.preload.ts';
 import './loopback-bind.preload.ts';
+import './machine-list.preload.ts';
 
-/** Read by `test/preload-from-any-dir.test.ts`: set only once all three ran. */
+/** Read by `test/preload-from-any-dir.test.ts`: set only once all of them ran. */
 process.env.CW_TEST_SUITE_PRELOADED = '1';

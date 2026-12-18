@@ -26,6 +26,7 @@ import {
   keychainRead,
   privateStage,
 } from '../../../infra/project-machine/mac-ops.ts';
+import type { NumberedMachine } from '../../../infra/project-machine/machine-list.ts';
 import { provisionOutputs } from '../../../infra/project-machine/provision-outputs.ts';
 import { flushMacHandoff, provisionPresets } from '../../../infra/project-machine/provision.ts';
 import { makePushKeys } from '../../../infra/project-machine/push-keys.ts';
@@ -161,7 +162,7 @@ const OUTPUTS = {
 
 describe('fly-provision.yml, the cloudflare-prod half', () => {
   function world(
-    machines = '{"machines":[{"project":"harborlight"}]}',
+    machines: NumberedMachine[] = [{ number: 4, project: 'harborlight', tunnel: 'named' }],
     outputs: TfOutputs = OUTPUTS,
   ) {
     const flyOrg = generateHandoffKeys();
@@ -199,6 +200,14 @@ describe('fly-provision.yml, the cloudflare-prod half', () => {
     expect(w.written[0]).not.toContain(SECRET);
   });
 
+  it('takes the machine by the number the public run names', async () => {
+    const w = world();
+    const env = { CW_PROVISION_HANDOFF_OUT: '/fixture/p.json' };
+    expect(await provisionOutputs(['--number', '4'], env, w.io)).toBe(0);
+    const [item] = openItems(w.flyOrg.privateKey, w.written[0] ?? '').items;
+    expect(item).toMatchObject({ kind: 'fly-secrets', app: 'cw-harborlight' });
+  });
+
   it('for a project with no Access application, seals its trusted host but not CW_SIGNIN', async () => {
     // This job holds no Google client; CW_SIGNIN without one stops the server.
     const w = world(undefined, { ...OUTPUTS, access: {} });
@@ -215,13 +224,16 @@ describe('fly-provision.yml, the cloudflare-prod half', () => {
     expect(w.printed.join('')).toContain('not sealed: CW_SIGNIN:');
   });
 
-  it('refuses a project machines.json does not list, before reading a token', async () => {
-    const w = world('{"machines":[{"project":"riverbend"}]}');
+  it('refuses a machine the list does not hold, before reading a token', async () => {
+    const w = world([{ number: 4, project: 'riverbend', tunnel: 'named' }]);
     const env = { CW_PROVISION_HANDOFF_OUT: '/fixture/p.json' };
     expect(await provisionOutputs(['--project', 'harborlight'], env, w.io)).toBe(1);
     expect(w.read).toEqual([]);
+    expect(await provisionOutputs(['--number', '3'], env, w.io)).toBe(1);
+    expect(w.read).toEqual([]);
     expect(w.written).toEqual([]);
     expect(await provisionOutputs(['--project', 'harborlight'], {}, w.io)).toBe(2);
+    expect(await provisionOutputs([], env, w.io)).toBe(2);
   });
 });
 

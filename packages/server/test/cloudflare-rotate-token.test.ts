@@ -1,39 +1,50 @@
 /**
  * `cf:rotate-token` without the keeper (`infra/cloudflare/rotate-token.ts`):
- * on the Mac it dispatches cf-rotate-token.yml with `gh`; in that workflow it
+ * on the Mac it writes the token's name to a secret and dispatches
+ * cf-rotate-token.yml with `gh`, naming only the request; in that workflow it
  * rotates and seals the new pair to the Mac for `handoff:pull`, which puts it
  * over the old one. A stand-in `gh` and a stand-in rotation; nothing leaves.
  */
 import { describe, expect, it } from 'bun:test';
+import { formatRotateRequest } from '../../../infra/cloudflare/rotate-request.ts';
 import {
   ROTATE_WORKFLOW,
   cloudflareCaller,
   dispatchRotation,
+  requestedName,
   rotateInCi,
 } from '../../../infra/cloudflare/rotate-token.ts';
 import { HandoffSink, openItems } from '../../../infra/handoff/items.ts';
 import { generateHandoffKeys } from '../../../infra/handoff/seal.ts';
 
 const SECRET = 'feedface'.repeat(8);
+const REQUEST = '0123456789abcdef';
 
 describe('cf:rotate-token on the Mac', () => {
-  it('dispatches the workflow on main with the name as an input, and taps nothing', () => {
+  it('sends the name as a secret, and dispatches on main naming only the request', () => {
     const calls: string[][] = [];
+    const inputs: (string | undefined)[] = [];
     const said: string[] = [];
-    const code = dispatchRotation('agent moi', {
-      gh: (a) => {
+    const code = dispatchRotation('agent harborlight', {
+      gh: (a, input) => {
         calls.push(a);
+        inputs.push(input);
         return { status: 0, stderr: '' };
       },
+      requestId: () => REQUEST,
       out: (s) => said.push(s),
       err: (s) => said.push(s),
     });
     expect(code).toBe(0);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.slice(0, 3)).toEqual(['workflow', 'run', ROTATE_WORKFLOW]);
-    expect(calls[0]).toContain('--ref');
-    expect(calls[0]?.[calls[0].indexOf('--ref') + 1]).toBe('main');
-    expect(calls[0]?.slice(-2)).toEqual(['-f', 'name=agent moi']);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.slice(0, 3)).toEqual(['secret', 'set', 'CF_ROTATE_REQUEST']);
+    expect(requestedName(REQUEST, inputs[0])).toBe('agent harborlight');
+    const run = calls[1] ?? [];
+    expect(run.slice(0, 3)).toEqual(['workflow', 'run', ROTATE_WORKFLOW]);
+    expect(run[run.indexOf('--ref') + 1]).toBe('main');
+    expect(run.slice(-2)).toEqual(['-f', `request=${REQUEST}`]);
+    // A run's inputs are public, and so is an argument in a process list.
+    expect(calls.flat().join(' ')).not.toContain('harborlight');
     expect(said.join('')).toContain('handoff:pull');
     expect(said.join('')).toContain('a second rotation ends the old secret at once');
   });
@@ -45,12 +56,32 @@ describe('cf:rotate-token on the Mac', () => {
         calls.push(a);
         return { status, stderr: 'HTTP 404' };
       },
+      requestId: () => REQUEST,
       out: () => {},
       err: () => {},
     });
     expect(dispatchRotation('-f name=x', io(0))).toBe(2);
     expect(calls).toEqual([]);
-    expect(dispatchRotation('agent moi', io(1))).toBe(1);
+    expect(dispatchRotation('agent harborlight', io(1))).toBe(1);
+    // The secret was not written, so nothing was dispatched.
+    expect(calls.map((c) => c[0])).toEqual(['secret']);
+  });
+
+  it('a run rotates only for its own request, and never quotes the secret when it will not', () => {
+    const secret = formatRotateRequest({ id: REQUEST, name: 'agent harborlight' });
+    const refusal = (id: string, text: string | undefined) => {
+      try {
+        return `rotated ${requestedName(id, text)}`;
+      } catch (e) {
+        return (e as Error).message;
+      }
+    };
+    expect(refusal('f'.repeat(16), secret)).toContain('holds another request');
+    expect(() => requestedName(REQUEST, secret, '2')).toThrow('re-run');
+    expect(refusal(REQUEST, undefined)).toContain('CF_ROTATE_REQUEST is not');
+    expect(refusal(REQUEST, 'agent harborlight')).toContain('CF_ROTATE_REQUEST is not');
+    for (const text of [secret, 'agent harborlight'])
+      expect(refusal('f'.repeat(16), text)).not.toContain('harborlight');
   });
 });
 
@@ -87,12 +118,12 @@ describe('cf-rotate-token.yml', () => {
       },
       mac.publicKey,
     );
-    expect(await rotateInCi('agent moi', w.io)).toBe(0);
+    expect(await rotateInCi('agent harborlight', w.io)).toBe(0);
     expect(w.sealed).toHaveLength(1);
     expect(openItems(mac.privateKey, w.sealed[0] ?? '').items).toEqual([
       {
         kind: 'service-token',
-        name: 'agent moi',
+        name: 'agent harborlight',
         clientId: 'c0ffee.access',
         secret: SECRET,
         replace: true,
@@ -104,10 +135,10 @@ describe('cf-rotate-token.yml', () => {
 
   it('rotates nothing when the pair could not be sealed: no Mac key, or no sink', async () => {
     const noKey = world({ status: 200, body: {} });
-    expect(await rotateInCi('agent moi', noKey.io)).toBe(1);
+    expect(await rotateInCi('agent harborlight', noKey.io)).toBe(1);
     expect(noKey.rotated).toEqual([]);
     const noSink = world({ status: 200, body: {} }, generateHandoffKeys().publicKey);
-    expect(await rotateInCi('agent moi', { ...noSink.io, sink: null })).toBe(1);
+    expect(await rotateInCi('agent harborlight', { ...noSink.io, sink: null })).toBe(1);
     expect(noSink.rotated).toEqual([]);
   });
 
@@ -116,7 +147,7 @@ describe('cf-rotate-token.yml', () => {
       { status: 404, body: { error: 'no token named that' } },
       generateHandoffKeys().publicKey,
     );
-    expect(await rotateInCi('agent moi', w.io)).toBe(1);
+    expect(await rotateInCi('agent harborlight', w.io)).toBe(1);
     expect(w.sealed).toEqual([]);
     expect(w.said.join('')).toContain('no token named that');
   });

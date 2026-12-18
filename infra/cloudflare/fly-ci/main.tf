@@ -1,6 +1,6 @@
 # One GitHub Environment per Fly app CI deploys, each holding a Fly token cut
 # down to that app alone (README.md, "Fly's CI tokens"). A job in
-# `fly-<project>` sees that project's token and no other: no org token, no
+# `fly-p<number>` sees that project's token and no other: no org token, no
 # Cloudflare token, no state key. The GitHub provider is the only one: it
 # reads GITHUB_TOKEN from the environment, a classic token with repo scope.
 # Fly has no maintained provider, so the tokens are cut on the Mac by

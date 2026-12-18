@@ -2,7 +2,7 @@
 /**
  * A doc whose image is wider than its text column, opened on the real doc
  * page in headless Chromium against a real server and the real doc bundle,
- * at 1180x820 and again at 430 wide. MOI's report: an 1800px PNG drew at
+ * at 1180x820 and again at 430 wide. The report: an 1800px PNG drew at
  * 1800px against a 1083px column, its computed max-width "none".
  *
  * Spawned by `doc-image-fit-browser.test.ts`, which reads the JSON it prints.

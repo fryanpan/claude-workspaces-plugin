@@ -400,14 +400,16 @@ describe('the reads behind them', () => {
       // CI's Fly tokens as `fly:ci-tokens` leaves them (wall-ci-tokens.test.ts).
       github: () => ({
         repoSecrets: [],
-        environments: ['fly-riverbend', 'fly-appkit-staging'].map((name) => ({
+        environments: ['fly-p7', 'fly-appkit-staging'].map((name) => ({
           name,
           mainOnly: true,
           secrets: [{ name: 'FLY_DEPLOY_TOKEN', updated_at: '2026-11-01T00:00:00Z' }],
         })),
       }),
       accessApps: async () => ({ apps: [], tokenNames: new Map() }),
-      machines: () => [{ project: 'riverbend', tunnel: 'named', leadToken: 'first-account' }],
+      machines: () => [
+        { number: 7, project: 'riverbend', tunnel: 'named', leadToken: 'first-account' },
+      ],
       namePrefix: '',
       now: () => Date.UTC(2026, 10, 18),
     };
@@ -436,6 +438,15 @@ describe('the reads behind them', () => {
     });
     expect(failing(await driftRows(['riverbend'], outputs, i))).toEqual([
       'Remote Control: on, and machines.json does not allow it',
+    ]);
+  });
+
+  it('a project with a tunnel and no numbered entry fails: no deploy reaches it', async () => {
+    const { io: i } = io({
+      machines: () => [{ project: 'riverbend', tunnel: 'named', leadToken: 'first-account' }],
+    });
+    expect(failing(await driftRows(['riverbend'], outputs, i))).toEqual([
+      'machine list: has a tunnel and no numbered entry, so no deploy reaches it',
     ]);
   });
 

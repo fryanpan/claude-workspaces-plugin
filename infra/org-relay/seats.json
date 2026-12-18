@@ -15,12 +15,6 @@
       "agentId": "agent-workspaces",
       "crossOrganization": true,
       "actsForOwner": true
-    },
-    {
-      "id": "moi-lead",
-      "project": "moi",
-      "accessToken": "agent moi",
-      "restartFrom": ["team-lead"]
     }
   ]
 }

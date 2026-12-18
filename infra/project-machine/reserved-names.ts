@@ -1,10 +1,12 @@
 /**
  * Project names that would land on something another job owns. A project
- * `<p>` deploys in the GitHub Environment `fly-<p>` (`ci-tokens.ts`) to the
- * Fly app `cw-<p>` (`deploy-plan.ts`), so a project named after one of these
- * would share that environment's token or that app (24 Nov wall re-review,
- * L1). `machines.ts` refuses such a name and `ci-tokens.ts` refuses it again
- * before cutting any token: this is the one list both read.
+ * `<p>` deploys to the Fly app `cw-<p>` (`deploy-plan.ts`), so one named
+ * after a wall test would share its app (24 Nov wall re-review, L1). Its
+ * GitHub Environment is `fly-p<number>` and no longer holds the name, but a
+ * name that reads as another job's environment is still refused: the old
+ * `fly-<p>` environments last until somebody deletes them. `machine-list.ts`
+ * refuses such a name and `ci-tokens.ts` refuses it again before cutting any
+ * token: this is the one list both read.
  *
  * The `fly-ci/` Terraform root checks only an environment name's shape, so
  * there is no second list there to keep in step.

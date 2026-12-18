@@ -1,6 +1,7 @@
 /**
  * `bun run relay:install` (`install-cli.ts`) — install the org relay for the
- * seats in `infra/org-relay/seats.json`, so nobody builds its config by hand.
+ * seats in `infra/org-relay/seats.json` and the Mac's private `seats.json`
+ * (`install-plan.ts`), so nobody builds its config by hand.
  *
  * In order:
  *  1. For each seat, finds its board (the one whose lead is the seat's agent),
