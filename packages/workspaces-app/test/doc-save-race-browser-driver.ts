@@ -242,6 +242,8 @@ async function main(): Promise<void> {
       })()`);
     const probesOffline: string[] = [];
     const goOffline = async () => {
+      if (process.env.CW_PROBE_NO_SHELL && probesOffline.length === 0)
+        await cdp.evaluate(`caches.open('cw-shell-v1').then((c) => c.delete('/__cw/doc-shell'))`);
       const unkept = `at the cut, not kept yet: ${JSON.stringify(await notKeptYet(cdp))}`;
       step(unkept);
       if (process.env.CW_PROBE_LOG)

@@ -22,11 +22,6 @@ jobs:
         env:
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
         run: bun packages/workspaces-app/scripts/build.ts --outdir "$RUNNER_TEMP/cw-first-app"
-      - name: Bench
-        env:
-          CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
-        run: |
-          bun scripts/tmp-chrome-bench.ts; bun scripts/tmp-chrome-bench.ts
       - name: Repeat
         env:
           CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
@@ -36,8 +31,9 @@ jobs:
         run: |
           T=packages/workspaces-app/test
           code=0
-          bun scripts/tmp-repeat.ts 6 30 $T/doc-save-race-identity-browser.test.ts $T/doc-save-race-tries-browser.test.ts $T/lead-chat-voice-nav-browser.test.ts || code=1
-          bun scripts/tmp-repeat.ts 6 20 $T/messages-browser.test.ts $T/new-tab-click-browser.test.ts $T/lead-chat-written-browser.test.ts $T/board-tabs-browser.test.ts || code=1
+          CW_PROBE_NO_SHELL=1 bun scripts/tmp-repeat.ts 2 2 $T/doc-save-race-tries-browser.test.ts || true
+          bun scripts/tmp-repeat.ts 14 60 $T/lead-chat-voice-nav-browser.test.ts $T/messages-browser.test.ts || code=1
+          bun scripts/tmp-repeat.ts 12 24 $T/doc-save-race-identity-browser.test.ts || code=1
           sort "$CW_PROBE_LOG" | sed -E 's/^[0-9]+ //' | sort | uniq -c
           echo "by process"; sort -k1,1 -s "$CW_PROBE_LOG" | awk '{k=$1; $1=""; a[k]=a[k] "|" $0} END {for (k in a) print a[k]}' | sed -E 's/at the cut, not kept yet://g' | sort | uniq -c | sort -rn | head -60
           exit $code
