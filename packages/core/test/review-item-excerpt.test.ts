@@ -240,4 +240,22 @@ describe('the document the frame loads', () => {
       '<abbr>x</abbr><address>y</address>',
     );
   });
+
+  it('turns frames and embedded documents into inert elements', () => {
+    const start = excerptSrcdoc('').indexOf('<body>');
+    const body = excerptSrcdoc(
+      [
+        '<iframe srcdoc="&lt;p&gt;Riverbend&lt;/p&gt;"></iframe>',
+        '<IFRAME\nsrcdoc="<iframe srcdoc=x></iframe>"></IFRAME>',
+        '<frameset><frame src="https://example.com/f"></frameset>',
+        '<object data="https://example.com/o"><p>Harborlight</p></object>',
+        '<embed src="https://example.com/e"/>',
+      ].join(''),
+    ).slice(start);
+    for (const tag of ['iframe', 'frame', 'object', 'embed']) {
+      expect(body, tag).not.toMatch(new RegExp(`</?${tag}(?=[\\s/>])`, 'i'));
+    }
+    expect(body).toContain('<x-iframe srcdoc="&lt;p&gt;Riverbend&lt;/p&gt;"></x-iframe>');
+    expect(body).toContain('<p>Harborlight</p>');
+  });
 });
