@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { TfOutputs } from '../../../infra/cloudflare/outputs.ts';
 import {
+  BROKER_MASTER_ENTRY,
   GOOGLE_CLIENT_ID_ENTRY,
   GOOGLE_CLIENT_SECRET_ENTRY,
   OWNER_EMAIL_ENTRY,
@@ -14,6 +15,7 @@ import {
   readSettings,
 } from '../../../infra/project-machine/settings.ts';
 import { passwordSignInFromEnv } from '../src/auth/board-signin-password.ts';
+import { brokerSecretFor } from '../src/auth/signin-broker-client.ts';
 import { signInFromEnv } from '../src/middleware/signin-door.ts';
 
 const HOST = 'riverbend-workspaces.harborlight.test';
@@ -275,5 +277,72 @@ describe('the sign-in settings machine:deploy derives', () => {
     );
     // CONTROL: Google sign-in is still set.
     expect(names).toContain('CW_GOOGLE_CLIENT_ID');
+  });
+
+  describe('with the shared sign-in service’s master key in the Keychain', () => {
+    const MASTER = 'fixture-master-key-Saltmarsh-0123456789abcdefghij';
+    const PAIR = ['CW_GOOGLE_CLIENT_ID', 'CW_GOOGLE_CLIENT_SECRET'];
+    const BROKER = 'CW_SIGNIN_BROKER_SECRET';
+    const SERVED = 'riverbend-workspaces.fryanpan.com';
+    const routed = (): TfOutputs => ({
+      access: {},
+      accessTeamDomain: null,
+      tunnels: {},
+      routerRoutes: { riverbend: `${SERVED}/*` },
+    });
+    const read = (deployed: string[], entries: Record<string, string>) => {
+      const found = readSettings(
+        'riverbend',
+        { outputs: routed, ...keychain(entries) },
+        { deployed: new Set(deployed) },
+      );
+      return { ...found, env: Object.fromEntries(found.settings.map((s) => [s.name, s.value()])) };
+    };
+    const withMaster = { ...WITH_CLIENT, [BROKER_MASTER_ENTRY]: `${MASTER}\n` };
+
+    it('a new project gets its own secret, sign-in on, and no step in Google’s console', () => {
+      const found = read([], withMaster);
+      expect(found.env[BROKER]).toBe(brokerSecretFor(MASTER, SERVED));
+      for (const n of PAIR) expect(Object.keys(found.env)).not.toContain(n);
+      expect(found.notes).toEqual([]);
+      const signIn = signInFromEnv(found.env);
+      if ('error' in signIn) throw new Error(signIn.error);
+      expect(signIn.setting?.google.broker).toBe('https://signin.fryanpan.com');
+      expect(JSON.stringify(found.settings.map((s) => [s.name, s.from]))).not.toContain(MASTER);
+    });
+
+    it('says the secret was not set when the project has no hostname yet', () => {
+      const found = readSettings('riverbend', {
+        outputs: () => ({ ...routed(), routerRoutes: {} }),
+        ...keychain(withMaster),
+      });
+      expect(found.settings.map((s) => s.name)).not.toContain(BROKER);
+      expect(found.skipped).toContainEqual(
+        expect.stringMatching(/CW_SIGNIN_ORIGIN.*, CW_SIGNIN_BROKER_SECRET:/),
+      );
+    });
+
+    it('a project whose host the service does not serve gets the old client', () => {
+      const found = readSettings('riverbend', {
+        outputs: () => ({ ...routed(), routerRoutes: { riverbend: `${HOST}/*` } }),
+        ...keychain(withMaster),
+      });
+      const names = found.settings.map((s) => s.name);
+      expect(names).not.toContain(BROKER);
+      expect(names).toEqual(expect.arrayContaining([...PAIR, 'CW_SIGNIN']));
+    });
+
+    it('a project on the old pair keeps it: a deploy switches nothing', () => {
+      const found = read([...PAIR, 'CW_SIGNIN'], withMaster);
+      expect(Object.keys(found.env)).not.toContain(BROKER);
+      expect(found.env.CW_GOOGLE_CLIENT_ID).toBe('shared-client');
+    });
+
+    it('a project on the service never gets the old pair back, even on a Mac with no master key', () => {
+      const found = read([BROKER, 'CW_SIGNIN'], WITH_CLIENT);
+      for (const n of [...PAIR, BROKER]) expect(Object.keys(found.env)).not.toContain(n);
+      expect(found.env.CW_SIGNIN).toBe('better-auth');
+      expect(found.notes).toEqual([]);
+    });
   });
 });

@@ -41,6 +41,7 @@ import {
   passwordFormsHtml,
 } from './board-signin-password.ts';
 import { tokenKey } from './signed-token.ts';
+import { BROKER_DOWN, brokerAnswers, brokerNotice } from './signin-broker-page.ts';
 
 /** The key domain this machine's Better Auth secret is derived under. */
 export const SIGNIN_KEY_DOMAIN = 'cw-better-auth-v1';
@@ -74,8 +75,14 @@ export const GOOGLE_ENDPOINTS: GoogleEndpoints = {
 export interface GoogleClient {
   clientId: string;
   clientSecret: string;
-  /** Code-level override only: no setting can point verification elsewhere. */
+  /**
+   * Code-level override only: no setting names an address that verifies
+   * people. `CW_SIGNIN_BROKER_SECRET` can switch to the shared sign-in
+   * service, whose address is a constant (`signin-broker-client.ts`).
+   */
   endpoints?: GoogleEndpoints;
+  /** The shared sign-in service's origin, when `endpoints` are its own. */
+  broker?: string;
 }
 
 export interface BoardSignInOptions {
@@ -126,6 +133,8 @@ export interface BoardSignIn {
   host: string;
   /** The local test sign-in: reached from this machine only. */
   localOnly?: boolean;
+  /** Google through this machine's own client, or the shared sign-in service. */
+  googleVia?: 'client' | 'broker';
   /**
    * Answer a request on one of the sign-in paths, or null when the path is
    * not one of them. Called before admission, so only paths that must work
@@ -232,6 +241,7 @@ export function createBoardSignIn(opts: BoardSignInOptions): BoardSignIn {
   const proxiedToLocal = (req: Request) => localOnly && req.headers.has('cf-ray');
   const db = openUserList(opts.dataDir);
   const password = opts.password;
+  const broker = opts.google.broker;
   const throttle = createLinkThrottle(password?.linkLimits);
   // Loaded on first use, so a machine on `access` never loads the library.
   const loaded = import('./board-signin-auth.ts').then(async (m) => {
@@ -275,7 +285,8 @@ export function createBoardSignIn(opts: BoardSignInOptions): BoardSignIn {
   const handle = async (req: Request, pathname: string): Promise<Response | null> => {
     if (proxiedToLocal(req)) return refuse(403, 'test_signin_local_only');
     if (pathname === SIGNIN_PAGE_PATH && req.method === 'GET') {
-      return signInPage(new URL(req.url).searchParams, password?.turnstile.siteKey ?? null);
+      const query = new URL(req.url).searchParams;
+      return signInPage(query, password?.turnstile.siteKey ?? null, broker !== undefined);
     }
     if (password) {
       const answer = await handlePasswordRoute(
@@ -304,12 +315,26 @@ export function createBoardSignIn(opts: BoardSignInOptions): BoardSignIn {
       if (req.headers.get('origin') !== origin) return refuse(403, 'cross_site_form');
       const form = await req.formData().catch(() => null);
       const next = safeNext(form?.get('next'));
+      // A sign-in the service cannot finish comes back to the sign-in page,
+      // here and from Better Auth's callback (`errorCallbackURL`).
+      const retry = `${SIGNIN_PAGE_PATH}?next=${encodeURIComponent(next)}`;
+      if (broker !== undefined && !(await brokerAnswers(broker))) {
+        return new Response(null, {
+          status: 303,
+          headers: { location: `${retry}&error=${BROKER_DOWN}`, 'cache-control': 'no-store' },
+        });
+      }
       const auth = await ready;
       const res = await auth.handler(
         onOrigin(req, `${SIGNIN_BASE_PATH}/sign-in/social`, {
           method: 'POST',
           headers: withJson(req.headers),
-          body: JSON.stringify({ provider: 'google', callbackURL: next, disableRedirect: true }),
+          body: JSON.stringify({
+            provider: 'google',
+            callbackURL: next,
+            disableRedirect: true,
+            ...(broker === undefined ? {} : { errorCallbackURL: retry }),
+          }),
         }),
       );
       if (!res.ok) return res;
@@ -369,7 +394,8 @@ export function createBoardSignIn(opts: BoardSignInOptions): BoardSignIn {
     db.close();
   };
 
-  return { origin, host, localOnly, handle, personOf, signInAgainPath, close };
+  const googleVia = broker === undefined ? 'client' : 'broker';
+  return { origin, host, localOnly, googleVia, handle, personOf, signInAgainPath, close };
 }
 
 function withJson(headers: Headers): Headers {
@@ -409,10 +435,13 @@ const escapeAttr = (s: string): string =>
  * with Cloudflare's Turnstile widget (the page sends no CSP, so its script
  * needs no exception).
  */
-function signInPage(query: URLSearchParams, siteKey: string | null): Response {
+function signInPage(query: URLSearchParams, siteKey: string | null, viaBroker: boolean): Response {
   const rawNext = safeNext(query.get('next'));
   const next = escapeAttr(rawNext);
   const again = query.get('again') === '1';
+  const notice =
+    (siteKey === null ? '' : noticeFor(query)) ||
+    (viaBroker ? brokerNotice(query, siteKey !== null) : '');
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -424,7 +453,7 @@ function signInPage(query: URLSearchParams, siteKey: string | null): Response {
 <input type="hidden" name="next" value="${next}">
 <button type="submit" style="font-size: 1rem; padding: 0.6rem 1.2rem;">Continue with Google</button>
 </form>
-${siteKey === null ? '' : `${noticeFor(query)}${passwordFormsHtml(rawNext, siteKey)}`}
+${notice}${siteKey === null ? '' : passwordFormsHtml(rawNext, siteKey)}
 </main></body></html>`;
   return new Response(html, {
     status: 200,

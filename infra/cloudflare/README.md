@@ -34,6 +34,7 @@ bun run handoff:pull         # stores what a workflow sealed to the Mac: service
 | `ci-secrets` | CI's deploy token, and the GitHub Actions secrets that carry it. Local state, applied by hand ("CI's credentials") |
 | `app-secrets` | The secrets apps' workflows read from `cloudflare-prod` (the GitHub provider alone). Local state, applied by hand ("Apps' secrets") |
 | `fly-ci` | One GitHub Environment per Fly app CI deploys, main-only, each holding a token for that app alone (the GitHub provider alone). Local state, applied by `fly:ci-tokens` ("Fly's CI tokens") |
+| `apps/signin-broker` | The shared sign-in service's root: its D1, a placeholder Worker and its custom domain. Applied by its own workflow (`infra/signin-broker/README.md`) |
 | `apps/signin-test` | One app's own root: the sign-in test app's D1, Turnstile widget, custom domain and mail DNS records. Applied by its own workflow ("An app's own root") |
 
 The layout is HashiCorp's standard module structure. Each module has
@@ -407,8 +408,9 @@ each.
 `apps/<name>/` holds one app's Cloudflare resources, apart from prod's stack,
 because they change with the app rather than with the boards. Each is applied
 only by its app's workflow, with the `cloudflare-prod` deploy token, against
-its own key in the state bucket (`cloudflare/<name>.tfstate`). The one today
-is the sign-in test app (`infra/signin-test/README.md`, which also says how a
+its own key in the state bucket (`cloudflare/<name>.tfstate`). There are two:
+the shared sign-in service (`infra/signin-broker/README.md`), whose state holds
+no secret, and, described here, the sign-in test app (`infra/signin-test/README.md`, which also says how a
 new app gets its sign-in live):
 
 - **What Terraform makes:** the D1 database (`prevent_destroy`), the Turnstile

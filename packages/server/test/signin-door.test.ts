@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 import type { BoardSignIn, SignedInPerson } from '../src/auth/board-signin.ts';
+import { brokerGoogleClient } from '../src/auth/signin-broker-client.ts';
 import type { CfAccessVerifier } from '../src/middleware/cf-access.ts';
 import { createSignInDoor, parseSignInMode, signInFromEnv } from '../src/middleware/signin-door.ts';
 
@@ -70,10 +71,53 @@ describe('signInFromEnv', () => {
       { ...full, CW_SIGNIN_ORIGIN: '' },
       { ...full, CW_SIGNIN_ORIGIN: `http://${HOST}` },
       { ...full, CW_GOOGLE_CLIENT_SECRET: '' },
+      // A switch to the shared sign-in service that stopped midway.
+      { ...full, CW_GOOGLE_CLIENT_SECRET: '', CW_SIGNIN_BROKER_SECRET: 'broker-fixture' },
       { ...full, CW_SIGNIN: 'sometimes' },
     ]) {
       expect('error' in signInFromEnv(env)).toBe(true);
     }
+  });
+});
+
+describe('signInFromEnv with the shared sign-in service', () => {
+  const viaBroker = {
+    CW_SIGNIN: 'better-auth',
+    CW_SIGNIN_ORIGIN: `https://${HOST}`,
+    CW_SIGNIN_BROKER_SECRET: 'broker-fixture',
+  };
+  const pair = { CW_GOOGLE_CLIENT_ID: 'shared-client', CW_GOOGLE_CLIENT_SECRET: 'stub-secret' };
+
+  it('its secret alone sends sign-in to the one fixed address, as this host', () => {
+    expect(signInFromEnv(viaBroker)).toEqual({
+      setting: {
+        mode: 'better-auth',
+        origin: `https://${HOST}`,
+        google: brokerGoogleClient(HOST, 'broker-fixture'),
+      },
+    });
+  });
+
+  it('no setting moves that address', () => {
+    const moved = signInFromEnv({
+      ...viaBroker,
+      CW_SIGNIN_BROKER_URL: 'https://saltmarsh.test',
+      CW_SIGNIN_BROKER_ORIGIN: 'https://saltmarsh.test',
+    });
+    expect(moved).toEqual(signInFromEnv(viaBroker));
+  });
+
+  it('with the old pair set too, the pair wins and a warning names every setting', () => {
+    const both = signInFromEnv({ ...viaBroker, ...pair });
+    if ('error' in both) throw new Error(both.error);
+    expect(both.setting?.google).toEqual({
+      clientId: 'shared-client',
+      clientSecret: 'stub-secret',
+    });
+    for (const name of [...Object.keys(pair), 'CW_SIGNIN_BROKER_SECRET']) {
+      expect(both.warning).toContain(name);
+    }
+    expect(both.warning).not.toContain('broker-fixture');
   });
 });
 

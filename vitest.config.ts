@@ -44,6 +44,8 @@ const NODE_FILES = [
   'templates/*/test/**/*.test.ts',
   // The sign-in test app (infra/signin-test), the template made live.
   'infra/signin-test/test/**/*.test.ts',
+  // The shared sign-in service (infra/signin-broker), run by workerd.
+  'infra/signin-broker/test/**/*.test.ts',
 ];
 
 const NODE_EXCLUDE = [
