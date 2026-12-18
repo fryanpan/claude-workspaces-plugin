@@ -13,6 +13,7 @@ import { WALL_PROBE } from '../../packages/server/src/provisioning/move-steps.ts
 import type { StaticVars } from '../cloudflare/vars.ts';
 import type { MachineFacts } from './machine-facts.ts';
 import { SETTING_NAMES } from './settings.ts';
+import { type OwnSignIn, noAccessAnswer } from './wall-signin.ts';
 
 export const PROBE = WALL_PROBE;
 export const appFor = (project: string): string => `cw-${project}`;
@@ -113,12 +114,15 @@ const list = (v: string | undefined) =>
 
 /**
  * The server's admission settings against what `machine:deploy` would set
- * (`settings.ts`), and its trusted emails against the owner alone.
+ * (`settings.ts`), and its trusted emails against the owner alone. `signIn`
+ * is the board's own sign-in on a project with no Access application, and
+ * null on one that has it.
  */
 export function settingsRows(
   project: string,
   expected: ReadonlyMap<string, string>,
   facts: MachineFacts,
+  signIn: OwnSignIn | null = null,
 ): Row[] {
   const s = facts.server;
   if (!s) return [row(project, 'board server', 'no server process found', false)];
@@ -126,7 +130,10 @@ export function settingsRows(
   for (const name of SETTING_NAMES) {
     const want = expected.get(name);
     const have = s[name];
-    if (want === undefined) {
+    const none = want === undefined && signIn ? noAccessAnswer(name, have, signIn) : null;
+    if (none) {
+      rows.push(row(project, name, none.answer, none.ok));
+    } else if (want === undefined) {
       rows.push(row(project, name, 'no source to compare with', false));
     } else if (have === undefined) {
       rows.push(row(project, name, 'not set on the server', false));
@@ -300,13 +307,22 @@ export function ingressRows(
   ];
 }
 
-type RouterVars = Pick<StaticVars, 'project_origins' | 'board_origins' | 'one_address_origin'>;
+type RouterVars = Pick<
+  StaticVars,
+  'project_origins' | 'board_origins' | 'one_address_origin' | 'bind_board_paths'
+>;
 
-/** With more than one origin, the one address must name its own (review M2). */
+/**
+ * The one address must name its own origin once there are several and the
+ * Worker answers there (review M2). Unset, the Worker forwards nothing at the
+ * one address, so no machine is handed another's stamp; with its board paths
+ * bound to the Worker, that also means every board there is a 404. Without
+ * that route the Worker never sees the one address, and unset is correct.
+ */
 export function oneAddressRows(v: RouterVars): Row[] {
   const origins = new Set([...Object.values(v.project_origins), ...Object.keys(v.board_origins)]);
   const set = v.one_address_origin !== '';
-  const ok = set ? origins.has(v.one_address_origin) : origins.size <= 1;
+  const ok = set ? origins.has(v.one_address_origin) : origins.size <= 1 || !v.bind_board_paths;
   return [
     row(
       '(all)',
@@ -315,7 +331,9 @@ export function oneAddressRows(v: RouterVars): Row[] {
         ? origins.has(v.one_address_origin)
           ? 'set to one of the origins'
           : 'set to an origin the tables do not list'
-        : `unset with ${origins.size} origin(s)`,
+        : v.bind_board_paths
+          ? `unset with ${origins.size} origin(s)${ok ? '' : ': the router answers 404 for every board at the one address'}`
+          : 'unset, and the router has no route at the one address',
       ok,
     ),
   ];

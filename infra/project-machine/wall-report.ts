@@ -21,15 +21,21 @@
  * application with an audience no other project shares, hosts no other
  * project's application lists, its tunnel `cw-<project>` with its own origin
  * and a public host its own application gates, and the router route for
- * that host.
+ * that host. A project with no Access application passes those checks only
+ * when its machine says the board's own sign-in (`CW_SIGNIN`) is on for that
+ * host (`wall-signin.ts`); a machine that does not say so fails them. That
+ * answer is read from the machine with `--no-drift` too, and for every such
+ * project in the outputs, `--projects` or not.
  *
  * Drift (`wall-drift.ts`, read by `wall-drift-read.ts`): per machine, its Fly
  * network, public addresses and services, the server's admission settings
  * against the deploy's, trusted emails, the loopback uid policy,
- * `git-push.json`'s approval flags, the deploy key's read-only flag, the
+ * `git-push.json`'s approval flags, each push repo against the private
+ * machine list (`wall-push-listed.ts`), the deploy key's read-only flag, the
  * tunnel's ingress, and the lead's sign-in label and Remote Control against
- * `machines.json` (`wall-lead-rows.ts`); across the account, ONE_ADDRESS_ORIGIN, shared service
- * tokens, each project's live Access policies against `access.local.json`,
+ * `machines.json` (`wall-lead-rows.ts`); across the account,
+ * ONE_ADDRESS_ORIGIN where the router answers at the one address, shared
+ * service tokens, each project's live Access policies against `access.local.json`,
  * and a Cloudflare plan with no changes; in GitHub, no secret named
  * FLY_API_TOKEN outside the `fly-org` environment and each `fly-p<number>` environment admitting main
  * alone with a FLY_DEPLOY_TOKEN under 45 days old. `--no-drift` leaves it out.
@@ -42,12 +48,13 @@
  */
 import type { TfOutputs } from '../cloudflare/outputs.ts';
 import { onMachine } from './mac-ops.ts';
-import { driftRows, realDriftIo } from './wall-drift-read.ts';
+import { type FactsReader, driftRows, factsReader, realDriftIo } from './wall-drift-read.ts';
 import { type Row as DriftRow, PROBE, appFor, lastJson } from './wall-drift.ts';
 import type { Answer, Batch, WallType } from './wall-probe.ts';
 import { WALL_TYPES } from './wall-probe.ts';
 import { type Pulled, ciReadRow, pullWallRead, realWallReadPullIo } from './wall-read-pull.ts';
 import type { FlyRead } from './wall-read.ts';
+import { boardHost, ownSignIn } from './wall-signin.ts';
 
 export { PROBE, appFor, lastJson };
 
@@ -104,8 +111,15 @@ export function crossRows(projects: readonly string[], exec: MachineExec): Cross
   return rows;
 }
 
-/** How Cloudflare walls each project, from the Terraform outputs. */
-export function cloudflareRows(outputs: TfOutputs, projects: readonly string[]): CfRow[] {
+/**
+ * How Cloudflare walls each project, from the Terraform outputs. `factsOf`
+ * answers for the machine of a project with no Access application.
+ */
+export function cloudflareRows(
+  outputs: TfOutputs,
+  projects: readonly string[],
+  factsOf: FactsReader = () => null,
+): CfRow[] {
   const rows: CfRow[] = [];
   const add = (project: string, check: string, answer: string, ok: boolean) =>
     rows.push({ project, check, answer, ok });
@@ -122,7 +136,12 @@ export function cloudflareRows(outputs: TfOutputs, projects: readonly string[]):
   for (const p of labels) {
     const access = outputs.access[p];
     const others = labels.filter((o) => o !== p);
-    if (!access || access.hosts.length === 0) {
+    /** The board's own sign-in on `host`, for a project with no Access application. */
+    const own = (host: string | null) => ownSignIn(factsOf(p), host);
+    if (!access) {
+      const s = own(boardHost(outputs, p));
+      add(p, 'Access application', `none, and ${s.why}`, s.on);
+    } else if (access.hosts.length === 0) {
       add(p, 'Access application', 'none', false);
     } else {
       add(p, 'Access application', `gates ${access.hosts.join(', ')}`, true);
@@ -148,24 +167,35 @@ export function cloudflareRows(outputs: TfOutputs, projects: readonly string[]):
       // A project still on the Mac has no tunnel; one being checked must.
       if (projects.includes(p)) add(p, 'tunnel', 'none in the outputs', false);
     } else {
-      const own = t.name === appFor(p) && t.origin.startsWith(`${p}-origin.`);
-      add(p, 'tunnel', `${t.name} -> ${t.origin}`, own);
+      const named = t.name === appFor(p) && t.origin.startsWith(`${p}-origin.`);
+      add(p, 'tunnel', `${t.name} -> ${t.origin}`, named);
       const sharedOrigin = others.filter((o) => outputs.tunnels[o]?.origin === t.origin);
       if (sharedOrigin.length)
         add(p, 'tunnel origin is its own', `shared with ${sharedOrigin.join(', ')}`, false);
       const gated = access?.hosts.includes(t.public_host) ?? false;
+      const signIn = access ? null : own(t.public_host);
       add(
         p,
         'tunnel host behind its own Access app',
-        gated ? t.public_host : `${t.public_host} is not one of its hosts`,
-        gated,
+        signIn
+          ? `no Access app, and ${signIn.why}`
+          : gated
+            ? t.public_host
+            : `${t.public_host} is not one of its hosts`,
+        signIn ? signIn.on : gated,
       );
     }
     const route = routes[p];
     if (route !== undefined) {
       const host = route.replace(/\/\*$/, '');
       const gated = access?.hosts.includes(host) ?? false;
-      add(p, 'router route behind its own Access app', route, gated);
+      const signIn = access ? null : own(host);
+      add(
+        p,
+        'router route behind its own Access app',
+        signIn ? `${route}: no Access app, and ${signIn.why}` : route,
+        signIn ? signIn.on : gated,
+      );
     }
   }
   return rows;
@@ -300,6 +330,7 @@ async function main(): Promise<void> {
   const projects = named ?? Object.keys(outputs.tunnels).sort();
   const cross = crossRows(projects, onMachine);
   const now = Date.now();
+  const factsOf = factsReader(onMachine);
   let drift: DriftRow[] = [];
   if (!args.includes('--no-drift')) {
     let flyRead: Pulled<FlyRead> | Error;
@@ -314,10 +345,11 @@ async function main(): Promise<void> {
         projects,
         outputs,
         realDriftIo(tfEnv, outputs, cfRead.read, flyRead instanceof Error ? null : flyRead.read),
+        factsOf,
       )),
     ];
   }
-  const cf = [ciReadRow('cloudflare', cfRead, now), ...cloudflareRows(outputs, projects)];
+  const cf = [ciReadRow('cloudflare', cfRead, now), ...cloudflareRows(outputs, projects, factsOf)];
   const r = report(projects, cross, cf, drift);
   console.log(r.text);
   if (!r.ok) process.exitCode = 1;
