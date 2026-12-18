@@ -34,8 +34,12 @@ export interface Tier {
 }
 
 const BROWSER = /\b(?:chromeForSuite|launchChrome|resolveChromeBin)\b/;
-const PROGRAM = /['"](?:node:)?child_process['"]|\bBun\.(?:spawn|spawnSync|\$)|\bfrom 'bun'.*\$/;
+const PROGRAM =
+  /['"](?:node:)?child_process['"]|\bBun\.(?:spawn|spawnSync|\$)|\{[^}]*(?:\$|\bspawn(?:Sync)?\b)[^}]*\}\s*from\s*['"]bun['"]/;
 const WATCHER = /\bfs\.watch\b|\bcreateFolderWatches\b/;
+
+/** Whether this code starts a program itself. */
+export const startsProgram = (code: string): boolean => PROGRAM.test(code);
 
 /**
  * The subject under test is not a helper. `server.ts` and
@@ -62,7 +66,7 @@ function reasonIn(graph: ModuleGraph, path: string): Reason | null {
   const code = /\.[cm]?[jt]sx?$/.test(path) ? codeText(graph.tree.read(path)) : '';
   const reason = BROWSER.test(code)
     ? 'browser'
-    : PROGRAM.test(code)
+    : startsProgram(code)
       ? 'program'
       : WATCHER.test(code)
         ? 'watcher'

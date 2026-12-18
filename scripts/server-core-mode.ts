@@ -21,8 +21,8 @@
  * cannot reach `createServer`. The variable is read there and nowhere else,
  * so for them this run would be the ordinary run a second time.
  */
-import type { ModuleGraph } from './module-graph.ts';
-import { tierOf } from './test-tiers.ts';
+import { type ModuleGraph, codeText } from './module-graph.ts';
+import { startsProgram, tierOf } from './test-tiers.ts';
 
 export const CORE_MODE_ENV = { CW_COLLAB_CORE_DEFAULT: 'on' } as const;
 
@@ -40,13 +40,33 @@ export const CORE_MODE_SKIPS: Readonly<Record<string, string>> = {
 export const CREATE_SERVER = 'packages/server/src/server.ts';
 
 /**
+ * Whether the switch can act through `path`: it reads the variable, or it
+ * starts a program and names a server's entry point. The second is for code
+ * outside `test/`, which `tierOf` does not look into.
+ */
+function usesSwitch(graph: ModuleGraph, path: string): boolean {
+  if (!/\.[cm]?[jt]sx?$/.test(path)) return false;
+  const code = codeText(graph.tree.read(path));
+  return (
+    /process\.env\.CW_COLLAB_CORE/.test(code) ||
+    (startsProgram(code) && /\bbin\.ts['"`]/.test(code))
+  );
+}
+
+/**
  * The files the switch cannot touch: no module they load, at any depth, loads
- * `server.ts`; they start no program, which could be a server; and they never
- * name the variable. The ordinary run checks the claim: a file on this list
- * that starts a server there fails it (`CW_TEST_NO_BOARD`, unit.preload.ts).
+ * `server.ts` or uses the switch some other way; they and their helpers start
+ * no program, which could be a server; and they never name the variable. The
+ * ordinary run checks the claim: a file on this list that starts a server
+ * there fails it (`CW_TEST_NO_BOARD`, unit.preload.ts).
  */
 export function boardlessFiles(graph: ModuleGraph, files: readonly string[]): string[] {
-  const reach = graph.dependents([CREATE_SERVER], files);
+  const loaded = new Set<string>();
+  for (const f of files) {
+    for (const m of graph.closure(f, (p) => !loaded.has(p))) loaded.add(m);
+  }
+  const switches = [...loaded].filter((m) => usesSwitch(graph, m));
+  const reach = graph.dependents([CREATE_SERVER, ...switches], files);
   return files.filter((f) => {
     if (reach.has(f)) return false;
     const { reason } = tierOf(graph, f);

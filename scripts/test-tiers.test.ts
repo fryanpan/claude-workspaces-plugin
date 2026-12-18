@@ -16,6 +16,7 @@ describe('tierOf', () => {
     ['a real server', "import { createServer } from '../src/server.ts';\ncreateServer({});"],
     ['a WebSocket', 'new WebSocket(`ws://127.0.0.1:${port}/`);'],
     ['a listener', 'Bun.serve({ port: 0, fetch });'],
+    ['a sleep from bun', "import { sleep } from 'bun';"],
     ['a child process type', "import type { ChildProcess } from 'node:child_process';"],
     ['a comment about Bun.spawn', '// Bun.spawn is what prod calls here\nexpect(1).toBe(1);'],
   ])('keeps %s in', (_name, text) => {
@@ -26,6 +27,8 @@ describe('tierOf', () => {
     ['node:child_process', "import { spawnSync } from 'node:child_process';", 'program'],
     ['Bun.spawn', "Bun.spawn(['git']);", 'program'],
     ['Bun.$', 'await Bun.$`git status`;', 'program'],
+    ['the shell imported by name', "import { $ } from 'bun';", 'program'],
+    ['spawn imported by name', "import {\n  sleep,\n  spawn,\n} from 'bun';", 'program'],
     ['the folder watcher', "import { createFolderWatches } from '../src/w.ts';", 'watcher'],
     ['Chrome', "import { launchChrome } from '../../../scripts/chrome.ts';", 'browser'],
   ])('puts %s out', (_name, text, reason) => {

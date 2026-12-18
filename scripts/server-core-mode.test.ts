@@ -44,14 +44,32 @@ describe('boardlessFiles', () => {
     [`${T}/dynamic.test.ts`]: "const m = await import('../src/server.ts');\n",
     [`${T}/starts-one.test.ts`]: "Bun.spawn(['bun', bin]);\n",
     [`${T}/reads-switch.test.ts`]: 'process.env.CW_COLLAB_CORE_DEFAULT;\n',
+    'packages/server/src/room.ts': 'export const on = process.env.CW_COLLAB_CORE_DEFAULT;\n',
+    'infra/boot.ts': "Bun.spawn(['bun', join(repo, 'packages/server/src/bin.ts')]);\n",
+    'infra/list.ts': "Bun.spawn(['git', 'status']);\n",
+    [`${T}/second-reader.test.ts`]: "import { on } from '../src/room.ts';\n",
+    [`${T}/boots-elsewhere.test.ts`]: "import '../../../infra/boot.ts';\n",
+    [`${T}/git-elsewhere.test.ts`]: "import '../../../infra/list.ts';\n",
     [`${T}/words.test.ts`]: "import { words } from '../src/words.ts';\n",
     [`${T}/types.test.ts`]: "import type { ServerHandle } from '../src/server.ts';\n",
   });
-  const tests = ['direct', 'by-helper', 'dynamic', 'starts-one', 'reads-switch', 'words', 'types'];
+  const tests = [
+    'direct',
+    'by-helper',
+    'dynamic',
+    'starts-one',
+    'reads-switch',
+    'second-reader',
+    'boots-elsewhere',
+    'git-elsewhere',
+    'words',
+    'types',
+  ];
 
   it('names only the files with no way to a server', () => {
     const files = tests.map((t) => `${T}/${t}.test.ts`);
     expect(boardlessFiles(moduleGraph(tree), files)).toEqual([
+      `${T}/git-elsewhere.test.ts`,
       `${T}/words.test.ts`,
       `${T}/types.test.ts`,
     ]);
