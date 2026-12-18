@@ -188,7 +188,8 @@ export const ROUTE_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
   '/workspaces/:ws/docs/:docId/threads/:threadId/insert_after': EDIT_POST,
   '/workspaces/:ws/docs/:docId/threads/:threadId/insert_blocks_after': EDIT_POST,
   '/workspaces/:ws/docs/:docId/threads/:threadId/rewrite_region': EDIT_POST,
-  // An agent's own verbs; the thread routes refuse every visitor.
+  // An agent's own verbs; the thread routes refuse every visitor but a
+  // board agent, which its own door scopes and which skips these rules.
   '/workspaces/:ws/docs/:docId/threads/:threadId/linked-items': OWNER_POST,
   '/workspaces/:ws/docs/:docId/threads/:threadId/progress': OWNER_POST,
   '/workspaces/:ws/docs/:docId/threads/:threadId/summary': OWNER_POST,

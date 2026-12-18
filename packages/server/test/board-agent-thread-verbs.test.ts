@@ -60,10 +60,10 @@ const asVisitor = (path: string, body: unknown) =>
     body: JSON.stringify(body),
   });
 
-async function mint(boardId: string): Promise<string> {
+async function mint(boardId: string, agentId = AGENT): Promise<string> {
   const res = await local('/api/board-tokens', {
     method: 'POST',
-    body: JSON.stringify({ agentId: AGENT, boardId, label: 'test' }),
+    body: JSON.stringify({ agentId, boardId, label: 'test' }),
   });
   expect(res.status, await res.clone().text()).toBe(201);
   return ((await res.json()) as { token: string }).token;
@@ -150,6 +150,8 @@ describe('progress', () => {
       author: { id: 'guest-alice', name: 'Alice', kind: 'guest' },
     });
     expect(res.status).toBe(403);
+    // The role rule refuses first; the route's own visitor check is behind it.
+    expect(((await res.json()) as { error: string }).error).toBe('owner_only');
     expect((await readThread(id)).progress).toBeUndefined();
   });
 
@@ -158,6 +160,7 @@ describe('progress', () => {
     const id = await personThread();
     const res = await asAgent(token, threadPath(id, 'progress'), { state: 'working' });
     expect(res.status).toBe(403);
+    expect(((await res.json()) as { error: string }).error).toBe('out_of_board_token_scope');
     expect((await readThread(id)).progress).toBeUndefined();
   });
 });
@@ -181,10 +184,20 @@ describe('withdraw and its undo', () => {
       author: { id: 'guest-alice', name: 'Alice', kind: 'guest' },
     });
     expect(visitor.status).toBe(403);
+    expect(((await visitor.json()) as { error: string }).error).toBe('owner_only');
     const other = await asAgent(await mint(otherBoard), threadPath(thread.id, 'withdraw'), {
       commentId,
     });
     expect(other.status).toBe(403);
+    expect(((await other.json()) as { error: string }).error).toBe('out_of_board_token_scope');
+    // Another agent on the same board may not take this agent's ask back.
+    const peer = await asAgent(
+      await mint(ownBoard, 'agent-saltmarsh'),
+      threadPath(thread.id, 'withdraw'),
+      { commentId },
+    );
+    expect(peer.status).toBe(403);
+    expect(((await peer.json()) as { error: string }).error).toBe('not_your_ask');
     expect((await readThread(thread.id)).comments[0]?.review?.withdrawnAt).toBeUndefined();
 
     const out = await asAgent(token, threadPath(thread.id, 'withdraw'), { commentId });
@@ -206,5 +219,14 @@ describe('summary', () => {
     expect(agent.status, await agent.clone().text()).toBe(503);
     const visitor = await asVisitor(threadPath(id, 'summary'), {});
     expect(visitor.status).toBe(403);
+    expect(((await visitor.json()) as { error: string }).error).toBe('owner_only');
+  });
+
+  it('a board agent may not force a paid regeneration', async () => {
+    const token = await mint(ownBoard);
+    const id = await personThread();
+    const forced = await asAgent(token, threadPath(id, 'summary'), { force: true });
+    expect(forced.status).toBe(403);
+    expect(((await forced.json()) as { error: string }).error).toBe('force_not_available');
   });
 });

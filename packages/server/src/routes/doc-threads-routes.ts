@@ -787,6 +787,17 @@ export async function handleDocThreadRoutes(
       const commentId = body?.commentId as string | undefined;
       if (!user || !commentId) return j(400, { error: 'author + commentId required' });
       if (isCategoryAuthor(user)) return refuseCategoryAuthor();
+      // A board agent takes back only its own ask; the local agents keep
+      // the wider cleanup `withdrawCommentReview` describes.
+      if (rq.boardAgent) {
+        const asked = docStore.getThread(docId, threadId)?.comments.find((c) => c.id === commentId);
+        if (asked && asked.author.id !== rq.boardAgent.agentId) {
+          return j(403, {
+            error: 'not_your_ask',
+            message: 'A board agent withdraws only its own asks.',
+          });
+        }
+      }
       const reason = body?.reason;
       if (reason !== undefined && typeof reason !== 'string') {
         return j(400, { error: 'reason must be a string' });
@@ -846,6 +857,14 @@ export async function handleDocThreadRoutes(
       // fire-and-forget; this one blocks and reports what happened,
       // because an agent asked for it and is waiting.
       if (visitor && !rq.boardAgent) return j(403, { error: 'not available to share visitors' });
+      const force = sent<ThreadSummaryBody>(await safeJson(req))?.force === true;
+      // A board agent may ask for a missing summary, not pay for a redo.
+      if (force && rq.boardAgent) {
+        return j(403, {
+          error: 'force_not_available',
+          message: 'force is for this machine’s agents.',
+        });
+      }
       const t = docStore.getThread(docId, threadId);
       if (!t) return j(404, { error: 'thread not found' });
       if (!summarizer?.enabled) {
@@ -860,7 +879,6 @@ export async function handleDocThreadRoutes(
       // `needsCall`; an agent that polls this route was the one caller
       // that could bill on every retry. `force` is the deliberate
       // "that line is wrong, do it again" escape hatch.
-      const force = sent<ThreadSummaryBody>(await safeJson(req))?.force === true;
       if (!force && !needsCall(t, t.summary)) {
         return j(200, { thread: t, summary: t.summary, cached: true });
       }
