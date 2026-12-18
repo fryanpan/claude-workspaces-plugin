@@ -56,7 +56,7 @@ describe('compareRun', () => {
 describe('processCount', () => {
   it('is one per core with memory to spare, fewer without, and never none', () => {
     expect(processCount(10, 64_000)).toBe(10);
-    expect(processCount(10, 3_100)).toBe(4);
+    expect(processCount(10, 3_100)).toBe(3);
     expect(processCount(10, 200)).toBe(1);
     expect(processCount(4, Number.POSITIVE_INFINITY)).toBe(4);
   });

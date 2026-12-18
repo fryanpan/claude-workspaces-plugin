@@ -23,9 +23,11 @@
  * machine would turn it red and say nothing about the diff.
  *
  * HOW MANY PROCESSES. One per core, fewer when memory is short. Tests mostly
- * wait, so a higher count can finish sooner; `--sweep` shows by how much on
- * the machine at hand. One run at a time on this machine: it takes the verify
- * lane (`scripts/verify-lane-lock.ts`), so it never races a full verify.
+ * wait, so a higher count can finish sooner: on a 4-core runner 4 took 63s, 8
+ * took 46s, 12 took 49s and 16 took 54s (CI run 50304355174). `--sweep` says
+ * what it does on the machine at hand. One run at a time on this machine: it
+ * takes the verify lane (`scripts/verify-lane-lock.ts`), so it never races a
+ * full verify.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -49,7 +51,7 @@ const DEADLINE_MS = 600_000;
  */
 const FILES_PER_PROCESS = 60;
 /** What one such process holds at its peak, in MB. */
-const PROCESS_MB = 500;
+const PROCESS_MB = 600;
 /** Left for everything else on the machine, production included. */
 const RESERVE_MB = 1024;
 
