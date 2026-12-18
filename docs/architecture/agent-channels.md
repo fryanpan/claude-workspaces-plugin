@@ -96,6 +96,14 @@ me more" has no thread, so its `decision.info_requested` still wakes. Rule in
 `packages/mcp/src/bookkeeping-events.ts`; `packages/server/test/one-wake-per-answer.test.ts`
 counts the wakes for an answer and for a comment.
 
+*One event, one turn, on a project machine.* The lead there hears its board on
+the live channel, as a Mac session does. Its supervisor also types a fixed line
+into the lead's terminal, but only for events the session's transcript does not
+show as delivered, so the typed line is the fallback for a channel that fails
+and not a second wake. How an event is judged is in
+[project-machine.md](../process/project-machine.md) and
+`infra/project-machine/lead-wake.ts`.
+
 *An act with one reader.* A review item WITHDRAWN on a ticket does carry a
 request, but only for the agent that RAISED the ask: its question went away.
 Nobody else on the board has anything to do, and everybody else is the common

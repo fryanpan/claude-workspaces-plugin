@@ -140,6 +140,7 @@ export function leadState(root: string, nowMs: number, running: () => boolean): 
   const quiet = (changed: number, ms: number) => nowMs - changed >= ms;
   const watched = [
     join(root, 'board-inbox.md'),
+    join(root, 'board-queue'),
     join(root, 'board-events'),
     ...(file ? [file] : []),
   ];
