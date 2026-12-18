@@ -23,6 +23,7 @@ import { type DocType, type prose, prose as proseNs } from '@claude-workspaces/c
 import * as Y from 'yjs';
 import { type NotesHeadingMemory, withServerNotesSinks } from '../src/meeting-notes-doc.ts';
 import {
+  type MeetingNotesDeps,
   type NotesComposeInput,
   type NotesMeetingSummary,
   type NotesRelabel,
@@ -176,8 +177,7 @@ export interface NotesTickHarnessOptions {
    * compose chain does to the ticks behind it.
    */
   onRelabel?: (relabel: NotesRelabel) => void;
-  onSpeakerNamed?: (named: { speaker: string; name: string }) => void;
-  labelElsewhere?: (speaker: string) => boolean;
+  voiceDeps?: Pick<MeetingNotesDeps, 'onSpeakerNamed' | 'labelElsewhere'>;
   /**
    * A caller's own lifecycle sink, run after the harness's own bookkeeping —
    * the seam a browser's `notes_progress` frames come off. It is here so a
@@ -360,8 +360,7 @@ export function createNotesTickHarness(opts: NotesTickHarnessOptions): NotesTick
         },
       },
       ...(opts.taskExtractor ? { taskExtractor: opts.taskExtractor } : {}),
-      // Pause ticks only. A ceiling would fire on its own inside `fire()` and
-      // turn a script's third tick into somebody else's second.
+      // Pause ticks only: a ceiling would add ticks of its own inside `fire()`.
       cadenceMs: Number.POSITIVE_INFINITY,
       schedule,
       openTiming: () => timing,
@@ -373,8 +372,7 @@ export function createNotesTickHarness(opts: NotesTickHarnessOptions): NotesTick
         summary = s;
       },
       ...(opts.onRelabel ? { onRelabel: opts.onRelabel } : {}),
-      ...(opts.onSpeakerNamed ? { onSpeakerNamed: opts.onSpeakerNamed } : {}),
-      ...(opts.labelElsewhere ? { labelElsewhere: opts.labelElsewhere } : {}),
+      ...opts.voiceDeps,
       onTickLifecycle: (event) => {
         // Every terminal phase, `empty` included: this set is what `tick()`
         // waits on, and a tick that composed nothing is as finished as one

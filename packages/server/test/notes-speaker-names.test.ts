@@ -183,7 +183,7 @@ describe('a meeting replayed through the shipped note-taker', () => {
     });
     const h = createNotesTickHarness({
       compose: model.compose,
-      onSpeakerNamed: (n) => named.push(n),
+      voiceDeps: { onSpeakerNamed: (n) => named.push(n) },
     });
 
     const first = await h.speak(
@@ -245,8 +245,7 @@ describe('a meeting replayed through the shipped note-taker', () => {
     const model = shippedNoteTaker({ 2: [entry('A', 'Alice', true), entry('B', 'Bob', false)] });
     const h = createNotesTickHarness({
       compose: model.compose,
-      onSpeakerNamed: (n) => named.push(n),
-      labelElsewhere: () => true,
+      voiceDeps: { onSpeakerNamed: (n) => named.push(n), labelElsewhere: () => true },
     });
     await h.speak({ speaker: 'A', text: 'Hello.' }, { speaker: 'B', text: 'Harborlight.' });
     await h.speak(
@@ -296,7 +295,7 @@ describe('a meeting replayed through the shipped note-taker', () => {
         });
         return only ? only.compose(input) : [];
       },
-      onSpeakerNamed: (n) => named.push(n),
+      voiceDeps: { onSpeakerNamed: (n) => named.push(n) },
     });
     await h.speak({ speaker: 'A', text: 'Alice here.' }, { speaker: 'B', text: 'Hello.' });
     expect(named).toEqual([{ speaker: 'A', name: 'Alice' }]);
