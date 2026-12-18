@@ -15,7 +15,7 @@
  * socket, or a module still arriving for an `import()`. So use it for a
  * page that holds all it needs, as a widget driver's file does. A page
  * served by the board draws in stages from both, and looked idle before its
- * comments were drawn (1 run in 4). Wait there for what the news draws.
+ * comments were drawn (1 run of 13). Wait there for what the news draws.
  */
 import type { Cdp } from './headless-chrome.ts';
 
