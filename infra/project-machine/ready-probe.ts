@@ -14,7 +14,6 @@
  * The CPU window comes first, so this probe's own work is not in it.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentIdForName } from '../../packages/core/src/identity.ts';
@@ -50,15 +49,20 @@ const PROXY_VARS = [
 ];
 
 /**
- * What the Mac runs on the machine. The probe is taken from the release the
- * server runs, else from the image. A machine whose code has none says so.
+ * What the Mac runs on the machine. The probe is taken from the app the
+ * server was started from, which its command line names, else from the image.
+ * A machine whose code has none says so.
  */
-export function probeCommand(seconds: number, releases = RELEASES, image = IMAGE): string {
+export function probeCommand(
+  seconds: number,
+  at = { releases: RELEASES, image: IMAGE, proc: '/proc' },
+): string {
   const probe = 'infra/project-machine/ready-probe.ts';
+  const server = `s|^\\(${at.releases}/[0-9a-f]\\{40\\}\\)/packages/server/src/bin\\.ts$|\\1|p`;
   return [
-    `c=$(tr -d ' \\n' <${releases}/state.json 2>/dev/null | sed -n 's/.*"current":{"commit":"\\([0-9a-f]\\{40\\}\\)".*/\\1/p')`,
+    `a=$(cat ${at.proc}/[0-9]*/cmdline 2>/dev/null | tr '\\000' '\\n' | sed -n '${server}' | head -n 1)`,
     `echo ${PROBE_START}`,
-    `for d in "${releases}/\${c:-none}" ${image}; do if [ -f "$d/${probe}" ]; then exec bun "$d/${probe}" probe ${seconds}; fi; done`,
+    `for d in "$a" ${at.image}; do if [ -n "$d" ] && [ -f "$d/${probe}" ]; then exec bun "$d/${probe}" probe ${seconds}; fi; done`,
     `echo ${NO_PROBE}`,
   ].join('; ');
 }
@@ -66,7 +70,6 @@ export function probeCommand(seconds: number, releases = RELEASES, image = IMAGE
 export interface ProbeIo {
   procs: () => Proc[];
   read: (path: string) => string | null;
-  exists: (path: string) => boolean;
   env: Record<string, string | undefined>;
   clock: () => number;
   wait: (ms: number) => Promise<void>;
@@ -130,7 +133,17 @@ export function memoryWatch(procs: readonly Proc[]): Proc | undefined {
   return found.find((p) => !found.some((o) => o.pid === p.ppid));
 }
 
-async function cpu(io: ProbeIo, seconds: number): Promise<ProbeFacts['cpu']> {
+/** Whether the kernel limits the lead: its group has a limit, and the session is in it. */
+function cgroupLimits(io: ProbeIo, session: Proc | undefined): boolean {
+  if (!/^\d+$/.test((io.read(`${LEAD_CGROUP}/memory.max`) ?? '').trim())) return false;
+  const inside = session ? io.read(`/proc/${session.pid}/cgroup`) : null;
+  return session === undefined || /^0::\/cw-lead$/m.test(inside ?? '');
+}
+
+async function cpu(
+  io: ProbeIo,
+  seconds: number,
+): Promise<Omit<NonNullable<ProbeFacts['cpu']>, 'cgroup'> | null> {
   const sample = () => {
     const watch = memoryWatch(io.procs());
     return {
@@ -153,7 +166,6 @@ async function cpu(io: ProbeIo, seconds: number): Promise<ProbeFacts['cpu']> {
       ? (((b.ticks ?? 0) - (a.ticks ?? 0)) / TICKS_PER_SECOND / took) * 100
       : null,
     watchRunning: b.pid !== null,
-    cgroup: io.exists(LEAD_CGROUP),
   };
 }
 
@@ -275,7 +287,7 @@ export async function probe(io: ProbeIo, seconds: number): Promise<ProbeFacts & 
     },
     lead: files?.lead ?? null,
     roster: onBoard?.roster ?? null,
-    cpu: cpuFacts,
+    cpu: cpuFacts && { ...cpuFacts, cgroup: cgroupLimits(io, session) },
     page: onBoard?.page ?? null,
     git,
     clones:
@@ -332,7 +344,6 @@ function runAs(user: 'lead' | 'cw', role: string, arg: unknown, env: Record<stri
 const realIo: ProbeIo = {
   procs: realFactsIo.procs,
   read: realFactsIo.read,
-  exists: existsSync,
   env: process.env,
   clock: () => performance.now(),
   wait: (ms) => Bun.sleep(ms),

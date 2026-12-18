@@ -60,6 +60,7 @@ interface Machine {
   watch?: [number, number];
   steal?: [number, number];
   checkouts?: unknown[];
+  cgroup?: { max: string; session: string };
 }
 
 function machine(m: Machine = {}) {
@@ -97,9 +98,10 @@ function machine(m: Machine = {}) {
       if (path === '/proc/6/stat') return stat(6, m.watch?.[waited ? 1 : 0] ?? 0);
       if (path === '/proc/4/stat') return stat(4, 0);
       if (path === '/data/cw/git-push.json') return m.policy ?? null;
+      if (path === '/sys/fs/cgroup/cw-lead/memory.max') return m.cgroup?.max ?? null;
+      if (path === '/proc/4/cgroup') return m.cgroup?.session ?? null;
       return null;
     },
-    exists: () => false,
     env: { FLY_APP_NAME: 'cw-harborlight', CW_LEAD_BOARD: BOARD, CLOUDFLARE_TUNNEL_TOKEN: SECRET },
     clock: () => waited,
     wait: async (ms) => {
@@ -184,6 +186,15 @@ describe('the report a machine gives', () => {
       watchPercent: null,
       cgroup: false,
     });
+  });
+
+  it('counts a cgroup only when it has a limit and the session is in it', async () => {
+    const limits = async (max: string, session: string) =>
+      (await read({ cgroup: { max, session } })).facts.cpu?.cgroup;
+    expect(await limits('1342177280\n', '0::/cw-lead\n')).toBe(true);
+    // A folder the boot made and could not set, and a session outside it.
+    expect(await limits('max\n', '0::/cw-lead\n')).toBe(false);
+    expect(await limits('1342177280\n', '0::/\n')).toBe(false);
   });
 
   it('fetches each clone by the route its repo has', async () => {
@@ -383,11 +394,9 @@ describe('the command the Mac sends', () => {
   /** Runs it here with a stand-in `bun` that prints what it was asked to run. */
   function run(layout: { release: boolean; image: boolean }) {
     const root = dir('cmd');
-    const [releases, image, bin] = ['releases', 'app', 'bin'].map((d) => join(root, d)) as [
-      string,
-      string,
-      string,
-    ];
+    const [releases, image, bin, proc] = ['releases', 'app', 'bin', 'proc'].map((d) =>
+      join(root, d),
+    ) as [string, string, string, string];
     const put = (app: string) => {
       mkdirSync(join(app, 'infra/project-machine'), { recursive: true });
       writeFileSync(join(app, 'infra/project-machine/ready-probe.ts'), '');
@@ -396,19 +405,20 @@ describe('the command the Mac sends', () => {
     mkdirSync(bin);
     if (layout.release) put(join(releases, COMMIT));
     if (layout.image) put(image);
+    mkdirSync(join(proc, '31'), { recursive: true });
     writeFileSync(
-      join(releases, 'state.json'),
-      JSON.stringify({ current: { commit: COMMIT, serial: 9 }, previous: null }, null, 2),
+      join(proc, '31', 'cmdline'),
+      ['bun', 'run', `${releases}/${COMMIT}/packages/server/src/bin.ts`, '--port', ''].join('\0'),
     );
     writeFileSync(join(bin, 'bun'), '#!/bin/sh\necho "$*"\n', { mode: 0o755 });
-    const r = spawnSync('sh', ['-c', probeCommand(60, releases, image)], {
+    const r = spawnSync('sh', ['-c', probeCommand(60, { releases, image, proc })], {
       encoding: 'utf8',
       env: { PATH: `${bin}:/usr/bin:/bin` },
     });
     return { lines: r.stdout.trim().split('\n'), releases, image, stdout: r.stdout };
   }
 
-  it('runs the probe of the release the machine runs, else the image’s', () => {
+  it('runs the probe of the release the server runs from, else the image’s', () => {
     const both = run({ release: true, image: true });
     expect(both.lines[1]).toBe(
       `${both.releases}/${COMMIT}/infra/project-machine/ready-probe.ts probe 60`,
