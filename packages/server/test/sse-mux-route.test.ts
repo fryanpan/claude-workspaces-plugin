@@ -174,6 +174,44 @@ describe('GET /events/agent/<agentId>', () => {
     feed.stop();
   });
 
+  it('sends an agent the comments queued for it when its stream joins the board, and nobody else', async () => {
+    const ALICE = 'agent-alice';
+    const OTHER = 'agent-saltmarsh';
+    for (const [agentId, agentName] of [
+      [ALICE, 'Alice'],
+      [OTHER, 'Saltmarsh'],
+    ] as const) {
+      await post(`/workspaces/${WS}/agents`, { agentId, agentName, runtime: 'claude-code-local' });
+      await post(`/api/agents/${agentId}/watches`, { add: [`ws:${WS}`], name: agentName });
+    }
+    // No stream is open: the comment is queued for Alice and reaches nobody.
+    const asked = await post(`/workspaces/${WS}/docs/doc-one/threads`, {
+      author: PERSON,
+      text: 'Alice, the queued one.',
+      anchor: { kind: 'subject' },
+      to: [ALICE],
+    });
+    expect(asked.status).toBe(200);
+    expect(handle.tasks.listQueuedComments(WS).map((q) => q.agentId)).toEqual([ALICE]);
+
+    // Saltmarsh's stream joins first, and is not sent Alice's row. Positive
+    // control on the same stream: a comment for everybody does arrive.
+    const other = listen(await get(`/events/agent/${OTHER}`));
+    await waitFor(() => other.opened());
+    await comment('doc-two', 'For everybody.');
+    await waitFor(() => other.frames.some((f) => f.event === 'thread.created'));
+    const isAlices = (f: Frame) => JSON.stringify(f.data).includes('Alice, the queued one.');
+    expect(other.frames.some(isAlices)).toBe(false);
+
+    const mine = listen(await get(`/events/agent/${ALICE}`));
+    await waitFor(() => mine.frames.some(isAlices));
+    const queued = mine.frames.find(isAlices);
+    expect(queued?.event).toBe('thread.created');
+    expect(typeof queued?.data.commentQueueId).toBe('string');
+    other.stop();
+    mine.stop();
+  });
+
   it('stops delivering a key the moment it is unwatched', async () => {
     await post(`/api/agents/${AGENT}/watches`, { add: [one, two], name: 'Mira' });
     const feed = listen(await get(`/events/agent/${AGENT}`));

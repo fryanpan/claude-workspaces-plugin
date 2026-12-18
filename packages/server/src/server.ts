@@ -137,6 +137,7 @@ import {
   createPageNudger,
   wirePageNudges,
 } from './page-nudges.ts';
+import { createParkedComments } from './parked-comments.ts';
 import { PermissionGrants, wirePermissionGrantRelease } from './permission-grants.ts';
 import { readReleasedPluginVersion } from './plugin-release.ts';
 import { FilePrivateMessageStore } from './private-messages.ts';
@@ -1698,12 +1699,24 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     return (opts.identifyAgentCaller ?? identifyCallerAgent)(peer, server.port ?? 0);
   };
 
+  /** An agent's queued comments, sent on a heartbeat or when its stream
+   *  joins a board (parked-comments.ts). */
+  const parkedComments = createParkedComments({
+    takeQueuedComments: (ws, agentId) => taskStore.takeQueuedComments(ws, agentId),
+    clearCommentEmitted: (ws, id) => taskStore.clearCommentEmitted(ws, id),
+    sendToAgent: (channel, agentId, frame) => sse.sendToAgent(channel, agentId, frame),
+    markDelivered: (d, t, c, at) => docStore.docThreads.markCommentDelivered(d, t, c, at),
+    announce: (channel, f) => sse.broadcastTransient(channel, f, { skipAgentStreams: true }),
+    boardsForDoc,
+  });
+
   const { serveUpgradeAndStreamRoutes } = createUpgradeStream({
     server: { upgrade: (req, options) => server.upgrade(req, options) },
     docStore,
     taskStore,
     sse,
     agentWatches,
+    parkedComments,
     watchKeyExists,
     recallRelay,
     policyFor,
@@ -2125,6 +2138,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
           channelFor: (key) => channelForWatchKey(key, canonicalDocId),
           cursors: parseMuxCursor(lastEventId ?? undefined),
           onWatchSetChanged: (cb) => agentWatches.onChange(agentId, cb),
+          onBoardJoined: (workspaceId) => parkedComments.offer(workspaceId, agentId),
         }),
       // Hosted sessions mint in-process: their REST calls come from this
       // process, which the loopback mint refuses (auth/agent-caller.ts). The
@@ -2563,6 +2577,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     inflight: () => inflight.snapshot(),
   });
   const workspaceRoutesCtx: WorkspaceRoutesContext = {
+    parkedComments,
     agentConnect: {
       service: agentConnect,
       accessOf: (boardId, person) => personAccessOn(boardId, person),

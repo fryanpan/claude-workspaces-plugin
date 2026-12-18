@@ -898,6 +898,12 @@ export class AgentStore {
     return this.comments.ackComment(workspaceId, id);
   }
 
+  /** This agent's rows to send now, outside a heartbeat: when its stream
+   *  joins the board (`parked-comments.ts`). Rows inside the ack grace stay. */
+  takeQueuedComments(workspaceId: string, agentId: string): QueuedComment[] {
+    return this.comments.takeDeliverableComments(workspaceId, agentId);
+  }
+
   /** @see AgentCommentQueue.takeDeliverableComments */
   private takeDeliverableComments(
     workspaceId: string,

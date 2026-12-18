@@ -320,7 +320,12 @@ export async function runInstall(opts: InstallOptions, io: InstallIo): Promise<n
       if (leads.length !== 1)
         throw new Error(`${s.id} has ${leads.length} seats; one lead seat per project`);
       const lead = leads[0] as ResolvedSeat;
-      const input = `CW_LEAD_INBOX_DOC=${lead.inboxDoc}\nCW_RELAY_AGENT_ID=${list.relayAgentId}\n`;
+      if (!lead.agentName) throw new Error(`${s.id}: seat ${lead.id} names no lead`);
+      // The lead's name too, so the machine's lead is the agent the relay
+      // addresses: a seat and a lead that disagree drop every wake.
+      const input =
+        `CW_LEAD_INBOX_DOC=${lead.inboxDoc}\nCW_RELAY_AGENT_ID=${list.relayAgentId}\n` +
+        `CW_LEAD_AGENT_NAME=${lead.agentName}\n`;
       return {
         app: s.app as string,
         input,
@@ -335,8 +340,8 @@ export async function runInstall(opts: InstallOptions, io: InstallIo): Promise<n
     for (const p of secretPlan) {
       say(
         p.same
-          ? `${p.app}: CW_LEAD_INBOX_DOC and CW_RELAY_AGENT_ID already set`
-          : `would set on ${p.app}: ${p.input.trim().replace('\n', ', ')} (restarts the machine)`,
+          ? `${p.app}: CW_LEAD_INBOX_DOC, CW_RELAY_AGENT_ID and CW_LEAD_AGENT_NAME already set`
+          : `would set on ${p.app}: ${p.input.trim().replaceAll('\n', ', ')} (restarts the machine)`,
       );
     }
     if (home.text !== null) {
@@ -392,11 +397,11 @@ export async function runInstall(opts: InstallOptions, io: InstallIo): Promise<n
     if (r.status !== 0) throw new Error(`launchctl kickstart failed: ${r.stderr.trim()}`);
     say(`restarted ${RELAY_LABEL}`);
   }
-  // 4. The lead's two settings on each project app.
+  // 4. The lead's three settings on each project app.
   const done: Record<string, string> = { ...installed.secrets };
   for (const p of secretPlan) {
     if (p.same) {
-      say(`${p.app}: CW_LEAD_INBOX_DOC and CW_RELAY_AGENT_ID already set`);
+      say(`${p.app}: CW_LEAD_INBOX_DOC, CW_RELAY_AGENT_ID and CW_LEAD_AGENT_NAME already set`);
       continue;
     }
     const r = await io.fly(['secrets', 'import', '--app', p.app], p.input);

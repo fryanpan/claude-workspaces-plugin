@@ -3774,6 +3774,10 @@ export class TaskStore {
     return this.agents.clearCommentEmitted(workspaceId, id);
   }
 
+  takeQueuedComments(workspaceId: string, agentId: string): QueuedComment[] {
+    return this.agents.takeQueuedComments(workspaceId, agentId);
+  }
+
   ackComment(workspaceId: string, id: string): boolean {
     return this.agents.ackComment(workspaceId, id);
   }

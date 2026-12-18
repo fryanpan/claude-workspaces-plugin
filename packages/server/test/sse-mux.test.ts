@@ -77,6 +77,7 @@ function openMux(
     cursors?: Map<string, string>;
     onWatchSetChanged?: (cb: () => void) => () => void;
     transform?: (p: { event: string } & Record<string, unknown>) => { event: string } | undefined;
+    onBoardJoined?: (workspaceId: string) => void;
   },
 ) {
   return openAgentMuxStream({
@@ -87,6 +88,7 @@ function openMux(
     ...(opts.cursors ? { cursors: opts.cursors } : {}),
     ...(opts.onWatchSetChanged ? { onWatchSetChanged: opts.onWatchSetChanged } : {}),
     ...(opts.transform ? { transform: opts.transform } : {}),
+    ...(opts.onBoardJoined ? { onBoardJoined: opts.onBoardJoined } : {}),
     // A 15s interval would keep the test process alive for 15s.
     keepaliveMs: 60_000,
   });
@@ -236,6 +238,58 @@ describe('agent mux stream', () => {
     // The key that was already there kept its one registration — the sync
     // moves the difference, not the whole set.
     expect(bus.count('doc-a')).toBe(1);
+    out.cancel();
+  });
+
+  it('tells the caller each board it joins, once, where a frame to the agent reaches it', async () => {
+    const bus = new SseBus();
+    let keys = ['ws:w-board', 'doc-a'];
+    let fire: (() => void) | undefined;
+    const joined: string[] = [];
+    const res = openMux(bus, {
+      keys: () => [...keys],
+      onWatchSetChanged: (cb) => {
+        fire = cb;
+        return () => {
+          fire = undefined;
+        };
+      },
+      // What the server does here: send the agent its queued comments.
+      onBoardJoined: (workspaceId) => {
+        joined.push(workspaceId);
+        bus.sendToAgent(`ws~${workspaceId}`, 'agent-mira', { event: `queued.${workspaceId}` });
+      },
+    });
+    const out = drain(res);
+    await settle();
+    // On open: the board, not the doc, and the frame sent from inside the
+    // callback is already on the stream.
+    expect(joined).toEqual(['w-board']);
+    expect(out.frames().map((f) => f.event)).toEqual(['queued.w-board']);
+
+    // A second board joins; the first is not joined again.
+    keys = ['ws:w-board', 'ws:w-other', 'doc-a'];
+    fire?.();
+    fire?.();
+    await settle();
+    expect(joined).toEqual(['w-board', 'w-other']);
+    expect(out.frames().map((f) => f.event)).toEqual(['queued.w-board', 'queued.w-other']);
+    out.cancel();
+  });
+
+  it('keeps the stream open when the caller throws for a board', async () => {
+    const bus = new SseBus();
+    const out = drain(
+      openMux(bus, {
+        keys: () => ['ws:w-board'],
+        onBoardJoined: () => {
+          throw new Error('queue unreadable');
+        },
+      }),
+    );
+    bus.broadcast('ws~w-board', { event: 'task.updated' });
+    await settle();
+    expect(out.frames().map((f) => f.event)).toEqual(['task.updated']);
     out.cancel();
   });
 

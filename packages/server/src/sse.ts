@@ -643,7 +643,15 @@ export class SseBus {
    */
   sendToAgent(docId: string, agentId: string, payload: SsePayload): number {
     const maybeEid = (payload as { eid?: unknown }).eid;
-    const id = typeof maybeEid === 'string' && maybeEid.length > 0 ? maybeEid : newEventId();
+    const eid = typeof maybeEid === 'string' && maybeEid.length > 0 ? maybeEid : undefined;
+    // A resend of a buffered frame (a queued comment, parked-comments.ts)
+    // carries the original's eid. Buffered under that id again, the channel
+    // would hold two entries with one id, and a reconnect presenting it would
+    // anchor on the older one and replay every frame since then twice. So a
+    // resend gets an id of its own; the eid stays in the body for the MCP
+    // child's dedup.
+    const id =
+      eid !== undefined && !this.replay.get(docId)?.some((e) => e.id === eid) ? eid : newEventId();
     this.buffer(docId, id, payload, [agentId]);
     const set = this.byDoc.get(docId);
     if (!set) return 0;

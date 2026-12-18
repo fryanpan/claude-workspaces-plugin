@@ -165,7 +165,11 @@ The line after `to:` may name a kind (`relay-kinds.ts`): `dispatch: t-…`
 (no text at all). The kind and the task id go in the delivered header,
 outside the quote. A message delivered to a seat is addressed to that seat's
 agent (`to: [agentId]`), so it lands on the agent's durable comment queue and
-wakes the session; the server refuses an agent not attached to the board,
+wakes the session. A session whose stream is off the board when the message
+lands (its server was restarting, say) is sent the queued row when its stream
+joins the board again (`parked-comments.ts`), not only at its next tool call,
+which an idle project lead never makes (`relay-wake-pane-wake.test.ts`).
+The server refuses an agent not attached to the board,
 and the relay then posts it unaddressed, which still reaches the board's
 lead. A restart request is allowed only from a seat the recipient's
 `restartFrom` list names (`relay-rule.ts`), and is delivered as one fixed

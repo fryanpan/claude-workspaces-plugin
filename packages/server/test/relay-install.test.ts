@@ -386,7 +386,7 @@ describe('relay:install', () => {
     const secrets = h.fly.filter((c) => c.args[0] === 'secrets');
     expect(secrets.map((c) => c.args)).toEqual([['secrets', 'import', '--app', 'cw-riverbend']]);
     expect(secrets[0]?.input).toBe(
-      `CW_LEAD_INBOX_DOC=${seat?.inboxDoc}\nCW_RELAY_AGENT_ID=${RELAY}\n`,
+      `CW_LEAD_INBOX_DOC=${seat?.inboxDoc}\nCW_RELAY_AGENT_ID=${RELAY}\nCW_LEAD_AGENT_NAME=riverbend-lead\n`,
     );
     const text = h.out.join('\n');
     expect(text).toContain('logged "running: 2 seats"');
