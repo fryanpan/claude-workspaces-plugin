@@ -112,9 +112,11 @@ import type { HonoBoardAppEnv, HonoOpenAppEnv } from './hono-env.ts';
 import { createIdentitySetup } from './identity-setup.ts';
 import { LANDING_CHANGED_EVENT, LANDING_CHANNEL, createLandingChanges } from './landing-changes.ts';
 import {
+  inProjectOrder,
   mergeRemotePlaced,
   placedRemoteKeys,
   remotePlacedItems,
+  remotePlanBoards,
   renderRemoteReview,
   withRemoteBoards,
 } from './landing-remote.ts';
@@ -1039,6 +1041,10 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     sizer,
     lastActivityOf: (w) => boardLastActivity(docStore, taskStore, w),
     spawnerAgentId: spawnerAgentId ?? null,
+    remoteBoards: () =>
+      homeRemotes && opts.homeRemotes
+        ? remotePlanBoards(homeRemotes.boards(), opts.homeRemotes.config)
+        : [],
     leadRank: leadRanks.leadRank,
     leadGoal: leadRanks.leadGoal,
     boardRank: leadRanks.boardRank,
@@ -1620,13 +1626,16 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       const q = await crossReview.queue();
       // Fire and forget: the page shows what is stored, and a sentence that
       // arrives now is on the next load. Each refresh declines unless due.
-      for (const p of q.projects) void boardSummaries.refresh({ id: p.workspaceId, name: p.name });
+      for (const p of q.projects) {
+        if (!p.remote) void boardSummaries.refresh({ id: p.workspaceId, name: p.name });
+      }
       // Rows on other servers the lead has ranked or tagged join the goal
       // view in rank order (landing-remote.ts).
       const remote = homeRemotes ? remotePlacedItems(homeRemotes.boards(), leadRanks.ranks) : [];
+      const rankOf = new Map(q.projects.map((p) => [p.workspaceId, p.rank]));
       return {
-        items: mergeRemotePlaced(q.items, remote),
-        rankOf: new Map(q.projects.map((p) => [p.workspaceId, p.rank])),
+        items: mergeRemotePlaced(q.items, remote, rankOf),
+        rankOf,
         summaryOf: (id) => boardSummaries.read(id),
         goals: planGoals(q.planWorkspaceId).map((g) => ({ id: g.id, title: g.title })),
         ...(q.planWorkspaceId ? { planWorkspaceId: q.planWorkspaceId } : {}),
@@ -1638,7 +1647,11 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     landingInbox: (rankOf) => features.inbox.landingSection(rankOf),
     landingRemote: (review) =>
       homeRemotes
-        ? renderRemoteReview(homeRemotes.boards(), Date.now(), placedRemoteKeys(review))
+        ? renderRemoteReview(
+            inProjectOrder(homeRemotes.boards(), review.rankOf),
+            Date.now(),
+            placedRemoteKeys(review),
+          )
         : '',
     landingBoards: (local) => (homeRemotes ? withRemoteBoards(local, homeRemotes.boards()) : local),
     appVoiceSeed,

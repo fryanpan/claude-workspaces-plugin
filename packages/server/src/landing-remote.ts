@@ -21,18 +21,46 @@
  * by its feed key (`routes/review-queue.ts`). `remotePlacedItems` turns each
  * row with a rank or tag that counts into a goal-view item, and
  * `mergeRemotePlaced` folds them into the local queue: ranked rows among the
- * ranked in rank order, tag-only rows after every local one. Once the goal
+ * ranked in rank order, tag-only rows at their board's place in the project
+ * order (`review-plan.ts`), which the boxes here follow too. Once the goal
  * view draws (any tag Home can show), a placed row leaves this box, so it
  * appears once; until then the review bar draws local groups only and every
  * remote row stays here. A rank on a row the feed stops listing simply has
  * nothing to attach to on the next pull.
  */
 import { escapeHtml } from '@claude-workspaces/core';
+import { type BlockingOrderItem, blockingParts } from './cross-review-queue.ts';
+import { type HomeRemotesConfig, remoteHostsOf } from './home-remotes-config.ts';
 import type { RemoteBoardView } from './home-remotes.ts';
 import { type GoalReviewItem, hasGoalTags } from './landing-goals.ts';
 import type { LandingReview } from './landing-review.ts';
 import { agoText } from './landing-review.ts';
 import type { LandingWorkspaceInput } from './landing.ts';
+import type { PlanBoardInput } from './review-plan.ts';
+
+/** The boards other servers hold, as the project ranking reads them. Read from
+ *  the config and the last feed kept, so a server that is down keeps its
+ *  boards' places and delays nothing. */
+export function remotePlanBoards(
+  boards: readonly RemoteBoardView[],
+  config: HomeRemotesConfig,
+): PlanBoardInput[] {
+  return boards.map((b) => ({
+    id: b.boardId,
+    name: b.boardName,
+    lastActivity: b.lastActivity ?? 0,
+    remote: remoteHostsOf(config, b.boardId),
+  }));
+}
+
+/** `boards` in the project order the page's list shows. */
+export function inProjectOrder(
+  boards: readonly RemoteBoardView[],
+  rankOf: ReadonlyMap<string, number>,
+): RemoteBoardView[] {
+  const rank = (b: RemoteBoardView) => rankOf.get(b.boardId) ?? Number.MAX_SAFE_INTEGER;
+  return [...boards].sort((a, b) => rank(a) - rank(b));
+}
 
 /**
  * The project list with every board another server holds added to it. The
@@ -122,30 +150,34 @@ export function remotePlacedItems(
 }
 
 /** The local queue with the placed remote rows folded in: every ranked item
- *  in rank order (local first on a tie), then the local unranked in the
- *  order they had, then the remote rows that carry a tag and no rank. */
-export function mergeRemotePlaced<T extends GoalReviewItem>(
+ *  in rank order (local first on a tie), then the local asks that stop work,
+ *  then the rest of the local unranked with each remote row that carries a tag
+ *  and no rank at its board's place in the project order. */
+export function mergeRemotePlaced<T extends GoalReviewItem & BlockingOrderItem>(
   local: readonly T[],
   remote: readonly GoalReviewItem[],
+  rankOf: ReadonlyMap<string, number>,
 ): (T | GoalReviewItem)[] {
   if (remote.length === 0) return [...local];
+  const parts = blockingParts(local);
   const rankedRemote = remote
     .filter((i) => i.leadRank !== undefined)
     .sort((a, b) => (a.leadRank ?? 0) - (b.leadRank ?? 0));
   const ranked: (T | GoalReviewItem)[] = [];
   let at = 0;
-  for (const item of local.filter((i) => i.leadRank !== undefined)) {
+  for (const item of parts.ranked) {
     while (at < rankedRemote.length && (rankedRemote[at]?.leadRank ?? 0) < (item.leadRank ?? 0)) {
       ranked.push(rankedRemote[at++] as GoalReviewItem);
     }
     ranked.push(item);
   }
   ranked.push(...rankedRemote.slice(at));
-  return [
-    ...ranked,
-    ...local.filter((i) => i.leadRank === undefined),
-    ...remote.filter((i) => i.leadRank === undefined),
-  ];
+  const place = (i: GoalReviewItem) => rankOf.get(i.workspaceId) ?? Number.MAX_SAFE_INTEGER;
+  // A stable sort: `rest` is in project order already, and a tie keeps local first.
+  const rest = [...parts.rest, ...remote.filter((i) => i.leadRank === undefined)].sort(
+    (a, b) => place(a) - place(b),
+  );
+  return [...ranked, ...parts.rising, ...rest];
 }
 
 /** The remote rows the review bar already draws, which this box leaves out. */

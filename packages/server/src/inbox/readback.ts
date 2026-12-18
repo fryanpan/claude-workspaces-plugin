@@ -109,7 +109,7 @@ export interface ReadbackDeps {
   store: Pick<InboxStore, 'list' | 'lastPass' | 'order'>;
   taskStore: Pick<TaskStore, 'getWorkspace' | 'listGoalRows'>;
   /** Home's projects, best first, retired boards already left out. */
-  projects: ReadonlyArray<{ workspaceId: string; rank: number }>;
+  projects: ReadonlyArray<{ workspaceId: string; rank: number; remote?: true }>;
   /** Whether a board's content is marked to stay where it is. */
   isPrivate: (workspaceId: string) => boolean;
   now: number;
@@ -178,7 +178,8 @@ export function inboxReadback(deps: ReadbackDeps): InboxReadback {
     now,
   });
   const { main, later, placed: byReader } = layoutInbox(order);
-  const visible = projects.filter((p) => !deps.isPrivate(p.workspaceId));
+  // A board on another server has no live goals here to match a message to.
+  const visible = projects.filter((p) => !p.remote && !deps.isPrivate(p.workspaceId));
   const visibleIds = new Set(visible.map((p) => p.workspaceId));
   const readRow = (place: InboxPlace, r: InboxRow): ReadbackRow => {
     const due = dueAt(r, now);
