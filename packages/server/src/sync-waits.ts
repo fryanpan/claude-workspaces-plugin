@@ -53,9 +53,11 @@ export type WaitLabel =
   | 'bound file read'
   | 'bound file write'
   | 'doc state backup'
+  | 'doc state check'
   | 'doc state list'
   | 'doc state move'
   | 'doc state read'
+  | 'doc state remove'
   | 'doc state write'
   | 'events log append'
   | 'task sidecar write';

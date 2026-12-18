@@ -344,6 +344,10 @@ export class LoopLagMonitor {
    */
   start(): void {
     if (this.timer) return;
+    // Boot's own waits, passes and CPU came before the first watched turn.
+    this.waits();
+    this.passes();
+    this.last = this.sample();
     this.dueAt = this.now() + this.periodMs;
     const timer = setInterval(() => this.tick(), this.periodMs);
     (timer as unknown as { unref?: () => void }).unref?.();

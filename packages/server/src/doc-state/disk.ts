@@ -43,13 +43,17 @@ export class DiskDocStateStore implements DocStateStore {
   }
 
   has(docId: string, area: DocStateArea = 'live'): boolean {
-    return existsSync(this.pathIn(docId, area));
+    return syncWaits.time('doc state check', () => {
+      return existsSync(this.pathIn(docId, area));
+    });
   }
 
   read(docId: string): Uint8Array | null {
-    const path = this.pathOf(docId);
-    if (!existsSync(path)) return null;
-    return syncWaits.time('doc state read', () => new Uint8Array(readFileSync(path)));
+    return syncWaits.time('doc state read', () => {
+      const path = this.pathOf(docId);
+      if (!existsSync(path)) return null;
+      return new Uint8Array(readFileSync(path));
+    });
   }
 
   write(docId: string, state: Uint8Array): void {
@@ -57,9 +61,11 @@ export class DiskDocStateStore implements DocStateStore {
   }
 
   savedAt(docId: string): number | undefined {
-    const path = this.pathOf(docId);
-    if (!existsSync(path)) return undefined;
-    return statSync(path).mtimeMs;
+    return syncWaits.time('doc state check', () => {
+      const path = this.pathOf(docId);
+      if (!existsSync(path)) return undefined;
+      return statSync(path).mtimeMs;
+    });
   }
 
   list(): string[] {
@@ -71,53 +77,62 @@ export class DiskDocStateStore implements DocStateStore {
   }
 
   move(docId: string, from: DocStateArea, to: DocStateArea): boolean {
-    if (from === to) return true;
-    if (to === 'archive') ensureArchiveDir(this.dataDir);
-    const src = this.pathIn(docId, from);
-    try {
-      if (existsSync(src))
-        syncWaits.time('doc state move', () => renameSync(src, this.pathIn(docId, to)));
-      return true;
-    } catch (err) {
-      console.error(`[doc-store] failed to move ${docId}.ydoc to ${to}:`, err);
-      return false;
-    }
+    return syncWaits.time('doc state move', () => {
+      if (from === to) return true;
+      if (to === 'archive') ensureArchiveDir(this.dataDir);
+      const src = this.pathIn(docId, from);
+      try {
+        if (existsSync(src)) renameSync(src, this.pathIn(docId, to));
+        return true;
+      } catch (err) {
+        console.error(`[doc-store] failed to move ${docId}.ydoc to ${to}:`, err);
+        return false;
+      }
+    });
   }
 
   stageDelete(docId: string): boolean {
-    const path = this.pathOf(docId);
-    if (!existsSync(path)) return true;
-    try {
-      renameSync(path, `${path}${STAGED_SUFFIX}`);
-      return true;
-    } catch (err) {
-      console.error(`[doc-store] failed to stage ${docId} for deletion:`, err);
-      return false;
-    }
+    return syncWaits.time('doc state move', () => {
+      const path = this.pathOf(docId);
+      if (!existsSync(path)) return true;
+      try {
+        renameSync(path, `${path}${STAGED_SUFFIX}`);
+        return true;
+      } catch (err) {
+        console.error(`[doc-store] failed to stage ${docId} for deletion:`, err);
+        return false;
+      }
+    });
   }
 
   unstageDelete(docId: string): void {
-    const staged = `${this.pathOf(docId)}${STAGED_SUFFIX}`;
-    if (!existsSync(staged)) return;
-    try {
-      renameSync(staged, this.pathOf(docId));
-    } catch (err) {
-      console.error(`[doc-store] failed to restore staged ${docId}:`, err);
-    }
+    syncWaits.time('doc state move', () => {
+      const staged = `${this.pathOf(docId)}${STAGED_SUFFIX}`;
+      if (!existsSync(staged)) return;
+      try {
+        renameSync(staged, this.pathOf(docId));
+      } catch (err) {
+        console.error(`[doc-store] failed to restore staged ${docId}:`, err);
+      }
+    });
   }
 
   dropStaged(docId: string): void {
-    try {
-      rmSync(`${this.pathOf(docId)}${STAGED_SUFFIX}`, { force: true });
-    } catch (err) {
-      console.error(`[doc-store] failed to remove staged ${docId}:`, err);
-    }
+    syncWaits.time('doc state remove', () => {
+      try {
+        rmSync(`${this.pathOf(docId)}${STAGED_SUFFIX}`, { force: true });
+      } catch (err) {
+        console.error(`[doc-store] failed to remove staged ${docId}:`, err);
+      }
+    });
   }
 
   remove(docId: string): boolean {
-    const path = this.pathOf(docId);
-    if (existsSync(path)) rmSync(path);
-    return !existsSync(path);
+    return syncWaits.time('doc state remove', () => {
+      const path = this.pathOf(docId);
+      if (existsSync(path)) rmSync(path);
+      return !existsSync(path);
+    });
   }
 
   keepBeforeCompaction(docId: string, original: Uint8Array): KeepOutcome {

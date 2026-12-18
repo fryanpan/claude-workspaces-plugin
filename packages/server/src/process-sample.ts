@@ -7,7 +7,7 @@
  * Measured under Bun 1.3 on macOS: `voluntaryContextSwitches` counts disk
  * waits (50 fsyncs added 76) but stays at 0 through a one-second child
  * process or lock wait, so a 0 does not mean the process never waited.
- * `involuntaryContextSwitches` climbs by about ten a second either way.
+ * `involuntaryContextSwitches` climbs whether the process runs or waits.
  * Neither shows a process that was ready and got no CPU; on macOS the
  * kernel's runnable time does (`createRunnableReader`).
  */

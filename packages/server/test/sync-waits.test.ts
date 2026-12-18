@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readDeploySource } from '../src/deploy-source.ts';
 import { DiskDocStateStore } from '../src/doc-state/disk.ts';
+import { statStampSync } from '../src/file-stamp.ts';
+import { scanFolderPaths } from '../src/fs-scan.ts';
 import { diffFiles } from '../src/git-diff.ts';
 import { boundFiles } from '../src/slow-fs.ts';
 import { SyncWaits, gitWait, syncWaits, waitsClause } from '../src/sync-waits.ts';
@@ -108,22 +111,55 @@ describe('waitsClause', () => {
 });
 
 describe('the call sites', () => {
-  it('record git, a bound file and the doc state store under their labels', () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+  const tempDir = () => {
     const dir = mkdtempSync(join(tmpdir(), 'sync-waits-'));
-    try {
-      syncWaits.drain();
-      const store = new DiskDocStateStore(dir);
-      store.write('d-1', new Uint8Array([1, 2]));
-      expect(store.read('d-1')).toEqual(new Uint8Array([1, 2]));
-      expect(boundFiles.guards.exists(join(dir, 'Saltmarsh.md'))).toBe(false);
-      diffFiles(dir, 'HEAD', null);
-      const labels = syncWaits.drain().map((w) => w.label);
-      expect(labels).toContain('doc state write');
-      expect(labels).toContain('doc state read');
-      expect(labels).toContain('bound file check');
-      expect(labels).toContain('git diff (diff review)');
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    dirs.push(dir);
+    return dir;
+  };
+  /** The labels `fn` alone records. */
+  const labelsOf = (fn: () => unknown): string[] => {
+    syncWaits.drain();
+    fn();
+    return syncWaits.drain().map((w) => w.label);
+  };
+
+  it('record every doc state store call', () => {
+    const store = new DiskDocStateStore(tempDir());
+    expect(labelsOf(() => store.write('d-1', new Uint8Array([1])))).toEqual(['doc state write']);
+    expect(labelsOf(() => store.read('d-1'))).toEqual(['doc state read']);
+    expect(labelsOf(() => store.has('d-1'))).toEqual(['doc state check']);
+    expect(labelsOf(() => store.savedAt('d-1'))).toEqual(['doc state check']);
+    expect(labelsOf(() => store.list())).toEqual(['doc state list']);
+    expect(labelsOf(() => store.stageDelete('d-1'))).toEqual(['doc state move']);
+    expect(labelsOf(() => store.unstageDelete('d-1'))).toEqual(['doc state move']);
+    expect(labelsOf(() => store.move('d-1', 'live', 'archive'))).toEqual(['doc state move']);
+    expect(labelsOf(() => store.dropStaged('d-1'))).toEqual(['doc state remove']);
+    expect(labelsOf(() => store.remove('d-1'))).toEqual(['doc state remove']);
+  });
+
+  it('record the synchronous bound-file calls', () => {
+    const dir = tempDir();
+    const path = join(dir, 'Saltmarsh.md');
+    const { guards } = boundFiles;
+    expect(labelsOf(() => guards.mkdirSync(join(dir, 'sub')))).toEqual(['bound file write']);
+    expect(labelsOf(() => guards.writeSync(path, 'tide', 'flush'))).toEqual(['bound file write']);
+    expect(labelsOf(() => guards.readSync(path))).toEqual(['bound file read']);
+    expect(labelsOf(() => guards.readBoundedSync(path, 100))).toEqual(['bound file read']);
+    expect(labelsOf(() => guards.exists(path))).toEqual(['bound file check']);
+    expect(labelsOf(() => guards.statSync(path))).toEqual(['bound file check']);
+    expect(labelsOf(() => guards.statBigSync(path))).toEqual(['bound file check']);
+    expect(labelsOf(() => guards.landsAllowedSync(path))).toEqual(['bound file check']);
+    expect(labelsOf(() => statStampSync(path))).toEqual(['bound file check']);
+  });
+
+  it('record git under its subcommand and caller', () => {
+    const dir = tempDir();
+    expect(labelsOf(() => diffFiles(dir, 'HEAD', null))).toContain('git diff (diff review)');
+    expect(labelsOf(() => scanFolderPaths(dir))).toContain('git rev-parse (folder scan)');
+    expect(labelsOf(() => readDeploySource(dir))).toContain('git describe (deploy source)');
   });
 });

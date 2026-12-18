@@ -47,9 +47,9 @@ boundary. They fill in the rest of the `[loop] blocked` line:
 - **`waited on`** names the synchronous child processes and file calls that ran
   since the monitor's last tick, longest first, at most three, each with its
   total and its call count when over one. Every synchronous spawn in the
-  server process goes through `syncWaits.time(label, fn)`, as do bound-file
-  reads, writes and checks, the doc state store, the task sidecar write and
-  the events log append. Labels are a closed type, so no argument or path can
+  server process goes through `syncWaits.time(label, fn)`, as do the bound-file
+  guards' synchronous reads, writes and checks, the poll's synchronous stat,
+  the doc state store, the task sidecar write and the events log append. Labels are a closed type, so no argument or path can
   be logged; a new call site adds its label there. When the recorded time is
   under half the block, the clause ends `leaving 1.8s in no recorded call`.
   With nothing recorded it says `no recorded child process or file call ran
@@ -59,7 +59,7 @@ boundary. They fill in the rest of the `[loop] blocked` line:
   near zero with low CPU, the process was waiting on something.
 - **Context switches** are weaker evidence. On macOS the voluntary count moves
   with disk waits but stays at 0 while waiting on a child process or a lock,
-  and the involuntary count climbs by about ten a second in any state.
+  and the involuntary count climbs whether the process runs or waits.
 
 `heap-probe.ts` joins Ops beside it and moves no boundary; only
 `event-loop.ts` imports it. A block over a second also says whether a garbage

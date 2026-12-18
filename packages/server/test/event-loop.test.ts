@@ -317,6 +317,17 @@ describe('LoopLagMonitor naming what the loop waited on', () => {
     );
   });
 
+  it('does not blame the first block on what boot did before start', () => {
+    const { clock, lines, waits, m } = monitored();
+    waits.time('doc state read', () => clock.advance(9_000));
+    m.start();
+    clock.advance(250 + 1_350);
+    m.tick();
+    m.stop();
+    expect(lines[0]).toContain('blocked 1350ms');
+    expect(lines[0]).toContain('no recorded child process or file call');
+  });
+
   it('does not blame a wait that ended before the previous tick', () => {
     const { clock, lines, waits, m } = monitored();
     waits.time('doc state write', () => clock.advance(250));
