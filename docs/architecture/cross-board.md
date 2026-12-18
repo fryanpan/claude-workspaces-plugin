@@ -369,8 +369,13 @@ posters, each with its own agent token: the reader, and the agents in
 time). The MCP verb for it is `post_inbox_rows` (`mcp/src/tools/inbox.ts`).
 `GET /inbox/rows` (`read_inbox_rows`, `inbox/readback.ts`) is the reader's
 alone: its open rows in Home's order, what became of rows in the last 14 days,
-and the live goals of every board that is neither private nor retired. It never
-holds the message text, the sender key or the link.
+and the live goals of boards that are neither private nor retired. It never
+holds the message text, the sender key or the link. The answer stays under
+20,000 bytes, because Claude Code writes a longer tool answer to a file the
+reader cannot open. It holds 20 open rows a page (`offset` asks for the next
+page), 40 recent rows, and 8 goals on each of the first 12 boards; when long
+rows would pass the limit, rows come off the end of the list furthest over its
+share. A count beside each list says how many were left out.
 A post may also dismiss rows as handled elsewhere, by thread id; the move
 is a history entry by `agent`, and the row waits in the removed fold for
 Bryan to bring back. A post may name the poster's own scheduled run,

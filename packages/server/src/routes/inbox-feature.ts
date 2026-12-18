@@ -56,13 +56,14 @@ export const inboxFeature: FeatureModule<FeatureDeps, InboxFeatureApi> = {
       store: inboxStore,
       bodies: inboxBodies,
       replies: inboxReplies,
-      readback: () =>
+      readback: (offset) =>
         inboxReadback({
           store: inboxStore,
           taskStore,
           projects: deps.homeProjects(),
           isPrivate: deps.boardIsPrivate,
           now: Date.now(),
+          offset,
         }),
       config: inboxConfig,
       goalIsLive: (ws, goal) =>
