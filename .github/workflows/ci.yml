@@ -9,9 +9,8 @@ jobs:
   gates-build:
     runs-on: ubuntu-latest
     permissions: {}
-    if: false
     steps:
-      - run: 'sleep 5'
+      - run: 'sleep 200'
   client:
     runs-on: ubuntu-latest
     permissions: {}
@@ -20,7 +19,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
-      - run: 'sleep 5'
+      - run: 'sleep 200'
   client-browser:
     runs-on: ubuntu-latest
     permissions: {}
@@ -29,7 +28,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
-      - run: 'sleep 5'
+      - run: 'sleep 200'
   server:
     runs-on: ubuntu-latest
     permissions: {}
@@ -38,7 +37,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     steps:
-      - run: 'sleep 5'
+      - run: 'sleep 200'
   server-core:
     runs-on: ubuntu-latest
     permissions: {}
@@ -47,7 +46,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     steps:
-      - run: 'sleep 5'
+      - run: 'sleep 200'
   client-browser-core:
     runs-on: ubuntu-latest
     permissions: {}
@@ -56,7 +55,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
-      - run: 'sleep 5'
+      - run: 'sleep 200'
   ci:
     runs-on: ubuntu-latest
     timeout-minutes: 45
