@@ -1,0 +1,49 @@
+name: zz-unit-lane-temp
+on:
+  push:
+    branches: [perf/unit-runner]
+permissions:
+  contents: read
+jobs:
+  chunk:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+      - run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
+      - run: |
+          for i in 1 2 3 4 5 6; do bun test packages/server/test/voice-feedback-reconnect.test.ts packages/server/test/repo-registry.test.ts packages/server/test/project-machine-entrypoint.test.ts packages/server/test/board-signin.test.ts packages/server/test/access-share-scope.test.ts packages/server/test/waiting-unfiled-wake.test.ts packages/server/test/deferred-bind-arbitration.test.ts packages/server/test/blocking-wait.test.ts packages/server/test/voice-feedback-question.test.ts packages/server/test/voice-api.test.ts packages/server/test/project-machine-board-print.test.ts packages/server/test/app-voice-gate.test.ts packages/server/test/coach-everywhere.test.ts packages/server/test/github-merge-tasks.test.ts packages/server/test/meeting-raw.test.ts packages/server/test/project-machine-lead-wake-delivered.test.ts packages/server/test/spoken-reply-notes.test.ts packages/server/test/assemblyai-retention.test.ts packages/server/test/cold-threads-cache.test.ts packages/server/test/home-brief-generate.test.ts packages/server/test/meeting-home.test.ts packages/server/test/notes-reason-ask.test.ts packages/server/test/project-machine-wall-reserved-names.test.ts packages/server/test/sharing-flip.test.ts packages/server/test/task-review-items.test.ts > out.txt 2>&1 || true; echo "RESULT chunk $(grep -a '^Ran ' out.txt) $(grep -aE '^\(fail\)' out.txt | sort -u)"; done
+  shard:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+      - run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
+      - run: |
+          for i in 1 2 3; do bun run test:server --shard 4/4 --jobs 8 --coverage --coverage-dir .coverage/x > out.txt 2>&1 || true; echo "RESULT shard $(grep -aE '^packages/server/test: ' out.txt) $(grep -aE '^\(fail\)' out.txt | sort -u)"; done
+  signin:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+      - run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
+      - run: |
+          for i in 1 2 3; do bunx vitest run --shard=3/6 > out.txt 2>&1 || true; echo "RESULT client $(grep -aE 'Tests  |FAIL' out.txt | sort -u)"; done
