@@ -355,6 +355,7 @@ async function main(): Promise<void> {
           return (await cdp.evaluate(BUTTON)) as { x: number; y: number } | null;
         });
         // Voice first: the first tap brings the bar out and listens.
+        const still = mic.frames;
         await tap(cdp, btn);
         await until('listening from the bar', async () => {
           const r = await read(cdp);
@@ -370,6 +371,10 @@ async function main(): Promise<void> {
             return r.listening && r.paneOpen ? r : null;
           });
         }
+        // "Listening" is drawn at the tap. Voice is on once the microphone
+        // streams: until then the page is still asking which voices there
+        // are, and a link followed in that moment turns voice off.
+        await until('the microphone streaming', () => (mic.frames > still ? true : null));
         const before = await read(cdp);
         if (shots) await shot(cdp, join(shots, `voice-nav-${how}-${link}-${width}-before.png`));
         // Follow a link on the page, with a real tap: a link to one of the

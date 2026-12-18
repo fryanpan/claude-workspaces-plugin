@@ -15,18 +15,20 @@
  * audit: no-text — nothing here reads a source file, a bundle or a
  * stylesheet; every value it returns was measured in a running browser.
  */
-import { type ChildProcess, spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { idle, watchIdle } from '../../../scripts/browser-idle.ts';
 import {
   type Browser,
   Cdp,
   launchChrome,
   pageSocketUrl,
   sleep,
+  stopBrowser,
 } from '../../../scripts/headless-chrome.ts';
-import { chromeLaunchArgs, profilesOfRun, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
+import { chromeLaunchArgs, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
 
 const TAG = 'claude-feedback-widget';
 /** A comment longer than a saved card shows. */
@@ -226,7 +228,7 @@ async function drive(cdp: Cdp, dir: string, bundle: string, width: number, heigh
   const loaded = cdp.once('Page.loadEventFired');
   await cdp.send('Page.navigate', { url: `file://${html}` });
   await loaded;
-  await sleep(500);
+  await idle(cdp, 500);
 
   const centre = async (expr: string): Promise<{ x: number; y: number }> => {
     const p = (await cdp.evaluate(`(() => { const e = ${expr}; if (!e) return null;
@@ -237,7 +239,7 @@ async function drive(cdp: Cdp, dir: string, bundle: string, width: number, heigh
     if (!p) throw new Error(`nothing at ${expr}`);
     return p;
   };
-  const settle = () => sleep(250);
+  const settle = () => idle(cdp, 250);
   /** Polls `read` until it holds; throws naming `what` after 10s. */
   const until = async (what: string, read: () => Promise<boolean>): Promise<void> => {
     for (const end = Date.now() + 10_000; Date.now() < end; await sleep(25))
@@ -460,11 +462,6 @@ async function drive(cdp: Cdp, dir: string, bundle: string, width: number, heigh
 const runId = `commentlayout${process.pid}`;
 const dir = mkdtempSync(join(tmpdir(), 'cw-comment-layout-'));
 let browser: Browser | undefined;
-const stop = (proc: ChildProcess | undefined): void => {
-  try {
-    proc?.kill();
-  } catch {}
-};
 try {
   const bundle = buildWidget(dir);
   browser = await launchChrome(
@@ -478,6 +475,7 @@ try {
   );
   const cdp = await Cdp.connect(await pageSocketUrl(browser.port, 30_000));
   await cdp.send('Page.enable');
+  await watchIdle(cdp);
   await cdp.send('Runtime.enable');
   const readings: Reading[] = [];
   readings.push(await drive(cdp, dir, bundle, 1180, 820));
@@ -485,13 +483,7 @@ try {
   cdp.close();
   console.log(JSON.stringify(readings));
 } finally {
-  stop(browser?.proc);
-  await sleep(400);
+  if (browser) await stopBrowser(browser.proc, browser.profile);
   rmSync(dir, { recursive: true, force: true });
-  for (const name of profilesOfRun(readdirSync(tmpdir()), runId)) {
-    try {
-      rmSync(join(tmpdir(), name), { recursive: true, force: true });
-    } catch {}
-  }
 }
 process.exit(0);

@@ -12,17 +12,19 @@
  * stylesheet; every value it returns was measured in a running browser.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { idle, watchIdle } from '../../../scripts/browser-idle.ts';
 import {
   type Browser,
   Cdp,
   launchChrome,
   pageSocketUrl,
   sleep,
+  stopBrowser,
 } from '../../../scripts/headless-chrome.ts';
-import { chromeLaunchArgs, profilesOfRun, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
+import { chromeLaunchArgs, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
 import {
   type Pointer,
   type Press,
@@ -99,7 +101,7 @@ async function drive(cdp: Cdp, dir: string, bundle: string, pointer: Pointer): P
   const loaded = cdp.once('Page.loadEventFired');
   await cdp.send('Page.navigate', { url: `file://${html}` });
   await loaded;
-  await sleep(500);
+  await idle(cdp, 500);
 
   const press = async (expr: string): Promise<void> => {
     const p = (await cdp.evaluate(`(() => { const e = ${expr}; if (!e) return null;
@@ -118,7 +120,7 @@ async function drive(cdp: Cdp, dir: string, bundle: string, pointer: Pointer): P
       await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...m, buttons: 1 });
       await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...m, buttons: 0 });
     }
-    await sleep(250);
+    await idle(cdp, 250);
   };
 
   const SUBJECT = `(() => {
@@ -174,6 +176,7 @@ try {
   );
   const cdp = await Cdp.connect(await pageSocketUrl(browser.port, 30_000));
   await cdp.send('Page.enable');
+  await watchIdle(cdp);
   await cdp.send('Runtime.enable');
   const readings = [
     await drive(cdp, dir, bundle, 'mouse'),
@@ -182,15 +185,7 @@ try {
   cdp.close();
   console.log(JSON.stringify(readings));
 } finally {
-  try {
-    browser?.proc.kill();
-  } catch {}
-  await sleep(400);
+  if (browser) await stopBrowser(browser.proc, browser.profile);
   rmSync(dir, { recursive: true, force: true });
-  for (const name of profilesOfRun(readdirSync(tmpdir()), runId)) {
-    try {
-      rmSync(join(tmpdir(), name), { recursive: true, force: true });
-    } catch {}
-  }
 }
 process.exit(0);

@@ -19,19 +19,20 @@
  * audit: no-text — nothing here reads a source file, a bundle or a
  * stylesheet; every value it returns was measured in a running browser.
  */
-import { type ChildProcess, spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as Y from 'yjs';
+import { idle, watchIdle } from '../../../scripts/browser-idle.ts';
 import {
   type Browser,
   Cdp,
   launchChrome,
   pageSocketUrl,
-  sleep,
+  stopBrowser,
 } from '../../../scripts/headless-chrome.ts';
-import { chromeLaunchArgs, profilesOfRun, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
+import { chromeLaunchArgs, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
 import { refreshAnchor } from '../../core/src/anchor/refresh.ts';
 import { createThread, listThreads } from '../../core/src/schema.ts';
 import type { Anchor, ElementAnchor } from '../../core/src/types.ts';
@@ -170,7 +171,7 @@ async function run(
     const loaded = cdp.once('Page.loadEventFired');
     await cdp.send('Page.navigate', { url: `file://${html}` });
     await loaded;
-    await sleep(300);
+    await idle(cdp, 300);
     if (round === 0) {
       // The anchors are made on the first round, as a reader's taps make them.
       const made = (await cdp.evaluate(`(() => {
@@ -206,7 +207,7 @@ async function run(
       }
     })(${JSON.stringify(held)})`);
     // Two frames for the render, then the rAF loop that places pins.
-    await sleep(500);
+    await idle(cdp, 500);
     looks.push((await cdp.evaluate(look(round))) as Look);
     const posts = (await cdp.evaluate('window.__posts')) as Post[];
     const refreshes = posts.filter((p) => p.url.endsWith('/reanchor'));
@@ -224,11 +225,6 @@ async function run(
 const runId = `pinsrw${process.pid}`;
 const dir = mkdtempSync(join(tmpdir(), 'cw-pins-rewrite-'));
 let browser: Browser | undefined;
-const stop = (proc: ChildProcess | undefined): void => {
-  try {
-    proc?.kill();
-  } catch {}
-};
 try {
   const bundle = buildWidget(dir);
   browser = await launchChrome(
@@ -242,6 +238,7 @@ try {
   );
   const cdp = await Cdp.connect(await pageSocketUrl(browser.port, 30_000));
   await cdp.send('Page.enable');
+  await watchIdle(cdp);
   await cdp.send('Runtime.enable');
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width: 1180,
@@ -259,13 +256,7 @@ try {
   };
   console.log(JSON.stringify(reading));
 } finally {
-  stop(browser?.proc);
-  await sleep(400);
+  if (browser) await stopBrowser(browser.proc, browser.profile);
   rmSync(dir, { recursive: true, force: true });
-  for (const name of profilesOfRun(readdirSync(tmpdir()), runId)) {
-    try {
-      rmSync(join(tmpdir(), name), { recursive: true, force: true });
-    } catch {}
-  }
 }
 process.exit(0);

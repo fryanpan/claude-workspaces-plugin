@@ -14,18 +14,20 @@
  * audit: no-text — nothing here reads a source file, a bundle or a
  * stylesheet; every value it returns was measured in a running browser.
  */
-import { type ChildProcess, spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { idle, watchIdle } from '../../../scripts/browser-idle.ts';
 import {
   type Browser,
   Cdp,
   launchChrome,
   pageSocketUrl,
   sleep,
+  stopBrowser,
 } from '../../../scripts/headless-chrome.ts';
-import { chromeLaunchArgs, profilesOfRun, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
+import { chromeLaunchArgs, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
 
 /** The widget's own tag, as the page and the driver both address it. */
 const TAG = 'claude-feedback-widget';
@@ -170,7 +172,7 @@ async function drive(cdp: Cdp, dir: string, bundle: string, c: Case): Promise<Re
   const loaded = cdp.once('Page.loadEventFired');
   await cdp.send('Page.navigate', { url: `file://${html}` });
   await loaded;
-  await sleep(600);
+  await idle(cdp, 600);
 
   const at = async (expr: string): Promise<{ x: number; y: number } | null> =>
     (await cdp.evaluate(`(() => { const e = ${expr}; if (!e) return null;
@@ -191,7 +193,7 @@ async function drive(cdp: Cdp, dir: string, bundle: string, c: Case): Promise<Re
       });
       await sleep(30);
     }
-    await sleep(180);
+    await idle(cdp, 180);
   };
 
   /**
@@ -282,11 +284,6 @@ const CASES: readonly Case[] = [
 const runId = `postclick${process.pid}`;
 const dir = mkdtempSync(join(tmpdir(), 'cw-post-click-'));
 let browser: Browser | undefined;
-const stop = (proc: ChildProcess | undefined): void => {
-  try {
-    proc?.kill();
-  } catch {}
-};
 try {
   const bundle = buildWidget(dir);
   browser = await launchChrome(
@@ -300,19 +297,14 @@ try {
   );
   const cdp = await Cdp.connect(await pageSocketUrl(browser.port, 30_000));
   await cdp.send('Page.enable');
+  await watchIdle(cdp);
   await cdp.send('Runtime.enable');
   const readings: Reading[] = [];
   for (const c of CASES) readings.push(await drive(cdp, dir, bundle, c));
   cdp.close();
   console.log(JSON.stringify(readings));
 } finally {
-  stop(browser?.proc);
-  await sleep(400);
+  if (browser) await stopBrowser(browser.proc, browser.profile);
   rmSync(dir, { recursive: true, force: true });
-  for (const name of profilesOfRun(readdirSync(tmpdir()), runId)) {
-    try {
-      rmSync(join(tmpdir(), name), { recursive: true, force: true });
-    } catch {}
-  }
 }
 process.exit(0);
