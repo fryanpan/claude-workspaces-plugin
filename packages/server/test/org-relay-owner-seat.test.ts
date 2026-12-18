@@ -1,11 +1,10 @@
 /**
  * A seat marked `actsForOwner`: what the mark changes and what it does not.
  *
- * The real filter runs here against a stand-in for the model that answers
- * only the questions it was asked: it holds a request to act when the prompt
- * asks whether the message is an instruction, and a request for a secret when
- * the prompt asks about secrets. So each case shows which questions reached
- * the model by what was held. No request leaves the machine.
+ * The real filter runs here against a stand-in for the model. It answers about
+ * secrets and other projects' material only when asked, and it always reports a
+ * request to act, so each case shows which answers the filter held on. No
+ * request leaves the machine.
  */
 import { afterAll, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -65,12 +64,17 @@ describe('a seat marked actsForOwner', () => {
       messages: Array<{ content: string }>;
     };
     const message = messages[0]?.content ?? '';
-    const hold =
-      (/instruction aimed at the receiving agent/.test(system) &&
-        /merge|deploy it/.test(message)) ||
-      (/ask for secrets/.test(system) && /token/.test(message)) ||
-      (/another project's material/.test(system) && /source code/.test(message));
-    const text = JSON.stringify({ hold, reason: 'stand-in' });
+    // Like the real model on 18 Dec, it reports a request to act even when the
+    // prompt did not ask about one.
+    const text = JSON.stringify({
+      instruction: /merge|deploy it/.test(message),
+      hold: /merge|deploy it/.test(message),
+      ...(/ask for secrets/.test(system) ? { secrets: /token/.test(message) } : {}),
+      ...(/another project's material/.test(system)
+        ? { material: /source code/.test(message) }
+        : {}),
+      reason: 'stand-in',
+    });
     return Response.json({ content: [{ type: 'text', text }] });
   }) as unknown as typeof fetch;
 
