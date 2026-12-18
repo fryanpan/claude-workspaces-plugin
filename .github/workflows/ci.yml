@@ -139,12 +139,14 @@ name: CI
 #
 #   4. A browser file mostly waits (one run alone uses 30-45% of a core), so
 #      four at once left 22-62% of a shard's CPU idle (/proc/stat, runs
-#      50240657434 and its second attempt). The two browser jobs now run six
-#      vitest workers (`CW_VITEST_WORKERS`, read by vitest.config.ts), which
-#      left 5-39% idle. Everything else keeps four.
+#      50240657434 and its second attempt). The two browser jobs now run five
+#      vitest workers (`CW_VITEST_WORKERS`, read by vitest.config.ts). Six
+#      left as little as 5% idle, and replayed on the table it ends the
+#      slowest shard no sooner: the longest file sets that. Everything else
+#      keeps four.
 #
 # `client` takes a sixth shard from `client-browser-core`, which needs one
-# fewer at six workers. The total stays 36 (2 gates + 6 + 10 + 4 + 4 + 10).
+# fewer at five workers. The total stays 36 (2 gates + 6 + 10 + 4 + 4 + 10).
 # Every shard also varies by up to 1.7x with the runner it draws (the same 192
 # files took 41-78s), which no split removes.
 #
@@ -501,7 +503,7 @@ jobs:
           CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
           CW_BROWSER_TESTS: '1'
           CW_VITEST_KIND: browser
-          CW_VITEST_WORKERS: '6'
+          CW_VITEST_WORKERS: '5'
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
         run: bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
@@ -622,7 +624,7 @@ jobs:
           CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
           CW_BROWSER_TESTS: '1'
           CW_VITEST_KIND: browser
-          CW_VITEST_WORKERS: '6'
+          CW_VITEST_WORKERS: '5'
           CW_COLLAB_CORE_DEFAULT: 'on'
           # One app build per job, as in `client-browser` above.
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
