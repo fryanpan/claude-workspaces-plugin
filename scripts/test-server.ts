@@ -72,7 +72,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { diskTree, moduleGraph } from './module-graph.ts';
+import { type ModuleGraph, diskTree, moduleGraph } from './module-graph.ts';
 import { killGroup, runWithDeadline } from './run-with-deadline.ts';
 import {
   CORE_MODE_ENV,
@@ -141,13 +141,31 @@ const MIN_LISTS = 8;
  * speed, so the same commit would run its tests in different company on two
  * runs — and a file that only passes beside (or apart from) another would
  * fail intermittently, with nothing in the run to say why.
+ *
+ * A file in `alone` gets a process to itself (`pipeFiles`).
  */
 export function planChunks(
   files: readonly string[],
   jobs: number,
   weight: (file: string) => number = () => 1,
+  alone: ReadonlySet<string> = new Set(),
 ): string[][] {
-  return packLists(files, Math.max(MIN_LISTS, jobs * LISTS_PER_JOB), weight);
+  const shared = files.filter((f) => !alone.has(f));
+  const lists = packLists(shared, Math.max(MIN_LISTS, jobs * LISTS_PER_JOB), weight);
+  return [...lists, ...files.filter((f) => alone.has(f)).map((f) => [f])];
+}
+
+/**
+ * The tests that read a named pipe nobody writes to (`test/fifo.ts`).
+ *
+ * One of those can leave a thread of its process's file pool parked, and what
+ * runs next there pays: `park-reason.test.ts` ahead of `component-build.test.ts`
+ * hangs `Bun.build` every time (CI run 50308707415: 4 of 4, and 0 of 33 beside
+ * anything else or alone).
+ */
+export function pipeFiles(graph: ModuleGraph, files: readonly string[]): Set<string> {
+  const reach = graph.dependents([`${SUITE_DIR}/fifo.ts`], files);
+  return new Set(files.filter((f) => reach.has(f)));
 }
 
 /**
@@ -286,7 +304,8 @@ async function main(): Promise<void> {
   const all = discover(REPO_ROOT, SUITE_DIR);
   let files = interleave(all);
   if (filters.length > 0) files = files.filter((f) => filters.some((s) => f.includes(s)));
-  const boardless = boardlessFiles(moduleGraph(diskTree(REPO_ROOT)), all);
+  const graph = moduleGraph(diskTree(REPO_ROOT));
+  const boardless = boardlessFiles(graph, all);
   if (core) {
     files = coreModeFiles(files, all, boardless);
     console.log('CORE MODE: every test board on the collab core (CW_COLLAB_CORE_DEFAULT=on).');
@@ -322,7 +341,7 @@ async function main(): Promise<void> {
   const label = `${files.length} file(s) across ${jobs} process(es)`;
   console.log(`${SUITE_DIR} — ${label}${shard ? ` (shard ${shard})` : ''}\n`);
 
-  const plan = planChunks(files, jobs, serverWeight(durations));
+  const plan = planChunks(files, jobs, serverWeight(durations), pipeFiles(graph, all));
   // The check behind core mode's left-out files: this run has them all, and
   // one that starts a server here fails (unit.preload.ts, CW_TEST_NO_BOARD).
   const checkDir = core ? null : mkdtempSync(join(tmpdir(), 'test-server-'));

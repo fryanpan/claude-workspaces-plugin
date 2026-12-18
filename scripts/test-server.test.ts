@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseLcov } from './coverage.ts';
+import { memoryTree, moduleGraph } from './module-graph.ts';
 import {
   SUITE_DIR,
   compactLcov,
@@ -21,6 +22,7 @@ import {
   filterArgs,
   interleave,
   mergeLcov,
+  pipeFiles,
   planChunks,
 } from './test-server.ts';
 
@@ -120,6 +122,22 @@ describe('filterArgs', () => {
   });
 });
 
+describe('pipeFiles', () => {
+  it('finds a test that uses the named-pipe helper, directly or through another', () => {
+    const graph = moduleGraph(
+      memoryTree({
+        'packages/server/test/fifo.ts': 'export const makeFifo = () => {};',
+        'packages/server/test/wedge.ts': "import { makeFifo } from './fifo.ts';",
+        'packages/server/test/alice.test.ts': "import { makeFifo } from './fifo.ts';",
+        'packages/server/test/bob.test.ts': "import './wedge.ts';",
+        'packages/server/test/harborlight.test.ts': "import 'bun:test';",
+      }),
+    );
+    const tests = ['alice', 'bob', 'harborlight'].map((n) => `packages/server/test/${n}.test.ts`);
+    expect([...pipeFiles(graph, tests)]).toEqual(tests.slice(0, 2));
+  });
+});
+
 describe('planChunks', () => {
   const files = Array.from({ length: 100 }, (_, i) => `f${i}.ts`);
 
@@ -141,6 +159,15 @@ describe('planChunks', () => {
     // start 78 processes for eight jobs.
     const shard = Array.from({ length: 390 }, (_, i) => `s${i}.ts`);
     expect(planChunks(shard, 8)).toHaveLength(16);
+  });
+
+  it('gives a file that must run alone its own process, and still runs it once', () => {
+    const plan = planChunks(files, 4, () => 1, new Set(['f3.ts', 'f9.ts', 'elsewhere.ts']));
+    expect(plan.filter((c) => c.includes('f3.ts') || c.includes('f9.ts'))).toEqual([
+      ['f3.ts'],
+      ['f9.ts'],
+    ]);
+    expect(plan.flat().sort()).toEqual([...files].sort());
   });
 
   it('keeps one job from holding half the suite in one process', () => {
