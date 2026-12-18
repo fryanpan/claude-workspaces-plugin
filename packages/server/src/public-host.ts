@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { hostname, networkInterfaces } from 'node:os';
+import { syncWaits } from './sync-waits.ts';
 
 /**
  * Pick the best hostname to advertise to humans.
@@ -19,7 +20,9 @@ export function tailscaleHost(): string | null {
   for (const bin of candidates) {
     if (!existsSync(bin)) continue;
     try {
-      const out = Bun.spawnSync({ cmd: [bin, 'status', '--json'], stdout: 'pipe' });
+      const out = syncWaits.time('tailscale status', () =>
+        Bun.spawnSync({ cmd: [bin, 'status', '--json'], stdout: 'pipe' }),
+      );
       const j = JSON.parse(out.stdout.toString('utf8')) as { Self?: { DNSName?: string } };
       const dns = j.Self?.DNSName?.replace(/\.$/, '');
       if (dns) return dns;

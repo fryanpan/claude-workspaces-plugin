@@ -158,12 +158,7 @@ function shortCount(n: number): string {
 
 /** The block line's GC and heap clause. */
 export function heapClause(gcRan: boolean | null, reading: HeapReading): string {
-  const gc =
-    gcRan === null
-      ? 'gc unknown'
-      : gcRan
-        ? 'a GC ran during it'
-        : 'no GC ran during it, so the time was JavaScript or the OS';
+  const gc = gcRan === null ? 'gc unknown' : gcRan ? 'a GC ran during it' : 'no GC ran during it';
   if (reading.kind === 'skipped') {
     const why =
       reading.reason === 'rate'

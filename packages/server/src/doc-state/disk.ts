@@ -10,6 +10,7 @@ import {
 import { join } from 'node:path';
 import { preCompactPath, writePreCompactBackup } from '../pre-compact-backup.ts';
 import { archiveDirPath, ensureArchiveDir } from '../review-archive.ts';
+import { syncWaits } from '../sync-waits.ts';
 import type { DocStateArea, DocStateStore, KeepOutcome } from './store.ts';
 
 const SUFFIX = '.ydoc';
@@ -48,11 +49,11 @@ export class DiskDocStateStore implements DocStateStore {
   read(docId: string): Uint8Array | null {
     const path = this.pathOf(docId);
     if (!existsSync(path)) return null;
-    return new Uint8Array(readFileSync(path));
+    return syncWaits.time('doc state read', () => new Uint8Array(readFileSync(path)));
   }
 
   write(docId: string, state: Uint8Array): void {
-    writeFileSync(this.pathOf(docId), state);
+    syncWaits.time('doc state write', () => writeFileSync(this.pathOf(docId), state));
   }
 
   savedAt(docId: string): number | undefined {
@@ -62,7 +63,8 @@ export class DiskDocStateStore implements DocStateStore {
   }
 
   list(): string[] {
-    return readdirSync(this.dataDir)
+    return syncWaits
+      .time('doc state list', () => readdirSync(this.dataDir))
       .filter((name) => name.endsWith(SUFFIX))
       .map((name) => name.slice(0, -SUFFIX.length))
       .filter((docId) => docId.length > 0);
@@ -73,7 +75,8 @@ export class DiskDocStateStore implements DocStateStore {
     if (to === 'archive') ensureArchiveDir(this.dataDir);
     const src = this.pathIn(docId, from);
     try {
-      if (existsSync(src)) renameSync(src, this.pathIn(docId, to));
+      if (existsSync(src))
+        syncWaits.time('doc state move', () => renameSync(src, this.pathIn(docId, to)));
       return true;
     } catch (err) {
       console.error(`[doc-store] failed to move ${docId}.ydoc to ${to}:`, err);
@@ -118,7 +121,9 @@ export class DiskDocStateStore implements DocStateStore {
   }
 
   keepBeforeCompaction(docId: string, original: Uint8Array): KeepOutcome {
-    return writePreCompactBackup(this.pathOf(docId), original);
+    return syncWaits.time('doc state backup', () =>
+      writePreCompactBackup(this.pathOf(docId), original),
+    );
   }
 
   keptCopyLabel(docId: string): string {
