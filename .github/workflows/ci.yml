@@ -131,8 +131,10 @@ name: CI
 #      now have their own times, since a file can take 4s in one mode and 25s
 #      in the other.
 #   2. With the table fresh, the heaviest single file was the floor: 57-85s in
-#      app-resolve, footnote-margin and reply-while-typing. Each is now split
-#      in two, every case kept.
+#      app-resolve, footnote-margin and reply-while-typing, and about 45-50s
+#      in doc-scroll-return, new-tab-click and the three voice bursts. Each
+#      is split into two files or plays its two halves side by side, every
+#      case kept. On a runner at half speed a 50s file is most of a shard.
 #   3. Every browser shard built the app bundle up to four times in its first
 #      seconds, and spent 4.5s at its end on coverage that measured two lines
 #      nothing else did.
