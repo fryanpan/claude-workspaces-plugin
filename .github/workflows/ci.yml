@@ -462,6 +462,21 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
+      # First, and in the background: the install and the bundle build run while
+      # this does. Why: cause 5 of the seventh pass at the top of this file.
+      - name: Start reading Chrome off the disk
+        run: |
+          nohup bash -c '
+            t0=$(date +%s.%N)
+            find -L /opt/google/chrome -type f -exec cat {} + | wc -c
+            t1=$(date +%s.%N)
+            timeout 60 google-chrome --headless=new --no-sandbox --disable-dev-shm-usage \
+              --user-data-dir="$RUNNER_TEMP/cw-first-chrome" --dump-dom about:blank
+            echo "first launch exit $?"
+            t2=$(date +%s.%N)
+            echo "warm: read $(echo "$t1 - $t0" | bc)s, launch $(echo "$t2 - $t1" | bc)s"
+          ' > "$RUNNER_TEMP/first-chrome.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/first-chrome.pid"
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
@@ -477,6 +492,11 @@ jobs:
         env:
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
         run: bun packages/workspaces-app/scripts/build.ts --outdir "$RUNNER_TEMP/cw-first-app"
+      - name: Wait for Chrome's first launch
+        run: |
+          t=$(date +%s)
+          timeout 60 tail --pid="$(cat "$RUNNER_TEMP/first-chrome.pid")" -f /dev/null || true
+          echo "waited $(( $(date +%s) - t ))s"; grep -E 'warm:|exit|^[0-9]+$' "$RUNNER_TEMP/first-chrome.log" || true
       - name: Test (browser)
         # The same pair the gates job's client-boot step sets, and for the same
         # reason: these files launch the runner's own Chrome, and a container
@@ -614,6 +634,21 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
+      # First, and in the background: the install and the bundle build run while
+      # this does. Why: cause 5 of the seventh pass at the top of this file.
+      - name: Start reading Chrome off the disk
+        run: |
+          nohup bash -c '
+            t0=$(date +%s.%N)
+            find -L /opt/google/chrome -type f -exec cat {} + | wc -c
+            t1=$(date +%s.%N)
+            timeout 60 google-chrome --headless=new --no-sandbox --disable-dev-shm-usage \
+              --user-data-dir="$RUNNER_TEMP/cw-first-chrome" --dump-dom about:blank
+            echo "first launch exit $?"
+            t2=$(date +%s.%N)
+            echo "warm: read $(echo "$t1 - $t0" | bc)s, launch $(echo "$t2 - $t1" | bc)s"
+          ' > "$RUNNER_TEMP/first-chrome.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/first-chrome.pid"
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
@@ -626,6 +661,11 @@ jobs:
         env:
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
         run: bun packages/workspaces-app/scripts/build.ts --outdir "$RUNNER_TEMP/cw-first-app"
+      - name: Wait for Chrome's first launch
+        run: |
+          t=$(date +%s)
+          timeout 60 tail --pid="$(cat "$RUNNER_TEMP/first-chrome.pid")" -f /dev/null || true
+          echo "waited $(( $(date +%s) - t ))s"; grep -E 'warm:|exit|^[0-9]+$' "$RUNNER_TEMP/first-chrome.log" || true
       - name: Test (browser, every board on the collab core)
         env:
           CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
