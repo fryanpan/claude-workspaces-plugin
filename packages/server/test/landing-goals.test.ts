@@ -101,6 +101,19 @@ describe('Home grouped by goal', () => {
     expect(html).toContain(`href="/review?item=${encodeURIComponent(ITEMS[0]?.key ?? '')}"`);
   });
 
+  it('opens an item on another server here, and keeps its link to its own board', () => {
+    const href = 'https://riverbend.harborlight.test/workspaces/w-river?task=t-1';
+    const elsewhere = item(1, 'w-river', { goalTag: 'g-tide', remote: true, href });
+    const key = `data-remote-item="${elsewhere.key}"`;
+    const linked = renderReviewBar(review([elsewhere]), NOW);
+    expect(linked).toContain(`<a class="goal-row" href="${href}" ${key}>`);
+    const { href: _refused, ...bare } = elsewhere;
+    const unlinked = renderReviewBar(review([bare]), NOW);
+    expect(unlinked).toContain(`<button type="button" class="goal-row" ${key}>`);
+    // An item on this server has its own page and no such mark.
+    expect(renderReviewBar(review(ITEMS), NOW)).not.toContain('data-remote-item');
+  });
+
   it('with no tags at all, is exactly the review bar it was', () => {
     const untagged = ITEMS.map(({ goalTag: _goal, leadRank: _rank, ...rest }) => rest);
     const ranked = ITEMS.map(({ goalTag: _goal, ...rest }) => rest);

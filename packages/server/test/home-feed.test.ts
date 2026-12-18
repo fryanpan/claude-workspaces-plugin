@@ -315,10 +315,19 @@ describe('renderRemoteReview', () => {
     expect(html).not.toMatch(/<(script|i)>/);
   });
 
-  it('draws a row with no link as text', () => {
+  it('draws a row with no link as a button that opens it here', () => {
     const v = view();
     const html = renderRemoteReview([{ ...v, rows: [{ ...v.rows[0], href: undefined }] }], SINCE);
     expect(html).not.toContain('href=');
+    expect(html).toContain('<button type="button" class="rr-title" data-remote-item="k-1">');
+  });
+
+  it('names each row’s item for the page to open, with the key escaped', () => {
+    const v = view();
+    const key = `${BOARD}:"><script>x</script>`;
+    const html = renderRemoteReview([{ ...v, rows: [{ ...v.rows[0], key }] }], SINCE);
+    expect(html).toContain(`data-remote-item="${BOARD}:&quot;&gt;&lt;script&gt;x&lt;/script&gt;"`);
+    expect(html).not.toContain('<script');
   });
 
   it('says when a board was not reached, and draws nothing when nothing waits', () => {

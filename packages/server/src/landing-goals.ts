@@ -37,9 +37,9 @@ export interface GoalReviewItem {
   since?: number;
   leadRank?: number;
   goalTag?: string;
-  /** On a board another server holds (`landing-remote.ts`): the row opens
-   *  where `href` points, never on this server's review walk, and has no
-   *  link when the feed's own link was refused. */
+  /** On a board another server holds (`landing-remote.ts`): the row opens its
+   *  card on Home, never on this server's review walk. `href` is the item on
+   *  its own board, absent when the feed's own link was refused. */
   remote?: true;
   href?: string;
 }
@@ -139,9 +139,14 @@ function row(item: GoalReviewItem, sub: string[], n?: number): string {
   const body = `${num}<span class="goal-row-body"><span class="goal-row-title">${escapeHtml(
     item.ask || item.title || '',
   )}</span><span class="goal-row-sub">${sub.filter(Boolean).map(escapeHtml).join(' · ')}</span></span>`;
-  return href === undefined
-    ? `<div class="goal-row">${body}</div>`
-    : `<a class="goal-row" href="${escapeHtml(href)}">${body}</a>`;
+  // A remote row opens its card on this page (`landing-remote.ts`).
+  const opens = item.remote && item.key ? ` data-remote-item="${escapeHtml(item.key)}"` : '';
+  if (href !== undefined) {
+    return `<a class="goal-row" href="${escapeHtml(href)}"${opens}>${body}</a>`;
+  }
+  return opens
+    ? `<button type="button" class="goal-row"${opens}>${body}</button>`
+    : `<div class="goal-row">${body}</div>`;
 }
 
 function sectionHtml(s: GoalSection, now: number): string {
@@ -196,6 +201,7 @@ export const LANDING_GOALS_CSS = `
 #goal-view-goals:checked ~ .goal-view-goals{display:block}
 .goal-top{list-style:none;margin:0;padding:0}
 .goal-row{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;margin:0 0 6px;background:#fff;border:1px solid #eadfd4;border-radius:8px;color:inherit;min-height:44px;box-sizing:border-box}
+button.goal-row{width:100%;font:inherit;text-align:left;cursor:pointer}
 .goal-row:hover{text-decoration:none;border-color:#2e7dd7}
 .goal-row:focus-visible{outline:2px solid #2e7dd7;outline-offset:1px}
 .goal-n{flex-shrink:0;min-width:18px;font-weight:600;color:#8b95a1;font-variant-numeric:tabular-nums}

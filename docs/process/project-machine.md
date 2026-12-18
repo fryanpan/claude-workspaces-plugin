@@ -1008,6 +1008,57 @@ its config. The separate macOS user that
 [security.md](../architecture/security.md) asks for needs a `sudo` step from
 Bryan; it is named there under Known gaps.
 
+## Answering this machine's items from Home
+
+Bryan's Home on the Mac shows this machine's review items with no setup beyond
+the feed. Answering them there takes a key pair: the Mac keeps the private
+half and this machine gets the public half. Until both are installed, the card
+shows the item and says to answer it on its own board. The design is in
+[security.md](../architecture/security.md) ("Bryan can answer another server's
+item from Home"). Make one pair per project.
+
+1. On the Mac, in prod's checkout, make the pair. The folder must be outside
+   any repository, and the file must not exist yet:
+
+   ```bash
+   mkdir -p -m 700 ~/.config/claude-workspaces/home-answer
+   bun run home-answer:keygen --private-key-file ~/.config/claude-workspaces/home-answer/<project>.pem
+   ```
+
+   It writes the private key at mode 600 and prints one line,
+   `CW_HOME_ANSWER_PUBLIC_KEY=<public key>`. The public key is not a secret.
+2. Set that line on the machine. This restarts it:
+
+   ```bash
+   printf 'CW_HOME_ANSWER_PUBLIC_KEY=%s\n' '<public key>' | fly secrets import --app cw-<project>
+   ```
+
+   `CW_OWNER_EMAIL` and `CW_PUBLIC_BASE_URL` must be set there too, which
+   `machine:deploy` does. Without either one, the machine accepts no answers.
+3. In the file `CW_HOME_REMOTES_FILE` names on the Mac, add the private key's
+   absolute path (no `~`) under the project's origin hostname, the same name
+   `boardOrigins` uses. Keep the file at mode 600:
+
+   ```json
+   "answerKeys": { "<origin hostname>": "/Users/<you>/.config/claude-workspaces/home-answer/<project>.pem" }
+   ```
+
+   `addresses` must name the same origin, and its value must be the machine's
+   `CW_PUBLIC_BASE_URL`: the machine refuses an answer signed for any other
+   address.
+4. Restart the Mac's server, which reads the file and the keys only at start.
+   A key it cannot use is logged as `[home-remotes] no answers to <origin>
+   from Home: …`.
+5. Check it: open one of the project's items on Home. The card has an answer
+   box, and an answer takes the row off Home. A refusal is logged on the
+   machine as `[home-answer] <board>: refused (<reason>).`; `wrong_server`
+   means step 3's address does not match, and `bad_signature` means the two
+   halves are not one pair.
+
+To stop answers from Home, remove the `answerKeys` entry and restart the Mac's
+server, or unset the machine's `CW_HOME_ANSWER_PUBLIC_KEY`. To replace a key,
+make a new pair at a new path and repeat steps 2 to 4.
+
 ## GitHub events for a board here
 
 A board on this machine holds no GitHub token. It keeps a list of the events

@@ -70,6 +70,7 @@ import {
 } from './board-socket-roots.ts';
 import { type BoardTokenRoutesContext, handleBoardTokenRoutes } from './board-tokens.ts';
 import { type CoachRoutesContext, handleCoachRoutes } from './coach.ts';
+import { type HomeRemoteItemsContext, handleHomeRemoteItemsRoutes } from './home-remote-items.ts';
 import { type LandingStreamRoutesContext, handleLandingStreamRoute } from './landing-stream.ts';
 import { type LoadReportRoutesContext, handleLoadReportRoutes } from './load-reports.ts';
 import { type McpConnectorRouteContext, handleMcpConnectorRoute } from './mcp-connector.ts';
@@ -125,6 +126,7 @@ export interface HonoFamiliesContext {
   brokerRoutes: FeatureRoutes;
   promptRoutesCtx: PromptRoutesContext;
   reviewQueueRoutesCtx: ReviewQueueRoutesContext;
+  homeRemoteItemsCtx: HomeRemoteItemsContext;
   voicePageRoutesCtx: VoicePageRoutesContext;
   voiceApiRoutesCtx: VoiceApiRoutesContext;
   accessRoutesCtx: AccessRoutesContext;
@@ -372,6 +374,11 @@ export function honoFamilies(ctx: HonoFamiliesContext): HonoFamily[] {
     (app) =>
       claimRows(app, ctx, 'review-queue.ts', (v) =>
         handleReviewQueueRoutes(ctx.reviewQueueRoutesCtx, v),
+      ),
+    // routes/home-remote-items.ts — one item another server holds.
+    (app) =>
+      claimRows(app, ctx, 'home-remote-items.ts', (v) =>
+        handleHomeRemoteItemsRoutes(ctx.homeRemoteItemsCtx, v),
       ),
     // routes/voice-page.ts and routes/voice-api.ts — two files, no address
     // in common.

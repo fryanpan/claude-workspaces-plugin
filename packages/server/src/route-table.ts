@@ -113,7 +113,8 @@
  *   which admits two callers only: a loopback peer with no `cf-ray`, or an
  *   Access stamp naming no email whose `common_name` is the service token
  *   client id this server was configured with. No person and no share or
- *   collab visitor reaches it.
+ *   collab visitor reaches it. `routes/home-answer.ts` asks the same check
+ *   first and then the owner's signature, which no caller's token replaces.
  * - `github-push` — answered ABOVE the host guard by `routes/github-hub.ts`:
  *   the `home-feed` caller check, then the board's live push key (`gp1`).
  *   A request carrying a cookie is refused before either. The Mac's GitHub
