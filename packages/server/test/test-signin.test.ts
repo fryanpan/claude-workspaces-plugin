@@ -56,6 +56,12 @@ describe('testSignInFromEnv', () => {
     }
   });
 
+  it('refuses when the shared sign-in service is set up', () => {
+    const env = { ...ON, CW_SIGNIN_BROKER_SECRET: 'fixture-Saltmarsh' };
+    const resolved = testSignInFromEnv(env, LOOPBACK);
+    expect('error' in resolved && resolved.error).toContain('CW_SIGNIN_BROKER_SECRET');
+  });
+
   it('refuses a value other than 1, and port 0', () => {
     expect('error' in testSignInFromEnv({ CW_TEST_SIGNIN: 'yes' }, LOOPBACK)).toBe(true);
     expect('error' in testSignInFromEnv(ON, { port: 0, bindHost: '127.0.0.1' })).toBe(true);

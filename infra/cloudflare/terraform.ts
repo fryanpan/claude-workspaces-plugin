@@ -28,7 +28,10 @@ export const APP_SECRETS_DIR = join(TF_DIR, 'app-secrets');
 /** Fly's CI environments and app-scoped tokens (`fly-ci/`, `fly:ci-tokens`). */
 export const FLY_CI_DIR = join(TF_DIR, 'fly-ci');
 /** Roots of single apps, each applied by its own workflow (`apps/<name>/`). */
-export const APP_DIRS = { 'signin-test': join(TF_DIR, 'apps', 'signin-test') } as const;
+export const APP_DIRS = {
+  'signin-broker': join(TF_DIR, 'apps', 'signin-broker'),
+  'signin-test': join(TF_DIR, 'apps', 'signin-test'),
+} as const;
 
 export interface TfResult {
   status: number;

@@ -17,6 +17,7 @@
     "infra/handoff/**/*.ts",
     "infra/org-relay/**/*.ts",
     "infra/board-router-worker/**/*.ts",
+    "infra/signin-broker/**/*.ts",
     "infra/signin-test/**/*.ts",
     "templates/*/src/**/*.ts",
     "templates/*/test/**/*.ts",

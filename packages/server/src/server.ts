@@ -1850,7 +1850,12 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         discovery: readDiscoveryEntry(),
       }),
     ownerSignIn: () => ownerSignIn.read(),
-    signInModes: () => ({ configured: signInDoor.mode, effective: signInDoor.effectiveMode() }),
+    signInModes: () => ({
+      configured: signInDoor.mode,
+      effective: signInDoor.effectiveMode(),
+      google: boardSignIn?.googleVia ?? null,
+      origin: boardSignIn?.origin ?? null,
+    }),
     j,
     safeJson,
     requestAddress: (req) => server.requestIP(req)?.address,

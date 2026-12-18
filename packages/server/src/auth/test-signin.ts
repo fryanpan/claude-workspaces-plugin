@@ -67,6 +67,11 @@ export function testSignInFromEnv(
       error: 'CW_TEST_SIGNIN refused: CW_GOOGLE_CLIENT_ID is set, so this is a real sign-in',
     };
   }
+  if ((env.CW_SIGNIN_BROKER_SECRET ?? '').trim()) {
+    return {
+      error: 'CW_TEST_SIGNIN refused: CW_SIGNIN_BROKER_SECRET is set, so this is a real sign-in',
+    };
+  }
   const mode = (env.CW_SIGNIN ?? '').trim().toLowerCase();
   if (mode !== '' && mode !== 'access') {
     return { error: `CW_TEST_SIGNIN refused: CW_SIGNIN=${mode} is set; use one or the other` };

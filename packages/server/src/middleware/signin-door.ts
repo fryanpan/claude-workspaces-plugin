@@ -23,6 +23,7 @@
  */
 import type { BoardSignIn, GoogleClient } from '../auth/board-signin.ts';
 import { SIGNIN_PAGE_PATH } from '../auth/board-signin.ts';
+import { brokerGoogleClient } from '../auth/signin-broker-client.ts';
 import type { CfAccessResult, CfAccessVerifier } from './cf-access.ts';
 import { normalizeHost } from './host-guard.ts';
 
@@ -46,15 +47,21 @@ export interface SignInSetting {
 }
 
 /**
- * `CW_SIGNIN`, `CW_SIGNIN_ORIGIN`, `CW_GOOGLE_CLIENT_ID` and
- * `CW_GOOGLE_CLIENT_SECRET`. `{ setting: null }` in `access` mode; an error
- * when another mode is asked for without everything it needs, because
+ * `CW_SIGNIN`, `CW_SIGNIN_ORIGIN`, and one of two ways to Google: the old
+ * client pair `CW_GOOGLE_CLIENT_ID` and `CW_GOOGLE_CLIENT_SECRET`, or
+ * `CW_SIGNIN_BROKER_SECRET` for the shared sign-in service
+ * (`auth/signin-broker-client.ts`). `{ setting: null }` in `access` mode; an
+ * error when another mode is asked for without everything it needs, because
  * falling back to Access on a machine whose Access application is gone would
  * lock everybody out without a word.
+ *
+ * With both set, the old pair wins and `warning` says so. Restoring the pair
+ * is then the whole rollback, whatever else is set. Half a pair is an error
+ * even beside the service's secret: it is a switch that stopped midway.
  */
 export function signInFromEnv(
   env: NodeJS.ProcessEnv,
-): { setting: SignInSetting | null } | { error: string } {
+): { setting: SignInSetting | null; warning?: string } | { error: string } {
   const mode = parseSignInMode(env.CW_SIGNIN);
   if (typeof mode !== 'string') return mode;
   if (mode === 'access') return { setting: null };
@@ -70,10 +77,25 @@ export function signInFromEnv(
   }
   const clientId = (env.CW_GOOGLE_CLIENT_ID ?? '').trim();
   const clientSecret = (env.CW_GOOGLE_CLIENT_SECRET ?? '').trim();
-  if (!clientId || !clientSecret) {
-    return { error: `CW_SIGNIN=${mode} needs CW_GOOGLE_CLIENT_ID and CW_GOOGLE_CLIENT_SECRET` };
+  const brokerSecret = (env.CW_SIGNIN_BROKER_SECRET ?? '').trim();
+  if (brokerSecret && !clientId && !clientSecret) {
+    const google = brokerGoogleClient(new URL(origin).hostname, brokerSecret);
+    return { setting: { mode, origin, google } };
   }
-  return { setting: { mode, origin, google: { clientId, clientSecret } } };
+  if (!clientId || !clientSecret) {
+    return {
+      error: `CW_SIGNIN=${mode} needs CW_SIGNIN_BROKER_SECRET, or CW_GOOGLE_CLIENT_ID and CW_GOOGLE_CLIENT_SECRET together`,
+    };
+  }
+  return {
+    setting: { mode, origin, google: { clientId, clientSecret } },
+    ...(brokerSecret
+      ? {
+          warning:
+            'CW_SIGNIN_BROKER_SECRET is ignored while CW_GOOGLE_CLIENT_ID and CW_GOOGLE_CLIENT_SECRET are set: sign-in goes to Google directly',
+        }
+      : {}),
+  };
 }
 
 export interface SignInDoorOptions {
