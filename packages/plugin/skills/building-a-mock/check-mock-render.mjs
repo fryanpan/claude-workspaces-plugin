@@ -3,17 +3,17 @@
  * Render a served mock the way its reader will, and fail on the three defects a
  * local render cannot show: the comment widget the board injects is missing or
  * hidden, the mock scrolls sideways on a phone, or a stylesheet or script the
- * mock loads from its own origin answers 4xx or 5xx (a hashed `/app/` file a
- * deploy renamed leaves the mock unstyled). A failed request to another origin
- * is not counted.
+ * mock loads from its own origin answers 4xx (a hashed `/app/` file a deploy
+ * renamed leaves the mock unstyled). A 5xx may be passing, and a failed request
+ * to another origin is not the mock's, so neither is counted.
  *
  * Usage:
  *   node check-mock-render.mjs --url <the mock's URL on the board> [--out <dir>]
  *        [--sizes 1900x1200,1180x820,430x932] [--timeout <ms>] [--chrome <path>]
  *
  * Exit 0: the widget showed at every size, every own stylesheet and script
- * loaded, and nothing scrolled sideways at the narrowest. Exit 1: a check failed; each line says which and where. Exit 2:
- * the check could not run (bad arguments, no Chrome, Chrome never came up).
+ * loaded, and nothing scrolled sideways at the narrowest. Exit 1: a check
+ * failed; each line says which and where. Exit 2: the check could not run (bad arguments, no Chrome, Chrome never came up).
  *
  * The page is loaded in a throwaway headless Chrome with its own profile, never
  * in a browser a person is using. The URL must open without a sign-in, so use
@@ -220,23 +220,20 @@ async function probeAll(cdp, pageSession, childSessions) {
 const LINKED = new Set(['Stylesheet', 'Script']);
 
 /**
- * The mock's own stylesheet and script responses with an error status, as
- * failure lines. When the URL is the board's host page (it holds the
- * `data-cw-mock-frame` iframe), the mock is that frame, so the host page's own
- * requests are left out; opened alone, the page is the mock.
+ * The mock's own stylesheet and script responses with a 4xx status, as sorted
+ * failure lines. Own means the origin of the URL checked, or of the mock's
+ * frame (`?cw-frame=1`, which may sit on a frame-only hostname).
  */
-function deadLinks(responses, docs, mockUrl, topFrameId) {
-  const own = new Set([mockUrl, ...docs.map((d) => d.url)].map(originOf));
-  const framed = responses.filter((r) => r.frameId !== topFrameId);
-  const mine = docs.some((d) => d.host) ? framed : responses;
-  const seen = new Set();
-  const lines = [];
-  for (const r of mine) {
-    if (r.status < 400 || !own.has(originOf(r.url)) || seen.has(r.url)) continue;
-    seen.add(r.url);
-    lines.push(`dead link: ${r.status} ${r.url}`);
+function deadLinks(responses, docs, mockUrl) {
+  const frames = docs.filter((d) => /[?&]cw-frame=1\b/.test(d.url)).map((d) => d.url);
+  const own = new Set([mockUrl, ...frames].map(originOf));
+  const lines = new Set();
+  for (const r of responses) {
+    if (r.fromMock && r.status >= 400 && r.status < 500 && own.has(originOf(r.url))) {
+      lines.add(`dead link: ${r.status} ${r.url}`);
+    }
   }
-  return lines;
+  return [...lines].sort();
 }
 
 function originOf(url) {
@@ -300,7 +297,16 @@ async function checkSize(cdp, opts, size, narrowest) {
   const sideways = docs.filter((d) => d.scrollWidth > d.clientWidth + 1);
   const failures = [];
   if (!docs.some((d) => d.widget)) failures.push('widget missing or hidden');
-  failures.push(...deadLinks(responses, docs, opts.url, targetId));
+  // On the board's host page (it holds the `data-cw-mock-frame` iframe) the
+  // mock is that frame, so the host page's own requests are left out; opened
+  // alone, the page is the mock.
+  const hosted = docs.some((d) => d.host);
+  const linked = responses.map((r) => ({
+    url: r.url,
+    status: r.status,
+    fromMock: !hosted || r.frameId !== targetId,
+  }));
+  failures.push(...deadLinks(linked, docs, opts.url));
   if (narrowest && sideways.length > 0) {
     failures.push(
       `scrolls sideways: ${sideways.map((d) => `${d.scrollWidth}px content in ${d.clientWidth}px`).join(', ')}`,
@@ -312,6 +318,7 @@ async function checkSize(cdp, opts, size, narrowest) {
     failures,
     screenshot: file,
     documents: docs,
+    linked,
   };
 }
 

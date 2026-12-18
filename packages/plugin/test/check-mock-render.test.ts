@@ -21,7 +21,7 @@ const CHROME = chromeForSuite();
 
 const DRIVER = join(import.meta.dirname, 'check-mock-render-driver.ts');
 const CHECK = join(import.meta.dirname, '../skills/building-a-mock/check-mock-render.mjs');
-/** A widget build, two servers, and four checks of three sizes each. */
+/** A widget build, two servers, and five checks of three sizes each. */
 const SUITE_MS = 240_000;
 const SPAWN_MS = 230_000;
 
@@ -72,7 +72,8 @@ describe.skipIf(CHROME === null)('the check, against a mock served by a real boa
   it('fails when the board served no widget', () => {
     expect(reading.noWidget.status).toBe(1);
     for (const r of reading.noWidget.verdict?.results ?? []) {
-      expect(r.failures).toContain('widget missing or hidden');
+      // Exactly: the host page's widget scripts 404 on this server too, and are not the mock's.
+      expect(r.failures).toEqual(['widget missing or hidden']);
       // The page loaded and was read: a page that never loaded also has no widget.
       expect(r.documents.length, r.size).toBeGreaterThan(0);
     }
@@ -82,14 +83,37 @@ describe.skipIf(CHROME === null)('the check, against a mock served by a real boa
   it('fails a mock whose own stylesheet and script links answer 404, naming each', () => {
     expect(reading.deadLinks.status, reading.deadLinks.stderr).toBe(1);
     const { boardOrigin, otherOrigin } = reading;
-    for (const r of reading.deadLinks.verdict?.results ?? []) {
+    const results = reading.deadLinks.verdict?.results ?? [];
+    expect(results).toHaveLength(3);
+    for (const r of results) {
       expect(r.failures, r.size).toEqual([
         `dead link: 404 ${boardOrigin}/app/board-0123abcd.css`,
         `dead link: 404 ${boardOrigin}/app/board-0123abcd.js`,
       ]);
-      // The 404 on another origin is a third party's, and does not count.
-      expect(r.failures.join('\n')).not.toContain(otherOrigin);
+      // Another origin's stylesheet was requested and answered 404, and is not counted.
+      expect(r.linked, r.size).toContainEqual({
+        url: `${otherOrigin}/app/vendor-0123abcd.css`,
+        status: 404,
+        fromMock: true,
+      });
+      // The board's host page has dead links of its own on this test server
+      // (it has no client build); they are the host's, not the mock's.
+      const hostDead = r.linked.filter((l) => !l.fromMock && l.status === 404);
+      expect(hostDead.length, r.size).toBeGreaterThan(0);
+      for (const l of hostDead) expect(r.failures.join('\n')).not.toContain(l.url);
     }
-    expect(reading.deadLinks.verdict?.results).toHaveLength(3);
+  });
+
+  it('fails the same mock with no host page, though it holds an iframe of its own', () => {
+    expect(reading.deadLinksAlone.status, reading.deadLinksAlone.stderr).toBe(1);
+    const results = reading.deadLinksAlone.verdict?.results ?? [];
+    expect(results).toHaveLength(3);
+    for (const r of results) {
+      expect(r.failures, r.size).toEqual([
+        'widget missing or hidden',
+        `dead link: 404 ${reading.staticOrigin}/app/board-0123abcd.css`,
+        `dead link: 404 ${reading.staticOrigin}/app/board-0123abcd.js`,
+      ]);
+    }
   });
 });
