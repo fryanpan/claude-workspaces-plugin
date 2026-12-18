@@ -204,6 +204,17 @@ export function unfinishedReport(files: string[], output: string, why: string): 
   return `${lines.join('\n')}${output}${output.endsWith('\n') || output === '' ? '' : '\n'}`;
 }
 
+/**
+ * Print `text` and wait until it has left this process. A pipe takes 64KB at
+ * once and `process.exit` drops the rest, so the last chunk to finish used to
+ * lose the end of its output, its failures included.
+ */
+export function printWhole(text: string): Promise<void> {
+  return new Promise((done) => {
+    process.stdout.write(text, () => done());
+  });
+}
+
 /** Flags that swallow the argument after them, when written apart from it. */
 const TAKES_VALUE = new Set(['--jobs', '--shard', '--coverage-dir', '--chunk-timeout']);
 
@@ -408,7 +419,7 @@ async function main(): Promise<void> {
       // Flushed whole, when the chunk finishes: four processes writing to one
       // terminal as they go would interleave mid-line and no failure would be
       // attributable to the file that produced it.
-      process.stdout.write(result.output);
+      await printWhole(result.output);
     }
   };
 

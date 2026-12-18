@@ -9,13 +9,16 @@
  * out at 35.7% against a floor of 95 because it had measured a fraction of
  * the suite. So each of the three has a test that fails when it returns.
  */
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseLcov } from './coverage.ts';
 import { memoryTree, moduleGraph } from './module-graph.ts';
+import { REAL_GIT } from './real-git-budget.ts';
 import {
+  REPO_ROOT,
   SUITE_DIR,
   compactLcov,
   discover,
@@ -119,6 +122,22 @@ describe('filterArgs', () => {
 
   it('reads the joined form too', () => {
     expect(filterArgs(['--jobs=8', 'board'])).toEqual(['board']);
+  });
+});
+
+describe('printWhole', () => {
+  // A slow reader on a real pipe, and a process that exits straight after.
+  const bytesRead = (print: string): number => {
+    const code = `import { printWhole } from '${join(REPO_ROOT, 'scripts/test-server.ts')}';
+      const text = 'x'.repeat(2_000_000); ${print}; process.exit(0);`;
+    const shell = '"$0" -e "$1" | (sleep 0.3; wc -c)';
+    const ran = spawnSync('sh', ['-c', shell, 'bun', code], { encoding: 'utf8' });
+    return Number(ran.stdout);
+  };
+
+  it('gets the whole text out before the runner exits', REAL_GIT, () => {
+    expect(bytesRead('await printWhole(text)')).toBe(2_000_000);
+    expect(bytesRead('process.stdout.write(text)')).toBeLessThan(2_000_000); // the control
   });
 });
 

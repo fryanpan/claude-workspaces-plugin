@@ -36,7 +36,7 @@ import { join } from 'node:path';
 import { diskTree, moduleGraph } from './module-graph.ts';
 import { packLists } from './server-durations.ts';
 import { affectedTests } from './test-changed.ts';
-import { REPO_ROOT, SUITE_DIR, discover } from './test-server.ts';
+import { REPO_ROOT, SUITE_DIR, discover, printWhole } from './test-server.ts';
 import { splitTiers } from './test-tiers.ts';
 import { type UnitTable, loadUnitTable, saveUnitTable, unitWeight } from './unit-table.ts';
 import { enterLane } from './verify-lane-lock.ts';
@@ -233,7 +233,7 @@ async function runProcess(
   const wallMs = performance.now() - started;
   const usage = child.resourceUsage();
   // Printed whole and only once it ends, so no two processes' lines mix.
-  process.stdout.write(`${out}${err}`);
+  await printWhole(`${out}${err}`);
   const spent: Times = existsSync(times)
     ? (JSON.parse(readFileSync(times, 'utf8')) as Times)
     : { peakMb: 0, files: {} };
