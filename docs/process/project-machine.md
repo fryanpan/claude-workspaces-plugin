@@ -17,6 +17,7 @@ script an agent runs from the Mac; the files are in `infra/project-machine/`.
 | `github-known-hosts.txt` | GitHub's SSH host keys, installed as `/etc/ssh/ssh_known_hosts` for the lead's git |
 | `backup-once.sh`, `backup.ts` | Tars the data dir and the agents' session transcripts and encrypts them to the project's public key as `cw`, then PUTs the file to the bucket as `cwbackup`. Every 6 hours, the first an hour after boot |
 | `release-cli.ts`, `release-store.ts`, `release-manifest.ts` | Checks for a newer signed release, chooses which app the server boots, and rolls a release back that did not stay up ("Releases", below) |
+| `lead-plugin.ts` | Writes the running release's plugin, checked against its signature, to the folder the lead loads ("Its plugin", below) |
 | `release-wait.sh`, `release-lead.ts` | Holds the restart into a new release until the lead is idle, for an hour at most ("A release waits for the lead", below) |
 | `restore.ts` | Decrypts a downloaded snapshot onto a data dir (and a transcripts dir) that is missing or empty. Refuses anything else |
 | `store-uploader.ts`, `store-sender.ts`, `store-spool.ts` | Every minute, seals the new lines of each session transcript and analytics log into a spool, as the user that owns them (`cw`, then `lead`); `cwstore` puts what it finds there into the transcript store ("The transcript store", below) |
@@ -279,8 +280,11 @@ An image change (the Dockerfile, Bun, `bun.lock`, the release key,
 3. **The boot tries it.** `entrypoint.sh` asks `release-cli.ts select` which
    app the server runs. A downloaded release is verified again, unpacked into
    `/data/releases/<sha>`, linked to the image's `node_modules/.bun`, and put
-   on trial. When the server answers three probes in a row, 10 seconds apart,
-   the trial becomes current and the release it replaced is kept as previous.
+   on trial. Its tarball and signed manifest stay in `.signed/` inside that
+   folder (about 42 MB) until a later release becomes current, for the lead's
+   plugin ("Its plugin", below). When the server answers three probes in a
+   row, 10 seconds apart, the trial becomes current and the release it
+   replaced is kept as previous.
 4. **A bad release rolls back.** A trial still set at the next boot did not
    stay up: its server exited, or it never answered inside the first bind's
    240 seconds plus three missed probes. That boot marks it failed, never
@@ -547,8 +551,29 @@ What the lead can reach:
   (mode 600) and points git's `core.sshCommand` at it. GitHub's host keys are
   pinned in the image (`/etc/ssh/ssh_known_hosts`), and an unknown host key
   is refused. Without a deploy key the lead has no GitHub access.
-- **Its plugin.** The image's own copy (`--plugin-dir /app/packages/plugin`),
-  from the same commit as the server, so it updates with each deploy.
+- **Its plugin.** From the same commit as the server. When the server runs
+  from a release, the lead loads that release's plugin from
+  `/data/lead-plugin`; otherwise it loads the image's copy,
+  `/app/packages/plugin`. The choice is made once per boot, and taking or
+  rolling back a release is a restart, so the plugin follows the server both
+  ways. The boot log says `the session loads the plugin in <folder>`.
+- **Who can change its plugin.** The plugin's hooks and relay run as the lead,
+  with its sign-in, so the lead does not load it from `/data/releases`, which
+  `cwrelease` can write. `select` checks a tarball's signature and hash only
+  when it installs it, not the unpacked files at later boots. So at each boot
+  root runs the image's `lead-plugin.ts`, which checks the kept manifest
+  against the key in the image, the manifest's commit, serial, Bun and
+  `bun.lock` against the release and the image, and the tarball against the
+  manifest. It unpacks `packages/plugin` from those bytes. `/data/lead-plugin` is
+  root's, with no write bit on anything in it, and `lead.sh` accepts no other
+  path but the image's. If any check fails, the boot log says why and the
+  lead loads the image's copy.
+- **What that leaves.** A `cwrelease` user taken over could make the machine
+  run an older signed release that is still newer than the image, or spoil
+  the kept tarball so the lead gets the image's plugin. It cannot put its own
+  code in the lead. Whoever can sign a release can, as they already could for
+  the server. A release whose plugin breaks the lead but whose server answers
+  is not rolled back: publish a fix, or deploy an image.
 - **Its test tools.** Node (an LTS release) and Playwright's Chromium with
   its system libraries are in the image, at `/opt/ms-playwright`, and the
   lead gets `PLAYWRIGHT_BROWSERS_PATH` and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`,
@@ -835,7 +860,9 @@ on the machine. The plugin reads the file as the `lead` user and sends the
 page to the board; the server never reads the path. It takes one `.html` file
 of up to 4 MB. After editing the file the lead calls it again with the same
 `docId`, and open pages change in place. This needs plugin 0.1.417 or later;
-an older one is told to update.
+an older one is told to update. The lead has the version in the release its
+server runs ("Its plugin", above), so a new one arrives with a release and
+needs no image deploy.
 
 The lead calls `register_dispatch(taskId)` when it starts a builder and
 `close_dispatch(taskId)` when the builder ends. It leaves out `worktreePath`,
