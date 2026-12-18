@@ -106,6 +106,14 @@ describe('read_inbox_rows', () => {
     expect(first?.type === 'text' ? JSON.parse(first.text) : null).toEqual(answer);
   });
 
+  it('asks for the page the offset names', async () => {
+    const r = recorder(() => ({ open: [] }));
+    await handleInboxTool('read_inbox_rows', { offset: 20 }, r.ctx as never);
+    expect(r.calls.map(([method, path]) => [method, path])).toEqual([
+      ['GET', '/inbox/rows?agentId=agent-reader&offset=20'],
+    ]);
+  });
+
   it("surfaces the server's refusal", async () => {
     const r = recorder(() => {
       throw new Error('GET /inbox/rows → 403: not-the-inbox-reader');

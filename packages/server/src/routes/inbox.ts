@@ -72,8 +72,9 @@ export interface InboxRoutesContext {
   store: InboxStore;
   bodies: InboxBodies;
   replies: InboxReplies;
-  /** What the reader may read back, built now (`inbox/readback.ts`). */
-  readback: () => InboxReadback;
+  /** What the reader may read back, built now (`inbox/readback.ts`), with
+   *  the open rows from `offset`. */
+  readback: (offset: number) => InboxReadback;
   config: () => InboxConfig;
   goalIsLive: ValidateContext['goalIsLive'];
   /** The board store a `run` is closed through, and the reader's name. */
@@ -242,7 +243,7 @@ function handleReadback(ctx: InboxRoutesContext, rq: InboxRouteRequest): Respons
   if (rq.visitor) return j(403, { error: 'not available to share visitors' });
   const notLocal = ctx.refuseNonLocal(req);
   if (notLocal) return j(notLocal.status, notLocal.body);
-  const agentId = queryOf<InboxReadQuery>(new URL(req.url)).agentId ?? '';
+  const { agentId = '', offset = '0' } = queryOf<InboxReadQuery>(new URL(req.url));
   if (!isValidAgentId(agentId)) return j(400, { error: 'agentId required' });
   const allowed = ctx.authorizeAgent(req, agentId);
   if (!allowed.ok) return j(allowed.status, allowed.body);
@@ -256,7 +257,10 @@ function handleReadback(ctx: InboxRoutesContext, rq: InboxRouteRequest): Respons
       message: 'Only the inbox reader reads the list back.',
     });
   }
-  const out = ctx.readback();
+  if (!/^\d{1,4}$/.test(offset)) {
+    return j(400, { error: 'offset must be a whole number from 0 to 9999' });
+  }
+  const out = ctx.readback(Number(offset));
   (ctx.log ?? ((l: string) => console.log(l)))(
     `[inbox] read-back: ${out.open.length} open, ${out.recent.length} recent, ${out.boards.length} boards`,
   );

@@ -18,9 +18,9 @@
  * with it the pass may carry no rows either.
  *
  * `read_inbox_rows` — the reader reads its own list back, in the order Home
- * shows it (`GET /inbox/rows`). It takes no arguments: whose list it is comes
- * from this session's own id, proved by its token, and the server answers
- * the reader and no other agent.
+ * shows it (`GET /inbox/rows`). Its one argument is `offset`, the open
+ * rows to skip: whose list it is comes from this session's own id, proved by
+ * its token, and the server answers the reader and no other agent.
  */
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { AgentAuthor } from '../author.ts';
@@ -54,7 +54,10 @@ export async function handleInboxTool(
     }
     case 'read_inbox_rows': {
       const res = await inboxClient(ctx.http).inbox.rows.$get({
-        query: { agentId: ctx.AUTHOR.id },
+        query: {
+          agentId: ctx.AUTHOR.id,
+          ...(a.offset === undefined ? {} : { offset: String(a.offset) }),
+        },
       });
       return ctx.ok(await res.json());
     }

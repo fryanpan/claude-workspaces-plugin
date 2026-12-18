@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inboxSectionFor } from '../src/inbox/landing.ts';
-import { READBACK_PAST_MS, inboxReadback } from '../src/inbox/readback.ts';
+import { READBACK_MAX_BYTES, READBACK_PAST_MS, inboxReadback } from '../src/inbox/readback.ts';
 import { InboxStore } from '../src/inbox/store.ts';
 import { validateRow } from '../src/inbox/validate.ts';
 import { TaskStore } from '../src/tasks.ts';
@@ -22,7 +22,7 @@ let dir: string;
 let clock: number;
 let store: InboxStore;
 let taskStore: TaskStore;
-let projects: Array<{ workspaceId: string; name: string; rank: number }>;
+let projects: Array<{ workspaceId: string; rank: number }>;
 let privateBoards: Set<string>;
 
 const input = (over: Record<string, unknown> = {}) => {
@@ -36,17 +36,18 @@ const post = (over: Record<string, unknown> = {}): string => {
   store.post([r], 'p1');
   return store.list().find((x) => x.dedupeKey === r.dedupeKey)?.id ?? '';
 };
-const read = () =>
+const read = (offset?: number) =>
   inboxReadback({
     store,
     taskStore,
     projects,
     isPrivate: (ws) => privateBoards.has(ws),
     now: clock,
+    offset,
   });
 const board = (name: string): string => {
   const { id } = taskStore.createWorkspace(name);
-  projects.push({ workspaceId: id, name, rank: projects.length + 1 });
+  projects.push({ workspaceId: id, rank: projects.length + 1 });
   return id;
 };
 const goal = (workspaceId: string, title: string): string => {
@@ -164,15 +165,30 @@ describe('recent rows', () => {
     }
     const { open, recent } = read();
     expect(open).toEqual([]);
-    expect(recent.map((r) => [r.purpose, r.what, r.by, r.at - NOW])).toEqual([
-      ['Handled one', 'dismissed', 'agent', 5000],
-      ['Answered one', 'answered', 'owner', 4000],
-      ['Spam one', 'dismissed', 'owner', 3000],
-      ['Removed one', 'removed', 'owner', 2000],
-      ['Snoozed one', 'snoozed', 'owner', 1000],
+    const keyOf = (id: string) => store.get(id)?.dedupeKey ?? '';
+    const common = { senderLabel: 'Alice (Riverbend)', openAgain: false };
+    // Whole records: no purpose, and nothing else of the row, comes back.
+    expect(recent).toEqual([
+      {
+        ...common,
+        dedupeKey: handled.dedupeKey,
+        what: 'dismissed',
+        by: 'agent',
+        at: NOW + 5000,
+        reason: 'handled-elsewhere',
+      },
+      { ...common, dedupeKey: keyOf(answered), what: 'answered', by: 'owner', at: NOW + 4000 },
+      {
+        ...common,
+        dedupeKey: keyOf(spam),
+        what: 'dismissed',
+        by: 'owner',
+        at: NOW + 3000,
+        reason: 'spam',
+      },
+      { ...common, dedupeKey: keyOf(removed), what: 'removed', by: 'owner', at: NOW + 2000 },
+      { ...common, dedupeKey: keyOf(snoozed), what: 'snoozed', by: 'owner', at: NOW + 1000 },
     ]);
-    expect(recent[0]?.reason).toBe('handled-elsewhere');
-    expect(recent[4]?.snoozedUntil).toBe(until);
   });
 
   it('drop out after fourteen days', () => {
@@ -234,13 +250,12 @@ describe('boards', () => {
     expect(read().boards).toEqual([
       {
         workspaceId: a,
-        name: 'Harborlight',
         goals: [
           { goalId: goals[0] ?? '', title: 'First' },
           { goalId: goals[1] ?? '', title: 'Second' },
         ],
       },
-      { workspaceId: b, name: 'Riverbend', goals: [] },
+      { workspaceId: b, goals: [] },
     ]);
   });
 
@@ -260,4 +275,103 @@ describe('boards', () => {
     for (const word of [shut, g, 'Saltmarsh records', 'A private goal'])
       expect(text).not.toContain(word);
   });
+});
+
+describe('the size of the answer', () => {
+  /** The bytes of the answer as the tool sends it. */
+  const size = (out: unknown) => Buffer.byteLength(JSON.stringify(out));
+  const key = (i: number) => `gmail:${String(i).padStart(96, '0')}`;
+
+  it('holds 20 open rows a page, and the pages together are Home’s whole order', () => {
+    for (let i = 0; i < 45; i += 1) post({ receivedAt: NOW - i * 60_000 });
+    const pages = [read(), read(20), read(40)];
+    expect(pages.map((p) => p.open.length)).toEqual([20, 20, 5]);
+    expect(pages.map((p) => p.openLeftOut)).toEqual([25, 5, 0]);
+    expect(pages.map((p) => p.nextOffset)).toEqual([20, 40, undefined]);
+    const keys = pages.flatMap((p) => p.open.map((r) => r.dedupeKey));
+    expect(new Set(keys).size).toBe(45);
+    const html = inboxSectionFor({ store, taskStore, rankOf: new Map(), config: CONFIG, now: NOW });
+    const keyOf = new Map(store.list().map((r) => [r.id, r.dedupeKey]));
+    const drawn = [...html.matchAll(/data-row="([^"]+)"/g)].map((m) => keyOf.get(m[1] ?? ''));
+    expect(keys as Array<string | undefined>).toEqual(drawn);
+    expect(read(45)).toMatchObject({ open: [], openLeftOut: 0 });
+    expect(read(900)).toMatchObject({ open: [], openLeftOut: 0 });
+  });
+
+  it('holds the newest 40 recent rows and counts the rest', () => {
+    for (let i = 0; i < 43; i += 1) {
+      clock = NOW + i;
+      store.act(post({ senderLabel: 'Bob' }), { kind: 'remove' });
+    }
+    const out = read();
+    expect(out.recent.map((r) => r.at)).toEqual(Array.from({ length: 40 }, (_, i) => NOW + 42 - i));
+    expect(out.recentLeftOut).toBe(3);
+  });
+
+  it('holds 8 goals a board and the first 12 boards, and counts the rest', () => {
+    const ids = Array.from({ length: 14 }, (_, i) => board(`Riverbend ${i}`));
+    for (let i = 0; i < 10; i += 1) goal(ids[0] ?? '', `Goal ${i}`);
+    goal(ids[1] ?? '', 'S'.repeat(300));
+    const out = read();
+    expect(out.boards.map((b) => b.workspaceId)).toEqual(ids.slice(0, 12));
+    expect(out.boardsLeftOut).toBe(2);
+    expect(out.boards[0]?.goals.map((g) => g.title)).toEqual(
+      Array.from({ length: 8 }, (_, i) => `Goal ${i}`),
+    );
+    expect(out.boards[0]?.goalsLeftOut).toBe(2);
+    expect(out.boards[1]?.goals[0]?.title).toBe(`${'S'.repeat(79)}…`);
+    expect(out.boards[1]).not.toHaveProperty('goalsLeftOut');
+  });
+
+  // Four bytes a character is the most the checks let a field take.
+  for (const [name, ch] of [
+    ['plain', 'a'],
+    ['four-byte', '𠀀'],
+  ] as const) {
+    it(`stays under the limit at its fullest, in ${name} characters`, () => {
+      const boards = Array.from({ length: 30 }, (_, i) => board(`Riverbend ${i}`));
+      const goals = boards.flatMap((ws) =>
+        Array.from({ length: 10 }, () => ({ workspaceId: ws, goalId: goal(ws, ch.repeat(200)) })),
+      );
+      const longest = (i: number) =>
+        input({
+          dedupeKey: key(i),
+          senderLabel: ch.repeat(48),
+          purpose: ch.repeat(140),
+          askKind: 'decision',
+          replyBy: 'this-week',
+          stated: '2026-10-09',
+          goal: goals[i % goals.length],
+          messageCount: 500,
+        });
+      const gone = Array.from({ length: 100 }, (_, i) => longest(i));
+      for (let i = 0; i < 100; i += 40) store.post(gone.slice(i, i + 40), 'p1');
+      store.dismissByAgent(
+        gone.map((r) => r.dedupeKey),
+        'agent-reader',
+      );
+      for (let i = 100; i < 300; i += 40)
+        store.post(
+          Array.from({ length: 40 }, (_, k) => longest(i + k)),
+          'p2',
+        );
+
+      let offset: number | undefined = 0;
+      const seen: string[] = [];
+      while (offset !== undefined) {
+        const out = read(offset);
+        expect(size(out)).toBeLessThan(READBACK_MAX_BYTES);
+        expect(out.open.length).toBeGreaterThan(0);
+        expect(out.recent.length).toBeGreaterThan(0);
+        expect(out.boards.length).toBeGreaterThan(0);
+        seen.push(...out.open.map((r) => r.dedupeKey));
+        expect(seen.length + out.openLeftOut).toBe(200);
+        expect(out.recent.length + out.recentLeftOut).toBe(100);
+        expect(out.boards.length + out.boardsLeftOut).toBe(30);
+        offset = out.nextOffset;
+      }
+      // Nothing is skipped or read twice, however few rows a page could hold.
+      expect(new Set(seen).size).toBe(200);
+    });
+  }
 });
