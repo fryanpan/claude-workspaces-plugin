@@ -168,11 +168,13 @@ name: CI
 # passing too much.
 #
 # In the 32 of those runs where no job waited over 31s for a runner, a
-# `server` shard was the last job in 25 and a `server-core` shard in 5: they
-# ended at 109s and 100s at the median and the browser kinds at 87s. So each
-# server kind takes a fifth shard from a browser kind (1 gates-build + 6 + 9 +
-# 5 + 5 + 9 + ci). Fewer, fuller jobs were replayed on the day's arrivals and
-# are slower: 26 jobs put the median at 141s and 18 at 190s, against 123s.
+# `server` shard was the last job in 25: the kind ended at 109s at the median
+# and `client` at 87s. So `server` takes a fifth shard from `client`
+# (1 gates-build + 5 + 10 + 5 + 4 + 10 + ci). Fewer, fuller jobs were replayed
+# on the day's arrivals and are slower: 26 jobs put the median at 141s and 18
+# at 190s, against 123s. Taking the runners from the browser kinds instead
+# (9 and 9) was tried and not kept: the doc-save-race pair, which reloads a
+# page at 25x CPU throttle, failed in 2 of its 3 runs against 2 of about 90.
 # What slows the other half of the runs is the 40-job budget: a run beside a
 # fly deploy's four jobs and one more waits, and every push that overlaps
 # another run does.
@@ -343,19 +345,19 @@ jobs:
   # The 817 unit files measured more than the table said: each file pays
   # transform, setup, import and a happy-dom environment, about 200s per
   # 270-file shard, so three unit shards ran 67-103s of vitest (run
-  # 43611626411). Five, then six (the seventh pass above), bring them to the
-  # browser shards' time.
+  # 43611626411). Five, then six (the seventh pass above), brought them to the
+  # browser shards' time; five again since the eighth pass.
   client:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     strategy:
       # Every shard runs. A failure in one is a fact about that shard, and
-      # cancelling the others would hide five sixths of the suite behind it.
+      # cancelling the others would hide most of the suite behind it.
       fail-fast: false
       matrix:
         # Change this and EXPECTED_JOBS in scripts/ci-wait.ts together.
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -392,7 +394,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       # First, and in the background: the install and the bundle build run while
       # this does. Why: cause 4 of the seventh pass at the top of this file.
@@ -538,7 +540,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -566,7 +568,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       # First, and in the background: the install and the bundle build run while
       # this does. Why: cause 4 of the seventh pass at the top of this file.

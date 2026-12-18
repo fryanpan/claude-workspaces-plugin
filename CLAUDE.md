@@ -182,9 +182,9 @@ and `bun run verify:parity` — a member of the run AND a step of CI's `ci`
 job — fails if ci.yml gains a gate that is not a member, in ANY of its jobs.
 That is what keeps this paragraph true.
 
-CI is seven jobs (`gates-build`, `client` in six shards,
-`client-browser` in nine, `server` in five, the core-mode twins
-`server-core` in five and `client-browser-core` in nine — every test board on
+CI is seven jobs (`gates-build`, `client` in five shards,
+`client-browser` in ten, `server` in five, the core-mode twins
+`server-core` in four and `client-browser-core` in ten — every test board on
 the collab core, `scripts/server-core-mode.ts` — and `ci`, the one required
 check, which runs the static gates, waits for every other job
 (`scripts/ci-wait.ts` names them) and runs the coverage ratchet) so that a
