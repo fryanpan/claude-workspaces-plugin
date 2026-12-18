@@ -24,7 +24,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { cpus } from 'node:os';
-import { basename, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { type SourceTree, diskTree, moduleGraph } from './module-graph.ts';
 import { affectedTests } from './test-changed.ts';
 import { availableMemoryMb, compareRun, parseArgs } from './test-unit.ts';
@@ -65,32 +65,62 @@ export function changesEverything(changed: readonly string[]): string | null {
 /** The helper through which some seventy tests install the app's stylesheets. */
 const CSS_HARNESS = 'packages/workspaces-app/test/css-harness.ts';
 
+const TEST_FILE = /\.test\.tsx?$/;
+const STARTS_PROGRAM = /\b(?:spawn|exec|execFile)(?:Sync)?\(/;
+
+/**
+ * The scripts a test hands to another program, as relative paths the module
+ * graph can follow: `join(HERE, 'x.ts')` and `'scripts/x.ts'` name a module
+ * without a `./`, so the graph would miss what that module imports.
+ */
+function scriptsStarted(tree: SourceTree, path: string, text: string): string[] {
+  if (!TEST_FILE.test(path) || !STARTS_PROGRAM.test(text)) return [];
+  const here = dirname(path);
+  return [...text.matchAll(/['"`]([\w@-][\w./@-]*\.[cm]?[jt]sx?)['"`]/g)].flatMap(([, name = '']) =>
+    [join(here, name), name].filter((p) => tree.has(p)).map((p) => `./${relative(here, p)}`),
+  );
+}
+
 /**
  * The tree `--changed` is worked out on. A test that finds the repository by
  * its own location and reads it runs on every diff, since nothing says which
  * files it reads. The CSS harness does say: it spells each sheet's name, so a
  * change to a sheet already reaches its tests. Hiding how it finds them keeps
  * its tests out of every other diff. A harness that lists a folder is left as
- * it is.
+ * it is. A test that starts a script gains a comment line naming it, which
+ * the graph follows as it does an import.
  */
 export function namedReads(tree: SourceTree): SourceTree {
   return {
     has: (p) => tree.has(p),
     read: (p) => {
       const text = tree.read(p);
+      const started = scriptsStarted(tree, p, text);
+      if (started.length > 0) return `${text}\n// ${started.join(' ')}`;
       if (p !== CSS_HARNESS || /\breaddir|\bGlob\(/.test(text)) return text;
       return text.replaceAll('import.meta.dirname', "'.'");
     },
   };
 }
 
-/** What a transformed module depends on besides its own source, which vitest hashes. */
-const SHAPES_CACHE = ['bun.lock', 'tsconfig.json', 'tsconfig.base.json', 'vitest.config.ts'];
+/**
+ * The files a transformed module depends on besides its own source, which
+ * vitest hashes. A cached module holds its imports already resolved, so a
+ * package that moves an export would keep the old target without this.
+ */
+export function shapesCache(files: readonly string[]): string[] {
+  const shapes = /(?:^|\/)(?:package|tsconfig[\w.-]*)\.json$|^bun\.lock$|^vitest\.config\.ts$/;
+  return files.filter((p) => shapes.test(p)).sort();
+}
 
-/** The caches' folder name for this tree. `read` gives a file's text, or '' when it is not there. */
-export function cacheFolder(read: (path: string) => string, nodeVersion: string): string {
+/** The caches' folder name for these files. `read` gives a file's text, or '' when it is not there. */
+export function cacheFolder(
+  files: readonly string[],
+  read: (path: string) => string,
+  nodeVersion: string,
+): string {
   const hash = createHash('sha256').update(nodeVersion);
-  for (const path of SHAPES_CACHE) hash.update(`\0${path}\0${read(path)}`);
+  for (const path of shapesCache(files)) hash.update(`\0${path}\0${read(path)}`);
   return hash.digest('hex').slice(0, 16);
 }
 
@@ -147,7 +177,8 @@ function openCache(): string {
   const read = (p: string) =>
     existsSync(join(REPO_ROOT, p)) ? readFileSync(join(REPO_ROOT, p), 'utf8') : '';
   const node = spawnSync('node', ['--version'], { encoding: 'utf8' }).stdout ?? '';
-  const name = cacheFolder(read, node);
+  const files = git(['ls-files', '--cached', '--others', '--exclude-standard']).split('\n');
+  const name = cacheFolder(files, read, node);
   mkdirSync(join(home, name), { recursive: true });
   for (const other of readdirSync(home)) {
     if (other !== name) rmSync(join(home, other), { recursive: true, force: true });

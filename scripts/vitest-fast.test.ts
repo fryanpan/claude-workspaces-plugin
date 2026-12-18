@@ -27,9 +27,15 @@ describe('the caches a run may read', () => {
     'tsconfig.json': 'b',
     'tsconfig.base.json': 'c',
     'vitest.config.ts': 'd',
+    'package.json': 'e',
+    // A cached module names what each import resolved to, which this decides.
+    'packages/core/package.json': 'f',
+    'templates/signin/tsconfig.json': 'g',
   };
-  const folder = (over: Record<string, string> = {}, node = 'v24.0.0') =>
-    cacheFolder((p) => ({ ...tree, ...over })[p] ?? '', node);
+  const folder = (over: Record<string, string> = {}, node = 'v24.0.0') => {
+    const now = { ...tree, ...over };
+    return cacheFolder(Object.keys(now), (p) => now[p] ?? '', node);
+  };
 
   it('are the same ones while nothing that shapes them changed', () => {
     expect(folder()).toBe(folder());
@@ -54,6 +60,27 @@ describe('--changed', () => {
 
   it('leaves any other change to the module graph', () => {
     expect(changesEverything(['packages/core/src/thread.ts', 'scripts/vitest-fast.ts'])).toBeNull();
+  });
+
+  it('runs a test that starts a script when a module that script imports changes', () => {
+    const test = 'scripts/tide.test.ts';
+    const hit = (text: string) =>
+      affectedTests(
+        moduleGraph(
+          namedReads(
+            memoryTree({
+              [test]: text,
+              'scripts/tide.ts': "import { score } from './score.ts';",
+              'scripts/score.ts': '',
+            }),
+          ),
+        ),
+        [test],
+        ['scripts/score.ts'],
+      ).files;
+    expect(hit("spawnSync('bun', [join(HERE, 'tide.ts')]);")).toEqual([test]);
+    expect(hit("spawnSync('bun', ['scripts/tide.ts']);")).toEqual([test]);
+    expect(hit("spawnSync('bun', ['scripts/other.ts']);")).toEqual([]);
   });
 
   describe('for a test that installs the app stylesheets', () => {
