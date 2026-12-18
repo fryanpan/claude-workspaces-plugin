@@ -198,8 +198,9 @@ case $cmd in
   # The screen is the file .pane, which a test writes; keys sent are
   # recorded in .keys, and Enter clears the screen, as answering a prompt
   # would, unless .pane-sticks exists (a prompt that ignores its answer).
-  # Typed text (-l) puts .pane-on-type on the screen, if a test left one: a
-  # menu that opens while a line is being typed.
+  # While .pane-box exists, typed text (-l) shows in Claude Code's input box,
+  # and C-u empties it. Typed text also puts .pane-on-type on the screen, if a
+  # test left one: a menu that opens while a line is being typed.
   capture-pane)
     cat "${log}/.pane" 2>/dev/null; exit 0 ;;
   send-keys)
@@ -210,6 +211,10 @@ case $cmd in
     # test that has seen a key in .keys finds its time.
     [ -n "$CLOCK" ] && echo "$(cat "$CLOCK") $*" >> "${log}/.keys-at"
     echo "$*" >> "${log}/.keys"
+    if [ -e "${log}/.pane-box" ]; then
+      [ "$1" = -l ] && printf '● Done.\\n────────\\n❯\\302\\240%s\\n────────\\n  ? for shortcuts\\n' "$2" > "${log}/.pane"
+      [ "$1" = C-u ] && /bin/rm -f "${log}/.pane"
+    fi
     [ "$1" = -l ] && [ -e "${log}/.pane-on-type" ] && /bin/mv "${log}/.pane-on-type" "${log}/.pane"
     [ "$*" = Enter ] && [ ! -e "${log}/.pane-sticks" ] && /bin/rm -f "${log}/.pane"; exit 0 ;;
 esac`,

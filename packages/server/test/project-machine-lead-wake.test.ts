@@ -343,12 +343,7 @@ const event = (sentAt: string, thread: string, words: string) => ({
 const ORIGIN = { kind: 'channel', server: 'plugin:claude-workspaces:claude-workspaces' };
 /** A frame that starts a turn of an idle session. */
 const startsTurn = (sup: Sup, frame: string) =>
-  sup.raw({
-    type: 'user',
-    isMeta: true,
-    origin: ORIGIN,
-    message: { role: 'user', content: frame },
-  });
+  sup.raw({ type: 'user', isMeta: true, origin: ORIGIN, message: { content: frame } });
 const endTurn = (sup: Sup) =>
   sup.record('assistant', [{ type: 'text', text: 'Done.' }], 'end_turn');
 /** `settled` batches, then long enough for any owed line to have been typed. */
@@ -437,7 +432,7 @@ describe.skipIf(BASH === null)('the supervisor types only for what the channel m
     sup.raw({ type: 'assistant', isApiErrorMessage: true, message: { content: [] } });
     await waitFor(() => sup.keys().length === 4, { timeout: 15_000, describe: 'the retype' });
     const health = join(sup.events, '..', 'lead-health.json');
-    await waitFor(() => readFileSync(health, 'utf8').includes('the last one was not answered'), {
+    await waitFor(() => readFileSync(health, 'utf8').includes('has not been answered'), {
       timeout: 10_000,
       describe: 'the retype in lead-health.json',
     });
@@ -449,6 +444,7 @@ describe.skipIf(BASH === null)('the supervisor types only for what the channel m
   it('types when the transcript cannot be read, after the retype window', async () => {
     const sup = supervisor();
     await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
+    writeFileSync(join(sup.log, '.pane-box'), '');
     sup.raw({ type: 'summary' });
     writeFileSync(sup.transcript, 'not a transcript\n');
     const from = sup.now();
@@ -459,10 +455,36 @@ describe.skipIf(BASH === null)('the supervisor types only for what the channel m
     expect(typed - from).toBeGreaterThanOrEqual(120);
   }, 45_000);
 
+  // With the state unknown the screen is the only guard on Enter.
+  const BOX = '────────\n❯ New board activity\n────────\n';
+  for (const [what, screen] of [
+    ['a permission prompt', PERMISSION],
+    ['a prompt under an old input box', `${BOX}${PERMISSION}`],
+    ['a screen it does not know', 'Allow this command? (y/n)\n'],
+    ['an input box that holds something else', BOX],
+  ] as const) {
+    it(`never presses Enter at ${what} when the transcript cannot be read`, async () => {
+      const sup = supervisor();
+      await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
+      sup.raw({ type: 'summary' });
+      writeFileSync(join(sup.log, '.pane-on-type'), screen);
+      writeFileSync(sup.inbox, block(WORDS[0] as string));
+      await waitFor(() => sup.keys().length === 2, { timeout: 15_000, describe: 'the clearing' });
+      await pollsGo(sup, 10);
+      expect(sup.keys()).toEqual([`-l ${sup.wakeLine}`, 'C-u']);
+      // Still owed: typed and sent once the input box shows it.
+      rmSync(join(sup.log, '.pane'));
+      writeFileSync(join(sup.log, '.pane-box'), '');
+      await waitFor(() => sup.keys().length === 4, { timeout: 15_000, describe: 'the wake' });
+      expect(sup.keys().slice(2)).toEqual(sup.typedWake);
+    }, 45_000);
+  }
+
   it('hands every event over when the check itself cannot run', async () => {
     const sup = supervisor();
     await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
     writeFileSync(join(sup.log, '.clock.wake-check-fails'), '');
+    writeFileSync(join(sup.log, '.pane-box'), '');
     writeFileSync(sup.inbox, block(WORDS[0] as string));
     await waitFor(() => sup.keys().length === 2, { timeout: 15_000, describe: 'the wake' });
     expect(sup.keys()).toEqual(sup.typedWake);

@@ -295,7 +295,8 @@ stuck_verdict() {
 inbox_size=""
 wakes=0
 # What is waited for, since when, and whether lead-health.json says so:
-# missing (the session must go idle) or taken (a turn must end).
+# missing (the session must go idle), taken (a turn must end) or typed (the
+# line must be answered).
 owed_as=""
 owed_since=0
 owed_reported=0
@@ -304,6 +305,9 @@ typed_at=0
 # each time, so a transcript that never shows it does not cost a turn every
 # two minutes for ever.
 retype_after=$WAKE_RETYPE
+UNANSWERED="a board wake was typed and has not been answered"
+# When a line typed with the state unknown was last cleared unsent.
+hold_from=0
 # 1 when the last look found events missing and the session idle.
 missing_idle=0
 next_look=0
@@ -315,6 +319,21 @@ unsure_since=0
 screen_clear() {
   tmux has-session -t "$SESSION" 2>/dev/null || return 1
   ! tmux capture-pane -p -t "$SESSION" 2>/dev/null | grep -q -E "$DIALOG_TEXT|$MENU_TEXT"
+}
+
+# Whether the screen shows the wake line, and nothing else, in the input box:
+# the line after the last ❯, wrapped or not, between two rules, with at most 4
+# lines (the status line and hints) below. A permission prompt takes the box's
+# place, so it never passes, and neither does a screen this does not know.
+line_in_input_box() {
+  tmux capture-pane -p -t "$SESSION" 2>/dev/null | awk -v want="$WAKE_LINE" -v nbsp=$'\xc2\xa0' '
+    BEGIN { gsub(/[ \t]/, "", want) }
+    { gsub(nbsp, ""); gsub(/[ \t]/, "") }
+    $0 == "" { next }
+    index($0, "───") == 1 { if (open) { ok = (got == want); below = 0 } open = 0; rule = 1; next }
+    index($0, "❯") == 1 { ok = 0; open = rule; got = substr($0, length("❯") + 1); rule = 0; next }
+    { if (open) got = got $0; else below++; rule = 0 }
+    END { exit !(ok && !open && below <= 4) }'
 }
 
 # Whether the session that started at $1 is still as it was found, $2: idle,
@@ -330,13 +349,15 @@ still_idle() {
 }
 
 # Type the line into a session found idle (or unknown for long enough), $2,
-# that started at $1.
+# that started at $1. Fails when it was not sent. With the state unknown only
+# the screen is left to tell a prompt from the input box, so Enter also needs
+# the box to show the line.
 type_wake() {
   local now
   now=$(date +%s)
   if ! tmux send-keys -t "$SESSION" -l "$WAKE_LINE"; then
     log "could not type the wake line; trying again at the next poll"
-    return 0
+    return 1
   fi
   # The session may have moved on while the line was typed: a channel event
   # it took, or a menu that opened. Enter then would submit into a turn, or
@@ -345,12 +366,13 @@ type_wake() {
   # input line back to its start, and selects nothing in a menu. Not Escape:
   # Escape interrupts a working model. Not Ctrl-C: Ctrl-C interrupts too, and
   # on an empty prompt a second one exits the session.
-  if still_idle "$1" "$2" && tmux send-keys -t "$SESSION" Enter; then
+  if still_idle "$1" "$2" && { [ "$2" = idle ] || line_in_input_box; } &&
+    tmux send-keys -t "$SESSION" Enter; then
     log "woke the session for board events its channel did not deliver"
     if [ "$typed_at" -gt 0 ]; then
       [ "$retype_after" -ge 3600 ] || retype_after=$((retype_after * 2))
-      owed_reported=retyped
-      health running "the board wake was typed again: the last one was not answered"
+      owed_reported=typed
+      health running "$UNANSWERED"
     elif [ "$owed_reported" != 0 ]; then
       owed_reported=0
       health running "the owed board wake was typed"
@@ -359,6 +381,9 @@ type_wake() {
   else
     tmux send-keys -t "$SESSION" C-u
     log "the session was no longer idle after the wake line was typed; cleared it unsent, and the wake stays owed"
+    # Not every poll, on a screen that may never pass.
+    [ "$2" = idle ] || hold_from=$now
+    return 1
   fi
 }
 
@@ -457,11 +482,15 @@ wake_if_news() {
     return 0
   fi
   if [ -e "$WAKE_OWED" ]; then
-    if [ "$typed_at" -gt 0 ] && [ $((now - typed_at)) -lt "$retype_after" ]; then return 0; fi
-    if { [ "$state" = idle ] && screen_clear; } ||
-      { [ "$state" = unknown ] && [ "$release" = force ] && still_idle "$1" unknown; }; then
-      type_wake "$1" "$state"
+    if [ "$typed_at" -gt 0 ] && [ $((now - typed_at)) -lt "$retype_after" ]; then
+      waiting typed "$now" "$WAKE_RETYPE" "$UNANSWERED"
       return 0
+    fi
+    if [ "$hold_from" -gt "$now" ]; then hold_from=$now; fi
+    if { [ "$state" = idle ] && screen_clear; } ||
+      { [ "$state" = unknown ] && [ "$release" = force ] &&
+        [ $((now - hold_from)) -ge "$WAKE_RETYPE" ] && still_idle "$1" unknown; }; then
+      if type_wake "$1" "$state"; then return 0; fi
     fi
   fi
   # A session that never reads idle (a stop reason other than end_turn, or a
@@ -544,7 +573,11 @@ supervise() {
       # With no start on record, every turn in the transcript may be this
       # session's, so none is taken for an earlier one's.
       turns_from=1
-      if [[ $was =~ ^[0-9]+$ ]] && [ "$was" -le "$started" ]; then started=$was turns_from=$was; fi
+      if [[ $was =~ ^[0-9]+$ ]] && [ "$was" -le "$started" ]; then
+        started=$was turns_from=$was
+      else
+        log "no record of when the session started; counting every turn in its transcript"
+      fi
     elif prepare &&
       # The command as separate words, so tmux runs it itself rather than
       # through a shell, and the lead's login shell (nologin) is never asked.
