@@ -57,12 +57,15 @@ function stateOf(line: string): TurnState | null {
   return o.message?.stop_reason === 'end_turn' ? 'idle' : 'busy';
 }
 
-/** The state the newest of a transcript's lines leaves the session in; none is busy. */
-export function turnState(lines: readonly string[]): TurnState {
-  let last: TurnState = 'busy';
+/** The state the newest of a transcript's lines leaves the session in, or null when none is a turn. */
+export function lastTurn(lines: readonly string[]): TurnState | null {
+  let last: TurnState | null = null;
   for (const line of lines) last = stateOf(line) ?? last;
   return last;
 }
+
+/** The same, with no turn read as busy. */
+export const turnState = (lines: readonly string[]): TurnState => lastTurn(lines) ?? 'busy';
 
 export function checkFolder(dir: string): TurnState {
   const file = newestTranscript(dir);
