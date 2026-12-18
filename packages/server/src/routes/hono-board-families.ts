@@ -392,6 +392,7 @@ export function honoBoardFamilies(ctx: HonoBoardFamiliesContext): HonoBoardFamil
             url: v.url,
             visitor: v.visitor,
             leadBoard: v.leadBoard,
+            boardAgent: v.boardAgent,
             scope: v.scope,
           }),
       ),

@@ -173,6 +173,21 @@ describe('the watch on a followed board', () => {
     expect(w.watch.read(BOARD)).toBeUndefined();
   });
 
+  it('drops a departure when that agent returns while another holds the seat', () => {
+    const w = world();
+    w.set({ live: true });
+    w.stream(LEAD, true);
+    w.watch.read(BOARD);
+    w.stream(LEAD, false);
+    w.pass(GRACE);
+    expect(w.watch.read(BOARD)?.live).toBe(false);
+    w.set({ agentId: 'agent-harborlight' });
+    w.stream(LEAD, true);
+    w.set({ agentId: LEAD });
+    w.emit('workspace.lead_changed');
+    expect(w.watch.read(BOARD)?.live).toBe(true);
+  });
+
   it('ignores the streams of an agent that is not the lead', () => {
     const w = world();
     w.set({ live: true });

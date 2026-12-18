@@ -120,6 +120,8 @@ export interface ArchiveRouteRequest {
   visitor: ShareTarget | null;
   /** The board this request is that board's lead on, or null/absent. */
   leadBoard?: string | null;
+  /** The agent a board token proved, or null/absent. */
+  boardAgent?: { agentId: string } | null;
 }
 
 /**
@@ -240,6 +242,10 @@ export function createArchiveRoutes(ctx: ArchiveRoutesContext): {
     const { req, url, scope, visitor } = rq;
     const board = scope?.workspaceId;
     const outsider = isOutsider(visitor, rq.leadBoard, board);
+    /** Who the record names: a lead is the agent its token proves, whatever
+     *  name its body gives. */
+    const by = (author: { name?: string } | undefined): string =>
+      (visitor && rq.boardAgent?.agentId) || (author?.name ?? 'unknown');
     // Everything currently parked in `data/_archive/` with a manifest.
     // Read-only, and the answer to "what can I bring back".
     //
@@ -287,7 +293,7 @@ export function createArchiveRoutes(ctx: ArchiveRoutesContext): {
       const reason = typeof body?.reason === 'string' ? (body.reason as string) : undefined;
       if (visitor && !onlyOn(board, boardsLinking(setId), memberBoards(setId)))
         return j(409, ON_ANOTHER_BOARD);
-      return archiveReview(setId, author?.name ?? 'unknown', reason, visitor ? board : undefined);
+      return archiveReview(setId, by(author), reason, visitor ? board : undefined);
     }
     const reviewUnarchiveMatch = matchRest(scope, /^attachments\/([^/]+)\/unarchive$/);
     if (reviewUnarchiveMatch && req.method === 'POST') {
@@ -301,7 +307,7 @@ export function createArchiveRoutes(ctx: ArchiveRoutesContext): {
           return j(409, ON_ANOTHER_BOARD);
       }
       const res = docStore.workspaces.unarchiveReview(setId, {
-        archivedBy: author?.name ?? 'unknown',
+        archivedBy: by(author),
       });
       if (!res.ok) return j(res.error === 'not-found' ? 404 : 409, res);
       // Put the review back on every board it was on when it was archived,
@@ -334,7 +340,7 @@ export function createArchiveRoutes(ctx: ArchiveRoutesContext): {
       const reason = typeof body?.reason === 'string' ? (body.reason as string) : undefined;
       if (visitor && !onlyOn(board, boardsLinking(docId))) return j(409, ON_ANOTHER_BOARD);
       const res = docStore.workspaces.archiveDoc(docId, {
-        archivedBy: author?.name ?? 'unknown',
+        archivedBy: by(author),
         ...(reason !== undefined ? { reason } : {}),
         linkedWorkspaces: boardsLinking(docId),
       });
@@ -361,7 +367,7 @@ export function createArchiveRoutes(ctx: ArchiveRoutesContext): {
         if (was && !onlyOn(board, was.linkedWorkspaces)) return j(409, ON_ANOTHER_BOARD);
       }
       const res = docStore.workspaces.unarchiveDoc(docId, {
-        archivedBy: author?.name ?? 'unknown',
+        archivedBy: by(author),
       });
       if (!res.ok) return j(res.error === 'not-found' ? 404 : 409, res);
       for (const workspaceId of res.manifest.linkedWorkspaces) {

@@ -115,7 +115,10 @@ export async function handleWorkspaceHome(
       const { docId, threadId, commentId } = threadAddress;
       const comment = docStore.getThread(docId, threadId)?.comments.find((c) => c.id === commentId);
       if (!comment?.review) return j(404, { error: 'unknown-review-item' });
-      const workspaceId = resolveWorkspaceForDoc(docId);
+      // The workspace scope has already held the id to this board. A lead is
+      // told this board even when the doc is on another one too: it may act
+      // only here, and the other board is not its business.
+      const workspaceId = visitor ? scope?.workspaceId : resolveWorkspaceForDoc(docId);
       return j(
         200,
         answerAs<ResolveReviewItemAnswer>({

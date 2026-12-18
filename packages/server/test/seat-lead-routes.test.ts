@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { threadReviewItemId } from '@claude-workspaces/core';
 import { type ServerHandle, createServer } from '../src/server.ts';
 
 const LEAD = 'agent-harborlight-lead';
@@ -147,8 +148,11 @@ describe('the lead archives what is on its board alone', () => {
     const doc = await makeDoc(harbor, 'harbor-finished');
     const gone = await asLead('POST', `/workspaces/${harbor}/docs/${doc}/archive`, {
       reason: 'Harborlight check',
+      author: { id: BUILDER, name: BUILDER },
     });
     expect(gone.status, gone.text).toBe(200);
+    // The record names the agent the token proves, not the one the body gave.
+    expect(gone.body.manifest).toMatchObject({ archivedBy: LEAD });
     expect(docsOn(harbor)).not.toContain(doc);
     const back = await asLead('POST', `/workspaces/${harbor}/docs/${doc}/unarchive`, {});
     expect(back.status, back.text).toBe(200);
@@ -224,6 +228,56 @@ describe('the lead reads its own board, and no path on this machine', () => {
     expect(docsOn(harbor)).toContain(made.body.docId as string);
     const other = await asLead('POST', `/workspaces/${river}/whiteboards`, { title: 'Tides' });
     expect(other.status).toBe(403);
+  });
+
+  it('finds a review item on its own board, and not one on another', async () => {
+    /** A review item on a new task of `ws`, and one on a doc's thread there. */
+    const itemsOn = async (ws: string, alias: string): Promise<string[]> => {
+      const review = {
+        shape: 'decision',
+        headline: 'Which tide table the chart reads',
+        detail: 'The harbour table is hourly. The coast table is every ten minutes.',
+        options: [
+          { id: 'o-1', label: 'Harbour table' },
+          { id: 'o-2', label: 'Coast table' },
+        ],
+      };
+      const task = (
+        await here('POST', `/workspaces/${ws}/tasks`, {
+          author: OPERATOR,
+          title: 'Reader can read the tide chart',
+        })
+      ).body.task as { id: string };
+      const item = (
+        await here('POST', `/workspaces/${ws}/tasks/${task.id}/review-items`, {
+          author: OPERATOR,
+          review,
+        })
+      ).body.item as { id: string };
+      const doc = await makeDoc(ws, alias);
+      const thread = (
+        await here('POST', `/workspaces/${ws}/docs/${doc}/threads`, {
+          author: { id: LEAD, name: LEAD, kind: 'agent' },
+          text: 'Which tide table?',
+          anchor: { kind: 'subject' },
+          review,
+        })
+      ).body.thread as { id: string; comments: Array<{ id: string }> };
+      const onThread = threadReviewItemId(doc, thread.id, thread.comments[0]?.id ?? '');
+      return [item.id, onThread];
+    };
+    const at = `/workspaces/${harbor}/review-items`;
+    for (const id of await itemsOn(harbor, 'harbor-asks')) {
+      const own = await asLead('GET', `${at}/${encodeURIComponent(id)}`);
+      expect(own.status, own.text).toBe(200);
+      expect(own.body.workspaceId).toBe(harbor);
+    }
+    for (const id of await itemsOn(river, 'river-asks')) {
+      const other = await asLead('GET', `${at}/${encodeURIComponent(id)}`);
+      expect(other.status, other.text).toBe(404);
+      // The control: the item is there, on its own board.
+      await here('GET', `/workspaces/${river}/review-items/${encodeURIComponent(id)}`);
+    }
   });
 
   it('is refused another board’s doc spelled under its own board', async () => {

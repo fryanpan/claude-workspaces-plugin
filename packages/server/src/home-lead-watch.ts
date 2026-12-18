@@ -127,6 +127,8 @@ export function createHomeLeadWatch(deps: HomeLeadWatchDeps): HomeLeadWatch {
     inner?.(channel, agentId);
     if (stopped || !channel.startsWith('ws~')) return;
     const workspaceId = channel.slice('ws~'.length);
+    // Back on the wire, whether or not it holds the seat just now.
+    if (departures.get(workspaceId)?.agentId === agentId) forget(workspaceId);
     if (deps.status(workspaceId)?.agentId !== agentId) return;
     forget(workspaceId);
     if (!deps.streams.agentsOn(channel).has(agentId)) {

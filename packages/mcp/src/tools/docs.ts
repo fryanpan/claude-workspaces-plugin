@@ -92,7 +92,8 @@ const SHARING_SWITCH_ARGS = new Set(['enabled', 'workspaceId', 'reason', 'taskId
 const BOARD_LOCK_ARGS = new Set(['locked', 'workspaceId', 'reason', 'taskId', 'why']);
 
 /**
- * Watch a doc an attach just made, by the id the server answered with. The
+ * Watch a doc an attach just made, by the id the server answered with, or one
+ * just restored from the archive, by its own. The
  * pre-call auto-watch skips these tools (`ATTACH_THEN_WATCH_TOOLS`): before
  * the create, the alias names no doc, and a board token's watch set refuses a
  * key on no board. Honours `subscribe: false` as the auto-watch does.
@@ -685,6 +686,7 @@ export async function handleDocsTool(
       const res = await lifecycleApi()
         .unarchive.$post({ param: docParam(docId), json: { author: AUTHOR } })
         .then((r) => r.json());
+      await watchCreated(watchDoc, a, {});
       return ok(res);
     }
     case 'list_archived_reviews':

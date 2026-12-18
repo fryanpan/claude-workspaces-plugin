@@ -56,16 +56,15 @@ export async function handleWhiteboardCreateRoute(
   const docId = newDocId();
   const doc = docStore.getOrCreate(docId, { type: 'whiteboard', title, titleSource: 'given' });
   fileUnderBoardWorkspace(doc.docId, scope.workspaceId);
+  const full = withReviewUrl(doc.meta, scope.workspaceId);
   return j(
     200,
     answerAs<CreateWhiteboardAnswer>({
       docId: doc.docId,
       url: whiteboardHref(scope.workspaceId, doc.docId),
-      // A lead off this machine is sent the id and kind only: the full meta is
-      // this server's own record of the doc.
-      meta: visitor
-        ? { docId: doc.docId, type: doc.meta.type }
-        : withReviewUrl(doc.meta, scope.workspaceId),
+      // A lead off this machine is sent the id, kind and link only: the full
+      // meta is this server's own record of the doc.
+      meta: visitor ? { docId: doc.docId, type: doc.meta.type, reviewUrl: full.reviewUrl } : full,
     }),
   );
 }

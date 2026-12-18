@@ -140,7 +140,9 @@ export const SEAT_LEAD_TOOLS: Readonly<Record<string, ToolRow>> = {
   list_components: sends('GET', /\/docs\/[^/]+\/agent-components$/),
   get_component_state: open,
   set_component_state: open,
-  set_attachment_groups: sends('POST', /\/attachments\/[^/]+\/groups$/),
+  // The fixture set is a folder with no changed files, so there is nothing to
+  // group, which is the route's own answer.
+  set_attachment_groups: sends('POST', /\/attachments\/[^/]+\/groups$/, 400),
   archive_doc: sends('POST', /\/docs\/[^/]+\/archive$/),
   unarchive_doc: sends('POST', /\/docs\/[^/]+\/unarchive$/),
   archive_attachment_set: sends('POST', /\/attachments\/[^/]+\/archive$/),

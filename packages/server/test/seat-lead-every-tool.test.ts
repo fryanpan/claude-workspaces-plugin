@@ -51,6 +51,8 @@ const ids = {
   retiredSet: '',
   board: '',
   thread: '',
+  /** One no other call resolves. */
+  openThread: '',
   comment: '',
   folder: '',
   leavingFolder: '',
@@ -181,7 +183,8 @@ function argsOf(): Record<string, Record<string, unknown>> {
       shapes: [{ kind: 'box', x: 0, y: 0, text: 'Harborlight' }],
     },
     move_doc_to_folder: { folderId: ids.folder },
-    set_thread_progress: { state: 'working' },
+    set_thread_progress: { threadId: ids.openThread, state: 'working' },
+    post_inbox_rows: { rows: [], dismiss: [] },
     answer_voice: { queueId: 'lc-none', text: 'Yes.' },
     read_chat_attachment: { fileId: 'lf-AAAAaaaaBBBB' },
     confirm_person: { email: 'alice@harborlight.example' },
@@ -341,6 +344,7 @@ beforeAll(async () => {
   const thread = await makeThread(harbor, ids.doc);
   ids.thread = thread.id;
   ids.comment = thread.comments[0]?.id ?? '';
+  ids.openThread = (await makeThread(harbor, ids.doc)).id;
   ids.folder = await makeFolder('Charts');
   ids.leavingFolder = await makeFolder('Old charts');
   ids.archivedFolder = await makeFolder('Older charts');
@@ -434,7 +438,8 @@ describe('every MCP tool, called by a lead off this machine', () => {
     const wrong = Object.entries(SEAT_LEAD_TOOLS).flatMap(([name, row]) => {
       if (row.use !== 'refused') return [];
       if (row.because.trim().length < 20) return [`${name}: no reason written`];
-      const was = sentBy(name);
+      // The watch a call on a doc starts is not the tool's own request.
+      const was = sentBy(name).filter((c) => !c.path.endsWith('/watches'));
       return was.some((c) => c.status === 403) ? [] : [`${name}: ${was.map(line).join('; ')}`];
     });
     expect(wrong).toEqual([]);
