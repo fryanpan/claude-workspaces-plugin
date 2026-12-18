@@ -23,7 +23,6 @@ import {
   flyRows,
   gitPushRows,
   ingressRows,
-  oneAddressRows,
   planRows,
   serviceTokenRows,
   settingsRows,
@@ -65,6 +64,8 @@ function facts(over: Partial<MachineFacts> = {}): MachineFacts {
     },
     deployKey: PUB,
     repos: ['alice/riverbend'],
+    signIn: { state: 'off' },
+    pushKeyRepos: ['alice/riverbend'],
     lead: { tokenLabel: 'first-account', remoteControl: false },
     ...over,
   };
@@ -317,19 +318,6 @@ describe('the drift judges', () => {
     ).toEqual(['Fly network: Fly did not name it']);
   });
 
-  it('needs ONE_ADDRESS_ORIGIN once there is a second origin', () => {
-    const v = {
-      project_origins: { riverbend: 'riverbend-origin.harborlight.test' },
-      board_origins: { 'mac.harborlight.test': ['w-1'] },
-      one_address_origin: '',
-    };
-    expect(failing(oneAddressRows(v))).toEqual(['ONE_ADDRESS_ORIGIN: unset with 2 origin(s)']);
-    expect(failing(oneAddressRows({ ...v, one_address_origin: 'mac.harborlight.test' }))).toEqual(
-      [],
-    );
-    expect(failing(oneAddressRows({ ...v, project_origins: {} }))).toEqual([]);
-  });
-
   it('reports a service token two projects admit', () => {
     const p = (tokens: string[]) => ({
       hosts: [],
@@ -408,7 +396,13 @@ describe('the reads behind them', () => {
       }),
       accessApps: async () => ({ apps: [], tokenNames: new Map() }),
       machines: () => [
-        { number: 7, project: 'riverbend', tunnel: 'named', leadToken: 'first-account' },
+        {
+          number: 7,
+          project: 'riverbend',
+          tunnel: 'named',
+          leadToken: 'first-account',
+          pushRepos: ['alice/riverbend'],
+        },
       ],
       namePrefix: '',
       now: () => Date.UTC(2026, 10, 18),
@@ -443,7 +437,14 @@ describe('the reads behind them', () => {
 
   it('a project with a tunnel and no numbered entry fails: no deploy reaches it', async () => {
     const { io: i } = io({
-      machines: () => [{ project: 'riverbend', tunnel: 'named', leadToken: 'first-account' }],
+      machines: () => [
+        {
+          project: 'riverbend',
+          tunnel: 'named',
+          leadToken: 'first-account',
+          pushRepos: ['alice/riverbend'],
+        },
+      ],
     });
     expect(failing(await driftRows(['riverbend'], outputs, i))).toEqual([
       'machine list: has a tunnel and no numbered entry, so no deploy reaches it',

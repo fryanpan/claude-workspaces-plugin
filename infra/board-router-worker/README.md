@@ -73,9 +73,9 @@ stamp for the one address never reaches another machine, which could replay
 it to the Mac. Unset, the Worker cannot tell which machine owns that stamp,
 so it forwards a board only while `PROJECT_ORIGINS` and `BOARD_ORIGINS` name a
 single origin between them; once a second origin appears, an unset value routes
-nothing on the one address (review M2), and the daily wall check reports it
-(`oneAddressRows`, `infra/project-machine/wall-drift.ts`). Project hostnames
-are unaffected. Malformed, the one address routes nothing.
+nothing on the one address (review M2), and the daily wall check fails on it
+while `bindBoardPaths` sends the one address here (`oneAddressRows`,
+`infra/project-machine/wall-drift.ts`). Project hostnames are unaffected. Malformed, the one address routes nothing.
 
 `FRAME_DOMAIN` names the frame domain, a domain that is not the one
 address's, where each project's mocks and app doors run on
