@@ -284,14 +284,34 @@ describe('the outbox line', () => {
 });
 
 describe('the classifier', () => {
-  it('reads a verdict and refuses anything that is not one', () => {
-    expect(parseRelayFilterResponse('{"hold": false}')).toEqual({ hold: false });
-    expect(parseRelayFilterResponse('ok {"hold": true, "reason": "asks for keys"}')).toEqual({
-      hold: true,
-      reason: 'asks for keys',
+  it('holds on a yes to a question it asked, and refuses a reply that skips one', () => {
+    const reply = (o: Record<string, unknown>) => `ok ${JSON.stringify(o)}`;
+    const none = { instruction: false, secrets: false, material: false };
+    const why = 'asks for keys';
+    expect(parseRelayFilterResponse(reply(none), false)).toEqual({ hold: false });
+    for (const key of ['instruction', 'secrets', 'material'])
+      expect(parseRelayFilterResponse(reply({ ...none, [key]: true, reason: why }), false)).toEqual(
+        { hold: true, reason: why },
+      );
+    expect(parseRelayFilterResponse(reply({ ...none, secrets: 'maybe' }), false)).toBeNull();
+    expect(parseRelayFilterResponse(reply({ secrets: false, material: false }), false)).toBeNull();
+    expect(parseRelayFilterResponse(reply({ hold: false }), false)).toBeNull();
+    expect(parseRelayFilterResponse('no json', false)).toBeNull();
+  });
+
+  it('ignores the instruction answer for a seat whose requests are valid, and only that one', () => {
+    const reply = (o: Record<string, unknown>) =>
+      JSON.stringify({ instruction: true, hold: true, reason: 'asks it to act', ...o });
+    expect(parseRelayFilterResponse(reply({ secrets: false, material: false }), true)).toEqual({
+      hold: false,
     });
-    expect(parseRelayFilterResponse('{"hold": "maybe"}')).toBeNull();
-    expect(parseRelayFilterResponse('no json')).toBeNull();
+    expect(parseRelayFilterResponse(reply({ secrets: true, material: false }), true)).toMatchObject(
+      { hold: true },
+    );
+    expect(parseRelayFilterResponse(reply({ secrets: false, material: true }), true)).toMatchObject(
+      { hold: true },
+    );
+    expect(parseRelayFilterResponse(reply({ secrets: false }), true)).toBeNull();
   });
 
   it('throws on a non-2xx and on an unreadable reply, so the relay holds', async () => {
