@@ -12,8 +12,8 @@ import {
 } from './ci-wait.ts';
 
 /**
- * GitHub's own answers, recorded on 18 Dec 2026 from probe runs on a draft
- * pull request and cut down to the four fields the decision reads. The table
+ * GitHub's own answers, recorded on 18 Dec 2026 (the failures from probe runs
+ * on a draft pull request) and cut down to the four fields the decision reads. The table
  * is the shape the workflow had that day, so a later change to the shards
  * does not touch these cases.
  */
@@ -47,7 +47,7 @@ const job = (name: string, over: Partial<JobAnswer> = {}): JobAnswer => ({
 
 describe('decide, on recorded answers', () => {
   it('is green when every job passed, whatever this job itself is doing', () => {
-    const { jobs } = recorded('rerun-green');
+    const { jobs } = recorded('all-green');
     expect(jobs.find((j) => j.name === 'ci')?.status).toBe('in_progress');
     expect(decide(jobs, THAT_DAY)).toEqual({ state: 'green' });
   });
@@ -91,6 +91,10 @@ describe('decide, on recorded answers', () => {
     const { jobs } = recorded('rerun-waiting');
     const decision = decide(jobs, THAT_DAY);
     expect(decision).toMatchObject({ state: 'waiting', pending: ['client (3)'], missing: [] });
+  });
+
+  it('is green once the job run again passed', () => {
+    expect(decide(recorded('rerun-green').jobs, THAT_DAY)).toEqual({ state: 'green' });
   });
 
   it('is not green while GitHub is still listing the jobs of a re-run', () => {

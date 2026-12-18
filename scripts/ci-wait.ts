@@ -36,10 +36,10 @@
 export const EXPECTED_JOBS: Record<string, number | null> = {
   'gates-build': null,
   client: 6,
-  'client-browser': 10,
-  server: 4,
-  'server-core': 4,
-  'client-browser-core': 10,
+  'client-browser': 9,
+  server: 5,
+  'server-core': 5,
+  'client-browser-core': 9,
 };
 
 /** This job's own name, which is in GitHub's answer and is still running. */

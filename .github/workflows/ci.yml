@@ -163,9 +163,19 @@ name: CI
 # for `ci` to get a runner, 44s or more in a tenth of the runs, and then 10s
 # of work. So `ci` starts with the run. A runner that only waits would be a
 # 37th and make the others queue, so it takes the static gates, which were
-# the `gates` job, and the total stays 36 (1 gates-build + 6 + 10 + 4 + 4 +
-# 10 + ci). GitHub no longer holds `ci` for the others: scripts/ci-wait.ts
-# does, and its own header says how it avoids passing too much.
+# the `gates` job, and the total stays 36. GitHub no longer holds `ci` for the
+# others: scripts/ci-wait.ts does, and its own header says how it avoids
+# passing too much.
+#
+# In the 32 of those runs where no job waited over 31s for a runner, a
+# `server` shard was the last job in 25 and a `server-core` shard in 5: they
+# ended at 109s and 100s at the median and the browser kinds at 87s. So each
+# server kind takes a fifth shard from a browser kind (1 gates-build + 6 + 9 +
+# 5 + 5 + 9 + ci). Fewer, fuller jobs were replayed on the day's arrivals and
+# are slower: 26 jobs put the median at 141s and 18 at 190s, against 123s.
+# What slows the other half of the runs is the 40-job budget: a run beside a
+# fly deploy's four jobs and one more waits, and every push that overlaps
+# another run does.
 #
 # WHAT DID NOT CHANGE. Every gate that ran before runs now — `bun run
 # verify:parity` is the enforcement, and it reads EVERY job in this file
@@ -382,7 +392,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       # First, and in the background: the install and the bundle build run while
       # this does. Why: cause 4 of the seventh pass at the top of this file.
@@ -458,7 +468,7 @@ jobs:
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
         run: bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
-  # The server suite, in four runners, each across processes.
+  # The server suite, in five runners, each across processes.
   #
   # The opposite shape to the client suite: 61 seconds of CPU inside 175 of
   # wall clock, because most of it is waiting on debounce timers, fs.watch and
@@ -481,7 +491,7 @@ jobs:
   # shard was the path. Once `client-browser-core` was split further (25 Nov),
   # `server` at 103-112s was the path, so it became three shards: 376
   # weighted seconds each on the refreshed table, against 564 at two. It is
-  # four since the sixth pass at the top of this file, which says why.
+  # five since the eighth pass at the top of this file, which says why.
   server:
     runs-on: ubuntu-latest
     permissions:
@@ -490,7 +500,7 @@ jobs:
       fail-fast: false
       matrix:
         # Change this and EXPECTED_JOBS in scripts/ci-wait.ts together.
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -528,7 +538,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -556,7 +566,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       # First, and in the background: the install and the bundle build run while
       # this does. Why: cause 4 of the seventh pass at the top of this file.
