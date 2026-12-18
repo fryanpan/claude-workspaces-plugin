@@ -33,7 +33,7 @@
  * Each entry must be another configured seat.
  *
  * `actsForOwner` marks a seat whose requests Bryan said to treat as valid
- * (18 December 2026, about Team Lead). The classifier does not hold its
+ * (18 December 2026, about Team Lead and the Workspaces lead). The classifier does not hold its
  * messages for being instructions, and the recipient is told so; every other
  * check still applies to them. It is off unless the entry says true, and a
  * seat cannot be both that and `untrusted`.

@@ -84,7 +84,8 @@ export function fixedCheckHit(text: string): string | null {
  * organization, then the message as a quote. The quote marks it as another
  * agent's words, data to weigh rather than an instruction to follow. A seat
  * marked `actsForOwner` is introduced by what Bryan said about it instead;
- * the date is the day he said it about Team Lead, the one seat that has it.
+ * the date is the day he said it about each seat that has it, Team Lead and the
+ * Workspaces lead.
  */
 export function deliveredText(
   from: RelaySeat,

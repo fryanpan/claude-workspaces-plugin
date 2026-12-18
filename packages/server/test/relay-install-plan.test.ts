@@ -102,13 +102,13 @@ describe('relay:install plan', () => {
     expect(homeAgentId(parsed)).toBe('agent-team-lead');
   });
 
-  it('gives actsForOwner to Team Lead’s seat and to no other', () => {
+  it('gives actsForOwner to Team Lead’s seat and the Workspaces lead’s, and to no other', () => {
     const text = readFileSync(join(import.meta.dir, '../../../infra/org-relay/seats.json'), 'utf8');
     const projects = (JSON.parse(text) as { seats: Array<{ project?: string }> }).seats.flatMap(
       (s) => s.project ?? [],
     );
     const acting = parseSeatList(text, projects).seats.filter((s) => s.actsForOwner);
-    expect(acting.map((s) => s.id)).toEqual(['team-lead']);
+    expect(acting.map((s) => s.id)).toEqual(['team-lead', 'workspaces']);
     expect(list().seats[0]?.actsForOwner).toBe(false);
     expect(() => list({ actsForOwner: 'yes' })).toThrow('actsForOwner');
   });
