@@ -117,7 +117,7 @@ export class DurationSequencer extends BaseSequencer {
     const kind = kindFromEnv(process.env.CW_VITEST_KIND);
     const root = this.ctx.config.root;
     const mine =
-      kind === null || kind === 'unit' // TRIAL: one run, reverted next
+      kind === null
         ? files
         : files.filter(
             (s) => kindOf(relPath(root, s.moduleId), callsBrowserGate(s.moduleId)) === kind,

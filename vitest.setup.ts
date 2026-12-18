@@ -1,5 +1,5 @@
-import { afterAll, expect, inject } from 'vitest';
-import { beginFile, endFile, filesSoFar } from './vitest.leak-check.ts';
+import { afterAll, inject } from 'vitest';
+import { beginFile, endFile } from './vitest.leak-check.ts';
 
 /**
  * Most files share a worker with the files before them (vitest.config.ts), so
@@ -7,7 +7,7 @@ import { beginFile, endFile, filesSoFar } from './vitest.leak-check.ts';
  * touches the page: this may replace it.
  */
 const sharesWorker = inject('sharesWorker');
-if (sharesWorker) await beginFile(expect.getState().testPath ?? 'unknown');
+if (sharesWorker) await beginFile();
 
 /**
  * Composers reach their markdown editor through a dynamic `import()` — the
@@ -88,11 +88,10 @@ afterAll(async () => {
     destroyLiveComposers();
   }
   if (!sharesWorker) return;
-  const ran = filesSoFar();
   const stuck = await endFile();
   if (stuck.length > 0) {
     throw new Error(
-      `${ran.at(-1)} changed what the next file in this worker would see, and it cannot be put back: ${stuck.join(', ')}. Undo it in the test, or give the file a worker of its own in scripts/vitest-isolation.ts.`,
+      `This file changed what the next file in its worker would see, and it cannot be put back: ${stuck.join(', ')}. Undo it in the test, or list the file in ALONE in scripts/vitest-isolation.ts.`,
     );
   }
 });

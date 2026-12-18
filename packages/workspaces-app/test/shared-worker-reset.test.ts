@@ -10,17 +10,15 @@ import { useEffect } from 'preact/hooks';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { beginFile, endFile, restore } from '../../../vitest.leak-check.ts';
 
-const here = 'packages/workspaces-app/test/shared-worker-reset.test.ts';
-
 /** What the file after this one would find. */
 async function nextFile(): Promise<string[]> {
   const stuck = await endFile();
-  await beginFile(here);
+  await beginFile();
   return stuck;
 }
 
 afterEach(async () => {
-  await beginFile(here);
+  await beginFile();
 });
 
 describe('the page', () => {

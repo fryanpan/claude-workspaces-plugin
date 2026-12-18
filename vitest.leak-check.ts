@@ -35,7 +35,6 @@ interface Worker {
   timers: Map<unknown, () => void>;
   /** What the file now running started from; null once it has been put back. */
   before: Baseline | null;
-  files: string[];
 }
 
 /**
@@ -206,6 +205,10 @@ export async function endFile(): Promise<string[]> {
   dropListeners(listeners);
   await world[PAGE]?.renew();
   vi.resetModules();
+  if (process.env.CI)
+    process.stdout.write(
+      `MEM ${process.pid} ${Math.round(process.memoryUsage().rss / 1e6)} ${Math.round(process.memoryUsage().heapUsed / 1e6)}\n`,
+    );
   return stuck;
 }
 
@@ -213,14 +216,8 @@ export async function endFile(): Promise<string[]> {
  * Start a file on a worker no earlier file has changed. The one before it
  * ended itself unless it failed to load, so this ends it if it did not.
  */
-export async function beginFile(name: string): Promise<void> {
+export async function beginFile(): Promise<void> {
   if (world[WORKER]?.before) await endFile();
-  world[WORKER] ??= { classes: patchable(), timers: trackTimers(), before: null, files: [] };
+  world[WORKER] ??= { classes: patchable(), timers: trackTimers(), before: null };
   world[WORKER].before = baseline();
-  world[WORKER].files.push(name);
-}
-
-/** The files this worker has run, oldest first, the running one last. */
-export function filesSoFar(): readonly string[] {
-  return world[WORKER]?.files ?? [];
 }
