@@ -23,10 +23,11 @@ COPY infra/board-router-worker ./infra/board-router-worker
 # read it. A build folder can arrive with its folders at 0700, which root's
 # own checks pass and `cw` cannot enter; the last step here sets the modes
 # whatever the build folder's were.
-# image-install.sh is `bun install --frozen-lockfile` with a time limit.
+# image-install.sh is `bun install --frozen-lockfile` with a time limit, and
+# image-bundle.sh runs each bundle's build with one.
 RUN sh infra/project-machine/image-install.sh \
-  && bun run packages/widget/scripts/build.ts \
-  && bun run packages/workspaces-app/scripts/build.ts \
+  && sh infra/project-machine/image-bundle.sh \
+    packages/widget/scripts/build.ts packages/workspaces-app/scripts/build.ts \
   && chmod -R a+rX /app
 
 FROM cloudflare/cloudflared:2026.9.3@sha256:072c067d25ccbe61d46e18f0d0723255f2bb5304f7317caa95b27031520ff92c AS cloudflared
