@@ -864,7 +864,8 @@ The script does these steps in order:
    board on the seat's server whose lead is the seat's agent. If there is not
    exactly one, the script stops and asks for `--board <seat>=<board id>`.
    The seat's outbox and inbox are the tasks "Relay outbox: <seat>" and
-   "Relay inbox: <seat>". The script files each one if it is missing. Then it
+   "Relay inbox: <seat>". The script files each one if it is missing, and
+   rewrites its text if a later change to the seats made it out of date. Then it
    mints the relay's `at2` (agent `relayAgentId`) on each board through
    `/api/board-tokens`. On the Mac it calls the server's loopback directly. On
    a project machine it runs curl on the machine's loopback, as `cw`, over

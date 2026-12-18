@@ -130,19 +130,37 @@ export async function leadBoard(
   };
 }
 
-/** The id of the open task titled `title`, or null. */
+/** The id and description of the task titled `title`, or null. */
 export async function taskTitled(
   call: BoardCall,
   board: string,
   title: string,
-): Promise<string | null> {
+): Promise<{ id: string; body: string } | null> {
   const res = await call('GET', `/workspaces/${encodeURIComponent(board)}/tasks?format=json`);
   if (res.status !== 200) throw new Error(`listing tasks on ${board} answered ${res.status}`);
   const tasks = isObject(res.body) && Array.isArray(res.body.tasks) ? res.body.tasks : [];
   for (const t of tasks) {
-    if (isObject(t) && t.title === title && typeof t.id === 'string') return t.id;
+    if (isObject(t) && t.title === title && typeof t.id === 'string') {
+      return { id: t.id, body: typeof t.body === 'string' ? t.body : '' };
+    }
   }
   return null;
+}
+
+/** Replace a task's description. */
+export async function rewriteTask(
+  call: BoardCall,
+  board: string,
+  id: string,
+  markdown: string,
+  author: string,
+): Promise<void> {
+  const path = `/workspaces/${encodeURIComponent(board)}/tasks/${encodeURIComponent(id)}/body`;
+  const res = await call('POST', path, {
+    markdown,
+    author: { id: author, name: 'Relay', kind: 'agent' },
+  });
+  if (res.status !== 200) throw new Error(`rewriting ${id} on ${board} answered ${res.status}`);
 }
 
 /** File the task and answer its id. */
