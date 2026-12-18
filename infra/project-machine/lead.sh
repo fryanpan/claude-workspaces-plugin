@@ -306,8 +306,10 @@ typed_at=0
 # two minutes for ever.
 retype_after=$WAKE_RETYPE
 UNANSWERED="a board wake was typed and has not been answered"
-# When a line typed with the state unknown was last cleared unsent.
+# When a line typed with the state unknown was last cleared unsent, and how
+# long to wait before the next, doubled like retype_after.
 hold_from=0
+hold_for=0
 # 1 when the last look found events missing and the session idle.
 missing_idle=0
 next_look=0
@@ -321,18 +323,26 @@ screen_clear() {
   ! tmux capture-pane -p -t "$SESSION" 2>/dev/null | grep -q -E "$DIALOG_TEXT|$MENU_TEXT"
 }
 
-# Whether the screen shows the wake line, and nothing else, in the input box:
-# the line after the last ❯, wrapped or not, between two rules, with at most 4
-# lines (the status line and hints) below. A permission prompt takes the box's
-# place, so it never passes, and neither does a screen this does not know.
+# Whether the screen shows the wake line, and nothing else, in the normal input
+# box: after the last ❯, wrapped or not, between two rules. A permission prompt
+# takes that box's place. In case one is ever drawn around or under it, the
+# box also has to be the end of the screen but for at most 4 plain lines (the
+# status line and hints: no rule, border or cursor), and neither those nor the
+# 3 lines above it may hold a word that asks. Anything else does not pass.
 line_in_input_box() {
   tmux capture-pane -p -t "$SESSION" 2>/dev/null | awk -v want="$WAKE_LINE" -v nbsp=$'\xc2\xa0' '
+    function asks(s) { return tolower(s) ~ /allow|approve|permission:|y\/n|enter|confirm|proceed/ }
     BEGIN { gsub(/[ \t]/, "", want) }
     { gsub(nbsp, ""); gsub(/[ \t]/, "") }
     $0 == "" { next }
-    index($0, "───") == 1 { if (open) { ok = (got == want); below = 0 } open = 0; rule = 1; next }
-    index($0, "❯") == 1 { ok = 0; open = rule; got = substr($0, length("❯") + 1); rule = 0; next }
-    { if (open) got = got $0; else below++; rule = 0 }
+    index($0, "───") == 1 {
+      if (open) { ok = (got == want && !asks(a1 a2 a3)); below = 0 } else ok = 0
+      open = 0; rule = 1; next
+    }
+    index($0, "❯") == 1 && rule { ok = 0; open = 1; rule = 0; got = substr($0, length("❯") + 1); next }
+    open { got = got $0; next }
+    { if (asks($0) || /^>/ || index($0, "❯") || index($0, "│")) ok = 0
+      below++; rule = 0; a1 = a2; a2 = a3; a3 = $0 }
     END { exit !(ok && !open && below <= 4) }'
 }
 
@@ -378,11 +388,15 @@ type_wake() {
       health running "the owed board wake was typed"
     fi
     typed_at=$now
+    hold_for=0
   else
     tmux send-keys -t "$SESSION" C-u
     log "the session was no longer idle after the wake line was typed; cleared it unsent, and the wake stays owed"
     # Not every poll, on a screen that may never pass.
-    [ "$2" = idle ] || hold_from=$now
+    if [ "$2" != idle ]; then
+      hold_from=$now
+      if [ "$hold_for" = 0 ]; then hold_for=$WAKE_RETYPE; elif [ "$hold_for" -lt 3600 ]; then hold_for=$((hold_for * 2)); fi
+    fi
     return 1
   fi
 }
@@ -489,7 +503,7 @@ wake_if_news() {
     if [ "$hold_from" -gt "$now" ]; then hold_from=$now; fi
     if { [ "$state" = idle ] && screen_clear; } ||
       { [ "$state" = unknown ] && [ "$release" = force ] &&
-        [ $((now - hold_from)) -ge "$WAKE_RETYPE" ] && still_idle "$1" unknown; }; then
+        [ $((now - hold_from)) -ge "$hold_for" ] && still_idle "$1" unknown; }; then
       if type_wake "$1" "$state"; then return 0; fi
     fi
   fi

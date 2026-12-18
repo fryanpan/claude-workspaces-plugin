@@ -456,18 +456,18 @@ describe.skipIf(BASH === null)('the supervisor types only for what the channel m
   }, 45_000);
 
   // With the state unknown the screen is the only guard on Enter.
-  const BOX = '────────\n❯ New board activity\n────────\n';
+  const BOX = '────────\n❯ LINE\n────────\n';
   for (const [what, screen] of [
     ['a permission prompt', PERMISSION],
-    ['a prompt under an old input box', `${BOX}${PERMISSION}`],
+    ['a prompt drawn under the input box', `${BOX}Allow git push? (y/n)\n`],
     ['a screen it does not know', 'Allow this command? (y/n)\n'],
-    ['an input box that holds something else', BOX],
+    ['an input box that holds more', BOX.replace('LINE', 'x LINE')],
   ] as const) {
     it(`never presses Enter at ${what} when the transcript cannot be read`, async () => {
       const sup = supervisor();
       await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
       sup.raw({ type: 'summary' });
-      writeFileSync(join(sup.log, '.pane-on-type'), screen);
+      writeFileSync(join(sup.log, '.pane-on-type'), screen.replace('LINE', sup.wakeLine));
       writeFileSync(sup.inbox, block(WORDS[0] as string));
       await waitFor(() => sup.keys().length === 2, { timeout: 15_000, describe: 'the clearing' });
       await pollsGo(sup, 10);
