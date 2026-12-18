@@ -308,7 +308,7 @@ describe('machine:deploy sets the project settings', () => {
     expect(String(await old().catch((e: unknown) => e))).toContain('predates');
     // CONTROL: on the old pair, the same old image is not refused for this.
     flySecrets([...requiredSecrets('quick'), ...ALL, ...pair]);
-    expect(String(await old().catch((e: unknown) => e))).not.toContain('predates');
+    expect(Array.isArray(await old())).toBe(true);
   });
 
   it('sets the org key once, from the Keychain, beside the settings', async () => {

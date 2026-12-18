@@ -14,8 +14,9 @@
  * knows the service at all (an older one would refuse to boot), checks the
  * same of the image the machine falls back to, and that no new release is on
  * trial (the restart would end the trial and boot the one before). Then it
- * asks the service whether it accepts this board's secret. Going back to Google asks
- * none of that, because it is what repairs a server that does not answer.
+ * asks the service whether it accepts this board's secret. Going back to Google
+ * needs none of that, nor Terraform's outputs, because it is what repairs a
+ * server that does not answer.
  * Afterwards it asks the server which way it uses. Accounts and sessions are
  * untouched either way: both lead to the same Google account id.
  *
@@ -60,7 +61,7 @@ export interface ProjectIo {
   fly: (args: string[], input?: string) => void;
   /** The running server's answer to `ASK_SERVER`. Throws when unreachable. */
   ask: (app: string) => string;
-  /** The machine's release state (`release-store.ts`). Throws when it has none. */
+  /** The machine's release state (`release-store.ts`), `null` when it has none. */
   releases: (app: string) => string;
   /** The commits the app's machines' images were built from. */
   images: (app: string) => string[];
@@ -94,12 +95,15 @@ export async function switchProject(
   const app = `cw-${project}`;
   const missing = entriesFor(way).filter((e) => !io.has(e));
   if (missing.length > 0) return refuse(`the Keychain has no ${missing.join(', ')}`);
-  const found = signInHost(io.outputs(), project);
-  if ('error' in found) return refuse(found.error);
 
+  // The board's address: what its secret is for. The Google client needs none.
+  let host = '';
   const answer = attempt(() => io.ask(app)) ?? '';
   const running = wayOf(answer);
   if (way === 'broker') {
+    const found = signInHost(io.outputs(), project);
+    if ('error' in found) return refuse(found.error);
+    host = found.host;
     if (running === null) return refuse(`${app}'s server did not say which sign-in it uses`);
     if (running === 'too-old') {
       return refuse(
@@ -107,33 +111,41 @@ export async function switchProject(
       );
     }
     const at = signInHostOf(answer);
-    if (at !== null && at !== found.host) {
-      return refuse(`${app} signs in at ${at}, not ${found.host}: set CW_SIGNIN_ORIGIN first`);
+    if (at !== null && at !== host) {
+      return refuse(`${app} signs in at ${at}, not ${host}: set CW_SIGNIN_ORIGIN first`);
     }
-    if (!isBoardHost(found.host)) return refuse(`the sign-in service does not serve ${found.host}`);
+    if (!isBoardHost(host)) return refuse(`the sign-in service does not serve ${host}`);
     const images = io.images(app);
     if (images.length === 0 || !images.every(io.imageKnows)) {
       return refuse(
         `${app}'s image predates the sign-in service, or is a commit this checkout does not have; run git fetch, or machine:deploy`,
       );
     }
-    if (attempt(() => onTrial(io.releases(app))) === true) {
+    const trial = attempt(() => onTrial(io.releases(app)));
+    if (trial === null) return refuse(`could not read ${app}'s release state`);
+    if (trial) {
       return refuse(`${app} has a new release on trial; try again in a minute`);
     }
     if (!(await io.brokerReady())) return refuse(`${SIGNIN_BROKER_ORIGIN} is not ready`);
   }
 
   const { set, unset } = settingNames(way);
-  const held = new Set(io.secretNames(app));
-  const gone = unset.filter((n) => held.has(n));
-  const what = `set ${set.join(', ')} for ${found.host}${gone.length ? `, remove ${gone.join(', ')}` : ''}, and restart ${app} once`;
+  const held = attempt(() => io.secretNames(app));
+  if (held === null) {
+    if (way === 'broker') return refuse(`could not list ${app}'s settings`);
+    say(
+      `could not list ${app}'s settings, so ${unset.join(', ')} stays if it is there. The server uses the Google client when both are set; run this again later to remove it`,
+    );
+  }
+  const gone = unset.filter((n) => held?.includes(n));
+  const what = `set ${set.join(', ')}${host ? ` for ${host}` : ''}${gone.length ? `, remove ${gone.join(', ')}` : ''}, and restart ${app} once`;
   if (dryRun) {
     say(`would ${what}`);
     return 0;
   }
-  const values = valuesFor(way, found.host, io.read);
+  const values = valuesFor(way, host, io.read);
   if (way === 'broker') {
-    const problem = await io.secretProblem(found.host, values.get('CW_SIGNIN_BROKER_SECRET') ?? '');
+    const problem = await io.secretProblem(host, values.get('CW_SIGNIN_BROKER_SECRET') ?? '');
     if (problem) return refuse(problem);
   }
   say(what);
@@ -153,13 +165,16 @@ export async function switchProject(
     return 1;
   }
 
-  if (running === 'none') {
+  const signInOff = () => {
     say(`done. ${app} has CW_SIGNIN off, so its sign-in is unchanged until that is set`);
+    if (host) say(`the secret works only while it signs in at ${host}`);
     return 0;
-  }
+  };
+  if (running === 'none') return signInOff();
   for (let i = 0; i < CONFIRM_TRIES; i++) {
     if (i > 0) await io.sleep(CONFIRM_WAIT_MS);
     const now = attempt(() => wayOf(io.ask(app)));
+    if (now === 'none') return signInOff();
     // A server older than the service can only be using Google.
     if (now === way || (way === 'google' && now === 'too-old')) {
       say(
@@ -174,9 +189,17 @@ export async function switchProject(
   return 1;
 }
 
+/** A machine that never took a release has no file; any other failure is one. */
+const READ_RELEASES =
+  'if [ -e /data/releases/state.json ]; then cat /data/releases/state.json; else echo null; fi';
+
 /** Is a release installed that the machine has not yet made its current one? */
-const onTrial = (state: string): boolean =>
-  Boolean((JSON.parse(state) as { trial?: unknown } | null)?.trial);
+function onTrial(state: string): boolean {
+  // `fly ssh` may print lines of its own before the file.
+  const lines = state.split(/\r?\n/);
+  const from = lines.findIndex((l) => /^(\{|null$)/.test(l));
+  return Boolean((JSON.parse(lines.slice(from).join('\n')) as { trial?: unknown } | null)?.trial);
+}
 
 /** A machine that is restarting answers nothing, which is not an error here. */
 function attempt<T>(ask: () => T): T | null {
@@ -208,7 +231,7 @@ if (import.meta.main) {
     fly: (a, input) => void flyOk(a, input === undefined ? {} : { input }),
     // As cw: the server answers no other user on its loopback.
     ask: (app) => onMachine(app, asCw(ASK_SERVER)),
-    releases: (app) => onMachine(app, asCw('cat /data/releases/state.json')),
+    releases: (app) => onMachine(app, asCw(READ_RELEASES)),
     images: (app) => machines(app).map((m) => m.imageTag),
     imageKnows: (commit) => imageKnowsService(commit),
     secretProblem: (host, secret) => secretProblem(host, secret),

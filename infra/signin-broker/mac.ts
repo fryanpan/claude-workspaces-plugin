@@ -11,7 +11,8 @@
  * The edit is made to a copy, which replaces the plist only once it reads
  * back right, so a failed edit leaves the plist as it was. Before switching to
  * the service it asks the running server whether it knows the service, and the
- * service whether it is ready and accepts this board's secret. Going back asks neither, as in `project.ts`.
+ * service whether it is ready and accepts this board's secret. Going back
+ * asks neither, as in `project.ts`.
  */
 import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, renameSync, rmSync } from 'node:fs';
@@ -64,9 +65,11 @@ export async function switchMac(
     say(`the Keychain has no ${missing.join(', ')}. Nothing was changed.`);
     return 1;
   }
+  let signInOff = false;
   if (way === 'broker') {
     const answer = io.ask();
     const running = wayOf(answer);
+    signInOff = running === 'none';
     const at = signInHostOf(answer);
     const why =
       running === null
@@ -123,6 +126,11 @@ export async function switchMac(
   }
   io.keep();
   say(what.replace(/^set/, 'done: set'));
+  if (signInOff) {
+    say(
+      `CW_SIGNIN is off here, so sign-in is unchanged until that is set. The secret works only at ${ONE_ADDRESS}`,
+    );
+  }
   say('now make launchd read it again:');
   io.out(`launchctl bootout gui/$(id -u)/${LABEL}\n`);
   io.out(`launchctl bootstrap gui/$(id -u) "${plist}"\n`);

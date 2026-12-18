@@ -94,9 +94,8 @@ export interface OpsRoutesContext {
   ownerSignIn: () => OwnerSignIn | null;
   /**
    * `CW_SIGNIN` as configured, the mode the guard lets run now, and which way
-   * Google sign-in goes: this machine's own client, the shared sign-in
-   * service, or none, and the origin sign-in runs at. A server that predates the service leaves `google` out,
-   * which is how `infra/signin-broker/project.ts` knows not to switch it.
+   * Google sign-in goes (none when it is off), and the origin it runs at. A
+   * server older than the shared sign-in service leaves `google` out.
    */
   signInModes: () => {
     configured: string;

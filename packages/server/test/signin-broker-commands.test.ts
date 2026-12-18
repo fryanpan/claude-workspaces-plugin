@@ -263,6 +263,22 @@ describe('project.ts', () => {
         },
       ],
       ['riverbend', { releases: () => '{"trial":{"commit":"a","serial":7}}' }],
+      [
+        'riverbend',
+        {
+          releases: () => {
+            throw new Error('ssh failed');
+          },
+        },
+      ],
+      [
+        'riverbend',
+        {
+          secretNames: () => {
+            throw new Error('fly failed');
+          },
+        },
+      ],
       ['riverbend', { has: () => false }],
       ['saltmarsh', {}],
       ['River bend', {}],
@@ -297,6 +313,43 @@ describe('project.ts', () => {
     expect([...old.live].sort()).toEqual([...PAIR].sort());
   });
 
+  it('goes back with Terraform’s outputs unreadable, or naming no address for it', async () => {
+    const unreadable = () => {
+      throw new Error('the outputs are 40 hours old');
+    };
+    for (const read of [unreadable, () => ({ ...outputs(), routerRoutes: {} })]) {
+      const w = world([BROKER], { outputs: read });
+      expect(await switchProject('riverbend', 'google', false, w.io)).toBe(0);
+      expect([...w.live].sort()).toEqual([...PAIR].sort());
+    }
+  });
+
+  it('goes back when the settings cannot be listed, and says what it left', async () => {
+    const w = world([BROKER], {
+      secretNames: () => {
+        throw new Error('fly said no');
+      },
+    });
+    expect(await switchProject('riverbend', 'google', false, w.io)).toBe(0);
+    expect([...w.live].sort()).toEqual([...PAIR, BROKER].sort());
+    expect(w.printed()).toContain(`${BROKER} stays`);
+  });
+
+  it('is done once a server with sign-in off answers, and names the secret’s address', async () => {
+    let asked = 0;
+    const back = world([BROKER], {
+      ask: () => {
+        if (++asked < 3) throw new Error('no answer');
+        return says(null);
+      },
+    });
+    expect(await switchProject('riverbend', 'google', false, back.io)).toBe(0);
+    expect(back.printed()).toContain('CW_SIGNIN off');
+    const over = world([], { answer: says(null) });
+    expect(await switchProject('riverbend', 'broker', false, over.io)).toBe(0);
+    expect(over.printed()).toContain(`only while it signs in at ${HOST}`);
+  });
+
   it('says what was under way when Fly fails, and how to finish or go back', async () => {
     const w = world(PAIR);
     const fly = w.io.fly;
@@ -311,11 +364,7 @@ describe('project.ts', () => {
   });
 
   it('switches a machine that has never taken a release', async () => {
-    const w = world(PAIR, {
-      releases: () => {
-        throw new Error('no such file');
-      },
-    });
+    const w = world(PAIR, { releases: () => 'Connecting to fdaa::1...\nnull\n' });
     expect(await switchProject('riverbend', 'broker', false, w.io)).toBe(0);
   });
 
