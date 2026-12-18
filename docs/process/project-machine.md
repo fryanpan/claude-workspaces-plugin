@@ -431,9 +431,10 @@ What the lead can reach:
   it started no turn.
 - **Woken by typing when channels are off.** The flag is not enough on its
   own. On 4 December the Saltmarsh lead showed "Channels are not currently
-  available" and ignored it, because Claude Code turns channels off when the
-  account's channel gate is off. So the relay also keeps every channel frame
-  it is sent in `$CW_LEAD_ROOT/board-inbox.md`
+  available" and ignored it. The entrypoint was setting `DISABLE_TELEMETRY=1`,
+  which also stops Claude Code fetching the feature flags channels need; it
+  no longer does. In case channels are off for another reason, the relay also
+  keeps every channel frame it is sent in `$CW_LEAD_ROOT/board-inbox.md`
   (`packages/mcp/src/relay/pane-wake.ts`). It keeps only frames the channel
   already passed (no held, self-authored or bookkeeping ones), minus the
   transport's own notices. Each event sits in a code fence longer than any
@@ -532,10 +533,13 @@ What the lead can reach:
   lead nor the dev server. `fly secrets set CW_LEAD_EGRESS=open` runs both
   without the wall, and the log says so on every boot. Each host the proxy
   refuses is a line `[lead-proxy] refused <host>:<port>: <why>`, at most once
-  a minute per host. Claude Code runs with `DISABLE_TELEMETRY=1` and
-  `ENABLE_CLAUDEAI_MCP_SERVERS=false`, so it does not try the telemetry and
-  connector hosts; not `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, which
-  turns Remote Control off as well. A dev server or a package that needs
+  a minute per host. Claude Code runs with `ENABLE_CLAUDEAI_MCP_SERVERS=false`, so it
+  does not try the connector hosts. **Never set `DISABLE_TELEMETRY`,
+  `DO_NOT_TRACK` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` for the
+  lead:** each also stops Claude Code fetching its feature flags from
+  `api.anthropic.com`, and without them channels are off and the lead hears
+  board events late. So Claude Code sends its usage telemetry, as it does on
+  the Mac. A dev server or a package that needs
   another host needs a line in the list and an image deploy. What the wall
   leaves open is in [security.md](../architecture/security.md), under the
   project machine's lead.
