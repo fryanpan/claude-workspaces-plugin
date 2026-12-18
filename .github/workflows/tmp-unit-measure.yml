@@ -22,46 +22,26 @@ jobs:
         with:
           bun-version: 1.3.10
       - run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
-      - name: plain
+      - name: child
         shell: bash {0}
         run: |
-          /usr/bin/time -f 'PLAIN wall %e user %U sys %S rss %M' node $RUN > /tmp/x.txt 2>&1
-          grep -aE 'FAIL |Tests |Duration|wall|vitest main' /tmp/x.txt | sort | uniq -c | head -30
-      - name: cold
+          bun build packages/mcp/src/mcp.ts --target=bun --outfile=/tmp/child.js | tail -3
+          cat > /tmp/init.txt <<'X'
+          {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"x","version":"0"}}}
+          X
+          export CW_BASE_URL=http://127.0.0.1:9 CW_AGENT_NAME=x
+          for e in packages/mcp/src/mcp.ts /tmp/child.js; do for n in 1 2 3; do
+            /usr/bin/time -f "$e %e %U %S" bash -c "(cat /tmp/init.txt; sleep 1) | timeout 1 bun $e | head -c 60" 2>&1 | tail -2
+          done; done
+          /usr/bin/time -f 'bundle %e %U %S' bun build packages/mcp/src/mcp.ts --target=bun --outfile=/tmp/child.js | tail -1
+      - name: groups
         shell: bash {0}
         run: |
-          bun scripts/vitest-fast.ts --processes 4 2>&1 | grep -aE 'wall|FAIL|✅|❌'
-      - name: warm
-        shell: bash {0}
-        run: |
-          bun scripts/vitest-fast.ts --processes 4 2>&1 | grep -aE 'wall|FAIL|✅|❌'
-      - name: changed
-        shell: bash {0}
-        run: |
-          for f in packages/workspaces-app/src/board/board-review-model.ts packages/widget/src/widget-mic.ts scripts/loc-audit.ts; do
-            echo '// touched' >> $f
-            bun scripts/vitest-fast.ts --processes 4 --changed HEAD 2>&1 | grep -aE 'wall|FAIL|✅|❌|affected|EVERY'
-            git checkout -q $f
+          for p in packages/mcp packages/plugin packages/app-kit packages/components packages/core templates infra scripts/git scripts/lead scripts/check scripts/test scripts/launchd scripts/ packages/widget; do
+            rm -f /tmp/cpu.jsonl
+            CW_PROF=cpu /usr/bin/time -f "GROUP $p wall %e user %U sys %S" node $RUN --reporter=default --reporter=./scripts/tmp-measure/reporter.mjs $p > /tmp/x.txt 2>&1
+            grep -aE 'GROUP|vitest main|FAIL' /tmp/x.txt; node scripts/tmp-measure/summary.mjs | grep 'worker'
           done
-      - name: threads
-        shell: bash {0}
-        run: |
-          /usr/bin/time -f 'THREADS wall %e user %U sys %S rss %M' node $RUN --pool=threads > /tmp/x.txt 2>&1
-          grep -aE 'FAIL |Tests |Duration|wall|vitest main' /tmp/x.txt | sort | uniq -c | head -30
-      - name: small heap
-        shell: bash {0}
-        run: |
-          /usr/bin/time -f 'HEAP wall %e user %U sys %S rss %M' node $RUN --execArgv=--max-old-space-size=400 > /tmp/x.txt 2>&1
-          grep -aE 'FAIL |Tests |Duration|wall|vitest main' /tmp/x.txt | sort | uniq -c | head -30
-          grep -a 'heap out' /tmp/x.txt | head -3
-      - name: cpu
-        shell: bash {0}
-        run: |
-          CW_PROF=cpu node $RUN --reporter=default --reporter=./scripts/tmp-measure/reporter.mjs > /tmp/o4.txt 2>&1; grep -aE 'FAIL |vitest main|Duration' /tmp/o4.txt; node scripts/tmp-measure/summary.mjs | head -60
-      - name: profiled
-        shell: bash {0}
-        run: |
-          CW_PROF=full node $RUN > /tmp/o5.txt 2>&1; grep -aE 'FAIL |Duration' /tmp/o5.txt; node scripts/tmp-measure/summary.mjs | sed -n '/by package/,$p'
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
