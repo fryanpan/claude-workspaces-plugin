@@ -11,11 +11,8 @@
  * pins it to the agent's current claim there. The board for the bare form
  * comes from `CW_WORKSPACE_ID`, the hooks' setting.
  *
- * Driven from SOURCE (`bun run src/mcp.ts`, the pattern
- * restore-notice-delivery.test.ts uses) rather than the committed bundle:
- * this stage adds the verb and the bundle is rebuilt with the version bump
- * in the stage that follows, so a bundle-driven case would only assert
- * that the rebuild had not happened yet. The stub records what reached it;
+ * Driven from source (`harness/full-child.ts`): the committed relay does not
+ * carry the tool's code. The stub records what reached it;
  * the assertions are the route and the body, which nothing else checks.
  *
  * Fixtures are synthetic; the agent name is fictional.
@@ -23,13 +20,10 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { type Server, createServer } from 'node:http';
 import { type AddressInfo } from 'node:net';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { isBackgroundRequest } from './harness/background-requests.ts';
+import { mcpChild } from './harness/full-child.ts';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const MCP_ENTRY = join(HERE, '../src/mcp.ts');
 const AGENT = 'Beacon Bot';
 
 type Recorded = { method: string; path: string; body: Record<string, unknown> };
@@ -114,7 +108,7 @@ beforeAll(async () => {
   await new Promise<void>((r) => stub.listen(0, '127.0.0.1', r));
   const port = (stub.address() as AddressInfo).port;
 
-  child = spawn('bun', ['run', MCP_ENTRY], {
+  child = spawn('bun', ['run', mcpChild()], {
     env: {
       ...process.env,
       CW_BASE_URL: `http://127.0.0.1:${port}`,

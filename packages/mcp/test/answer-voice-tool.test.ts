@@ -2,7 +2,7 @@
  * `answer_voice` — the lead's answer to a spoken request, said aloud on the
  * page that asked (`packages/server/src/spoken-reply/lead-answer.ts`).
  *
- * Driven from SOURCE (`bun run src/mcp.ts`), as post-status-tool.test.ts is,
+ * Driven from source (`harness/full-child.ts`), as post-status-tool.test.ts is,
  * against a stub that records what reached it. The assertions are the route
  * and the body, and what the agent is told when no page was waiting.
  *
@@ -11,13 +11,10 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { type Server, createServer } from 'node:http';
 import { type AddressInfo } from 'node:net';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { isBackgroundRequest } from './harness/background-requests.ts';
+import { mcpChild } from './harness/full-child.ts';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const MCP_ENTRY = join(HERE, '../src/mcp.ts');
 const AGENT = 'Beacon Bot';
 
 type Recorded = { method: string; path: string; body: Record<string, unknown> };
@@ -99,7 +96,7 @@ beforeAll(async () => {
   await new Promise<void>((r) => stub.listen(0, '127.0.0.1', r));
   const port = (stub.address() as AddressInfo).port;
 
-  child = spawn('bun', ['run', MCP_ENTRY], {
+  child = spawn('bun', ['run', mcpChild()], {
     env: {
       ...process.env,
       CW_BASE_URL: `http://127.0.0.1:${port}`,

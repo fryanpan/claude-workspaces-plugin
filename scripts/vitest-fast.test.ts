@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { cacheFolder, changesEverything, workerCount } from './vitest-fast.ts';
+import { memoryTree, moduleGraph } from './module-graph.ts';
+import { affectedTests } from './test-changed.ts';
+import { cacheFolder, changesEverything, namedReads, workerCount } from './vitest-fast.ts';
 import { clientFiles } from './vitest-files.ts';
 
 describe('how many workers', () => {
@@ -52,6 +54,36 @@ describe('--changed', () => {
 
   it('leaves any other change to the module graph', () => {
     expect(changesEverything(['packages/core/src/thread.ts', 'scripts/vitest-fast.ts'])).toBeNull();
+  });
+
+  describe('for a test that installs the app stylesheets', () => {
+    const styled = 'packages/workspaces-app/test/band.test.ts';
+    const harness = 'packages/workspaces-app/test/css-harness.ts';
+    const hit = (harnessText: string, changed: string) =>
+      affectedTests(
+        moduleGraph(
+          namedReads(
+            memoryTree({
+              [styled]: "import { probe } from './css-harness.ts';",
+              [harness]: harnessText,
+            }),
+          ),
+        ),
+        [styled],
+        [changed],
+      ).files;
+    const byName =
+      "const SRC = resolve(import.meta.dirname, '../src');\nreadFileSync(resolve(SRC, 'board.css'));";
+
+    it('runs it when a sheet or the harness changes, and not for other files', () => {
+      expect(hit(byName, 'packages/workspaces-app/src/board.css')).toEqual([styled]);
+      expect(hit(byName, harness)).toEqual([styled]);
+      expect(hit(byName, 'docs/a.md')).toEqual([]);
+    });
+
+    it('runs it on every diff once the harness lists a folder', () => {
+      expect(hit(`${byName}\nreaddirSync(SRC);`, 'docs/a.md')).toEqual([styled]);
+    });
   });
 });
 

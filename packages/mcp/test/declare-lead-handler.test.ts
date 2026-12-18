@@ -16,7 +16,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { type Server, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { BUN_BIN, MCP_SOURCE } from './harness/full-child.ts';
+import { BUN_BIN, mcpChild } from './harness/full-child.ts';
 const WS = 'w-lead1';
 
 type Recorded = { method: string; path: string };
@@ -37,7 +37,7 @@ class Child {
     // in from the session that runs the suite.
     for (const k of ['CW_AGENT_NAME', 'FEEDBACK_AGENT_NAME', 'FEEDBACK_AUTHOR']) delete env[k];
     if (agentName !== undefined) env.CW_AGENT_NAME = agentName;
-    this.proc = spawn(BUN_BIN, [MCP_SOURCE], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.proc = spawn(BUN_BIN, [mcpChild()], { env, stdio: ['pipe', 'pipe', 'pipe'] });
     this.proc.stdout?.on('data', (d) => {
       this.pending += d.toString();
       let nl = this.pending.indexOf('\n');

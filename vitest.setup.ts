@@ -1,4 +1,4 @@
-import { afterAll, expect, inject, vi } from 'vitest';
+import { afterAll, inject, vi } from 'vitest';
 import { beginFile, endFile } from './vitest.leak-check.ts';
 
 /**
@@ -7,9 +7,7 @@ import { beginFile, endFile } from './vitest.leak-check.ts';
  * touches the page: this may replace it.
  */
 const sharesWorker = inject('sharesWorker');
-const prof = process.env.CW_PROF ? await import('./scripts/tmp-measure/prof.mjs') : null;
 if (sharesWorker) await beginFile();
-prof?.begin();
 
 /**
  * `vi.waitFor` looks again every 5ms rather than every 50. Most of what the
@@ -107,10 +105,8 @@ afterAll(async () => {
     const { destroyLiveComposers } = await import('./packages/workspaces-app/src/md-composer.ts');
     destroyLiveComposers();
   }
-  const here = expect.getState().testPath ?? '?';
-  if (!sharesWorker) return prof?.end(here);
+  if (!sharesWorker) return;
   const stuck = await endFile();
-  prof?.end(here);
   if (stuck.length > 0) {
     throw new Error(
       `This file changed what the next file in its worker would see, and it cannot be put back: ${stuck.join(', ')}. Undo it in the test, or list the file in ALONE in scripts/vitest-isolation.ts.`,

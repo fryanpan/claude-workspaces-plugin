@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { threadReviewItemId } from '@claude-workspaces/core/review-item-id';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { isBackgroundRequest } from './harness/background-requests.ts';
-import { BUN_BIN, MCP_SOURCE } from './harness/full-child.ts';
+import { BUN_BIN, mcpChild } from './harness/full-child.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -191,7 +191,7 @@ beforeAll(async () => {
   const port = (stub.address() as AddressInfo).port;
   stubBase = `http://127.0.0.1:${port}`;
 
-  child = spawn(BUN_BIN, [MCP_SOURCE], {
+  child = spawn(BUN_BIN, [mcpChild()], {
     env: {
       ...process.env,
       CW_BASE_URL: `http://127.0.0.1:${port}`,

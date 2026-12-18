@@ -25,7 +25,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { basename, join, relative } from 'node:path';
-import { diskTree, moduleGraph } from './module-graph.ts';
+import { type SourceTree, diskTree, moduleGraph } from './module-graph.ts';
 import { affectedTests } from './test-changed.ts';
 import { availableMemoryMb, compareRun, parseArgs } from './test-unit.ts';
 import { enterLane } from './verify-lane-lock.ts';
@@ -33,8 +33,12 @@ import { clientFiles } from './vitest-files.ts';
 
 const REPO_ROOT = join(import.meta.dirname, '..');
 
-/** What one shared worker holds once it has run its share of the files, in MB. */
-const WORKER_MB = 700;
+/**
+ * What one shared worker holds once it has run its share of the files, in MB.
+ * A full run peaked near 4.5GB in all with four workers (CI run 50337585029).
+ * With ten it peaked at the same, as each ran fewer files, so this errs high.
+ */
+const WORKER_MB = 850;
 /** Vitest's own process, which transforms for all of them. */
 const MAIN_MB = 1200;
 /** Left for everything else on the machine, production included. */
@@ -56,6 +60,28 @@ const SHAPES_ALL = [/^vitest\.[\w.-]+\.ts$/, /^scripts\/vitest-(?:files|isolatio
  */
 export function changesEverything(changed: readonly string[]): string | null {
   return changed.find((p) => SHAPES_ALL.some((re) => re.test(p))) ?? null;
+}
+
+/** The helper through which some seventy tests install the app's stylesheets. */
+const CSS_HARNESS = 'packages/workspaces-app/test/css-harness.ts';
+
+/**
+ * The tree `--changed` is worked out on. A test that finds the repository by
+ * its own location and reads it runs on every diff, since nothing says which
+ * files it reads. The CSS harness does say: it spells each sheet's name, so a
+ * change to a sheet already reaches its tests. Hiding how it finds them keeps
+ * its tests out of every other diff. A harness that lists a folder is left as
+ * it is.
+ */
+export function namedReads(tree: SourceTree): SourceTree {
+  return {
+    has: (p) => tree.has(p),
+    read: (p) => {
+      const text = tree.read(p);
+      if (p !== CSS_HARNESS || /\breaddir|\bGlob\(/.test(text)) return text;
+      return text.replaceAll('import.meta.dirname', "'.'");
+    },
+  };
 }
 
 /** What a transformed module depends on besides its own source, which vitest hashes. */
@@ -96,7 +122,7 @@ function affected(unit: string[], ref: string): string[] {
   const changed = changedFiles(ref);
   console.log(`  changed files ${changed.length}, against ${ref}`);
   const shaped = changesEverything(changed);
-  const hit = affectedTests(moduleGraph(diskTree(REPO_ROOT)), unit, changed);
+  const hit = affectedTests(moduleGraph(namedReads(diskTree(REPO_ROOT))), unit, changed);
   const everything = shaped ? `${shaped} can change any test` : hit.everything;
   if (everything) {
     console.log(`  RUNNING EVERYTHING: ${everything}`);

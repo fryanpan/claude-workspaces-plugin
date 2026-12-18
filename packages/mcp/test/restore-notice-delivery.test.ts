@@ -27,10 +27,8 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { type Server, createServer } from 'node:http';
 import { type AddressInfo } from 'node:net';
-import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-
-const MCP_ENTRY = resolve(__dirname, '../src/mcp.ts');
+import { mcpChild } from './harness/full-child.ts';
 
 /** Long enough that the first tool call is always still in flight when the
  *  restore finishes, short enough to keep the test quick. */
@@ -101,7 +99,7 @@ function startStubServer(): Promise<Server> {
 async function startHarness(): Promise<Harness> {
   const http = await startStubServer();
   const port = (http.address() as AddressInfo).port;
-  const child = spawn('bun', ['run', MCP_ENTRY], {
+  const child = spawn('bun', ['run', mcpChild()], {
     env: {
       ...process.env,
       CW_BASE_URL: `http://127.0.0.1:${port}`,
