@@ -19,25 +19,13 @@ jobs:
         with:
           bun-version: 1.3.10
       - run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
-      - name: auth sql
-        run: |
-          cd templates/signin
-          bun scripts/auth-schema-sql.ts --apply-existing | head -5
-          bun scripts/auth-schema-sql.ts | wc -l
-      - name: repeats
+      - name: red controls
         shell: bash {0}
         run: |
-          for w in 4 4 4 4 4 4 10 10 10 10 10; do
-            CW_VITEST_KIND=unit /usr/bin/time -f "TIMED workers $w wall %e user %U sys %S" node node_modules/vitest/vitest.mjs run --shard=1/1 --maxWorkers=$w --silent=passed-only > /tmp/x.txt 2>&1
-            echo "exit $?"; tail -12 /tmp/x.txt; grep -aE "FAIL|Error:" /tmp/x.txt | head -20
-          done
-      - name: command
-        shell: bash {0}
-        run: |
-          bun scripts/vitest-fast.ts coverage module-graph; echo "exit $?"
-          sed -i 's#"./thread": "#"./thread": "./gone/#' packages/core/package.json; git diff --stat
-          bun scripts/vitest-fast.ts packages/core/test/thread; echo "exit $? (want red or a new cache)"
-          git checkout -q packages/core/package.json
-          echo >> scripts/room-labels-score.ts; bun scripts/vitest-fast.ts --changed HEAD --list | grep room-labels-meeting
-          sed -i 's/expect(/expect.soft(1).toBe(2); expect(/' scripts/room-labels.test.ts 2>/dev/null
-          bun scripts/vitest-fast.ts scripts/room-labels | tail -5; echo "exit ${PIPESTATUS[0]}"
+          t=scripts/room-labels-meeting.test.ts
+          printf "\nit('CONTROL red', () => { expect(1).toBe(2); });\n" >> $t
+          bun scripts/vitest-fast.ts room-labels-meeting | tail -4; echo "failing test: exit ${PIPESTATUS[0]}"; git checkout -q $t
+          printf "\nsetTimeout(() => { throw new Error('loose'); }, 0); await new Promise((r) => setTimeout(r, 50));\n" >> $t
+          bun scripts/vitest-fast.ts room-labels-meeting | tail -4; echo "loose error: exit ${PIPESTATUS[0]}"; git checkout -q $t
+          printf "\nthrow new Error('no load');\n" >> $t
+          bun scripts/vitest-fast.ts room-labels-meeting | tail -4; echo "load error: exit ${PIPESTATUS[0]}"; git checkout -q $t
