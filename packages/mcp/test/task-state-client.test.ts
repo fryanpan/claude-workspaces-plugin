@@ -88,6 +88,15 @@ describe('the task-state tools, through the typed client', () => {
     });
   });
 
+  it('passes on that the new owner has not been told', async () => {
+    const warning = '"Riverbend" is not attached to this board.';
+    const r = recorder({ ...ANSWER, warning });
+    expect(await r.run('assign_task', { assignee: 'Riverbend' })).toMatchObject({ warning });
+    expect(
+      await r.run('spin_off_task', { docId: 'plan', threadId: 't1', assignee: 'Riverbend' }),
+    ).toMatchObject({ warning });
+  });
+
   it('blocks a task, and declares and clears a wait', async () => {
     const r = recorder();
     const blocked = await r.run('block_task', { blockedBy: 't-2' });

@@ -308,6 +308,8 @@ export async function handleTaskBatch(
       }
       const noLines = missingDoneWhenWarning(index, res.task);
       if (noLines !== undefined) warnings.push(noLines);
+      const untold = ctx.assigneeWarningFor(res.task, createdBy);
+      if (untold !== undefined) warnings.push({ index, taskId: res.task.id, text: untold });
       {
         const note = createdVisibility(
           res.task.status,

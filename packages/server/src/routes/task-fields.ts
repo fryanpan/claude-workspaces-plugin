@@ -204,7 +204,8 @@ export async function handleTaskFields(
     // learns only that the call didn't error — which is exactly what a
     // declaration that silently failed to land also reports.
     const ownerKind = taskProjection.ownerKindReader(res.task.workspaceId)(res.task);
-    return j(200, answerAs<C.AssigneeAnswer>({ ...res, ownerKind }));
+    const warning = ctx.assigneeWarningFor(res.task, author);
+    return j(200, answerAs<C.AssigneeAnswer>({ ...res, ownerKind, warning }));
   }
   // Set / move / clear a due date (§3.6 task.due_set). `dueAt` was
   // writable only at creation, so the detail panel rendered a date

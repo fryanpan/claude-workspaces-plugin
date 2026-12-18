@@ -695,6 +695,7 @@ export async function handleDocPromoteRoute(
       false,
       res.task.planHold !== undefined,
     );
+    const warning = ctx.assigneeWarningFor(res.task, promotedBy);
     // The new task's link: a task's thread URL is the task's own page.
     const url = threadUrl(`task:${res.task.id}`, Boolean(visitor));
     return j(
@@ -717,6 +718,7 @@ export async function handleDocPromoteRoute(
         },
         ignoredLinks: promoteLinks.ignored.length > 0 ? promoteLinks.ignored : undefined,
         ...(res.shapeGaps !== undefined ? { shapeGaps: res.shapeGaps } : {}),
+        ...(warning !== undefined ? { warning } : {}),
       }),
     );
   }
