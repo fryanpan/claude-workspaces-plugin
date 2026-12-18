@@ -17,9 +17,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
-      - run: 'sleep 5'
+      - run: 'if [ "${{ matrix.shard }}" = 3 ]; then sleep 15; if [ "${{ github.run_attempt }}" = 1 ]; then exit 1; fi; fi; sleep 5'
   client-browser:
     runs-on: ubuntu-latest
     permissions: {}
