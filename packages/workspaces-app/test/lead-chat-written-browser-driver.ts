@@ -337,10 +337,14 @@ async function main(): Promise<void> {
         const said = `Where is the summary, ${way} at ${width}?`;
         step(`  say it (listeners opened: ${opened.length})`);
         opened.at(-1)?.onTurn({ turn: 0, text: said, final: true });
-        const frame = await until(
-          'the lead heard it',
-          () => stream.voice.find((v) => v.transcript === said) ?? null,
-        );
+        // Matched as each frame arrives, not by polling `voice.find` with a
+        // closure over `said`: on CI that poll handed back the open case's
+        // frame from the third case on, so the answer went to a question
+        // already answered and the case left before its own was sent.
+        const frame = await stream.heard(said);
+        if (frame.transcript !== said) {
+          throw new Error(`asked for ${JSON.stringify(said)}, got ${JSON.stringify(frame)}`);
+        }
         // Away from the page that asked: its socket goes with it.
         if (way === 'left') await load();
         // Started, not awaited, before the post: the left case races the new

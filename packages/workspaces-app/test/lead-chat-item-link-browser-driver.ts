@@ -262,9 +262,10 @@ async function main(): Promise<void> {
         const pageItem = (await cdp.evaluate(PAGE_ITEM)) as string | null;
         const said = `Gauge, for the ${order} case at ${width}`;
         opened.at(-1)?.onTurn({ turn: 0, text: said, final: true });
-        const frame = await until('the lead heard it', () =>
-          lead ? (lead.voice.find((v) => v.transcript === said) ?? null) : null,
-        );
+        // Matched as each frame arrives: a polled `voice.find` over `said`
+        // returned an earlier case's frame on CI (lead-chat-written's driver).
+        if (!lead) throw new Error('no lead stream');
+        const frame = await lead.heard(said);
         cases.push({
           width,
           order,
