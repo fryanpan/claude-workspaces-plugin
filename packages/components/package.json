@@ -1,6 +1,6 @@
 {
   "name": "@claude-workspaces/components",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Components that run unchanged in a Claude Workspaces doc and on any site: the street map with GeoJSON line, polygon, circle and heatmap layers a host can switch, mounted from live doc state or from a JSON snapshot; footnotes in a page's margin; and a shared sketch for a MapLibre map (highlighter strokes on named layers, synced through a Yjs doc), with its side panel and links to one stroke.",
   "license": "MIT",
   "type": "module",
