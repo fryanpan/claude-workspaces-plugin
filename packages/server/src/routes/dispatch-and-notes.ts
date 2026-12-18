@@ -127,8 +127,8 @@ export async function handleDispatchAndNoteRoutes(
   /** A note route's 202, as the contract declares it. */
   const noted = (body: AgentNoteAnswer) => j(202, body);
   // A visitor that is this board's own lead (`middleware/lead-scope.ts`) is
-  // the session whose notes these are, so the two notes routes below let it
-  // through on that board. Every other route here refuses it as a visitor.
+  // the session whose notes these are, so the two notes routes and the build
+  // report let it through there. Every other route here refuses it.
   const noteVisitor = visitor && rq.leadBoard !== rq.scope?.workspaceId ? visitor : null;
   const promptMark = await handlePromptMarkRoute(ctx, rq);
   if (promptMark) return promptMark;
@@ -246,7 +246,7 @@ export async function handleDispatchAndNoteRoutes(
     // The same defense-in-depth posture the dispatch routes above take: a
     // report names a PR, a commit and a builder, none of which belongs to an
     // external reviewer.
-    if (visitor) return j(403, { error: 'not available to share visitors' });
+    if (noteVisitor) return j(403, { error: 'not available to share visitors' });
     const taskId = decodeURIComponent(dispatchReportMatch[1] ?? '');
     if (req.method === 'GET') {
       return j(200, { taskId, reports: dispatchReports.forTask(taskId) });

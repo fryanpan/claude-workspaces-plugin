@@ -1,3 +1,4 @@
+import { isOutsider } from '../middleware/lead-scope.ts';
 import type { DocTitleBody } from './doc-file-contract.ts';
 import type { DocResourceRouteRequest, DocRoutesContext } from './docs-routes-context.ts';
 import { sent } from './route-contract.ts';
@@ -24,7 +25,8 @@ import { sent } from './route-contract.ts';
  * about what a doc is, enforced in the one place a person can reach.
  *
  * **The gate is trusted-local**, the same one `plan` and `plan-request` sit
- * behind: renaming is a member's seat. A share visitor is refused here as
+ * behind: renaming is a member's seat, and the board's own lead's when it
+ * holds a board token. Any other share visitor is refused here as
  * well as by the admission layer, so a later widening of an allowed prefix
  * cannot open it silently.
  *
@@ -44,7 +46,8 @@ export async function handleDocTitleRoute(
   const { j } = ctx;
   if (rest !== 'title') return undefined;
   if (req.method !== 'PUT') return j(405, { error: 'method not allowed' });
-  if (visitor) return j(403, { error: 'not available to share visitors' });
+  if (isOutsider(visitor, rq.leadBoard, rq.scope?.workspaceId))
+    return j(403, { error: 'not available to share visitors' });
   const body = sent<DocTitleBody>(await ctx.safeJson(req));
   const title = body?.title;
   if (typeof title !== 'string') return j(400, { error: 'title is required' });
