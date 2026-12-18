@@ -366,6 +366,8 @@ describe('the read the chooser makes', () => {
         req: new Request(`http://localhost/workspaces/w-1/${rest}`),
         url: new URL(`http://localhost/workspaces/w-1/${rest}`),
         pathname: `/workspaces/w-1/${rest}`,
+        fromAgent: false,
+        ownerPage: () => false,
         visitor: {} as never,
       },
     );

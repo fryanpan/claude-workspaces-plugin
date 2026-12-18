@@ -101,6 +101,25 @@ describe('the lead chat meeting, on the device that records it', () => {
     expect(run.state()).toMatchObject({ phase: 'recording', note: SIGN_IN_NOTE });
   });
 
+  it('leaves the speaker cap to the server, and posts a line under a name given elsewhere', async () => {
+    const { meeting, fake, net, run } = setup();
+    await run.begin(meeting, { gesture: true });
+    const s = net.last();
+    s.onopen?.();
+    // Present and empty: a page that sends none is held to two voices.
+    expect(s.json()[0]).toMatchObject({ tuning: {} });
+    s.say({ type: 'ready', meetingId: 'm-77' });
+    s.say({ type: 'transcript', turn: 0, text: 'At nine.', final: true, speaker: 'A' });
+    s.say({ type: 'speakers', speakers: { A: 'Alice' } });
+    s.say({ type: 'transcript', turn: 1, text: 'Then Riverbend.', final: true, speaker: 'A' });
+    // The name was a wrong guess, and the server took it back.
+    s.say({ type: 'speakers', speakers: { B: 'Alice' } });
+    s.say({ type: 'transcript', turn: 2, text: 'Saltmarsh.', final: true, speaker: 'A' });
+    await flush();
+    const who = fake.calls.filter((c) => c.action === 'line').map((c) => c.body.who);
+    expect(who).toEqual(['Speaker A', 'Alice', 'Speaker A']);
+  });
+
   it('turns the note-taker off for a meeting with no notes', async () => {
     const { net, run } = setup();
     await run.begin(meetingFixture({ notes: 'none' }), { gesture: true });

@@ -103,6 +103,15 @@ export function parseTimingMark(raw: unknown): MeetingTimingMark | null {
   return out;
 }
 
+function parseSpeakers(raw: unknown): Record<string, string> {
+  const speakers: Record<string, string> = {};
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return speakers;
+  for (const [label, name] of Object.entries(raw as Record<string, unknown>)) {
+    if (label && typeof name === 'string' && name) speakers[label] = name;
+  }
+  return speakers;
+}
+
 /** Parse a server frame, returning null for anything malformed. */
 export function parseMeetingServerMessage(raw: unknown): MeetingServerMessage | null {
   if (typeof raw !== 'string') return null;
@@ -135,15 +144,12 @@ export function parseMeetingServerMessage(raw: unknown): MeetingServerMessage | 
         // whole: this is a map a server put on the wire, and only string
         // names for string labels can be rendered.
         ...(() => {
-          const raw = m.speakers;
-          if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
-          const speakers: Record<string, string> = {};
-          for (const [label, name] of Object.entries(raw as Record<string, unknown>)) {
-            if (label && typeof name === 'string' && name) speakers[label] = name;
-          }
+          const speakers = parseSpeakers(m.speakers);
           return Object.keys(speakers).length > 0 ? { speakers } : {};
         })(),
       };
+    case 'speakers':
+      return { type: 'speakers', speakers: parseSpeakers(m.speakers) };
     case 'unavailable': {
       const reason = m.reason;
       if (

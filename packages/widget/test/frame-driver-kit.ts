@@ -7,7 +7,7 @@
  */
 import { renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Cdp, sleep } from '../../../scripts/headless-chrome.ts';
+import { type Cdp, drawn, sleep } from '../../../scripts/headless-chrome.ts';
 
 export { sleep };
 
@@ -123,6 +123,7 @@ export async function centre(s: Surface, find: string): Promise<{ x: number; y: 
 }
 
 export async function tap(cdp: Cdp, s: Surface, find: string, what: string): Promise<void> {
+  await drawn(cdp);
   const at = await poll(what, () => centre(s, find));
   for (const type of ['mousePressed', 'mouseReleased'] as const) {
     await cdp.send('Input.dispatchMouseEvent', {

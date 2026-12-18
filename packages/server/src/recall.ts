@@ -40,6 +40,7 @@
  * this mapping must not reach the vendor, and this one spends money per bot.
  */
 
+import { sanitizeTuning } from '@claude-workspaces/core';
 import { normalizeHost } from './middleware/host-guard.ts';
 import { RECALL_STATUS_PATH } from './middleware/recall-callback-gate.ts';
 import { fixedHostFetch } from './outbound-fetch.ts';
@@ -386,6 +387,8 @@ export interface CreateBotArgs {
    * one that may answer is created with a half second of silence there.
    */
   speaks?: boolean;
+  /** Names the transcriber should listen for: the board's key terms. */
+  keyTerms?: readonly string[];
 }
 
 /**
@@ -489,7 +492,13 @@ export type RecallKeyCheck =
  * call and without a fake having to re-state the shape it is checking.
  */
 /** The live transcript a listening bot is asked for, and where Recall sends it. */
-function liveTranscript(config: RecallConfig, realtimeUrl: string): Record<string, unknown> {
+function liveTranscript(
+  config: RecallConfig,
+  realtimeUrl: string,
+  keyTerms: readonly string[],
+): Record<string, unknown> {
+  // Through the direct engine's own rules, so both paths send the same list.
+  const terms = sanitizeTuning('assemblyai', { keyterms_prompt: [...keyTerms] });
   return {
     transcript: {
       provider: {
@@ -500,6 +509,7 @@ function liveTranscript(config: RecallConfig, realtimeUrl: string): Record<strin
         assembly_ai_v3_streaming: {
           speech_model: 'universal-streaming-english',
           format_turns: true,
+          ...terms,
         },
       },
       diarization: {
@@ -529,7 +539,9 @@ export function buildCreateBotBody(
     meeting_url: args.meetingUrl,
     bot_name: args.botName ?? config.botName,
     recording_config: {
-      ...(args.realtimeUrl === undefined ? {} : liveTranscript(config, args.realtimeUrl)),
+      ...(args.realtimeUrl === undefined
+        ? {}
+        : liveTranscript(config, args.realtimeUrl, args.keyTerms ?? [])),
       retention: { type: 'timed', hours: config.retentionHours },
     },
     ...(args.speaks
