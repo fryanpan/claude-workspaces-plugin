@@ -38,6 +38,7 @@ import type { ScopedEditGuard } from '../scoped-edit-guard.ts';
 import type { AccessProposals } from '../share/access-proposals.ts';
 import type { BoardRole } from '../share/board-role.ts';
 import type { ThreadSummarizer } from '../summarize.ts';
+import type { AssigneeWarningFor } from '../task-assignee-reach.ts';
 import type { TaskProjection } from '../task-projection.ts';
 import type { BoardWorkspace, Task, TaskStore } from '../tasks.ts';
 import type { ThreadOpenerProofs } from '../thread-opener-proofs.ts';
@@ -190,6 +191,9 @@ export interface DocRoutesContext {
   /** A review item's `assignee`, resolved against the same roster: a person
    *  on the board or `all` (`addressees.ts`). Absent answers ok, empty. */
   assigneeFor: (docId: string, raw: unknown) => AssigneeResult;
+  /** What to tell the caller when a task's new owner will not hear of it, or
+   *  undefined (`task-assignee-reach.ts`). */
+  assigneeWarningFor: AssigneeWarningFor;
   /** Anyone besides the owner can reach the board: a share link, a member
    *  who redeemed one, or a share. */
   boardIsShared: (workspaceId: string) => boolean;

@@ -213,12 +213,14 @@ export async function handleTaskListCreate(
       // makes for the same reason.
       taskProjection.ensureWorkspace(workspaceId);
     }
+    const warning = ctx.assigneeWarningFor(res.task, authorFor(body?.author));
     // Dropped refs are reported, never swallowed: the caller finds out
     // what didn't survive without having to diff what it sent. Same
     // reasoning for `shapeGaps` — the decision WAS created and the
     // caller still learns which parts of the shape are missing.
     return j(200, {
       task: res.task,
+      ...(warning !== undefined ? { warning } : {}),
       // What happened to the placement, and — only when nobody judged
       // it — the bands it could have been ranked into. The caller that
       // just generated this work is the one party that still knows why

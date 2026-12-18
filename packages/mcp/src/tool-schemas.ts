@@ -2108,7 +2108,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'create_tasks',
       description:
-        'File work on a board. This is the only create verb. It always takes a list, so one task is a one-item list. Omit assignee and you own it. Omit goal and it lands unplaced in Backlog. New tasks stay in triage until task_transition releases them. A bad task returns in failures by index, not rejecting the batch. A task filed with no `doneWhen` lines is still created and returns in `warnings` by index; add the lines with rewrite_task. `held: true` means it waits off the queue until revise_review_item closes `heldReason`. Each created row returns `url`, the absolute link to its task. Give that link to a person.',
+        'File work on a board. This is the only create verb. It always takes a list, so one task is a one-item list. Omit assignee and you own it. Omit goal and it lands unplaced in Backlog. New tasks stay in triage until task_transition releases them. A bad task returns in failures by index, not rejecting the batch. A task filed with no `doneWhen` lines is still created and returns in `warnings` by index; add the lines with rewrite_task. `warnings` also names a task whose owner has not been told. `held: true` means it waits off the queue until revise_review_item closes `heldReason`. Each created row returns `url`, the absolute link to its task. Give that link to a person.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -2229,7 +2229,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'spin_off_task',
       description:
-        "Turn a comment thread into a task. It captures the backlink and the latest human comment as the verbatim quote, and drafts a title and body when you do not supply them. It takes no done-when list, so send the criteria straight after, in rewrite_task's `doneWhen` field. Use create_tasks for an ask that did not come from a thread. Returns `url`, the absolute link to the new task. Give that link to a person.",
+        "Turn a comment thread into a task. It captures the backlink and the latest human comment as the verbatim quote, and drafts a title and body when you do not supply them. It takes no done-when list, so send the criteria straight after, in rewrite_task's `doneWhen` field. Use create_tasks for an ask that did not come from a thread. Returns `url`, the absolute link to the new task. Give that link to a person. A `warning` means the owner has not been told.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -2414,7 +2414,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'assign_task',
       description:
-        "Hand a task to somebody: 'human', a person, or an agent's name. Use it as soon as you find a task is not yours to finish, because an unassigned blocker reads as work in flight. The bare word 'agent' is refused. Status is untouched.",
+        "Hand a task to somebody: 'human', a person, or an agent's name. Use it as soon as you find a task is not yours to finish, because an unassigned blocker reads as work in flight. The bare word 'agent' is refused. Status is untouched. A `warning` in the answer means they have not been told.",
       inputSchema: {
         type: 'object',
         properties: {

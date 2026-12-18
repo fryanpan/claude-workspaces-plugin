@@ -124,7 +124,7 @@ export const LEAD_SEAT_STALE_MS = 3 * OBSERVED_LIVE_MS;
 /** "4h", "35m" — coarse on purpose. This lands in a sentence a person reads
  *  while deciding whether a board has an owner, and minutes of precision
  *  there would suggest the reading is finer than the window behind it. */
-function describeGap(ms: number): string {
+export function describeGap(ms: number): string {
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 60) return `${Math.max(1, minutes)}m`;
   const hours = Math.floor(minutes / 60);

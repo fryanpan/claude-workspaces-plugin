@@ -94,6 +94,8 @@ export interface TransitionAnswer {
 }
 export interface AssigneeAnswer extends TaskChange {
   ownerKind: OwnerKind;
+  /** The new owner will not hear of it, and what to do (`task-assignee-reach.ts`). */
+  warning?: string;
 }
 /** The blocking arm answers `after`; the older parking arm `commented`. */
 export interface ParkAnswer extends TaskChange {

@@ -138,6 +138,8 @@ export interface ThreadPromoteAnswer {
   placement: { placed: boolean; goals?: unknown[] };
   ignoredLinks?: unknown[];
   shapeGaps?: unknown;
+  /** The new owner will not hear of it, and what to do (`task-assignee-reach.ts`). */
+  warning?: string;
 }
 
 /** A created thread. Its `thread.id` is what the agent's next call names. */

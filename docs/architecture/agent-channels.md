@@ -116,6 +116,14 @@ filing and a revision are not addressed this way: those are news to the board.
 The id is stripped from a visitor's copy with every other id
 (`packages/server/src/share/redact-board-events.ts`).
 
+**A task given to an agent that will not hear of it says so.** `task.assigned`
+and `task.created` ride the board stream and are replayed to a reconnect for
+ten minutes; no durable queue holds them, unlike comments. So assigning or
+creating a task answers a `warning` when its new owner has no open stream on
+the board and either no attachment there or one unseen for
+`LEAD_SEAT_STALE_MS`. The write still goes through, and the words are decided
+from that board alone (`packages/server/src/task-assignee-reach.ts`).
+
 Which rule runs where depends on what it reads. The server drops by event name,
 which reaches every attached session at the next prod restart. The child drops
 by what the frame carries, because that is where the frame is — and the third

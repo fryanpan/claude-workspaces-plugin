@@ -1571,14 +1571,20 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
    */
   // The presence and addressee rosters, and the resolvers a comment's `to`,
   // `mentions` and assignee go through (roster-wiring.ts).
-  const { presenceRoster, addresseeRoster, addresseesFor, assigneeFor, unprovenBrowserAuthor } =
-    wireRosters({
-      identities,
-      taskStore,
-      personAccessOn,
-      boardsForDoc,
-      requestAddress: (req) => server.requestIP(req)?.address,
-    });
+  const {
+    presenceRoster,
+    addresseeRoster,
+    addresseesFor,
+    assigneeFor,
+    assigneeWarningFor,
+    unprovenBrowserAuthor,
+  } = wireRosters({
+    identities,
+    taskStore,
+    personAccessOn,
+    boardsForDoc,
+    requestAddress: (req) => server.requestIP(req)?.address,
+  });
   const { attributeRequest } = createRequestAttribution({
     identities,
     taskStore,
@@ -2369,6 +2375,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     resolveWorkspaceForDoc,
     addresseesFor,
     assigneeFor,
+    assigneeWarningFor,
     pageOpened,
     withReviewUrl,
     boardIndexForListing,
@@ -2572,6 +2579,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     judgeReviewItem,
     judgeTaskDecision,
     assigneeFor,
+    assigneeWarningFor,
     mergedHold,
     parallelismCapView,
     proposeAllowRule,
