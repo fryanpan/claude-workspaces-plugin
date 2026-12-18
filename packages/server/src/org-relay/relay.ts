@@ -20,6 +20,17 @@
  * Mac), the session's own agent token (`at1`), which the server mints only to
  * that agent's process and records against the board the outbox is filed on.
  *
+ * A lead may also answer a message where it reads it: a reply on an INBOX
+ * thread the relay delivered is a message to the seat that sent the
+ * original. That seat comes from the relay's own log, which records the
+ * thread each delivery was posted as, never from the thread's words. The
+ * reply's sender is proved the way an outbox thread's is, by the server's
+ * record that the seat's own token posted that comment (`authorProof`). So
+ * the relay's comments, a person's and any other agent's are never sent, and
+ * a reply posted before its server kept that record is never sent either. A
+ * proved reply on a thread the relay posted but has no logged thread id for
+ * (it was delivered before the log kept one) is refused, and told so.
+ *
  * Each message ends in exactly one of three verdicts, every one logged
  * without its body (`relay-log.ts`):
  *
@@ -48,13 +59,15 @@
  */
 import { BOARD_AGENT_TOKEN_TTL_MS } from '../auth/board-agent-token.ts';
 import { configuredHostFetch } from '../outbound-fetch.ts';
-import { createBearerKeeper } from './relay-bearers.ts';
+import { bearerAgentId, createBearerKeeper } from './relay-bearers.ts';
 import {
-  type OutboxThread,
   type RelayFetch,
+  type RelayThread,
+  type TokenProof,
   deliverToInbox,
+  readInbox,
   readOutbox,
-  replyOnOutbox,
+  replyToSender,
 } from './relay-client.ts';
 import type { RelayConfig, RelaySeat } from './relay-config.ts';
 import type { RelayFilter } from './relay-filter.ts';
@@ -66,7 +79,8 @@ export interface RelayMessage {
   id: string;
   from: string;
   to: string;
-  /** Everything after the `to:` line, the kind's own line included. */
+  /** Everything after the `to:` line, the kind's own line included; for a
+   *  reply on an inbox thread, the whole comment. */
   text: string;
 }
 
@@ -91,7 +105,7 @@ export interface RelayOptions {
 export interface Relay {
   /** Decide and carry one message whose sender the caller has attested. */
   handle(message: RelayMessage): Promise<RelayOutcome>;
-  /** Read every outbox once and handle each new message. */
+  /** Read every outbox and inbox once and handle each new message. */
   pollOnce(): Promise<void>;
   /** Deliver a held message Bryan released. */
   release(id: string): Promise<'released' | 'not-held' | 'refused' | 'failed'>;
@@ -128,6 +142,8 @@ export function createRelay(opts: RelayOptions): Relay {
   const failedOnce = new Set<string>();
   /** Ids the filter passed whose delivery failed: a retry is not judged again. */
   const passed = new Set<string>();
+  /** Seats whose inbox the last pass could not read, each logged once. */
+  const unreadInbox = new Set<string>();
   let polling = false;
   const bearers = createBearerKeeper({
     fetch: fetchFn,
@@ -143,7 +159,7 @@ export function createRelay(opts: RelayOptions): Relay {
     verdict: RelayVerdict,
     from: RelaySeat | undefined,
     to: RelaySeat | undefined,
-    reason?: string,
+    { reason, inboxThread }: { reason?: string; inboxThread?: string | null } = {},
   ) => {
     store.append({
       ts: now(),
@@ -154,6 +170,7 @@ export function createRelay(opts: RelayOptions): Relay {
       toOrganization: to?.organization ?? null,
       verdict,
       ...(reason ? { reason } : {}),
+      ...(inboxThread ? { inboxThread } : {}),
     });
     handled.add(m.id);
   };
@@ -179,6 +196,7 @@ export function createRelay(opts: RelayOptions): Relay {
           fromOrganization: from.organization,
           toSeat: to.id,
           toOrganization: to.organization,
+          senderActsForOwner: from.actsForOwner,
         }),
         filterTimeoutMs,
       );
@@ -197,7 +215,7 @@ export function createRelay(opts: RelayOptions): Relay {
     text: string,
   ) {
     const server = config.servers.get(to.server);
-    if (!server) return false;
+    if (!server) return null;
     return deliverToInbox(
       fetchFn,
       server,
@@ -214,13 +232,17 @@ export function createRelay(opts: RelayOptions): Relay {
     if (handled.has(m.id)) return { verdict: 'refused', reason: 'duplicate' };
     const parsedKind = parseRelayKind(m.text);
     if ('refuse' in parsedKind) {
-      record(m, 'refused', config.seats.get(m.from), config.seats.get(m.to), parsedKind.refuse);
+      record(m, 'refused', config.seats.get(m.from), config.seats.get(m.to), {
+        reason: parsedKind.refuse,
+      });
       return { verdict: 'refused', reason: parsedKind.refuse };
     }
     const { kind, text } = parsedKind;
     const rule = applyOrganizationRule(config, m.from, m.to, text, kind);
     if (rule.kind === 'refuse') {
-      record(m, 'refused', config.seats.get(m.from), config.seats.get(m.to), rule.reason);
+      record(m, 'refused', config.seats.get(m.from), config.seats.get(m.to), {
+        reason: rule.reason,
+      });
       return { verdict: 'refused', reason: rule.reason };
     }
     const { from, to, crossOrganization } = rule;
@@ -235,18 +257,19 @@ export function createRelay(opts: RelayOptions): Relay {
           reason: reason.detail,
           text: m.text,
         });
-        record(m, 'held', from, to, reason.logged);
+        record(m, 'held', from, to, { reason: reason.logged });
         return { verdict: 'held', reason: reason.logged };
       }
       passed.add(m.id);
     }
-    if (!(await deliver(m, from, to, crossOrganization, kind, text))) {
+    const landed = await deliver(m, from, to, crossOrganization, kind, text);
+    if (!landed) {
       if (!failedOnce.has(m.id)) log(`[relay] delivery of ${m.id} to ${to.id} failed; will retry`);
       failedOnce.add(m.id);
       return { verdict: 'failed', reason: 'delivery-failed' };
     }
     passed.delete(m.id);
-    record(m, 'delivered', from, to);
+    record(m, 'delivered', from, to, { inboxThread: landed.threadId });
     return { verdict: 'delivered' };
   }
 
@@ -266,12 +289,53 @@ export function createRelay(opts: RelayOptions): Relay {
   async function pollSeat(seat: RelaySeat): Promise<void> {
     const server = config.servers.get(seat.server);
     if (!server) return;
-    const threads = await readOutbox(fetchFn, server, seat.board, seat.outboxDoc);
-    if (!threads) return;
-    for (const thread of threads) await handleThread(seat, thread);
+    const outbox = await readOutbox(fetchFn, server, seat.board, seat.outboxDoc);
+    for (const thread of outbox ?? []) await handleThread(seat, thread);
+    const inbox = await readInbox(fetchFn, server, seat.board, seat.inboxDoc);
+    if (!inbox) {
+      if (!unreadInbox.has(seat.id)) log(`[relay] the inbox of ${seat.id} could not be read`);
+      unreadInbox.add(seat.id);
+      return;
+    }
+    unreadInbox.delete(seat.id);
+    for (const thread of inbox) await handleReplies(seat, thread);
   }
 
-  async function handleThread(seat: RelaySeat, thread: OutboxThread): Promise<void> {
+  /** Whether the server recorded the seat's own token as the poster. */
+  const isSeatsOwn = (seat: RelaySeat, proof: TokenProof | null | undefined) =>
+    proof?.agentId === seat.agentId && proof.boardId === seat.board;
+
+  /** Send each new reply the seat posted on a thread the relay delivered. */
+  async function handleReplies(seat: RelaySeat, thread: RelayThread): Promise<void> {
+    const server = config.servers.get(seat.server);
+    if (!server) return;
+    for (const comment of thread.comments) {
+      const id = `${seat.id}:${thread.id}:${comment.id}`;
+      if (!comment.id || handled.has(id) || comment.authorId !== seat.agentId) continue;
+      if (!isSeatsOwn(seat, comment.authorProof)) continue;
+      const tell = (text: string) =>
+        replyToSender(fetchFn, server, seat.board, seat.inboxDoc, thread.id, text);
+      const sender = store.senderOfInboxThread(seat.id, thread.id);
+      if (sender === null) {
+        // Another agent's thread on this doc is not the relay's to answer.
+        const relayAgent = bearerAgentId(server.bearers.get(seat.board) ?? '');
+        if (relayAgent === null || thread.openerProof?.agentId !== relayAgent) continue;
+        const message = { id, from: seat.id, to: '', text: comment.text };
+        record(message, 'refused', seat, undefined, { reason: 'no-delivery-record' });
+        await tell(
+          'Relay: not sent. The relay has no record of who sent this message. Send your reply from your outbox.',
+        );
+        continue;
+      }
+      const reply = outcomeText(
+        await handle({ id, from: seat.id, to: sender, text: comment.text }),
+        sender,
+      );
+      if (reply) await tell(reply);
+    }
+  }
+
+  async function handleThread(seat: RelaySeat, thread: RelayThread): Promise<void> {
     const id = `${seat.id}:${thread.id}`;
     if (handled.has(id)) return;
     const opener = thread.comments[0];
@@ -280,16 +344,15 @@ export function createRelay(opts: RelayOptions): Relay {
     // board's server): the server's opener proof, not the author id, which a
     // loopback caller without a token can claim. A thread
     // anybody else opened there is left alone, unlogged; it is not a message.
-    const proof = thread.openerProof;
     if (!opener || thread.createdById !== seat.agentId || opener.authorId !== seat.agentId) return;
-    if (proof?.agentId !== seat.agentId || proof.boardId !== seat.board) return;
+    if (!isSeatsOwn(seat, thread.openerProof)) return;
     const parsed = parseOutboxText(opener.text);
     if (!parsed) return;
     const server = config.servers.get(seat.server);
     const outcome = await handle({ id, from: seat.id, to: parsed.to, text: parsed.text });
     const reply = outcomeText(outcome, parsed.to);
     if (reply && server) {
-      await replyOnOutbox(fetchFn, server, seat.board, seat.outboxDoc, thread.id, reply);
+      await replyToSender(fetchFn, server, seat.board, seat.outboxDoc, thread.id, reply);
     }
   }
 
@@ -316,8 +379,8 @@ export function createRelay(opts: RelayOptions): Relay {
       const rule = applyOrganizationRule(config, held.from, held.to, text, kind);
       if (rule.kind === 'refuse') return 'refused';
       const { from, to } = rule;
-      const ok = await deliver(held, from, to, rule.crossOrganization, kind, text);
-      if (!ok) return 'failed';
+      const landed = await deliver(held, from, to, rule.crossOrganization, kind, text);
+      if (!landed) return 'failed';
       store.append({
         ts: now(),
         id: held.id,
@@ -326,6 +389,7 @@ export function createRelay(opts: RelayOptions): Relay {
         fromOrganization: from.organization,
         toOrganization: to.organization,
         verdict: 'released',
+        ...(landed.threadId ? { inboxThread: landed.threadId } : {}),
       });
       return 'released';
     },

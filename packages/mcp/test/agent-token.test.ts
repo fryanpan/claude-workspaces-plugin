@@ -166,8 +166,11 @@ describe('which paths carry the bearer', () => {
     // A thread create carries it, so the server can prove who opened it.
     expect(pathNeedsAgentToken('/workspaces/w-1/docs/task%3At-1/threads')).toBe(true);
     expect(pathNeedsAgentToken('/workspaces/w-1/docs/d-1/threads/by_find')).toBe(true);
-    // A reply or any other per-thread verb does not.
-    expect(pathNeedsAgentToken('/workspaces/w-1/docs/d-1/threads/th-1/reply')).toBe(false);
+    // So does a reply, for the same proof of who posted it.
+    expect(pathNeedsAgentToken('/workspaces/w-1/docs/task%3At-1/threads/th-1/comments')).toBe(true);
+    // Any other per-thread verb does not.
+    expect(pathNeedsAgentToken('/workspaces/w-1/docs/d-1/threads/th-1/resolve')).toBe(false);
+    expect(pathNeedsAgentToken('/workspaces/w-1/docs/d-1/threads/th-1')).toBe(false);
   });
 
   it('mints nothing for a path that does not need one', async () => {

@@ -160,6 +160,33 @@ proof, whatever author it claims. It joins the doc-store group and moves no
 boundary. Tests: `org-relay-two-servers.test.ts` (two real servers),
 `org-relay-units.test.ts`, `org-relay-sender.test.ts`.
 
+**A lead can also answer on the thread it received.** The relay reads each
+seat's inbox doc as well, resolved threads included, and sends a reply there
+to the seat the message came from. It finds that seat in its own log: each
+`delivered` or `released` line records the inbox thread the message was posted
+as (`inboxThread`). The server proves a reply the way it proves an outbox
+thread, and returns the proof on the comment as `authorProof`. It records one
+only on a thread another agent opened with a board token, which is how every
+relayed message is opened. A reply then takes the outbox path: the
+organization rule, the fixed checks, the filter, the hold queue, the log, and a
+retry when delivery fails. Its id is `<seat>:<thread>:<comment>`, and its
+verdict is posted on the thread it was written on. Comments by the relay, a
+person or another agent are never sent. Two things set the cut-off. A reply
+posted before its server kept these proofs has none, so it is never sent. A
+proved reply on a message delivered before the log kept thread ids is refused
+(`no-delivery-record`), and a comment on the thread tells the lead to use its
+outbox. Test: `org-relay-inbox-replies.test.ts` (two real servers).
+
+**Team Lead's requests are not held for being requests.** A seat whose entry
+says `actsForOwner: true` is one whose requests Bryan said to treat as valid
+(18 December 2026). Only Team Lead's seat has it. For a message from that seat
+the filter does not ask whether the message is an instruction; it still asks
+about secrets and about another project's material. The organization rule, the
+fixed checks and holding on a failed filter do not change. The delivered text
+says the relay verified the seat's own key, and that anything needing Bryan's
+approval on the receiving board still needs it. Messages to that seat are
+filtered as before. Test: `org-relay-owner-seat.test.ts`.
+
 The line after `to:` may name a kind (`relay-kinds.ts`): `dispatch: t-…`
 (one task id, then optional text), `wake` (optional text) or `restart-lead`
 (no text at all). The kind and the task id go in the delivered header,

@@ -67,6 +67,7 @@ import {
   type ResolvedSeat,
   type ServerSecrets,
   homeAgentId,
+  inboxBody,
   inboxTitle,
   outboxBody,
   outboxTitle,
@@ -232,11 +233,7 @@ export async function runInstall(opts: InstallOptions, io: InstallIo): Promise<n
         return `task:${await fileTask(call, board, { title, body, assignee: seat.agentId, author: list.relayAgentId })}`;
       };
       const outboxDoc = await docFor('outbox', outboxTitle(seat.id), outboxBody(list, seat));
-      const inboxDoc = await docFor(
-        'inbox',
-        inboxTitle(seat.id),
-        `The org relay delivers messages for ${seat.id} here.`,
-      );
+      const inboxDoc = await docFor('inbox', inboxTitle(seat.id), inboxBody(seat));
       seats.push({ ...seat, board, outboxDoc, inboxDoc });
       if (bearers.has(board)) continue;
       const held = existing.held(server.id, board);

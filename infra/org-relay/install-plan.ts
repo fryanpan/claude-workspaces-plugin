@@ -10,7 +10,7 @@
  *   {"relayAgentId": "agent-relay", "macOrganization": "<org id>",
  *    "seats": [
  *      {"id": "team-lead", "server": "mac", "agentId": "agent-team-lead",
- *       "crossOrganization": true},
+ *       "crossOrganization": true, "actsForOwner": true},
  *      {"id": "<project>-lead", "project": "<project in machines.json>",
  *       "agentName": "<optional, default <project>-lead>",
  *       "accessToken": "<Cloudflare service token name, where Access is in front>",
@@ -18,6 +18,9 @@
  *
  * A seat's board is the one board on its server whose lead is the seat's
  * agent; `--board <seat>=<board id>` names it when there is not exactly one.
+ *
+ * `actsForOwner` is Team Lead's alone (`relay-config.ts` says what it changes).
+ * Giving it to another seat is Bryan's decision.
  *
  * A project seat's agent is the machine's lead, so the install sets the
  * machine's `CW_LEAD_AGENT_NAME` to the seat's name. The relay addresses a
@@ -53,6 +56,7 @@ export interface SeatSpec {
   accessToken?: string;
   crossOrganization: boolean;
   untrusted: boolean;
+  actsForOwner: boolean;
   restartFrom: string[];
 }
 
@@ -135,6 +139,7 @@ export function parseSeatList(text: string, projects: readonly string[]): SeatLi
       ...(typeof s.accessToken === 'string' ? { accessToken: s.accessToken } : {}),
       crossOrganization: bool(id, s, 'crossOrganization'),
       untrusted: bool(id, s, 'untrusted'),
+      actsForOwner: bool(id, s, 'actsForOwner'),
       restartFrom: [...(restartFrom as string[])],
     };
   });
@@ -257,7 +262,17 @@ export function outboxBody(list: SeatList, seat: SeatSpec): string {
   return [
     `${seat.id} posts here to reach another seat; the org relay reads it.`,
     'To send, open a new thread on this task. Its first line is `to: <seat>`, and the message follows on the next lines.',
+    `To answer a message you received, reply on its thread in the task "${inboxTitle(seat.id)}". The relay sends that reply to the seat the message came from.`,
     `Seats this one reaches: ${reaches.map((s) => s.id).join(', ') || 'none'}.`,
+  ].join('\n\n');
+}
+
+/** The inbox task's words, which are where a lead reads how to answer. */
+export function inboxBody(seat: SeatSpec): string {
+  return [
+    `The org relay delivers messages for ${seat.id} here, each as its own thread.`,
+    `To answer one, reply on its thread. The relay sends every reply ${seat.id} posts there to the seat the message came from, and then posts on the thread whether it was delivered, held for Bryan or refused. A new thread on this task is not sent.`,
+    `To start a new message, or to reach another seat, use the task "${outboxTitle(seat.id)}".`,
   ].join('\n\n');
 }
 
@@ -306,6 +321,7 @@ export function relayConfigText(
           inboxDoc: s.inboxDoc,
           crossOrganization: s.crossOrganization,
           untrusted: s.untrusted,
+          ...(s.actsForOwner ? { actsForOwner: true } : {}),
           ...(s.restartFrom.length ? { restartFrom: s.restartFrom } : {}),
         },
       ]),

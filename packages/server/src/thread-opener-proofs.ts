@@ -24,6 +24,14 @@
  *
  * The thread list carries each record back as `openerProof`. Nothing else
  * reads it, and no attribution changes because of it.
+ *
+ * A REPLY gets the same record, under its comment's own id, when the thread
+ * it is on was opened by another agent's board token. That is the shape of a
+ * message the org relay delivered, whose replies the relay carries back. A
+ * reply on any other thread is not recorded: nothing reads it, and one row
+ * per agent comment would push the opener rows out of the cap. The thread
+ * list carries it back on the comment as `authorProof`, under the same rule
+ * as the opener's: only while the comment still reads as it was posted.
  */
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -40,11 +48,13 @@ export interface OpenerProof {
 interface ProofRow {
   docId: string;
   threadId: string;
+  /** Set on a reply's row; absent on the row for a thread's opener. */
+  commentId?: string;
   /** Absent on rows written before `agent-token` existed: all `board-token`. */
   kind?: OpenerProofKind;
   agentId: string;
   boardId: string;
-  /** sha256 of the opening comment's text, hex. */
+  /** sha256 of the comment's text, hex. */
   textHash: string;
   ts: number;
 }
@@ -57,8 +67,14 @@ export function threadOpenerProofsPath(dataDir: string): string {
   return join(dataDir, 'thread-opener-proofs.json');
 }
 
-const keyOf = (docId: string, threadId: string) => `${docId}\u0000${threadId}`;
+const keyOf = (docId: string, threadId: string, commentId?: string) =>
+  `${docId}\u0000${threadId}${commentId === undefined ? '' : `\u0000${commentId}`}`;
 const hashOf = (text: string) => createHash('sha256').update(text).digest('hex');
+
+const pick = (g: { agentId: string; boardId: string }) => ({
+  agentId: g.agentId,
+  boardId: g.boardId,
+});
 
 function isRow(r: unknown): r is ProofRow {
   if (!r || typeof r !== 'object') return false;
@@ -66,6 +82,7 @@ function isRow(r: unknown): r is ProofRow {
   return (
     typeof x.docId === 'string' &&
     typeof x.threadId === 'string' &&
+    (x.commentId === undefined || typeof x.commentId === 'string') &&
     typeof x.agentId === 'string' &&
     typeof x.boardId === 'string' &&
     typeof x.textHash === 'string' &&
@@ -89,7 +106,7 @@ export class ThreadOpenerProofs {
     try {
       const raw = existsSync(this.path) ? JSON.parse(readFileSync(this.path, 'utf8')) : null;
       const list: unknown[] = Array.isArray(raw?.proofs) ? raw.proofs : [];
-      for (const r of list) if (isRow(r)) this.rows.set(keyOf(r.docId, r.threadId), r);
+      for (const r of list) if (isRow(r)) this.rows.set(keyOf(r.docId, r.threadId, r.commentId), r);
     } catch {
       // An unreadable file proves nothing, which is the safe reading.
     }
@@ -112,18 +129,39 @@ export class ThreadOpenerProofs {
     text: string,
     kind: OpenerProofKind = 'board-token',
   ): void {
-    const rows = this.load();
-    const key = keyOf(docId, threadId);
-    if (rows.has(key)) return;
-    rows.set(key, {
+    this.add({ docId, threadId, kind, ...pick(grant), textHash: hashOf(text) });
+  }
+
+  /**
+   * Record that `grant`'s token posted `comment` on `thread`, when another
+   * agent's board token opened that thread (the module header says why only
+   * then). The opener's proof must still hold, so a rewritten opener ends it.
+   */
+  recordReply(
+    docId: string,
+    thread: { id: string; comments: ReadonlyArray<{ text: string }> },
+    comment: { id: string; text: string },
+    grant: { agentId: string; boardId: string },
+    kind: OpenerProofKind,
+  ): void {
+    const opener = this.get(docId, thread.id, thread.comments[0]?.text);
+    if (opener?.kind !== 'board-token' || opener.agentId === grant.agentId) return;
+    this.add({
       docId,
-      threadId,
+      threadId: thread.id,
+      commentId: comment.id,
       kind,
-      agentId: grant.agentId,
-      boardId: grant.boardId,
-      textHash: hashOf(text),
-      ts: this.now(),
+      ...pick(grant),
+      textHash: hashOf(comment.text),
     });
+  }
+
+  /** The first record for a comment stands; a later one is ignored. */
+  private add(row: Omit<ProofRow, 'ts'>): void {
+    const rows = this.load();
+    const key = keyOf(row.docId, row.threadId, row.commentId);
+    if (rows.has(key)) return;
+    rows.set(key, { ...row, ts: this.now() });
     // A Map iterates in insertion order, so the first keys are the oldest.
     for (const k of rows.keys()) {
       if (rows.size <= this.max) break;
@@ -134,17 +172,33 @@ export class ThreadOpenerProofs {
 
   /** The proof for a thread whose opener now reads `openerText`, or null. */
   get(docId: string, threadId: string, openerText: string | undefined): OpenerProof | null {
-    const r = this.load().get(keyOf(docId, threadId));
-    if (!r || openerText === undefined || hashOf(openerText) !== r.textHash) return null;
+    return this.proofAt(keyOf(docId, threadId), openerText);
+  }
+
+  /** The proof for a reply that now reads `text`, or null. */
+  getReply(docId: string, threadId: string, commentId: string, text: string): OpenerProof | null {
+    return this.proofAt(keyOf(docId, threadId, commentId), text);
+  }
+
+  private proofAt(key: string, text: string | undefined): OpenerProof | null {
+    const r = this.load().get(key);
+    if (!r || text === undefined || hashOf(text) !== r.textHash) return null;
     return { kind: r.kind ?? 'board-token', agentId: r.agentId, boardId: r.boardId };
   }
 
-  /** A thread payload with its proof, when it has one that still holds. */
-  decorate<T extends { id: string; comments: ReadonlyArray<{ text: string }> }>(
+  /** A thread payload with each proof that still holds: the opener's on the
+   *  thread, a reply's on its comment. A thread whose opener has none has no
+   *  recorded reply either (`recordReply`), so its comments are not looked up. */
+  decorate<T extends { id: string; comments: ReadonlyArray<{ id?: string; text: string }> }>(
     docId: string,
     t: T,
   ): T & { openerProof?: OpenerProof } {
     const proof = this.get(docId, t.id, t.comments[0]?.text);
-    return proof ? { ...t, openerProof: proof } : t;
+    if (!proof) return t;
+    const comments = t.comments.map((c) => {
+      const own = c.id === undefined ? null : this.getReply(docId, t.id, c.id, c.text);
+      return own ? { ...c, authorProof: own } : c;
+    });
+    return { ...t, comments, openerProof: proof };
   }
 }

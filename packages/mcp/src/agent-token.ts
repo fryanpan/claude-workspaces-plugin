@@ -83,7 +83,8 @@ export function agentTokenPath(agentId: string): string {
  * lead's rank are refused without one, always. A thread create asks for none,
  * but carries it so the server can record that this agent's own token opened
  * the thread (`thread-opener-proofs.ts`): the org relay sends a Mac seat's
- * outbox thread only on that record.
+ * outbox thread only on that record. A reply carries it for the same reason:
+ * the relay sends a Mac seat's reply on a message it delivered.
  *
  * The first version of this put the header on EVERY call, reasoning that a
  * route list here is a second place to drift out of step with the server's.
@@ -104,6 +105,7 @@ export function pathNeedsAgentToken(path: string): boolean {
     /^\/workspaces\/[^/?]+\/point$/.test(path) ||
     /^\/workspaces\/[^/?]+\/person\/(watch|show)$/.test(path) ||
     /^\/workspaces\/[^/?]+\/docs\/[^/?]+\/threads(\/by_find)?$/.test(path) ||
+    /^\/workspaces\/[^/?]+\/docs\/[^/?]+\/threads\/[^/?]+\/comments$/.test(path) ||
     path === '/inbox/rows' ||
     path === '/broker/call' ||
     path === '/api/review-queue/rank'

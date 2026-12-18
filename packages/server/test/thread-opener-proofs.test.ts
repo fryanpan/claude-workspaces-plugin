@@ -69,6 +69,49 @@ describe('ThreadOpenerProofs', () => {
     expect(new ThreadOpenerProofs(p).get('d', 'th-2', 'older')).toBeNull();
   });
 
+  describe('a reply', () => {
+    const LEAD = { agentId: 'agent-riverbend-lead', boardId: 'w-river' };
+    const delivered = (reply: string) => ({
+      id: 'th-1',
+      comments: [
+        { id: 'c-0', text: 'delivered' },
+        { id: 'c-1', text: reply },
+      ],
+    });
+
+    it('is proved on its own comment while it reads as it was posted', () => {
+      const p = path();
+      const proofs = new ThreadOpenerProofs(p);
+      proofs.record('d', 'th-1', GRANT, 'delivered');
+      proofs.recordReply('d', delivered('yes'), { id: 'c-1', text: 'yes' }, LEAD, 'agent-token');
+      const comments = (reply: string) =>
+        new ThreadOpenerProofs(p).decorate('d', delivered(reply)).comments;
+      expect(comments('yes')).toEqual([
+        { id: 'c-0', text: 'delivered' },
+        { id: 'c-1', text: 'yes', authorProof: { kind: 'agent-token', ...LEAD } },
+      ] as ReturnType<typeof comments>);
+      expect(comments('rewritten')[1]).not.toHaveProperty('authorProof');
+      // The opener's own proof is still the opener's.
+      expect(proofs.get('d', 'th-1', 'delivered')?.agentId).toBe(GRANT.agentId);
+    });
+
+    it('is recorded only on a thread another agent opened with a board token', () => {
+      const proofs = new ThreadOpenerProofs(path());
+      const reply = { id: 'c-1', text: 'yes' };
+      // No opener proof at all: an ordinary thread.
+      proofs.recordReply('d', delivered('yes'), reply, LEAD, 'board-token');
+      expect(proofs.getReply('d', 'th-1', 'c-1', 'yes')).toBeNull();
+      // Opened with a session token.
+      proofs.record('d', 'th-1', GRANT, 'delivered', 'agent-token');
+      proofs.recordReply('d', delivered('yes'), reply, LEAD, 'board-token');
+      expect(proofs.getReply('d', 'th-1', 'c-1', 'yes')).toBeNull();
+      // Opened by the replier itself.
+      proofs.record('d2', 'th-1', LEAD, 'delivered');
+      proofs.recordReply('d2', delivered('yes'), reply, LEAD, 'board-token');
+      expect(proofs.getReply('d2', 'th-1', 'c-1', 'yes')).toBeNull();
+    });
+  });
+
   it('drops the oldest past its cap', () => {
     const proofs = new ThreadOpenerProofs(path(), Date.now, 2);
     for (const id of ['a', 'b', 'c']) proofs.record('d', id, GRANT, id);
