@@ -421,7 +421,10 @@ export function requiredCheckProblems(
   // skipped when one of them fails. So neither the job nor the wait may be
   // conditional, or allowed to fail.
   const isStep = (l: string): boolean => l.startsWith('      - ');
-  const from = required.findLastIndex((l, i) => i <= wait && isStep(l));
+  const from = required
+    .slice(0, wait + 1)
+    .map(isStep)
+    .lastIndexOf(true);
   const to = required.findIndex((l, i) => i > wait && isStep(l));
   const step = wait === -1 ? [] : required.slice(from, to === -1 ? undefined : to);
   const loose = [
