@@ -14,6 +14,7 @@ import {
   lastHeard,
   leadFiles,
 } from '../../../infra/project-machine/ready-roles.ts';
+import { NOW, set, withChange } from './project-machine-ready-fixture.ts';
 
 const tmp = mkdtempSync(join(tmpdir(), 'machine-ready-lead-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -141,6 +142,61 @@ describe('the lead’s own files', () => {
     // Longer than the tail that is read.
     writeFileSync(join(folder, 's.jsonl'), `${record}\n${'x'.repeat(9 * 1024 * 1024)}\n`);
     expect(leadFiles(0, home, root)).toMatchObject({ transcript: 'cut', channelAt: null });
+  });
+
+  describe('an event in each of the supervisor’s folders', () => {
+    /** Board events, judged from files: the last event heard, and one file per folder, by age in minutes. */
+    async function judged(heardAgo: number, files: Record<string, number>) {
+      const home = dir('home');
+      const root = dir('lead');
+      const ago = (minutes: number) => NOW - minutes * 60_000;
+      writeFileSync(
+        join(root, 'lead-health.json'),
+        JSON.stringify({ state: 'running', at: ago(59) / 1000, why: 'supervisor started' }),
+      );
+      const folder = join(
+        home,
+        '.claude/projects',
+        join(root, 'work').replace(/[^a-zA-Z0-9]/g, '-'),
+      );
+      mkdirSync(folder, { recursive: true });
+      const timestamp = new Date(ago(heardAgo)).toISOString();
+      writeFileSync(
+        join(folder, 's.jsonl'),
+        `${JSON.stringify({ type: 'user', timestamp, message: { content: channel } })}\n`,
+      );
+      for (const [name, minutes] of Object.entries(files)) {
+        mkdirSync(join(root, name));
+        writeFileSync(join(root, name, 'a.md'), 'x');
+        utimesSync(join(root, name, 'a.md'), ago(minutes) / 1000, ago(minutes) / 1000);
+      }
+      const lead = leadFiles(NOW, home, root);
+      const { rows } = await withChange((p) => set(p, { lead }));
+      return rows.find((r) => r.name === 'Board events');
+    }
+
+    it('passes one the channel delivered', async () => {
+      const r = await judged(20, { 'board-queue': 50, 'board-events': 50, 'board-delivered': 20 });
+      expect(r?.verdict).toBe('PASS');
+    });
+
+    it('fails one that stays queued and was not heard', async () => {
+      const r = await judged(50, { 'board-queue': 20, 'board-delivered': 50 });
+      expect(r?.verdict).toBe('FAIL');
+      expect(r?.line).toContain('has waited at least 20 minutes');
+    });
+
+    it('does not mind a folder that was never made', async () => {
+      expect((await judged(20, { 'board-delivered': 20 }))?.verdict).toBe('PASS');
+      expect((await judged(50, { 'board-delivered': 20 }))?.verdict).toBe('FAIL');
+    });
+
+    it('is unread when one of them cannot be listed', () => {
+      const root = dir('lead');
+      mkdirSync(join(root, 'board-delivered'));
+      writeFileSync(join(root, 'board-queue'), 'a file, not a folder');
+      expect(leadFiles(NOW, dir('home'), root).sent).toBeNull();
+    });
   });
 
   it('tells a clone from an empty one and a plain folder', () => {

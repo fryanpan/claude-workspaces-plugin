@@ -176,16 +176,31 @@ function inboxMinutes(path: string, now: number): number | null {
   return Math.max(0, (now - at) / 60_000);
 }
 
-/** When the newest event the supervisor took from the inbox was written there. */
-function newestEvent(folder: string): { at: number | null } | null {
-  try {
-    const times = readdirSync(folder)
-      .filter((n) => n.endsWith('.md'))
-      .flatMap((n) => statSync(join(folder, n), { throwIfNoEntry: false })?.mtimeMs ?? []);
-    return { at: times.length > 0 ? times.reduce((a, b) => Math.max(a, b)) : null };
-  } catch (err) {
-    return errorCode(err) === 'ENOENT' ? { at: null } : null;
+/**
+ * Where the supervisor puts events (lead-wake.ts): not yet decided, not
+ * delivered by the channel, and settled. In the order a file moves, so one
+ * that moves during the read is still seen.
+ */
+const EVENT_FOLDERS = ['board-queue', 'board-events', 'board-delivered'];
+
+/**
+ * The newest event's file time, over every folder; null when one cannot be
+ * listed. It is when the relay wrote the event, or in `board-events` when the
+ * supervisor released it, so an event is at least this old.
+ */
+function newestEvent(root: string): { at: number | null } | null {
+  const times: number[] = [];
+  for (const folder of EVENT_FOLDERS.map((name) => join(root, name))) {
+    try {
+      for (const n of readdirSync(folder)) {
+        const st = n.endsWith('.md') && statSync(join(folder, n), { throwIfNoEntry: false });
+        if (st) times.push(st.mtimeMs);
+      }
+    } catch (err) {
+      if (errorCode(err) !== 'ENOENT') return null;
+    }
   }
+  return { at: times.length > 0 ? times.reduce((a, b) => Math.max(a, b)) : null };
 }
 
 type Cut = NonNullable<ProbeFacts['lead']>['transcript'];
@@ -222,7 +237,7 @@ export function leadFiles(
     ...healthOf(textOf(readSmall(join(root, 'lead-health.json'), 4096))),
     inboxMinutes: inboxMinutes(join(root, 'board-inbox.md'), now),
     ...heardIn(join(home, '.claude/projects', work.replace(/[^a-zA-Z0-9]/g, '-'))),
-    sent: newestEvent(join(root, 'board-events')),
+    sent: newestEvent(root),
   };
 }
 

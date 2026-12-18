@@ -32,7 +32,7 @@ describe('what machine:ready takes as a fault', () => {
     [
       'an event the transcript does not show',
       'Board events',
-      /came 20 minutes ago and the transcript does not show it/,
+      /has waited at least 20 minutes and the transcript does not show it/,
       (p) => set(p.lead, { channelAt: minutes(50), sent: { at: minutes(20) } }),
     ],
     [

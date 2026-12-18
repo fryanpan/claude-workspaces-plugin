@@ -110,7 +110,7 @@ export function judgeEvents(project: string, p: ProbeFacts, now: number): Check 
       f.unread.push(
         "The lead's transcript, so no event was seen to arrive. Send it a message on its board, then run again.",
       );
-    if (sent === null) f.unread.push('The folder of board events.');
+    if (sent === null) f.unread.push('The folders of board events.');
     else if (
       sent.at !== null &&
       lead.transcript !== null &&
@@ -124,11 +124,11 @@ export function judgeEvents(project: string, p: ProbeFacts, now: number): Check 
         );
       else if (waited >= MAX_WAIT_MINUTES)
         f.wrong.push(
-          `A board event came ${waited} minutes ago and the transcript does not show it, by channel or typed line. Run ${restart}.`,
+          `A board event has waited at least ${waited} minutes and the transcript does not show it, by channel or typed line. Run ${restart}.`,
         );
       else
         f.unread.push(
-          `Whether the lead hears an event from ${waited} minutes ago, which its transcript does not show yet. Run again in ${MAX_WAIT_MINUTES} minutes.`,
+          `Whether the lead hears its last event, which has waited at least ${waited} minutes and is not in its transcript yet. Run again in ${MAX_WAIT_MINUTES} minutes.`,
         );
     }
   }
