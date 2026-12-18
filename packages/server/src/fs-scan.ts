@@ -11,7 +11,7 @@ import {
   readdirPlainAsync,
 } from './fs-scan-contained.ts';
 import { containedGit, isSafeGitName } from './git-contained.ts';
-import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
+import { gitBarred, hardenedGitArgs, hardenedGitEnv, noRepositoryAbove } from './git-hardening.ts';
 import { syncWaits } from './sync-waits.ts';
 
 /** Filesystem scanning + file-type gating for folder binds. */
@@ -255,6 +255,7 @@ function repoKindOf(res: GitAnswer): RepoKind | null {
 function repoKindSync(root: string): RepoKind | null {
   const kept = repoKinds.get(root);
   if (kept) return kept;
+  if (noRepositoryAbove(root)) return 'not-a-repo';
   const res = syncWaits.time('git rev-parse (folder scan)', () =>
     spawnSync('git', REV_PARSE(root), gitOptions()),
   );
@@ -266,6 +267,7 @@ function repoKindSync(root: string): RepoKind | null {
 async function repoKindAsync(root: string): Promise<RepoKind | null> {
   const kept = repoKinds.get(root);
   if (kept) return kept;
+  if (noRepositoryAbove(root)) return 'not-a-repo';
   const kind = await new Promise<RepoKind | null>((resolve) => {
     execFile('git', REV_PARSE(root), gitOptions(), (err, stdout, stderr) => {
       // An exit code is a number; a spawn failure or a kill is not.
@@ -353,7 +355,7 @@ export async function scanFolderPathsAsync(
   const contained = barred ? containedGit(root, ['ls-files', '-z', ...LISTING_ARGS]) : null;
   const rels = contained
     ? await contained.then((r) => (r.ok ? r.stdout.split('\0').filter((rel) => rel !== '') : null))
-    : barred
+    : barred || noRepositoryAbove(root)
       ? null
       : await new Promise<string[] | null>((resolve) => {
           // A hung git is killed (`gitOptions`), so the cache's in-flight mark clears.
@@ -450,7 +452,7 @@ function normalizeIncludePath(raw: string): string | null {
 
 /** `git ls-files -z <args>` under `root`, or null when git cannot answer. */
 function gitLsFiles(root: string, args: string[]): string[] | null {
-  if (gitBarred(root)) return null;
+  if (gitBarred(root) || noRepositoryAbove(root)) return null;
   let res: ReturnType<typeof spawnSync>;
   try {
     res = syncWaits.time('git ls-files (folder scan)', () =>

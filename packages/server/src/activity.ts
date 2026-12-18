@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import type { DocMeta } from '@claude-workspaces/core';
 import type { ActorKind } from './actor-identity.ts';
 import { type EventDevice, stampEventOrigin } from './event-origin.ts';
-import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
+import { gitBarred, hardenedGitArgs, hardenedGitEnv, noRepositoryAbove } from './git-hardening.ts';
 import { syncWaits } from './sync-waits.ts';
 
 /**
@@ -193,6 +193,11 @@ function gitRepoFor(dir: string): EventDocRepo | null {
   if (repoCache.has(dir)) return repoCache.get(dir) ?? null;
   let result: EventDocRepo | null = null;
   if (gitBarred(dir)) return null;
+  // Most docs' files are in no repository: that answer starts no process.
+  if (noRepositoryAbove(dir)) {
+    repoCache.set(dir, null);
+    return null;
+  }
   try {
     const top = syncWaits.time('git rev-parse (activity)', () =>
       spawnSync('git', hardenedGitArgs(['-C', dir, 'rev-parse', '--show-toplevel']), {

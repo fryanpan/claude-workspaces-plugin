@@ -1,7 +1,7 @@
 import { execFile, spawnSync } from 'node:child_process';
 import type { DiffFileStatus } from '@claude-workspaces/core';
 import { containedGit, isSafeGitName } from './git-contained.ts';
-import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
+import { gitBarred, hardenedGitArgs, hardenedGitEnv, noRepositoryAbove } from './git-hardening.ts';
 import { gitWait, syncWaits } from './sync-waits.ts';
 
 /**
@@ -30,11 +30,20 @@ interface GitResult {
 /** What a read answers where no git may run (`git-hardening.ts`). */
 const BARRED: GitResult = { ok: false, stdout: '', stderr: 'git is not run in this folder' };
 
+/**
+ * What git answers outside any repository, without starting it. Not for
+ * `diff`, which says something else there and whose words reach the caller.
+ */
+const NO_REPOSITORY: GitResult = { ok: false, stdout: '', stderr: 'fatal: not a git repository' };
+const needsNoGit = (repo: string, args: string[]): boolean =>
+  args[0] !== 'diff' && noRepositoryAbove(repo);
+
 /** A git read: yields each argv (without `-C <repo>`), receives its result. */
 type GitSteps<T> = Generator<string[], T, GitResult>;
 
 function gitSync(repo: string, args: string[]): GitResult {
   if (gitBarred(repo)) return BARRED;
+  if (needsNoGit(repo, args)) return NO_REPOSITORY;
   const res = syncWaits.time(gitWait(args, 'diff review'), () =>
     spawnSync('git', hardenedGitArgs(['-C', repo, ...args]), {
       env: hardenedGitEnv(),
@@ -60,6 +69,7 @@ const GIT_ASYNC_TIMEOUT_MS = 30_000;
 function gitAsync(repo: string, args: string[]): Promise<GitResult> {
   // In a walled lead's repository, git runs contained or not at all.
   if (gitBarred(repo)) return containedGit(repo, args) ?? Promise.resolve(BARRED);
+  if (needsNoGit(repo, args)) return Promise.resolve(NO_REPOSITORY);
   return new Promise((resolve) => {
     execFile(
       'git',

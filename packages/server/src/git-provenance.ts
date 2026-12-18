@@ -2,7 +2,13 @@ import { execFile, spawnSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { containedGit } from './git-contained.ts';
-import { gitBarred, hardenedGitArgs, hardenedGitEnv, repoOf } from './git-hardening.ts';
+import {
+  gitBarred,
+  hardenedGitArgs,
+  hardenedGitEnv,
+  noRepositoryAbove,
+  repoOf,
+} from './git-hardening.ts';
 import { gitWait, syncWaits } from './sync-waits.ts';
 
 /**
@@ -163,6 +169,8 @@ export function classifyExternalContent(
   }
   const cwd = dirname(resolved);
   const name = basename(resolved);
+  // No repository holds this content, so there is nothing to hash it for.
+  if (!gitBarred(cwd) && noRepositoryAbove(cwd)) return { source: 'unknown' };
   const remainingMs = deadlineFrom(budgetMs);
 
   // Repo-relative path, so the message names the file the way git does.
