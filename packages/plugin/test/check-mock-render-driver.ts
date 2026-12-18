@@ -8,7 +8,8 @@
  *   - one with a 1000px-wide table, which scrolls sideways at 430,
  *   - one linking a hashed `/app/` stylesheet and script a deploy has renamed,
  *     so both answer 404, plus a stylesheet on another origin that also
- *     answers 404 and must not count, and an iframe of its own; checked on
+ *     answers 404 and must not count, and an iframe of its own carrying the
+ *     host page's `data-cw-mock-frame` marker, as copied board markup can; checked on
  *     the board, and again from a plain static server with no host page,
  *   - the fitting one again, from a server that has no widget build, so the
  *     widget never appears.
@@ -78,7 +79,7 @@ const WIDE = page(
 /** A captured surface whose hashed files a later deploy renamed. */
 const deadLinks = (otherOrigin: string) =>
   page(
-    `<link rel="stylesheet" href="/app/board-0123abcd.css"><script src="/app/board-0123abcd.js"></script><link rel="stylesheet" href="${otherOrigin}/app/vendor-0123abcd.css"><iframe srcdoc="<p>Saltmarsh</p>" style="width:200px;height:60px;border:0"></iframe><h1>Harborlight berths</h1><p>Riverbend: 3 free.</p>`,
+    `<link rel="stylesheet" href="/app/board-0123abcd.css"><script src="/app/board-0123abcd.js"></script><link rel="stylesheet" href="${otherOrigin}/app/vendor-0123abcd.css"><iframe data-cw-mock-frame srcdoc="<p>Saltmarsh</p>" style="width:200px;height:60px;border:0"></iframe><h1>Harborlight berths</h1><p>Riverbend: 3 free.</p>`,
   );
 
 async function buildWidget(dist: string): Promise<void> {

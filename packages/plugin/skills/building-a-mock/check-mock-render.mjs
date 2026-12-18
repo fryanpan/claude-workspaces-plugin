@@ -174,7 +174,9 @@ const PROBE = `(() => {
         && getComputedStyle(el).visibility !== 'hidden') { widget = true; break; }
   }
   const se = document.scrollingElement || document.documentElement;
-  const host = document.querySelector('iframe[data-cw-mock-frame]') !== null;
+  // The board's host page: its mock frame points at ?cw-frame=1, loaded or not.
+  const host = [...document.querySelectorAll('iframe[data-cw-mock-frame]')].some((f) =>
+    /[?&]cw-frame=1(&|#|$)/.test(f.getAttribute('data-src') || f.getAttribute('src') || ''));
   return JSON.stringify({ url: location.href, widget, host, scrollWidth: se.scrollWidth, clientWidth: se.clientWidth });
 })()`;
 
@@ -202,7 +204,8 @@ async function probeAll(cdp, pageSession, childSessions) {
         { frameId: frame.id, worldName: 'cw-mock-check' },
         pageSession,
       );
-      docs.push(await evaluate(cdp, pageSession, executionContextId));
+      const doc = await evaluate(cdp, pageSession, executionContextId);
+      docs.push({ ...doc, top: frame.id === frameTree.frame.id });
     } catch {
       // An out-of-process frame: read through its own session below.
     }
@@ -218,6 +221,8 @@ async function probeAll(cdp, pageSession, childSessions) {
 }
 
 const LINKED = new Set(['Stylesheet', 'Script']);
+/** The board's address for the mock itself, inside its host page. */
+const MOCK_FRAME = /[?&]cw-frame=1(&|#|$)/;
 
 /**
  * The mock's own stylesheet and script responses with a 4xx status, as sorted
@@ -225,7 +230,7 @@ const LINKED = new Set(['Stylesheet', 'Script']);
  * frame (`?cw-frame=1`, which may sit on a frame-only hostname).
  */
 function deadLinks(responses, docs, mockUrl) {
-  const frames = docs.filter((d) => /[?&]cw-frame=1\b/.test(d.url)).map((d) => d.url);
+  const frames = docs.filter((d) => MOCK_FRAME.test(d.url)).map((d) => d.url);
   const own = new Set([mockUrl, ...frames].map(originOf));
   const lines = new Set();
   for (const r of responses) {
@@ -297,10 +302,12 @@ async function checkSize(cdp, opts, size, narrowest) {
   const sideways = docs.filter((d) => d.scrollWidth > d.clientWidth + 1);
   const failures = [];
   if (!docs.some((d) => d.widget)) failures.push('widget missing or hidden');
-  // On the board's host page (it holds the `data-cw-mock-frame` iframe) the
-  // mock is that frame, so the host page's own requests are left out; opened
-  // alone, the page is the mock.
-  const hosted = docs.some((d) => d.host);
+  // On the board's host page the mock is its child frame at `?cw-frame=1`, so
+  // the host page's own requests are left out. The host is known by that
+  // frame's document, or by its own markup when the frame never loaded.
+  // Opened alone, the page is the mock, even one whose markup holds an iframe
+  // copied from the board's.
+  const hosted = docs.some((d) => (d.top && d.host) || (!d.top && MOCK_FRAME.test(d.url)));
   const linked = responses.map((r) => ({
     url: r.url,
     status: r.status,
