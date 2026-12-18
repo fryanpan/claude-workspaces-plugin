@@ -186,9 +186,15 @@ export function killAndRemove(proc: ChildProcess | undefined, profile: string): 
  */
 export async function stopBrowser(proc: ChildProcess, profile: string): Promise<void> {
   if (proc.exitCode === null && proc.signalCode === null) {
-    const gone = new Promise<void>((r) => proc.once('exit', () => r()));
-    proc.kill('SIGKILL');
-    await Promise.race([gone, sleep(KILL_WAIT_MS)]);
+    await new Promise<void>((done) => {
+      // Cleared, or it holds a finished driver open for the rest of the wait.
+      const limit = setTimeout(done, KILL_WAIT_MS);
+      proc.once('exit', () => {
+        clearTimeout(limit);
+        done();
+      });
+      proc.kill('SIGKILL');
+    });
   }
   killAndRemove(proc, profile);
 }
