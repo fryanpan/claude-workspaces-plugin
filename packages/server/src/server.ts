@@ -2732,6 +2732,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     keepMovingVerdicts: stallWiring.keepMoving,
     meetingHomeFor,
     mountsBriefFor,
+    isConfinedAgent: features.inbox.isConfined,
     attachmentPrivacy,
     docWithheldFrom,
     onBoardPromptsChanged: pageNudges.promptsChanged,

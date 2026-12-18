@@ -228,7 +228,11 @@ export async function handleWorkspaceAttachments(
         typeof body?.processId === 'string' && body.processId.trim().length > 0
           ? body.processId.trim()
           : undefined,
-      ...(body?.claimSeat === false ? { claimSeat: false } : {}),
+      // A confined agent never takes a seat by attaching, whatever the body
+      // says; one it already holds stays its own.
+      ...(body?.claimSeat === false || ctx.isConfinedAgent(agentId.trim())
+        ? { claimSeat: false }
+        : {}),
     });
     if (!res.ok) {
       // 409: the id is real but no longer the one to use — the body
