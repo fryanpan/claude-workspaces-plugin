@@ -14,6 +14,7 @@
  * own title. An event marked private is offered only when its link or its
  * Join ties it to this meeting.
  */
+import { MAX_SPEAKER_NAME } from '@claude-workspaces/core';
 import { raceDeadline } from './race-deadline.ts';
 
 /** People start a recording a little before the event does. */
@@ -75,7 +76,7 @@ function nameOf(attendee: Record<string, unknown>): string {
   const given = str(attendee.displayName).replace(/\s+/g, ' ').trim();
   return (given && !given.includes('@') ? given : nameFromAddress(str(attendee.email))).slice(
     0,
-    80,
+    MAX_SPEAKER_NAME,
   );
 }
 

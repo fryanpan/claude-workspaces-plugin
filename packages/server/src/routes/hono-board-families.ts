@@ -1,3 +1,4 @@
+import type { Context, Hono } from 'hono';
 /**
  * ── The board app: the workspace scope and the families below it (M12) ──
  *
@@ -40,7 +41,7 @@
  * every such address, so the family tried next answers it as before;
  * `test/route-answers.test.ts` records them (`route-off-row-probes.ts`).
  */
-import type { Context, Hono } from 'hono';
+import { agentBearerOf } from '../auth/agent-token.ts';
 import type { HonoBoardAppEnv, HonoBoardFamily } from '../hono-env.ts';
 import { type WorkspaceScopeDeps, resolveWorkspaceScope } from '../middleware/workspace-scope.ts';
 import { askedAddress, renderBoardMemberNotFound, renderBoardNotFound } from '../shells.ts';
@@ -432,6 +433,11 @@ export function honoBoardFamilies(ctx: HonoBoardFamiliesContext): HonoBoardFamil
           url: v.url,
           pathname: v.pathname,
           visitor: v.visitor,
+          fromAgent:
+            v.leadBoard !== null ||
+            v.gate.boardAgent !== null ||
+            agentBearerOf(v.req.headers) !== undefined ||
+            v.req.headers.has('x-cw-agent'),
         }),
       ),
     // routes/docs.ts — one doc and its threads: `docs/<id>` and below it.

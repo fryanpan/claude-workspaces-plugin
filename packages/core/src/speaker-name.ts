@@ -93,6 +93,17 @@ export function speakerIsGuess(name: string): boolean {
   return name.trimEnd().endsWith('?');
 }
 
+/**
+ * What plain words in the notes, outside a speaker tag, call this voice. A
+ * guess is only ever written into tags: "Alice?" in a sentence could be a
+ * question about Alice, so there the voice keeps its placeholder until its
+ * name is settled.
+ */
+export function speakerProseName(label: string, names: Readonly<Record<string, string>>): string {
+  const shown = speakerDisplayName(label, names);
+  return speakerIsGuess(shown) ? speakerPlaceholderName(label) : shown;
+}
+
 /** The name without its "?". */
 export function speakerSureName(name: string): string {
   return name.replace(/[?\s]+$/, '');

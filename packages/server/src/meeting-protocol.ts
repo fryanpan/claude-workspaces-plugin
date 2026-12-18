@@ -49,6 +49,7 @@ import {
   parseMeetingClientMessage,
   pickLiveTuning,
   sanitizeTuning,
+  speakerSureName,
   streamsForSource,
   untagAudioFrame,
 } from '@claude-workspaces/core';
@@ -61,6 +62,7 @@ import {
 } from './meeting-notes.ts';
 import { type MeetingRoom, engineOptionsFor } from './meeting-room.ts';
 import { SILENCE_TIMEOUT_MS } from './meeting-silence.ts';
+import { labelElsewhere } from './meeting-speaker-rename.ts';
 import { type MeetingStreamSet, openMeetingStreamSet } from './meeting-stream-set.ts';
 import { TAKEN_OVER_MESSAGE, TAKEOVER_CLOSE_CODE, samePerson } from './meeting-takeover.ts';
 import type { ActiveMeeting, MeetingStore } from './meetings.ts';
@@ -784,8 +786,9 @@ export class MeetingRelay {
     if (msg.type === 'name_speaker') {
       // Both the record and the notes pipeline learn the name; the strip
       // that sent it already knows. Nothing to answer.
-      conn.meeting?.nameSpeaker(msg.speaker, msg.name);
-      conn.notes?.nameSpeaker(msg.speaker, msg.name);
+      const name = speakerSureName(msg.name);
+      conn.meeting?.nameSpeaker(msg.speaker, name);
+      conn.notes?.nameSpeaker(msg.speaker, name);
       return;
     }
     // The person asked. Remembered on the connection so the close that
@@ -1196,7 +1199,9 @@ export class MeetingRelay {
             },
             // The local `meeting`, not the conn's: the last tick runs inside
             // `stop()`, after the conn has let go of it.
-            onSpeakerNamed: (n) => meeting.nameSpeaker(n.speaker, n.name),
+            onSpeakerNamed: (n) => meeting.nameSpeaker(n.speaker, n.name, 'notes'),
+            labelElsewhere: (label) =>
+              labelElsewhere(this.deps.store, docId, meeting.meetingId, label),
           },
           {
             docId,

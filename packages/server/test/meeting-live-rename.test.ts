@@ -165,6 +165,11 @@ describe('renaming a voice from the notes page during a live meeting', () => {
     const invited = async (id: string): Promise<Response> =>
       fetch(`${base}/workspaces/${WS}/docs/${docId}/meetings/${id}/attendees`);
     expect((await invited('m-none')).status).toBe(404);
+    const agent = await fetch(
+      `${base}/workspaces/${WS}/docs/${docId}/meetings/${meetingId}/attendees`,
+      { headers: { 'x-cw-agent': 'agent-bob' } },
+    );
+    expect(agent.status).toBe(403);
     const offered = await invited(meetingId);
     expect(offered.status).toBe(200);
     expect(await offered.json()).toEqual({
@@ -207,7 +212,8 @@ describe('renaming a voice from the notes page during a live meeting', () => {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ speaker: 'A', name: 'Alice' }),
+        // A person's "?" is dropped: what they say is settled.
+        body: JSON.stringify({ speaker: 'A', name: 'Alice?' }),
       },
     );
     expect(renamed.status, await renamed.clone().text()).toBe(200);

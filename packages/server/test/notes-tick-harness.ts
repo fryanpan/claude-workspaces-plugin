@@ -177,6 +177,7 @@ export interface NotesTickHarnessOptions {
    */
   onRelabel?: (relabel: NotesRelabel) => void;
   onSpeakerNamed?: (named: { speaker: string; name: string }) => void;
+  labelElsewhere?: (speaker: string) => boolean;
   /**
    * A caller's own lifecycle sink, run after the harness's own bookkeeping —
    * the seam a browser's `notes_progress` frames come off. It is here so a
@@ -373,6 +374,7 @@ export function createNotesTickHarness(opts: NotesTickHarnessOptions): NotesTick
       },
       ...(opts.onRelabel ? { onRelabel: opts.onRelabel } : {}),
       ...(opts.onSpeakerNamed ? { onSpeakerNamed: opts.onSpeakerNamed } : {}),
+      ...(opts.labelElsewhere ? { labelElsewhere: opts.labelElsewhere } : {}),
       onTickLifecycle: (event) => {
         // Every terminal phase, `empty` included: this set is what `tick()`
         // waits on, and a tick that composed nothing is as finished as one

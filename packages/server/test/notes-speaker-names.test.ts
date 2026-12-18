@@ -9,9 +9,14 @@
  * All fixtures are synthetic. The repo is public.
  */
 import { describe, expect, it } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { prose } from '@claude-workspaces/core';
 import { createHaikuNotesComposer } from '../src/meeting-notes-composer.ts';
 import type { NotesComposeInput } from '../src/meeting-notes.ts';
+import { labelElsewhere } from '../src/meeting-speaker-rename.ts';
+import { MeetingStore } from '../src/meetings.ts';
 import { createVoiceNaming, voiceNamesDirective } from '../src/notes-speaker-names.ts';
 import { addNotes, createNotesTickHarness } from './notes-tick-harness.ts';
 
@@ -78,6 +83,14 @@ describe('what becomes of a claimed name', () => {
     }
   });
 
+  it('keeps only as much of a name as was said', () => {
+    const turns = [{ speaker: 'A', text: 'Alice here.' }];
+    const naming = createVoiceNaming({});
+    naming.heard(turns);
+    const claims = [{ speaker: 'A', name: 'Alice Riverbend', sure: true }];
+    expect(naming.judge(claims, { turns, recent: [] })).toEqual([{ speaker: 'A', name: 'Alice' }]);
+  });
+
   it('gives one name to one voice', () => {
     expect(started().judge([claim('B', 'Bob'), claim('A', 'Bob')], quiet)).toEqual([
       { speaker: 'B', name: 'Bob?' },
@@ -127,6 +140,38 @@ const entry = (speaker: string, name: string, sure: boolean) => ({
   speaker,
   name,
   sure,
+});
+
+describe('the next recording on the same doc', () => {
+  it('keeps the names a person gave and not the ones the notes found', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cw-speaker-carry-'));
+    try {
+      const store = new MeetingStore(dir);
+      const start = () => {
+        const meeting = store.start({
+          docId: 'd-1',
+          engine: 'mock',
+          sampleRate: 16_000,
+          mode: 'conversation',
+        });
+        if (!meeting) throw new Error('no meeting');
+        return meeting;
+      };
+      const first = start();
+      first.recordTurn(0, 'Alice here.', 'A');
+      first.nameSpeaker('A', 'Alice', 'notes');
+      first.nameSpeaker('B', 'Bob');
+      expect(labelElsewhere(store, 'd-1', first.meetingId, 'A')).toBe(false);
+      first.stop();
+      const second = start();
+      expect(second.speakerNames).toEqual({ B: 'Bob' });
+      expect(labelElsewhere(store, 'd-1', second.meetingId, 'A')).toBe(true);
+      expect(labelElsewhere(store, 'd-1', second.meetingId, 'C')).toBe(false);
+      second.stop();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('a meeting replayed through the shipped note-taker', () => {
@@ -193,6 +238,40 @@ describe('a meeting replayed through the shipped note-taker', () => {
     await h.end();
     expect(h.notes()).toContain('Who can ask Bob?');
     expect(h.notes()).toMatch(/\[@Saltmarsh\]\(speaker:B[^)]*\) I can take it/);
+  });
+
+  it("changes no note when another meeting's voice has the same label", async () => {
+    const named: unknown[] = [];
+    const model = shippedNoteTaker({ 2: [entry('A', 'Alice', true), entry('B', 'Bob', false)] });
+    const h = createNotesTickHarness({
+      compose: model.compose,
+      onSpeakerNamed: (n) => named.push(n),
+      labelElsewhere: () => true,
+    });
+    await h.speak({ speaker: 'A', text: 'Hello.' }, { speaker: 'B', text: 'Harborlight.' });
+    await h.speak(
+      { speaker: 'A', text: "I'm Alice. Bob, are you there?" },
+      { speaker: 'B', text: 'Yes.' },
+    );
+    await h.end();
+    expect(h.notes()).toMatch(/\[@Speaker A\]\(speaker:A[^)]*\) Hello/);
+    expect(h.notes()).toMatch(/\[@Alice\]\(speaker:A[^)]*\) I'm Alice/);
+    expect(named).toEqual([{ speaker: 'A', name: 'Alice' }]);
+  });
+
+  it('keeps a guess out of plain sentences, and settles those with the name', async () => {
+    const h = createNotesTickHarness({
+      compose: (input, tick) => {
+        if (tick > 1) input.onSpeakers?.([{ speaker: 'B', name: 'Bob', sure: false }]);
+        return tick === 1 ? addNotes(input, '- Speaker B will send the survey') : [];
+      },
+    });
+    await h.speak({ speaker: 'A', text: 'Who sends it?' }, { speaker: 'B', text: 'I will.' });
+    await h.speak({ speaker: 'A', text: 'Thanks, Bob.' }, { speaker: 'B', text: 'Sure.' });
+    expect(h.notes()).toContain('Speaker B will send the survey');
+    h.nameSpeaker('B', 'Alice');
+    await h.end();
+    expect(h.notes()).toContain('Alice will send the survey');
   });
 
   it('asks nothing in a solo meeting, and a reply that only names a voice is no failure', async () => {

@@ -42,17 +42,21 @@ export function mountDocSpeakerMenu(opts: DocSpeakerMenuOptions): void {
   // The roster load in flight, and the invite of the meeting it found. The
   // invite is asked for as soon as the meeting is known, beside its record.
   let roster: Promise<DocSpeakers | null> | null = null;
-  let invite: { meetingId: string; groups: Promise<InvitedGroup[]> } | null = null;
+  let invite: { meetingId: string; groups: Promise<InvitedGroup[]>; empty: boolean } | null = null;
   const load = (): Promise<DocSpeakers | null> => {
     const run = loadDocSpeakers(docId, fetch, (meetingId) => {
-      if (invite?.meetingId === meetingId) return;
+      const had = invite?.meetingId === meetingId ? invite : null;
+      if (had && !had.empty) return;
       const groups = loadInvited(docId, meetingId).catch(() => []);
-      invite = { meetingId, groups };
-      // An empty answer is asked again at the next open: the event may have
-      // been made since, or the calendar may have been away.
+      const asked = { meetingId, groups, empty: false };
       void groups.then((g) => {
-        if (g.length === 0 && invite?.groups === groups) invite = null;
+        asked.empty = g.length === 0;
+        if (had && invite === had && !asked.empty) invite = asked;
       });
+      // An empty answer stands for this open, so a reader with no calendar
+      // gets no section, and is asked again behind it: the event may have
+      // been made since, or the calendar may have been away.
+      if (!had) invite = asked;
     });
     const held = run.finally(() => {
       if (roster === held) roster = null;

@@ -61,6 +61,7 @@ import {
   notesMethodTraceLine,
   speakerDisplayName,
   speakerIsGuess,
+  speakerProseName,
 } from '@claude-workspaces/core';
 import type { prose } from '@claude-workspaces/core';
 import type { ClaudeKeySlot } from './claude-key-slot.ts';
@@ -918,6 +919,12 @@ export interface MeetingNotesDeps {
    * themselves are already being rewritten.
    */
   onSpeakerNamed?: (named: { speaker: string; name: string }) => void;
+  /**
+   * Whether another meeting in the same doc also has a voice with this label.
+   * Its tags read the same as this meeting's, so a name found here is then
+   * used from here on and changes no note already written.
+   */
+  labelElsewhere?: (speaker: string) => boolean;
   /**
    * Where a spoken correction of a note already written goes. Optional: a
    * session with no sink for it extracts corrections and drops them, which
@@ -2007,7 +2014,10 @@ export function beginNotesSession(
         // Named before the tags below are rendered, so this tick's notes are
         // written with the name; the notes above them follow on the chain.
         for (const named of naming.judge(claims, { turns: raw, recent: heardBefore })) {
-          applyName(named.speaker, named.name);
+          const shared = deps.labelElsewhere?.(named.speaker) === true;
+          // A guess could not be corrected in the notes later, so none is made.
+          if (shared && speakerIsGuess(named.name)) continue;
+          applyName(named.speaker, named.name, !shared);
           try {
             deps.onSpeakerNamed?.(named);
           } catch (err) {
@@ -2504,11 +2514,12 @@ export function beginNotesSession(
     });
   };
 
-  const applyName = (speaker: string, name: string): void => {
+  const applyName = (speaker: string, name: string, backwards = true): void => {
     // Read the OLD display name before the map moves — that is the string
     // the composer actually wrote, whether it was "Speaker B" or an
     // earlier name being corrected.
-    const from = speakerDisplayName(speaker, names);
+    const shown = speakerDisplayName(speaker, names);
+    const from = speakerProseName(speaker, names);
     // The map holds the NAME, never a display string: a placeholder or a
     // group suffix arriving from a client is not an answer, and storing it
     // is what made the composer write "@John (Room) (Room)".
@@ -2516,7 +2527,7 @@ export function beginNotesSession(
     if (given === undefined) return;
     names[speaker] = given;
     const to = speakerDisplayName(speaker, names);
-    if (from === to) return;
+    if (shown === to || !backwards) return;
     // Two voices can be called the same thing — two people named Alex, or
     // a slip. Then the WORDS "Alex" in the notes do not say which of them,
     // and rewriting them would silently reattribute the other's speech.
@@ -2529,8 +2540,8 @@ export function beginNotesSession(
     );
     if (ambiguous) {
       deps.onError?.(
-        `notes: "${from}" is more than one voice, so only tagged mentions of ` +
-          `${speaker} were renamed`,
+        `notes: ${speaker} shared its name with another voice, so only its ` +
+          'tagged mentions were renamed',
       );
     }
     // On the chain, behind any compose in flight: that compose is still
@@ -2545,9 +2556,8 @@ export function beginNotesSession(
         label: speaker,
         from,
         to,
-        // A guess is a name followed by a question mark, which a sentence
-        // can hold by itself ("ask Alice?"), so only its tags are renamed.
-        rewriteUntagged: !ambiguous && !speakerIsGuess(from),
+        // A guess goes into tags alone: see `speakerProseName`.
+        rewriteUntagged: !ambiguous && !speakerIsGuess(to),
       });
     });
   };
@@ -2600,7 +2610,7 @@ export function beginNotesSession(
     noteAside(markdown) {
       writeAside(markdown);
     },
-    nameSpeaker: applyName,
+    nameSpeaker: (speaker, name) => applyName(speaker, name),
     async end(): Promise<void> {
       // THE SUMMARY IS EMITTED WHATEVER HAPPENS ABOVE IT, and this try is the
       // whole reason. Every line below it is instrumentation — the last

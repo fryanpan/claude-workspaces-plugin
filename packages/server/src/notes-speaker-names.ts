@@ -59,6 +59,13 @@ function says(text: string, name: string): boolean {
   );
 }
 
+/** `name` as far as it was said: a surname nobody spoke is the model's own. */
+function saidPart(name: string, texts: readonly string[]): string {
+  const parts = name.split(/\s+/);
+  const unsaid = parts.findIndex((word) => !texts.some((text) => says(text, word)));
+  return (unsaid < 0 ? parts : parts.slice(0, unsaid)).join(' ');
+}
+
 /** Does the speaker of `text` give this name as their own? */
 function introduces(text: string, name: string): boolean {
   const n = escape(firstWord(name));
@@ -122,12 +129,13 @@ export function createVoiceNaming(names: Readonly<Record<string, string>>): Voic
       const said = [...[...openings.values()].flat(), ...tick.recent.map((t) => t.text)];
       const now = tick.turns.map((t) => t.text);
       for (const claim of claims) {
-        const name = normalizeSpeakerName(speakerSureName(claim.name));
-        if (name === undefined || NO_NAME.test(name)) continue;
-        if (name.split(/\s+/).length > MAX_NAME_WORDS) continue;
+        const claimed = normalizeSpeakerName(speakerSureName(claim.name));
+        if (claimed === undefined || NO_NAME.test(claimed)) continue;
+        if (claimed.split(/\s+/).length > MAX_NAME_WORDS) continue;
+        const name = saidPart(claimed, [...said, ...now]);
+        if (name === '') continue;
         const { speaker } = claim;
         if (!openings.has(speaker) || settled(speaker) !== undefined || out.has(speaker)) continue;
-        if (![...said, ...now].some((text) => says(text, name))) continue;
         // One person, one voice: somebody else already settled as this name.
         const others = [...openings.keys()].filter((l) => l !== speaker);
         if (others.some((l) => same(settled(l), name) || same(out.get(l), name))) continue;

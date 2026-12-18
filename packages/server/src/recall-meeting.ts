@@ -41,6 +41,7 @@ import {
   type MeetingNotesSession,
   beginNotesSession,
 } from './meeting-notes.ts';
+import { labelElsewhere } from './meeting-speaker-rename.ts';
 import type { ActiveMeeting, MeetingStore } from './meetings.ts';
 import { raceDeadline } from './race-deadline.ts';
 import type { BotStatusEvent } from './recall-status.ts';
@@ -495,7 +496,9 @@ export class RecallMeetingRelay {
       ? beginNotesSession(
           {
             ...this.deps.notes,
-            onSpeakerNamed: (n) => meeting.nameSpeaker(n.speaker, n.name),
+            onSpeakerNamed: (n) => meeting.nameSpeaker(n.speaker, n.name, 'notes'),
+            labelElsewhere: (label) =>
+              labelElsewhere(this.deps.store, rec.docId, meeting.meetingId, label),
           },
           { docId: rec.docId, meetingId: meeting.meetingId },
         )

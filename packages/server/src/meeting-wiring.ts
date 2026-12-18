@@ -1,3 +1,12 @@
+import { MEETING_SPEAKERS_EVENT, hashToColor } from '@claude-workspaces/core';
+import type { MeetingCoverageLive, User } from '@claude-workspaces/core';
+import { ownerIdentityIds } from './actor-identity.ts';
+import { type KeyTerms, boardKeyTerms } from './board-key-terms.ts';
+import type { BoardMembership } from './board-membership.ts';
+import { parseDocKey } from './doc-key.ts';
+import type { DocStore } from './doc-store.ts';
+import { spokenReviewComment } from './huddle.ts';
+import type { LandingPart } from './landing-changes.ts';
 /**
  * ── The meetings, wired ──
  *
@@ -25,15 +34,6 @@
  * `late.docStore().x`, `landingChanges.notify` is `notifyLanding`, and the
  * anonymous actor's colour arrives as a value.
  */
-import { MEETING_SPEAKERS_EVENT, hashToColor } from '@claude-workspaces/core';
-import type { MeetingCoverageLive, User } from '@claude-workspaces/core';
-import { ownerIdentityIds } from './actor-identity.ts';
-import { type KeyTerms, boardKeyTerms } from './board-key-terms.ts';
-import type { BoardMembership } from './board-membership.ts';
-import { parseDocKey } from './doc-key.ts';
-import type { DocStore } from './doc-store.ts';
-import { spokenReviewComment } from './huddle.ts';
-import type { LandingPart } from './landing-changes.ts';
 import { createMeetingAttendees, parseMeetingEvent } from './meeting-attendees.ts';
 import { createMeetingClaude } from './meeting-claude.ts';
 import { meetingFilingFor } from './meeting-home.ts';
@@ -183,7 +183,7 @@ export function wireMeetings(deps: MeetingWiringDeps) {
       {
         boardOf: (id) => late.backTargetFor(id)?.id,
         docIds: (workspaceId) => late.taskStore().getWorkspace(workspaceId)?.docIds,
-        docTitle: (id) => late.docStore().peekMeta(id)?.title,
+        docMeta: (id) => late.docStore().peekMeta(id),
         readBody: (id) => late.docStore().readMarkdownBody(id),
       },
       docId,

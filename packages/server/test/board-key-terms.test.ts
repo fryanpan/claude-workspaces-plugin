@@ -64,12 +64,17 @@ describe('finding the file on a board', () => {
   const sources = {
     boardOf: (docId: string) => (docId === 'huddle' ? 'ws-1' : undefined),
     docIds: () => Object.keys(docs),
-    docTitle: (id: string) => docs[id]?.title,
+    docMeta: (id: string): { title?: string; sourceUrl?: string } | undefined => docs[id],
     readBody: (id: string) => docs[id]?.body ?? null,
   };
 
   it('reads the doc called "Key terms" on the board the meeting is on', () => {
     expect(boardKeyTerms(sources, 'huddle').terms).toEqual(['Alice']);
+  });
+
+  it('knows a doc with no title by the name of its file', () => {
+    const docMeta = (id: string) => (id === 'd-1' ? { sourceUrl: '/notes/key-terms.md' } : {});
+    expect(boardKeyTerms({ ...sources, docMeta }, 'huddle').terms).toEqual(['Bob']);
   });
 
   it('is empty with no board, no such doc, or a doc that cannot be read', () => {

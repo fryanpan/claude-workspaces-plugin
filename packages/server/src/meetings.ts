@@ -376,6 +376,9 @@ export function docSpeakerNames(dataDir: string, docId: string): Record<string, 
   // ended, which meeting order would let an older line overwrite.
   for (const row of readJsonl(meetingIndexPath(dataDir, docId))) {
     if (typeof row.speakers !== 'object' || row.speakers === null) continue;
+    // Found in what that one session heard, so it says nothing about who
+    // the next session's "A" is.
+    if (row.namedBy === 'notes') continue;
     for (const [label, name] of Object.entries(row.speakers as Record<string, unknown>)) {
       if (typeof name === 'string') names[label] = name;
     }
@@ -473,7 +476,7 @@ export interface ActiveMeeting {
    */
   readonly speakerNames: Readonly<Record<string, string>>;
   /** "Label `speaker` is `name`" — appended to the index, last word wins. */
-  nameSpeaker(speaker: string, name: string): void;
+  nameSpeaker(speaker: string, name: string, by?: 'notes'): void;
   /**
    * "This capture stopped delivering", and later "it is back".
    *
@@ -992,7 +995,7 @@ export class MeetingStore {
           ts: Date.now(),
         });
       },
-      nameSpeaker(speaker: string, name: string): void {
+      nameSpeaker(speaker: string, name: string, by?: 'notes'): void {
         if (stopped) return;
         // NORMALISED ON THE WAY IN. A client that sends a display name — the
         // group suffix still on it, or the placeholder it was seeded with —
@@ -1001,7 +1004,11 @@ export class MeetingStore {
         const given = normalizeSpeakerName(name);
         if (given === undefined) return;
         speakers[speaker] = given;
-        appendLine(meetingIndexPath(dataDir, docId), { meetingId, speakers: { [speaker]: given } });
+        appendLine(meetingIndexPath(dataDir, docId), {
+          meetingId,
+          speakers: { [speaker]: given },
+          ...(by ? { namedBy: by } : {}),
+        });
         store.onNamed(docId, { ...speakers });
       },
       recordGap(stream: string, state: 'lost' | 'restored', reason?: string, at?: number): void {

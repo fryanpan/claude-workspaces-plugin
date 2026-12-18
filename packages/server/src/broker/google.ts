@@ -163,7 +163,8 @@ export function googleTransport(deps: {
   now?: () => number;
 }): BrokerTransport & {
   /** The owner's own events running in a window, whole, for the server's use
-   *  (`meeting-attendees.ts`). Not a broker verb: no agent reaches it. */
+   *  (`meeting-attendees.ts`). Not a broker verb: no agent tool
+   *  calls it, and its one route refuses a caller that names an agent. */
   eventsBetween(fromIso: string, toIso: string): Promise<unknown[]>;
 } {
   const now = deps.now ?? Date.now;

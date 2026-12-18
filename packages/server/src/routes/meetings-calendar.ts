@@ -107,6 +107,8 @@ export interface MeetingCalendarRouteRequest {
   pathname: string;
   /** The share target this request resolved to, or null for a member. */
   visitor: ShareTarget | null;
+  /** Whether the request came in on an agent's credential or a board socket. */
+  fromAgent: boolean;
 }
 
 /**
@@ -300,6 +302,8 @@ export async function handleMeetingCalendarRoutes(
     const addressed = decodeURIComponent(attendeesMatch[1] ?? '');
     const meetingId = decodeURIComponent(attendeesMatch[2] ?? '');
     if (!isValidDocId(addressed)) return j(400, { error: 'bad docId' });
+    // The owner decides elsewhere what an agent may read of the calendar.
+    if (rq.fromAgent) return j(403, { error: 'the invited names are for a person naming voices' });
     const docId = docStore.get(addressed)?.docId ?? addressed;
     const meeting = meetingStore.list(docId).find((m) => m.meetingId === meetingId);
     if (!meeting) return j(404, { error: 'meeting not found' });

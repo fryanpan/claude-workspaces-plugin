@@ -9,6 +9,7 @@
  * Read when a recording starts, so an edit counts from the next recording.
  */
 import { MAX_KEY_TERMS, clipTerm } from '@claude-workspaces/core';
+import { basenameOfSourceUrl } from './link-titles.ts';
 
 export interface KeyTerms {
   /** What the engine is told to listen for, people first. */
@@ -20,7 +21,7 @@ export interface KeyTerms {
 export interface KeyTermSources {
   boardOf(docId: string): string | undefined;
   docIds(workspaceId: string): readonly string[] | undefined;
-  docTitle(docId: string): string | undefined;
+  docMeta(docId: string): { title?: string; relPath?: string; sourceUrl?: string } | undefined;
   /** The doc's markdown. May throw; a throw reads as no file. */
   readBody(docId: string): string | null;
 }
@@ -28,7 +29,9 @@ export interface KeyTermSources {
 const NONE: KeyTerms = { terms: [], people: [] };
 
 /** "Key terms", "key-terms.md" and "Key Terms" are one file's name. */
-function isKeyTermsTitle(title: string | undefined): boolean {
+function isKeyTerms(meta: ReturnType<KeyTermSources['docMeta']>): boolean {
+  // A doc attached from a file may have no title of its own.
+  const title = meta?.title ?? basenameOfSourceUrl(meta?.relPath ?? meta?.sourceUrl);
   const name = title
     ?.trim()
     .replace(/\.md$/i, '')
@@ -98,7 +101,7 @@ export function boardKeyTerms(sources: KeyTermSources, docId: string): KeyTerms 
   try {
     const board = sources.boardOf(docId);
     if (board === undefined) return NONE;
-    const file = sources.docIds(board)?.find((id) => isKeyTermsTitle(sources.docTitle(id)));
+    const file = sources.docIds(board)?.find((id) => isKeyTerms(sources.docMeta(id)));
     const body = file === undefined ? null : sources.readBody(file);
     return body === null ? NONE : parseKeyTerms(body);
   } catch {

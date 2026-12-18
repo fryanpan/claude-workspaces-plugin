@@ -24,11 +24,12 @@ afterEach(() => {
 type Groups = Array<{ title: string; names: string[] }>;
 
 /** A server with one meeting, whose names and invite a test can change. */
-function fakeServer(invite: Groups | Promise<Groups> | 'refused') {
+function fakeServer(first: Groups | Promise<Groups> | 'refused') {
   const state = {
     speakers: {} as Record<string, string>,
     posts: [] as unknown[],
     inviteReads: 0,
+    invite: first,
   };
   const ok = (body: unknown) =>
     ({ ok: true, status: 200, json: () => Promise.resolve(body) }) as unknown as Response;
@@ -40,8 +41,8 @@ function fakeServer(invite: Groups | Promise<Groups> | 'refused') {
     }
     if (url.endsWith('/attendees')) {
       state.inviteReads += 1;
-      if (invite === 'refused') return { ok: false, status: 403 } as Response;
-      return ok({ groups: await invite });
+      if (state.invite === 'refused') return { ok: false, status: 403 } as Response;
+      return ok({ groups: await state.invite });
     }
     if (url.endsWith('/meetings')) {
       return ok({ meetings: [{ meetingId: 'm-1', startedAt: 1 }] });
@@ -181,6 +182,30 @@ describe('the names on the calendar invite', () => {
     await vi.waitFor(() => expect(section()?.textContent).toContain('No names'));
     expect(section()?.hidden).toBe(false);
     expect(document.querySelector('.speaker-menu-voice')).toBe(row);
+  });
+});
+
+describe('opening the menu again', () => {
+  it('shows no section after an empty answer, however slow the next, then what it said', async () => {
+    const server = fakeServer([]);
+    const page = mount(server);
+    const reopen = async (): Promise<void> => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await page.open();
+    };
+    await page.open();
+    let answer: (g: Groups) => void = () => {};
+    server.state.invite = new Promise<Groups>((resolve) => {
+      answer = resolve;
+    });
+    await reopen();
+    expect(server.state.inviteReads).toBe(2);
+    expect(section()?.hidden).toBe(true);
+    answer([{ title: 'Saltmarsh review', names: ['Alice'] }]);
+    await vi.waitFor(async () => {
+      await reopen();
+      expect(names()).toEqual(['Alice']);
+    });
   });
 });
 

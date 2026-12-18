@@ -2277,13 +2277,17 @@ answering to one. The reply is a claim and the module judges it. A name nobody
 said is dropped. A name settles when the voice says it of itself, or on a
 second tick that supports it; until then it is saved and shown as "Alice?".
 Both go through the rename above, so earlier notes follow. A name a person
-gave is never changed.
+gave is never changed. When another meeting in the same doc has a voice with
+the same label, a settled name is used from there on, no earlier note is
+rewritten and no guess is made: the tags cannot tell the two voices apart. A
+name found this way is not carried into the doc's next recording.
 
 **The menu offers the calendar's names** (`meeting-attendees.ts`,
 `speaker-invited.ts`). The event is the one that was running when the
 recording started, tied to the meeting by its Join, then by its call link,
 then by its title; with no tie, every event at that hour is offered under its
-own title, except to somebody here through a share. People who declined are
+own title. Somebody here through a share sees only an event tied by its Join or
+its link, and a caller that names an agent is refused. People who declined are
 left out and no address leaves the server. It reads the connected calendar,
 else the owner's own through the broker's Google grant; with neither there is
 no section. Nobody is named from an event without a tap.
@@ -2291,7 +2295,8 @@ no section. Nobody is named from an event without a tap.
 **A name given anywhere reaches every open page.** Every path that names a
 voice ends in `MeetingStore`, whose `onNamed` sends the recording page a
 `speakers` frame and the doc's pages a `meeting.speakers` event with no name
-in it. An open menu reads the roster again. No agent stream carries it.
+in it. An open menu reads the roster again. The MCP child drops it, as it
+does every `meeting.` event.
 
 The strip is gone (PR 1445); the notes page's speaker-tag menu is now the
 only rename surface, and its Rename row rides this route live or not

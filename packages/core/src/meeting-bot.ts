@@ -100,8 +100,8 @@ export const MEETING_TRANSCRIPT_EVENT = 'meeting.transcript' as const;
 
 /**
  * A voice in one of this doc's meetings was named or renamed. Carries no
- * name: a page showing the voices reads them again. Transient, and kept off
- * agents' streams, as the transcript is.
+ * name: a page showing the voices reads them again. Transient. No agent is
+ * woken by it: the MCP child drops every `meeting.` event.
  */
 export const MEETING_SPEAKERS_EVENT = 'meeting.speakers' as const;
 
