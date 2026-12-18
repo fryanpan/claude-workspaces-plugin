@@ -477,12 +477,14 @@ export async function deployProject(
   // the run before Fly is touched.
   const tunnel: AppliedTunnel | undefined =
     cfg.tunnel === 'named' && !opts.noOutputs ? appliedTunnel(outputs(), cfg) : undefined;
+  const seen = await observe(cfg);
   const found = readSettings(
     cfg.project,
     { outputs, keychainHas, keychainRead },
     {
       ...(cfg.seedBoard !== undefined ? { seedBoard: cfg.seedBoard } : {}),
       ...(cfg.seedOwnerOnly ? { seedOwnerOnly: true } : {}),
+      deployed: seen.secrets,
     },
   );
   const settings = new Map<string, Setting>(found.settings.map((s) => [s.name, s]));
@@ -497,7 +499,6 @@ export async function deployProject(
   }
   // A remade tunnel has a new token, so an existing secret holds the old one.
   const refresh = (tunnel || presetTunnel) && opts.refreshTunnelToken ? [TUNNEL_TOKEN_SECRET] : [];
-  const seen = await observe(cfg);
   // Before anything is changed: a label that is not listed stops the run.
   const tokens = leadTokenDue(cfg, seen) ? readTokenList() : [];
   const listed: ListedToken | undefined = leadTokenDue(cfg, seen)
