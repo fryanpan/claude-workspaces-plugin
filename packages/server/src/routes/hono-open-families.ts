@@ -1,7 +1,7 @@
 /**
  * ── The families Hono answers above admission (M12) ──
  *
- * The home feed, the board import, the GitHub hub, the GitHub proxy's link
+ * The home feed and the answer given from it, the board import, the GitHub hub, the GitHub proxy's link
  * and the connect link. Their callers name
  * nobody — a peer server, a relay, a loopback tool — so each family checks
  * its own caller, and all are tried inside the gates
@@ -27,12 +27,14 @@ import {
 import { type BoardImportRoutesContext, handleBoardImportRoute } from './board-import.ts';
 import { type GitProxyLinkRoutesContext, handleGitProxyLinkRoute } from './git-proxy-link.ts';
 import { type GithubHubRoutesContext, handleGithubHubRoute } from './github-hub.ts';
+import { type HomeAnswerRoutesContext, handleHomeAnswerRoute } from './home-answer.ts';
 import { type HomeFeedRoutesContext, handleHomeFeedRoute } from './home-feed.ts';
 import { claimRowsWith } from './hono-families.ts';
 
 /** Everything long-lived the open families read. Built once by `server.ts`. */
 export interface HonoOpenFamiliesContext {
   homeFeedCtx: HomeFeedRoutesContext;
+  homeAnswerCtx: HomeAnswerRoutesContext;
   /** Undefined on a server built without the board import; the family
    *  declines every address then. */
   boardImportCtx: BoardImportRoutesContext | undefined;
@@ -56,6 +58,14 @@ export function honoOpenFamilies(ctx: HonoOpenFamiliesContext): HonoOpenFamily[]
         requestOf,
         'home-feed.ts',
         (v, row) => handleHomeFeedRoute(ctx.homeFeedCtx, v.req, row),
+      ),
+    // routes/home-answer.ts — the owner's signed answer to one item.
+    (app) =>
+      claimRowsWith<HonoOpenAppEnv, ReturnType<typeof requestOf>>(
+        app,
+        requestOf,
+        'home-answer.ts',
+        (v, row) => handleHomeAnswerRoute(ctx.homeAnswerCtx, v.req, row),
       ),
     // routes/board-import.ts — `/api/board-import/<board>` and its print.
     (app) =>

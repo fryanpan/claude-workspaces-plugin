@@ -176,6 +176,8 @@ import type { DocRoutesContext } from './routes/docs-routes-context.ts';
 import { startServerFeatures } from './routes/features.ts';
 import { type GitProxyLinkRoutesContext } from './routes/git-proxy-link.ts';
 import { type GithubHubRoutesContext } from './routes/github-hub.ts';
+import { recordHomeAnswer } from './routes/home-answer-record.ts';
+import { homeAnswerContext } from './routes/home-answer.ts';
 import { type HomeFeedRoutesContext } from './routes/home-feed.ts';
 import { createHonoApp } from './routes/hono-app.ts';
 import { honoBoardFamilies } from './routes/hono-board-families.ts';
@@ -2694,6 +2696,37 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     onBoardPromptsChanged: pageNudges.promptsChanged,
   };
 
+  /** The owner's answer given on Home on another machine — routes/home-answer.ts. */
+  const homeAnswerCtx = homeAnswerContext(
+    {
+      publicKey: opts.homeAnswerPublicKey,
+      publicBaseUrl: opts.publicBaseUrl,
+      startedAt: opts.homeAnswerStartedAt,
+    },
+    {
+      caller: homeFeedCtx,
+      crossReview,
+      j,
+      recordFor: (origin) => {
+        const { ownerEmail } = opts;
+        if (!ownerEmail || !isEmailLike(ownerEmail)) return undefined;
+        return (item, claims) =>
+          recordHomeAnswer(
+            {
+              docs: docRoutesCtx,
+              tasks: taskRoutesCtx,
+              owner: () => identities.get(emailIdentityId(ownerEmail)) ?? null,
+              board: (id) => taskStore.getWorkspace(id),
+              prewarm: (docId) => docStore.prewarmHydration(docId),
+              origin,
+            },
+            item,
+            claims,
+          );
+      },
+    },
+  );
+
   /**
    * The front door: everything every request passes through, whatever
    * address it named.
@@ -2748,6 +2781,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     honoOpenFront: createHonoFront<HonoOpenAppEnv>(
       honoOpenFamilies({
         homeFeedCtx,
+        homeAnswerCtx,
         boardImportCtx,
         githubHubCtx,
         gitProxyLinkCtx,
@@ -2789,6 +2823,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         brokerRoutes: features.brokerRoutes,
         promptRoutesCtx,
         reviewQueueRoutesCtx,
+        homeRemoteItemsCtx: { remotes: homeRemotes, j },
         voicePageRoutesCtx,
         voiceApiRoutesCtx,
         accessRoutesCtx,
