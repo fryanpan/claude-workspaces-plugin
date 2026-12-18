@@ -25,7 +25,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prose } from '@claude-workspaces/core';
 import * as Y from 'yjs';
-import { idle, watchIdle } from '../../../scripts/browser-idle.ts';
 import { Cdp, launchChrome, sleep, stopBrowser } from '../../../scripts/headless-chrome.ts';
 import {
   STARTUP_TIMEOUT_MS,
@@ -172,7 +171,6 @@ async function readAt(
   const tab = await Cdp.connect(target.webSocketDebuggerUrl);
   try {
     await tab.send('Page.enable');
-    await watchIdle(tab);
     await tab.send('Runtime.enable');
     await tab.send('Emulation.setDeviceMetricsOverride', {
       width,
@@ -189,7 +187,7 @@ async function readAt(
     const loaded = tab.once('Page.loadEventFired');
     await tab.send('Page.navigate', { url });
     await loaded;
-    // Two equal reads, the page idle between them: the layout has stopped moving.
+    // Two equal reads 300ms apart: the layout has stopped moving.
     const settle = async (what: string): Promise<WideEmbedViewport> => {
       let last = '';
       return (await until(`the boxes at ${width}x${height}${what}`, async () => {
@@ -198,7 +196,7 @@ async function readAt(
         const now = JSON.stringify(r);
         const settled = now === last;
         last = now;
-        if (!settled) await idle(tab, 300);
+        if (!settled) await sleep(300);
         return settled ? r : null;
       })) as WideEmbedViewport;
     };

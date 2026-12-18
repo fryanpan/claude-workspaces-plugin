@@ -15,7 +15,6 @@ import { type ChildProcess, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { idle, watchIdle } from '../../../scripts/browser-idle.ts';
 import {
   Cdp,
   launchChrome,
@@ -182,7 +181,6 @@ async function main(): Promise<void> {
       );
       const cdp = await Cdp.connect(await pageSocketUrl(b.port, STARTUP_TIMEOUT_MS));
       await cdp.send('Page.enable');
-      await watchIdle(cdp);
       await cdp.send('Runtime.enable');
       await cdp.send('Emulation.setDeviceMetricsOverride', {
         width,
@@ -216,9 +214,9 @@ async function main(): Promise<void> {
       // scroll again until the doc holds still part-way down.
       const before = await until('the scroll settled into the doc', async () => {
         if ((await read()).topPara < 3 && !(await cdp.evaluate(SCROLL))) return null;
-        await idle(cdp, 300);
+        await sleep(300);
         const a = await read();
-        await idle(cdp, 300);
+        await sleep(300);
         const z = await read();
         const still = a.topPara === z.topPara && a.column?.width === z.column?.width;
         return still && z.topPara >= 3 ? z : null;
@@ -232,7 +230,7 @@ async function main(): Promise<void> {
       // Let the column settle where the open panel put it, then read again.
       const settled = await until('the column settled', async () => {
         const a = await read();
-        await idle(cdp, 150);
+        await sleep(150);
         const z = await read();
         return a.pane && z.pane && a.column?.width === z.column?.width ? z : null;
       });
@@ -244,7 +242,7 @@ async function main(): Promise<void> {
       });
       const restored = await until('the column back', async () => {
         const a = await read();
-        await idle(cdp, 150);
+        await sleep(150);
         const z = await read();
         return a.column?.width === z.column?.width ? z : null;
       }).catch(() => after);

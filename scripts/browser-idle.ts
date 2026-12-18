@@ -5,13 +5,17 @@
  * `idle(cdp, atMost)` returns once the page has nothing left to do that a
  * sleep of `atMost` ms would have seen done: no timer due in that window, no
  * request or socket still opening, no transition that ends inside it, no
- * scroll still moving and no tap still owed its click, for `CALM_FRAMES` frames in a row. A page that
- * never goes quiet gets the whole `atMost`, which is the sleep this replaces.
- * So a case that proves nothing happened still proves it: whatever could have
- * happened in the window has already had its turn.
+ * scroll still moving and no tap still owed its click, for `CALM_FRAMES`
+ * frames in a row. A page that never goes quiet gets the whole `atMost`,
+ * which is the sleep this replaces. So a case that proves nothing happened
+ * still proves it: whatever could have happened in the window has already
+ * had its turn.
  *
- * What it cannot see is news from outside the page, such as a frame on an
- * open socket. Wait for what that news draws instead.
+ * What it cannot see is news from outside the page: a frame on an open
+ * socket, or a module still arriving for an `import()`. So use it for a
+ * page that holds all it needs, as a widget driver's file does. A page
+ * served by the board draws in stages from both, and looked idle before its
+ * comments were drawn (1 run in 4). Wait there for what the news draws.
  */
 import type { Cdp } from './headless-chrome.ts';
 

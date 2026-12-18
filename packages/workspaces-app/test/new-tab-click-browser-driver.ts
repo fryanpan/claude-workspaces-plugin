@@ -14,8 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { idle, watchIdle } from '../../../scripts/browser-idle.ts';
-import { Cdp, withTimeout } from '../../../scripts/headless-chrome.ts';
+import { Cdp, sleep, withTimeout } from '../../../scripts/headless-chrome.ts';
 import {
   ADDRESS,
   SIZES,
@@ -240,7 +239,6 @@ async function main(): Promise<void> {
         name: 'Alice',
         ws,
       });
-      await watchIdle(cdp);
       const port = debugPortOf(cdp);
       if (port === undefined) throw new Error('no debugging port for the person');
       // The browser's own endpoint says which window each target is in.
@@ -268,7 +266,7 @@ async function main(): Promise<void> {
             const key = JSON.stringify(c);
             const settled = c !== null && key === last;
             last = key;
-            if (!settled) await idle(cdp, 250);
+            if (!settled) await sleep(250);
             return settled ? c : null;
           }).catch(() => null);
           const before = (await cdp.evaluate(ADDRESS)) as string;
