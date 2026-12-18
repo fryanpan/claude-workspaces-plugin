@@ -213,6 +213,7 @@ describe('a StreetMap block on the doc page', () => {
       serve(404, { error: 'none', reason: 'no-key' });
       mount(GOOGLE);
       await vi.waitFor(() => expect(mounts).toHaveLength(1));
+      await drawn();
       expect(mounts[0]?.props.basemap).toBe('osm');
       expect(mounts[0]?.props.basemapKey).toBeUndefined();
       expect(slot()?.dataset.basemap).toBe('osm');
@@ -249,6 +250,7 @@ describe('a StreetMap block on the doc page', () => {
       serve(404, { error: 'none', reason: 'no-key' });
       mount('<StreetMap markers={[{ lat: 37.77, lng: -122.42 }]} />');
       await vi.waitFor(() => expect(mounts).toHaveLength(1));
+      await drawn();
       expect(mounts[0]?.props.basemap).toBe('osm');
       expect(slot()?.dataset.basemap).toBe('osm');
       expect(notice()?.hidden).toBe(true);
