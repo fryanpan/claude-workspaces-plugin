@@ -592,7 +592,7 @@
   "GET /workspaces/:ws/goals/zz-unrouted": "404 application/json error=not-found {error} | by workspace-scope.ts:resolveWorkspaceScope",
   "GET /workspaces/:ws/goals/zz-unrouted/deeper": "404 application/json error=not-found {error} | by workspace-scope.ts:resolveWorkspaceScope",
   "GET /workspaces/:ws/home": "200 text/html cache=no-store | by shell-static.ts:serveShellRoutes",
-  "GET /workspaces/:ws/home-feed": "200 application/json {boardId,boardName,rows,v} | by home-feed.ts:handleHomeFeedRoute",
+  "GET /workspaces/:ws/home-feed": "200 application/json {boardId,boardName,lastActivity,rows,v} | by home-feed.ts:handleHomeFeedRoute",
   "GET /workspaces/:ws/home-feed/events:stream": "200 text/event-stream cache=no-cache, no-transform | by home-feed.ts:handleHomeFeedRoute",
   "GET /workspaces/:ws/keep-moving": "200 application/json {history,latest,workspaceId} | by workspaces.ts:handleWorkspaceRoutes > workspace-keep-moving.ts:handleWorkspaceKeepMoving",
   "GET /workspaces/:ws/lead-chat": "200 application/json {canTalk,lead,leadModel,meeting,messages,more} | by workspaces.ts:handleWorkspaceRoutes > workspace-lead-chat.ts:handleWorkspaceLeadChat",

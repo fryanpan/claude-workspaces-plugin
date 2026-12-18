@@ -353,6 +353,35 @@ describe('Home on the Mac shows the project server’s review items', () => {
     }
   });
 
+  it('lists the project server’s board among the projects, live from its own activity', async () => {
+    const boards = async () => {
+      const page = await (await local(mac, '/')).text();
+      return page.slice(page.indexOf('<div id="landing-boards">'));
+    };
+    await waitFor(async () => (await boards()).includes('Riverbend board'), {
+      describe: 'the project on Home',
+    });
+    const activity = async () =>
+      (
+        (await (await local(cloud, `/workspaces/${cloudBoard}/home-feed`)).json()) as {
+          lastActivity: number;
+        }
+      ).lastActivity;
+    const was = await activity();
+    const feed = landingFrames(await local(mac, '/landing/events:stream'));
+    try {
+      // Nothing is asked of anyone, so only the project row can have moved.
+      await post(cloud, `/workspaces/${cloudBoard}/tasks`, {
+        title: 'Agent can index the Riverbend archive',
+        author: AGENT,
+      });
+      await waitFor(() => feed.count() > 0, { describe: 'a frame for the activity' });
+      expect(await activity()).toBeGreaterThan(was);
+    } finally {
+      feed.stop();
+    }
+  });
+
   it('renders planted rows as plain text and refuses their bad links', async () => {
     const h = await waitFor(
       async () => {
