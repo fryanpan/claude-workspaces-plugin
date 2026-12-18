@@ -176,7 +176,6 @@ export interface NotesTickHarnessOptions {
    * compose chain does to the ticks behind it.
    */
   onRelabel?: (relabel: NotesRelabel) => void;
-  /** Told of each voice the notes named from the conversation, as the relay is. */
   onSpeakerNamed?: (named: { speaker: string; name: string }) => void;
   /**
    * A caller's own lifecycle sink, run after the harness's own bookkeeping —

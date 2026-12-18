@@ -249,13 +249,10 @@ export function buildNotesPrompt(
     input.outline,
     input.dictation ?? dictationTickOf(input.tick.turns),
   );
-  if (dictation) parts.push(dictation);
-  const reason = reasonDirective(input.tick.turns);
-  if (reason) parts.push(reason);
-  const voices = voiceNamesDirective(input.voices);
-  if (voices) parts.push(voices);
-  // A misheard name, and what a solo speaker asked the note-taker to do.
-  for (const block of [respellBlock(input), soloAskBlock(input)]) if (block) parts.push(block);
+  // Then why, who, a misheard name, and what a solo speaker asked for.
+  const why = [dictation, reasonDirective(input.tick.turns), voiceNamesDirective(input.voices)];
+  for (const block of [...why, respellBlock(input), soloAskBlock(input)])
+    if (block) parts.push(block);
 
   if (input.taskLinks?.length) {
     parts.push(
