@@ -492,7 +492,13 @@ export class RecallMeetingRelay {
     if (!meeting) return null;
     rec.meeting = meeting;
     rec.notes = this.deps.notes
-      ? beginNotesSession(this.deps.notes, { docId: rec.docId, meetingId: meeting.meetingId })
+      ? beginNotesSession(
+          {
+            ...this.deps.notes,
+            onSpeakerNamed: (n) => meeting.nameSpeaker(n.speaker, n.name),
+          },
+          { docId: rec.docId, meetingId: meeting.meetingId },
+        )
       : null;
     this.deps.broadcast(rec.docId, {
       event: 'meeting.started',

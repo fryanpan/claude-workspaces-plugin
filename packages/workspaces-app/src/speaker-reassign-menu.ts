@@ -27,10 +27,22 @@
  * socket while one is open and over HTTP once it is not, and the server
  * rewrites every mention of that label in the notes already written. This
  * menu does not touch the document for it.
+ *
+ * TWO MORE WAYS TO SAY THAT NAME. The names on the meeting's calendar invite
+ * sit above the rows (`speaker-invited.ts`), and a voice the note-taker has
+ * only guessed at, shown as "Alice?", gets a row that says yes. Both name the
+ * voice the same way Rename does. While the menu is open it hears a name
+ * given anywhere else and shows it in place.
  */
 
-import { type RosterVoice, normalizeSpeakerName } from '@claude-workspaces/core';
+import {
+  type RosterVoice,
+  normalizeSpeakerName,
+  speakerIsGuess,
+  speakerSureName,
+} from '@claude-workspaces/core';
 import type { Editor } from '@tiptap/core';
+import { INVITED_GRACE_MS, type InvitedGroup, createInvitedSection } from './speaker-invited.ts';
 import { type SpeakerTagRange, applyReassign, findSpeakerTagAt } from './speaker-reassign.ts';
 
 export interface SpeakerReassignOpts {
@@ -76,6 +88,11 @@ export interface SpeakerReassignOpts {
   /** Ask for the new name. `window.prompt` by default; injected by tests,
    *  which have no dialog to answer. */
   promptName?: (current: string) => string | null;
+  /** The names on the meeting's calendar invite. Offered only with
+   *  `renameSpeaker`: a name is for the voice, not the mention. */
+  loadInvited?: () => Promise<InvitedGroup[]>;
+  /** Hear that a voice was named somewhere else, until the returned call. */
+  watchNames?: (changed: () => void) => () => void;
 }
 
 export interface SpeakerReassignHandle {
@@ -89,7 +106,12 @@ export function mountSpeakerReassign(opts: SpeakerReassignOpts): SpeakerReassign
   const renameSpeaker = opts.renameSpeaker;
   const promptName =
     opts.promptName ?? ((current: string) => window.prompt('Who is this?', current));
-  let open: { menu: HTMLElement; scrim: HTMLElement; anchor: HTMLElement } | null = null;
+  let open: {
+    menu: HTMLElement;
+    scrim: HTMLElement;
+    anchor: HTMLElement;
+    unwatch?: (() => void) | undefined;
+  } | null = null;
   // Every open gets a number, so a slow roster arriving after the menu was
   // closed and reopened cannot render itself into the newer menu.
   let opened = 0;
@@ -99,6 +121,7 @@ export function mountSpeakerReassign(opts: SpeakerReassignOpts): SpeakerReassign
     open.anchor.setAttribute('aria-expanded', 'false');
     open.menu.remove();
     open.scrim.remove();
+    open.unwatch?.();
     open = null;
   }
 
@@ -148,34 +171,104 @@ export function mountSpeakerReassign(opts: SpeakerReassignOpts): SpeakerReassign
     menu.append(heading);
     const list = document.createElement('div');
     list.className = 'speaker-menu-list';
+    const nameOf = (voices: readonly RosterVoice[]): string =>
+      voices.find((v) => v.label === tag.label)?.name ?? tag.text.replace(/^@/, '');
+    const invited = createInvitedSection((name, button) => nameVoice(list, tag, name, button));
+    invited.naming(tag.text.replace(/^@/, ''));
+    menu.append(invited.el);
+    const offersInvited = renameSpeaker !== undefined && opts.loadInvited !== undefined;
     // The cached roster paints before the menu is even in the document, so
     // the first frame the person sees is the finished menu rather than a
     // spinner that resolves into one.
     const cached = opts.cachedVoices?.() ?? null;
-    if (cached) renderVoices(list, [...cached], tag);
-    else list.textContent = 'Loading…';
+    let painted: readonly RosterVoice[] | null = cached;
+    if (cached) {
+      renderVoices(list, [...cached], tag);
+      if (offersInvited) invited.reserve();
+    } else list.textContent = 'Loading…';
     menu.append(list);
     root.append(scrim, menu);
     anchor.setAttribute('aria-expanded', 'true');
     open = { menu, scrim, anchor };
     place(menu, anchor);
+    const stillOpen = (): boolean => mine === opened && open?.menu === menu;
 
-    loadVoices().then(
-      (voices) => {
+    let asked = 0;
+    const refresh = (): void => {
+      const ask = ++asked;
+      loadVoices().then(
+        async (voices) => {
+          if (!painted && offersInvited) await firstOf(invitedLoad, INVITED_GRACE_MS);
+          if (!stillOpen() || ask !== asked) return;
+          // A refresh that says the same thing must not repaint: a row
+          // rebuilt under a finger that is already on it is a mis-tap.
+          if (painted && sameVoices(painted, voices)) return;
+          if (!painted && !invitedHere) invited.reserve();
+          painted = voices;
+          invited.naming(nameOf(voices));
+          renderVoices(list, voices, tag);
+          place(menu, anchor);
+        },
+        () => {
+          // A refresh that fails over a roster already on screen leaves it
+          // alone: what is shown came from the same server a moment ago.
+          if (!stillOpen() || ask !== asked || painted) return;
+          list.textContent = "Couldn't load the voices for this meeting.";
+        },
+      );
+    };
+    refresh();
+    let invitedHere = !offersInvited;
+    // After the voices were asked for, so it can ride that request.
+    const invitedLoad: Promise<void> = offersInvited
+      ? (opts.loadInvited?.() ?? Promise.resolve([]))
+          .catch(() => [])
+          .then((groups) => {
+            invitedHere = true;
+            if (stillOpen()) invited.show(groups);
+          })
+      : Promise.resolve();
+    open.unwatch = opts.watchNames?.(refresh);
+  }
+
+  /** `work`, or `ms`, whichever comes first. */
+  function firstOf(work: Promise<unknown>, ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      void work.then(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+
+  /** Name the voice behind this tag, and say so in the menu if it was not
+   *  kept. The control stays, disabled, while the answer is out. */
+  function nameVoice(
+    list: HTMLElement,
+    tag: SpeakerTagRange,
+    name: string,
+    control: HTMLButtonElement,
+  ): void {
+    control.disabled = true;
+    const mine = opened;
+    const failed = (why: string): void => {
+      if (mine !== opened) return;
+      control.disabled = false;
+      const line = document.createElement('div');
+      line.className = 'speaker-menu-empty speaker-menu-failed';
+      line.setAttribute('role', 'status');
+      line.textContent = why;
+      list.querySelector('.speaker-menu-failed')?.remove();
+      list.append(line);
+    };
+    void (renameSpeaker?.(tag.label, name) ?? Promise.resolve(false)).then(
+      (kept) => {
         if (mine !== opened) return;
-        // A refresh that says the same thing must not repaint: a row
-        // rebuilt under a finger that is already on it is a mis-tap.
-        if (cached && sameVoices(cached, voices)) return;
-        renderVoices(list, voices, tag);
-        place(menu, anchor);
+        if (kept === true) close();
+        else failed(typeof kept === 'string' ? kept : "That name wasn't saved.");
       },
-      () => {
-        if (mine !== opened) return;
-        // A refresh that fails over a roster already on screen leaves it
-        // alone: what is shown came from the same server a moment ago.
-        if (cached) return;
-        list.textContent = "Couldn't load the voices for this meeting.";
-      },
+      () => failed("That name wasn't saved."),
     );
   }
 
@@ -240,7 +333,27 @@ export function mountSpeakerReassign(opts: SpeakerReassignOpts): SpeakerReassign
       close();
     });
     list.append(nobody);
-    if (renameSpeaker) list.append(renameRow(list, voices, tag));
+    if (!renameSpeaker) return;
+    list.append(renameRow(list, voices, tag));
+    // Last, so that its going once the guess is settled moves no other row.
+    const guess = voices.find((v) => v.label === tag.label)?.given;
+    if (guess && speakerIsGuess(guess)) {
+      const sure = speakerSureName(guess);
+      const confirm = voiceRow(`Yes, this is ${sure}`);
+      confirm.classList.add('speaker-menu-confirm');
+      confirm.addEventListener('click', () => nameVoice(list, tag, sure, confirm));
+      list.append(confirm);
+    }
+  }
+
+  /** A row about the voice rather than this mention of it. */
+  function voiceRow(text: string): HTMLButtonElement {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'speaker-menu-rename';
+    row.setAttribute('role', 'menuitem');
+    row.textContent = text;
+    return row;
   }
 
   /**
@@ -259,35 +372,14 @@ export function mountSpeakerReassign(opts: SpeakerReassignOpts): SpeakerReassign
     // anonymous voice starts from an empty box rather than from the words
     // "Room Speaker C", which is what somebody pressing OK used to save as
     // that voice's name — and what then read back as its own placeholder.
-    const seed = voice ? (voice.given ?? '') : (normalizeSpeakerName(shown) ?? '');
-    const row = document.createElement('button');
-    row.type = 'button';
-    row.className = 'speaker-menu-rename';
-    row.setAttribute('role', 'menuitem');
-    row.textContent = `Rename ${shown}`;
+    // A guess opens without its "?", so pressing OK confirms it.
+    const saved = voice ? (voice.given ?? '') : (normalizeSpeakerName(shown) ?? '');
+    const seed = speakerSureName(saved);
+    const row = voiceRow(`Rename ${shown}`);
     row.addEventListener('click', () => {
       const answer = promptName(seed)?.trim() ?? '';
-      if (!answer || answer === seed) return;
-      row.disabled = true;
-      const mine = opened;
-      void (renameSpeaker?.(tag.label, answer) ?? Promise.resolve(false)).then(
-        (kept) => {
-          if (mine !== opened) return;
-          if (kept === true) {
-            close();
-            return;
-          }
-          row.disabled = false;
-          const failed = document.createElement('div');
-          failed.className = 'speaker-menu-empty';
-          failed.textContent = typeof kept === 'string' ? kept : "That name wasn't saved.";
-          list.append(failed);
-        },
-        () => {
-          if (mine !== opened) return;
-          row.disabled = false;
-        },
-      );
+      if (!answer || answer === saved) return;
+      nameVoice(list, tag, answer, row);
     });
     return row;
   }

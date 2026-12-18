@@ -601,6 +601,13 @@ export class MeetingRelay {
     return true;
   }
 
+  /** Tell the page recording this doc what its voices are called now, so the
+   *  lines it posts carry a name given elsewhere. */
+  showSpeakers(docId: string, speakers: Record<string, string>): void {
+    const holder = this.holders.get(docId);
+    if (holder?.conn.meeting) this.send(holder.ws, { type: 'speakers', speakers });
+  }
+
   onOpen(ws: MeetingClient): void {
     this.conns.set(ws, {
       state: 'idle',
@@ -1187,6 +1194,9 @@ export class MeetingRelay {
               });
               notesDeps.onTickLifecycle?.(e);
             },
+            // The local `meeting`, not the conn's: the last tick runs inside
+            // `stop()`, after the conn has let go of it.
+            onSpeakerNamed: (n) => meeting.nameSpeaker(n.speaker, n.name),
           },
           {
             docId,

@@ -30,6 +30,7 @@ import {
   parseNotesMethod,
 } from '@claude-workspaces/core';
 import { meetingDocAlias, meetingDocFilePath, meetingDocTitle } from '../huddle.ts';
+import type { MeetingAttendees } from '../meeting-attendees.ts';
 import { readNotesDocRecord, redirectNotesStore } from '../meeting-notes-target.ts';
 import type { MeetingRelay } from '../meeting-protocol.ts';
 import { renameMeetingSpeaker } from '../meeting-speaker-rename.ts';
@@ -76,6 +77,8 @@ export interface MeetingCalendarRoutesContext {
    *  rather than unpacked: the routes read four of its members and every one
    *  of them is a constructed adapter this layer must never build itself. */
   calendarBot: ServerOptions['calendarBot'];
+  /** The invited names a meeting's calendar event carries. */
+  attendees: MeetingAttendees;
   /** Outstanding Google OAuth `state` values and when each was minted. */
   calendarOauthStates: Map<string, number>;
   /** The data directory — a newly created huddle doc is written under it. */
@@ -286,6 +289,24 @@ export async function handleMeetingCalendarRoutes(
     );
     if (!renamed.ok) return j(renamed.status, { error: renamed.error });
     return j(200, { docId, meetingId, speakers: renamed.speakers });
+  }
+
+  // --- Who the calendar says was invited, for the menu that names voices ---
+  //
+  // An editor or above, the same as the POST above: the names are offered to
+  // nobody who could not use them.
+  const attendeesMatch = matchRest(scope, /^docs\/([^/]+)\/meetings\/([^/]+)\/attendees$/);
+  if (attendeesMatch && req.method === 'GET') {
+    const addressed = decodeURIComponent(attendeesMatch[1] ?? '');
+    const meetingId = decodeURIComponent(attendeesMatch[2] ?? '');
+    if (!isValidDocId(addressed)) return j(400, { error: 'bad docId' });
+    const docId = docStore.get(addressed)?.docId ?? addressed;
+    const meeting = meetingStore.list(docId).find((m) => m.meetingId === meetingId);
+    if (!meeting) return j(404, { error: 'meeting not found' });
+    // Somebody here through a share sees only an event tied to this meeting,
+    // never what else the owner's calendar held at that hour.
+    const groups = await ctx.attendees.groups(docId, meeting.startedAt, visitor !== null);
+    return j(200, { groups });
   }
 
   // --- The tidy-up pass: one more read of a finished meeting's notes ---

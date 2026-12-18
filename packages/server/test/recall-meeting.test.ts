@@ -23,6 +23,7 @@ import type {
 import { MeetingStore, readTranscript } from '../src/meetings.ts';
 import { BOT_ENGINE_NAME, RecallMeetingRelay } from '../src/recall-meeting.ts';
 import type { CreateBotArgs, RecallBot, RecallClient, RecallConfig } from '../src/recall.ts';
+import { waitFor } from './wait-for.ts';
 
 const ZOOM_URL = 'https://example.zoom.us/j/1234567890';
 const MEET_URL = 'https://meet.google.com/abc-defg-hij';
@@ -128,11 +129,18 @@ describe('the bot meeting', () => {
     },
   };
 
-  function relayWith(client: RecallClient | null, withNotes = true): RecallMeetingRelay {
+  function relayWith(
+    client: RecallClient | null,
+    withNotes = true,
+    over: { composer?: NotesComposer; keyTermsFor?: () => string[] } = {},
+  ): RecallMeetingRelay {
     return new RecallMeetingRelay({
       store,
-      notes: withNotes ? { composer, quietMs: 1000, schedule, onNotes: () => {} } : null,
+      notes: withNotes
+        ? { composer: over.composer ?? composer, quietMs: 1000, schedule, onNotes: () => {} }
+        : null,
       client,
+      ...(over.keyTermsFor ? { keyTermsFor: over.keyTermsFor } : {}),
       broadcast: (docId, payload) => events.push({ docId, payload }),
       broadcastTransient: (docId, payload) => transient.push({ docId, payload }),
       mintToken: () => TOKEN,
@@ -188,6 +196,38 @@ describe('the bot meeting', () => {
     expect(relay.acceptsToken(TOKEN)).toBe(true);
     expect(relay.acceptsToken('f'.repeat(32))).toBe(false);
     expect(relay.status('doc-1')).toMatchObject({ state: 'requested', platform: 'google_meet' });
+  });
+
+  it('gives the vendor the board’s key terms', async () => {
+    const vendor = new FakeRecall(config());
+    const relay = relayWith(vendor, true, { keyTermsFor: () => ['Alice', 'Saltmarsh'] });
+    await relay.invite({ docId: 'doc-1', meetingUrl: MEET_URL });
+    expect(vendor.created[0]?.keyTerms).toEqual(['Alice', 'Saltmarsh']);
+  });
+
+  it('records the name the note-taker heard for a voice the platform left unnamed', async () => {
+    const relay = relayWith(new FakeRecall(config()), true, {
+      composer: {
+        name: 'naming',
+        compose(input) {
+          input.onSpeakers?.([{ speaker: 'p7', name: 'Alice', sure: true }]);
+          return Promise.resolve([{ op: 'insert_at_end', markdown: '- a note' }]);
+        },
+      },
+    });
+    await relay.invite({ docId: 'doc-1', meetingUrl: MEET_URL });
+    relay.onSocketText(
+      TOKEN,
+      transcriptFrame({ final: true, id: 7, name: null, text: "Hi, I'm Alice, from Riverbend." }),
+    );
+    relay.onSocketText(
+      TOKEN,
+      transcriptFrame({ final: true, id: 8, name: 'Bob', text: 'Morning, Alice.' }),
+    );
+    schedule.fire();
+    await waitFor(() => store.list('doc-1')[0]?.speakers?.p7 === 'Alice', {
+      describe: 'the name on the record',
+    });
   });
 
   it('refuses a second bot while the first is still in a call', async () => {

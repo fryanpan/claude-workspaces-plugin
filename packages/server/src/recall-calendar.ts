@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { meetingPlatformOf } from '@claude-workspaces/core';
+import { type MeetingEvent, parseMeetingEvent } from './meeting-attendees.ts';
 import { fixedHostFetch } from './outbound-fetch.ts';
 import {
   type FetchLike,
@@ -53,6 +54,8 @@ export interface RecallCalendarClient {
   listEventsUpdatedSince(calendarId: string, sinceIso: string): Promise<RecallCalendarEvent[]>;
   /** Events that have not started yet, soonest first, deleted ones excluded. */
   listUpcoming(calendarId: string, nowIso: string): Promise<RecallCalendarEvent[]>;
+  /** Events starting in a window, each as `parseMeetingEvent` reads it. */
+  listStarting(calendarId: string, fromIso: string, toIso: string): Promise<MeetingEvent[]>;
   /**
    * Remove a VENDOR-SIDE scheduled bot. This integration no longer creates
    * them (joins go through the v1 invite path), so anything this finds is a
@@ -108,25 +111,26 @@ export function createRecallCalendarClient(
     return res;
   }
 
-  async function listPage(
+  async function listPage<T>(
     url: string,
-  ): Promise<{ events: RecallCalendarEvent[]; next: string | null }> {
+    parse: (raw: unknown) => T | null,
+  ): Promise<{ events: T[]; next: string | null }> {
     const res = await send(url);
     const body = (await res.json()) as Record<string, unknown>;
     const results = Array.isArray(body.results) ? body.results : [];
-    const events: RecallCalendarEvent[] = [];
+    const events: T[] = [];
     for (const raw of results) {
-      const event = parseCalendarEvent(raw);
+      const event = parse(raw);
       if (event) events.push(event);
     }
     return { events, next: typeof body.next === 'string' && body.next ? body.next : null };
   }
 
-  async function listAll(firstUrl: string): Promise<RecallCalendarEvent[]> {
-    const out: RecallCalendarEvent[] = [];
+  async function listAll<T>(firstUrl: string, parse: (raw: unknown) => T | null): Promise<T[]> {
+    const out: T[] = [];
     let url: string | null = firstUrl;
     for (let page = 0; url && page < MAX_LIST_PAGES; page++) {
-      const { events, next } = await listPage(url);
+      const { events, next } = await listPage(url, parse);
       out.push(...events);
       url = next;
     }
@@ -179,14 +183,29 @@ export function createRecallCalendarClient(
       const url = new URL(`${base}/v2/calendar-events/`);
       url.searchParams.set('calendar_id', calendarId);
       url.searchParams.set('updated_at__gte', sinceIso);
-      return listAll(url.toString());
+      return listAll(url.toString(), parseCalendarEvent);
     },
     async listUpcoming(calendarId, nowIso): Promise<RecallCalendarEvent[]> {
       const url = new URL(`${base}/v2/calendar-events/`);
       url.searchParams.set('calendar_id', calendarId);
       url.searchParams.set('start_time__gte', nowIso);
       url.searchParams.set('is_deleted', 'false');
-      return listAll(url.toString());
+      return listAll(url.toString(), parseCalendarEvent);
+    },
+    async listStarting(calendarId, fromIso, toIso): Promise<MeetingEvent[]> {
+      const url = new URL(`${base}/v2/calendar-events/`);
+      url.searchParams.set('calendar_id', calendarId);
+      url.searchParams.set('start_time__gte', fromIso);
+      url.searchParams.set('start_time__lte', toIso);
+      url.searchParams.set('is_deleted', 'false');
+      return listAll(url.toString(), (raw) => {
+        const event = parseCalendarEvent(raw);
+        if (!event || event.isDeleted) return null;
+        return parseMeetingEvent((raw as { raw?: unknown }).raw, {
+          joinId: event.id,
+          ...(event.meetingUrl ? { meetingUrl: event.meetingUrl } : {}),
+        });
+      });
     },
     async unscheduleBot(eventId): Promise<void> {
       try {

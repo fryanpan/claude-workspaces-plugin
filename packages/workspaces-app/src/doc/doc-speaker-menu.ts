@@ -14,10 +14,13 @@
  * doc's latest meeting, and hands the name to the live session when that
  * meeting is still recording.
  */
+import { MEETING_SPEAKERS_EVENT } from '@claude-workspaces/core';
+import { api } from '../doc-path.ts';
 import type { EditorHandle } from '../editor.ts';
 import type { MountScope } from '../mount-scope.ts';
+import { type InvitedGroup, loadInvited } from '../speaker-invited.ts';
 import { mountSpeakerReassign } from '../speaker-reassign-menu.ts';
-import { loadDocSpeakers, sendSpeakerName } from '../speaker-voices.ts';
+import { type DocSpeakers, loadDocSpeakers, sendSpeakerName } from '../speaker-voices.ts';
 
 export interface DocSpeakerMenuOptions {
   docId: string;
@@ -26,6 +29,8 @@ export interface DocSpeakerMenuOptions {
   /** Permission, not mode: a reader in view mode may still fix an
    *  attribution, and a reader without write access may not. */
   canWrite: () => boolean;
+  /** Opens the doc's event stream; injected by tests. */
+  openStream?: (url: string) => EventSource;
 }
 
 /** What the menu says when the server refused the name, by status. */
@@ -34,9 +39,45 @@ const AMBIGUOUS =
 
 export function mountDocSpeakerMenu(opts: DocSpeakerMenuOptions): void {
   const { docId, editor, scope, canWrite } = opts;
+  // The roster load in flight, and the invite of the meeting it found. The
+  // invite is asked for as soon as the meeting is known, beside its record.
+  let roster: Promise<DocSpeakers | null> | null = null;
+  let invite: { meetingId: string; groups: Promise<InvitedGroup[]> } | null = null;
+  const load = (): Promise<DocSpeakers | null> => {
+    const run = loadDocSpeakers(docId, fetch, (meetingId) => {
+      if (invite?.meetingId === meetingId) return;
+      const groups = loadInvited(docId, meetingId).catch(() => []);
+      invite = { meetingId, groups };
+      // An empty answer is asked again at the next open: the event may have
+      // been made since, or the calendar may have been away.
+      void groups.then((g) => {
+        if (g.length === 0 && invite?.groups === groups) invite = null;
+      });
+    });
+    const held = run.finally(() => {
+      if (roster === held) roster = null;
+    });
+    roster = held;
+    return held;
+  };
   const reassign = mountSpeakerReassign({
     editor: editor.editor,
-    loadVoices: async () => (await loadDocSpeakers(docId))?.voices ?? [],
+    loadVoices: async () => (await load())?.voices ?? [],
+    loadInvited: async () => {
+      const cast = await (roster ?? load());
+      return cast && invite?.meetingId === cast.meetingId ? invite.groups : [];
+    },
+    watchNames: (changed) => {
+      if (!opts.openStream && typeof EventSource === 'undefined') return () => {};
+      const url = api(`docs/${encodeURIComponent(docId)}/events:stream`);
+      const es = (opts.openStream ?? ((u) => new EventSource(u)))(url);
+      es.addEventListener(MEETING_SPEAKERS_EVENT, changed);
+      // A name given before the stream was up, or while it was down.
+      es.addEventListener('open', () => {
+        if (!roster) changed();
+      });
+      return () => es.close();
+    },
     canWrite,
     renameSpeaker: async (label, name) => {
       // Asked fresh rather than from the roster on screen: a meeting that

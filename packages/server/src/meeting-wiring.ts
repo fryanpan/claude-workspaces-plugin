@@ -25,7 +25,7 @@
  * `late.docStore().x`, `landingChanges.notify` is `notifyLanding`, and the
  * anonymous actor's colour arrives as a value.
  */
-import { hashToColor } from '@claude-workspaces/core';
+import { MEETING_SPEAKERS_EVENT, hashToColor } from '@claude-workspaces/core';
 import type { MeetingCoverageLive, User } from '@claude-workspaces/core';
 import { ownerIdentityIds } from './actor-identity.ts';
 import { type KeyTerms, boardKeyTerms } from './board-key-terms.ts';
@@ -34,6 +34,7 @@ import { parseDocKey } from './doc-key.ts';
 import type { DocStore } from './doc-store.ts';
 import { spokenReviewComment } from './huddle.ts';
 import type { LandingPart } from './landing-changes.ts';
+import { createMeetingAttendees, parseMeetingEvent } from './meeting-attendees.ts';
 import { createMeetingClaude } from './meeting-claude.ts';
 import { meetingFilingFor } from './meeting-home.ts';
 import type { LookupDoc } from './meeting-lookup.ts';
@@ -100,6 +101,9 @@ export interface MeetingWiringDeps {
   late: MeetingLateDeps;
 }
 
+/** How far back an event still running may have started. */
+const LONGEST_EVENT_MS = 12 * 3_600_000;
+
 export function wireMeetings(deps: MeetingWiringDeps) {
   const { dataDir, opts, sse, notifyLanding, recallCallbackHost, proxiedTrustedHosts } = deps;
   const { anonymousColor, late } = deps;
@@ -136,6 +140,14 @@ export function wireMeetings(deps: MeetingWiringDeps) {
       return (
         (repoKey ? late.mountStore().meetingsOf(repoKey)?.retention : undefined) ??
         'transcripts-and-audio'
+      );
+    },
+    onNamed: (docId, speakers) => {
+      meetingRelay.showSpeakers(docId, speakers);
+      sse.broadcastTransient(
+        docId,
+        { event: MEETING_SPEAKERS_EVENT, docId },
+        { skipAgentStreams: true },
       );
     },
   });
@@ -305,7 +317,7 @@ export function wireMeetings(deps: MeetingWiringDeps) {
           },
         })
       : null,
-    room: { keyTerms: keyTermsOf },
+    room: { keyTerms: keyTermsOf, invited: (docId, at) => attendees.invited(docId, at) },
     // Lifecycle only. The words never touch this bus — see meeting-protocol.
     broadcast: (docId, payload) => sse.broadcast(docId, payload),
     // Whether audio is still arriving, onto the lead chat's meeting for that
@@ -402,6 +414,29 @@ export function wireMeetings(deps: MeetingWiringDeps) {
           onSynced: () => notifyLanding('meeting'),
         })
       : null;
+  // Who was invited: the connected calendar, else the owner's own.
+  const attendees = createMeetingAttendees({
+    eventsAt: async (at, earlyMs) => {
+      const iso = (t: number) => new Date(t).toISOString();
+      const calendarId = calendarStore?.connection()?.calendarId;
+      if (calendarId && opts.calendarBot) {
+        // Recall filters on when an event starts, not on whether it is
+        // running, so ask back far enough to catch a day-long one.
+        return opts.calendarBot.client.listStarting(
+          calendarId,
+          iso(at - LONGEST_EVENT_MS),
+          iso(at + earlyMs),
+        );
+      }
+      const raw = (await opts.meetingEvents?.(iso(at), iso(at + earlyMs))) ?? [];
+      return raw.flatMap((e) => parseMeetingEvent(e) ?? []);
+    },
+    describe: (docId) => ({
+      title: late.docStore().peekMeta(docId)?.title,
+      meetingUrl: recallRelay.meetingUrlOf(docId),
+      joined: (eventId) => calendarStore?.joinRecord(eventId)?.docId === docId,
+    }),
+  });
   // A meeting joined or left, from any device: the banner on `/` re-reads.
   if (calendarStore) calendarStore.onChange = () => notifyLanding('meeting');
   /**
@@ -420,6 +455,7 @@ export function wireMeetings(deps: MeetingWiringDeps) {
     recallRelay,
     calendarStore,
     calendarSync,
+    attendees,
     calendarOauthStates,
     /** The three relays' teardown, in the order `stop()` ran it. */
     dispose: async (): Promise<void> => {

@@ -596,6 +596,7 @@ export class MeetingStore {
   readonly clock: () => number;
   private readonly docInfo: DocInfoResolver;
   private readonly retentionOf: (docId: string) => MeetingRetention;
+  private readonly onNamed: (docId: string, speakers: Record<string, string>) => void;
 
   /**
    * `docInfo` is how the raw companion learns the doc's bound path and
@@ -616,11 +617,15 @@ export class MeetingStore {
       /** The clock a meeting's start, resume, gaps and end are stamped on.
        *  A seam so a test can walk a meeting through minutes. */
       now?: () => number;
+      /** A voice got a name, whoever gave it: every way to name one ends in
+       *  this store, so this is where open pages are told. */
+      onNamed?: (docId: string, speakers: Record<string, string>) => void;
     } = {},
   ) {
     this.clock = opts.now ?? Date.now;
     this.docInfo = opts.docInfo ?? (() => undefined);
     this.retentionOf = opts.retention ?? (() => DEFAULT_MEETING_RETENTION);
+    this.onNamed = opts.onNamed ?? (() => {});
   }
 
   /**
@@ -997,6 +1002,7 @@ export class MeetingStore {
         if (given === undefined) return;
         speakers[speaker] = given;
         appendLine(meetingIndexPath(dataDir, docId), { meetingId, speakers: { [speaker]: given } });
+        store.onNamed(docId, { ...speakers });
       },
       recordGap(stream: string, state: 'lost' | 'restored', reason?: string, at?: number): void {
         if (stopped) return;
@@ -1165,7 +1171,9 @@ export class MeetingStore {
       meetingId,
       speakers: { [speaker]: given },
     });
-    return { ok: true, priorNames, speakers: { ...priorNames, [speaker]: given } };
+    const speakers = { ...priorNames, [speaker]: given };
+    this.onNamed(docId, speakers);
+    return { ok: true, priorNames, speakers };
   }
 
   /** One meeting's settled turns. */

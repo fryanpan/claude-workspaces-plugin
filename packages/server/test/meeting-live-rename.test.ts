@@ -73,6 +73,8 @@ describe('renaming a voice from the notes page during a live meeting', () => {
   const schedule = new ManualScheduler();
   const updates: NotesUpdate[] = [];
   const sockets: DocEditorSocket[] = [];
+  /** The owner's calendar, as Google gives it. */
+  const calendar: unknown[] = [];
 
   beforeAll(async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'cw-meeting-live-rename-'));
@@ -80,6 +82,7 @@ describe('renaming a voice from the notes page during a live meeting', () => {
       port: 0,
       dataDir,
       transcription: createMockTranscriptionEngine(SCRIPT),
+      meetingEvents: async () => calendar,
       meetingNotes: {
         composer: createStubNotesComposer(),
         quietMs: 1_000,
@@ -117,6 +120,16 @@ describe('renaming a voice from the notes page during a live meeting', () => {
       return prose.serializeFragmentToMarkdown(prose.getProseFragment(doc.ydoc));
     };
 
+    const aroundNow = (min: number): { dateTime: string } => ({
+      dateTime: new Date(Date.now() + min * 60_000).toISOString(),
+    });
+    calendar.push({
+      summary: 'Saltmarsh review',
+      start: aroundNow(-5),
+      end: aroundNow(25),
+      attendees: [{ email: ['alice', 'harborlight.test'].join('@'), displayName: 'Alice' }],
+    });
+
     // The recording, as the lead chat runs it: an audio socket on this doc.
     const ws = new WebSocket(`ws://127.0.0.1:${handle.port}${meetingSocketPath(WS, docId)}`);
     ws.binaryType = 'arraybuffer';
@@ -148,6 +161,16 @@ describe('renaming a voice from the notes page during a live meeting', () => {
     await waitFor(() => finals() === 2, { describe: 'the second settled turn' });
     speak(3);
     await waitFor(() => finals() === 3, { describe: 'the third settled turn' });
+    // Who the calendar says was invited, for the menu to offer.
+    const invited = async (id: string): Promise<Response> =>
+      fetch(`${base}/workspaces/${WS}/docs/${docId}/meetings/${id}/attendees`);
+    expect((await invited('m-none')).status).toBe(404);
+    const offered = await invited(meetingId);
+    expect(offered.status).toBe(200);
+    expect(await offered.json()).toEqual({
+      groups: [{ title: 'Saltmarsh review', names: ['Alice'] }],
+    });
+
     const before = updates.length;
     schedule.fire();
     await waitFor(() => updates.length > before, { describe: 'the notes for this meeting' });
@@ -165,6 +188,19 @@ describe('renaming a voice from the notes page during a live meeting', () => {
       prose.serializeFragmentToMarkdown(prose.getProseFragment(page.ydoc));
     expect(pageMarkdown()).toContain('Speaker A: Move the gate to Harborlight.');
 
+    // And a page listening for names, as an open speaker menu does.
+    const gone = new AbortController();
+    const stream = await fetch(`${base}/workspaces/${WS}/docs/${docId}/events:stream`, {
+      signal: gone.signal,
+    });
+    let heard = '';
+    void (async () => {
+      const text = stream.body?.pipeThrough(new TextDecoderStream()) as
+        | AsyncIterable<string>
+        | undefined;
+      for await (const chunk of text ?? []) heard += chunk;
+    })().catch(() => {});
+
     // The rename, from the notes page, while the meeting is still live.
     const renamed = await fetch(
       `${base}/workspaces/${WS}/docs/${docId}/meetings/${meetingId}/speakers`,
@@ -181,6 +217,12 @@ describe('renaming a voice from the notes page during a live meeting', () => {
     expect(listMeetings(dataDir, docId).find((m) => m.meetingId === meetingId)?.speakers).toEqual({
       A: 'Alice',
     });
+    await waitFor(() => heard.includes('event: meeting.speakers'), { describe: 'the page told' });
+    gone.abort();
+    // The page holding the microphone posts its lines under the new name.
+    expect(frames.filter((f) => f.type === 'speakers')).toEqual([
+      { type: 'speakers', speakers: { A: 'Alice' } },
+    ]);
     // 2. Every note that voice carried is rewritten, on the page already
     //    open, inside the 1s the product promises for any change.
     await waitFor(

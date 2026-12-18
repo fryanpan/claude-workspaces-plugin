@@ -68,6 +68,7 @@ interface MeetingRecord {
 async function latestMeeting(
   docId: string,
   fetchImpl: typeof fetch,
+  onMeeting?: (meetingId: string) => void,
 ): Promise<{ summary: MeetingSummary; record: MeetingRecord } | null> {
   const listed = await fetchImpl(api(`docs/${encodeURIComponent(docId)}/meetings`));
   if (!listed.ok) throw new Error(`meetings ${listed.status}`);
@@ -79,6 +80,7 @@ async function latestMeeting(
   const summary = meetings.reduce((best, m) =>
     (m.startedAt ?? 0) >= (best.startedAt ?? 0) ? m : best,
   );
+  onMeeting?.(summary.meetingId);
   const detail = await fetchImpl(
     api(`docs/${encodeURIComponent(docId)}/meetings/${encodeURIComponent(summary.meetingId)}`),
   );
@@ -89,13 +91,14 @@ async function latestMeeting(
 /**
  * The voices of this doc's latest meeting — and WHICH meeting, because a
  * rename after the meeting is addressed to it. Null if the doc has never
- * held one.
+ * held one. `onMeeting` hears which meeting it is before its record is read.
  */
 export async function loadDocSpeakers(
   docId: string,
   fetchImpl: typeof fetch = fetch,
+  onMeeting?: (meetingId: string) => void,
 ): Promise<DocSpeakers | null> {
-  const latest = await latestMeeting(docId, fetchImpl);
+  const latest = await latestMeeting(docId, fetchImpl, onMeeting);
   if (!latest) return null;
   const { summary, record } = latest;
   return {
