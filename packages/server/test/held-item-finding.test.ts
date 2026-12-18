@@ -20,17 +20,22 @@ import type { KeepMovingVerdict } from '../src/keep-moving-verdict.ts';
 import type { ReviewJudgeVerdict } from '../src/review-judge.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { REVIEW_ITEM_HELD_EVENT, STALL_EVENT } from '../src/stall-nudge.ts';
-import { type Frame, listenFrames, settle } from './doc-activity-stall-harness.ts';
 import { FILER, LEAD, PERSON } from './review-judge-harness.ts';
+import { type Frame, listenFrames, streamMarkers } from './sse-frames.ts';
+import { steppedClock } from './stepped-clock.ts';
 import { waitFor } from './wait-for.ts';
 
 /**
- * The quiet window: real, so a hold younger than it is a state a test can
- * stand in, and long enough that "the lead was not told yet" is read while
- * the hold is still inside it on a loaded box. The store's held window is 0:
+ * The quiet window: far longer than a case takes, so a hold younger than it is
+ * a state a test can stand in on any box, and past it is a step of the clock.
+ * The store's held window is 0:
  * the filer is overdue the millisecond after the judge stamps the hold.
  */
-const QUIET_MS = 1_000;
+const QUIET_MS = 60_000;
+
+/** A stall pass runs to its end inside the call, so a marker sent after one is
+ *  behind any wake that pass sent. */
+const markers = streamMarkers();
 
 /** Valid at the door, and exactly what the gate holds. */
 const BAD = {
@@ -56,6 +61,7 @@ describe('a held review item past the quiet window is the lead’s finding', () 
   let dataDir: string;
   let base: string;
   let verdict: ReviewJudgeVerdict;
+  let clock: ReturnType<typeof steppedClock>;
   const streams: Array<ReturnType<typeof listenFrames>> = [];
 
   const post = (path: string, body: unknown) =>
@@ -70,6 +76,7 @@ describe('a held review item past the quiet window is the lead’s finding', () 
   };
 
   beforeEach(() => {
+    clock = steppedClock();
     dataDir = mkdtempSync(join(tmpdir(), 'held-finding-'));
     verdict = { ok: false, reason: 'No stakes.' };
     handle = createServer({
@@ -79,6 +86,7 @@ describe('a held review item past the quiet window is the lead’s finding', () 
       heldReviewItemMs: 0,
       stallNudgeQuietMs: QUIET_MS,
       keepMovingCadenceMs: 0,
+      observeBus: markers.observeBus,
     });
     base = `http://127.0.0.1:${handle.port}`;
   });
@@ -86,6 +94,7 @@ describe('a held review item past the quiet window is the lead’s finding', () 
   afterEach(async () => {
     for (const s of streams.splice(0)) await s.stop();
     await handle.stop();
+    clock.restore();
     rmSync(dataDir, { recursive: true, force: true });
   });
 
@@ -137,7 +146,7 @@ describe('a held review item past the quiet window is the lead’s finding', () 
           heldItemsOf(f).some((h) => h.reviewItemId === reviewItemId),
         );
       },
-      { timeout: 10_000, interval: 25, describe: `a stall frame naming ${reviewItemId}` },
+      { timeout: 10_000, interval: 5, describe: `a stall frame naming ${reviewItemId}` },
     );
 
   const latestVerdict = async (workspaceId: string) =>
@@ -171,7 +180,7 @@ describe('a held review item past the quiet window is the lead’s finding', () 
         handle.nudgeStalls();
         return filer.frames.filter((f) => f.event === REVIEW_ITEM_HELD_EVENT).length >= 1;
       },
-      { timeout: 5_000, interval: 25, describe: 'the filer’s overdue nudge' },
+      { timeout: 5_000, interval: 5, describe: 'the filer’s overdue nudge' },
     );
     // The filer has been told and the hold is seconds old: nothing for the
     // lead yet. This is the line step 4 moved — the same pass used to hand
@@ -180,6 +189,7 @@ describe('a held review item past the quiet window is the lead’s finding', () 
     const { latest: young } = await latestVerdict(workspaceId);
     expect(young?.held).toEqual([]);
 
+    clock.step(QUIET_MS + 1);
     const told = await leadToldOf(lead.frames, res.item.id);
     expect(told?.data).toMatchObject({ workspaceId, taskId, stalledCount: 0 });
     expect(heldItemsOf(told)).toHaveLength(1);
@@ -199,7 +209,7 @@ describe('a held review item past the quiet window is the lead’s finding', () 
 
     // Once: a further pass over the same hold says nothing more.
     handle.nudgeStalls();
-    await settle(100);
+    await markers.before(lead);
     expect(stallFrames(lead.frames)).toHaveLength(1);
   }, 20_000);
 
@@ -227,13 +237,9 @@ describe('a held review item past the quiet window is the lead’s finding', () 
     // the test above: the frame there was the hold's doing, not the board's.
     const heldAt = res.item.judge?.at as number;
     expect(heldAt).toBeGreaterThan(0);
-    await waitFor(() => Date.now() > heldAt + QUIET_MS, {
-      timeout: 5_000,
-      interval: 25,
-      describe: 'the quiet window to pass',
-    });
+    clock.step(QUIET_MS + 1);
     handle.nudgeStalls();
-    await settle(100);
+    await markers.before(lead);
     expect(stallFrames(lead.frames)).toEqual([]);
     expect(filer.frames.filter((f) => f.event === REVIEW_ITEM_HELD_EVENT)).toEqual([]);
     const { latest } = await latestVerdict(workspaceId);
@@ -255,6 +261,7 @@ describe('a held review item past the quiet window is the lead’s finding', () 
     );
     expect(weak.held).toBe(true);
     const commentId = weak.thread.comments.find((c) => c.review)?.id ?? weak.thread.comments[0]?.id;
+    clock.step(QUIET_MS + 1);
     const told = await waitFor(
       () => {
         handle.nudgeStalls();
@@ -262,7 +269,7 @@ describe('a held review item past the quiet window is the lead’s finding', () 
           heldItemsOf(f).some((h) => h.threadId === weak.thread.id),
         );
       },
-      { timeout: 10_000, interval: 25, describe: 'a stall frame naming the thread' },
+      { timeout: 10_000, interval: 5, describe: 'a stall frame naming the thread' },
     );
     expect(heldItemsOf(told)[0]).toMatchObject({
       docId: `task:${taskId}`,
@@ -296,6 +303,7 @@ describe('a held review item past the quiet window is the lead’s finding', () 
       }),
     );
     const taskId = tasks[0]?.id ?? '';
+    clock.step(QUIET_MS + 1);
     const told = await leadToldOf(lead.frames, 'r-legacy');
     expect(heldItemsOf(told)[0]).toMatchObject({
       id: taskId,

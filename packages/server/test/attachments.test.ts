@@ -36,6 +36,7 @@ import {
   publicAttachment,
 } from '../src/tasks.ts';
 import { type AgentStream, openWorkspaceStream } from './agent-stream.ts';
+import { listenFrames, streamMarkers } from './sse-frames.ts';
 
 const PERSON = { id: 'known-jordan', name: 'Jordan', kind: 'known' };
 
@@ -391,38 +392,17 @@ describe('TaskStore attachment registry', () => {
 // Routes + the triage-delivery bridge + the ydoc absence
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Read an SSE stream until stop(), collecting event names + data lines. */
-function listen(res: Response): {
-  events: string[];
-  data: string[];
-  stop: () => void;
-} {
-  const events: string[] = [];
-  const data: string[] = [];
-  const reader = (res.body as ReadableStream<Uint8Array>).getReader();
-  const decoder = new TextDecoder();
-  let stopped = false;
-  void (async () => {
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done || stopped) return;
-        for (const line of decoder.decode(value).split('\n')) {
-          if (line.startsWith('event: ')) events.push(line.slice('event: '.length).trim());
-          if (line.startsWith('data: ')) data.push(line.slice('data: '.length));
-        }
-      }
-    } catch {
-      // torn down — fine
-    }
-  })();
+const markers = streamMarkers();
+
+/** Read an SSE stream until stop(): event names and frame payloads, as of the
+ *  last awaited `settle`. */
+function listen(res: Response) {
+  const stream = listenFrames(res);
   return {
-    events,
-    data,
-    stop: () => {
-      stopped = true;
-      void reader.cancel().catch(() => {});
-    },
+    settle: () => markers.before(stream),
+    events: () => stream.frames.map((f) => f.event),
+    data: () => stream.frames.map((f) => JSON.stringify(f.data)),
+    stop: () => stream.stop(),
   };
 }
 
@@ -462,7 +442,7 @@ describe('attachment routes + lead-addressed delivery', () => {
 
   beforeAll(() => {
     dataDir = mkdtempSync(join(tmpdir(), 'attach-routes-'));
-    handle = createServer({ port: 0, dataDir });
+    handle = createServer({ port: 0, dataDir, observeBus: markers.observeBus });
     base = `http://127.0.0.1:${handle.port}`;
   });
 
@@ -629,20 +609,20 @@ describe('attachment routes + lead-addressed delivery', () => {
       await post(`/workspaces/${wsId}/agents/lead/heartbeat`, {});
       const del = await local(`/workspaces/${wsId}/agents/lead`, { method: 'DELETE' });
       expect(del.status).toBe(200);
-      await settle();
-      expect(sse.events).toContain('agent.attached');
-      expect(sse.events).toContain('agent.heartbeat');
-      expect(sse.events).toContain('agent.detached');
+      await sse.settle();
+      expect(sse.events()).toContain('agent.attached');
+      expect(sse.events()).toContain('agent.heartbeat');
+      expect(sse.events()).toContain('agent.detached');
       // The wire never carries the endpoint — the SSE feed is a share-visitor
       // surface once commit 8 opens it.
-      expect(sse.data.join('\n')).not.toContain(ENDPOINT);
+      expect(sse.data().join('\n')).not.toContain(ENDPOINT);
       // Positive control: the same data lines DO carry the agent identity.
-      expect(sse.data.join('\n')).toContain('"agentId":"lead"');
+      expect(sse.data().join('\n')).toContain('"agentId":"lead"');
 
       const del2 = await local(`/workspaces/${wsId}/agents/lead`, { method: 'DELETE' });
       expect(del2.status).toBe(404);
     } finally {
-      sse.stop();
+      await sse.stop();
     }
   });
 
@@ -659,13 +639,13 @@ describe('attachment routes + lead-addressed delivery', () => {
       title: 'Nobody home',
     });
     const coldTask = ((await cold.json()) as { task: { id: string; unplacedSince?: number } }).task;
-    await settle();
-    coldSse.stop();
+    await coldSse.settle();
+    await coldSse.stop();
     expect(coldTask.unplacedSince).toBeGreaterThan(0);
     // POSITIVE CONTROL FIRST: this stream CAN see a frame. Without it the
     // absence below is equally true of a stream nobody wired up.
-    expect(coldSse.events).toContain('task.created');
-    expect(coldSse.events).not.toContain('triage.requested');
+    expect(coldSse.events()).toContain('task.created');
+    expect(coldSse.events()).not.toContain('triage.requested');
 
     // LIVE attachment: the condition the removed flow fired under.
     const hotWs = await makeWorkspace('hot-board');
@@ -679,11 +659,11 @@ describe('attachment routes + lead-addressed delivery', () => {
       title: 'Somebody home',
     });
     const hotTask = ((await hot.json()) as { task: { id: string; unplacedSince?: number } }).task;
-    await settle();
-    hotSse.stop();
+    await hotSse.settle();
+    await hotSse.stop();
     expect(hotTask.unplacedSince).toBeGreaterThan(0);
-    expect(hotSse.events).toContain('task.created');
-    expect(hotSse.events).not.toContain('triage.requested');
+    expect(hotSse.events()).toContain('task.created');
+    expect(hotSse.events()).not.toContain('triage.requested');
     // And nothing reaches the audit log either — the same absence, one layer
     // down, with the create as its control.
     expect(readAudit(dataDir, hotWs).filter((l) => l.event === 'triage.requested')).toHaveLength(0);

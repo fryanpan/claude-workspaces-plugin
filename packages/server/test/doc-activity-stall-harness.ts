@@ -15,6 +15,8 @@
  * register. The repo is public.
  */
 
+export { type Frame, listenFrames, waitForFrames } from './sse-frames.ts';
+
 export const PERSON = { id: 'known-jordan', name: 'Jordan', kind: 'person' };
 export const LEAD = { id: 'agent-cartographer', name: 'Cartographer', kind: 'agent' };
 export const BUILDER = { id: 'agent-millwright', name: 'Millwright', kind: 'agent' };
@@ -31,62 +33,4 @@ export const BUILDER = { id: 'agent-millwright', name: 'Millwright', kind: 'agen
  */
 export const QUIET_MS = 150;
 
-export type Frame = { event: string; data?: Record<string, unknown> };
-
-export function listenFrames(res: Response): { frames: Frame[]; stop: () => Promise<void> } {
-  const frames: Frame[] = [];
-  const reader = (res.body as ReadableStream<Uint8Array>).getReader();
-  const decoder = new TextDecoder();
-  let stopped = false;
-  let buf = '';
-  const pump = (async () => {
-    try {
-      while (!stopped) {
-        const { done, value } = await reader.read();
-        if (done) return;
-        buf += decoder.decode(value, { stream: true });
-        let sep = buf.indexOf('\n\n');
-        while (sep >= 0) {
-          const raw = buf.slice(0, sep);
-          buf = buf.slice(sep + 2);
-          sep = buf.indexOf('\n\n');
-          const frame: Frame = { event: 'message' };
-          for (const line of raw.split('\n')) {
-            if (line.startsWith(':')) continue;
-            if (line.startsWith('event:')) frame.event = line.slice(6).trim();
-            else if (line.startsWith('data:')) {
-              try {
-                frame.data = JSON.parse(line.slice(5).trimStart()) as Record<string, unknown>;
-              } catch {}
-            }
-          }
-          if (frame.event !== 'message') frames.push(frame);
-        }
-      }
-    } catch {}
-  })();
-  return {
-    frames,
-    stop: async () => {
-      stopped = true;
-      await reader.cancel().catch(() => {});
-      await pump;
-    },
-  };
-}
-
 export const settle = (ms = 60): Promise<unknown> => new Promise((r) => setTimeout(r, ms));
-
-export async function waitForFrames(
-  frames: Frame[],
-  event: string,
-  n: number,
-  timeoutMs = 15_000,
-): Promise<Frame[]> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const got = frames.filter((f) => f.event === event);
-    if (got.length >= n || Date.now() > deadline) return got;
-    await settle(20);
-  }
-}

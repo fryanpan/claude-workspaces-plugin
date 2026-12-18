@@ -28,7 +28,7 @@ import type { User } from '@claude-workspaces/core';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { workspaceDocId } from '../src/task-projection.ts';
 import type { Task, TaskStoreEvent } from '../src/tasks.ts';
-import { waitFor } from './wait-for.ts';
+import { pastBodySnapshot, waitFor } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 const AGENT: User = {
@@ -365,7 +365,7 @@ describe('triage shaping', () => {
       await jj<{ plainText: string }>(await fetch(`${base}${docContent(task.id)}`));
       // timed: the assertion is that the snapshot never fills `quote`, so the
       // debounce window has to pass before "still undefined" means anything.
-      await Bun.sleep(1200);
+      await Bun.sleep(pastBodySnapshot());
       const untouched = await readTask(wsId, task.id);
       expect(untouched.body).toBe(CAPTURE.body);
       expect(untouched.quote).toBeUndefined();

@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { type AccessHarness, accessHarness, mintAccessShare } from './access-share.ts';
+import { waitFor } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 /** Read an SSE stream until `stop()`, collecting the event names seen. */
@@ -47,7 +48,14 @@ function listen(res: Response): {
   };
 }
 
-const settle = (ms = 300) => new Promise((r) => setTimeout(r, ms));
+/** Wait for the server to end a stream; a stream left open fails by name. */
+const hungUp = async (ended: Promise<void>): Promise<void> => {
+  let over = false;
+  void ended.then(() => {
+    over = true;
+  });
+  await waitFor(() => over, { describe: 'the server to end the stream' });
+};
 
 /** The board this file's docs, tasks and reviews are filed under. */
 let WS = '';
@@ -145,58 +153,52 @@ describe('a revoked share loses its event stream', () => {
 
     // POSITIVE CONTROL: the stream is genuinely wired before revocation.
     await comment('first');
-    await settle();
-    expect(stream.events.length).toBeGreaterThan(0);
-    const before = stream.events.length;
+    await waitFor(() => stream.events.length > 0, { describe: 'the first comment' });
 
     const del = await local(`/api/share/${shareId}`, { method: 'DELETE' });
     expect(del.status).toBe(200);
-    await settle();
+    // The server hangs up: this only resolves when the stream itself ends, and
+    // an ended stream can carry nothing more.
+    await hungUp(stream.ended);
+    const before = stream.events.length;
 
     await comment('second');
-    await settle();
     expect(stream.events.length).toBe(before);
-    stream.stop();
-    await stream.ended;
   });
 
   it('stops delivering events once the share has expired', async () => {
     const { comment, openStream, shareId } = await setup();
     const stream = listen(await openStream());
     await comment('first');
-    await settle();
-    expect(stream.events.length).toBeGreaterThan(0);
-    const before = stream.events.length;
+    await waitFor(() => stream.events.length > 0, { describe: 'the first comment' });
 
     const share = handle?.shares?.list().find((s) => s.shareId === shareId);
     if (share) share.expiresAt = Date.now() - 1;
     handle?.sweepDeadShares(); // the real sweep, not a re-implementation
-    await settle();
+    await hungUp(stream.ended);
+    const before = stream.events.length;
 
     await comment('second');
-    await settle();
     expect(stream.events.length).toBe(before);
-    stream.stop();
-    await stream.ended;
   });
 
   it("leaves the owner's own stream alone", async () => {
-    const { base, local, comment, shareId } = await setup();
+    const { base, local, comment, openStream, shareId } = await setup();
     const ownerStream = listen(
       await fetch(`${base}/workspaces/${WS}/docs/shared/events:stream`, {
         headers: { host: `localhost:${handle?.port}` },
       }),
     );
+    const visitor = listen(await openStream());
     await comment('first');
-    await settle();
-    const before = ownerStream.events.length;
-    expect(before).toBeGreaterThan(0);
+    await waitFor(() => ownerStream.events.length > 0, { describe: 'the first comment' });
 
     await local(`/api/share/${shareId}`, { method: 'DELETE' });
-    await settle();
+    // The visitor's stream ending says the hang-up has run.
+    await hungUp(visitor.ended);
+    const before = ownerStream.events.length;
     await comment('second');
-    await settle();
-    expect(ownerStream.events.length).toBeGreaterThan(before);
+    await waitFor(() => ownerStream.events.length > before, { describe: 'the second comment' });
     ownerStream.stop();
     await ownerStream.ended;
   });

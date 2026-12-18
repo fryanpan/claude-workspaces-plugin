@@ -231,7 +231,7 @@ async function boardLeadRank(
 ): Promise<Response> {
   const { j } = ctx;
   const leads = (workspaceId: string) => ctx.leadOf(workspaceId) === agentId;
-  if (!ctx.crossReview.projects().projects.some((p) => leads(p.workspaceId))) {
+  if (!ctx.crossReview.projects().projects.some((p) => !p.remote && leads(p.workspaceId))) {
     return j(403, {
       error: 'not-a-lead',
       message:

@@ -19,11 +19,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { taskBodyDocId, workspaceDocId } from '../src/task-projection.ts';
+import { waitFor } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 const PERSON = { id: 'known-bryan', name: 'Bryan', kind: 'known', color: '#2e7dd7' };
-
-const settle = (ms = 300) => new Promise((r) => setTimeout(r, ms));
 
 /** Read an SSE stream until stop(), collecting event names. */
 function listen(res: Response): { events: string[]; stop: () => void } {
@@ -213,8 +212,7 @@ describe('task discussion', () => {
       to: 'in-progress',
       author: PERSON,
     });
-    await settle();
-    expect(heard.events).toContain('task.transitioned');
+    await waitFor(() => heard.events.includes('task.transitioned'));
 
     await post(
       `/workspaces/${workspaceId}/docs/${encodeURIComponent(taskBodyDocId(taskId))}/threads`,
@@ -224,8 +222,7 @@ describe('task discussion', () => {
         anchor: { kind: 'subject' },
       },
     );
-    await settle();
+    await waitFor(() => heard.events.includes('thread.created'));
     heard.stop();
-    expect(heard.events).toContain('thread.created');
   });
 });

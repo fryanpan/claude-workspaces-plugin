@@ -15,10 +15,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DOC_STORE_TIMINGS } from '../src/doc-store-timings.ts';
+import { BOARD_TIMINGS } from '../src/board-timings.ts';
 import {
-  MAX_WAIT_MS,
-  SETTLE_MS,
   type WatchFn,
   createFolderWatches,
   folderListing,
@@ -26,13 +24,9 @@ import {
   timerWatch,
   watchCanWedge,
 } from '../src/folder-watch.ts';
-import { NUDGE_COALESCE_MS } from '../src/page-nudges.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { framesOf } from './stream-frames.ts';
-import { waitFor } from './wait-for.ts';
-
-/** Past one burst's whole journey: settle, the pass, the coalesced frame. */
-const PAST_A_BURST = MAX_WAIT_MS + NUDGE_COALESCE_MS * 2 + 300;
+import { pastFolderBurst, pastPageNudge, waitFor } from './wait-for.ts';
 
 describe('folder watch, after a burst', () => {
   // First in the file, so nothing earlier in this process can have wedged
@@ -63,7 +57,7 @@ describe('folder watch, after a burst', () => {
           writeFileSync(join(big, 'first.md'), '# Harborlight\n');
           return refreshed.has('big');
         },
-        { describe: 'the burst folder to be heard at all' },
+        { interval: 20, describe: 'the burst folder to be heard at all' },
       );
       rmSync(join(big, 'docs'), { recursive: true });
       watches.sync('next', 1);
@@ -72,7 +66,7 @@ describe('folder watch, after a burst', () => {
           writeFileSync(join(next, 'tides.md'), '# Riverbend\n');
           return refreshed.has('next');
         },
-        { describe: 'the folder opened after the burst to be heard' },
+        { interval: 20, describe: 'the folder opened after the burst to be heard' },
       );
       watches.dispose();
     } finally {
@@ -113,7 +107,7 @@ describe('folder watch, through the server', () => {
     setId = bound.setId;
     // timed: past the bind's own persist and coalesced frame, so a frame
     // counted below can only come from the disk.
-    await new Promise((r) => setTimeout(r, DOC_STORE_TIMINGS.persistMs + NUDGE_COALESCE_MS * 2));
+    await new Promise((r) => setTimeout(r, pastPageNudge()));
   });
 
   afterEach(async () => {
@@ -129,7 +123,7 @@ describe('folder watch, through the server', () => {
       writeFileSync(join(folder, 'tides.md'), '# Riverbend tides\n');
       await waitFor(() => changes(page) >= 1);
       // timed: a whole burst window, to prove the one write sent one frame.
-      await new Promise((r) => setTimeout(r, PAST_A_BURST));
+      await new Promise((r) => setTimeout(r, pastFolderBurst()));
       expect(changes(page)).toBe(1);
       // What the page re-reads on that frame (the `/files` route's body).
       const listed = (await handle.docStore.listRepoFiles(setId)).files ?? [];
@@ -146,7 +140,7 @@ describe('folder watch, through the server', () => {
       for (let i = 0; i < 200; i++) writeFileSync(join(folder, `note-${i}.md`), `# ${i}\n`);
       await waitFor(() => changes(page) >= 1);
       // timed: two burst windows, long enough for any straggler pass.
-      await new Promise((r) => setTimeout(r, PAST_A_BURST * 2));
+      await new Promise((r) => setTimeout(r, pastFolderBurst() * 2));
       expect(changes(page)).toBeLessThanOrEqual(3);
     } finally {
       page.stop();
@@ -156,7 +150,7 @@ describe('folder watch, through the server', () => {
   it('holds one watch per folder and releases it with the last page', async () => {
     const agent = await open('?agentId=riverbend');
     // timed: an agent's stream alone must start nothing.
-    await new Promise((r) => setTimeout(r, SETTLE_MS));
+    await new Promise((r) => setTimeout(r, BOARD_TIMINGS.folderSettleMs));
     expect(handle.folderWatches.size()).toBe(0);
     const first = await open();
     const second = await open();
@@ -280,10 +274,13 @@ describe('folder watch decisions', () => {
       watches.sync('set-1', 1);
       // The first burst is the one that always refreshes. Keep writing the
       // same file until it has; rewrites leave the listing alone.
-      await waitFor(() => {
-        writeFileSync(join(folder, 'first.md'), '# Saltmarsh\n');
-        return refreshes === 1;
-      });
+      await waitFor(
+        () => {
+          writeFileSync(join(folder, 'first.md'), '# Saltmarsh\n');
+          return refreshes === 1;
+        },
+        { interval: 20 },
+      );
       const before = passes;
       writeFileSync(join(folder, 'README.md.tmp'), '# Harborlight, saved\n');
       renameSync(join(folder, 'README.md.tmp'), join(folder, 'README.md'));
@@ -298,7 +295,10 @@ describe('folder watch decisions', () => {
     }
   }
 
-  it('an atomic save on a real folder refreshes nothing; a new file does', () => atomicSave());
+  // The server's own choice of watch: the platform's, or a timer at the suite's
+  // cadence where the platform's can go deaf.
+  it('an atomic save on a real folder refreshes nothing; a new file does', () =>
+    atomicSave(watchCanWedge() ? timerWatch(BOARD_TIMINGS.folderPollMs) : undefined));
 
   it('the same holds when the watch is a timer', () => atomicSave(timerWatch(50)));
 

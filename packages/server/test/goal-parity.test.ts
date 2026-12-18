@@ -39,12 +39,11 @@ import { join } from 'node:path';
 
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { seedGoalsOverHttp } from './goal-seed.ts';
+import { waitFor } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 const PERSON = { id: 'known-jordan', name: 'Jordan', kind: 'known' };
 const AGENT = { id: 'agent-search-revamp', name: 'Search Revamp', kind: 'known' };
-
-const settle = (ms = 450) => new Promise((r) => setTimeout(r, ms));
 
 /** The board this file's docs, tasks and reviews are filed under. */
 let WS = '';
@@ -122,7 +121,9 @@ describe('a goal is at parity with a task: description + comments', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ markdown: 'Ten teams using it weekly, unprompted.', author: AGENT }),
     });
-    await settle();
+    await waitFor(() => handle.tasks.getGoalRow(goalId)?.body?.includes('Ten teams'), {
+      describe: 'the goal description to reach its row',
+    });
     // Read the STORE, not the doc: the doc is where the words are typed and
     // the row is what survives a restart, and the write-back between them is
     // the thing that did not exist for a goal (`updateBodySnapshot` reads
@@ -143,7 +144,15 @@ describe('a goal is at parity with a task: description + comments', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ markdown: 'Ten teams using it weekly, unprompted.', author: AGENT }),
     });
-    await settle();
+    const onBoard = () =>
+      (
+        handle.docStore.get(`ws:${workspaceId}`)?.ydoc.getMap('workspace').get('goals') as
+          | Array<{ id: string; body?: string }>
+          | undefined
+      )?.find((g) => g.id === goalId);
+    await waitFor(() => onBoard()?.body?.includes('Ten teams'), {
+      describe: 'the goal description to reach the board doc',
+    });
     // The board renders bands off the `ws:` doc's projected `goals` and
     // nothing else, so a body only the store can see is the
     // store-has-it/surface-can't-show-it bug for the field goals exist for.
@@ -167,12 +176,14 @@ describe('a goal is at parity with a task: description + comments', () => {
       }),
     });
     expect(res.status).toBeLessThan(300);
-    await settle();
-    const doc = handle.docStore.get(`ws:${workspaceId}`);
-    const goals = doc?.ydoc.getMap('workspace').get('goals') as
-      | Array<{ id: string; commentCount?: number }>
-      | undefined;
-    expect((goals ?? []).find((g) => g.id === goalId)?.commentCount).toBe(1);
+    const count = () =>
+      (
+        handle.docStore.get(`ws:${workspaceId}`)?.ydoc.getMap('workspace').get('goals') as
+          | Array<{ id: string; commentCount?: number }>
+          | undefined
+      )?.find((g) => g.id === goalId)?.commentCount;
+    await waitFor(() => (count() ?? 0) > 0, { describe: 'the board to count the comment' });
+    expect(count()).toBe(1);
   });
 
   it('puts a declared review item on a goal into the Home queue', async () => {
@@ -202,10 +213,17 @@ describe('a goal is at parity with a task: description + comments', () => {
     // empty queue below would look identical whether goals are unsupported or
     // the fixture was simply rejected, so the filing is asserted first.
     expect(filed.status).toBeLessThan(300);
-    await settle();
-    const res = await fetch(`${base}/workspaces/${encodeURIComponent(workspaceId)}/review-items`);
-    const rows = (await res.json()) as { items?: Array<{ kind?: string; docId?: string }> };
-    const mine = (rows.items ?? []).filter((i) => i.docId === `task:${goalId}`);
+    const mine = await waitFor(
+      async () => {
+        const res = await fetch(
+          `${base}/workspaces/${encodeURIComponent(workspaceId)}/review-items`,
+        );
+        const rows = (await res.json()) as { items?: Array<{ kind?: string; docId?: string }> };
+        const filedHere = (rows.items ?? []).filter((i) => i.docId === `task:${goalId}`);
+        return filedHere.length > 0 ? filedHere : false;
+      },
+      { describe: 'the filed item to reach the queue' },
+    );
     expect(mine.length).toBeGreaterThan(0);
     expect(mine[0]?.kind).toBe('goal-thread');
   });

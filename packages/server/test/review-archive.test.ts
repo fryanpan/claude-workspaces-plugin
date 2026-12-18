@@ -22,13 +22,14 @@ import { DocStore } from '../src/doc-store.ts';
 import { listArchivedReviews, readArchiveManifest } from '../src/review-archive.ts';
 import { SseBus } from '../src/sse.ts';
 import { createWebhookDispatcher } from '../src/webhooks.ts';
+import { pastSave } from './wait-for.ts';
 
 const REVIEWER = { id: 'u1', name: 'Reviewer', kind: 'known' as const, color: '#2e7dd7' };
 
-/** Let the 200ms debounced persist land — assertions about what is ON DISK
+/** Let the debounced persist land — assertions about what is ON DISK
  *  are meaningless before it, and every one of them failed on the first run
  *  for exactly that reason rather than for anything the code got wrong. */
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 260));
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, pastSave()));
 
 function makeDocStore(dataDir: string): DocStore {
   return new DocStore({

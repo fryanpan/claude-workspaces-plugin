@@ -102,11 +102,17 @@ one.
 
 Home's project list carries these boards too (`withRemoteBoards` in
 `landing-remote.ts`), in the same numbered list as the boards here: name, last
-activity, and a link to the board's Home on its own address. The plan ranks
-only boards on this server, so a remote board takes the place any unranked
-board does, after the ranked ones and newest first. It has no one-line summary,
-because `board-summary.ts` writes one from a board's own events. The feed's
-optional `lastActivity` is the time; a server too old to send it gets a row
+activity, and a link to the board's Home on its own address. `review-plan.ts`
+ranks these boards with the ones here, so a remote board takes the place of
+the earliest plan goal that links to it, and one no goal names follows the
+named boards, newest first. A goal's link names a remote board only on a host
+that reaches it: its server's origin hostname, its project address, or the one
+address (`remoteHostsOf` in `home-remotes-config.ts`). A path does not, since
+it would open the archived copy here, and a link to another server's host never
+ranks a board held here. The hosts come from the config, so a server that is
+down keeps its boards' places. The "On other servers" boxes follow the same
+order. The row has no one-line summary, because `board-summary.ts` writes one
+from a board's own events. The feed's optional `lastActivity` is the time; a server too old to send it gets a row
 that says the time is not known. When the last read failed, the row keeps what
 was last read and adds "may be out of date". What was read is held in memory
 only, so after a restart here a row has no time until its server answers. A
@@ -131,7 +137,8 @@ board it does not hold. The rank is stored under the row's feed key in the
 same `review-ranks.json`. `remotePlacedItems` and `mergeRemotePlaced`
 (`landing-remote.ts`) fold every ranked or tagged remote row into the goal
 view: ranked rows go among the local ranked in rank order, and tag-only rows
-go after the local items. Such a row opens its card on Home (below) and never
+go at their board's place in the project order, after the local asks that stop
+work. Such a row opens its card on Home (below) and never
 on `/review`, which cannot walk a remote board. Once the goal view draws, a
 placed row leaves the "On other servers" box so it is drawn once. Unplaced
 rows stay in the box. With no tags, the plain bar counts local items only, and

@@ -33,11 +33,17 @@ import {
   LEAD,
   QUIET_MS,
   listenFrames,
-  settle,
   waitForFrames,
 } from './doc-activity-stall-harness.ts';
 import { signedInPerson } from './signed-in-person.ts';
+import { streamMarkers } from './sse-frames.ts';
+import { steppedClock } from './stepped-clock.ts';
 import { seedBoard } from './workspace-seed.ts';
+
+/** A stall pass runs to its end inside the call, so a marker sent after one is
+ *  behind any wake that pass sent. */
+const markers = streamMarkers();
+
 /** The board this file's docs, tasks and reviews are filed under. */
 let WS = '';
 /** Alice, signed in on the board page: `beforeEach` signs him in on each server. */
@@ -50,6 +56,7 @@ describe("a linked doc's discussion counts too", () => {
   let base: string;
   /** The stall pass's clock. Real time unless a case freezes it. */
   let stallClock: () => number = Date.now;
+  let clock: ReturnType<typeof steppedClock>;
 
   const post = (path: string, body: unknown): Promise<Response> =>
     fetch(`${base}${path}`, {
@@ -67,12 +74,14 @@ describe("a linked doc's discussion counts too", () => {
 
   beforeEach(async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'doc-threads-stall-'));
+    clock = steppedClock();
     stallClock = Date.now;
     handle = createServer({
       port: 0,
       dataDir,
       stallNudgeQuietMs: QUIET_MS,
       stallNow: () => stallClock(),
+      observeBus: markers.observeBus,
     });
     base = `http://127.0.0.1:${handle.port}`;
     const alice = signedInPerson(handle, dataDir, base, {
@@ -86,6 +95,7 @@ describe("a linked doc's discussion counts too", () => {
 
   afterEach(async () => {
     await handle.stop();
+    clock.restore();
     rmSync(dataDir, { recursive: true, force: true });
   });
 
@@ -180,17 +190,17 @@ describe("a linked doc's discussion counts too", () => {
     const asked = await inProgressRow(ctx.workspaceId, 'Rank results by recency');
     const docId = await linkedDoc(asked, 'mock-round-one');
     await askOnDoc(docId);
-    await settle(2 * QUIET_MS + 50);
+    clock.step(2 * QUIET_MS + 50);
 
     handle.nudgeStalls();
-    await settle(400);
+    await markers.before(ctx.lead);
     expect(stalls(ctx.lead.frames)).toHaveLength(0);
 
     // The positive control, so the silence above cannot be the harness being
     // unable to fire: a second row with no doc and no question is still named
     // by the very next pass.
     const free = await inProgressRow(ctx.workspaceId, 'Cache the facet counts');
-    await settle(2 * QUIET_MS + 50);
+    clock.step(2 * QUIET_MS + 50);
     handle.nudgeStalls();
     const got = await waitForFrames(ctx.lead.frames, STALL_EVENT, 1);
 
@@ -204,9 +214,9 @@ describe("a linked doc's discussion counts too", () => {
     const asked = await inProgressRow(ctx.workspaceId, 'Rank results by recency');
     const docId = await linkedDoc(asked, 'mock-round-two');
     const { threadId, commentId } = await askOnDoc(docId);
-    await settle(2 * QUIET_MS + 50);
+    clock.step(2 * QUIET_MS + 50);
     handle.nudgeStalls();
-    await settle(400);
+    await markers.before(ctx.lead);
     expect(stalls(ctx.lead.frames)).toHaveLength(0);
 
     await jj(
@@ -219,7 +229,7 @@ describe("a linked doc's discussion counts too", () => {
     // The answer is itself activity, so the row has to out-quiet the window
     // again before the wake may name it. That is the point: an answered ask
     // excuses nothing once the row goes quiet behind it.
-    await settle(2 * QUIET_MS + 50);
+    clock.step(2 * QUIET_MS + 50);
     handle.nudgeStalls();
     const got = await waitForFrames(ctx.lead.frames, STALL_EVENT, 1);
 
@@ -243,7 +253,7 @@ describe("a linked doc's discussion counts too", () => {
         },
       ),
     );
-    await settle(2 * QUIET_MS + 50);
+    clock.step(2 * QUIET_MS + 50);
 
     handle.nudgeStalls();
     const got = await waitForFrames(ctx.lead.frames, STALL_EVENT, 1);
@@ -260,7 +270,7 @@ describe("a linked doc's discussion counts too", () => {
     const docId = await linkedDoc(busy, 'mock-round-four');
     // Out-quiet the window FIRST, so only the reply can save the row — and so
     // the untouched second row proves the pass still fires.
-    await settle(2 * QUIET_MS + 50);
+    clock.step(2 * QUIET_MS + 50);
     // The pass is judged at the instant the reply was posted. On real time,
     // a runner pause longer than QUIET_MS between the reply and the pass
     // made the reply stale too, and the busy row was named beside the quiet
@@ -304,7 +314,7 @@ describe("a linked doc's discussion counts too", () => {
     // The Millwright does not own the row and is not its assignee; the doc is
     // the row's alone, which is what makes the question unambiguously its own.
     await askOnDoc(docId, BUILDER);
-    await settle(2 * QUIET_MS + 50);
+    clock.step(2 * QUIET_MS + 50);
 
     handle.nudgeStalls();
     const got = await waitForFrames(ctx.lead.frames, STALL_EVENT, 1);
@@ -329,7 +339,7 @@ describe("a linked doc's discussion counts too", () => {
     // The question is the LEAD's, so it says nothing about whether the
     // Millwright's row is moving.
     await askOnDoc(docId, LEAD);
-    await settle(2 * QUIET_MS + 50);
+    clock.step(2 * QUIET_MS + 50);
 
     handle.nudgeStalls();
     const got = await waitForFrames(ctx.lead.frames, STALL_EVENT, 1);

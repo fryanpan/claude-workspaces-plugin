@@ -18,6 +18,7 @@ import { haikuAnswerCoverage } from './answer-coverage.ts';
  * deployment can actually do.
  */
 import { resolvePostmarkCodeSender } from './auth/postmark-code-sender.ts';
+import { BOARD_TIMINGS } from './board-timings.ts';
 import { brokerGoogleFetch, googleTransport } from './broker/google.ts';
 import { describeClaudeKey } from './claude-key-source.ts';
 import { haikuCoachSummarizer } from './coach/summary.ts';
@@ -108,7 +109,7 @@ export function createServerDeps(
   // default, so nothing that merely spins a server up — every test in
   // packages/server/test, every embedded use — can reach the network or the
   // key. An absent key or CW_SUMMARIES=0 makes every call on it a no-op.
-  const summarizer = new ThreadSummarizer();
+  const summarizer = new ThreadSummarizer({ debounceMs: BOARD_TIMINGS.summaryMs });
 
   // The words every prompt on this server runs on, read from
   // `<dataDir>/prompts.json` at call time so an edit made on the settings

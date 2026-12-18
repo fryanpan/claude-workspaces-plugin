@@ -24,6 +24,10 @@
  *    may name several boards, and each takes the best (earliest) goal that
  *    names it. A board no goal names ranks after every named one, newest
  *    activity first, so an unplanned board is late rather than missing.
+ *
+ * Boards other servers hold are ranked in the same list. A link names one only
+ * when its host is one that board is reached at (`RemoteHosts`), and a link to
+ * another server's host never names a board held here.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -66,6 +70,16 @@ export interface PlanBoardInput {
   name: string;
   lastActivity: number;
   leadAgentId?: string;
+  /** Set for a board another server holds: the hosts it is reached at. */
+  remote?: RemoteHosts;
+}
+
+/** The hosts (`URL.host`) a link to another server's board may be written with. */
+export interface RemoteHosts {
+  /** That server's own names: its origin hostname and its project address. */
+  own: ReadonlySet<string>;
+  /** The one address, which places every board by id, ours included. */
+  shared: string;
 }
 
 /**
@@ -91,22 +105,41 @@ function linkedBoard(link: WorkspaceLink): string | undefined {
   return link.kind === 'workspace' ? link.workspaceId : undefined;
 }
 
-/** The board ids one goal links to. */
+const NO_HOST = 'no-host.invalid';
+
+/** The host a link names, or null for a path, which opens on this server. */
+function linkHost(url: string): string | null {
+  const { host } = new URL(url.trim(), `http://${NO_HOST}`);
+  return host === NO_HOST ? null : host;
+}
+
+/**
+ * The board ids one goal links to. A board here is named by a path or by any
+ * host that is not another server's, since this server is reached under names
+ * it does not know. A board elsewhere is named only by one of its own hosts or
+ * the one address; a path would open this server's archived copy.
+ */
 export function boardsNamedBy(
   goal: Pick<GoalRow, 'body' | 'links'>,
-  boards: readonly Pick<PlanBoardInput, 'id'>[],
+  boards: readonly Pick<PlanBoardInput, 'id' | 'remote'>[],
 ): string[] {
   const named = new Set<string>();
-  const known = new Set(boards.map((b) => b.id));
-  for (const { link } of extractWorkspaceLinks(goal.body ?? '')) {
-    const id = linkedBoard(link);
-    if (id && known.has(id)) named.add(id);
-  }
+  const byId = new Map(boards.map((b) => [b.id, b]));
+  const elsewhere = new Set(boards.flatMap((b) => [...(b.remote?.own ?? [])]));
+  const consider = (url: string, link: WorkspaceLink): void => {
+    const board = byId.get(linkedBoard(link) ?? '');
+    if (!board) return;
+    const host = linkHost(url);
+    const opensIt = board.remote
+      ? host !== null && (host === board.remote.shared || board.remote.own.has(host))
+      : host === null || !elsewhere.has(host);
+    if (opensIt) named.add(board.id);
+  };
+  for (const { url, link } of extractWorkspaceLinks(goal.body ?? '')) consider(url, link);
   for (const ref of goal.links ?? []) {
     if (ref.kind !== 'url') continue;
     const link = parseWorkspaceLink(ref.url);
-    const id = link ? linkedBoard(link) : undefined;
-    if (id && known.has(id)) named.add(id);
+    if (link) consider(ref.url, link);
   }
   return [...named];
 }
@@ -119,6 +152,9 @@ export interface RankedProject {
   rank: number;
   /** True when a plan goal named this board; false for the recency tail. */
   planned: boolean;
+  /** Set when another server holds the board and no live copy is here, so it
+   *  has no rows, goals or lead on this server. */
+  remote?: true;
 }
 
 /**

@@ -10,6 +10,7 @@
  * See .claude/rules/testing-standards.md, standard 2.
  */
 
+import { BOARD_TIMINGS } from '../src/board-timings.ts';
 import { DOC_STORE_TIMINGS } from '../src/doc-store-timings.ts';
 
 export type WaitOptions = {
@@ -27,13 +28,28 @@ export type WaitOptions = {
    * slowest healthy wait measured across the server suite is ~350ms.
    */
   timeout?: number;
-  /** Gap between probes. Default 20ms. */
+  /**
+   * A fixed gap between probes. Unset, the gaps grow from nothing to 16ms
+   * (`pollGap`). Set one only where a probe writes something or reads
+   * something large, and so must not run often.
+   */
   interval?: number;
   /** Named in the timeout error, so a failure says what never happened. */
   describe?: string;
 };
 
-const DEFAULTS = { timeout: 4000, interval: 20 };
+const DEFAULT_TIMEOUT_MS = 4000;
+
+/**
+ * The wait before retry `n` (the first retry is 0): at once, then 1, 2, 4, 8
+ * and 16ms, and 16ms from there on. Most of what the suite waits for is one
+ * loopback round trip away, so a first look 20ms later was mostly idle.
+ */
+export const pollGap = (n: number): number => (n === 0 ? 0 : Math.min(16, 2 ** (n - 1)));
+
+/** Let the event loop run once, then wait `ms` when there is any to wait. */
+const pause = (ms: number): Promise<void> =>
+  new Promise((r) => (ms === 0 ? setImmediate(r) : setTimeout(r, ms)));
 
 /**
  * Resolve as soon as `probe` returns a value that is neither `false`,
@@ -45,12 +61,12 @@ export async function waitFor<T>(
   probe: () => T | Promise<T>,
   options: WaitOptions = {},
 ): Promise<Exclude<NonNullable<T>, false>> {
-  const { timeout, interval } = { ...DEFAULTS, ...options };
+  const timeout = options.timeout ?? DEFAULT_TIMEOUT_MS;
   const label = options.describe ?? 'condition';
   const deadline = Date.now() + timeout;
   let last: unknown;
   let lastError: unknown;
-  for (;;) {
+  for (let retry = 0; ; retry++) {
     try {
       const value = await probe();
       if (value !== false && value !== undefined && value !== null) {
@@ -67,7 +83,7 @@ export async function waitFor<T>(
         : `last value: ${JSON.stringify(last)}`;
       throw new Error(`waitFor timed out after ${timeout}ms waiting for ${label} — ${detail}`);
     }
-    await new Promise((r) => setTimeout(r, interval));
+    await pause(options.interval ?? pollGap(retry));
   }
 }
 
@@ -137,6 +153,29 @@ export const afterPersist = (): number =>
 
 /** Late in the write-back window but before it fires — where a racing write must land. */
 export const insideWriteBack = (): number => Math.round(DOC_STORE_TIMINGS.writeBackMs * 0.875);
+
+/** Long enough that a task sidecar and a doc's `.ydoc` would both be on disk. */
+export const pastSave = (): number =>
+  Math.ceil(Math.max(BOARD_TIMINGS.taskSaveMs, DOC_STORE_TIMINGS.persistMs) * 2);
+
+/** Long enough that a description's edit would have reached its row and been saved. */
+export const pastBodySnapshot = (): number => BOARD_TIMINGS.bodySnapshotMs * 2 + pastSave();
+
+/** Long enough that a page's list-is-stale frame would have gone out, after the
+ *  save that can set one off. */
+export const pastPageNudge = (): number =>
+  DOC_STORE_TIMINGS.persistMs + BOARD_TIMINGS.pageNudgeMs * 2;
+
+/**
+ * Past one burst's whole journey on a watched folder: the tick that notices it
+ * where the watch is a timer, the burst, the pass and the frame. The last 300ms
+ * is for the pass's own reads, which no scale shortens.
+ */
+export const pastFolderBurst = (): number =>
+  BOARD_TIMINGS.folderPollMs + BOARD_TIMINGS.folderMaxWaitMs + BOARD_TIMINGS.pageNudgeMs * 2 + 300;
+
+/** Long enough that a thread's summary request would have gone out. */
+export const pastSummary = (): number => Math.ceil(BOARD_TIMINGS.summaryMs * 1.25);
 
 /** Long enough that the thread re-anchor sweep would have run. */
 export const pastReanchor = (): number => Math.ceil(DOC_STORE_TIMINGS.reanchorMs * 2);

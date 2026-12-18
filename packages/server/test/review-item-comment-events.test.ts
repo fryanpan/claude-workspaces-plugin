@@ -24,6 +24,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { taskBodyDocId } from '../src/task-projection.ts';
+import { listenFrames, streamMarkers } from './sse-frames.ts';
 
 const PERSON = { id: 'known-jordan', name: 'Jordan', kind: 'known', color: '#2e7dd7' };
 const AGENT = { id: 'agent-index-keeper', name: 'Index Keeper', kind: 'known', color: '#888888' };
@@ -40,7 +41,7 @@ const REVIEW = {
   ],
 };
 
-const settle = (ms = 300) => new Promise((r) => setTimeout(r, ms));
+const markers = streamMarkers();
 
 interface Frame {
   event: string;
@@ -51,37 +52,19 @@ interface Frame {
   comment?: { text?: string };
 }
 
-/** Read an SSE stream until stop(), keeping every `event:` + `data:` pair. */
-function listen(res: Response): { frames: Frame[]; stop: () => void } {
-  const frames: Frame[] = [];
-  const reader = (res.body as ReadableStream<Uint8Array>).getReader();
-  const decoder = new TextDecoder();
-  let stopped = false;
-  let pending = '';
-  void (async () => {
-    try {
-      while (!stopped) {
-        const { done, value } = await reader.read();
-        if (done) return;
-        for (const line of decoder.decode(value).split('\n')) {
-          if (line.startsWith('event: ')) pending = line.slice('event: '.length).trim();
-          if (line.startsWith('data: ')) {
-            try {
-              const p = JSON.parse(line.slice('data: '.length)) as Omit<Frame, 'event'>;
-              frames.push({ ...p, event: pending });
-            } catch {}
-          }
-        }
-      }
-    } catch {}
-  })();
-  return {
-    frames,
-    stop: () => {
-      stopped = true;
-      void reader.cancel().catch(() => {});
+/** Read an SSE stream until stop(). `frames` is every frame sent before the
+ *  last awaited `settle`. */
+function listen(res: Response) {
+  const stream = listenFrames(res);
+  const listener = {
+    frames: [] as Frame[],
+    settle: async () => {
+      const sent = await markers.before(stream);
+      listener.frames = sent.map((f) => ({ ...f.data, event: f.event }) as Frame);
     },
+    stop: () => stream.stop(),
   };
+  return listener;
 }
 
 describe('the owner hears a comment on their review item', () => {
@@ -140,7 +123,7 @@ describe('the owner hears a comment on their review item', () => {
 
   beforeAll(async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'review-item-comment-events-'));
-    handle = createServer({ port: 0, dataDir });
+    handle = createServer({ port: 0, dataDir, observeBus: markers.observeBus });
     base = `http://127.0.0.1:${handle.port}`;
   });
 
@@ -166,9 +149,10 @@ describe('the owner hears a comment on their review item', () => {
         },
       ),
     );
-    await settle();
-    onDoc.stop();
-    onBoard.stop();
+    await onDoc.settle();
+    await onBoard.settle();
+    await onDoc.stop();
+    await onBoard.stop();
 
     for (const heard of [onDoc, onBoard]) {
       const created = heard.frames.filter((f) => f.event === 'thread.created');
@@ -186,7 +170,8 @@ describe('the owner hears a comment on their review item', () => {
     const onBoard = await stream(`/workspaces/${encodeURIComponent(workspaceId)}/events:stream`);
 
     const { thread } = await askOnItem(workspaceId, taskId, itemId, 'Twice per what — per night?');
-    await settle();
+    await onDoc.settle();
+    await onBoard.settle();
 
     for (const heard of [onDoc, onBoard]) {
       const created = heard.frames.filter((f) => f.event === 'thread.created');
@@ -207,9 +192,10 @@ describe('the owner hears a comment on their review item', () => {
         { text: 'Per night — one pass per rebuild.', author: AGENT },
       ),
     );
-    await settle();
-    onDoc.stop();
-    onBoard.stop();
+    await onDoc.settle();
+    await onBoard.settle();
+    await onDoc.stop();
+    await onBoard.stop();
 
     for (const heard of [onDoc, onBoard]) {
       const replied = heard.frames.filter((f) => f.event === 'thread.replied');
@@ -231,9 +217,10 @@ describe('the owner hears a comment on their review item', () => {
     );
 
     await askOnItem(theirs.workspaceId, theirs.taskId, theirs.itemId, 'Which cache?');
-    await settle();
-    onDoc.stop();
-    onBoard.stop();
+    await onDoc.settle();
+    await onBoard.settle();
+    await onDoc.stop();
+    await onBoard.stop();
 
     for (const heard of [onDoc, onBoard]) {
       expect(heard.frames.filter((f) => f.event.startsWith('thread.'))).toHaveLength(0);
@@ -268,9 +255,10 @@ describe('the owner hears a comment on their review item', () => {
     );
 
     await askOnItem(mine.workspaceId, sibling.id, siblingItem.id, 'Warm it how?');
-    await settle();
-    onDoc.stop();
-    onBoard.stop();
+    await onDoc.settle();
+    await onBoard.settle();
+    await onDoc.stop();
+    await onBoard.stop();
 
     expect(onDoc.frames.filter((f) => f.event.startsWith('thread.'))).toHaveLength(0);
     const created = onBoard.frames.filter((f) => f.event === 'thread.created');

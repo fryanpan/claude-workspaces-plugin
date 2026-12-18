@@ -149,8 +149,8 @@ describe('the route audit: no GET route changes state', () => {
     );
 
   it('leaves the data dir and the bound file as they were', async () => {
-    // The task store saves on its own 200ms debounce, unscaled and longer
-    // than the write-back window below, so wait for its file first.
+    // The task store saves on its own debounce, so wait for its file first:
+    // the loop below only says nothing is being written right now.
     await waitForFile(join(dataDir, 'workspaces', `${ids.ws}.tasks.json`), (t) =>
       t.includes(ids.taskId ?? ''),
     );

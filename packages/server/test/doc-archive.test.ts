@@ -25,13 +25,13 @@ import {
 } from '../src/review-archive.ts';
 import { SseBus } from '../src/sse.ts';
 import { createWebhookDispatcher } from '../src/webhooks.ts';
-import { waitForFile } from './wait-for.ts';
+import { pastSave, waitForFile } from './wait-for.ts';
 
 const REVIEWER = { id: 'u1', name: 'Reviewer', kind: 'known' as const, color: '#2e7dd7' };
 
-/** Let the 200ms debounced persist land — assertions about what is ON DISK
+/** Let the debounced persist land — assertions about what is ON DISK
  *  are meaningless before it. */
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 260));
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, pastSave()));
 
 function makeDocStore(dataDir: string): DocStore {
   return new DocStore({

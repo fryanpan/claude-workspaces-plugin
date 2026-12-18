@@ -142,7 +142,9 @@ describe('the board roster, through the server', () => {
 
   beforeEach(async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'agent-listening-'));
-    handle = createServer({ port: 0, dataDir });
+    // A short departure window. The default's own length is the reconnect
+    // contract `agent-listening-announcer.test.ts` holds, on a stepped clock.
+    handle = createServer({ port: 0, dataDir, listeningGraceMs: 100 });
     base = `http://127.0.0.1:${handle.port}`;
     const { workspace } = (await (await post('/workspaces', { name: 'presence' })).json()) as {
       workspace: { id: string };

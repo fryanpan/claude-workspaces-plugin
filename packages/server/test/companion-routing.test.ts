@@ -24,50 +24,23 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ServerHandle, createServer } from '../src/server.ts';
+import { listenFrames, streamMarkers } from './sse-frames.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 const PERSON = { id: 'known-reviewer', name: 'Reviewer', kind: 'known', color: '#2e7dd7' };
 
-const settle = (ms = 400) => new Promise((r) => setTimeout(r, ms));
+const markers = streamMarkers();
 
-interface Heard {
-  events: string[];
-  /** `docId` of every data frame, in arrival order. */
-  docIds: string[];
-  stop: () => void;
-}
-
-/** Read an SSE stream, collecting `event:` names and each frame's docId. */
-function listen(res: Response): Heard {
-  const events: string[] = [];
-  const docIds: string[] = [];
-  const reader = (res.body as ReadableStream<Uint8Array>).getReader();
-  const decoder = new TextDecoder();
-  let stopped = false;
-  void (async () => {
-    try {
-      while (!stopped) {
-        const { done, value } = await reader.read();
-        if (done) return;
-        for (const line of decoder.decode(value).split('\n')) {
-          if (line.startsWith('event: ')) events.push(line.slice('event: '.length).trim());
-          if (line.startsWith('data: ')) {
-            try {
-              const p = JSON.parse(line.slice('data: '.length)) as { docId?: string };
-              if (p.docId) docIds.push(p.docId);
-            } catch {}
-          }
-        }
-      }
-    } catch {}
-  })();
+/** Read an SSE stream: `event:` names and each frame's docId, as of the last
+ *  time `settle` was awaited. */
+function listen(res: Response) {
+  const stream = listenFrames(res);
   return {
-    events,
-    docIds,
-    stop: () => {
-      stopped = true;
-      void reader.cancel().catch(() => {});
-    },
+    settle: () => markers.before(stream),
+    events: () => stream.frames.map((f) => f.event),
+    /** `docId` of every data frame that names one, in arrival order. */
+    docIds: () => stream.frames.flatMap((f) => (f.data?.docId ? [f.data.docId] : [])),
+    stop: () => stream.stop(),
   };
 }
 
@@ -121,7 +94,7 @@ describe('companion (:edit) doc comments route to the member watchers', () => {
     baseSha = git(repo, 'rev-parse', 'HEAD');
     writeFileSync(join(repo, 'README.md'), '# Title\n\nBody changed.\n');
     writeFileSync(join(repo, 'Main.kt'), 'fun main() { println("x") }\n');
-    handle = createServer({ port: 0, dataDir });
+    handle = createServer({ port: 0, dataDir, observeBus: markers.observeBus });
     base = `http://127.0.0.1:${handle.port}`;
     WS = await seedBoard(base);
   });
@@ -164,40 +137,38 @@ describe('companion (:edit) doc comments route to the member watchers', () => {
       `/workspaces/${WS}/docs/${encodeURIComponent(memberId)}/events:stream`,
     );
     expect(stream.status).toBe(200);
-    await settle(150);
     const heard = listen(stream);
 
     // Positive control: the member's own stream is live.
     expect((await comment(memberId, 'On the diff line.')).status).toBe(200);
-    await settle();
-    expect(heard.events).toContain('thread.created');
-    expect(heard.docIds).toContain(memberId);
+    await heard.settle();
+    expect(heard.events()).toContain('thread.created');
+    expect(heard.docIds()).toContain(memberId);
 
     expect((await comment(companionId, 'On the prose.')).status).toBe(200);
-    await settle();
-    heard.stop();
+    await heard.settle();
+    await heard.stop();
 
-    expect(heard.events.filter((e) => e === 'thread.created')).toHaveLength(2);
-    expect(heard.docIds).toContain(companionId);
+    expect(heard.events().filter((e) => e === 'thread.created')).toHaveLength(2);
+    expect(heard.docIds()).toContain(companionId);
   });
 
   it('the review stream (create_diff_review auto-watch) hears a companion comment', async () => {
     const { reviewId, memberId, companionId } = await openReview();
     const stream = await get(`/workspaces/${encodeURIComponent(reviewId)}/events:stream`);
     expect(stream.status).toBe(200);
-    await settle(150);
     const heard = listen(stream);
 
     expect((await comment(memberId, 'On the diff line.')).status).toBe(200);
-    await settle();
-    expect(heard.docIds).toContain(memberId);
+    await heard.settle();
+    expect(heard.docIds()).toContain(memberId);
 
     expect((await comment(companionId, 'On the prose.')).status).toBe(200);
-    await settle();
-    heard.stop();
+    await heard.settle();
+    await heard.stop();
 
-    expect(heard.events.filter((e) => e === 'thread.created')).toHaveLength(2);
-    expect(heard.docIds).toContain(companionId);
+    expect(heard.events().filter((e) => e === 'thread.created')).toHaveLength(2);
+    expect(heard.docIds()).toContain(companionId);
   });
 
   it('a comment on the companion is not delivered twice to one stream', async () => {
@@ -209,12 +180,11 @@ describe('companion (:edit) doc comments route to the member watchers', () => {
     const stream = await get(
       `/workspaces/${WS}/docs/${encodeURIComponent(memberId)}/events:stream`,
     );
-    await settle(150);
     const heard = listen(stream);
     expect((await comment(companionId, 'On the prose.')).status).toBe(200);
-    await settle();
-    heard.stop();
-    expect(heard.docIds.filter((d) => d === companionId)).toHaveLength(1);
+    await heard.settle();
+    await heard.stop();
+    expect(heard.docIds().filter((d) => d === companionId)).toHaveLength(1);
   });
 
   it('list_threads on the diff member includes the companion thread, tagged with its docId', async () => {

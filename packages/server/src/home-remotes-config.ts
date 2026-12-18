@@ -9,6 +9,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { parseBoardOrigins } from '../../../infra/board-router-worker/worker.js';
 import { BOARD_TOKEN } from './home-remote-tokens.ts';
+import type { RemoteHosts } from './review-plan.ts';
 
 export interface ServiceToken {
   clientId: string;
@@ -143,6 +144,23 @@ export function parseHomeRemotesConfig(raw: string): HomeRemotesConfig | { error
     answerKeys.set(origin, path);
   }
   return { address: address.origin, self, table, tokens, boardTokens, addresses, answerKeys };
+}
+
+/**
+ * The hosts a link to this remote board may be written with: its server's
+ * origin hostname, its project address when `addresses` names one, and the one
+ * address, where the router places a board by its id.
+ */
+export function remoteHostsOf(config: HomeRemotesConfig, boardId: string): RemoteHosts {
+  const shared = new URL(config.address).host;
+  const origin = config.table.get(boardId);
+  const address = origin === undefined ? undefined : config.addresses.get(origin);
+  const own = new Set<string>();
+  if (origin !== undefined) own.add(origin);
+  if (address !== undefined) own.add(new URL(address).host);
+  // Never another server's alone, whatever the file says: our boards use it.
+  own.delete(shared);
+  return { own, shared };
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

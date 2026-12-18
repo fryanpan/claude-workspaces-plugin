@@ -64,6 +64,53 @@ const linksTo = (...ids: string[]): Partial<GoalRow> => ({
   links: ids.map((id) => ({ kind: 'url' as const, url: `/workspaces/${id}` })),
 });
 
+describe('a goal link and the server that holds the board', () => {
+  const ONE = 'workspaces.harborlight.test';
+  const remote = (...own: string[]) => ({ own: new Set(own), shared: ONE });
+  const here = [{ id: 'w-harbor' }];
+  const all = [
+    ...here,
+    { id: 'w-river', remote: remote('river-origin.harborlight.test', 'river-ws.harborlight.test') },
+    { id: 'w-salt', remote: remote('salt-origin.harborlight.test') },
+  ];
+  const named = (url: string) => [
+    boardsNamedBy(goal('g', 'x', { links: [{ kind: 'url', url }] }), all),
+    boardsNamedBy(goal('g', 'x', { body: `See ${url} for it.` }), all),
+  ];
+
+  it('names a board elsewhere by its project address, its origin or the one address', () => {
+    for (const host of ['river-ws.harborlight.test', 'river-origin.harborlight.test', ONE]) {
+      expect(named(`https://${host}/workspaces/w-river/home`)).toEqual([['w-river'], ['w-river']]);
+    }
+  });
+
+  it('does not name it from another host, a path, or another server’s host', () => {
+    for (const url of [
+      'https://elsewhere.test/workspaces/w-river',
+      'https://river-ws.harborlight.test.elsewhere.test/workspaces/w-river',
+      'https://salt-origin.harborlight.test/workspaces/w-river',
+      '/workspaces/w-river',
+      // The right host, about one task rather than the project.
+      'https://river-ws.harborlight.test/workspaces/w-river?task=t-1',
+      'https://river-ws.harborlight.test/workspaces/w-gone',
+    ]) {
+      expect(named(url)).toEqual([[], []]);
+    }
+  });
+
+  it('names a board here by a path or any host but another server’s', () => {
+    for (const url of [
+      '/workspaces/w-harbor',
+      `https://${ONE}/workspaces/w-harbor`,
+      'http://localhost:8787/workspaces/w-harbor',
+    ]) {
+      expect(named(url)).toEqual([['w-harbor'], ['w-harbor']]);
+    }
+    expect(named('https://river-ws.harborlight.test/workspaces/w-harbor')).toEqual([[], []]);
+    expect(named('https://river-origin.harborlight.test/workspaces/w-harbor')).toEqual([[], []]);
+  });
+});
+
 describe('rankProjects', () => {
   it('orders named boards by the first goal naming them, then the rest by recency', () => {
     const goalRows = [
