@@ -3,7 +3,7 @@
  * another repository runs it: `node check-mock-render.mjs --url …`, against a
  * mock served by a real board server through its host page and sandboxed
  * frame. `check-mock-render-driver.ts` sets up the server and prints what the
- * check said about three mocks.
+ * check said about four mocks.
  *
  * audit: no-text — the driver reads a running server and the check's output;
  * nothing here reads a source file, a bundle or a stylesheet.
@@ -21,7 +21,7 @@ const CHROME = chromeForSuite();
 
 const DRIVER = join(import.meta.dirname, 'check-mock-render-driver.ts');
 const CHECK = join(import.meta.dirname, '../skills/building-a-mock/check-mock-render.mjs');
-/** A widget build, two servers, and three checks of three sizes each. */
+/** A widget build, two servers, and four checks of three sizes each. */
 const SUITE_MS = 240_000;
 const SPAWN_MS = 230_000;
 
@@ -77,5 +77,19 @@ describe.skipIf(CHROME === null)('the check, against a mock served by a real boa
       expect(r.documents.length, r.size).toBeGreaterThan(0);
     }
     expect(reading.noWidget.verdict?.results).toHaveLength(3);
+  });
+
+  it('fails a mock whose own stylesheet and script links answer 404, naming each', () => {
+    expect(reading.deadLinks.status, reading.deadLinks.stderr).toBe(1);
+    const { boardOrigin, otherOrigin } = reading;
+    for (const r of reading.deadLinks.verdict?.results ?? []) {
+      expect(r.failures, r.size).toEqual([
+        `dead link: 404 ${boardOrigin}/app/board-0123abcd.css`,
+        `dead link: 404 ${boardOrigin}/app/board-0123abcd.js`,
+      ]);
+      // The 404 on another origin is a third party's, and does not count.
+      expect(r.failures.join('\n')).not.toContain(otherOrigin);
+    }
+    expect(reading.deadLinks.verdict?.results).toHaveLength(3);
   });
 });

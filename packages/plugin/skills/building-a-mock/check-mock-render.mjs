@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 /**
- * Render a served mock the way its reader will, and fail on the two defects a
+ * Render a served mock the way its reader will, and fail on the three defects a
  * local render cannot show: the comment widget the board injects is missing or
- * hidden, or the mock scrolls sideways on a phone.
+ * hidden, the mock scrolls sideways on a phone, or a stylesheet or script the
+ * mock loads from its own origin answers 4xx or 5xx (a hashed `/app/` file a
+ * deploy renamed leaves the mock unstyled). A failed request to another origin
+ * is not counted.
  *
  * Usage:
  *   node check-mock-render.mjs --url <the mock's URL on the board> [--out <dir>]
  *        [--sizes 1900x1200,1180x820,430x932] [--timeout <ms>] [--chrome <path>]
  *
- * Exit 0: the widget showed at every size and nothing scrolled sideways at the
- * narrowest. Exit 1: a check failed; each line says which and where. Exit 2:
+ * Exit 0: the widget showed at every size, every own stylesheet and script
+ * loaded, and nothing scrolled sideways at the narrowest. Exit 1: a check failed; each line says which and where. Exit 2:
  * the check could not run (bad arguments, no Chrome, Chrome never came up).
  *
  * The page is loaded in a throwaway headless Chrome with its own profile, never
@@ -213,14 +216,61 @@ async function probeAll(cdp, pageSession, childSessions) {
   return docs.filter((d) => d.url !== 'about:blank');
 }
 
+const LINKED = new Set(['Stylesheet', 'Script']);
+
+/**
+ * The mock's own stylesheet and script responses with an error status, as
+ * failure lines. When the URL is the board's host page, the mock is its frame,
+ * so the host page's own requests are left out; opened alone, the page is the
+ * mock.
+ */
+function deadLinks(responses, docs, mockUrl, topFrameId) {
+  const own = new Set([mockUrl, ...docs.map((d) => d.url)].map(originOf));
+  const framed = responses.filter((r) => r.frameId !== topFrameId);
+  const mine = docs.length > 1 ? framed : responses;
+  const seen = new Set();
+  const lines = [];
+  for (const r of mine) {
+    if (r.status < 400 || !own.has(originOf(r.url)) || seen.has(r.url)) continue;
+    seen.add(r.url);
+    lines.push(`dead link: ${r.status} ${r.url}`);
+  }
+  return lines;
+}
+
+function originOf(url) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return '';
+  }
+}
+
 async function checkSize(cdp, opts, size, narrowest) {
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
   const children = new Set();
+  const responses = [];
   cdp.on((method, params, from) => {
-    if (method === 'Target.attachedToTarget' && from === sessionId) children.add(params.sessionId);
+    if (method === 'Target.attachedToTarget' && from === sessionId) {
+      children.add(params.sessionId);
+      // An out-of-process frame starts paused, so its own requests are seen.
+      cdp
+        .send('Network.enable', {}, params.sessionId)
+        .catch(() => {})
+        .finally(() =>
+          cdp.send('Runtime.runIfWaitingForDebugger', {}, params.sessionId).catch(() => {}),
+        );
+    }
+    if (method === 'Network.responseReceived' && (from === sessionId || children.has(from))) {
+      if (LINKED.has(params.type)) {
+        const { url, status } = params.response;
+        responses.push({ url, status, frameId: params.frameId });
+      }
+    }
   });
   await cdp.send('Page.enable', {}, sessionId);
+  await cdp.send('Network.enable', {}, sessionId);
   await cdp.send(
     'Emulation.setDeviceMetricsOverride',
     { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.width <= 500 },
@@ -228,7 +278,7 @@ async function checkSize(cdp, opts, size, narrowest) {
   );
   await cdp.send(
     'Target.setAutoAttach',
-    { autoAttach: true, waitForDebuggerOnStart: false, flatten: true },
+    { autoAttach: true, waitForDebuggerOnStart: true, flatten: true },
     sessionId,
   );
   await cdp.send('Page.navigate', { url: opts.url }, sessionId);
@@ -249,6 +299,7 @@ async function checkSize(cdp, opts, size, narrowest) {
   const sideways = docs.filter((d) => d.scrollWidth > d.clientWidth + 1);
   const failures = [];
   if (!docs.some((d) => d.widget)) failures.push('widget missing or hidden');
+  failures.push(...deadLinks(responses, docs, opts.url, targetId));
   if (narrowest && sideways.length > 0) {
     failures.push(
       `scrolls sideways: ${sideways.map((d) => `${d.scrollWidth}px content in ${d.clientWidth}px`).join(', ')}`,

@@ -2,10 +2,13 @@
 /**
  * Runs the plugin's shipped mock render check against a real board server.
  *
- * Three mocks, each served the way a reader gets it — host page, sandboxed
+ * Four mocks, each served the way a reader gets it — host page, sandboxed
  * frame, widget injected into the frame:
  *   - one that fits a phone,
  *   - one with a 1000px-wide table, which scrolls sideways at 430,
+ *   - one linking a hashed `/app/` stylesheet and script a deploy has renamed,
+ *     so both answer 404, plus a stylesheet on another origin that also
+ *     answers 404 and must not count,
  *   - the fitting one again, from a server that has no widget build, so the
  *     widget never appears.
  * The check is spawned as a separate process, with `node` as the skill tells
@@ -38,6 +41,10 @@ export interface RenderReading {
   fits: CheckRun;
   wide: CheckRun;
   noWidget: CheckRun;
+  deadLinks: CheckRun;
+  /** The origin of the board that served `deadLinks`, and of the other one. */
+  boardOrigin: string;
+  otherOrigin: string;
 }
 
 const CHECK = join(import.meta.dirname, '../skills/building-a-mock/check-mock-render.mjs');
@@ -56,6 +63,12 @@ const FITS = page('<h1>Harborlight berths</h1><p>Riverbend: 3 free. Saltmarsh: f
 const WIDE = page(
   '<h1>Harborlight berths</h1><table style="width:1000px"><tr><td>Riverbend</td><td>Saltmarsh</td></tr></table>',
 );
+
+/** A captured surface whose hashed files a later deploy renamed. */
+const deadLinks = (otherOrigin: string) =>
+  page(
+    `<link rel="stylesheet" href="/app/board-0123abcd.css"><script src="/app/board-0123abcd.js"></script><link rel="stylesheet" href="${otherOrigin}/app/vendor-0123abcd.css"><h1>Harborlight berths</h1><p>Riverbend: 3 free.</p>`,
+  );
 
 async function buildWidget(dist: string): Promise<void> {
   const src = (f: string) => join(import.meta.dirname, '../../widget/src', f);
@@ -164,14 +177,22 @@ async function main(): Promise<void> {
   try {
     const dist = join(dir, 'widget');
     await buildWidget(dist);
-    const withWidget = await serve(dir, 'board', dist, { fits: FITS, wide: WIDE });
-    handles.push(withWidget.handle);
     const bare = await serve(dir, 'bare', undefined, { fits: FITS });
     handles.push(bare.handle);
+    const otherOrigin = new URL(bare.urls.fits ?? '').origin;
+    const withWidget = await serve(dir, 'board', dist, {
+      fits: FITS,
+      wide: WIDE,
+      deadLinks: deadLinks(otherOrigin),
+    });
+    handles.push(withWidget.handle);
     const reading: RenderReading = {
+      boardOrigin: new URL(withWidget.urls.fits ?? '').origin,
+      otherOrigin,
       fits: await runCheck(withWidget.urls.fits ?? '', join(dir, 'fits')),
       wide: await runCheck(withWidget.urls.wide ?? '', join(dir, 'wide')),
       noWidget: await runCheck(bare.urls.fits ?? '', join(dir, 'bare'), ABSENT_WIDGET_WAIT_MS),
+      deadLinks: await runCheck(withWidget.urls.deadLinks ?? '', join(dir, 'dead')),
     };
     process.stdout.write(`\n${JSON.stringify(reading)}\n`);
   } finally {
