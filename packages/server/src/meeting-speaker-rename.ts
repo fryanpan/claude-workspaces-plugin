@@ -22,7 +22,13 @@
  * meeting's voice in the notes too. That is refused as `ambiguous`, before
  * anything is written.
  */
-import { normalizeSpeakerName, speakerDisplayName } from '@claude-workspaces/core';
+import {
+  normalizeSpeakerName,
+  speakerDisplayName,
+  speakerIsGuess,
+  speakerProseName,
+  speakerSureName,
+} from '@claude-workspaces/core';
 import type { NotesRelabel } from './meeting-notes.ts';
 import type { MeetingStore } from './meetings.ts';
 
@@ -50,24 +56,48 @@ export type SpeakerRenameResult =
   | { ok: true; speakers: Record<string, string> }
   | { ok: false; status: 400 | 404 | 409; error: string };
 
+/** Whether a meeting had a voice with this label. */
+function carried(
+  store: Pick<MeetingStore, 'transcript'>,
+  docId: string,
+  m: { meetingId: string; speakers?: Record<string, string> },
+  speaker: string,
+): boolean {
+  return (
+    speaker in (m.speakers ?? {}) ||
+    store.transcript(docId, m.meetingId).some((t) => t.speaker === speaker)
+  );
+}
+
+/** Whether another meeting in this doc also had a voice with this label. */
+export function labelElsewhere(
+  store: Pick<MeetingStore, 'list' | 'transcript'>,
+  docId: string,
+  meetingId: string,
+  speaker: string,
+): boolean {
+  return store
+    .list(docId)
+    .some((m) => m.meetingId !== meetingId && carried(store, docId, m, speaker));
+}
+
 export function renameMeetingSpeaker(
   deps: SpeakerRenameDeps,
-  args: SpeakerRenameArgs,
+  asked: SpeakerRenameArgs,
 ): SpeakerRenameResult {
   const { store } = deps;
+  // A person's word settles a name: the "?" belongs to the note-taker's guess.
+  const args = { ...asked, name: speakerSureName(asked.name) };
   const { docId, meetingId, speaker, name } = args;
   const meetings = store.list(docId);
   if (!meetings.some((m) => m.meetingId === meetingId)) {
     return { ok: false, status: 404, error: 'meeting not found' };
   }
-  const carried = (m: { meetingId: string; speakers?: Record<string, string> }): boolean =>
-    speaker in (m.speakers ?? {}) ||
-    store.transcript(docId, m.meetingId).some((t) => t.speaker === speaker);
-  if (!carried(meetings.find((m) => m.meetingId === meetingId) ?? { meetingId })) {
+  const meeting = meetings.find((m) => m.meetingId === meetingId);
+  if (!carried(store, docId, meeting ?? { meetingId }, speaker)) {
     return { ok: false, status: 400, error: 'that speaker is not in this meeting' };
   }
-  const elsewhere = meetings.some((m) => m.meetingId !== meetingId && carried(m));
-  if (elsewhere) {
+  if (labelElsewhere(store, docId, meetingId, speaker)) {
     return {
       ok: false,
       status: 409,
@@ -117,9 +147,23 @@ function finishEnded(
   // same sink. `from` is what the composer actually wrote (the prior name, or
   // the placeholder), read BEFORE the map moved.
   const names = result.speakers;
-  const from = speakerDisplayName(speaker, result.priorNames);
+  const shown = speakerDisplayName(speaker, result.priorNames);
+  const from = speakerProseName(speaker, result.priorNames);
   const to = speakerDisplayName(speaker, names);
-  if (from !== to && deps.onRelabel) {
+  for (const [label, guess] of Object.entries(result.priorNames)) {
+    // A guess this name proved wrong. Its tags say so too, unless another
+    // meeting here has a voice with that label: the tags cannot tell them apart.
+    if (label in names || labelElsewhere(deps.store, docId, meetingId, label)) continue;
+    deps.onRelabel?.({
+      docId,
+      meetingId,
+      label,
+      from: guess,
+      to: speakerDisplayName(label, names),
+      rewriteUntagged: false,
+    });
+  }
+  if (shown !== to && deps.onRelabel) {
     // Two voices can collide on one name; then the words in the notes do not
     // say which voice they were, and only tagged mentions — which carry the
     // label — are rewritten. Same narrowing, same reason as the live
@@ -131,7 +175,14 @@ function finishEnded(
     const ambiguous = [...labels].some(
       (label) => label !== speaker && speakerDisplayName(label, names) === from,
     );
-    deps.onRelabel({ docId, meetingId, label: speaker, from, to, rewriteUntagged: !ambiguous });
+    deps.onRelabel({
+      docId,
+      meetingId,
+      label: speaker,
+      from,
+      to,
+      rewriteUntagged: !ambiguous && !speakerIsGuess(to),
+    });
   }
   return { ok: true, speakers: names };
 }

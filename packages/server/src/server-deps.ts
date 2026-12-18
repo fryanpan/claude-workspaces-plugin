@@ -19,6 +19,7 @@ import { haikuAnswerCoverage } from './answer-coverage.ts';
  */
 import { resolvePostmarkCodeSender } from './auth/postmark-code-sender.ts';
 import { BOARD_TIMINGS } from './board-timings.ts';
+import { brokerGoogleFetch, googleTransport } from './broker/google.ts';
 import { describeClaudeKey } from './claude-key-source.ts';
 import { haikuCoachSummarizer } from './coach/summary.ts';
 import { createDeployer } from './deploy.ts';
@@ -30,6 +31,7 @@ import {
   createKeychainRefreshTokenVault,
   resolveGoogleOauthCreds,
 } from './google-oauth.ts';
+import { systemKeychain } from './inbox/send-keychain.ts';
 import { stamped } from './log-stamp.ts';
 import { haikuMeetingNamer } from './meeting-namer.ts';
 import { haikuCoverageJudge } from './notes-coverage-judge.ts';
@@ -298,6 +300,15 @@ export function createServerDeps(
         vault: createKeychainRefreshTokenVault(),
       }
     : null;
+  // Who a meeting's speaker menu offers when no calendar is connected above:
+  // the Google grant the owner already gave the broker, read-only here.
+  const ownerGoogle = transcriptionOn
+    ? googleTransport({ keychain: systemKeychain(), fetch: brokerGoogleFetch() })
+    : null;
+  const ownerCalendar = ownerGoogle && {
+    connected: () => ownerGoogle.ready('calendar'),
+    between: ownerGoogle.eventsBetween,
+  };
   if (calendarBot) {
     if (calendarBot.google) {
       console.log(
@@ -442,6 +453,7 @@ export function createServerDeps(
     spokenReply,
     meetingBot,
     calendarBot,
+    ownerCalendar,
     notesComposer,
     meetingJudges: { titleNamer, coverageJudge },
     coachSummarizer,

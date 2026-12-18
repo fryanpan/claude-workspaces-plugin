@@ -650,6 +650,22 @@ closest label costs one misattributed turn, an invented Speaker C costs the
 reader their belief in the labels. `?speakers=3` on the doc address is how a
 room that really holds three says so. A solo capture sends neither parameter.
 
+That default is now only for a page too old to send `tuning`. The lead chat
+sent none, so until December 2026 every recording it made was held to two
+voices; it sends an empty one now. With no cap set by hand, `meeting-room.ts`
+takes the number of people on the calendar event tied to the meeting, plus
+one, up to 10. With no such event the session is uncapped. The "People" in the
+board's key-terms file never set it: two names there would merge the voices of
+a six-person call.
+
+**The board's key terms** go with it. A board doc titled "Key terms"
+(`board-key-terms.ts`) is the default `keyterms_prompt` of every recording on
+the board, by microphone or by Recall bot: at most 100 terms, people first,
+each cut to the 50 characters the engine reads. Terms typed in Advanced
+Options replace the list whole. It is read when a recording starts. Only a doc
+attached to the board is found: a `key-terms.md` in a mounted folder counts
+once somebody has opened it there, and not before.
+
 **A meeting is a CHAIN of sessions, because a session ends at three hours.**
 AssemblyAI closes one with code 3008 ("Session Expired: Maximum session
 duration exceeded") and bills the full three hours
@@ -2256,6 +2272,38 @@ that rename would rename the other meeting's voice too. The decisions are
 `meeting-speaker-rename.ts`. The route needs edit, the same role as the
 audio socket's `name_speaker`. A name the server refused is reported in the
 menu — a name that only ever landed on screen reads as saved.
+
+**The note-taker names voices too** (`notes-speaker-names.ts`). While a voice
+has no settled name, each tick asks the composer, in the call it already
+makes, whether the speech shows who it is: a voice saying its own name, or
+answering to one. The reply is a claim and the module judges it. A name nobody
+said is dropped, and so is a surname nobody said, unless the full name is on
+the board's key terms or the invite tied to the meeting (compared on the
+server, never sent to the model). A name settles when the voice says it of itself, or on a
+second tick that supports it; until then it is saved and shown as "Alice?".
+Both go through the rename above, so earlier notes follow. A name a person
+gave is never changed. When a second voice settles as the person a first was
+guessed to be, the first goes back to having no name. When another meeting in the same doc has a voice with
+the same label, a settled name is used from there on, no earlier note is
+rewritten and no guess is made: the tags cannot tell the two voices apart. A
+name found this way is not carried into the doc's next recording.
+
+**The menu offers the calendar's names** (`meeting-attendees.ts`,
+`speaker-invited.ts`). The event is the one that was running when the
+recording started, tied to the meeting by its Join, then by its call link,
+then by its title; with no tie, every event at that hour is offered under its
+own title. That is for the owner's own signed-in page (`ownerPageReads`).
+Anybody else who may name voices sees only an event tied by its Join or its
+link, and a caller that names an agent is refused. People who declined are
+left out and no address leaves the server. It reads the connected calendar,
+else the owner's own through the broker's Google grant. With neither, the
+meeting list carries no `calendar` flag and the menu has no section. Nobody is named from an event without a tap.
+
+**A name given anywhere reaches every open page.** Every path that names a
+voice ends in `MeetingStore`, whose `onNamed` sends the recording page a
+`speakers` frame and the doc's pages a `meeting.speakers` event with no name
+in it. An open menu reads the roster again. The MCP child drops it, as it
+does every `meeting.` event.
 
 The strip is gone (PR 1445); the notes page's speaker-tag menu is now the
 only rename surface, and its Rename row rides this route live or not

@@ -64,6 +64,19 @@ describe('renaming a voice from the notes page', () => {
     expect(relabels[0]).toMatchObject({ label: 'remote:A', from: 'Remote Speaker A', to: 'Alice' });
   });
 
+  it('takes the same name back from a voice that was only guessed to have it', () => {
+    const m = meeting('doc-1', ['A', 'B']);
+    m.nameSpeaker('A', 'Alice?', 'notes');
+    m.stop();
+    const asked = { docId: 'doc-1', meetingId: m.meetingId, speaker: 'B', name: 'Alice' };
+    expect(renameMeetingSpeaker(deps([]), asked)).toEqual({ ok: true, speakers: { B: 'Alice' } });
+    expect(namesOf('doc-1', m.meetingId)).toEqual({ B: 'Alice' });
+    expect(relabels.map((r) => [r.label, r.to])).toEqual([
+      ['A', 'Speaker A'],
+      ['B', 'Alice'],
+    ]);
+  });
+
   it('during the meeting: hands the name to the relay holding it, and relabels only there', () => {
     const m = meeting('doc-1', ['remote:A']);
     const calls: string[] = [];

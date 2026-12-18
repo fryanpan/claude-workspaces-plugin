@@ -133,9 +133,13 @@ One call covers the whole board, which is why you do not need `watch_doc` per do
 
 **Do not assume delivery — check it.** `list_watched_docs` reports what this session is subscribed to and, more usefully, what it is missing: `coverage.unattachedBoards` names boards you follow but are not live on, with the remedy for each — take the seat when it is empty, heartbeat when it is yours and you went quiet, `attach_agent` when a live peer holds it. `coverage` being absent means unknown, never all-clear.
 
+**To message a lead on another server, use the relay tasks.** A lead on its own machine cannot reach other leads by direct message. If your board has a task titled "Relay outbox: <your seat>", open a new thread on it whose first line is `to: <seat>`; the task's description lists the seats you can reach. `workspaces` is the Claude Workspaces lead: send it product problems and requests. Answers and new messages arrive as threads on your "Relay inbox" task and wake you; answer one by replying on its thread. With no such task, your board has no relay seat.
+
 If a different agent holds the seat and is live, the call comes back `declined: "lead-held"` naming the incumbent, and you stay attached either way — nothing on the board is hidden from you, only the seat stays put. `takeover: true` evicts them silently and reroutes every lead-addressed delivery, so agree with them first.
 
 **Taking the seat includes setting up where the project keeps its docs.** A project's docs and meetings can live in its own folders — in the repo, beside the code — instead of the server's data dir, and the lead is the one who says so. Read `claude-workspaces:project-docs-layout` and do it from there: it carries the verbs, the order to call them in, and the two switches that are easy to confuse. When a board should not be mounted at all — no checkout, or a board that is purely a queue — say so on the board, so the next reader gets a decision rather than an omission.
+
+**Keep the board's key terms.** Meetings transcribe names better when they know them first. Keep one doc attached to the board and titled "Key terms", one term per line, at most 100 terms of 50 characters or fewer. Put people first under a "People" heading, then places and projects. Update it when a person or project joins; every recording on the board uses it from its next start.
 
 **Move old docs into those folders.** Docs made before the folders existed stay in the server's storage until you move them:
 

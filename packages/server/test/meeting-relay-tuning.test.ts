@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DEFAULT_ROOM_SPEAKERS } from '@claude-workspaces/core';
 import { type MeetingClient, MeetingRelay } from '../src/meeting-protocol.ts';
+import type { MeetingRoom } from '../src/meeting-room.ts';
 import { MeetingStore } from '../src/meetings.ts';
 import type {
   TranscriptionEngine,
@@ -64,13 +65,14 @@ describe('tuning through the relay', () => {
   });
 
   /** One live meeting against a recording engine; caller drives frames. */
-  function boot(engineName: string, withUpdate = true) {
+  function boot(engineName: string, withUpdate = true, room?: MeetingRoom) {
     const rec = recordingEngine(engineName, withUpdate);
     const relay = new MeetingRelay({
       store: new MeetingStore(dataDir),
       engines: [rec.engine],
       notes: null,
       broadcast: () => {},
+      ...(room ? { room } : {}),
     });
     const received: Array<Record<string, unknown>> = [];
     const ws: MeetingClient = {
@@ -84,8 +86,13 @@ describe('tuning through the relay', () => {
     return { relay, ws, frame, received, ...rec };
   }
 
-  async function start(engineName: string, startExtra: Record<string, unknown>, withUpdate = true) {
-    const h = boot(engineName, withUpdate);
+  async function start(
+    engineName: string,
+    startExtra: Record<string, unknown>,
+    withUpdate = true,
+    room?: MeetingRoom,
+  ) {
+    const h = boot(engineName, withUpdate, room);
     h.frame({
       type: 'start',
       sampleRate: 16000,
@@ -121,6 +128,44 @@ describe('tuning through the relay', () => {
     expect(h.opens[0]?.maxSpeakers).toBeUndefined();
     // Empty means "nothing changed", and nothing is what the adapter gets.
     expect(h.opens[0]?.tuning).toBeUndefined();
+  });
+
+  const roomOf = (terms: string[], invited?: () => Promise<number | undefined>): MeetingRoom => ({
+    keyTerms: () => ({ terms: [...terms, 'Harborlight'] }),
+    ...(invited ? { invited } : {}),
+  });
+  const talking = { mode: 'conversation', tuning: {} };
+
+  it("sends the board's key terms, and lets terms typed for the recording win", async () => {
+    const room = roomOf(['Alice']);
+    const h = await start('assemblyai', talking, true, room);
+    expect(h.opens[0]?.tuning).toEqual({ keyterms_prompt: ['Alice', 'Harborlight'] });
+    // The other engine takes the same list under its own name.
+    const soniox = await start('soniox', talking, true, room);
+    expect(soniox.opens[0]?.tuning).toEqual({ context_terms: ['Alice', 'Harborlight'] });
+    const typed = await start(
+      'assemblyai',
+      { mode: 'conversation', tuning: { keyterms_prompt: ['Saltmarsh'] } },
+      true,
+      room,
+    );
+    expect(typed.opens[0]?.tuning).toEqual({ keyterms_prompt: ['Saltmarsh'] });
+  });
+
+  it('caps the voices one above the people invited, and never from the key terms', async () => {
+    const cap = async (room: MeetingRoom, frame: Record<string, unknown> = talking) =>
+      (await start('assemblyai', frame, true, room)).opens[0]?.maxSpeakers;
+    expect(await cap(roomOf(['Alice', 'Bob']))).toBeUndefined();
+    expect(await cap(roomOf(['Alice'], async () => 5))).toBe(6);
+    expect(await cap(roomOf([], async () => 1))).toBe(DEFAULT_ROOM_SPEAKERS);
+    expect(await cap(roomOf([], async () => 40))).toBe(10);
+    // Nobody known, or a calendar that failed: no cap, so no voices merge.
+    expect(await cap(roomOf([]))).toBeUndefined();
+    expect(await cap(roomOf([], async () => Promise.reject(new Error('down'))))).toBeUndefined();
+    // A number the person set is theirs, and a solo recording has no cap.
+    const set = { mode: 'conversation', tuning: { max_speakers: 2 } };
+    expect(await cap(roomOf(['Alice', 'Bob', 'Saltmarsh']), set)).toBe(2);
+    expect(await cap(roomOf(['Alice', 'Bob']), { tuning: {} })).toBeUndefined();
   });
 
   it('caps at the number the tuning named', async () => {
