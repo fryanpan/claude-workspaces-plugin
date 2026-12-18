@@ -19,6 +19,8 @@ import { type FakeGithub, startFakeGithub } from './git-proxy-test-upstream.ts';
 import { REAL_GIT, REAL_GIT_TIMEOUT_MS } from './real-git-budget.ts';
 
 const FAKE_CREDENTIAL = 'fake-owner-credential-9f2c41d7e8b3a6';
+/** A project machine's token, as `git-proxy-projects.ts` would hand it over. */
+const PROJECT_TOKEN = 'fixture-project-machine-token';
 
 interface Exchange {
   request: string;
@@ -149,7 +151,20 @@ describe.skipIf(!HAVE_GIT)('the GitHub proxy, with a real git client', REAL_GIT,
       credential: FAKE_CREDENTIAL,
       upstream: github.url,
       api: `${github.url}/api`,
-      leads: () => readLeadTokens(leads, tokens),
+      leads: () =>
+        new Map([
+          ...readLeadTokens(leads, tokens),
+          [
+            PROJECT_TOKEN,
+            {
+              name: 'project saltmarsh',
+              repos: new Set(['harborlight/notes']),
+              gh: true,
+              projects: [],
+              remote: true as const,
+            },
+          ],
+        ]),
       log: (l) => logs.push(l),
     });
     await new Promise<void>((r) => proxy.listen(0, '127.0.0.1', () => r()));
@@ -320,6 +335,43 @@ describe.skipIf(!HAVE_GIT)('the GitHub proxy, with a real git client', REAL_GIT,
     expect(push.status).not.toBe(0);
     expect(upstreamRef('Harborlight/notes', 'feature')).toBe(before);
     expect(logs.some((l) => l.includes('deleting refs/heads/feature is refused'))).toBe(true);
+  });
+
+  it('holds a project machine to fast-forwards of branches that are not the default', async () => {
+    const work = join(root, 'work');
+    const at = (proxy.address() as AddressInfo).port;
+    const url = `http://x-access-token:${PROJECT_TOKEN}@127.0.0.1:${at}/Harborlight/notes.git`;
+    const push = (...refs: string[]) => lead(work, ['push', '-q', '--force', url, ...refs]);
+    const tip = (ref: string) => upstreamRef('Harborlight/notes', ref);
+    const main = tip('main');
+    const onMain = git(work, ['commit-tree', 'HEAD^{tree}', '-p', main, '-m', 'on']).stdout.trim();
+
+    // A fast-forward of main, which a lead on this Mac may push, and a delete.
+    expect((await push(`${onMain}:refs/heads/main`)).status).not.toBe(0);
+    expect(tip('main')).toBe(main);
+    expect((await push(`${main}:refs/heads/machine`)).status).toBe(0);
+    expect((await push(':refs/heads/machine')).status).not.toBe(0);
+    expect((await push(`${onMain}:refs/heads/machine`)).status).toBe(0);
+    expect(tip('machine')).toBe(onMain);
+    // Backwards is refused on any branch, as is main smuggled in beside another.
+    expect((await push(`${main}:refs/heads/machine`)).status).not.toBe(0);
+    expect((await push(`${onMain}:refs/heads/more`, `${onMain}:refs/heads/main`)).status).not.toBe(
+      0,
+    );
+    expect(tip('machine')).toBe(onMain);
+    expect(tip('main')).toBe(main);
+    expect(tip('more')).toBe('');
+
+    // With no default branch to read, not even a new branch.
+    const gitDir = join(repos, 'Harborlight/notes.git');
+    const head = (ref: string) => git(root, ['--git-dir', gitDir, 'symbolic-ref', 'HEAD', ref]);
+    head('refs/heads/nowhere');
+    try {
+      expect((await push(`${main}:refs/heads/blind`)).status).not.toBe(0);
+    } finally {
+      head('refs/heads/main');
+    }
+    expect(tip('blind')).toBe('');
   });
 
   it('refuses a repo the lead does not list, for a fetch and for a push', async () => {

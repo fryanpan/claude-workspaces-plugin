@@ -11,7 +11,9 @@
  * endpoint, 404; no token or an unknown one, 401; a repo the lead's list
  * does not name, 403; a push that deletes a ref or moves one other than
  * forward on the repo's default branch, 403. Any other branch may be
- * force-pushed: a rebase needs it. Everything else goes upstream.
+ * force-pushed: a rebase needs it. A project machine (`remote`) may push
+ * neither to the default branch nor anything but a fast-forward. Everything
+ * else goes upstream.
  *
  * The credential is held in memory only. It is sent upstream and nowhere
  * else: a client's headers are never echoed, the upstream's are filtered to
@@ -181,29 +183,37 @@ export function createGitProxy(opts: GitProxyOptions): http.Server {
   /**
    * Null if every update may go; otherwise why not. A delete is refused
    * anywhere; a move other than forward only on the default branch, and on
-   * every branch when the default cannot be read.
+   * every branch when the default cannot be read. A `remote` lead's push to
+   * the default branch is refused whatever it is, as is any move that is not
+   * forward, and any push at all when the default cannot be read.
    */
   const refusePush = async (
     req: http.IncomingMessage,
     repo: string,
     body: Buffer,
+    remote: boolean,
   ): Promise<string | null> => {
     const parsed = parseReceivePack(body);
     if (!parsed.ok) return parsed.error;
     for (const u of parsed.updates)
       if (isZero(u.new)) return `deleting ${u.ref} is refused by the proxy`;
     const moves = parsed.updates.filter((u) => !isZero(u.old));
-    if (moves.length === 0) return null;
+    if (moves.length === 0 && !remote) return null;
     const head = await defaultBranch(req, repo);
-    const guarded = moves.filter((u) => head === null || u.ref === head);
+    if (remote && head === null) return 'the default branch could not be read';
+    if (remote && parsed.updates.some((u) => u.ref === head))
+      return `${head} is the default branch: a project machine may not push to it`;
+    const guarded = remote ? moves : moves.filter((u) => head === null || u.ref === head);
     if (guarded.length === 0) return null;
     const commits = await packCommits(parsed.pack);
     const ancestry = ancestryFor(repo);
     for (const u of guarded)
       if (!(await isFastForward(u.old, u.new, commits, ancestry)))
-        return head === null
-          ? `${u.ref}: the default branch could not be read, so only a fast-forward is allowed`
-          : `${u.ref} is the default branch: only a fast-forward is allowed through the proxy`;
+        return remote
+          ? `${u.ref}: a project machine may only fast-forward`
+          : head === null
+            ? `${u.ref}: the default branch could not be read, so only a fast-forward is allowed`
+            : `${u.ref} is the default branch: only a fast-forward is allowed through the proxy`;
     return null;
   };
 
@@ -263,7 +273,7 @@ export function createGitProxy(opts: GitProxyOptions): http.Server {
     }
     if (req.headers['content-encoding'] === 'gzip')
       body = gunzipSync(body, { maxOutputLength: maxPush });
-    const why = await refusePush(req, r.repo, body);
+    const why = await refusePush(req, r.repo, body, lead.remote === true);
     if (why) {
       log(`403 ${who}: ${why}`);
       return answer(res, 403, why);

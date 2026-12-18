@@ -14,6 +14,11 @@
  * `https://api.github.com`). The port is the config's `gitProxyPort`, 8793
  * unless it says otherwise, on 127.0.0.1 only.
  *
+ * It also serves project machines, whose requests the git relay makes here
+ * with each project's token (`git-proxy-projects.ts`): `--projects <file>`
+ * (default `~/.config/claude-workspaces/git-relay.json`) and
+ * `--project-tokens <dir>` (default `~/.config/claude-workspaces/git-relay`).
+ *
  * The same process serves gh for leads whose `tools` list `gh`, on the unix
  * socket `ghProxySocket(uid)` (`--gh-socket <path>` to move it); the
  * handler is `gh-proxy-server.ts`.
@@ -25,10 +30,12 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { GIT_RELAY_CONFIG, GIT_RELAY_SECRETS } from '../packages/server/src/git-relay/config.ts';
 import { ghProxySocket } from './gh-proxy-lead.ts';
 import { createGhProxy } from './gh-proxy-server.ts';
 import { GIT_PROXY_DIR, readLeadTokens } from './git-proxy-lead.ts';
 import { redact } from './git-proxy-lib.ts';
+import { readProjectTokens } from './git-proxy-projects.ts';
 import { createGitProxy } from './git-proxy-server.ts';
 import { type LeadSandboxConfig, parseConfig } from './lead-sandbox-config.ts';
 
@@ -61,6 +68,8 @@ function main(argv: string[]): number {
     return 2;
   }
   const tokens = resolve(flag('--tokens') ?? join(homedir(), GIT_PROXY_DIR));
+  const projects = resolve(flag('--projects') ?? join(homedir(), GIT_RELAY_CONFIG));
+  const projectSecrets = resolve(flag('--project-tokens') ?? join(homedir(), GIT_RELAY_SECRETS));
   const command = flag('--credential-command') ?? 'gh auth token';
   const got = spawnSync('/bin/sh', ['-c', command], { encoding: 'utf8' });
   const credential = got.status === 0 ? got.stdout.trim() : '';
@@ -75,7 +84,10 @@ function main(argv: string[]): number {
     const next = load();
     if (typeof next === 'string') say(`config refused, keeping the last one: ${next}`);
     else config = next;
-    return readLeadTokens(config.leads, tokens);
+    return new Map([
+      ...readProjectTokens(projects, projectSecrets, say),
+      ...readLeadTokens(config.leads, tokens),
+    ]);
   };
   const api = flag('--api') ?? 'https://api.github.com';
   const proxy = createGitProxy({
