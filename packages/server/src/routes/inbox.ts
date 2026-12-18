@@ -9,6 +9,9 @@ import { isValidAgentId } from '../agent-watches.ts';
  *                                  (inbox/run-close.ts); an optional
  *                                  `dismiss` takes up to 40 rows off the
  *                                  list as handled elsewhere.
+ *   GET  /inbox/rows?agentId=…     the reader's read-back: the open rows in
+ *                                  Home's order, what became of recent ones,
+ *                                  and the goals (inbox/readback.ts)
  *   GET  /inbox/rows/:id/body      the message text, for an opened line,
  *                                  and which reply it offers
  *   POST /inbox/rows/:id/state     Bryan's tap: snooze, dismiss, remove,
@@ -31,11 +34,14 @@ import { isValidAgentId } from '../agent-watches.ts';
  *    second session that merely names a poster's id is refused. A poster's
  *    one state move is the dismiss, by thread id, with the one reason
  *    `handled-elsewhere`; it is a history entry Bryan can undo.
+ *    The read-back takes the same proof and answers the READER alone, never
+ *    another poster: it holds every sender's name and purpose. It never
+ *    holds the message text, the sender key or the link.
  *  - The read and the taps are for Bryan: a person proof (the Access email
  *    or the session cookie) that resolves to the owner, from the front
  *    page's own origin — the grant door's gate (`task-grants.ts`). An agent
  *    on this machine passes trusted-local and still fails here, so no agent
- *    can read a message, move a row or send a reply, the reader included.
+ *    can read a message's text, move a row or send a reply, the reader included.
  *    The reply's destination comes from the stored row, never the request.
  *
  * No event is emitted for any row. A row reaches a page when the page
@@ -47,6 +53,7 @@ import { isValidAgentId } from '../agent-watches.ts';
 import type { AgentCallerVerdict } from '../auth/agent-token.ts';
 import type { InboxBodies } from '../inbox/bodies.ts';
 import { type InboxConfig, hasInboxPoster, isInboxPoster } from '../inbox/config.ts';
+import type { InboxReadback } from '../inbox/readback.ts';
 import type { InboxReplies } from '../inbox/reply.ts';
 import { type RunCloseStore, closeInboxRun } from '../inbox/run-close.ts';
 import type { InboxStore, OwnerAction } from '../inbox/store.ts';
@@ -57,14 +64,16 @@ import {
   MAX_ROWS_PER_POST,
 } from '../inbox/types.ts';
 import { DEDUPE_KEY, type ValidateContext, validateRow } from '../inbox/validate.ts';
-import type { InboxPostBody } from './inbox-contract.ts';
+import type { InboxPostBody, InboxReadQuery } from './inbox-contract.ts';
 import { refuseNonOwnerPage } from './owner-page-gate.ts';
-import { sent } from './route-contract.ts';
+import { queryOf, sent } from './route-contract.ts';
 
 export interface InboxRoutesContext {
   store: InboxStore;
   bodies: InboxBodies;
   replies: InboxReplies;
+  /** What the reader may read back, built now (`inbox/readback.ts`). */
+  readback: () => InboxReadback;
   config: () => InboxConfig;
   goalIsLive: ValidateContext['goalIsLive'];
   /** The board store a `run` is closed through, and the reader's name. */
@@ -226,6 +235,36 @@ async function handlePost(ctx: InboxRoutesContext, rq: InboxRouteRequest): Promi
   });
 }
 
+/** The reader's read-back. Who may have it is settled before any row is read. */
+function handleReadback(ctx: InboxRoutesContext, rq: InboxRouteRequest): Response {
+  const { j } = ctx;
+  const { req } = rq;
+  if (rq.visitor) return j(403, { error: 'not available to share visitors' });
+  const notLocal = ctx.refuseNonLocal(req);
+  if (notLocal) return j(notLocal.status, notLocal.body);
+  const agentId = queryOf<InboxReadQuery>(new URL(req.url)).agentId ?? '';
+  if (!isValidAgentId(agentId)) return j(400, { error: 'agentId required' });
+  const allowed = ctx.authorizeAgent(req, agentId);
+  if (!allowed.ok) return j(allowed.status, allowed.body);
+  const { readerAgentId } = ctx.config();
+  if (readerAgentId === null) {
+    return j(503, { error: 'inbox-reader-unset', message: 'No inbox reader is configured.' });
+  }
+  if (agentId !== readerAgentId) {
+    return j(403, {
+      error: 'not-the-inbox-reader',
+      message: 'Only the inbox reader reads the list back.',
+    });
+  }
+  const out = ctx.readback();
+  (ctx.log ?? ((l: string) => console.log(l)))(
+    `[inbox] read-back: ${out.open.length} open, ${out.recent.length} recent, ${out.boards.length} boards`,
+  );
+  return new Response(JSON.stringify(out), {
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+  });
+}
+
 /** Each dismiss entry's result by index. A thread this same pass posted is
  *  refused: a post and a dismiss of one row in one call contradict. */
 function dismissRows(
@@ -285,6 +324,7 @@ export async function handleInboxRoutes(
   const { pathname, req } = rq;
   const { j } = ctx;
   if (pathname === '/inbox/rows') {
+    if (req.method === 'GET') return handleReadback(ctx, rq);
     if (req.method !== 'POST') return j(405, { error: 'method not allowed' });
     return handlePost(ctx, rq);
   }

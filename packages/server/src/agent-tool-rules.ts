@@ -110,6 +110,7 @@ export const AGENT_TOOLS: readonly string[] = [
   'rank_review_item',
   'read_chat_attachment',
   'read_doc_outline',
+  'read_inbox_rows',
   'read_project_conventions',
   'refresh_attachment_set',
   'register_dispatch',
