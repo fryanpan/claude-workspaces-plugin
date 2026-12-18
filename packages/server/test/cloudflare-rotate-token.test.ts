@@ -77,6 +77,7 @@ describe('cf:rotate-token on the Mac', () => {
       }
     };
     expect(refusal('f'.repeat(16), secret)).toContain('holds another request');
+    expect(() => requestedName(REQUEST, secret, '2')).toThrow('re-run');
     expect(refusal(REQUEST, undefined)).toContain('CF_ROTATE_REQUEST is not');
     expect(refusal(REQUEST, 'agent harborlight')).toContain('CF_ROTATE_REQUEST is not');
     for (const text of [secret, 'agent harborlight'])

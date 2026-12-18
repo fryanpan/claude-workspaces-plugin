@@ -85,11 +85,12 @@ Mac, and GitHub gets a copy as the secret `CW_PROJECT_MACHINES`
    has no tunnel".
 6. **Deploy from the Mac.** `bun infra/project-machine/machines.ts deploy
    --project <project>`, without `--no-terraform-outputs`: this is the deploy
-   that sets the sign-in address, the owner and the lead's token.
+   that sets the sign-in address and the owner.
 7. **Move the board**, if the project has one on the Mac ("Moving a board
    onto the machine", below), or take the id of the board the machine seeded
    ("The lead agent", below). Put the id in the entry's `leadBoard`, run
-   `bun run machine:projects sync`, and repeat step 6.
+   `bun run machine:projects sync`, and repeat step 6, which also sets the
+   lead's token.
 8. **Check it** with `bun run machine:ready <project>` ("Checking the machine
    is ready", below), after the relays and Home are set up.
 

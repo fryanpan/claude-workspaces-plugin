@@ -103,10 +103,19 @@ describe('the names a job hides', () => {
       said = (e as Error).message;
     }
     expect(said).toBe('CW_PROJECT_MACHINES is not JSON');
-    // Access may have no config; the router's names are still hidden.
-    expect(
-      namesToHide({ CF_ROUTER_CONFIG: '{"projects":{"riverbend":"o"}}', CF_ACCESS_CONFIG: '' }),
-    ).toContain('riverbend');
+    // Beside a router config the others add names; the router's are still hidden.
+    const router = { CF_ROUTER_CONFIG: '{"projects":{"harborlight":"o"}}' };
+    expect(namesToHide({ ...router, CF_ACCESS_CONFIG: '', CW_PROJECT_MACHINES: '' })).toContain(
+      'harborlight',
+    );
+    expect(namesToHide({ ...router, CW_PROJECT_MACHINES: LIST })).toContain('riverbend');
+  });
+
+  it('never hide a number, which would make GitHub drop the matrix', () => {
+    const hidden = namesToHide({
+      CW_PROJECT_MACHINES: '{"machines":[{"project":"riverbend","leadToken":"12"}]}',
+    });
+    expect(hidden).not.toContain('12');
   });
 
   it('are printed as the runner’s mask lines in a job, and not at all outside one', () => {

@@ -41,6 +41,7 @@ describe('a machine’s number', () => {
     expect(() => parseMachineList(list([{ project: 'riverbend' }]))).toThrow('has no number');
     expect(() => parseMachineList(list([river, { ...salt, number: 1 }]))).toThrow('number 1 twice');
     expect(() => parseMachineList(list([salt], [{ ...river, number: 2 }]))).toThrow('2 twice');
+    expect(() => parseMachineList(list([river], [{ ...river, number: 2 }]))).toThrow('as retired');
     expect(() => parseMachineList(list([river, salt], [], 2))).toThrow('nextNumber is 2');
     expect(() => parseMachineList(list([{ ...river, number: 1.5 }]))).toThrow('whole number');
     expect(() => parseMachineList(list([river, salt], [], null))).toThrow('no nextNumber');

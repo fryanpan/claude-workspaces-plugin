@@ -87,7 +87,11 @@ export function dispatchRotation(name: string, io: DispatchIo): number {
 }
 
 /** The name the Mac asked for, if this run is the one it started for it. */
-export function requestedName(id: string, secret: string | undefined): string {
+export function requestedName(id: string, secret: string | undefined, attempt = '1'): string {
+  if (attempt !== '1')
+    throw new Error(
+      'this is a re-run, and the first run may have rotated the token: run bun run cf:rotate-token again if it did not. Nothing was rotated',
+    );
   const asked = parseRotateRequest(secret ?? '');
   if (asked.id !== id)
     throw new Error(
@@ -199,7 +203,7 @@ if (import.meta.main) {
   }
   let name: string;
   try {
-    name = requestedName(asked, process.env[ROTATE_REQUEST_ENV]);
+    name = requestedName(asked, process.env[ROTATE_REQUEST_ENV], process.env.GITHUB_RUN_ATTEMPT);
   } catch (e) {
     err(`${e instanceof Error ? e.message : String(e)}\n`);
     process.exit(1);

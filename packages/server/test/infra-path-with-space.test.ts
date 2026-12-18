@@ -34,7 +34,13 @@ beforeAll(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 function run(args: string[]) {
-  const proc = Bun.spawnSync(['bun', ...args], { cwd: copy, stdout: 'pipe', stderr: 'pipe' });
+  // Named, because a child does not get a variable the preload set by default.
+  const proc = Bun.spawnSync(['bun', ...args], {
+    cwd: copy,
+    env: process.env,
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
   return { code: proc.exitCode, out: proc.stdout.toString(), err: proc.stderr.toString() };
 }
 

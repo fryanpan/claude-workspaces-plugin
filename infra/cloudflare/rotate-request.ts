@@ -3,9 +3,9 @@
  * project's, and a dispatched run's inputs are public, so the name travels as
  * the repository secret CF_ROTATE_REQUEST and the run's input is only the
  * request's id. The workflow rotates nothing unless the two ids match: a run
- * started again, or started for an older request, would otherwise rotate
- * whatever was asked for last, and a second rotation within 24 hours ends the
- * old secret at once.
+ * started for an older request would otherwise rotate whatever was asked for
+ * last. It refuses a re-run too, whose id still matches, because a second
+ * rotation within 24 hours ends the old secret at once.
  *
  *   <id> <service token name>
  */

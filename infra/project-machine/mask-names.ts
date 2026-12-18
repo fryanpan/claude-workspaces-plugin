@@ -14,7 +14,8 @@
  * empty fails the job: a step that could not hide the names must stop before
  * the step that would print them.
  *
- *   CW_PROJECT_MACHINES  the machine list (`machine-list.ts`)
+ *   CW_PROJECT_MACHINES  the machine list (`machine-list.ts`); may be empty beside
+ *                        a router config, where it adds only retired projects
  *   CF_ROUTER_CONFIG     the router config, for its project labels
  *   CF_ACCESS_CONFIG     the Access config, for its labels and service token
  *                        names; may be empty, as a plan's may
@@ -32,8 +33,13 @@ import { LIST_ENV } from './machine-list.ts';
 type Env = Record<string, string | undefined>;
 
 const SOURCES = [LIST_ENV, 'CF_ROUTER_CONFIG', 'CF_ACCESS_CONFIG', 'CF_ROTATE_REQUEST'] as const;
-/** Access has no config until somebody writes one; every other source is needed where it is named. */
-const MAY_BE_EMPTY: readonly string[] = ['CF_ACCESS_CONFIG'];
+/**
+ * Access has no config until somebody writes one. A job that works on the
+ * router config takes its projects from there, so the list is an extra for it:
+ * it names a project taken off the config, which a failed destroy prints.
+ */
+const mayBeEmpty = (source: string, env: Env): boolean =>
+  source === 'CF_ACCESS_CONFIG' || (source === LIST_ENV && env.CF_ROUTER_CONFIG !== undefined);
 
 const obj = (v: unknown): Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
@@ -76,7 +82,7 @@ export function namesToHide(env: Env): string[] {
   for (const source of named) {
     const text = env[source]?.trim() ?? '';
     if (text === '') {
-      if (MAY_BE_EMPTY.includes(source)) continue;
+      if (mayBeEmpty(source, env)) continue;
       throw new Error(`${source} is empty, so its names cannot be hidden`);
     }
     if (source === 'CF_ROTATE_REQUEST') {
@@ -105,8 +111,9 @@ export function namesToHide(env: Env): string[] {
       }
     }
   }
-  // A one-letter mask would blank most of a log and hide no name.
-  return [...out].filter((v) => v.trim().length > 1);
+  // A one-letter mask would blank most of a log and hide no name. A number
+  // would hide a machine's, and GitHub drops an output that holds a mask.
+  return [...out].filter((v) => v.trim().length > 1 && !/^\d+$/.test(v));
 }
 
 if (import.meta.main) {

@@ -63,6 +63,8 @@ jobs:
         env:
           CF_ROUTER_CONFIG: ${{ secrets.CF_ROUTER_CONFIG }}
           CF_ACCESS_CONFIG: ${{ secrets.CF_ACCESS_CONFIG }}
+          # A project taken off the router config is only on this list.
+          CW_PROJECT_MACHINES: ${{ secrets.CW_PROJECT_MACHINES }}
         run: bun infra/project-machine/mask-names.ts
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:

@@ -237,6 +237,9 @@ export function parseMachineList(raw: string): MachineList {
       throw new Error(`machines.json retired entry ${i} has no number and project`);
     return { number: r.number, project: r.project };
   });
+  for (const { project } of retired)
+    if (machines.some((m) => m.project === project))
+      throw new Error(`machines.json lists ${project} as a machine and as retired`);
   const used = new Set<number>();
   for (const { number } of [...machines, ...retired]) {
     if (used.has(number)) throw new Error(`machines.json uses number ${number} twice`);

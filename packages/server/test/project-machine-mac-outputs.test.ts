@@ -254,7 +254,7 @@ esac`,
   return {
     PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`,
     HOME: root,
-    CW_PROJECT_MACHINES: process.env.CW_PROJECT_MACHINES,
+    CW_PROJECT_MACHINES: process.env.CW_PROJECT_MACHINES ?? '',
     CW_HANDOFF_DIR: handoff,
   };
 }
