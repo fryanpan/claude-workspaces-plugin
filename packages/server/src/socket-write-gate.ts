@@ -256,11 +256,25 @@ function writesNothing(ydoc: Y.Doc, update: Uint8Array): boolean {
   return true;
 }
 
-/** The refusal this frame earns, or null when it may be applied. */
+/** A doc of its own holding what `ydoc` holds. Reads and writes the whole doc. */
+function copyOfDoc(ydoc: Y.Doc): Y.Doc {
+  const copy = new Y.Doc();
+  Y.applyUpdate(copy, Y.encodeStateAsUpdate(ydoc));
+  return copy;
+}
+
+/**
+ * The refusal this frame earns, or null when it may be applied.
+ *
+ * The excerpt check copies the whole doc, so the role is decided first: a
+ * frame the board drops for its role is named without it. `copyDoc` is a
+ * parameter so a test can count the copies.
+ */
 export function judgeSocketWrite(
   ydoc: Y.Doc,
   access: SocketAccess | undefined,
   frame: Uint8Array,
+  copyDoc: (ydoc: Y.Doc) => Y.Doc = copyOfDoc,
 ): WriteRefusal | null {
   const update = updateOfSyncFrame(frame);
   if (update === null) return null;
@@ -275,7 +289,10 @@ export function judgeSocketWrite(
       }
     }
     const serverRoot = [...roots].some((r) => r === null || SERVER_WRITTEN_ROOTS.has(r));
-    if (serverRoot && carriesRefusedExcerpt(ydoc, update)) return 'excerpt';
+    const droppedForRole =
+      access !== undefined && !mayEditDocs(access.role) && access.mode() === 'enforce';
+    if (serverRoot && !droppedForRole && carriesRefusedExcerpt(ydoc, update, copyDoc))
+      return 'excerpt';
     if (roots.has(null)) return 'unresolved';
     for (const root of roots) if (root !== null && SERVER_WRITTEN_ROOTS.has(root)) return 'threads';
     return null;
@@ -296,9 +313,12 @@ export function judgeSocketWrite(
  * from nested Yjs types, and only the result says what is stored. A payload
  * already refused before the frame is not this frame's doing.
  */
-function carriesRefusedExcerpt(ydoc: Y.Doc, update: Uint8Array): boolean {
-  const probe = new Y.Doc();
-  Y.applyUpdate(probe, Y.encodeStateAsUpdate(ydoc));
+function carriesRefusedExcerpt(
+  ydoc: Y.Doc,
+  update: Uint8Array,
+  copyDoc: (ydoc: Y.Doc) => Y.Doc,
+): boolean {
+  const probe = copyDoc(ydoc);
   Y.applyUpdate(probe, update);
   const after = refusedExcerpts(probe);
   if (after.size === 0) return false;
