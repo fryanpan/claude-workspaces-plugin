@@ -31,6 +31,7 @@ interface Job {
   concurrency?: { group?: string } | string;
   needs?: string | string[];
   environment?: string;
+  strategy?: Record<string, unknown>;
   env?: Record<string, string>;
   steps?: {
     name?: string;
