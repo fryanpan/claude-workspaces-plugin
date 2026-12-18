@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readDeploySource } from '../src/deploy-source.ts';
@@ -158,6 +158,9 @@ describe('the call sites', () => {
 
   it('record git under its subcommand and caller', () => {
     const dir = tempDir();
+    // Outside any repository the server starts no git, so there is nothing to
+    // record: an empty `.git` is enough for it to ask.
+    mkdirSync(join(dir, '.git'));
     expect(labelsOf(() => diffFiles(dir, 'HEAD', null))).toContain('git diff (diff review)');
     expect(labelsOf(() => scanFolderPaths(dir))).toContain('git rev-parse (folder scan)');
     expect(labelsOf(() => readDeploySource(dir))).toContain('git describe (deploy source)');
