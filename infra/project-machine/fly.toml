@@ -47,6 +47,9 @@
 #                                 the wall cannot be applied
 #   CW_RELEASE_POLL_SECONDS       how often the machine checks for a signed release;
 #                                 300 unless set
+#   CW_RELEASE_MAX_WAIT_MINUTES   the longest a downloaded release waits for the
+#                                 lead to be idle, 0 to 720; 60 unless set, and
+#                                 0 never waits (release-wait.sh)
 #   CW_RELEASE_CHANNEL_URL        where it checks; this repo's server-channel
 #                                 release unless set. Every byte is still checked
 #                                 against the key in the image

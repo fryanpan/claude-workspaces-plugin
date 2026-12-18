@@ -28,7 +28,7 @@ import { newestTranscript, owesReply, tailLines } from './lead-stuck.ts';
 
 export type TurnState = 'idle' | 'busy';
 
-interface Rec {
+export interface Rec {
   type?: unknown;
   isSidechain?: unknown;
   isMeta?: unknown;
@@ -38,15 +38,18 @@ interface Rec {
   message?: { content?: unknown; stop_reason?: unknown };
 }
 
-/** The state one line leaves the session in, or null for a line that is not one of its turns. */
-function stateOf(line: string): TurnState | null {
-  let o: Rec;
+/** A transcript line's record, or null when it holds none. */
+export function recordOf(line: string): Rec | null {
   try {
-    o = JSON.parse(line);
+    const o = JSON.parse(line);
+    return o !== null && typeof o === 'object' ? o : null;
   } catch {
     return null;
   }
-  if (o === null || typeof o !== 'object') return null;
+}
+
+/** The state one record leaves the session in, or null for one that is not of its turns. */
+export function stateOf(o: Rec): TurnState | null {
   if (o.type !== 'user' && o.type !== 'assistant') return null;
   // A subagent's records and Claude Code's own notes are not the session's turns.
   if (o.isSidechain === true || o.isMeta === true) return null;
@@ -60,7 +63,10 @@ function stateOf(line: string): TurnState | null {
 /** The state the newest of a transcript's lines leaves the session in; none is busy. */
 export function turnState(lines: readonly string[]): TurnState {
   let last: TurnState = 'busy';
-  for (const line of lines) last = stateOf(line) ?? last;
+  for (const line of lines) {
+    const o = recordOf(line);
+    last = (o && stateOf(o)) ?? last;
+  }
   return last;
 }
 

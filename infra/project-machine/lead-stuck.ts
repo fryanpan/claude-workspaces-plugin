@@ -149,12 +149,12 @@ export function newestTranscript(dir: string): string | null {
   return best?.path ?? null;
 }
 
-/** The last `TAIL_BYTES` of a file as lines, the first (likely partial) one dropped when cut. */
-export function tailLines(path: string): string[] {
+/** The last `bytes` of a file as lines, the first (likely partial) one dropped when cut. */
+export function tailLines(path: string, bytes = TAIL_BYTES): string[] {
   const fd = openSync(path, 'r');
   try {
     const size = lstatSync(path).size;
-    const from = Math.max(0, size - TAIL_BYTES);
+    const from = Math.max(0, size - bytes);
     const buf = Buffer.alloc(size - from);
     readSync(fd, buf, 0, buf.length, from);
     const lines = buf.toString('utf8').split('\n');
