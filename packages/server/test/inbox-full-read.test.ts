@@ -27,68 +27,97 @@ beforeEach(() => {
   clock = NOW;
 });
 
+/** One page the reader was given: the rows on it, and every row open then. */
+const page = (
+  reads: FullReads,
+  offset: number,
+  nextOffset: number | undefined,
+  shown: string[] = [],
+  open: string[] = [],
+) => reads.page(READER, { offset, nextOffset, shown, open });
+
 describe('what counts as a full read', () => {
   const reads = () => new FullReads(() => clock);
 
   it('is every page from the first to the one with no next', () => {
     const r = reads();
-    r.page(READER, 0, 20);
+    page(r, 0, 20);
     expect(r.isFresh(READER)).toBe(false);
-    r.page(READER, 20, 38);
+    page(r, 20, 38);
     expect(r.isFresh(READER)).toBe(false);
-    r.page(READER, 38, undefined);
+    page(r, 38, undefined);
     expect(r.isFresh(READER)).toBe(true);
   });
 
   it('is one page when the list fits on it', () => {
     const r = reads();
-    r.page(READER, 0, undefined);
+    page(r, 0, undefined);
     expect(r.isFresh(READER)).toBe(true);
   });
 
   it('is not the last page alone, nor a chain with a page skipped', () => {
     const r = reads();
-    r.page(READER, 40, undefined);
+    page(r, 40, undefined);
     expect(r.isFresh(READER)).toBe(false);
-    r.page(READER, 0, 20);
-    r.page(READER, 40, undefined);
+    page(r, 0, 20);
+    page(r, 40, undefined);
     expect(r.isFresh(READER)).toBe(false);
     // The skipped page, and then the one after it, finish the same chain.
-    r.page(READER, 20, 40);
-    r.page(READER, 40, undefined);
+    page(r, 20, 40);
+    page(r, 40, undefined);
     expect(r.isFresh(READER)).toBe(true);
   });
 
   it('follows the new answer when the last page is read again', () => {
     const r = reads();
-    r.page(READER, 0, 20);
-    r.page(READER, 20, 38);
+    page(r, 0, 20);
+    page(r, 20, 38);
     // The same page again, with longer rows, so one fewer fits.
-    r.page(READER, 20, 37);
-    r.page(READER, 37, undefined);
+    page(r, 20, 37);
+    page(r, 37, undefined);
+    expect(r.isFresh(READER)).toBe(true);
+  });
+
+  it('is not a chain that never showed a row still open at its last page', () => {
+    const r = reads();
+    page(r, 0, 2, ['a', 'b'], ['a', 'b', 'c', 'd']);
+    // 'a' was taken off the list, so 'c' moved up to a place already read.
+    expect(page(r, 2, undefined, ['d'], ['b', 'c', 'd'])).toBe('restart');
+    expect(r.isFresh(READER)).toBe(false);
+    // The chain is over: its last page alone does not finish it.
+    page(r, 2, undefined, ['c', 'd'], ['b', 'c', 'd']);
+    expect(r.isFresh(READER)).toBe(false);
+    expect(page(r, 0, undefined, ['b', 'c', 'd'], ['b', 'c', 'd'])).toBeUndefined();
+    expect(r.isFresh(READER)).toBe(true);
+  });
+
+  it('is a chain whose shown rows have since left the list', () => {
+    const r = reads();
+    page(r, 0, 2, ['a', 'b'], ['a', 'b', 'c']);
+    expect(page(r, 2, undefined, ['c'], ['c'])).toBeUndefined();
     expect(r.isFresh(READER)).toBe(true);
   });
 
   it('is not a chain left for ten minutes between pages', () => {
     const r = reads();
-    r.page(READER, 0, 20);
+    page(r, 0, 20);
     clock += 10 * MINUTE;
-    r.page(READER, 20, undefined);
+    page(r, 20, undefined);
     expect(r.isFresh(READER)).toBe(false);
     // CONTROL: a slow chain with no gap that long counts.
-    r.page(READER, 0, 20);
+    page(r, 0, 20);
     clock += 9 * MINUTE;
-    r.page(READER, 20, 40);
+    page(r, 20, 40);
     clock += 9 * MINUTE;
-    r.page(READER, 40, undefined);
+    page(r, 40, undefined);
     expect(r.isFresh(READER)).toBe(true);
   });
 
   it('lasts thirty minutes, and a new chain does not end it early', () => {
     const r = reads();
-    r.page(READER, 0, undefined);
+    page(r, 0, undefined);
     clock += 30 * MINUTE;
-    r.page(READER, 0, 20);
+    page(r, 0, 20);
     expect(r.isFresh(READER)).toBe(true);
     clock += 1;
     expect(r.isFresh(READER)).toBe(false);
@@ -96,7 +125,7 @@ describe('what counts as a full read', () => {
 
   it('belongs to the agent that read', () => {
     const r = reads();
-    r.page(READER, 0, undefined);
+    page(r, 0, undefined);
     expect(r.isFresh(POSTER)).toBe(false);
     expect(r.recheckDue(POSTER)).toBeDefined();
   });
@@ -108,7 +137,7 @@ describe('when a full recheck is due', () => {
     const r = new FullReads(() => clock);
     if (read !== undefined) {
       clock = Date.parse(read);
-      r.page(READER, 0, undefined);
+      page(r, 0, undefined);
     }
     clock = Date.parse(at);
     return r.recheckDue(READER);
@@ -216,14 +245,16 @@ describe('through the routes', () => {
     expect(res.status).toBe(200);
     return (await res.json()) as Answer;
   };
-  const page = async (offset?: number, agentId = READER): Promise<InboxReadback> => {
+  type Page = InboxReadback & { recheckDue?: string; readAgain?: string };
+  const pageAt = async (offset?: number, agentId = READER): Promise<Page> => {
     const at = offset === undefined ? '' : `&offset=${offset}`;
-    return (await (await send(`/inbox/rows?agentId=${agentId}${at}`)).json()) as InboxReadback;
+    return (await (await send(`/inbox/rows?agentId=${agentId}${at}`)).json()) as Page;
   };
   /** Every page, as the tool tells the reader to; answers how many. */
   const readAll = async (): Promise<number> => {
     let pages = 1;
-    for (let p = await page(); p.nextOffset !== undefined; p = await page(p.nextOffset)) pages += 1;
+    for (let p = await pageAt(); p.nextOffset !== undefined; p = await pageAt(p.nextOffset))
+      pages += 1;
     return pages;
   };
   const seed = async (count: number): Promise<string[]> => {
@@ -265,11 +296,11 @@ describe('through the routes', () => {
 
   it('needs every page of a long list, not the first', async () => {
     const keys = await seed(25);
-    const first = await page();
+    const first = await pageAt();
     expect(first.nextOffset).toBe(20);
     expect((await post({ order: keys.slice(0, 2) })).order?.reason).toBe('no-full-read');
     expect(store.order()).toBeUndefined();
-    await page(first.nextOffset);
+    await pageAt(first.nextOffset);
     expect((await post({ order: keys.slice(0, 2) })).order).toEqual({ placed: 2, ignored: 0 });
   });
 
@@ -284,12 +315,54 @@ describe('through the routes', () => {
     await seed(25);
     // 08:00 Pacific, and nothing read since the server started.
     expect((await post({ rows: [row()] })).recheckDue).toContain('07:00 Pacific');
-    await page();
+    await pageAt();
     expect((await post({ rows: [row()] })).recheckDue).toContain('07:00 Pacific');
     expect(await readAll()).toBe(2);
     expect(await post({ rows: [row()] })).not.toHaveProperty('recheckDue');
     clock = Date.parse('2026-10-02T20:00:00Z');
     expect((await post({ rows: [row()] })).recheckDue).toContain('13:00 Pacific');
+  });
+
+  it('tells the reader on its first page too, and not on the pages after it', async () => {
+    await seed(25);
+    const first = await pageAt();
+    expect(first.recheckDue).toContain('07:00 Pacific');
+    expect(await pageAt(first.nextOffset)).not.toHaveProperty('recheckDue');
+    expect(await pageAt()).not.toHaveProperty('recheckDue');
+  });
+
+  it('tells it on a page that is the whole list, read before it knew', async () => {
+    await seed(1);
+    expect((await pageAt()).recheckDue).toContain('07:00 Pacific');
+    expect(await pageAt()).not.toHaveProperty('recheckDue');
+  });
+
+  it('gives only the recheck text when an order is refused and a recheck is due', async () => {
+    const [a] = await seed(1);
+    const out = await post({
+      order: [a],
+      run: { workspaceId: 'w-harbor', taskId: 't-walk' },
+    });
+    expect(out.order).toEqual({ placed: 0, reason: 'no-full-read' });
+    expect(out.recheckDue).toContain('07:00 Pacific');
+    expect(out.run).toEqual({ closed: true, taskId: 't-walk' });
+    expect(closed).toEqual(['t-walk']);
+  });
+
+  it('asks for the read again when the list moved under it', async () => {
+    const keys = await seed(25);
+    const first = await pageAt();
+    const shown = first.open.map((r) => r.dedupeKey);
+    store.dismissByAgent(shown.slice(0, 3), POSTER);
+    const last = await pageAt(first.nextOffset);
+    expect(last).not.toHaveProperty('nextOffset');
+    expect(last.readAgain).toContain('offset 0');
+    const order = [shown[5]];
+    expect((await post({ order })).order?.reason).toBe('no-full-read');
+    expect(keys).toContain(shown[5] as string);
+
+    await readAll();
+    expect((await post({ order })).order).toEqual({ placed: 1, ignored: 0 });
   });
 
   it('never tells another poster', async () => {
