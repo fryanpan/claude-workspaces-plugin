@@ -161,7 +161,12 @@ export function googleTransport(deps: {
   keychain: SendKeychain;
   fetch: FetchLike;
   now?: () => number;
-}): BrokerTransport {
+}): BrokerTransport & {
+  /** The owner's own events running in a window, whole, for the server's use
+   *  (`meeting-attendees.ts`). Not a broker verb: no agent tool
+   *  calls it, and its one route refuses a caller that names an agent. */
+  eventsBetween(fromIso: string, toIso: string): Promise<unknown[]>;
+} {
   const now = deps.now ?? Date.now;
   let token: { value: string; until: number } | null = null;
   /** The card values as last read, and every access token minted that has
@@ -334,6 +339,18 @@ export function googleTransport(deps: {
       } catch {
         return { ok: false, error: `${a.verb}: network` };
       }
+    },
+    eventsBetween: async (fromIso, toIso) => {
+      const q = new URLSearchParams({
+        timeMin: fromIso,
+        timeMax: toIso,
+        singleEvents: 'true',
+        orderBy: 'startTime',
+        maxResults: '25',
+      });
+      const r = await call('calendar', `${CALENDAR}/primary/events?${q}`);
+      if (!r.ok) throw new Error(r.error);
+      return Array.isArray(r.data.items) ? r.data.items : [];
     },
     secrets: () => {
       tokens = tokens.filter((t) => t.until + HELD_PAST_EXPIRY_MS > now());

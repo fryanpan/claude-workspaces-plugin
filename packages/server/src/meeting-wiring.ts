@@ -25,14 +25,16 @@
  * `late.docStore().x`, `landingChanges.notify` is `notifyLanding`, and the
  * anonymous actor's colour arrives as a value.
  */
-import { hashToColor } from '@claude-workspaces/core';
+import { MEETING_SPEAKERS_EVENT, hashToColor } from '@claude-workspaces/core';
 import type { MeetingCoverageLive, User } from '@claude-workspaces/core';
 import { ownerIdentityIds } from './actor-identity.ts';
+import { type KeyTerms, boardKeyTerms } from './board-key-terms.ts';
 import type { BoardMembership } from './board-membership.ts';
 import { parseDocKey } from './doc-key.ts';
 import type { DocStore } from './doc-store.ts';
 import { spokenReviewComment } from './huddle.ts';
 import type { LandingPart } from './landing-changes.ts';
+import { createMeetingAttendees, parseMeetingEvent } from './meeting-attendees.ts';
 import { createMeetingClaude } from './meeting-claude.ts';
 import { meetingFilingFor } from './meeting-home.ts';
 import type { LookupDoc } from './meeting-lookup.ts';
@@ -99,6 +101,9 @@ export interface MeetingWiringDeps {
   late: MeetingLateDeps;
 }
 
+/** How far back an event still running may have started. */
+const LONGEST_EVENT_MS = 12 * 3_600_000;
+
 export function wireMeetings(deps: MeetingWiringDeps) {
   const { dataDir, opts, sse, notifyLanding, recallCallbackHost, proxiedTrustedHosts } = deps;
   const { anonymousColor, late } = deps;
@@ -137,6 +142,10 @@ export function wireMeetings(deps: MeetingWiringDeps) {
         'transcripts-and-audio'
       );
     },
+    onNamed: (docId, speakers) => {
+      meetingRelay.showSpeakers(docId, speakers);
+      sse.broadcastTransient(docId, { event: MEETING_SPEAKERS_EVENT });
+    },
   });
   /**
    * Voice feedback on a page: the same engines a meeting opens, and a tidier
@@ -164,6 +173,22 @@ export function wireMeetings(deps: MeetingWiringDeps) {
     ...(opts.voiceKeepGraceMs !== undefined ? { keepGraceMs: opts.voiceKeepGraceMs } : {}),
     log: (line) => console.log(line),
   });
+  /** The key-terms file of the board a recording is on, for both relays. */
+  const keyTermsOf = (docId: string): KeyTerms =>
+    boardKeyTerms(
+      {
+        boardOf: (id) => late.backTargetFor(id)?.id,
+        docIds: (workspaceId) => late.taskStore().getWorkspace(workspaceId)?.docIds,
+        docMeta: (id) => late.docStore().peekMeta(id),
+        readBody: (id) => late.docStore().readMarkdownBody(id),
+      },
+      docId,
+    );
+  /** Full names a voice's spoken name may be checked against. */
+  const knownNames = async (docId: string): Promise<readonly string[]> => [
+    ...keyTermsOf(docId).terms,
+    ...(await attendees.names(docId, meetingStore.active(docId)?.startedAt ?? Date.now())),
+  ];
   // A planning meeting's transcript, lent to the planning voice on its doc.
   const meetingEars = new MeetingEars();
   const meetingRelay = new MeetingRelay({
@@ -178,121 +203,129 @@ export function wireMeetings(deps: MeetingWiringDeps) {
     // references: the doc store and the task store are constructed below, and both
     // exist long before any meeting can start.
     notes: opts.meetingNotes
-      ? withServerNotesSinks(opts.meetingNotes, {
-          docStore: late.docStore,
-          tasks: late.taskStore,
-          // The meeting namer's reads and its guarded title write.
-          titleStore: late.docStore,
-          // A meeting on a person's own doc writes its notes into a doc of
-          // its own, linked from the original in one line
-          // (`meeting-notes-target.ts`). Thunks for the reason above.
-          mintNotesDoc: createServerNotesDocMint(
-            {
-              createForCaller: (requested, init) =>
-                late.docStore().createForCaller(requested, init),
-              attachFile: (docId, file) => late.docStore().attachFile(docId, file),
-              fileUnderBoard: (docId, requested) => late.fileUnderBoardWorkspace(docId, requested),
-              boardOf: (docId) => late.backTargetFor(docId)?.id,
-            },
-            dataDir,
-          ),
-          // One reader: the legacy-transcript removal, which must not take a
-          // `Raw transcript` heading out of a doc bound into somebody's
-          // working tree, where the old note-taker never wrote one.
-          dataDir,
-          // The capture pipeline's board writes, and the "go do it" wake —
-          // the same immediate addressed delivery an answered review item
-          // gets. Both close over consts declared below; a meeting can only
-          // start long after createServer has returned.
-          captureBoard: late.taskStore,
-          // Where a meeting whose notes came out badly is reported: a review
-          // item on the row the meeting's doc is linked to, or on the doc
-          // itself when no row links it. Same stores, same thunk reason as
-          // `captureBoard`.
-          qualityBoard: () => ({
-            backlinksFor: (ref) => late.taskStore().backlinksFor(ref),
-            addReviewItem: (taskId, review, o) => late.taskStore().addReviewItem(taskId, review, o),
-            fileOnDoc: (docId, review, actor) =>
-              fileOnMeetingDoc(late.docStore(), docId, review, actor),
-            // A meeting that crosses another bar after its item exists
-            // rewrites those words rather than raising a second ask. The
-            // same two revise paths every other server-filed item uses.
-            reviseReviewItem: (taskId, itemId, patch, o) =>
-              late.taskStore().reviseReviewItem(taskId, itemId, patch, o),
-            reviseOnDoc: (docId, threadId, commentId, patch, actor) =>
-              late.docStore().docThreads.reviseCommentReview(docId, threadId, commentId, patch, {
-                // Only the NAME reaches the revision stamp; the rest is the
-                // `User` shape the doc side takes.
-                actor: {
-                  id: actor.id,
-                  name: actor.name,
-                  kind: 'known',
-                  color: hashToColor(actor.name),
-                },
-              }),
-            // And a meeting that ends past no bar takes its item back, so a
-            // reading one recording leg produced cannot stand as a claim
-            // about a meeting that went on to read clean. The asker's own
-            // exit on both surfaces — soft, reversible, and the words a
-            // person replied with are untouched.
-            withdrawReviewItem: (taskId, itemId, o) =>
-              late.taskStore().withdrawReviewItem(taskId, itemId, o),
-            withdrawOnDoc: (docId, threadId, commentId, reason, actor) =>
-              late.docStore().docThreads.withdrawCommentReview(docId, threadId, commentId, {
-                actor: {
-                  id: actor.id,
-                  name: actor.name,
-                  kind: 'known',
-                  color: hashToColor(actor.name),
-                },
-                reason,
-              }),
-          }),
-          // Where "pull up last week's notes" looks. Board docs and when
-          // each last carried a meeting; the meeting's own doc is dropped
-          // by the caller, since "the last meeting" means the one before.
-          lookup: { docs: (workspaceId, exceptDocId) => late.lookupDocs(workspaceId, exceptDocId) },
-          onTaskReady: (wake) =>
-            late.readyNudger().taskReady({
-              workspaceId: wake.workspaceId,
-              taskId: wake.taskId,
-              taskTitle: wake.title,
-            }),
-          // "Link that to the existing task", heard: the row gains the same
-          // ref `link_refs` writes, so the meeting is findable from the row
-          // and unlinking has something to remove. Link changes emit no store
-          // event, so the projection is refreshed by hand — the same pattern
-          // the link-refs route uses.
-          linkTaskToDoc: (taskId, docId) => {
-            const linked = late.taskStore().linkRef(taskId, spokenLinkRef(docId));
-            if (!linked.ok) {
-              console.error(`[meeting-tasks] spoken link refused for ${taskId}: ${linked.error}`);
-              return;
-            }
-            if (linked.changed) late.taskProjection().refreshTask(linked.task);
-          },
-          // A huddle doc is HELD by a board workspace rather than owned by one
-          // (no `setId`), which is where "create a task" said aloud used to
-          // go quiet: the capture had no board. The doc's back-target is the
-          // same answer the doc page's back arrow gives.
-          boardOf: (docId) => late.backTargetFor(docId)?.id,
-          // "Ask the team whether…" — filed exactly as the Review float's
-          // press is, with the question attached, by the meeting assistant.
-          onReviewAsk: async ({ docId, question, requester }) => {
-            const filed = await late.fileReviewRequest(
-              docId,
+      ? withServerNotesSinks(
+          { knownNames, ...opts.meetingNotes },
+          {
+            docStore: late.docStore,
+            tasks: late.taskStore,
+            // The meeting namer's reads and its guarded title write.
+            titleStore: late.docStore,
+            // A meeting on a person's own doc writes its notes into a doc of
+            // its own, linked from the original in one line
+            // (`meeting-notes-target.ts`). Thunks for the reason above.
+            mintNotesDoc: createServerNotesDocMint(
               {
-                id: MEETING_CAPTURE_ACTOR.id,
-                name: MEETING_CAPTURE_ACTOR.name,
-                kind: 'known',
-                color: anonymousColor,
+                createForCaller: (requested, init) =>
+                  late.docStore().createForCaller(requested, init),
+                attachFile: (docId, file) => late.docStore().attachFile(docId, file),
+                fileUnderBoard: (docId, requested) =>
+                  late.fileUnderBoardWorkspace(docId, requested),
+                boardOf: (docId) => late.backTargetFor(docId)?.id,
               },
-              spokenReviewComment(question, requester),
-            );
-            if (!filed) console.error(`[meeting-tasks] review ask on ${docId}: doc not found`);
+              dataDir,
+            ),
+            // One reader: the legacy-transcript removal, which must not take a
+            // `Raw transcript` heading out of a doc bound into somebody's
+            // working tree, where the old note-taker never wrote one.
+            dataDir,
+            // The capture pipeline's board writes, and the "go do it" wake —
+            // the same immediate addressed delivery an answered review item
+            // gets. Both close over consts declared below; a meeting can only
+            // start long after createServer has returned.
+            captureBoard: late.taskStore,
+            // Where a meeting whose notes came out badly is reported: a review
+            // item on the row the meeting's doc is linked to, or on the doc
+            // itself when no row links it. Same stores, same thunk reason as
+            // `captureBoard`.
+            qualityBoard: () => ({
+              backlinksFor: (ref) => late.taskStore().backlinksFor(ref),
+              addReviewItem: (taskId, review, o) =>
+                late.taskStore().addReviewItem(taskId, review, o),
+              fileOnDoc: (docId, review, actor) =>
+                fileOnMeetingDoc(late.docStore(), docId, review, actor),
+              // A meeting that crosses another bar after its item exists
+              // rewrites those words rather than raising a second ask. The
+              // same two revise paths every other server-filed item uses.
+              reviseReviewItem: (taskId, itemId, patch, o) =>
+                late.taskStore().reviseReviewItem(taskId, itemId, patch, o),
+              reviseOnDoc: (docId, threadId, commentId, patch, actor) =>
+                late.docStore().docThreads.reviseCommentReview(docId, threadId, commentId, patch, {
+                  // Only the NAME reaches the revision stamp; the rest is the
+                  // `User` shape the doc side takes.
+                  actor: {
+                    id: actor.id,
+                    name: actor.name,
+                    kind: 'known',
+                    color: hashToColor(actor.name),
+                  },
+                }),
+              // And a meeting that ends past no bar takes its item back, so a
+              // reading one recording leg produced cannot stand as a claim
+              // about a meeting that went on to read clean. The asker's own
+              // exit on both surfaces — soft, reversible, and the words a
+              // person replied with are untouched.
+              withdrawReviewItem: (taskId, itemId, o) =>
+                late.taskStore().withdrawReviewItem(taskId, itemId, o),
+              withdrawOnDoc: (docId, threadId, commentId, reason, actor) =>
+                late.docStore().docThreads.withdrawCommentReview(docId, threadId, commentId, {
+                  actor: {
+                    id: actor.id,
+                    name: actor.name,
+                    kind: 'known',
+                    color: hashToColor(actor.name),
+                  },
+                  reason,
+                }),
+            }),
+            // Where "pull up last week's notes" looks. Board docs and when
+            // each last carried a meeting; the meeting's own doc is dropped
+            // by the caller, since "the last meeting" means the one before.
+            lookup: {
+              docs: (workspaceId, exceptDocId) => late.lookupDocs(workspaceId, exceptDocId),
+            },
+            onTaskReady: (wake) =>
+              late.readyNudger().taskReady({
+                workspaceId: wake.workspaceId,
+                taskId: wake.taskId,
+                taskTitle: wake.title,
+              }),
+            // "Link that to the existing task", heard: the row gains the same
+            // ref `link_refs` writes, so the meeting is findable from the row
+            // and unlinking has something to remove. Link changes emit no store
+            // event, so the projection is refreshed by hand — the same pattern
+            // the link-refs route uses.
+            linkTaskToDoc: (taskId, docId) => {
+              const linked = late.taskStore().linkRef(taskId, spokenLinkRef(docId));
+              if (!linked.ok) {
+                console.error(`[meeting-tasks] spoken link refused for ${taskId}: ${linked.error}`);
+                return;
+              }
+              if (linked.changed) late.taskProjection().refreshTask(linked.task);
+            },
+            // A huddle doc is HELD by a board workspace rather than owned by one
+            // (no `setId`), which is where "create a task" said aloud used to
+            // go quiet: the capture had no board. The doc's back-target is the
+            // same answer the doc page's back arrow gives.
+            boardOf: (docId) => late.backTargetFor(docId)?.id,
+            // "Ask the team whether…" — filed exactly as the Review float's
+            // press is, with the question attached, by the meeting assistant.
+            onReviewAsk: async ({ docId, question, requester }) => {
+              const filed = await late.fileReviewRequest(
+                docId,
+                {
+                  id: MEETING_CAPTURE_ACTOR.id,
+                  name: MEETING_CAPTURE_ACTOR.name,
+                  kind: 'known',
+                  color: anonymousColor,
+                },
+                spokenReviewComment(question, requester),
+              );
+              if (!filed) console.error(`[meeting-tasks] review ask on ${docId}: doc not found`);
+            },
           },
-        })
+        )
       : null,
+    room: { keyTerms: keyTermsOf, invited: (docId, at) => attendees.invited(docId, at) },
     // Lifecycle only. The words never touch this bus — see meeting-protocol.
     broadcast: (docId, payload) => sse.broadcast(docId, payload),
     // Whether audio is still arriving, onto the lead chat's meeting for that
@@ -348,6 +381,7 @@ export function wireMeetings(deps: MeetingWiringDeps) {
     notes: meetingRelay.notesDeps,
     client: opts.meetingBot ?? null,
     unreachable: recallUnreachable,
+    keyTermsFor: (docId) => keyTermsOf(docId).terms,
     broadcast: (docId, payload) => sse.broadcast(docId, payload),
     // The bot's words DO touch this bus — unlike the microphone's — because a
     // bot has no socket to any browser. Transient: live fan-out, no buffer,
@@ -388,6 +422,33 @@ export function wireMeetings(deps: MeetingWiringDeps) {
           onSynced: () => notifyLanding('meeting'),
         })
       : null;
+  // Who was invited: the connected calendar, else the owner's own.
+  const attendees = createMeetingAttendees({
+    connected: () =>
+      (opts.calendarBot && calendarStore?.connection() != null) ||
+      opts.ownerCalendar?.connected() === true,
+    eventsAt: async (at, earlyMs) => {
+      const iso = (t: number) => new Date(t).toISOString();
+      const calendarId = calendarStore?.connection()?.calendarId;
+      if (calendarId && opts.calendarBot) {
+        // Recall filters on when an event starts, not on whether it is
+        // running, so ask back far enough to catch a day-long one.
+        return opts.calendarBot.client.listStarting(
+          calendarId,
+          iso(at - LONGEST_EVENT_MS),
+          iso(at + earlyMs),
+        );
+      }
+      const own = opts.ownerCalendar;
+      const raw = own?.connected() ? await own.between(iso(at), iso(at + earlyMs)) : [];
+      return raw.flatMap((e) => parseMeetingEvent(e) ?? []);
+    },
+    describe: (docId) => ({
+      title: late.docStore().peekMeta(docId)?.title,
+      meetingUrl: recallRelay.meetingUrlOf(docId),
+      joined: (eventId) => calendarStore?.joinRecord(eventId)?.docId === docId,
+    }),
+  });
   // A meeting joined or left, from any device: the banner on `/` re-reads.
   if (calendarStore) calendarStore.onChange = () => notifyLanding('meeting');
   /**
@@ -406,6 +467,7 @@ export function wireMeetings(deps: MeetingWiringDeps) {
     recallRelay,
     calendarStore,
     calendarSync,
+    attendees,
     calendarOauthStates,
     /** The three relays' teardown, in the order `stop()` ran it. */
     dispose: async (): Promise<void> => {

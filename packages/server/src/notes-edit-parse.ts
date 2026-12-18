@@ -17,6 +17,7 @@
  */
 
 import type { prose } from '@claude-workspaces/core';
+import type { SpeakerClaim } from './notes-speaker-names.ts';
 
 export interface ParsedNotesEdits {
   /** The entries that were well formed, in the order the model wrote them. */
@@ -25,6 +26,21 @@ export interface ParsedNotesEdits {
    *  state; anything here is worth a log line even when `edits` is non-empty,
    *  because a dropped edit is a point the notes are missing. */
   dropped: string[];
+  /** Who the model says a voice is (`notes-speaker-names.ts`): an entry of
+   *  the same list that changes no block. */
+  speakers: SpeakerClaim[];
+}
+
+/** A `name_speaker` entry, or null when the entry is some other op. */
+function readSpeaker(entry: unknown): SpeakerClaim | 'malformed' | null {
+  if (entry === null || typeof entry !== 'object') return null;
+  const raw = entry as Record<string, unknown>;
+  if (raw.op !== 'name_speaker') return null;
+  const speaker = str(raw.speaker);
+  const name = str(raw.name);
+  return speaker === undefined || name === undefined
+    ? 'malformed'
+    : { speaker: speaker.trim(), name: name.trim(), sure: raw.sure === true };
 }
 
 /** Strip a markdown code fence, if the model wrapped its JSON in one. Models
@@ -157,20 +173,30 @@ function readEdit(entry: unknown, at: number): { edit: prose.BlockEdit } | { why
  */
 export function parseNotesEdits(raw: string): ParsedNotesEdits {
   const value = parseJsonish(raw);
-  if (value === undefined) return { edits: [], dropped: ['reply was not JSON'] };
+  if (value === undefined) return { edits: [], speakers: [], dropped: ['reply was not JSON'] };
   const list = Array.isArray(value)
     ? value
     : Array.isArray((value as { edits?: unknown }).edits)
       ? ((value as { edits: unknown[] }).edits as unknown[])
       : undefined;
-  if (list === undefined) return { edits: [], dropped: ['reply held no array of edits'] };
+  if (list === undefined) {
+    return { edits: [], speakers: [], dropped: ['reply held no array of edits'] };
+  }
 
   const edits: prose.BlockEdit[] = [];
   const dropped: string[] = [];
+  const speakers: SpeakerClaim[] = [];
   for (let i = 0; i < list.length; i++) {
+    const claim = readSpeaker(list[i]);
+    if (claim !== null) {
+      // A claim that cannot be read costs a guess, never the notes: it is
+      // not counted with the edits a tick lost.
+      if (claim !== 'malformed') speakers.push(claim);
+      continue;
+    }
     const read = readEdit(list[i], i);
     if ('edit' in read) edits.push(read.edit);
     else dropped.push(read.why);
   }
-  return { edits, dropped };
+  return { edits, dropped, speakers };
 }

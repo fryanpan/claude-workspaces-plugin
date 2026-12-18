@@ -95,6 +95,25 @@ describe('googleTransport', () => {
     expect(out).toMatchObject({ ok: true, result: { id: 'e1', start: '2026-12-10T10:00:00Z' } });
   });
 
+  it('reads the owner’s own events whole for the server, and throws only a status', async () => {
+    let status = 200;
+    const { calls, transport } = google(() =>
+      Response.json(
+        { items: [{ summary: 'Saltmarsh', attendees: [{ displayName: 'Alice' }] }] },
+        { status },
+      ),
+    );
+    const window = ['2026-12-18T10:00:00.000Z', '2026-12-18T10:10:00.000Z'] as const;
+    expect(await transport.eventsBetween(...window)).toEqual([
+      { summary: 'Saltmarsh', attendees: [{ displayName: 'Alice' }] },
+    ]);
+    const url = new URL(calls.at(-1)?.url ?? '');
+    expect(url.pathname).toEndWith('/calendars/primary/events');
+    expect([url.searchParams.get('timeMin'), url.searchParams.get('timeMax')]).toEqual([...window]);
+    status = 403;
+    await expect(transport.eventsBetween(...window)).rejects.toThrow('calendar: 403');
+  });
+
   it('names only the verb and status when Google refuses, whatever the body says', async () => {
     const { transport } = google(() => new Response(`echo Bearer ${ACCESS}`, { status: 401 }));
     const out = await transport.perform({

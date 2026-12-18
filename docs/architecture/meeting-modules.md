@@ -211,6 +211,13 @@ store tier: it validates against the store, hands a live meeting's rename to
 whichever relay holds it, and calls the notes sink's relabel for an ended one.
 `routes/meetings-calendar.ts` is its only caller.
 
+Four more join the family for who is in the room. `board-key-terms.ts` reads
+the board's key-terms doc; `meeting-room.ts` turns it and the calendar into an
+engine session's terms and speaker cap; `meeting-attendees.ts` picks the
+calendar event and its names, for the cap and for the speaker menu;
+`notes-speaker-names.ts` judges the names the composer heard. All four take
+their reads as functions, and `meeting-wiring.ts` supplies them.
+
 WHAT A TIDY-UP DID, IN THE WORDS A PERSON READS, is
 `core/notes-cleanup-report.ts` — a new DOMAIN-tier module in `core`, drawing
 no new box: it takes the cleanup route's reply and answers with a headline,

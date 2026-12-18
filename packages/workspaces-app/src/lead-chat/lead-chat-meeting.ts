@@ -142,6 +142,11 @@ export function createLeadMeetingRun(opts: LeadMeetingRunOpts): LeadMeetingRun {
   let cancelTapWait: (() => void) | null = null;
   let generation = 0;
   const names: Record<string, string> = {};
+  /** The server sends every name it has, so one that is gone was a wrong guess. */
+  const renamed = (now: Record<string, string> | undefined): void => {
+    for (const label of Object.keys(names)) delete names[label];
+    Object.assign(names, now);
+  };
   const posted = new Set<number>();
 
   const set = (next: Partial<MeetingRunState>): void => {
@@ -180,6 +185,9 @@ export function createLeadMeetingRun(opts: LeadMeetingRunOpts): LeadMeetingRun {
         mode: mode(),
         ...(source !== 'mic' ? { source } : {}),
         participant: opts.author.name,
+        // Nothing set by hand. Sent so the server sizes the speaker cap to
+        // the meeting: a page that leaves it out is held to two voices.
+        tuning: {},
         ...(meeting?.notes === 'none' ? { notes: false } : {}),
         // A doc the person picked may hold their own writing; the server
         // then answers with a notes doc of its own, and this page records
@@ -229,7 +237,7 @@ export function createLeadMeetingRun(opts: LeadMeetingRunOpts): LeadMeetingRun {
     switch (msg.type) {
       case 'ready': {
         link.ready();
-        for (const [label, name] of Object.entries(msg.speakers ?? {})) names[label] = name;
+        renamed(msg.speakers);
         const moved = docId !== meeting.docId;
         const changed = msg.meetingId !== recordingId || meeting.meetingId !== msg.meetingId;
         recordingId = msg.meetingId;
@@ -250,6 +258,9 @@ export function createLeadMeetingRun(opts: LeadMeetingRunOpts): LeadMeetingRun {
         } else told();
         break;
       }
+      case 'speakers':
+        renamed(msg.speakers);
+        break;
       case 'notes_doc':
         // The doc picked holds the person's own writing, so the note-taker
         // writes to a notes doc of its own; record there instead.
