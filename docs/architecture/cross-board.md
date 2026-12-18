@@ -266,6 +266,25 @@ person is a member of the board. Only the board's
 socket may ask; loopback TCP is refused. Tests: `git-push-route.test.ts`, `git-push-approval.test.ts`,
 `git-push-units.test.ts`.
 
+**A lead on a project machine reaches GitHub through the Mac's login.** For a
+board whose `git-push.json` entry names a `proxy`, a push to a repo not in its
+`repos` becomes a job (`git-push/proxy-jobs.ts`) that waits for the Mac, and
+`GET /workspaces/<board>/git/fetch` (`routes/git-fetch.ts`) does the same for
+reads. `git-relay/` runs on the Mac as a process of its own: it holds one long
+poll per project server (`routes/git-proxy-link.ts`, `git-push/proxy-link.ts`),
+moves the bundle either way, judges the job against the Mac's own repo list,
+and runs git and the pull request calls against the GitHub proxy with that
+project's token. The proxy alone holds the login. The Mac answers "needs
+approval" where its rules ask for a person; the server files the same review
+item as before and, after a Push, offers the job again naming the approved
+commit, which is the only one the Mac then sends. A job the relay was handed
+and does not name in its next poll is offered again, and the relay remembers
+finished pushes by job id (`git-relay/ledger.ts`), so a lost answer does not
+push twice. With no poll open the lead gets 503 at once and nothing is queued.
+Tests: `git-relay-push.test.ts` and `git-relay-link.test.ts` (a real server,
+both real proxies, the relay and a fake GitHub), `git-proxy-link-units.test.ts`,
+`git-relay-units.test.ts`, `git-relay-install.test.ts`.
+
 **Incoming Messages** is a section on the landing page that lists the
 message threads an inbox reader agent judged worth Bryan's time. It is not a
 board feature. `inbox/` holds the store (`rows.json`, with

@@ -827,6 +827,76 @@ also unsets `CW_GITHUB_PUSH_TOKEN` if the app still has one: a project
 machine holds no classic token. The request and the file are in
 [lead-sandbox.md](lead-sandbox.md), "A lead pushes through its board server".
 
+A repo where nobody here can add a deploy key, or one whose pull requests
+should open from the machine, goes through the Mac's GitHub proxy instead:
+the next section.
+
+## Installing the git relay
+
+The git relay lets the lead on a project machine fetch, push and open pull
+requests on listed repos with the GitHub login that stays on the Mac. It is a
+process on the Mac that polls each project's server for work, does it through
+the GitHub proxy, and holds no GitHub login itself. The design is in
+[security.md](../architecture/security.md) ("A project machine reaches GitHub
+through the Mac"), and the lead's requests are in
+[lead-sandbox.md](lead-sandbox.md) ("Through the Mac's login").
+
+The machine's server and the Mac's checkout must both run a version that has
+it, and the GitHub proxy must have been restarted on that version once.
+
+1. **Write the config**, mode 600, outside any repo:
+
+   ```json
+   {"projects": {"<project>": {
+     "baseUrl": "https://<project>-workspaces.<zone>",
+     "workspaceId": "<board id>",
+     "serviceToken": {"clientId": "<client id>.access", "secretService": "cw-<project>-access-secret"},
+     "repos": [{"repo": "<owner>/<repo>", "approval": true}]}}}
+   ```
+
+   `repos` is the whole list of what this project can reach, and only this
+   file decides it. `approval` and `workflowApprovers` mean what they mean in
+   `git-push.json`. The service token is the one the GitHub relay uses. For a
+   server with no Access in front, write `"accessInFront": false` in place of
+   `serviceToken`.
+
+2. **Install it**, from prod's checkout, `--dry-run` first:
+
+   ```bash
+   cd ~/Library/Application\ Support/claude-workspaces/repo
+   bun run git-relay:install --config <path> --dry-run
+   bun run git-relay:install --config <path>
+   ```
+
+   It makes each project's two secrets under
+   `~/.config/claude-workspaces/git-relay/<project>/`, prints no value, loads
+   the LaunchAgent and checks that the relay logged
+   `running: N project(s)`. It does not touch the GitHub proxy. Until step 3
+   the relay's polls are refused and it logs that.
+
+3. **Give the board the key's hash.** Add this to the board's entry in the
+   machine's `/data/cw/git-push.json`, keeping any `repos` already there. The
+   value is in `board-key.sha256` in that folder. It opens nothing by itself:
+
+   ```json
+   { "boards": { "<board id>": { "proxy": { "keySha256": "<64 hex>" }, "repos": [] } } }
+   ```
+
+   The server reads the file on every request, so nothing restarts.
+
+4. **Check it** from the lead: a fetch of a listed repo answers a bundle, and
+   one of a repo off the list answers 403.
+
+**Changing it.** A repo added to or removed from the installed
+`~/.config/claude-workspaces/git-relay.json` counts from the next request. A
+new project, address or Access token needs `git-relay:install` again.
+
+**Turning it off.** Removing `proxy` from the machine's file stops one board
+at once. `launchctl bootout gui/$(id -u)/com.fryanpan.claude-workspaces-git-relay`
+stops every project, and leads are told the Mac is offline. To replace a key,
+delete the project's `board-key` and `board-key.sha256`, run the install with
+`--restart`, and repeat step 3.
+
 ## Installing the org relay
 
 The org relay carries messages between the leads' seats
@@ -1445,7 +1515,7 @@ changes nothing. Per machine:
 | Admission settings | each setting `settings.ts` names matches what the deploy would set now | the server's environment, through `wall-probe.ts machine` |
 | Trusted emails | `CW_PROXIED_TRUSTED_EMAILS` is unset or holds the owner alone | the same |
 | Loopback uid policy | the lead's uid is refused and `CW_LOOPBACK_SKIPS_ACCESS` is `1`; the users it still admits are listed | the same, and `/etc/passwd` |
-| `git-push.json` | it parses; each repo is listed with whether every push waits (a `.github/` change always does) | the file on the volume |
+| `git-push.json` | it parses; each repo is listed with whether every push waits (a `.github/` change always does), and a board served by the Mac's git relay is named without its repos, which only the Mac lists | the file on the volume |
 | Push repo is this project's alone | no other machine's `git-push.json` names the same repo, unless every project naming it lists it in `sharePushRepos` | the same file on each machine, and `machines.json` |
 | Deploy key | the lead's key is read-only on GitHub | its public half, matched against `gh api repos/<repo>/keys` for each repo the lead clones or may push to |
 | Tunnel ingress | cloudflared runs the named tunnel, whose ingress sends the project's host to the server and everything else to a 404 | Cloudflare's API |
