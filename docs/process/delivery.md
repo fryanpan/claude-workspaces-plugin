@@ -586,6 +586,9 @@ cancelled, skipped or missing.
   (`gh run rerun <run-id> --failed`). `ci` failed with it, so both run again.
   Re-running the one job alone leaves `ci` red, because GitHub no longer sees
   `ci` as depending on it.
+- **Do not re-run one job of a run that passed and then merge on `ci`.** For the
+  same reason `ci` keeps its pass even if that job now fails. Re-run all jobs,
+  or read every check.
 
 ## Shipping checklist
 

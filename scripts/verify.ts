@@ -409,9 +409,28 @@ export function requiredCheckProblems(
   }
   const problems: string[] = [];
   const table = 'EXPECTED_JOBS in scripts/ci-wait.ts';
-  if (!ciRunTokens(yaml, jobId).includes('scripts/ci-wait.ts')) {
+  const required = jobLines(yaml, jobId);
+  // The whole command, so `|| true` or `--shards` after it is not a wait.
+  const wait = required.findIndex((l) => /^\s+(- )?run: bun run scripts\/ci-wait\.ts$/.test(l));
+  if (wait === -1) {
     problems.push(
       `ci.yml's \`${jobId}\` job does not run scripts/ci-wait.ts, so it can pass while another job fails.`,
+    );
+  }
+  // A skipped job satisfies the branch rule, and a `ci` with `needs:` is
+  // skipped when one of them fails. So neither the job nor the wait may be
+  // conditional, or allowed to fail.
+  const isStep = (l: string): boolean => l.startsWith('      - ');
+  const from = required.findLastIndex((l, i) => i <= wait && isStep(l));
+  const to = required.findIndex((l, i) => i > wait && isStep(l));
+  const step = wait === -1 ? [] : required.slice(from, to === -1 ? undefined : to);
+  const loose = [
+    ...required.filter((l) => /^ {4}(needs|if|continue-on-error):/.test(l)),
+    ...step.filter((l) => /^ {6}(- | {2})(if|continue-on-error):/.test(l)),
+  ];
+  for (const line of loose) {
+    problems.push(
+      `ci.yml's \`${jobId}\` job has \`${line.trim()}\`, so it can be skipped or pass while another job fails.`,
     );
   }
   for (const id of ids.filter((i) => i !== jobId)) {

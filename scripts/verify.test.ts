@@ -240,6 +240,26 @@ describe('requiredCheckProblems', () => {
     expect(only(wf({ ci: ['      - run: bun run coverage'] }))).toContain('scripts/ci-wait.ts');
   });
 
+  it('refuses a wait whose verdict is thrown away', () => {
+    for (const run of ['scripts/ci-wait.ts || true', 'scripts/ci-wait.ts --shards client']) {
+      expect(only(wf({ ci: [`      - run: bun run ${run}`] })), run).toContain('does not run');
+    }
+  });
+
+  it('refuses a required job or wait step that can be skipped or ignored', () => {
+    const step = '      - run: bun run scripts/ci-wait.ts';
+    for (const key of ['needs: [a]', "if: github.event_name == 'push'", 'continue-on-error: true'])
+      expect(only(wf({ ci: [step, `    ${key}`] })), key).toContain(key);
+    for (const key of ['if: false', 'continue-on-error: true']) {
+      expect(only(wf({ ci: [step, `        ${key}`] })), key).toContain(key);
+      const first = [`      - ${key}`, '        run: bun run scripts/ci-wait.ts'];
+      expect(only(wf({ ci: first })), key).toContain(key);
+    }
+    // Another step may have a condition of its own.
+    const other = ['      - run: x', '        if: false', step, '      - if: false'];
+    expect(requiredCheckProblems(wf({ ci: other }), table)).toEqual([]);
+  });
+
   it('says so when the required job is missing', () => {
     expect(only('jobs:\n  a:\n    runs-on: x\n')).toContain('no `ci` job');
   });
