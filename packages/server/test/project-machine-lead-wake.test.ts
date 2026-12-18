@@ -13,143 +13,24 @@
  * `project-machine-lead-supervisor.test.ts`. The `bun` stub runs the real
  * `lead-idle.ts` and `lead-wake.ts`, which read the transcript the test writes.
  */
-import { afterAll, afterEach, describe, expect, it } from 'bun:test';
-import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { describe, expect, it } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { BASH, lines } from './project-machine-harness.ts';
 import {
-  BASH,
-  PRETEND_DATE,
-  PRETEND_SLEEP,
-  killGroups,
-  lines,
-  machineDir,
-  stubs,
-} from './project-machine-harness.ts';
+  PERMISSION,
+  type Sup,
+  WORDS,
+  block,
+  iso,
+  pollsGo,
+  takeWake,
+  wakeFixture,
+} from './project-machine-lead-wake-harness.ts';
 import { waitFor } from './wait-for.ts';
 
-const WORDS = ['Alice: is the Saltmarsh survey filed?', 'Bob answered the Riverbend item'];
-const PERMISSION = 'Bash command\n  git push\n\nDo you want to proceed?\n❯ 1. Yes\n  2. No\n';
-
-const scratch = mkdtempSync(join(tmpdir(), 'machine-lead-wake-'));
-const children: ChildProcess[] = [];
-afterEach(() => killGroups(children));
-afterAll(() => rmSync(scratch, { recursive: true, force: true }));
-
-const iso = (s: number) => new Date(s * 1000).toISOString();
-const mdFiles = (dir: string) =>
-  existsSync(dir)
-    ? readdirSync(dir)
-        .filter((n) => n.endsWith('.md'))
-        .sort()
-    : [];
-
-function supervisor() {
-  const s = stubs(scratch, '0', ['mkdir', 'ln'], {
-    // While the file .paced exists, each poll also waits 10ms of real time,
-    // for a case that races a writer on the real clock.
-    sleep: `${PRETEND_SLEEP}; [ -e "$CLOCK.paced" ] && exec /bin/sleep 0.01; exit 0`,
-    date: PRETEND_DATE,
-    // The image's path, /app, is this checkout's on the test machine.
-    // While .wake-check-fails exists, the check for delivered events cannot run.
-    bun: `case "$1" in
-  */lead-wake.ts) [ -e "$CLOCK.wake-check-fails" ] && exit 1 ;;
-  */lead-idle.ts) ;;
-  *) exit 0 ;;
-esac
-s=$1; shift; exec "$REAL_BUN" "$MACHINE_DIR/\${s##*/}" "$@"`,
-    // coreutils timeout, as far as lead.sh uses it, on the real clock.
-    timeout: `t=$1; shift
-"$@" & p=$!
-( /bin/sleep "$t"; kill "$p" 2>/dev/null ) </dev/null >/dev/null 2>&1 & w=$!
-wait "$p"; s=$?
-kill "$w" 2>/dev/null
-exit $s`,
-  });
-  const clock = join(s.log, '.clock');
-  writeFileSync(clock, '1000000\n');
-  const home = join(s.root, 'home', 'lead');
-  mkdirSync(home, { recursive: true });
-  const lead = join(s.volume, 'lead');
-  const child = spawn(BASH as string, [join(machineDir, 'lead.sh'), 'supervise'], {
-    env: {
-      PATH: `${s.bin}:/usr/bin:/bin`,
-      HOME: home,
-      CLOCK: clock,
-      CW_LEAD_ROOT: lead,
-      CW_AGENT_NAME: 'riverbend-lead',
-      CW_LEAD_STUCK_AFTER: '0',
-      CW_LEAD_DIALOG_WAIT: '1',
-      REAL_BUN: process.execPath,
-      MACHINE_DIR: machineDir,
-    },
-    detached: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  children.push(child);
-  const out: string[] = [];
-  child.stdout?.on('data', (d: Buffer) => out.push(d.toString()));
-  child.stderr?.on('data', (d: Buffer) => out.push(d.toString()));
-  const events = join(lead, 'board-events');
-  const work = join(lead, 'work');
-  const convo = join(lead, 'claude-projects', work.replace(/[^a-zA-Z0-9]/g, '-'));
-  const transcript = join(convo, 'session-riverbend.jsonl');
-  const wakeLine = `New board activity: read each file in ${events} you have not read yet, oldest first, and act on each event in it.`;
-  return {
-    ...s,
-    inbox: join(lead, 'board-inbox.md'),
-    events,
-    wakeLine,
-    typedWake: [`-l ${wakeLine}`, 'Enter'],
-    transcript,
-    eventFiles: () => mdFiles(events),
-    /** Batches whose fate is not decided yet. */
-    queued: () => mdFiles(join(lead, 'board-queue')),
-    /** Batches that need nothing more. */
-    settled: () => mdFiles(join(lead, 'board-delivered')),
-    keys: () => lines(s.log, '.keys'),
-    polls: () => lines(s.log, '.clock.sleeps').filter((l) => l === '5').length,
-    now: () => Number(readFileSync(clock, 'utf8')),
-    text: () => out.join(''),
-    started: () => lines(s.log, '.claude-pids').length === 1,
-    /** One transcript record as given, stamped with the pretend clock's time. */
-    raw: (rec: Record<string, unknown>) => {
-      mkdirSync(convo, { recursive: true });
-      const timestamp = iso(Number(readFileSync(clock, 'utf8')));
-      appendFileSync(transcript, `${JSON.stringify({ timestamp, ...rec })}\n`);
-    },
-    /** One turn record, as Claude Code appends it; a reply carries its stop reason. */
-    record: (type: 'user' | 'assistant', content: unknown, stop_reason?: string) => {
-      mkdirSync(convo, { recursive: true });
-      const message = { role: type, content, ...(stop_reason ? { stop_reason } : {}) };
-      const timestamp = iso(Number(readFileSync(clock, 'utf8')));
-      appendFileSync(transcript, `${JSON.stringify({ type, message, timestamp })}\n`);
-    },
-  };
-}
-type Sup = ReturnType<typeof supervisor>;
-
-const block = (words: string) => `### 2026-12-04T03:15:26Z event=thread.created\n\n${words}\n\n`;
-const pollsGo = async (sup: Sup, n: number) => {
-  const seen = sup.polls();
-  await waitFor(() => sup.polls() >= seen + n, { timeout: 15_000, describe: `${n} polls` });
-};
-/** The session takes the typed line: it reaches the model as a user record, and the model answers. */
-const takeWake = (sup: Sup) => {
-  sup.record('user', sup.wakeLine);
-  sup.record('assistant', [{ type: 'text', text: 'Read them.' }], 'end_turn');
-};
+const supervisor = wakeFixture();
 
 describe.skipIf(BASH === null)('the supervisor wakes the lead for board events', () => {
   it('waits for a burst to stop, types the fixed line once, and never the board’s words', async () => {
@@ -439,62 +320,5 @@ describe.skipIf(BASH === null)('the supervisor types only for what the channel m
     takeWake(sup);
     await pollsGo(sup, 60);
     expect(sup.keys()).toHaveLength(4);
-  }, 60_000);
-
-  it('types when the transcript cannot be read, after the retype window', async () => {
-    const sup = supervisor();
-    await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
-    writeFileSync(join(sup.log, '.pane-box'), '');
-    sup.raw({ type: 'summary' });
-    writeFileSync(sup.transcript, 'not a transcript\n');
-    const from = sup.now();
-    writeFileSync(sup.inbox, block(WORDS[0] as string));
-    await waitFor(() => sup.keys().length === 2, { timeout: 15_000, describe: 'the wake' });
-    expect(sup.keys()).toEqual(sup.typedWake);
-    const typed = Number(lines(sup.log, '.keys-at')[0]?.split(' ')[0]);
-    expect(typed - from).toBeGreaterThanOrEqual(120);
-  }, 45_000);
-
-  // With the state unknown the screen is the only guard on Enter.
-  const BOX = '────────\n❯ LINE\n────────\n';
-  for (const [what, screen] of [
-    ['a permission prompt', PERMISSION],
-    ['a prompt drawn under the input box', `${BOX}Allow git push? (y/n)\n`],
-    ['a screen it does not know', 'Allow this command? (y/n)\n'],
-    ['an input box that holds more', BOX.replace('LINE', 'x LINE')],
-  ] as const) {
-    it(`never presses Enter at ${what} when the transcript cannot be read`, async () => {
-      const sup = supervisor();
-      await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
-      sup.raw({ type: 'summary' });
-      writeFileSync(join(sup.log, '.pane-on-type'), screen.replace('LINE', sup.wakeLine));
-      writeFileSync(sup.inbox, block(WORDS[0] as string));
-      await waitFor(() => sup.keys().length === 2, { timeout: 15_000, describe: 'the clearing' });
-      await pollsGo(sup, 10);
-      expect(sup.keys()).toEqual([`-l ${sup.wakeLine}`, 'C-u']);
-      // Still owed: typed and sent once the input box shows it.
-      rmSync(join(sup.log, '.pane'));
-      writeFileSync(join(sup.log, '.pane-box'), '');
-      await waitFor(() => sup.keys().length === 4, { timeout: 15_000, describe: 'the wake' });
-      expect(sup.keys().slice(2)).toEqual(sup.typedWake);
-    }, 45_000);
-  }
-
-  it('hands every event over when the check itself cannot run', async () => {
-    const sup = supervisor();
-    await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
-    writeFileSync(join(sup.log, '.clock.wake-check-fails'), '');
-    writeFileSync(join(sup.log, '.pane-box'), '');
-    writeFileSync(sup.inbox, block(WORDS[0] as string));
-    await waitFor(() => sup.keys().length === 2, { timeout: 15_000, describe: 'the wake' });
-    expect(sup.keys()).toEqual(sup.typedWake);
-    expect(sup.eventFiles()).toHaveLength(1);
-    // With no way to see the line arrive it is typed again, ever less often.
-    await waitFor(() => sup.keys().length === 6, { timeout: 30_000, describe: 'two retypes' });
-    const [first, second, third] = lines(sup.log, '.keys-at')
-      .filter((l) => l.endsWith(' Enter'))
-      .map((l) => Number(l.split(' ')[0])) as [number, number, number];
-    expect(second - first).toBeGreaterThanOrEqual(120);
-    expect(third - second).toBeGreaterThanOrEqual(240);
   }, 60_000);
 });

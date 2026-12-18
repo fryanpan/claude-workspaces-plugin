@@ -198,11 +198,14 @@ case $cmd in
   # The screen is the file .pane, which a test writes; keys sent are
   # recorded in .keys, and Enter clears the screen, as answering a prompt
   # would, unless .pane-sticks exists (a prompt that ignores its answer).
-  # While .pane-box exists, typed text (-l) shows in Claude Code's input box,
-  # and C-u empties it. Typed text also puts .pane-on-type on the screen, if a
+  # While .pane-box exists, an empty screen shows Claude Code's input box,
+  # typed text (-l) shows in it, and C-u empties it. Typed text also puts .pane-on-type on the screen, if a
   # test left one: a menu that opens while a line is being typed.
   capture-pane)
-    cat "${log}/.pane" 2>/dev/null; exit 0 ;;
+    if ! cat "${log}/.pane" 2>/dev/null && [ -e "${log}/.pane-box" ]; then
+      printf '────────\\n❯\\302\\240\\n────────\\n  ? for shortcuts\\n'
+    fi
+    exit 0 ;;
   send-keys)
     # .keys-fail: tmux refuses, as it does for a session that just ended.
     [ -e "${log}/.keys-fail" ] && exit 1

@@ -306,9 +306,11 @@ typed_at=0
 # two minutes for ever.
 retype_after=$WAKE_RETYPE
 UNANSWERED="a board wake was typed and has not been answered"
-# When a line typed with the state unknown was last cleared unsent, and how
-# long to wait before the next, doubled like retype_after.
+# When a line was last cleared unsent because a check gave no answer, the state
+# it was typed in, and how long to wait before the next, doubled like
+# retype_after. A change of state ends the wait.
 hold_from=0
+hold_state=""
 hold_for=0
 # 1 when the last look found events missing and the session idle.
 missing_idle=0
@@ -323,45 +325,56 @@ screen_clear() {
   ! tmux capture-pane -p -t "$SESSION" 2>/dev/null | grep -q -E "$DIALOG_TEXT|$MENU_TEXT"
 }
 
-# Whether the screen shows the wake line, and nothing else, in the normal input
-# box: after the last ❯, wrapped or not, between two rules. A permission prompt
-# takes that box's place. In case one is ever drawn around or under it, the
-# box also has to be the end of the screen but for at most 4 plain lines (the
-# status line and hints: no rule, border or cursor), and neither those nor the
-# 3 lines above it may hold a word that asks. Anything else does not pass.
-line_in_input_box() {
-  tmux capture-pane -p -t "$SESSION" 2>/dev/null | awk -v want="$WAKE_LINE" -v nbsp=$'\xc2\xa0' '
+# Whether the screen ends in the normal input box and the box holds $1 and
+# nothing else, wrapped or not; "" for an empty one, whose faint example
+# (Try "...") is not a draft. The box is a ❯ line between two rules. Below it
+# only the footer lines known here may follow: this lead's status line
+# (lead-usage.ts) and Claude Code's own hints. A prompt is none of those, so a
+# screen that has one under the box, or that this does not know, fails. So does
+# a word that asks in the 3 lines above, in case a prompt has such a box.
+input_box_holds() {
+  tmux capture-pane -p -t "$SESSION" 2>/dev/null | awk \
+    -v want="$1" -v label="${CW_LEAD_TOKEN_LABEL:-}" -v nbsp=$'\xc2\xa0' '
     function asks(s) { return tolower(s) ~ /allow|approve|permission:|y\/n|enter|confirm|proceed/ }
-    BEGIN { gsub(/[ \t]/, "", want) }
+    function footer(s) {
+      if (s == "?forshortcuts" || s == "RemoteControlactive") return 1
+      if (s == "⏵⏵accepteditson(shift+tabtocycle)" || s == "⏸planmodeon(shift+tabtocycle)") return 1
+      if (label != "" && index(s, label) == 1) s = substr(s, length(label) + 1)
+      return s ~ /^(5h[0-9]+%)?(7d[0-9]+%)?$/
+    }
+    function holds(s) { return s == want || (want == "" && index(s, "Try\"") == 1) }
+    BEGIN { gsub(/[ \t]/, "", want); gsub(/[ \t]/, "", label) }
     { gsub(nbsp, ""); gsub(/[ \t]/, "") }
     $0 == "" { next }
     index($0, "───") == 1 {
-      if (open) { ok = (got == want && !asks(a1 a2 a3)); below = 0 } else ok = 0
+      ok = open && holds(got) && !asks(a1 a2 a3)
       open = 0; rule = 1; next
     }
     index($0, "❯") == 1 && rule { ok = 0; open = 1; rule = 0; got = substr($0, length("❯") + 1); next }
     open { got = got $0; next }
-    { if (asks($0) || /^>/ || index($0, "❯") || index($0, "│")) ok = 0
-      below++; rule = 0; a1 = a2; a2 = a3; a3 = $0 }
-    END { exit !(ok && !open && below <= 4) }'
+    { if (!footer($0)) ok = 0
+      rule = 0; a1 = a2; a2 = a3; a3 = $0 }
+    END { exit !(ok && !open) }'
 }
 
 # Whether the session that started at $1 is still as it was found, $2: idle,
 # or unknown, with a clear screen. The screen is read last, so it is the
-# newest of the two readings. A failed or slow check is unknown.
+# newest of the two readings. A failed or slow check is unknown. What the
+# transcript said is left in $found.
+found=""
 still_idle() {
-  local state
-  state=$(timeout "$IDLE_CHECK_TIMEOUT" bun "$APP/infra/project-machine/lead-idle.ts" \
+  found=$(timeout "$IDLE_CHECK_TIMEOUT" bun "$APP/infra/project-machine/lead-idle.ts" \
     "$(convo_dir)" "$1" 2>/dev/null)
-  state=${state:-unknown}
-  [ "$state" = idle ] || [ "$state" = "$2" ] || return 1
+  found=${found:-unknown}
+  [ "$found" = idle ] || [ "$found" = "$2" ] || return 1
   screen_clear
 }
 
 # Type the line into a session found idle (or unknown for long enough), $2,
 # that started at $1. Fails when it was not sent. With the state unknown only
 # the screen is left to tell a prompt from the input box, so Enter also needs
-# the box to show the line.
+# the box to show the line, read just before. What that does not cover is a
+# prompt that opens in the few milliseconds between that read and the Enter.
 type_wake() {
   local now
   now=$(date +%s)
@@ -376,7 +389,7 @@ type_wake() {
   # input line back to its start, and selects nothing in a menu. Not Escape:
   # Escape interrupts a working model. Not Ctrl-C: Ctrl-C interrupts too, and
   # on an empty prompt a second one exits the session.
-  if still_idle "$1" "$2" && { [ "$2" = idle ] || line_in_input_box; } &&
+  if still_idle "$1" "$2" && { [ "$2" = idle ] || input_box_holds "$WAKE_LINE"; } &&
     tmux send-keys -t "$SESSION" Enter; then
     log "woke the session for board events its channel did not deliver"
     if [ "$typed_at" -gt 0 ]; then
@@ -392,8 +405,9 @@ type_wake() {
   else
     tmux send-keys -t "$SESSION" C-u
     log "the session was no longer idle after the wake line was typed; cleared it unsent, and the wake stays owed"
-    # Not every poll, on a screen that may never pass.
-    if [ "$2" != idle ]; then
+    # Not every poll, when the check may go on failing.
+    if [ "$2" = unknown ] || [ "$found" = unknown ]; then
+      hold_state=$2
       hold_from=$now
       if [ "$hold_for" = 0 ]; then hold_for=$WAKE_RETYPE; elif [ "$hold_for" -lt 3600 ]; then hold_for=$((hold_for * 2)); fi
     fi
@@ -501,9 +515,12 @@ wake_if_news() {
       return 0
     fi
     if [ "$hold_from" -gt "$now" ]; then hold_from=$now; fi
-    if { [ "$state" = idle ] && screen_clear; } ||
+    [ "$hold_state" = "$state" ] || hold_for=0
+    # With the state unknown, only into an empty input box: the Ctrl-U that
+    # clears an unsent line would take a person's draft with it.
+    if [ $((now - hold_from)) -ge "$hold_for" ] && { { [ "$state" = idle ] && screen_clear; } ||
       { [ "$state" = unknown ] && [ "$release" = force ] &&
-        [ $((now - hold_from)) -ge "$hold_for" ] && still_idle "$1" unknown; }; then
+        still_idle "$1" unknown && input_box_holds ""; }; }; then
       if type_wake "$1" "$state"; then return 0; fi
     fi
   fi
@@ -667,6 +684,9 @@ supervise() {
     pause "$delay"
   done
 }
+
+# Sourced by a test, this only defines the functions above.
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 
 case "${1:-}" in
   supervise) supervise ;;

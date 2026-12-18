@@ -462,9 +462,11 @@ What the lead can reach:
   Enter there would choose an answer for the owner. The same check runs again
   between typing the line and pressing Enter; if it fails, Ctrl-U clears the
   line unsent and the wake stays owed. A transcript that cannot be read holds
-  the line back for 120s. Enter is then pressed only if the screen shows the
-  line, alone, in the normal input box; a screen the supervisor does not
-  recognise gets no Enter, and the wake stays owed.
+  the line back for 120s. It is then typed only into an empty input box, and
+  Enter is pressed only if the screen, read just before, shows the line alone
+  in that box with nothing but known footer lines below. Any other screen gets
+  no Enter, and the wake stays owed. A prompt that opens in the few
+  milliseconds between that read and the Enter is not covered.
 - **When a wake stays owed.** It is owed until the transcript shows a turn
   that took the line and ended in a reply, across a restart of the supervisor
   too (`$CW_LEAD_ROOT/board-wake-owed`). One tmux refuses is tried at the next
