@@ -221,9 +221,11 @@ describe('the denominator a shard cannot move', () => {
     const wide = narrow + files.map((f) => claim(f, 11, 60, 0)).join('');
 
     const of = (bun: string) => summarize({ vitest: '', bun }).find((p) => p.package === 'server');
-    expect(of(wide)?.linesFound).toBe(of(narrow)?.linesFound);
-    expect(of(wide)?.linesHit).toBe(of(narrow)?.linesHit);
-    expect(of(wide)?.pct).toBe(of(narrow)?.pct);
+    const fromWide = of(wide);
+    const fromNarrow = of(narrow);
+    expect(fromWide?.linesFound).toBe(fromNarrow?.linesFound);
+    expect(fromWide?.linesHit).toBe(fromNarrow?.linesHit);
+    expect(fromWide?.pct).toBe(fromNarrow?.pct);
   });
 
   it('still counts the hits a shard found, wherever the shard found them', () => {

@@ -227,8 +227,8 @@ describe('a holder that dies frees the lock', () => {
     // could just as well mean the lock never excluded anybody. The holder's own
     // name in the message is the difference between a diagnosable stall and
     // "something is listening on a port".
-    await expect(acquireProbeLock('squat', work, { timeoutMs: 1_000 })).rejects.toThrow(
-      /still held after 1000ms by the lock squat/,
+    await expect(acquireProbeLock('squat', work, { timeoutMs: 200 })).rejects.toThrow(
+      /still held after 200ms by the lock squat/,
     );
   }, 30_000);
 });
