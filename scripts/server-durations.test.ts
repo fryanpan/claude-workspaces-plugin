@@ -13,6 +13,7 @@ import {
   type ServerDurations,
   buildServerTable,
   loadServerDurations,
+  packLists,
   parseServerDurations,
   serverShard,
 } from './server-durations.ts';
@@ -63,6 +64,19 @@ describe('serverShard', () => {
 
   it('is empty, not wrong, when there are fewer files than shards', () => {
     expect(serverShard(['only.test.ts'], 2, 3, flat)).toEqual([]);
+  });
+});
+
+describe('packLists', () => {
+  it('gives a long file a list to itself and shares the rest out', () => {
+    const weight = (f: string) => (f === files[0] ? 16 : 1);
+    const [first, ...rest] = packLists(files, 3, weight);
+    expect(first).toEqual([files[0]]);
+    expect(rest.map((l) => l.length)).toEqual([8, 8]);
+  });
+
+  it('answers the same lists whatever order the files arrive in', () => {
+    expect(packLists([...files].reverse(), 3, () => 1)).toEqual(packLists(files, 3, () => 1));
   });
 });
 

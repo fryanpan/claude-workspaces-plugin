@@ -62,17 +62,25 @@
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
   writeFileSync,
   writeSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { diskTree, moduleGraph } from './module-graph.ts';
 import { killGroup, runWithDeadline } from './run-with-deadline.ts';
-import { CORE_MODE_ENV, CORE_MODE_SKIPS, coreModeFiles } from './server-core-mode.ts';
-import { loadServerDurations, serverShard } from './server-durations.ts';
+import {
+  CORE_MODE_ENV,
+  CORE_MODE_SKIPS,
+  boardlessFiles,
+  coreModeFiles,
+} from './server-core-mode.ts';
+import { loadServerDurations, packLists, serverShard, serverWeight } from './server-durations.ts';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const SUITE_DIR = 'packages/server/test';
@@ -113,36 +121,33 @@ export function interleave(files: string[]): string[] {
   return keyed.map((k) => k.f);
 }
 
-/**
- * Guided self-scheduling: a chunk is about 1/2n of what is left, so the first
- * chunks are big (module loading is paid once per chunk) and the last are
- * single files (nobody is left holding a long tail). No weights file to go
- * stale — a suite that changes shape rebalances itself on the next run.
- */
-export function nextChunkSize(remaining: number, jobs: number): number {
-  return Math.max(1, Math.floor(remaining / (jobs * 2)));
-}
+/** Lists a process works through, so one bad estimate does not hold a worker. */
+const LISTS_PER_JOB = 2;
+/** With one or two jobs, still enough lists that none holds half the suite. */
+const MIN_LISTS = 8;
 
 /**
- * The chunks, decided BEFORE any of them runs.
+ * The chunks, decided BEFORE any of them runs, heaviest first.
+ *
+ * Each chunk is its own bun process and pays for loading the server again
+ * (0.46s of CPU on this Mac), so there are few: two per job, packed to equal
+ * weight from the duration table. This used to be guided self-scheduling, big
+ * chunks shrinking to single files, which needed no table and started 78
+ * processes in a CI shard.
  *
  * Which worker picks a chunk up still depends on when it finishes the last
  * one; which files are in a chunk must not. Deciding the split as workers
  * grab from a shared cursor would have made the grouping depend on machine
  * speed, so the same commit would run its tests in different company on two
  * runs — and a file that only passes beside (or apart from) another would
- * fail intermittently, with nothing in the run to say why. Each chunk is its
- * own bun process, so a fixed chunk list is a fixed grouping.
+ * fail intermittently, with nothing in the run to say why.
  */
-export function planChunks(files: string[], jobs: number): string[][] {
-  const chunks: string[][] = [];
-  let cursor = 0;
-  while (cursor < files.length) {
-    const size = nextChunkSize(files.length - cursor, jobs);
-    chunks.push(files.slice(cursor, cursor + size));
-    cursor += size;
-  }
-  return chunks;
+export function planChunks(
+  files: readonly string[],
+  jobs: number,
+  weight: (file: string) => number = () => 1,
+): string[][] {
+  return packLists(files, Math.max(MIN_LISTS, jobs * LISTS_PER_JOB), weight);
 }
 
 /**
@@ -277,14 +282,19 @@ async function main(): Promise<void> {
 
   const filters = filterArgs(argv);
 
+  const durations = loadServerDurations();
   const all = discover(REPO_ROOT, SUITE_DIR);
   let files = interleave(all);
   if (filters.length > 0) files = files.filter((f) => filters.some((s) => f.includes(s)));
+  const boardless = boardlessFiles(moduleGraph(diskTree(REPO_ROOT)), all);
   if (core) {
-    files = coreModeFiles(files, all);
+    files = coreModeFiles(files, all, boardless);
     console.log('CORE MODE: every test board on the collab core (CW_COLLAB_CORE_DEFAULT=on).');
     for (const [f, why] of Object.entries(CORE_MODE_SKIPS))
       console.log(`  left out: ${f} — ${why}`);
+    console.log(
+      `  left out: ${boardless.length} file(s) that cannot reach createServer, where the switch is read`,
+    );
     console.log('');
   }
   if (shard) {
@@ -294,7 +304,7 @@ async function main(): Promise<void> {
       process.exit(2);
     }
     // Balanced on measured time, not every other file: why, scripts/server-durations.ts.
-    files = serverShard(files, i, n, loadServerDurations());
+    files = serverShard(files, i, n, durations);
   }
   if (files.length === 0) {
     console.error(
@@ -312,7 +322,12 @@ async function main(): Promise<void> {
   const label = `${files.length} file(s) across ${jobs} process(es)`;
   console.log(`${SUITE_DIR} — ${label}${shard ? ` (shard ${shard})` : ''}\n`);
 
-  const plan = planChunks(files, jobs);
+  const plan = planChunks(files, jobs, serverWeight(durations));
+  // The check behind core mode's left-out files: this run has them all, and
+  // one that starts a server here fails (unit.preload.ts, CW_TEST_NO_BOARD).
+  const checkDir = core ? null : mkdtempSync(join(tmpdir(), 'test-server-'));
+  const noBoard = checkDir ? join(checkDir, 'no-board.json') : null;
+  if (noBoard) writeFileSync(noBoard, JSON.stringify(boardless));
   let next = 0;
   let failed = false;
   const results: ChunkResult[] = [];
@@ -342,6 +357,7 @@ async function main(): Promise<void> {
       if (chunk === undefined) return;
       const dir = chunkDirs[index] ?? null;
       const args = ['test'];
+      if (noBoard) args.push('--preload', './packages/server/test/unit.preload.ts');
       if (coverage) {
         args.push('--coverage', '--coverage-reporter=lcov');
         if (dir) args.push(`--coverage-dir=${dir}`);
@@ -349,7 +365,9 @@ async function main(): Promise<void> {
       const started = Date.now();
       const run = await runWithDeadline(['bun', ...args, ...chunk], {
         cwd: REPO_ROOT,
-        env: core ? { ...process.env, ...CORE_MODE_ENV } : process.env,
+        env: core
+          ? { ...process.env, ...CORE_MODE_ENV }
+          : { ...process.env, CW_TEST_NO_BOARD: noBoard ?? '' },
         deadlineMs: chunkTimeoutS * 1000,
         onSpawn: (child, partial) => running.set(chunk, { pid: child.pid, partial }),
       });
@@ -380,6 +398,9 @@ async function main(): Promise<void> {
   const ms = Date.now() - started;
 
   const bad = results.filter((r) => r.exitCode !== 0);
+  const reached =
+    noBoard && existsSync(`${noBoard}.log`) ? readFileSync(`${noBoard}.log`, 'utf8') : '';
+  if (checkDir) rmSync(checkDir, { recursive: true, force: true });
 
   if (covRoot) {
     const merged = mergeLcov(chunkDirs, covRoot);
@@ -402,6 +423,12 @@ async function main(): Promise<void> {
   console.log(
     `${SUITE_DIR}: ${files.length} file(s), ${plan.length} chunk(s), ${jobs} process(es), ${(ms / 1000).toFixed(1)}s`,
   );
+  if (reached !== '') {
+    console.log('❌ these started a server, and the core-mode run leaves them out because');
+    console.log('   scripts/server-core-mode.ts found no way for them to:');
+    for (const f of new Set(reached.split('\n').filter(Boolean))) console.log(`   ${f}`);
+    if (bad.length === 0) process.exit(1);
+  }
   if (bad.length === 0) {
     console.log('✅ server suite passed.');
     process.exit(0);
