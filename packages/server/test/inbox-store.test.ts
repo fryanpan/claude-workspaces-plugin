@@ -113,6 +113,35 @@ describe('post', () => {
   });
 });
 
+describe('when the urgency was judged', () => {
+  const DAY = 86_400_000;
+  const judged = (s: InboxStore) => s.list()[0]?.judgedAt;
+
+  it('is the first post, and a repeat of the same judgement keeps it', () => {
+    const s = store();
+    const r = input({ replyBy: 'this-week' });
+    s.post([r], 'p1');
+    expect(judged(s)).toBe(NOW);
+    clock = NOW + 2 * DAY;
+    s.post([{ ...r, purpose: 'Still wants the Saltmarsh dates' }], 'p2');
+    expect(judged(s)).toBe(NOW);
+    // Read back from the file, not from memory.
+    expect(judged(store())).toBe(NOW);
+  });
+
+  it('moves when a new message arrives, and when the judgement changes', () => {
+    const s = store();
+    const r = input({ replyBy: 'this-week' });
+    s.post([r], 'p1');
+    clock = NOW + DAY;
+    s.post([{ ...r, messageCount: 2 }], 'p2');
+    expect(judged(s)).toBe(NOW + DAY);
+    clock = NOW + 2 * DAY;
+    s.post([{ ...r, messageCount: 2, replyBy: 'tomorrow' }], 'p3');
+    expect(judged(s)).toBe(NOW + 2 * DAY);
+  });
+});
+
 describe("Bryan's taps", () => {
   const seeded = () => {
     const s = store();
