@@ -85,7 +85,11 @@ Mac, and GitHub gets a copy as the secret `CW_PROJECT_MACHINES`
    has no tunnel".
 6. **Deploy from the Mac.** `bun infra/project-machine/machines.ts deploy
    --project <project>`, without `--no-terraform-outputs`: this is the deploy
-   that sets the sign-in address and the owner.
+   that sets the sign-in address and the owner. With the sign-in service's
+   master key in the Keychain (`infra/signin-broker/README.md`) it also gives
+   the project its secret for that service, and Google sign-in works with no
+   step in Google's console. Without the key it sets the old Google client
+   and prints the return address to add there by hand.
 7. **Move the board**, if the project has one on the Mac ("Moving a board
    onto the machine", below), or take the id of the board the machine seeded
    ("The lead agent", below). Put the id in the entry's `leadBoard`, run
@@ -256,8 +260,10 @@ project's own hostname:
 | `CF_ACCESS_HOST_AUDS` | each of the project's hosts, to that audience |
 | `CW_PROXIED_TRUSTED_HOSTS` | the project's hosts |
 | `CW_SIGNIN` | `better-auth`, for a project with no Access application only |
+| `CW_SIGNIN_BROKER_SECRET` | derived from the Keychain's `signin-broker-master-key` for the router host |
+| `CW_GOOGLE_CLIENT_ID`, `CW_GOOGLE_CLIENT_SECRET` | the Keychain's `cw-google-signin-client-id` and `-secret`, instead of the row above (next section) |
 
-Every row but the first comes from the Terraform outputs, so deploy reads no
+Every row but the first and the last two comes from the Terraform outputs, so deploy reads no
 Cloudflare API for them. Where they come from depends on whether the run
 holds the state bucket's credential (`AWS_ACCESS_KEY_ID` /
 `AWS_SECRET_ACCESS_KEY`, or `cloudflare-r2-tfstate` or the secret card's two
@@ -288,9 +294,9 @@ Such a project has only Better Auth in front of it, so the run trusts its
 router host (`CW_PROXIED_TRUSTED_HOSTS`, the `CW_SIGNIN_ORIGIN` host) and
 turns sign-in on (`CW_SIGNIN=better-auth`). Without both, the server answers
 every browser `403 unknown_host`. `CW_SIGNIN` is set only by a run that also
-holds the Google client, because the server refuses to boot on `better-auth`
+has a way to Google, because the server refuses to boot on `better-auth`
 without one. fly-provision.yml's run reads no Keychain, so it sets the trusted
-host and leaves `CW_SIGNIN`, the client and the owner's address to the Mac's
+host and leaves `CW_SIGNIN`, the way to Google and the owner's address to the Mac's
 next `bun run machine:deploy --project <name>`, which reads all three from the
 Keychain. A project with an Access application gets exactly what it got
 before: its Access hosts, and `CW_SIGNIN` left unset.
@@ -311,6 +317,30 @@ Not set by deploy: `CW_PROXIED_TRUSTED_EMAILS`, which defaults to
 a share application this repo does not make per project. A setting that
 exists is never set again, so a value that changed (an application made
 again, a host added) takes `fly secrets unset <name>` and another run.
+
+### The way to Google, and switching it
+
+A server signs in with Google through the shared sign-in service
+(`CW_SIGNIN_BROKER_SECRET`) or through its own copy of the old Google client
+(`CW_GOOGLE_CLIENT_ID` and `CW_GOOGLE_CLIENT_SECRET`). `machine:deploy` keeps
+whichever a project has. A project with neither gets the service when the
+Keychain holds the master key, and the old client otherwise. With both set by
+hand, the old client wins and the server warns at boot.
+
+To switch a project, from the Mac:
+
+```bash
+bun infra/signin-broker/project.ts <project> broker --dry-run
+bun infra/signin-broker/project.ts <project> broker
+```
+
+It restarts the machine once and waits until the server says it uses the
+service. To go back, run it with `google` in place of `broker`: it restores
+the old pair from the Keychain. Nobody is signed out either way, and each
+person keeps their account. `infra/signin-broker/README.md` has the service's
+own set-up and the Mac's switch.
+
+### Sizes
 
 Volume size: 1 GB holds a board; a project with a staging site wants 20. Fly
 keeps its own daily volume snapshots for five days on top of these backups.
