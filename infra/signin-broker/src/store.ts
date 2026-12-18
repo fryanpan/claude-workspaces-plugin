@@ -32,14 +32,10 @@ export interface Binding {
   challenge: string;
 }
 
-export interface Attempt extends Binding {
-  clientState: string;
-  googleVerifier: string;
-  nonce: string;
-}
-
-export const ATTEMPT_TTL_MS = 10 * 60_000;
 export const GRANT_TTL_MS = 60_000;
+/** How long one good write vouches for the next. */
+const WRITE_CHECKED_FOR_MS = 60_000;
+const TABLES = ['grants', 'access_tokens'] as const;
 
 export const sha256 = (value: string): string =>
   createHash('sha256').update(value).digest('base64url');
@@ -49,42 +45,6 @@ export const randomValue = (): string => randomBytes(32).toString('base64url');
 
 export function createStore(db: Db, now: () => number) {
   return {
-    async saveAttempt(state: string, cookie: string, a: Attempt): Promise<void> {
-      await db
-        .prepare(
-          `INSERT INTO attempts (state_hash, cookie_hash, host, redirect_uri, client_state,
-             challenge, google_verifier, nonce, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          sha256(state),
-          sha256(cookie),
-          a.host,
-          a.redirectUri,
-          a.clientState,
-          a.challenge,
-          a.googleVerifier,
-          a.nonce,
-          now() + ATTEMPT_TTL_MS,
-        )
-        .run();
-    },
-
-    /**
-     * The attempt this state and this browser's cookie name, spent. The cookie
-     * is part of the match, so another browser holding the state cannot spend it.
-     */
-    async takeAttempt(state: string, cookie: string): Promise<Attempt | null> {
-      const row = await db
-        .prepare(
-          `DELETE FROM attempts WHERE state_hash = ? AND cookie_hash = ?
-           RETURNING host, redirect_uri AS redirectUri, client_state AS clientState, challenge,
-             google_verifier AS googleVerifier, nonce, expires_at AS expiresAt`,
-        )
-        .bind(sha256(state), sha256(cookie))
-        .first<Attempt & { expiresAt: number }>();
-      return row && row.expiresAt > now() ? row : null;
-    },
-
     /** A one-use code for a finished sign-in. Only its hash is kept. */
     async issueCode(binding: Binding, profile: Profile): Promise<string> {
       const code = randomValue();
@@ -143,16 +103,33 @@ export function createStore(db: Db, now: () => number) {
 
     /** Delete what expired unused. The cron trigger's whole job. */
     async sweep(): Promise<void> {
-      for (const table of ['attempts', 'grants', 'access_tokens']) {
+      for (const table of TABLES) {
         await db.prepare(`DELETE FROM ${table} WHERE expires_at <= ?`).bind(now()).run();
       }
     },
 
-    /** Are the tables there? */
+    /**
+     * Are the tables there, and does the database take writes? It writes one
+     * row, and only when the last good write is a minute old. The row is the
+     * whole service's, so however many ask, it is one write a minute. A
+     * failed write leaves the row old, so the next ask tries again. Throws
+     * when anything fails.
+     */
     async ready(): Promise<boolean> {
-      for (const table of ['attempts', 'grants', 'access_tokens']) {
-        await db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).first();
-      }
+      for (const table of TABLES) await db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).first();
+      const at = now();
+      const last = await db
+        .prepare('SELECT written_at AS writtenAt FROM health WHERE id = 1')
+        .first<{ writtenAt: number }>();
+      if (last && last.writtenAt > at - WRITE_CHECKED_FOR_MS) return true;
+      await db
+        .prepare(
+          `INSERT INTO health (id, written_at) VALUES (1, ?)
+           ON CONFLICT (id) DO UPDATE SET written_at = excluded.written_at
+           WHERE health.written_at <= ?`,
+        )
+        .bind(at, at - WRITE_CHECKED_FOR_MS)
+        .run();
       return true;
     },
   };

@@ -21,6 +21,7 @@ import {
   SIGNIN_BROKER_ORIGIN,
   isMasterKey,
 } from '../../../packages/server/src/auth/signin-broker-client.ts';
+import { ATTEMPT_TTL_MS, attemptCookie, attemptSecrets, readAttempt } from './attempt.ts';
 import {
   GOOGLE_URLS,
   type GoogleFailure,
@@ -31,20 +32,14 @@ import {
 import {
   bearerOf,
   callerKey,
+  cookieNames,
   cookieOf,
   one,
   readAuthorize,
   readForm,
   readToken,
 } from './request.ts';
-import {
-  ATTEMPT_TTL_MS,
-  type Db,
-  GRANT_TTL_MS,
-  createStore,
-  randomValue,
-  sha256,
-} from './store.ts';
+import { type Db, GRANT_TTL_MS, createStore, randomValue, sha256 } from './store.ts';
 
 /** Cloudflare's rate-limit binding. */
 export interface RateLimit {
@@ -86,9 +81,16 @@ export interface BrokerDeps {
   log?: (event: BrokerEvent) => void;
 }
 
-const READY_FOR_MS = 5_000;
+/** `/health` keeps its answer this long, yes or no, so a flood of asks is few reads. */
+const HEALTH_KEPT_MS = 5_000;
 
 const COOKIE_PREFIX = '__Host-cw-signin-';
+/**
+ * A browser holds at most this many attempts. The next start clears them, so
+ * a page that keeps starting sign-ins cannot grow the cookie header until
+ * every request from that browser is refused.
+ */
+const MAX_ATTEMPT_COOKIES = 5;
 /** One cookie per attempt, so two tabs signing in do not undo each other. */
 const cookieName = (state: string): string => `${COOKIE_PREFIX}${sha256(state).slice(0, 16)}`;
 const cookieHeader = (name: string, value: string, maxAgeS: number): string =>
@@ -103,17 +105,16 @@ export function createBroker(deps: BrokerDeps = {}) {
   const now = deps.now ?? Date.now;
   const log =
     deps.log ?? ((event: BrokerEvent) => console.log(JSON.stringify({ signin_broker: event })));
-  /** A yes from `/health` is kept this long, so a flood of asks is few reads. */
-  let readyUntil = 0;
+  let lastHealth = { ready: false, until: 0 };
   const returnAddress = `${origin}${BROKER_PATHS.callback}`;
 
   /**
-   * Is this caller within the limit? A limiter that fails lets the request
+   * Is whoever `key` names within the limit? A limiter that fails lets the request
    * on: the limit bounds load, and no check above relies on it.
    */
-  const within = async (limiter: RateLimit, route: string, req: Request): Promise<boolean> => {
+  const within = async (limiter: RateLimit, key: string): Promise<boolean> => {
     try {
-      const { success } = await limiter.limit({ key: `${route}:${callerKey(req.headers)}` });
+      const { success } = await limiter.limit({ key });
       if (!success) log('rate_limited');
       return success;
     } catch {
@@ -123,7 +124,8 @@ export function createBroker(deps: BrokerDeps = {}) {
   };
 
   async function authorize(req: Request, url: URL, env: BrokerEnv): Promise<Response> {
-    if (!(await within(env.START_LIMIT, 'authorize', req))) return page(429, TOO_MANY);
+    if (!(await within(env.START_LIMIT, `authorize:${callerKey(req.headers)}`)))
+      return page(429, TOO_MANY);
     const asked = readAuthorize(url.searchParams);
     if (!asked) {
       log('bad_authorize');
@@ -132,35 +134,40 @@ export function createBroker(deps: BrokerDeps = {}) {
         'This is not a sign-in link from a board. Go back to your board and sign in there.',
       );
     }
-    const [state, cookie, googleVerifier, nonce] = [
-      randomValue(),
-      randomValue(),
-      randomValue(),
-      randomValue(),
-    ];
-    await createStore(env.DB, now).saveAttempt(state, cookie, { ...asked, googleVerifier, nonce });
+    if (!isMasterKey(env.MASTER_KEY)) throw new Error('not ready');
+    const state = randomValue();
+    const { verifier, nonce } = attemptSecrets(env.MASTER_KEY, state);
+    const held = cookieNames(req.headers, COOKIE_PREFIX);
     log('started');
     const to = googleAuthorizeUrl(google, {
       clientId: env.GOOGLE_CLIENT_ID,
       redirectUri: returnAddress,
       state,
       nonce,
-      challenge: sha256(googleVerifier),
+      challenge: sha256(verifier),
     });
-    return redirect(to, cookieHeader(cookieName(state), cookie, ATTEMPT_TTL_MS / 1000));
+    return redirect(
+      to,
+      ...(held.length >= MAX_ATTEMPT_COOKIES ? held.map((n) => cookieHeader(n, '', 0)) : []),
+      cookieHeader(
+        cookieName(state),
+        attemptCookie(env.MASTER_KEY, asked, state, now()),
+        ATTEMPT_TTL_MS / 1000,
+      ),
+    );
   }
 
   async function callback(req: Request, url: URL, env: BrokerEnv): Promise<Response> {
-    if (!(await within(env.START_LIMIT, 'callback', req))) return page(429, TOO_MANY);
+    if (!(await within(env.START_LIMIT, `callback:${callerKey(req.headers)}`)))
+      return page(429, TOO_MANY);
     const state = one(url.searchParams, 'state');
     const cookie = state ? cookieOf(req.headers, cookieName(state)) : null;
-    const store = createStore(env.DB, now);
-    const attempt = state && cookie ? await store.takeAttempt(state, cookie) : null;
+    const attempt = state && cookie ? readAttempt(env.MASTER_KEY, cookie, state, now()) : null;
     if (!state || !attempt) {
       log('bad_callback');
       return page(
         400,
-        'This sign-in took too long, was already used, or started in another browser. Go back to your board and sign in again.',
+        'This sign-in took too long, was already finished, or started in another browser. Go back to your board and sign in again.',
       );
     }
     const home = (answer: Record<string, string>): Response => {
@@ -180,25 +187,30 @@ export function createBroker(deps: BrokerDeps = {}) {
       clientSecret: env.GOOGLE_CLIENT_SECRET,
       redirectUri: returnAddress,
       code,
-      verifier: attempt.googleVerifier,
-      nonce: attempt.nonce,
+      ...attemptSecrets(env.MASTER_KEY, state),
       nowMs: now(),
     });
     if ('failure' in exchanged) {
       log(exchanged.failure);
       return home({ error: 'google_error' });
     }
+    // The first write of a sign-in, and only Google's own answer leads here.
+    const issued = await createStore(env.DB, now).issueCode(attempt, exchanged.profile);
     log('returned');
-    return home({ code: await store.issueCode(attempt, exchanged.profile) });
+    return home({ code: issued });
   }
 
   async function token(req: Request, env: BrokerEnv): Promise<Response> {
-    if (!(await within(env.TOKEN_LIMIT, 'token', req))) return json(429, { error: 'slow_down' });
     const form = await readForm(req);
     const asked = form ? readToken(form, env.MASTER_KEY) : { error: 'invalid_request' as const };
+    // Boards on one host can share an outbound address. So a board that shows
+    // its secret is counted by its own name, and only refusals by address.
     if ('error' in asked) {
       log('bad_client');
-      return json(asked.error === 'invalid_client' ? 401 : 400, { error: asked.error });
+      return refused(req, env, asked.error === 'invalid_client' ? 401 : 400, asked.error);
+    }
+    if (!(await within(env.TOKEN_LIMIT, `board:${asked.host}`))) {
+      return json(429, { error: 'slow_down' });
     }
     const store = createStore(env.DB, now);
     const grant = await store.takeCode(asked.code);
@@ -221,30 +233,41 @@ export function createBroker(deps: BrokerDeps = {}) {
     });
   }
 
+  /** Refuse a board's call, or tell its address to slow down. */
+  const refused = async (req: Request, env: BrokerEnv, status: number, error: string) =>
+    (await within(env.TOKEN_LIMIT, `refused:${callerKey(req.headers)}`))
+      ? json(status, { error })
+      : json(429, { error: 'slow_down' });
+
+  /**
+   * A live token needs no limit: it works once, and its board was counted when
+   * it redeemed the code for it.
+   */
   async function userinfo(req: Request, env: BrokerEnv): Promise<Response> {
-    if (!(await within(env.TOKEN_LIMIT, 'userinfo', req))) return json(429, { error: 'slow_down' });
     const bearer = bearerOf(req.headers);
     const profile = bearer ? await createStore(env.DB, now).takeToken(bearer) : null;
     if (!profile) {
       log('bad_access_token');
-      return json(401, { error: 'invalid_token' });
+      return refused(req, env, 401, 'invalid_token');
     }
     return json(200, profile);
   }
 
-  /** 200 only when a sign-in could really run: its secrets and its tables are there. */
+  /** 200 only when a sign-in could really run: its secrets are there and its database takes writes. */
   async function health(env: BrokerEnv): Promise<Response> {
-    if (now() < readyUntil) return json(200, { ok: true });
-    const set = Boolean(
-      env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && isMasterKey(env.MASTER_KEY),
-    );
-    const ready =
-      set &&
-      (await createStore(env.DB, now)
-        .ready()
-        .catch(() => false));
-    if (ready) readyUntil = now() + READY_FOR_MS;
-    else log('not_ready');
+    if (now() >= lastHealth.until) {
+      const set = Boolean(
+        env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && isMasterKey(env.MASTER_KEY),
+      );
+      const works =
+        set &&
+        (await createStore(env.DB, now)
+          .ready()
+          .catch(() => false));
+      lastHealth = { ready: works, until: now() + HEALTH_KEPT_MS };
+      if (!works) log('not_ready');
+    }
+    const { ready } = lastHealth;
     return json(ready ? 200 : 503, { ok: ready });
   }
 
@@ -275,11 +298,10 @@ export function createBroker(deps: BrokerDeps = {}) {
 
 const TOO_MANY = 'Too many sign-ins from this network. Wait a minute, then try again.';
 
-function redirect(location: string, cookie: string): Response {
-  return new Response(null, {
-    status: 302,
-    headers: { ...PRIVATE, location, 'set-cookie': cookie },
-  });
+function redirect(location: string, ...cookies: string[]): Response {
+  const headers = new Headers({ ...PRIVATE, location });
+  for (const cookie of cookies) headers.append('set-cookie', cookie);
+  return new Response(null, { status: 302, headers });
 }
 
 function json(status: number, body: unknown): Response {

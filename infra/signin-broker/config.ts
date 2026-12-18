@@ -34,8 +34,9 @@ export function wranglerConfig(d1DatabaseId: string) {
         migrations_dir: join(HERE, 'migrations'),
       },
     ],
-    // Per network and per Cloudflare location, so a brake and not a quota. A
-    // sign-in is two starts (there and back) and two redemptions.
+    // Counted by each Cloudflare location, so a brake and not a quota. Starts
+    // are per network, two to a sign-in (there and back). Redemptions are per
+    // board, one to a sign-in; a refused call counts against its network.
     ratelimits: [
       { name: 'START_LIMIT', namespace_id: '7101', simple: { limit: 30, period: 60 } },
       { name: 'TOKEN_LIMIT', namespace_id: '7102', simple: { limit: 60, period: 60 } },

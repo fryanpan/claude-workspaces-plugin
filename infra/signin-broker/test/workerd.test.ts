@@ -90,7 +90,7 @@ describe('the sign-in service in workerd', () => {
     expect(await res.json()).toEqual({ ok: true });
   });
 
-  it('starts a sign-in, and brings a cancelled one home once', async () => {
+  it('starts a sign-in, and brings a cancelled one home to the browser that left', async () => {
     const start = new URLSearchParams({
       response_type: 'code',
       client_id: HOST,
@@ -103,17 +103,17 @@ describe('the sign-in service in workerd', () => {
     expect(startProblem(res, SIGNIN_BROKER_ORIGIN, CLIENT_ID)).toBeNull();
     const state = new URL(res.headers.get('location') ?? '').searchParams.get('state') ?? '';
     const cookie = (res.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
-    const back = () =>
+    const back = (held: string) =>
       worker.fetch(`/callback/google?error=access_denied&state=${state}`, {
         redirect: 'manual',
-        headers: { cookie },
+        headers: { cookie: held },
       });
-    const home = await back();
+    const home = await back(cookie);
     expect(home.status).toBe(302);
     expect(home.headers.get('location')).toBe(
       `${RETURN}?error=access_denied&state=board-state-fixture`,
     );
-    expect((await back()).status).toBe(400);
+    expect((await back(`${cookie}x`)).status).toBe(400);
   });
 
   it('redeems a code once, and its token reads the profile once', async () => {

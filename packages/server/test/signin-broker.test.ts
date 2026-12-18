@@ -1,6 +1,7 @@
 /**
  * The shared sign-in service's routes (`infra/signin-broker/src`), each rule
- * broken one at a time. The whole trip with a real board server is
+ * broken one at a time. The attempt's cookie is `signin-broker-attempt.test.ts`,
+ * the limits and `/health` are `signin-broker-limits.test.ts`, and the whole trip with a real board server is
  * `signin-broker-board.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
@@ -8,12 +9,14 @@ import { ONE_ADDRESS, isBoardHost } from '../../../infra/board-router-worker/boa
 import { MAC_HOST } from '../../../infra/project-machine/signin-callbacks.ts';
 import { createBroker } from '../../../infra/signin-broker/src/broker.ts';
 import { profileOf } from '../../../infra/signin-broker/src/google.ts';
-import { callerKey } from '../../../infra/signin-broker/src/request.ts';
+import { readToken } from '../../../infra/signin-broker/src/request.ts';
+import { brokerSecretFor } from '../src/auth/signin-broker-client.ts';
 import { CookieJar } from './google-stub.ts';
 import {
   ALICE,
   type BrokerHarness,
   GOOGLE,
+  MASTER,
   RIVERBEND,
   SALTMARSH,
   authorizePath,
@@ -76,7 +79,7 @@ describe('/authorize', () => {
     expect(to.searchParams.get('code_challenge_method')).toBe('S256');
     const board = new URL(`https://x${authorizePath(RIVERBEND)}`).searchParams;
     for (const own of ['state', 'nonce', 'code_challenge']) {
-      expect(to.searchParams.get(own)).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(to.searchParams.get(own)).toMatch(/^[A-Za-z0-9_-]{43,64}$/);
       expect(to.searchParams.get(own)).not.toBe(board.get(own));
     }
     const [cookie = ''] = res.headers.getSetCookie();
@@ -118,7 +121,6 @@ describe('/authorize', () => {
     }
     const twice = `${authorizePath(RIVERBEND)}&redirect_uri=https%3A%2F%2Fsaltmarsh.test%2F`;
     expect((await h.get(twice)).status).toBe(400);
-    expect(rows('attempts')).toBe(0);
   });
 });
 
@@ -145,7 +147,10 @@ describe('/callback/google', () => {
     expect((await h.get(path, { cookie: other.header() })).status).toBe(400);
 
     // The wrong browsers spent nothing: the right one still gets in, once.
-    expect((await h.get(path, { cookie: jar.header() })).status).toBe(302);
+    expect(h.exchanges).toHaveLength(0);
+    const home = await h.get(path, { cookie: jar.header() });
+    expect(home.headers.get('location')).toContain('code=');
+    jar.take(home);
     expect((await h.get(path, { cookie: jar.header() })).status).toBe(400);
     expect(h.exchanges).toHaveLength(1);
   });
@@ -159,15 +164,6 @@ describe('/callback/google', () => {
       const back = await h.get(path, { cookie: jar.header() });
       expect(back.headers.get('location')).toContain('code=');
     }
-  });
-
-  it('refuses an attempt older than ten minutes', async () => {
-    const jar = new CookieJar();
-    const start = await h.get(authorizePath(RIVERBEND));
-    jar.take(start);
-    const path = h.returnFrom(new URL(start.headers.get('location') ?? ''), { profile: ALICE });
-    h.clock.now += 10 * 60_000;
-    expect((await h.get(path, { cookie: jar.header() })).status).toBe(400);
   });
 
   it('takes nothing from an ID token that is not this attempt’s, from Google, for this client', async () => {
@@ -289,6 +285,19 @@ describe('/token and /userinfo', () => {
     expect((await h.redeem(good)).status).toBe(200);
   });
 
+  it('raising one board’s secret version retires its secret and no other’s', () => {
+    const shown = (host: string, versions: Record<string, number>) =>
+      readToken(new URLSearchParams(redemption(host, 'c')), MASTER, versions);
+    const raised = { [RIVERBEND]: 2 };
+    expect(shown(RIVERBEND, {})).not.toHaveProperty('error');
+    expect(shown(RIVERBEND, raised)).toEqual({ error: 'invalid_client' });
+    expect(shown(SALTMARSH, raised)).not.toHaveProperty('error');
+    const next = { client_secret: brokerSecretFor(MASTER, RIVERBEND, raised) };
+    expect(
+      readToken(new URLSearchParams(redemption(RIVERBEND, 'c', next)), MASTER, raised),
+    ).not.toHaveProperty('error');
+  });
+
   it('refuses a body that is not a small form', async () => {
     const good = redemption(RIVERBEND, await codeFor(RIVERBEND));
     expect((await h.redeem({ ...good, extra: 'x'.repeat(9000) })).status).toBe(400);
@@ -298,34 +307,29 @@ describe('/token and /userinfo', () => {
 });
 
 describe('what it keeps, and what it says', () => {
-  it('stores codes, tokens, states and cookies only as hashes', async () => {
-    const jar = new CookieJar();
-    const start = await h.get(authorizePath(RIVERBEND));
-    jar.take(start);
-    const state = new URL(start.headers.get('location') ?? '').searchParams.get('state') ?? '';
+  it('stores codes and tokens only as hashes', async () => {
     const code = await codeFor(RIVERBEND);
     const token = await tokenFor(SALTMARSH);
     const stored = JSON.stringify(
-      ['attempts', 'grants', 'access_tokens'].map((t) =>
-        h.sqlite.query(`SELECT * FROM ${t}`).all(),
-      ),
+      ['grants', 'access_tokens'].map((t) => h.sqlite.query(`SELECT * FROM ${t}`).all()),
     );
-    for (const value of [state, ...jar.cookies.values(), code, token]) {
+    for (const value of [code, token]) {
       expect(value.length).toBeGreaterThan(40);
       expect(stored).not.toContain(value);
     }
   });
 
   it('the sweep deletes what expired and leaves what did not', async () => {
-    await h.get(authorizePath(RIVERBEND));
     await codeFor(RIVERBEND);
     await tokenFor(RIVERBEND);
-    h.clock.now += 60_000;
+    h.clock.now += 30_000;
+    await codeFor(SALTMARSH);
+    h.clock.now += 30_000;
     await h.sweep();
-    expect([rows('attempts'), rows('grants'), rows('access_tokens')]).toEqual([1, 0, 0]);
-    h.clock.now += 9 * 60_000;
+    expect([rows('grants'), rows('access_tokens')]).toEqual([1, 0]);
+    h.clock.now += 30_000;
     await h.sweep();
-    expect(rows('attempts')).toBe(0);
+    expect(rows('grants')).toBe(0);
   });
 
   it('logs fixed names: no code, token, secret, host, email or name', async () => {
@@ -336,7 +340,9 @@ describe('what it keeps, and what it says', () => {
       await real.fetch(new Request(`${h.origin()}${authorizePath(RIVERBEND)}`), h.env);
       await real.fetch(new Request(`${h.origin()}/callback/google?code=c&state=s`), h.env);
       await real.fetch(
-        new Request(`${h.origin()}${authorizePath(RIVERBEND, { state: ALICE.email })}`),
+        new Request(`${h.origin()}/userinfo`, {
+          headers: { authorization: `Bearer ${'t'.repeat(43)}` },
+        }),
         {
           ...h.env,
           DB: {
@@ -354,49 +360,6 @@ describe('what it keeps, and what it says', () => {
       { signin_broker: 'bad_callback' },
       { signin_broker: 'error' },
     ]);
-  });
-
-  it('limits starts and redemptions by network, and lets them on when the limiter fails', async () => {
-    const keys: string[] = [];
-    h.env.START_LIMIT = {
-      limit: async ({ key }) => {
-        keys.push(key);
-        return { success: false };
-      },
-    };
-    const res = await h.get(authorizePath(RIVERBEND), { 'cf-connecting-ip': '198.51.100.7' });
-    expect(res.status).toBe(429);
-    expect(keys).toEqual(['authorize:198.51.100.7']);
-    expect(rows('attempts')).toBe(0);
-    h.env.TOKEN_LIMIT = { limit: async () => ({ success: false }) };
-    expect((await h.redeem(redemption(RIVERBEND, 'any'))).status).toBe(429);
-    h.env.START_LIMIT = { limit: () => Promise.reject(new Error('unavailable')) };
-    expect((await h.get(authorizePath(RIVERBEND))).status).toBe(302);
-  });
-
-  it('counts an IPv6 caller by its /64, however the address is written', () => {
-    const key = (ip: string) => callerKey(new Headers({ 'cf-connecting-ip': ip }));
-    expect(key('2001:db8:1:2::1')).toBe('2001:db8:1:2');
-    expect(key('2001:db8:1:2:3:4:5:6')).toBe('2001:db8:1:2');
-    expect(key('2001:db8::1')).toBe('2001:db8:0:0');
-    expect(key('198.51.100.7')).toBe('198.51.100.7');
-  });
-
-  it('is healthy only with its tables and all three secrets', async () => {
-    expect((await h.get('/health')).status).toBe(200);
-    h.env.MASTER_KEY = '';
-    // A yes is kept for five seconds, so a flood of asks is few reads. A no is not.
-    h.clock.now += 4_999;
-    expect((await h.get('/health')).status).toBe(200);
-    h.clock.now += 1;
-    expect((await h.get('/health')).status).toBe(503);
-    // Too short to derive a board's secret from, so /token could not answer.
-    const key = 'fixture-master-key-Saltmarsh-0123456789abcdefghij';
-    h.env.MASTER_KEY = key.slice(0, 42);
-    expect((await h.get('/health')).status).toBe(503);
-    h.env.MASTER_KEY = key;
-    h.sqlite.exec('DROP TABLE grants');
-    expect((await h.get('/health')).status).toBe(503);
   });
 
   it('answers nothing else', async () => {

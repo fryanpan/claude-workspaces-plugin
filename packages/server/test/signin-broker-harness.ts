@@ -162,11 +162,11 @@ export function brokerHarness() {
     returnFrom,
     throughGoogle,
     origin: () => origin.value,
-    redeem: (form: Record<string, string>) =>
+    redeem: (form: Record<string, string>, from: Record<string, string> = {}) =>
       broker.fetch(
         new Request(`${origin.value}/token`, {
           method: 'POST',
-          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          headers: { 'content-type': 'application/x-www-form-urlencoded', ...from },
           body: new URLSearchParams(form).toString(),
         }),
         env,

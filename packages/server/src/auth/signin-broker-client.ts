@@ -13,7 +13,7 @@
  * `brokerGoogleClient` another origin in code.
  *
  * The secret is `tokenKey` of the service's one master key under a key domain
- * that names the board's host. The service derives it again to check it, so
+ * that names the board's host and its version (`SECRET_VERSIONS`). The service derives it again to check it, so
  * it keeps no list of projects, and a secret read off one project's machine
  * redeems nothing for another. The master key never reaches a project.
  *
@@ -38,17 +38,32 @@ export const BROKER_PATHS = {
 export const BOARD_CALLBACK_PATH = '/api/auth/callback/google';
 
 const KEY_DOMAIN = 'cw-signin-client-v1';
+
+export type SecretVersions = Readonly<Record<string, number>>;
+/**
+ * The version of each board's secret, by host; a host not listed is at 1. It
+ * is part of the key domain, so raising one host's number retires that
+ * board's secret and no other's. Raise it and never lower it: an old number
+ * brings the old secret back. README.md there, "Revoking one project".
+ */
+export const SECRET_VERSIONS: SecretVersions = {};
+
 /** Shorter than this is a paste error, not a key made by `keys.ts`. */
 const MIN_MASTER_KEY = 43;
 export const isMasterKey = (key: string | undefined): key is string =>
   (key ?? '').length >= MIN_MASTER_KEY;
 
 /** The secret the board at `host` shows the service, from the master key. */
-export function brokerSecretFor(masterKey: string, host: string): string {
+export function brokerSecretFor(
+  masterKey: string,
+  host: string,
+  versions: SecretVersions = SECRET_VERSIONS,
+): string {
   if (!isMasterKey(masterKey)) {
     throw new Error('the sign-in service master key is too short');
   }
-  return tokenKey(masterKey, { keyDomain: `${KEY_DOMAIN}:${host.toLowerCase()}` });
+  const board = host.toLowerCase();
+  return tokenKey(masterKey, { keyDomain: `${KEY_DOMAIN}:${board}:${versions[board] ?? 1}` });
 }
 
 /** The service in Google's place, for the board at `host`. */

@@ -18,6 +18,15 @@ describe('brokerSecretFor', () => {
     expect(brokerSecretFor(`${MASTER}x`, HOST)).not.toBe(secret);
   });
 
+  it('changes for one host when that host’s version does, and 1 is the default', () => {
+    const other = 'saltmarsh-workspaces.fryanpan.com';
+    const at = (n: number, host = HOST) => brokerSecretFor(MASTER, host, { [HOST]: n });
+    expect(at(1)).toBe(brokerSecretFor(MASTER, HOST, {}));
+    expect(new Set([at(1), at(2), at(3)]).size).toBe(3);
+    expect(at(2, HOST.toUpperCase())).toBe(at(2));
+    expect(at(2, other)).toBe(brokerSecretFor(MASTER, other, {}));
+  });
+
   it('refuses a master key too short to be one', () => {
     expect(() => brokerSecretFor('', HOST)).toThrow('too short');
     expect(() => brokerSecretFor('pasted', HOST)).toThrow('too short');

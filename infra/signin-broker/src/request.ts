@@ -5,6 +5,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import {
   BOARD_CALLBACK_PATH,
+  type SecretVersions,
   brokerSecretFor,
 } from '../../../packages/server/src/auth/signin-broker-client.ts';
 import { isBoardHost } from '../../board-router-worker/board-host.ts';
@@ -61,11 +62,13 @@ export interface TokenRequest {
 export function readToken(
   params: URLSearchParams,
   masterKey: string,
+  versions?: SecretVersions,
 ): TokenRequest | { error: 'invalid_client' | 'invalid_request' } {
   const host = one(params, 'client_id');
   const secret = one(params, 'client_secret');
   if (!host || !secret || !isBoardHost(host)) return { error: 'invalid_client' };
-  if (!sameSecret(secret, brokerSecretFor(masterKey, host))) return { error: 'invalid_client' };
+  if (!sameSecret(secret, brokerSecretFor(masterKey, host, versions)))
+    return { error: 'invalid_client' };
   const code = one(params, 'code');
   const redirectUri = one(params, 'redirect_uri');
   const verifier = one(params, 'code_verifier');
@@ -84,11 +87,18 @@ export const sameSecret = (a: string, b: string): boolean =>
 export const bearerOf = (headers: Headers): string | null =>
   /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(headers.get('authorization') ?? '')?.[1] ?? null;
 
+const cookiePairs = (headers: Headers): string[] =>
+  (headers.get('cookie') ?? '').split(';').map((pair) => pair.trim());
+
+/** The names of the cookies sent that start with `prefix`. */
+export const cookieNames = (headers: Headers, prefix: string): string[] =>
+  cookiePairs(headers)
+    .filter((pair) => pair.startsWith(prefix))
+    .map((pair) => pair.split('=')[0] ?? '');
+
 /** One cookie's value, or null when it is absent or sent twice. */
 export function cookieOf(headers: Headers, name: string): string | null {
-  const values = (headers.get('cookie') ?? '')
-    .split(';')
-    .map((pair) => pair.trim())
+  const values = cookiePairs(headers)
     .filter((pair) => pair.startsWith(`${name}=`))
     .map((pair) => pair.slice(name.length + 1));
   return values.length === 1 ? (values[0] ?? null) : null;
