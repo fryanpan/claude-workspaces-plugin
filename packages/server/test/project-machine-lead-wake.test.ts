@@ -436,6 +436,11 @@ describe.skipIf(BASH === null)('the supervisor types only for what the channel m
     sup.record('user', sup.wakeLine);
     sup.raw({ type: 'assistant', isApiErrorMessage: true, message: { content: [] } });
     await waitFor(() => sup.keys().length === 4, { timeout: 15_000, describe: 'the retype' });
+    const health = join(sup.events, '..', 'lead-health.json');
+    await waitFor(() => readFileSync(health, 'utf8').includes('the last one was not answered'), {
+      timeout: 10_000,
+      describe: 'the retype in lead-health.json',
+    });
     takeWake(sup);
     await pollsGo(sup, 60);
     expect(sup.keys()).toHaveLength(4);

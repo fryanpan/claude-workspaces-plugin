@@ -468,7 +468,7 @@ What the lead can reach:
   too
   (`$CW_LEAD_ROOT/board-wake-owed`). One tmux refuses is tried at the next
   poll, and one typed but never answered is typed again after 120s, then at
-  doubling intervals up to about an hour. A wake still owed to a session that
+  doubling intervals up to about an hour, and `lead-health.json` says so. A wake still owed to a session that
   has not read idle for 120s (a reply cut off at `max_tokens`, say) is
   reported in `lead-health.json`. Nothing is typed without an event, and no
   event is ever deleted: settled batches are kept in

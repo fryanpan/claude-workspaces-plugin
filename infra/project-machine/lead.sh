@@ -346,15 +346,16 @@ type_wake() {
   # Escape interrupts a working model. Not Ctrl-C: Ctrl-C interrupts too, and
   # on an empty prompt a second one exits the session.
   if still_idle "$1" "$2" && tmux send-keys -t "$SESSION" Enter; then
-    if [ "$typed_at" -gt 0 ] && [ "$retype_after" -lt 3600 ]; then
-      retype_after=$((retype_after * 2))
-    fi
-    typed_at=$now
     log "woke the session for board events its channel did not deliver"
-    if [ "$owed_reported" != 0 ]; then
+    if [ "$typed_at" -gt 0 ]; then
+      [ "$retype_after" -ge 3600 ] || retype_after=$((retype_after * 2))
+      owed_reported=retyped
+      health running "the board wake was typed again: the last one was not answered"
+    elif [ "$owed_reported" != 0 ]; then
       owed_reported=0
       health running "the owed board wake was typed"
     fi
+    typed_at=$now
   else
     tmux send-keys -t "$SESSION" C-u
     log "the session was no longer idle after the wake line was typed; cleared it unsent, and the wake stays owed"
