@@ -10,6 +10,8 @@ import type { TfOutputs } from '../cloudflare/outputs.ts';
 import type { MachineFacts } from './machine-facts.ts';
 import { signInHost } from './settings.ts';
 
+const ACCESS_SETTINGS = ['CF_ACCESS_TEAM_DOMAIN', 'CF_ACCESS_AUD', 'CF_ACCESS_HOST_AUDS'] as const;
+
 export interface OwnSignIn {
   on: boolean;
   /** For the row: where sign-in is on, or why it does not count as on. */
@@ -30,6 +32,14 @@ export function ownSignIn(facts: MachineFacts | null, host: string | null): OwnS
   if (!host) return no('the outputs name no host to sign in on');
   // The server takes a session on the sign-in address alone.
   if (s.origin !== `https://${host}`) return no(`the board's own sign-in is not on ${host}`);
+  const { server } = facts;
+  // An untrusted host answers 403 before any sign-in.
+  const trusted = (server.CW_PROXIED_TRUSTED_HOSTS ?? '').split(',');
+  if (!trusted.some((h) => h.trim().toLowerCase() === host))
+    return no(`the server does not trust ${host}`);
+  // Until the owner first signs in, the server still takes this application's stamp.
+  const left = ACCESS_SETTINGS.filter((n) => (server[n] ?? '').trim() !== '');
+  if (left.length > 0) return no(`the server still has ${left.join(', ')}`);
   return { on: true, why: `the board's own sign-in is on at ${host}` };
 }
 
@@ -39,23 +49,16 @@ export function boardHost(outputs: TfOutputs, project: string): string | null {
   return 'host' in h ? h.host : null;
 }
 
-const ACCESS_SETTINGS: readonly string[] = [
-  'CF_ACCESS_TEAM_DOMAIN',
-  'CF_ACCESS_AUD',
-  'CF_ACCESS_HOST_AUDS',
-];
-
 /**
  * An Access setting's answer on a project with no Access application, or null
- * for any other setting. A value left on the server fails: until the owner
- * first signs in, the server would still take that application's stamp.
+ * for any other setting.
  */
 export function noAccessAnswer(
   name: string,
   have: string | undefined,
   signIn: OwnSignIn,
 ): { answer: string; ok: boolean } | null {
-  if (!ACCESS_SETTINGS.includes(name)) return null;
+  if (!(ACCESS_SETTINGS as readonly string[]).includes(name)) return null;
   if ((have ?? '').trim() !== '')
     return { answer: 'set on the server, and the project has no Access application', ok: false };
   return signIn.on

@@ -1840,8 +1840,8 @@ Google sign-in instead, so it passes those Access checks, and the three
 `CF_ACCESS_*` checks below, only when its machine says that sign-in is on
 (`wall-signin.ts`). The probe reads the running server's settings with the
 server's own parser: `CW_SIGNIN` must be `better-auth`, with a Google client
-and secret, and `CW_SIGNIN_ORIGIN` must be the project's own address. Any
-other mode or address fails, and so does a `CF_ACCESS_*` value left on that
+and secret, and `CW_SIGNIN_ORIGIN` must be the project's own address, which
+`CW_PROXIED_TRUSTED_HOSTS` must hold. Any other mode or address fails, and so does a `CF_ACCESS_*` value left on that
 server, a machine that does not answer, and one whose image is older than
 the check. The report asks these machines with `--no-drift` too. Only the
 mode and the address leave the machine, never the client or its secret. A

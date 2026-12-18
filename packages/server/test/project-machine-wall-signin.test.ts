@@ -153,9 +153,16 @@ describe('a project with no Access application', () => {
     expect(six(probed({})).failed).toEqual(expect.arrayContaining(CHECKS));
   });
 
+  it('fails when the server does not trust the address sign-in is on', () => {
+    const r = six(probed(without('CW_PROXIED_TRUSTED_HOSTS')));
+    expect(r.failed).toEqual([...CHECKS, 'CW_PROXIED_TRUSTED_HOSTS']);
+    expect(r.text).toContain(`does not trust ${HOST}`);
+  });
+
   it('fails an Access setting left on its server', () => {
     const r = six(probed({ ...DEPLOYED, CF_ACCESS_AUD: 'aud-old' }));
-    expect(r.failed).toEqual(['CF_ACCESS_AUD']);
+    expect(r.failed).toEqual(CHECKS);
+    expect(r.text).toContain('still has CF_ACCESS_AUD');
     expect(r.text).not.toContain('aud-old');
   });
 });
