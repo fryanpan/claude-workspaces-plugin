@@ -67,6 +67,14 @@ describe.skipIf(CHROME === null)('waiting for a page to go idle', () => {
     expect(await cdp.evaluate('clearTimeout(late), said')).toEqual([]);
   }, 60_000);
 
+  it('waits for an interval due inside the window, however long its gap', async () => {
+    // 600ms into a 1000ms gap: due in 400, inside a window of 500.
+    await cdp.evaluate(`said.length = 0; window.beat = setInterval(() => said.push('beat'), 1000);
+      new Promise((r) => setTimeout(r, 600))`);
+    await idle(cdp, 500);
+    expect(await cdp.evaluate('clearInterval(beat), said')).toContain('beat');
+  }, 60_000);
+
   it('waits for a transition to finish', async () => {
     await cdp.evaluate(`card.className = 'off'`);
     expect(await idle(cdp, 20_000)).toBe('idle');

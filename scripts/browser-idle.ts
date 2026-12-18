@@ -7,12 +7,13 @@
  * request or socket still opening, no transition that ends inside it, no
  * scroll still moving and no tap still owed its click, for `CALM_FRAMES`
  * frames in a row. A page that never goes quiet gets the whole `atMost`,
- * which is the sleep this replaces. So a case that proves nothing happened
- * still proves it: whatever could have happened in the window has already
- * had its turn.
+ * which is the sleep this replaces.
  *
- * What it cannot see is news from outside the page: a frame on an open
- * socket, or a module still arriving for an `import()`. So use it for a
+ * It cannot see a page that moves by drawing frame after frame. A case that
+ * says something stays put for a time must sleep that time.
+ *
+ * Nor can it see news from outside the page: a frame on an open socket, or a
+ * module still arriving for an `import()`. So use it for a
  * page that holds all it needs, as a widget driver's file does. A page
  * served by the board draws in stages from both, and looked idle before its
  * comments were drawn (1 run of 13). Wait there for what the news draws.
@@ -29,7 +30,10 @@ const WATCH = `(() => {
   const real = { set: window.setTimeout.bind(window), raf: window.requestAnimationFrame.bind(window) };
   const now = () => performance.now();
   const timers = new Map();
-  const every = new Map();
+  const every = new Map(); // when each interval is next due
+  const call = (fn, args) => {
+    if (typeof fn === 'function') fn(...args); else (0, eval)(String(fn));
+  };
   const wrapClear = (name, map) => {
     const f = window[name].bind(window);
     window[name] = (id) => { map.delete(id); f(id); };
@@ -37,7 +41,7 @@ const WATCH = `(() => {
   window.setTimeout = (fn, ms, ...args) => {
     const id = real.set(() => {
       timers.delete(id);
-      if (typeof fn === 'function') fn(...args); else (0, eval)(String(fn));
+      call(fn, args);
     }, ms);
     timers.set(id, now() + (Number(ms) || 0));
     return id;
@@ -45,8 +49,12 @@ const WATCH = `(() => {
   wrapClear('clearTimeout', timers);
   const setEvery = window.setInterval.bind(window);
   window.setInterval = (fn, ms, ...args) => {
-    const id = setEvery(fn, ms, ...args);
-    every.set(id, Number(ms) || 0);
+    const gap = Number(ms) || 0;
+    const id = setEvery(() => {
+      every.set(id, now() + gap);
+      call(fn, args);
+    }, ms);
+    every.set(id, now() + gap);
     return id;
   };
   wrapClear('clearInterval', every);
@@ -88,7 +96,7 @@ const WATCH = `(() => {
     if (requests > 0 || opening.size > 0) return true;
     if (lifted && !lifted.defaultPrevented) return true;
     for (const at of timers.values()) if (at <= until) return true;
-    for (const ms of every.values()) if (t + ms <= until) return true;
+    for (const at of every.values()) if (at <= until) return true;
     for (const root of roots) {
       for (const a of root.getAnimations()) {
         const end = a.effect ? Number(a.effect.getComputedTiming().endTime) : 0;

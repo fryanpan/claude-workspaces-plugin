@@ -25,6 +25,7 @@ import {
   Cdp,
   launchChrome,
   pageSocketUrl,
+  sleep,
   stopBrowser,
 } from '../../../scripts/headless-chrome.ts';
 import { chromeLaunchArgs, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
@@ -206,7 +207,9 @@ async function drive(cdp: Cdp, dir: string, bundle: string): Promise<Reading> {
       })()`);
       await idle(cdp, 300);
       const look = (await cdp.evaluate(LOOK)) as Look;
-      await idle(cdp, 500);
+      // A sleep, not `idle`: the widget places the popover on every frame, so a
+      // slow creep shows only with time.
+      await sleep(500);
       look.popLater = ((await cdp.evaluate(LOOK)) as Look).pop;
       look.el = (await cdp.evaluate(`(() => {
         const r = document.getElementById(${JSON.stringify(id.slice(2))}).getBoundingClientRect();
