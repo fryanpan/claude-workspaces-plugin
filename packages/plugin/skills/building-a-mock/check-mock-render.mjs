@@ -174,7 +174,8 @@ const PROBE = `(() => {
         && getComputedStyle(el).visibility !== 'hidden') { widget = true; break; }
   }
   const se = document.scrollingElement || document.documentElement;
-  return JSON.stringify({ url: location.href, widget, scrollWidth: se.scrollWidth, clientWidth: se.clientWidth });
+  const host = document.querySelector('iframe[data-cw-mock-frame]') !== null;
+  return JSON.stringify({ url: location.href, widget, host, scrollWidth: se.scrollWidth, clientWidth: se.clientWidth });
 })()`;
 
 async function evaluate(cdp, sessionId, contextId) {
@@ -220,14 +221,14 @@ const LINKED = new Set(['Stylesheet', 'Script']);
 
 /**
  * The mock's own stylesheet and script responses with an error status, as
- * failure lines. When the URL is the board's host page, the mock is its frame,
- * so the host page's own requests are left out; opened alone, the page is the
- * mock.
+ * failure lines. When the URL is the board's host page (it holds the
+ * `data-cw-mock-frame` iframe), the mock is that frame, so the host page's own
+ * requests are left out; opened alone, the page is the mock.
  */
 function deadLinks(responses, docs, mockUrl, topFrameId) {
   const own = new Set([mockUrl, ...docs.map((d) => d.url)].map(originOf));
   const framed = responses.filter((r) => r.frameId !== topFrameId);
-  const mine = docs.length > 1 ? framed : responses;
+  const mine = docs.some((d) => d.host) ? framed : responses;
   const seen = new Set();
   const lines = [];
   for (const r of mine) {
