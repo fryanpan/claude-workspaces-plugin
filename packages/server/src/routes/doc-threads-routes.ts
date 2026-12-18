@@ -777,9 +777,11 @@ export async function handleDocThreadRoutes(
     //
     // Agents only. A withdrawal is a statement about what its author
     // meant to ask, and a share visitor is a reader — the person a
-    // review item is FOR — so the door they get is /answer.
+    // review item is FOR — so the door they get is /answer. A board
+    // agent token also arrives as a visitor; the door has already held it
+    // to its own board, and it is an agent, so it passes.
     if ((threadRest === '/withdraw' || threadRest === '/withdraw/undo') && req.method === 'POST') {
-      if (visitor) return j(403, { error: 'not available to share visitors' });
+      if (visitor && !rq.boardAgent) return j(403, { error: 'not available to share visitors' });
       const body = sent<ThreadWithdrawBody>(await safeJson(req));
       const user = authorFor(body?.author);
       const commentId = body?.commentId as string | undefined;
@@ -843,7 +845,7 @@ export async function handleDocThreadRoutes(
       // On-demand generation. The scheduled path is debounced and
       // fire-and-forget; this one blocks and reports what happened,
       // because an agent asked for it and is waiting.
-      if (visitor) return j(403, { error: 'not available to share visitors' });
+      if (visitor && !rq.boardAgent) return j(403, { error: 'not available to share visitors' });
       const t = docStore.getThread(docId, threadId);
       if (!t) return j(404, { error: 'thread not found' });
       if (!summarizer?.enabled) {
@@ -893,7 +895,8 @@ export async function handleDocThreadRoutes(
     if (threadRest === '/progress' && req.method === 'POST') {
       // An agent's mark on a person's comment (`thread-progress.ts`). Not a
       // share visitor's to set: the mark speaks for whoever is doing the work.
-      if (visitor) return j(403, { error: 'not available to share visitors' });
+      // A board agent token is an agent held to its own board, so it may.
+      if (visitor && !rq.boardAgent) return j(403, { error: 'not available to share visitors' });
       const body = sent<ThreadProgressBody>(await safeJson(req));
       const state = body?.state;
       if (state !== 'working' && state !== 'done' && state !== 'open') {
