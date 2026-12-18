@@ -40,7 +40,9 @@ function mount(baseText: string, md: string) {
   return { parent, surface };
 }
 
-const tick = () => new Promise((r) => setTimeout(r, 25));
+const tick = async () => {
+  for (let turn = 0; turn < 4; turn++) await new Promise((r) => setTimeout(r, 1));
+};
 
 const marked = (parent: HTMLElement): string[] =>
   Array.from(parent.querySelectorAll('ins.cw-ins')).map((e) => (e.textContent ?? '').trim());

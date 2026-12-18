@@ -13,6 +13,7 @@ import { type ActivityEvent } from '../src/board/board-presence-model.ts';
 import { mountTaskDetailIsland, taskDetailData } from '../src/board/task-detail-island.tsx';
 import { IPAD, installSheets, setViewport, styleOf } from './css-harness.ts';
 import { frame, surfaceOf, typeInComposer } from './support/composer.ts';
+import { selectionSettled } from './support/selection-settle.ts';
 
 /**
  * The island's own contract, as opposed to what the panel SHOWS — that is
@@ -357,9 +358,6 @@ const rowsIn = (host: HTMLElement) => [
   ...host.querySelectorAll<HTMLElement>('.board-detail-transitions > li'),
 ];
 
-/** The pill keys off `selectionchange`, debounced — wait it out. */
-const settle = () => new Promise((r) => setTimeout(r, 160));
-
 /** Select `phrase` inside `el` the way a finger does, and let the pill hear. */
 async function select(el: Element, phrase: string): Promise<void> {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -378,8 +376,7 @@ async function select(el: Element, phrase: string): Promise<void> {
   const sel = window.getSelection();
   sel?.removeAllRanges();
   sel?.addRange(r);
-  document.dispatchEvent(new Event('selectionchange'));
-  await settle();
+  await selectionSettled();
 }
 
 function threadOn(phrase: string, text: string, id = 'th-1'): Thread {
@@ -585,8 +582,7 @@ describe('commenting on the feed like a doc', () => {
       const sel = window.getSelection();
       sel?.removeAllRanges();
       sel?.addRange(r);
-      document.dispatchEvent(new Event('selectionchange'));
-      await settle();
+      await selectionSettled();
     };
     for (const sel of ['.board-note-age', '.board-note-kind', '.board-note-agent']) {
       await selectAll(list.querySelector(sel) as Element);

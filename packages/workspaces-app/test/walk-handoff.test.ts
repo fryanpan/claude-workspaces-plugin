@@ -170,8 +170,9 @@ describe('the boot opens a ?walk=1 handoff on the queue, once', () => {
   beforeEach(() => {
     resetBoardServer();
     // `shouldAdvanceTime` keeps `settle()`'s own zero-delay turns running
-    // while the 4s stand-down timer is faked.
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // while the 4s stand-down timer is faked. One millisecond at a time: at
+    // the default 20, each of settle's twelve turns waits 20ms.
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 });
   });
   afterEach(() => {
     vi.useRealTimers();
