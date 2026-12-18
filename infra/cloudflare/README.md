@@ -138,8 +138,8 @@ token, seals its client id and secret to the Mac at once (`CW_HANDOFF_OUT`,
 account again so the import finds it. It refuses, making nothing, when no
 sink is set or the Mac's key is not committed. `bun run handoff:pull` then
 puts the pair into the Keychain as `cw-<name>-access-client-id` and
-`cw-<name>-access-secret` (the name lower-cased, spaces as dashes; `agent moi`
-becomes `cw-agent-moi-access-secret`), the services `CW_ACCESS_SECRET_SERVICE`
+`cw-<name>-access-secret` (the name lower-cased, spaces as dashes; `agent riverbend`
+becomes `cw-agent-riverbend-access-secret`), the services `CW_ACCESS_SECRET_SERVICE`
 and the relay configs name. Neither value is printed or written unsealed. The
 apply imports the token by id, and an imported token has no secret in the
 state: Cloudflare returns it only to the call that made it. A plan, which
@@ -174,9 +174,11 @@ to either Worker's `worker.js`, or to itself:
 
 The repo is public, so its logs and comments are too. With `--ci`,
 terraform's own output is not printed. A plan is reported as resource
-addresses and verbs only (`plan-summary.ts`), and addresses carry project
-labels and Worker names, never a hostname: routes and records are keyed by
-label. terraform's errors still print.
+addresses and verbs only (`plan-summary.ts`), with each key, which is a
+project's label, replaced by a number. Addresses carry Worker names and never
+a hostname. terraform's errors still print; a step before it hides every
+project label and service token name from the log
+(`infra/project-machine/mask-names.ts`).
 
 Each credential is meant to be set twice under one name. The repository's
 copy is read-only, for pull request plans. The `cloudflare-prod` environment's copy
@@ -223,7 +225,7 @@ The token gets the apply permissions below plus Workers R2 Storage Bucket
 Item Write on the state bucket alone, and no API Tokens permission, so it
 cannot make a wider token. CI never runs this root, so the token never
 manages itself. It writes no Fly token and no owner address: `fly.yml` runs in
-`fly-<project>` environments that hold one app's token each ("Fly's CI
+`fly-p<number>` environments that hold one app's token each ("Fly's CI
 tokens"). An apply after an earlier one wrote them deletes `FLY_API_TOKEN` and
 `CW_SECRET_CW_BOARD_OWNER_EMAIL` from `cloudflare-prod`, with `--drop`.
 
@@ -327,7 +329,7 @@ secret to each, `FLY_DEPLOY_TOKEN`, through the GitHub provider alone:
 
 | Environment | App | Read by |
 | --- | --- | --- |
-| `fly-<project>`, each project in `infra/project-machine/machines.json` | `cw-<project>` | `fly.yml`'s deploy job for that project |
+| `fly-p<number>`, each project on the private machine list (`infra/project-machine/machine-list.ts`) | `cw-<project>` | `fly.yml`'s deploy job for that project |
 | `fly-appkit-staging` | `cw-appkit-trial-staging` | `app-kit-staging.yml` |
 
 Each environment admits deployments from `main` alone (custom branch
@@ -368,7 +370,7 @@ Every apply cuts new tokens, so the weekly run (`fly-ci-tokens.yml`, every
 Monday) keeps each one inside its 90-day window. An attenuated token
 cannot be revoked alone: revoking means revoking the org token it was cut
 from, and the window bounds a leaked one until then. The daily wall report
-(`machine:wall-report`) fails if a `fly-<project>` environment is missing,
+(`machine:wall-report`) fails if a `fly-p<number>` environment is missing,
 admits another branch, or holds no token or one older than 45 days, and if
 any GitHub secret outside the `fly-org` environment is named `FLY_API_TOKEN`.
 
@@ -427,7 +429,7 @@ new app gets its sign-in live):
 ## Fly
 
 `.github/workflows/fly.yml` deploys each project machine's image from main
-with `machine:deploy`, one job per project in that project's `fly-<project>`
+with `machine:deploy`, one job per project in that project's `fly-p<number>`
 environment, with its `FLY_DEPLOY_TOKEN` and no Cloudflare credential ("Fly's
 CI tokens"). Server code still reaches machines as the signed releases
 `.github/workflows/server-release.yml` publishes.

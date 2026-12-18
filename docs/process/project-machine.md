@@ -52,6 +52,72 @@ Gemini, and the doc and board pages say so
 only when the Keychain holds `cw-<project>-anthropic-api-key`, which a person
 adds; a project without one runs with Claude off.
 
+## Adding a project
+
+No step here is a commit, a pull request or a merge. This repository is
+public, so the list of project machines is not in it: it is one file on the
+Mac, and GitHub gets a copy as the secret `CW_PROJECT_MACHINES`
+(`infra/project-machine/machine-list.ts` says what an entry holds, and
+`machines.example.json` beside it shows one). Run these on the Mac, in order:
+
+1. **Give the project its hostname.** Add
+   `"<project>": "<project>-origin.<zone>"` to the router config's `projects`
+   ("The tunnel", below), run `bun run cf:sync-config`, and wait for the
+   `cloudflare` run it starts to pass. It makes the tunnel.
+2. **Put the project on the list.**
+
+   ```bash
+   bun run machine:projects add <project> --memory 2048 --lead-token <label> \
+     --seed-board "<board name>" --seed-owner-only [--push-repo <owner/name>]...
+   ```
+
+   This is the one command that adds a project. It checks the entry, gives
+   the project the next number `<n>`, saves the Mac's list and sends it to
+   GitHub. From here until step 3 passes, a `fly.yml` run fails for this
+   machine alone, because it has no deploy token yet.
+3. **Make the machine.** `gh workflow run fly-provision.yml --ref main -f
+   machine=<n>`, and wait for it to pass.
+4. **Take what it made for the Mac.** `bun run handoff:pull` puts the backup
+   key, the bucket credential and the Mac's token for the app in place.
+5. **Read Cloudflare again.** `gh workflow run wall-read.yml --ref main`, and
+   wait for it to pass. The Mac's next deploy takes the tunnel from this
+   read. Without a read newer than step 1 it stops with "the Terraform state
+   has no tunnel".
+6. **Deploy from the Mac.** `bun infra/project-machine/machines.ts deploy
+   --project <project>`, without `--no-terraform-outputs`: this is the deploy
+   that sets the sign-in address, the owner and the lead's token.
+7. **Move the board**, if the project has one on the Mac ("Moving a board
+   onto the machine", below), or take the id of the board the machine seeded
+   ("The lead agent", below). Put the id in the entry's `leadBoard`, run
+   `bun run machine:projects sync`, and repeat step 6.
+8. **Check it** with `bun run machine:ready <project>` ("Checking the machine
+   is ready", below), after the relays and Home are set up.
+
+### The list of machines
+
+| To | Run on the Mac |
+| --- | --- |
+| See the list | `bun run machine:projects list` |
+| Add a project | `bun run machine:projects add <project> ...` |
+| Change a setting | edit `~/Library/Application Support/claude-workspaces/project-machines/machines.json`, then `bun run machine:projects sync` |
+| Take a machine off | `bun run machine:projects retire <project>`: CI stops deploying it and renewing its tokens. Its Fly app still runs, and its GitHub environment stays until somebody deletes it |
+
+- **A number is a machine's public name.** GitHub shows anyone a run's job
+  names, environments and inputs, so those say `<n>` and `fly-p<n>`. A number
+  is never given to a second project: a retired one stays on the list, and a
+  list with a number missing is refused.
+- **Nobody reviews a change to the list.** So `add`, `retire` and `sync` print
+  what changes against the last list sent, and keep a dated copy of each list
+  sent in `history/` beside the file. Every check on an entry runs before it
+  is sent, and again in each job that reads it.
+- **A missing or unreadable list fails.** A job without the secret ends red
+  and deploys nothing. On the Mac every command that needs the list stops. If
+  the file is lost, copy the newest one in `history/` back. Do not start a new
+  list: numbers would begin again at 1 and land on other projects'
+  environments.
+- **A job hides every name on the list from its log** before it runs anything
+  else that has the list (`mask-names.ts`).
+
 ## What the deploy needs
 
 Since the keeper retired ([keeper.md](keeper.md), "Retired"), the Mac holds
@@ -59,7 +125,7 @@ no Fly org token and no Cloudflare token. Two workflows hold them:
 
 - **Making a project** (its app, volume, bucket, backup key, push keys and
   tunnel token) is `.github/workflows/fly-provision.yml`, dispatched on main
-  with the project's name once `machines.json` lists it. Its `outputs` job,
+  with the machine's number once the list holds it. Its `outputs` job,
   in `cloudflare-prod`, reads the tunnel token and the Access settings and
   seals them to `fly-org`. Its `provision` job, in `fly-org` with the org
   token, runs `machine:deploy`. What that run makes for the Mac (the backup
@@ -82,14 +148,14 @@ bun run machine:deploy --project <project> [--memory 512] [--volume-gb 1] [--reg
     [--tunnel quick|named] [--tf-env prod|staging] [--dry-run]
 ```
 
-For a project `machines.json` lists, use `bun
+For a project on the machine list, use `bun
 infra/project-machine/machines.ts deploy --project <project>`: it passes
 the entry's settings. `machine:deploy` by hand gets the same result. It
 fills in the entry's tunnel, memory, lead board, push repos and seed board
 where you leave them out, and refuses a value that differs from the entry,
 so a run that forgets `--seed-board` no longer removes the seed board's
 settings. To change a
-listed machine's settings, change `machines.json` in a PR.
+listed machine's settings, change its entry ("The list of machines", above).
 
 It reads what exists and does only what is missing. Steps 1 to 5 and the
 push keys run only inside `fly-provision.yml`; on the Mac a run that would
@@ -207,7 +273,7 @@ the fewest shared CPUs that hold its memory: `shared-cpu-1x` up to 2048,
 ([Fly's sizing rule](https://docs.fly.io/machines/guides-examples/machine-sizing),
 `infra/project-machine/vm-size.ts`). A lead needs 2048 or more. A machine
 that also runs a project's test suites is sized from their measured peak:
-MOI's three PRs' suites at once peaked at about 7.7 GB, so it runs on 16384,
+One project's three PRs' suites at once peaked at about 7.7 GB, so it runs on 16384,
 `shared-cpu-8x`.
 
 ### The tunnel
@@ -361,7 +427,7 @@ through a PR; `fly.yml` deploys each machine's image when it merges, so each
 image carries the key. Rotating the key is the same steps.
 
 `infra/project-machine/machines.ts` still runs `machine:deploy` for every
-machine in `machines.json`; nothing runs it on a schedule.
+machine on the list; nothing runs it on a schedule.
 
 ### Checking it
 
@@ -391,7 +457,7 @@ bun run machine:deploy --project <project> --memory 2048 \
   [--github-deploy-key <keychain entry> --lead-repo <owner/name>]
 ```
 
-For a project `machines.json` lists, put the memory and lead board in its
+For a project on the machine list, put the memory and lead board in its
 entry instead (`memory`, `leadBoard`): a hand run refuses flags the entry
 does not set.
 
@@ -399,11 +465,11 @@ does not set.
   deploy sends no sign-in, though the Mac's Keychain holds one.
 - A new project's first board can come from the machine itself: give its
   entry `"seedBoard": "<name>"` and `"seedOwnerOnly": true`. The next
-  deploy (`fly.yml` runs one on the merge) sets the name alone, reading no
-  Keychain, so the server makes the board at boot and
+  deploy sets the name alone, reading no Keychain, so the server makes the board at boot and
   lets in nobody but the owner. The server logs `seed board <id>: created`,
   which `fly logs -a cw-<project>` shows with the app's own token. Put that
-  id in the entry's `leadBoard` in a second pull request, and deploy again.
+  id in the entry's `leadBoard`, run `bun run machine:projects sync`, and
+  deploy again.
 - The sign-in is `CLAUDE_CODE_OAUTH_TOKEN`. A deploy takes it from the central
   list when the list holds a token (see [The central token list](#the-central-token-list)),
   and asks for no sign-in. With an empty list it is a token made for this org
@@ -420,7 +486,7 @@ does not set.
   exact token (`entrypoint.sh`). So a token with no marker, or one set over a
   listed marker, starts no lead. A token set by hand over an org-name marker
   still does. The next deploy on the Mac sees no
-  `CW_LEAD_TOKEN_ORG` and sets the listed token `machines.json` pins on the
+  `CW_LEAD_TOKEN_ORG` and sets the listed token the machine list pins on the
   project, refuses when the list holds tokens and none is pinned, or with an
   empty list asks for the org's approval.
 - The Mac's walled lead keeps its own Keychain sign-in,
@@ -430,9 +496,9 @@ does not set.
   org loses its lead. `--refresh-lead` then makes the org a new one. With
   tokens on the list, `--refresh-lead` must name the pinned one with
   `--claude-token`.
-- A deploy takes a listed token only where `machines.json` pins it on the
+- A deploy takes a listed token only where the machine list pins it on the
   project (`"leadToken": "<label>"`), so which org uses which sign-in is
-  written down and merged (wall-off review H2). A project with no pin is
+  written down (wall-off review H2). A project with no pin is
   refused while the list holds a token; the refusal names the first label no
   project pins, or the first listed when all are pinned. Orgs may share a
   label (Bryan, 2026-11-24), and a lead moves orgs between tokens to spread
@@ -598,7 +664,7 @@ What the lead can reach:
   machine has a cgroup v2 memory controller (the entrypoint mounts cgroup2 at
   `/sys/fs/cgroup` if nothing is mounted there), the lead is in a group of its
   own, `cw-lead`, with that `memory.max`, and the boot log says `capped at
-  1280M by its cgroup`. Where it has none, which is what cw-moi's boot log
+  1280M by its cgroup`. Where it has none, which is what one project's boot log
   showed on 6 November, a root watchdog (`lead-memory.sh`) adds up the PSS of
   every process of the `lead` uid every 2 seconds and kills them all with
   SIGKILL once the total passes the cap; the log says `capped at 1280M by a
@@ -720,7 +786,7 @@ Detach with `Ctrl-b d`; exiting Claude Code ends the session, and the
 supervisor starts another. `fly secrets set CW_LEAD_REMOTE_CONTROL=1` starts
 each session with Remote Control, named after the agent (the flag is in the
 pinned Claude Code build). The daily wall report fails a machine whose lead
-runs with Remote Control unless its `machines.json` entry says
+runs with Remote Control unless its entry on the machine list says
 `"remoteControl": true`.
 
 ### The lead's limits: checking them on a machine
@@ -794,7 +860,7 @@ label, never a value:
 | Move a project | `bun run machine:tokens move --project <name> --to <label>` |
 
 - A label is a name for an account, not an address: a-z, 0-9 and `-`.
-- A deploy that needs a token takes the label `machines.json` pins on the
+- A deploy that needs a token takes the label the machine list pins on the
   project (above). It sets the token and a marker
   (`listed:<label>:<sha256 of org, label and token>`) in `CW_LEAD_TOKEN_ORG`.
 - **A move** is `fly secrets import` without `--stage`, which sets both and
@@ -802,7 +868,7 @@ label, never a value:
   resumes its conversation. The move then waits until the machine reports the
   new label. That shows the machine took the token, not that Claude accepted
   it. Both calls run with the app's own token on the Mac, with no tap. Pin the
-  new label in `machines.json` first: a move to any other label is refused. It refuses, before
+  new label on the machine list first: a move to any other label is refused. It refuses, before
   any change, a project with no lead or a machine on an image older than this
   code, whose entrypoint would read the marker as another org's and start no
   lead. Deploy that project first. A move off a token made for one org leaves
@@ -812,7 +878,7 @@ label, never a value:
   `rate_limits` (5-hour and 7-day percentages and end times) in
   `/data/lead/usage.json`. `machine:tokens usage` reads that file as the `lead`
   user over `fly ssh console`, with each app's own token, for every project
-  `machines.json` lists. It shows
+  on the machine list. It shows
   each listed token's newest reading from the projects on it now, so a token
   no project runs on has no reading. The file is the lead's to write, so a
   steered lead can misreport its own token.
@@ -929,12 +995,13 @@ fly secrets set --app cw-<project> \
 The lead pushes through the server, which holds one write deploy key per
 repo as the Fly secret `CW_GITHUB_PUSH_KEYS` and the board's repo list in
 `/data/cw/git-push.json`. `fly-provision.yml` makes the keys for the repos
-the project's entry in `infra/project-machine/machines.json` lists as
+the project's entry on the machine list names as
 `pushRepos` (`owner/name` each). The repos are never a dispatch input, so a
-repo gets a write key only through a merged change. Two projects may list
-one repo only when both also name it in `sharePushRepos`; otherwise the file
-is refused, because two orgs would hold a key that writes to it. Dispatch the workflow
-after that change lands, with `refresh_push_keys` to replace keys the app
+repo gets a write key only when somebody who may write this repository's
+secrets puts it on the list. Two projects may list one repo only when both
+also name it in `sharePushRepos`; otherwise the list is refused, because two
+orgs would hold a key that writes to it. Dispatch the workflow after `bun run
+machine:projects sync`, with `refresh_push_keys` to replace keys the app
 already has.
 
 For each repo the `fly-org` job makes a key pair in memory, registers the
@@ -1024,9 +1091,13 @@ delete the project's `board-key` and `board-key.sha256`, run the install with
 The org relay carries messages between the leads' seats
 ([cross-board.md](../architecture/cross-board.md)). It runs on the Mac.
 `bun run relay:install` installs it, or brings an install up to date, for the
-seats in `infra/org-relay/seats.json`. That file names each seat by its role
-and never by a board or doc id. A Mac seat names its agent id. A project seat
-names its project in `machines.json`, and its agent is that project's lead
+seats in two files: the Mac's own two in `infra/org-relay/seats.json`, and the
+project seats in `seats.json` beside the Mac's machine list, because this
+repository is public and a project seat names its project. The private file is
+`{"seats": [{"id": "<project>-lead", "project": "<project>"}]}`; it may not set
+`actsForOwner`, and without it the install stops. Both name each seat by its
+role and never by a board or doc id. A Mac seat names its agent id. A project seat
+names its project on the machine list, and its agent is that project's lead
 (`<project>-lead`, or the seat's `agentName`). The install sets that name on
 the machine as `CW_LEAD_AGENT_NAME`, so do not set it by hand. Two seats hold
 `crossOrganization`, Team Lead's and the Workspaces lead's: a message crosses
@@ -1115,7 +1186,7 @@ The script does these steps in order:
    the script asks each server for up to three minutes. If either check
    fails, the script exits 1 and revokes nothing.
 
-Run the script again whenever `seats.json` changes. A second run with nothing
+Run the script again whenever either seat file changes. A second run with nothing
 changed mints nothing, files nothing, sets no secret and does not restart the
 relay.
 
@@ -1437,7 +1508,7 @@ Through the tunnel the relay cannot mint its usual agent token (that route
 answers the machine's loopback only), and without one `/mcp` refuses the
 session and it starts with no tools. Mint the token on the machine for the
 agent id the session's `CW_AGENT_NAME` resolves to (`agent-` and the name in
-lower case with dashes: `MOI Lead` is `agent-moi-lead`), and keep it out of
+lower case with dashes: `Riverbend Lead` is `agent-riverbend-lead`), and keep it out of
 the terminal:
 
 ```bash
@@ -1727,7 +1798,7 @@ changes nothing. Per machine:
 | Trusted emails | `CW_PROXIED_TRUSTED_EMAILS` is unset or holds the owner alone | the same |
 | Loopback uid policy | the lead's uid is refused and `CW_LOOPBACK_SKIPS_ACCESS` is `1`; the users it still admits are listed | the same, and `/etc/passwd` |
 | `git-push.json` | it parses; each repo is listed with whether every push waits (a `.github/` change always does), and a board served by the Mac's git relay is named without its repos, which only the Mac lists | the file on the volume |
-| Push repo is this project's alone | no other machine's `git-push.json` names the same repo, unless every project naming it lists it in `sharePushRepos` | the same file on each machine, and `machines.json` |
+| Push repo is this project's alone | no other machine's `git-push.json` names the same repo, unless every project naming it lists it in `sharePushRepos` | the same file on each machine, and the Mac's machine list |
 | Deploy key | the lead's key is read-only on GitHub | its public half, matched against `gh api repos/<repo>/keys` for each repo the lead clones or may push to |
 | Tunnel ingress | cloudflared runs the named tunnel, whose ingress sends the project's host to the server and everything else to a 404 | Cloudflare's API |
 
@@ -1735,7 +1806,7 @@ Per project it also checks two things off the machine:
 
 | Check | Passes when | Read from |
 | --- | --- | --- |
-| `fly-<project>` environment | the GitHub Environment exists, admits `main` alone, and holds a `FLY_DEPLOY_TOKEN` updated in the last 45 days | `gh api` on the repository's environments |
+| `fly-p<number>` environment | the GitHub Environment exists, admits `main` alone, and holds a `FLY_DEPLOY_TOKEN` updated in the last 45 days | `gh api` on the repository's environments |
 | Live Access policies | the project's Access application admits only the emails, domains and service tokens `access.local.json` lists, with no bypass and no `everyone` | Cloudflare's API |
 
 Across the account it checks four more things. No secret in the repository
