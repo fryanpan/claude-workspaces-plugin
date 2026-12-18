@@ -4,8 +4,9 @@
 # `lead.sh supervise` as that user, with an environment of its own: the
 # Claude Code sign-in (CLAUDE_CODE_OAUTH_TOKEN) and its label on the central
 # list (CW_LEAD_TOKEN_LABEL), its board's socket (CW_BOARD_SOCKET), the
-# agent's name (CW_AGENT_NAME) and, when the project
-# has one, the repo's deploy key (CW_LEAD_GITHUB_DEPLOY_KEY), and none of the
+# agent's name (CW_AGENT_NAME), the running release's plugin
+# (CW_LEAD_PLUGIN_DIR, empty for the image's copy) and, when the project has
+# one, the repo's deploy key (CW_LEAD_GITHUB_DEPLOY_KEY), and none of the
 # machine's other secrets. Root starts this again if it exits.
 #
 #   lead.sh supervise   keep the session running; start it again when it ends
@@ -51,6 +52,8 @@ HOME="${HOME:?}"
 APP=/app
 LEAD_ROOT="${CW_LEAD_ROOT:?set by entrypoint.sh}"
 WORK="$LEAD_ROOT/work"
+# Beside the lead's own folder, in the volume's root, which only root writes.
+PLUGIN_COPY="${LEAD_ROOT%/*}/lead-plugin"
 SESSION=lead
 POLL=5
 QUICK=300
@@ -169,13 +172,36 @@ restart_requested() {
   [ "$(timeout "$RESTART_CHECK_TIMEOUT" bun "$APP/infra/project-machine/lead-restart.ts")" = restart ]
 }
 
+# The plugin folder the session loads: the running release's, which root puts
+# in $PLUGIN_COPY (lead-plugin.ts), else the image's. Any other path is
+# refused, and so is a folder with a link in it or anything with a write bit,
+# since the plugin's hooks and relay run with this user's sign-in.
+plugin_dir() {
+  local dir="${CW_LEAD_PLUGIN_DIR:-}" why=""
+  if [ -n "$dir" ]; then
+    if [ "$dir" != "$PLUGIN_COPY" ]; then
+      why="it is not $PLUGIN_COPY"
+    elif [ ! -f "$dir/.claude-plugin/plugin.json" ] || [ ! -f "$dir/mcp/relay.js" ]; then
+      why="it holds no plugin"
+    elif [ -n "$(find "$dir" \( -type l -o -perm -200 -o -perm -020 -o -perm -002 \) 2>&1 | head -n 1)" ]; then
+      why="it holds a link or something that can be written"
+    else
+      printf '%s' "$dir"
+      return
+    fi
+    log "not loading the plugin in $dir: $why" >&2
+  fi
+  printf '%s' "$APP/packages/plugin"
+}
+
 session() {
   cd "$WORK" || exit 1
   # The deploy key is in its file (deploy_key); the session's tools need
   # never see it in their environment.
   unset CW_LEAD_GITHUB_DEPLOY_KEY
-  # The plugin is the image's own copy, from the same commit as the server.
-  local args=(--plugin-dir "$APP/packages/plugin")
+  # From the same commit as the server.
+  local args=(--plugin-dir "$(plugin_dir)")
+  unset CW_LEAD_PLUGIN_DIR
   # A restart, a deploy included, resumes the last conversation in this
   # folder (convo_dir) rather than costing the lead its context; the first
   # boot has none and starts fresh.
@@ -592,6 +618,7 @@ supervise() {
   local fails=0 stuck_row=0 started turns_from now delay polls ended
   mkdir -p "$LEAD_ROOT" 2>/dev/null
   health running "supervisor started"
+  log "the session loads the plugin in $(plugin_dir)"
   while :; do
     started=$(date +%s)
     turns_from=$started

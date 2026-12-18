@@ -9,6 +9,7 @@
  *                               replaced, was downloaded (seconds since the epoch)
  *   <root>/take-now             asks release-wait.sh to take the newest release at once
  *   <root>/<commit>/            an installed release: the app the server runs
+ *       .signed/                the channel.json and tarball it was installed from
  *
  * The cycle, driven by `release-cli.ts` from `entrypoint.sh`:
  *
@@ -72,6 +73,12 @@ export interface ImageFacts {
 
 /** The file machine:deploy writes into the image's build context. */
 export const IMAGE_RELEASE_FILE = join('infra', 'project-machine', 'image-release.json');
+/**
+ * In an installed release, the signed manifest and tarball it came from, kept
+ * so that a later boot can check its plugin again (lead-plugin.ts). Only the
+ * trial and `current` keep it, since only they boot.
+ */
+export const SIGNED_DIR = '.signed';
 const KEEP_FAILED = 20;
 
 export const sha256Hex = (bytes: Uint8Array | string): string =>
@@ -198,8 +205,13 @@ function nodeModulesDirs(app: string): string[] {
   return dirs.filter((d) => existsSync(d));
 }
 
-/** Unpacks a verified tarball into `<root>/<commit>`, linked to the image's packages. */
-function unpack(root: string, m: ReleaseManifest, tarball: string, image: ImageFacts): void {
+/**
+ * Unpacks the verified release in incoming/ into `<root>/<commit>`, linked to
+ * the image's packages, and moves its manifest and tarball into SIGNED_DIR.
+ */
+function unpack(root: string, m: ReleaseManifest, image: ImageFacts): void {
+  const incoming = incomingDir(root);
+  const tarball = join(incoming, tarballName(m.commit));
   const tmp = join(root, `.unpack-${m.commit}`);
   const dest = join(root, m.commit);
   rmSync(tmp, { recursive: true, force: true });
@@ -223,6 +235,10 @@ function unpack(root: string, m: ReleaseManifest, tarball: string, image: ImageF
         `${dangling.length} package links do not resolve against the image (${first})`,
       );
     }
+    const signed = join(tmp, SIGNED_DIR);
+    mkdirSync(signed, { mode: 0o755 });
+    for (const f of ['channel.json', tarballName(m.commit)])
+      renameSync(join(incoming, f), join(signed, f));
     renameSync(tmp, dest);
   } catch (e) {
     rmSync(tmp, { recursive: true, force: true });
@@ -266,7 +282,7 @@ function installIncoming(
       log.push(`dropped the downloaded release ${m.commit}: its tarball is damaged`);
       return;
     }
-    unpack(root, m, tarball, image);
+    unpack(root, m, image);
     state.trial = ref(m);
     log.push(`release ${m.commit} (serial ${m.serial}) installed; booting it on trial`);
   } catch (e) {
@@ -319,6 +335,10 @@ export function promote(root: string): string[] {
   state.current = t;
   state.trial = null;
   writeState(root, state);
+  if (state.previous) {
+    const signed = join(root, state.previous.commit, SIGNED_DIR);
+    rmSync(signed, { recursive: true, force: true });
+  }
   const keep = new Set([
     state.current?.commit,
     state.previous?.commit,

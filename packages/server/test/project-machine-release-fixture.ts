@@ -27,12 +27,35 @@ export function makeKeys(): Keys {
 /** A full sha that names `n`, so each fixture release has its own commit. */
 export const commitFor = (n: number): string => n.toString(16).padStart(40, 'a');
 
+/** The files a session needs from the plugin folder, with `label` in two of them. */
+export function writePlugin(dir: string, label: string): void {
+  for (const d of ['.claude-plugin', 'bin', 'hooks', 'mcp']) {
+    mkdirSync(join(dir, d), { recursive: true });
+  }
+  writeFileSync(
+    join(dir, '.claude-plugin', 'plugin.json'),
+    JSON.stringify({ name: 'claude-workspaces', description: label }),
+  );
+  writeFileSync(join(dir, '.mcp.json'), '{}\n');
+  writeFileSync(join(dir, 'bin', 'claude-workspaces-mcp.sh'), '#!/bin/sh\n');
+  writeFileSync(join(dir, 'bin', 'claude-workspaces-hook.sh'), '#!/bin/sh\n', { mode: 0o755 });
+  writeFileSync(join(dir, 'hooks', 'hooks.json'), '{}\n');
+  writeFileSync(join(dir, 'mcp', 'relay.js'), `// ${label}\n`);
+}
+
 /**
  * An app tree the way the image lays one out: a bun.lock, an isolated
  * package store under node_modules/.bun, the root's and a workspace
- * package's links into it, and a server entry point saying `label`.
+ * package's links into it, a server entry point saying `label`, and, unless
+ * `plugin` is false, a plugin whose description says it.
  */
-export function writeApp(dir: string, label: string, lock = 'lockfile v1\n'): string {
+export function writeApp(
+  dir: string,
+  label: string,
+  lock = 'lockfile v1\n',
+  plugin = true,
+): string {
+  if (plugin) writePlugin(join(dir, 'packages', 'plugin'), label);
   mkdirSync(join(dir, 'node_modules', '.bun', 'lib0@1', 'node_modules', 'lib0'), {
     recursive: true,
   });
@@ -80,9 +103,10 @@ export function publish(
   store: Store,
   keys: Keys,
   serial: number,
-  opts: { lock?: string; bun?: string } = {},
+  opts: { lock?: string; bun?: string; plugin?: boolean } = {},
 ): ReleaseManifest {
-  const app = writeApp(mkdtempSync(join(scratch, 'checkout-')), `release ${serial}`, opts.lock);
+  const checkout = mkdtempSync(join(scratch, 'checkout-'));
+  const app = writeApp(checkout, `release ${serial}`, opts.lock, opts.plugin);
   const out = mkdtempSync(join(scratch, 'out-'));
   const m = buildRelease({
     app,

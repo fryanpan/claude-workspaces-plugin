@@ -78,6 +78,10 @@ RELEASE_CLI="$APP/infra/project-machine/release-cli.ts"
 # The public key baked into the image. Without it the machine never updates
 # itself and runs the image's app.
 RELEASE_KEY="$APP/infra/project-machine/release-signing-key.pub"
+# The running release's plugin, for the lead (lead-plugin.ts). Root's, in the
+# volume's root, so neither the lead nor cwrelease can change it. lead.sh
+# accepts this path and no other.
+LEAD_PLUGIN="$DATA_ROOT/lead-plugin"
 # A board pushed from the Mac (board-import-store.ts): cw's, received by the
 # server and imported by the next boot, as cw, before the server starts.
 IMPORTS="$DATA_ROOT/board-imports"
@@ -367,6 +371,19 @@ else
     ) &
     pids+=($!)
   fi
+  # The lead's plugin comes from the release the server runs, so its tools
+  # match its board; empty means the image's copy. Chosen once: another
+  # release, or a roll-back, is another boot.
+  lead_plugin=""
+  if [ "$SERVER_APP" != "$APP" ]; then
+    lead_plugin=$(
+      only_env PATH
+      bun "$HERE/lead-plugin.ts" --app "$SERVER_APP" --image "$APP" \
+        --public-key "$RELEASE_KEY" --out "$LEAD_PLUGIN"
+    ) || lead_plugin=""
+    [ -n "$lead_plugin" ] ||
+      log "the release's plugin could not be used; the lead loads the image's copy"
+  fi
   (
     child=""
     trap 'if [ -n "$child" ]; then kill -TERM "$child" 2>/dev/null; fi; exit 0' TERM INT
@@ -388,6 +405,7 @@ else
         export CW_BOARD_SOCKET="$SOCKETS/$LEAD_BOARD.sock" CW_WORKSPACE_ID="$LEAD_BOARD" CW_LEAD=1 \
           CW_AGENT_NAME="${CW_LEAD_AGENT_NAME:-${app#cw-}-lead}" \
           CW_LEAD_ROOT="$LEAD_ROOT" CW_LEAD_TOKEN_LABEL="$LEAD_TOKEN_LABEL" \
+          CW_LEAD_PLUGIN_DIR="$lead_plugin" \
           DISABLE_AUTOUPDATER=1 TERM=xterm-256color SHELL=/bin/bash \
           ENABLE_CLAUDEAI_MCP_SERVERS=false \
           PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
@@ -402,7 +420,7 @@ else
         proxy_env
         # shellcheck disable=SC2086
         only_env PATH TERM SHELL CLAUDE_CODE_OAUTH_TOKEN CW_BOARD_SOCKET CW_WORKSPACE_ID CW_LEAD \
-          CW_AGENT_NAME CW_LEAD_ROOT CW_LEAD_TOKEN_LABEL CW_LEAD_REMOTE_CONTROL \
+          CW_AGENT_NAME CW_LEAD_ROOT CW_LEAD_PLUGIN_DIR CW_LEAD_TOKEN_LABEL CW_LEAD_REMOTE_CONTROL \
           CW_LEAD_GITHUB_DEPLOY_KEY CW_LEAD_INBOX_DOC CW_RELAY_AGENT_ID \
           DISABLE_AUTOUPDATER ENABLE_CLAUDEAI_MCP_SERVERS \
           PLAYWRIGHT_BROWSERS_PATH PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD $PROXY_VARS
