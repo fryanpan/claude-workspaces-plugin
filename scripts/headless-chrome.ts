@@ -118,6 +118,19 @@ export class Cdp {
   }
 }
 
+/**
+ * Resolves once the page has drawn what it shows now: two frames on. Await it
+ * before a mouse event aimed at something that just moved. Chrome picks the
+ * document that gets each press and each release from the last frame drawn, so
+ * a tap right after a panel opened over an iframe went to the iframe, in whole
+ * or in half. A reader cannot tap what is not drawn yet.
+ */
+export async function drawn(cdp: Cdp): Promise<void> {
+  // A hidden page draws nothing.
+  await cdp.evaluate(`document.hidden || new Promise((r) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`);
+}
+
 export interface Browser {
   proc: ChildProcess;
   profile: string;
