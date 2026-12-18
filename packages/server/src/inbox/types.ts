@@ -9,7 +9,8 @@
  *
  * The message text itself (`body`) is never on a row. It lives in its own
  * file (`bodies.ts`), and one owner-only route reads it, so no agent can
- * read a message by reading a row.
+ * read a message by reading a row. The reader alone may read rows back, a
+ * chosen set of fields of each (`readback.ts`).
  */
 
 export type InboxSource = 'gmail' | 'slack' | 'messages';
@@ -18,7 +19,8 @@ export const INBOX_SOURCES: readonly InboxSource[] = ['gmail', 'slack', 'message
 export type AskKind = 'reply' | 'decision' | 'meeting' | 'intro' | 'fyi';
 export const ASK_KINDS: readonly AskKind[] = ['reply', 'decision', 'meeting', 'intro', 'fyi'];
 
-/** The reader's urgency guess. Used to rank, never shown. */
+/** The reader's urgency guess, relative to when it was made (`judgedAt` on
+ *  the row). Used to rank, never shown. */
 export type ReplyBy = 'today' | 'tomorrow' | 'this-week' | 'when-free';
 export const REPLY_BY: readonly ReplyBy[] = ['today', 'tomorrow', 'this-week', 'when-free'];
 
@@ -103,6 +105,10 @@ export interface InboxRow extends InboxRowInput {
   snoozedUntil?: number;
   dismissReason?: DismissReason;
   history: InboxHistoryEntry[];
+  /** When `replyBy` was judged: the row's first post, a post with a new
+   *  message, or one that changed `replyBy`. Absent on a row older than the
+   *  field, which is read as judged at `receivedAt` (`due.ts`). */
+  judgedAt?: number;
   firstSeenAt: number;
   lastSeenAt: number;
   /** The run that last posted this row. */

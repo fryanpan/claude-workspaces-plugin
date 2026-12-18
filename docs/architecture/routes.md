@@ -150,6 +150,7 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/icon-192.png` | GET | `routes/shell-static.ts` | share-scope |  |
 | `/icon-512.png` | GET | `routes/shell-static.ts` | share-scope |  |
 | `/icon.svg` | GET | `routes/shell-static.ts` | share-scope |  |
+| `/inbox/rows` | GET | `routes/inbox.ts` | loopback-only |  |
 | `/inbox/rows` | POST | `routes/inbox.ts` | loopback-only |  |
 | `/inbox/rows/:id/body` | GET | `routes/inbox.ts` | trusted-local |  |
 | `/inbox/rows/:id/reply` | POST | `routes/inbox.ts` | trusted-local |  |
@@ -311,6 +312,9 @@ refuses it. The gate vocabulary is [security.md](security.md).
 | `/workspaces/:ws/embeds` | PUT | `routes/workspace-embeds.ts` | trusted-local |  |
 | `/workspaces/:ws/events` | GET | `routes/workspace-next.ts` | share-scope |  |
 | `/workspaces/:ws/events:stream` | GET | `routes/upgrade-stream.ts` | share-scope |  |
+| `/workspaces/:ws/git-proxy/jobs/:id/bundle` | GET, POST | `routes/git-proxy-link.ts` | git-proxy |  |
+| `/workspaces/:ws/git-proxy/jobs/:id/result` | POST | `routes/git-proxy-link.ts` | git-proxy |  |
+| `/workspaces/:ws/git-proxy/next` | GET | `routes/git-proxy-link.ts` | git-proxy |  |
 | `/workspaces/:ws/github-subscriptions` | GET, PUT | `routes/github-hub.ts` | loopback-only |  |
 | `/workspaces/:ws/github/events` | POST | `routes/github-hub.ts` | github-push |  |
 | `/workspaces/:ws/github/subscriptions` | GET | `routes/github-hub.ts` | github-push |  |

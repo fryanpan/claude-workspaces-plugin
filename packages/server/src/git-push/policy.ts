@@ -19,6 +19,12 @@
  * outside org's own repo, whose secrets are the org's, so its own editors
  * approve its workflow changes.
  *
+ * A board may also say `"proxy": { "keySha256": "<64 hex>" }`. Its pushes to
+ * a repo not in `repos` then go to the git relay on the Mac
+ * (`proxy-link.ts`), which holds that board's repo list and decides; `repos`
+ * here keeps its deploy keys. The value is the SHA-256 of the relay's key for
+ * this board, so this machine stores nothing that opens anything.
+ *
  * No route writes it. The operator edits it on the machine: on the Mac in
  * prod's data dir, which a walled lead's profile denies; on a project
  * machine in `/data/cw`, mode 700 as `cw`, over `fly ssh console`. So the
@@ -26,6 +32,7 @@
  * judged against. It is read again on every request, so an edit needs no
  * restart, and a file that does not parse allows nothing.
  */
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -113,4 +120,39 @@ export function ruleFor(dataDir: string, boardId: string, repo: string): RepoRul
   const rules = parsePolicy(text)?.get(boardId) ?? [];
   // GitHub treats owner and name case-insensitively; so does the list.
   return rules.find((r) => r.repo.toLowerCase() === repo.toLowerCase()) ?? null;
+}
+
+const SHA256 = /^[0-9a-f]{64}$/;
+
+/**
+ * Each board the policy text gives a relay, with the SHA-256 of its key.
+ * A file whose repo lists do not parse allows nothing, the relay included.
+ */
+export function proxyHashes(text: string): Map<string, string> {
+  const out = new Map<string, string>();
+  if (parsePolicy(text) === null) return out;
+  const { boards } = JSON.parse(text) as { boards: Record<string, { proxy?: unknown }> };
+  for (const [boardId, entry] of Object.entries(boards)) {
+    const hash = (entry.proxy as { keySha256?: unknown } | null | undefined)?.keySha256;
+    if (typeof hash === 'string' && SHA256.test(hash)) out.set(boardId, hash);
+  }
+  return out;
+}
+
+/** The SHA-256 of the relay's key for `boardId`, or null when it has no relay. */
+export function proxyKeyHash(dataDir: string, boardId: string): string | null {
+  try {
+    const text = readFileSync(join(dataDir, GIT_PUSH_POLICY_FILE), 'utf8');
+    return proxyHashes(text).get(boardId) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether `key` is the relay's key for `boardId`, compared in constant time. */
+export function isProxyKey(dataDir: string, boardId: string, key: string | null): boolean {
+  const want = proxyKeyHash(dataDir, boardId);
+  if (want === null || key === null) return false;
+  const given = createHash('sha256').update(key).digest();
+  return timingSafeEqual(given, Buffer.from(want, 'hex'));
 }

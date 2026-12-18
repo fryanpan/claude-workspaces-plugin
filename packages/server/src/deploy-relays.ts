@@ -1,10 +1,11 @@
 /**
  * The relays a deploy restarts beside the server.
  *
- * Two long-running processes run from prod's checkout under their own
+ * Three long-running processes run from prod's checkout under their own
  * LaunchAgents: the org relay (`org-relay/relay-bin.ts`, installed by
- * `bun run relay:install`) and the GitHub relay (`github-relay/relay-bin.ts`,
- * installed by `bun run github-relay:install`). A deploy that pulled new code
+ * `bun run relay:install`), the GitHub relay (`github-relay/relay-bin.ts`,
+ * installed by `bun run github-relay:install`) and the git relay
+ * (`git-relay/relay-bin.ts`, installed by `bun run git-relay:install`). A deploy that pulled new code
  * for either and restarted only the server left the relay running its old
  * code until somebody ran `launchctl kickstart -k` by hand, which is what
  * happened after PR 1843 changed `org-relay/relay-client.ts`.
@@ -40,7 +41,7 @@ import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { syncWaits } from './sync-waits.ts';
 
 export interface RelayAgent {
-  id: 'org-relay' | 'github-relay';
+  id: 'org-relay' | 'github-relay' | 'git-relay';
   /** Its LaunchAgent's label. */
   label: string;
   /** Its entry point, relative to the checkout. */
@@ -49,6 +50,8 @@ export interface RelayAgent {
 
 export const ORG_RELAY_LABEL = 'com.fryanpan.claude-workspaces-relay';
 export const GITHUB_RELAY_LABEL = 'com.fryanpan.claude-workspaces-github-relay';
+
+export const GIT_RELAY_LABEL = 'com.fryanpan.claude-workspaces-git-relay';
 
 export const RELAY_AGENTS: readonly RelayAgent[] = [
   {
@@ -60,6 +63,11 @@ export const RELAY_AGENTS: readonly RelayAgent[] = [
     id: 'github-relay',
     label: GITHUB_RELAY_LABEL,
     entry: 'packages/server/src/github-relay/relay-bin.ts',
+  },
+  {
+    id: 'git-relay',
+    label: GIT_RELAY_LABEL,
+    entry: 'packages/server/src/git-relay/relay-bin.ts',
   },
 ];
 

@@ -3,43 +3,16 @@
  * per the approved mock, reader-written words escaped, the body absent.
  */
 import { describe, expect, it } from 'bun:test';
+import { INBOX_VISIBLE_LINES } from '../src/inbox/layout.ts';
 import { rankRows } from '../src/inbox/rank.ts';
-import { INBOX_VISIBLE_LINES, ageText, renderInboxSection } from '../src/inbox/section.ts';
+import { ageText, renderInboxSection } from '../src/inbox/section.ts';
 import type { InboxRow } from '../src/inbox/types.ts';
-import { CONFIG, NOW } from './inbox-fixtures.ts';
-
-let seq = 0;
-function stored(over: Partial<InboxRow> = {}): InboxRow {
-  seq += 1;
-  return {
-    id: `ib-row${String(seq).padStart(8, '0')}`,
-    dedupeKey: `gmail:t${seq}`,
-    source: 'gmail',
-    workspace: 'email',
-    senderLabel: 'Alice',
-    senderKey: 'a1b2c3d4e5f60718',
-    senderKnown: true,
-    purpose: `Purpose ${seq}`,
-    askKind: 'reply',
-    replyBy: 'this-week',
-    goal: null,
-    link: null,
-    receivedAt: NOW - 3_600_000,
-    messageCount: 1,
-    lastFromOwner: false,
-    state: 'open',
-    history: [],
-    firstSeenAt: NOW,
-    lastSeenAt: NOW,
-    pass: 'p1',
-    ...over,
-  };
-}
+import { CONFIG, NOW, stored } from './inbox-fixtures.ts';
 
 const none = { projectRank: () => undefined, goalIndex: () => undefined };
 
 describe('rankRows', () => {
-  it('puts reply-by first, then project rank, goal order, known senders, newest', () => {
+  it('puts what is due soonest first, then project rank, goal order, known senders, newest', () => {
     const fyi = stored({ askKind: 'fyi', replyBy: 'today' });
     const today = stored({ replyBy: 'today' });
     const p2 = stored({ goal: { workspaceId: 'w2', goalId: 'g' } });
@@ -51,6 +24,7 @@ describe('rankRows', () => {
     const ranked = rankRows([fyi, older, stranger, newer, p2, p1g1, today, p1g0], {
       projectRank: (ws) => ({ w1: 1, w2: 2 })[ws],
       goalIndex: (g) => ({ g0: 0, g1: 1 })[g.goalId],
+      now: NOW,
     });
     expect(ranked.map((r) => r.id)).toEqual(
       [today, p1g0, p1g1, p2, newer, older, stranger, fyi].map((r) => r.id),
@@ -110,6 +84,33 @@ describe('renderInboxSection', () => {
     expect(html).toContain('Show 1 snoozed');
     expect(html).toContain('Bring back now');
     expect(html).toContain(`${INBOX_VISIBLE_LINES + 2} open`);
+  });
+
+  it('folds an fyi and an old undated line under "later", whole, and outside the open count', () => {
+    const fyi = stored({ purpose: 'Says the Harborlight form is in', askKind: 'fyi' });
+    const old = stored({
+      purpose: 'Asks about a Riverbend visit',
+      replyBy: 'when-free',
+      receivedAt: NOW - 8 * 86_400_000,
+    });
+    const html = render([old, fyi, stored({ purpose: 'Wants a yes' })]);
+    expect(html).toContain('Show 2 later');
+    expect(html).toContain('1 open');
+    const list = html.slice(html.indexOf('class="inbox-rows"'), html.indexOf('data-fold="later"'));
+    expect(list).toContain('Wants a yes');
+    expect(list).not.toContain('Harborlight form');
+    const folded = html.slice(html.indexOf('data-fold-body="later"'));
+    expect(folded.indexOf('Riverbend visit')).toBeLessThan(folded.indexOf('Harborlight form'));
+    // The same line as the list's: it opens, and it has the snooze clock.
+    expect(folded.match(/class="inbox-line"/g)).toHaveLength(2);
+    expect(folded.match(/data-act="snooze"/g)).toHaveLength(2);
+  });
+
+  it('says nothing needs him when every open line is under "later"', () => {
+    const html = render([stored({ askKind: 'fyi' })]);
+    expect(html).toContain('Nothing in your messages needs you right now.');
+    expect(html).toContain('0 open');
+    expect(html).toContain('Show 1 later');
   });
 
   it('folds the lines Bryan removed under "Removed", newest first, each with Bring back', () => {

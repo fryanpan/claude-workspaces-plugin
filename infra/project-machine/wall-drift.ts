@@ -201,8 +201,18 @@ export function gitPushRows(project: string, facts: MachineFacts): Row[] {
   if (g.state === 'absent') return [row(project, 'git-push.json', 'absent: no push allowed', true)];
   if (g.state === 'unparseable')
     return [row(project, 'git-push.json', 'does not parse: the server allows no push', false)];
-  if (g.rules.length === 0) return [row(project, 'git-push.json', 'no repo listed', true)];
-  return g.rules.map((r) =>
+  // The relay's repo list is on the Mac, so this machine can only name the board.
+  const relayed = (g.relayed ?? []).map((board) =>
+    row(
+      project,
+      'git push through the Mac',
+      `board ${board}: the repos in the Mac's git-relay.json; a .github/ change waits`,
+      true,
+    ),
+  );
+  if (g.rules.length === 0 && relayed.length === 0)
+    return [row(project, 'git-push.json', 'no repo listed', true)];
+  const keyed = g.rules.map((r) =>
     row(
       project,
       `git push ${r.repo}`,
@@ -210,6 +220,7 @@ export function gitPushRows(project: string, facts: MachineFacts): Row[] {
       true,
     ),
   );
+  return [...keyed, ...relayed];
 }
 
 /** GitHub's deploy keys for one repo, or null when they could not be read. */

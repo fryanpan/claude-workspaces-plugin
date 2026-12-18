@@ -25,6 +25,8 @@ import type { PushAuth } from './credential.ts';
 export interface GitCall {
   args: string[];
   env: Record<string, string>;
+  /** When to kill it; `GIT_TIMEOUT_MS` if absent. */
+  timeoutMs?: number;
 }
 
 export interface GitResult {
@@ -37,21 +39,43 @@ export interface GitResult {
 export type GitRunner = (call: GitCall) => Promise<GitResult>;
 
 const GIT_TIMEOUT_MS = 120_000;
+/** A repo's first fetch is the whole of it. */
+const FETCH_TIMEOUT_MS = 480_000;
+/** The most output one call may produce: it is read into memory, and a lead's commits shape it. */
+export const MAX_GIT_OUTPUT = 16 * 1024 * 1024;
 
-export const realGit: GitRunner = async ({ args, env }) => {
+export const realGit: GitRunner = async ({ args, env, timeoutMs = GIT_TIMEOUT_MS }) => {
   const proc = Bun.spawn(['git', ...args], {
     env,
     stdin: 'ignore',
     stdout: 'pipe',
     stderr: 'pipe',
   });
-  const timer = setTimeout(() => proc.kill(), GIT_TIMEOUT_MS);
+  const timer = setTimeout(() => proc.kill(), timeoutMs);
+  // Past the cap git is killed and the call has failed, however it exits.
+  let over = false;
+  const read = async (from: ReadableStream<Uint8Array<ArrayBuffer>>) => {
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    const reader = from.getReader();
+    for (;;) {
+      const { done, value: part } = await reader.read();
+      if (done) break;
+      size += part.byteLength;
+      if (size > MAX_GIT_OUTPUT) {
+        over = true;
+        proc.kill();
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
+      parts.push(part);
+    }
+    return Buffer.concat(parts).toString('utf8');
+  };
   try {
-    const [stdout, stderr] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-    ]);
-    return { code: await proc.exited, stdout, stderr };
+    const [stdout, stderr] = await Promise.all([read(proc.stdout), read(proc.stderr)]);
+    const code = await proc.exited;
+    return { code: over ? 1 : code, stdout, stderr };
   } finally {
     clearTimeout(timer);
   }
@@ -91,9 +115,11 @@ export interface Upstream {
 /**
  * The scheme git may use for `url` with this credential, or null: https
  * carries a token, ssh a deploy key, and `file` (tests' local upstreams)
- * either.
+ * either. Plain http carries a token to 127.0.0.1 and nowhere else: it is
+ * how the Mac's git relay reaches the GitHub proxy beside it.
  */
 function schemeOf(url: string, auth: PushAuth): string | null {
+  if (/^http:\/\/127\.0\.0\.1:\d+\//.test(url)) return auth.kind === 'token' ? 'http' : null;
   const m = /^(https|ssh|file):\/\//.exec(url);
   const scheme = m?.[1] ?? null;
   if (scheme === 'https' && auth.kind !== 'token') return null;
@@ -148,7 +174,7 @@ export class ScratchRepo {
   }
 
   /** git with this repo, hardened; `upstream` adds the credential and one protocol. */
-  async git(args: string[], upstream?: Upstream): Promise<GitResult> {
+  async git(args: string[], upstream?: Upstream, timeoutMs?: number): Promise<GitResult> {
     if (!upstream) {
       return this.run({
         args: hardenedGitArgs([`--git-dir=${this.gitDir}`, ...args]),
@@ -178,6 +204,7 @@ export class ScratchRepo {
           ...args,
         ]),
         env: this.env(authFile),
+        ...(timeoutMs ? { timeoutMs } : {}),
       });
     } finally {
       rmSync(authFile, { force: true });
@@ -211,20 +238,22 @@ export class ScratchRepo {
 
   /**
    * Upstream's default branch and the tip of `branch` there (null when the
-   * branch does not exist yet). Null when upstream cannot be read.
+   * branch does not exist yet), or why upstream could not be read. With no
+   * `branch`, the tip is the default branch's.
    */
   async upstreamState(
     upstream: Upstream,
-    branch: string,
+    branch?: string,
   ): Promise<{ defaultBranch: string; tip: string | null } | { error: string }> {
     const r = await this.git(
-      ['ls-remote', '--symref', upstream.url, 'HEAD', `refs/heads/${branch}`],
+      ['ls-remote', '--symref', upstream.url, 'HEAD', ...(branch ? [`refs/heads/${branch}`] : [])],
       upstream,
     );
     if (r.code !== 0) return { error: lastLine(r.stderr) };
     const head = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(r.stdout);
     if (!head?.[1]) return { error: 'upstream names no default branch' };
-    const tip = new RegExp(`^([0-9a-f]{40})\\trefs/heads/${escape(branch)}$`, 'm').exec(r.stdout);
+    const ref = branch ? `refs/heads/${escape(branch)}` : 'HEAD';
+    const tip = new RegExp(`^([0-9a-f]{40})\\t${ref}$`, 'm').exec(r.stdout);
     return { defaultBranch: head[1], tip: tip?.[1] ?? null };
   }
 
@@ -233,6 +262,7 @@ export class ScratchRepo {
     return this.git(
       ['fetch', '--quiet', '--no-tags', upstream.url, `+refs/heads/${branch}:refs/up/${branch}`],
       upstream,
+      FETCH_TIMEOUT_MS,
     );
   }
 
@@ -267,6 +297,14 @@ export class ScratchRepo {
     return r.code === 0;
   }
 
+  /** Write `refs/heads/<branch>` at `sha`, less what `have` reaches, to `file`. */
+  async createBundle(file: string, branch: string, sha: string, have: string[]): Promise<boolean> {
+    const ref = `refs/heads/${branch}`;
+    if ((await this.git(['update-ref', ref, sha])).code !== 0) return false;
+    const args = ['bundle', 'create', '--quiet', file, ref, ...have.map((h) => `^${h}`)];
+    return (await this.git(args)).code === 0;
+  }
+
   async isAncestor(older: string, newer: string): Promise<boolean> {
     return (await this.git(['merge-base', '--is-ancestor', older, newer])).code === 0;
   }
@@ -276,43 +314,6 @@ export class ScratchRepo {
     const range = base ? `${base}..${tip}` : tip;
     const r = await this.git(['log', '--format=%s', `--max-count=${max}`, range]);
     return r.code === 0 ? r.stdout.split('\n').filter(Boolean) : [];
-  }
-
-  /**
-   * Paths under `.github/` that `tip` adds, changes or deletes against what
-   * upstream holds, at most `max`. Two reads, so neither alone is the gap:
-   * the tree diff from `base` (what the branch's tip looks like next to
-   * upstream), and every path any commit not already upstream touches,
-   * merges diffed against each parent, so a workflow added in one commit
-   * and removed in the next still counts. Renames are off, so a moved file
-   * reports both ends. Matched case-insensitively. Null when git cannot
-   * say, which the caller treats as touching.
-   */
-  async githubPaths(base: string | null, tip: string, max: number): Promise<string[] | null> {
-    const reads: string[][] = [
-      [
-        'log',
-        '-m',
-        '--no-renames',
-        '--format=',
-        '--name-only',
-        '-z',
-        tip,
-        '--not',
-        '--glob=refs/up/*',
-      ],
-    ];
-    if (base) reads.push(['diff', '--no-renames', '--name-only', '-z', base, tip]);
-    const found = new Set<string>();
-    for (const args of reads) {
-      const r = await this.git(args);
-      if (r.code !== 0) return null;
-      for (const name of r.stdout.split('\0')) {
-        const path = name.replace(/^\n+/, '');
-        if (path.toLowerCase().startsWith('.github/')) found.add(path);
-      }
-    }
-    return [...found].sort().slice(0, max);
   }
 
   /** Push `sha` to `refs/heads/<branch>`: no `+`, no `--force`, so upstream

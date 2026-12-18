@@ -246,8 +246,9 @@ one case the route cannot serve: a server that is already down.
 
 ### The relays restart with a deploy
 
-The org relay and the GitHub relay run from prod's checkout too, each under
-its own LaunchAgent (`bun run relay:install`, `bun run github-relay:install`),
+The org relay, the GitHub relay and the git relay run from prod's checkout too,
+each under its own LaunchAgent (`bun run relay:install`,
+`bun run github-relay:install`, `bun run git-relay:install`),
 and the server's restart does not reach them. After PR 1843 changed
 `org-relay/relay-client.ts`, the deploy restarted the server and the relay
 kept running its old code until somebody ran `launchctl kickstart -k` by hand.
@@ -259,7 +260,8 @@ is the relay's module graph, walked from its `relay-bin.ts` over the pulled
 tree: every relative import, the workspace packages it imports with their
 `package.json`, and the root `bun.lock` and `package.json` when it imports any
 other package. The walk cannot see a computed `import()` specifier or a file
-read at run time; neither relay has one. A deploy that
+read at run time; no relay has one. The GitHub proxy
+(`scripts/git-proxy.ts`) is not a relay and no deploy restarts it. A deploy that
 touches nothing a relay runs leaves it running. The record `GET /api/deploy`
 returns carries a `relays` row per relay: `restarted` (with the changed paths
 that caused it), `unchanged`, `not-installed`, `other-checkout` (loaded from a

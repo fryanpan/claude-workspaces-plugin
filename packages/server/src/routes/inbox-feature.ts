@@ -20,6 +20,7 @@ import { InboxBodies } from '../inbox/bodies.ts';
 import { inboxConfigReader } from '../inbox/config.ts';
 import { inboxSectionFor } from '../inbox/landing.ts';
 import { watchInbox } from '../inbox/live.ts';
+import { inboxReadback } from '../inbox/readback.ts';
 import { InboxReplies } from '../inbox/reply.ts';
 import { systemTransport } from '../inbox/send-transport.ts';
 import { InboxSends } from '../inbox/sends.ts';
@@ -55,6 +56,14 @@ export const inboxFeature: FeatureModule<FeatureDeps, InboxFeatureApi> = {
       store: inboxStore,
       bodies: inboxBodies,
       replies: inboxReplies,
+      readback: () =>
+        inboxReadback({
+          store: inboxStore,
+          taskStore,
+          projects: deps.homeProjects(),
+          isPrivate: deps.boardIsPrivate,
+          now: Date.now(),
+        }),
       config: inboxConfig,
       goalIsLive: (ws, goal) =>
         taskStore.getWorkspace(ws)?.goals.some((g) => g.id === goal) ?? false,
