@@ -58,7 +58,8 @@ export type ServerKey = (typeof SERVER_KEYS)[number];
 
 /** The board's own sign-in (`CW_SIGNIN`), as the server reads its settings. */
 export type SignInFacts =
-  | { state: 'off' | 'refused' }
+  | { state: 'off' }
+  | { state: 'refused' }
   | { state: 'on'; mode: SignInMode; origin: string };
 
 export interface MachineFacts {
