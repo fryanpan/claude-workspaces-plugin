@@ -14,10 +14,12 @@
  * The reader is held to its token always, whatever `requireAgentToken` says:
  * the post is the only write path for text from outside the trust zone.
  */
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { authorizeAgentCaller, refuseNonLocalAgentCaller } from '../auth/agent-token.ts';
 import type { FeatureModule } from '../feature-module.ts';
 import { InboxBodies } from '../inbox/bodies.ts';
-import { inboxConfigReader } from '../inbox/config.ts';
+import { INBOX_DIRNAME, inboxConfigReader } from '../inbox/config.ts';
 import { inboxSectionFor } from '../inbox/landing.ts';
 import { watchInbox } from '../inbox/live.ts';
 import { inboxReadback } from '../inbox/readback.ts';
@@ -32,6 +34,9 @@ export interface InboxFeatureApi {
   /** The front page's Incoming Messages section, ranked against the page's
    *  own project order. '' when there is no inbox. */
   landingSection: (rankOf: ReadonlyMap<string, number>) => string;
+  /** Whether the config holds this agent to the confined list
+   *  (`middleware/confined-agent-door.ts`). */
+  isConfined: (agentId: string) => boolean;
 }
 
 export const inboxFeature: FeatureModule<FeatureDeps, InboxFeatureApi> = {
@@ -40,6 +45,12 @@ export const inboxFeature: FeatureModule<FeatureDeps, InboxFeatureApi> = {
     const { dataDir, opts, taskStore, identities, requestAddress, agentTokenKey, j, safeJson } =
       deps;
     const inboxConfig = inboxConfigReader(dataDir);
+    // Said at every boot of a server with an inbox, because an id that is not
+    // the reader session's own confines nobody and looks like nothing.
+    if (existsSync(join(dataDir, INBOX_DIRNAME, 'config.json'))) {
+      const confined = inboxConfig().confinedAgentIds.join(', ') || 'nobody';
+      console.log(`[inbox] confined to the reader's tools: ${confined}`);
+    }
     const inboxStore = new InboxStore(dataDir);
     const unwatchInbox = watchInbox({
       store: inboxStore,
@@ -85,6 +96,7 @@ export const inboxFeature: FeatureModule<FeatureDeps, InboxFeatureApi> = {
     return {
       routes: (rq) => handleInboxRoutes(inboxRoutesCtx, rq),
       stop: unwatchInbox,
+      isConfined: (agentId) => inboxConfig().confinedAgentIds.includes(agentId),
       landingSection: (rankOf) =>
         inboxSectionFor({ store: inboxStore, config: inboxConfig(), taskStore, rankOf }),
     };

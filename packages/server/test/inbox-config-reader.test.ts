@@ -76,3 +76,57 @@ describe('inboxConfigReader', () => {
     expect([...config().workspaces.keys()]).toEqual(['email', 'texts']);
   });
 });
+
+describe('who is confined', () => {
+  const READER = 'agent-reader';
+
+  it('is the reader unless the file says false, and never a poster', () => {
+    write(JSON.stringify({ readerAgentId: READER, posterAgentIds: ['agent-saltmarsh'] }));
+    expect(reader()().confinedAgentIds).toEqual([READER]);
+    write(JSON.stringify({ readerAgentId: READER, readerConfined: true }));
+    expect(reader()().confinedAgentIds).toEqual([READER]);
+    write(JSON.stringify({ readerAgentId: READER, readerConfined: false }));
+    expect(reader()().confinedAgentIds).toEqual([]);
+    expect(lines).toEqual([]);
+  });
+
+  it('is the reader when the field is anything but true or false, and says so', () => {
+    for (const bad of ['false', 0, null, {}, []]) {
+      lines = [];
+      write(JSON.stringify({ readerAgentId: READER, readerConfined: bad }));
+      expect(reader()().confinedAgentIds).toEqual([READER]);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('readerConfined');
+    }
+  });
+
+  it('is still the reader when the file is not JSON at a boot or on a rewrite', () => {
+    write(`{"readerAgentId": "${READER}", "readerConfined": false,`);
+    expect(reader()().confinedAgentIds).toEqual([READER]);
+    write(JSON.stringify({ readerAgentId: READER }));
+    const config = reader();
+    write('{not json');
+    expect(config().confinedAgentIds).toEqual([READER]);
+    // Broken while naming a new reader: both, until the file is mended.
+    write('{"readerAgentId": "agent-riverbend"');
+    expect(config().confinedAgentIds).toEqual([READER, 'agent-riverbend']);
+    // A first file that is broken, with nothing held from before.
+    unlinkSync(file());
+    const fresh = reader();
+    expect(fresh().confinedAgentIds).toEqual([]);
+    write(`{"readerAgentId": "${READER}"`);
+    expect(fresh().confinedAgentIds).toEqual([READER]);
+  });
+
+  it('stays the reader until a file names another one', () => {
+    write(JSON.stringify({ readerAgentId: READER }));
+    const config = reader();
+    expect(config().confinedAgentIds).toEqual([READER]);
+    write(JSON.stringify({ readerAgentId: 'not an id' }));
+    expect(config().confinedAgentIds).toEqual([READER]);
+    unlinkSync(file());
+    expect(config()).toMatchObject({ readerAgentId: null, confinedAgentIds: [READER] });
+    write(JSON.stringify({ readerAgentId: 'agent-riverbend' }));
+    expect(config().confinedAgentIds).toEqual(['agent-riverbend']);
+  });
+});
