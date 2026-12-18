@@ -320,9 +320,18 @@ and the longer overdue, then the rest; inside a group by project, goal, known
 sender and newest. `layout.ts` folds `fyi` rows, and undated rows a week old,
 under "Show N later". A row whose snooze ended counts as due at that moment,
 whatever its kind or date, for seven days or until Bryan acts on it or a new
-message arrives; its history says so (`snoozeReturn`). Nothing about the order or the fold is stored, so a row
-moves with no post, and `live.ts` tells open pages when one does (Pacific
-midnight, or a row turning a week old). The front page and the read-back both
+message arrives; its history says so (`snoozeReturn`).
+**The reader's own order comes first.** Its post may carry `order`, up to 40
+thread ids best first, and the store keeps the latest one with its time.
+`reader-order.ts` shows those rows in that order, never folded. The due rule
+places the rest: one due today or overdue goes above the first placed row that
+is not due today, any other goes after the placed rows, and a row back from a
+snooze stays above them all. A row's place lapses when a new message arrives
+or a later post changes its `replyBy` or `stated`, and the whole order lapses
+after 36 hours, so a stopped reader cannot hold the list still. Nothing else
+about the order or the fold is stored, so a row moves with no post, and
+`live.ts` tells open pages when one does (Pacific midnight, a row turning a
+week old, or the order lapsing). The front page and the read-back both
 call `layoutInbox` over `homeOrder` (`landing.ts`), so they cannot disagree.
 
 `routes/inbox.ts` has three gates that never overlap.

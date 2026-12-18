@@ -16,7 +16,7 @@ import type { InboxStore } from './store.ts';
 import type { InboxGoalRef } from './types.ts';
 
 export interface HomeOrderDeps {
-  store: Pick<InboxStore, 'list' | 'lastPass'>;
+  store: Pick<InboxStore, 'list' | 'lastPass' | 'order'>;
   taskStore: Pick<TaskStore, 'getWorkspace'>;
   /** Board id → 1-based project rank, as the page's own project list. */
   rankOf: ReadonlyMap<string, number>;
@@ -38,6 +38,7 @@ export function homeOrder(deps: HomeOrderDeps): InboxLayoutInput {
       return i < 0 ? undefined : i;
     },
     lastPassAt: deps.store.lastPass()?.at,
+    order: deps.store.order(),
     now: deps.now ?? Date.now(),
   };
 }

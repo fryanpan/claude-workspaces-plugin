@@ -14,6 +14,8 @@ export interface InboxPostBody {
   rows: unknown[];
   run?: unknown;
   dismiss?: unknown;
+  /** Open rows by `dedupeKey`, best first; from the reader alone. */
+  order?: unknown;
 }
 
 /** The read-back's query: whose list, proved by that agent's token, and how

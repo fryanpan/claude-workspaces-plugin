@@ -54,6 +54,7 @@ import type { AgentCallerVerdict } from '../auth/agent-token.ts';
 import type { InboxBodies } from '../inbox/bodies.ts';
 import { type InboxConfig, hasInboxPoster, isInboxPoster } from '../inbox/config.ts';
 import type { InboxReadback } from '../inbox/readback.ts';
+import { MAX_ORDER } from '../inbox/reader-order.ts';
 import type { InboxReplies } from '../inbox/reply.ts';
 import { type RunCloseStore, closeInboxRun } from '../inbox/run-close.ts';
 import type { InboxStore, OwnerAction } from '../inbox/store.ts';
@@ -106,9 +107,14 @@ const MAX_POST_BYTES = 1_000_000;
 /** A reply's 4000 code points, each up to four bytes, JSON-escaped, and room over. */
 const MAX_REPLY_BYTES = 64_000;
 const PASS_ID = /^[A-Za-z0-9._:-]{1,64}$/;
-const POST_KEYS = new Set<string>(['agentId', 'pass', 'rows', 'run', 'dismiss'] satisfies Array<
-  keyof InboxPostBody
->);
+const POST_KEYS = new Set<string>([
+  'agentId',
+  'pass',
+  'rows',
+  'run',
+  'dismiss',
+  'order',
+] satisfies Array<keyof InboxPostBody>);
 const DISMISS_KEYS = new Set(['dedupeKey', 'reason']);
 const ROW_PATH = /^\/inbox\/rows\/(ib-[A-Za-z0-9]{12})\/(body|state|reply)$/;
 
@@ -166,11 +172,24 @@ async function handlePost(ctx: InboxRoutesContext, rq: InboxRouteRequest): Promi
   ) {
     return j(400, { error: `dismiss must hold 1 to ${MAX_ROWS_PER_POST} entries` });
   }
-  // A pass with nothing new is still a pass, so it may close its run, or
-  // dismiss rows, with none. Otherwise an empty post says nothing and stays
-  // refused.
+  const order = body.order;
+  if (order !== undefined && agentId !== config.readerAgentId) {
+    return j(403, {
+      error: 'order-is-the-readers',
+      message: 'Only the inbox reader sets the order; nothing was stored.',
+    });
+  }
+  if (
+    order !== undefined &&
+    (!Array.isArray(order) || order.length < 1 || order.length > MAX_ORDER)
+  ) {
+    return j(400, { error: `order must hold 1 to ${MAX_ORDER} dedupeKeys` });
+  }
+  // A pass with nothing new is still a pass, so it may close its run, dismiss
+  // rows or set the order with none. Otherwise an empty post says nothing and
+  // stays refused.
   const hasRun = body.run !== undefined;
-  const min = hasRun || dismiss !== undefined ? 0 : 1;
+  const min = hasRun || dismiss !== undefined || order !== undefined ? 0 : 1;
   if (!Array.isArray(rows) || rows.length < min || rows.length > MAX_ROWS_PER_POST) {
     return j(400, { error: `rows must hold ${min} to ${MAX_ROWS_PER_POST} rows` });
   }
@@ -214,6 +233,12 @@ async function handlePost(ctx: InboxRoutesContext, rq: InboxRouteRequest): Promi
     const n = dismissed.filter((d) => d.result === 'dismissed').length;
     log(`[inbox] pass ${pass}: ${n} of ${dismissed.length} dismissed by ${agentId}`);
   }
+  // Last of the writes to rows, so it may name a row this pass posted and
+  // leaves out one this pass dismissed.
+  const ordered = Array.isArray(order) ? store.setOrder(order) : undefined;
+  if (ordered) {
+    log(`[inbox] pass ${pass} order: ${ordered.placed} placed, ${ordered.ignored} ignored`);
+  }
   // After the rows are stored, and never instead of them: a refused close
   // leaves the pass's rows in place and says why in `run`.
   const run = hasRun
@@ -232,6 +257,7 @@ async function handlePost(ctx: InboxRoutesContext, rq: InboxRouteRequest): Promi
     updated: posted.updated,
     rejected,
     ...(dismissed ? { dismissed } : {}),
+    ...(ordered ? { order: ordered } : {}),
     ...(run ? { run } : {}),
   });
 }

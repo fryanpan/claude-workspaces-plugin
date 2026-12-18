@@ -5,7 +5,8 @@
  * Each is proved exactly as the reader is — on this machine, with its own
  * token, always — and each may take a row off Bryan's list as handled
  * elsewhere. That dismiss is a history entry by `agent`, and Bryan's Undo
- * or Bring back reopens the row. The owner is proven as in
+ * or Bring back reopens the row. The order of the list is the reader's alone.
+ * The owner is proven as in
  * `inbox-routes.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
@@ -261,6 +262,57 @@ describe('an open workspaces list', () => {
       await waitFor(() => feed.parts().has('inbox'), { describe: 'an inbox frame for the tap' });
     } finally {
       feed.stop();
+    }
+  });
+});
+
+describe('the order of the list', () => {
+  const rows = [
+    live({ purpose: 'Asks for the Harborlight map' }),
+    live({ purpose: 'Asks for the Riverbend keys' }),
+  ];
+  const keys = rows.map((r) => r.dedupeKey as string);
+  const order = () => new InboxStore(dataDir).order()?.keys;
+
+  it('is the reader’s to set, with no rows, and Home follows it', async () => {
+    expect((await postAs(READER, { pass: 'o-1', rows })).status).toBe(200);
+    for (const given of [keys, [...keys].reverse()]) {
+      const res = await postAs(READER, { pass: 'o-2', rows: [], order: [...given, 'gmail:none'] });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ accepted: 0, order: { placed: 2, ignored: 1 } });
+      const page = await landing();
+      const at = given.map((k) => page.indexOf(`data-row="${stored(k)?.id}"`));
+      expect(at[0]).toBeGreaterThan(-1);
+      expect(at[0]).toBeLessThan(at[1] ?? -1);
+    }
+  });
+
+  it('is refused by name from another poster, and nothing it sent is stored', async () => {
+    const before = order();
+    const row = live({ purpose: 'Asks about a Saltmarsh role' });
+    const res = await postAs(POSTER, { pass: 'o-3', rows: [row], order: keys });
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { error: string }).error).toBe('order-is-the-readers');
+    expect(order()).toEqual(before);
+    expect(stored(row.dedupeKey as string)).toBeUndefined();
+  });
+
+  it('may name a row of its own pass, and not one its pass dismisses', async () => {
+    const fresh = live({ purpose: 'Asks to move the Saltmarsh walk' });
+    const res = await postAs(READER, {
+      pass: 'o-4',
+      rows: [fresh],
+      dismiss: [{ dedupeKey: keys[0], reason: 'handled-elsewhere' }],
+      order: [keys[0], fresh.dedupeKey],
+    });
+    expect(await res.json()).toMatchObject({ order: { placed: 1, ignored: 1 } });
+    expect(order()).toEqual([fresh.dedupeKey as string]);
+  });
+
+  it('must be a list of 1 to 40', async () => {
+    for (const bad of ['gmail:a', [], Array.from({ length: 41 }, (_, i) => `gmail:${i}`)]) {
+      const res = await postAs(READER, { pass: 'o-5', rows: [], order: bad });
+      expect(res.status).toBe(400);
     }
   });
 });

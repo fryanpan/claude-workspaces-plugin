@@ -58,6 +58,8 @@ export type InboxPlace = 'top' | 'more' | 'later';
 
 export interface ReadbackRow {
   place: InboxPlace;
+  /** Whether the reader's own order put it there, rather than the due rule. */
+  placedByReader: boolean;
   dedupeKey: string;
   purpose: string;
   senderLabel: string;
@@ -104,7 +106,7 @@ export interface InboxReadback {
 }
 
 export interface ReadbackDeps {
-  store: Pick<InboxStore, 'list' | 'lastPass'>;
+  store: Pick<InboxStore, 'list' | 'lastPass' | 'order'>;
   taskStore: Pick<TaskStore, 'getWorkspace' | 'listGoalRows'>;
   /** Home's projects, best first, retired boards already left out. */
   projects: ReadonlyArray<{ workspaceId: string; rank: number }>;
@@ -175,12 +177,14 @@ export function inboxReadback(deps: ReadbackDeps): InboxReadback {
     rankOf: new Map(projects.map((p) => [p.workspaceId, p.rank])),
     now,
   });
+  const { main, later, placed: byReader } = layoutInbox(order);
   const visible = projects.filter((p) => !deps.isPrivate(p.workspaceId));
   const visibleIds = new Set(visible.map((p) => p.workspaceId));
   const readRow = (place: InboxPlace, r: InboxRow): ReadbackRow => {
     const due = dueAt(r, now);
     return {
       place,
+      placedByReader: byReader.has(r.id),
       dedupeKey: r.dedupeKey,
       purpose: r.purpose,
       senderLabel: r.senderLabel,
@@ -197,7 +201,6 @@ export function inboxReadback(deps: ReadbackDeps): InboxReadback {
     };
   };
 
-  const { main, later } = layoutInbox(order);
   // The place is counted before answered lines are dropped: one Bryan has
   // just answered still takes a visible line on Home.
   const placed: Array<[InboxPlace, InboxRow]> = [];
