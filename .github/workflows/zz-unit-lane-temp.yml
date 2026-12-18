@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  probe:
+  lane:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -13,4 +13,15 @@ jobs:
         with:
           bun-version: 1.3.10
       - run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
-      - run: bun packages/server/test/zz-probe/run.ts
+      - run: bunx vitest run scripts/module-graph.test.ts scripts/test-unit.test.ts scripts/test-tiers.test.ts scripts/test-changed.test.ts scripts/test-audit.test.ts scripts/test-server.test.ts scripts/server-durations.test.ts scripts/server-core-mode.test.ts
+        if: ${{ !cancelled() }}
+      - run: bun test packages/server/test/unit-preload.test.ts
+        if: ${{ !cancelled() }}
+      - run: bun scripts/test-unit.ts --record --processes 4
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: unit-durations
+          path: scripts/unit-durations.json
