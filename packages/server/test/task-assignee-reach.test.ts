@@ -102,6 +102,14 @@ describe('assigneeWarning', () => {
     const unknown = assigneeWarning(to('Saltmarsh'), d) ?? '';
     expect(unknown).toContain('does not know the name "Saltmarsh"');
   });
+
+  it('reads an undeclared name on a decision as a person, and a declared agent as one', () => {
+    const decision = { needs: 'decision' };
+    expect(assigneeWarning(to('Saltmarsh', decision), deps())).toBeUndefined();
+    expect(
+      assigneeWarning(to('Saltmarsh', { ...decision, assigneeKind: 'agent' }), deps()),
+    ).toContain('not attached to this board');
+  });
 });
 
 describe('the routes that give a task to somebody', () => {

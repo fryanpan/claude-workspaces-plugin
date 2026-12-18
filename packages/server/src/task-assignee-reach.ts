@@ -56,6 +56,8 @@ export interface Handover {
   assignee: string;
   /** What the row records its owner as, when anybody said. */
   assigneeKind?: DeclaredOwnerKind | undefined;
+  /** A `decision` waits on a person's Home queue, not on an event. */
+  needs?: string | undefined;
   /** Who made the write. Giving a task to yourself needs no telling. */
   author?: { id?: string; name?: string } | null | undefined;
 }
@@ -63,7 +65,7 @@ export interface Handover {
 /** The rule with its server already behind it, as a route calls it: the row as
  *  it now stands, and who wrote it. */
 export type AssigneeWarningFor = (
-  task: Pick<Handover, 'workspaceId' | 'assignee' | 'assigneeKind'>,
+  task: Pick<Handover, 'workspaceId' | 'assignee' | 'assigneeKind' | 'needs'>,
   author: Handover['author'],
 ) => string | undefined;
 
@@ -109,6 +111,8 @@ export function assigneeWarning(h: Handover, deps: AssigneeReachDeps): string | 
       'Message that agent directly, or have it attach to this board.'
     );
   }
+  // Only a person answers a decision, so an undeclared name on one is a person.
+  if (h.needs === 'decision') return undefined;
   return (
     `This board does not know the name "${name}": no agent attached here and no member goes by ` +
     'it, so nobody has been told about this task. If it is an agent, message it directly or ' +

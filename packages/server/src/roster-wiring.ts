@@ -91,9 +91,9 @@ export function wireRosters(ctx: RosterWiringContext) {
   // What a task hand-over or create answers when its new owner will not hear
   // of it (`task-assignee-reach.ts`).
   const assigneeWarningFor: AssigneeWarningFor = (task, author) => {
-    const { workspaceId, assignee, assigneeKind } = task;
+    const { workspaceId, assignee, assigneeKind, needs } = task;
     return assigneeWarning(
-      { workspaceId, assignee, assigneeKind, author },
+      { workspaceId, assignee, assigneeKind, needs, author },
       {
         attachments: (board) => taskStore.listAttachments(board),
         listening: (board, agentId) => taskStore.agentStreamProbe?.(board, agentId) ?? false,
