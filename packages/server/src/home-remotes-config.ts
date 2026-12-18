@@ -4,6 +4,7 @@
  * `home-remotes.ts` does the pulling.
  */
 import { readFileSync, statSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import { parseBoardOrigins } from '../../../infra/board-router-worker/worker.js';
 import { BOARD_TOKEN } from './home-remote-tokens.ts';
 
@@ -25,6 +26,9 @@ export interface HomeRemotesConfig {
   boardTokens: Map<string, string>;
   /** Origin hostname → its project's own address, as an https origin. */
   addresses: Map<string, string>;
+  /** Origin hostname → the file holding the private key the owner's answers
+   *  to that server are signed with (`auth/home-answer-signature.ts`). */
+  answerKeys: Map<string, string>;
 }
 
 const TOKEN_PART = /^[A-Za-z0-9._-]{1,256}$/;
@@ -40,7 +44,8 @@ const TOKEN_PART = /^[A-Za-z0-9._-]{1,256}$/;
  *  "boardOrigins": {"<origin hostname>": ["<board id>", ...]},
  *  "serviceTokens": {"<origin hostname>": {"clientId": "…", "clientSecret": "…"}},
  *  "boardTokens": {"<board id>": "at2.…"},
- *  "addresses": {"<origin hostname>": "https://<its project's host>"}}
+ *  "addresses": {"<origin hostname>": "https://<its project's host>"},
+ *  "answerKeys": {"<origin hostname>": "/<absolute path to a private key file>"}}
  * ```
  *
  * Every remote board needs a service token for its origin, a board token of
@@ -49,6 +54,11 @@ const TOKEN_PART = /^[A-Za-z0-9._-]{1,256}$/;
  *
  * `addresses` is optional, and so is each entry: an origin it does not name is
  * pulled through the one address.
+ *
+ * `answerKeys` is optional, and so is each entry: an item of an origin it does
+ * not name is shown on Home and answered on its own board. A path that is not
+ * absolute refuses the file. A key file that cannot be used does not: only
+ * answering that server is off (`home-remote-answers.ts`).
  */
 export function parseHomeRemotesConfig(raw: string): HomeRemotesConfig | { error: string } {
   let parsed: unknown;
@@ -118,7 +128,19 @@ export function parseHomeRemotesConfig(raw: string): HomeRemotesConfig | { error
     if (!own) return { error: `the address for ${origin} must be a bare https origin` };
     addresses.set(origin, own);
   }
-  return { address: address.origin, self, table, tokens, boardTokens, addresses };
+  const answerKeys = new Map<string, string>();
+  const rawKeys = c.answerKeys ?? {};
+  if (!isPlainObject(rawKeys)) return { error: 'answerKeys must be an object' };
+  for (const [origin, path] of Object.entries(rawKeys)) {
+    if (!origins.has(origin) || origin === self) {
+      return { error: `answerKeys names ${origin}, which is not another server` };
+    }
+    if (typeof path !== 'string' || !isAbsolute(path)) {
+      return { error: `the answer key for ${origin} must be an absolute path` };
+    }
+    answerKeys.set(origin, path);
+  }
+  return { address: address.origin, self, table, tokens, boardTokens, addresses, answerKeys };
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

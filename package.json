@@ -22,6 +22,7 @@
     "machine:sync-board": "bun run packages/server/src/bound-file-sync/sync-bin.ts",
     "machine:tokens": "bun run infra/project-machine/tokens.ts",
     "machine:lead": "bun run infra/project-machine/lead-ops.ts",
+    "home-answer:keygen": "bun run infra/home-answer/keygen.ts",
     "relay:install": "bun run infra/org-relay/install-cli.ts",
     "git-relay:install": "bun run infra/git-relay/install-cli.ts",
     "github-relay:install": "bun run infra/github-relay/install-cli.ts",
