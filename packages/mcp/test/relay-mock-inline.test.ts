@@ -3,7 +3,7 @@
  * so `attach_mockup(docId, sourceHtmlPath)` works for a session whose files
  * the server cannot read.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -57,10 +57,13 @@ describe('what is sent for a mock named by a path', () => {
     writeFileSync(big, Buffer.alloc(MOCK_FILE_MAX_BYTES + 1, 97));
     const notes = join(dir, 'notes.md');
     writeFileSync(notes, '# Notes\n');
+    const link = join(dir, 'link.html');
+    symlinkSync(notes, link);
     for (const [path, why] of [
       [join(dir, 'absent.html'), 'ENOENT'],
       ['mock.html', 'absolute'],
       [notes, '.html'],
+      [link, 'links to'],
       [folder, 'regular file'],
       [big, '4 MB'],
     ] as const) {

@@ -438,7 +438,7 @@ function startBoardTokenRenewal(opts) {
 }
 
 // packages/mcp/src/relay/mock-inline.ts
-import { constants as constants2, closeSync as closeSync2, fstatSync as fstatSync2, openSync as openSync2, readFileSync } from "node:fs";
+import { constants as constants2, closeSync as closeSync2, fstatSync as fstatSync2, openSync as openSync2, readFileSync, realpathSync } from "node:fs";
 import { extname, isAbsolute } from "node:path";
 
 // packages/mcp/src/relay/relay-wire.ts
@@ -536,7 +536,10 @@ function readMockFile(path) {
     return { problem: "the file must end in .html" };
   let fd;
   try {
-    fd = openSync2(path, constants2.O_RDONLY | constants2.O_NONBLOCK);
+    const real = realpathSync(path);
+    if (extname(real).toLowerCase() !== ".html")
+      return { problem: "it links to a file that does not end in .html" };
+    fd = openSync2(real, constants2.O_RDONLY | constants2.O_NONBLOCK);
   } catch (e) {
     return { problem: `it cannot be read (${e.code ?? "error"})` };
   }

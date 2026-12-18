@@ -428,8 +428,8 @@ export interface EvaluateStallsInput {
   lifts?: Map<string, Lift>;
   /**
    * Rows with an OPEN dispatch whose worktree watcher is WATCHING, or whose
-   * builder is on another machine (`hasOpenBuilder`) — and only those. The caller must exclude a dispatch whose watcher failed to arm or
-   * died: such a row's activity cannot be seen, so it keeps the ordinary
+   * builder is on another machine (`hasOpenBuilder`) — and only those. The
+   * caller must exclude a dispatch whose watcher failed to arm or died: such a row's activity cannot be seen, so it keeps the ordinary
    * clock, exactly the pre-dispatch behavior — a degraded signal must never
    * make detection stricter or looser than it was. Worktree activity itself
    * arrives merged into `threadActivity` by the caller; this set only says

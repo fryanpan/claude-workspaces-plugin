@@ -50,7 +50,8 @@ keeps is then the page itself, with no file behind it. Sending it again under
 the same docId is what changes it: open pages hear `mockup.updated` as they do
 for a file, and earlier rounds stay at `?v=<n>`. `attach_mockup` is called the
 same way, with `sourceHtmlPath`; the relay reads the file beside the lead.
-The stored mock does not move with a board to another server.
+The stored mock does not move with a board to another server; the lead there
+sends it again under the same docId, and its comments stay.
 
 `mockup-capture.ts`
 still keeps the single fallback copy that lets a link outlive its scratch

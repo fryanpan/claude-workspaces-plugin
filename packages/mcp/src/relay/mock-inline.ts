@@ -7,7 +7,7 @@
  * file and sends its contents as `html` in the path's place. The server keeps
  * the copy (packages/server/src/routes/mockup-upload.ts).
  */
-import { constants, closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
+import { constants, closeSync, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import { extname, isAbsolute } from 'node:path';
 import { type Rpc, isRecord } from './relay-wire.ts';
 
@@ -25,7 +25,11 @@ export function readMockFile(path: string): MockRead {
   if (extname(path).toLowerCase() !== '.html') return { problem: 'the file must end in .html' };
   let fd: number;
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+    // A link's name is not its file's, so the suffix is asked of both.
+    const real = realpathSync(path);
+    if (extname(real).toLowerCase() !== '.html')
+      return { problem: 'it links to a file that does not end in .html' };
+    fd = openSync(real, constants.O_RDONLY | constants.O_NONBLOCK);
   } catch (e) {
     return { problem: `it cannot be read (${(e as NodeJS.ErrnoException).code ?? 'error'})` };
   }

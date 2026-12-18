@@ -550,7 +550,11 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     onDocPurged: (docId) => docHistory.forget(docId),
     sse,
     webhooks,
-    decorateDocMeta: withReviewUrl,
+    // These go out in live frames, which a share visitor may hear.
+    decorateDocMeta: (meta) => {
+      const { mockBoard: _board, ...shown } = withReviewUrl(meta);
+      return shown;
+    },
     onDocEvent: (docId, payload) => onLiveDocEvent?.(docId, payload),
     // A task's comments name the task. Read at fire time, after taskStore exists.
     docTitle: (docId) => {

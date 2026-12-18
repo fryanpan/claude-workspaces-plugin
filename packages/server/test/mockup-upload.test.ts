@@ -157,6 +157,9 @@ describe('a lead on another machine puts a mock on its board', () => {
       describe: 'the open page hearing of the second round',
     });
     stop.abort();
+    // The frame carries the doc's meta, less the board it was sent to.
+    expect(heard).toContain(`"docId":"${id}"`);
+    expect(heard).not.toContain('mockBoard');
 
     expect(await (await frameOf(id)).text()).toContain('Round two');
     expect(await (await frameOf(id, 'v=1&')).text()).toContain('Round one');
@@ -270,6 +273,34 @@ describe('what the upload refuses', () => {
     await send('POST', `/workspaces/${harbor}/docs:attach`, { docId: id });
     expect((await put('river-mock', { html: page('Taken') })).status).toBe(409);
     expect((await put('river-mock', { html: page('Taken') }, river)).status).toBe(403);
+  });
+
+  it('takes up a mock with no file that only this board holds, as a moved board’s is', async () => {
+    const bare = await send('POST', `/workspaces/${harbor}/docs`, {
+      docId: 'moved-mock',
+      type: 'mockup',
+    });
+    expect(bare.status, bare.text).toBe(200);
+    const id = bare.body.docId as string;
+    expect(handle.docStore.peekMeta(id)?.mockBoard).toBeUndefined();
+    const sent = await put('moved-mock', { html: page('Moved') });
+    expect(sent.status, sent.text).toBe(200);
+    expect(sent.body.docId).toBe(id);
+    expect(await (await frameOf(id)).text()).toContain('Moved</h1>');
+
+    // One that Riverbend holds as well is not this lead's to change.
+    const shared = await send('POST', `/workspaces/${river}/docs`, {
+      docId: 'shared-mock',
+      type: 'mockup',
+    });
+    await send('POST', `/workspaces/${harbor}/docs:attach`, { docId: shared.body.docId });
+    expect((await put('shared-mock', { html: page('Taken') })).status).toBe(409);
+  });
+
+  it('refuses a title longer than a doc may have', async () => {
+    const res = await put('long-mock', { html: page('x'), title: 'a'.repeat(201) });
+    expect(res.status, res.text).toBe(400);
+    expect(handle.docStore.docExists('long-mock')).toBe(false);
   });
 
   it('leaves a mock bound to a file, and any doc that is not a mock, as they were', async () => {

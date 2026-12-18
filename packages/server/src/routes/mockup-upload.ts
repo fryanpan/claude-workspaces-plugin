@@ -11,12 +11,15 @@
  *
  * `DocMeta.mockBoard` marks such a mock and names the board it was sent to.
  * Only a send on that board replaces it, so a name that belongs to another
- * board's doc, or to a doc bound to a file, is refused.
+ * board's doc, or to a doc bound to a file, is refused. A mock with no file
+ * that this board alone holds may be sent too: one that arrived with a board
+ * moved from another server has lost both its file and its mark.
  */
 import { RESERVED_DOC_PREFIXES, isReservedDocId } from '../doc-ids.ts';
 import { isOutsider } from '../middleware/lead-scope.ts';
 import { type BoardApp, mockupLinkWarning, rootRelativePageLinks } from '../mockup-page-links.ts';
 import type { DocCreateAnswer, DocCreateBody } from './doc-lifecycle-contract.ts';
+import { DOC_TITLE_MAX } from './doc-title.ts';
 import type { DocRouteRequest, DocRoutesContext } from './docs-routes-context.ts';
 import { readBounded } from './home-feed.ts';
 import { type Sent, answerAs } from './route-contract.ts';
@@ -75,22 +78,25 @@ export async function handleMockupUpload(
       error: 'reserved-namespace',
       hint: `"${name}" is in a namespace the server owns (${RESERVED_DOC_PREFIXES.join(', ')}). Pick a docId that isn't.`,
     });
+  const title = typeof body.title === 'string' ? body.title : undefined;
+  if (title !== undefined && title.length > DOC_TITLE_MAX)
+    return j(400, { error: `title must be ${DOC_TITLE_MAX} characters or fewer` });
   // Asked of the index, not `get`: loading a doc opens the file it is bound
   // to, and this name may be any doc's on the server.
   if (docStore.docExists(name)) {
     const held = docStore.peekMeta(name);
+    const boards = held ? ctx.workspacesOfDoc(held.docId) : [];
     const ours =
       held?.type === 'mockup' &&
       held.sourceUrl === undefined &&
-      held.mockBoard === boardId &&
-      ctx.workspacesOfDoc(held.docId).includes(boardId);
+      boards.includes(boardId) &&
+      (held.mockBoard === boardId || boards.length === 1);
     if (!ours)
       return j(409, {
         error: 'doc_exists',
         hint: `"${name}" is already in use by a doc this call cannot replace. Pick a name that is not in use.`,
       });
   }
-  const title = typeof body.title === 'string' ? body.title : undefined;
   const created = docStore.createForCaller(name, { type: 'mockup', title });
   if (!created.ok) return j(400, { error: created.error });
   const { doc } = created;
