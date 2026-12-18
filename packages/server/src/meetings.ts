@@ -48,6 +48,7 @@ import {
   segmentAudioFileName,
   writeCoverageJson,
 } from './meeting-raw.ts';
+import { staleGuesses } from './notes-speaker-names.ts';
 
 /** One settled turn, as stored. */
 export interface TranscriptTurn {
@@ -342,10 +343,27 @@ export function listMeetings(dataDir: string, docId: string): MeetingRecord[] {
       existing.speakers = { ...existing.speakers };
       for (const [label, name] of Object.entries(row.speakers as Record<string, unknown>)) {
         if (typeof name === 'string') existing.speakers[label] = name;
+        // A guess that turned out to be somebody else.
+        else if (name === null) delete existing.speakers[label];
       }
     }
   }
   return [...byId.values()].sort((a, b) => a.startedAt - b.startedAt);
+}
+
+/** Take the guesses `name` proves wrong out of `speakers`, and say so in the
+ *  form the index line carries: the label, with no name. */
+function clearStaleGuesses(
+  speakers: Record<string, string>,
+  speaker: string,
+  name: string,
+): Record<string, null> {
+  const cleared: Record<string, null> = {};
+  for (const label of staleGuesses(speakers, speaker, name)) {
+    delete speakers[label];
+    cleared[label] = null;
+  }
+  return cleared;
 }
 
 /**
@@ -376,6 +394,9 @@ export function docSpeakerNames(dataDir: string, docId: string): Record<string, 
   // ended, which meeting order would let an older line overwrite.
   for (const row of readJsonl(meetingIndexPath(dataDir, docId))) {
     if (typeof row.speakers !== 'object' || row.speakers === null) continue;
+    // Found in what that one session heard, so it says nothing about who
+    // the next session's "A" is.
+    if (row.namedBy === 'notes') continue;
     for (const [label, name] of Object.entries(row.speakers as Record<string, unknown>)) {
       if (typeof name === 'string') names[label] = name;
     }
@@ -473,7 +494,7 @@ export interface ActiveMeeting {
    */
   readonly speakerNames: Readonly<Record<string, string>>;
   /** "Label `speaker` is `name`" — appended to the index, last word wins. */
-  nameSpeaker(speaker: string, name: string): void;
+  nameSpeaker(speaker: string, name: string, by?: 'notes'): void;
   /**
    * "This capture stopped delivering", and later "it is back".
    *
@@ -596,6 +617,7 @@ export class MeetingStore {
   readonly clock: () => number;
   private readonly docInfo: DocInfoResolver;
   private readonly retentionOf: (docId: string) => MeetingRetention;
+  private readonly onNamed: (docId: string, speakers: Record<string, string>) => void;
 
   /**
    * `docInfo` is how the raw companion learns the doc's bound path and
@@ -616,11 +638,15 @@ export class MeetingStore {
       /** The clock a meeting's start, resume, gaps and end are stamped on.
        *  A seam so a test can walk a meeting through minutes. */
       now?: () => number;
+      /** A voice got a name, whoever gave it: every way to name one ends in
+       *  this store, so this is where open pages are told. */
+      onNamed?: (docId: string, speakers: Record<string, string>) => void;
     } = {},
   ) {
     this.clock = opts.now ?? Date.now;
     this.docInfo = opts.docInfo ?? (() => undefined);
     this.retentionOf = opts.retention ?? (() => DEFAULT_MEETING_RETENTION);
+    this.onNamed = opts.onNamed ?? (() => {});
   }
 
   /**
@@ -987,7 +1013,7 @@ export class MeetingStore {
           ts: Date.now(),
         });
       },
-      nameSpeaker(speaker: string, name: string): void {
+      nameSpeaker(speaker: string, name: string, by?: 'notes'): void {
         if (stopped) return;
         // NORMALISED ON THE WAY IN. A client that sends a display name — the
         // group suffix still on it, or the placeholder it was seeded with —
@@ -995,8 +1021,14 @@ export class MeetingStore {
         // "Room Speaker C" in a record as somebody's name.
         const given = normalizeSpeakerName(name);
         if (given === undefined) return;
+        const cleared = clearStaleGuesses(speakers, speaker, given);
         speakers[speaker] = given;
-        appendLine(meetingIndexPath(dataDir, docId), { meetingId, speakers: { [speaker]: given } });
+        appendLine(meetingIndexPath(dataDir, docId), {
+          meetingId,
+          speakers: { [speaker]: given, ...cleared },
+          ...(by ? { namedBy: by } : {}),
+        });
+        store.onNamed(docId, { ...meeting.speakerNames });
       },
       recordGap(stream: string, state: 'lost' | 'restored', reason?: string, at?: number): void {
         if (stopped) return;
@@ -1161,11 +1193,15 @@ export class MeetingStore {
     // Validated BEFORE the live check, so the caller that hands a live
     // rename to the session holding the meeting hands it only a real one.
     if (this.active(docId)?.meetingId === meetingId) return { ok: false, reason: 'recording' };
+    const speakers = { ...priorNames, [speaker]: given };
+    const cleared = clearStaleGuesses(speakers, speaker, given);
     appendLine(meetingIndexPath(this.dataDir, docId), {
       meetingId,
-      speakers: { [speaker]: given },
+      speakers: { [speaker]: given, ...cleared },
     });
-    return { ok: true, priorNames, speakers: { ...priorNames, [speaker]: given } };
+    // What the page recording here shows is its own meeting's names.
+    this.onNamed(docId, { ...(this.active(docId)?.speakerNames ?? speakers) });
+    return { ok: true, priorNames, speakers };
   }
 
   /** One meeting's settled turns. */

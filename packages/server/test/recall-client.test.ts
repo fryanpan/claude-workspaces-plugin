@@ -203,6 +203,26 @@ describe('the create-bot body', () => {
     expect(aai.speech_model).toBe('universal-streaming-english');
   });
 
+  it("hands the transcriber the board's key terms, inside the limits it takes", () => {
+    const providerFor = (keyTerms?: string[]) => {
+      const built = buildCreateBotBody(baseConfig(), {
+        meetingUrl: 'https://example.zoom.us/j/1234567890',
+        realtimeUrl: 'wss://example.test/recall/0123456789abcdef0123456789abcdef',
+        ...(keyTerms ? { keyTerms } : {}),
+      }).recording_config as {
+        transcript: { provider: { assembly_ai_v3_streaming: Record<string, unknown> } };
+      };
+      return built.transcript.provider.assembly_ai_v3_streaming;
+    };
+    const many = ['Alice', 'Alice', ...Array.from({ length: 120 }, (_, i) => `Riverbend ${i}`)];
+    const sent = providerFor(many).keyterms_prompt as string[];
+    expect(sent.slice(0, 2)).toEqual(['Alice', 'Riverbend 0']);
+    expect(sent).toHaveLength(100);
+    // No file, no key: the vendor is not sent an empty list.
+    expect(providerFor()).not.toHaveProperty('keyterms_prompt');
+    expect(providerFor([])).not.toHaveProperty('keyterms_prompt');
+  });
+
   it('subscribes partials as well as finals', () => {
     // Partials are not decoration: they defer the notes composer's pause tick
     // and they are what tells the turn allocator a new utterance has begun.

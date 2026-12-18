@@ -514,6 +514,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     recallRelay,
     calendarStore,
     calendarSync,
+    attendees,
     calendarOauthStates,
   } = meetings;
   // Late-bound because DocStore is constructed before the task store and the
@@ -2298,6 +2299,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     recallRelay,
     calendarStore,
     calendarSync,
+    attendees,
     calendarBot: opts.calendarBot,
     featuresOff: opts.featuresOff ?? {},
     calendarOauthStates,
@@ -2730,6 +2732,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     keepMovingVerdicts: stallWiring.keepMoving,
     meetingHomeFor,
     mountsBriefFor,
+    isConfinedAgent: features.inbox.isConfined,
     attachmentPrivacy,
     docWithheldFrom,
     onBoardPromptsChanged: pageNudges.promptsChanged,

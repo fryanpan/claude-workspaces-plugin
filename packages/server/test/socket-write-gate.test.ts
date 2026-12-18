@@ -316,6 +316,45 @@ describe('an excerpt written over a socket', () => {
     }
   });
 
+  it('copies the doc to look for one, except for a frame the role already drops', () => {
+    const big = { html: 'x'.repeat(16_001) };
+    const judged = (role: AccessRole, mode: RolesMode, excerpt: unknown) => {
+      const { server, f } = reviewFrame(excerpt);
+      let copies = 0;
+      const verdict = judgeSocketWrite(server, access(role, mode), f, (doc) => {
+        copies += 1;
+        const copy = new Y.Doc();
+        Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc));
+        return copy;
+      });
+      return [verdict, copies];
+    };
+    expect(judged('comment', 'enforce', big)).toEqual(['threads', 0]);
+    expect(judged('comment', 'enforce', { html: 'x' })).toEqual(['threads', 0]);
+    expect(judged('view', 'enforce', big)).toEqual(['role', 0]);
+    for (const mode of ['enforce', 'report-only'] as const) {
+      for (const role of ['owner', 'edit'] as const) {
+        expect(judged(role, mode, big)).toEqual(['excerpt', 1]);
+        expect(judged(role, mode, { html: 'x' })).toEqual(['threads', 1]);
+      }
+    }
+    // Report-only applies a commenter's frame, so its excerpt is still read.
+    expect(judged('comment', 'report-only', big)).toEqual(['excerpt', 1]);
+    expect(judged('comment', 'report-only', { html: 'x' })).toEqual(['threads', 1]);
+  });
+
+  it('is dropped whichever reason names it: a commenter under enforce or report-only', () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      for (const mode of ['enforce', 'report-only'] as const) {
+        const { server, f } = reviewFrame({ html: 'x'.repeat(16_001) });
+        expect(refuseSocketWrite({}, 'd-1', server, access('comment', mode), f)).toBe(true);
+      }
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('is refused when an old excerpt in its history is past the cap', () => {
     const { server, f } = reviewFrame(undefined);
     expect(judgeSocketWrite(server, access('owner'), f)).toBe('threads');

@@ -37,6 +37,7 @@ import { refusalMessage } from './model-quota.ts';
 import { parseNotesEdits } from './notes-edit-parse.ts';
 import { buildNotesPrompt } from './notes-prompt-build.ts';
 import { createPromptCacheWatcher } from './notes-prompt-cache-shape.ts';
+import type { SpeakerClaim } from './notes-speaker-names.ts';
 import { fixedHostFetch } from './outbound-fetch.ts';
 import { readKeychainPassword } from './share/keychain.ts';
 import { HAIKU_NO_THINKING, authHeader, resolveCredentialSlotFrom } from './summarize.ts';
@@ -80,8 +81,12 @@ const TIMEOUT_MS = 30_000;
  * tick through an uncapped carry-forward and logged a compose failure for
  * each one, so a stretch of small talk grew the prompt without bound.
  */
-export function readNotesEdits(raw: string): readonly prose.BlockEdit[] {
-  const { edits, dropped } = parseNotesEdits(raw);
+export function readNotesEdits(
+  raw: string,
+  onSpeakers?: (claims: readonly SpeakerClaim[]) => void,
+): readonly prose.BlockEdit[] {
+  const { edits, dropped, speakers } = parseNotesEdits(raw);
+  if (speakers.length > 0) onSpeakers?.(speakers);
   if (edits.length === 0 && dropped.length > 0) {
     throw new Error(`notes compose returned no usable edits: ${dropped.join('; ')}`);
   }
@@ -297,7 +302,7 @@ export function createHaikuNotesComposer(opts: HaikuNotesComposerOpts = {}): Not
         const text = body.content?.map((b) => b.text ?? '').join('') ?? '';
         if (!text.trim()) throw new Error('notes compose returned an empty reply');
         input.measure?.({ replyChars: text.length });
-        return readNotesEdits(text);
+        return readNotesEdits(text, input.onSpeakers);
       } finally {
         clearTimeout(timeout);
       }

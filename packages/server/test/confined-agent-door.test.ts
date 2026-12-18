@@ -92,7 +92,13 @@ describe('tools', () => {
       const args = Object.fromEntries(
         declared.map((k) => [
           k,
-          k === 'agentId' ? READER : k === 'runtime' ? 'claude-code-local' : 'x',
+          k === 'agentId'
+            ? READER
+            : k === 'runtime'
+              ? 'claude-code-local'
+              : k === 'claimSeat'
+                ? false
+                : 'x',
         ]),
       );
       expect([tool.name, await callTool(tool.name, args)]).toEqual([tool.name, null]);
@@ -105,6 +111,7 @@ describe('tools', () => {
     expect(await callTool('heartbeat', { workspaceId: 'w', agentId: OTHER })).not.toBeNull();
     expect(await callTool('attach_agent', { workspaceId: 'w', agentId: OTHER })).not.toBeNull();
     expect(await callTool('attach_agent', { workspaceId: 'w', runtime: 'webhook' })).not.toBeNull();
+    expect(await callTool('attach_agent', { workspaceId: 'w', claimSeat: true })).not.toBeNull();
     expect(await callTool('attach_agent', { workspaceId: 'w' })).toBeNull();
   });
 
@@ -201,6 +208,8 @@ describe('routes', () => {
     expect(await post(attach, { agentId: READER, runtime: 'claude-code-local' })).toBeNull();
     expect((await post(attach, { agentId: OTHER }))?.status).toBe(403);
     expect((await post(attach, { agentId: READER, endpoint: 'x' }))?.status).toBe(403);
+    expect((await post(attach, { agentId: READER, claimSeat: true }))?.status).toBe(403);
+    expect(await post(attach, { agentId: READER, claimSeat: false })).toBeNull();
     expect((await post(attach, [READER]))?.status).toBe(403);
     const watches = `/api/agents/${READER}/watches`;
     expect(await post(watches, { add: ['ws:w'] })).toBeNull();

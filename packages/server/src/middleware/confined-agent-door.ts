@@ -86,11 +86,14 @@ const route = (method: string, path: string, body?: BodyCheck): AllowedRoute => 
   ...(body ? { body } : {}),
 });
 
-/** An attach speaks for this agent, as the local session it is. */
+/** An attach speaks for this agent, as the local session it is. It may not
+ *  ask for the lead seat; one that does not say is attached without claiming
+ *  (`routes/workspace-attachments.ts`), and keeps a seat it already holds. */
 const attachesItself: BodyCheck = (b, agentId) => {
   if (b.agentId !== undefined && b.agentId !== agentId) return 'it may attach only itself';
   if (b.runtime !== undefined && b.runtime !== 'claude-code-local')
     return 'it may attach only as claude-code-local';
+  if (b.claimSeat === true) return 'it may not claim a lead seat';
   return b.endpoint === undefined ? null : 'it may not register an endpoint';
 };
 
