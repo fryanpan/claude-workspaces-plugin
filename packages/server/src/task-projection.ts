@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 import { BoardRowSync, type RowSyncStats, sameJson } from './board-row-sync.ts';
 import { isWorkspaceProjectionDoc } from './doc-ids.ts';
 import type { DocStore, LiveDoc } from './doc-store.ts';
+import { BOARD_LOAD_ORIGIN } from './event-origin.ts';
 import { slimTaskRow } from './task-row-slim.ts';
 import {
   projectGoalMeta,
@@ -27,6 +28,7 @@ import {
 import type { PremiseNote } from './task-staleness.ts';
 import {
   type AttachmentState,
+  type BoardWorkspace,
   type GoalRow,
   type Task,
   type TaskStore,
@@ -121,8 +123,9 @@ export interface ClaimSession extends OwnerSession {
  * fields. AgentAttachment records never enter any ydoc.
  */
 
-/** Yjs transaction origin for every projection write. Anything else
- *  touching the projected maps is foreign and gets reverted. */
+/** Yjs transaction origin for every projection write but the one a board
+ *  doc gets as it loads (`BOARD_LOAD_ORIGIN`). Anything else touching the
+ *  projected maps is foreign and gets reverted. */
 export const PROJECTION_ORIGIN = 'task-projection';
 
 /** The workspace board doc's docId. */
@@ -152,6 +155,9 @@ export class TaskProjection {
   /** Which rows each board doc was last written against — keyed to the ydoc
    *  for the reasons `wired` is: a recreated doc starts with a full pass. */
   private rowSync = new WeakMap<Y.Doc, BoardRowSync<Task>>();
+  /** The change a board doc is being loaded for, while it loads: the rows it
+   *  names, or null when it cannot say. Unset when a reader loads it. */
+  private loadingFor: { workspaceId: string; rows: readonly string[] | null } | null = null;
   private clock: () => number;
   /** How much projecting has happened. Read by tests to prove an event
    *  re-projected nothing, which a timing could only suggest. */
@@ -357,47 +363,74 @@ export class TaskProjection {
    * for everything else.
    */
   ensureWorkspace(workspaceId: string, rows: readonly string[] | null = null): void {
-    const ws = this.tasks.getWorkspace(workspaceId);
-    if (!ws) return;
-    const resident = this.docStore.peek(workspaceDocId(workspaceId)) !== undefined;
-    const doc = this.docStore.getOrCreate(
-      workspaceDocId(workspaceId),
-      { type: 'workspace', title: ws.name },
-      // The `ws:` namespace is the server's; the projection is the server.
-      { authority: 'server' },
-    );
-    if (!this.wired.has(doc.ydoc)) {
-      this.wired.add(doc.ydoc);
-      const guard = (_events: Y.YEvent<Y.AbstractType<unknown>>[], tr: Y.Transaction) => {
-        if (tr.origin === PROJECTION_ORIGIN) return;
-        // A foreign transaction touched server-owned state (client writes
-        // arrive with their websocket as the origin). Revert by reasserting
-        // from the store. No task.* event fires — events come from store
-        // mutations only, so a forged write is invisible to subscribers.
-        this.refresh(workspaceId);
-      };
-      doc.ydoc.getMap('tasks').observeDeep(guard);
-      doc.ydoc.getMap('workspace').observeDeep(guard);
-      // Re-arm body docs after a restart: state hydration ≠ binding
-      // hydration, and without this the snapshot observer would be silently
-      // missing on every rehydrated task doc.
-      // Archived rows included — an archived task's discussion is still
-      // readable, and its body doc has to be armed to stay that way.
-      //
-      // Only the bodies in memory, and the ones that do not exist yet. A
-      // cold body is armed when it loads (`armLoadedBody`), so loading it
-      // here bought nothing — and this branch runs whenever the board doc
-      // comes back into memory, so it loaded every task body on the board
-      // for its thirty minutes each time somebody opened the board or any
-      // task moved on it.
-      for (const t of this.tasks.listTasks(workspaceId, { includeArchived: true })) {
-        if (this.bodyNeedsEnsure(t.id)) this.ensureTaskBody(t);
-      }
-      this.refresh(workspaceId);
-      return;
+    this.refresh(workspaceId, rows);
+  }
+
+  /** The board's doc, loaded and guarded, and whether this call loaded it.
+   *  `rows` is what the caller is about to write (see `wireBoard`). */
+  private boardDoc(
+    ws: BoardWorkspace,
+    rows: readonly string[] | null,
+  ): { doc: LiveDoc; loaded: boolean } {
+    const outer = this.loadingFor;
+    this.loadingFor = { workspaceId: ws.id, rows };
+    try {
+      const before = this.docStore.peek(workspaceDocId(ws.id))?.ydoc;
+      const doc = this.docStore.getOrCreate(
+        workspaceDocId(ws.id),
+        { type: 'workspace', title: ws.name },
+        // The `ws:` namespace is the server's; the projection is the server.
+        { authority: 'server' },
+      );
+      // Already done by `docLoaded` when the server's load hook is wired.
+      this.wireBoard(ws, doc.ydoc);
+      return { doc, loaded: before !== doc.ydoc };
+    } finally {
+      this.loadingFor = outer;
     }
-    // A doc that just loaded was projected whole as it came in (`docLoaded`).
-    if (resident) this.refresh(workspaceId, rows);
+  }
+
+  /**
+   * Guard a board doc that just came into memory and bring it up to date, as
+   * the server's own write. What the change that loaded it is about to write
+   * is left to that change, so the doc history credits each to its author.
+   */
+  private wireBoard(ws: BoardWorkspace, ydoc: Y.Doc): void {
+    if (this.wired.has(ydoc)) return;
+    this.wired.add(ydoc);
+    const guard = (_events: Y.YEvent<Y.AbstractType<unknown>>[], tr: Y.Transaction) => {
+      if (tr.origin === PROJECTION_ORIGIN || tr.origin === BOARD_LOAD_ORIGIN) return;
+      // A foreign transaction touched server-owned state (client writes
+      // arrive with their websocket as the origin). Revert by reasserting
+      // from the store. No task.* event fires — events come from store
+      // mutations only, so a forged write is invisible to subscribers.
+      this.refresh(ws.id);
+    };
+    ydoc.getMap('tasks').observeDeep(guard);
+    ydoc.getMap('workspace').observeDeep(guard);
+    // Re-arm body docs after a restart: state hydration ≠ binding
+    // hydration, and without this the snapshot observer would be silently
+    // missing on every rehydrated task doc.
+    // Archived rows included — an archived task's discussion is still
+    // readable, and its body doc has to be armed to stay that way.
+    //
+    // Only the bodies in memory, and the ones that do not exist yet. A
+    // cold body is armed when it loads (`armLoadedBody`), so loading it
+    // here bought nothing — and this branch runs whenever the board doc
+    // comes back into memory, so it loaded every task body on the board
+    // for its thirty minutes each time somebody opened the board or any
+    // task moved on it.
+    for (const t of this.tasks.listTasks(ws.id, { includeArchived: true })) {
+      if (this.bodyNeedsEnsure(t.id)) this.ensureTaskBody(t);
+    }
+    const change = this.loadingFor?.workspaceId === ws.id ? this.loadingFor : null;
+    this.writeBoard(ws, ydoc, {
+      rows: null,
+      origin: BOARD_LOAD_ORIGIN,
+      held: change?.rows ?? [],
+      // The board's own fields too, unless the change is to task rows alone.
+      holdFields: change !== null && !change.rows?.every((id) => this.tasks.getTask(id)),
+    });
   }
 
   /** Is the board's doc on disk and out of memory? */
@@ -413,9 +446,12 @@ export class TaskProjection {
    * the current board.
    */
   docLoaded(doc: Pick<LiveDoc, 'docId' | 'ydoc'>): void {
-    if (isWorkspaceProjectionDoc(doc.docId)) {
-      this.ensureWorkspace(doc.docId.slice(workspaceDocId('').length));
-    } else this.armLoadedBody(doc);
+    if (!isWorkspaceProjectionDoc(doc.docId)) {
+      this.armLoadedBody(doc);
+      return;
+    }
+    const ws = this.tasks.getWorkspace(doc.docId.slice(workspaceDocId('').length));
+    if (ws) this.wireBoard(ws, doc.ydoc);
   }
 
   /**
@@ -514,14 +550,29 @@ export class TaskProjection {
   refresh(workspaceId: string, rows: readonly string[] | null = null): void {
     const ws = this.tasks.getWorkspace(workspaceId);
     if (!ws) return;
-    const doc = this.docStore.getOrCreate(
-      workspaceDocId(workspaceId),
-      { type: 'workspace', title: ws.name },
-      // The `ws:` namespace is the server's; the projection is the server.
-      { authority: 'server' },
-    );
-    const tasksMap = doc.ydoc.getMap('tasks');
-    const wsMap = doc.ydoc.getMap('workspace');
+    const { doc, loaded } = this.boardDoc(ws, rows);
+    // A load just wrote every row but the named ones.
+    this.writeBoard(ws, doc.ydoc, {
+      rows: loaded ? (rows ?? []) : rows,
+      origin: PROJECTION_ORIGIN,
+    });
+  }
+
+  /** One pass over a board's doc, in one transaction under `origin`. */
+  private writeBoard(
+    ws: BoardWorkspace,
+    ydoc: Y.Doc,
+    pass: {
+      rows: readonly string[] | null;
+      origin: string;
+      /** Rows, and the board's own fields, the caller writes next. */
+      held?: readonly string[];
+      holdFields?: boolean;
+    },
+  ): void {
+    const workspaceId = ws.id;
+    const tasksMap = ydoc.getMap('tasks');
+    const wsMap = ydoc.getMap('workspace');
     // The workspace's own agent roster, read once per refresh. `onEvent`
     // funnels every store event through `ensureWorkspace`, and agent.attached
     // / agent.detached are store events — so the derived half of an owner's
@@ -546,10 +597,10 @@ export class TaskProjection {
     // `routes/task-detail.ts`.
     const now = this.clock();
     const attached = this.tasks.listAttachments(workspaceId).map((a) => a.agentId);
-    let rowSync = this.rowSync.get(doc.ydoc);
+    let rowSync = this.rowSync.get(ydoc);
     if (!rowSync) {
       rowSync = new BoardRowSync<Task>(this.rowStats);
-      this.rowSync.set(doc.ydoc, rowSync);
+      this.rowSync.set(ydoc, rowSync);
     }
     // Each band rides out decorated with its goal ROW's status (and done
     // attribution), read through the store's public API. The board renders
@@ -593,11 +644,12 @@ export class TaskProjection {
     // frame: a field added to either one lands in the measurement instead of
     // arriving unmeasured.
     const wsFields: Record<string, unknown> = projectWorkspaceFields(ws, goalMeta);
-    doc.ydoc.transact(() => {
+    ydoc.transact(() => {
       rowSync.sync({
         tasksMap,
         rows: this.tasks.listTasks(workspaceId, { includeArchived: true }),
-        named: rows,
+        named: pass.rows,
+        ...(pass.held ? { held: pass.held } : {}),
         // Everything a row reads from outside itself that no event names:
         // which agents are attached, and the identity roster they and every
         // owner resolve through.
@@ -606,13 +658,14 @@ export class TaskProjection {
         project: (t) =>
           slimTaskRow(projectTask(t, this.commentCount(t.id), ownerKindOf(t), ownerIdOf(t)), now),
       });
+      if (pass.holdFields) return;
       for (const key of Array.from(wsMap.keys())) {
         if (!(key in wsFields)) wsMap.delete(key);
       }
       for (const [key, value] of Object.entries(wsFields)) {
         if (!sameJson(wsMap.get(key), value)) wsMap.set(key, value);
       }
-    }, PROJECTION_ORIGIN);
+    }, pass.origin);
   }
 
   /**

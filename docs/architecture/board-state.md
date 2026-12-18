@@ -72,8 +72,16 @@ detach, heartbeat) on a board whose doc has left memory does not load it back:
 the store already holds the change. Whatever loads the doc next, a page's
 socket or a server read, goes through `DocStore`'s `onDocWired`, which calls
 `TaskProjection.docLoaded`: it wires the revert guard and does one full pass
-before the doc is handed over. An event that names a row still loads the doc,
-so the history records that change under the person or agent who made it.
+before the doc is handed over. That pass writes under its own origin
+(`BOARD_LOAD_ORIGIN`), which the doc history credits to the server: whoever
+opened the board changed nothing. When a change is what loads the doc, the pass
+leaves that change's own rows for it to write, so its author keeps the credit.
+So a GET of a board that left memory can write: a save of the board's `.ydoc`
+and, on the collab core, a history record, when something moved meanwhile. It
+moves no clock a person or agent reads. Home and the idle check read task and
+thread times, and the stall check counts only authoring origins
+(`lastContentChangeFor`); only the board doc's own `lastActivityAt`, the
+`.ydoc` file's time, moves.
 
 **"Done when" is a field on the task, and it is what closes the task.** The
 list lives beside the body rather than inside it, so the server can read it:

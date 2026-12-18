@@ -171,3 +171,11 @@ export function stampEventOrigin<T extends object>(row: T): T & EventOrigin {
     ...(location && has.location === undefined ? { location } : {}),
   };
 }
+
+/**
+ * The Yjs origin of the pass that brings a board doc up to date as it loads
+ * (`TaskProjection`). It writes what other people changed while the doc was
+ * out of memory, so the doc history credits the server, not the request that
+ * happened to load it.
+ */
+export const BOARD_LOAD_ORIGIN = 'board-load';

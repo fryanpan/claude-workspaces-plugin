@@ -58,7 +58,7 @@ describe('a board that left memory', () => {
 
   beforeAll(() => {
     dataDir = mkdtempSync(join(tmpdir(), 'cold-board-'));
-    h = createServer({ port: 0, dataDir, emailCodeSignIn: true });
+    h = createServer({ port: 0, dataDir, emailCodeSignIn: true, collabCoreDefault: true });
     base = `http://127.0.0.1:${h.port}`;
   });
 
@@ -123,6 +123,62 @@ describe('a board that left memory', () => {
     await waitFor(() => rowOn(page)?.ownerKind === 'agent', {
       describe: 'the attached owner on the open page',
     });
+  });
+
+  it('credits a board brought up to date on load to the server, not to who opened it', async () => {
+    const docId = workspaceDocId(ws);
+    const since = (seq: number) =>
+      h.docHistory
+        .versions(docId)
+        .slice(seq)
+        .filter((v) => v.kind !== 'base');
+    const cookie = await signIn(base, 'alice@example.com');
+    evict();
+    await attach(LATE);
+    const before = h.docHistory.versions(docId).length;
+    const worked = h.docStore.lastContentChangeFor(docId);
+    const page = openBoard(cookie);
+    await page.ready;
+    expect(rowOn(page)?.ownerKind).toBe('agent');
+    expect(since(before).map((v) => v.author)).toEqual([{ kind: 'server', via: 'board-load' }]);
+    // Nor does the stall check read it as somebody working.
+    expect(h.docStore.lastContentChangeFor(docId)).toBe(worked);
+    page.close();
+    await waitFor(() => h.docStore.peek(docId)?.conns.size === 0, { describe: 'the page to go' });
+
+    // Alice's own rename is what loads the board this time. Saltmarsh
+    // comes back meanwhile, which moves another row, and that is not hers.
+    evict();
+    h.tasks.detachAgent(ws, LATE.id);
+    const second = await post('/tasks', {
+      title: 'Riverbend ropes',
+      assignee: LATE.name,
+      author: LEAD,
+    });
+    const otherId = ((await second.json()) as { task: { id: string } }).task.id;
+    evict();
+    await attach(LATE);
+    const cold = h.docHistory.versions(docId).length;
+    const res = await fetch(`${base}/workspaces/${ws}/tasks/${taskId}/title`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie, origin: base },
+      body: JSON.stringify({ title: 'Renamed by Alice' }),
+    });
+    expect(res.status).toBe(200);
+    const [load, rename, ...rest] = since(cold);
+    expect(rest).toEqual([]);
+    expect(load?.author).toEqual({ kind: 'server', via: 'board-load' });
+    expect(rename?.author).toMatchObject({ kind: 'person', via: 'task-projection' });
+    expect(rename?.author.id).toBeDefined();
+    const rowAt = (seq: number, id: string) => {
+      const { doc } = h.docHistory.read(docId, { seq });
+      const row = doc.getMap('tasks').get(id) as Row;
+      doc.destroy();
+      return row;
+    };
+    expect(rowAt(load?.seq ?? -1, otherId).ownerKind).toBe('agent');
+    expect(rowAt(load?.seq ?? -1, taskId).title).not.toBe('Renamed by Alice');
+    expect(rowAt(rename?.seq ?? -1, taskId).title).toBe('Renamed by Alice');
   });
 
   it('reverts a write a page forges before any event reaches the board', async () => {
