@@ -61,6 +61,8 @@ export interface ProjectIo {
   fly: (args: string[], input?: string) => void;
   /** The running server's answer to `ASK_SERVER`. Throws when unreachable. */
   ask: (app: string) => string;
+  /** Start the app's stopped machines: an update leaves a crashed one stopped. */
+  start: (app: string) => void;
   /** The machine's release state (`release-store.ts`), `null` when it has none. */
   releases: (app: string) => string;
   /** The commits the app's machines' images were built from. */
@@ -98,9 +100,11 @@ export async function switchProject(
 
   // The board's address: what its secret is for. The Google client needs none.
   let host = '';
-  const answer = attempt(() => io.ask(app)) ?? '';
-  const running = wayOf(answer);
+  let off = false;
   if (way === 'broker') {
+    const answer = attempt(() => io.ask(app)) ?? '';
+    const running = wayOf(answer);
+    off = running === 'none';
     const found = signInHost(io.outputs(), project);
     if ('error' in found) return refuse(found.error);
     host = found.host;
@@ -154,9 +158,19 @@ export async function switchProject(
   try {
     io.fly(['secrets', 'import', '--app', app, '--stage'], lines.join(''));
     step = `remove ${gone.join(', ')}`;
-    if (gone.length > 0) io.fly(['secrets', 'unset', ...gone, '--app', app, '--stage']);
+    if (gone.length > 0) {
+      try {
+        io.fly(['secrets', 'unset', ...gone, '--app', app, '--stage']);
+      } catch (e) {
+        // The Google client wins when both are set, so the way back goes on.
+        if (way === 'broker') throw e;
+        say(`could not ${step}; that is harmless. Run this again later to remove it`);
+      }
+    }
     step = 'apply them';
     io.fly(['secrets', 'deploy', '--app', app]);
+    step = 'start its machine';
+    io.start(app);
   } catch (e) {
     say(`Fly failed to ${step}: ${e instanceof Error ? e.message : String(e)}`);
     say(
@@ -166,15 +180,15 @@ export async function switchProject(
   }
 
   const signInOff = () => {
-    say(`done. ${app} has CW_SIGNIN off, so its sign-in is unchanged until that is set`);
+    say(`done. ${app} has CW_SIGNIN off, so neither way is used until that is set`);
     if (host) say(`the secret works only while it signs in at ${host}`);
     return 0;
   };
-  if (running === 'none') return signInOff();
+  if (off) return signInOff();
   for (let i = 0; i < CONFIRM_TRIES; i++) {
     if (i > 0) await io.sleep(CONFIRM_WAIT_MS);
     const now = attempt(() => wayOf(io.ask(app)));
-    if (now === 'none') return signInOff();
+    if (now === 'none' && way === 'google') return signInOff();
     // A server older than the service can only be using Google.
     if (now === way || (way === 'google' && now === 'too-old')) {
       say(
@@ -231,6 +245,11 @@ if (import.meta.main) {
     fly: (a, input) => void flyOk(a, input === undefined ? {} : { input }),
     // As cw: the server answers no other user on its loopback.
     ask: (app) => onMachine(app, asCw(ASK_SERVER)),
+    start: (app) => {
+      for (const m of machines(app)) {
+        if (m.state === 'stopped') flyOk(['machine', 'start', m.id, '--app', app]);
+      }
+    },
     releases: (app) => onMachine(app, asCw(READ_RELEASES)),
     images: (app) => machines(app).map((m) => m.imageTag),
     imageKnows: (commit) => imageKnowsService(commit),

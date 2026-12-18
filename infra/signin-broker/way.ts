@@ -71,7 +71,11 @@ function read(answer: string): { google?: unknown; origin?: unknown } | null {
     .reverse()
     .find((l) => l.trim().startsWith('{'));
   try {
-    const body = JSON.parse(line ?? '') as { configured?: unknown };
+    const body = JSON.parse(line ?? '') as {
+      configured?: unknown;
+      google?: unknown;
+      origin?: unknown;
+    };
     return typeof body.configured === 'string' ? body : null;
   } catch {
     return null;

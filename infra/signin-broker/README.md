@@ -79,6 +79,7 @@ the server or the machine's image is too old to know it, when a new release is
 still on trial there, or when the service is not ready or does not accept the
 board's secret. Going back asks none of that and reads no Terraform output, so
 it works while the service is down and for a server that does not answer.
+It restarts the machine, so a new release on trial there is marked failed.
 Sessions and accounts are untouched both ways. The project's old return address must stay in Google's
 console for as long as going back should be possible. A project that
 started on the service never had one there: add

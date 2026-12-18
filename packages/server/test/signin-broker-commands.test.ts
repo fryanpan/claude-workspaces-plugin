@@ -1,33 +1,19 @@
 /**
  * The commands a person runs for the shared sign-in service: `keys.ts` sends
- * its secrets to CI, `project.ts` and `mac.ts` switch one server over and
- * back. The Keychain, `gh`, `fly`, PlistBuddy and the servers are fakes.
+ * its secrets to CI, `project.ts` switches one project over and
+ * back (`signin-broker-mac.test.ts` is the Mac's). The Keychain, `gh`, `fly`, and the servers are fakes.
  */
 import { describe, expect, it } from 'bun:test';
 import type { TfOutputs } from '../../../infra/cloudflare/outputs.ts';
-import {
-  BROKER_MASTER_ENTRY,
-  GOOGLE_CLIENT_ID_ENTRY,
-  GOOGLE_CLIENT_SECRET_ENTRY,
-} from '../../../infra/project-machine/settings.ts';
+import { BROKER_MASTER_ENTRY } from '../../../infra/project-machine/settings.ts';
 import { type KeysIo, SENT, keys } from '../../../infra/signin-broker/keys.ts';
-import { type MacIo, readArgs, switchMac } from '../../../infra/signin-broker/mac.ts';
 import { type ProjectIo, switchProject } from '../../../infra/signin-broker/project.ts';
 import { createBroker } from '../../../infra/signin-broker/src/broker.ts';
 import { secretProblem, wayOf } from '../../../infra/signin-broker/way.ts';
 import { brokerSecretFor } from '../src/auth/signin-broker-client.ts';
 import { CI_ENVIRONMENT } from '../src/provisioning/github-ci.ts';
+import { ENTRIES, HOST, MASTER, says } from './signin-broker-command-fixtures.ts';
 import { brokerHarness } from './signin-broker-harness.ts';
-
-const MASTER = 'fixture-master-key-Saltmarsh-0123456789abcdefghij';
-const HOST = 'riverbend-workspaces.fryanpan.com';
-const ENTRIES: Record<string, string> = {
-  'signin-broker-google-client-id': '1234-fixture.apps.googleusercontent.com',
-  'signin-broker-google-client-secret': 'fixture-google-secret-Riverbend',
-  [BROKER_MASTER_ENTRY]: MASTER,
-  [GOOGLE_CLIENT_ID_ENTRY]: 'old-client-Harborlight',
-  [GOOGLE_CLIENT_SECRET_ENTRY]: 'old-secret-Harborlight',
-};
 
 describe('keys.ts', () => {
   const MAIN_ONLY = {
@@ -125,14 +111,6 @@ describe('keys.ts', () => {
   });
 });
 
-const says = (google?: string | null, origin: string | null = null) =>
-  JSON.stringify({
-    recorded: true,
-    configured: 'better-auth',
-    effective: 'better-auth',
-    ...(google === undefined ? {} : { google, origin }),
-  });
-
 describe('wayOf', () => {
   it('reads the server’s answer past what fly ssh prints, and knows an older server', () => {
     expect(wayOf(`Connecting to fdaa::1...\n${says('broker')}\n`)).toBe('broker');
@@ -168,6 +146,8 @@ describe('secretProblem', () => {
 });
 
 describe('project.ts', () => {
+  /** As `release-store.ts` writes it. */
+  const releaseState = (trial: unknown) => JSON.stringify({ current: null, trial }, null, 2);
   const outputs = (): TfOutputs => ({
     access: {},
     accessTeamDomain: null,
@@ -201,6 +181,7 @@ describe('project.ts', () => {
           for (const [n, v] of staged) v === null ? live.delete(n) : live.add(n);
       },
       ask: () => opts.answer ?? says(way()),
+      start: () => void calls.push('machine start'),
       releases: () => '{"current":null,"trial":null}',
       images: () => ['a-new-commit'],
       imageKnows: (c) => c === 'a-new-commit',
@@ -222,7 +203,7 @@ describe('project.ts', () => {
     expect(await switchProject('riverbend', 'broker', false, w.io)).toBe(0);
     expect([...w.live].sort()).toEqual(['CW_SIGNIN', BROKER]);
     expect(w.inputs).toEqual([`${BROKER}=${brokerSecretFor(MASTER, HOST)}\n`]);
-    expect(w.calls.map((c) => c.split(' ')[1])).toEqual(['import', 'unset', 'deploy']);
+    expect(w.calls.map((c) => c.split(' ')[1])).toEqual(['import', 'unset', 'deploy', 'start']);
     expect(w.calls.slice(0, 2).every((c) => c.endsWith('--stage'))).toBe(true);
 
     expect(await switchProject('riverbend', 'google', false, w.io)).toBe(0);
@@ -262,7 +243,7 @@ describe('project.ts', () => {
           }),
         },
       ],
-      ['riverbend', { releases: () => '{"trial":{"commit":"a","serial":7}}' }],
+      ['riverbend', { releases: () => releaseState({ commit: 'a', serial: 7 }) }],
       [
         'riverbend',
         {
@@ -298,11 +279,15 @@ describe('project.ts', () => {
 
   it('goes back for a server that does not answer, and one older than the service', async () => {
     let asked = 0;
+    let started = false;
     const silent = world([BROKER], {
+      start: () => {
+        started = true;
+      },
       images: () => ['an-old-commit'],
       ask: () => {
         // It boots again once it holds the old pair.
-        if (++asked < 3) throw new Error('no answer');
+        if (!started || ++asked < 3) throw new Error('no answer');
         return says('client');
       },
     });
@@ -322,6 +307,17 @@ describe('project.ts', () => {
       expect(await switchProject('riverbend', 'google', false, w.io)).toBe(0);
       expect([...w.live].sort()).toEqual([...PAIR].sort());
     }
+  });
+
+  it('goes back when the service’s secret cannot be removed', async () => {
+    const w = world([BROKER]);
+    const fly = w.io.fly;
+    w.io.fly = (args, input) => {
+      if (args[1] === 'unset') throw new Error('fly said no');
+      fly(args, input);
+    };
+    expect(await switchProject('riverbend', 'google', false, w.io)).toBe(0);
+    expect([...w.live].sort()).toEqual([...PAIR, BROKER].sort());
   });
 
   it('goes back when the settings cannot be listed, and says what it left', async () => {
@@ -363,127 +359,19 @@ describe('project.ts', () => {
     expect([...w.live].sort()).toEqual([...PAIR].sort());
   });
 
-  it('switches a machine that has never taken a release', async () => {
-    const w = world(PAIR, { releases: () => 'Connecting to fdaa::1...\nnull\n' });
-    expect(await switchProject('riverbend', 'broker', false, w.io)).toBe(0);
+  it('switches a machine with no release on trial, or that never took one', async () => {
+    for (const state of ['null\n', releaseState(null)]) {
+      const w = world(PAIR, { releases: () => `Connecting to fdaa::1...\n${state}` });
+      expect(await switchProject('riverbend', 'broker', false, w.io)).toBe(0);
+    }
+    const trial = world(PAIR, { releases: () => releaseState({ commit: 'a' }) });
+    expect(await switchProject('riverbend', 'broker', false, trial.io)).toBe(1);
+    expect(trial.printed()).toContain('on trial');
   });
 
   it('says so when the server never confirms, and names the way back', async () => {
     const w = world(PAIR, { answer: says('client') });
     expect(await switchProject('riverbend', 'broker', false, w.io)).toBe(1);
     expect(w.printed()).toContain('run this again with google');
-  });
-});
-
-describe('mac.ts', () => {
-  function world(env: Record<string, string>, opts: Partial<MacIo> & { broken?: boolean } = {}) {
-    const plist = new Map(Object.entries(env));
-    let copy = new Map<string, string>();
-    const edits: string[] = [];
-    let printed = '';
-    const io: MacIo = {
-      has: (e) => e in ENTRIES,
-      read: (e) => ENTRIES[e] ?? '',
-      get: (n) => plist.get(n) ?? null,
-      ask: () => says('client'),
-      brokerReady: async () => true,
-      secretProblem: async () => null,
-      draft: (commands) => {
-        edits.push(commands);
-        copy = new Map(plist);
-        for (const line of commands.split('\n')) {
-          const name = /:EnvironmentVariables:(\w+)/.exec(line)?.[1] ?? '';
-          if (line.startsWith('Delete')) copy.delete(name);
-          // A broken edit removes what it should and adds nothing.
-          if (line.startsWith('Add') && !opts.broken)
-            copy.set(name, /string "(.*)"$/.exec(line)?.[1] ?? '');
-        }
-        return { status: 0, get: (n) => copy.get(n) ?? null };
-      },
-      keep: () => {
-        plist.clear();
-        for (const [n, v] of copy) plist.set(n, v);
-      },
-      drop: () => copy.clear(),
-      out: (s) => {
-        printed += s;
-      },
-      ...opts,
-    };
-    const run = (way: 'broker' | 'google', dryRun = false) =>
-      switchMac(way, dryRun, '/fixture.plist', io);
-    return { run, plist, edits, printed: () => printed };
-  }
-  const before = {
-    CW_SIGNIN: 'better-auth',
-    CW_GOOGLE_CLIENT_ID: 'old-client-Harborlight',
-    CW_GOOGLE_CLIENT_SECRET: 'old-secret-Harborlight',
-  };
-
-  it('moves the plist over and back, and prints the restart but no value', async () => {
-    const w = world(before);
-    expect(await w.run('broker')).toBe(0);
-    const secret = brokerSecretFor(MASTER, 'workspaces.fryanpan.com');
-    expect(Object.fromEntries(w.plist)).toEqual({
-      CW_SIGNIN: 'better-auth',
-      CW_SIGNIN_BROKER_SECRET: secret,
-    });
-    expect(await w.run('google')).toBe(0);
-    expect(Object.fromEntries(w.plist)).toEqual(before);
-    expect(w.printed()).toContain('launchctl bootstrap');
-    for (const value of [secret, MASTER, before.CW_GOOGLE_CLIENT_SECRET]) {
-      expect(w.printed()).not.toContain(value);
-    }
-  });
-
-  it('edits nothing on a dry run, or before the server and the service are ready for it', async () => {
-    const dry = world(before);
-    expect([await dry.run('broker', true), dry.edits.length]).toEqual([0, 0]);
-    for (const opts of [
-      { ask: () => says() },
-      { ask: () => '' },
-      { brokerReady: async () => false },
-      { secretProblem: async () => 'the service refuses it' },
-      { ask: () => says('client', `https://${HOST}`) },
-    ]) {
-      const w = world(before, opts);
-      expect([await w.run('broker'), w.edits.length]).toEqual([1, 0]);
-    }
-  });
-
-  it('refuses a command line it does not know, so a mistyped dry run edits nothing', () => {
-    expect(readArgs(['broker', '--dry-run'])).toEqual({ way: 'broker', dryRun: true });
-    expect(readArgs(['google', '--plist', '/a.plist'])).toEqual({
-      way: 'google',
-      dryRun: false,
-      plist: '/a.plist',
-    });
-    for (const argv of [
-      [],
-      ['broker', '--dryrun'],
-      ['--dry-run', 'broker'],
-      ['broker', 'google'],
-      ['broker', '--plist'],
-      ['broker', '--plist', '--dry-run'],
-    ]) {
-      expect(readArgs(argv)).toBeNull();
-    }
-  });
-
-  it('goes back whatever the server and the service answer', async () => {
-    const w = world(
-      { CW_SIGNIN_BROKER_SECRET: 'fixture' },
-      { ask: () => '', brokerReady: async () => false },
-    );
-    expect(await w.run('google')).toBe(0);
-    expect([...w.plist.keys()].sort()).toEqual(['CW_GOOGLE_CLIENT_ID', 'CW_GOOGLE_CLIENT_SECRET']);
-  });
-
-  it('leaves the plist as it was when the edit did not take', async () => {
-    const w = world(before, { broken: true });
-    expect(await w.run('broker')).toBe(1);
-    expect(Object.fromEntries(w.plist)).toEqual(before);
-    expect(w.printed()).toContain('Nothing was changed');
-    expect(w.printed()).not.toContain('launchctl');
   });
 });
