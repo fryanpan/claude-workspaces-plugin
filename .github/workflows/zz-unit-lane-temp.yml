@@ -5,8 +5,13 @@ on:
 permissions:
   contents: read
 jobs:
-  pairs:
+  shards:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+        n: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -14,10 +19,7 @@ jobs:
           bun-version: 1.3.10
       - run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
       - run: |
-          T=packages/server/test; C=$T/component-build.test.ts
-          one() { bun test "$@" > out.txt 2>&1 || true; echo "RESULT $* :: $(grep -cE '^\(fail\)' out.txt) failed; first $(grep -E '^(::group::)?packages' out.txt | head -1)"; }
-          one $C; one $C; one $C
-          for f in project-machine-release-lead git-tracking row-presence route-table-loopback agent-coverage park-reason review-item-partial-answer doc-block-edits-image-live; do one $T/$f.test.ts $C; one $T/$f.test.ts $C; done
-          export CW_COLLAB_CORE_DEFAULT=on
-          one $C; one $C
-          for f in project-machine-release-lead git-tracking row-presence route-table-loopback agent-coverage park-reason review-item-partial-answer doc-block-edits-image-live; do one $T/$f.test.ts $C; one $T/$f.test.ts $C; done
+          for i in 1 2 3; do
+            bun run test:server --shard ${{ matrix.shard }}/4 --jobs 8 --coverage --coverage-dir .coverage/x > out.txt 2>&1 || true
+            echo "RESULT $(grep -E '^packages/server/test: ' out.txt)"; grep -E '^\(fail\)' out.txt | sort -u | sed 's/^/RESULT /'
+          done; true
