@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 /**
  * After a text field blurs in a home-screen app, the body leaves layout and
  * comes back, so iOS re-measures a viewport the keyboard left short. Whether

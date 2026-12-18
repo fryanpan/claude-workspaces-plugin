@@ -14,6 +14,7 @@ import {
   balancedShard,
   loadDurations,
   longestFirst,
+  shuffledAfterLong,
   weightOf,
 } from './vitest-shard.ts';
 
@@ -72,6 +73,24 @@ describe('longestFirst', () => {
   });
 });
 
+describe('shuffledAfterLong', () => {
+  const names = Array.from({ length: 40 }, (_, i) => `f${i}`);
+  const weight = (n: string) => (n === 'f7' ? 9 : n === 'f3' ? 4 : 0.5);
+
+  it('keeps every file, the long ones first, and repeats for the same seed', () => {
+    const order = shuffledAfterLong(names, id, weight, 42);
+    expect(order.slice(0, 2)).toEqual(['f7', 'f3']);
+    expect([...order].sort()).toEqual([...names].sort());
+    expect(shuffledAfterLong(names, id, weight, 42)).toEqual(order);
+  });
+
+  it('gives another seed another order', () => {
+    expect(shuffledAfterLong(names, id, weight, 43)).not.toEqual(
+      shuffledAfterLong(names, id, weight, 42),
+    );
+  });
+});
+
 describe('loadDurations', () => {
   const load = (table: unknown, core: boolean) => {
     const dir = mkdtempSync(join(tmpdir(), 'vitest-shard-'));
@@ -107,11 +126,11 @@ describe('weightOf', () => {
   };
 
   it('uses the measured time when the table has the file', () => {
-    expect(weightOf(table, 'dom:a.test.ts', false)).toBe(30 + PER_FILE_SECONDS);
+    expect(weightOf(table, 'dom:a.test.ts', false)).toBe(30 + PER_FILE_SECONDS.shared);
   });
 
   it('falls back to the default for its kind when it does not', () => {
-    expect(weightOf(table, 'dom:new.test.ts', true)).toBe(12 + PER_FILE_SECONDS);
-    expect(weightOf(table, 'node:new.test.ts', false)).toBe(0.2 + PER_FILE_SECONDS);
+    expect(weightOf(table, 'dom:new.test.ts', true)).toBe(12 + PER_FILE_SECONDS.alone);
+    expect(weightOf(table, 'node:new.test.ts', false)).toBe(0.2 + PER_FILE_SECONDS.shared);
   });
 });

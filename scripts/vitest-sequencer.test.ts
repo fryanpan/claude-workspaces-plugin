@@ -4,14 +4,73 @@
  *
  * audit: no-text — the reader is injected; nothing here reads a source file.
  */
-import { describe, expect, it } from 'vitest';
-import { callsBrowserGate, kindFromEnv, kindOf, specKey } from './vitest-sequencer.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { TestSpecification, Vitest } from 'vitest/node';
+import {
+  DurationSequencer,
+  callsBrowserGate,
+  inWorkerOrder,
+  kindFromEnv,
+  kindOf,
+  specKey,
+} from './vitest-sequencer.ts';
 
 describe('specKey', () => {
   it('is the project and the repo-relative path', () => {
     expect(specKey('dom', '/repo', '/repo/packages/widget/test/a.test.ts')).toBe(
       'dom:packages/widget/test/a.test.ts',
     );
+  });
+
+  it('is the same row whether the file shares a worker or has its own', () => {
+    expect(specKey('dom-alone', '/repo', '/repo/a.test.ts')).toBe('dom:a.test.ts');
+  });
+});
+
+describe('inWorkerOrder', () => {
+  const asIs = (group: readonly string[]) => [...group];
+  const project = (file: string) => file.split(':')[0] ?? '';
+
+  it('starts the files with their own worker, then each sharing project in one run', () => {
+    const files = ['node:1', 'dom:1', 'dom-alone:1', 'node:2', 'dom:2', 'node-alone:1'];
+    expect(inWorkerOrder(files, project, asIs, asIs)).toEqual([
+      'dom-alone:1',
+      'node-alone:1',
+      'dom:1',
+      'dom:2',
+      'node:1',
+      'node:2',
+    ]);
+  });
+});
+
+describe('the order of a run', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  // Names the duration table has no row for, so every file weighs the same.
+  const files = Array.from(
+    { length: 20 },
+    (_, i) =>
+      ({
+        project: { name: 'dom' },
+        moduleId: `/repo/f${i}.test.ts`,
+      }) as unknown as TestSpecification,
+  );
+  const order = async (ci: string, seed?: number) => {
+    vi.stubEnv('CI', ci);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const ctx = { config: { root: '/repo', sequence: { seed } } } as unknown as Vitest;
+    return (await new DurationSequencer(ctx).sort(files)).map((file) => file.moduleId);
+  };
+
+  it('repeats off CI the order CI drew, given its seed', async () => {
+    expect(await order('', 42)).toEqual(await order('true', 42));
+    expect(await order('', 42)).not.toEqual(await order('', 43));
+  });
+
+  it('is the same every time off CI without a seed', async () => {
+    expect(await order('')).toEqual(await order(''));
+    expect(await order('', 42)).not.toEqual(await order(''));
   });
 });
 

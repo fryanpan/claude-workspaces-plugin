@@ -22,26 +22,24 @@ import { readFileSync } from 'node:fs';
 import { relative } from 'node:path';
 import { BaseSequencer, type TestSpecification } from 'vitest/node';
 import {
+  LAUNCHES_CHROME_UNGATED,
+  baseProject,
+  isAloneProject,
+  launchesBrowser,
+} from './vitest-isolation.ts';
+import {
   type Durations,
   balancedShard,
   loadDurations,
   longestFirst,
+  shuffledAfterLong,
   weightOf,
 } from './vitest-shard.ts';
 
-/** The call a file must make to launch a browser (`scripts/browser-tests.ts`). */
-const BROWSER_GATE = 'chromeForSuite(';
-
-/**
- * Files that launch a real Chrome without going through the gate. Each
- * resolves the binary itself. They go to the browser shards.
- */
-export const LAUNCHES_CHROME_UNGATED: readonly string[] = ['scripts/chrome-orphans.test.ts'];
-
-/** Does the file at `path` call the browser gate? An unreadable file does not. */
+/** Does the file at `path` launch a browser through the gate? An unreadable file does not. */
 export function callsBrowserGate(path: string, read = (p: string) => readFileSync(p, 'utf8')) {
   try {
-    return read(path).includes(BROWSER_GATE);
+    return launchesBrowser('', read(path));
   } catch {
     return false;
   }
@@ -66,9 +64,35 @@ function relPath(root: string, moduleId: string): string {
   return relative(root, moduleId).split('\\').join('/');
 }
 
-/** The table's key for a file: `<project>:<repo-relative path>`, forward slashes. */
+/**
+ * The table's key for a file: `<project>:<repo-relative path>`, forward
+ * slashes. `dom` and `dom-alone` are one project here, so a file keeps its row
+ * when it moves between a shared worker and its own.
+ */
 export function specKey(project: string, root: string, moduleId: string): string {
-  return `${project}:${relPath(root, moduleId)}`;
+  return `${baseProject(project)}:${relPath(root, moduleId)}`;
+}
+
+/**
+ * The files with a worker each first, then each sharing project's files
+ * together. Vitest hands a worker on only when the NEXT file in the queue is
+ * from the same project, so two sharing projects interleaved would start a
+ * process per file, as if nothing were shared. The short shared files also
+ * come last, so a shard ends on work that packs well.
+ */
+export function inWorkerOrder<T>(
+  files: readonly T[],
+  project: (file: T) => string,
+  orderAlone: (group: readonly T[]) => T[],
+  orderSharing: (group: readonly T[]) => T[],
+): T[] {
+  const alone = files.filter((file) => isAloneProject(project(file)));
+  const sharing = files.filter((file) => !isAloneProject(project(file)));
+  const projects = [...new Set(sharing.map(project))].sort();
+  return [
+    ...orderAlone(alone),
+    ...projects.flatMap((name) => orderSharing(sharing.filter((file) => project(file) === name))),
+  ];
 }
 
 export class DurationSequencer extends BaseSequencer {
@@ -83,7 +107,7 @@ export class DurationSequencer extends BaseSequencer {
     const root = this.ctx.config.root;
     const key = (s: TestSpecification) => specKey(s.project.name, root, s.moduleId);
     const weight = (s: TestSpecification) =>
-      weightOf(durations, key(s), callsBrowserGate(s.moduleId));
+      weightOf(durations, key(s), callsBrowserGate(s.moduleId), isAloneProject(s.project.name));
     return { key, weight };
   }
 
@@ -104,6 +128,20 @@ export class DurationSequencer extends BaseSequencer {
 
   override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
     const { key, weight } = this.weigh();
-    return longestFirst(files, key, weight);
+    const longest = (group: readonly TestSpecification[]) => longestFirst(group, key, weight);
+    // CI draws a new order each run, so a file that leans on what ran before
+    // it is found there. Elsewhere the order is the same every time, unless a
+    // seed asks for one that CI drew.
+    const seed = this.ctx.config.sequence.seed ?? (process.env.CI ? Date.now() : undefined);
+    if (seed === undefined) return inWorkerOrder(files, (s) => s.project.name, longest, longest);
+    console.log(
+      `Shared-worker files run in a random order; the same command with --sequence.seed=${seed} repeats it.`,
+    );
+    return inWorkerOrder(
+      files,
+      (s) => s.project.name,
+      longest,
+      (group) => shuffledAfterLong(group, key, weight, seed),
+    );
   }
 }
