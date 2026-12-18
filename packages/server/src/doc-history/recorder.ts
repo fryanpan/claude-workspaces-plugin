@@ -16,19 +16,22 @@
  *   - any other edit made while a request is being answered is whoever that
  *     request proved (`currentRequestAuthor`): an agent's MCP edit, a task
  *     filed through REST and projected onto the board doc.
- *   - the rest is the server's own (`kind: 'server'`, with the origin).
+ *   - the rest is the server's own (`kind: 'server'`, with the origin), as is
+ *     a board brought up to date while it loads (`BOARD_LOAD_ORIGIN`).
  *
  * Nothing recorded is ever rewritten. Before the first change it records for
  * a doc instance, the recorder checks the log ends where the doc is now; when
  * it does not (no log yet, a period switched off, a compaction at load) it
  * writes a base of the doc's state first, so every later record replays onto
- * the state it was made on.
+ * the state it was made on. The check runs on the request that loaded the
+ * doc, so it reads only the log's newest segment, and past `REPLAY_LIMIT`
+ * records it writes a base instead of replaying them.
  */
 import type * as Y from 'yjs';
 import * as YJS from 'yjs';
 import { classifyActor } from '../actor-identity.ts';
 import type { FeedbackWs, LiveDoc } from '../doc-store.ts';
-import { currentRequestAuthor, inOpenRequest } from '../event-origin.ts';
+import { BOARD_LOAD_ORIGIN, currentRequestAuthor, inOpenRequest } from '../event-origin.ts';
 import { type HistoryAuthor, HistoryLog, type HistoryRecord, type HistoryStore } from './log.ts';
 import { type ChangedPart, changesSince, seqAtTime, versionAt } from './replay.ts';
 import { applyVersion } from './restore.ts';
@@ -39,6 +42,11 @@ const RESTORE_SKIPS: readonly string[] = ['meta', 'threads', 'heldThreads'];
 /** The transaction origin a restore writes under: agent-shaped, so the store
  *  treats it as authoring (revision bump, write-back) like an agent's edit. */
 export const RESTORE_ORIGIN = 'agent-history-restore';
+
+/** The most records the check at a doc's first change replays, after the
+ *  last base. Without a limit it replayed every edit a board ever had: 775 ms
+ *  at 40,000 edits, on each reload of the board's doc. */
+export const REPLAY_LIMIT = 2000;
 
 export interface DocHistoryOptions {
   store: HistoryStore;
@@ -175,7 +183,7 @@ export class DocHistory {
   private logFor(docId: string): HistoryLog {
     let log = this.logs.get(docId);
     if (!log) {
-      log = HistoryLog.open(this.store, docId).log;
+      log = HistoryLog.open(this.store, docId);
       this.logs.set(docId, log);
     }
     return log;
@@ -192,19 +200,21 @@ export class DocHistory {
     }
   }
 
-  /** Write a base when the log does not end where the doc is now. */
+  /** Write a base when the log does not end where the doc is now, when
+   *  finding out would replay too much, or when its segment is full. */
   private catchUp(doc: LiveDoc): void {
-    const records = this.records(doc.docId);
-    let current = records.length > 0;
+    const log = this.logFor(doc.docId);
+    const since = log.sinceBase;
+    let current = since !== null && since <= REPLAY_LIMIT && !log.full;
     if (current) {
-      const replayed = versionAt(records, records.length - 1);
+      const replayed = new YJS.Doc({ gc: false });
+      for (const update of log.endUpdates()) YJS.applyUpdate(replayed, update);
       current = YJS.equalSnapshots(YJS.snapshot(replayed), YJS.snapshot(doc.ydoc));
       replayed.destroy();
     }
     if (!current) {
-      this.logFor(doc.docId).append({
+      log.appendBase({
         at: this.now(),
-        kind: 'base',
         author: { kind: 'server', via: 'base' },
         update: YJS.encodeStateAsUpdate(doc.ydoc),
       });
@@ -234,13 +244,16 @@ export class DocHistory {
       return;
     }
     const restoring = this.restoring;
-    this.logFor(doc.docId).append({
+    const log = this.logFor(doc.docId);
+    log.append({
       at: this.now(),
       kind: restoring ? 'restore' : 'update',
       author: restoring?.author ?? authorOf(doc, origin),
       update,
       ...(restoring ? { restoredTo: restoring.restoredTo } : {}),
     });
+    // The next change checks again, and starts a new segment with a base.
+    if (log.full) this.inStep.delete(doc);
   }
 }
 
@@ -252,6 +265,8 @@ export function authorOf(doc: LiveDoc, origin: unknown): HistoryAuthor {
     return { kind: classifyActor(user), id: user.id, name: user.name };
   }
   const via = typeof origin === 'string' ? origin : undefined;
+  // A board brought up to date as it loads: whoever opened it changed nothing.
+  if (via === BOARD_LOAD_ORIGIN) return { kind: 'server', via };
   if (inOpenRequest()) {
     const user = currentRequestAuthor();
     if (user) {

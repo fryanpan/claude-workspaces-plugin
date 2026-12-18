@@ -517,10 +517,10 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   let commentHoldFor: CommentHoldFor | null = null;
   let announceHeld: ((docId: string) => void) | null = null;
   let trustBoardsFor: ((docId: string) => Set<string>) | null = null;
-  // Late-bound too: a task body loaded after boot is armed by the projection
-  // as it wires (`TaskProjection.armLoadedBody`), so the projection need not
-  // load every body on a board to arm them.
-  let armLoadedBody: ((doc: LiveDoc) => void) | null = null;
+  // Late-bound too: the projection arms a task body, and brings a board doc
+  // up to date, as it loads (`TaskProjection.docLoaded`), so it need not load
+  // either one ahead of a reader.
+  let projectLoadedDoc: ((doc: LiveDoc) => void) | null = null;
   // Built before the store so it attaches to every doc the store wires. Which
   // docs it records is late-bound: the core switch and the board membership
   // are built further down. Until then it records nothing.
@@ -536,7 +536,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     dataDir,
     onDocWired: (doc) => {
       docHistory.attach(doc);
-      armLoadedBody?.(doc);
+      projectLoadedDoc?.(doc);
     },
     onDocPurged: (docId) => docHistory.forget(docId),
     sse,
@@ -734,7 +734,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   // docs. init() runs after both stores hydrated, so the sidecar is
   // authoritative for gated fields on restart.
   const taskProjection = new TaskProjection({ docStore, tasks: taskStore });
-  armLoadedBody = (doc) => taskProjection.armLoadedBody(doc);
+  projectLoadedDoc = (doc) => taskProjection.docLoaded(doc);
   taskProjection.init();
   // The board the deploy settings name, and the people let into it.
   applySeedBoardAtBoot({ opts, taskStore, taskProjection, shareLinks, dataDir });
