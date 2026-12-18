@@ -1,4 +1,13 @@
-import { afterAll } from 'vitest';
+import { afterAll, expect, inject } from 'vitest';
+import { beginFile, endFile, filesSoFar } from './vitest.leak-check.ts';
+
+/**
+ * Most files share a worker with the files before them (vitest.config.ts), so
+ * each starts by making sure the worker is clean. First, before anything below
+ * touches the page: this may replace it.
+ */
+const sharesWorker = inject('sharesWorker');
+if (sharesWorker) await beginFile(expect.getState().testPath ?? 'unknown');
 
 /**
  * Composers reach their markdown editor through a dynamic `import()` — the
@@ -73,8 +82,23 @@ if (hasDom) {
  * the floor under the ones that don't: 441 of the 451 views the suite leaked
  * when this was written were composers, spread over thirty-odd files.
  */
-afterAll(async () => {
-  if (!hasDom) return;
-  const { destroyLiveComposers } = await import('./packages/workspaces-app/src/md-composer.ts');
-  destroyLiveComposers();
+afterAll(async ({ result }: { result?: { state?: string } } = {}) => {
+  if (hasDom) {
+    const { destroyLiveComposers } = await import('./packages/workspaces-app/src/md-composer.ts');
+    destroyLiveComposers();
+  }
+  if (!sharesWorker) return;
+  const ran = filesSoFar();
+  const stuck = await endFile();
+  if (stuck.length > 0) {
+    throw new Error(
+      `${ran.at(-1)} changed what the next file in this worker would see, and it cannot be put back: ${stuck.join(', ')}. Undo it in the test, or give the file a worker of its own in scripts/vitest-isolation.ts.`,
+    );
+  }
 });
+
+declare module 'vitest' {
+  export interface ProvidedContext {
+    sharesWorker: boolean;
+  }
+}

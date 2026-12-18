@@ -24,6 +24,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { baseProject } from './vitest-isolation.ts';
 import { callsBrowserGate } from './vitest-sequencer.ts';
 import { DURATIONS_FILE, type Durations } from './vitest-shard.ts';
 
@@ -49,9 +50,9 @@ export function parseDurations(log: string): Record<string, number> {
     const line = raw.replace(ANSI, '').replace(/^.*?\d{4}-\d\d-\d\dT[\d:.]+Z ?/, '');
     const m = FILE_LINE.exec(line);
     if (!m) continue;
-    const [, project, path, , value, unit] = m;
+    const [, project = '', path, , value, unit] = m;
     const seconds = value === undefined ? 0 : unit === 'ms' ? Number(value) / 1000 : Number(value);
-    out[`${project}:${path}`] = Math.round(seconds * 10) / 10;
+    out[`${baseProject(project)}:${path}`] = Math.round(seconds * 10) / 10;
   }
   return out;
 }

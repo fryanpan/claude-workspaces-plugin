@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import { defineConfig } from 'vitest/config';
+import { aloneProject, filesAlone } from './scripts/vitest-isolation.ts';
 import { DurationSequencer } from './scripts/vitest-sequencer.ts';
 
 // A DOM is not free: creating a happy-dom window costs ~170ms of CPU per test
@@ -9,7 +10,7 @@ import { DurationSequencer } from './scripts/vitest-sequencer.ts';
 // scripts, most of core — so the DOM is opt-in by PACKAGE, and one core file
 // asks for it in its own docblock (`@vitest-environment happy-dom` in
 // element.test.ts, which is about anchoring to real elements). A docblock
-// still wins over the project's environment, so that file is unaffected.
+// still wins over the project's environment, and gives the file its own worker.
 //
 // A file that needs a DOM and does not get one fails loudly on `document is
 // not defined`, so this cannot silently weaken a test.
@@ -29,6 +30,68 @@ const installedPlot = createRequire(
 ).resolve('@observablehq/plot');
 
 const EXCLUDE = ['packages/server/test/**', 'node_modules/**', 'dist/**'];
+
+const DOM_FILES = DOM_PACKAGES.flatMap(testFilesIn);
+
+const NODE_FILES = [
+  'packages/*/test/**/*.test.{ts,tsx}',
+  'packages/*/src/**/*.test.{ts,tsx}',
+  // Repo-level scripts are gates (release, leak, bundle size); they
+  // need covering too, and they are not under packages/.
+  'scripts/**/*.test.ts',
+  // Starter apps copied into new repos (templates/signin). Each runs
+  // its own Worker code in node against a local workerd D1.
+  'templates/*/test/**/*.test.ts',
+  // The sign-in test app (infra/signin-test), the template made live.
+  'infra/signin-test/test/**/*.test.ts',
+];
+
+const NODE_EXCLUDE = [
+  ...EXCLUDE,
+  ...DOM_PACKAGES.map((pkg) => `packages/${pkg}/**`),
+  // The design-kit trial's tests are `bun test` files: they import
+  // bun:test and drive Bun.build and Bun.serve, which node has not
+  // got. The kit runs them itself (`bun run test` in its folder).
+  'templates/design-kit/**',
+];
+
+/**
+ * One set of files as two projects: most share a worker (`isolate: false`),
+ * and the ones `scripts/vitest-isolation.ts` names get one each. Every file is
+ * in exactly one of the two. Each inherits the config below through
+ * `extends: true`.
+ */
+function sharedAndAlone(
+  name: string,
+  include: string[],
+  exclude: string[],
+  environment: { shared: string; alone: string },
+) {
+  const alone = filesAlone(import.meta.dirname, include, exclude);
+  return [
+    {
+      extends: true as const,
+      test: {
+        name,
+        isolate: false,
+        provide: { sharesWorker: true },
+        environment: environment.shared,
+        include,
+        exclude: [...exclude, ...alone],
+      },
+    },
+    {
+      extends: true as const,
+      test: {
+        name: aloneProject(name),
+        provide: { sharesWorker: false },
+        environment: environment.alone,
+        include: alone,
+        exclude,
+      },
+    },
+  ];
+}
 
 export default defineConfig({
   // The address is rewritten in the importing source, not resolved: vitest's
@@ -73,46 +136,14 @@ export default defineConfig({
     // `--shard` splits by measured duration and each shard starts its longest
     // files first, across both projects. Why, measured: scripts/vitest-shard.ts.
     sequence: { sequencer: DurationSequencer },
-    // Two projects rather than the `environmentMatchGlobs` that vitest 4
-    // removed. Each inherits everything above through `extends: true`; only
-    // the file set and the environment differ.
+    // Two kinds of file, each in two projects (`sharedAndAlone` above). They
+    // replace the `environmentMatchGlobs` that vitest 4 removed.
     projects: [
-      {
-        extends: true,
-        test: {
-          name: 'dom',
-          environment: 'happy-dom',
-          include: DOM_PACKAGES.flatMap(testFilesIn),
-          exclude: EXCLUDE,
-        },
-      },
-      {
-        extends: true,
-        test: {
-          name: 'node',
-          environment: 'node',
-          include: [
-            'packages/*/test/**/*.test.{ts,tsx}',
-            'packages/*/src/**/*.test.{ts,tsx}',
-            // Repo-level scripts are gates (release, leak, bundle size); they
-            // need covering too, and they are not under packages/.
-            'scripts/**/*.test.ts',
-            // Starter apps copied into new repos (templates/signin). Each runs
-            // its own Worker code in node against a local workerd D1.
-            'templates/*/test/**/*.test.ts',
-            // The sign-in test app (infra/signin-test), the template made live.
-            'infra/signin-test/test/**/*.test.ts',
-          ],
-          exclude: [
-            ...EXCLUDE,
-            ...DOM_PACKAGES.map((pkg) => `packages/${pkg}/**`),
-            // The design-kit trial's tests are `bun test` files: they import
-            // bun:test and drive Bun.build and Bun.serve, which node has not
-            // got. The kit runs them itself (`bun run test` in its folder).
-            'templates/design-kit/**',
-          ],
-        },
-      },
+      ...sharedAndAlone('dom', DOM_FILES, EXCLUDE, {
+        shared: './vitest.page.ts',
+        alone: 'happy-dom',
+      }),
+      ...sharedAndAlone('node', NODE_FILES, NODE_EXCLUDE, { shared: 'node', alone: 'node' }),
     ],
     coverage: {
       provider: 'v8',
