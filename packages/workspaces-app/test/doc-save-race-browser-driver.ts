@@ -35,7 +35,7 @@
  * `doc-save-race-cases.ts`, which read the JSON it prints.
  */
 import { type ChildProcess, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -59,6 +59,7 @@ import {
   DOC_SAVE_RACE_PART_NAMES,
   isDocSaveRacePart,
 } from './doc-save-race-parts.ts';
+import { notKeptYet } from './offline-kept.ts';
 
 const DOC = '# Saltmarsh field notes\n\nThe tide table for Harborlight.\n';
 const TEXT = `document.querySelector('#editor .ProseMirror')?.textContent ?? ''`;
@@ -241,6 +242,10 @@ async function main(): Promise<void> {
       })()`);
     const probesOffline: string[] = [];
     const goOffline = async () => {
+      const unkept = `at the cut, not kept yet: ${JSON.stringify(await notKeptYet(cdp))}`;
+      step(unkept);
+      if (process.env.CW_PROBE_LOG)
+        appendFileSync(process.env.CW_PROBE_LOG, `${process.pid} ${PART} ${unkept}\n`);
       await handle?.stop();
       handle = undefined;
       await net(true);
@@ -384,6 +389,8 @@ async function main(): Promise<void> {
     };
     if (CHECKS_IDENTITY) Object.assign(run, await identityChange());
     cdp.close();
+    if (process.env.CW_PROBE_LOG)
+      appendFileSync(process.env.CW_PROBE_LOG, `${process.pid} ${PART} finished\n`);
     process.stdout.write(`\n${JSON.stringify(run)}\n`);
   } finally {
     if (browser) await stopBrowser(browser.proc, browser.profile);

@@ -27,31 +27,17 @@ jobs:
           CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
         run: |
           bun scripts/tmp-chrome-bench.ts; bun scripts/tmp-chrome-bench.ts
-          cat > "$RUNNER_TEMP/w.ts" <<EOF
-          import { buildWidget } from '$GITHUB_WORKSPACE/packages/widget/test/frame-driver-kit.ts';
-          await buildWidget('$RUNNER_TEMP/w1');
-          process.exit(0);
-          EOF
-          echo "server import"; time bun -e "await import('$GITHUB_WORKSPACE/packages/server/src/server.ts'); process.exit(0)"
-          time bun -e "await import('$GITHUB_WORKSPACE/packages/server/src/server.ts'); process.exit(0)"
-          echo "widget build"; time bun "$RUNNER_TEMP/w.ts"
-          echo "linked app build"; export CW_TEST_APP_BUNDLE="$RUNNER_TEMP/cw-test-app"
-          time bun packages/workspaces-app/scripts/build.ts --outdir "$RUNNER_TEMP/cw-second"
-      - name: Every browser file
+      - name: Repeat
         env:
           CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
           CW_BROWSER_TESTS: '1'
-          CW_VITEST_KIND: browser
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
-          CW_BROWSER_TIMING: ${{ runner.temp }}/timing
+          CW_PROBE_LOG: ${{ runner.temp }}/probe.log
         run: |
-          mkdir -p "$CW_BROWSER_TIMING"
-          head -1 /proc/stat; date +%s.%N
-          bun run test:vitest --shard=1/1; code=$?
-          head -1 /proc/stat; date +%s.%N
+          T=packages/workspaces-app/test
+          code=0
+          bun scripts/tmp-repeat.ts 6 30 $T/doc-save-race-identity-browser.test.ts $T/doc-save-race-tries-browser.test.ts $T/lead-chat-voice-nav-browser.test.ts || code=1
+          bun scripts/tmp-repeat.ts 6 20 $T/messages-browser.test.ts $T/new-tab-click-browser.test.ts $T/lead-chat-written-browser.test.ts $T/board-tabs-browser.test.ts || code=1
+          sort "$CW_PROBE_LOG" | sed -E 's/^[0-9]+ //' | sort | uniq -c
+          echo "by process"; sort -k1,1 -s "$CW_PROBE_LOG" | awk '{k=$1; $1=""; a[k]=a[k] "|" $0} END {for (k in a) print a[k]}' | sed -E 's/at the cut, not kept yet://g' | sort | uniq -c | sort -rn | head -60
           exit $code
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: timing
-          path: ${{ runner.temp }}/timing

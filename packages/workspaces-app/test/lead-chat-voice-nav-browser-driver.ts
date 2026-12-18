@@ -219,7 +219,16 @@ async function openBrowser(width: number, height: number): Promise<Cdp> {
   });
   // A returning reader on a Voice first device.
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
-    source: `try { localStorage.setItem('feedback-user-name', 'Alice'); localStorage.setItem('cw.lead-chat.mode', 'voice'); } catch {}`,
+    source: `try { localStorage.setItem('feedback-user-name', 'Alice'); localStorage.setItem('cw.lead-chat.mode', 'voice'); } catch {}
+    (() => {
+      const set = Storage.prototype.setItem, rm = Storage.prototype.removeItem;
+      const note = (what) => { try { const l = JSON.parse(localStorage.getItem('probe') || '[]'); l.push([Date.now() % 1e6, location.pathname.slice(-12), what]); set.call(localStorage, 'probe', JSON.stringify(l.slice(-60))); } catch (e) {} };
+      Storage.prototype.setItem = function (k, v) { if (k === 'cw.lead-chat.voice') note('set'); return set.call(this, k, v); };
+      Storage.prototype.removeItem = function (k) { if (k === 'cw.lead-chat.voice') note('rm ' + new Error().stack.split('\\n').slice(2, 7).map((x) => x.trim().slice(0, 90)).join(' < ')); return rm.call(this, k); };
+      note('new doc voice=' + sessionStorage.getItem('cw.lead-chat.voice'));
+      addEventListener('pagehide', () => note('pagehide'));
+      const f = window.fetch; window.fetch = (u, i) => { const p = f(u, i); if (String(u).endsWith('/lead-chat')) p.then(async (r) => { const b = await r.clone().text(); note('chat ' + r.status + ' ' + (b.match(/"canTalk":[a-z]+/) || [''])[0] + (/"meeting":\\{/.test(b) ? ' MEETING' : '')); }, (e) => note('chat err ' + e)); return p; };
+    })();`,
   });
   return cdp;
 }
@@ -437,6 +446,9 @@ async function main(): Promise<void> {
           6000,
         ).catch(() => read(cdp));
         if (shots) await shot(cdp, join(shots, `voice-nav-${how}-${link}-${width}-after.png`));
+        if (!after.listening || fresh() === 0) {
+          after.status = `${after.status} PROBE ${String(await cdp.evaluate(`localStorage.getItem('probe')`))} now ${Date.now() % 1e6} frames ${fresh()} later ${JSON.stringify(await sleep(5000).then(() => read(cdp)))}`;
+        }
         cases.push({ width, how, link, before, after, landed, fullLoad, framesAfter: fresh() });
       }
       cdp.close();
