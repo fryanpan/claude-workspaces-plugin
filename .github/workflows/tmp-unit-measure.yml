@@ -22,37 +22,46 @@ jobs:
         with:
           bun-version: 1.3.10
       - run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
-      - name: fast cold
-        run: bun scripts/vitest-fast.ts --processes 4 2>&1 | tail -150 | grep -vE '^[·x*-]+$'
-      - name: fast warm
+      - name: plain
+        shell: bash {0}
         run: |
-          bun scripts/vitest-fast.ts --processes 4 2>&1 | tail -8
-          bun scripts/vitest-fast.ts --processes 4 2>&1 | tail -4
-      - name: fast warm 10 workers with memory
+          /usr/bin/time -f 'PLAIN wall %e user %U sys %S rss %M' node $RUN > /tmp/x.txt 2>&1
+          grep -aE 'FAIL |Tests |Duration|wall|vitest main' /tmp/x.txt | sort | uniq -c | head -30
+      - name: cold
+        shell: bash {0}
         run: |
-          free -m
-          (while true; do awk '/MemAvailable/{print $2}' /proc/meminfo; sleep 0.5; done > /tmp/mem.txt) & M=$!
-          bun scripts/vitest-fast.ts --processes 10 2>&1 | tail -4
-          kill $M; sort -n /tmp/mem.txt | sed -n '1p;$p'
-          (while true; do awk '/MemAvailable/{print $2}' /proc/meminfo; sleep 0.5; done > /tmp/mem.txt) & M=$!
-          bun scripts/vitest-fast.ts --processes 4 2>&1 | tail -4
-          kill $M; sort -n /tmp/mem.txt | sed -n '1p;$p'
+          bun scripts/vitest-fast.ts --processes 4 2>&1 | grep -aE 'wall|FAIL|✅|❌'
+      - name: warm
+        shell: bash {0}
+        run: |
+          bun scripts/vitest-fast.ts --processes 4 2>&1 | grep -aE 'wall|FAIL|✅|❌'
       - name: changed
+        shell: bash {0}
         run: |
           for f in packages/workspaces-app/src/board/board-review-model.ts packages/widget/src/widget-mic.ts scripts/loc-audit.ts; do
             echo '// touched' >> $f
-            bun scripts/vitest-fast.ts --processes 4 --changed HEAD 2>&1 | grep -vE '^[·x*-]+$' | tail -12
-            git checkout $f
+            bun scripts/vitest-fast.ts --processes 4 --changed HEAD 2>&1 | grep -aE 'wall|FAIL|✅|❌|affected|EVERY'
+            git checkout -q $f
           done
-      - name: typecheck
-        if: ${{ !cancelled() }}
-        run: bun run typecheck
+      - name: threads
+        shell: bash {0}
+        run: |
+          /usr/bin/time -f 'THREADS wall %e user %U sys %S rss %M' node $RUN --pool=threads > /tmp/x.txt 2>&1
+          grep -aE 'FAIL |Tests |Duration|wall|vitest main' /tmp/x.txt | sort | uniq -c | head -30
+      - name: small heap
+        shell: bash {0}
+        run: |
+          /usr/bin/time -f 'HEAP wall %e user %U sys %S rss %M' node $RUN --execArgv=--max-old-space-size=400 > /tmp/x.txt 2>&1
+          grep -aE 'FAIL |Tests |Duration|wall|vitest main' /tmp/x.txt | sort | uniq -c | head -30
+          grep -a 'heap out' /tmp/x.txt | head -3
       - name: cpu
-        if: ${{ !cancelled() }}
-        run: CW_PROF=cpu node $RUN --reporter=default --reporter=./scripts/tmp-measure/reporter.mjs > /tmp/o4.txt 2>&1 || true; grep -a 'FAIL ' /tmp/o4.txt; node scripts/tmp-measure/summary.mjs | head -50
+        shell: bash {0}
+        run: |
+          CW_PROF=cpu node $RUN --reporter=default --reporter=./scripts/tmp-measure/reporter.mjs > /tmp/o4.txt 2>&1; grep -aE 'FAIL |vitest main|Duration' /tmp/o4.txt; node scripts/tmp-measure/summary.mjs | head -60
       - name: profiled
-        if: ${{ !cancelled() }}
-        run: CW_PROF=full node $RUN > /tmp/o5.txt 2>&1 || true; grep -a 'FAIL ' /tmp/o5.txt; node scripts/tmp-measure/summary.mjs | sed -n '/by package/,$p'
+        shell: bash {0}
+        run: |
+          CW_PROF=full node $RUN > /tmp/o5.txt 2>&1; grep -aE 'FAIL |Duration' /tmp/o5.txt; node scripts/tmp-measure/summary.mjs | sed -n '/by package/,$p'
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

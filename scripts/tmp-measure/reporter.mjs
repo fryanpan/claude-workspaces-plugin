@@ -15,7 +15,9 @@ export default class R {
   }
   onTestRunEnd() {
     const s = (k) => Math.round(this.rows.reduce((a, r) => a + r[k], 0));
+    const m = process.cpuUsage();
     const out = [
+      `vitest main process ${((m.user + m.system) / 1e6).toFixed(1)}s cpu`,
       `files ${this.rows.length} env ${s('env')} prep ${s('prep')} import ${s('imp')} setup ${s('setup')} test ${s('test')}`,
     ];
     for (const p of new Set(this.rows.map((r) => r.p))) {

@@ -31,6 +31,11 @@ if (rows.length) {
   console.log(
     `worker cpu in files ${(t / 1000).toFixed(1)}s over ${rows.length}; median ${s[s.length >> 1].toFixed(0)}ms; top50 ${(s.slice(0, 50).reduce((a, b) => a + b, 0) / 1000).toFixed(1)}s; peak rss ${Math.max(...rows.map((r) => r.rss)).toFixed(0)}MB; pids ${new Set(rows.map((r) => r.pid)).size}`,
   );
+  const all = new Map();
+  for (const r of rows) all.set(r.pid, Math.max(all.get(r.pid) ?? 0, r.all));
+  console.log(
+    `worker processes ${([...all.values()].reduce((a, b) => a + b, 0) / 1000).toFixed(1)}s cpu in all`,
+  );
   show(by, 20);
   console.log('files by cpu');
   show(new Map(rows.map((r) => [r.file.replace(root, ''), r.cpu])), 100);

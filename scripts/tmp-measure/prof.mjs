@@ -26,7 +26,7 @@ export function end(file) {
   if (!full) {
     appendFileSync(
       '/tmp/cpu.jsonl',
-      `${JSON.stringify({ file, pid: process.pid, cpu: (u.user + u.system) / 1000, rss })}\n`,
+      `${JSON.stringify({ file, pid: process.pid, cpu: (u.user + u.system) / 1000, rss, all: (process.cpuUsage().user + process.cpuUsage().system) / 1000 })}\n`,
     );
     return;
   }
