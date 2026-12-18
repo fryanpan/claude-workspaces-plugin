@@ -516,6 +516,21 @@ describe('a link inside a note', () => {
     expect(linkIn(li)?.getAttribute('href')).toBe(PAGE);
   });
 
+  it('keeps the page number on a PDF link in all three places', () => {
+    const pdf = 'https://harborlight.example.org/code/title-16.pdf#page=12';
+    const md = `Permits expire after a year^[[Title 16, p. 12](${pdf}): "one year".].`;
+    const wide = mount({ marginVisible: true, md });
+    const phone = mount({ marginVisible: false, md });
+    tap(supFor(phone.container, '1'));
+    const drawn = [
+      wide.notes.cards()[0]?.el,
+      popover(phone.container),
+      wide.container.querySelector('.cw-fn-sources ol li'),
+    ].map(linkIn);
+    expect(drawn.map((a) => a?.getAttribute('href'))).toEqual([pdf, pdf, pdf]);
+    expect(drawn.map((a) => a?.getAttribute('target'))).toEqual(['_blank', '_blank', '_blank']);
+  });
+
   /**
    * The gate, read through the caption the reader actually sees. Remove the
    * scheme check from `noteLinkHref` and this case fails: the caption grows an
