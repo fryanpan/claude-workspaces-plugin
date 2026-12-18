@@ -10,7 +10,7 @@
  * folded row is still open, and a new message or a new due time brings it
  * back to the list by itself.
  */
-import { dueAt, dueGroupMoves, nextPacificMidnight } from './due.ts';
+import { dueAt, dueGroupMoves, nextPacificMidnight, snoozeReturnAt } from './due.ts';
 import { type RankContext, rankRows } from './rank.ts';
 import type { InboxRow } from './types.ts';
 
@@ -45,10 +45,11 @@ export function sentAt(row: InboxRow, lastPassAt: number | undefined): number | 
 }
 
 /** Whether a row waits under "later": nothing is asked, or nothing says when
- *  and the message is a week old. */
+ *  and the message is a week old. Never one whose snooze has just ended. */
 function foldsLater(row: InboxRow, now: number): boolean {
+  if (snoozeReturnAt(row, now) !== undefined) return false;
   if (row.askKind === 'fyi') return true;
-  return dueAt(row) === undefined && now - row.receivedAt >= UNDATED_FOLD_MS;
+  return dueAt(row, now) === undefined && now - row.receivedAt >= UNDATED_FOLD_MS;
 }
 
 export function layoutInbox(input: InboxLayoutInput): InboxLayout {
@@ -73,7 +74,7 @@ export function nextLayoutChange(rows: readonly InboxRow[], now: number): number
   const at: number[] = [];
   for (const r of rows) {
     if (r.state !== 'open') continue;
-    const due = dueAt(r);
+    const due = dueAt(r, now);
     if (due !== undefined) {
       if (dueGroupMoves(due, now)) at.push(nextPacificMidnight(now));
     } else if (r.askKind !== 'fyi' && r.receivedAt + UNDATED_FOLD_MS > now) {

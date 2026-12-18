@@ -142,6 +142,24 @@ describe('when the urgency was judged', () => {
   });
 });
 
+describe('a new message on a row whose snooze ended', () => {
+  it('is why the row is on the list from then on; a repeated post is not', () => {
+    const s = store();
+    const r = input({ askKind: 'fyi' });
+    s.post([r], 'p1');
+    const id = s.list()[0]?.id ?? '';
+    s.act(id, { kind: 'snooze', until: NOW + 3_600_000 });
+    clock = NOW + 3_600_000;
+    s.post([{ ...r, replyBy: 'today' }], 'p2');
+    expect(s.get(id)?.history.at(-1)?.why).toBe('snooze-ended');
+    s.post([{ ...r, messageCount: 2 }], 'p3');
+    expect(s.get(id)?.state).toBe('open');
+    expect(s.get(id)?.history.at(-1)).toMatchObject({ by: 'reader', why: 'new-message' });
+    s.post([{ ...r, messageCount: 3 }], 'p4');
+    expect(s.get(id)?.history).toHaveLength(3);
+  });
+});
+
 describe("Bryan's taps", () => {
   const seeded = () => {
     const s = store();

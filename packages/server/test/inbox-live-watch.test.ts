@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { layoutInbox } from '../src/inbox/layout.ts';
 import { watchInbox } from '../src/inbox/live.ts';
 import { InboxStore } from '../src/inbox/store.ts';
 import type { InboxRowInput } from '../src/inbox/types.ts';
@@ -106,6 +107,33 @@ describe('watchInbox', () => {
     pending()[0]?.fn();
     expect(notified).toBe(before + 1);
     expect(store.list()[0]?.state).toBe('open');
+    expect(pending()).toHaveLength(0);
+  });
+
+  it('tells the feed when a line brought back by its snooze folds again on day eight', () => {
+    store.post([input({ askKind: 'fyi', replyBy: 'when-free' })], 'p-1');
+    const id = store.list()[0]?.id ?? '';
+    store.act(id, { kind: 'snooze', until: now + 3_600_000 });
+    now += 3_600_000;
+    pending()[0]?.fn();
+    const folded = () =>
+      layoutInbox({
+        rows: store.list(),
+        lastPassAt: undefined,
+        now,
+        projectRank: () => undefined,
+        goalIndex: () => undefined,
+      }).later.length;
+    expect(folded()).toBe(0);
+    for (let day = 0; day < 8; day++) {
+      expect(folded()).toBe(0);
+      expect(pending().map((t) => t.at)).toEqual([MIDNIGHT + day * 86_400_000]);
+      now = MIDNIGHT + day * 86_400_000;
+      const before = notified;
+      pending()[0]?.fn();
+      expect(notified).toBe(before + 1);
+    }
+    expect(folded()).toBe(1);
     expect(pending()).toHaveLength(0);
   });
 

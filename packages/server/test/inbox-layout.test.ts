@@ -70,6 +70,31 @@ describe('layoutInbox', () => {
   });
 });
 
+describe('a row whose snooze ended', () => {
+  const ended: InboxRow['history'] = [
+    { at: NOW - DAY, from: 'open', to: 'snoozed', by: 'owner', snoozedUntil: NOW },
+    { at: NOW, from: 'snoozed', to: 'open', by: 'owner', why: 'snooze-ended' },
+  ];
+  const fyi = stored({ askKind: 'fyi', history: ended });
+  const old = stored({ replyBy: 'when-free', receivedAt: NOW - 12 * DAY, history: ended });
+  const soon = stored({ replyBy: 'tomorrow', judgedAt: NOW });
+
+  it('is in the first group, an fyi and an old undated one alike', () => {
+    const out = layout([soon, fyi, old]);
+    expect(out.main).toEqual([fyi.id, old.id, soon.id]);
+    expect(out.later).toEqual([]);
+  });
+
+  it('folds again on day eight, and the timer waits for each midnight until then', () => {
+    expect(layout([fyi, old], NOW + 7 * DAY).main).toEqual([fyi.id, old.id]);
+    expect(nextLayoutChange([fyi, old], NOW)).toBe(MIDNIGHT);
+    expect(nextLayoutChange([fyi, old], NOW + 7 * DAY)).toBe(MIDNIGHT + 7 * DAY);
+    const day8 = MIDNIGHT + 7 * DAY;
+    expect(layout([fyi, old], day8)).toMatchObject({ main: [], later: [old.id, fyi.id] });
+    expect(nextLayoutChange([old], day8)).toBeUndefined();
+  });
+});
+
 describe('nextLayoutChange', () => {
   it('is Pacific midnight while a due row can move, or sooner if a row folds first', () => {
     const dated = stored({ judgedAt: NOW });

@@ -2,12 +2,13 @@
  * The order of the lines inside Incoming Messages. Agents rank the lines
  * and nothing else: the front page's sections keep a fixed order.
  *
- * `fyi` lines never rank above a line that asks for something. Then when the
+ * `fyi` lines never rank above a line that asks for something, except one
+ * whose snooze has just ended, which is in the first group. Then when the
  * answer is due, measured from now (`due.ts`), so a line climbs as its day
  * comes. Then the project order the front page shows, then that board's goal
  * order, then a sender Bryan has written to before, then the newest message.
  */
-import { dueAt, dueGroup } from './due.ts';
+import { dueAt, dueGroup, snoozeReturnAt } from './due.ts';
 import type { InboxGoalRef, InboxRow } from './types.ts';
 
 const LAST = Number.MAX_SAFE_INTEGER;
@@ -22,8 +23,8 @@ export interface RankContext {
 
 export function rankRows(rows: readonly InboxRow[], ctx: RankContext): InboxRow[] {
   const key = (r: InboxRow): number[] => [
-    r.askKind === 'fyi' ? 1 : 0,
-    dueGroup(dueAt(r), ctx.now),
+    r.askKind === 'fyi' && snoozeReturnAt(r, ctx.now) === undefined ? 1 : 0,
+    dueGroup(dueAt(r, ctx.now), ctx.now),
     r.goal ? (ctx.projectRank(r.goal.workspaceId) ?? LAST) : LAST,
     r.goal ? (ctx.goalIndex(r.goal) ?? LAST) : LAST,
     r.senderKnown ? 0 : 1,

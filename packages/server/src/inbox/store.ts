@@ -230,6 +230,10 @@ export class InboxStore {
         this.move(existing, 'answered', 'reader', at, { why: 'replied-in-app' });
       } else if (!input.lastFromOwner && rose && reopensOnNewMessage(existing)) {
         this.move(existing, 'open', 'reader', at, { why: 'new-message' });
+      } else if (rose && existing.history.at(-1)?.why === 'snooze-ended') {
+        // Already open: the entry records that the message, and no longer the
+        // snooze ending, is why the row is on the list (`due.ts`).
+        this.move(existing, 'open', 'reader', at, { why: 'new-message' });
       }
       ids.push(existing.id);
       updated += 1;
