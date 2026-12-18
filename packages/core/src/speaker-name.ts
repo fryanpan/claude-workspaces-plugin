@@ -79,3 +79,32 @@ export function normalizeSpeakerName(raw: string | undefined): string | undefine
 export function speakerDisplayName(label: string, names: Readonly<Record<string, string>>): string {
   return speakerGivenName(label, names) ?? speakerPlaceholderName(label);
 }
+
+/**
+ * A name read off the conversation and not yet confirmed is saved with a
+ * "?" on the end, so it reads as a guess on every surface that shows a name
+ * and is replaced by the ordinary rename once somebody settles it.
+ */
+export function speakerGuess(name: string): string {
+  return `${speakerSureName(name)}?`;
+}
+
+export function speakerIsGuess(name: string): boolean {
+  return name.trimEnd().endsWith('?');
+}
+
+/**
+ * What plain words in the notes, outside a speaker tag, call this voice. A
+ * guess is only ever written into tags: "Alice?" in a sentence could be a
+ * question about Alice, so there the voice keeps its placeholder until its
+ * name is settled.
+ */
+export function speakerProseName(label: string, names: Readonly<Record<string, string>>): string {
+  const shown = speakerDisplayName(label, names);
+  return speakerIsGuess(shown) ? speakerPlaceholderName(label) : shown;
+}
+
+/** The name without its "?". */
+export function speakerSureName(name: string): string {
+  return name.replace(/[?\s]+$/, '');
+}

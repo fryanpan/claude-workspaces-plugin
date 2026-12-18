@@ -238,6 +238,45 @@ describe('recall calendar client', () => {
     expect(first.searchParams.get('updated_at__gte')).toBe('2026-08-31T10:00:00Z');
   });
 
+  it('lists the events starting in a window with the names the platform record carries', async () => {
+    const at = (time: string) => ({ dateTime: `2026-12-18T${time}:00Z` });
+    const { fetch, calls } = scriptedFetch(() => ({
+      status: 200,
+      body: {
+        results: [
+          {
+            id: 'evt-1',
+            meeting_url: 'https://meet.google.com/abc-defg-hij',
+            raw: {
+              summary: 'Saltmarsh review',
+              start: at('10:00'),
+              end: at('10:30'),
+              attendees: [{ displayName: 'Alice' }, { displayName: 'Bob' }],
+            },
+          },
+          { id: 'evt-2', is_deleted: true, raw: { start: at('10:00'), end: at('10:30') } },
+        ],
+        next: null,
+      },
+    }));
+    const client = createRecallCalendarClient({ apiKey: KEY, env: {}, fetch });
+    const events = await client?.listStarting(
+      'cal-1',
+      '2026-12-17T22:00:00Z',
+      '2026-12-18T10:10:00Z',
+    );
+    expect(events).toHaveLength(1);
+    expect(events?.[0]).toMatchObject({
+      joinId: 'evt-1',
+      title: 'Saltmarsh review',
+      names: ['Alice', 'Bob'],
+      links: ['meet.google.com/abc-defg-hij'],
+    });
+    const asked = new URL(calls[0]?.url ?? '').searchParams;
+    expect(asked.get('start_time__gte')).toBe('2026-12-17T22:00:00Z');
+    expect(asked.get('start_time__lte')).toBe('2026-12-18T10:10:00Z');
+  });
+
   it('unschedule and calendar delete treat 404 as the goal state', async () => {
     const { fetch } = scriptedFetch(() => ({ status: 404, body: { detail: 'not found' } }));
     const client = createRecallCalendarClient({ apiKey: KEY, env: {}, fetch });
@@ -293,6 +332,7 @@ describe('sync consumer — the default is NO bot, and syncs never create one', 
       getEvent: async (id) => events.find((e) => e.id === id) ?? null,
       listEventsUpdatedSince: async () => events,
       listUpcoming: async () => events,
+      listStarting: async () => [],
       unscheduleBot: async (eventId) => {
         unscheduled.push(eventId);
       },

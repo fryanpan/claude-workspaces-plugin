@@ -160,3 +160,25 @@ describe('an attribution the engine could not settle', () => {
     expect(styleOf(speakerTag('speaker:Cara')).boxShadow).toBe('');
   });
 });
+
+describe('the invite section that was painted before its names came', () => {
+  it('has one height, whatever it goes on to hold, and scrolls past it', () => {
+    for (const viewport of [IPAD, PHONE]) {
+      setViewport(viewport);
+      const held = attach('speaker-menu-invited is-reserved');
+      const names = styleOf(attach('speaker-menu-invited-names', { parent: held }));
+      expect(names.height).toBe('88px');
+      expect(names.overflowY).toBe('auto');
+      // Control: a section whose names were there from the start fits them.
+      const ready = attach('speaker-menu-invited');
+      expect(styleOf(attach('speaker-menu-invited-names', { parent: ready })).height).not.toBe(
+        '88px',
+      );
+    }
+  });
+
+  it('gives a name a full-size target under a thumb', () => {
+    setViewport(PHONE);
+    expect(styleOf(attach('speaker-menu-name')).minHeight).toBe('44px');
+  });
+});

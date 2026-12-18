@@ -62,6 +62,23 @@ describe('sanitizeTuning', () => {
     expect(sanitizeTuning('assemblyai', { keyterms_prompt: ['', '  '] })).toEqual({});
   });
 
+  it('keeps a key term within the 50 characters AssemblyAI listens to', () => {
+    const long = 'Harborlight Riverbend Saltmarsh shoreline restoration plan';
+    for (const engine of ['assemblyai', 'assemblyai-pro']) {
+      const { keyterms_prompt: terms } = sanitizeTuning(engine, {
+        keyterms_prompt: [long, 'x'.repeat(80), 'y'.repeat(50)],
+      });
+      // Cut between words, never through one; a single long word is cut flat.
+      expect(terms).toEqual([
+        'Harborlight Riverbend Saltmarsh shoreline',
+        'x'.repeat(50),
+        'y'.repeat(50),
+      ]);
+    }
+    // Soniox has no such limit, so its terms keep theirs.
+    expect(sanitizeTuning('soniox', { context_terms: [long] })).toEqual({ context_terms: [long] });
+  });
+
   it('booleans are literal booleans, never truthiness', () => {
     expect(sanitizeTuning('assemblyai-pro', { continuous_partials: false })).toEqual({
       continuous_partials: false,
