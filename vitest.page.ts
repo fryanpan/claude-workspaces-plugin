@@ -52,7 +52,9 @@ function open(global: Global, options: Settings): () => Promise<void> {
     additionalKeys: FROM_WINDOW,
   });
   return async () => {
-    await win.happyDOM.abort();
+    // `close`, not `abort`: happy-dom keeps every window it made until its
+    // frame is closed, 30MB of a large page at a time.
+    await win.happyDOM.close();
     for (const key of keys) Reflect.deleteProperty(global, key);
     for (const [key, value] of originals) Reflect.set(global, key, value);
   };
