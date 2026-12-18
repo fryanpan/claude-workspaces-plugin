@@ -103,17 +103,25 @@ import type {
   DocRouteRequest,
   DocRoutesContext,
 } from './docs-routes-context.ts';
+import {
+  LEAD_MOCK_PATH_MESSAGE,
+  handleMockupUpload,
+  readDocCreateBody,
+  tooLarge,
+} from './mockup-upload.ts';
 import { answerAs, sent } from './route-contract.ts';
 import { handleWhiteboardRoutes } from './whiteboard-routes.ts';
 /** The anchor's display snippet, whichever anchor kind carries it — an
  *  orphan keeps its original's snippet. */
 /** Why a lead may not bind this file, or null. Markdown only: a mockup's
- *  HTML is read by a path that is not judged against the lead's folders. */
+ *  HTML is read by a path that is not judged against the lead's folders, so
+ *  a lead sends the HTML instead (`mockup-upload.ts`). */
 function leadBindRefusal(
   type: DocType,
   sourceUrl: string | undefined,
   writable: (path: string) => boolean,
 ): string | null {
+  if (type === 'mockup') return LEAD_MOCK_PATH_MESSAGE;
   if (type !== 'markdown') return 'A lead may bind a markdown file only.';
   if (treeFsMode() !== 'contained')
     return 'A lead may bind a file only where the contained file calls are.';
@@ -143,7 +151,6 @@ export async function handleDocCreateListRoutes(
     taskStore,
     dataDir,
     j,
-    safeJson,
     isValidDocId,
     withReviewUrl,
     boardIndexForListing,
@@ -187,9 +194,12 @@ export async function handleDocCreateListRoutes(
     // A file bind names a host path. Agents only — see
     // browserCannotBindBody for why a page, on any origin, is refused.
     if (isBrowserRequest(req.headers)) return j(403, browserCannotBindBody());
-    const body = sent<DocCreateBody>(await safeJson(req));
+    const raw = await readDocCreateBody(req);
+    if (raw === 'too-large') return tooLarge(j);
+    const body = sent<DocCreateBody>(raw);
     const docId = (body?.docId as string) ?? '';
     if (!isValidDocId(docId)) return j(400, { error: 'bad docId' });
+    if (body?.html !== undefined) return handleMockupUpload(ctx, rq, body, boardApp);
     const type = (body?.type as DocType) ?? 'markdown';
     let sourceUrl = body?.sourceUrl as string | undefined;
     // A markdown doc created WITHOUT a path can be placed by its

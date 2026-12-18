@@ -485,14 +485,17 @@ export async function handleDocsTool(
     // only — one name for one thing in the table an agent reads.
     case 'bind_mock':
     case 'attach_mockup': {
-      const { docId, sourceHtmlPath, title } = a as {
+      const { docId, sourceHtmlPath, html, title } = a as {
         docId: string;
         sourceHtmlPath?: string;
+        html?: string;
         title?: string;
       };
       // Same POST /workspaces/<ws>/docs route as attach_markdown, type='mockup'.
       // The server's getOrCreate accepts both shapes; `sourceUrl` is optional
       // for mockups (mockups are served via /demos/ rather than file-watched).
+      // `html` is the page itself, from a lead whose files this server cannot
+      // read: its relay fills it in from sourceHtmlPath (relay/mock-inline.ts).
       const res = await boardDocs()
         .docs.$post({
           param: { ws: encodeURIComponent(boardId()) },
@@ -501,6 +504,7 @@ export async function handleDocsTool(
             type: 'mockup',
             owner: CWD,
             sourceUrl: sourceHtmlPath || undefined,
+            html,
             title: title || undefined,
           },
         })

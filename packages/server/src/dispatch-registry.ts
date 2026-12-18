@@ -39,6 +39,11 @@
  *   (the stall pass, the REST list) are exactly the moments staleness would
  *   mislead. Dispatch records are coordination state, not user content, so
  *   hard-deleting a closed one is not a soft-delete concern.
+ * - **A dispatch may name no worktree.** A lead on another machine has none
+ *   this server can read. Such an entry is never looked up on disk, watched
+ *   or asked of git; only its task being over, or `close`, ends it. Its one
+ *   activity is its registration, so the stall check starts the builder's
+ *   clock there and still names a builder that then says nothing.
  * - **A task the board is done with closes its dispatch the same way.** The
  *   registry does not know what a task is; the server hands it `isTaskOver`
  *   (done or archived) and every read — `list`, `activityFor`, and the
@@ -91,14 +96,16 @@ const fsWatchFactory: WatchFactory = (path, onEvent, onError) => {
 
 export interface DispatchRecord {
   taskId: string;
-  worktreePath: string;
+  /** Absent for a builder on another machine. */
+  worktreePath?: string;
   /** When the lead registered this dispatch (ms epoch). Survives restarts. */
   registeredAt: number;
   /** Newest watcher event (ms epoch). In-memory only — absent means no
    *  signal, including the stretch between a restart and the next event. */
   lastActivityAt?: number;
   /** False when the watcher failed to arm or died: activity cannot be seen,
-   *  so the row falls back to the ordinary stall clock. */
+   *  so the row falls back to the ordinary stall clock. Also false with no
+   *  `worktreePath`, which `hasOpenBuilder` tells apart. */
   watching: boolean;
   /** Display name of the agent driving this dispatch, if the caller named
    *  one. Purely descriptive — nothing here keys off it — and it exists so a
@@ -129,7 +136,7 @@ export type RegisterResult =
   | { ok: false; error: 'bad-task-id' | 'path-not-absolute' | 'no-such-path' };
 
 interface Entry {
-  worktreePath: string;
+  worktreePath?: string;
   registeredAt: number;
   lastActivityAt?: number;
   watcher: { close: () => void } | null;
@@ -141,8 +148,15 @@ interface FileShape {
   version: number;
   dispatches: Record<
     string,
-    { worktreePath: string; registeredAt: number; agentName?: string; baseCommit?: string }
+    { worktreePath?: string; registeredAt: number; agentName?: string; baseCommit?: string }
   >;
+}
+
+/** Whether the row's silence is read on the builder's clock: its worktree is
+ *  being watched, or its builder is on another machine and has none here. A
+ *  watcher that failed is neither. */
+export function hasOpenBuilder(d: DispatchRecord): boolean {
+  return d.watching || d.worktreePath === undefined;
 }
 
 export interface DispatchRegistryOptions {
@@ -191,9 +205,14 @@ export class DispatchRegistry {
       }
       for (const [taskId, rec] of Object.entries(parsed.dispatches ?? {})) {
         if (!isValidDispatchTaskId(taskId)) continue;
-        if (!rec || typeof rec.worktreePath !== 'string') continue;
+        if (!rec) continue;
+        // No path is a builder on another machine; a path of another type, or
+        // a record with neither field, is not one this wrote.
+        const { worktreePath } = rec;
+        const remote = worktreePath === undefined && typeof rec.registeredAt === 'number';
+        if (typeof worktreePath !== 'string' && !remote) continue;
         const entry: Entry = {
-          worktreePath: rec.worktreePath,
+          ...(worktreePath !== undefined ? { worktreePath } : {}),
           registeredAt: typeof rec.registeredAt === 'number' ? rec.registeredAt : this.now(),
           watcher: null,
           ...(typeof rec.agentName === 'string' && rec.agentName.length > 0
@@ -224,18 +243,22 @@ export class DispatchRegistry {
     }
   }
 
-  register(taskId: string, worktreePath: string, agentName?: string): RegisterResult {
+  /** `worktreePath` undefined: the builder is on another machine, and nothing
+   *  here reads a folder for it. */
+  register(taskId: string, worktreePath: string | undefined, agentName?: string): RegisterResult {
     if (!isValidDispatchTaskId(taskId)) return { ok: false, error: 'bad-task-id' };
-    if (!worktreePath.startsWith('/')) return { ok: false, error: 'path-not-absolute' };
-    if (!existsSync(worktreePath)) return { ok: false, error: 'no-such-path' };
+    if (worktreePath !== undefined) {
+      if (!worktreePath.startsWith('/')) return { ok: false, error: 'path-not-absolute' };
+      if (!existsSync(worktreePath)) return { ok: false, error: 'no-such-path' };
+    }
     // Re-registering replaces: the newest dispatch is the live one, and the
     // old worktree's activity must not vouch for the new worktree's silence.
     this.closeEntry(taskId);
     // Asked BEFORE the builder has written anything, which is the only
     // moment the answer is this dispatch's own starting line.
-    const baseCommit = this.headCommitOf(worktreePath);
+    const baseCommit = worktreePath === undefined ? null : this.headCommitOf(worktreePath);
     const entry: Entry = {
-      worktreePath,
+      ...(worktreePath !== undefined ? { worktreePath } : {}),
       registeredAt: this.now(),
       watcher: null,
       ...(agentName ? { agentName } : {}),
@@ -257,7 +280,8 @@ export class DispatchRegistry {
    * The stall pass's read: newest watcher event for this task's open
    * dispatch, or undefined when there is nothing trustworthy to say — no
    * dispatch, no event yet, a dead watcher, or a worktree that has vanished
-   * (which also closes the dispatch, as its terminal statement).
+   * (which also closes the dispatch, as its terminal statement). A dispatch
+   * with no worktree answers when it was registered, all that is seen of it.
    */
   activityFor(taskId: string): number | undefined {
     const entry = this.entries.get(taskId);
@@ -267,7 +291,7 @@ export class DispatchRegistry {
       this.save();
       return undefined;
     }
-    return entry.lastActivityAt;
+    return entry.worktreePath === undefined ? entry.registeredAt : entry.lastActivityAt;
   }
 
   /** Every open dispatch, stale ones (dead worktree, task done or archived) pruned
@@ -308,20 +332,23 @@ export class DispatchRegistry {
   /** The one definition of "this dispatch is over": the worktree is gone,
    *  or the board is done with the task. */
   private stale(taskId: string, entry: Entry): boolean {
-    return !existsSync(entry.worktreePath) || this.isTaskOver(taskId);
+    const gone = entry.worktreePath !== undefined && !existsSync(entry.worktreePath);
+    return gone || this.isTaskOver(taskId);
   }
 
   private arm(entry: Entry): void {
+    const { worktreePath } = entry;
+    if (worktreePath === undefined) return;
     try {
       entry.watcher = this.watchFactory(
-        entry.worktreePath,
+        worktreePath,
         () => {
           entry.lastActivityAt = this.now();
         },
         (err) => {
           // Dead watcher: from here the dispatch reads as no-signal, which
           // the stall pass treats exactly as it did before this feature.
-          console.error(`[dispatch] watcher failed for ${entry.worktreePath}:`, err);
+          console.error(`[dispatch] watcher failed for ${worktreePath}:`, err);
           try {
             entry.watcher?.close();
           } catch {}
@@ -330,7 +357,7 @@ export class DispatchRegistry {
         },
       );
     } catch (err) {
-      console.error(`[dispatch] could not watch ${entry.worktreePath}:`, err);
+      console.error(`[dispatch] could not watch ${worktreePath}:`, err);
       entry.watcher = null;
     }
   }
@@ -348,7 +375,7 @@ export class DispatchRegistry {
   private record(taskId: string, entry: Entry): DispatchRecord {
     return {
       taskId,
-      worktreePath: entry.worktreePath,
+      ...(entry.worktreePath !== undefined ? { worktreePath: entry.worktreePath } : {}),
       registeredAt: entry.registeredAt,
       ...(entry.lastActivityAt !== undefined ? { lastActivityAt: entry.lastActivityAt } : {}),
       watching: entry.watcher !== null,
@@ -362,7 +389,7 @@ export class DispatchRegistry {
     const dispatches: FileShape['dispatches'] = {};
     for (const [taskId, entry] of this.entries) {
       dispatches[taskId] = {
-        worktreePath: entry.worktreePath,
+        ...(entry.worktreePath !== undefined ? { worktreePath: entry.worktreePath } : {}),
         registeredAt: entry.registeredAt,
         ...(entry.agentName !== undefined ? { agentName: entry.agentName } : {}),
         ...(entry.baseCommit !== undefined ? { baseCommit: entry.baseCommit } : {}),

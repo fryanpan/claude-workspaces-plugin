@@ -806,6 +806,21 @@ look. The session runs in Claude Code's default permission mode, so it asks
 before each tool; nobody answers unless a person attaches or uses Remote
 Control.
 
+## Mocks and builders from the lead
+
+The lead calls `attach_mockup(docId, sourceHtmlPath)` with the path of a file
+on the machine. The plugin reads the file as the `lead` user and sends the
+page to the board; the server never reads the path. It takes one `.html` file
+of up to 4 MB. After editing the file the lead calls it again with the same
+`docId`, and open pages change in place. This needs plugin 0.1.417 or later;
+an older one is told to update.
+
+The lead calls `register_dispatch(taskId)` when it starts a builder and
+`close_dispatch(taskId)` when the builder ends. It leaves out `worktreePath`,
+which the server ignores. The board sees such a builder only through its
+notes, comments and `report_dispatch`, so a builder that says nothing for 30
+minutes is named to the lead.
+
 ## A dev server for review
 
 A collaborator opens the project's dev server through the board, with the

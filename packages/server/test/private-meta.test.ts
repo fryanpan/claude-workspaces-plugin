@@ -33,6 +33,9 @@ describe('private meta keys', () => {
       'docKey',
       'driftCheckouts',
       'liveCheckout',
+      // Which board may replace a mock sent as HTML; kept off the doc socket
+      // so no editor can set it.
+      'mockBoard',
       'owner',
       'producedBy',
       // Whether the bound file was already on disk: a host fact, read only

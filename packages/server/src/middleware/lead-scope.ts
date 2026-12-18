@@ -15,7 +15,11 @@
  * - `GET /workspaces/<board>/docs` — the board's doc list (`list_docs`);
  * - `POST /workspaces/<board>/docs` — a markdown file bind
  *   (`attach_markdown`) onto that board. `routes/docs.ts` holds the file to
- *   the roots registered for the board, as the folder bind below is held;
+ *   the roots registered for the board, as the folder bind below is held. The
+ *   same path takes a mock's HTML in the request (`attach_mockup`), kept in
+ *   the server's own data directory; a path sent for a mock is refused and
+ *   not read, and only a mock sent to this board is replaced
+ *   (`routes/mockup-upload.ts`);
  * - `POST /workspaces/<board>/docs/<doc>/content` — a whole-doc rewrite
  *   (`set_doc_content`) of a doc on that board;
  * - `POST /workspaces/<board>/docs/<doc>/move-file` — `move_doc_file` on a
@@ -95,8 +99,12 @@
  *   `set_attachment_groups`, the order a diff review is read in;
  * - `GET`/`POST /workspaces/<board>/dispatches/<task>/report` —
  *   `report_dispatch`, a builder's closing report on a row of that board. It
- *   names a PR and a commit and no path. Registering and closing a dispatch
- *   stay closed: both act on a worktree on the server's own disk.
+ *   names a PR and a commit and no path;
+ * - `POST /workspaces/<board>/dispatches` and `DELETE …/dispatches/<task>` —
+ *   `register_dispatch` and `close_dispatch`, for a row of that board. The
+ *   builder is on the lead's machine, so a `worktreePath` is ignored and the
+ *   server reads no folder for it (`routes/dispatch-and-notes.ts`). The list
+ *   stays closed: it names every board's builders and their folders here.
  *
  * The binds and the rewrite have the server act on a file tree the lead
  * controls. That is safe because every read, listing and write under a
@@ -145,6 +153,7 @@ const BOARD_PATHS: ReadonlyMap<string, readonly string[]> = new Map([
   ['docs', ['GET', 'POST']],
   ['attachments', ['GET', 'POST']],
   ['agents', ['POST']],
+  ['dispatches', ['POST']],
   ['person/show', ['POST']],
   ['person/watch', ['POST']],
   ['next', ['GET']],
@@ -193,6 +202,9 @@ export function leadScopeAllows(
   if (/^review-items\/[^/]+$/.test(rest)) return m === 'GET';
   if (/^agents\/[^/]+$/.test(rest)) return m === 'DELETE';
   if (FOLDER_VERB.test(rest)) return m === 'POST';
+  const closing = rest.match(/^dispatches\/([^/]+)$/);
+  if (closing)
+    return m === 'DELETE' && onBoard(workspacesOf, `task:${decoded(closing[1] ?? '')}`, boardId);
   const filed = rest.match(FOLDER_OF_DOC);
   if (filed) return m === 'PUT' && onBoard(workspacesOf, decoded(filed[1] ?? ''), boardId);
   const parts = rest.split('/').map(decoded);

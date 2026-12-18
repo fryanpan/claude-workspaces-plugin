@@ -48,6 +48,7 @@ import { type LandingWorkspaceInput, buildLandingModel } from '../landing.ts';
 import type { ShareTarget } from '../middleware/host-guard.ts';
 import {
   captureMockup,
+  hasMockPage,
   isHtmlMockupSource,
   readMockupBytes,
   readMockupCapture,
@@ -339,13 +340,15 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
         headers: { 'content-type': 'text/html; charset=utf-8' },
       });
     const doc = docStore.get(docId);
-    if (!doc || doc.meta.type !== 'mockup' || !doc.meta.sourceUrl) return notFound();
-    const source = doc.meta.sourceUrl;
+    if (!doc || !hasMockPage(doc.meta)) return notFound();
+    // Absent for a mock sent as HTML: the stored copy is the page, and there
+    // is no file to read or watch (`mockup-upload.ts`).
+    const source = doc.meta.sourceUrl || undefined;
     // A mockup bound to something that isn't HTML is served as-is, as before:
     // nothing is injected into it and nothing is captured from it.
     // Sandboxed all the same: an SVG opened by its address is a document that
     // runs its own script on this origin (`mockup-frame.ts`).
-    if (!isHtmlMockupSource(source)) {
+    if (source !== undefined && !isHtmlMockupSource(source)) {
       // Read as an HTML mock is: refused where the lead writes, checked
       // where a guard covers the path, and never blocking on a FIFO.
       const resp = serveStatic(source, undefined, (p) => readMockupBytes(p));
@@ -359,8 +362,8 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
     const askedVersion = parseVersionParam(url.searchParams.get('v'));
     // Watch the source, so an edit reaches the page this reader is about to
     // have open. Idempotent, and watch-only: nothing here writes to the file.
-    docStore.bindings.attachMockupFile(doc.docId, source);
-    const live = askedVersion === null ? readMockupHtml(source) : null;
+    if (source !== undefined) docStore.bindings.attachMockupFile(doc.docId, source);
+    const live = askedVersion === null && source !== undefined ? readMockupHtml(source) : null;
     if (live !== null) {
       captureMockup(dataDir, doc.docId, live);
       // A serve is also a round, for the case the poll cannot cover: a mock
@@ -400,7 +403,14 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
       // Which copy answered. A page served from the capture is still the
       // page — but "the source file is gone" is a fact somebody may want to
       // act on, and it must not be inferred from the absence of an error.
-      'x-mockup-source': pinned !== null ? 'version' : live !== null ? 'live' : 'captured',
+      'x-mockup-source':
+        pinned !== null
+          ? 'version'
+          : live !== null
+            ? 'live'
+            : source === undefined
+              ? 'stored'
+              : 'captured',
       // Which round the bytes are. A reader pinned to an old one, and a
       // test asserting an in-place swap landed, both need this without
       // parsing the page.

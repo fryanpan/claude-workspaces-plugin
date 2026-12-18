@@ -56,6 +56,8 @@ const OPENED = [
   'POST /workspaces/w-shared/attachments/rev-1/groups',
   'GET /workspaces/w-shared/dispatches/t-1/report',
   'POST /workspaces/w-shared/dispatches/t-1/report',
+  'POST /workspaces/w-shared/dispatches',
+  'DELETE /workspaces/w-shared/dispatches/t-1',
 ] as const;
 
 const split = (key: string): [string, string] => {

@@ -12,7 +12,8 @@ import { contractOnly, json } from './route-contract.ts';
 
 export interface RegisterDispatchBody {
   taskId: string;
-  worktreePath: string;
+  /** Required of a caller on this machine; a lead's is ignored. */
+  worktreePath?: string;
   agentName?: string;
   reason?: string;
   author?: unknown;

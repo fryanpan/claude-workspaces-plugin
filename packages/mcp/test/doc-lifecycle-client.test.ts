@@ -96,6 +96,23 @@ describe('the doc lifecycle tools, through the typed client', () => {
     expect(r.watched).toEqual(['d-made', 'd-made']);
   });
 
+  it('sends a mockup’s HTML in place of a path', async () => {
+    const r = recorder({ docId: 'd-made' });
+    await r.run('attach_mockup', { html: '<h1>Saltmarsh</h1>' });
+    expect(r.calls).toEqual([
+      [
+        'POST',
+        `${B}/docs`,
+        {
+          docId: 'berth plan',
+          type: 'mockup',
+          owner: '/tmp/harborlight-site',
+          html: '<h1>Saltmarsh</h1>',
+        },
+      ],
+    ]);
+  });
+
   it('attaches an app with its producer and the prefix mode when given', async () => {
     const r = recorder();
     await r.run('attach_app', { origin: 'http://127.0.0.1:5173', servesPrefix: false });

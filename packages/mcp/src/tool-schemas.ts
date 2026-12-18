@@ -930,7 +930,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'attach_mockup',
       description:
-        "Serve an HTML mockup at /workspaces/<workspaceId>/mockups/<docId> and bind it for comments. The server re-reads sourceHtmlPath on each request, so an edit appears on reload. An unreadable path fails this call instead of the reviewer's. Single-file mockups only, because relative CSS and JS siblings do not resolve. Hand meta.reviewUrl to a person. Returns `url`, the absolute link to the page of the mockup. Give that link to a person.",
+        "Serve an HTML mockup at /workspaces/<workspaceId>/mockups/<docId> and bind it for comments. The server re-reads sourceHtmlPath on each request, so an edit appears on reload. An unreadable path fails this call instead of the reviewer's. A lead on another machine calls it the same way: the page is sent and stored, and changes when you call this again with the same docId, not on reload. Single-file mockups only, because relative CSS and JS siblings do not resolve. Returns `url`, the absolute link to the page of the mockup. Give that link to a person.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -944,11 +944,19 @@ export const TOOL_LIST: ListToolsResult = {
             description:
               'A readable name for the doc, not its address. The server mints the real id, returns it, and keeps this name as an alias. Reusing a name reuses that doc. The `task:`, `ws:` and `goal:` namespaces are refused.',
           },
-          sourceHtmlPath: { type: 'string' },
+          sourceHtmlPath: {
+            type: 'string',
+            description: 'Absolute path to the .html file on your machine. Pass this or html.',
+          },
+          html: {
+            type: 'string',
+            description:
+              'The page itself, at most 4 MB, for a page that is not in a file. It is stored and replaced only by another call. Prefer sourceHtmlPath.',
+          },
           title: { type: 'string' },
           subscribe: { type: 'boolean' },
         },
-        required: ['workspaceId', 'docId', 'sourceHtmlPath'],
+        required: ['workspaceId', 'docId'],
       },
     },
     {
@@ -3110,7 +3118,8 @@ export const TOOL_LIST: ListToolsResult = {
           taskId: { type: 'string', description: 'The task the builder is working.' },
           worktreePath: {
             type: 'string',
-            description: "Absolute path to the builder's git worktree on this machine.",
+            description:
+              "Absolute path to the builder's git worktree on the server's machine. Required there. A lead on another machine leaves it out: the server ignores it, and the builder's comments, notes and report are what show it working.",
           },
           reason: {
             type: 'string',
@@ -3118,7 +3127,7 @@ export const TOOL_LIST: ListToolsResult = {
               'Why you are running this task NOW, in one short sentence, such as "next in the goal band" or "unblocked by #863". It is recorded as the moment you decided. Leaving it out costs only the attribution.',
           },
         },
-        required: ['workspaceId', 'taskId', 'worktreePath'],
+        required: ['workspaceId', 'taskId'],
       },
     },
     {
