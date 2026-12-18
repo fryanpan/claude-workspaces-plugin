@@ -14,8 +14,8 @@
  * audit: no-text — nothing here reads a source file, a bundle or a
  * stylesheet; every value it returns was read off a running browser.
  */
-import { type ChildProcess, spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -24,8 +24,9 @@ import {
   launchChrome,
   pageSocketUrl,
   sleep,
+  stopBrowser,
 } from '../../../scripts/headless-chrome.ts';
-import { chromeLaunchArgs, profilesOfRun, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
+import { chromeLaunchArgs, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
 
 const TAG = 'claude-feedback-widget';
 
@@ -155,11 +156,6 @@ async function drive(cdp: Cdp, dir: string, bundle: string): Promise<Reading> {
 const runId = `commentmd${process.pid}`;
 const dir = mkdtempSync(join(tmpdir(), 'cw-comment-md-'));
 let browser: Browser | undefined;
-const stop = (proc: ChildProcess | undefined): void => {
-  try {
-    proc?.kill();
-  } catch {}
-};
 try {
   const bundle = buildWidget(dir);
   browser = await launchChrome(
@@ -178,13 +174,7 @@ try {
   cdp.close();
   console.log(JSON.stringify(reading));
 } finally {
-  stop(browser?.proc);
-  await sleep(400);
+  if (browser) await stopBrowser(browser.proc, browser.profile);
   rmSync(dir, { recursive: true, force: true });
-  for (const name of profilesOfRun(readdirSync(tmpdir()), runId)) {
-    try {
-      rmSync(join(tmpdir(), name), { recursive: true, force: true });
-    } catch {}
-  }
 }
 process.exit(0);

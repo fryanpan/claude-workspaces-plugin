@@ -16,8 +16,6 @@
  * stylesheet; every value it returns was read in a running browser.
  */
 import { spawnSync } from 'node:child_process';
-import { readdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   type Browser,
@@ -25,8 +23,9 @@ import {
   launchChrome,
   pageSocketUrl,
   sleep,
+  stopBrowser,
 } from '../../../scripts/headless-chrome.ts';
-import { chromeLaunchArgs, profilesOfRun, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
+import { chromeLaunchArgs, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
 
 export interface OpaqueReading {
   /** The frame's own `self.origin`: "null" when the sandbox took. */
@@ -106,14 +105,6 @@ try {
   console.log(JSON.stringify({ origin, serverUrl, host } satisfies OpaqueReading));
 } finally {
   server?.stop(true);
-  try {
-    browser?.proc.kill();
-  } catch {}
-  await sleep(400);
-  for (const name of profilesOfRun(readdirSync(tmpdir()), runId)) {
-    try {
-      rmSync(join(tmpdir(), name), { recursive: true, force: true });
-    } catch {}
-  }
+  if (browser) await stopBrowser(browser.proc, browser.profile);
 }
 process.exit(0);

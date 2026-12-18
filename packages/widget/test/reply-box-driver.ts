@@ -15,18 +15,19 @@
  * audit: no-text — nothing here reads a source file, a bundle or a
  * stylesheet; every value it returns was measured in a running browser.
  */
-import { type ChildProcess, spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { idle, watchIdle } from '../../../scripts/browser-idle.ts';
 import {
   type Browser,
   Cdp,
   launchChrome,
   pageSocketUrl,
-  sleep,
+  stopBrowser,
 } from '../../../scripts/headless-chrome.ts';
-import { chromeLaunchArgs, profilesOfRun, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
+import { chromeLaunchArgs, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
 
 const TAG = 'claude-feedback-widget';
 
@@ -194,18 +195,18 @@ async function drive(cdp: Cdp, dir: string, bundle: string): Promise<Reading> {
       const loaded = cdp.once('Page.loadEventFired');
       await cdp.send('Page.navigate', { url: `file://${html}` });
       await loaded;
-      await sleep(300);
+      await idle(cdp, 300);
       await cdp.evaluate(SEED);
       // The render the seed scheduled, then the rAF loop that places pins.
-      await sleep(400);
+      await idle(cdp, 400);
       await cdp.evaluate(`(() => {
         const el = document.querySelector('${TAG}');
         el.togglePanel(true);
         el.shadowRoot.querySelector('.panel-threads [data-thread-id="${id}"]').click();
       })()`);
-      await sleep(300);
+      await idle(cdp, 300);
       const look = (await cdp.evaluate(LOOK)) as Look;
-      await sleep(500);
+      await idle(cdp, 500);
       look.popLater = ((await cdp.evaluate(LOOK)) as Look).pop;
       look.el = (await cdp.evaluate(`(() => {
         const r = document.getElementById(${JSON.stringify(id.slice(2))}).getBoundingClientRect();
@@ -224,7 +225,7 @@ async function drive(cdp: Cdp, dir: string, bundle: string): Promise<Reading> {
         deviceScaleFactor: 1,
         mobile: true,
       });
-      await sleep(300);
+      await idle(cdp, 300);
       reading[`${width}x${height}:${id}:typed`] = (await cdp.evaluate(LOOK)) as Look;
       await shot(cdp, `${width}x${KEYBOARD_UP}-${id}-typed`);
       await cdp.send('Emulation.setDeviceMetricsOverride', {
@@ -241,11 +242,6 @@ async function drive(cdp: Cdp, dir: string, bundle: string): Promise<Reading> {
 const runId = `replybox${process.pid}`;
 const dir = mkdtempSync(join(tmpdir(), 'cw-reply-box-'));
 let browser: Browser | undefined;
-const stop = (proc: ChildProcess | undefined): void => {
-  try {
-    proc?.kill();
-  } catch {}
-};
 try {
   const bundle = buildWidget(dir);
   browser = await launchChrome(
@@ -259,18 +255,13 @@ try {
   );
   const cdp = await Cdp.connect(await pageSocketUrl(browser.port, 30_000));
   await cdp.send('Page.enable');
+  await watchIdle(cdp);
   await cdp.send('Runtime.enable');
   const reading = await drive(cdp, dir, bundle);
   cdp.close();
   console.log(JSON.stringify(reading));
 } finally {
-  stop(browser?.proc);
-  await sleep(400);
+  if (browser) await stopBrowser(browser.proc, browser.profile);
   rmSync(dir, { recursive: true, force: true });
-  for (const name of profilesOfRun(readdirSync(tmpdir()), runId)) {
-    try {
-      rmSync(join(tmpdir(), name), { recursive: true, force: true });
-    } catch {}
-  }
 }
 process.exit(0);

@@ -131,8 +131,6 @@ async function main(): Promise<void> {
           .exceptionDetails;
         errors.push(`${who}: ${d?.exception?.description?.split('\n')[0] ?? 'exception'}`);
       });
-      cdp.on('Page.frameNavigated', (p) => step(`PROBE ${who} ${Date.now() % 1e6} navigated ${JSON.stringify((p as { frame: { url: string } }).frame.url)}`));
-      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__p = []; addEventListener('click', (e) => __p.push([Date.now() % 1e6, e.isTrusted, (e.composedPath()[0].className || e.composedPath()[0].id || '') + '']), true);` });
       const [name, value] = cookie.split(/=(.*)/s);
       await cdp.send('Network.setCookie', { name, value, url: base, httpOnly: true });
       const loaded = cdp.once('Page.loadEventFired');
@@ -217,10 +215,7 @@ async function main(): Promise<void> {
           return rows.length > 1 ? rows : null;`),
         ),
       { timeout: 10_000, describe: "Alice's channel list" },
-    ).catch(async (e) => {
-      step(`PROBE ${Date.now() % 1e6} ${JSON.stringify(await ev(alicePage, inChat(`return { href: location.href, age: performance.now(), clicks: window.__p, pane: root.querySelector('.lc-pane')?.hidden, btn: root.querySelector('.lc-chan-btn')?.outerHTML.slice(0, 600), menu: root.querySelector('.lc-chan-menu')?.outerHTML.slice(0, 900), status: root.querySelector('.lc-status')?.textContent, active: root.activeElement?.className, focused: document.hasFocus() };`)))}`);
-      throw e;
-    });
+    );
     await shoot(alicePage, 'alice-channels');
     await clickChannels(alicePage);
     await pick(alicePage, 'Bob');

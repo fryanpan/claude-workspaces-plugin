@@ -31,6 +31,7 @@ import {
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
 import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
 import type { DocOfflineRun } from './doc-offline-browser-reading.ts';
+import { keptForOffline } from './offline-kept.ts';
 
 const DOC = '# Saltmarsh field notes\n\nThe tide table for Harborlight.\n';
 const TYPED = ' Riverbend ferry added offline.';
@@ -190,15 +191,7 @@ async function main(): Promise<void> {
     );
     await until('the copy kept', async () => ((await copySavedAt()) > 0 ? true : null));
     // The worker keeps the page's files in the background after it is told.
-    await until('the doc bundle kept', async () =>
-      Number(
-        await cdp.evaluate(
-          `caches.open('cw-assets-v1').then((c) => c.keys()).then((k) => k.filter((r) => /\\/app\\/app-[0-9a-f]+\\.js$/.test(r.url)).length)`,
-        ),
-      ) > 0
-        ? true
-        : null,
-    );
+    await until('everything the page needs offline kept', () => keptForOffline(cdp));
 
     step('cut the network: stop the server, reload');
     await handle.stop();

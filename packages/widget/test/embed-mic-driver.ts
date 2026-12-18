@@ -24,9 +24,7 @@
  * audit: no-text — nothing here reads a source file, a bundle or a
  * stylesheet; every value it returns was measured in a running browser.
  */
-import { type ChildProcess, spawnSync } from 'node:child_process';
-import { readdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import {
   type Browser,
@@ -34,8 +32,9 @@ import {
   launchChrome,
   pageSocketUrl,
   sleep,
+  stopBrowser,
 } from '../../../scripts/headless-chrome.ts';
-import { chromeLaunchArgs, profilesOfRun, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
+import { chromeLaunchArgs, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
 
 const TAG = 'claude-feedback-widget';
 const SHADOW = `document.querySelector('${TAG}').shadowRoot`;
@@ -141,11 +140,6 @@ async function load(cdp: Cdp, url: string, width: number, height: number): Promi
 const runId = `embedmic${process.pid}`;
 let browser: Browser | undefined;
 let server: ReturnType<typeof Bun.serve> | undefined;
-const stop = (proc: ChildProcess | undefined): void => {
-  try {
-    proc?.kill();
-  } catch {}
-};
 try {
   const files = new Map<string, string>([
     ['/widget.iife.js', bundle('widget-iife.ts')],
@@ -201,12 +195,6 @@ try {
   console.log(JSON.stringify(readings));
 } finally {
   server?.stop(true);
-  stop(browser?.proc);
-  await sleep(400);
-  for (const name of profilesOfRun(readdirSync(tmpdir()), runId)) {
-    try {
-      rmSync(join(tmpdir(), name), { recursive: true, force: true });
-    } catch {}
-  }
+  if (browser) await stopBrowser(browser.proc, browser.profile);
 }
 process.exit(0);

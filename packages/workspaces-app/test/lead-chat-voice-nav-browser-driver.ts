@@ -176,6 +176,7 @@ const NAV_TASKS = topmost(
   `[...document.querySelectorAll('.board-nav-item')].find((n) => /Tasks/.test(n.textContent || '') && n.getBoundingClientRect().width > 0)`,
 );
 
+const holds = new Map<string, number>();
 /** Microphone frames sent by the page under test, across its loads. */
 const mic = { frames: 0 };
 
@@ -217,6 +218,37 @@ async function openBrowser(width: number, height: number): Promise<Cdp> {
     deviceScaleFactor: 1,
     mobile: width <= 1100,
   });
+  // PROBE: hold back an answer by kind, to widen the moment between a tap and the next page.
+  for (const [kind, ms] of (process.env.CW_PROBE_HOLD ?? '')
+    .split(',')
+    .filter(Boolean)
+    .map((x) => x.split(':') as [string, string]))
+    holds.set(kind, Number(ms));
+  if (holds.size > 0) {
+    cdp.on('Fetch.requestPaused', (p) => {
+      const e = p as unknown as {
+        requestId: string;
+        resourceType: string;
+        request: { url: string };
+      };
+      const kind = e.request.url.endsWith('/voice/timings')
+        ? 'timings'
+        : e.request.url.endsWith('/lead-chat')
+          ? 'chat'
+          : e.resourceType === 'Document' && e.request.url.includes('/docs/')
+            ? 'doc'
+            : '';
+      setTimeout(
+        () => void cdp.send('Fetch.continueRequest', { requestId: e.requestId }).catch(() => {}),
+        holds.get(kind) ?? 0,
+      );
+    });
+    await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+    if (holds.has('gum'))
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `(() => { const g = navigator.mediaDevices?.getUserMedia?.bind(navigator.mediaDevices); if (g) navigator.mediaDevices.getUserMedia = (c) => new Promise((r) => setTimeout(r, ${holds.get('gum')})).then(() => g(c)); })()`,
+      });
+  }
   // A returning reader on a Voice first device.
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
     source: `try { localStorage.setItem('feedback-user-name', 'Alice'); localStorage.setItem('cw.lead-chat.mode', 'voice'); } catch {}

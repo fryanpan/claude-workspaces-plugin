@@ -19,18 +19,20 @@
  * audit: no-text — nothing here reads a source file, a bundle or a
  * stylesheet; every value it returns was measured in a running browser.
  */
-import { type ChildProcess, spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { idle, watchIdle } from '../../../scripts/browser-idle.ts';
 import {
   type Browser,
   Cdp,
   launchChrome,
   pageSocketUrl,
   sleep,
+  stopBrowser,
 } from '../../../scripts/headless-chrome.ts';
-import { chromeLaunchArgs, profilesOfRun, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
+import { chromeLaunchArgs, resolveChromeBin } from '../../../scripts/ui-shot-lib.ts';
 
 const TAG = 'claude-feedback-widget';
 const SHADOW = `document.querySelector('${TAG}').shadowRoot`;
@@ -183,9 +185,9 @@ async function drive(cdp: Cdp, dir: string, bundle: string, width: number, heigh
     const loaded = cdp.once('Page.loadEventFired');
     await cdp.send('Page.navigate', { url: `file://${html}` });
     await loaded;
-    await sleep(500);
+    await idle(cdp, 500);
   };
-  const settle = () => sleep(250);
+  const settle = () => idle(cdp, 250);
   const tapAt = async (x: number, y: number): Promise<void> => {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     await sleep(40);
@@ -279,7 +281,7 @@ async function drive(cdp: Cdp, dir: string, bundle: string, width: number, heigh
     later.innerHTML = '';
     put('t-walk', walk, 'Which pier?');
   })()`);
-  await sleep(600);
+  await idle(cdp, 600);
   await look('reloaded');
   // The pin is what reopens its thread.
   const chipPin = looks.reloaded?.pins.find((p) => p.id === 't-chip');
@@ -293,14 +295,14 @@ async function drive(cdp: Cdp, dir: string, bundle: string, width: number, heigh
   }
   // The page opens the hidden screen, then builds the one that did not exist.
   await cdp.evaluate(`document.getElementById('screen-tides').hidden = false`);
-  await sleep(400);
+  await idle(cdp, 400);
   await look('tidesShown');
   await cdp.evaluate(
     `document.getElementById('later').innerHTML = '<p id="walk-step">Walk the pier</p>'`,
   );
   // A page's own added nodes render at most every 500ms (RENDER_GAP_MS in
   // widget.ts), then the position loop places the pin.
-  await sleep(1100);
+  await idle(cdp, 1100);
   await look('walkBuilt');
   // The dot slides to just before its chip without changing size: the spot
   // its pin stood at before, past its right side, would now be on "Tentative".
@@ -309,14 +311,14 @@ async function drive(cdp: Cdp, dir: string, bundle: string, width: number, heigh
     const by = dot.previousElementSibling.getBoundingClientRect().left - 12 - dot.getBoundingClientRect().left;
     dot.style.transform = 'translateX(' + by + 'px)';
   })()`);
-  await sleep(400);
+  await idle(cdp, 400);
   await look('slid');
   // Show resolved in the panel brings the resolved pin back; a second tap
   // puts the preference back for the next width's load.
   const toggleResolved = `(() => { const w = document.querySelector('${TAG}'); w.togglePanel(true);
     w.shadowRoot.querySelector('.resolved-toggle').click(); w.togglePanel(false); return true; })()`;
   await cdp.evaluate(toggleResolved);
-  await sleep(400);
+  await idle(cdp, 400);
   await look('resolvedShown');
   await cdp.evaluate(toggleResolved);
   return { width, height, taps, anchors, main, looks };
@@ -325,11 +327,6 @@ async function drive(cdp: Cdp, dir: string, bundle: string, width: number, heigh
 const runId = `pins${process.pid}`;
 const dir = mkdtempSync(join(tmpdir(), 'cw-pins-'));
 let browser: Browser | undefined;
-const stop = (proc: ChildProcess | undefined): void => {
-  try {
-    proc?.kill();
-  } catch {}
-};
 try {
   const bundle = buildWidget(dir);
   browser = await launchChrome(
@@ -343,6 +340,7 @@ try {
   );
   const cdp = await Cdp.connect(await pageSocketUrl(browser.port, 30_000));
   await cdp.send('Page.enable');
+  await watchIdle(cdp);
   await cdp.send('Runtime.enable');
   const readings: Reading[] = [];
   readings.push(await drive(cdp, dir, bundle, 1180, 820));
@@ -350,13 +348,7 @@ try {
   cdp.close();
   console.log(JSON.stringify(readings));
 } finally {
-  stop(browser?.proc);
-  await sleep(400);
+  if (browser) await stopBrowser(browser.proc, browser.profile);
   rmSync(dir, { recursive: true, force: true });
-  for (const name of profilesOfRun(readdirSync(tmpdir()), runId)) {
-    try {
-      rmSync(join(tmpdir(), name), { recursive: true, force: true });
-    } catch {}
-  }
 }
 process.exit(0);

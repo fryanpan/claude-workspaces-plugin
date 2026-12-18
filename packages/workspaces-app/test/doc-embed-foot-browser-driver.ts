@@ -30,6 +30,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prose } from '@claude-workspaces/core';
 import * as Y from 'yjs';
+import { idle, watchIdle } from '../../../scripts/browser-idle.ts';
 import { Cdp, launchChrome, sleep, stopBrowser } from '../../../scripts/headless-chrome.ts';
 import {
   STARTUP_TIMEOUT_MS,
@@ -188,6 +189,7 @@ async function openTab(port: number, url: string, width: number, height: number)
   const target = (await made.json()) as { webSocketDebuggerUrl: string };
   const tab = await Cdp.connect(target.webSocketDebuggerUrl);
   await tab.send('Page.enable');
+  await watchIdle(tab);
   await tab.send('Runtime.enable');
   await tab.send('Emulation.setDeviceMetricsOverride', {
     width,
@@ -204,8 +206,9 @@ async function openTab(port: number, url: string, width: number, height: number)
   return tab;
 }
 
-/** Two equal readings 300ms apart: the layout has stopped moving. */
-async function settled<T>(what: string, read: () => Promise<T | null>): Promise<T> {
+/** Two equal readings with the page idle between them: the layout has
+ *  stopped moving. */
+async function settled<T>(tab: Cdp, what: string, read: () => Promise<T | null>): Promise<T> {
   let last = '';
   return until(what, async () => {
     const r = await read();
@@ -213,7 +216,7 @@ async function settled<T>(what: string, read: () => Promise<T | null>): Promise<
     const now = JSON.stringify(r);
     const same = now === last;
     last = now;
-    if (!same) await sleep(300);
+    if (!same) await idle(tab, 300);
     return same ? r : null;
   });
 }
@@ -222,6 +225,7 @@ async function readFoot(port: number, url: string, width: number, height: number
   const tab = await openTab(port, url, width, height);
   try {
     return await settled(
+      tab,
       `the foot at ${width}x${height}`,
       async () => (await tab.evaluate(READ)) as FootReading | null,
     );
@@ -386,9 +390,9 @@ async function main(): Promise<void> {
           ? true
           : null,
       );
-      const before = await settled('no bar', async () => readLive());
+      const before = await settled(tab, 'no bar', async () => readLive());
       const filed = await live.ask(SHORT);
-      const shown = await settled('the bar shown', async () => {
+      const shown = await settled(tab, 'the bar shown', async () => {
         const s = await readLive();
         return s.stripTop === null ? null : s;
       });
@@ -399,14 +403,14 @@ async function main(): Promise<void> {
         s.textContent = '.cw-dock-item { min-height: 96px; }';
         document.querySelector('claude-feedback-widget').shadowRoot.append(s);
       })()`);
-      const wrapped = await settled('the bar drawn taller', async () => {
+      const wrapped = await settled(tab, 'the bar drawn taller', async () => {
         const s = await readLive();
         return s.stripHeight !== null && s.stripHeight !== shown.stripHeight ? s : null;
       });
       await send(`/workspaces/${ws}/docs/${live.docId}/threads/${filed.threadId}/resolve`, {
         author,
       });
-      const gone = await settled('the bar gone', async () => {
+      const gone = await settled(tab, 'the bar gone', async () => {
         const s = await readLive();
         return s.stripTop === null ? s : null;
       });

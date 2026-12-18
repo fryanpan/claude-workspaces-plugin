@@ -59,7 +59,7 @@ import {
   DOC_SAVE_RACE_PART_NAMES,
   isDocSaveRacePart,
 } from './doc-save-race-parts.ts';
-import { notKeptYet } from './offline-kept.ts';
+import { keptForOffline, notKeptYet } from './offline-kept.ts';
 
 const DOC = '# Saltmarsh field notes\n\nThe tide table for Harborlight.\n';
 const TEXT = `document.querySelector('#editor .ProseMirror')?.textContent ?? ''`;
@@ -290,15 +290,7 @@ async function main(): Promise<void> {
       (await cdp.evaluate('!!navigator.serviceWorker.controller')) ? true : null,
     );
     await until('the copy kept', async () => ((await copySavedAt()) > 0 ? true : null));
-    await until('the doc bundle kept', async () =>
-      Number(
-        await cdp.evaluate(
-          `caches.open('cw-assets-v1').then((c) => c.keys()).then((k) => k.filter((r) => /\\/app\\/app-[0-9a-f]+\\.js$/.test(r.url)).length)`,
-        ),
-      ) > 0
-        ? true
-        : null,
-    );
+    await until('everything the page needs offline kept', () => keptForOffline(cdp));
 
     const tries: SaveRaceTry[] = [];
     let rate = SLOW_CPU;

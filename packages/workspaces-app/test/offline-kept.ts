@@ -5,8 +5,8 @@
  * A driver waits for this before it cuts the network. The worker keeps the
  * files one at a time and the shell last (`keepPage`, sw-offline.ts). Waiting
  * for the app bundle alone let a slow runner cut in between, and the reload
- * then had no page to show: "never happened: the doc", nine times in CI on
- * one day.
+ * then had no page to show: "never happened: the doc", seven times in CI
+ * on one day.
  */
 import type { Cdp } from '../../../scripts/headless-chrome.ts';
 import { ASSET_CACHE, SHELL_CACHE, SHELL_KEY } from '../src/sw-offline.ts';
