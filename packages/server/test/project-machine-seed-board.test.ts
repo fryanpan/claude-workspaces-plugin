@@ -5,7 +5,6 @@
  * for the Keychain and the outputs; nothing here runs a deploy.
  */
 import { describe, expect, it } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import type { TfOutputs } from '../../../infra/cloudflare/outputs.ts';
 import {
   type Observed,
@@ -14,9 +13,9 @@ import {
   requiredSecrets,
 } from '../../../infra/project-machine/deploy-plan.ts';
 import {
-  MACHINES_FILE,
   deployArgs,
   parseMachines,
+  readMachines,
 } from '../../../infra/project-machine/machines.ts';
 import { SEED_MEMBERS_ENTRY, readSettings } from '../../../infra/project-machine/settings.ts';
 import { parseSeedBoard } from '../src/seed-board.ts';
@@ -33,8 +32,8 @@ const keychain = (entries: Record<string, string>) => ({
 });
 
 describe('a seed board in the machine list', () => {
-  it('is on the three test servers and nowhere else', () => {
-    const seeded = parseMachines(readFileSync(MACHINES_FILE, 'utf8'))
+  it('is on the three example machines', () => {
+    const seeded = readMachines()
       .filter((m) => m.seedBoard !== undefined)
       .map((m) => m.project);
     expect(seeded).toEqual(['harborlight', 'riverbend', 'saltmarsh']);
@@ -84,7 +83,7 @@ describe('the seed board settings machine:deploy derives', () => {
   it('CONTROL: a project with no seedBoard never reads the entry', () => {
     const asked: string[] = [];
     const src = keychain({ [SEED_MEMBERS_ENTRY]: 'alice@example.com' });
-    const found = readSettings('moi', {
+    const found = readSettings('saltmarsh', {
       outputs,
       keychainHas: (n) => {
         asked.push(n);

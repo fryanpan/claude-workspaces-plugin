@@ -9,19 +9,23 @@
  * out at 35.7% against a floor of 95 because it had measured a fraction of
  * the suite. So each of the three has a test that fails when it returns.
  */
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseLcov } from './coverage.ts';
+import { memoryTree, moduleGraph } from './module-graph.ts';
+import { REAL_GIT } from './real-git-budget.ts';
 import {
+  REPO_ROOT,
   SUITE_DIR,
   compactLcov,
   discover,
   filterArgs,
   interleave,
   mergeLcov,
-  nextChunkSize,
+  pipeFiles,
   planChunks,
 } from './test-server.ts';
 
@@ -102,31 +106,6 @@ describe('interleave', () => {
   });
 });
 
-describe('nextChunkSize', () => {
-  it('never returns zero, which would spin the worker loop forever', () => {
-    for (const remaining of [1, 2, 3, 7]) {
-      expect(nextChunkSize(remaining, 8)).toBeGreaterThan(0);
-    }
-  });
-
-  it('shrinks as the queue drains, so nobody is left holding a long tail', () => {
-    expect(nextChunkSize(400, 4)).toBe(50);
-    expect(nextChunkSize(40, 4)).toBe(5);
-    expect(nextChunkSize(4, 4)).toBe(1);
-  });
-
-  it('hands the whole queue out in a finite number of chunks', () => {
-    let remaining = 412;
-    let chunks = 0;
-    while (remaining > 0) {
-      remaining -= nextChunkSize(remaining, 8);
-      chunks++;
-      expect(chunks).toBeLessThan(1000);
-    }
-    expect(remaining).toBe(0);
-  });
-});
-
 describe('filterArgs', () => {
   it('keeps a filter written after a flag that takes no value', () => {
     // The bug: `--coverage` and `--bail` were treated as value-taking, so the
@@ -146,6 +125,38 @@ describe('filterArgs', () => {
   });
 });
 
+describe('printWhole', () => {
+  // A slow reader on a real pipe, and a process that exits straight after.
+  const bytesRead = (print: string): number => {
+    const code = `import { printWhole } from '${join(REPO_ROOT, 'scripts/test-server.ts')}';
+      const text = 'x'.repeat(2_000_000); ${print}; process.exit(0);`;
+    const shell = '"$0" -e "$1" | (sleep 0.3; wc -c)';
+    const ran = spawnSync('sh', ['-c', shell, 'bun', code], { encoding: 'utf8' });
+    return Number(ran.stdout);
+  };
+
+  it('gets the whole text out before the runner exits', REAL_GIT, () => {
+    expect(bytesRead('await printWhole(text)')).toBe(2_000_000);
+    expect(bytesRead('process.stdout.write(text)')).toBeLessThan(2_000_000); // the control
+  });
+});
+
+describe('pipeFiles', () => {
+  it('finds a test that uses the named-pipe helper, directly or through another', () => {
+    const graph = moduleGraph(
+      memoryTree({
+        'packages/server/test/fifo.ts': 'export const makeFifo = () => {};',
+        'packages/server/test/wedge.ts': "import { makeFifo } from './fifo.ts';",
+        'packages/server/test/alice.test.ts': "import { makeFifo } from './fifo.ts';",
+        'packages/server/test/bob.test.ts': "import './wedge.ts';",
+        'packages/server/test/harborlight.test.ts': "import 'bun:test';",
+      }),
+    );
+    const tests = ['alice', 'bob', 'harborlight'].map((n) => `packages/server/test/${n}.test.ts`);
+    expect([...pipeFiles(graph, tests)]).toEqual(tests.slice(0, 2));
+  });
+});
+
 describe('planChunks', () => {
   const files = Array.from({ length: 100 }, (_, i) => `f${i}.ts`);
 
@@ -158,14 +169,49 @@ describe('planChunks', () => {
     expect(planChunks(files, 4)).toEqual(planChunks(files, 4));
   });
 
-  it('covers every file, in order, exactly once', () => {
-    expect(planChunks(files, 8).flat()).toEqual(files);
+  it('covers every file exactly once', () => {
+    expect(planChunks(files, 8).flat().sort()).toEqual([...files].sort());
   });
 
-  it('starts big and ends at single files', () => {
-    const chunks = planChunks(files, 4);
-    expect(chunks[0]?.length).toBe(12);
-    expect(chunks[chunks.length - 1]?.length).toBe(1);
+  it('starts about two processes per job, not dozens', () => {
+    // Every chunk loads the server again. A CI shard of 390 files used to
+    // start 78 processes for eight jobs.
+    const shard = Array.from({ length: 390 }, (_, i) => `s${i}.ts`);
+    expect(planChunks(shard, 8)).toHaveLength(16);
+  });
+
+  it('gives a file that must run alone its own process, and still runs it once', () => {
+    const plan = planChunks(files, 4, () => 1, new Set(['f3.ts', 'f9.ts', 'elsewhere.ts']));
+    expect(plan.filter((c) => c.includes('f3.ts') || c.includes('f9.ts'))).toEqual([
+      ['f3.ts'],
+      ['f9.ts'],
+    ]);
+    expect(plan.flat().sort()).toEqual([...files].sort());
+  });
+
+  it('keeps one job from holding half the suite in one process', () => {
+    expect(planChunks(files, 1)).toHaveLength(8);
+  });
+
+  it('balances on weight, so nobody is left holding a long tail', () => {
+    const weight = (f: string) => (f === 'f7.ts' ? 12 : 1);
+    const loads = planChunks(files, 4, weight).map((c) => c.reduce((sum, f) => sum + weight(f), 0));
+    // 111 seconds over eight chunks: 13.9 each, and no chunk off by a file.
+    expect(Math.max(...loads)).toBeLessThanOrEqual(14);
+    expect(Math.min(...loads)).toBeGreaterThanOrEqual(13);
+  });
+
+  it('puts the heaviest chunk first, so it starts first', () => {
+    const weight = (f: string) => (f === 'f7.ts' ? 500 : 1);
+    expect(planChunks(files, 4, weight)[0]).toEqual(['f7.ts']);
+  });
+
+  it('never makes an empty chunk, which bun would read as the whole suite', () => {
+    for (const n of [1, 2, 3, 7]) {
+      const chunks = planChunks(files.slice(0, n), 8);
+      expect(chunks).toHaveLength(n);
+      expect(chunks.every((c) => c.length === 1)).toBe(true);
+    }
   });
 
   it('is one chunk when there is one file', () => {

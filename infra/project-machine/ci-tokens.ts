@@ -5,8 +5,10 @@
  * GitHub Environment of its own by the `fly-ci/` Terraform root
  * (infra/cloudflare/README.md, "Fly's CI tokens").
  *
- *   project machines  `cw-<project>` for each entry of machines.json, into
- *                     the environment `fly-<project>` (fly.yml)
+ *   project machines  `cw-<project>` for each entry of the machine list
+ *                     (`machine-list.ts`), into the environment
+ *                     `fly-p<number>` (fly.yml): an environment's name is
+ *                     public, so it carries the machine's number
  *   the staging trial `cw-appkit-trial-staging`, into `fly-appkit-staging`
  *                     (app-kit-staging.yml)
  *
@@ -51,7 +53,7 @@
  * an app missing from this run would otherwise delete its environment.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { deletions } from '../cloudflare/ci-secrets.ts';
@@ -59,14 +61,17 @@ import { planSummary } from '../cloudflare/plan-summary.ts';
 import { FLY_CI_DIR, type TfResult, spawnTerraform } from '../cloudflare/terraform.ts';
 import { type HandoffSink, actionsMask, macSinkFromEnv, recipientKey } from '../handoff/items.ts';
 import { HANDOFF_REPO as CI_REPO } from '../handoff/mac-store.ts';
-import { MACHINES_FILE, parseMachines } from './machines.ts';
+import { type NumberedMachine, readMachines } from './machine-list.ts';
 import { READ_ENVIRONMENT, STAGING_ENVIRONMENT, reservedProject } from './reserved-names.ts';
 
 /** The app-kit-staging trial's one app; its environment is in `reserved-names.ts`. */
 export const STAGING_APP = 'cw-appkit-trial-staging';
 export { READ_ENVIRONMENT, STAGING_ENVIRONMENT };
 /** The environment a project machine's deploy job runs in (fly.yml). */
-export const environmentFor = (project: string): string => `fly-${project}`;
+export const environmentFor = (number: number): string => `fly-p${number}`;
+
+/** A machine as CI's tokens need it: its app's name and its public number. */
+export type TokenMachine = Pick<NumberedMachine, 'project' | 'number'>;
 
 export interface Target {
   environment: string;
@@ -74,9 +79,12 @@ export interface Target {
 }
 
 /** Every app CI deploys, with the environment its token goes to. */
-export function targets(projects: readonly string[]): Target[] {
+export function targets(machines: readonly TokenMachine[]): Target[] {
   return [
-    ...projects.map((p) => ({ environment: environmentFor(p), app: `cw-${p}` })),
+    ...machines.map((m) => ({
+      environment: environmentFor(m.number),
+      app: `cw-${m.project}`,
+    })),
     { environment: STAGING_ENVIRONMENT, app: STAGING_APP },
   ];
 }
@@ -177,8 +185,8 @@ export interface RunResult {
 
 export interface CiTokensIo {
   env: Record<string, string | undefined>;
-  /** The projects in machines.json. */
-  projects: () => string[];
+  /** The machine list. Throws when there is none, and for an empty one. */
+  machines: () => readonly TokenMachine[];
   /** The org token. Throws when there is none. */
   orgToken: () => string;
   /** The app's numeric id, or null when the org has no such app. */
@@ -223,13 +231,13 @@ export async function ciTokens(argv: string[], io: CiTokensIo): Promise<number> 
   let org: string;
   let list: Target[];
   try {
-    const projects = io.projects();
-    // parseMachines refuses these too; the projects may come from elsewhere.
-    for (const p of projects) {
-      const why = reservedProject(p);
+    const machines = io.machines();
+    // parseMachines refuses these too; the machines may come from elsewhere.
+    for (const m of machines) {
+      const why = reservedProject(m.project);
       if (why) throw new Error(why);
     }
-    list = targets(projects);
+    list = targets(machines);
     org = io.orgToken();
   } catch (e) {
     say(`${e instanceof Error ? e.message : String(e)}; nothing was run`);
@@ -417,7 +425,7 @@ if (import.meta.main) {
   for (const d of [stateDir, dataDir]) mkdirSync(d, { recursive: true, mode: 0o700 });
   ciTokens(process.argv.slice(2), {
     env: process.env,
-    projects: () => parseMachines(readFileSync(MACHINES_FILE, 'utf8')).map((m) => m.project),
+    machines: () => readMachines(),
     orgToken: () => orgTokenFrom(process.env),
     macSink: macSinkFromEnv(process.env),
     macKey: () => recipientKey('mac'),

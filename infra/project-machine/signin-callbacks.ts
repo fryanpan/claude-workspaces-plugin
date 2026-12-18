@@ -11,11 +11,10 @@
  * the same Terraform outputs (`mac-outputs.ts`: the state with a credential,
  * else the newest sealed wall read). Prints hostnames only.
  */
-import { readFileSync } from 'node:fs';
 import type { TfOutputs } from '../cloudflare/outputs.ts';
 import { isEnv } from '../cloudflare/terraform.ts';
 import { macOutputs } from './mac-outputs.ts';
-import { MACHINES_FILE, parseMachines } from './machines.ts';
+import { readMachines } from './machines.ts';
 import { googleRedirectUri, signInHost } from './settings.ts';
 
 /** The Mac's own address. */
@@ -63,7 +62,7 @@ if (import.meta.main) {
     process.stderr.write(`--tf-env is prod or staging (got ${tfEnv})\n`);
     process.exit(2);
   }
-  const projects = parseMachines(readFileSync(MACHINES_FILE, 'utf8')).map((m) => m.project);
+  const projects = readMachines().map((m) => m.project);
   const lines = callbackLines(after('--mac-host') ?? MAC_HOST, projects, () => macOutputs(tfEnv));
   process.stdout.write(`${lines.join('\n')}\n`);
 }

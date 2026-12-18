@@ -137,6 +137,25 @@ describe('planSummary', () => {
     expect(s).not.toContain('Saltmarsh');
   });
 
+  it('numbers the keys where the summary is public, the same key the same number', () => {
+    const shown = JSON.stringify({
+      resource_changes: [
+        rc('tunnel.a["saltmarsh"]', ['create']),
+        rc('dns.b["saltmarsh"]', ['create']),
+        rc('dns.b["river\\"bend"]', ['update']),
+        rc('list.c[0]', ['create']),
+      ],
+    });
+    const s = planSummary(shown, 'prod', { hideKeys: true });
+    expect(s.split('\n').slice(2, -1)).toEqual([
+      '- add `dns.b["#2"]`',
+      '- add `list.c[0]`',
+      '- add `tunnel.a["#2"]`',
+      '- change `dns.b["#1"]`',
+    ]);
+    expect(planSummary(shown, 'prod')).toContain('tunnel.a["saltmarsh"]');
+  });
+
   it('says so when nothing changes', () => {
     expect(
       planSummary(JSON.stringify({ resource_changes: [rc('e.v', ['no-op'])] }), 'staging'),

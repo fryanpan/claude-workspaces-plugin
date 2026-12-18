@@ -1,9 +1,9 @@
 /**
  * Saltmarsh, the throwaway project that proves a new project's lead deploys
  * on a token from the central list with no new sign-in. Its entry in the
- * committed `machines.json` pins the listed label `claude-account-1`, and
+ * committed `machines.example.json` pins the listed label `claude-account-1`, and
  * what provisioning reads from it is that label: the deploy looks the token up on the list by label at run
- * time, so no token value is ever in the repo or on a command line.
+ * time, so no token value is ever in a list or on a command line.
  *
  * Pure: the committed file and stand-in list entries. No Keychain, Fly or
  * machine is touched.
@@ -11,11 +11,8 @@
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { TOKEN_LABEL } from '../../../infra/project-machine/lead-usage.ts';
-import {
-  MACHINES_FILE,
-  deployArgs,
-  readMachines,
-} from '../../../infra/project-machine/machines.ts';
+import { EXAMPLE_FILE } from '../../../infra/project-machine/machine-list.ts';
+import { deployArgs, readMachines } from '../../../infra/project-machine/machines.ts';
 import { isSetupToken } from '../../../infra/project-machine/org-signin.ts';
 import {
   type ListedToken,
@@ -38,7 +35,7 @@ const saltmarsh = () => {
   return m;
 };
 
-describe('the committed machines.json lists Saltmarsh', () => {
+describe('the committed example lists Saltmarsh', () => {
   it('pins the listed label claude-account-1 on it', () => {
     expect(saltmarsh().leadToken).toBe(LABEL);
   });
@@ -64,7 +61,7 @@ describe('provisioning reads the token by label, never by value', () => {
     expect(pinnedToken(LIST, 'saltmarsh', readMachines())).toEqual(PINNED);
   });
 
-  it('a token replaced under the same label is what the next deploy takes, with no repo change', () => {
+  it('a token replaced under the same label is what the next deploy takes, with no list change', () => {
     const rotated = tok(LABEL, pad('sk-ant-oat01-fixture-saltmarsh-rotated-3Cc'));
     expect(pinnedToken([FREE, rotated], 'saltmarsh', readMachines())?.token).toBe(rotated.token);
   });
@@ -80,10 +77,10 @@ describe('provisioning reads the token by label, never by value', () => {
     expect(message).not.toContain(FREE.token.slice(0, 20));
   });
 
-  it('the committed file holds a label and no value anywhere', () => {
+  it('the list holds a label and no value anywhere', () => {
     expect(TOKEN_LABEL.test(saltmarsh().leadToken ?? '')).toBe(true);
     const strings: string[] = [];
-    JSON.parse(readFileSync(MACHINES_FILE, 'utf8'), (_k, v) => {
+    JSON.parse(readFileSync(EXAMPLE_FILE, 'utf8'), (_k, v) => {
       if (typeof v === 'string') strings.push(v);
       return v;
     });
@@ -114,6 +111,6 @@ describe('provisioning reads the token by label, never by value', () => {
     const marker = tokenMarker('saltmarsh', LABEL, PINNED.token);
     expect(marker.startsWith(`listed:${LABEL}:`)).toBe(true);
     expect(marker).not.toContain(PINNED.token.slice(0, 20));
-    expect(marker).not.toBe(tokenMarker('moi', LABEL, PINNED.token));
+    expect(marker).not.toBe(tokenMarker('riverbend', LABEL, PINNED.token));
   });
 });

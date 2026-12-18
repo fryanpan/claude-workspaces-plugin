@@ -134,6 +134,7 @@ esac`,
   return {
     PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`,
     HOME: tmp,
+    CW_PROJECT_MACHINES: process.env.CW_PROJECT_MACHINES ?? '',
     CW_HANDOFF_DIR: handoff,
   };
 }
@@ -232,8 +233,12 @@ describe('wall-read.yml', () => {
   it('hands each secret to the one step that reads with it, never in a script', () => {
     const holders = (job?: Job) =>
       (job?.steps ?? []).filter((s) => secretsIn(s.env).length > 0).map((s) => s.name);
-    expect(holders(wf.jobs.cloudflare)).toEqual(['Read Cloudflare and seal it to the Mac']);
+    expect(holders(wf.jobs.cloudflare)).toEqual([
+      'Hide the project names',
+      'Read Cloudflare and seal it to the Mac',
+    ]);
     expect(holders(wf.jobs.fly)).toEqual([
+      'Hide the project names',
       'Read token is present',
       'Read fly apps list and seal it to the Mac',
     ]);

@@ -1,0 +1,26 @@
+{
+  "nextNumber": 4,
+  "machines": [
+    {
+      "number": 1,
+      "project": "harborlight",
+      "memory": 512,
+      "seedBoard": "Harborlight sign-in check"
+    },
+    {
+      "number": 2,
+      "project": "riverbend",
+      "memory": 512,
+      "seedBoard": "Riverbend sign-in check"
+    },
+    {
+      "number": 3,
+      "project": "saltmarsh",
+      "memory": 2048,
+      "leadToken": "claude-account-1",
+      "seedBoard": "Saltmarsh lead",
+      "seedOwnerOnly": true
+    }
+  ],
+  "retired": []
+}

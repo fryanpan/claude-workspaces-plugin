@@ -4,7 +4,10 @@
  * person must take; a pull request, and a dispatch on any other branch, do
  * not. The same for the workflows that replaced the keeper (fly-provision,
  * fly-ci-tokens, cf-rotate-token): main only, each secret on the steps that
- * use it, and every input through the environment rather than a script. The workflow is parsed as YAML and each job's `if` is evaluated
+ * use it, and every input through the environment rather than a script.
+ * Which steps hide the project names is project-names-in-ci.test.ts.
+ *
+ * The workflow is parsed as YAML and each job's `if` is evaluated
  * against the context GitHub would give that event, by a small evaluator of
  * the expression syntax the file uses (context paths, string literals, `==`,
  * `!=`, `!`, `&&`, `||`, parentheses), so the test follows the condition's
@@ -215,20 +218,14 @@ describe('cloudflare.yml', () => {
 });
 
 describe('fly.yml', () => {
-  const MATRIX = { 'needs.projects.outputs.matrix': '["harborlight"]' };
-
-  it('deploys on a push to main and a dispatch on main, one job per project in its own environment', () => {
-    expect(runs('deploy', { ...event('push', MAIN), ...MATRIX }, fly)).toBe(true);
-    expect(runs('deploy', { ...event('workflow_dispatch', MAIN), ...MATRIX }, fly)).toBe(true);
-    expect(
-      runs('deploy', { ...event('workflow_dispatch', 'refs/heads/riverbend'), ...MATRIX }, fly),
-    ).toBe(false);
-    // An empty matrix is an error to GitHub, so no project means no job.
-    expect(
-      runs('deploy', { ...event('push', MAIN), 'needs.projects.outputs.matrix': '[]' }, fly),
-    ).toBe(false);
+  it('deploys on a push to main and a dispatch on main, one job per machine in its own numbered environment', () => {
+    expect(runs('deploy', event('push', MAIN), fly)).toBe(true);
+    expect(runs('deploy', event('workflow_dispatch', MAIN), fly)).toBe(true);
+    expect(runs('deploy', event('workflow_dispatch', 'refs/heads/riverbend'), fly)).toBe(false);
     expect(Object.keys(fly.on)).not.toContain('pull_request');
-    expect(fly.jobs.deploy?.environment).toBe(`${environmentFor('${{ matrix.project }}')}`);
+    expect(fly.jobs.deploy?.environment?.replace('${{ matrix.machine }}', '12')).toBe(
+      environmentFor(12),
+    );
     expect(fly.jobs.projects?.environment).toBeUndefined();
   });
 
@@ -239,14 +236,19 @@ describe('fly.yml', () => {
   it("hands the project's own token to the deploy step alone, and nothing else", () => {
     const steps = fly.jobs.deploy?.steps ?? [];
     const values = (env?: Record<string, string>) => Object.values(env ?? {}).join(' ');
+    const used = (env?: Record<string, string>) =>
+      [...values(env).matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]);
     expect(values(fly.jobs.deploy?.env)).not.toMatch(/secrets\./);
     const holders = steps.filter(
       (st) => /secrets\./.test(values(st.env)) && !/!= ''/.test(values(st.env)),
     );
-    expect(holders.map((st) => st.name)).toEqual(['Deploy the project machine']);
+    expect(holders.map((st) => st.name)).toEqual([
+      'Hide the project names',
+      'Deploy the project machine',
+    ]);
+    expect(used(holders[0]?.env)).toEqual(['CW_PROJECT_MACHINES']);
     // The app-scoped token, and no org token, Cloudflare token, state key or address.
-    const used = [...values(holders[0]?.env).matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]);
-    expect(used).toEqual(['FLY_DEPLOY_TOKEN']);
+    expect(used(holders[1]?.env)).toEqual(['FLY_DEPLOY_TOKEN', 'CW_PROJECT_MACHINES']);
     const all = JSON.stringify(fly);
     for (const gone of [
       'FLY_API_TOKEN }}',
@@ -256,10 +258,12 @@ describe('fly.yml', () => {
       'cloudflare-prod',
     ])
       expect(all).not.toContain(gone);
-    expect(holders[0]?.run).toContain('--no-terraform-outputs');
+    expect(holders[1]?.run).toContain('--no-terraform-outputs');
     expect(steps.find((st) => st.run?.includes('bun install'))?.env).toBeUndefined();
-    for (const st of fly.jobs.projects?.steps ?? [])
-      expect(values(st.env)).not.toMatch(/secrets\./);
+    // The job that lists the machines holds the list and no credential.
+    expect([...new Set((fly.jobs.projects?.steps ?? []).flatMap((st) => used(st.env)))]).toEqual([
+      'CW_PROJECT_MACHINES',
+    ]);
     // A secret spelled inside a script would reach the log's command echo.
     for (const w of [fly, wf, appKit]) {
       for (const job of Object.values(w.jobs)) {
@@ -299,6 +303,8 @@ describe('the workflows that replaced the keeper', () => {
   const values = (env?: Record<string, string>) => Object.values(env ?? {}).join(' ');
   const secretsOf = (env?: Record<string, string>) =>
     [...values(env).matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1]);
+  /** It is given the list of names and no credential. */
+  const HIDE = 'Hide the project names';
   /** The steps that hold a secret's value, by name; a presence check holds none. */
   const holders = (job: Job | undefined) =>
     (job?.steps ?? [])
@@ -324,11 +330,13 @@ describe('the workflows that replaced the keeper', () => {
 
   it('give the org token and the admin token to the steps that call Fly and GitHub alone', () => {
     expect(holders(provision.jobs.provision)).toEqual([
+      HIDE,
       "Make the project's machine",
       "Cut the narrow tokens again, the new app's among them",
     ]);
     const make = provision.jobs.provision?.steps?.find((st) => st.name?.startsWith('Make'));
     expect(secretsOf(make?.env).sort()).toEqual([
+      'CW_PROJECT_MACHINES',
       'FLY_API_TOKEN',
       'GH_ADMIN_TOKEN',
       'HANDOFF_PRIVATE_KEY',
@@ -338,10 +346,11 @@ describe('the workflows that replaced the keeper', () => {
     expect(make?.env?.CW_SECRETS_FROM_ENV).toBe('1');
     expect(make?.env?.CW_HANDOFF_OUT).toContain('handoff-mac');
     expect(holders(provision.jobs.outputs)).toEqual([
+      HIDE,
       'Seal the tunnel token and the Access settings to fly-org',
     ]);
-    expect(holders(ciTokens.jobs.apply)).toEqual(['Cut and write the tokens']);
-    expect(holders(rotate.jobs.rotate)).toEqual(['Rotate and seal the new pair to the Mac']);
+    expect(holders(ciTokens.jobs.apply)).toEqual([HIDE, 'Cut and write the tokens']);
+    expect(holders(rotate.jobs.rotate)).toEqual([HIDE, 'Rotate and seal the new pair to the Mac']);
     for (const w of [provision, ciTokens, rotate]) {
       for (const job of Object.values(w.jobs)) {
         expect(values(job.env)).not.toMatch(/secrets\./);

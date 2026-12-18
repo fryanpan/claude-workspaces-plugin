@@ -199,7 +199,7 @@ describe('the sign-in settings machine:deploy derives', () => {
     });
 
     it('a project with an Access application gets exactly what it got before', () => {
-      // moi's shape: an Access application and a tunnel on the same host.
+      // A project behind Access: an application and a tunnel on the same host.
       const withAccess = (): TfOutputs => ({
         ...outputs(),
         tunnels: {

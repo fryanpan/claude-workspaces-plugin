@@ -5,7 +5,10 @@
  *
  * The seat list (`seats.json`) names seats by role, never by board or doc
  * id: those are found on each server at install time, so nothing in the
- * public repo names a board.
+ * public repo names a board. A project seat names its project, so it is not
+ * in the committed list: it is in the private one on the Mac
+ * (`seatsFile`, `infra/project-machine/machine-list.ts`), which holds
+ * `{"seats": [...]}` and only project seats (`mergeSeats`).
  *
  *   {"relayAgentId": "agent-relay", "macOrganization": "<org id>",
  *    "seats": [
@@ -21,7 +24,7 @@
  *
  * `actsForOwner` is on Team Lead's seat and the Workspaces lead's
  * (`relay-config.ts` says what it changes). Giving it to another seat is
- * Bryan's decision.
+ * Bryan's decision, so it takes a merge: the private list may not carry it.
  *
  * A project seat's agent is the machine's lead, so the install sets the
  * machine's `CW_LEAD_AGENT_NAME` to the seat's name. The relay addresses a
@@ -76,6 +79,42 @@ const bool = (seat: string, raw: Record<string, unknown>, name: string): boolean
     throw new Error(`seat ${seat}: ${name} is true or false`);
   return v === true;
 };
+
+function seatsOf(text: string, which: string): Record<string, unknown> & { seats: unknown[] } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error(`${which} seats.json is not JSON`);
+  }
+  if (!isObject(raw) || !Array.isArray(raw.seats))
+    throw new Error(`${which} seats.json has no "seats" list`);
+  return { ...raw, seats: raw.seats };
+}
+
+/**
+ * The committed seats and the Mac's private ones, as one list's text for
+ * `parseSeatList`. The committed file is public, so it may name no project;
+ * the private one has no review, so it may hold neither a seat on the Mac nor
+ * one that acts for the owner.
+ */
+export function mergeSeats(committed: string, privateList: string): string {
+  const open = seatsOf(committed, 'the committed');
+  const own = seatsOf(privateList, 'the private');
+  for (const s of open.seats) {
+    if (isObject(s) && s.project !== undefined)
+      throw new Error(
+        'the committed seats.json names a project: move that seat to the private one',
+      );
+  }
+  for (const [i, s] of own.seats.entries()) {
+    if (!isObject(s) || s.project === undefined || s.server !== undefined)
+      throw new Error(`the private seats.json entry ${i} is not a project's seat`);
+    if (s.actsForOwner !== undefined)
+      throw new Error(`the private seats.json entry ${i} sets actsForOwner, which takes a merge`);
+  }
+  return JSON.stringify({ ...open, seats: [...open.seats, ...own.seats] });
+}
 
 /** The seat list, checked against the projects machines.json names. */
 export function parseSeatList(text: string, projects: readonly string[]): SeatList {

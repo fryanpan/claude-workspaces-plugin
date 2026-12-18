@@ -19,15 +19,16 @@
  *   bun run test:audit --list     also print every matching site
  *   bun run test:audit --write    rewrite the baseline to today's counts
  */
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const baselinePath = join(repoRoot, 'scripts', 'test-audit.baseline.json');
 
 type Site = { file: string; line: number; text: string };
-type Check = {
+export type Check = {
   id: string;
   title: string;
   pattern: string;
@@ -49,10 +50,27 @@ type Check = {
   unit?: string;
 };
 
+/**
+ * What the audit reads. The real one is this checkout; `test-audit.test.ts`
+ * hands in a few files from memory, so a case about a detector costs a
+ * millisecond rather than a process that reads every test in the repository.
+ */
+export interface AuditTree {
+  /** Files matching any of these git pathspecs, where `*` crosses slashes. */
+  list(globs: string[]): string[];
+  read(rel: string): string;
+  has(rel: string): boolean;
+}
+
+// `node:child_process`, not `Bun.spawnSync`: the test imports this on node.
 function lsFiles(args: string[], globs: string[]): string[] {
-  const out = Bun.spawnSync(['git', 'ls-files', ...args, ...globs], { cwd: repoRoot });
-  if (out.exitCode !== 0) throw new Error(`git ls-files failed: ${out.stderr.toString()}`);
-  return out.stdout.toString().split('\n').filter(Boolean);
+  const out = spawnSync('git', ['ls-files', ...args, ...globs], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (out.status !== 0) throw new Error(`git ls-files failed: ${out.stderr}`);
+  return out.stdout.split('\n').filter(Boolean);
 }
 
 /**
@@ -83,39 +101,43 @@ function lsFiles(args: string[], globs: string[]): string[] {
  */
 const WORKTREES = `.claude${sep}worktrees${sep}`;
 
+const checkout: AuditTree = {
+  list(globs) {
+    const tracked = lsFiles([], globs);
+    const untracked = lsFiles(['--others', '--exclude-standard'], globs);
+    return [...new Set([...tracked, ...untracked])]
+      .filter((rel) => !rel.includes(WORKTREES))
+      .filter((rel) => existsSync(join(repoRoot, rel)))
+      .sort();
+  },
+  read: (rel) => readFileSync(join(repoRoot, rel), 'utf8'),
+  has: (rel) => existsSync(join(repoRoot, rel)),
+};
+
 /**
- * Both caches are safe because this is a one-shot script: every file it judges
- * is on disk before it starts, and nothing here writes. Four checks over two
+ * The tree being audited, and what has been read of it. Four checks over two
  * globs meant EIGHT `git ls-files` spawns and two full reads of every test
  * file — `fixedSleeps` and `waitBudget` walk the same ~505 server tests,
- * `sourceShape` and `wallClock` the same whole-repo set. The cache is what
- * kept a fourth check from making the script slower: 0.47s before it, 0.62s
- * with the check and no cache, 0.35s with both. That matters past the script's
- * own runtime, because `scripts/test-audit.test.ts` shells out to it three
- * times inside one vitest case.
+ * `sourceShape` and `wallClock` the same whole-repo set. Safe because `audit`
+ * is synchronous and empties all of it before it starts.
  */
+let tree = checkout;
 const fileLists = new Map<string, string[]>();
+const fileLines = new Map<string, string[]>();
 
 function gitFiles(...globs: string[]): string[] {
   const key = globs.join('\u0000');
   const hit = fileLists.get(key);
   if (hit) return hit;
-  const tracked = lsFiles([], globs);
-  const untracked = lsFiles(['--others', '--exclude-standard'], globs);
-  const list = [...new Set([...tracked, ...untracked])]
-    .filter((rel) => !rel.includes(WORKTREES))
-    .filter((rel) => existsSync(join(repoRoot, rel)))
-    .sort();
+  const list = tree.list(globs);
   fileLists.set(key, list);
   return list;
 }
 
-const fileLines = new Map<string, string[]>();
-
 const read = (rel: string): string[] => {
   const hit = fileLines.get(rel);
   if (hit) return hit;
-  const lines = readFileSync(join(repoRoot, rel), 'utf8').split('\n');
+  const lines = tree.read(rel).split('\n');
   fileLines.set(rel, lines);
   return lines;
 };
@@ -124,8 +146,7 @@ const read = (rel: string): string[] => {
  * Every match of a global `re` in `text`, as `text.matchAll(re)` gives them,
  * without the copy of `re` that `matchAll` makes on every call. The audit
  * calls it once per line of every test file, and Bun's `RegExp` `flags`
- * getter, which that copy reads, was 310ms of a 790ms run: the single largest
- * cost in a script `scripts/test-audit.test.ts` spawns five times. Eager, so a
+ * getter, which that copy reads, was 310ms of a 790ms run. Eager, so a
  * caller that breaks early or nests another use of the same `re` cannot leave
  * `lastIndex` mid-string for the next line.
  */
@@ -492,7 +513,7 @@ function inTestTree(rel: string): boolean {
 }
 
 function resolveImport(fromRel: string, spec: string): string | undefined {
-  const base = join(repoRoot, dirname(fromRel), spec);
+  const base = join(dirname(fromRel), spec);
   const candidates = [
     base,
     `${base}.ts`,
@@ -500,8 +521,8 @@ function resolveImport(fromRel: string, spec: string): string | undefined {
     base.replace(/\.js$/, '.ts'),
     join(base, 'index.ts'),
   ];
-  for (const abs of candidates) {
-    if (/\.tsx?$/.test(abs) && existsSync(abs)) return relative(repoRoot, abs);
+  for (const rel of candidates) {
+    if (/\.tsx?$/.test(rel) && tree.has(rel)) return rel;
   }
   return undefined;
 }
@@ -519,10 +540,10 @@ function providesTransitively(rel: string, seen = new Set<string>()): boolean {
   if (seen.has(rel)) return false;
   seen.add(rel);
   let answer = false;
-  if (inTestTree(rel) && existsSync(join(repoRoot, rel))) {
+  if (inTestTree(rel) && tree.has(rel)) {
     answer = providesSourceText(rel);
     if (!answer) {
-      const body = readFileSync(join(repoRoot, rel), 'utf8');
+      const body = tree.read(rel);
       for (const m of matchesOf(IMPORT_SPECIFIER, body)) {
         const next = resolveImport(rel, m[1] ?? '');
         if (next && providesTransitively(next, seen)) {
@@ -875,71 +896,103 @@ function localhostConnects(): Check {
   };
 }
 
-const checks = [fixedSleeps(), sourceShape(), wallClock(), waitBudget(), localhostConnects()];
-const counts = Object.fromEntries(checks.map((c) => [c.id, c.count]));
-
-if (process.argv.includes('--write')) {
-  // The `_`-prefixed keys are the prose a reviewer reads to tell a detector
-  // change from a real regression, and they are the most expensive thing in
-  // this file to rewrite. `--write` used to drop all of them on the floor.
-  const prose = Object.fromEntries(
-    Object.entries(
-      JSON.parse(readFileSync(baselinePath, 'utf8')) as Record<string, unknown>,
-    ).filter(([k]) => k.startsWith('_')),
-  );
-  const body = {
-    _comment:
-      'Ratchet for bun run test:audit. Counts may only go down. Lower a number in the same commit that lowers the count.',
-    ...prose,
-    ...counts,
-  };
-  writeFileSync(baselinePath, `${JSON.stringify(body, null, 2)}\n`);
-  console.log(`wrote ${baselinePath}`);
-  process.exit(0);
+/** Every check, over `on`. */
+export function audit(on: AuditTree): Check[] {
+  tree = on;
+  fileLists.clear();
+  fileLines.clear();
+  textProviderCache.clear();
+  return [fixedSleeps(), sourceShape(), wallClock(), waitBudget(), localhostConnects()];
 }
 
-const baseline = JSON.parse(readFileSync(baselinePath, 'utf8')) as Record<string, number>;
+export interface AuditReport {
+  /** 1 when a count is over its baseline, or has none. */
+  code: 0 | 1;
+  stdout: string;
+  stderr: string;
+}
 
-if (process.argv.includes('--list')) {
-  for (const c of checks) {
-    console.log(`\n# ${c.title}`);
-    for (const s of c.sites) console.log(`  ${s.file}:${s.line}  ${s.text.slice(0, 110)}`);
-    if (!c.excluded) continue;
-    console.log(`\n# ${c.title} — ${c.excluded.title} (${c.excluded.total}${c.unit ?? ''})`);
-    console.log(`  ${c.excluded.why}`);
-    for (const s of c.excluded.sites) console.log(`  ${s.file}:${s.line}  ${s.text.slice(0, 110)}`);
+/** The table, every site too when `list` is set, and the verdict. */
+export function reportOf(
+  checks: readonly Check[],
+  baseline: Readonly<Record<string, unknown>>,
+  list: boolean,
+): AuditReport {
+  const out: string[] = [];
+  const err: string[] = [];
+  const site = (s: Site): string => `  ${s.file}:${s.line}  ${s.text.slice(0, 110)}`;
+  if (list) {
+    for (const c of checks) {
+      out.push(`\n# ${c.title}`, ...c.sites.map(site));
+      if (!c.excluded) continue;
+      out.push(
+        `\n# ${c.title} — ${c.excluded.title} (${c.excluded.total}${c.unit ?? ''})`,
+        `  ${c.excluded.why}`,
+        ...c.excluded.sites.map(site),
+      );
+    }
+    out.push('');
   }
-  console.log('');
-}
 
-const rows = checks.map((c) => {
-  const max = baseline[c.id];
-  const over = typeof max !== 'number' || c.count > max;
-  return { c, max, over };
-});
-
-const w = Math.max(...checks.map((c) => c.title.length));
-console.log(`${'check'.padEnd(w)}    count  baseline      status`);
-console.log('-'.repeat(w + 30));
-for (const { c, max, over } of rows) {
-  const status = over ? 'OVER' : c.count < (max ?? 0) ? 'under (lower it)' : 'ok';
-  console.log(
-    `${c.title.padEnd(w)}  ${String(c.count).padStart(7)}  ${String(max ?? '-').padStart(8)}  ${c.unit ?? ''}  ${status}`,
-  );
-}
-
-const failed = rows.filter((r) => r.over);
-if (failed.length > 0) {
-  console.error('\nOver the ratchet:');
-  for (const { c, max } of failed) {
-    console.error(
-      `  ${c.id}: ${c.count}${c.unit ?? ''} > ${max ?? 'no baseline'}${c.unit ?? ''} — matches ${c.pattern}`,
+  const rows = checks.map((c) => {
+    const at = baseline[c.id];
+    const max = typeof at === 'number' ? at : undefined;
+    return { c, max, over: max === undefined || c.count > max };
+  });
+  const w = Math.max(...checks.map((c) => c.title.length));
+  out.push(`${'check'.padEnd(w)}    count  baseline      status`, '-'.repeat(w + 30));
+  for (const { c, max, over } of rows) {
+    const status = over ? 'OVER' : c.count < (max ?? 0) ? 'under (lower it)' : 'ok';
+    out.push(
+      `${c.title.padEnd(w)}  ${String(c.count).padStart(7)}  ${String(max ?? '-').padStart(8)}  ${c.unit ?? ''}  ${status}`,
     );
-    for (const s of c.sites.slice(0, 20))
-      console.error(`    ${s.file}:${s.line}  ${s.text.slice(0, 100)}`);
   }
-  console.error('\nFix the new sites, or run with --list to see all of them.');
-  console.error('See .claude/rules/testing-standards.md for what each check stands in for.');
-  process.exit(1);
+
+  const failed = rows.filter((r) => r.over);
+  if (failed.length === 0) {
+    out.push('\nAll checks at or under the ratchet.');
+  } else {
+    err.push('\nOver the ratchet:');
+    for (const { c, max } of failed) {
+      err.push(
+        `  ${c.id}: ${c.count}${c.unit ?? ''} > ${max ?? 'no baseline'}${c.unit ?? ''} — matches ${c.pattern}`,
+      );
+      for (const s of c.sites.slice(0, 20)) {
+        err.push(`    ${s.file}:${s.line}  ${s.text.slice(0, 100)}`);
+      }
+    }
+    err.push(
+      '\nFix the new sites, or run with --list to see all of them.',
+      'See .claude/rules/testing-standards.md for what each check stands in for.',
+    );
+  }
+  return { code: failed.length > 0 ? 1 : 0, stdout: out.join('\n'), stderr: err.join('\n') };
 }
-console.log('\nAll checks at or under the ratchet.');
+
+function main(): void {
+  const checks = audit(checkout);
+  const baseline = JSON.parse(readFileSync(baselinePath, 'utf8')) as Record<string, unknown>;
+
+  if (process.argv.includes('--write')) {
+    // The `_`-prefixed keys are the prose a reviewer reads to tell a detector
+    // change from a real regression, and they are the most expensive thing in
+    // this file to rewrite. `--write` used to drop all of them on the floor.
+    const prose = Object.fromEntries(Object.entries(baseline).filter(([k]) => k.startsWith('_')));
+    const body = {
+      _comment:
+        'Ratchet for bun run test:audit. Counts may only go down. Lower a number in the same commit that lowers the count.',
+      ...prose,
+      ...Object.fromEntries(checks.map((c) => [c.id, c.count])),
+    };
+    writeFileSync(baselinePath, `${JSON.stringify(body, null, 2)}\n`);
+    console.log(`wrote ${baselinePath}`);
+    return;
+  }
+
+  const report = reportOf(checks, baseline, process.argv.includes('--list'));
+  console.log(report.stdout);
+  if (report.stderr !== '') console.error(report.stderr);
+  process.exit(report.code);
+}
+
+if (import.meta.main) main();
