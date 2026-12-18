@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
- * The fast lane: every server test that starts no other program, across a
- * fixed set of bun processes, each started once.
+ * The fast lane: every server test that starts no other program, in as few
+ * bun processes as memory allows, a fixed number at a time.
  *
  *   bun scripts/test-unit.ts                  every file that qualifies
  *   bun scripts/test-unit.ts --changed        only what this branch can affect
@@ -41,7 +41,14 @@ import { enterLane } from './verify-lane-lock.ts';
 
 /** A process still running after this is killed, and its files are named. */
 const DEADLINE_MS = 600_000;
-/** What one lane process was measured to hold at its peak, in MB. */
+/**
+ * A process keeps about 5MB for every file it has run (338 files: 1.6-2.2GB,
+ * CI run 50302734706), because bun loads the server afresh for each. So no
+ * process is given more than this many; a worker starts another instead, at
+ * half a second of CPU each.
+ */
+const FILES_PER_PROCESS = 60;
+/** What one such process holds at its peak, in MB. */
 const PROCESS_MB = 500;
 /** Left for everything else on the machine, production included. */
 const RESERVE_MB = 1024;
@@ -75,7 +82,8 @@ function readMemory(): number | null {
   return availableMemoryMb(spawnSync('vm_stat', { encoding: 'utf8' }).stdout ?? '');
 }
 
-const HEADER = /^(?:##\[group\])?(packages\/\S+\.(?:test|spec)\.[cm]?[jt]sx?):$/;
+// On GitHub bun opens a log group per file; a saved log shows it as ##[group].
+const HEADER = /^(?:::group::|##\[group\])?(packages\/\S+\.(?:test|spec)\.[cm]?[jt]sx?):$/;
 
 export interface Told {
   files: string[];
@@ -167,6 +175,13 @@ function changedFiles(ref: string): string[] {
   return [...new Set(lines.split('\n').filter(Boolean))].sort();
 }
 
+interface Start {
+  file: string;
+  program: string;
+  /** The program and its first arguments. */
+  asked: string;
+}
+
 interface ProcessResult {
   listed: string[];
   told: Told;
@@ -175,7 +190,7 @@ interface ProcessResult {
   wallMs: number;
   cpuMs: number;
   peakMb: number;
-  starts: { file: string; program: string }[];
+  starts: Start[];
   times: Record<string, { wall: number; cpu: number }>;
 }
 
@@ -225,7 +240,7 @@ async function runProcess(
       ? readFileSync(log, 'utf8')
           .split('\n')
           .filter(Boolean)
-          .map((l) => JSON.parse(l) as { file: string; program: string })
+          .map((l) => JSON.parse(l) as Start)
       : [],
     times: existsSync(times)
       ? (JSON.parse(readFileSync(times, 'utf8')) as ProcessResult['times'])
@@ -240,19 +255,31 @@ interface LaneRun {
   problems: string[];
 }
 
+/** The same number of lists for every worker, none longer than the limit. */
+export function listCount(files: number, processes: number): number {
+  return processes * Math.max(1, Math.ceil(files / processes / FILES_PER_PROCESS));
+}
+
 async function runLane(
   files: string[],
   processes: number,
   table: UnitTable,
   record: boolean,
 ): Promise<LaneRun> {
-  const lists = packLists(files, processes, (f) => unitWeight(table, f));
+  const lists = packLists(files, listCount(files.length, processes), (f) => unitWeight(table, f));
   const dir = mkdtempSync(join(tmpdir(), 'unit-lane-'));
   try {
     const started = performance.now();
-    const results = await Promise.all(lists.map((l, i) => runProcess(l, i, dir, record)));
+    const results: ProcessResult[] = [];
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      for (let i = next++; i < lists.length; i = next++) {
+        results.push(await runProcess(lists[i] ?? [], i, dir, record));
+      }
+    };
+    await Promise.all(Array.from({ length: processes }, worker));
     const wallMs = performance.now() - started;
-    return { processes: lists.length, results, wallMs, problems: problemsOf(results, record) };
+    return { processes, results, wallMs, problems: problemsOf(results, record) };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -301,6 +328,20 @@ function report(run: LaneRun): void {
   for (const [f, t] of times.sort((a, b) => b[1].wall - a[1].wall).slice(0, 10)) {
     console.log(`  ${secs(t.wall).padStart(6)} ${secs(t.cpu).padStart(6)}  ${f}`);
   }
+  const cpu = times.map(([, t]) => t.cpu).sort((a, b) => b - a);
+  const half = cpu.slice(0, 50);
+  console.log(
+    `\ncpu per file: median ${(cpu[Math.floor(cpu.length / 2)] ?? 0).toFixed(0)}ms; ` +
+      `the costliest ${half.length} hold ${secs(sum(half))} of ${secs(sum(cpu))}`,
+  );
+  const asked = new Map<string, Set<string>>();
+  for (const s of run.results.flatMap((r) => r.starts)) {
+    asked.set(s.asked, (asked.get(s.asked) ?? new Set()).add(s.file));
+  }
+  if (asked.size > 0) console.log('\nprograms started, by how many files:');
+  for (const [a, by] of [...asked].sort((x, y) => y[1].size - x[1].size).slice(0, 20)) {
+    console.log(`  ${String(by.size).padStart(5)}  ${a}`);
+  }
 }
 
 function summary(run: LaneRun): string {
@@ -308,7 +349,7 @@ function summary(run: LaneRun): string {
   const told = (k: 'pass' | 'skip' | 'fail'): number => sum(run.results.map((r) => r.told[k]));
   const peak = Math.max(...run.results.map((r) => r.peakMb));
   return (
-    `${run.processes} process(es): ${sum(run.results.map((r) => r.told.files.length))} files, ` +
+    `${run.processes} at a time, ${run.results.length} started: ${sum(run.results.map((r) => r.told.files.length))} files, ` +
     `${told('pass')} pass, ${told('skip')} skip, ${told('fail')} fail, ` +
     `wall ${secs(run.wallMs)}, cpu ${secs(cpu)}, peak ${peak.toFixed(0)}MB in one process`
   );

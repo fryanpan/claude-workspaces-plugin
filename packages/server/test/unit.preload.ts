@@ -29,16 +29,13 @@ import { relative, resolve } from 'node:path';
 const REPO = resolve(import.meta.dir, '../../..');
 const runningFile = (): string => relative(REPO, Bun.main);
 
-/** The program a `Bun.spawn` or `Bun.$` call was asked for, as one word. */
-function programOf(args: readonly unknown[]): string {
+/** The words a `Bun.spawn` or `Bun.$` call was asked to run, program first. */
+function commandOf(args: readonly unknown[]): string[] {
   const first = args[0] as { cmd?: unknown; raw?: readonly string[] } | undefined;
-  const cmd = Array.isArray(first) ? (first.raw ?? first) : first?.cmd;
-  const word = Array.isArray(cmd) ? cmd[0] : cmd;
-  return (
-    String(word ?? 'unknown')
-      .split('/')
-      .at(-1) || 'unknown'
-  );
+  const cmd = Array.isArray(first) ? first : first?.cmd;
+  // A `Bun.$` template arrives as its literal pieces, so the first is split.
+  const words = (Array.isArray(cmd) ? cmd : [cmd]).map(String).join(' ').trim().split(/\s+/);
+  return [words[0]?.split('/').at(-1) || 'unknown', ...words.slice(1)];
 }
 
 /** Make `Bun[name]` run `before`, which may throw, ahead of every call. */
@@ -62,8 +59,11 @@ if (startsLog) {
   const record = process.env.CW_UNIT_STARTS === 'record';
   const onStart = (args: readonly unknown[]): void => {
     const file = runningFile();
-    const program = programOf(args);
-    appendFileSync(startsLog, `${JSON.stringify({ file, program })}\n`);
+    const command = commandOf(args);
+    const program = command[0];
+    // Enough of the arguments to tell one use of `git` from another.
+    const asked = command.filter((w) => !w.includes('/') && !w.includes('=')).slice(0, 4);
+    appendFileSync(startsLog, `${JSON.stringify({ file, program, asked: asked.join(' ') })}\n`);
     if (record) return;
     throw new Error(
       `${file} started "${program}". The fast lane starts no programs; see scripts/test-unit.ts.`,

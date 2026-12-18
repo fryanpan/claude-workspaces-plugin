@@ -203,7 +203,25 @@ reading the test COUNT off a CI run, not the colour.
 including that ci.yml still opts in. Whether a new browser-launching member
 got marked `browser: true` is still the reviewer's eye.
 
-## 6. The gates, and what each one catches
+## 6. The fast lane: what a server test may do to be in it
+
+`bun scripts/test-unit.ts` runs every server test that starts no other
+program, across a fixed set of bun processes, each started once. `--changed`
+runs only what the branch can affect. A real server and a loopback socket are
+in: one server costs about 12ms of CPU to start, seed and stop. Out are a test
+that starts a program (or loads a test helper that does), one that waits on
+the system's file watcher, and a browser test. Nothing is listed by hand;
+`scripts/test-tiers.ts` works it out from the test and its helpers.
+
+So give code that runs `git` or `gh` a fake where the program is not what the
+test is about. In the lane, starting a program throws and fails the run with
+the file's name, even when the code under test swallows the error. CI runs
+every file on every push whichever side it is on.
+
+*Check:* `packages/server/test/unit.preload.ts` is the trap, and the run
+fails if the files that ran are not exactly the files listed.
+
+## 7. The gates, and what each one catches
 
 `bun run verify` runs all of them. None is a subset of another, and this table
 is not the list to work from — `bun run verify --list` is, because it cannot

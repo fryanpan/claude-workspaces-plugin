@@ -19,7 +19,7 @@
  * chunk to re-run.
  *
  *   bun run test:server                      the whole suite
- *   bun run test:server --jobs 1             one process, exactly as before
+ *   bun run test:server --jobs 1             one process at a time
  *   bun run test:server board doc            only files matching a substring
  *   bun run test:server --coverage --coverage-dir .coverage/server
  *   bun run test:server --shard 2/3          this third of the files only
