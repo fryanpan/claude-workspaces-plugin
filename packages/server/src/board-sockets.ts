@@ -36,10 +36,10 @@ const BOARD_ID_BUDGET = 32;
  * proxy can be minutes, and Bun drops a silent connection after ten seconds.
  * `server.timeout(req, 0)` does not lift that on a unix socket (measured on
  * Bun 1.3.10), so the whole listener has no idle limit; the proxy link and
- * git's own timeout bound the work. Bun's types name `idleTimeout` only for a
- * port, though it reads it for both.
+ * git's own timeout bound the work. Typed `object` because Bun's types allow
+ * `idleTimeout` only with a port, though it reads it for both.
  */
-const NO_IDLE_LIMIT = { idleTimeout: 0 };
+const NO_IDLE_LIMIT: object = { idleTimeout: 0 };
 
 /** A board id that is safe as a file name. */
 const BOARD_ID = /^[A-Za-z0-9_-]{1,64}$/;

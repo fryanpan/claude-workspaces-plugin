@@ -256,7 +256,7 @@ export async function startRelayWorld(
           fetch: wrap(configuredHostFetch([project.baseUrl])),
           log,
           // The waits between failed or empty polls are the relay's own pacing.
-          sleep: () => Bun.sleep(10),
+          sleep: () => new Promise<void>((r) => setImmediate(r)),
         },
         stop.signal,
       );

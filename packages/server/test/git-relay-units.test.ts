@@ -265,7 +265,7 @@ describe('the poll loop', () => {
           return job ? Response.json(job) : new Response(null, { status: 204 });
         },
         log: (l) => logs.push(l),
-        sleep: () => Bun.sleep(1),
+        sleep: () => new Promise<void>((r) => setImmediate(r)),
       },
       stop.signal,
     );

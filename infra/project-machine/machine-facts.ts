@@ -54,7 +54,7 @@ export interface MachineFacts {
   cloudflared: 'named' | 'quick' | 'none';
   users: Array<{ name: string; uid: number }>;
   gitPush:
-    | { state: 'absent' | 'unparseable'; rules: [] }
+    | { state: 'absent' | 'unparseable'; rules: []; relayed?: undefined }
     | {
         state: 'ok';
         rules: Array<{ board: string; repo: string; approval: boolean }>;
