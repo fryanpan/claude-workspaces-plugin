@@ -7,7 +7,14 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { availableMemoryMb, compareRun, parseArgs, processCount, readOutput } from './test-unit.ts';
+import {
+  availableMemoryMb,
+  compareRun,
+  listCount,
+  parseArgs,
+  processCount,
+  readOutput,
+} from './test-unit.ts';
 import { loadUnitTable, saveUnitTable, unitWeight } from './unit-table.ts';
 
 describe('readOutput', () => {
@@ -15,7 +22,7 @@ describe('readOutput', () => {
     const told = readOutput(
       [
         'bun test v1.3.10',
-        '##[group]packages/server/test/alice.test.ts:',
+        '::group::packages/server/test/alice.test.ts:',
         '(pass) opens [4.00ms]',
         '##[endgroup]',
         'packages/server/test/bob.test.ts:',
@@ -52,6 +59,15 @@ describe('processCount', () => {
     expect(processCount(10, 3_100)).toBe(4);
     expect(processCount(10, 200)).toBe(1);
     expect(processCount(4, Number.POSITIVE_INFINITY)).toBe(4);
+  });
+});
+
+describe('listCount', () => {
+  it('starts one process per worker until a list would be too long for memory', () => {
+    expect(listCount(200, 4)).toBe(4);
+    expect(listCount(241, 4)).toBe(8);
+    expect(listCount(1150, 10)).toBe(20);
+    expect(listCount(3, 10)).toBe(10);
   });
 });
 

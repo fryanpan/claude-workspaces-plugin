@@ -206,7 +206,7 @@ got marked `browser: true` is still the reviewer's eye.
 ## 6. The fast lane: what a server test may do to be in it
 
 `bun scripts/test-unit.ts` runs every server test that starts no other
-program, across a fixed set of bun processes, each started once. `--changed`
+program, in bun processes that each run at most 60 files. `--changed`
 runs only what the branch can affect. A real server and a loopback socket are
 in: one server costs about 12ms of CPU to start, seed and stop. Out are a test
 that starts a program (or loads a test helper that does), one that waits on

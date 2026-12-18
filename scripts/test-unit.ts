@@ -178,8 +178,14 @@ function changedFiles(ref: string): string[] {
 interface Start {
   file: string;
   program: string;
-  /** The program and its first arguments. */
-  asked: string;
+  /** The repo's own calls that led to it, innermost first. */
+  from: string;
+}
+
+/** What the preload writes when a process ends. */
+interface Times {
+  peakMb: number;
+  files: Record<string, { wall: number; cpu: number }>;
 }
 
 interface ProcessResult {
@@ -191,7 +197,7 @@ interface ProcessResult {
   cpuMs: number;
   peakMb: number;
   starts: Start[];
-  times: Record<string, { wall: number; cpu: number }>;
+  times: Times['files'];
 }
 
 /** Bun prints no file names when it thinks an agent is reading. */
@@ -226,7 +232,9 @@ async function runProcess(
   const usage = child.resourceUsage();
   // Printed whole and only once it ends, so no two processes' lines mix.
   process.stdout.write(`${out}${err}`);
-  const rss = Number(usage?.maxRSS ?? 0);
+  const spent: Times = existsSync(times)
+    ? (JSON.parse(readFileSync(times, 'utf8')) as Times)
+    : { peakMb: 0, files: {} };
   return {
     listed: files,
     told: readOutput(`${out}\n${err}`),
@@ -234,17 +242,15 @@ async function runProcess(
     timedOut: wallMs >= DEADLINE_MS,
     wallMs,
     cpuMs: Number(usage?.cpuTime.total ?? 0) / 1000,
-    // The kernel's own unit: bytes on macOS, KB on Linux.
-    peakMb: rss / (process.platform === 'darwin' ? 1024 * 1024 : 1024),
+    // Its own reading: `usage.maxRSS` is the largest of every child so far.
+    peakMb: spent.peakMb,
     starts: existsSync(log)
       ? readFileSync(log, 'utf8')
           .split('\n')
           .filter(Boolean)
           .map((l) => JSON.parse(l) as Start)
       : [],
-    times: existsSync(times)
-      ? (JSON.parse(readFileSync(times, 'utf8')) as ProcessResult['times'])
-      : {},
+    times: spent.files,
   };
 }
 
@@ -329,17 +335,20 @@ function report(run: LaneRun): void {
     console.log(`  ${secs(t.wall).padStart(6)} ${secs(t.cpu).padStart(6)}  ${f}`);
   }
   const cpu = times.map(([, t]) => t.cpu).sort((a, b) => b - a);
-  const half = cpu.slice(0, 50);
+  const top = cpu.slice(0, 50);
   console.log(
     `\ncpu per file: median ${(cpu[Math.floor(cpu.length / 2)] ?? 0).toFixed(0)}ms; ` +
-      `the costliest ${half.length} hold ${secs(sum(half))} of ${secs(sum(cpu))}`,
+      `the costliest ${top.length} hold ${secs(sum(top))} of ${secs(sum(cpu))}`,
   );
-  const asked = new Map<string, Set<string>>();
+  const calls = new Map<string, Set<string>>();
   for (const s of run.results.flatMap((r) => r.starts)) {
-    asked.set(s.asked, (asked.get(s.asked) ?? new Set()).add(s.file));
+    calls.set(
+      `${s.program}  ${s.from}`,
+      (calls.get(`${s.program}  ${s.from}`) ?? new Set()).add(s.file),
+    );
   }
-  if (asked.size > 0) console.log('\nprograms started, by how many files:');
-  for (const [a, by] of [...asked].sort((x, y) => y[1].size - x[1].size).slice(0, 20)) {
+  if (calls.size > 0) console.log('\nprograms started, by how many files:');
+  for (const [a, by] of [...calls].sort((x, y) => y[1].size - x[1].size).slice(0, 20)) {
     console.log(`  ${String(by.size).padStart(5)}  ${a}`);
   }
 }

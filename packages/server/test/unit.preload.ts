@@ -16,7 +16,8 @@
  * and the line goes to `<that path>.log`.
  *
  * `CW_UNIT_TIMES` — each file's wall and CPU time, its imports included,
- * written when the process ends. The lane packs its processes from these.
+ * written when the process ends, with the most memory the process held at the
+ * end of any test. The lane packs its processes from these.
  *
  * `Bun.main` is the test file that is running, also inside a callback the
  * server made (measured on Bun 1.3.10). Every start goes through `Bun.spawn`
@@ -29,13 +30,25 @@ import { relative, resolve } from 'node:path';
 const REPO = resolve(import.meta.dir, '../../..');
 const runningFile = (): string => relative(REPO, Bun.main);
 
-/** The words a `Bun.spawn` or `Bun.$` call was asked to run, program first. */
-function commandOf(args: readonly unknown[]): string[] {
+/** The program a `Bun.spawn` or `Bun.$` call was asked to run. */
+function programOf(args: readonly unknown[]): string {
   const first = args[0] as { cmd?: unknown; raw?: readonly string[] } | undefined;
   const cmd = Array.isArray(first) ? first : first?.cmd;
   // A `Bun.$` template arrives as its literal pieces, so the first is split.
-  const words = (Array.isArray(cmd) ? cmd : [cmd]).map(String).join(' ').trim().split(/\s+/);
-  return [words[0]?.split('/').at(-1) || 'unknown', ...words.slice(1)];
+  const word = String(Array.isArray(cmd) ? cmd[0] : cmd)
+    .trim()
+    .split(/\s+/)[0];
+  return word?.split('/').at(-1) || 'unknown';
+}
+
+/** The repo's own calls that led here, innermost first: `files/git.ts:40 < …`. */
+function callers(): string {
+  const at = /packages\/([^\s()]+\.ts:\d+)/g;
+  return [...(new Error().stack ?? '').matchAll(at)]
+    .map((m) => m[1] ?? '')
+    .filter((f) => !f.includes('unit.preload.ts'))
+    .slice(0, 4)
+    .join(' < ');
 }
 
 /** Make `Bun[name]` run `before`, which may throw, ahead of every call. */
@@ -59,11 +72,8 @@ if (startsLog) {
   const record = process.env.CW_UNIT_STARTS === 'record';
   const onStart = (args: readonly unknown[]): void => {
     const file = runningFile();
-    const command = commandOf(args);
-    const program = command[0];
-    // Enough of the arguments to tell one use of `git` from another.
-    const asked = command.filter((w) => !w.includes('/') && !w.includes('=')).slice(0, 4);
-    appendFileSync(startsLog, `${JSON.stringify({ file, program, asked: asked.join(' ') })}\n`);
+    const program = programOf(args);
+    appendFileSync(startsLog, `${JSON.stringify({ file, program, from: callers() })}\n`);
     if (record) return;
     throw new Error(
       `${file} started "${program}". The fast lane starts no programs; see scripts/test-unit.ts.`,
@@ -93,6 +103,7 @@ if (times) {
     const { user, system } = process.cpuUsage();
     return (user + system) / 1000;
   };
+  let peakMb = 0;
   let last = { wall: performance.now(), cpu: cpuNow() };
   // What passed since the previous test ended is charged to the file that
   // just ended one, so a file's imports and its first hooks are its own.
@@ -104,6 +115,9 @@ if (times) {
     sum.cpu += now.cpu - last.cpu;
     spent.set(file, sum);
     last = now;
+    peakMb = Math.max(peakMb, process.memoryUsage().rss / 1024 / 1024);
   });
-  afterAll(() => writeFileSync(times, JSON.stringify(Object.fromEntries(spent))));
+  afterAll(() =>
+    writeFileSync(times, JSON.stringify({ peakMb, files: Object.fromEntries(spent) })),
+  );
 }
