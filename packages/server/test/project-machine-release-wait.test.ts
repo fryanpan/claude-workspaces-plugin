@@ -6,8 +6,9 @@
  * release store. Time is a file: `sleep` moves it on by its length and stops
  * at the time the test allows (`advance`), and `date` and the check read it,
  * so an hour's wait takes no real hour and nothing happens between two steps
- * of a test. `setpriv` records the user it was asked for, `timeout` runs its
- * command, and the look at the lead answers with the codes the test wrote.
+ * of a test. `setpriv` records the user it was asked for, `timeout` records
+ * its limits and runs its command, and the look at the lead answers with the
+ * codes the test wrote.
  * What those codes mean is `project-machine-release-lead.test.ts`.
  *
  * `release_loop` returning is the machine restarting: the entrypoint stops
@@ -107,7 +108,7 @@ function machine(opts: { env?: Record<string, string>; leadRuns?: boolean } = {}
   const s = stubs(scratch, '0', [], {
     sleep: STEPPED_SLEEP,
     date: PRETEND_DATE,
-    timeout: '[ "$1" = -k ] && shift 2; shift; exec "$@"',
+    timeout: `echo "$1 $2 $3" >> "$(dirname "$0")/../log/.limits"; shift 3; exec "$@"`,
     setpriv: `while [ "$1" != -- ]; do
   case $1 in --reuid=*) export STUB_UID="\${1#--reuid=}";; esac; shift
 done
@@ -160,6 +161,7 @@ shift; exec "$@"`,
     publish: (n: number) => publish(scratch, store, keys, n),
     /** The codes the next looks answer with; the last one stays. */
     lead: (...codes: number[]) => put(join(s.log, '.lead'), `${codes.join('\n')}\n`),
+    limits: () => new Set(lines(s.log, '.limits')),
     looks: () => lines(s.log, '.looks'),
     unreachable: () => writeFileSync(url, 'http://127.0.0.1:1/nothing'),
     /** Lets `seconds` pass, and resolves once the loop has nothing left to do in them. */
@@ -217,6 +219,8 @@ describe.skipIf(BASH === null)('a release on a machine whose lead is at work', (
     // Looked at twice a minute, as the lead's own user.
     expect(m.looks().length).toBeGreaterThanOrEqual(40);
     expect(new Set(m.looks())).toEqual(new Set([`lead ${EXIT.busy}`]));
+    // Root ends a look that hangs: TERM at 20s, KILL 5s later.
+    expect(m.limits()).toEqual(new Set(['-k 5 20']));
 
     m.lead(EXIT.idle);
     expect(await m.restart()).toBeLessThanOrEqual(POLL + 1200 + 30);
@@ -238,6 +242,20 @@ describe.skipIf(BASH === null)('a release on a machine whose lead is at work', (
     expect(took).toBeLessThanOrEqual(POLL + 1200 + 30);
     await m.said('the longest allowed, 20 min');
     expect(m.boot()).toBe(join(m.releases, commitFor(3)));
+  }, 60_000);
+
+  it('takes the release when the start of its wait cannot be read, or is in the future', async () => {
+    for (const since of [null, 'soon\n', '', `${START * 2}\n`]) {
+      const m = machine();
+      m.lead(EXIT.busy);
+      m.publish(2);
+      await m.advance(POLL);
+      const file = join(m.releases, 'waiting-since');
+      if (since === null) rmSync(file);
+      else put(file, since);
+      expect(await m.restart()).toBe(POLL + 30);
+      await m.said('how long it has waited cannot be read');
+    }
   }, 60_000);
 
   it('waits an hour when the setting is not a number it accepts', async () => {
@@ -270,13 +288,12 @@ describe.skipIf(BASH === null)('a release on a machine whose lead is at work', (
 
   it('goes on waiting when the lead starts a turn during the last check', async () => {
     const m = machine();
-    // Busy at the poll; idle at the next look, then busy right after the check.
-    m.lead(EXIT.busy, EXIT.idle, EXIT.busy);
+    // Busy at the poll; then idle at a look, and busy, or no answer, right after the check.
+    const codes = [EXIT.busy, EXIT.idle, EXIT.busy, EXIT.idle, UNREADABLE, EXIT.busy];
+    m.lead(...codes);
     m.publish(2);
     await m.advance(POLL + 120);
-    expect(m.looks().slice(0, 3)).toEqual(
-      [EXIT.busy, EXIT.idle, EXIT.busy].map((c) => `lead ${c}`),
-    );
+    expect(m.looks().slice(0, codes.length)).toEqual(codes.map((c) => `lead ${c}`));
     m.lead(EXIT.idle);
     await m.restart();
   }, 60_000);

@@ -303,8 +303,9 @@ the trial and the last 20 failures with their reasons.
 - A subagent, workflow or shell it started in the background in this session
   has not reported its end. A shell that never ends, such as a server, counts;
   a persistent monitor does not.
-- Its transcript, a subagent's transcript or its board inbox changed in the
-  last 30 seconds.
+- A subagent or teammate is waiting on a tool call it made in the last hour.
+- Its transcript or its board inbox changed in the last 30 seconds, or a
+  subagent's transcript in the last 2 minutes.
 
 The wait ends without an idle lead, and the log says which case it was, when:
 

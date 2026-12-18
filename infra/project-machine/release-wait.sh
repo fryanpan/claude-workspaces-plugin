@@ -146,8 +146,11 @@ release_loop() {
       (release_cli check) || true
       since_poll=0
       release_staged || continue
-      # The check took time, and the lead may have started a turn in it.
-      if [ "$why" = "the lead is idle" ] && [ "$(release_lead)" = busy ]; then continue; fi
+      # The check took time, and the lead may have started a turn in it. A
+      # look that cannot tell is left for the next one to count.
+      if [ "$why" = "the lead is idle" ]; then
+        case $(release_lead) in busy | unreadable) continue ;; esac
+      fi
     fi
     log "a newer release is downloaded and $why; restarting the machine to boot it"
     return 0

@@ -12,96 +12,113 @@
  *
  * Busy is any of these:
  *
- *   - the session has not ended its turn (`lead-idle.ts`);
+ *   - the session has not ended its turn (`lead-idle.ts`). A compaction's
+ *     summary is not the end of one: Claude Code compacts inside a turn too;
  *   - a subagent, workflow or shell it left running in the background has
- *     not reported its end. Claude Code writes the launch into the
- *     transcript (`toolUseResult`) and the end as a `<task-notification>`
- *     with a status;
- *   - a transcript, a subagent's transcript or the board inbox changed in the
- *     last QUIET_MS. A lead between two turns is not idle, and an event that
- *     has just arrived is about to start one.
+ *     not reported its end. Claude Code writes the launch, or a finished
+ *     subagent's resume, into the transcript (`toolUseResult`) and the end as
+ *     a `<task-notification>` with a status;
+ *   - a subagent's own transcript ends in a tool call with no result. This is
+ *     how a teammate, which reports no end, is seen at work. One that has not
+ *     changed for an hour is not counted, because a teammate that was killed
+ *     leaves the same thing behind;
+ *   - the transcript or the board inbox changed in the last QUIET_MS, or a
+ *     subagent's transcript in the last SUBAGENT_QUIET_MS. A lead between two
+ *     turns is not idle, and an event that has just arrived is about to start
+ *     one.
  *
- * Only records written since this session started count for the first two:
- * a resumed session does not go on with a turn a restart cut off, and the
+ * Only what was written since this session started counts as unfinished: a
+ * resumed session does not go on with a turn a restart cut off, and the
  * background tasks of the session before ended with it.
  *
  * A persistent monitor is not work: it runs for as long as the session does.
+ * A task started more than 8 MB of transcript ago is not seen.
  */
 import { spawnSync } from 'node:child_process';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { lastTurn } from './lead-idle.ts';
+import { basename, join } from 'node:path';
+import { type Rec as TurnRec, recordOf, stateOf } from './lead-idle.ts';
 import { newestTranscript, tailLines } from './lead-stuck.ts';
 
 export type LeadState = 'idle' | 'busy' | 'down';
 export const EXIT: Record<LeadState, number> = { idle: 20, busy: 21, down: 22 };
 export const QUIET_MS = 30_000;
+export const SUBAGENT_QUIET_MS = 120_000;
+const SUBAGENT_STALE_MS = 3_600_000;
+const SUBAGENT_TAIL_BYTES = 1024 * 1024;
 
-interface Rec {
-  type?: unknown;
-  timestamp?: unknown;
-  toolUseResult?: unknown;
-}
-
-const parse = (line: string): Rec | null => {
-  try {
-    const o = JSON.parse(line);
-    return o !== null && typeof o === 'object' ? o : null;
-  } catch {
-    return null;
-  }
-};
-
-/** The lines written at or after `startMs`. One with no time on it is dropped. */
-export function linesSince(lines: readonly string[], startMs: number): string[] {
-  return lines.filter((l) => {
-    const t = parse(l)?.timestamp;
-    return typeof t === 'string' && Date.parse(t) >= startMs;
-  });
-}
+type Rec = TurnRec & { timestamp?: unknown };
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 
-/** The background tasks these lines start and never report the end of. */
-export function runningTasks(lines: readonly string[]): string[] {
-  const running = new Set<string>();
-  const ended = new Set<string>();
+/**
+ * One pass over a transcript's lines written at or after `startMs`: the state
+ * its newest turn record leaves the session in, and each background task it
+ * names, true while running. In file order, because a subagent that ended can
+ * be resumed.
+ */
+function readSession(lines: readonly string[], startMs: number) {
+  const tasks = new Map<string, boolean>();
+  let turn: 'idle' | 'busy' | null = null;
   for (const line of lines) {
-    const o = parse(line);
-    if (o?.type === 'user' && o.toolUseResult !== null && typeof o.toolUseResult === 'object') {
+    const o: Rec | null = recordOf(line);
+    if (!o || typeof o.timestamp !== 'string' || !(Date.parse(o.timestamp) >= startMs)) continue;
+    if (o.isCompactSummary !== true) turn = stateOf(o) ?? turn;
+    if (o.type === 'user' && o.toolUseResult !== null && typeof o.toolUseResult === 'object') {
       const r = o.toolUseResult as Record<string, unknown>;
       const id =
         str(r.backgroundTaskId) ??
+        str(r.resumedAgentId) ??
         (r.status === 'async_launched' ? (str(r.agentId) ?? str(r.taskId)) : null) ??
         (r.persistent === false ? str(r.taskId) : null);
-      if (id) running.add(id);
+      if (id) tasks.set(id, true);
       // TaskStop's own result.
       const stopped = str(r.task_id);
-      if (stopped && typeof r.message === 'string') ended.add(stopped);
+      if (stopped && typeof r.message === 'string') tasks.set(stopped, false);
     }
     if (!line.includes('<task-id>')) continue;
     for (const note of line.split('</task-notification>')) {
       // A monitor's event carries no status: the monitor is still running.
       const status = /<status>(\w+)/.exec(note)?.[1];
       if (!status || status === 'running') continue;
-      for (const m of note.matchAll(/<task-id>([\w-]+)<\/task-id>/g)) ended.add(m[1] as string);
+      for (const m of note.matchAll(/<task-id>([\w-]+)<\/task-id>/g)) tasks.set(m[1] ?? '', false);
     }
   }
-  return [...running].filter((id) => !ended.has(id));
+  return { turn, tasks };
+}
+
+/** Whether the newest record of a subagent's transcript is a tool call still waiting for its result. */
+function inToolCall(path: string): boolean {
+  let pending = false;
+  for (const line of tailLines(path, SUBAGENT_TAIL_BYTES)) {
+    const o = recordOf(line);
+    if (o?.type !== 'user' && o?.type !== 'assistant') continue;
+    const content = o.message?.content;
+    pending = Array.isArray(content) && content.some((b) => b?.type === 'tool_use');
+  }
+  return pending;
 }
 
 /** When a path last changed, or 0 when it is not there. Links are not followed. */
 const changedAt = (path: string): number =>
   lstatSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0;
 
-/** The subagent transcripts of the session `transcript` belongs to. */
-function subagents(transcript: string): string[] {
+/** The subagent transcripts of the session `transcript` belongs to. Links are not followed. */
+function subagents(transcript: string): { path: string; id: string; changed: number }[] {
   const dir = join(transcript.replace(/\.jsonl$/, ''), 'subagents');
+  let names: string[];
   try {
-    return readdirSync(dir).map((n) => join(dir, n));
+    names = readdirSync(dir);
   } catch {
     return [];
   }
+  return names.flatMap((name) => {
+    const path = join(dir, name);
+    const st = lstatSync(path, { throwIfNoEntry: false });
+    if (!name.endsWith('.jsonl') || !st?.isFile()) return [];
+    const id = basename(name, '.jsonl').replace(/^agent-/, '');
+    return [{ path, id, changed: st.mtimeMs }];
+  });
 }
 
 /** When the supervisor started this session (lead.sh), in ms; 0 when it does not say. */
@@ -120,17 +137,28 @@ export function leadState(root: string, nowMs: number, running: () => boolean): 
   // The folder lead.sh's convo_dir names.
   const convo = join(root, 'claude-projects', join(root, 'work').replace(/[^a-zA-Z0-9]/g, '-'));
   const file = newestTranscript(convo);
+  const quiet = (changed: number, ms: number) => nowMs - changed >= ms;
   const watched = [
     join(root, 'board-inbox.md'),
     join(root, 'board-events'),
-    ...(file ? [file, ...subagents(file)] : []),
+    ...(file ? [file] : []),
   ];
-  if (watched.some((p) => nowMs - changedAt(p) < QUIET_MS)) return 'busy';
+  if (!watched.every((p) => quiet(changedAt(p), QUIET_MS))) return 'busy';
   // A fresh session at its first prompt has no transcript.
   if (!file) return 'idle';
-  const lines = linesSince(tailLines(file), sessionStart(root));
-  if (lastTurn(lines) === 'busy') return 'busy';
-  return runningTasks(lines).length > 0 ? 'busy' : 'idle';
+  const agents = subagents(file);
+  if (!agents.every((a) => quiet(a.changed, SUBAGENT_QUIET_MS))) return 'busy';
+  const start = sessionStart(root);
+  const { turn, tasks } = readSession(tailLines(file), start);
+  if (turn === 'busy' || [...tasks.values()].includes(true)) return 'busy';
+  const atWork = agents.some(
+    (a) =>
+      a.changed >= start &&
+      !quiet(a.changed, SUBAGENT_STALE_MS) &&
+      tasks.get(a.id) !== false &&
+      inToolCall(a.path),
+  );
+  return atWork ? 'busy' : 'idle';
 }
 
 /** Whether the supervisor's tmux session is there. Throws when tmux does not answer. */

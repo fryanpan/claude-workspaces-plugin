@@ -16,7 +16,12 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { EXIT, QUIET_MS, leadState } from '../../../infra/project-machine/release-lead.ts';
+import {
+  EXIT,
+  QUIET_MS,
+  SUBAGENT_QUIET_MS,
+  leadState,
+} from '../../../infra/project-machine/release-lead.ts';
 import { machineDir } from './project-machine-harness.ts';
 
 const scratch = mkdtempSync(join(tmpdir(), 'machine-release-lead-'));
@@ -68,6 +73,17 @@ function lead(records: object[], opts: { endedAt?: number } = {}) {
   return { root, convo, file, state: (now = NOW) => leadState(root, now, () => true) };
 }
 
+/** The same, with a subagent a1 whose own transcript the test writes. */
+function withAgent(records: object[]) {
+  const l = lead(records);
+  const path = join(l.convo, 'session-riverbend', 'subagents', 'agent-a1.jsonl');
+  const agent = (changed: number, ...own: object[]) => {
+    const text = own.map((r) => JSON.stringify({ ...r, isSidechain: true })).join('\n');
+    l.file(path, `${text}\n`, changed);
+  };
+  return { ...l, agent };
+}
+
 describe('whether the lead is at work', () => {
   it('is idle once its turn has ended and nothing has changed for a while', () => {
     const l = lead([user('Alice asked'), turn('end_turn')], { endedAt: NOW });
@@ -105,6 +121,20 @@ describe('whether the lead is at work', () => {
     expect(lead([launched(tasks.shell), stop, turn('end_turn')]).state()).toBe('idle');
   });
 
+  it('counts a subagent that ended and was resumed, until it ends again', () => {
+    const agent = launched({ isAsync: true, status: 'async_launched', agentId: 'a1' });
+    const again = launched({ success: true, message: 'Resuming', resumedAgentId: 'a1' });
+    const resumed = [agent, note('a1', 'completed'), again, turn('end_turn')];
+    expect(lead(resumed).state()).toBe('busy');
+    expect(lead([...resumed, note('a1', 'completed'), turn('end_turn')]).state()).toBe('idle');
+  });
+
+  it('does not read a compaction inside a turn as its end', () => {
+    const summary = { ...user('Summary of the session so far'), isCompactSummary: true };
+    expect(lead([user('Alice asked'), summary]).state()).toBe('busy');
+    expect(lead([user('Alice asked'), turn('end_turn'), summary]).state()).toBe('idle');
+  });
+
   it('does not wait for a persistent monitor, which never ends', () => {
     const monitor = launched({ taskId: 'm1', timeoutMs: 0, persistent: true });
     expect(lead([monitor, turn('end_turn')]).state()).toBe('idle');
@@ -119,16 +149,31 @@ describe('whether the lead is at work', () => {
 
   it('is busy while a subagent writes, and just after a board event arrives', () => {
     const ended = [user('Alice asked'), turn('end_turn')];
-    const sub = lead(ended);
-    const agent = join(sub.convo, 'session-riverbend', 'subagents', 'agent-a1.jsonl');
-    sub.file(agent, '{}\n', NOW - 5000);
+    const sub = withAgent(ended);
+    sub.agent(NOW - SUBAGENT_QUIET_MS + 1000, turn('end_turn'));
     expect(sub.state()).toBe('busy');
-    sub.file(agent, '{}\n', NOW - 5 * MINUTE);
+    sub.agent(NOW - SUBAGENT_QUIET_MS - 1000, turn('end_turn'));
     expect(sub.state()).toBe('idle');
 
     const woken = lead(ended);
     woken.file(join(woken.root, 'board-inbox.md'), 'Bob answered\n', NOW - 5000);
     expect(woken.state()).toBe('busy');
+  });
+
+  it('is busy while a teammate, which reports no end, waits on a tool call', () => {
+    const call = turn('tool_use', [{ type: 'tool_use', name: 'Bash', id: 't1' }]);
+    const mate = withAgent([user('Alice asked'), turn('end_turn')]);
+    mate.agent(NOW - 20 * MINUTE, call);
+    expect(mate.state()).toBe('busy');
+    mate.agent(NOW - 20 * MINUTE, call, user([{ type: 'tool_result', content: 'ok' }]));
+    expect(mate.state()).toBe('idle');
+    // One cut off over an hour ago, or whose end the lead was told of, is not at work.
+    mate.agent(NOW - 20 * MINUTE, call);
+    expect(mate.state(NOW + 41 * MINUTE)).toBe('idle');
+    const start = launched({ status: 'async_launched', agentId: 'a1' });
+    const told = withAgent([start, note('a1', 'killed'), turn('end_turn')]);
+    told.agent(NOW - 20 * MINUTE, call);
+    expect(told.state()).toBe('idle');
   });
 
   it('is idle at its first prompt, and follows no link to a transcript', () => {
