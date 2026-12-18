@@ -289,9 +289,12 @@ describe('cross-origin access to the trusted host', () => {
           describe: 'the socket to sync the document text',
         });
       } else {
-        // timed: a socket that must never sync has no observable to poll —
-        // only an elapsed window can say nothing arrived.
-        await new Promise((r) => setTimeout(r, 1200));
+        // A refused socket is closed by the server, and a closed socket can
+        // sync nothing. One let in by mistake syncs the text instead, and the
+        // caller's check on it fails.
+        await waitFor(() => closeCode !== null || ydoc.getXmlFragment('prose').toString() !== '', {
+          describe: 'the socket to be refused, or to sync',
+        });
       }
       const text = ydoc.getXmlFragment('prose').toString();
       try {
@@ -472,15 +475,20 @@ describe('the public share host is same-origin only', () => {
   });
 
   /**
-   * Open `/y/shared` with the given headers and return whatever prose the
-   * socket handed us inside the window. Empty means nothing ever synced.
+   * Open `/y/shared` with the given headers and return the prose the socket
+   * handed us by the time it synced or was closed. Empty means the server
+   * closed it with nothing synced.
    */
   const syncedProse = async (headers: Record<string, string>): Promise<string> => {
     const ws = new WebSocket(`ws://127.0.0.1:${handle.port}/workspaces/${WS}/docs/shared/y`, {
       headers,
     } as unknown as string[]);
     const ydoc = new Y.Doc();
+    let closed = false;
     ws.binaryType = 'arraybuffer';
+    ws.addEventListener('close', () => {
+      closed = true;
+    });
     ws.addEventListener('open', () => {
       const enc = encoding.createEncoder();
       encoding.writeVarUint(enc, 0);
@@ -495,8 +503,9 @@ describe('the public share host is same-origin only', () => {
       syncProtocol.readSyncMessage(dec, enc, ydoc, ws);
       if (encoding.length(enc) > 1) ws.send(encoding.toUint8Array(enc));
     });
-    // timed: a claim that nothing ever syncs needs the window to pass.
-    await new Promise((r) => setTimeout(r, 1200));
+    await waitFor(() => closed || ydoc.getXmlFragment('prose').toString() !== '', {
+      describe: 'the socket to be refused, or to sync',
+    });
     try {
       ws.close();
     } catch {}

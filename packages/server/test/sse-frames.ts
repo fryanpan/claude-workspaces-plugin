@@ -15,6 +15,9 @@ export type Frame = { event: string; data?: Record<string, unknown> };
 export interface FrameListener {
   /** Every non-`message` frame that has arrived so far, oldest first. */
   frames: Frame[];
+  /** Resolves on the stream's first bytes, which the server writes as it
+   *  registers the stream: from then on a frame sent to it arrives. */
+  open: Promise<void>;
   /** The bus channel this stream is on, when its address names one board. */
   channel?: string;
   /** Hang up, the way a session ending does. */
@@ -28,11 +31,16 @@ export function listenFrames(res: Response): FrameListener {
   const decoder = new TextDecoder();
   let stopped = false;
   let buf = '';
+  let opened: () => void = () => {};
+  const open = new Promise<void>((resolve) => {
+    opened = resolve;
+  });
   const pump = (async () => {
     try {
       while (!stopped) {
         const { done, value } = await reader.read();
         if (done) return;
+        opened();
         buf += decoder.decode(value, { stream: true });
         let sep = buf.indexOf('\n\n');
         while (sep >= 0) {
@@ -52,11 +60,16 @@ export function listenFrames(res: Response): FrameListener {
           if (frame.event !== 'message') frames.push(frame);
         }
       }
-    } catch {}
+    } catch {
+    } finally {
+      // A stream that ended unread has nothing more to wait for.
+      opened();
+    }
   })();
   const board = /\/workspaces\/([^/?]+)\/events:stream/.exec(res.url)?.[1];
   return {
     frames,
+    open,
     ...(board ? { channel: `ws~${decodeURIComponent(board)}` } : {}),
     stop: async () => {
       stopped = true;

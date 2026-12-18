@@ -363,7 +363,11 @@ describe('agent notes routes', () => {
     const taskId = await inProgressRow(wsId, 'Long-running row');
     const total = TASK_NOTES_STORE_CAP + 3;
     for (let i = 1; i <= total; i++) {
-      expect((await note(LEAD.name, `turn ${i}`)).status).toBe(202);
+      const res = await note(LEAD.name, `turn ${i}`);
+      expect(res.status).toBe(202);
+      // Read to the end, so the next of these two hundred takes the same
+      // connection rather than opening its own.
+      await res.arrayBuffer();
     }
     const stored = handle.tasks.getTask(taskId)?.notes ?? [];
     expect(stored).toHaveLength(TASK_NOTES_STORE_CAP);
