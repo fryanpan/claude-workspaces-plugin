@@ -13,7 +13,9 @@ page is appended to a second database (`cw-doc-cache-updates`) as it happens,
 in a transaction committed at once (one left to auto-commit was measured
 lost to a reload on a slowed CPU),
 and the full copy written 800ms later drops the edits it covers, so a reload
-loses at most the keystroke in flight. `doc-cache-boot.ts` is
+loses at most the keystroke in flight. A database that does not answer its
+open within 4s reads as no copy, so the doc mounts from the server; one that
+opens later still takes the page's writes. `doc-cache-boot.ts` is
 the controller tier between the router's two hooks and that store: with a
 copy, the doc's meta comes from it and the socket's doc is seeded from it
 before the socket opens; core's `connect` takes an `acceptServerState` option

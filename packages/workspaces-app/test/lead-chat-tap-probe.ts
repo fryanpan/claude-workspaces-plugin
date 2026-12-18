@@ -12,7 +12,7 @@
  * input, so `tapDelivered` counts presses on the page and sends a tap again
  * only when the page saw none.
  */
-import { type Cdp, sleep } from '../../../scripts/headless-chrome.ts';
+import { type Cdp, drawn, sleep } from '../../../scripts/headless-chrome.ts';
 
 /** Installs the recorder on the current page. Evaluate after the page loads. */
 export const TAP_PROBE_INSTALL = `(() => {
@@ -76,6 +76,7 @@ export async function tapDelivered(
 ): Promise<void> {
   const x = r.left + r.width / 2;
   const y = r.top + r.height / 2;
+  await drawn(cdp);
   for (let attempt = 1; ; attempt++) {
     const before = Number(await cdp.evaluate(PRESSES));
     for (const type of ['mousePressed', 'mouseReleased']) {
