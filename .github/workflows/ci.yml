@@ -158,6 +158,27 @@ name: CI
 #     in three, because a slow `client` or `server` shard ends as late as a
 #     browser one.
 #
+# THE EIGHTH PASS, 2026-12-18. In 65 runs of one day (50270788051-50299797429,
+# median 158s) the verdict came 18s after the last test job at the median: 7s
+# for `ci` to get a runner, 44s or more in a tenth of the runs, and then 10s
+# of work. So `ci` starts with the run. A runner that only waits would be a
+# 37th and make the others queue, so it takes the static gates, which were
+# the `gates` job. GitHub no longer holds `ci` for the others:
+# scripts/ci-wait.ts does, and its header says how it avoids a false pass.
+#
+# In the 32 of those runs where no job waited over 31s for a runner, a
+# `server` shard was the last job in 25: the kind ended at 109s at the median
+# and the browser kinds at 87s. So `server` takes a fifth shard. `client`
+# gives up three: its jobs took 66s at the median and 43s once its files
+# shared warm workers (#2009), 17s of it before the first test.
+#
+# That makes 34 jobs (1 gates-build + 3 + 10 + 5 + 4 + 10 + ci), and the two
+# spare runners matter. In the other half of the runs the 40-job budget was
+# spent: a fly deploy holds four runners, so with our 36 any other job made
+# one of ours wait ~60s for another to end. Far fewer, fuller jobs do not
+# pay: replayed on the day's arrivals, 27 jobs put the median about 10s
+# later, because the server shards are then the run.
+#
 # WHAT DID NOT CHANGE. Every gate that ran before runs now — `bun run
 # verify:parity` is the enforcement, and it reads EVERY job in this file
 # (except the ones scripts/verify.ts documents as non-gating), so a gate
@@ -174,17 +195,19 @@ on:
 # Dec waited 64-210s for a runner). The group is the PR's ref, so one PR
 # never cancels another's run. A push to main is grouped by its own run id,
 # so no main run is ever cancelled or held: every main commit keeps its full
-# verdict. The `ci` job keeps `if: always()`, so a cancelled run's `ci` reports
-# a failure on the superseded commit and never a skip that could read as a pass.
+# verdict. A cancelled run cancels its `ci` job with it, so the superseded
+# commit's check reads cancelled, which branch protection does not take for a
+# pass.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Everything that is not a suite, in two jobs. This one is the static checks
-  # (typecheck alone is ~38s); `gates-build` below builds and runs things. As
-  # one job they took 121s, longer than a balanced client shard.
-  gates:
+  # The gates that build or run something (the static ones are in `ci`, last):
+  # the leak gate's self-test, the Terraform config, the widget bundle, the
+  # client build id, and the two headless-Chrome checks. Also the plugin-version gate, which is here and not
+  # with the static gates in `ci` so that `ci` holds no pull-request permission.
+  gates-build:
     runs-on: ubuntu-latest
     # pull-requests: read is what lets the concurrent-version check see the
     # other open PRs. Everything unlisted is none — this job only reads.
@@ -194,81 +217,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The plugin-version gate diffs against the base branch, and the MCP
-          # bundle check needs history to compare. Shallow clones make both vacuous.
+          # The plugin-version gate diffs against the base branch. A shallow
+          # clone makes it vacuous.
           fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
-          # Pinned, not "latest": the MCP bundle check compares a fresh build byte
-          # for byte against the committed artifact, and bundler output moves
-          # between Bun releases. Bump this deliberately, alongside a rebuild.
           bun-version: 1.3.10
-      # Normally 3-5s. One run's install hung for 300s with no limit
-      # (25 Nov), so each attempt gets 60s (then SIGKILL after 5 more) and one
-      # retry; the step's own timeout is the backstop.
       - name: Install dependencies
         timeout-minutes: 3
         run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
-      # THIS STEP IS WHY THE LISTS BELOW CAN BE TRUSTED. `bun run verify` is the
-      # one command CLAUDE.md tells a builder to run before pushing, and its
-      # member list lives in scripts/verify.ts. This asserts that every
-      # `bun run` in every gating job of this file is one of those members — so
-      # adding a gate here without adding it there fails, loudly, on the PR that
-      # added it, rather than on somebody else's PR weeks later.
-      - name: Local `bun run verify` covers this workflow
-        run: bun run verify:parity
-      # Side by side: tsc keeps one core busy for 41-56s and biome took 9-12s
-      # after it. `wait` returns each one's own exit code, so either failing
-      # fails the step, and both always finish and print.
-      - name: Typecheck and lint
-        run: |
-          bun run typecheck & typecheck=$!
-          bun run lint & lint=$!
-          failed=0
-          wait "$typecheck" || { echo "::error::typecheck failed"; failed=1; }
-          wait "$lint" || { echo "::error::lint failed"; failed=1; }
-          exit "$failed"
-      # Mechanical half of .claude/rules/testing-standards.md. Ratchets on
-      # scripts/test-audit.baseline.json, so the counts it tracks cannot grow
-      # back once they have been paid down.
-      - name: Testing standards audit
-        run: bun run test:audit
-      # Every file over 500 lines must have a written verdict in
-      # docs/architecture/exceptions.md. The gate does not judge the verdict —
-      # a queued `Split` passes. What it stops is a NEW god file arriving with
-      # nobody having written down why it is one.
-      - name: Files over 500 lines are accounted for
-        run: bun run loc:audit
-      # Adding, removing or moving a TOP-LEVEL module — a file or a directory
-      # sitting directly in packages/<pkg>/src/ — is what makes the diagram in
-      # docs/architecture/overview.md wrong. Files added inside a directory the
-      # diagram already draws do not fire it; a gate that fires on every PR is
-      # one people satisfy with a whitespace edit. Needs the base ref, which
-      # fetch-depth: 0 above provides.
-      - name: Architecture overview is current
-        run: bun run check:architecture --base origin/${{ github.event.pull_request.base.ref || 'main' }}
-      # server.ts → routes/ → everything else. Both edges this forbids had
-      # shipped as `import type`, which nothing else in CI can see.
-      - name: Import direction holds
-        run: bun run check:imports
-      # Every request the server makes goes through outbound-fetch.ts, which
-      # refuses loopback, private, link-local and Fly-internal addresses. A
-      # bare fetch elsewhere in packages/server/src is a request that skipped it.
-      - name: Every server request goes through the outbound guard
-        run: bun run check:outbound-fetch
-      # Every module in packages/server/src and packages/core/src that can reach
-      # a file or start a process has a row saying how it stands toward a
-      # walled lead's folders (docs/architecture/lead-tree-containment.md).
-      - name: Every file-reaching module has a lead-tree row
-        run: bun run check:tree-fs
-      # No runtime import cycle in packages/core/src or packages/workspaces-app/src.
-      # A cycle is not an error in ESM — it just makes correctness depend on
-      # evaluation order, and the bundler orders differently from vitest and
-      # from bun, so a loop can be harmless in every test and fatal in the
-      # shipped client. Type-only edges are excluded: they are erased, so they
-      # cannot do this. The check that loads the real bundle is in `gates-build`.
-      - name: No import cycles in client code
-        run: bun run check:import-cycles
       # What version does every OTHER open PR declare? The checkout cannot say —
       # an unmerged sibling is not in it — so ask GitHub with the ambient token.
       # The collector exits 0 even when it fails, writing {"status":"unavailable"},
@@ -291,30 +248,6 @@ jobs:
       # anyway, since HEAD and the base are the same commit.
       - name: Plugin version bumped
         run: bun run check:plugin-version --base origin/${{ github.event.pull_request.base.ref || 'main' }} $CONCURRENT_ARGS
-      # Was eight lines of inline shell here. It is a script so that this job and
-      # `bun run verify` run the SAME check instead of two hand-copied versions.
-      - name: MCP bundle matches source
-        run: bun run check:mcp-bundle
-
-  # The gates that build or run something: the leak gate's self-test, the
-  # Terraform config, the widget bundle, the client build id, and the two
-  # headless-Chrome checks. ~52s of steps, beside `gates` rather than after it.
-  gates-build:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          # Full history, as these steps had when they ran in `gates`. A
-          # shallow clone would save about one second.
-          fetch-depth: 0
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.10
-      - name: Install dependencies
-        timeout-minutes: 3
-        run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
       # The Cloudflare Terraform config (infra/cloudflare): fmt, validate
       # every environment, and the plan tests against a mock provider. No
       # token is configured here; cloudflare.yml plans and applies.
@@ -412,19 +345,19 @@ jobs:
   # The 817 unit files measured more than the table said: each file pays
   # transform, setup, import and a happy-dom environment, about 200s per
   # 270-file shard, so three unit shards ran 67-103s of vitest (run
-  # 43611626411). Five, then six (the seventh pass above), bring them to the
-  # browser shards' time.
+  # 43611626411). Five, then six (the seventh pass above), brought them to the
+  # browser shards' time; three since the eighth pass.
   client:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     strategy:
       # Every shard runs. A failure in one is a fact about that shard, and
-      # cancelling the others would hide five sixths of the suite behind it.
+      # cancelling the others would hide most of the suite behind it.
       fail-fast: false
       matrix:
-        # Add a shard here and the `ci` job's expected lcov count below too.
-        shard: [1, 2, 3, 4, 5, 6]
+        # Change this and EXPECTED_JOBS in scripts/ci-wait.ts together.
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -537,7 +470,7 @@ jobs:
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
         run: bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
-  # The server suite, in four runners, each across processes.
+  # The server suite, in five runners, each across processes.
   #
   # The opposite shape to the client suite: 61 seconds of CPU inside 175 of
   # wall clock, because most of it is waiting on debounce timers, fs.watch and
@@ -560,7 +493,7 @@ jobs:
   # shard was the path. Once `client-browser-core` was split further (25 Nov),
   # `server` at 103-112s was the path, so it became three shards: 376
   # weighted seconds each on the refreshed table, against 564 at two. It is
-  # four since the sixth pass at the top of this file, which says why.
+  # five since the eighth pass at the top of this file, which says why.
   server:
     runs-on: ubuntu-latest
     permissions:
@@ -568,8 +501,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Add a shard here and the `ci` job's expected lcov count below too.
-        shard: [1, 2, 3, 4]
+        # Change this and EXPECTED_JOBS in scripts/ci-wait.ts together.
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -682,46 +615,121 @@ jobs:
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
         run: bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
-  # The one check branch protection on main requires. It fails unless every
-  # job it needs succeeded, so a cancelled, skipped or failed job fails it
-  # too. Requiring this one name instead of each job's means adding a job or a
-  # matrix shard never changes the branch rule, and a new job only has to be
-  # added to `needs` below (`bun run verify:parity` fails until it is).
+  # The one check branch protection on main requires, so it is the merge gate.
+  # It starts with the run and does three things:
   #
-  # It also runs the coverage gate: per-package line coverage, ratcheted on
-  # scripts/coverage.baseline.json. That was a job of its own between the
-  # shards and this one, and every verdict paid for a second job to start
-  # after the first. The suites ran under instrumentation in the jobs above
-  # and this reads their lcov. `--reuse` is what says so out loud — it refuses
-  # rather than measuring, if an lcov is not there. The floors are today's
-  # measured values, NOT the 80% bar — a threshold nothing meets is a build
-  # that is always red, which is a build nobody reads. `--list` prints the
-  # per-file gap so it can be worked down.
+  #   1. The static gates (typecheck is ~45s of their ~65s).
+  #   2. scripts/ci-wait.ts waits for every other job and fails as soon as one
+  #      is failed, cancelled, skipped or missing. The jobs it expects are the
+  #      table in that file; `bun run verify:parity` fails when the table and
+  #      this file differ. Requiring this one name instead of each job's means
+  #      a new job or shard never changes the branch rule.
+  #   3. The coverage gate: per-package line coverage, ratcheted on
+  #      scripts/coverage.baseline.json. The suites ran under instrumentation
+  #      in the jobs above and this reads their lcov. `--reuse` is what says so
+  #      out loud — it refuses rather than measuring, if an lcov is not there.
+  #      The floors are today's measured values, NOT the 80% bar — a threshold
+  #      nothing meets is a build that is always red, which is a build nobody
+  #      reads. `--list` prints the per-file gap so it can be worked down.
+  #
+  # No `needs:` (the eighth pass at the top of this file says why), and no
+  # `if: always()` either: with nothing to need there is no skip to avoid, and
+  # a cancelled run cancels this job, which the branch rule does not take for
+  # a pass.
   ci:
     runs-on: ubuntu-latest
-    needs: [gates, gates-build, client, client-browser, server, server-core, client-browser-core]
-    if: always()
+    # Above ci-wait.ts's own 40-minute limit, which is what names the job.
+    timeout-minutes: 45
+    # actions: read is for ci-wait.ts, which lists this run's jobs.
     permissions:
       contents: read
+      actions: read
     steps:
-      # First, so a failed shard fails the verdict without the coverage steps
-      # running over a partial set of lcov files.
-      - name: Every needed job succeeded
-        env:
-          RESULTS: ${{ toJSON(needs.*.result) }}
-        run: |
-          echo "results: $RESULTS"
-          if [ "$(echo "$RESULTS" | jq -r 'all(. == "success")')" != "true" ]; then
-            echo "::error::a needed job did not succeed: $RESULTS"
-            exit 1
-          fi
       - uses: actions/checkout@v4
+        with:
+          # The architecture gate diffs against the base branch, and the MCP
+          # bundle check needs history to compare. Shallow clones make both vacuous.
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
+          # Pinned, not "latest": the MCP bundle check compares a fresh build byte
+          # for byte against the committed artifact, and bundler output moves
+          # between Bun releases. Bump this deliberately, alongside a rebuild.
           bun-version: 1.3.10
-      # No `bun install`: scripts/coverage.ts imports only node: builtins and
-      # reads the lcov files, so the 3s install bought nothing on the path
-      # every verdict waits for.
+      # Normally 3-5s. One run's install hung for 300s with no limit
+      # (25 Nov), so each attempt gets 60s (then SIGKILL after 5 more) and one
+      # retry; the step's own timeout is the backstop.
+      - name: Install dependencies
+        timeout-minutes: 3
+        run: timeout -k 5 60 bun install --frozen-lockfile || timeout -k 5 60 bun install --frozen-lockfile
+      # THIS STEP IS WHY THE LISTS BELOW CAN BE TRUSTED. `bun run verify` is the
+      # one command CLAUDE.md tells a builder to run before pushing, and its
+      # member list lives in scripts/verify.ts. This asserts that every
+      # `bun run` in every gating job of this file is one of those members — so
+      # adding a gate here without adding it there fails, loudly, on the PR that
+      # added it, rather than on somebody else's PR weeks later.
+      - name: Local `bun run verify` covers this workflow
+        run: bun run verify:parity
+      # Side by side: tsc keeps one core busy for 41-56s and biome took 9-12s
+      # after it. `wait` returns each one's own exit code, so either failing
+      # fails the step, and both always finish and print.
+      - name: Typecheck and lint
+        run: |
+          bun run typecheck & typecheck=$!
+          bun run lint & lint=$!
+          failed=0
+          wait "$typecheck" || { echo "::error::typecheck failed"; failed=1; }
+          wait "$lint" || { echo "::error::lint failed"; failed=1; }
+          exit "$failed"
+      # Mechanical half of .claude/rules/testing-standards.md. Ratchets on
+      # scripts/test-audit.baseline.json, so the counts it tracks cannot grow
+      # back once they have been paid down.
+      - name: Testing standards audit
+        run: bun run test:audit
+      # Every file over 500 lines must have a written verdict in
+      # docs/architecture/exceptions.md. The gate does not judge the verdict —
+      # a queued `Split` passes. What it stops is a NEW god file arriving with
+      # nobody having written down why it is one.
+      - name: Files over 500 lines are accounted for
+        run: bun run loc:audit
+      # Adding, removing or moving a TOP-LEVEL module — a file or a directory
+      # sitting directly in packages/<pkg>/src/ — is what makes the diagram in
+      # docs/architecture/overview.md wrong. Files added inside a directory the
+      # diagram already draws do not fire it; a gate that fires on every PR is
+      # one people satisfy with a whitespace edit. Needs the base ref, which
+      # fetch-depth: 0 above provides.
+      - name: Architecture overview is current
+        run: bun run check:architecture --base origin/${{ github.event.pull_request.base.ref || 'main' }}
+      # server.ts → routes/ → everything else. Both edges this forbids had
+      # shipped as `import type`, which nothing else in CI can see.
+      - name: Import direction holds
+        run: bun run check:imports
+      # Every request the server makes goes through outbound-fetch.ts, which
+      # refuses loopback, private, link-local and Fly-internal addresses. A
+      # bare fetch elsewhere in packages/server/src is a request that skipped it.
+      - name: Every server request goes through the outbound guard
+        run: bun run check:outbound-fetch
+      # Every module in packages/server/src and packages/core/src that can reach
+      # a file or start a process has a row saying how it stands toward a
+      # walled lead's folders (docs/architecture/lead-tree-containment.md).
+      - name: Every file-reaching module has a lead-tree row
+        run: bun run check:tree-fs
+      # No runtime import cycle in packages/core/src or packages/workspaces-app/src.
+      # A cycle is not an error in ESM — it just makes correctness depend on
+      # evaluation order, and the bundler orders differently from vitest and
+      # from bun, so a loop can be harmless in every test and fatal in the
+      # shipped client. Type-only edges are excluded: they are erased, so they
+      # cannot do this. The check that loads the real bundle is in `gates-build`.
+      - name: No import cycles in client code
+        run: bun run check:import-cycles
+      # Was eight lines of inline shell here. It is a script so that this job and
+      # `bun run verify` run the SAME check instead of two hand-copied versions.
+      - name: MCP bundle matches source
+        run: bun run check:mcp-bundle
+      - name: Every other job succeeded
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun run scripts/ci-wait.ts
       - uses: actions/download-artifact@v4
         with:
           pattern: lcov-*
@@ -739,8 +747,10 @@ jobs:
           cat .lcov/lcov-server-*/lcov.info > .coverage/server/lcov.info
           client=$(ls -d .lcov/lcov-client-* | wc -l)
           server=$(ls -d .lcov/lcov-server-* | wc -l)
-          if [ "$client" -ne 6 ] || [ "$server" -ne 4 ]; then
-            echo "::error::merged $client client and $server server lcov file(s), expected 6 and 4 — the coverage number would be measured from part of the suite."
+          want_client=$(bun scripts/ci-wait.ts --shards client)
+          want_server=$(bun scripts/ci-wait.ts --shards server)
+          if [ "$client" -ne "$want_client" ] || [ "$server" -ne "$want_server" ]; then
+            echo "::error::merged $client client and $server server lcov file(s), expected $want_client and $want_server — the coverage number would be measured from part of the suite."
             exit 1
           fi
           wc -c .coverage/vitest/lcov.info .coverage/server/lcov.info

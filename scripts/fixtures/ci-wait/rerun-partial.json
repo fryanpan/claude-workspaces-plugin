@@ -1,0 +1,52 @@
+{
+  "total_count": 12,
+  "jobs": [
+    { "name": "ci", "status": "queued", "conclusion": null, "run_attempt": 2 },
+    { "name": "client (3)", "status": "queued", "conclusion": null, "run_attempt": 2 },
+    {
+      "name": "client-browser (1)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 2
+    },
+    { "name": "gates-build", "status": "completed", "conclusion": "success", "run_attempt": 2 },
+    { "name": "server (3)", "status": "completed", "conclusion": "success", "run_attempt": 2 },
+    {
+      "name": "client-browser-core (9)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 2
+    },
+    {
+      "name": "client-browser (4)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 2
+    },
+    {
+      "name": "client-browser (8)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 2
+    },
+    {
+      "name": "client-browser-core (8)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 2
+    },
+    { "name": "client (1)", "status": "completed", "conclusion": "success", "run_attempt": 2 },
+    {
+      "name": "client-browser (9)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 2
+    },
+    {
+      "name": "client-browser (10)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 2
+    }
+  ]
+}

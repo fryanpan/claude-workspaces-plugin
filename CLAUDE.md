@@ -178,15 +178,17 @@ gates. CI runs every gate `bun run verify --list` names, and a builder who
 ran the four and pushed went red on `loc:audit` — a doc comment had taken a
 file from 496 to 504 lines. A list drifts the moment somebody adds a CI step;
 `bun run verify` is the set, `scripts/verify.ts` is where it is written down,
-and `bun run verify:parity` — a member of the run AND a step of CI's `gates`
+and `bun run verify:parity` — a member of the run AND a step of CI's `ci`
 job — fails if ci.yml gains a gate that is not a member, in ANY of its jobs.
 That is what keeps this paragraph true.
 
-CI is eight jobs (`gates`, `gates-build`, `client` in six shards,
-`client-browser` in ten, `server` in four, the core-mode twins
+CI is seven jobs (`gates-build`, `client` in three shards,
+`client-browser` in ten, `server` in five, the core-mode twins
 `server-core` in four and `client-browser-core` in ten — every test board on
 the collab core, `scripts/server-core-mode.ts` — and `ci`, the one required
-check, which also runs the coverage ratchet) so that a verdict takes
+check, which runs the static gates, waits for every other job
+(`scripts/ci-wait.ts` names them) and runs the coverage ratchet) so that a
+verdict takes
 about two minutes rather than eleven; `bun run verify` is
 still one sequential run, because this machine hosts several agents at once.
 Its last three members are a chain — both suites run under coverage
