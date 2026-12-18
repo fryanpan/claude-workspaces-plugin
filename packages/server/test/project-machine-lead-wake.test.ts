@@ -1,16 +1,17 @@
 /**
- * The lead's supervisor wakes the session for board events by typing one
- * fixed line into its terminal (`wake_if_news` in
- * infra/project-machine/lead.sh). The relay keeps the events in
+ * The lead's supervisor wakes the session for the board events its channel did
+ * not deliver, by typing one fixed line into its terminal (`wake_if_news` in
+ * infra/project-machine/lead.sh). Which events those are is
+ * `project-machine-lead-wake-delivered.test.ts`. The relay keeps the events in
  * `$CW_LEAD_ROOT/board-inbox.md` (packages/mcp/src/relay/pane-wake.ts); here
  * a test writes that file itself, and plays the session by writing its
  * screen (`.pane`) and its transcript.
  *
- * Nothing real runs but the idle check: `claude` and `tmux` are stubs from
+ * Nothing real runs but the transcript checks: `claude` and `tmux` are stubs from
  * `project-machine-harness.ts`, the keys typed are recorded in `.keys`, and
  * `sleep` and `date` share a pretend clock, as in
  * `project-machine-lead-supervisor.test.ts`. The `bun` stub runs the real
- * `lead-idle.ts`, which reads the transcript the test writes.
+ * `lead-idle.ts` and `lead-wake.ts`, which read the transcript the test writes.
  */
 import { afterAll, afterEach, describe, expect, it } from 'bun:test';
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
@@ -27,7 +28,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { turnState } from '../../../infra/project-machine/lead-idle.ts';
 import {
   BASH,
   PRETEND_DATE,
@@ -47,6 +47,14 @@ const children: ChildProcess[] = [];
 afterEach(() => killGroups(children));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
+const iso = (s: number) => new Date(s * 1000).toISOString();
+const mdFiles = (dir: string) =>
+  existsSync(dir)
+    ? readdirSync(dir)
+        .filter((n) => n.endsWith('.md'))
+        .sort()
+    : [];
+
 function supervisor() {
   const s = stubs(scratch, '0', ['mkdir', 'ln'], {
     // While the file .paced exists, each poll also waits 10ms of real time,
@@ -54,8 +62,13 @@ function supervisor() {
     sleep: `${PRETEND_SLEEP}; [ -e "$CLOCK.paced" ] && exec /bin/sleep 0.01; exit 0`,
     date: PRETEND_DATE,
     // The image's path, /app, is this checkout's on the test machine.
-    bun: `case "$1" in */lead-idle.ts) shift; exec "$REAL_BUN" "$MACHINE_DIR/lead-idle.ts" "$@";; esac
-exit 0`,
+    // While .wake-check-fails exists, the check for delivered events cannot run.
+    bun: `case "$1" in
+  */lead-wake.ts) [ -e "$CLOCK.wake-check-fails" ] && exit 1 ;;
+  */lead-idle.ts) ;;
+  *) exit 0 ;;
+esac
+s=$1; shift; exec "$REAL_BUN" "$MACHINE_DIR/\${s##*/}" "$@"`,
     // coreutils timeout, as far as lead.sh uses it, on the real clock.
     timeout: `t=$1; shift
 "$@" & p=$!
@@ -99,17 +112,29 @@ exit $s`,
     events,
     wakeLine,
     typedWake: [`-l ${wakeLine}`, 'Enter'],
-    eventFiles: () => (existsSync(events) ? readdirSync(events).sort() : []),
+    transcript,
+    eventFiles: () => mdFiles(events),
+    /** Batches whose fate is not decided yet. */
+    queued: () => mdFiles(join(lead, 'board-queue')),
+    /** Batches that need nothing more. */
+    settled: () => mdFiles(join(lead, 'board-delivered')),
     keys: () => lines(s.log, '.keys'),
     polls: () => lines(s.log, '.clock.sleeps').filter((l) => l === '5').length,
     now: () => Number(readFileSync(clock, 'utf8')),
     text: () => out.join(''),
     started: () => lines(s.log, '.claude-pids').length === 1,
-    /** One transcript record, as Claude Code appends it; a reply carries its stop reason. */
+    /** One transcript record as given, stamped with the pretend clock's time. */
+    raw: (rec: Record<string, unknown>) => {
+      mkdirSync(convo, { recursive: true });
+      const timestamp = iso(Number(readFileSync(clock, 'utf8')));
+      appendFileSync(transcript, `${JSON.stringify({ timestamp, ...rec })}\n`);
+    },
+    /** One turn record, as Claude Code appends it; a reply carries its stop reason. */
     record: (type: 'user' | 'assistant', content: unknown, stop_reason?: string) => {
       mkdirSync(convo, { recursive: true });
       const message = { role: type, content, ...(stop_reason ? { stop_reason } : {}) };
-      appendFileSync(transcript, `${JSON.stringify({ type, message })}\n`);
+      const timestamp = iso(Number(readFileSync(clock, 'utf8')));
+      appendFileSync(transcript, `${JSON.stringify({ type, message, timestamp })}\n`);
     },
   };
 }
@@ -187,7 +212,7 @@ describe.skipIf(BASH === null)('the supervisor wakes the lead for board events',
     await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
     writeFileSync(join(sup.log, '.pane'), PERMISSION);
     writeFileSync(sup.inbox, block(WORDS[0] as string));
-    await waitFor(() => sup.eventFiles().length === 1, { timeout: 10_000, describe: 'the move' });
+    await waitFor(() => sup.queued().length === 1, { timeout: 10_000, describe: 'the move' });
     await pollsGo(sup, 6);
     // Enter here would have chosen "1. Yes" for the owner.
     expect(sup.keys()).toEqual([]);
@@ -207,7 +232,7 @@ describe.skipIf(BASH === null)('the supervisor wakes the lead for board events',
       'tool_use',
     );
     writeFileSync(sup.inbox, block(WORDS[0] as string));
-    await waitFor(() => sup.eventFiles().length === 1, { timeout: 10_000, describe: 'the move' });
+    await waitFor(() => sup.queued().length === 1, { timeout: 10_000, describe: 'the move' });
     await pollsGo(sup, 6);
     expect(sup.keys()).toEqual([]);
     // The tool returned and the model is working on its next step: the
@@ -230,7 +255,7 @@ describe.skipIf(BASH === null)('the supervisor wakes the lead for board events',
     // A reply cut off at its token limit: not an end_turn, so never idle.
     sup.record('assistant', [{ type: 'text', text: 'Riverbend' }], 'max_tokens');
     writeFileSync(sup.inbox, block(WORDS[0] as string));
-    await waitFor(() => sup.eventFiles().length === 1, { timeout: 10_000, describe: 'the move' });
+    await waitFor(() => sup.queued().length === 1, { timeout: 10_000, describe: 'the move' });
     const health = () => {
       try {
         return JSON.parse(readFileSync(join(sup.events, '..', 'lead-health.json'), 'utf8'));
@@ -310,55 +335,119 @@ describe.skipIf(BASH === null)('the supervisor wakes the lead for board events',
   }, 60_000);
 });
 
-describe('whether the model has ended its turn (lead-idle.ts)', () => {
-  const line = (type: string, message: unknown, extra: Record<string, unknown> = {}) =>
-    JSON.stringify({ type, message, ...extra });
-  const reply = (stop_reason: string | null, content: unknown[] = [{ type: 'text', text: 'ok' }]) =>
-    line('assistant', { role: 'assistant', content, stop_reason });
-  const prompt = line('user', { role: 'user', content: 'Riverbend asked a question' });
-  const result = line('user', {
-    role: 'user',
-    content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'done' }],
+/** An event as the relay keeps it, and as Claude Code shows it to the model. */
+const event = (sentAt: string, thread: string, words: string) => ({
+  block: `### ${sentAt} doc_id=harborlight thread_id=${thread} event=reply.created\n\n\`\`\`text\n${words}\n\`\`\`\n\n`,
+  frame: `<channel source="plugin:claude-workspaces:claude-workspaces" doc_id="harborlight" thread_id="${thread}" event="reply.created">\n${words}\n</channel>`,
+});
+const ORIGIN = { kind: 'channel', server: 'plugin:claude-workspaces:claude-workspaces' };
+/** A frame that starts a turn of an idle session. */
+const startsTurn = (sup: Sup, frame: string) =>
+  sup.raw({
+    type: 'user',
+    isMeta: true,
+    origin: ORIGIN,
+    message: { role: 'user', content: frame },
   });
+const endTurn = (sup: Sup) =>
+  sup.record('assistant', [{ type: 'text', text: 'Done.' }], 'end_turn');
+/** `settled` batches, then long enough for any owed line to have been typed. */
+const settles = async (sup: Sup, batches: number) => {
+  await waitFor(() => sup.settled().length === batches, {
+    timeout: 15_000,
+    describe: `${batches} settled batches`,
+  });
+  await pollsGo(sup, 6);
+};
 
-  it('is idle only on a reply that ended the turn', () => {
-    // POSITIVE CONTROL: the end of a turn reads idle.
-    expect(turnState([prompt, reply('end_turn')])).toBe('idle');
-    expect(turnState([prompt, reply('tool_use', [{ type: 'tool_use', id: 'toolu_1' }])])).toBe(
-      'busy',
-    );
-    expect(turnState([reply('end_turn'), prompt])).toBe('busy');
-    expect(turnState([reply('tool_use', [{ type: 'tool_use' }]), result])).toBe('busy');
-    expect(turnState([result, reply('tool_use', [{ type: 'thinking' }])])).toBe('busy');
-    expect(turnState([result, reply(null)])).toBe('busy');
-  });
+describe.skipIf(BASH === null)('the supervisor types only for what the channel missed', () => {
+  it('types nothing for an event the channel delivered, and types for a later one it did not', async () => {
+    const sup = supervisor();
+    await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
+    const a = event(iso(sup.now()), 'm1', WORDS[0] as string);
+    startsTurn(sup, a.frame);
+    writeFileSync(sup.inbox, a.block);
+    endTurn(sup);
+    await settles(sup, 1);
+    expect(sup.keys()).toEqual([]);
+    expect(sup.eventFiles()).toEqual([]);
 
-  it('is busy on a tool call whatever its stop reason says', () => {
-    expect(turnState([reply('end_turn', [{ type: 'tool_use', id: 'toolu_1' }])])).toBe('busy');
-    // A stop reason quoted inside a tool's input is not the message's.
-    const quoted = line('assistant', {
-      role: 'assistant',
-      content: [{ type: 'tool_use', input: { stop_reason: 'end_turn' } }],
-      stop_reason: 'tool_use',
-    });
-    expect(turnState([quoted])).toBe('busy');
-  });
+    // POSITIVE CONTROL: the next event never shows in the transcript.
+    const b = event(iso(sup.now()), 'm2', WORDS[1] as string);
+    writeFileSync(sup.inbox, b.block);
+    await waitFor(() => sup.keys().length === 2, { timeout: 10_000, describe: 'the wake' });
+    expect(sup.keys()).toEqual(sup.typedWake);
+  }, 45_000);
 
-  it('reads the other ends of a turn as idle, and skips records that are not turns', () => {
-    // Unknown is busy: a tail with no turn records at all.
-    expect(turnState([])).toBe('busy');
-    expect(turnState(['{"type":"queue-operation"}', 'not json'])).toBe('busy');
-    const interrupt = line('user', { role: 'user', content: '[Request interrupted by user]' });
-    expect(turnState([result, interrupt])).toBe('idle');
-    const apiError = line(
-      'assistant',
-      { role: 'assistant', content: [] },
-      { isApiErrorMessage: true },
-    );
-    expect(turnState([prompt, apiError])).toBe('idle');
-    // A subagent's reply, a note, or a line that is not JSON leaves the session as it was.
-    const sub = line('assistant', { content: [], stop_reason: 'end_turn' }, { isSidechain: true });
-    const note = line('user', { content: 'note' }, { isMeta: true });
-    expect(turnState([result, sub, note, '{"type":"progress"}', 'not json'])).toBe('busy');
-  });
+  it('types once for a mix, and hands over only the events that were missed', async () => {
+    const sup = supervisor();
+    await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
+    const a = event(iso(sup.now()), 'm1', WORDS[0] as string);
+    const b = event(iso(sup.now()), 'm2', WORDS[1] as string);
+    startsTurn(sup, a.frame);
+    endTurn(sup);
+    writeFileSync(sup.inbox, a.block + b.block);
+    await waitFor(() => sup.keys().length === 2, { timeout: 10_000, describe: 'the wake' });
+    takeWake(sup);
+    await pollsGo(sup, 30);
+    expect(sup.keys()).toEqual(sup.typedWake);
+    expect(sup.eventFiles()).toHaveLength(1);
+    expect(readFileSync(join(sup.events, sup.eventFiles()[0] as string), 'utf8')).toBe(b.block);
+  }, 45_000);
+
+  it('waits for a busy session that holds the event, and types nothing once it has it', async () => {
+    const sup = supervisor();
+    await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
+    sup.record('assistant', [{ type: 'tool_use', id: 'toolu_1', name: 'Bash' }], 'tool_use');
+    const a = event(iso(sup.now()), 'm1', WORDS[0] as string);
+    sup.raw({ type: 'queue-operation', operation: 'enqueue', content: a.frame });
+    writeFileSync(sup.inbox, a.block);
+    await waitFor(() => sup.queued().length === 1, { timeout: 10_000, describe: 'the move' });
+    // Far past the time a wake held by a busy session is reported.
+    await pollsGo(sup, 40);
+    expect(sup.keys()).toEqual([]);
+    expect(sup.text()).not.toContain('a board wake has been owed');
+    sup.raw({ type: 'attachment', attachment: { type: 'queued_command', prompt: a.frame } });
+    endTurn(sup);
+    await settles(sup, 1);
+    expect(sup.keys()).toEqual([]);
+  }, 45_000);
+
+  it('types for an event a session took and ended before answering', async () => {
+    const sup = supervisor();
+    await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
+    const a = event(iso(sup.now()), 'm1', WORDS[0] as string);
+    startsTurn(sup, a.frame);
+    writeFileSync(sup.inbox, a.block);
+    await waitFor(() => sup.queued().length === 1, { timeout: 10_000, describe: 'the move' });
+    await pollsGo(sup, 6);
+    expect(sup.keys()).toEqual([]);
+    // The session ends; the next one resumes the conversation, not the turn.
+    process.kill(Number(lines(sup.log, '.claude-pids')[0]), 'SIGKILL');
+    await waitFor(() => sup.keys().length === 2, { timeout: 15_000, describe: 'the wake' });
+    expect(sup.keys()).toEqual(sup.typedWake);
+  }, 45_000);
+
+  it('types when the transcript cannot be read, after the retype window', async () => {
+    const sup = supervisor();
+    await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
+    sup.raw({ type: 'summary' });
+    writeFileSync(sup.transcript, 'not a transcript\n');
+    const from = sup.now();
+    writeFileSync(sup.inbox, block(WORDS[0] as string));
+    await waitFor(() => sup.keys().length === 2, { timeout: 15_000, describe: 'the wake' });
+    expect(sup.keys()).toEqual(sup.typedWake);
+    const typed = Number(lines(sup.log, '.keys-at')[0]?.split(' ')[0]);
+    expect(typed - from).toBeGreaterThanOrEqual(120);
+  }, 45_000);
+
+  it('hands every event over when the check itself cannot run', async () => {
+    const sup = supervisor();
+    await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
+    writeFileSync(join(sup.log, '.clock.wake-check-fails'), '');
+    writeFileSync(sup.inbox, block(WORDS[0] as string));
+    await waitFor(() => sup.keys().length === 2, { timeout: 15_000, describe: 'the wake' });
+    expect(sup.keys()).toEqual(sup.typedWake);
+    expect(sup.eventFiles()).toHaveLength(1);
+  }, 45_000);
 });
