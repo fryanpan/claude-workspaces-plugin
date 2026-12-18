@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { syncWaits } from '../src/sync-waits.ts';
 import {
   type TaskPersistenceHost,
   agentPersistenceFor,
@@ -183,7 +184,9 @@ describe('task-persistence: persist / load round trip', () => {
       attachments: new Map(),
     });
 
+    syncWaits.drain();
     persistWorkspaceTasks(host, 'ws-1');
+    expect(syncWaits.drain().map((w) => w.label)).toContain('task sidecar write');
 
     const path = tasksSidecarPath(dataDir, 'ws-1');
     expect(existsSync(path)).toBe(true);

@@ -22,6 +22,7 @@ import { spawnSync } from 'node:child_process';
 import { fixedHostFetch } from './outbound-fetch.ts';
 import { type FetchLike, clip } from './recall.ts';
 import { type KeychainRunner, readKeychainAccountPassword } from './share/keychain.ts';
+import { syncWaits } from './sync-waits.ts';
 
 // ---------------------------------------------------------------------------
 // Google OAuth (server-side web flow)
@@ -218,6 +219,6 @@ export function createKeychainRefreshTokenVault(run?: KeychainRunner): RefreshTo
 
 function defaultKeychainRunner(args: string[]): { status: number | null; stdout: string } {
   // argv, never a shell, so the token is not shell-interpolated anywhere.
-  const proc = spawnSync('security', args);
+  const proc = syncWaits.time('security (google sign-in)', () => spawnSync('security', args));
   return { status: proc.status, stdout: proc.stdout ? proc.stdout.toString('utf8') : '' };
 }

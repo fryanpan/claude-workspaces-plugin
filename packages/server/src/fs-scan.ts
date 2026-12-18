@@ -12,6 +12,7 @@ import {
 } from './fs-scan-contained.ts';
 import { containedGit, isSafeGitName } from './git-contained.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
+import { syncWaits } from './sync-waits.ts';
 
 /** Filesystem scanning + file-type gating for folder binds. */
 
@@ -254,7 +255,9 @@ function repoKindOf(res: GitAnswer): RepoKind | null {
 function repoKindSync(root: string): RepoKind | null {
   const kept = repoKinds.get(root);
   if (kept) return kept;
-  const res = spawnSync('git', REV_PARSE(root), gitOptions());
+  const res = syncWaits.time('git rev-parse (folder scan)', () =>
+    spawnSync('git', REV_PARSE(root), gitOptions()),
+  );
   const kind = repoKindOf(res);
   if (kind === 'work-tree') repoKinds.set(root, kind);
   return kind;
@@ -450,7 +453,9 @@ function gitLsFiles(root: string, args: string[]): string[] | null {
   if (gitBarred(root)) return null;
   let res: ReturnType<typeof spawnSync>;
   try {
-    res = spawnSync('git', hardenedGitArgs(['-C', root, 'ls-files', '-z', ...args]), gitOptions());
+    res = syncWaits.time('git ls-files (folder scan)', () =>
+      spawnSync('git', hardenedGitArgs(['-C', root, 'ls-files', '-z', ...args]), gitOptions()),
+    );
   } catch {
     return null;
   }

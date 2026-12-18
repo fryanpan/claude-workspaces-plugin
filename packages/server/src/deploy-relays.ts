@@ -37,6 +37,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { syncWaits } from './sync-waits.ts';
 
 export interface RelayAgent {
   id: 'org-relay' | 'github-relay';
@@ -264,7 +265,9 @@ export function restartChangedRelays(
 
 /** The real `launchctl`. */
 export const spawnLaunchctl: Launchctl = (args) => {
-  const r = Bun.spawnSync(['launchctl', ...args], { stdout: 'pipe', stderr: 'pipe' });
+  const r = syncWaits.time('launchctl (deploy relays)', () =>
+    Bun.spawnSync(['launchctl', ...args], { stdout: 'pipe', stderr: 'pipe' }),
+  );
   return { status: r.exitCode ?? 1, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
 };
 

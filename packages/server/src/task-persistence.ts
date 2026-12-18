@@ -34,6 +34,7 @@ import { storedJudgement } from '@claude-workspaces/core';
 import type { Task, TaskStatus } from '@claude-workspaces/core/task-wire';
 import { migrateBoardPrompts } from './prompt-markdown-migration.ts';
 import type { ReviewItemPersistence } from './review-items/persistence.ts';
+import { syncWaits } from './sync-waits.ts';
 import {
   type AgentStorePersistence,
   type AgentStreamProbe,
@@ -255,9 +256,15 @@ export function workspacePersistenceFor(store: TaskPersistenceHost): WorkspaceSt
   };
 }
 
-/** Write a workspace's task-row sidecar (`persist`). Write-then-rename so a
- *  crash mid-write can't leave a torn sidecar — the sidecar is authoritative
- *  on hydrate, so a torn one loses the whole board. */
+/** A crash mid-write must not tear the sidecar: hydrate trusts it alone. */
+function writeThenRename(tmp: string, path: string, text: string): void {
+  syncWaits.time('task sidecar write', () => {
+    writeFileSync(tmp, text);
+    renameSync(tmp, path);
+  });
+}
+
+/** Write a workspace's task-row sidecar (`persist`). */
 export function persistWorkspaceTasks(store: TaskPersistenceHost, workspaceId: string): void {
   const state = store.workspaces.get(workspaceId);
   if (!state) return;
@@ -274,8 +281,7 @@ export function persistWorkspaceTasks(store: TaskPersistenceHost, workspaceId: s
       // and `workspace.goals[]` above stays on disk as the rollback path.
       goalRows: Array.from(state.goalRows.values()),
     };
-    writeFileSync(tmp, `${JSON.stringify(payload, null, 2)}\n`);
-    renameSync(tmp, path);
+    writeThenRename(tmp, path, `${JSON.stringify(payload, null, 2)}\n`);
   } catch (err) {
     console.error(`[tasks] failed to persist workspace ${workspaceId}:`, err);
     try {
@@ -300,8 +306,7 @@ export function persistAttachmentsSidecar(store: TaskPersistenceHost, workspaceI
     }
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
     const payload = { attachments: Array.from(state.attachments.values()) };
-    writeFileSync(tmp, `${JSON.stringify(payload, null, 2)}\n`);
-    renameSync(tmp, path);
+    writeThenRename(tmp, path, `${JSON.stringify(payload, null, 2)}\n`);
   } catch (err) {
     console.error(`[tasks] failed to persist attachments for ${workspaceId}:`, err);
     try {

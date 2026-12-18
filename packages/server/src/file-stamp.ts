@@ -30,6 +30,7 @@
  */
 import { type BigIntStats, statSync } from 'node:fs';
 import { rootView } from './bound-root-view.ts';
+import { syncWaits } from './sync-waits.ts';
 
 /** The stamp itself: a fractional-millisecond mtime and the byte count. */
 export interface FileStamp {
@@ -47,7 +48,9 @@ export function stampOf(st: BigIntStats): FileStamp {
  *  (`bound-root-view.ts`), so a link under a walled lead's root is never
  *  followed to the size and mtime of a file outside it. */
 export function statStampSync(path: string): FileStamp {
-  const view = rootView();
-  if (view?.covers(path)) return stampOf(view.statBigSync(path));
-  return stampOf(statSync(path, { bigint: true }));
+  return syncWaits.time('bound file check', () => {
+    const view = rootView();
+    if (view?.covers(path)) return stampOf(view.statBigSync(path));
+    return stampOf(statSync(path, { bigint: true }));
+  });
 }

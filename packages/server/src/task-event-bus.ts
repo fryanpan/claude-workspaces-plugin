@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import { agentIdCandidates } from '@claude-workspaces/core';
 import { eventActorId, isBoardActivity } from './board-activity.ts';
 import { stampEventOrigin } from './event-origin.ts';
+import { syncWaits } from './sync-waits.ts';
 import type { AgentAttachment, TaskStoreEvent } from './tasks.ts';
 
 /** Where a workspace's append-only event audit log lives (plan §3.6: "the
@@ -99,10 +100,9 @@ export class TaskEventBus {
       const dir = join(this.p.dataDir(), 'workspaces');
       if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
       const { type, ...rest } = withoutNearby(event);
-      appendFileSync(
-        eventsLogPath(this.p.dataDir(), event.workspaceId),
-        `${JSON.stringify(stampEventOrigin({ event: type, ...rest }))}\n`,
-      );
+      const line = `${JSON.stringify(stampEventOrigin({ event: type, ...rest }))}\n`;
+      const path = eventsLogPath(this.p.dataDir(), event.workspaceId);
+      syncWaits.time('events log append', () => appendFileSync(path, line));
     } catch (err) {
       console.error('[tasks] failed to append audit event:', err);
     }

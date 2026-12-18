@@ -37,6 +37,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { syncWaits } from './sync-waits.ts';
 
 /** Ceiling on `bun install`. A cold cache pulling a new package over a slow
  *  link is minutes, not seconds; a hang past this is a failed install, and a
@@ -77,11 +78,13 @@ export function spawnBunInstall(cwd: string, opts: SpawnInstallOptions = {}): In
   return () => {
     const started = now();
     try {
-      const r = spawnSync(opts.bin ?? 'bun', ['install', '--frozen-lockfile'], {
-        cwd,
-        encoding: 'utf8',
-        timeout: timeoutMs,
-      });
+      const r = syncWaits.time('bun install (deploy)', () =>
+        spawnSync(opts.bin ?? 'bun', ['install', '--frozen-lockfile'], {
+          cwd,
+          encoding: 'utf8',
+          timeout: timeoutMs,
+        }),
+      );
       if (r.status === 0) return { ok: true };
       const elapsedMs = now() - started;
       const error = r.error ? errorCode(r.error) : undefined;

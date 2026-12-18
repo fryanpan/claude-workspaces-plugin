@@ -6,6 +6,7 @@ import { checkoutBranch } from './doc-origin-repo.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
 import type { RepoRegistry } from './repo-registry.ts';
 import { boundFiles } from './slow-fs.ts';
+import { syncWaits } from './sync-waits.ts';
 
 /**
  * One file, several checkouts: which copy is live, which have drifted, and
@@ -122,14 +123,16 @@ function isUncommitted(
   if (gitBarred(root)) return undefined;
   const env = hardenedGitEnv();
   try {
-    const res = spawnSync('git', hardenedGitArgs(['status', '--porcelain', '--', relPath]), {
-      cwd: root,
-      env,
-      encoding: 'utf8',
-      timeout: Math.min(GIT_CALL_TIMEOUT_MS, left),
-      killSignal: 'SIGKILL',
-      maxBuffer: 1024 * 1024,
-    });
+    const res = syncWaits.time('git status (doc copies)', () =>
+      spawnSync('git', hardenedGitArgs(['status', '--porcelain', '--', relPath]), {
+        cwd: root,
+        env,
+        encoding: 'utf8',
+        timeout: Math.min(GIT_CALL_TIMEOUT_MS, left),
+        killSignal: 'SIGKILL',
+        maxBuffer: 1024 * 1024,
+      }),
+    );
     if (res.status !== 0 || typeof res.stdout !== 'string') return undefined;
     return res.stdout.trim() !== '';
   } catch {

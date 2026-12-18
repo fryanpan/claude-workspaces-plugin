@@ -126,7 +126,7 @@ describe('HeapProbe in the block line', () => {
     const heap = new HeapProbe({ stats: null, heapBytes: null });
     heap.arm();
     expect(heapClause(false, heap.read(0))).toBe(
-      'no GC ran during it, so the time was JavaScript or the OS; heap walk skipped (not available here)',
+      'no GC ran during it; heap walk skipped (not available here)',
     );
   });
 

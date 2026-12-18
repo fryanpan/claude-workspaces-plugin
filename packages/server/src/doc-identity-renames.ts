@@ -10,6 +10,7 @@ import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
 
 import { spawnSync } from 'node:child_process';
 import { docKeyForPath } from './doc-key.ts';
+import { syncWaits } from './sync-waits.ts';
 
 /**
  * How far back a rename scan reads. Deep enough for a file renamed years ago
@@ -45,24 +46,26 @@ function renameScanOf(checkoutRoot: string): Map<string, string> {
   const env = hardenedGitEnv();
   let stdout = '';
   try {
-    const res = spawnSync(
-      'git',
-      hardenedGitArgs([
-        'log',
-        '--diff-filter=R',
-        '--name-status',
-        '--format=',
-        '-M',
-        `--max-count=${RENAME_SCAN_COMMITS}`,
-      ]),
-      {
-        cwd: checkoutRoot,
-        env,
-        encoding: 'utf8',
-        timeout: 30_000,
-        killSignal: 'SIGKILL',
-        maxBuffer: 32 * 1024 * 1024,
-      },
+    const res = syncWaits.time('git log (doc renames)', () =>
+      spawnSync(
+        'git',
+        hardenedGitArgs([
+          'log',
+          '--diff-filter=R',
+          '--name-status',
+          '--format=',
+          '-M',
+          `--max-count=${RENAME_SCAN_COMMITS}`,
+        ]),
+        {
+          cwd: checkoutRoot,
+          env,
+          encoding: 'utf8',
+          timeout: 30_000,
+          killSignal: 'SIGKILL',
+          maxBuffer: 32 * 1024 * 1024,
+        },
+      ),
     );
     if (res.status !== 0 || typeof res.stdout !== 'string') return map;
     stdout = res.stdout;
