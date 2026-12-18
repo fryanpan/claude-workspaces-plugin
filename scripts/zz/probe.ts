@@ -53,7 +53,7 @@ if (what === 'synthetic') {
   let next = 0, cpu = 0, pass = 0, fail = 0, skip = 0;
   await Promise.all(Array.from({ length: Number(procs) }, async () => {
     for (let i = next++; i < lists.length; i = next++) {
-      const r = await sh(['bun', ...flags, 'test', '--preload', './scripts/zz/split.preload.ts', ...(lists[i] ?? [])], { ...env, ZZ_OUT: `${out}/${i}.json` });
+      const r = await sh(['bun', ...flags, 'test', '--preload', './scripts/zz/split.preload.ts', '--preload', './scripts/zz/cheap.preload.ts', ...(process.env.ZZ_PROFDIR ? ['--preload', './scripts/zz/prof.preload.ts'] : []), ...(lists[i] ?? [])], { ...env, ZZ_OUT: `${out}/${i}.json`, ZZ_COUNTS: `${out}.counts`, ...(process.env.ZZ_PROFDIR ? { ZZ_PROF: `${process.env.ZZ_PROFDIR}/${i}.json` } : {}) });
       const told = readOutput(r.text);
       cpu += r.cpu; pass += told.pass; fail += told.fail; skip += told.skip;
       if (r.code !== 0) console.log(`  red ${label} ${(r.text.match(/^\(fail\).*$/gm) ?? [r.text.slice(-600)]).join(' | ')}`);
@@ -66,7 +66,11 @@ if (what === 'synthetic') {
   for (const p of ps) for (const [k, v] of Object.entries(p.threads as Record<string, number>)) threads[k] = (threads[k] ?? 0) + v;
   console.log(`LANE ${label} procs=${procs} wall=${((performance.now() - t0) / 1000).toFixed(1)}s cpu=${(cpu / 1000).toFixed(1)}s boot=${(ps.reduce((a, p) => a + p.boot, 0) / 1000).toFixed(1)} load=${s('load')} gap=${s('gap')} body=${s('body')} pass=${pass} fail=${fail} skip=${skip} peak=${Math.max(...ps.map((p) => p.rss)).toFixed(0)}MB`);
   console.log(`  threads ${Object.entries(threads).sort((a, b) => b[1] - a[1]).slice(0, 9).map(([k, v]) => `${k}=${(v / 1000).toFixed(1)}`).join(' ')}`);
-  if (label.startsWith('chunk')) console.log('');
+  if (existsSync(`${out}.counts`)) {
+    const c: Record<string, [number, number]> = {};
+    for (const l of readFileSync(`${out}.counts`, 'utf8').split('\n').filter(Boolean)) for (const [k, v] of Object.entries(JSON.parse(l) as typeof c)) c[k] = [(c[k]?.[0] ?? 0) + v[0], (c[k]?.[1] ?? 0) + v[1]];
+    console.log(`  counts ${Object.entries(c).map(([k, v]) => `${k}=${v[0]}x/${(v[1] / 1000).toFixed(1)}s`).join(' ')}`);
+  }
   if (label === 'base') {
     for (const k of ['load', 'gap', 'body']) {
       console.log(`  top ${k}`);
