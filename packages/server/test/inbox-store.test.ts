@@ -158,6 +158,29 @@ describe('a new message on a row whose snooze ended', () => {
     s.post([{ ...r, messageCount: 3 }], 'p4');
     expect(s.get(id)?.history).toHaveLength(3);
   });
+
+  it('counts after an undone tap too, and Bryan’s own reply does not reopen a sent row', () => {
+    const s = store();
+    const r = input();
+    s.post([r], 'p1');
+    const id = s.list()[0]?.id ?? '';
+    s.act(id, { kind: 'snooze', until: NOW + 3_600_000 });
+    clock = NOW + 3_600_000;
+    s.act(id, { kind: 'remove' });
+    s.act(id, { kind: 'undo' });
+    s.post([{ ...r, messageCount: 2 }], 'p2');
+    expect(s.get(id)?.history.at(-1)?.why).toBe('new-message');
+
+    const other = input();
+    s.post([other], 'p3');
+    const sentId = s.list().at(-1)?.id ?? '';
+    s.act(sentId, { kind: 'snooze', until: clock + 1000 });
+    clock += 1000;
+    s.list();
+    s.markSent(sentId, { channel: 'gmail', upstreamId: 'm-1' });
+    s.post([{ ...other, messageCount: 2, lastFromOwner: true }], 'p4');
+    expect(s.get(sentId)?.state).toBe('answered');
+  });
 });
 
 describe("Bryan's taps", () => {

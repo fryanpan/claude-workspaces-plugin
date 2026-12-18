@@ -18,7 +18,7 @@
  * neither and a row's group changes only at Pacific midnight.
  */
 import { instantForLocal, zonedParts } from '@claude-workspaces/core/schedule-timezone';
-import type { InboxRow, ReplyBy } from './types.ts';
+import type { InboxHistoryEntry, InboxRow, ReplyBy } from './types.ts';
 
 const INBOX_ZONE = 'America/Los_Angeles';
 const DUE_HOUR = 18;
@@ -58,14 +58,27 @@ export const nextPacificMidnight = (now: number): number => instantOn(pacificDay
 export const LONG_OVERDUE_DAYS = 7;
 
 /**
- * When the row's snooze ended, while that is still why it is on the list:
- * its last history entry is that return, at most seven Pacific days ago. His
- * next tap and the next message each add an entry after it.
+ * The history entry that brought the row back from a snooze, while that is
+ * still why it is on the list. His next tap and the next message each add an
+ * entry after it. Two things do not count as one: a tap he undid, and his
+ * Send, whose struck-through line keeps its place until the next pass.
  */
+export function snoozeReturn(row: Pick<InboxRow, 'history'>): InboxHistoryEntry | undefined {
+  let i = row.history.length - 1;
+  for (;;) {
+    const h = row.history[i];
+    if (h?.by === 'owner-send') i -= 1;
+    else if (h?.why === 'undo' && h.to === 'open') i -= 2;
+    else return h?.why === 'snooze-ended' ? h : undefined;
+  }
+}
+
+/** When the row's snooze ended, if that still places it: for seven Pacific
+ *  days after the return. */
 export function snoozeReturnAt(row: Pick<InboxRow, 'history'>, now: number): number | undefined {
-  const last = row.history.at(-1);
-  if (last?.why !== 'snooze-ended') return undefined;
-  return pacificDay(now) - pacificDay(last.at) <= LONG_OVERDUE_DAYS ? last.at : undefined;
+  const at = snoozeReturn(row)?.at;
+  if (at === undefined) return undefined;
+  return pacificDay(now) - pacificDay(at) <= LONG_OVERDUE_DAYS ? at : undefined;
 }
 
 /** When the row's answer is due as of `now`, or undefined when nothing says. */

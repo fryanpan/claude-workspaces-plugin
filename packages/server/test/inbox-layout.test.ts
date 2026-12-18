@@ -85,6 +85,27 @@ describe('a row whose snooze ended', () => {
     expect(out.later).toEqual([]);
   });
 
+  it('keeps its place when he answers with Send, and when he undoes a tap', () => {
+    const tapped = (entry: InboxRow['history']) =>
+      stored({ askKind: 'fyi', history: [...ended, ...entry] });
+    const at = NOW + 60_000;
+    const sent = {
+      ...tapped([{ at, from: 'open', to: 'answered', by: 'owner-send', channel: 'gmail' }]),
+      state: 'answered' as const,
+    };
+    expect(layout([soon, sent], at).main).toEqual([sent.id, soon.id]);
+    const undone = tapped([
+      { at, from: 'open', to: 'dismissed', by: 'owner' },
+      { at: at + 1, from: 'dismissed', to: 'open', by: 'owner', why: 'undo' },
+    ]);
+    expect(layout([soon, undone], at + 1).main).toEqual([undone.id, soon.id]);
+    const broughtBack = tapped([
+      { at, from: 'open', to: 'dismissed', by: 'owner' },
+      { at: at + 1, from: 'dismissed', to: 'open', by: 'owner' },
+    ]);
+    expect(layout([soon, broughtBack], at + 1).later).toEqual([broughtBack.id]);
+  });
+
   it('folds again on day eight, and the timer waits for each midnight until then', () => {
     expect(layout([fyi, old], NOW + 7 * DAY).main).toEqual([fyi.id, old.id]);
     expect(nextLayoutChange([fyi, old], NOW)).toBe(MIDNIGHT);

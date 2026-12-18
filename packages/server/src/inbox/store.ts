@@ -18,6 +18,7 @@
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { INBOX_DIRNAME } from './config.ts';
+import { snoozeReturn } from './due.ts';
 import { readJsonFile, writeJsonFile } from './json-file.ts';
 import {
   AGENT_DISMISS_REASON,
@@ -230,7 +231,7 @@ export class InboxStore {
         this.move(existing, 'answered', 'reader', at, { why: 'replied-in-app' });
       } else if (!input.lastFromOwner && rose && reopensOnNewMessage(existing)) {
         this.move(existing, 'open', 'reader', at, { why: 'new-message' });
-      } else if (rose && existing.history.at(-1)?.why === 'snooze-ended') {
+      } else if (rose && existing.state === 'open' && snoozeReturn(existing)) {
         // Already open: the entry records that the message, and no longer the
         // snooze ending, is why the row is on the list (`due.ts`).
         this.move(existing, 'open', 'reader', at, { why: 'new-message' });
