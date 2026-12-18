@@ -115,6 +115,10 @@ describe('a doc parked because its file would not answer', () => {
     // (`park-retry.test.ts`). This drives the other recovery, an explicit
     // re-bind — what an owner does with `attach_markdown` on the same path —
     // with `boundFiles.reset()` standing in for the backoff expiring.
+    // The read that parked the doc is still open on the pipe, and once the
+    // pipe has no name nothing can end it: it would hold a thread of the file
+    // pool for the rest of the process, and hang whatever ran here next.
+    await releaseFifosIn(scratch);
     unlinkSync(boundPath);
     writeFileSync(boundPath, '# Design\n\nBack from the dead.\n');
     boundFiles.reset();
