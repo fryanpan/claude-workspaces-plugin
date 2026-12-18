@@ -22,9 +22,11 @@
  *     signed in. When a session answers with somebody else, every copy goes
  *     before anything renders; sign-out clears them too.
  *  3. **It is best effort.** Every IndexedDB failure reads as "no copy": the
- *     page then behaves exactly as it did without one.
+ *     page then behaves exactly as it did without one. So does an open that
+ *     never answers (`STORE_WAIT_MS`), which Chrome was seen to leave.
  */
 import * as Y from 'yjs';
+import { openOne, withinStoreWait } from './doc-cache-db.ts';
 import type { DocMeta } from './mount-context.ts';
 
 export interface CachedDoc {
@@ -51,7 +53,9 @@ export interface DocCacheStore {
   /** Send every edit still waiting on the database, for a page about to go. */
   flush(): void;
   delete(docId: string): Promise<void>;
-  clear(): Promise<void>;
+  /** Settles once every copy is gone, however long the open takes. `still`
+   *  is asked when the databases answer: false leaves them as they are. */
+  clear(still?: () => boolean): Promise<void>;
 }
 
 const DB_NAME = 'cw-doc-cache';
@@ -68,20 +72,8 @@ const UPDATES = 'updates';
 /** A reader opens a few dozen docs; past this the oldest copies go. */
 export const MAX_CACHED_DOCS = 60;
 
-function done<T>(r: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-  });
-}
-
 /** Every appended key of one doc, whoever wrote it. */
 const docRange = (docId: string): IDBKeyRange => IDBKeyRange.bound([docId], [docId, []]);
-
-interface Entry {
-  key: IDBValidKey;
-  value: unknown;
-}
 
 /** One appended edit, as stored. */
 interface AppendedEdit {
@@ -93,71 +85,6 @@ const editOf = (v: unknown, who: string): Uint8Array[] => {
   const e = v as Partial<AppendedEdit> | null;
   return e && e.who === who && e.update instanceof Uint8Array ? [e.update] : [];
 };
-
-type Run = <T>(
-  mode: IDBTransactionMode,
-  fn: (s: IDBObjectStore) => IDBRequest<T>,
-) => Promise<T | null>;
-
-/** One database with one store, opened lazily; every failure reads as null. */
-function openOne(
-  idb: IDBFactory,
-  name: string,
-  store: string,
-  upgrade: (db: IDBDatabase) => void,
-): {
-  run: Run;
-  now: () => IDBDatabase | null;
-  ready: Promise<unknown>;
-  entries: (range: IDBKeyRange) => Promise<Entry[]>;
-} {
-  let ready: IDBDatabase | null = null;
-  let db: Promise<IDBDatabase | null>;
-  try {
-    const open = idb.open(name, 1);
-    open.onupgradeneeded = () => upgrade(open.result);
-    db = done(open).then(
-      (d) => {
-        // A database somebody created without the store reads as none.
-        ready = d.objectStoreNames.contains(store) ? d : null;
-        return ready;
-      },
-      () => null,
-    );
-  } catch {
-    db = Promise.resolve(null);
-  }
-  const run: Run = async (mode, fn) => {
-    try {
-      const d = await db;
-      if (!d) return null;
-      return await done(fn(d.transaction(store, mode).objectStore(store)));
-    } catch {
-      return null;
-    }
-  };
-  /** Every key and value in `range`, read in one transaction. */
-  const entries = async (range: IDBKeyRange): Promise<Entry[]> => {
-    try {
-      const d = await db;
-      if (!d) return [];
-      const cursor = d.transaction(store, 'readonly').objectStore(store).openCursor(range);
-      return await new Promise<Entry[]>((resolve, reject) => {
-        const out: Entry[] = [];
-        cursor.onsuccess = () => {
-          const c = cursor.result;
-          if (!c) return resolve(out);
-          out.push({ key: c.primaryKey, value: c.value });
-          c.continue();
-        };
-        cursor.onerror = () => reject(cursor.error);
-      });
-    } catch {
-      return [];
-    }
-  };
-  return { run, now: () => ready, ready: db, entries };
-}
 
 /** The IndexedDB-backed store, or null where the browser has none. */
 export function openDocCacheStore(
@@ -181,6 +108,22 @@ export function openDocCacheStore(
     const list = known.get(docId);
     if (list) list.push(...keys);
     else known.set(docId, [...keys]);
+  };
+  /** Docs whose copy this page could not read, so may still be there. */
+  const unread = new Set<string>();
+  /**
+   * What to write over a copy this page never read. That copy can hold edits
+   * the server has not seen, so they are kept, unless the server has since
+   * shed history it held (rule 1) or the copy is somebody else's.
+   */
+  const keepUnread = (old: CachedDoc | undefined, doc: CachedDoc): CachedDoc => {
+    if (!old || old.who !== doc.who) return doc;
+    try {
+      if (serverLostHistory(old.serverStateVector, doc.serverStateVector)) return doc;
+      return { ...doc, state: Y.mergeUpdates([old.state, doc.state]) };
+    } catch {
+      return doc;
+    }
   };
   /** Edits not yet handed to a transaction: only while the database opens. */
   const waiting: Array<{ key: IDBValidKey; edit: AppendedEdit }> = [];
@@ -222,7 +165,11 @@ export function openDocCacheStore(
       // The edits before the copy: a full write that lands between the two
       // reads covers whatever it dropped, so nothing falls in the gap.
       const edits = await updates.entries(docRange(docId));
-      const rec = await run('readonly', (s) => s.get(docId) as IDBRequest<CachedDoc | undefined>);
+      const rec = await docs.read(
+        'readonly',
+        (s) => s.get(docId) as IDBRequest<CachedDoc | undefined>,
+      );
+      if (rec === null) unread.add(docId);
       if (!rec) return null;
       remember(
         docId,
@@ -241,7 +188,10 @@ export function openDocCacheStore(
     async put(docId, doc) {
       const covered = known.get(docId) ?? [];
       known.delete(docId);
-      if ((await run('readwrite', (s) => s.put(doc, docId))) === null) {
+      const wrote = unread.has(docId)
+        ? await docs.replace(docId, (old) => keepUnread(old as CachedDoc | undefined, doc))
+        : await run('readwrite', (s) => s.put(doc, docId));
+      if (wrote === null) {
         // Not written: the edits are still the only record of themselves.
         remember(docId, covered);
         return;
@@ -269,19 +219,15 @@ export function openDocCacheStore(
       await run('readwrite', (s) => s.delete(docId));
       await dropAppended(docId);
     },
-    async clear() {
+    async clear(still = () => true) {
       known.clear();
-      await run('readwrite', (s) => s.clear());
-      await updates.run('readwrite', (s) => s.clear());
+      // Both now, so a late open runs each before what this page writes next.
+      await Promise.all([
+        run('readwrite', (s) => (still() ? s.clear() : (s.count() as IDBRequest))),
+        updates.run('readwrite', (s) => (still() ? s.clear() : (s.count() as IDBRequest))),
+      ]);
     },
   };
-}
-
-/** Every copy in this browser, gone — for sign-out, from any page. */
-export async function clearDocCache(
-  store: DocCacheStore | null = openDocCacheStore(),
-): Promise<void> {
-  await store?.clear();
 }
 
 /** Where the last identity a session confirmed is kept. */
@@ -303,26 +249,70 @@ interface WhoStorage {
   setItem(key: string, value: string): void;
 }
 
+/** The last identity recorded, or null when there is none to read. */
+function recordedWho(storage: WhoStorage): string | null {
+  try {
+    return storage.getItem(CACHE_WHO_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function recordWho(storage: WhoStorage, who: string): void {
+  try {
+    storage.setItem(CACHE_WHO_KEY, who);
+  } catch {}
+}
+
+/** Read on each use: a browser that blocks storage throws on reaching it. */
+const PAGE_STORAGE: WhoStorage = {
+  getItem: (key) => localStorage.getItem(key),
+  setItem: (key, value) => localStorage.setItem(key, value),
+};
+
+/** Recorded at sign-out. No copy is written as it by a page that knows who is
+ *  reading, and any identity a session names differs from it. */
+const SIGNED_OUT = 'signed-out';
+
+/**
+ * Every copy in this browser, gone — for sign-out, from any page. Databases
+ * that say nothing do not hold the sign-out: the record already names nobody,
+ * so no page reads the copies left, and the next to know who is reading
+ * clears them (`settleCacheIdentity`).
+ */
+export async function clearDocCache(
+  store: DocCacheStore | null = openDocCacheStore(),
+  storage: WhoStorage = PAGE_STORAGE,
+): Promise<void> {
+  recordWho(storage, SIGNED_OUT);
+  const mine = recordedWho(storage);
+  if (store) await withinStoreWait(store.clear(() => recordedWho(storage) === mine));
+}
+
 /**
  * The identity copies are read and written under. A known identity that
  * differs from the last one clears every copy first; an unknown one falls
- * back to the last identity this browser confirmed.
+ * back to the last identity this browser confirmed. Databases that say
+ * nothing hold the page no longer than `STORE_WAIT_MS`: the old copies name
+ * another identity, so none is read, and the new one is recorded only once
+ * they are gone, so a page closed first leaves the next to clear them. A
+ * clear that comes late does nothing once another tab has recorded somebody:
+ * the copies there by then are that identity's.
  */
 export async function settleCacheIdentity(
   known: string | null,
   storage: WhoStorage,
   store: DocCacheStore | null,
 ): Promise<string> {
-  let last: string | null = null;
-  try {
-    last = storage.getItem(CACHE_WHO_KEY);
-  } catch {}
+  const last = recordedWho(storage);
   if (known === null) return last ?? 'anon';
   if (last !== known) {
-    await store?.clear();
-    try {
-      storage.setItem(CACHE_WHO_KEY, known);
-    } catch {}
+    const still = (): boolean => recordedWho(storage) === last;
+    const record = (): void => {
+      if (still()) recordWho(storage, known);
+    };
+    if (store) await withinStoreWait(store.clear(still).then(record));
+    else record();
   }
   return known;
 }
