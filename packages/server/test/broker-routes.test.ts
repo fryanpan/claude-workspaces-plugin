@@ -35,6 +35,7 @@ import { brokerPolicyFormat } from '../src/broker/policy-store.ts';
 import type { SendKeychain } from '../src/inbox/send-keychain.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { ACCESS_SHARE_CONFIG, mockCfApi } from './access-share.ts';
+import { signingKeyPair } from './signing-key.ts';
 
 const TEAM_DOMAIN = 'test.cloudflareaccess.com';
 const KID = 'broker-kid';
@@ -161,7 +162,7 @@ const sends = () => upstream.filter((u) => u.url.includes('/messages/send')).len
 const SEND_POLICY = { enabled: true, perHour: 3, recipients: [ALICE, '@saltmarsh.example'] };
 
 beforeAll(async () => {
-  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const { publicKey, privateKey } = await signingKeyPair();
   strangerKey = (await generateKeyPair('RS256')).privateKey;
   const publicJwk = (await exportJWK(publicKey)) as JWK;
   publicJwk.kid = KID;

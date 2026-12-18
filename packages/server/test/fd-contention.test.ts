@@ -7,7 +7,14 @@
 import { describe, expect, it } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { fdContentionError, otherTestRunnerCount, socketContentionError } from './fd-contention.ts';
+import {
+  SOCKET_PROBE_EVERY_MS,
+  fdContentionError,
+  openAndCloseListener,
+  otherTestRunnerCount,
+  probeInWindows,
+  socketContentionError,
+} from './fd-contention.ts';
 
 const fixture = join(import.meta.dir, 'fixtures', 'fd-exhaust-probe.ts');
 
@@ -52,7 +59,35 @@ describe('socket-table contention probe', () => {
     // The positive control on the real opener: it runs, it returns, and it
     // gives the protocol control block back. Without this the injected
     // faults below could pass against an opener that never worked.
+    expect(socketContentionError(openAndCloseListener)).toBeNull();
     expect(socketContentionError()).toBeNull();
+  });
+
+  it('looks once per window while there is room, and every time there is none', () => {
+    let clock = 0;
+    let looks = 0;
+    let answer: Error | null = null;
+    const full = new Error('full');
+    const afterTest = probeInWindows(
+      () => {
+        looks += 1;
+        return answer;
+      },
+      () => clock,
+    );
+    expect(afterTest()).toBeNull();
+    clock += SOCKET_PROBE_EVERY_MS - 1;
+    expect(afterTest()).toBeNull();
+    expect(looks).toBe(1);
+    clock += 1;
+    answer = full;
+    expect(afterTest()).toBe(full);
+    expect(afterTest()).toBe(full);
+    expect(looks).toBe(3);
+    // Room again: named once more only if the next look says so.
+    answer = null;
+    expect(afterTest()).toBeNull();
+    expect(looks).toBe(4);
   });
 
   it('names socket-table contention on ENOBUFS', () => {

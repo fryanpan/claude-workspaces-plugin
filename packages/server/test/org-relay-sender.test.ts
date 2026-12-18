@@ -28,12 +28,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { type JSONWebKeySet, type JWK, SignJWT, exportJWK } from 'jose';
 import { type RelayConfig, parseRelayConfig } from '../src/org-relay/relay-config.ts';
 import { createRelayStore } from '../src/org-relay/relay-log.ts';
 import { createRelay } from '../src/org-relay/relay.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { ACCESS_SHARE_CONFIG, mockCfApi } from './access-share.ts';
+import { signingKeyPair } from './signing-key.ts';
 
 const TEAM_DOMAIN = 'test.cloudflareaccess.com';
 const KID = 'org-relay-sender-kid';
@@ -112,7 +113,7 @@ describe('the relay’s sender check holds against a forged author', () => {
     ).thread;
 
   beforeAll(async () => {
-    const { publicKey, privateKey } = await generateKeyPair('RS256');
+    const { publicKey, privateKey } = await signingKeyPair();
     const jwk = (await exportJWK(publicKey)) as JWK;
     jwk.kid = KID;
     jwk.alg = 'RS256';

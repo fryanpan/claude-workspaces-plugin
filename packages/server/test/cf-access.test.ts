@@ -3,10 +3,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ElementAnchor, type User, emailIdentityId } from '@claude-workspaces/core';
-import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { type JSONWebKeySet, type JWK, SignJWT, exportJWK } from 'jose';
 import { activityLogPath } from '../src/activity.ts';
 import { type CfAccessOptions, createCfAccessVerifier } from '../src/middleware/cf-access.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
+import { signingKeyPair } from './signing-key.ts';
 import { seedBoardOnHandle } from './workspace-seed.ts';
 
 const TEAM_DOMAIN = 'test.cloudflareaccess.com';
@@ -27,7 +28,7 @@ describe('Cloudflare Access JWT verification', () => {
   }) => Promise<string>;
 
   beforeAll(async () => {
-    const { publicKey, privateKey } = await generateKeyPair('RS256');
+    const { publicKey, privateKey } = await signingKeyPair();
     const publicJwk = (await exportJWK(publicKey)) as JWK;
     publicJwk.kid = KID;
     publicJwk.alg = 'RS256';
@@ -170,7 +171,7 @@ describe('a verified Access email mints the same identity as a code', () => {
   };
 
   beforeAll(async () => {
-    const { publicKey, privateKey } = await generateKeyPair('RS256');
+    const { publicKey, privateKey } = await signingKeyPair();
     const publicJwk = (await exportJWK(publicKey)) as JWK;
     publicJwk.kid = KID2;
     publicJwk.alg = 'RS256';
@@ -336,7 +337,7 @@ describe('createCfAccessVerifier — required claims and what a refusal says', (
     });
 
   beforeAll(async () => {
-    const pair = await generateKeyPair('RS256');
+    const pair = await signingKeyPair();
     privateKey = pair.privateKey as CryptoKey;
     const publicJwk = (await exportJWK(pair.publicKey)) as JWK;
     publicJwk.kid = KID;

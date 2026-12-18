@@ -40,11 +40,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { type JSONWebKeySet, type JWK, SignJWT, exportJWK } from 'jose';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { VOICE_AGENT_LLM_PATH } from '../src/spoken-reply/agent-llm.ts';
 import { createElevenLabsAgent } from '../src/spoken-reply/elevenlabs-agent.ts';
 import { ACCESS_SHARE_CONFIG, mockCfApi } from './access-share.ts';
+import { signingKeyPair } from './signing-key.ts';
 
 const TEAM_DOMAIN = 'test.cloudflareaccess.com';
 const KID = 'cross-server-kid';
@@ -164,7 +165,7 @@ async function boot(name: string, shareLinks = true): Promise<Org> {
 }
 
 beforeAll(async () => {
-  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const { publicKey, privateKey } = await signingKeyPair();
   const jwk = (await exportJWK(publicKey)) as JWK;
   jwk.kid = KID;
   jwk.alg = 'RS256';

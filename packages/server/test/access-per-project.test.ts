@@ -20,11 +20,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { type JSONWebKeySet, type JWK, SignJWT, exportJWK } from 'jose';
 import { handleBoardRequest } from '../../../infra/board-router-worker/worker.js';
 import { type FetchLike, createHomeRemotes, parseHomeRemotesConfig } from '../src/home-remotes.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { ACCESS_SHARE_CONFIG, mockCfApi } from './access-share.ts';
+import { signingKeyPair } from './signing-key.ts';
 import { waitFor } from './wait-for.ts';
 
 const TEAM_DOMAIN = 'test.cloudflareaccess.com';
@@ -134,7 +135,7 @@ describe('one Access application per project', () => {
   const boardJson = (id: string) => `/workspaces/${id}?format=json`;
 
   beforeAll(async () => {
-    const { publicKey, privateKey } = await generateKeyPair('RS256');
+    const { publicKey, privateKey } = await signingKeyPair();
     const jwk = (await exportJWK(publicKey)) as JWK;
     jwk.kid = KID;
     jwk.alg = 'RS256';

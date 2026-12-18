@@ -166,7 +166,7 @@ import { createStaleAskNotifier } from './review-stale-notify.ts';
 import { wireRosters } from './roster-wiring.ts';
 import { roleMeets } from './route-role-rules.ts';
 import { ROUTE_TABLE } from './route-table-rows.ts';
-import { mountRouteTable } from './route-table.ts';
+import { routesForServer } from './route-table.ts';
 import { type AccessRoutesContext } from './routes/access.ts';
 import { type AgentIdentityRoutesContext } from './routes/agent-identity.ts';
 import { type AppRoutesContext } from './routes/apps.ts';
@@ -3057,7 +3057,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     // the `/recall/` upgrade, meetings above the doc catch-all, and the rest
     // named in `route-table.ts`). Handing dispatch to a matcher that does not
     // know those adjacencies would change what a request is answered by.
-    routes: mountRouteTable(ROUTE_TABLE, handleWithOrigin),
+    routes: routesForServer(ROUTE_TABLE, handleWithOrigin),
     async fetch(req) {
       return handleWithOrigin(req);
     },

@@ -21,6 +21,8 @@
  *   config, and no inherited `GIT_*` variable, which would point the read
  *   at another repository. These are a second line: they name only the
  *   settings they turn off.
+ * - `noRepositoryAbove(dir)` is true where git could only answer "not a git
+ *   repository", so a caller asks it first and starts no process there.
  */
 import {
   constants,
@@ -112,6 +114,39 @@ export function repoOf(start: string): { top: string; gitDirs: string[] } | null
     const up = dirname(dir);
     if (up === dir) return null;
     dir = up;
+  }
+}
+
+/**
+ * Whether git, run in the folder `dir`, could only answer "not a git
+ * repository": neither it nor any folder above it holds a `.git` or a `HEAD`,
+ * the file every git folder has, a bare repository's included. Callers ask
+ * after `gitBarred`, and answer what they answer when git says so. That costs
+ * two `lstat`s a folder, where a git process costs several ms of the main
+ * thread. Anything not plainly absent (a missing `dir`, a file, a refused
+ * `lstat`) is false, and git is asked as before.
+ */
+export function noRepositoryAbove(dir: string): boolean {
+  let at: string;
+  try {
+    at = realpathSync(dir);
+  } catch {
+    return false;
+  }
+  for (;;) {
+    if (!absent(join(at, '.git')) || !absent(join(at, 'HEAD'))) return false;
+    const up = dirname(at);
+    if (up === at) return true;
+    at = up;
+  }
+}
+
+function absent(path: string): boolean {
+  try {
+    lstatSync(path);
+    return false;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ENOENT';
   }
 }
 

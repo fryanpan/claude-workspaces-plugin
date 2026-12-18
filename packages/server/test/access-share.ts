@@ -15,9 +15,10 @@
  * the machine.
  */
 import { expect } from 'bun:test';
-import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { type JSONWebKeySet, type JWK, SignJWT, exportJWK } from 'jose';
 import { CfApi } from '../src/share/cf-api.ts';
 import type { CfAccessApp, CfAccessPolicy } from '../src/share/cf-api.ts';
+import { signingKeyPair } from './signing-key.ts';
 
 export const ACCESS_TEAM_DOMAIN = 'test.cloudflareaccess.com';
 export const ACCESS_BASE_HOSTNAME = 'tunnel.example.com';
@@ -102,7 +103,7 @@ export interface AccessHarness {
 export async function accessHarness(
   defaultEmail = 'reviewer@partner.example',
 ): Promise<AccessHarness> {
-  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const { publicKey, privateKey } = await signingKeyPair();
   const publicJwk = (await exportJWK(publicKey)) as JWK;
   publicJwk.kid = 'access-share-kid';
   publicJwk.alg = 'RS256';

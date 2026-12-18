@@ -68,7 +68,7 @@ import { isExcluded, normalizeExcludes } from './bind-meta.ts';
 import { containedRoot, runSliced } from './fs-scan-contained.ts';
 import { containedGit, isSafeGitName } from './git-contained.ts';
 import { diffFilesAsync } from './git-diff.ts';
-import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
+import { gitBarred, hardenedGitArgs, hardenedGitEnv, noRepositoryAbove } from './git-hardening.ts';
 import { type Contained, type TreeListed, walkTree } from './tree-fs.ts';
 
 /** Quiet time that closes a burst. */
@@ -241,6 +241,7 @@ async function gitListing(root: string): Promise<Set<string> | null> {
     if (!got?.ok) return null;
     return new Set(got.stdout.split('\0').filter(isSafeGitName));
   }
+  if (noRepositoryAbove(root)) return null;
   try {
     const proc = Bun.spawn(
       [

@@ -43,6 +43,7 @@ import { tasksSidecarPath } from '../src/task-persistence.ts';
 import { buildQueue } from '../src/task-queue.ts';
 import { TaskStore } from '../src/tasks.ts';
 import { seedGoals, seedGoalsOverHttp } from './goal-seed.ts';
+import { waitFor } from './wait-for.ts';
 
 const PERSON = { id: 'known-jordan', name: 'Jordan', kind: 'person' };
 const LEAD = { id: 'agent-cartographer', name: 'Cartographer', kind: 'agent' };
@@ -266,6 +267,8 @@ describe('the durable idle clock', () => {
     expect(clockNow()).toBe(beforeNote);
 
     // And a real edit still moves it, so the clock has not simply been frozen.
+    // The stamp is whole milliseconds, so the edit has to land in a later one.
+    await waitFor(() => Date.now() > beforeNote, { describe: 'the next millisecond' });
     await post(`/workspaces/${workspaceId}/tasks/${task.id}/title`, {
       title: 'Rebuild the crawler queue properly',
       author: PERSON,

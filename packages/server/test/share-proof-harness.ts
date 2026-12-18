@@ -10,12 +10,13 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { type JSONWebKeySet, type JWK, SignJWT, exportJWK } from 'jose';
 import { resetOwnerIdentities } from '../src/actor-identity.ts';
 import type { LeadPaneDeps } from '../src/lead-chat/pane.ts';
 import type { ServerOptions } from '../src/server-options.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { ACCESS_SHARE_CONFIG, mockCfApi } from './access-share.ts';
+import { signingKeyPair } from './signing-key.ts';
 
 const TEAM_DOMAIN = 'test.cloudflareaccess.com';
 const KID = 'share-proof-kid';
@@ -85,7 +86,7 @@ export async function startShareProofServer(
     ownerCalendar?: ServerOptions['ownerCalendar'];
   } = {},
 ): Promise<ShareProofServer> {
-  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const { publicKey, privateKey } = await signingKeyPair();
   const publicJwk = (await exportJWK(publicKey)) as JWK;
   publicJwk.kid = KID;
   publicJwk.alg = 'RS256';

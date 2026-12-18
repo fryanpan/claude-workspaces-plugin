@@ -35,7 +35,7 @@ import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } 
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { type JSONWebKeySet, type JWK, SignJWT, exportJWK } from 'jose';
 import { resolveAgentAuthor } from '../../mcp/src/author.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import {
@@ -46,6 +46,7 @@ import {
   nodeRelayArm,
   startChild,
 } from './relay-harness.ts';
+import { signingKeyPair } from './signing-key.ts';
 import { waitFor } from './wait-for.ts';
 
 const TEAM_DOMAIN = 'test.cloudflareaccess.com';
@@ -179,7 +180,7 @@ beforeAll(async () => {
       original[k](...args);
     };
   }
-  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const { publicKey, privateKey } = await signingKeyPair();
   const publicJwk = (await exportJWK(publicKey)) as JWK;
   publicJwk.kid = KID;
   publicJwk.alg = 'RS256';

@@ -140,6 +140,9 @@ export interface SpokenSessionDeps {
   sendAudio(pcm: Uint8Array): void;
   /** The pause gate's clock; a test passes a fake one. */
   timers?: GateTimers;
+  /** The tapped turns' windows, where the page sends none; the two constants
+   *  above without it. */
+  pauses?: { tap: SpokenPause; agent: SpokenPause };
   /** When each turn's words were heard (`one-voice.ts`); `Date.now` absent. */
   now?: () => number;
   /** The meeting recording on `docId`, or null when none is. */
@@ -442,7 +445,11 @@ export class SpokenSession {
       this.pause = new PauseGate(
         () => void this.finishListening(turn, this.tail === null),
         this.deps.timers,
-        this.pauseAsked ? this.pauseTiming : agent ? AGENT_TURN_PAUSE : SPOKEN_TAP_PAUSE,
+        this.pauseAsked
+          ? this.pauseTiming
+          : agent
+            ? (this.deps.pauses?.agent ?? AGENT_TURN_PAUSE)
+            : (this.deps.pauses?.tap ?? SPOKEN_TAP_PAUSE),
         unfinishedAsk,
         !agent,
       );

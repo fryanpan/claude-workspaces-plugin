@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readDeploySource } from '../src/deploy-source.ts';
@@ -7,6 +7,7 @@ import { DiskDocStateStore } from '../src/doc-state/disk.ts';
 import { statStampSync } from '../src/file-stamp.ts';
 import { scanFolderPaths } from '../src/fs-scan.ts';
 import { diffFiles } from '../src/git-diff.ts';
+import { tailscaleHost, tailscaleStatuses } from '../src/public-host.ts';
 import { boundFiles } from '../src/slow-fs.ts';
 import { SyncWaits, gitWait, syncWaits, waitsClause } from '../src/sync-waits.ts';
 
@@ -158,8 +159,34 @@ describe('the call sites', () => {
 
   it('record git under its subcommand and caller', () => {
     const dir = tempDir();
+    // Outside any repository the server starts no git, so there is nothing to
+    // record: an empty `.git` is enough for it to ask.
+    mkdirSync(join(dir, '.git'));
     expect(labelsOf(() => diffFiles(dir, 'HEAD', null))).toContain('git diff (diff review)');
     expect(labelsOf(() => scanFolderPaths(dir))).toContain('git rev-parse (folder scan)');
     expect(labelsOf(() => readDeploySource(dir))).toContain('git describe (deploy source)');
+  });
+
+  it('record the tailscale lookup, which a test run does not make', () => {
+    // A stand-in program, so this proves the same on a machine without
+    // tailscale. No record is no start: `labelsOf` is the mark.
+    const bin = join(tempDir(), 'tailscale');
+    writeFileSync(bin, '#!/bin/sh\necho \'{"Self":{"DNSName":"saltmarsh.example."}}\'\n');
+    chmodSync(bin, 0o755);
+    let name: string | null = null;
+    const lookUp = () => {
+      name = tailscaleHost(tailscaleStatuses([`${bin}-not-installed`, bin]));
+    };
+    expect(labelsOf(lookUp)).toEqual([]);
+    expect(name).toBeNull();
+
+    const bindHost = process.env.CW_TEST_BIND_HOST;
+    process.env.CW_TEST_BIND_HOST = '';
+    try {
+      expect(labelsOf(lookUp)).toEqual(['tailscale status']);
+      expect<string | null>(name).toBe('saltmarsh.example');
+    } finally {
+      process.env.CW_TEST_BIND_HOST = bindHost;
+    }
   });
 });

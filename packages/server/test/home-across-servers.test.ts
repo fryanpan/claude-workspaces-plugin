@@ -27,6 +27,7 @@ import { type ServerHandle, createServer } from '../src/server.ts';
 import { ACCESS_SHARE_CONFIG, mockCfApi } from './access-share.ts';
 import { landingFrames } from './landing-frames.ts';
 import { signedInPerson } from './signed-in-person.ts';
+import { type SigningKeyPair, signingKeyPair } from './signing-key.ts';
 import { waitFor } from './wait-for.ts';
 
 const TEAM_DOMAIN = 'test.cloudflareaccess.com';
@@ -51,8 +52,10 @@ const fakeToken = (origin: string) => ({
 
 type Sign = (claims: Record<string, unknown>, aud?: string) => Promise<string>;
 
-const signer = async (): Promise<{ jwk: JWK; sign: Sign }> => {
-  const { publicKey, privateKey } = await generateKeyPair('RS256');
+const signer = async ({
+  publicKey,
+  privateKey,
+}: SigningKeyPair): Promise<{ jwk: JWK; sign: Sign }> => {
   const jwk = (await exportJWK(publicKey)) as JWK;
   jwk.kid = KID;
   jwk.alg = 'RS256';
@@ -235,11 +238,11 @@ describe('Home on the Mac shows the project server’s review items', () => {
     );
 
   beforeAll(async () => {
-    const real = await signer();
+    const real = await signer(await signingKeyPair());
     jwks = { keys: [real.jwk] };
     sign = real.sign;
     // Same kid and claims, a key Cloudflare never published.
-    forge = (await signer()).sign;
+    forge = (await signer(await generateKeyPair('RS256'))).sign;
 
     const cloudDir = tmp();
     cloud = createServer({

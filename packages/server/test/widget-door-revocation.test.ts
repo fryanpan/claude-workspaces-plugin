@@ -10,11 +10,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { emailIdentityId } from '@claude-workspaces/core';
-import { type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { type JWK, SignJWT, exportJWK } from 'jose';
 import { SESSION_COOKIE, mintSession, sessionKey, signSession } from '../src/auth/session.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { loadCookieKey } from '../src/share/link-session.ts';
 import { ACCESS_SHARE_CONFIG, mockCfApi } from './access-share.ts';
+import { signingKeyPair } from './signing-key.ts';
 import { waitFor } from './wait-for.ts';
 
 const TEAM_DOMAIN = 'test.cloudflareaccess.com';
@@ -29,7 +30,7 @@ let cfAccess: unknown;
 const cleanups: Array<() => Promise<void> | void> = [];
 
 beforeAll(async () => {
-  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const { publicKey, privateKey } = await signingKeyPair();
   const jwk = (await exportJWK(publicKey)) as JWK;
   Object.assign(jwk, { kid: 'door-revocation', alg: 'RS256', use: 'sig' });
   cfAccess = { teamDomain: TEAM_DOMAIN, audience: AUD, jwks: { keys: [jwk] } };

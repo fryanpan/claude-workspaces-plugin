@@ -12,22 +12,44 @@ import { syncWaits } from './sync-waits.ts';
  * localhost.
  */
 
-export function tailscaleHost(): string | null {
-  const candidates = [
-    '/usr/local/bin/tailscale',
-    '/Applications/Tailscale.app/Contents/MacOS/Tailscale',
-  ];
-  for (const bin of candidates) {
+const TAILSCALE_BINARIES = [
+  '/usr/local/bin/tailscale',
+  '/Applications/Tailscale.app/Contents/MacOS/Tailscale',
+];
+
+/** What each installed `tailscale status --json` prints, one per binary. */
+function* tailscaleStatus(binaries: readonly string[]): Generator<string> {
+  for (const bin of binaries) {
     if (!existsSync(bin)) continue;
+    let out: string;
     try {
-      const out = syncWaits.time('tailscale status', () =>
-        Bun.spawnSync({ cmd: [bin, 'status', '--json'], stdout: 'pipe' }),
-      );
-      const j = JSON.parse(out.stdout.toString('utf8')) as { Self?: { DNSName?: string } };
+      out = syncWaits
+        .time('tailscale status', () =>
+          Bun.spawnSync({ cmd: [bin, 'status', '--json'], stdout: 'pipe' }),
+        )
+        .stdout.toString('utf8');
+    } catch {
+      continue; // would not start: try the next binary
+    }
+    yield out;
+  }
+}
+
+/** `CW_TEST_BIND_HOST` (`server.ts`): every server of a `bun test` run is on
+ *  loopback, which no tailnet name reaches, so none of them asks for one. */
+export const tailscaleStatuses = (
+  binaries: readonly string[] = TAILSCALE_BINARIES,
+): Iterable<string> => (process.env.CW_TEST_BIND_HOST ? [] : tailscaleStatus(binaries));
+
+/** This machine's MagicDNS name, from the first status that has one. */
+export function tailscaleHost(statuses: Iterable<string> = tailscaleStatuses()): string | null {
+  for (const status of statuses) {
+    try {
+      const j = JSON.parse(status) as { Self?: { DNSName?: string } };
       const dns = j.Self?.DNSName?.replace(/\.$/, '');
       if (dns) return dns;
     } catch {
-      // ignore — try next candidate
+      // not a status: try the next binary
     }
   }
   return null;

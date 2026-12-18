@@ -21,6 +21,7 @@ import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } fro
 import { handleBoardRequest } from '../../../infra/board-router-worker/worker.js';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { ACCESS_SHARE_CONFIG, mockCfApi } from './access-share.ts';
+import { type SigningKeyPair, signingKeyPair } from './signing-key.ts';
 
 const TEAM_DOMAIN = 'test.cloudflareaccess.com';
 const KID = 'board-router-kid';
@@ -37,8 +38,10 @@ let jwks: JSONWebKeySet;
 let sign: Sign;
 let forge: Sign;
 
-const signer = async (kid: string): Promise<{ jwk: JWK; sign: Sign }> => {
-  const { publicKey, privateKey } = await generateKeyPair('RS256');
+const signer = async (
+  kid: string,
+  { publicKey, privateKey }: SigningKeyPair,
+): Promise<{ jwk: JWK; sign: Sign }> => {
   const jwk = (await exportJWK(publicKey)) as JWK;
   jwk.kid = kid;
   jwk.alg = 'RS256';
@@ -58,11 +61,11 @@ const signer = async (kid: string): Promise<{ jwk: JWK; sign: Sign }> => {
 };
 
 beforeAll(async () => {
-  const real = await signer(KID);
+  const real = await signer(KID, await signingKeyPair());
   jwks = { keys: [real.jwk] };
   sign = real.sign;
   // Same kid, same claims, a key Cloudflare never published.
-  forge = (await signer(KID)).sign;
+  forge = (await signer(KID, await generateKeyPair('RS256'))).sign;
 });
 
 describe('the one address routes a board to the server that holds it', () => {

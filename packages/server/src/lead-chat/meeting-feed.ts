@@ -91,6 +91,8 @@ export interface LeadMeetingFeedDeps {
    *  for replay. How many streams took it. */
   send(workspaceId: string, agentId: string, frame: FeedFrame, transient: boolean): number;
   schedule: TickScheduler;
+  /** How long a line waits for others; `LEAD_MEETING_BATCH_MS` without it. */
+  batchMs?: number;
   now?: () => number;
 }
 
@@ -158,7 +160,10 @@ export class LeadMeetingFeed {
     }
     h.lines.push({ turn: line.turn, who: line.who, text: line.text });
     if (h.timer === null) {
-      h.timer = this.deps.schedule.set(() => this.flush(workspaceId), LEAD_MEETING_BATCH_MS);
+      h.timer = this.deps.schedule.set(
+        () => this.flush(workspaceId),
+        this.deps.batchMs ?? LEAD_MEETING_BATCH_MS,
+      );
     }
   }
 

@@ -1,5 +1,5 @@
 /**
- * The delays a board and its open pages run on, beside the doc cadences in
+ * The delays a board, its open pages and its microphones run on, beside the doc cadences in
  * `doc-store-timings.ts` and scaled by the same `CW_TEST_TIMING_SCALE`: how
  * long a save, a snapshot or a burst of changes gathers before it goes out.
  *
@@ -32,6 +32,15 @@ export type BoardTimings = {
   folderPollMs: number;
   /** Thread change → the request for its summary (`summarize.ts`). */
   summaryMs: number;
+  /** Silence that ends a tapped question to the board, and one that stops
+   *  mid-sentence (`SPOKEN_TAP_PAUSE`). */
+  tapPauseMs: number;
+  tapPauseUnfinishedMs: number;
+  /** The same two for a turn to a named agent (`AGENT_TURN_PAUSE`). */
+  agentPauseMs: number;
+  agentPauseUnfinishedMs: number;
+  /** How long a settled meeting line waits for others (`LEAD_MEETING_BATCH_MS`). */
+  leadMeetingBatchMs: number;
 };
 
 export const DEFAULT_BOARD_TIMINGS: BoardTimings = {
@@ -43,10 +52,27 @@ export const DEFAULT_BOARD_TIMINGS: BoardTimings = {
   folderMaxWaitMs: 500,
   folderPollMs: 1000,
   summaryMs: 3000,
+  tapPauseMs: 2000,
+  tapPauseUnfinishedMs: 3000,
+  agentPauseMs: 2500,
+  agentPauseUnfinishedMs: 3500,
+  leadMeetingBatchMs: 1000,
 };
 
 /** Resolved once, at module load, as `DOC_STORE_TIMINGS` is. */
 export const BOARD_TIMINGS: BoardTimings = {
   ...scaleTimings(DEFAULT_BOARD_TIMINGS, process.env.CW_TEST_TIMING_SCALE),
   pageNudgeMs: DEFAULT_BOARD_TIMINGS.pageNudgeMs,
+};
+
+/** The spoken pauses as the two windows a spoken-reply socket takes. */
+export const SPOKEN_PAUSES = {
+  tap: {
+    finishedMs: BOARD_TIMINGS.tapPauseMs,
+    unfinishedMs: BOARD_TIMINGS.tapPauseUnfinishedMs,
+  },
+  agent: {
+    finishedMs: BOARD_TIMINGS.agentPauseMs,
+    unfinishedMs: BOARD_TIMINGS.agentPauseUnfinishedMs,
+  },
 };

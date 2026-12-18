@@ -27,7 +27,12 @@ import { LeadAnswers } from './lead-answer.ts';
 import type { MeetingRoom } from './meeting-ask.ts';
 import { OneVoice } from './one-voice.ts';
 import type { GateTimers } from './pause-gate.ts';
-import { type SpokenEngines, SpokenSession, availableSetups } from './session.ts';
+import {
+  type SpokenEngines,
+  SpokenSession,
+  type SpokenSessionDeps,
+  availableSetups,
+} from './session.ts';
 import type { SpokenTimings } from './timings.ts';
 
 export interface SpokenWs {
@@ -78,6 +83,8 @@ export interface SpokenReplyRelayDeps {
   now?: () => number;
   /** Each session's pause-gate timers; a test passes a fake clock. */
   timers?: GateTimers;
+  /** The tapped turns' silence windows (`SpokenSessionDeps`). */
+  pauses?: SpokenSessionDeps['pauses'];
 }
 
 /**
@@ -212,6 +219,7 @@ export class SpokenReplyRelay {
       parseContext: (raw) => this.deps.parseContext(raw, workspaceId),
       ...(this.deps.meetingEars ? { meetingEars: this.deps.meetingEars } : {}),
       ...(this.deps.timers ? { timers: this.deps.timers } : {}),
+      ...(this.deps.pauses ? { pauses: this.deps.pauses } : {}),
       ...(this.deps.now ? { now: this.deps.now } : {}),
       ownerOnPage: ws.data.ownerProven === true,
       sendJson: send,

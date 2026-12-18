@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bu
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { SpokenPause } from '@claude-workspaces/core/spoken-reply';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import type { SpokenAnswer } from '../src/spoken-reply/answer.ts';
 import {
@@ -205,10 +206,14 @@ describe('the lead’s answer through the real server', () => {
 
   /** A page listening again while the lead works (Bryan, 3 Nov: "when the
    *  agent starts thinking I can no longer record anything"): its new start
-   *  opens a listener before the answer arrives. */
-  async function listenAgain(ws: WebSocket): Promise<TranscriptionOpenOpts | undefined> {
+   *  opens a listener before the answer arrives. `pause` is the silence that
+   *  ends its turn, for a case that needs the speaker still talking. */
+  async function listenAgain(
+    ws: WebSocket,
+    pause?: SpokenPause,
+  ): Promise<TranscriptionOpenOpts | undefined> {
     const before = opened.length;
-    ws.send(JSON.stringify({ type: 'start', setup: 1, mode: 'tap', author: PERSON }));
+    ws.send(JSON.stringify({ type: 'start', setup: 1, mode: 'tap', author: PERSON, pause }));
     await waitFor(() => opened.length > before, { describe: 'listener opened again' });
     return opened.at(-1);
   }
@@ -263,7 +268,9 @@ describe('the lead’s answer through the real server', () => {
     const { ws, frames } = await connect();
     await ask(ws, frames, 'go research ferry fares to Harborlight');
     const queueId = queued().at(-1) ?? '';
-    const ears = await listenAgain(ws);
+    // The suite's scaled pause is 200ms, which a busy runner can spend before
+    // the answer below arrives; the speaker has to be mid-sentence when it does.
+    const ears = await listenAgain(ws, { finishedMs: 10_000, unfinishedMs: 10_000 });
     ears?.onTurn({ turn: 0, text: 'and while you are at it', final: false });
     await waitFor(
       () => frames.some((f) => f.type === 'heard' && f.text === 'and while you are at it'),

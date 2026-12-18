@@ -28,12 +28,13 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { emailIdentityId } from '@claude-workspaces/core';
-import { type JSONWebKeySet, type JWK, SignJWT, exportJWK, generateKeyPair } from 'jose';
+import { type JSONWebKeySet, type JWK, SignJWT, exportJWK } from 'jose';
 import { clearListingCache } from '../src/fs-listing.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { CfApi } from '../src/share/cf-api.ts';
 import type { CfAccessApp, CfAccessPolicy } from '../src/share/cf-api.ts';
 import type { Share } from '../src/share/types.ts';
+import { signingKeyPair } from './signing-key.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 const TEAM_DOMAIN = 'test.cloudflareaccess.com';
@@ -158,7 +159,7 @@ describe('host gate + share scoping over HTTP', () => {
     });
 
   beforeAll(async () => {
-    const { publicKey, privateKey } = await generateKeyPair('RS256');
+    const { publicKey, privateKey } = await signingKeyPair();
     const publicJwk = (await exportJWK(publicKey)) as JWK;
     publicJwk.kid = KID;
     publicJwk.alg = 'RS256';
@@ -679,7 +680,7 @@ describe('workspace share over HTTP', () => {
     });
 
   beforeAll(async () => {
-    const { publicKey, privateKey } = await generateKeyPair('RS256');
+    const { publicKey, privateKey } = await signingKeyPair();
     const publicJwk = (await exportJWK(publicKey)) as JWK;
     publicJwk.kid = KID;
     publicJwk.alg = 'RS256';

@@ -4,7 +4,9 @@ import { BOARD_TIMINGS, DEFAULT_BOARD_TIMINGS } from '../src/board-timings.ts';
 import { scaleTimings } from '../src/doc-store-timings.ts';
 import { MAX_WAIT_MS, POLL_MS, SETTLE_MS } from '../src/folder-watch.ts';
 import { LANDING_COALESCE_MS } from '../src/landing-changes.ts';
+import { LEAD_MEETING_BATCH_MS } from '../src/lead-chat/meeting-feed.ts';
 import { NUDGE_COALESCE_MS } from '../src/page-nudges.ts';
+import { AGENT_TURN_PAUSE, SPOKEN_TAP_PAUSE } from '../src/spoken-reply/session.ts';
 import { DEBOUNCE_MS } from '../src/summarize.ts';
 
 const PRODUCTION = {
@@ -16,6 +18,11 @@ const PRODUCTION = {
   folderMaxWaitMs: 500,
   folderPollMs: 1000,
   summaryMs: 3000,
+  tapPauseMs: 2000,
+  tapPauseUnfinishedMs: 3000,
+  agentPauseMs: 2500,
+  agentPauseUnfinishedMs: 3500,
+  leadMeetingBatchMs: 1000,
 };
 
 describe('board timings', () => {
@@ -58,6 +65,11 @@ describe('board timings', () => {
       folderMaxWaitMs: MAX_WAIT_MS,
       folderPollMs: POLL_MS,
       summaryMs: DEBOUNCE_MS,
+      tapPauseMs: SPOKEN_TAP_PAUSE.finishedMs,
+      tapPauseUnfinishedMs: SPOKEN_TAP_PAUSE.unfinishedMs,
+      agentPauseMs: AGENT_TURN_PAUSE.finishedMs,
+      agentPauseUnfinishedMs: AGENT_TURN_PAUSE.unfinishedMs,
+      leadMeetingBatchMs: LEAD_MEETING_BATCH_MS,
     });
   });
 
@@ -72,6 +84,11 @@ describe('board timings', () => {
       folderMaxWaitMs: 50,
       folderPollMs: 100,
       summaryMs: 300,
+      tapPauseMs: 200,
+      tapPauseUnfinishedMs: 300,
+      agentPauseMs: 250,
+      agentPauseUnfinishedMs: 350,
+      leadMeetingBatchMs: 100,
     });
   });
 

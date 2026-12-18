@@ -8,6 +8,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { join } from 'node:path';
 import { type ShareTarget, shareScopeAllows } from '../src/middleware/host-guard.ts';
 import { ROUTE_TABLE } from '../src/route-table-rows.ts';
@@ -172,6 +173,92 @@ describe('mountRouteTable()', () => {
     const expected = new Set(ROUTE_TABLE.map((e) => e.pattern).filter((p) => p !== '*'));
     expect(new Set(Object.keys(mounted))).toEqual(expected);
     for (const value of Object.values(mounted)) expect(value).toBe(handler);
+  });
+
+  it('answers every address as a server with no table does', async () => {
+    // `routesForServer` mounts the table on a process's first server only, so
+    // the two kinds have to be one to a caller. Raw sockets, because `fetch`
+    // would tidy the odd addresses before they were sent.
+    const echo = (req: Request) => Response.json([req.method, req.url]);
+    const servers = [{}, { routes: mountRouteTable(ROUTE_TABLE, echo) }].map((extra) =>
+      Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: echo, ...extra }),
+    );
+    const ask = (port: number, method: string, path: string): Promise<string> =>
+      new Promise((resolve, reject) => {
+        let got = '';
+        const socket = connect(port, '127.0.0.1', () =>
+          socket.write(`${method} ${path} HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n`),
+        );
+        socket.on('data', (chunk) => {
+          got += chunk;
+        });
+        socket.on('close', () => resolve(got.replace(/^Date:.*$/im, '')));
+        socket.on('error', reject);
+      });
+    const rows = ['/', '/workspaces/:ws', '/workspaces/:ws/docs/:docId', '/recall/:token'];
+    const odd = ['/workspaces/%zz/docs', '/workspaces/a%2Fb/docs/x', '//workspaces/a', '/nowhere'];
+    try {
+      for (const path of [...rows.map(exampleFor), ...odd]) {
+        for (const method of ['GET', 'HEAD', 'POST', 'OPTIONS']) {
+          const [bare, mounted] = await Promise.all(
+            servers.map((s) => ask(s.port ?? 0, method, path)),
+          );
+          expect(bare, `${method} ${path}`).toStartWith('HTTP/1.1 200');
+          expect(mounted, `${method} ${path}`).toBe(bare ?? '');
+        }
+      }
+    } finally {
+      for (const s of servers) await s.stop(true);
+    }
+  });
+
+  it('hands on a body and opens a socket as a server with no table does', async () => {
+    // Nearly every server of the suite has no table, and the product's always
+    // has one, so a request body and an upgrade are proved through the table here.
+    type SocketData = { url: string };
+    const serve = (mount: boolean) => {
+      const server: Bun.Server<SocketData> = Bun.serve<SocketData>({
+        port: 0,
+        hostname: '127.0.0.1',
+        routes: mount ? mountRouteTable(ROUTE_TABLE, answer) : {},
+        fetch: (req) => answer(req),
+        websocket: {
+          message(ws, message) {
+            ws.send(`heard ${message}`);
+          },
+        },
+      });
+      async function answer(req: Request): Promise<Response | undefined> {
+        await Promise.resolve();
+        if (server.upgrade(req, { data: { url: req.url } })) return undefined;
+        return new Response(`read ${await req.text()}`);
+      }
+      return server;
+    };
+    const talk = (port: number | undefined, path: string): Promise<unknown> =>
+      new Promise((resolve, reject) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
+        ws.addEventListener('open', () => ws.send('Riverbend'));
+        ws.addEventListener('message', (ev) => {
+          ws.close();
+          resolve(ev.data);
+        });
+        ws.addEventListener('error', () => reject(new Error(`${path} was not upgraded`)));
+      });
+    const paths = ['/workspaces/:ws', '/workspaces/:ws/docs/:docId'].map(exampleFor);
+    for (const mount of [false, true]) {
+      const server = serve(mount);
+      try {
+        for (const path of paths) {
+          const url = `http://127.0.0.1:${server.port}${path}`;
+          const res = await fetch(url, { method: 'POST', body: 'Saltmarsh' });
+          expect(await res.text(), `${mount} ${path}`).toBe('read Saltmarsh');
+          expect(await talk(server.port, path), `${mount} ${path}`).toBe('heard Riverbend');
+        }
+      } finally {
+        await server.stop(true);
+      }
+    }
   });
 });
 
