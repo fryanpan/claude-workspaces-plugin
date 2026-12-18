@@ -62,6 +62,8 @@ describe('resolve/reopen broadcast actor', () => {
     rmSync(srcDir, { recursive: true, force: true });
   });
 
+  const channelOf = (docId: string) => handle.docStore.get(docId)?.docId;
+
   async function seedThread(docId: string): Promise<string> {
     const path = join(srcDir, `${docId}.md`);
     writeFileSync(path, `# ${docId}\n\nBody.\n`);
@@ -78,7 +80,7 @@ describe('resolve/reopen broadcast actor', () => {
   it('thread.resolved carries the resolver as actor, not the creator, and no comment', async () => {
     const threadId = await seedThread('doc-resolve');
     const stream = await get(`/workspaces/${WS}/docs/doc-resolve/events:stream`);
-    const on = listenFrames(stream);
+    const on = listenFrames(stream, channelOf('doc-resolve'));
 
     await post(`/workspaces/${WS}/docs/doc-resolve/threads/${threadId}/resolve`, {
       author: resolver,
@@ -106,7 +108,7 @@ describe('resolve/reopen broadcast actor', () => {
     });
 
     const stream = await get(`/workspaces/${WS}/docs/doc-reopen/events:stream`);
-    const on = listenFrames(stream);
+    const on = listenFrames(stream, channelOf('doc-reopen'));
 
     await post(`/workspaces/${WS}/docs/doc-reopen/threads/${threadId}/reopen`, {
       author: resolver,
@@ -125,7 +127,7 @@ describe('resolve/reopen broadcast actor', () => {
   it('thread.replied still carries the replying author on the comment', async () => {
     const threadId = await seedThread('doc-reply');
     const stream = await get(`/workspaces/${WS}/docs/doc-reply/events:stream`);
-    const on = listenFrames(stream);
+    const on = listenFrames(stream, channelOf('doc-reply'));
 
     await post(`/workspaces/${WS}/docs/doc-reply/threads/${threadId}/comments`, {
       author: resolver,

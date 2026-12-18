@@ -33,8 +33,9 @@ function channelOf(url: string): string | undefined {
   return board ? `ws~${decodeURIComponent(board)}` : undefined;
 }
 
-/** Attach to an already-open `text/event-stream` response. */
-export function listenFrames(res: Response): FrameListener {
+/** Attach to an already-open `text/event-stream` response. A doc opened by a
+ *  readable name is stored, and heard, under another id: pass that one. */
+export function listenFrames(res: Response, channel = channelOf(res.url)): FrameListener {
   const frames: Frame[] = [];
   const reader = (res.body as ReadableStream<Uint8Array>).getReader();
   const decoder = new TextDecoder();
@@ -75,7 +76,6 @@ export function listenFrames(res: Response): FrameListener {
       opened();
     }
   })();
-  const channel = channelOf(res.url);
   return {
     frames,
     open,

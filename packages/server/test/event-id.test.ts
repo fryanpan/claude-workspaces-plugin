@@ -79,7 +79,7 @@ describe('broadcast event ids', () => {
 
     const docStream = await get(`/workspaces/${workspace.id}/docs/doc-one/events:stream`);
     const boardStream = await get(`/workspaces/${encodeURIComponent(workspace.id)}/events:stream`);
-    const onDoc = listenFrames(docStream);
+    const onDoc = listenFrames(docStream, handle.docStore.get('doc-one')?.docId);
     const onBoard = listenFrames(boardStream);
 
     const comment = (text: string) =>
