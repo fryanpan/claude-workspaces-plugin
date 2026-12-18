@@ -288,6 +288,7 @@ describe('an item another server holds, on Home', () => {
     const { thread } = await ok<{ thread: { id: string } }>(
       call(cloud, `/workspaces/${board}/docs/task:${f.taskId}/threads`, {
         text: DECISION.headline,
+        anchor: { kind: 'subject' },
         review: DECISION,
         author: AGENT,
       }),
