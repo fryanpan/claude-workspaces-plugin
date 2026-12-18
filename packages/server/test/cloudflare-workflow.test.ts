@@ -31,6 +31,7 @@ interface Job {
   concurrency?: { group?: string } | string;
   needs?: string | string[];
   environment?: string;
+  strategy?: Record<string, unknown>;
   env?: Record<string, string>;
   steps?: {
     name?: string;
@@ -229,6 +230,10 @@ describe('fly.yml', () => {
     expect(Object.keys(fly.on)).not.toContain('pull_request');
     expect(fly.jobs.deploy?.environment).toBe(`${environmentFor('${{ matrix.project }}')}`);
     expect(fly.jobs.projects?.environment).toBeUndefined();
+  });
+
+  it('deploys one project at a time, and one that fails does not stop the rest', () => {
+    expect(fly.jobs.deploy?.strategy).toMatchObject({ 'max-parallel': 1, 'fail-fast': false });
   });
 
   it("hands the project's own token to the deploy step alone, and nothing else", () => {

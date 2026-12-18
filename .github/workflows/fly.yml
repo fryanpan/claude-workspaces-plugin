@@ -68,6 +68,11 @@ jobs:
     if: github.ref == 'refs/heads/main' && needs.projects.outputs.matrix != '[]'
     strategy:
       fail-fast: false
+      # Every project's image comes from the same commit on one shared builder.
+      # One at a time, the first job builds it and the rest reuse its layers.
+      # Side by side, all of them built it at once and hung that builder twice
+      # on 18 Dec.
+      max-parallel: 1
       matrix:
         project: ${{ fromJSON(needs.projects.outputs.matrix) }}
     runs-on: ubuntu-latest
