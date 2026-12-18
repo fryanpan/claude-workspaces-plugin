@@ -124,6 +124,10 @@ describe('an answer that may have landed', () => {
     ['a timeout', () => Promise.reject(new DOMException('late', 'TimeoutError'))],
     ['a 502 from the edge', replying(502, {})],
     ['a 200 that says nothing', async () => new Response('<html>')],
+    [
+      'a reply too long to read',
+      replying(200, { recorded: 'answered', open: false, pad: 'x'.repeat(5_000) }),
+    ],
     ['a 200 that names no outcome', replying(200, { recorded: 'yes', open: false })],
   ])('is not tried again after %s until the feed has been read since', async (_why, post) => {
     const { answers, log } = setup(post);

@@ -25,6 +25,36 @@ import { readAnswerKey, signHomeAnswer } from './auth/home-answer-signature.ts';
  *  it records it (`answer-coverage.ts`), so this is longer than a feed read. */
 const ANSWER_TIMEOUT_MS = 20_000;
 
+/** The most bytes of the other server's reply that are read. */
+const MAX_REPLY_BYTES = 4_000;
+
+/** The reply as an object, or null when it is too long or not one. Throws
+ *  when the connection broke while it was being read. */
+async function readReply(res: Response): Promise<Record<string, unknown> | null> {
+  const reader = res.body?.getReader();
+  if (!reader) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_REPLY_BYTES) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  try {
+    const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return parsed !== null && typeof parsed === 'object'
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface RemoteAnswer {
   key: string;
   /** The row's `since`, as the owner was shown it. */
@@ -105,7 +135,7 @@ export function createRemoteAnswers(opts: {
 
   const outcomeOf = async (res: Response): Promise<RemoteAnswerResult> => {
     if (res.status >= 500 || res.status === 408) return { ok: false, reason: 'unconfirmed' };
-    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    const body = await readReply(res);
     if (res.status === 200) {
       const recorded = RECORDED.find((r) => r === body?.recorded);
       // A 200 that does not say what was recorded confirms nothing.

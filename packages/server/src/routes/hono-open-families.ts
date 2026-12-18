@@ -1,8 +1,8 @@
 /**
  * ── The families Hono answers above admission (M12) ──
  *
- * The home feed and the answer given from it, the board import, the GitHub hub, the GitHub proxy's link
- * and the connect link. Their callers name
+ * The home feed and the answer given from it, the board import, the GitHub
+ * hub, the GitHub proxy's link and the connect link. Their callers name
  * nobody — a peer server, a relay, a loopback tool — so each family checks
  * its own caller, and all are tried inside the gates
  * (`hono-gates.ts`): below the CORS preflight and the cross-origin
