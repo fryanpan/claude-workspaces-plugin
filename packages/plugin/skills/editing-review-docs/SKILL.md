@@ -190,6 +190,21 @@ or `"carto-light"` picks a keyless map instead. Props, examples and limits:
 <StreetMap title="Harborlight halls" rings={[150, 300]} src="data/halls.json" />
 ```
 
+## Citing a source in a footnote
+
+Write a footnote as `^[…]`, inside the sentence it supports. To cite a PDF,
+link to the publisher's own file, end the address with `#page=N`, and quote
+the words you rely on:
+
+```md
+Permits expire after one year^[[Title 16, p. 12](https://harborlight.example.org/title-16.pdf#page=12): "shall expire one year after issue".].
+```
+
+`N` counts the file's pages from 1, which can differ from the number printed
+on the page. Open the link and check that page. The reader lands on the page
+with no highlight, so the quote tells them what to look for. Do not host a
+copy of the PDF.
+
 ## Signals the file is under review
 
 - The user said "review", "workspace", "live feedback", or "the editor" — the
