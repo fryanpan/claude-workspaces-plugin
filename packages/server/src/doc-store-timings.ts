@@ -66,27 +66,29 @@ export const DEFAULT_DOC_STORE_TIMINGS: DocStoreTimings = {
 const MIN_MS = 5;
 
 /**
- * Resolve the cadences for a scale factor. Anything that is not a finite
- * number in `(0, 1]` yields the defaults untouched — including `undefined`,
- * an empty string, a word, a negative, a zero, and anything above 1.
+ * A set of cadences under a scale factor, all multiplied by the one number.
+ * Anything that is not a finite number in `(0, 1]` yields the defaults
+ * untouched — including `undefined`, an empty string, a word, a negative, a
+ * zero, and anything above 1. Shared with `board-timings.ts`, so the two sets
+ * cannot come to read the variable differently.
  */
-export function resolveDocStoreTimings(scale: string | undefined): DocStoreTimings {
-  if (scale === undefined || scale.trim() === '') return { ...DEFAULT_DOC_STORE_TIMINGS };
+export function scaleTimings<K extends string>(
+  defaults: Readonly<Record<K, number>>,
+  scale: string | undefined,
+): Record<K, number> {
+  const out = { ...defaults };
+  if (scale === undefined || scale.trim() === '') return out;
   const factor = Number(scale);
-  if (!Number.isFinite(factor) || factor <= 0 || factor > 1)
-    return { ...DEFAULT_DOC_STORE_TIMINGS };
-  const scaled = (ms: number): number => Math.max(MIN_MS, Math.round(ms * factor));
-  return {
-    filePollMs: scaled(DEFAULT_DOC_STORE_TIMINGS.filePollMs),
-    readDebounceMs: scaled(DEFAULT_DOC_STORE_TIMINGS.readDebounceMs),
-    writeBackMs: scaled(DEFAULT_DOC_STORE_TIMINGS.writeBackMs),
-    persistMs: scaled(DEFAULT_DOC_STORE_TIMINGS.persistMs),
-    revisionSettleMs: scaled(DEFAULT_DOC_STORE_TIMINGS.revisionSettleMs),
-    reanchorMs: scaled(DEFAULT_DOC_STORE_TIMINGS.reanchorMs),
-    boundReadDeadlineMs: scaled(DEFAULT_DOC_STORE_TIMINGS.boundReadDeadlineMs),
-    boundReadRetryMs: scaled(DEFAULT_DOC_STORE_TIMINGS.boundReadRetryMs),
-    whiteboardSettleMs: scaled(DEFAULT_DOC_STORE_TIMINGS.whiteboardSettleMs),
-  };
+  if (!Number.isFinite(factor) || factor <= 0 || factor > 1) return out;
+  for (const key of Object.keys(out) as K[]) {
+    out[key] = Math.max(MIN_MS, Math.round(defaults[key] * factor));
+  }
+  return out;
+}
+
+/** The doc cadences under a scale factor. */
+export function resolveDocStoreTimings(scale: string | undefined): DocStoreTimings {
+  return scaleTimings(DEFAULT_DOC_STORE_TIMINGS, scale);
 }
 
 /**
