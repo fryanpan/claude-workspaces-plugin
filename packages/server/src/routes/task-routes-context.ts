@@ -272,6 +272,8 @@ export interface TaskRouteRequest {
   /** The board this request is that board's lead on (the admission gate's
    *  `leadBoard`, `middleware/lead-scope.ts`), or null/absent. */
   leadBoard?: string | null;
+  /** The agent a board token or board socket proved, or null/absent. */
+  boardAgent?: { agentId: string } | null;
   /**
    * The PERSON this request proved — the Access email or the signed session
    * cookie — or null. Never a body's claim, a widget token or an agent

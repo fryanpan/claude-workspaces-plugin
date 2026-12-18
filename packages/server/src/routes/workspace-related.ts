@@ -160,7 +160,9 @@ export async function handleWorkspaceRelated(
     if (docId === fromDocId) continue; // The request's own doc is not a match for itself.
     const meta = docStore.peekMeta(docId);
     if (!meta || meta.type !== 'markdown') continue;
-    const path = meta.relPath ?? meta.sourceUrl;
+    // `sourceUrl` can be a path on this machine, which a lead working from its
+    // own machine is not told.
+    const path = meta.relPath ?? (rq.visitor ? undefined : meta.sourceUrl);
     const title = meta.title ?? meta.alias ?? docId;
     const linkedFrom = anyGoalLinking.get(docId);
     // Either shape earns a PLACE in the candidate set: it reads as a plan, or

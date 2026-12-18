@@ -326,7 +326,18 @@ whether its session can be reached, and when it last sent a heartbeat and
 called a tool. On the Mac, `GET /api/home-remotes` (trusted-local, refused
 to share visitors) lists each followed board with whether it was reached, its
 lead, its escalation and how many items wait there, with no remote text, so
-Team Lead can read every lead's state from one place. Tests:
+Team Lead can read every lead's state from one place.
+
+A lead joining or going away sends the follower one `landing.changed` frame,
+so that read is right within a minute (`home-lead-watch.ts`). Attaching and
+the lead's event stream opening are seen at once. Going away has no event:
+the lead's stream closing is the sign, reported after three seconds so a
+reconnect is not, and a sweep every 15 seconds finds a lead that never opened
+a stream. Only a changed pair of lead id and `live` sends the frame, never a
+heartbeat or a tool call, and only for a board whose feed has been read.
+Here `live` is false once the lead's stream has closed, unless it has been
+heard from since. The delivery check the board itself uses still says yes for
+up to fifteen minutes while any tab is open. Tests: `home-lead-watch.test.ts`,
 `remote-escalations.test.ts`, `remote-team-lead-hold.test.ts`,
 `lead-status.test.ts`, `remote-escalation-across-servers.test.ts`.
 

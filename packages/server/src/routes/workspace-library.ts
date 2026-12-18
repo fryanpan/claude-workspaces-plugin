@@ -56,6 +56,8 @@ export interface LibraryRouteRequest {
   scope?: WorkspaceScope<BoardWorkspace>;
   req: Request;
   visitor: ShareTarget | null;
+  /** The board this request is that board's lead on, or null/absent. */
+  leadBoard?: string | null;
   /** The request's author: a proven session outranks the claim it is handed. */
   authorFor?: (claimed: unknown) => User | undefined;
 }

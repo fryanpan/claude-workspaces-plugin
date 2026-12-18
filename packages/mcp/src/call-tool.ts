@@ -93,6 +93,9 @@ export const NO_AUTO_WATCH_TOOLS = new Set([
   // so a walled lead's pre-call watch was refused and never saved. They watch
   // the id the server answers with, after the create (tools/docs.ts).
   ...ATTACH_THEN_WATCH_TOOLS,
+  // An archived doc is on no board until the call restores it, so the same
+  // refusal met this one. It watches after the restore too.
+  'unarchive_doc',
 ]);
 
 /**

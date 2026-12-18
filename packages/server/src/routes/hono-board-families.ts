@@ -313,6 +313,7 @@ export function honoBoardFamilies(ctx: HonoBoardFamiliesContext): HonoBoardFamil
         handleDispatchAndNoteRoutes(ctx.taskRoutesCtx, {
           ...scoped(v),
           leadBoard: v.leadBoard,
+          boardAgent: v.boardAgent,
           refuseCategoryAuthor: v.refuseCategoryAuthor,
         }),
       ),
@@ -340,7 +341,13 @@ export function honoBoardFamilies(ctx: HonoBoardFamiliesContext): HonoBoardFamil
     // on the three modules' rows under `library/`.
     (app) =>
       claimRows(app, ctx, LIBRARY_MODULES, async (v) => {
-        const rq = { scope: v.scope, req: v.req, visitor: v.visitor, authorFor: v.authorFor };
+        const rq = {
+          scope: v.scope,
+          req: v.req,
+          visitor: v.visitor,
+          leadBoard: v.leadBoard,
+          authorFor: v.authorFor,
+        };
         return (
           (await handleLibraryRoutes(ctx.libraryRoutesCtx, rq)) ??
           (await handleLibraryFolderRoutes(ctx.libraryRoutesCtx, rq)) ??
@@ -385,6 +392,8 @@ export function honoBoardFamilies(ctx: HonoBoardFamiliesContext): HonoBoardFamil
             pathname: v.pathname,
             url: v.url,
             visitor: v.visitor,
+            leadBoard: v.leadBoard,
+            boardAgent: v.boardAgent,
             scope: v.scope,
           }),
       ),
