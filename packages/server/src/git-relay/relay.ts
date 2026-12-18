@@ -48,8 +48,16 @@ const MAX_WAIT_MS = 60_000;
 const MAX_PUSH_BYTES = 64 * 1024 * 1024;
 /** A job is names and a pull request's text; a hostile server's answer is not read past this. */
 const MAX_JOB_BYTES = 1024 * 1024;
-/** Jobs taken from one server at once; past it, the answer is "busy". */
-const MAX_WORKING = 20;
+/**
+ * Jobs taken from one server at once; past it, the answer is "busy". An
+ * honest server offers fewer: `MAX_JOBS_PER_BOARD`, and the approved pushes.
+ */
+const MAX_WORKING = 30;
+/**
+ * Jobs taken from one server in a minute. Each may cost calls on the owner's
+ * GitHub quota and a log line, and a hostile server can offer them without end.
+ */
+const MAX_JOBS_PER_MINUTE = 60;
 
 const realSleep = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -190,6 +198,7 @@ export async function runGitRelay(deps: GitRelayDeps, signal: AbortSignal): Prom
     void run(job);
   };
 
+  const taken: number[] = [];
   let wait = 0;
   let fault = '';
   while (!signal.aborted) {
@@ -215,5 +224,10 @@ export async function runGitRelay(deps: GitRelayDeps, signal: AbortSignal): Prom
     }
     // A server that ends every poll at once would otherwise be asked in a loop.
     if (empty && performance.now() - started < 1000) await sleep(1000, signal);
+    if (empty) continue;
+    taken.push(started);
+    if (taken.length < MAX_JOBS_PER_MINUTE) continue;
+    const early = (taken.shift() ?? 0) + 60_000 - performance.now();
+    if (early > 0) await sleep(early, signal);
   }
 }

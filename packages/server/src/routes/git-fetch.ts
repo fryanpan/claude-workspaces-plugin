@@ -15,8 +15,8 @@
  * own socket. The Mac decides whether the board may read the repo.
  */
 import { randomBytes } from 'node:crypto';
-import { readFileSync, rmSync } from 'node:fs';
 import type { FeatureRequest } from '../feature-module.ts';
+import { streamOnce } from '../git-push/body-file.ts';
 import { isBranchName, isRepoName, proxyKeyHash } from '../git-push/policy.ts';
 import { FETCH_BRANCH_HEADER, FETCH_SHA_HEADER, MAX_HAVE, SHA } from '../git-push/proxy-jobs.ts';
 import { type ProxyAnswer, ProxyGone, type ProxyLink } from '../git-push/proxy-link.ts';
@@ -81,12 +81,7 @@ export async function handleGitFetchRoute(
   if ('needsApproval' in answer) throw new Error('a push verdict answered a fetch');
   const headers = { [FETCH_SHA_HEADER]: answer.sha, [FETCH_BRANCH_HEADER]: answer.branch };
   if (answer.upToDate) return new Response(null, { status: 204, headers });
-  try {
-    // Read whole so the file can go now: at most MAX_FETCH_BYTES, one lead.
-    return new Response(readFileSync(answer.path), {
-      headers: { ...headers, 'content-type': 'application/x-git-bundle' },
-    });
-  } finally {
-    rmSync(answer.path, { force: true });
-  }
+  return new Response(streamOnce(answer.path), {
+    headers: { ...headers, 'content-type': 'application/x-git-bundle' },
+  });
 }

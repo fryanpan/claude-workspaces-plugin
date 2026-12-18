@@ -65,6 +65,10 @@ export class JobRunner {
   private readonly runGit: GitRunner;
 
   constructor(private readonly d: JobDeps) {
+    // A relay stopped mid-job leaves its bundle, work repo and the file git
+    // reads the proxy token from. Nothing reads them again.
+    for (const sub of ['bundles', 'work', 'auth'])
+      rmSync(join(d.dir, sub), { recursive: true, force: true });
     for (const sub of ['bundles', 'mirrors', 'work'])
       mkdirSync(join(d.dir, sub), { recursive: true, mode: 0o700 });
     this.ledger = new PushLedger(d.dir);

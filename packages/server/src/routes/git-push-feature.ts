@@ -26,6 +26,7 @@ export const gitPushFeature: FeatureModule<FeatureDeps> = {
       credential: gp?.credential ?? (async () => null),
       ...(gp?.remoteUrlFor ? { remoteUrlFor: gp.remoteUrlFor } : {}),
       ...(gp?.runGit ? { runGit: gp.runGit } : {}),
+      ...(gp?.approvedRetryMs ? { approvedRetryMs: gp.approvedRetryMs } : {}),
     });
     const boardExists = (id: string) => taskStore.getWorkspace(id) !== undefined;
     return {

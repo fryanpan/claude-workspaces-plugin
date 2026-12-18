@@ -149,7 +149,7 @@ function startFakeApi(state: { pulls: OpenedPull[]; calls: string[]; refuse: str
 }
 
 export async function startRelayWorld(
-  opts: { repos?: RepoEntry[]; proxyTimings?: ProxyLinkTimings } = {},
+  opts: { repos?: RepoEntry[]; proxyTimings?: ProxyLinkTimings; approvedRetryMs?: number } = {},
 ): Promise<RelayWorld> {
   const mac = mkdtempSync(join(tmpdir(), 'git-relay-mac-'));
   const secrets = join(mac, 'git-relay');
@@ -167,6 +167,7 @@ export async function startRelayWorld(
           throw new Error('the project machine was asked for a GitHub credential');
         },
         ...(opts.proxyTimings ? { proxyTimings: opts.proxyTimings } : {}),
+        ...(opts.approvedRetryMs ? { approvedRetryMs: opts.approvedRetryMs } : {}),
       },
     },
   );

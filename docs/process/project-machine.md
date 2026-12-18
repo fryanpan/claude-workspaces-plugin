@@ -871,7 +871,8 @@ it, and the GitHub proxy must have been restarted on that version once.
    It makes each project's two secrets under
    `~/.config/claude-workspaces/git-relay/<project>/`, prints no value, loads
    the LaunchAgent and checks that the relay logged
-   `running: N project(s)`. It does not touch the GitHub proxy. Until step 3
+   `running: N project(s)`. It takes the proxy's port from `gitProxyPort` in
+   `lead-sandbox.json` (8793 if unset), and does not touch the GitHub proxy. Until step 3
    the relay's polls are refused and it logs that.
 
 3. **Give the board the key's hash.** Add this to the board's entry in the

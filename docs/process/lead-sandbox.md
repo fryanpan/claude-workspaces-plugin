@@ -462,13 +462,15 @@ the bundle:
 The pull request is against the default branch, and the answer carries its
 link. If the branch already has an open one, that one is returned. On a repo
 that waits for approval, the review item shows the title and body, and one
-Push approves the push and the pull request together.
+Push approves the push and the pull request together. Keep that body under
+1,900 words: the review item holds it whole, and a longer one is refused.
 
 **What the lead sees when the Mac is away.** `503 proxy-offline`, at once:
 nothing was queued, so send it again later. `504 proxy-gone` means the Mac
 went away while it worked. The push may have landed; sending it again is safe,
 because a push GitHub already has answers `up-to-date`. A push a person
-approves while the Mac is away is kept and sent when it reconnects.
+approves while the Mac is away is kept and sent when it reconnects, and one
+the Mac could not look at is tried again for half an hour.
 
 **What is refused**: a repo not on the board's list on the Mac, the default
 branch, any push that is not a fast-forward, and every delete. `&pr=1` on a

@@ -25,6 +25,8 @@ import type { PushAuth } from './credential.ts';
 export interface GitCall {
   args: string[];
   env: Record<string, string>;
+  /** When to kill it; `GIT_TIMEOUT_MS` if absent. */
+  timeoutMs?: number;
 }
 
 export interface GitResult {
@@ -37,21 +39,39 @@ export interface GitResult {
 export type GitRunner = (call: GitCall) => Promise<GitResult>;
 
 const GIT_TIMEOUT_MS = 120_000;
+/** A repo's first fetch is the whole of it. */
+const FETCH_TIMEOUT_MS = 480_000;
+/** The most output one call may produce: it is read into memory, and a lead's commits shape it. */
+export const MAX_GIT_OUTPUT = 16 * 1024 * 1024;
 
-export const realGit: GitRunner = async ({ args, env }) => {
+export const realGit: GitRunner = async ({ args, env, timeoutMs = GIT_TIMEOUT_MS }) => {
   const proc = Bun.spawn(['git', ...args], {
     env,
     stdin: 'ignore',
     stdout: 'pipe',
     stderr: 'pipe',
   });
-  const timer = setTimeout(() => proc.kill(), GIT_TIMEOUT_MS);
+  const timer = setTimeout(() => proc.kill(), timeoutMs);
+  // Past the cap git is killed and the call has failed, however it exits.
+  let over = false;
+  const read = async (from: ReadableStream<Uint8Array<ArrayBuffer>>) => {
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    for await (const part of from) {
+      size += part.byteLength;
+      if (size > MAX_GIT_OUTPUT) {
+        over = true;
+        proc.kill();
+        break;
+      }
+      parts.push(part);
+    }
+    return Buffer.concat(parts).toString('utf8');
+  };
   try {
-    const [stdout, stderr] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-    ]);
-    return { code: await proc.exited, stdout, stderr };
+    const [stdout, stderr] = await Promise.all([read(proc.stdout), read(proc.stderr)]);
+    const code = await proc.exited;
+    return { code: over ? 1 : code, stdout, stderr };
   } finally {
     clearTimeout(timer);
   }
@@ -150,7 +170,7 @@ export class ScratchRepo {
   }
 
   /** git with this repo, hardened; `upstream` adds the credential and one protocol. */
-  async git(args: string[], upstream?: Upstream): Promise<GitResult> {
+  async git(args: string[], upstream?: Upstream, timeoutMs?: number): Promise<GitResult> {
     if (!upstream) {
       return this.run({
         args: hardenedGitArgs([`--git-dir=${this.gitDir}`, ...args]),
@@ -180,6 +200,7 @@ export class ScratchRepo {
           ...args,
         ]),
         env: this.env(authFile),
+        ...(timeoutMs ? { timeoutMs } : {}),
       });
     } finally {
       rmSync(authFile, { force: true });
@@ -237,6 +258,7 @@ export class ScratchRepo {
     return this.git(
       ['fetch', '--quiet', '--no-tags', upstream.url, `+refs/heads/${branch}:refs/up/${branch}`],
       upstream,
+      FETCH_TIMEOUT_MS,
     );
   }
 
@@ -288,43 +310,6 @@ export class ScratchRepo {
     const range = base ? `${base}..${tip}` : tip;
     const r = await this.git(['log', '--format=%s', `--max-count=${max}`, range]);
     return r.code === 0 ? r.stdout.split('\n').filter(Boolean) : [];
-  }
-
-  /**
-   * Paths under `.github/` that `tip` adds, changes or deletes against what
-   * upstream holds, at most `max`. Two reads, so neither alone is the gap:
-   * the tree diff from `base` (what the branch's tip looks like next to
-   * upstream), and every path any commit not already upstream touches,
-   * merges diffed against each parent, so a workflow added in one commit
-   * and removed in the next still counts. Renames are off, so a moved file
-   * reports both ends. Matched case-insensitively. Null when git cannot
-   * say, which the caller treats as touching.
-   */
-  async githubPaths(base: string | null, tip: string, max: number): Promise<string[] | null> {
-    const reads: string[][] = [
-      [
-        'log',
-        '-m',
-        '--no-renames',
-        '--format=',
-        '--name-only',
-        '-z',
-        tip,
-        '--not',
-        '--glob=refs/up/*',
-      ],
-    ];
-    if (base) reads.push(['diff', '--no-renames', '--name-only', '-z', base, tip]);
-    const found = new Set<string>();
-    for (const args of reads) {
-      const r = await this.git(args);
-      if (r.code !== 0) return null;
-      for (const name of r.stdout.split('\0')) {
-        const path = name.replace(/^\n+/, '');
-        if (path.toLowerCase().startsWith('.github/')) found.add(path);
-      }
-    }
-    return [...found].sort().slice(0, max);
   }
 
   /** Push `sha` to `refs/heads/<branch>`: no `+`, no `--force`, so upstream

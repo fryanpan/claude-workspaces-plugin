@@ -45,7 +45,7 @@ import { type JudgedPush, PUSH_REJECT, approvalItem } from './approval-item.ts';
 import type { PushAuth, PushCredential } from './credential.ts';
 import { type GitRunner, realGit } from './git.ts';
 import { type WorkflowApprovers, proxyKeyHash, ruleFor } from './policy.ts';
-import type { PullRequestText, PushVerdict, Refusal } from './proxy-jobs.ts';
+import { type PullRequestText, type PushVerdict, type Refusal, isPassing } from './proxy-jobs.ts';
 import { ProxyGone, ProxyLink } from './proxy-link.ts';
 import { type PushRecord, PushRecords, type PushState } from './records.ts';
 import { type RunResult, githubUrlFor, runPush } from './run.ts';
@@ -76,6 +76,8 @@ export interface GitPusherOptions {
   runGit?: GitRunner;
   /** The Mac's relay, for a board that has one. Absent: none is ever connected. */
   proxy?: ProxyLink;
+  /** The first wait before an approved push the Mac could not judge is sent again. */
+  approvedRetryMs?: number;
   now?: () => number;
 }
 
@@ -84,6 +86,9 @@ const GONE =
 
 /** Pushes one board may have waiting for a person at once. */
 export const MAX_HELD_PER_BOARD = 5;
+
+/** Times an approved push is sent again, the wait doubling: half an hour in all. */
+const APPROVED_RETRIES = 5;
 
 export class GitPusher {
   private readonly root: string;
@@ -96,6 +101,8 @@ export class GitPusher {
   private readonly unsubscribe: () => void;
   /** Held pushes whose answer is being acted on, so a second event waits. */
   private readonly answering = new Set<string>();
+  /** Approved pushes the Mac could not judge yet: how often, and the next try. */
+  private readonly retries = new Map<string, { n: number; timer: ReturnType<typeof setTimeout> }>();
 
   constructor(private readonly o: GitPusherOptions) {
     this.root = join(o.dataDir, 'git-push');
@@ -121,6 +128,7 @@ export class GitPusher {
 
   stop(): void {
     this.unsubscribe();
+    for (const { timer } of this.retries.values()) clearTimeout(timer);
   }
 
   /** Run `act` on this record unless something is already acting on it. */
@@ -289,9 +297,29 @@ export class GitPusher {
       }
       r = { ok: false, status: 504, error: 'proxy-gone', message: GONE };
     }
+    // A fault on the Mac's side does not use up a person's answer.
+    if (!r.ok && isPassing(r) && this.retryLater(record, r.message)) return;
+    this.retries.delete(record.id);
     if (r.ok) this.settled(record, r);
     else this.finish(record, r.status, r.error, r.message);
     this.note(record);
+  }
+
+  /** Leave `record` approved and try once more after a wait; false when that is used up. */
+  private retryLater(record: PushRecord, why: string): boolean {
+    const last = this.retries.get(record.id);
+    clearTimeout(last?.timer);
+    const n = (last?.n ?? 0) + 1;
+    if (n > APPROVED_RETRIES) return false;
+    const timer = setTimeout(
+      () => this.once(record, () => this.sendApproved(record)),
+      (this.o.approvedRetryMs ?? 60_000) * 2 ** (n - 1),
+    );
+    timer.unref?.();
+    this.retries.set(record.id, { n, timer });
+    record.message = `approved; not sent yet: ${why}; it is tried again`;
+    this.records.put(record);
+    return true;
   }
 
   /** Why `record` cannot be held for a person, or null when it can. */

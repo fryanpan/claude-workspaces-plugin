@@ -217,7 +217,8 @@ only the asynchronous ones become sandboxed git. The synchronous ones keep
 
 Out of scope: `git-push/git.ts` runs git in a temp repository the server makes
 from the lead's bundle, with the server's own config. A bundle carries no
-config. `plugin-refresh.ts`, `deploy*.ts`, `dependency-install.ts` and
+config. `git-relay/` does the same on the Mac for a project machine's lead, in
+its own state folder. `plugin-refresh.ts`, `deploy*.ts`, `dependency-install.ts` and
 `machine-burn-timer.ts` (which runs prod's own `infra/project-machine/tokens.ts`)
 run in the owner's own checkouts.
 

@@ -360,6 +360,8 @@ export interface ServerOptions {
     runGit?: GitRunner;
     /** How long a relay's poll is held, and when it counts as gone. */
     proxyTimings?: ProxyLinkTimings;
+    /** The first wait before an approved push is sent to the relay again. */
+    approvedRetryMs?: number;
   };
   /**
    * Reads the machine-wide discovery slot — the file every local MCP client

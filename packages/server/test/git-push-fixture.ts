@@ -25,7 +25,7 @@ import { type ServerHandle, createServer } from '../src/server.ts';
 export const PUSH_TEST_TIMEOUT_MS = 30_000;
 export const FAKE_TOKEN = 'fake-push-credential-for-tests-only';
 
-const GIT_ENV = {
+export const GIT_ENV = {
   ...process.env,
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_CONFIG_GLOBAL: '/dev/null',

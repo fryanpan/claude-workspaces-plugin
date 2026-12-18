@@ -8,6 +8,7 @@
  * GitHub's own count of pushes is what says nothing was sent twice.
  */
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { registerOwnerIdentity, resetOwnerIdentities } from '../src/actor-identity.ts';
 import type { PushRecord } from '../src/git-push/pusher.ts';
 import type { Task } from '../src/tasks.ts';
@@ -105,7 +106,10 @@ describe('when the Mac is not there', () => {
     );
 
   beforeAll(async () => {
-    r = await startRelayWorld({ proxyTimings: { holdMs: 25_000, goneMs: 300, jobMs: 600_000 } });
+    r = await startRelayWorld({
+      proxyTimings: { holdMs: 25_000, goneMs: 300, jobMs: 600_000 },
+      approvedRetryMs: 200,
+    });
     person = signedInPerson(r.w.h, r.w.dataDir, r.w.base, { name: 'Alice' });
     registerOwnerIdentity(person.user.id);
     const res = await r.w.overTcp(`/workspaces/${r.w.board}/tasks`, {
@@ -226,5 +230,33 @@ describe('when the Mac is not there', () => {
     });
     expect(r.w.upstreamTip(APPROVAL, 'neap')).toBe(held.sha ?? 'none');
     expect(r.sentPushes()).toHaveLength(before + 1);
+  });
+
+  it('keeps an approved push the Mac could not judge, and sends it once it can', async () => {
+    const body = r.w.leadBundle(APPROVAL, 'spring');
+    const held = (await (await push(APPROVAL, 'spring', body, true)).json()) as PushRecord;
+    expect(held.state).toBe('awaiting-approval');
+    const config = readFileSync(r.configPath, 'utf8');
+    writeFileSync(r.configPath, '{"projects": ');
+    const res = await r.w.overTcp(
+      `/workspaces/${r.w.board}/tasks/${taskId}/review-items/${held.reviewItemId}/answer`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...person.headers },
+        body: JSON.stringify({ text: 'Push', answeredWith: 'o-push', author: person.user }),
+      },
+    );
+    expect(res.status, await res.clone().text()).toBe(200);
+    await waitFor(async () => (await recordOf(held.id)).message?.includes('tried again'), {
+      ...SETTLE,
+      describe: 'the approved push waits to be tried again',
+    });
+    expect(r.w.upstreamTip(APPROVAL, 'spring')).toBe('');
+    writeFileSync(r.configPath, config);
+    await waitFor(async () => (await recordOf(held.id)).state === 'pushed', {
+      ...SETTLE,
+      describe: 'the approved push is sent once the config reads',
+    });
+    expect(r.w.upstreamTip(APPROVAL, 'spring')).toBe(held.sha ?? 'none');
   });
 });

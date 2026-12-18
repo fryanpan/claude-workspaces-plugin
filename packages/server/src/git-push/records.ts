@@ -45,7 +45,10 @@ export interface PushRecord {
   updatedAt: number;
 }
 
-const MAX_RECORDS = 500;
+/** Finished pushes kept. One still waiting is never dropped, whatever its age. */
+const MAX_FINISHED = 500;
+
+const isWaiting = (r: PushRecord) => r.state === 'awaiting-approval' || r.state === 'approved';
 
 export class PushRecords {
   private readonly records = new Map<string, PushRecord>();
@@ -90,12 +93,12 @@ export class PushRecords {
 
   private save(): void {
     const all = this.all().sort((a, b) => a.at - b.at);
-    // A record pruned off the end takes its bundle with it, held or not.
-    for (const old of all.slice(0, Math.max(0, all.length - MAX_RECORDS))) {
+    const over = all.filter((r) => !isWaiting(r));
+    for (const old of over.slice(0, Math.max(0, over.length - MAX_FINISHED))) {
       rmSync(this.bundlePath(old.id), { force: true });
       this.records.delete(old.id);
     }
-    const rows = all.slice(-MAX_RECORDS);
+    const rows = all.filter((r) => this.records.has(r.id));
     const tmp = `${this.file}.tmp`;
     writeFileSync(tmp, JSON.stringify(rows), { mode: 0o600 });
     renameSync(tmp, this.file);

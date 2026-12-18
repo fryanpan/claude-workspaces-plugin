@@ -46,6 +46,20 @@ export interface Refusal {
   message: string;
 }
 
+/** Refusals that say the Mac could not look, not that the push is wrong. */
+const PASSING = new Set([
+  'proxy-busy',
+  'relay-failed',
+  'relay-config',
+  'no-bundle',
+  'no-credential',
+  'scratch',
+  'upstream-unreadable',
+]);
+
+/** Whether the same push may go through later, unchanged. */
+export const isPassing = (r: Refusal): boolean => PASSING.has(r.error);
+
 export interface PushVerdict {
   ok: true;
   sha: string;

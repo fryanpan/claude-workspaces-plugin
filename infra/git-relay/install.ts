@@ -58,6 +58,14 @@ export function gitRelayPaths(home: string) {
   };
 }
 
+/** The port the GitHub proxy listens on: `gitProxyPort` in the leads' config, or 8793. */
+function gitProxyPort(home: string): number {
+  const path = join(home, '.config/claude-workspaces/lead-sandbox.json');
+  if (!existsSync(path)) return 8793;
+  const port = (JSON.parse(readFileSync(path, 'utf8')) as { gitProxyPort?: unknown }).gitProxyPort;
+  return typeof port === 'number' ? port : 8793;
+}
+
 export async function runGitRelayInstall(
   opts: GitRelayInstallOptions,
   io: GitRelayInstallIo,
@@ -81,6 +89,7 @@ export async function runGitRelayInstall(
     CW_GIT_RELAY_CONFIG: paths.config,
     CW_GIT_RELAY_SECRETS: paths.secrets,
     CW_GIT_RELAY_STATE: paths.state,
+    CW_GIT_PROXY_URL: `http://127.0.0.1:${gitProxyPort(io.home)}`,
   };
   return runRelayInstall(
     {

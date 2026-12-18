@@ -19,6 +19,7 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PushAuth, PushCredential } from './credential.ts';
 import { type GitRunner, ScratchRepo, type Upstream, redact } from './git.ts';
+import { githubPaths } from './github-paths.ts';
 
 export interface RunInput {
   /** The push's id; names its work repo. */
@@ -175,10 +176,15 @@ async function judgeIn(
       `${sha.slice(0, 12)} does not descend from ${repo}'s ${branch} at ${state.tip.slice(0, 12)}; this server never force-pushes`,
     );
   }
-  const base = state.tip ?? (await mirror.revParse(`refs/up/${state.defaultBranch}`));
+  const main = await mirror.revParse(`refs/up/${state.defaultBranch}`);
+  const base = state.tip ?? main;
+  // Named one by one: the work repo borrows the mirror's objects, not its refs.
+  const upstream = [main, state.tip].filter((s) => s !== null);
   const subjects = await work.subjects(base, sha, 10);
   // Git that cannot list the paths counts as touching `.github/`.
-  const github = (await work.githubPaths(base, sha, 10)) ?? ['.github/ (could not be read)'];
+  const github = (await githubPaths(work, base, sha, upstream, 10)) ?? [
+    '.github/ (could not be read)',
+  ];
   const judged = { ok: true as const, sha, tip: state.tip, subjects, upToDate: false, github };
   // A workflow file runs with the repo's Actions secrets the moment it lands
   // on any branch, so a change under `.github/` waits for a person.

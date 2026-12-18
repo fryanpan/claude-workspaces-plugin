@@ -1,5 +1,5 @@
 /** Request and response bodies that go straight to disk, or carry a line first. */
-import { closeSync, openSync, writeSync } from 'node:fs';
+import { closeSync, openSync, readSync, rmSync, writeSync } from 'node:fs';
 
 export type Bytes = ReadableStream<Uint8Array<ArrayBuffer>>;
 
@@ -30,6 +30,25 @@ export async function saveBody(
   } finally {
     closeSync(fd);
   }
+}
+
+/**
+ * `path` as a stream that holds one piece in memory at a time. The file is
+ * gone from its folder at once; its space is freed when the stream ends.
+ */
+export function streamOnce(path: string): Bytes {
+  const fd = openSync(path, 'r');
+  rmSync(path, { force: true });
+  return new ReadableStream<Uint8Array<ArrayBuffer>>({
+    pull: (c) => {
+      const piece = new Uint8Array(256 * 1024);
+      const n = readSync(fd, piece);
+      if (n > 0) return c.enqueue(piece.subarray(0, n));
+      closeSync(fd);
+      c.close();
+    },
+    cancel: () => closeSync(fd),
+  });
 }
 
 /** `body` as JSON, or null when it is not JSON or runs past `max` bytes, unread beyond that. */
