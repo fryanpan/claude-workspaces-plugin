@@ -495,8 +495,12 @@ jobs:
           CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
           CW_BROWSER_TESTS: '1'
           CW_VITEST_KIND: browser
+          CW_VITEST_WORKERS: '6'
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
-        run: bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: |
+          head -1 /proc/stat; nproc; rc=0
+          bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }} || rc=$?
+          head -1 /proc/stat; cat /proc/loadavg; free -m; exit $rc
 
   # The server suite, in four runners, each across processes.
   #
@@ -618,7 +622,10 @@ jobs:
           CW_COLLAB_CORE_DEFAULT: 'on'
           # One app build per job, as in `client-browser` above.
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
-        run: bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: |
+          head -1 /proc/stat; nproc; rc=0
+          bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }} || rc=$?
+          head -1 /proc/stat; cat /proc/loadavg; free -m; exit $rc
 
   # The one check branch protection on main requires. It fails unless every
   # job it needs succeeded, so a cancelled, skipped or failed job fails it
