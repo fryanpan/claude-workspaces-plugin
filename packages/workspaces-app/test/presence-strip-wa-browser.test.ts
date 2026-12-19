@@ -47,6 +47,12 @@ describe.skipIf(CHROME === null)('the presence strip on Web Awesome, in a browse
   }, SUITE_MS);
 
   for (const width of [1180, 430]) {
+    it(`gives a press on a row to that row while another's circle slides over it, at ${width}`, () => {
+      // CONTROL: the circle was over the point pressed.
+      expect(run?.underSlide[width]?.covered).toBe(true);
+      expect(run?.underSlide[width]?.row).toBe(run?.bobKeys[width]);
+    }, 60_000);
+
     it(`draws the same people, boxes, fills and follow ring as today's at ${width}`, () => {
       const classic = reading(width, 'classic');
       const wa = reading(width, 'wa');
