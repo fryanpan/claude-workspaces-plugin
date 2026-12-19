@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { DocMeta, Thread, User, WebhookPayload } from '@claude-workspaces/core';
 import * as Y from 'yjs';
+import { applyMarkdownToFragment, getProseFragment } from '../../core/src/prose.ts';
 import { commentTrustOf } from '../src/actor-identity.ts';
 import type { FeedbackWs, LiveDoc } from '../src/doc-store.ts';
 import { EditSessionTracker } from '../src/edit-sessions.ts';
@@ -440,6 +441,32 @@ describe('LiveDocFanout — wireEvents', () => {
     expect(rec.revisionBumps).toEqual(['d19']);
     expect(rec.rebinds).toEqual(['d19']);
     expect(rec.persisted).toEqual(['d19', 'd19']);
+  });
+
+  it('tells an edit to the text from a comment, for a prose doc and a flat one', () => {
+    for (const type of ['markdown', 'code'] as const) {
+      const doc = makeDoc(`text-${type}`, { type });
+      new LiveDocFanout(makeHost([doc]).host).wireEvents(doc);
+
+      doc.ydoc.transact(() => doc.ydoc.getMap('threads').set('t1', new Y.Map()), 'agent');
+      expect(typeof doc.lastContentChangeAt).toBe('number');
+      expect(doc.lastTextEditAt).toBeUndefined();
+      expect(doc.textUnsaved).toBeUndefined();
+
+      const write = (text: string, origin: string) =>
+        doc.ydoc.transact(() => {
+          if (type === 'code') doc.ydoc.getText('content').insert(0, text);
+          else applyMarkdownToFragment(getProseFragment(doc.ydoc), text);
+        }, origin);
+
+      // The text moved, but nobody authored it: it is owed a save, not a claim.
+      write('Riverbend.', 'file-watch');
+      expect(doc.textUnsaved).toBe(true);
+      expect(doc.lastTextEditAt).toBeUndefined();
+
+      write('Riverbend mill.', 'agent');
+      expect(typeof doc.lastTextEditAt).toBe('number');
+    }
   });
 
   it('does not count the re-anchor sweep as an edit, though its origin is agent-shaped', () => {

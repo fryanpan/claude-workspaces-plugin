@@ -352,6 +352,14 @@ export interface LiveDoc {
    */
   lastContentChangeAt?: number;
   /**
+   * The same clock, stamped only when the edit changed the TEXT the bound file
+   * holds. A comment counts as work and moves the one above; it gives the file
+   * nothing to write, so it must not claim the doc is the newer side of one.
+   */
+  lastTextEditAt?: number;
+  /** The text changed, by anyone, since the `.ydoc` was last saved. */
+  textUnsaved?: boolean;
+  /**
    * An authoring edit has been seen and its `contentRevision` bump has not
    * been committed yet — the debounce is running. Read by
    * `settledContentRevision`, which commits early so a task derived from the
@@ -564,7 +572,7 @@ export class DocStore {
       dataDir: () => this.cfg.dataDir,
       doc: (docId) => this.resolveDoc(docId),
       residentDoc: (docId) => this.docs.get(docId),
-      stateSavedAt: (docId) => this.state.savedAt(docId),
+      stateSavedAt: (docId) => this.textSavedAt(docId),
       schedulePersist: (doc) => this.saveToDisk(doc),
       persistNow: (doc) => this.persistDocNow(doc),
       clearPendingFileWrite: (docId) => this.clearPendingFileWrite(docId),
@@ -656,7 +664,14 @@ export class DocStore {
       memberOfCompanion: (docId) => this.workspaces.memberOfCompanion(docId),
       schedulePersist: (doc) => this.saveToDisk(doc),
       scheduleRevisionBump: (doc) => this.scheduleRevisionBump(doc),
-      maybeRebindHome: (doc) => this.bindings.maybeRebindHome(doc),
+      // A comment reaches here too. It re-tries the bind, but says the doc is
+      // the newer side only if there is text the file was never given.
+      maybeRebindHome: (doc) =>
+        this.bindings.maybeRebindHome(doc, {
+          liveWins:
+            doc.lastTextEditAt !== undefined ||
+            this.catalog.entry(doc.docId)?.pendingFileWrite === true,
+        }),
       editSessions: () => this.editSessions,
       threadsOrphaned: (docId, threadIds) => {
         for (const listener of this.threadsOrphanedListeners) listener(docId, threadIds);
@@ -1611,7 +1626,7 @@ export class DocStore {
    *
    * `retryPath` marks a park that is waiting on the FILE rather than on a
    * person — see `retryParkedSources`. `editedBefore` is the doc's
-   * `lastContentChangeAt` when it FIRST parked, carried across re-parks, so
+   * `lastTextEditAt` when it FIRST parked, carried across re-parks, so
    * the bind that finally lands knows whether anybody wrote in the meantime.
    */
   private readonly parkedSources = new Map<
@@ -1640,7 +1655,7 @@ export class DocStore {
       at: this.now(),
       note: opts.note,
       ...(opts.retryPath ? { retryPath: opts.retryPath } : {}),
-      editedBefore: earlier ? earlier.editedBefore : this.docs.get(docId)?.lastContentChangeAt,
+      editedBefore: earlier ? earlier.editedBefore : this.docs.get(docId)?.lastTextEditAt,
       ...(opts.failed ? { failed: true as const } : {}),
     });
     if (opts.retryPath) this.armParkRetry();
@@ -2053,17 +2068,17 @@ export class DocStore {
     // met this because it left no gap to edit in.
     //
     // So remember whether an AUTHORING edit lands while we wait.
-    // `lastContentChangeAt` is stamped only for a person's websocket or an
-    // `agent…` origin (`isAuthoringOrigin`), which is exactly the question:
-    // a `file-watch` apply or a meta write must NOT count, or a restart that
-    // picks up an edit made while the server was down would reassert the
-    // stale doc over it.
+    // `lastTextEditAt` is stamped only for a person's websocket or an
+    // `agent…` origin (`isAuthoringOrigin`) that changed the text, which is
+    // exactly the question: a `file-watch` apply, a meta write or a comment
+    // must NOT count, or a restart that picks up an edit made while the server
+    // was down would reassert the stale doc over it.
     //
     // The gap starts when the doc first PARKED, not when this read started: a
     // doc re-tried after a quarantine was just as editable for the whole
     // backoff, and an edit made then is exactly as unknown to the file.
     const park = this.parkedSources.get(docId);
-    const editedBefore = park ? park.editedBefore : this.docs.get(docId)?.lastContentChangeAt;
+    const editedBefore = park ? park.editedBefore : this.docs.get(docId)?.lastTextEditAt;
     // `keep: false`: the bytes are handed straight to the hydrate below, so
     // nothing is left in the held map for a later hydrate to trust.
     void boundFiles
@@ -2080,7 +2095,7 @@ export class DocStore {
           this.parkFailedRead(docId, path, result.reason);
           return;
         }
-        const editedAfter = this.docs.get(docId)?.lastContentChangeAt;
+        const editedAfter = this.docs.get(docId)?.lastTextEditAt;
         const editedInGap = editedAfter !== undefined && editedAfter !== editedBefore;
         const file: PrereadFile = result.exists
           ? { exists: true, text: result.text, mtimeMs: result.mtimeMs, size: result.size }
@@ -4186,9 +4201,28 @@ export class DocStore {
     );
   }
 
+  /**
+   * When the saved doc's TEXT was last saved: the `.ydoc`'s mtime, unless the
+   * row says the saves since then held none (`DocIndexEntry.textSaved`).
+   */
+  private textSavedAt(docId: string): number | undefined {
+    const stateAt = this.state.savedAt(docId);
+    const kept = this.catalog.entry(docId)?.textSaved;
+    return kept && kept.stateAt === stateAt ? kept.at : stateAt;
+  }
+
   private persistDocNow(doc: LiveDoc): void {
     try {
+      // A doc that has not read its file yet settles who is newer by the time
+      // its text was saved, and this save is about to move the only record of
+      // that. Once the file has been read the poll tells the two apart by
+      // content, and the plain mtime is right again.
+      const textSavedBefore =
+        doc.meta.sourceUrl && !doc.textUnsaved && !this.bindings.hasReadFile(doc.docId)
+          ? this.textSavedAt(doc.docId)
+          : undefined;
       this.state.write(doc.docId, Y.encodeStateAsUpdate(doc.ydoc));
+      doc.textUnsaved = false;
       // We are the only writer of this state, so recording its save time here
       // is what lets `withActivity` stop asking the store on every list.
       try {
@@ -4209,6 +4243,10 @@ export class DocStore {
       // those answers needs the CRDT decoded. Written here so the index
       // cannot describe a state the `.ydoc` was never in.
       const entry = this.catalog.indexEntryFor(doc);
+      if (textSavedBefore !== undefined) {
+        const stateAt = this.state.savedAt(doc.docId);
+        if (stateAt !== undefined) entry.textSaved = { at: textSavedBefore, stateAt };
+      }
       writeDocIndex(this.cfg.dataDir, doc.docId, entry);
       this.catalog.setIndex(doc.docId, entry);
     } catch (err) {
@@ -4231,7 +4269,7 @@ export class DocStore {
     const park = this.parkedSources.get(doc.docId);
     if (!park || this.bindings.has(doc.docId)) return false;
     if (this.catalog.entry(doc.docId)?.pendingFileWrite) return true;
-    return doc.lastContentChangeAt !== undefined && doc.lastContentChangeAt !== park.editedBefore;
+    return doc.lastTextEditAt !== undefined && doc.lastTextEditAt !== park.editedBefore;
   }
 
   /**

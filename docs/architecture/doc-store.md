@@ -16,7 +16,11 @@ version is backed up there too and the live doc is written over it. While one
 of our own writes is still on the thread pool, a flush does not read the file
 at all and re-arms instead, because the file then holds our bytes under an
 mtime not yet recorded, and reading it would back up our own write as an
-outside change. A new field needs
+outside change. After a restart nobody knows which side moved, so the side
+saved last wins, and a tie goes to the file. The doc's side of that is when its
+TEXT was last saved, not the `.ydoc`'s mtime: a comment posted before the file
+has been read saves the `.ydoc` too, so the listing row keeps the text's own
+time (`textSaved` in `doc-index.ts`) until the doc has read its file. A new field needs
 three additions, MCP tool schema, route and service, and the route is the one
 nothing type-checks, so add an HTTP-level test for every new parameter. The
 audio socket is the meeting's lifecycle: every way it can end ends the meeting

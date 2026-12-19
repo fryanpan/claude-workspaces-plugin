@@ -19,7 +19,8 @@
  * `.ydoc`-versus-file arbitration compares this against an ordinary
  * `statSync().mtimeMs` and would throw on a mixed compare. A double holds
  * today's epoch to ~256ns, three orders of magnitude finer than the gap
- * between two consecutive writes (~30µs measured).
+ * between two consecutive writes (~30µs measured). `stampOf` says how that is
+ * done without ever naming an earlier millisecond than the file's own.
  *
  * What the stamp still cannot see, whatever the precision: a same-length
  * write that lands on a filesystem whose own timestamp granularity is coarser
@@ -42,9 +43,19 @@ export interface FileStamp {
  *  it in place: the caller hears of the write itself only later. */
 export type OnStamp = (st: BigIntStats) => void;
 
-/** The stamp of a file somebody has already stat'ed with `{ bigint: true }`. */
+/**
+ * The stamp of a file somebody has already stat'ed with `{ bigint: true }`.
+ *
+ * The whole milliseconds are converted on their own and the rest added.
+ * Dividing the nanoseconds in one step rounds them to a double first, and one
+ * whole millisecond in eight then came out just BELOW itself
+ * (1797687317250 ms read as 1797687317249.9998). A file saved in the same
+ * millisecond as the `.ydoc` read as the older side, and the doc was written
+ * over an edit the tie should have handed to disk.
+ */
 export function stampOf(st: BigIntStats): FileStamp {
-  return { mtimeMs: Number(st.mtimeNs) / 1e6, size: Number(st.size) };
+  const ms = Number(st.mtimeNs / 1_000_000n) + Number(st.mtimeNs % 1_000_000n) / 1e6;
+  return { mtimeMs: ms, size: Number(st.size) };
 }
 
 /** The stamp of a file, read synchronously. Throws exactly like `statSync`,

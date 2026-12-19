@@ -636,8 +636,9 @@ export interface FileBindingHost {
   doc(docId: string): LiveDoc | undefined;
   /** Only what is already in memory — no hydrate, no access stamp. */
   residentDoc(docId: string): LiveDoc | undefined;
-  /** When the doc's Yjs state was last saved (epoch ms, unrounded), or
-   *  undefined when it never was. The at-rest arbitration reads it. */
+  /** When the doc's TEXT was last saved (epoch ms, unrounded), or undefined
+   *  when it never was. The at-rest arbitration reads it, so a save that held
+   *  only a comment must not move it while the file is unread. */
   stateSavedAt(docId: string): number | undefined;
   /** Arm the debounced `.ydoc` persist (and the sidecar and index row with it). */
   schedulePersist(doc: LiveDoc): void;
@@ -1665,24 +1666,25 @@ export class FileBindings {
    * from the doc's update hook (throttled) and from reparseFromDisk
    * (forced). Bound docs return immediately — originRepoGuard owns them.
    */
-  maybeRebindHome(doc: LiveDoc, opts?: { force?: boolean }): void {
+  maybeRebindHome(doc: LiveDoc, opts: { force?: boolean; liveWins?: boolean }): void {
     const home = doc.meta.docHome;
     if (!home || this.bindings.has(doc.docId)) return;
     if (isBoardOwnedDoc(doc.docId) || contentKind(doc.meta.type) !== 'prose') return;
     const now = Date.now();
-    if (!opts?.force && now - (this.homeRebindAttemptAt.get(doc.docId) ?? 0) < 1000) return;
+    if (!opts.force && now - (this.homeRebindAttemptAt.get(doc.docId) ?? 0) < 1000) return;
     this.homeRebindAttemptAt.set(doc.docId, now);
     const placement = resolveOriginRepoCheckout(home);
     if (!placement.placed) return;
     // Persist BEFORE attaching so the .ydoc the attach's at-rest arbitration
     // reads (diskNewerThanState) holds the current state, not the pre-edit
-    // one. When the trigger is the edit itself that arbitration is not
+    // one. When the trigger is an edit to the text that arbitration is not
     // trusted at all: the live doc is the newer side by construction, and
     // `liveWins` says so instead of letting a clock tie decide (see
-    // `AttachOpts`). A forced rebind (reparse) is the caller declaring disk
+    // `AttachOpts`). A comment is a trigger too, and leaves it to the clock.
+    // A forced rebind (reparse) is the caller declaring disk
     // the winner, and the reparse that follows reads disk in regardless.
     this.p.persistNow(doc);
-    this.retargetHomeBinding(doc, placement.absPath, { liveWins: !opts?.force });
+    this.retargetHomeBinding(doc, placement.absPath, { liveWins: opts.liveWins === true });
   }
 
   /**
@@ -3536,6 +3538,15 @@ export class FileBindings {
     if (binding.writeBackSuspended) return false;
     if (binding.heldOwed) return true;
     return binding.writeTimer != null || binding.writeInFlight === true;
+  }
+
+  /**
+   * The doc is bound and its file's bytes have been compared with it. False
+   * while it is parked, and while its file is not downloaded.
+   */
+  hasReadFile(docId: string): boolean {
+    const binding = this.bindings.get(docId);
+    return binding !== undefined && !binding.unreadAtAttach;
   }
 
   /** The last write-back threw; a restart still has to reassert this doc. */

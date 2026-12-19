@@ -35,9 +35,15 @@ function makeDocStore(dataDir: string): DocStore {
   });
 }
 
+/**
+ * A whole millisecond that `nanoseconds / 1e6` reads as the one before it. One
+ * in eight does, and a tie on one went to the doc instead of to disk.
+ */
+const ROUNDS_DOWN_S = 1797687317.25;
+
 /** Give the `.md` and the `.ydoc` the same mtime, to the millisecond. */
-function tieMtimes(mdPath: string, ydocPath: string): void {
-  const t = statSync(ydocPath).mtimeMs / 1000;
+function tieMtimes(mdPath: string, ydocPath: string, at?: number): void {
+  const t = at ?? statSync(ydocPath).mtimeMs / 1000;
   utimesSync(mdPath, t, t);
   utimesSync(ydocPath, t, t);
 }
@@ -101,14 +107,17 @@ describe('a doc edited while its deferred bind is in flight', () => {
     expect(disk).toBe('# Title\n\nAlpha delta gamma.\n\nSecond paragraph here.\n');
   });
 
-  it('still lets disk win when the gap held no edit of ours', async () => {
+  it.each([
+    ['whenever it was saved', undefined],
+    ['on a millisecond a double cannot divide to', ROUNDS_DOWN_S],
+  ])('still lets disk win when the gap held no edit of ours, %s', async (_when, at) => {
     // The positive control for the branch above: an edit made while the
     // server was DOWN must still be picked up. Nothing authors in the gap, so
     // the deferred bind must not claim the live doc is the newer side.
     first.flush();
     first.stop();
     writeFileSync(mdPath, '# Title\n\nAlpha beta gamma.\n\nEdited while down.\n');
-    tieMtimes(mdPath, ydocPath);
+    tieMtimes(mdPath, ydocPath, at);
 
     second = makeDocStore(dataDir);
     // Reaching for the doc is what hydrates it and starts the pool read.

@@ -13,7 +13,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { prose } from '@claude-workspaces/core';
+import { createThread, prose } from '@claude-workspaces/core';
 import { DocStore } from '../src/doc-store.ts';
 import { SseBus } from '../src/sse.ts';
 import { createWebhookDispatcher } from '../src/webhooks.ts';
@@ -291,6 +291,53 @@ describe('doc origin repos through the binding', () => {
     );
     expect(backups.some((b) => b.includes('first pass'))).toBe(true);
     await docStore2.flush();
+  }, 15_000);
+
+  /** A comment an agent's connection posts: work on the doc, none on its text. */
+  const commentAsAgent = (store: DocStore): void => {
+    const doc = store.get('d1');
+    if (!doc) throw new Error('no doc d1');
+    doc.ydoc.transact(() => {
+      createThread(doc.ydoc, {
+        threadId: 'resume-comment',
+        anchor: { kind: 'subject' },
+        createdBy: { id: 'bob', name: 'Bob', color: '#3aa675', kind: 'known' },
+        firstComment: { id: 'c1', text: 'Is this still the plan?' },
+      });
+    }, 'agent');
+  };
+
+  it('a comment that resumes a hydrate-parked doc takes the checkout’s newer file, not the doc', async () => {
+    const { docStore2, wt2 } = await parkAtHydrate();
+    git(main, 'worktree', 'add', wt2, 'plans');
+    const edited = '# Triage\n\nedited in the checkout\n';
+    writeFileSync(join(wt2, REL), edited);
+    const ahead = new Date(Date.now() + 60_000);
+    utimesSync(join(wt2, REL), ahead, ahead);
+
+    commentAsAgent(docStore2);
+    expect(docStore2.docOriginRepoStatus('d1')?.boundPath).toBe(join(wt2, REL));
+    expect(docText(docStore2, 'd1')).toContain('edited in the checkout');
+    docStore2.flush();
+    expect(readFileSync(join(wt2, REL), 'utf8')).toBe(edited);
+  }, 15_000);
+
+  it('a comment still carries out a write the doc was parked owing', async () => {
+    const { docStore2, wt2 } = await parkAtHydrate();
+    setProse(docStore2, 'd1', '# Triage\n\nwritten while parked\n');
+    docStore2.flush();
+    docStore2.stop();
+    const docStore3 = makeDocStore(dataDir);
+    // Hydrated with no checkout to bind, so only the saved row knows of it.
+    expect(docText(docStore3, 'd1')).toContain('written while parked');
+    git(main, 'worktree', 'add', wt2, 'plans');
+    const ahead = new Date(Date.now() + 60_000);
+    utimesSync(join(wt2, REL), ahead, ahead);
+
+    commentAsAgent(docStore3);
+    expect(docText(docStore3, 'd1')).toContain('written while parked');
+    await waitForFileText(join(wt2, REL), 'written while parked');
+    docStore3.stop();
   }, 15_000);
 
   it('a forced reparse must not pull a switched checkout’s branch copy into the doc', async () => {

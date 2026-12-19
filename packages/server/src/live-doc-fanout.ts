@@ -798,20 +798,35 @@ export class LiveDocFanout {
   }
 
   wireEvents(doc: LiveDoc): void {
-    doc.ydoc.on('update', (_update: Uint8Array, origin: unknown) => {
-      // One hook, every writer. See `LiveDoc.lastContentChangeAt` for why the
-      // three pre-existing timestamps could not be used, and
-      // `isAuthoringOrigin` for what counts as somebody working and why.
-      if (isAuthoringOrigin(doc, origin)) {
-        doc.lastContentChangeAt = Date.now();
-        this.host.scheduleRevisionBump(doc);
-        // "The next edit resumes syncing" — see maybeRebindHome. No-op for
-        // every doc that has a binding (or no pin), which is all of them
-        // outside the hydration-parked state.
-        this.host.maybeRebindHome(doc);
-      }
-      this.host.schedulePersist(doc);
-    });
+    const kind = contentKind(doc.meta.type);
+    const text =
+      kind === 'scene'
+        ? null
+        : kind === 'flat'
+          ? doc.ydoc.getText('content')
+          : prose.getProseFragment(doc.ydoc);
+    doc.ydoc.on(
+      'update',
+      (_update: Uint8Array, origin: unknown, _ydoc: Y.Doc, tr: Y.Transaction) => {
+        // Comments, replies and summaries live in the same `.ydoc` as the text
+        // and say nothing about it. See `LiveDoc.textUnsaved`.
+        const touchesText = text !== null && tr.changedParentTypes.has(text as never);
+        if (touchesText) doc.textUnsaved = true;
+        // One hook, every writer. See `LiveDoc.lastContentChangeAt` for why the
+        // three pre-existing timestamps could not be used, and
+        // `isAuthoringOrigin` for what counts as somebody working and why.
+        if (isAuthoringOrigin(doc, origin)) {
+          doc.lastContentChangeAt = Date.now();
+          if (touchesText) doc.lastTextEditAt = doc.lastContentChangeAt;
+          this.host.scheduleRevisionBump(doc);
+          // "The next edit resumes syncing" — see maybeRebindHome. No-op for
+          // every doc that has a binding (or no pin), which is all of them
+          // outside the hydration-parked state.
+          this.host.maybeRebindHome(doc);
+        }
+        this.host.schedulePersist(doc);
+      },
+    );
     // After the transaction's observers, so its delete set is merged and its
     // state vector final — the two things the edit counts are read from.
     doc.ydoc.on('afterTransaction', (tr: Y.Transaction) => {
