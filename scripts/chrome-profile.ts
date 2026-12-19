@@ -50,20 +50,30 @@ function rows(psOutput: string): Row[] {
   return out;
 }
 
-/** Every process there is, or null where there is no `ps` to ask. */
+const LIST = 'ps -Aww -o pid=,stat=,command= && echo whole';
+
+/**
+ * Every process there is, or null where `ps` cannot say. The last line is the
+ * proof of a whole answer: Bun's `spawnSync` handed back the first 4096 bytes
+ * with status 0 once in 12,000 listings, and the helper was past them.
+ */
 function listing(): string | null {
-  const ps = spawnSync('ps', ['-Aww', '-o', 'pid=,stat=,command='], {
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  return ps.status === 0 ? ps.stdout : null;
+  for (let tries = 0; tries < 3; tries++) {
+    const ps = spawnSync('/bin/sh', ['-c', LIST], {
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    if (ps.status !== 0) return null;
+    if (ps.stdout.endsWith('\nwhole\n')) return ps.stdout;
+  }
+  return null;
 }
 
 /** Whether an argument `--<name>=<value>` of `command` has `profile`, or a path
  *  inside it, as its value. */
 function names(command: string, profile: string): boolean {
-  return `${command} `.split(' --').some((arg) => {
-    const value = arg.slice(arg.indexOf('=') + 1);
+  return command.split(' --').some((arg) => {
+    const value = `${arg.slice(arg.indexOf('=') + 1)} `;
     return value.startsWith(`${profile} `) || value.startsWith(`${profile}/`);
   });
 }

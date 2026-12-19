@@ -7,13 +7,14 @@ permissions:
 env:
   CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
 jobs:
-  look:
+  rate:
     runs-on: ubuntu-latest
     timeout-minutes: 14
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8]
+        n: [1, 2, 3, 4, 5, 6]
+        disk: [quiet, busy]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,10 +23,61 @@ jobs:
         with:
           bun-version: 1.3.10
       - run: |
-          git worktree add /tmp/first b138930c6
-          cp -r scripts /tmp/fixedscripts && mkdir /tmp/fixed && mv /tmp/fixedscripts /tmp/fixed/scripts
-          python3 .github/tmp-patch.py /tmp/first; python3 .github/tmp-patch.py /tmp/fixed
-          (for i in 1 2 3; do (while :; do dd if=/dev/zero of=/tmp/load$i bs=1M count=200 conv=fsync status=none; done) & done; sleep 660) > /dev/null 2>&1 &
-      - run: bun .github/tmp-pscheck.ts
-      - run: python3 .github/tmp-timeline.py /tmp/fixed fixed 70
-      - run: python3 .github/tmp-timeline.py /tmp/first first 50
+          git worktree add /tmp/old origin/main
+          # The first try with only its matching corrected: no following by pid.
+          git worktree add /tmp/matchonly b138930c6
+          python3 - <<'PY'
+          p='/tmp/matchonly/scripts/chrome-profile.ts'; s=open(p).read()
+          t=s.replace("`${command} `.split","command.split").replace("const value = arg.slice(arg.indexOf('=') + 1);","const value = `${arg.slice(arg.indexOf('=') + 1)} `;")
+          assert t.count("command.split")==1 and t != s; open(p,'w').write(t)
+          PY
+      - if: matrix.disk == 'busy'
+        run: (for i in 1 2 3; do (while :; do dd if=/dev/zero of=/tmp/load$i bs=1M count=200 conv=fsync status=none; done) & done; sleep 800) > /dev/null 2>&1 &
+      - run: python3 .github/tmp-timeline.py $PWD fixed-${{ matrix.disk }} 50
+      - run: python3 .github/tmp-timeline.py /tmp/matchonly matchonly-${{ matrix.disk }} 50
+      - run: python3 .github/tmp-profile-probe.py old=/tmp/old,fixed=$PWD,matchonly=/tmp/matchonly 270 6 plain
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+      - run: bun install --frozen-lockfile
+      - run: git worktree add /tmp/old origin/main
+      - run: python3 .github/tmp-mac-probe.py old=/tmp/old,fixed=$PWD 300 3
+      - run: bunx vitest run scripts/chrome-profile.test.ts scripts/chrome-orphans.test.ts scripts/headless-chrome.test.ts
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [old, fixed, fixed2, fixed3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+      - run: bun install --frozen-lockfile
+      - if: matrix.code == 'old'
+        run: git checkout origin/main -- scripts/headless-chrome.ts scripts/chrome-orphans.ts
+      - name: The new cases, five times
+        run: |
+          bad=0
+          for i in 1 2 3 4 5; do bunx vitest run scripts/chrome-profile.test.ts scripts/chrome-orphans.test.ts scripts/headless-chrome.test.ts || bad=$((bad + 1)); done
+          echo "RESULT tests ${{ matrix.code }}: $bad of 5 runs red"; exit $bad
+      - name: The exit cases with a real Chrome, fifteen times
+        if: matrix.code != 'old'
+        env:
+          CW_BROWSER_TESTS: '1'
+          CW_VITEST_KIND: browser
+        run: |
+          bad=0
+          for i in $(seq 15); do bunx vitest run scripts/ui-shot-exits.test.ts || bad=$((bad + 1)); done
+          echo "RESULT exits: $bad of 15 runs red"; exit $bad

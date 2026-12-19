@@ -78,7 +78,7 @@ describe('profileUsers', () => {
   it('names every process of this launch that can still write', () => {
     const listing = [
       `  11 Ssl  /opt/chrome --headless=new --user-data-dir=${profile} about:blank`,
-      `  12 S    /opt/chrome --type=utility --user-data-dir=${profile}`,
+      `  12 S    /opt/chrome --type=utility --user-data-dir=${profile} --lang=en-US`,
       `  13 S    /opt/crashpad --database=${profile}/Crashpad --url=x`,
     ].join('\n');
     expect(profileUsers(listing, profile)).toEqual([11, 12, 13]);
