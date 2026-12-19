@@ -10,10 +10,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [base, fixed]
-        n: [1, 2]
+        variant: [fixed]
+        n: [1, 2, 3, 4]
     env:
-      CW_COLLAB_CORE_DEFAULT: ${{ matrix.n == 2 && 'on' || '' }}
+      CW_COLLAB_CORE_DEFAULT: ${{ matrix.n > 2 && 'on' || '' }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -70,7 +70,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arm: [scroll-base, scroll-fixed, follow-times, follow-slow-product]
+        arm: [follow-times, follow-slow-product]
     env:
       CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
       CW_BROWSER_TESTS: '1'
@@ -109,10 +109,10 @@ jobs:
           P
           for t in 1 1 1 4 8; do echo "throttle $t"; CW_CPU_THROTTLE=$t bun $d 2>&1 | grep -E 'TIMES|gave up|never' || true; done
           echo "three at once"
-          for i in 1 2 3; do CW_CPU_THROTTLE=4 bun $d 2>&1 | grep -E 'TIMES|gave up|never' & done; wait
+          for i in 1 2 3; do CW_CPU_THROTTLE=4 bun $d 2>&1 | grep -E 'TIMES|gave up|never|"list"' & done; wait
       - name: A follow the product delays by 1.5s must still fail
         if: matrix.arm == 'follow-slow-product'
         run: |
-          sed -i "s/deps.room.on('change', refresh);/deps.room.on('change', () => void setTimeout(refresh, 1500));/" packages/workspaces-app/src/presence/follower.ts
+          sed -i "s/deps.room.on('change', refresh);/let late: ReturnType<typeof setTimeout> | undefined; deps.room.on('change', () => { clearTimeout(late); late = setTimeout(refresh, 1500); });/" packages/workspaces-app/src/presence/follower.ts
           git diff --stat
           bunx vitest run packages/workspaces-app/test/presence-two-level-browser.test.ts || true
