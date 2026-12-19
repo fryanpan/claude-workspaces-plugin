@@ -13,9 +13,9 @@
  *     when the launch finishes. A signal arriving while Chrome was starting
  *     used to find nothing to clean and left a full profile plus a headless
  *     Chrome running forever (reproduced 6 times out of 6).
- *   - the removal WAITS for Chrome to actually die. `kill()` returns long
- *     before the process does, and a starting Chrome rebuilds every file it
- *     owns moments after `rmSync` takes the directory away.
+ *   - the removal WAITS for Chrome to actually die, helpers included
+ *     (`scripts/chrome-profile.ts`). `kill()` returns long before the process
+ *     does, and a helper that outlives it writes the profile back.
  *   - the teardown is synchronous, because it also runs from the `exit`
  *     handler, and in that handler an awaited cleanup never happens at all.
  *   - none of the above runs when the parent is SIGKILLed, so every launch
@@ -27,10 +27,11 @@
  * instance with no shared profile, no shared window and no visible tab.
  */
 import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { reapOrphanedChromes, startWatchdog, stopWatchdog } from './chrome-orphans.ts';
+import { KILL_WAIT_MS, removeProfile } from './chrome-profile.ts';
 import { profilePrefix } from './ui-shot-lib.ts';
 
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(() => r(), ms));
@@ -137,52 +138,20 @@ export interface Browser {
   port: number;
 }
 
-/** Block this thread. The `exit` handler is synchronous: no promise settles there. */
-function sleepSync(ms: number): void {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** How long to wait for a killed Chrome to actually go before removing its profile. */
-const KILL_WAIT_MS = 3000;
-
 /**
- * Kill Chrome, then remove the profile — synchronously, for the `exit`
- * handler. Order is the fix: wait for the pid to go, remove, then look once
- * more and remove again if anything reappeared.
+ * Kill Chrome, then remove the profile once none of its processes is left to
+ * write it back (`removeProfile`). Synchronous, for the `exit` handler.
  */
 export function killAndRemove(proc: ChildProcess | undefined, profile: string): void {
   stopWatchdog(proc);
-  if (proc && proc.exitCode === null) proc.kill('SIGKILL');
-  const pid = proc?.pid;
-  if (pid !== undefined) {
-    const deadline = Date.now() + KILL_WAIT_MS;
-    while (Date.now() < deadline && isAlive(pid)) sleepSync(20);
-  }
-  // A helper Chrome left behind can write into the profile while it is being
-  // removed, which fails the walk with ENOTEMPTY; the second pass is for that.
-  try {
-    rmSync(profile, { recursive: true, force: true });
-  } catch {}
-  if (!existsSync(profile)) return;
-  sleepSync(200);
-  rmSync(profile, { recursive: true, force: true });
+  const ended = !proc || proc.exitCode !== null || proc.signalCode !== null;
+  if (!ended) proc.kill('SIGKILL');
+  removeProfile(profile, ended ? undefined : proc.pid);
 }
 
 /**
- * `killAndRemove` for a caller that can await: wait for the process's own
- * `exit` before removing the profile. The synchronous wait cannot see that —
- * it blocks the loop that reaps the child, so a killed Chrome stays a zombie
- * that `kill(pid, 0)` calls alive, and every call pays the whole
- * `KILL_WAIT_MS`.
+ * `killAndRemove` for a caller that can await: the process's own `exit` is
+ * seen first, so the caller's `exitCode` and `signalCode` are set on return.
  */
 export async function stopBrowser(proc: ChildProcess, profile: string): Promise<void> {
   if (proc.exitCode === null && proc.signalCode === null) {

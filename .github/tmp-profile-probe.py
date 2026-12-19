@@ -63,6 +63,8 @@ def one(arm, n):
         chrome = {k: v for k, v in tree.items() if 'chrom' in v[1]}
         if shown['tree' + arm] < 1:
             shown['tree' + arm] += 1
+            for q in procs():
+                if 'crashpad_handler' in cmd(q): print('CRASHPAD', cmd(q)[:400]); break
             for k, v in chrome.items():
                 print(f'TREE {arm} {k} carries_profile={"cw-ui-shot-" + run in v[1]} {v[1][:90]} ... {" ".join(re.findall(r"--type=\S+|--utility-sub-type=\S+|\S*cw-ui-shot-\S+", v[1]))}')
         s['chrome procs seen'] += len(chrome)

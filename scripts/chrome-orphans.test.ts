@@ -18,6 +18,7 @@ import {
   reapOrphanedChromes,
   watchdogOf,
 } from './chrome-orphans.ts';
+import { chromeWithLateHelper } from './chrome-standin.ts';
 import { killAndRemove, launchChrome } from './headless-chrome.ts';
 import { profilePrefix, resolveRunId } from './ui-shot-lib.ts';
 
@@ -148,9 +149,10 @@ describe.skipIf(process.platform === 'win32')('a launcher that never cleans up',
    */
   async function hostedLaunch(
     watchdog: boolean,
+    standin: (dir: string) => string = fakeChrome,
   ): Promise<{ host: ChildProcess; chromePid: number; profile: string }> {
     const dir = ownDir();
-    const bin = fakeChrome(dir);
+    const bin = standin(dir);
     const hostScript = join(dir, 'host.ts');
     writeFileSync(
       hostScript,
@@ -185,6 +187,24 @@ describe.skipIf(process.platform === 'win32')('a launcher that never cleans up',
 
     host.kill('SIGKILL');
     await waitFor('the browser to die', () => !isAlive(chromePid));
+    await waitFor('the profile to go', () => !existsSync(profile));
+  }, 60_000);
+
+  it('a helper that outlives the browser cannot write the profile back', async () => {
+    let helperPid: () => number | null = () => null;
+    const { host, chromePid, profile } = await hostedLaunch(true, (dir) => {
+      const chrome = chromeWithLateHelper(dir);
+      helperPid = chrome.helperPid;
+      return chrome.bin;
+    });
+    const helper = helperPid();
+    if (!helper) throw new Error('the stand-in did not start its helper');
+    browserPids.push(helper);
+    expect(isAlive(helper)).toBe(true);
+
+    host.kill('SIGKILL');
+    await waitFor('the browser to die', () => !isAlive(chromePid));
+    await waitFor('the helper to end', () => !isAlive(helper));
     await waitFor('the profile to go', () => !existsSync(profile));
   }, 60_000);
 

@@ -4,14 +4,16 @@ on:
     branches: [fix/chrome-profile-left-behind]
 permissions:
   contents: read
+env:
+  CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
 jobs:
-  mac:
-    runs-on: macos-latest
+  rate:
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2]
+        n: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,5 +21,50 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.10
-      - run: git worktree add /tmp/before ef49368b6 && git worktree add /tmp/after 732f065c2
-      - run: python3 .github/tmp-mac-probe.py before=/tmp/before,after=/tmp/after 300 3
+      - run: git worktree add /tmp/old origin/main
+      - run: python3 .github/tmp-profile-probe.py old=/tmp/old,fixed=$PWD 300 6 plain
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+      - run: bun install --frozen-lockfile
+      - run: git worktree add /tmp/old origin/main
+      - run: python3 .github/tmp-mac-probe.py old=/tmp/old,fixed=$PWD 240 3
+      - run: bunx vitest run scripts/chrome-profile.test.ts scripts/chrome-orphans.test.ts scripts/headless-chrome.test.ts
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [old, fixed]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+      - run: bun install --frozen-lockfile
+      - if: matrix.code == 'old'
+        run: git checkout origin/main -- scripts/headless-chrome.ts scripts/chrome-orphans.ts
+      - name: The new cases, five times
+        run: |
+          bad=0
+          for i in 1 2 3 4 5; do bunx vitest run scripts/chrome-profile.test.ts scripts/chrome-orphans.test.ts scripts/headless-chrome.test.ts || bad=$((bad + 1)); done
+          echo "RESULT tests ${{ matrix.code }}: $bad of 5 runs red"; exit $bad
+      - name: The exit cases with a real Chrome, ten times
+        if: matrix.code == 'fixed'
+        env:
+          CW_BROWSER_TESTS: '1'
+          CW_VITEST_KIND: browser
+        run: |
+          bad=0
+          for i in $(seq 10); do bunx vitest run scripts/ui-shot-exits.test.ts || bad=$((bad + 1)); done
+          echo "RESULT exits: $bad of 10 runs red"; exit $bad
