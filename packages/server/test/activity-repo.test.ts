@@ -77,14 +77,24 @@ test('a work tree the config moves is asked of git', () => {
   expect(repoOfFileIn(repo)).toEqual({ named, calls: ASKED_GIT });
 });
 
+test('a .git git does not accept is passed over for the repository around it', () => {
+  const inner = join(repo, 'docs', '.git');
+  mkdirSync(join(inner, 'objects'), { recursive: true });
+  writeFileSync(join(inner, 'HEAD'), 'ref: refs/heads/main\n');
+  const named = { owner: 'Harborlight', name: 'Riverbend' };
+  expect(repoOfFileIn(join(repo, 'docs'))).toEqual({ named, calls: ASKED_GIT });
+});
+
 // What `deriveRepo` answers where git names no work tree.
 const NONE = deriveRepo({});
 
-test('a bare repository, the inside of .git and a broken .git name no repository', () => {
+test('a bare repository, a broken .git and the inside of .git name no repository', () => {
   git(top, 'init', '-q', '--bare', 'bare.git');
   expect(repoOfFileIn(join(top, 'bare.git')).named).toEqual(NONE);
   expect(repoOfFileIn(join(repo, '.git', 'refs')).named).toEqual(NONE);
   mkdirSync(join(top, 'broken'));
   writeFileSync(join(top, 'broken', '.git'), 'not a pointer\n');
   expect(repoOfFileIn(join(top, 'broken')).named).toEqual(NONE);
+  git(repo, 'config', 'core.bare', 'yes');
+  expect(repoOfFileIn(repo).named).toEqual(NONE);
 });

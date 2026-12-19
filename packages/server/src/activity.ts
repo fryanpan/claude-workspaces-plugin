@@ -210,8 +210,11 @@ function workTreeTop(dir: string): string | null {
   if (repo.gitDirs.some((d) => at === d || at.startsWith(`${d}/`))) return null;
   const gitDir = repo.gitDirs[0] ?? '';
   const common = repo.gitDirs.at(-1) ?? '';
-  if (!existsSync(join(gitDir, 'HEAD')) || !existsSync(join(common, 'objects'))) return null;
-  if (readLine(join(common, 'config'), /^\s*(worktree|bare\s*=\s*true)/im, 65_536)) return null;
+  // What git itself requires before it takes a folder for a repository.
+  const parts = [join(gitDir, 'HEAD'), join(common, 'objects'), join(common, 'refs')];
+  if (!parts.every((p) => existsSync(p))) return null;
+  // `worktree` anywhere, or any `bare` but `bare = false`.
+  if (readLine(join(common, 'config'), /(worktree|bare(?!\s*=\s*false\b))/i, 65_536)) return null;
   return repo.top;
 }
 

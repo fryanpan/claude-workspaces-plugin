@@ -24,10 +24,10 @@ replaces the file in one rename. The route that triggers a grant is
 `routes/task-grants.ts`. The trust rules are in
 [security.md](security.md).
 
-`git-binary.ts` joins the adapters: it names the git every server call starts
+`git-binary.ts` joins the adapters: it names the git each call in the server process starts
 outside a walled lead's repository. On a Mac it asks `xcrun` for the real git
-once, at start and off the main thread, because Apple's `/usr/bin/git` takes 1
-to 3 seconds to find it on each call
+once, at start and off the main thread, because Apple's `/usr/bin/git` takes
+1.3 to 3 seconds to find it on each call
 ([lead-tree-containment](lead-tree-containment.md), "Git, in detail").
 
 `event-origin.ts` joins `activity.ts` in the services tier: it is how a row

@@ -83,8 +83,10 @@ export async function resolveServerGit(lookup: Partial<GitLookup> = {}): Promise
   if (platform !== 'darwin' || onPath() !== LAUNCHER) return;
   try {
     const path = await find();
-    if (trusted(path)) found = path;
-    else console.error('[git] xcrun named no git the server can use; staying on /usr/bin/git');
+    if (trusted(path)) {
+      found = path;
+      console.log(`[git] starting ${path}`);
+    } else console.error('[git] xcrun named no git the server can use; staying on /usr/bin/git');
   } catch {
     console.error('[git] xcrun did not say where git is; staying on /usr/bin/git');
   }

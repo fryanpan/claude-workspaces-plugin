@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findWithXcrun, isTrustedGit, resolveServerGit, serverGit } from '../src/git-binary.ts';
+import { GIT_CANDIDATES } from '../src/git-contained.ts';
 import { resolveCommit } from '../src/git-diff.ts';
 
 const top = realpathSync(mkdtempSync(join(tmpdir(), 'cw-git-binary-')));
@@ -114,11 +115,15 @@ test('xcrun is asked for git, with its lead-writable cache off', async () => {
 });
 
 describe('isTrustedGit', () => {
-  test('refuses the launcher, a relative path, and a git others can write', () => {
+  const installed = GIT_CANDIDATES.map((c) => c.git).filter((git) => existsSync(git));
+  test.skipIf(installed.length === 0)('accepts the gits Apple installs', () => {
+    expect(installed.filter(isTrustedGit)).toEqual(installed);
+  });
+
+  test('refuses the launcher, a relative path, and a git root does not own', () => {
     expect(isTrustedGit('/usr/bin/git')).toBe(false);
     expect(isTrustedGit('Riverbend/usr/bin/git')).toBe(false);
     expect(isTrustedGit('')).toBe(false);
-    chmodSync(realGit, 0o777);
     expect(isTrustedGit(realGit)).toBe(false);
   });
 });
