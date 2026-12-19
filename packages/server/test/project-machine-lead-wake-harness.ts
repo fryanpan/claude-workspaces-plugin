@@ -52,9 +52,19 @@ export function wakeFixture(): () => Sup {
 
 function supervisor(scratch: string, children: ChildProcess[]) {
   const s = stubs(scratch, '0', ['mkdir', 'ln'], {
-    // While the file .paced exists, each poll also waits 10ms of real time,
-    // for a case that races a writer on the real clock.
-    sleep: `${PRETEND_SLEEP}; [ -e "$CLOCK.paced" ] && exec /bin/sleep 0.01; exit 0`,
+    // While the file .clock.burst holds a count n, each of the next n polls
+    // finds one more line ("note 1", "note 2", ...) in an inbox that has any.
+    // The line is written in the sleep before the poll, so the inbox grows
+    // between every two readings however slow the machine is.
+    sleep: `${PRETEND_SLEEP}
+if [ "$1" = 5 ] && [ -e "$CLOCK.burst" ] && [ -s "$CW_LEAD_ROOT/board-inbox.md" ]; then
+  read -r n i < "$CLOCK.burst"
+  if [ "$((i + 0))" -lt "$n" ]; then
+    echo "note $((i + 1))" >> "$CW_LEAD_ROOT/board-inbox.md"
+    set +C; echo "$n $((i + 1))" > "$CLOCK.burst"
+  fi
+fi
+exit 0`,
     date: PRETEND_DATE,
     // The image's path, /app, is this checkout's on the test machine.
     // While .wake-check-fails or .idle-check-fails exists, that check cannot run.

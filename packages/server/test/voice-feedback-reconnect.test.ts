@@ -163,9 +163,10 @@ describe('voice feedback across a server restart', () => {
     const outage = drawn.slice(before);
     expect(outage.every((d) => d.state !== 'idle')).toBe(true);
     expect(outage.every((d) => d.note === null)).toBe(true);
-    const flips = outage.filter((d, i) => i > 0 && d.reconnecting !== outage[i - 1]?.reconnecting);
-    expect(outage[0]?.reconnecting).toBe(true);
-    expect(flips.map((d) => d.reconnecting)).toEqual([false]);
+    // Counted from the last state drawn before the stop: the page may still
+    // draw the first note's thread being made before it sees the drop.
+    const flips = outage.filter((d, i) => d.reconnecting !== drawn[before + i - 1]?.reconnecting);
+    expect(flips.map((d) => d.reconnecting)).toEqual([true, false]);
 
     session.stop();
     await waitFor(() => session.state === 'idle', { describe: 'stopped' });

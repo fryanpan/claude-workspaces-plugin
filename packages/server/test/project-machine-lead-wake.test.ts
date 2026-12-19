@@ -14,8 +14,7 @@
  * `lead-idle.ts` and `lead-wake.ts`, which read the transcript the test writes.
  */
 import { describe, expect, it } from 'bun:test';
-import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BASH, lines } from './project-machine-harness.ts';
 import {
@@ -35,37 +34,23 @@ const supervisor = wakeFixture();
 describe.skipIf(BASH === null)('the supervisor wakes the lead for board events', () => {
   it('waits for a burst to stop, types the fixed line once, and never the board’s words', async () => {
     const sup = supervisor();
-    // Paced, so two polls span more real time than one gap in the writer
-    // below; unpaced, they can fall inside one gap and split the burst.
-    const paced = join(sup.log, '.clock.paced');
-    writeFileSync(paced, '');
     await waitFor(sup.started, { timeout: 10_000, describe: 'the session' });
-    writeFileSync(sup.inbox, block(WORDS[0] as string));
-    appendFileSync(sup.inbox, block(WORDS[1] as string));
     // The inbox keeps growing across many polls: no wake may come until it
     // stops. A supervisor that woke on any non-empty reading would split
-    // this burst into several files and several wakes.
-    const grower = spawnSync(
-      '/bin/bash',
-      [
-        '-c',
-        'for i in $(seq 1 150); do echo "note $i" >> "$1"; /bin/sleep 0.003; done',
-        'grow',
-        sup.inbox,
-      ],
-      { timeout: 20_000 },
-    );
-    expect(grower.status).toBe(0);
+    // this burst into several files and several wakes. The supervisor's own
+    // sleep writes each line (the harness's .burst), because a writer on the
+    // real clock can start, or stall, for longer than two polls take.
+    writeFileSync(join(sup.log, '.clock.burst'), '40 0\n');
+    writeFileSync(sup.inbox, WORDS.map(block).join(''));
     await waitFor(() => sup.keys().length === 2, { timeout: 10_000, describe: 'the wake' });
     expect(sup.keys()).toEqual(sup.typedWake);
     const files = sup.eventFiles();
     expect(files).toHaveLength(1);
     const moved = readFileSync(join(sup.events, files[0] as string), 'utf8');
-    for (const w of [...WORDS, 'note 1\n', 'note 150\n']) expect(moved).toContain(w);
+    for (const w of [...WORDS, 'note 1\n', 'note 40\n']) expect(moved).toContain(w);
     for (const w of WORDS) expect(sup.keys().join('\n')).not.toContain(w);
     expect(existsSync(sup.inbox)).toBe(false);
     expect(statSync(sup.events).mode & 0o777).toBe(0o700);
-    rmSync(paced);
 
     // The session takes it: nothing more is typed, even past the retype window.
     takeWake(sup);
