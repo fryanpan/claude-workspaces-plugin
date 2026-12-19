@@ -353,6 +353,32 @@ describe('a write that landed and has not been heard of', () => {
     expect(text('ferry')).toContain('leaves at ten');
   });
 
+  for (const stopped of [false, true]) {
+    const name = stopped
+      ? 'keeps a copy without looking at a file that has stopped answering'
+      : 'leaves an outside edit still in the file to the next poll';
+    it(name, async () => {
+      await bind('ferry', Date.now());
+      const read = await heldPollRead();
+      edit('ferry', 'leaves at dawn', 'leaves at ten');
+      await waitFor(() => disk().includes('leaves at ten'), { describe: 'the save to land' });
+      await settled('ferry');
+      const outside = DOC.replace('leaves at dawn', 'leaves from Saltmarsh');
+      writeFileSync(path, outside);
+      read.look();
+      await waitFor(read.looked, { describe: 'the read to pick up the outside edit' });
+      const asked = boundFiles.quarantined;
+      if (stopped) boundFiles.quarantined = () => true;
+      try {
+        await read.answer();
+      } finally {
+        boundFiles.quarantined = asked;
+      }
+      expect(disk()).toBe(outside);
+      expect(backups()).toEqual(stopped ? [outside] : []);
+    });
+  }
+
   it("does not report the doc's own earlier save as an outside edit", async () => {
     await bind('ferry', Date.now());
     const read = await heldPollRead();

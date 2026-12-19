@@ -1993,6 +1993,8 @@ export class FileBindings {
         // that write must still look like a change worth reading.
         binding.lastMtimeMs = res.exists ? res.mtimeMs : undefined;
         binding.lastSize = res.exists ? res.size : undefined;
+        // Another read of the same bytes may still be out.
+        if (res.exists) this.noteSeen(binding.path, { mtimeMs: res.mtimeMs, size: res.size });
         binding.pendingMtimeMs = undefined;
         binding.pendingSize = undefined;
         this.reconcileFromDisk(doc, binding, res);
@@ -3252,16 +3254,19 @@ export class FileBindings {
     // Bytes already accounted for, before the read or while it was out.
     if (res.text === binding.lastWritten || seen.some((s) => sameStamp(res, s))) return;
     if (this.isOwnUnhandledWrite(binding, res.text, res)) return;
-    // Still the file's bytes: the next stat reports them as a change.
-    if (this.stampStillOnDisk(binding.path, { mtimeMs: res.mtimeMs, size: res.size })) return;
+    // Still the file's bytes: the next stat reports them as a change. Not
+    // asked of a path that has stopped answering, since this is the main
+    // thread; a copy too many is the cheaper mistake.
+    const st = { mtimeMs: res.mtimeMs, size: res.size };
+    if (!boundFiles.quarantined(binding.path) && this.stampStillOnDisk(binding.path, st)) return;
     const path = this.backupExternalVersion(doc.docId, res.text);
     console.warn(
-      `[doc-store] ${doc.docId}: an external change to ${binding.path} was written over by a save already under way (${path ? `external version backed up to ${path}` : 'BACKUP FAILED'})`,
+      `[doc-store] ${doc.docId}: an external change to ${binding.path} was written over before it was read in (${path ? `external version backed up to ${path}` : 'BACKUP FAILED'})`,
     );
     this.recordSyncError(
       doc,
       binding,
-      'an external file change was written over by a save already under way. ' +
+      'an external file change was written over before it was read in. ' +
         (path
           ? `The external version was saved to ${path} — restore it and reparse_from_disk to make it win.`
           : 'Backup of the external version FAILED — it survives only in your editor/git history.'),
