@@ -2755,6 +2755,11 @@ body.composer-open #editor > .ProseMirror ::selection {
 .board-presence-who:hover {
   background: var(--bg-hover);
 }
+/* Opening the list slides each circle here from the deck, over other rows. A
+   press belongs to the row under it, not to the circle passing by. */
+.board-presence-row [data-key] {
+  pointer-events: none;
+}
 .board-presence-row .board-presence-circle {
   width: 24px;
   height: 24px;
