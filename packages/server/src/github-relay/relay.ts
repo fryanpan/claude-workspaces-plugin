@@ -229,6 +229,7 @@ export function createGithubRelay(deps: GithubRelayDeps): GithubRelay {
     while (s.pending.length > 0) {
       const push = s.pending[0] as PendingPush;
       let status: number;
+      const sentAt = now();
       try {
         const res = await call(
           `${board.baseUrl}/workspaces/${encodeURIComponent(board.workspaceId)}/github/events`,
@@ -251,8 +252,11 @@ export function createGithubRelay(deps: GithubRelayDeps): GithubRelay {
       }
       say(`${board.name}/push`, null);
       s.pending.shift();
-      if (status !== 200)
-        log(`${board.name}: push refused with ${status}; dropped event ${push.id}`);
+      // The board keeps no time for these, so this line is where an event's
+      // trip to its agent is timed from.
+      if (status === 200)
+        log(`${board.name}: sent event ${push.id} at ${new Date(sentAt).toISOString()}`);
+      else log(`${board.name}: push refused with ${status}; dropped event ${push.id}`);
     }
   }
 

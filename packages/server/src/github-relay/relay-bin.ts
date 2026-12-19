@@ -6,7 +6,8 @@
  *
  * `CW_GITHUB_RELAY_CONFIG` names the config (`relay-config.ts`); unset, it is
  * `.claude/github-relay.local.json` at the repo root, which is gitignored.
- * `CW_GITHUB_RELAY_INTERVAL_MS` is the wait between passes (default 5000).
+ * `CW_GITHUB_RELAY_INTERVAL_MS` is the wait between passes (default 2000,
+ * the same as a session's own GitHub channel on the Mac).
  * Each push key and service-token secret is read from the Keychain once, at
  * start. A refused config stops the process: the relay never runs on part of
  * a file.
@@ -28,7 +29,7 @@ const configPath =
 const config = loadGithubRelayConfig(configPath, (service) => readKeychainPassword(service));
 if ('error' in config) fail(`refusing to start: ${config.error}`);
 const relay = createGithubRelay({ config });
-const interval = Number(process.env.CW_GITHUB_RELAY_INTERVAL_MS) || 5_000;
+const interval = Number(process.env.CW_GITHUB_RELAY_INTERVAL_MS) || 2_000;
 console.error(`[github-relay] running: ${config.boards.length} board(s), broker ${config.broker}`);
 for (;;) {
   await relay.pollOnce();

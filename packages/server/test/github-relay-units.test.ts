@@ -223,15 +223,27 @@ describe('a push the board did not take', () => {
     const config = parseGithubRelayConfig(JSON.stringify({ boards: { harbor: board() } }), secret);
     if ('error' in config) throw new Error(config.error);
     const logs: string[] = [];
-    const relay = createGithubRelay({ config, fetch, log: (l) => logs.push(l) });
+    let clock = Date.parse('2026-01-02T03:04:05.000Z');
+    const relay = createGithubRelay({
+      config,
+      fetch,
+      log: (l) => logs.push(l),
+      now: () => clock,
+    });
     await relay.pollOnce();
+    clock += 2_000;
     await relay.pollOnce();
     expect(pushes).toHaveLength(2);
     expect(pushes[0]?.id).toBe(pushes[1]?.id as string);
+    // Timed from the send the board took, not from the one it refused.
+    expect(logs.filter((l) => l.includes('sent event'))).toEqual([
+      `harbor: sent event ${pushes[0]?.id} at 2026-01-02T03:04:07.000Z`,
+    ]);
     queued = ['🔀 PR #2 merged on `harborlight/app`: **Two**'];
     await relay.pollOnce();
     await relay.pollOnce();
     expect(pushes.map((p) => p.status)).toEqual([503, 200, 400]);
     expect(logs.some((l) => l.includes('refused with 400'))).toBe(true);
+    expect(logs.filter((l) => l.includes('sent event'))).toHaveLength(1);
   });
 });
