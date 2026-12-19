@@ -50,9 +50,14 @@ describe('a write-back still on the pool', () => {
   let dataDir: string;
   let docStore: DocStore;
   const original: PoolWrite = boundFiles.write.bind(boundFiles);
+  const realDeadline = boundFiles.deadlineMs;
 
   beforeEach(() => {
     boundFiles.reset();
+    // The suite's scaled deadline is 300ms. A loaded runner's write of a
+    // healthy file outlasts it and comes back `timeout` with nothing on disk
+    // yet. Only the last case is about a file that does not answer.
+    boundFiles.deadlineMs = 60_000;
     root = mkdtempSync(join(tmpdir(), 'cw-inflight-'));
     dataDir = mkdtempSync(join(tmpdir(), 'cw-inflight-data-'));
     docStore = new DocStore({
@@ -65,6 +70,8 @@ describe('a write-back still on the pool', () => {
 
   afterEach(() => {
     patchable.write = original;
+    boundFiles.useStatForTests();
+    boundFiles.deadlineMs = realDeadline;
     docStore.stop();
     boundFiles.reset();
     rmSync(root, { recursive: true, force: true });
@@ -103,6 +110,8 @@ describe('a write-back still on the pool', () => {
       // until the test lets it.
       patchable.write = async (p, t) => {
         const res = await original(p, t);
+        // Only bytes that landed: a refused or unanswered write put none there.
+        if (p !== path || res.status !== 'ok') return res;
         writes++;
         if (writes === 1) await held;
         return res;
@@ -192,7 +201,6 @@ describe('a write-back still on the pool', () => {
   // again or the server restarted.
   it('an edit turned away while its file was not answering is written once it answers', async () => {
     const path = await bind('notes.md', MD);
-    const deadline = boundFiles.deadlineMs;
     let answer!: () => void;
     const answered = new Promise<void>((resolve) => {
       answer = resolve;
@@ -232,8 +240,6 @@ describe('a write-back still on the pool', () => {
       expect(backups()).toEqual([]);
     } finally {
       answer();
-      boundFiles.useStatForTests();
-      boundFiles.deadlineMs = deadline;
     }
   });
 });

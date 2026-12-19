@@ -115,9 +115,10 @@ describe('A. a lead with its board in its environment', () => {
       },
     );
     expect(await leadOf(harborlight)).toBe(AGENT_ID);
-    expect(child.stderr()).toContain(
-      `auto-attach: attach_agent on ${harborlight} done (lead: true)`,
-    );
+    // The relay says so only once the server's answer has reached it, which is
+    // after the board already shows the seat.
+    const done = `auto-attach: attach_agent on ${harborlight} done (lead: true)`;
+    await waitFor(() => child.stderr().includes(done), { timeout: 10_000, describe: done });
 
     const task = await fetch(`${base}/workspaces/${harborlight}/tasks`, {
       method: 'POST',

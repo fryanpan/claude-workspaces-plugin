@@ -246,7 +246,7 @@ interface FileBinding {
   rewriteOwed?: number;
   /** The last write was turned away because the path was quarantined or
    *  the pool was full, not because it failed. The first poll stat that
-   *  answers retries an owed rewrite once (`applyPolledStat`). */
+   *  answers retries it once (`applyPolledStat`). */
   retryWhenAnswering?: boolean;
   /**
    * The bytes the last synchronous flush wrote, kept until the next pool
@@ -1905,11 +1905,11 @@ export class FileBindings {
     const changed = mtimeMs !== binding.lastMtimeMs || size !== binding.lastSize;
     // A file the attach could not read is read again whatever the stat says:
     // downloading it changes neither half (see `unreadAtAttach`).
-    // Unchanged, but a write over a retired one is still owed: it was turned
-    // away while the path sat in quarantine, and this stat is the path
-    // answering. Once per refusal: a write that FAILED waits for the next
-    // edit or a restart, as every failed write does.
-    if (!changed && binding.retryWhenAnswering && binding.rewriteOwed !== undefined) {
+    // Unchanged, but a write was turned away while the path sat in quarantine,
+    // and this stat is the path answering. Nothing else would carry it out
+    // until the doc's next edit or a restart. Once per refusal: a write that
+    // FAILED does wait for one of those, as every failed write does.
+    if (!changed && binding.retryWhenAnswering) {
       binding.retryWhenAnswering = false;
       if (this.failedWrites.has(docId) && !binding.writeTimer) this.scheduleFileWrite(doc, binding);
       return;
