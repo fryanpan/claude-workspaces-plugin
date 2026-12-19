@@ -181,9 +181,8 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
     return 0;
   } finally {
-    // Awaited, so this process reaps Chrome and goes on at once. `cleanup`
-    // blocks the loop that would, and waits its whole 3s every time: it is
-    // for a signal, and for the profile of a browser already gone.
+    // Awaited, so this process reaps Chrome itself. `cleanup` is the blocking
+    // form, for a signal and for the profile of a browser already gone.
     if (browser && !cleaned) await stopBrowser(browser.proc, browser.profile);
     cleanup();
   }

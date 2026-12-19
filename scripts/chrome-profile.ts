@@ -9,8 +9,9 @@
  *
  * So the order is: no process is using this profile, THEN remove it. Every
  * Chrome process that writes there names the profile in its arguments (read
- * off `ps` on Linux and macOS), and that is the whole test for what is killed: the path is one `mkdtemp` made for this
- * launch, so no other run's Chrome and no person's can carry it.
+ * off `ps` on Linux and macOS), and that is the whole test for what is killed:
+ * the path is one `mkdtemp` made for this launch, so no other run's Chrome and
+ * no person's can carry it.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, rmSync } from 'node:fs';
@@ -55,7 +56,7 @@ const LIST = 'ps -Aww -o pid=,stat=,command= && echo whole';
 /**
  * Every process there is, or null where `ps` cannot say. The last line is the
  * proof of a whole answer: Bun's `spawnSync` handed back the first 4096 bytes
- * with status 0 once in 12,000 listings, and the helper was past them.
+ * with status 0 once in 12,000 listings on CI, which hides every later process.
  */
 function listing(): string | null {
   for (let tries = 0; tries < 3; tries++) {
@@ -121,7 +122,8 @@ function canWrite(pid: number, ps: string | null): boolean {
  *
  * `killed` is the processes already sent a SIGKILL: what `killUsers` answered
  * before Chrome was stopped, and Chrome itself. They are followed by pid,
- * because a dying process loses its arguments before its last write lands.
+ * because a dying process loses its arguments while its threads can still be
+ * in a disk call.
  */
 export function removeProfile(profile: string, killed: Iterable<number> = []): void {
   let dying = [...killed];
