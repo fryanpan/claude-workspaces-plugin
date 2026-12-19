@@ -1,13 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import {
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  utimesSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prose } from '@claude-workspaces/core';
@@ -18,6 +10,7 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { DocImageVersions } from '../src/doc-image-versions.ts';
 import type { LiveDoc } from '../src/doc-store.ts';
+import { statStampSync } from '../src/file-stamp.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { tinyPng } from './tiny-png.ts';
 import { waitFor } from './wait-for.ts';
@@ -97,9 +90,7 @@ describe('an overwritten image beside a bound doc', () => {
       const v1 = await waitFor(() => imageVersionOf(versions, 'img/chart.png'), {
         describe: 'the first version reaching the page',
       });
-      expect(v1).toBe(
-        Number(statSync(join(docDir, 'img', 'chart.png'), { bigint: true }).mtimeNs) / 1e6,
-      );
+      expect(v1).toBe(statStampSync(join(docDir, 'img', 'chart.png')).mtimeMs);
       const before = await asset(`img/chart.png?v=${v1}`);
       expect(new Uint8Array(await before.arrayBuffer())).toEqual(first);
       const etag1 = before.headers.get('etag');
