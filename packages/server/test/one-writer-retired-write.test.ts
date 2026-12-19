@@ -11,6 +11,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readDocIndex } from '../src/doc-index.ts';
@@ -72,6 +73,7 @@ describe('a superseded write that lands late', () => {
     // debounced `.ydoc` persist, which fires into a data dir this teardown
     // has already removed and prints a failure nobody caused.
     boundFiles.guards.write = realWrite;
+    boundFiles.useStatForTests();
     boundFiles.deadlineMs = realDeadline;
     boundFiles.reset();
     for (const store of stores.splice(0)) store.simulateCrash();
@@ -184,6 +186,13 @@ describe('a superseded write that lands late', () => {
   }
 
   it('an outside edit right after a retired write lands is applied, not a conflict', async () => {
+    // No poll until the outside save is on disk. One that found the retired
+    // bytes first would have the newer set writing already, not just armed.
+    const polls: Array<() => void> = [];
+    const statNow = (p: string) => stat(p, { bigint: true });
+    boundFiles.useStatForTests(
+      (p) => new Promise((resolve, reject) => polls.push(() => statNow(p).then(resolve, reject))),
+    );
     const { path, store, older, newer, release } = await heldContest('edited');
     release();
     // The moment the newer set has armed its write over the retired bytes,
@@ -198,6 +207,8 @@ describe('a superseded write that lands late', () => {
       },
       { describe: 'the newer set to arm its write over the retired bytes' },
     );
+    boundFiles.useStatForTests();
+    for (const poll of polls) poll();
     await waitFor(() => store.getDoc(newer)?.plainText.includes('Riverbend ferry') || undefined, {
       describe: 'the outside edit to be read into the newer doc',
     });

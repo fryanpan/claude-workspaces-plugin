@@ -53,10 +53,10 @@ describe('a write that landed and has not been heard of', () => {
   let root = '';
   let dataDir = '';
   let path = '';
-  /** Answers every stat a test held. One left out for good counts as a leaked
+  /** Answers every stat and read a test held. One left out for good counts as a leaked
    *  pool thread for the rest of the process, and four of those refuse every
    *  later file's reads. */
-  const answerStats: Array<() => void> = [];
+  const answers: Array<() => void> = [];
 
   beforeEach(() => {
     boundFiles.deadlineMs = 60_000;
@@ -76,7 +76,7 @@ describe('a write that landed and has not been heard of', () => {
     boundFiles.guards.write = realWrite;
     boundFiles.guards.read = realRead;
     boundFiles.useStatForTests();
-    for (const answer of answerStats.splice(0)) answer();
+    for (const answer of answers.splice(0)) answer();
     boundFiles.deadlineMs = realDeadline;
     boundFiles.reset();
     store.simulateCrash();
@@ -100,7 +100,7 @@ describe('a write that landed and has not been heard of', () => {
   /** A stat that stays out until teardown. */
   const heldStat = () =>
     new Promise<BigIntStats>((resolve, reject) => {
-      answerStats.push(() => void stat(tmpdir(), { bigint: true }).then(resolve, reject));
+      answers.push(() => void stat(tmpdir(), { bigint: true }).then(resolve, reject));
     });
   /** The poll never learns anything. */
   const blindPoll = () => boundFiles.useStatForTests(heldStat);
@@ -120,8 +120,13 @@ describe('a write that landed and has not been heard of', () => {
     let looked = false;
     let answered = false;
     boundFiles.guards.read = async function (this: typeof boundFiles.guards, p) {
-      if (p !== path || out++ > 0) return realRead.call(this, p);
-      // No later sweep may read the file too: only this read is to see it.
+      if (p !== path) return realRead.call(this, p);
+      // Only the first read is to see the file. A stat already out can still
+      // ask for another, and that one waits for teardown.
+      if (out++ > 0) {
+        await new Promise<void>((r) => answers.push(r));
+        return realRead.call(this, p);
+      }
       blindPoll();
       await look.opened;
       const res = await realRead.call(this, p);
