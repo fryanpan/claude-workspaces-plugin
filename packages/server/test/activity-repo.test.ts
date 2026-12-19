@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deriveRepo } from '../src/activity.ts';
 import { hardenedGitEnv } from '../src/git-hardening.ts';
-import { syncWaits } from '../src/sync-waits.ts';
+import { type WaitLabel, syncWaits } from '../src/sync-waits.ts';
 
 const made: string[] = [];
 let top = '';
@@ -31,8 +31,8 @@ function repoOfFileIn(dir: string) {
   return { named, calls };
 }
 
-const REMOTE_ONLY = ['git remote (activity)'];
-const ASKED_GIT = ['git remote (activity)', 'git rev-parse (activity)'];
+const REMOTE_ONLY: WaitLabel[] = ['git remote (activity)'];
+const ASKED_GIT: WaitLabel[] = ['git remote (activity)', 'git rev-parse (activity)'];
 
 // A folder per case: `deriveRepo` remembers each folder's answer.
 beforeEach(() => {
