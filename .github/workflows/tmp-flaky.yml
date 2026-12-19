@@ -13,37 +13,6 @@ jobs:
         with: { bun-version: 1.3.10 }
       - run: bun install --frozen-lockfile || bun install --frozen-lockfile
       - run: bun run typecheck
-  server:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2]
-        variant: [fixed, before-review, no-seen-stamps]
-    env:
-      CW_COLLAB_CORE_DEFAULT: ${{ matrix.n == 2 && 'on' || '' }}
-    steps:
-      - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
-      - uses: oven-sh/setup-bun@v2
-        with: { bun-version: 1.3.10 }
-      - run: bun install --frozen-lockfile || bun install --frozen-lockfile
-      - if: matrix.variant == 'before-review'
-        run: git checkout 6f91f018d -- packages/server/src/file-binding.ts
-      - if: matrix.variant == 'no-seen-stamps'
-        run: sed -i 's/read.seen.push(st)/void st/' packages/server/src/file-binding.ts && ! git diff --quiet
-      - run: |
-          mkdir -p "$RUNNER_TEMP/o"
-          one() {
-            bun test packages/server/test/one-writer-retired-write.test.ts > "$RUNNER_TEMP/o/r$1" 2>&1; echo $? > "$RUNNER_TEMP/o/r$1.code"
-            bun test packages/server/test/one-writer-unheard-landing.test.ts > "$RUNNER_TEMP/o/u$1" 2>&1; echo $? > "$RUNNER_TEMP/o/u$1.code"
-          }
-          export -f one
-          seq 1 ${{ matrix.variant == 'fixed' && 480 || 48 }} | timeout 1500 xargs -P 12 -I{} bash -c 'one {}' || true
-          cd "$RUNNER_TEMP/o"
-          for k in r u; do echo "RESULT ${{ matrix.variant }} $k pass=$(grep -lx 0 $k*.code | wc -l) fail=$(grep -Lx 0 $k*.code | wc -l)"; done
-          grep -h '(fail)' r* u* | sed 's/ \[.*//' | sort | uniq -c
-          f=$(grep -l '(fail)' r* u* | head -1); [ -z "$f" ] || grep -vE '^\s*$' "$f" | head -120
   one-case:
     runs-on: ubuntu-latest
     strategy:
@@ -63,3 +32,34 @@ jobs:
           cd "$RUNNER_TEMP/o"
           echo "RESULT one-case pass=$(wc -l < passes) fail=$(ls | grep -c '^r' || true)"
           for f in $(ls | grep '^r' | head -3); do echo "---- $f"; cat $f; done
+  trace:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.3.10 }
+      - run: bun install --frozen-lockfile || bun install --frozen-lockfile
+      - run: |
+          python3 - <<'P'
+          p='packages/server/src/file-binding.ts'; s=open(p).read()
+          T="console.error('TRACE',performance.now().toFixed(2),"
+          def at(a,b):
+              global s
+              assert a in s,a
+              s=s.replace(a,b,1)
+          at("        const seq = (binding.writeSeq = (binding.writeSeq ?? 0) + 1);", "        const seq = (binding.writeSeq = (binding.writeSeq ?? 0) + 1);"+T+"'pool-write',doc.docId,seq,JSON.stringify(bytes));")
+          at("          .then((res) => {\n", "          .then((res) => {"+T+"'heard',doc.docId,seq,JSON.stringify(res));\n")
+          at("        this.pollReads.delete(read);", "        this.pollReads.delete(read);"+T+"'read-back',docId,binding.lastMtimeMs,binding.lastSize,JSON.stringify(res));")
+          at("          if (st.mtimeMs !== binding.lastMtimeMs || st.size", "          "+T+"'guard',doc.docId,JSON.stringify(st),binding.lastMtimeMs,binding.lastSize);\n          if (st.mtimeMs !== binding.lastMtimeMs || st.size")
+          at("  private backupExternalVersion(docId: string, content: string, label = 'external'): string | null {\n", "  private backupExternalVersion(docId: string, content: string, label = 'external'): string | null {\n"+T+"'BACKUP',new Error().stack);\n")
+          open(p,'w').write(s)
+          p='packages/server/test/one-writer-unheard-landing.test.ts'; s=open(p).read()
+          at("    writeFileSync(path, outside);", "    "+T+"'test-E');writeFileSync(path, outside);")
+          at("      out = true;\n      await go.opened;", "      out = true;"+T+"'guards.write',p,JSON.stringify(body));\n      await go.opened;")
+          open(p,'w').write(s)
+          P
+          one() { f="$RUNNER_TEMP/r$1"; bun test packages/server/test/one-writer-unheard-landing.test.ts > "$f" 2>&1 && rm "$f"; }
+          export -f one; export RUNNER_TEMP
+          seq 1 60 | xargs -P 12 -I{} bash -c 'one {}' || true
+          echo "RESULT trace"
+          for f in $(ls $RUNNER_TEMP/r* | head -3); do echo "---- $f"; grep -vE '^\s*$' $f | tail -90; done
