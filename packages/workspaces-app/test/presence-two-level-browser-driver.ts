@@ -306,7 +306,9 @@ async function main(): Promise<void> {
       );
 
       step(`Bob opens the doc at ${width}`);
-      await navigate(bob, `${base}${docPath}`);
+      // Not awaited yet, here and below: his page goes on loading after the
+      // room has him, and a late strip would hide in that time.
+      let bobLoaded = navigate(bob, `${base}${docPath}`);
       await until('Bob on the doc, in the room', async () =>
         board.spotOf(bobId)?.docId === docId ? true : null,
       );
@@ -315,10 +317,11 @@ async function main(): Promise<void> {
         'Bob elsewhere in Alice’s strip',
         async () => (await alice.evaluate(placeOf(bobKey))) === 'elsewhere',
       );
+      await bobLoaded;
       const elsewhereRows = await readList(alice);
 
       step(`Bob comes to the board at ${width}`);
-      await navigate(bob, `${base}/workspaces/${ws}`);
+      bobLoaded = navigate(bob, `${base}/workspaces/${ws}`);
       await until('Bob on the board, in the room', async () =>
         board.spotOf(bobId)?.surface === 'board' ? true : null,
       );
@@ -327,6 +330,7 @@ async function main(): Promise<void> {
         'Bob here in Alice’s strip',
         async () => (await alice.evaluate(placeOf(bobKey))) === 'here',
       );
+      await bobLoaded;
       const hereRows = await readList(alice);
       // Bob here and the lead elsewhere: the same deck the doc draws below.
       const deckOnBoard = (await alice.evaluate(DECK_BOX)) as Box;
@@ -349,7 +353,7 @@ async function main(): Promise<void> {
         const url = (p.request as { url?: string } | undefined)?.url;
         if (p.type === 'Document' && url === `${base}${docPath}`) asked = true;
       });
-      await navigate(bob, `${base}${docPath}`);
+      bobLoaded = navigate(bob, `${base}${docPath}`);
       await until('Bob on the doc again, in the room', async () =>
         board.spotOf(bobId)?.docId === docId ? true : null,
       );
@@ -363,6 +367,7 @@ async function main(): Promise<void> {
         return at === docPath ? at : null;
       });
       await arrived;
+      await bobLoaded;
       await until('Alice’s doc strip shows Bob', async () =>
         (await alice.evaluate(placeOf(bobKey))) === 'here' ? true : null,
       );
