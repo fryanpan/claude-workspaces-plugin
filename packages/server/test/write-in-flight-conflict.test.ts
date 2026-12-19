@@ -17,6 +17,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DocStore } from '../src/doc-store.ts';
@@ -183,6 +184,56 @@ describe('a write-back still on the pool', () => {
     } finally {
       release();
       patchRead.read = read;
+    }
+  });
+
+  // A file that was slow once is left alone for a minute. The last edit made
+  // in that minute used to stay out of the file until somebody edited the doc
+  // again or the server restarted.
+  it('an edit turned away while its file was not answering is written once it answers', async () => {
+    const path = await bind('notes.md', MD);
+    const deadline = boundFiles.deadlineMs;
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    try {
+      // The poll's look at the file goes unanswered past the deadline.
+      boundFiles.deadlineMs = 50;
+      boundFiles.useStatForTests(async (p) => {
+        await answered;
+        return stat(p, { bigint: true });
+      });
+      await waitFor(() => boundFiles.quarantined(path), {
+        describe: 'the file to be left alone for not answering',
+      });
+      boundFiles.deadlineMs = 60_000;
+      boundFiles.useStatForTests();
+      answer();
+
+      edit('notes.md', 'runs hourly', 'runs every half hour');
+      await waitFor(
+        () =>
+          docStore.bindings.hasFailedWrite('notes.md') &&
+          !docStore.bindings.hasPendingWrite('notes.md'),
+        { describe: 'the write-back to be turned away' },
+      );
+      // CONTROL: the edit is in the doc and not in the file.
+      expect(readFileSync(path, 'utf8')).toBe(MD);
+
+      boundFiles.reset();
+      await waitForFile(path, (body) => body.includes('runs every half hour'), {
+        describe: 'the edit in the file, with nobody editing the doc again',
+      });
+      await waitFor(() => !docStore.bindings.hasFailedWrite('notes.md'), {
+        describe: 'the edit to be recorded as saved',
+      });
+      expect(docStore.getDocStatus('notes.md')?.syncError).toBeUndefined();
+      expect(backups()).toEqual([]);
+    } finally {
+      answer();
+      boundFiles.useStatForTests();
+      boundFiles.deadlineMs = deadline;
     }
   });
 });
