@@ -21,8 +21,11 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.10
-      - run: git worktree add /tmp/old origin/main
-      - run: python3 .github/tmp-profile-probe.py old=/tmp/old,fixed=$PWD 300 6 plain
+      - run: git worktree add /tmp/old origin/main && git worktree add /tmp/first b138930c6
+      - run: python3 .github/tmp-timeline.py /tmp/first first 40
+      - run: python3 .github/tmp-timeline.py $PWD fixed 40
+      - run: python3 .github/tmp-timeline.py /tmp/old old 15
+      - run: python3 .github/tmp-profile-probe.py old=/tmp/old,fixed=$PWD 240 6 plain
   mac:
     runs-on: macos-latest
     timeout-minutes: 15

@@ -31,7 +31,7 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { reapOrphanedChromes, startWatchdog, stopWatchdog } from './chrome-orphans.ts';
-import { KILL_WAIT_MS, removeProfile } from './chrome-profile.ts';
+import { KILL_WAIT_MS, killUsers, removeProfile } from './chrome-profile.ts';
 import { profilePrefix } from './ui-shot-lib.ts';
 
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(() => r(), ms));
@@ -144,16 +144,22 @@ export interface Browser {
  */
 export function killAndRemove(proc: ChildProcess | undefined, profile: string): void {
   stopWatchdog(proc);
-  const ended = !proc || proc.exitCode !== null || proc.signalCode !== null;
-  if (!ended) proc.kill('SIGKILL');
-  removeProfile(profile, ended ? undefined : proc.pid);
+  const killed = killUsers(profile);
+  if (proc?.pid !== undefined && proc.exitCode === null && proc.signalCode === null) {
+    proc.kill('SIGKILL');
+    killed.push(proc.pid);
+  }
+  removeProfile(profile, killed);
 }
 
 /**
  * `killAndRemove` for a caller that can await: the process's own `exit` is
- * seen first, so the caller's `exitCode` and `signalCode` are set on return.
+ * seen first, so its `exitCode` and `signalCode` are set on return.
  */
 export async function stopBrowser(proc: ChildProcess, profile: string): Promise<void> {
+  stopWatchdog(proc);
+  // Before Chrome goes: its helpers go with it, and then `ps` cannot name them.
+  const killed = killUsers(profile);
   if (proc.exitCode === null && proc.signalCode === null) {
     await new Promise<void>((done) => {
       // Cleared, or it holds a finished driver open for the rest of the wait.
@@ -165,7 +171,7 @@ export async function stopBrowser(proc: ChildProcess, profile: string): Promise<
       proc.kill('SIGKILL');
     });
   }
-  killAndRemove(proc, profile);
+  removeProfile(profile, killed);
 }
 
 let reaped = false;

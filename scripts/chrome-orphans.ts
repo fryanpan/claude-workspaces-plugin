@@ -35,7 +35,7 @@
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { basename, dirname, resolve } from 'node:path';
-import { removeProfile } from './chrome-profile.ts';
+import { killUsers, removeProfile } from './chrome-profile.ts';
 import { PROFILE_PREFIX } from './ui-shot-lib.ts';
 
 /**
@@ -56,16 +56,15 @@ users() {
     case " $args " in *" --"*"=$d "*|*" --"*"=$d/"*) echo "$pid" ;; esac
   done
 }
-i=0
+i=0; killed="$c"
 while [ "$i" -lt 50 ]; do
-  left="$(users)"
-  if [ -z "$left" ]; then
-    rm -rf "$d"
-    [ -z "$(users)" ] && [ ! -e "$d" ] && exit 0
-  else
-    kill -9 $left 2>/dev/null
-  fi
-  sleep 0.1; i=$((i + 1))
+  i=$((i + 1)); dying=""
+  now="$(users)"
+  [ -n "$now" ] && kill -9 $now 2>/dev/null && killed="$killed $now"
+  for q in $killed; do kill -0 "$q" 2>/dev/null && dying=1; done
+  if [ -n "$dying" ]; then sleep 0.1; continue; fi
+  [ -e "$d" ] || exit 0
+  rm -rf "$d"
 done
 rm -rf "$d"
 `;
@@ -193,10 +192,11 @@ export function reapOrphanedChromes(
     const still = findOrphans(list(), opts).some((n) => n.pid === o.pid && n.profile === o.profile);
     if (!still) continue;
     reaped.push(o);
+    const killed = [o.pid, ...killUsers(o.profile)];
     try {
       process.kill(o.pid, 'SIGKILL');
     } catch {}
-    removeProfile(o.profile, o.pid);
+    removeProfile(o.profile, killed);
     opts.log?.(
       `reaped orphaned headless Chrome pid ${o.pid} (${basename(o.profile)}, ${Math.floor(o.ageMs / 60_000)} min old)`,
     );
