@@ -194,6 +194,9 @@ describe('a superseded write that lands late', () => {
       (p) => new Promise((resolve, reject) => polls.push(() => statNow(p).then(resolve, reject))),
     );
     const { path, store, older, newer, release } = await heldContest('edited');
+    // Taking the path armed a write of the newer set's own. Out of the way
+    // first, or a slow runner has it on the pool when the save below comes.
+    await waitForSettled(store, newer);
     release();
     // The moment the newer set has armed its write over the retired bytes,
     // somebody saves the file.
