@@ -301,7 +301,7 @@ describe('doc origin repos through the binding', () => {
       createThread(doc.ydoc, {
         threadId: 'resume-comment',
         anchor: { kind: 'subject' },
-        createdBy: { id: 'bob', name: 'Bob', color: '#3aa675' },
+        createdBy: { id: 'bob', name: 'Bob', color: '#3aa675', kind: 'known' },
         firstComment: { id: 'c1', text: 'Is this still the plan?' },
       });
     }, 'agent');

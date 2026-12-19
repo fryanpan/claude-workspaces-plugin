@@ -42,7 +42,7 @@ const DOC_ID = 'riverbend-survey';
 const FIRST = '# Survey\n\nHarborlight pier.\n\nSaltmarsh dyke.\n';
 const OFFLINE = FIRST.replace('Saltmarsh dyke.', 'Saltmarsh dyke, raised in spring.');
 const NEWER = FIRST.replace('Harborlight pier.', 'Harborlight pier, reopened.');
-const BOB = { id: 'bob', name: 'Bob', color: '#3aa675' };
+const BOB = { id: 'bob', name: 'Bob', color: '#3aa675', kind: 'known' as const };
 
 describe('a comment posted before the bound file has been read', () => {
   let dataDir: string;

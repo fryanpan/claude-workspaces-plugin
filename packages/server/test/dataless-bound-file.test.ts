@@ -230,7 +230,7 @@ describe('a bound file that is not downloaded', () => {
     const commented = newStore(dataDir);
     store = commented;
     expect(commented.attachFile(DOC_ID, boundPath).ok).toBe(true);
-    const bob = { id: 'bob', name: 'Bob', color: '#3aa675' };
+    const bob = { id: 'bob', name: 'Bob', color: '#3aa675', kind: 'known' as const };
     expect(
       await commented.docThreads.postComment(DOC_ID, null, bob, 'Which version is this?', {
         kind: 'subject',
