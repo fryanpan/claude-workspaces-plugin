@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkoutBranch } from './doc-origin-repo.ts';
+import { serverGit } from './git-binary.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
 import type { RepoRegistry } from './repo-registry.ts';
 import { boundFiles } from './slow-fs.ts';
@@ -124,7 +125,7 @@ function isUncommitted(
   const env = hardenedGitEnv();
   try {
     const res = syncWaits.time('git status (doc copies)', () =>
-      spawnSync('git', hardenedGitArgs(['status', '--porcelain', '--', relPath]), {
+      spawnSync(serverGit(), hardenedGitArgs(['status', '--porcelain', '--', relPath]), {
         cwd: root,
         env,
         encoding: 'utf8',

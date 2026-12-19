@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { isCredentialShapedName } from './fs-scan.ts';
+import { serverGit } from './git-binary.ts';
 import { containedGit, isSafeGitName } from './git-contained.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
 import { boundFiles } from './slow-fs.ts';
@@ -88,7 +89,7 @@ function gitList(dir: string, folder: string[]): Promise<Set<string> | null> {
   args.push(...pathspec);
   return new Promise((resolve) => {
     execFile(
-      'git',
+      serverGit(),
       hardenedGitArgs(args),
       {
         env: hardenedGitEnv(),

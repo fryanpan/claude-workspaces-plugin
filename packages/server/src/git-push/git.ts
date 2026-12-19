@@ -19,6 +19,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { serverGit } from '../git-binary.ts';
 import { hardenedGitArgs, hardenedGitEnv } from '../git-hardening.ts';
 import type { PushAuth } from './credential.ts';
 
@@ -45,7 +46,7 @@ const FETCH_TIMEOUT_MS = 480_000;
 export const MAX_GIT_OUTPUT = 16 * 1024 * 1024;
 
 export const realGit: GitRunner = async ({ args, env, timeoutMs = GIT_TIMEOUT_MS }) => {
-  const proc = Bun.spawn(['git', ...args], {
+  const proc = Bun.spawn([serverGit(), ...args], {
     env,
     stdin: 'ignore',
     stdout: 'pipe',

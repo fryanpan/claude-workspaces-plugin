@@ -1,11 +1,19 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { DocMeta } from '@claude-workspaces/core';
 import type { ActorKind } from './actor-identity.ts';
 import { type EventDevice, stampEventOrigin } from './event-origin.ts';
-import { gitBarred, hardenedGitArgs, hardenedGitEnv, noRepositoryAbove } from './git-hardening.ts';
+import { serverGit } from './git-binary.ts';
+import {
+  gitBarred,
+  hardenedGitArgs,
+  hardenedGitEnv,
+  noRepositoryAbove,
+  readLine,
+  repoOf,
+} from './git-hardening.ts';
 import { syncWaits } from './sync-waits.ts';
 
 /**
@@ -181,6 +189,35 @@ export function payloadDigest(input: string | undefined | null): string {
 
 const repoCache = new Map<string, EventDocRepo | null>();
 
+/** The work tree's top folder as git names it, or null outside one. */
+function askWorkTreeTop(dir: string): string | null {
+  const res = syncWaits.time('git rev-parse (activity)', () =>
+    spawnSync(serverGit(), hardenedGitArgs(['-C', dir, 'rev-parse', '--show-toplevel']), {
+      env: hardenedGitEnv(),
+      encoding: 'utf8',
+    }),
+  );
+  return (res.status === 0 && res.stdout?.trim()) || null;
+}
+
+/** The same answer read from the files, starting no process. Null where git
+ *  could say something else: no readable repository, a folder inside `.git`,
+ *  or a config that moves or removes the work tree. */
+function workTreeTop(dir: string): string | null {
+  const repo = repoOf(dir);
+  if (repo === null || repo === 'refused') return null;
+  const at = realpathSync(dir);
+  if (repo.gitDirs.some((d) => at === d || at.startsWith(`${d}/`))) return null;
+  const gitDir = repo.gitDirs[0] ?? '';
+  const common = repo.gitDirs.at(-1) ?? '';
+  // What git itself requires before it takes a folder for a repository.
+  const parts = [join(gitDir, 'HEAD'), join(common, 'objects'), join(common, 'refs')];
+  if (!parts.every((p) => existsSync(p))) return null;
+  // `worktree` anywhere, or any `bare` but `bare = false`.
+  if (readLine(join(common, 'config'), /(worktree|bare(?!\s*=\s*false\b))/i, 65_536)) return null;
+  return repo.top;
+}
+
 /**
  * Derive `{owner, name}` for a doc from its bound file. Walks to the git repo
  * root of the file's directory, reads `origin`'s remote URL, and parses the
@@ -199,15 +236,11 @@ function gitRepoFor(dir: string): EventDocRepo | null {
     return null;
   }
   try {
-    const top = syncWaits.time('git rev-parse (activity)', () =>
-      spawnSync('git', hardenedGitArgs(['-C', dir, 'rev-parse', '--show-toplevel']), {
-        env: hardenedGitEnv(),
-        encoding: 'utf8',
-      }),
-    );
-    if (top.status === 0 && typeof top.stdout === 'string' && top.stdout.trim()) {
+    const read = workTreeTop(dir);
+    let top = read ?? askWorkTreeTop(dir);
+    if (top !== null) {
       const remote = syncWaits.time('git remote (activity)', () =>
-        spawnSync('git', hardenedGitArgs(['-C', dir, 'remote', 'get-url', 'origin']), {
+        spawnSync(serverGit(), hardenedGitArgs(['-C', dir, 'remote', 'get-url', 'origin']), {
           env: hardenedGitEnv(),
           encoding: 'utf8',
         }),
@@ -215,11 +248,13 @@ function gitRepoFor(dir: string): EventDocRepo | null {
       if (remote.status === 0 && typeof remote.stdout === 'string' && remote.stdout.trim()) {
         result = parseRemote(remote.stdout.trim());
       }
+      // Git says 2 for "no such remote". Any other failure may mean it does
+      // not take this for a repository, so it is asked.
+      if (read !== null && remote.status !== 0 && remote.status !== 2) top = askWorkTreeTop(dir);
       // No origin remote — fall back to the repo-root basename as the name,
       // owner from the root's parent basename (best-effort).
-      if (!result) {
-        const root = top.stdout.trim();
-        result = { owner: basename(dirname(root)), name: basename(root) };
+      if (!result && top !== null) {
+        result = { owner: basename(dirname(top)), name: basename(top) };
       }
     }
   } catch {

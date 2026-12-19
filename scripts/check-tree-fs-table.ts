@@ -113,6 +113,8 @@ export const TREE_FS_TABLE: Readonly<Record<string, TreeFsLabel>> = {
   'packages/server/src/folder-watch.ts': 'tree-fs',
   'packages/server/src/fs-scan-contained.ts': 'tree-fs',
   'packages/server/src/fs-scan.ts': 'tree-fs',
+  // Reads Xcode's folders and starts `xcrun`, never a lead's.
+  'packages/server/src/git-binary.ts': 'no-path',
   'packages/server/src/git-contained.ts': 'tree-fs',
   'packages/server/src/git-diff.ts': 'tree-fs',
   'packages/server/src/git-hardening.ts': 'refused-when-covered',

@@ -307,6 +307,14 @@ is ignored). The wall makes `xcrun_db` and its folder read only to every lead
 (`xcrunCachePaths` in `scripts/lead-sandbox-owner-bins.ts`), so renaming the
 folder away and putting a new one in its place is refused too.
 
+Skipping the cache makes each `/usr/bin/git` run `xcodebuild` several times,
+1.3 to 3 seconds. So the server asks `xcrun --find git` once, at start, off the
+main thread and with the cache off, and starts that git directly
+(`git-binary.ts`). It takes the answer only under the rule above: the binary
+and its folders up to `Developer` are root's alone, with no link. Otherwise,
+and until it has an answer, it starts `git` by name. Contained calls keep the
+fixed list.
+
 **Subcommands.** A contained call runs only `ls-files`, `diff`, `rev-parse`,
 `merge-base`, `status`, `config`, `cat-file` or `hash-object`, first in its
 arguments (round 2, L3). Anything else, a global option first included, is

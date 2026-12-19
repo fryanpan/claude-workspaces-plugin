@@ -10,6 +10,7 @@
  */
 import { execFile } from 'node:child_process';
 import { basename, dirname } from 'node:path';
+import { serverGit } from './git-binary.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
 
 const TIMEOUT_MS = 2_000;
@@ -20,7 +21,7 @@ export function gitLastModified(path: string): Promise<string | null> {
   if (gitBarred(cwd)) return Promise.resolve(null);
   return new Promise((resolve) => {
     execFile(
-      'git',
+      serverGit(),
       hardenedGitArgs(['log', '-1', '--format=%cs', '--', basename(path)]),
       {
         cwd,

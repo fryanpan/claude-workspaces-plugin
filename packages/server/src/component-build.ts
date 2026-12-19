@@ -59,6 +59,7 @@ import {
 } from '@claude-workspaces/core/mdx-components';
 import * as esbuild from 'esbuild';
 import { type CdnStore, cdnImportRefusal, resolveCdnImport } from './component-cdn.ts';
+import { serverGit } from './git-binary.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
 import type { Contained } from './tree-fs.ts';
 
@@ -136,7 +137,8 @@ export type BuildOutcome =
 export function gitWorkTree(dir: string): Promise<string | null> {
   if (gitBarred(dir)) return Promise.resolve(null);
   return new Promise((done) => {
-    const child = spawn('git', hardenedGitArgs(['-C', dir, 'rev-parse', '--show-toplevel']), {
+    const args = hardenedGitArgs(['-C', dir, 'rev-parse', '--show-toplevel']);
+    const child = spawn(serverGit(), args, {
       stdio: ['ignore', 'pipe', 'ignore'],
       env: hardenedGitEnv(),
     });
@@ -162,10 +164,8 @@ export function gitWorkTree(dir: string): Promise<string | null> {
 function gitIgnores(workTree: string, rel: string): Promise<boolean> {
   if (gitBarred(workTree)) return Promise.resolve(true);
   return new Promise((done) => {
-    const child = spawn('git', hardenedGitArgs(['-C', workTree, 'check-ignore', '-q', '--', rel]), {
-      stdio: 'ignore',
-      env: hardenedGitEnv(),
-    });
+    const args = hardenedGitArgs(['-C', workTree, 'check-ignore', '-q', '--', rel]);
+    const child = spawn(serverGit(), args, { stdio: 'ignore', env: hardenedGitEnv() });
     child.on('error', () => done(true));
     child.on('close', (code) => done(code !== 1));
   });
