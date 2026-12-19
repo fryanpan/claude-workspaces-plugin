@@ -1,0 +1,33 @@
+name: Temporary profile probe
+on:
+  push:
+    branches: [fix/chrome-profile-left-behind]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+      - run: |
+          git worktree add /tmp/before ef49368b6
+          git worktree add /tmp/after 732f065c2
+          command -v strace || (sudo apt-get update -qq && sudo apt-get install -y -qq strace)
+      - name: Plain runs, the two arms in turn
+        env:
+          CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
+        run: python3 .github/tmp-profile-probe.py before=/tmp/before,after=/tmp/after 240 6 plain
+      - name: Runs under strace, the later arm only
+        env:
+          CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
+        run: python3 .github/tmp-profile-probe.py after=/tmp/after 120 4 trace
