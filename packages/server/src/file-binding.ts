@@ -1666,24 +1666,25 @@ export class FileBindings {
    * from the doc's update hook (throttled) and from reparseFromDisk
    * (forced). Bound docs return immediately — originRepoGuard owns them.
    */
-  maybeRebindHome(doc: LiveDoc, opts?: { force?: boolean }): void {
+  maybeRebindHome(doc: LiveDoc, opts: { force?: boolean; liveWins?: boolean }): void {
     const home = doc.meta.docHome;
     if (!home || this.bindings.has(doc.docId)) return;
     if (isBoardOwnedDoc(doc.docId) || contentKind(doc.meta.type) !== 'prose') return;
     const now = Date.now();
-    if (!opts?.force && now - (this.homeRebindAttemptAt.get(doc.docId) ?? 0) < 1000) return;
+    if (!opts.force && now - (this.homeRebindAttemptAt.get(doc.docId) ?? 0) < 1000) return;
     this.homeRebindAttemptAt.set(doc.docId, now);
     const placement = resolveOriginRepoCheckout(home);
     if (!placement.placed) return;
     // Persist BEFORE attaching so the .ydoc the attach's at-rest arbitration
     // reads (diskNewerThanState) holds the current state, not the pre-edit
-    // one. When the trigger is the edit itself that arbitration is not
+    // one. When the trigger is an edit to the text that arbitration is not
     // trusted at all: the live doc is the newer side by construction, and
     // `liveWins` says so instead of letting a clock tie decide (see
-    // `AttachOpts`). A forced rebind (reparse) is the caller declaring disk
+    // `AttachOpts`). A comment is a trigger too, and leaves it to the clock.
+    // A forced rebind (reparse) is the caller declaring disk
     // the winner, and the reparse that follows reads disk in regardless.
     this.p.persistNow(doc);
-    this.retargetHomeBinding(doc, placement.absPath, { liveWins: !opts?.force });
+    this.retargetHomeBinding(doc, placement.absPath, { liveWins: opts.liveWins === true });
   }
 
   /**

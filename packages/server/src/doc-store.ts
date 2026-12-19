@@ -664,7 +664,14 @@ export class DocStore {
       memberOfCompanion: (docId) => this.workspaces.memberOfCompanion(docId),
       schedulePersist: (doc) => this.saveToDisk(doc),
       scheduleRevisionBump: (doc) => this.scheduleRevisionBump(doc),
-      maybeRebindHome: (doc) => this.bindings.maybeRebindHome(doc),
+      // A comment reaches here too. It re-tries the bind, but says the doc is
+      // the newer side only if there is text the file was never given.
+      maybeRebindHome: (doc) =>
+        this.bindings.maybeRebindHome(doc, {
+          liveWins:
+            doc.lastTextEditAt !== undefined ||
+            this.catalog.entry(doc.docId)?.pendingFileWrite === true,
+        }),
       editSessions: () => this.editSessions,
       threadsOrphaned: (docId, threadIds) => {
         for (const listener of this.threadsOrphanedListeners) listener(docId, threadIds);
