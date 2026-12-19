@@ -687,6 +687,12 @@ export class FileBindings {
    * back for it.
    */
   private failedWrites = new Set<string>();
+  /**
+   * The bytes of every pool write whose landing has not been handled yet, by
+   * path. A rename lands on disk before this thread hears of it, and in that
+   * gap a disk read sees bytes nobody has recorded (`isOwnUnhandledWrite`).
+   */
+  private readonly poolWrites = new Map<string, Set<{ bytes: string }>>();
 
   /** When we last wrote each doc's bound file ourselves, in epoch ms. Read
    *  by the live-copy rule; see the write-back that sets it. */
@@ -1925,6 +1931,7 @@ export class FileBindings {
       // Quiet while retrying an unread file: the attach logged it once, and a
       // line per visit is the noise this binding state exists to replace.
       const quiet = binding.unreadAtAttach !== undefined;
+      const { lastMtimeMs: mtimeAtRead, lastSize: sizeAtRead } = binding;
       void boundFiles.read(binding.path, { quiet }).then((res) => {
         if (this.bindings.get(docId) !== binding) return;
         if (res.status !== 'ok') {
@@ -1947,6 +1954,16 @@ export class FileBindings {
         // A second reconcile of an outside write would back it up and record
         // the conflict a second time.
         if (res.exists && res.mtimeMs === binding.lastMtimeMs && res.size === binding.lastSize) {
+          binding.pendingMtimeMs = undefined;
+          binding.pendingSize = undefined;
+          return;
+        }
+        // The file's stamp was recorded while this read was on the pool (a
+        // write of ours landed, or a retired one was adopted), so these bytes
+        // may be older than it. Committing them would put the older stamp
+        // back, and the next flush would take the newer bytes for an outside
+        // edit. If the file does hold something new, the next stat says so.
+        if (binding.lastMtimeMs !== mtimeAtRead || binding.lastSize !== sizeAtRead) {
           binding.pendingMtimeMs = undefined;
           binding.pendingSize = undefined;
           return;
@@ -2250,6 +2267,13 @@ export class FileBindings {
       this.p.onMockupChanged(doc, md);
       return 'apply';
     }
+    // Bytes this server wrote are never an outside edit to the doc that owns
+    // the path. It owes its own content over them.
+    if (this.isOwnUnhandledWrite(binding, md)) {
+      binding.rewriteOwed = binding.writeSeq ?? 0;
+      this.scheduleFileWrite(doc, binding);
+      return 'in-sync';
+    }
     // Code and working-tree diff docs are flat text — bring `content` to
     // the file's bytes on change, touching only the lines that differ
     // (flat-text-patch.ts says what a whole-text replace breaks). Read-only bindings can't hold live edits,
@@ -2548,8 +2572,9 @@ export class FileBindings {
           if (st.mtimeMs !== binding.lastMtimeMs || st.size !== binding.lastSize) {
             binding.lastMtimeMs = st.mtimeMs;
             binding.lastSize = st.size;
-            this.reconcileFromDisk(doc, binding);
-            return;
+            // 'in-sync' holds nothing of anybody else's, so this flush still
+            // goes out, as it does after a pending read above.
+            if (this.reconcileFromDisk(doc, binding) !== 'in-sync') return;
           }
         } catch {}
       }
@@ -2587,6 +2612,8 @@ export class FileBindings {
         binding.writeInFlight = true;
         const seq = (binding.writeSeq = (binding.writeSeq ?? 0) + 1);
         binding.syncWritten = undefined;
+        const handled = this.notePoolWrite(binding.path, bytes);
+        let landsLate = false;
         // `lastWritten` and the pending flag are set when the bytes LAND, not
         // here: until then the doc genuinely is unsaved, and a restart in
         // between must still reassert it.
@@ -2598,7 +2625,9 @@ export class FileBindings {
             // One that is still this binding's newest write is recorded as
             // saved, or the poll would read the doc's own bytes as an edit.
             if ('landing' in res) {
+              landsLate = true;
               void res.landing.then((st) => {
+                handled();
                 if (!st || this.stopped) return;
                 if (this.bindings.get(doc.docId) !== binding || binding.writeSeq !== seq)
                   this.overwriteRetiredWrite(binding, st);
@@ -2653,6 +2682,7 @@ export class FileBindings {
             // it settles within `boundReadDeadlineMs` even when the syscall
             // underneath never returns.
             binding.writeInFlight = false;
+            if (!landsLate) handled();
           });
         return;
       }
@@ -3137,6 +3167,30 @@ export class FileBindings {
     } catch (err) {
       console.error(`[doc-store] could not restore ${path}:`, err);
     }
+  }
+
+  /** Hold `bytes` as on their way to `path`; the returned call lets them go. */
+  private notePoolWrite(path: string, bytes: string): () => void {
+    const held = this.poolWrites.get(path) ?? new Set();
+    const entry = { bytes };
+    held.add(entry);
+    this.poolWrites.set(path, held);
+    return () => {
+      held.delete(entry);
+      if (held.size === 0 && this.poolWrites.get(path) === held) this.poolWrites.delete(path);
+    };
+  }
+
+  /**
+   * Is `text`, just read from `binding`'s file, a pool write of this server's
+   * that landed before its callback ran? Judged on content, because the
+   * write's stamp arrives with the callback. Only for the doc that owns the
+   * path: a suspended or read-only one is meant to read the owner's writes.
+   */
+  private isOwnUnhandledWrite(binding: FileBinding, text: string): boolean {
+    if (binding.writeBackSuspended || !bindingWrites(binding)) return false;
+    for (const w of this.poolWrites.get(binding.path) ?? []) if (w.bytes === text) return true;
+    return false;
   }
 
   /** A pool write of `binding`'s newest content landed: record it as saved. */
