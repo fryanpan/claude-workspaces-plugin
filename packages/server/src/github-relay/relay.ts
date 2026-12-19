@@ -256,8 +256,7 @@ export function createGithubRelay(deps: GithubRelayDeps): GithubRelay {
       // trip to its agent is timed from.
       if (status === 200)
         log(`${board.name}: sent event ${push.id} at ${new Date(sentAt).toISOString()}`);
-      else
-        log(`${board.name}: push refused with ${status}; dropped event ${push.id}`);
+      else log(`${board.name}: push refused with ${status}; dropped event ${push.id}`);
     }
   }
 
