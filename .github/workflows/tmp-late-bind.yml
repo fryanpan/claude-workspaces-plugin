@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       max-parallel: 10
       matrix:
-        arm: [natural-old-1, natural-old-2, natural-old-3, natural-new-1, natural-new-2, natural-new-3, repeat-new-1, repeat-new-2, repeat-new-3, repeat-new-4, forced-old, new, m-stamp, m-nokeep, m-comment-is-text, m-owed, m-dirty, m-noreset, m-stateat, m-unread]
+        arm: [repeat-new-1, repeat-new-2, repeat-new-3, repeat-new-4, forced-old, new, m-home-live, m-home-row, m-home-edit]
     steps:
       - uses: actions/checkout@v4
         with:

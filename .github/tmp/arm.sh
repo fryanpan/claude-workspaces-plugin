@@ -4,7 +4,7 @@ set -u
 arm=$1; OLD=4bfd4aecc
 G=packages/server/test/comment-in-bind-gap.test.ts
 D=packages/server/test/deferred-bind-arbitration.test.ts
-ALL="$G $D packages/server/test/dataless-bound-file.test.ts packages/server/test/file-stamp.test.ts packages/server/test/live-doc-fanout.test.ts"
+ALL="$G $D packages/server/test/dataless-bound-file.test.ts packages/server/test/file-stamp.test.ts packages/server/test/live-doc-fanout.test.ts packages/server/test/doc-origin-repo-binding.test.ts"
 many() { # files, name filter, reruns, processes
   pids=(); for p in $(seq "$4"); do
     bun test $1 -t "$2" --rerun-each "$3" > "out.$p" 2>&1 & pids+=($!)
@@ -37,6 +37,9 @@ case $arm in
   m-owed) mutate $S/doc-store.ts "return doc.lastTextEditAt !== undefined && doc.lastTextEditAt !== park.editedBefore" "return doc.lastContentChangeAt !== undefined"; once;;
   m-dirty) mutate $S/doc-store.ts "&& !doc.textUnsaved" ""; once;;
   m-noreset) mutate $S/doc-store.ts "      doc.textUnsaved = false;" ""; once;;
+  m-home-live) mutate $S/file-binding.ts "{ liveWins: opts.liveWins === true }" "{ liveWins: !opts.force }"; once;;
+  m-home-row) mutate $S/doc-store.ts "            this.catalog.entry(doc.docId)?.pendingFileWrite === true," "            false,"; once;;
+  m-home-edit) mutate $S/doc-store.ts "            doc.lastTextEditAt !== undefined ||" ""; once;;
   m-stateat) mutate $S/doc-store.ts "kept && kept.stateAt === stateAt" "kept"; once;;
   m-unread) mutate $S/file-binding.ts "binding !== undefined && !binding.unreadAtAttach" "binding !== undefined"; once;;
 esac
