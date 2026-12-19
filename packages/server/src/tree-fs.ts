@@ -45,6 +45,7 @@ import {
   writeSync,
 } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
+import type { OnStamp } from './file-stamp.ts';
 import { GuardRefused } from './guard-refused.ts';
 import {
   DT_DIR,
@@ -483,7 +484,7 @@ export async function writeTree(
   c: Contained,
   text: string,
   lane: string,
-  onStamp?: (st: BigIntStats) => void,
+  onStamp?: OnStamp,
 ): Promise<BigIntStats> {
   const p = planWrite(c, lane);
   const dirFd = openDir({ root: c.root, abs: p.dir }, p.dev);

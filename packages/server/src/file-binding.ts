@@ -2637,7 +2637,7 @@ export class FileBindings {
         // between must still reassert it.
         void boundFiles
           .write(binding.path, bytes, (st) => {
-            entry.stamp = st;
+            entry.stamp = stampOf(st);
           })
           .then((res) => {
             // Past the deadline, the write may still land: a retired one is
@@ -3255,6 +3255,9 @@ export class FileBindings {
     // Still the file's bytes: the next stat reports them as a change.
     if (this.stampStillOnDisk(binding.path, { mtimeMs: res.mtimeMs, size: res.size })) return;
     const path = this.backupExternalVersion(doc.docId, res.text);
+    console.warn(
+      `[doc-store] ${doc.docId}: an external change to ${binding.path} was written over by a save already under way (${path ? `external version backed up to ${path}` : 'BACKUP FAILED'})`,
+    );
     this.recordSyncError(
       doc,
       binding,

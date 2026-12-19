@@ -121,6 +121,8 @@ describe('a write that landed and has not been heard of', () => {
     let answered = false;
     boundFiles.guards.read = async function (this: typeof boundFiles.guards, p) {
       if (p !== path || out++ > 0) return realRead.call(this, p);
+      // No later sweep may read the file too: only this read is to see it.
+      blindPoll();
       await look.opened;
       const res = await realRead.call(this, p);
       looked = true;
