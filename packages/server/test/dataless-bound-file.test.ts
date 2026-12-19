@@ -220,6 +220,34 @@ describe('a bound file that is not downloaded', () => {
     });
   });
 
+  it('takes that edit after a restart, though a comment was saved while the file was away', async () => {
+    const away = '# Riverbend\n\nEdited on another machine.\n';
+    writeFileSync(boundPath, away);
+    const ago = (n: number) => new Date(Date.now() - n * 1000);
+    utimesSync(join(dataDir, `${DOC_ID}.ydoc`), ago(60), ago(60));
+    utimesSync(boundPath, ago(30), ago(30));
+    dataless = true;
+    const commented = newStore(dataDir);
+    store = commented;
+    expect(commented.attachFile(DOC_ID, boundPath).ok).toBe(true);
+    const bob = { id: 'bob', name: 'Bob', color: '#3aa675' };
+    expect(
+      await commented.docThreads.postComment(DOC_ID, null, bob, 'Which version is this?', {
+        kind: 'subject',
+      }),
+    ).not.toBeNull();
+    commented.flush();
+    commented.stop();
+
+    store = newStore(dataDir);
+    expect(store.attachFile(DOC_ID, boundPath).ok).toBe(true);
+    dataless = false;
+    await waitFor(() => liveText().includes('Edited on another machine.'), {
+      describe: 'the downloaded edit to reach the doc',
+    });
+    expect(realReadFileSync(boundPath, 'utf8')).toBe(away);
+  });
+
   it('holds an edit made while the file is unreadable, then writes it with the cloud copy kept', async () => {
     writeFileSync(boundPath, ON_DISK);
     dataless = true;

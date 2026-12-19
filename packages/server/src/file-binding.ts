@@ -636,8 +636,9 @@ export interface FileBindingHost {
   doc(docId: string): LiveDoc | undefined;
   /** Only what is already in memory — no hydrate, no access stamp. */
   residentDoc(docId: string): LiveDoc | undefined;
-  /** When the doc's Yjs state was last saved (epoch ms, unrounded), or
-   *  undefined when it never was. The at-rest arbitration reads it. */
+  /** When the doc's TEXT was last saved (epoch ms, unrounded), or undefined
+   *  when it never was. The at-rest arbitration reads it, so a save that held
+   *  only a comment must not move it while the file is unread. */
   stateSavedAt(docId: string): number | undefined;
   /** Arm the debounced `.ydoc` persist (and the sidecar and index row with it). */
   schedulePersist(doc: LiveDoc): void;
@@ -3536,6 +3537,15 @@ export class FileBindings {
     if (binding.writeBackSuspended) return false;
     if (binding.heldOwed) return true;
     return binding.writeTimer != null || binding.writeInFlight === true;
+  }
+
+  /**
+   * The doc is bound and its file's bytes have been compared with it. False
+   * while it is parked, and while its file is not downloaded.
+   */
+  hasReadFile(docId: string): boolean {
+    const binding = this.bindings.get(docId);
+    return binding !== undefined && !binding.unreadAtAttach;
   }
 
   /** The last write-back threw; a restart still has to reassert this doc. */

@@ -58,6 +58,17 @@ describe('a bound file’s stamp', () => {
     expect(Math.trunc(stamp.mtimeMs)).toBe(statSync(path).mtimeMs);
   });
 
+  it('reads a whole millisecond as itself, never as the one before', () => {
+    // Every quarter second is exact in seconds, so the mtime lands on a whole
+    // millisecond. Dividing nanoseconds by 1e6 in one step put the first of
+    // these at .9998 of the millisecond before it.
+    for (const placed of [1797687317.25, 1797687317.5, 1797687317.75, 1797687318]) {
+      utimesSync(path, placed, placed);
+      expect(statStampSync(path).mtimeMs).toBe(placed * 1000);
+      expect(statStampSync(path).mtimeMs).toBe(statSync(path).mtimeMs);
+    }
+  });
+
   it('reports the byte count as the other half', () => {
     expect(statStampSync(path).size).toBe(4);
     writeFileSync(path, 'a longer line\n');

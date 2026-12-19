@@ -56,6 +56,14 @@ export interface DocIndexEntry {
    * for a doc nobody opens again.
    */
   pendingFileWrite?: boolean;
+  /**
+   * When the doc's TEXT was last saved, kept while a doc is loaded but has not
+   * read its bound file. A comment saves the `.ydoc` too, and its mtime then
+   * says nothing about which side's text is newer. `stateAt` is the `.ydoc`
+   * mtime this was written beside: if the two no longer match, something else
+   * wrote the `.ydoc` since and `at` is not used.
+   */
+  textSaved?: { at: number; stateAt: number };
   /** Most recent comment timestamp across the doc's threads, when it has any. */
   lastThreadActivityAt?: number;
 }
