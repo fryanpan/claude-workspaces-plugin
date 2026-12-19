@@ -86,4 +86,32 @@ describe('createAgentAccess', () => {
       if (!minted.ok) expect(minted.error).toBe('person_not_on_board');
     }
   });
+
+  it('checks a bearer against the record of its own format, and says how a grant arrived', () => {
+    const { access, alice } = world({ access: 'edit' });
+    const { code } = access.connectCodes.mint(BOARD, alice.id);
+    const res = access.agentConnect.redeem(code, BOARD);
+    if (!res.ok) throw new Error(`redeem refused: ${res.error}`);
+    const grant = access.agentGrantTokens.mint(res.agentId, BOARD, 'Riverbend');
+    if (!grant.ok) throw new Error(`mint refused: ${grant.error}`);
+    const board = access.boardAgentTokens.mint('agent-riverbend', BOARD, 'Riverbend');
+
+    expect(access.verifyBoardBearer(grant.token, 'edge')).toMatchObject({
+      agentId: res.agentId,
+      boardId: BOARD,
+    });
+    const usedVia = () =>
+      access.agentGrantTokens.list().find((r) => r.id === grant.record.id)?.lastUsedVia;
+    expect(usedVia()).toBe('edge');
+    access.verifyBoardBearer(grant.token);
+    expect(usedVia()).toBe('loopback');
+
+    expect(access.verifyBoardBearer(board.token)).toMatchObject({
+      agentId: 'agent-riverbend',
+      boardId: BOARD,
+    });
+    expect(access.verifyBoardBearer(grant.token.replace(BOARD, 'saltmarsh'))).toBeNull();
+    expect(access.verifyBoardBearer(board.token.replace(BOARD, 'saltmarsh'))).toBeNull();
+    expect(access.verifyBoardBearer('harborlight')).toBeNull();
+  });
 });
