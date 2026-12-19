@@ -5,11 +5,10 @@
  * 430x932.
  *
  * Alice has the board open; Bob and the board's lead are on it too. The
- * driver reads her strip's deck on the current code, follows Bob by holding
- * his row in the list the deck opens,
- * then switches the board onto the collab core with her page still open and
- * reads the strip again once it has swapped, following Bob and stopping again
- * so the stop toast shows from that side too. Then it switches the board back.
+ * driver reads her strip's deck on the current code, follows Bob by holding his
+ * row in the list the deck opens, then switches the board onto the collab core
+ * with her page still open and reads the strip again once it has swapped, with
+ * the stop toast from that side too. Then it switches the board back.
  * Each reading is every circle's box and the computed fill, border, ring and
  * shape of whatever paints it, so the test can say the two strips look the
  * same rather than only that both rendered.
@@ -91,6 +90,8 @@ export interface WaStripRun {
   readings: Reading[];
   /** Bob's circle key at each width, so a reading can name him. */
   bobKeys: Record<number, string>;
+  /** Whose row a press on Bob's reaches with the lead's circle over it. */
+  underSlide: Record<number, { covered: boolean; row: string | null }>;
 }
 
 const step = (what: string): void => {
@@ -248,6 +249,8 @@ async function read(
   };
 }
 
+type Point = { x: number; y: number };
+
 /** The centre of the first element `selector` matches, or null. */
 const centreOf = (selector: string) => `(() => {
   const e = document.querySelector(${JSON.stringify(selector)});
@@ -262,16 +265,13 @@ async function longPress(cdp: Cdp, key: string, ring = true): Promise<void> {
   const deck = await until(
     'the deck',
     async () =>
-      (await cdp.evaluate(centreOf('#board-people .board-presence-deck'))) as {
-        x: number;
-        y: number;
-      } | null,
+      (await cdp.evaluate(centreOf('#board-people .board-presence-deck'))) as Point | null,
   );
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: deck.x, y: deck.y });
   const row = `#board-people .board-presence-row[data-key="${key}"] .board-presence-who`;
   const at = await until(
     `the row for ${key}`,
-    async () => (await cdp.evaluate(centreOf(row))) as { x: number; y: number } | null,
+    async () => (await cdp.evaluate(centreOf(row))) as Point | null,
   );
   const mouse = (type: 'mouseMoved' | 'mousePressed' | 'mouseReleased') =>
     cdp.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 });
@@ -334,6 +334,30 @@ async function longPress(cdp: Cdp, key: string, ring = true): Promise<void> {
   );
 }
 
+/** Whose row gets a press on `key`'s while the lead's circle slides over it.
+ *  The circle is placed there by hand: the slide is over in 420ms. */
+async function pressUnderSlide(cdp: Cdp, key: string): Promise<WaStripRun['underSlide'][number]> {
+  const move = (x: number, y: number) =>
+    cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  const open = `!!document.querySelector('#board-people .board-presence-list')`;
+  const deck = (await cdp.evaluate(centreOf('#board-people .board-presence-deck'))) as Point;
+  await move(deck.x, deck.y);
+  await until('the list open', async () => ((await cdp.evaluate(open)) ? true : null));
+  const found = (await cdp.evaluate(`(() => {
+    const { x, y } = ${centreOf(`#board-people .board-presence-row[data-key="${key}"] .board-presence-who`)};
+    const c = document.querySelector('#board-people .board-presence-row .board-presence-agent');
+    c.style.transition = c.style.transform = 'none';
+    const at = c.getBoundingClientRect();
+    c.style.transform = \`translate(\${x - at.x - at.width / 2}px, \${y - at.y - at.height / 2}px)\`;
+    const b = c.getBoundingClientRect();
+    const row = document.elementFromPoint(x, y)?.closest('.board-presence-row')?.dataset.key;
+    return { covered: b.left < x && x < b.right && b.top < y && y < b.bottom, row: row ?? null };
+  })()`)) as WaStripRun['underSlide'][number];
+  await move(4, 400);
+  await until('the list shut', async () => ((await cdp.evaluate(open)) ? null : true));
+  return found;
+}
+
 async function shoot(cdp: Cdp, dir: string | undefined, name: string): Promise<void> {
   if (!dir) return;
   // Let the page settle a frame so the swap's paint is in the picture.
@@ -358,7 +382,7 @@ async function stripAt(
   width: number,
   height: number,
   shots: string | undefined,
-): Promise<{ readings: Reading[]; bobKey: string }> {
+): Promise<{ readings: Reading[]; bobKey: string; under: WaStripRun['underSlide'][number] }> {
   const { base, ws, post } = board;
   const readings: Reading[] = [];
   await post(`/workspaces/${ws}/collab-core`, { on: false });
@@ -385,6 +409,7 @@ async function stripAt(
       ? true
       : null,
   );
+  const under = await pressUnderSlide(alice, bobKey);
   // Following raises no toast (the bar says it); stopping does. So read
   // the deck while following, then stop and read the toast.
   await longPress(alice, bobKey);
@@ -444,7 +469,7 @@ async function stripAt(
   readings.push(await read(alice, width, 'classic-again'));
   await closePerson(alice);
   await closePerson(bob);
-  return { readings, bobKey };
+  return { readings, bobKey, under };
 }
 
 async function main(): Promise<void> {
@@ -453,17 +478,19 @@ async function main(): Promise<void> {
   const board = await bootBoard('wa-strip', { collabCore: true });
   const readings: Reading[] = [];
   const bobKeys: Record<number, string> = {};
+  const underSlide: WaStripRun['underSlide'] = {};
   try {
     for (const [width, height] of SIZES) {
       const at = await stripAt(board, width, height, shots);
       readings.push(...at.readings);
       bobKeys[width] = at.bobKey;
+      underSlide[width] = at.under;
     }
   } finally {
     board.lead.close();
     await shutdown();
   }
-  const run: WaStripRun = { readings, bobKeys };
+  const run: WaStripRun = { readings, bobKeys, underSlide };
   process.stdout.write(`${JSON.stringify(run)}\n`);
   process.exit(0);
 }
