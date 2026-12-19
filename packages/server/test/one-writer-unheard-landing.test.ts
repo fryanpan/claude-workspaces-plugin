@@ -327,8 +327,11 @@ describe('a write that landed and has not been heard of', () => {
     const go = gate();
     let out = false;
     boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, body, onStamp) {
-      out = true;
-      await go.opened;
+      // Only this save: the case before can leave a write of its own behind.
+      if (p === path && body.includes('leaves at ten')) {
+        out = true;
+        await go.opened;
+      }
       return realWrite.call(this, p, body, onStamp);
     };
     edit('ferry', 'leaves at dawn', 'leaves at ten');
