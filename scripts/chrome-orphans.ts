@@ -12,8 +12,9 @@
  * Two mechanisms, because each covers what the other cannot:
  *
  *   - **A watchdog per launch.** A detached `/bin/sh` loop polls the parent's
- *     pid once a second; when the parent is gone it kills Chrome and removes
- *     the profile. If Chrome goes first, the parent is still there to clean up
+ *     pid once a second; when the parent is gone it kills every process using
+ *     the profile and removes it, in the order `scripts/chrome-profile.ts`
+ *     gives. If Chrome goes first, the parent is still there to clean up
  *     and the watchdog just exits. Detached, so a signal to the parent's process group does not
  *     take it down with the parent. Its arguments travel in the environment, so
  *     nothing matching `--user-data-dir=` in `ps` is the watchdog. The owner's
@@ -32,9 +33,9 @@
  * pipe open. A shell loop needs nothing from Chrome.
  */
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
-import { existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, resolve } from 'node:path';
+import { killUsers, removeProfile } from './chrome-profile.ts';
 import { PROFILE_PREFIX } from './ui-shot-lib.ts';
 
 /**
@@ -50,12 +51,22 @@ p="$CW_WATCH_PARENT"; c="$CW_WATCH_CHROME"; d="$CW_WATCH_PROFILE"
 case "$d" in */${PROFILE_PREFIX}*) ;; *) exit 0 ;; esac
 while kill -0 "$p" 2>/dev/null && kill -0 "$c" 2>/dev/null; do sleep 1; done
 kill -0 "$p" 2>/dev/null && exit 0
-case "$(ps -o command= -p "$c" 2>/dev/null)" in
-  *"--user-data-dir=$d"*) kill -9 "$c" 2>/dev/null ;;
-esac
-i=0
-while kill -0 "$c" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
-rm -rf "$d"; sleep 0.2; rm -rf "$d"
+users() {
+  ps -Aww -o pid=,command= 2>/dev/null | while read -r pid args; do
+    case " $args " in *" --"*"=$d "*|*" --"*"=$d/"*) echo "$pid" ;; esac
+  done
+}
+i=0; killed="$c"
+while [ "$i" -lt 50 ]; do
+  i=$((i + 1)); dying=""
+  now="$(users)"
+  [ -n "$now" ] && kill -9 $now 2>/dev/null && killed="$killed $now"
+  for q in $killed; do kill -0 "$q" 2>/dev/null && dying=1; done
+  if [ -n "$dying" ]; then sleep 0.1; continue; fi
+  [ -e "$d" ] || exit 0
+  rm -rf "$d"
+done
+rm -rf "$d"
 `;
 
 const watchdogs = new Map<number, ChildProcess>();
@@ -153,21 +164,10 @@ export function findOrphans(psOutput: string, opts: OrphanMatch = {}): Orphan[] 
   return out;
 }
 
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function listProcesses(): string {
   const ps = spawnSync('ps', ['-Ao', 'pid=,ppid=,etime=,command='], { encoding: 'utf8' });
   return ps.status === 0 ? ps.stdout : '';
 }
-
-const sleepSync = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /**
  * Kill every orphan `findOrphans` names and remove its profile. Returns what it
@@ -192,16 +192,11 @@ export function reapOrphanedChromes(
     const still = findOrphans(list(), opts).some((n) => n.pid === o.pid && n.profile === o.profile);
     if (!still) continue;
     reaped.push(o);
+    const killed = [o.pid, ...killUsers(o.profile)];
     try {
       process.kill(o.pid, 'SIGKILL');
     } catch {}
-    const deadline = Date.now() + 3000;
-    while (Date.now() < deadline && isAlive(o.pid)) sleepSync(20);
-    rmSync(o.profile, { recursive: true, force: true });
-    if (existsSync(o.profile)) {
-      sleepSync(200);
-      rmSync(o.profile, { recursive: true, force: true });
-    }
+    removeProfile(o.profile, killed);
     opts.log?.(
       `reaped orphaned headless Chrome pid ${o.pid} (${basename(o.profile)}, ${Math.floor(o.ageMs / 60_000)} min old)`,
     );
