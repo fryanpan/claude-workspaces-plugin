@@ -1,6 +1,7 @@
 import { execFile, spawnSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
+import { serverGit } from './git-binary.ts';
 import { containedGit } from './git-contained.ts';
 import {
   gitBarred,
@@ -103,7 +104,7 @@ function git(
   const env = hardenedGitEnv();
   try {
     const res = syncWaits.time(gitWait(args, 'provenance'), () =>
-      spawnSync('git', hardenedGitArgs(args), {
+      spawnSync(serverGit(), hardenedGitArgs(args), {
         cwd,
         env,
         input,
@@ -297,7 +298,7 @@ export function gitTracking(
   return new Promise((done) => {
     try {
       execFile(
-        'git',
+        serverGit(),
         args,
         { cwd, env: hardenedGitEnv(), timeout: timeoutMs, killSignal: 'SIGKILL', encoding: 'utf8' },
         (err, stdout) => {

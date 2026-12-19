@@ -10,6 +10,7 @@ import {
   readdirPlain,
   readdirPlainAsync,
 } from './fs-scan-contained.ts';
+import { serverGit } from './git-binary.ts';
 import { containedGit, isSafeGitName } from './git-contained.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv, noRepositoryAbove } from './git-hardening.ts';
 import { syncWaits } from './sync-waits.ts';
@@ -257,7 +258,7 @@ function repoKindSync(root: string): RepoKind | null {
   if (kept) return kept;
   if (noRepositoryAbove(root)) return 'not-a-repo';
   const res = syncWaits.time('git rev-parse (folder scan)', () =>
-    spawnSync('git', REV_PARSE(root), gitOptions()),
+    spawnSync(serverGit(), REV_PARSE(root), gitOptions()),
   );
   const kind = repoKindOf(res);
   if (kind === 'work-tree') repoKinds.set(root, kind);
@@ -269,7 +270,7 @@ async function repoKindAsync(root: string): Promise<RepoKind | null> {
   if (kept) return kept;
   if (noRepositoryAbove(root)) return 'not-a-repo';
   const kind = await new Promise<RepoKind | null>((resolve) => {
-    execFile('git', REV_PARSE(root), gitOptions(), (err, stdout, stderr) => {
+    execFile(serverGit(), REV_PARSE(root), gitOptions(), (err, stdout, stderr) => {
       // An exit code is a number; a spawn failure or a kill is not.
       const code: unknown = err ? (err as { code?: unknown }).code : 0;
       const status = typeof code === 'number' ? code : null;
@@ -360,7 +361,7 @@ export async function scanFolderPathsAsync(
       : await new Promise<string[] | null>((resolve) => {
           // A hung git is killed (`gitOptions`), so the cache's in-flight mark clears.
           execFile(
-            'git',
+            serverGit(),
             hardenedGitArgs(['-C', root, 'ls-files', '-z', ...LISTING_ARGS]),
             gitOptions(),
             (err, stdout) => resolve(err ? null : stdout.split('\0').filter((rel) => rel !== '')),
@@ -456,7 +457,11 @@ function gitLsFiles(root: string, args: string[]): string[] | null {
   let res: ReturnType<typeof spawnSync>;
   try {
     res = syncWaits.time('git ls-files (folder scan)', () =>
-      spawnSync('git', hardenedGitArgs(['-C', root, 'ls-files', '-z', ...args]), gitOptions()),
+      spawnSync(
+        serverGit(),
+        hardenedGitArgs(['-C', root, 'ls-files', '-z', ...args]),
+        gitOptions(),
+      ),
     );
   } catch {
     return null;

@@ -55,6 +55,7 @@
  * that earned it.
  */
 import { spawnSync } from 'node:child_process';
+import { serverGit } from './git-binary.ts';
 import { gitWait, syncWaits } from './sync-waits.ts';
 
 /** How many paths a release records before it truncates. `dirtyPathCount`
@@ -162,7 +163,7 @@ function spawnGit(cwd: string): GitRunner {
   return (args) => {
     try {
       const r = syncWaits.time(gitWait(args, 'deploy source'), () =>
-        spawnSync('git', args, { cwd, encoding: 'utf8', timeout: 5000 }),
+        spawnSync(serverGit(), args, { cwd, encoding: 'utf8', timeout: 5000 }),
       );
       return { ok: r.status === 0, stdout: r.stdout ?? '' };
     } catch {

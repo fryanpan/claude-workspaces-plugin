@@ -1,3 +1,4 @@
+import { serverGit } from './git-binary.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
 /**
  * Where a file went, according to git.
@@ -48,7 +49,7 @@ function renameScanOf(checkoutRoot: string): Map<string, string> {
   try {
     const res = syncWaits.time('git log (doc renames)', () =>
       spawnSync(
-        'git',
+        serverGit(),
         hardenedGitArgs([
           'log',
           '--diff-filter=R',

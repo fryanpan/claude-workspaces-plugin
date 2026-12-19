@@ -66,6 +66,7 @@ import { attachmentIdOf } from '@claude-workspaces/core';
 import type { DocMeta } from '@claude-workspaces/core';
 import { isExcluded, normalizeExcludes } from './bind-meta.ts';
 import { containedRoot, runSliced } from './fs-scan-contained.ts';
+import { serverGit } from './git-binary.ts';
 import { containedGit, isSafeGitName } from './git-contained.ts';
 import { diffFilesAsync } from './git-diff.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv, noRepositoryAbove } from './git-hardening.ts';
@@ -245,7 +246,7 @@ async function gitListing(root: string): Promise<Set<string> | null> {
   try {
     const proc = Bun.spawn(
       [
-        'git',
+        serverGit(),
         ...hardenedGitArgs(['-C', root, 'ls-files', '--cached', '--others', '--exclude-standard']),
       ],
       { stdout: 'pipe', stderr: 'ignore', env: hardenedGitEnv() },

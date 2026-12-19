@@ -1,5 +1,6 @@
 import { execFile, spawnSync } from 'node:child_process';
 import type { DiffFileStatus } from '@claude-workspaces/core';
+import { serverGit } from './git-binary.ts';
 import { containedGit, isSafeGitName } from './git-contained.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv, noRepositoryAbove } from './git-hardening.ts';
 import { gitWait, syncWaits } from './sync-waits.ts';
@@ -45,7 +46,7 @@ function gitSync(repo: string, args: string[]): GitResult {
   if (gitBarred(repo)) return BARRED;
   if (needsNoGit(repo, args)) return NO_REPOSITORY;
   const res = syncWaits.time(gitWait(args, 'diff review'), () =>
-    spawnSync('git', hardenedGitArgs(['-C', repo, ...args]), {
+    spawnSync(serverGit(), hardenedGitArgs(['-C', repo, ...args]), {
       env: hardenedGitEnv(),
       encoding: 'utf8',
       maxBuffer: MAX_GIT_BUFFER,
@@ -72,7 +73,7 @@ function gitAsync(repo: string, args: string[]): Promise<GitResult> {
   if (needsNoGit(repo, args)) return Promise.resolve(NO_REPOSITORY);
   return new Promise((resolve) => {
     execFile(
-      'git',
+      serverGit(),
       hardenedGitArgs(['-C', repo, ...args]),
       {
         encoding: 'utf8',

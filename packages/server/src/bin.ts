@@ -9,6 +9,7 @@ import { MISSING_DATA_DIR, dataDirFromArgs } from './data-dir.ts';
 import { enableDatalessMaterialization } from './dataless-policy.ts';
 import { confirmDeployBoot, deployLogPath } from './deploy-log.ts';
 import { shutdownExitCode } from './deploy-restart.ts';
+import { resolveServerGit } from './git-binary.ts';
 import { resolveGoogleMapsKey } from './google-maps-key.ts';
 import { homeRemotesFromEnv } from './home-remotes.ts';
 import { cacheDiscoveryReads } from './liveness.ts';
@@ -43,6 +44,8 @@ await enableDatalessMaterialization();
 // write. With this set, every child the server starts skips that cache.
 // See docs/architecture/lead-tree-containment.md "The git binary".
 process.env.xcrun_nocache = '1';
+// Not awaited: until it answers, `git` is started by name as before.
+void resolveServerGit();
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..', '..', '..');
