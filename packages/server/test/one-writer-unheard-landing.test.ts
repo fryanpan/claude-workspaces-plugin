@@ -12,8 +12,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import {
   type BigIntStats,
+  existsSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   utimesSync,
   writeFileSync,
@@ -51,6 +53,10 @@ describe('a write that landed and has not been heard of', () => {
   let root = '';
   let dataDir = '';
   let path = '';
+  /** Answers every stat a test held. One left out for good counts as a leaked
+   *  pool thread for the rest of the process, and four of those refuse every
+   *  later file's reads. */
+  const answerStats: Array<() => void> = [];
 
   beforeEach(() => {
     boundFiles.deadlineMs = 60_000;
@@ -70,6 +76,7 @@ describe('a write that landed and has not been heard of', () => {
     boundFiles.guards.write = realWrite;
     boundFiles.guards.read = realRead;
     boundFiles.useStatForTests();
+    for (const answer of answerStats.splice(0)) answer();
     boundFiles.deadlineMs = realDeadline;
     boundFiles.reset();
     store.simulateCrash();
@@ -90,8 +97,51 @@ describe('a write that landed and has not been heard of', () => {
     expect((await store.attachFileAsync(id, path)).ok).toBe(true);
   }
 
-  /** The poll never learns anything: every stat stays out until teardown. */
-  const blindPoll = () => boundFiles.useStatForTests(() => new Promise<BigIntStats>(() => {}));
+  /** A stat that stays out until teardown. */
+  const heldStat = () =>
+    new Promise<BigIntStats>((resolve, reject) => {
+      answerStats.push(() => void stat(tmpdir(), { bigint: true }).then(resolve, reject));
+    });
+  /** The poll never learns anything. */
+  const blindPoll = () => boundFiles.useStatForTests(heldStat);
+  const backups = () => {
+    const dir = join(dataDir, 'clobber-backups');
+    return existsSync(dir) ? readdirSync(dir).map((f) => readFileSync(join(dir, f), 'utf8')) : [];
+  };
+
+  /**
+   * A poll read of the file, held twice: before it looks, until `look`, and
+   * with what it saw in hand, until `answer`. `looked` says it has seen.
+   */
+  async function heldPollRead() {
+    const look = gate();
+    const answer = gate();
+    let out = 0;
+    let looked = false;
+    let answered = false;
+    boundFiles.guards.read = async function (this: typeof boundFiles.guards, p) {
+      if (p !== path || out++ > 0) return realRead.call(this, p);
+      await look.opened;
+      const res = await realRead.call(this, p);
+      looked = true;
+      await answer.opened;
+      answered = true;
+      return res;
+    };
+    const later = new Date(Date.now() + 5_000);
+    utimesSync(path, later, later);
+    await waitFor(() => out > 0, { describe: 'the poll to read the touched file' });
+    return {
+      look: look.open,
+      looked: () => looked,
+      answer: async () => {
+        answer.open();
+        await waitFor(() => answered, { describe: 'the held read to come back' });
+        // Its callbacks run before the next timer does.
+        await new Promise((r) => setTimeout(r, 0));
+      },
+    };
+  }
 
   /**
    * An older doc's write is on disk, over the file of the newer doc that took
@@ -101,10 +151,10 @@ describe('a write that landed and has not been heard of', () => {
     const go = gate();
     const heard = gate();
     let landed = false;
-    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, body) {
-      if (!(p === path && body.includes(OLD))) return realWrite.call(this, p, body);
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, body, onStamp) {
+      if (!(p === path && body.includes(OLD))) return realWrite.call(this, p, body, onStamp);
       await go.opened;
-      const res = await realWrite.call(this, p, body);
+      const res = await realWrite.call(this, p, body, onStamp);
       landed = true;
       await heard.opened;
       return res;
@@ -163,12 +213,12 @@ describe('a write that landed and has not been heard of', () => {
     await bind('mov-newer', Date.now());
     const go = gate();
     let out = false;
-    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, body) {
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, body, onStamp) {
       if (p === path && body.includes('leaves at noon')) {
         out = true;
         await go.opened;
       }
-      return realWrite.call(this, p, body);
+      return realWrite.call(this, p, body, onStamp);
     };
     edit('mov-newer', 'leaves at dawn', 'leaves at noon');
     await waitFor(() => out, { describe: "the newer doc's write to reach the pool" });
@@ -182,7 +232,7 @@ describe('a write that landed and has not been heard of', () => {
     boundFiles.useStatForTests(async (p) => {
       const st = await stat(p, { bigint: true });
       if (p !== path) return st;
-      if (statOpen) return new Promise<BigIntStats>(() => {});
+      if (statOpen) return heldStat();
       statsHeld++;
       await statAnswers.opened;
       return st;
@@ -233,5 +283,80 @@ describe('a write that landed and has not been heard of', () => {
       describe: 'the edit to reach the touched file',
     });
     expect(store.getSyncError('ferry')).toBeUndefined();
+  });
+
+  it("is not what a person's own save of the same text is taken for", async () => {
+    // The older doc's write never gets as far as the disk. Somebody puts that
+    // version back by hand, and theirs is an edit like any other.
+    const go = gate();
+    let held = '';
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, body, onStamp) {
+      if (p === path && body.includes(OLD)) {
+        held = body;
+        await go.opened;
+      }
+      return realWrite.call(this, p, body, onStamp);
+    };
+    await bind('ferry-august', Date.now() - 14 * 24 * 60 * 60 * 1000);
+    edit('ferry-august', 'leaves at dawn', OLD);
+    await waitFor(() => held !== '', { describe: "the older doc's write to reach the pool" });
+    await bind('ferry-today', Date.now());
+    edit('ferry-today', 'leaves at dawn', 'leaves at ten');
+    await waitFor(() => disk().includes('leaves at ten'), { describe: "the newer doc's save" });
+    await settled('ferry-today');
+
+    writeFileSync(path, held);
+    await waitFor(() => text('ferry-today').includes(OLD), {
+      describe: 'the restored version to be read in',
+    });
+    expect(disk()).toBe(held);
+    go.open();
+    await settled('ferry-august');
+  });
+
+  it('keeps a copy of an outside edit that only a dropped read ever saw', async () => {
+    await bind('ferry', Date.now());
+    const read = await heldPollRead();
+    const go = gate();
+    let out = false;
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, body, onStamp) {
+      out = true;
+      await go.opened;
+      return realWrite.call(this, p, body, onStamp);
+    };
+    edit('ferry', 'leaves at dawn', 'leaves at ten');
+    await waitFor(() => out, { describe: 'the save to reach the pool' });
+    // Past the save's own look at the file, and before its rename.
+    const outside = DOC.replace('leaves at dawn', 'leaves from Saltmarsh');
+    writeFileSync(path, outside);
+    read.look();
+    await waitFor(read.looked, { describe: 'the read to pick up the outside edit' });
+    go.open();
+    await waitFor(() => disk().includes('leaves at ten'), { describe: 'the save to land' });
+    await settled('ferry');
+    // CONTROL: the outside edit is gone from the file and nobody has a copy.
+    expect(backups()).toEqual([]);
+
+    await read.answer();
+    expect(backups()).toEqual([outside]);
+    expect(store.getSyncError('ferry')?.message).toContain('clobber-backups');
+    expect(text('ferry')).toContain('leaves at ten');
+  });
+
+  it("does not report the doc's own earlier save as an outside edit", async () => {
+    await bind('ferry', Date.now());
+    const read = await heldPollRead();
+    edit('ferry', 'leaves at dawn', 'leaves at nine');
+    await waitFor(() => disk().includes('leaves at nine'), { describe: 'the first save' });
+    await settled('ferry');
+    read.look();
+    await waitFor(read.looked, { describe: 'the read to pick up the first save' });
+    edit('ferry', 'leaves at nine', 'leaves at ten');
+    await waitFor(() => disk().includes('leaves at ten'), { describe: 'the second save' });
+    await settled('ferry');
+    await read.answer();
+    expect(backups()).toEqual([]);
+    expect(store.getSyncError('ferry')).toBeUndefined();
+    expect(disk()).toContain('leaves at ten');
   });
 });

@@ -289,6 +289,17 @@ interface PathClaim {
   contested?: boolean;
 }
 
+const sameStamp = (
+  a: { mtimeMs?: number; size?: number },
+  b: { mtimeMs?: number; size?: number },
+): boolean => a.mtimeMs === b.mtimeMs && a.size === b.size;
+
+/** A pool write on its way: `stamp` is set just before its rename. */
+interface PoolWrite {
+  bytes: string;
+  stamp?: FileStamp;
+}
+
 function bindingWrites(binding: FileBinding): boolean {
   if (binding.mockup === true) return false;
   return binding.observer !== undefined || binding.writeBack === true;
@@ -688,11 +699,15 @@ export class FileBindings {
    */
   private failedWrites = new Set<string>();
   /**
-   * The bytes of every pool write whose landing has not been handled yet, by
-   * path. A rename lands on disk before this thread hears of it, and in that
-   * gap a disk read sees bytes nobody has recorded (`isOwnUnhandledWrite`).
+   * Every pool write whose landing has not been handled yet, by path, with
+   * the stamp its file will carry once that is known. A rename lands on disk
+   * before this thread hears of it, and in that gap a disk read sees bytes
+   * nobody has recorded (`isOwnUnhandledWrite`).
    */
-  private readonly poolWrites = new Map<string, Set<{ bytes: string }>>();
+  private readonly poolWrites = new Map<string, Set<PoolWrite>>();
+  /** The poll reads still out, each with the stamps accounted for since it
+   *  began: bytes that come back under one of those are known already. */
+  private readonly pollReads = new Set<{ path: string; seen: FileStamp[] }>();
 
   /** When we last wrote each doc's bound file ourselves, in epoch ms. Read
    *  by the live-copy rule; see the write-back that sets it. */
@@ -1932,7 +1947,10 @@ export class FileBindings {
       // line per visit is the noise this binding state exists to replace.
       const quiet = binding.unreadAtAttach !== undefined;
       const { lastMtimeMs: mtimeAtRead, lastSize: sizeAtRead } = binding;
+      const read = { path: binding.path, seen: [] as FileStamp[] };
+      this.pollReads.add(read);
       void boundFiles.read(binding.path, { quiet }).then((res) => {
+        this.pollReads.delete(read);
         if (this.bindings.get(docId) !== binding) return;
         if (res.status !== 'ok') {
           // The read was refused or never answered. Forget that we spotted
@@ -1964,6 +1982,8 @@ export class FileBindings {
         // back, and the next flush would take the newer bytes for an outside
         // edit. If the file does hold something new, the next stat says so.
         if (binding.lastMtimeMs !== mtimeAtRead || binding.lastSize !== sizeAtRead) {
+          const before = { mtimeMs: mtimeAtRead, size: sizeAtRead };
+          this.keepOvertakenEdit(doc, binding, res, [before, ...read.seen]);
           binding.pendingMtimeMs = undefined;
           binding.pendingSize = undefined;
           return;
@@ -2269,7 +2289,7 @@ export class FileBindings {
     }
     // Bytes this server wrote are never an outside edit to the doc that owns
     // the path. It owes its own content over them.
-    if (this.isOwnUnhandledWrite(binding, md)) {
+    if (this.isOwnUnhandledWrite(binding, md, preread)) {
       binding.rewriteOwed = binding.writeSeq ?? 0;
       this.scheduleFileWrite(doc, binding);
       return 'in-sync';
@@ -2540,8 +2560,7 @@ export class FileBindings {
         } catch {}
         const outcome = this.reconcileFromDisk(doc, binding);
         if (seen && outcome !== 'missing') {
-          binding.lastMtimeMs = seen.mtimeMs;
-          binding.lastSize = seen.size;
+          this.takeStamp(binding, seen);
           binding.pendingMtimeMs = undefined;
           binding.pendingSize = undefined;
         }
@@ -2570,8 +2589,7 @@ export class FileBindings {
         try {
           const st = statStampSync(binding.path);
           if (st.mtimeMs !== binding.lastMtimeMs || st.size !== binding.lastSize) {
-            binding.lastMtimeMs = st.mtimeMs;
-            binding.lastSize = st.size;
+            this.takeStamp(binding, st);
             // 'in-sync' holds nothing of anybody else's, so this flush still
             // goes out, as it does after a pending read above.
             if (this.reconcileFromDisk(doc, binding) !== 'in-sync') return;
@@ -2612,13 +2630,15 @@ export class FileBindings {
         binding.writeInFlight = true;
         const seq = (binding.writeSeq = (binding.writeSeq ?? 0) + 1);
         binding.syncWritten = undefined;
-        const handled = this.notePoolWrite(binding.path, bytes);
+        const { entry, handled } = this.notePoolWrite(binding.path, bytes);
         let landsLate = false;
         // `lastWritten` and the pending flag are set when the bytes LAND, not
         // here: until then the doc genuinely is unsaved, and a restart in
         // between must still reassert it.
         void boundFiles
-          .write(binding.path, bytes)
+          .write(binding.path, bytes, (st) => {
+            entry.stamp = st;
+          })
           .then((res) => {
             // Past the deadline, the write may still land: a retired one is
             // then written over exactly as if it had landed in time.
@@ -2731,8 +2751,7 @@ export class FileBindings {
       // write-back as an external edit. It is the temp file's, taken before
       // the rename: a stat of the target after it would record an outside
       // write landing in between as ours, and that write would never be read.
-      binding.lastMtimeMs = st.mtimeMs;
-      binding.lastSize = st.size;
+      this.takeStamp(binding, st);
       // The edit is on disk now, so a restart has nothing to repair. Note
       // this is NOT in a `finally`: a write that THREW must keep the flag,
       // because that is exactly the doc a restart still has to reassert.
@@ -3169,28 +3188,82 @@ export class FileBindings {
     }
   }
 
-  /** Hold `bytes` as on their way to `path`; the returned call lets them go. */
-  private notePoolWrite(path: string, bytes: string): () => void {
-    const held = this.poolWrites.get(path) ?? new Set();
-    const entry = { bytes };
+  /** `st` is the stamp of the bytes this binding has now read or written. */
+  private takeStamp(binding: FileBinding, st: FileStamp): void {
+    binding.lastMtimeMs = st.mtimeMs;
+    binding.lastSize = st.size;
+    this.noteSeen(binding.path, st);
+  }
+
+  private noteSeen(path: string, st: FileStamp): void {
+    for (const read of this.pollReads) if (read.path === path) read.seen.push(st);
+  }
+
+  /** Hold `bytes` as on their way to `path`; `handled` lets them go. */
+  private notePoolWrite(path: string, bytes: string): { entry: PoolWrite; handled: () => void } {
+    const held = this.poolWrites.get(path) ?? new Set<PoolWrite>();
+    const entry: PoolWrite = { bytes };
     held.add(entry);
     this.poolWrites.set(path, held);
-    return () => {
+    const handled = (): void => {
+      if (entry.stamp) this.noteSeen(path, entry.stamp);
       held.delete(entry);
       if (held.size === 0 && this.poolWrites.get(path) === held) this.poolWrites.delete(path);
     };
+    return { entry, handled };
   }
 
   /**
    * Is `text`, just read from `binding`'s file, a pool write of this server's
-   * that landed before its callback ran? Judged on content, because the
-   * write's stamp arrives with the callback. Only for the doc that owns the
-   * path: a suspended or read-only one is meant to read the owner's writes.
+   * that landed before its callback ran? The bytes AND the file's stamp have to
+   * be that write's: a write can hang for good, and somebody putting the same
+   * text back by hand (a `git checkout`) is an edit. `read` is the stamp that
+   * came with `text`; without one the file is stat'd here. Only for the doc
+   * that owns the path: a suspended or read-only one is meant to read the
+   * owner's writes.
    */
-  private isOwnUnhandledWrite(binding: FileBinding, text: string): boolean {
+  private isOwnUnhandledWrite(
+    binding: FileBinding,
+    text: string,
+    read?: { mtimeMs?: number; size?: number },
+  ): boolean {
     if (binding.writeBackSuspended || !bindingWrites(binding)) return false;
-    for (const w of this.poolWrites.get(binding.path) ?? []) if (w.bytes === text) return true;
+    for (const { bytes, stamp } of this.poolWrites.get(binding.path) ?? []) {
+      if (bytes !== text || !stamp) continue;
+      if (read ? sameStamp(read, stamp) : this.stampStillOnDisk(binding.path, stamp)) return true;
+    }
     return false;
+  }
+
+  /**
+   * A poll read came back after the file's stamp was replaced. Its bytes are
+   * not the file's any more. When they are not ours either, an outside edit
+   * was written over before anybody read it: keep a copy and say so.
+   */
+  private keepOvertakenEdit(
+    doc: LiveDoc,
+    binding: FileBinding,
+    res: PrereadFile,
+    seen: { mtimeMs?: number; size?: number }[],
+  ): void {
+    if (!res.exists || res.text === undefined || res.mtimeMs === undefined) return;
+    if (res.size === undefined) return;
+    if (binding.writeBackSuspended || !bindingWrites(binding)) return;
+    // Bytes already accounted for, before the read or while it was out.
+    if (res.text === binding.lastWritten || seen.some((s) => sameStamp(res, s))) return;
+    if (this.isOwnUnhandledWrite(binding, res.text, res)) return;
+    // Still the file's bytes: the next stat reports them as a change.
+    if (this.stampStillOnDisk(binding.path, { mtimeMs: res.mtimeMs, size: res.size })) return;
+    const path = this.backupExternalVersion(doc.docId, res.text);
+    this.recordSyncError(
+      doc,
+      binding,
+      'an external file change was written over by a save already under way. ' +
+        (path
+          ? `The external version was saved to ${path} — restore it and reparse_from_disk to make it win.`
+          : 'Backup of the external version FAILED — it survives only in your editor/git history.'),
+      path,
+    );
   }
 
   /** A pool write of `binding`'s newest content landed: record it as saved. */
@@ -3258,7 +3331,7 @@ export class FileBindings {
   private stampStillOnDisk(path: string, stamp: FileStamp): boolean {
     try {
       const st = statStampSync(path);
-      return st.mtimeMs === stamp.mtimeMs && st.size === stamp.size;
+      return sameStamp(st, stamp);
     } catch {
       return false;
     }
@@ -3343,8 +3416,7 @@ export class FileBindings {
     // manual reconcile doesn't get replayed on the next tick.
     try {
       const st = statStampSync(binding.path);
-      binding.lastMtimeMs = st.mtimeMs;
-      binding.lastSize = st.size;
+      this.takeStamp(binding, st);
     } catch {}
     if (binding.readTimer) {
       clearTimeout(binding.readTimer);

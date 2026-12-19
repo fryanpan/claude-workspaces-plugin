@@ -198,6 +198,7 @@ export async function writeChecked(
   path: string,
   text: string,
   lands: ((real: string) => boolean) | null,
+  onStamp?: (st: BigIntStats) => void,
 ): Promise<BigIntStats> {
   refuseRootPath(path, lands !== null);
   let target = path;
@@ -227,6 +228,7 @@ export async function writeChecked(
     throw err;
   }
   await fh.close();
+  onStamp?.(st);
   try {
     await rename(tmp, target);
   } catch (err) {

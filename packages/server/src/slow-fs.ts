@@ -298,11 +298,18 @@ class BoundFileReader {
    *
    * Returns the mtime the file ended up with, so the caller can record its
    * own write and keep the poll from reading it back as an external edit.
+   * `onStamp` is told that stamp before the bytes can be on disk.
    */
-  async write(path: string, text: string): Promise<BoundWriteResult> {
+  async write(
+    path: string,
+    text: string,
+    onStamp?: (st: FileStamp) => void,
+  ): Promise<BoundWriteResult> {
     const blocked = this.gate(path);
     if (blocked) return blocked;
-    const raced = await this.race('read', path, () => this.guards.write(path, text));
+    const raced = await this.race('read', path, () =>
+      this.guards.write(path, text, (st) => onStamp?.(stampOf(st))),
+    );
     if (raced.kind === 'late')
       return { status: 'unavailable', reason: 'timeout', landing: landed(raced.running) };
     if (raced.kind === 'failed') {

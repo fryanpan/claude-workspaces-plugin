@@ -479,7 +479,12 @@ export function writeTreeSync(c: Contained, bytes: Uint8Array, lane: string): Bi
 }
 
 /** `writeTreeSync` with the temp's bytes written on the thread pool. */
-export async function writeTree(c: Contained, text: string, lane: string): Promise<BigIntStats> {
+export async function writeTree(
+  c: Contained,
+  text: string,
+  lane: string,
+  onStamp?: (st: BigIntStats) => void,
+): Promise<BigIntStats> {
   const p = planWrite(c, lane);
   const dirFd = openDir({ root: c.root, abs: p.dir }, p.dev);
   try {
@@ -497,6 +502,7 @@ export async function writeTree(c: Contained, text: string, lane: string): Promi
       throw err;
     }
     await fh.close();
+    onStamp?.(st);
     commit(p, dirFd, c.abs);
     return st;
   } finally {
