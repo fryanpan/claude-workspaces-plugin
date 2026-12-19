@@ -17,6 +17,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DocStore } from '../src/doc-store.ts';
@@ -49,9 +50,14 @@ describe('a write-back still on the pool', () => {
   let dataDir: string;
   let docStore: DocStore;
   const original: PoolWrite = boundFiles.write.bind(boundFiles);
+  const realDeadline = boundFiles.deadlineMs;
 
   beforeEach(() => {
     boundFiles.reset();
+    // The suite's scaled deadline is 300ms. A loaded runner's write of a
+    // healthy file outlasts it and comes back `timeout` with nothing on disk
+    // yet. Only the last case is about a file that does not answer.
+    boundFiles.deadlineMs = 60_000;
     root = mkdtempSync(join(tmpdir(), 'cw-inflight-'));
     dataDir = mkdtempSync(join(tmpdir(), 'cw-inflight-data-'));
     docStore = new DocStore({
@@ -64,6 +70,8 @@ describe('a write-back still on the pool', () => {
 
   afterEach(() => {
     patchable.write = original;
+    boundFiles.useStatForTests();
+    boundFiles.deadlineMs = realDeadline;
     docStore.stop();
     boundFiles.reset();
     rmSync(root, { recursive: true, force: true });
@@ -102,6 +110,8 @@ describe('a write-back still on the pool', () => {
       // until the test lets it.
       patchable.write = async (p, t) => {
         const res = await original(p, t);
+        // Only bytes that landed: a refused or unanswered write put none there.
+        if (p !== path || res.status !== 'ok') return res;
         writes++;
         if (writes === 1) await held;
         return res;
@@ -183,6 +193,53 @@ describe('a write-back still on the pool', () => {
     } finally {
       release();
       patchRead.read = read;
+    }
+  });
+
+  // A file that was slow once is left alone for a minute. The last edit made
+  // in that minute used to stay out of the file until somebody edited the doc
+  // again or the server restarted.
+  it('an edit turned away while its file was not answering is written once it answers', async () => {
+    const path = await bind('notes.md', MD);
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    try {
+      // The poll's look at the file goes unanswered past the deadline.
+      boundFiles.deadlineMs = 50;
+      boundFiles.useStatForTests(async (p) => {
+        await answered;
+        return stat(p, { bigint: true });
+      });
+      await waitFor(() => boundFiles.quarantined(path), {
+        describe: 'the file to be left alone for not answering',
+      });
+      boundFiles.deadlineMs = 60_000;
+      boundFiles.useStatForTests();
+      answer();
+
+      edit('notes.md', 'runs hourly', 'runs every half hour');
+      await waitFor(
+        () =>
+          docStore.bindings.hasFailedWrite('notes.md') &&
+          !docStore.bindings.hasPendingWrite('notes.md'),
+        { describe: 'the write-back to be turned away' },
+      );
+      // CONTROL: the edit is in the doc and not in the file.
+      expect(readFileSync(path, 'utf8')).toBe(MD);
+
+      boundFiles.reset();
+      await waitForFile(path, (body) => body.includes('runs every half hour'), {
+        describe: 'the edit in the file, with nobody editing the doc again',
+      });
+      await waitFor(() => !docStore.bindings.hasFailedWrite('notes.md'), {
+        describe: 'the edit to be recorded as saved',
+      });
+      expect(docStore.getDocStatus('notes.md')?.syncError).toBeUndefined();
+      expect(backups()).toEqual([]);
+    } finally {
+      answer();
     }
   });
 });
