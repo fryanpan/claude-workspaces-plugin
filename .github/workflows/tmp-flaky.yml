@@ -18,35 +18,65 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [before-review, no-seen-stamps, fixed]
         n: [1, 2]
     env:
       CW_COLLAB_CORE_DEFAULT: ${{ matrix.n == 2 && 'on' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.3.10 }
+      - run: bun install --frozen-lockfile || bun install --frozen-lockfile
+      - run: |
+          mkdir -p "$RUNNER_TEMP/o"
+          one() { bun test packages/server/test/one-writer-unheard-landing.test.ts > "$RUNNER_TEMP/o/u$1" 2>&1; echo $? > "$RUNNER_TEMP/o/u$1.code"; }
+          export -f one
+          seq 1 480 | timeout 1500 xargs -P 12 -I{} bash -c 'one {}' || true
+          cd "$RUNNER_TEMP/o"
+          echo "RESULT fixed u pass=$(grep -lx 0 u*.code | wc -l) fail=$(grep -Lx 0 u*.code | wc -l)"
+          grep -h '(fail)' u* | sed 's/ \[.*//' | sort | uniq -c
+          f=$(grep -l '(fail)' u* | head -1); [ -z "$f" ] || grep -vE '^\s*$' "$f" | head -120
+  trace:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [origin, pushed, fixed]
+        n: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - uses: oven-sh/setup-bun@v2
         with: { bun-version: 1.3.10 }
       - run: bun install --frozen-lockfile || bun install --frozen-lockfile
-      - if: matrix.variant == 'before-review'
+      - if: matrix.variant == 'origin'
+        run: git checkout 69b999b24 -- packages/server/src/file-binding.ts
+      - if: matrix.variant == 'pushed'
         run: git checkout 6f91f018d -- packages/server/src/file-binding.ts
-      - if: matrix.variant == 'no-seen-stamps'
+      - name: Trace the binding
         run: |
-          sed -i 's/read.seen.push(st)/void st/' packages/server/src/file-binding.ts
-          git diff --stat | grep file-binding
-      - name: Each case, once
-        run: bun test packages/server/test/one-writer-unheard-landing.test.ts 2>&1 | grep -vE '^\s*$' | tail -120 || true
-      - name: Both files, many times
-        run: |
+          python3 - <<'P'
+          p='packages/server/src/file-binding.ts'; s=open(p).read()
+          def at(a,b,n=1):
+              global s
+              assert a in s,a
+              s=s.replace(a,b,n)
+          T="console.error('TRACE',performance.now().toFixed(2),"
+          at("        const seq = (binding.writeSeq = (binding.writeSeq ?? 0) + 1);", "        const seq = (binding.writeSeq = (binding.writeSeq ?? 0) + 1);"+T+"'pool-write',doc.docId,seq);")
+          at("          .then((res) => {\n", "          .then((res) => {"+T+"'heard',doc.docId,seq,JSON.stringify(res));\n")
+          at("    if (!quarantined && !this.stampStillOnDisk(path, landed)) return;", "    "+T+"'retired-landed',retired.writeSeq,JSON.stringify(landed),this.stampStillOnDisk(path, landed));\n    if (!quarantined && !this.stampStillOnDisk(path, landed)) return;")
+          at("        if (this.bindings.get(docId) !== binding) return;\n        if (res.status", "        "+T+"'read-back',docId,binding.lastMtimeMs,binding.lastSize,JSON.stringify(res));\n        if (this.bindings.get(docId) !== binding) return;\n        if (res.status")
+          at("          if (st.mtimeMs !== binding.lastMtimeMs || st.size", "          "+T+"'guard',doc.docId,JSON.stringify(st),binding.lastMtimeMs,binding.lastSize);\n          if (st.mtimeMs !== binding.lastMtimeMs || st.size")
+          open(p,'w').write(s)
+          p='packages/server/test/one-writer-retired-write.test.ts'; s=open(p).read()
+          a="        writeFileSync(path, `${DOC}\\nThe Riverbend ferry runs at noon.\\n`);\n"
+          at(a, "        "+T+"'test-writes-R');\n"+a+"        "+T+"'test-wrote-R',store.bindings.writeInFlight(newer));\n")
+          open(p,'w').write(s)
+          P
+      - run: |
           mkdir -p "$RUNNER_TEMP/o"
-          one() {
-            bun test packages/server/test/one-writer-retired-write.test.ts > "$RUNNER_TEMP/o/r$1" 2>&1; echo $? > "$RUNNER_TEMP/o/r$1.code"
-            bun test packages/server/test/one-writer-unheard-landing.test.ts > "$RUNNER_TEMP/o/u$1" 2>&1; echo $? > "$RUNNER_TEMP/o/u$1.code"
-          }
+          one() { f="$RUNNER_TEMP/o/r$1"; if bun test packages/server/test/one-writer-retired-write.test.ts -t 'outside edit right after' > "$f" 2>&1; then rm "$f"; echo p >> "$RUNNER_TEMP/o/passes"; fi; }
           export -f one
-          N=${{ matrix.variant == 'fixed' && 480 || 24 }}
-          seq 1 $N | timeout 1500 xargs -P 12 -I{} bash -c 'one {}' || true
+          seq 1 6000 | timeout 840 xargs -P 16 -I{} bash -c 'one {}' || true
           cd "$RUNNER_TEMP/o"
-          for k in r u; do echo "RESULT ${{ matrix.variant }} $k pass=$(grep -lx 0 $k*.code | wc -l) fail=$(grep -Lx 0 $k*.code | wc -l)"; done
-          grep -h '(fail)' r* u* | sed 's/ \[.*//' | sort | uniq -c
-          f=$(grep -l '(fail)' r* u* | head -1); [ -z "$f" ] || grep -vE '^\s*$' "$f" | head -120
+          echo "RESULT trace ${{ matrix.variant }} pass=$(wc -l < passes) fail=$(grep -l '(fail)' r* | wc -l)"
+          for f in $(grep -l '(fail)' r* | head -4); do echo "---- $f"; grep -E 'TRACE|doc-store|slow-fs|error:|fail' $f; done
