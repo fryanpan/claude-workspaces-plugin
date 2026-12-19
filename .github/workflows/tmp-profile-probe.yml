@@ -7,9 +7,9 @@ permissions:
 env:
   CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
 jobs:
-  rate:
+  look:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 14
     strategy:
       fail-fast: false
       matrix:
@@ -21,53 +21,11 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.10
-      - run: git worktree add /tmp/old origin/main && git worktree add /tmp/first b138930c6
-      - run: python3 .github/tmp-timeline.py /tmp/first first 40
-      - run: python3 .github/tmp-timeline.py $PWD fixed 40
-      - run: python3 .github/tmp-timeline.py /tmp/old old 15
-      - run: python3 .github/tmp-profile-probe.py old=/tmp/old,fixed=$PWD 240 6 plain
-  mac:
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.10
-      - run: bun install --frozen-lockfile
-      - run: git worktree add /tmp/old origin/main
-      - run: python3 .github/tmp-mac-probe.py old=/tmp/old,fixed=$PWD 240 3
-      - run: bunx vitest run scripts/chrome-profile.test.ts scripts/chrome-orphans.test.ts scripts/headless-chrome.test.ts
-  tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        code: [old, fixed]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.3.10
-      - run: bun install --frozen-lockfile
-      - if: matrix.code == 'old'
-        run: git checkout origin/main -- scripts/headless-chrome.ts scripts/chrome-orphans.ts
-      - name: The new cases, five times
-        run: |
-          bad=0
-          for i in 1 2 3 4 5; do bunx vitest run scripts/chrome-profile.test.ts scripts/chrome-orphans.test.ts scripts/headless-chrome.test.ts || bad=$((bad + 1)); done
-          echo "RESULT tests ${{ matrix.code }}: $bad of 5 runs red"; exit $bad
-      - name: The exit cases with a real Chrome, ten times
-        if: matrix.code == 'fixed'
-        env:
-          CW_BROWSER_TESTS: '1'
-          CW_VITEST_KIND: browser
-        run: |
-          bad=0
-          for i in $(seq 10); do bunx vitest run scripts/ui-shot-exits.test.ts || bad=$((bad + 1)); done
-          echo "RESULT exits: $bad of 10 runs red"; exit $bad
+      - run: |
+          git worktree add /tmp/first b138930c6
+          cp -r scripts /tmp/fixedscripts && mkdir /tmp/fixed && mv /tmp/fixedscripts /tmp/fixed/scripts
+          python3 .github/tmp-patch.py /tmp/first; python3 .github/tmp-patch.py /tmp/fixed
+          (for i in 1 2 3; do (while :; do dd if=/dev/zero of=/tmp/load$i bs=1M count=200 conv=fsync status=none; done) & done; sleep 660) > /dev/null 2>&1 &
+      - run: bun .github/tmp-pscheck.ts
+      - run: python3 .github/tmp-timeline.py /tmp/fixed fixed 70
+      - run: python3 .github/tmp-timeline.py /tmp/first first 50
