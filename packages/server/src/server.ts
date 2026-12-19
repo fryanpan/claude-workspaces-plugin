@@ -21,6 +21,7 @@ import {
 } from './actor-identity.ts';
 import { mentionTargets } from './addressees.ts';
 import { createAgentAccess } from './agent-access-wiring.ts';
+import { createAgentCaller } from './agent-caller-wiring.ts';
 import { firstNameOf } from './agent-connect/connect-service.ts';
 import { AgentNoteLog } from './agent-note-log.ts';
 import { AgentNoteRing } from './agent-notes.ts';
@@ -43,17 +44,6 @@ import { appVoiceSocketPath } from './app-voice/seed.ts';
 import { appVoiceTokenKey, checkAppVoiceToken, mintAppVoiceToken } from './app-voice/token.ts';
 import { localOnlyPlacesFrom, offBoxAddressedView, offBoxAskView } from './ask-feed.ts';
 import { AttachmentPrivacyStore, isOnBox } from './attachment-privacy.ts';
-import { identifyCallerAgent } from './auth/agent-caller.ts';
-import {
-  authorizeAgentCaller,
-  createLegacyAgentWarner,
-  createRefusedMintWarner,
-  agentTokenKey as deriveAgentTokenKey,
-  mintAgentToken,
-  refuseNonLocalAgentCaller,
-  verifiedLocalAgent,
-  verifyAgentToken,
-} from './auth/agent-token.ts';
 import { githubPushKeyKey } from './auth/github-push-key.ts';
 import { lastBoardActivityAt } from './board-activity.ts';
 import { linkCandidateOf } from './board-links.ts';
@@ -368,6 +358,10 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       }
     : null;
   const demosDir = opts.demosDir ?? null;
+  /** The address the kernel saw a request come from, never a header. `server`
+   *  is bound at the end of this function, so this is only for use during a
+   *  request; every wiring module and route context below takes this one. */
+  const requestAddress = (req: Request): string | undefined => server.requestIP(req)?.address;
 
   // Who may reach this server, over which hostname: the sharing registry,
   // the share-link store, the master switch and the three Access verifiers,
@@ -1382,9 +1376,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     opts,
     cookieKey,
     setTaskStoreAgentRoster: (roster) => taskStore.setAgentRoster(roster),
-    // Forward reference on purpose: `server` is bound below, and every
-    // predicate here is only ever asked during a request.
-    requestAddress: (req) => server.requestIP(req)?.address,
+    requestAddress,
     policyFor,
     mayCommentOnBoard,
   });
@@ -1405,18 +1397,43 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   });
   /** Which agent may reach which board, and bring-your-own-agent
    *  (`agent-access-wiring.ts`). */
-  const { personAgentLinks, boardAgentTokens, agentGrantTokens, connectCodes, agentConnect } =
-    createAgentAccess({
-      dataDir,
-      cookieKey,
-      identities,
-      personAccessOn,
-      boardName: (boardId) => taskStore.getWorkspace(boardId)?.name ?? null,
-      boardOpen: (boardId) => sharingGate.isBoardOpen(boardId),
-      // Forward reference: called only during a request, after both exist.
-      closeConnections: (memberKey) => boardTokenRoutesCtx.closeConnections(memberKey),
-      sse,
-    });
+  const {
+    personAgentLinks,
+    boardAgentTokens,
+    agentGrantTokens,
+    verifyBoardBearer,
+    connectCodes,
+    agentConnect,
+  } = createAgentAccess({
+    dataDir,
+    cookieKey,
+    identities,
+    personAccessOn,
+    boardName: (boardId) => taskStore.getWorkspace(boardId)?.name ?? null,
+    boardOpen: (boardId) => sharingGate.isBoardOpen(boardId),
+    // Forward reference: called only during a request, after both exist.
+    closeConnections: (memberKey) => boardTokenRoutesCtx.closeConnections(memberKey),
+    sse,
+  });
+  /** Which agent a request comes from (`agent-caller-wiring.ts`). */
+  const {
+    agentTokenKey,
+    requireAgentToken,
+    warnLegacyAgentCaller,
+    warnRefusedMint,
+    mintAgentToken,
+    agentOfToken,
+    localAgentOf,
+    refuseNonLocal,
+    authorizeAgent,
+    identifyAgentCaller,
+  } = createAgentCaller({
+    cookieKey,
+    peerOf: (req) => server.requestIP(req),
+    serverPort: () => server.port ?? 0,
+    requireAgentToken: opts.requireAgentToken ?? false,
+    identify: opts.identifyAgentCaller,
+  });
 
   /**
    * Who may reach this server, over which hostname, and as whom — see
@@ -1505,23 +1522,16 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     widgetBearerOf,
     boardWidgetGrantFor,
     docTypeOf: (docId) => docStore.peekMeta(docId)?.type,
-    // Forward reference on purpose: `server` is bound below, and the peer
-    // address is only ever asked during a request. Same shape, and the same
-    // reason, as the identity setup's own `requestAddress` above.
-    requestAddress: (req) => server.requestIP(req)?.address,
+    requestAddress,
     frameHost,
-    boardAgentGrantFor: (bearer, via) =>
-      bearer.startsWith('at3.')
-        ? agentGrantTokens.verify(bearer, via)
-        : boardAgentTokens.verify(bearer),
+    boardAgentGrantFor: verifyBoardBearer,
     boardAgentHeld: (tokenId) => boardAgentTokens.isHeld(tokenId),
     noteBoardAgentRequest: (grant, pathname, method) =>
       agentConnect.noteRequest(grant, pathname, method),
     boardLeadOf: (boardId) => taskStore.getWorkspace(boardId)?.leadAgentId,
-    // Forward references, as above: the board sockets are opened below, and
-    // the agent-token key is derived further down.
+    // Forward reference: the board sockets are opened below.
     boardOfSocket: (req) => boardSockets?.boardOf(req) ?? null,
-    agentOfToken: (bearer) => verifyAgentToken(bearer, agentTokenKeyFor())?.agentId ?? null,
+    agentOfToken,
     signInDoor,
   });
 
@@ -1599,7 +1609,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     taskStore,
     personAccessOn,
     boardsForDoc,
-    requestAddress: (req) => server.requestIP(req)?.address,
+    requestAddress,
   });
   const { attributeRequest } = createRequestAttribution({
     identities,
@@ -1684,7 +1694,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     },
     verifier: staticAccessVerifier,
     clientId: opts.homeFeedClientId,
-    peerAddress: (req) => server.requestIP(req)?.address ?? undefined,
+    peerAddress: requestAddress,
     // `at2` only: a board-scoped token for the board the feed path names.
     boardGrantFor: (bearer) => (bearer.startsWith('at2.') ? boardAgentTokens.verify(bearer) : null),
     teamLeadAgentId: () => spawnerAgentId,
@@ -1732,36 +1742,6 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     safeJson,
   };
 
-  /**
-   * The requests that end in a connection rather than a body — see
-   * routes/upgrade-stream.ts. Composed HERE because `requireSignInToWrite` comes out
-   * of the identity setup above and `policyFor` out of the origin policy
-   * above that; everything else it reads is a store built with the rest.
-   *
-   * `server` is a forward reference, the same shape `requestAddress` uses two
-   * blocks down: `Bun.serve` has not returned yet, and it is narrowed to
-   * `upgrade` so this module can take a connection over and nothing else.
-   */
-  /**
-   * The agent-stream proof, shared by the three routes that speak it: the
-   * mint, the durable watch set, and the multiplexed stream. Derived lazily
-   * from the one key file, cached like every other protocol key here.
-   */
-  let agentTokenKeyCache: string | null = null;
-  const agentTokenKeyFor = (): string => {
-    agentTokenKeyCache ??= deriveAgentTokenKey(cookieKey());
-    return agentTokenKeyCache;
-  };
-  const requireAgentToken = opts.requireAgentToken ?? false;
-  /** One warning per agent id per route for the whole process life. */
-  const warnLegacyAgentCaller = createLegacyAgentWarner();
-  const warnRefusedMint = createRefusedMintWarner();
-  const identifyAgentCaller = (req: Request) => {
-    const peer = server.requestIP(req);
-    if (!peer) return Promise.resolve({ ok: false as const, reason: 'no peer socket' });
-    return (opts.identifyAgentCaller ?? identifyCallerAgent)(peer, server.port ?? 0);
-  };
-
   /** An agent's queued comments, sent on a heartbeat or when its stream
    *  joins a board (parked-comments.ts). */
   const parkedComments = createParkedComments({
@@ -1773,6 +1753,16 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     boardsForDoc,
   });
 
+  /**
+   * The requests that end in a connection rather than a body — see
+   * routes/upgrade-stream.ts. Composed HERE because `requireSignInToWrite` comes out
+   * of the identity setup above and `policyFor` out of the origin policy
+   * above that; everything else it reads is a store built with the rest.
+   *
+   * `server` is a forward reference, as in `requestAddress` at the top of
+   * this function: `Bun.serve` has not returned yet, and it is narrowed to
+   * `upgrade` so this module can take a connection over and nothing else.
+   */
   const { serveUpgradeAndStreamRoutes } = createUpgradeStream({
     server: { upgrade: (req, options) => server.upgrade(req, options) },
     docStore,
@@ -1792,8 +1782,8 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     usesCollabCore: (workspaceId) => collabCoreSwitch.usesCore(workspaceId),
     workspacesOfMember,
     j,
-    requestAddress: (req) => server.requestIP(req)?.address,
-    agentTokenKey: agentTokenKeyFor,
+    requestAddress,
+    agentTokenKey,
     requireAgentToken,
     warnLegacyAgentCaller,
     appVoiceToken: (token, workspaceId, docId) =>
@@ -1858,7 +1848,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     }),
     j,
     safeJson,
-    requestAddress: (req) => server.requestIP(req)?.address,
+    requestAddress,
   };
 
   // Open pages hear that a REST-fed list they drew is stale: the Library,
@@ -1922,18 +1912,11 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         { skipAgentStreams: true },
       ),
     ...(homeRemotes ? { remoteBoards: () => homeRemotes.boards() } : {}),
-    refuseNonLocal: (req) => refuseNonLocalAgentCaller(req, server.requestIP(req)?.address),
+    refuseNonLocal,
     leadOf: (workspaceId) => taskStore.getWorkspace(workspaceId)?.leadAgentId,
     planGoalIds: (workspaceId) => planGoals(workspaceId).map((g) => g.id),
     // The rank is held to the lead's token always, like an inbox post.
-    authorizeAgent: (req, agentId) =>
-      authorizeAgentCaller({
-        agentId,
-        req,
-        address: server.requestIP(req)?.address,
-        key: agentTokenKeyFor(),
-        requireToken: true,
-      }),
+    authorizeAgent: (req, agentId) => authorizeAgent(req, agentId, { requireToken: true }),
     sessionIdentityId: (req) => sessionIdentityFor(req)?.id ?? null,
     renderPage: () => renderReviewsShell(browserSentry, readAppAssetManifest(markdownAppDist)),
     pageHeaders: HTML_SHELL_HEADERS,
@@ -2014,12 +1997,12 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     taskStore,
     identities,
     notifyLanding: (part) => landingChanges.notify(part),
-    requestAddress: (req) => server.requestIP(req)?.address,
+    requestAddress,
     // Forward reference: the board sockets are opened below.
     boardOfSocket: (req) => boardSockets?.boardOf(req) ?? null,
     personAccessOn,
     gitProxy,
-    agentTokenKey: agentTokenKeyFor,
+    agentTokenKey,
     cookieKey,
     ownerNoticeBoards: () => {
       const first = defaultBoardWorkspaceId();
@@ -2047,7 +2030,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       docId.startsWith('task:')
         ? taskStore.getTask(docId.slice(5))?.workspaceId === workspaceId
         : (taskStore.getWorkspace(workspaceId)?.docIds ?? []).includes(docId),
-    refuseNonLocal: (req) => refuseNonLocalAgentCaller(req, server.requestIP(req)?.address),
+    refuseNonLocal,
     j,
     safeJson,
   };
@@ -2061,7 +2044,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     docStore,
     j,
     safeJson,
-    requestAddress: (req) => server.requestIP(req)?.address,
+    requestAddress,
   };
 
   /**
@@ -2090,13 +2073,12 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     docOfReviewItem: (itemId: string) => parseThreadReviewItemId(itemId)?.docId,
   };
   const docWithheldFrom = (req: Request, docId: string): boolean =>
-    attachmentPrivacy.isLocalOnly(setOfDoc(docId)) &&
-    !isOnBox(req.headers, server.requestIP(req)?.address ?? undefined);
+    attachmentPrivacy.isLocalOnly(setOfDoc(docId)) && !isOnBox(req.headers, requestAddress(req));
   const mountRoutesCtx: MountRoutesContext = {
     mounts: mountStore,
     j,
     safeJson,
-    requestAddress: (req) => server.requestIP(req)?.address,
+    requestAddress,
   };
 
   // A reader opened a project file: what a run's output item waits on.
@@ -2114,7 +2096,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     safeJson,
     unfileFromDefault,
     markdownFiles: createMarkdownLister(),
-    requestAddress: (req) => server.requestIP(req)?.address,
+    requestAddress,
     isLocalOnlySet: (setId) => attachmentPrivacy.isLocalOnly(setId),
     onOpened: noteOpened,
   };
@@ -2148,7 +2130,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     taskStore,
     docStore,
     mountStore,
-    requestAddress: (req) => server.requestIP(req)?.address,
+    requestAddress,
   });
 
   /** A review's own files — thread roll-up, grouped diff, tree, lazy opens. */
@@ -2232,7 +2214,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       // process, which the loopback mint refuses (auth/agent-caller.ts). The
       // identity is the one `/mcp`'s own gate already settled: it took that
       // agent's token to get in.
-      mintAgentToken: (agentId) => mintAgentToken(agentId, agentTokenKeyFor()),
+      mintAgentToken,
       // A board socket session's REST calls carry a board token kept here,
       // never handed to the lead (connector/board-token-lease.ts).
       boardToken: (agentId, boardId) =>
@@ -2254,12 +2236,12 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     taskStore,
     j,
     safeJson,
-    requestAddress: (req) => server.requestIP(req)?.address,
+    requestAddress,
     watchKeyExists,
     watchCoverageFor,
     canonicalDocId,
     watchKeyOnBoard,
-    agentTokenKey: agentTokenKeyFor,
+    agentTokenKey,
     requireAgentToken,
     warnLegacyAgentCaller,
     identifyAgentCaller,
@@ -2287,8 +2269,8 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       return pick?.id ?? null;
     },
     memberReachesAgent,
-    requestAddress: (req) => server.requestIP(req)?.address,
-    agentTokenKey: agentTokenKeyFor,
+    requestAddress,
+    agentTokenKey,
     j,
     safeJson,
   };
@@ -2311,7 +2293,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     },
     j,
     safeJson,
-    requestAddress: (req) => server.requestIP(req)?.address,
+    requestAddress,
   };
   /** The folders each board's walled lead can write (routes/board-socket-roots.ts). */
   const boardSocketRootsRoutesCtx: BoardSocketRootsRoutesContext = {
@@ -2399,8 +2381,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     ...(opts.answerCoverage ? { answerCoverage: opts.answerCoverage } : {}),
     threadRequestDedup,
     threadOpenerProofs,
-    sessionAgentOf: (req) =>
-      verifiedLocalAgent(req, server.requestIP(req)?.address, agentTokenKeyFor()),
+    sessionAgentOf: localAgentOf,
     summarizer,
     dataDir,
     j,
@@ -2536,7 +2517,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     memberReachesAgent,
     collabMemberOf,
     sharingGate,
-    requestAddress: (req) => server.requestIP(req)?.address,
+    requestAddress,
     onSharingFlip: (flip) => void sharingNotice.onFlip(flip),
     identities,
     emailCodes,
@@ -2654,7 +2635,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     slowLoadAlarm,
     j,
     safeJson,
-    requestAddress: (req) => server.requestIP(req)?.address,
+    requestAddress,
   };
   // The loop watchdog and the register it reads.
   //
@@ -2732,14 +2713,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     // What the lead says into a meeting is said in the board reply's voice.
     leadMeetingVoice: spokenEngines.voices[1] ?? spokenEngines.voices[2] ?? null,
     featuresOff: opts.featuresOff ?? {},
-    authorizeAgent: (req, agentId, o) =>
-      authorizeAgentCaller({
-        agentId,
-        req,
-        address: server.requestIP(req)?.address,
-        key: agentTokenKeyFor(),
-        requireToken: o?.requireToken ?? requireAgentToken,
-      }),
+    authorizeAgent,
     dataDir,
     clientReleaseRootDir,
     opts,
@@ -2828,12 +2802,9 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   // nothing else here: refused by default, before any route is looked up.
   const refuseConfined = confinedAgentDoor({
     isConfined: features.inbox.isConfined,
-    agentOfToken: (bearer) => verifyAgentToken(bearer, agentTokenKeyFor())?.agentId ?? null,
+    agentOfToken,
     agentOfBoardToken: (bearer, viaEdge) =>
-      (bearer.startsWith('at3.')
-        ? agentGrantTokens.verify(bearer, viaEdge ? 'edge' : 'loopback')
-        : boardAgentTokens.verify(bearer)
-      )?.agentId ?? null,
+      verifyBoardBearer(bearer, viaEdge ? 'edge' : 'loopback')?.agentId ?? null,
     agentOfSession: (sid) => {
       const identity = connectorHost.sessionIdentity(sid);
       return identity?.shared ? undefined : identity?.author.id;
@@ -2875,7 +2846,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     policyFor,
     isValidDocId,
     j,
-    requestAddress: (req) => server.requestIP(req)?.address,
+    requestAddress,
     honoOpenFront: createHonoFront<HonoOpenAppEnv>(
       honoOpenFamilies({
         homeFeedCtx,
@@ -2931,15 +2902,13 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         mcpConnectorCtx: {
           host: connectorHost,
           j,
-          requestAddress: (req) => server.requestIP(req)?.address,
-          agentTokenKey: agentTokenKeyFor,
+          requestAddress,
+          agentTokenKey,
           // Forward reference: the board sockets are opened below.
           boardOfSocket: (req) => boardSockets?.boardOf(req) ?? null,
           presentBoardToken: (tokenId, bearer) => presentedBoardTokens.set(tokenId, bearer),
           boardAgentLive: (bearer, boardId, viaTunnel) => {
-            const grant = bearer.startsWith('at3.')
-              ? agentGrantTokens.verify(bearer, viaTunnel ? 'edge' : 'loopback')
-              : boardAgentTokens.verify(bearer);
+            const grant = verifyBoardBearer(bearer, viaTunnel ? 'edge' : 'loopback');
             return (
               grant?.boardId === boardId &&
               sharingGate.isBoardOpen(boardId) &&
@@ -2956,7 +2925,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         voiceLatencyCtx: {
           voiceLatency,
           j,
-          requestAddress: (req) => server.requestIP(req)?.address,
+          requestAddress,
         },
         privateMessageRoutesCtx,
         requireSignInToWrite,

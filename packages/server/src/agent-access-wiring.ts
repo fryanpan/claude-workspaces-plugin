@@ -9,6 +9,8 @@
  *    record.
  *  - `agentGrantTokens` (`at3`): one agent, one app, one board, capped by the
  *    agent's person, read per verify through `personAccessOn`.
+ *  - `verifyBoardBearer`: the one place that picks which of the two a bearer
+ *    is checked against.
  *  - `connectCodes` and `agentConnect` (`agent-connect/`): the banner's link,
  *    its redemption, and the connections it makes.
  *
@@ -26,11 +28,17 @@ import { ConnectCodes } from './agent-connect/connect-codes.ts';
 import { ConnectService } from './agent-connect/connect-service.ts';
 import {
   AgentGrantTokens,
+  type GrantVia,
   agentGrantTokenKey,
   agentGrantTokensPath,
   appIdFrom,
 } from './auth/agent-grant-token.ts';
-import { BoardAgentTokens, boardAgentTokenKey, boardTokensPath } from './auth/board-agent-token.ts';
+import {
+  type BoardAgentClaims,
+  BoardAgentTokens,
+  boardAgentTokenKey,
+  boardTokensPath,
+} from './auth/board-agent-token.ts';
 import type { Identities } from './identities.ts';
 import { PersonAgentLinks } from './person-agent-link.ts';
 import type { AccessRole } from './share/board-access.ts';
@@ -59,6 +67,9 @@ export interface AgentAccess {
   personAgentLinks: PersonAgentLinks;
   boardAgentTokens: BoardAgentTokens;
   agentGrantTokens: AgentGrantTokens;
+  /** What a bearer for one board grants, whichever of the two formats it is:
+   *  an `at3` grant, else an `at2` board token. Null when it grants nothing. */
+  verifyBoardBearer: (bearer: string, via?: GrantVia) => BoardAgentClaims | null;
   connectCodes: ConnectCodes;
   agentConnect: ConnectService;
 }
@@ -92,6 +103,10 @@ export function createAgentAccess(deps: AgentAccessDeps): AgentAccess {
       },
     },
   );
+  const verifyBoardBearer = (bearer: string, via?: GrantVia): BoardAgentClaims | null =>
+    bearer.startsWith('at3.')
+      ? agentGrantTokens.verify(bearer, via)
+      : boardAgentTokens.verify(bearer);
   const connectCodes = new ConnectCodes();
   const agentConnect = new ConnectService({
     codes: connectCodes,
@@ -108,5 +123,12 @@ export function createAgentAccess(deps: AgentAccessDeps): AgentAccess {
       sse.broadcastTransient(`ws~${boardId}`, frame, { skipAgentStreams: true });
     },
   });
-  return { personAgentLinks, boardAgentTokens, agentGrantTokens, connectCodes, agentConnect };
+  return {
+    personAgentLinks,
+    boardAgentTokens,
+    agentGrantTokens,
+    verifyBoardBearer,
+    connectCodes,
+    agentConnect,
+  };
 }
