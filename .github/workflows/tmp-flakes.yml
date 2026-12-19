@@ -1,0 +1,90 @@
+name: tmp-flakes
+on:
+  push:
+    branches: [fix/three-load-flakes]
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arm: old, patch: voice, file: voice-feedback-reconnect, case: reconnects, secs: 600, load: '1' }
+          - { arm: new, patch: voice, file: voice-feedback-reconnect, case: reconnects, secs: 600, load: '1' }
+          - { arm: old, patch: none, file: project-machine-lead-wake, case: waits for a burst, secs: 600, load: '1' }
+          - { arm: new, patch: none, file: project-machine-lead-wake, case: waits for a burst, secs: 600, load: '1' }
+          - { arm: forced, patch: none, file: none, case: none, secs: 40, load: '' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.3.10 }
+      - run: bun install --frozen-lockfile
+      - if: matrix.arm == 'old'
+        run: git checkout cb3a8e36f -- packages/server/test
+      - if: matrix.arm != 'forced'
+        env:
+          CW_COLLAB_CORE_DEFAULT: 'on'
+        run: |
+          bun scripts/tmp-flakes/patch.ts ${{ matrix.patch }}
+          nohup bash -c 'while :; do bun run test:server --core --shard 3/4 --jobs 8; done' >/dev/null 2>&1 &
+          sleep 5
+          bash scripts/tmp-flakes/loop.sh ${{ matrix.secs }} 4 bun test packages/server/test/${{ matrix.file }}.test.ts -t '${{ matrix.case }}'
+          uptime
+      - if: matrix.arm == 'forced'
+        env:
+          CW_COLLAB_CORE_DEFAULT: 'on'
+        run: |
+          V="bun test packages/server/test/voice-feedback-reconnect.test.ts"
+          W="bun test packages/server/test/project-machine-lead-wake.test.ts -t burst"
+          L="bash scripts/tmp-flakes/loop.sh 40 2"
+          old() { git checkout -q cb3a8e36f -- packages/server/test; }
+          new() { git checkout -q "$GITHUB_SHA" -- packages/server/test infra; }
+          echo "== voice old, forced"; old; bun scripts/tmp-flakes/patch.ts voice-forced; $L $V
+          echo "== voice new, forced"; new; bun scripts/tmp-flakes/patch.ts voice-forced; $L $V
+          echo "== wake old, forced"; new; old; bun scripts/tmp-flakes/patch.ts wake-forced; $L $W
+          echo "== wake new, supervisor broken"; new; bun scripts/tmp-flakes/patch.ts wake-broken; $L $W
+  panel:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [old, new]
+        patch: [panel, panel-forced]
+    env:
+      CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
+      CW_BROWSER_TESTS: '1'
+      CW_VITEST_KIND: browser
+      CW_COLLAB_CORE_DEFAULT: 'on'
+      CW_TEST_APP_BUNDLE: ${{ github.workspace }}/../cw-test-app
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.3.10 }
+      - run: bun install --frozen-lockfile
+      - run: bun packages/workspaces-app/scripts/build.ts --outdir "$RUNNER_TEMP/cw-first-app"
+      - if: matrix.arm == 'old'
+        run: git checkout cb3a8e36f -- packages/workspaces-app/test
+      - if: matrix.arm == 'new' && matrix.patch == 'panel'
+        name: The real file, 20 times beside a shard
+        run: |
+          nohup bash -c 'while :; do bun run test:vitest --shard=1/10; done' >/dev/null 2>&1 &
+          echo $! > "$RUNNER_TEMP/load"
+          ok=0; for i in $(seq 20); do bunx vitest run packages/workspaces-app/test/right-panel-browser.test.ts >"$RUNNER_TEMP/r.log" 2>&1 && ok=$((ok+1)) || tail -40 "$RUNNER_TEMP/r.log"; done
+          echo "RESULT file runs=20 pass=$ok"
+          kill "$(cat "$RUNNER_TEMP/load")" || true
+      - name: The doc surface, many docs
+        run: |
+          bun scripts/tmp-flakes/patch.ts ${{ matrix.patch }}
+          if [ ${{ matrix.patch }} = panel ]; then
+            nohup bash -c 'while :; do bun run test:vitest --shard=1/10; done' >/dev/null 2>&1 &
+            sleep 5
+          fi
+          bash scripts/tmp-flakes/loop.sh $([ ${{ matrix.patch }} = panel ] && echo 600 || echo 20) 1 bun packages/workspaces-app/test/right-panel-browser-driver.ts
