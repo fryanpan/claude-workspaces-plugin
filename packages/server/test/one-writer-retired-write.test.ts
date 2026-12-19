@@ -11,6 +11,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readDocIndex } from '../src/doc-index.ts';
@@ -72,6 +73,7 @@ describe('a superseded write that lands late', () => {
     // debounced `.ydoc` persist, which fires into a data dir this teardown
     // has already removed and prints a failure nobody caused.
     boundFiles.guards.write = realWrite;
+    boundFiles.useStatForTests();
     boundFiles.deadlineMs = realDeadline;
     boundFiles.reset();
     for (const store of stores.splice(0)) store.simulateCrash();
@@ -96,9 +98,9 @@ describe('a superseded write that lands late', () => {
     const gate = new Promise<void>((r) => {
       release = r;
     });
-    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text) {
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text, onStamp) {
       if (p === path && text.includes('was cancelled')) await gate;
-      return realWrite.call(this, p, text);
+      return realWrite.call(this, p, text, onStamp);
     };
     expect(
       store.docEdits.findAndReplace('held-august', {
@@ -168,9 +170,9 @@ describe('a superseded write that lands late', () => {
     const gate = new Promise<void>((r) => {
       release = r;
     });
-    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text) {
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text, onStamp) {
       if (p === path && text.includes('was cancelled')) await gate;
-      return realWrite.call(this, p, text);
+      return realWrite.call(this, p, text, onStamp);
     };
     expect(
       store.docEdits.findAndReplace(older, { find: 'leaves at dawn', replace: 'was cancelled' }).ok,
@@ -184,7 +186,17 @@ describe('a superseded write that lands late', () => {
   }
 
   it('an outside edit right after a retired write lands is applied, not a conflict', async () => {
+    // No poll until the outside save is on disk. One that found the retired
+    // bytes first would have the newer set writing already, not just armed.
+    const polls: Array<() => void> = [];
+    const statNow = (p: string) => stat(p, { bigint: true });
+    boundFiles.useStatForTests(
+      (p) => new Promise((resolve, reject) => polls.push(() => statNow(p).then(resolve, reject))),
+    );
     const { path, store, older, newer, release } = await heldContest('edited');
+    // Taking the path armed a write of the newer set's own. Out of the way
+    // first, or a slow runner has it on the pool when the save below comes.
+    await waitForSettled(store, newer);
     release();
     // The moment the newer set has armed its write over the retired bytes,
     // somebody saves the file.
@@ -198,6 +210,8 @@ describe('a superseded write that lands late', () => {
       },
       { describe: 'the newer set to arm its write over the retired bytes' },
     );
+    boundFiles.useStatForTests();
+    for (const poll of polls) poll();
     await waitFor(() => store.getDoc(newer)?.plainText.includes('Riverbend ferry') || undefined, {
       describe: 'the outside edit to be read into the newer doc',
     });
@@ -245,8 +259,9 @@ describe('a superseded write that lands late', () => {
     const gate = new Promise<void>((r) => {
       release = r;
     });
-    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text) {
-      if (!(p === path && text.includes('leaves at noon'))) return realWrite.call(this, p, text);
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text, onStamp) {
+      if (!(p === path && text.includes('leaves at noon')))
+        return realWrite.call(this, p, text, onStamp);
       entered = true;
       // `race` reads the deadline right after this call returns, so only
       // this write gets it; every other pool call keeps the long one.
@@ -255,7 +270,7 @@ describe('a superseded write that lands late', () => {
         boundFiles.deadlineMs = 60_000;
       });
       await gate;
-      const res = await realWrite.call(this, p, text);
+      const res = await realWrite.call(this, p, text, onStamp);
       landed = true;
       return res;
     };
@@ -306,8 +321,8 @@ describe('a superseded write that lands late', () => {
       ownerOut = r;
     });
     let ownerHeld = false;
-    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text) {
-      const res = await held.call(this, p, text);
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text, onStamp) {
+      const res = await held.call(this, p, text, onStamp);
       if (p === path && text.includes('leaves at ten') && !ownerHeld) {
         ownerHeld = true;
         await ownerGate;
@@ -410,12 +425,12 @@ describe('a superseded write that lands late', () => {
     // The path answers again, but writing it now fails outright.
     let attempts = 0;
     const heldWrite = boundFiles.guards.write;
-    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text) {
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text, onStamp) {
       if (p === path && text.includes('leaves at ten')) {
         attempts++;
         throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
       }
-      return heldWrite.call(this, p, text);
+      return heldWrite.call(this, p, text, onStamp);
     };
     boundFiles.reset();
     await waitFor(() => attempts > 0 || undefined, { describe: 'the one retry' });
@@ -437,15 +452,16 @@ describe('a superseded write that lands late', () => {
     const gate = new Promise<void>((r) => {
       release = r;
     });
-    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text) {
-      if (!(p === path && text.includes('leaves at noon'))) return realWrite.call(this, p, text);
+    boundFiles.guards.write = async function (this: typeof boundFiles.guards, p, text, onStamp) {
+      if (!(p === path && text.includes('leaves at noon')))
+        return realWrite.call(this, p, text, onStamp);
       entered = true;
       boundFiles.deadlineMs = 50;
       queueMicrotask(() => {
         boundFiles.deadlineMs = 60_000;
       });
       await gate;
-      const res = await realWrite.call(this, p, text);
+      const res = await realWrite.call(this, p, text, onStamp);
       landed = true;
       return res;
     };

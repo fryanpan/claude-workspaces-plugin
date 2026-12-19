@@ -34,7 +34,7 @@ import {
   writeChecked,
   writeCheckedSync,
 } from './bound-path-checked.ts';
-import { stampOf } from './file-stamp.ts';
+import { type OnStamp, stampOf } from './file-stamp.ts';
 import { GuardRefused } from './guard-refused.ts';
 import { syncWaits } from './sync-waits.ts';
 import { createTree, existsTree } from './tree-fs-create.ts';
@@ -392,11 +392,11 @@ export class PathGuards {
   }
 
   /** Write a bound file, checked where a guard covers it. */
-  async write(path: string, text: string): Promise<BigIntStats> {
+  async write(path: string, text: string, onStamp?: OnStamp): Promise<BigIntStats> {
     if (!this.allows(path)) throw new GuardRefused(path);
     const c = this.containedOf(path);
-    if (c) return writeTree(c, text, 'pool-write');
+    if (c) return writeTree(c, text, 'pool-write', onStamp);
     const lands = (real: string) => this.landsAll(path, real);
-    return writeChecked(path, text, this.covers(path) ? lands : null);
+    return writeChecked(path, text, this.covers(path) ? lands : null, onStamp);
   }
 }

@@ -45,6 +45,7 @@ import {
   writeSync,
 } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
+import type { OnStamp } from './file-stamp.ts';
 import { GuardRefused } from './guard-refused.ts';
 import {
   DT_DIR,
@@ -479,7 +480,12 @@ export function writeTreeSync(c: Contained, bytes: Uint8Array, lane: string): Bi
 }
 
 /** `writeTreeSync` with the temp's bytes written on the thread pool. */
-export async function writeTree(c: Contained, text: string, lane: string): Promise<BigIntStats> {
+export async function writeTree(
+  c: Contained,
+  text: string,
+  lane: string,
+  onStamp?: OnStamp,
+): Promise<BigIntStats> {
   const p = planWrite(c, lane);
   const dirFd = openDir({ root: c.root, abs: p.dir }, p.dev);
   try {
@@ -497,6 +503,7 @@ export async function writeTree(c: Contained, text: string, lane: string): Promi
       throw err;
     }
     await fh.close();
+    onStamp?.(st);
     commit(p, dirFd, c.abs);
     return st;
   } finally {

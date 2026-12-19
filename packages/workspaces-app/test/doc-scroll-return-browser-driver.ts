@@ -7,8 +7,9 @@
  * The doc holds sixteen images written `{width=220}` — no height until the
  * bytes arrive — and four `::html` frames whose page posts its height only
  * after a delay, the way a map sizes itself once its tiles are in. Every image
- * request is held back by the browser (CDP `Fetch`), so on each return the
- * content above the reader grows after the doc's text has painted.
+ * request is held back by the browser (CDP `Fetch`) until the driver has seen
+ * the doc's text on that return, so the content above the reader grows after
+ * the text has painted however long the runner takes to paint it.
  *
  * Three returns, each from the same reading: a reload, the browser's back
  * from another page, and the in-app back from another doc (the router's
@@ -139,7 +140,7 @@ setTimeout(() => {
 
 const IMAGES = 16;
 const FRAMES = 4;
-/** How long the browser holds every image request back. */
+/** The least time the browser holds an image request back. */
 const IMAGE_DELAY_MS = 1200;
 
 function docMarkdown(): string {
@@ -269,12 +270,27 @@ async function main(): Promise<void> {
     // Hold every image back, so the doc's text paints first and the pictures
     // above the reader grow it afterwards.
     await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/img/view-*' }] });
+    // A delay alone lost to a slow runner: the pictures arrived while the
+    // editor was still mounting, and there was nothing late left to count. So
+    // a return also holds them (`leave`) until its text was seen (`firstPaint`).
+    let imagesHeld = false;
+    const waiting: Array<() => void> = [];
     cdp.on('Fetch.requestPaused', (p) => {
-      const id = String(p.requestId);
+      const requestId = String(p.requestId);
       setTimeout(() => {
-        void cdp.send('Fetch.continueRequest', { requestId: id }).catch(() => {});
+        const send = () => void cdp.send('Fetch.continueRequest', { requestId }).catch(() => {});
+        if (imagesHeld) waiting.push(send);
+        else send();
       }, IMAGE_DELAY_MS);
     });
+    /** Leave by `go`, holding the pictures of the page it opens. Resolves once
+     *  that page's document is there; its load event waits on the pictures. */
+    const leave = async (go: () => Promise<unknown>): Promise<void> => {
+      imagesHeld = true;
+      const opened = cdp.once('Page.domContentEventFired');
+      await go();
+      await opened;
+    };
 
     const late = async (): Promise<number> => Number(await cdp.evaluate(LATE));
     const top = async (): Promise<TopBlock> =>
@@ -305,10 +321,13 @@ async function main(): Promise<void> {
       );
       // The editor's images, not the text painted ahead of it: until all
       // sixteen are drawn there is nothing to count yet.
-      return until('the images drawn', async () => {
-        const n = await late();
-        return n >= 0 ? n : null;
+      const n = await until('the images drawn', async () => {
+        const now = await late();
+        return now >= 0 ? now : null;
       });
+      imagesHeld = false;
+      for (const send of waiting.splice(0)) send();
+      return n;
     };
 
     /** Scroll so the target block sits at the pane's top, as a reader would. */
@@ -325,18 +344,16 @@ async function main(): Promise<void> {
     };
 
     step('open the doc');
-    let loaded = cdp.once('Page.loadEventFired');
+    const firstLoad = cdp.once('Page.loadEventFired');
     await cdp.send('Page.navigate', { url: tripUrl });
-    await loaded;
+    await firstLoad;
     await firstPaint();
     await settled('the first load to settle');
 
     const returns = async (): Promise<Returns> => {
       step('reload');
       let left = await readTo();
-      loaded = cdp.once('Page.loadEventFired');
-      await cdp.send('Page.reload', {});
-      await loaded;
+      await leave(() => cdp.send('Page.reload', {}));
       let lateN = await firstPaint();
       await settled('the reload to settle');
       await sleep(500);
@@ -344,13 +361,11 @@ async function main(): Promise<void> {
 
       step('browser back from another page');
       left = await readTo();
-      loaded = cdp.once('Page.loadEventFired');
+      const loaded = cdp.once('Page.loadEventFired');
       await cdp.send('Page.navigate', { url: `${base}/workspaces/${ws}` });
       await loaded;
       await sleep(1000);
-      loaded = cdp.once('Page.loadEventFired');
-      await cdp.evaluate('history.back()');
-      await loaded;
+      await leave(() => cdp.evaluate('history.back()'));
       lateN = await firstPaint();
       await settled('the browser back to settle');
       await sleep(500);
@@ -368,6 +383,7 @@ async function main(): Promise<void> {
         ),
       );
       await sleep(800);
+      imagesHeld = true;
       await cdp.evaluate('history.back()');
       lateN = await firstPaint();
       await settled('the in-app back to settle');
@@ -381,9 +397,7 @@ async function main(): Promise<void> {
       await readTo();
       await scrollTo(TARGET, 120);
       let left = (await cdp.evaluate(TOP_BLOCK)) as TopBlock;
-      loaded = cdp.once('Page.loadEventFired');
-      await cdp.send('Page.reload', {});
-      await loaded;
+      await leave(() => cdp.send('Page.reload', {}));
       let lateN = await firstPaint();
       await settled('the fast reload to settle');
       await sleep(500);
@@ -391,9 +405,7 @@ async function main(): Promise<void> {
 
       step('a scroll the page makes while the line is pinned');
       await readTo();
-      loaded = cdp.once('Page.loadEventFired');
-      await cdp.send('Page.reload', {});
-      await loaded;
+      await leave(() => cdp.send('Page.reload', {}));
       lateN = await firstPaint();
       // Everything loads first, well inside the pin's 20s: a script scroll in
       // the same frame as a burst of image loads is a race the reading hold

@@ -39,7 +39,7 @@ import type { BigIntStats } from 'node:fs';
 import { GuardRefused, PathGuards, isEnoent, redactBoundPath } from './bound-path-guard.ts';
 import { setRootView } from './bound-root-view.ts';
 import { DOC_STORE_TIMINGS } from './doc-store-timings.ts';
-import { type FileStamp, stampOf } from './file-stamp.ts';
+import { type FileStamp, type OnStamp, stampOf } from './file-stamp.ts';
 
 export { redactBoundPath };
 
@@ -299,10 +299,10 @@ class BoundFileReader {
    * Returns the mtime the file ended up with, so the caller can record its
    * own write and keep the poll from reading it back as an external edit.
    */
-  async write(path: string, text: string): Promise<BoundWriteResult> {
+  async write(path: string, text: string, onStamp?: OnStamp): Promise<BoundWriteResult> {
     const blocked = this.gate(path);
     if (blocked) return blocked;
-    const raced = await this.race('read', path, () => this.guards.write(path, text));
+    const raced = await this.race('read', path, () => this.guards.write(path, text, onStamp));
     if (raced.kind === 'late')
       return { status: 'unavailable', reason: 'timeout', landing: landed(raced.running) };
     if (raced.kind === 'failed') {

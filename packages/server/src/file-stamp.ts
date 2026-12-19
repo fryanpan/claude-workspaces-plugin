@@ -38,6 +38,10 @@ export interface FileStamp {
   size: number;
 }
 
+/** Told what a file being written will carry, just before the rename that puts
+ *  it in place: the caller hears of the write itself only later. */
+export type OnStamp = (st: BigIntStats) => void;
+
 /** The stamp of a file somebody has already stat'ed with `{ bigint: true }`. */
 export function stampOf(st: BigIntStats): FileStamp {
   return { mtimeMs: Number(st.mtimeNs) / 1e6, size: Number(st.size) };

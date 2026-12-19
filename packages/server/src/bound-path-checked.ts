@@ -27,7 +27,7 @@ import {
 import { type FileHandle, open, readFile, realpath, rename, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { rootView } from './bound-root-view.ts';
-import { stampOf } from './file-stamp.ts';
+import { type OnStamp, stampOf } from './file-stamp.ts';
 import { GuardRefused } from './guard-refused.ts';
 import { treeFsMode } from './tree-fs.ts';
 
@@ -198,6 +198,7 @@ export async function writeChecked(
   path: string,
   text: string,
   lands: ((real: string) => boolean) | null,
+  onStamp?: OnStamp,
 ): Promise<BigIntStats> {
   refuseRootPath(path, lands !== null);
   let target = path;
@@ -227,6 +228,7 @@ export async function writeChecked(
     throw err;
   }
   await fh.close();
+  onStamp?.(st);
   try {
     await rename(tmp, target);
   } catch (err) {
