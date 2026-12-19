@@ -38,7 +38,7 @@ describe.skipIf(BASH === null)('the supervisor wakes the lead for board events',
     // The inbox keeps growing across many polls: no wake may come until it
     // stops. A supervisor that woke on any non-empty reading would split
     // this burst into several files and several wakes. The supervisor's own
-    // sleep writes each line (the harness's .burst), because a writer on the
+    // sleep writes each line (the harness's .clock.burst), because a writer on the
     // real clock can start, or stall, for longer than two polls take.
     writeFileSync(join(sup.log, '.clock.burst'), '40 0\n');
     writeFileSync(sup.inbox, WORDS.map(block).join(''));

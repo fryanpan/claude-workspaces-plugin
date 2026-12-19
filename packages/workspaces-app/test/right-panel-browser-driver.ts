@@ -88,7 +88,8 @@ async function openBrowser(width: number, height: number): Promise<Cdp> {
 /** Many short lines and a long one, so every scroller has somewhere to go. */
 const LONG = Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of the Saltmarsh notes.`);
 /** Whether the page's body holds the last of those lines. The served page has
- *  an empty body until its script draws the task or the doc into it. */
+ *  its body, without them, until its script draws the task or the doc: about
+ *  4s for a doc when Chrome never answers the page's IndexedDB open. */
 const drawnTo = (body: string): string =>
   `!!document.querySelector(${JSON.stringify(body)})?.textContent.includes(${JSON.stringify(LONG.at(-1))})`;
 
