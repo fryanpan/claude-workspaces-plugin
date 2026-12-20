@@ -12,8 +12,8 @@
  * text, the editor's request and the editor. The two controls make the
  * throttled load a real one. The relay's own rate is measured on a known
  * uncompressed payload, because Chrome's network emulation was measured lying
- * by a factor of thirty, and the unthrottled load has to be the faster one, or
- * the throttle was never applied.
+ * by a factor of thirty, and the page's own request has to have waited out the
+ * relay's round trip, or the load never went through the relay.
  */
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -49,9 +49,12 @@ describe.skipIf(CHROME === null)("a doc's first load on a phone over 5G", () => 
     expect(relayBitsPerSecond).toBeLessThan(configuredBitsPerSecond * 1.1);
   });
 
-  it('control: the same load unthrottled shows the text sooner', () => {
-    const { throttled, unthrottled } = result();
-    expect(unthrottled.textMs).toBeLessThan(throttled.textMs);
+  it('control: the throttled page itself waited out the round trip', () => {
+    // A floor, which a busy runner can only lengthen. Comparing the two loads'
+    // times failed CI when one slow moment landed in the unthrottled load
+    // (1,778 ms against 1,626 ms). The slack is for timers that fire early.
+    const { throttled, configuredRoundTripMs } = result();
+    expect(throttled.pageWaitMs).toBeGreaterThan(configuredRoundTripMs - 5);
   });
 
   it('transfers under 250 KB before the text is on screen', () => {
