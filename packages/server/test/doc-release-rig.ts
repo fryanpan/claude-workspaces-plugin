@@ -12,7 +12,7 @@ import type { ServerHandle } from '../src/server.ts';
 import { workspaceDocId } from '../src/task-projection.ts';
 import { taskBodyDocId } from '../src/task-row.ts';
 import { signIn } from './auth-widget-token-harness.ts';
-import { appendParagraph, openPage, proseText } from './collab-core-page.ts';
+import { type Page, appendParagraph, openPage, proseText } from './collab-core-page.ts';
 import { waitFor } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
@@ -81,6 +81,13 @@ export async function createRig(h: ServerHandle, dataDir: string): Promise<Rig> 
       anchor: { kind: 'subject' },
     });
 
+  const left = async (page: Page, d: DocAddress): Promise<void> => {
+    page.close();
+    await waitFor(() => h.docStore.peek(d.docId)?.conns.size === 0, {
+      describe: 'the page to leave',
+    });
+  };
+
   const kinds: DocKind[] = [
     {
       name: 'a task body whose comments are read',
@@ -115,6 +122,18 @@ export async function createRig(h: ServerHandle, dataDir: string): Promise<Rig> 
       },
     },
     {
+      name: 'a board a page opened and left',
+      make: async (n) => {
+        const board = await seedBoard(base, { name: `Saltmarsh ${n}` });
+        return { ws: board, docId: workspaceDocId(board) };
+      },
+      use: async (d) => {
+        const page = openPage(`${base.replace('http', 'ws')}/workspaces/${d.ws}/y`, base);
+        await page.ready;
+        await left(page, d);
+      },
+    },
+    {
       name: 'a markdown doc bound to a file',
       make: (n) => addDoc('bound', n),
       use: async (d) => {
@@ -145,10 +164,7 @@ export async function createRig(h: ServerHandle, dataDir: string): Promise<Rig> 
           () => proseText(h.docStore.peek(d.docId)?.ydoc ?? new Y.Doc()).includes(words),
           { describe: 'the edit to land' },
         );
-        page.close();
-        await waitFor(() => h.docStore.peek(d.docId)?.conns.size === 0, {
-          describe: 'the page to leave',
-        });
+        await left(page, d);
       },
     },
   ];

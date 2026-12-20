@@ -30,6 +30,7 @@ const KINDS = [
   'a task body whose comments are read',
   'a goal body whose comments are read',
   'a board a task event reaches after it was evicted',
+  'a board a page opened and left',
   'a markdown doc bound to a file',
   'a doc an agent edited and commented on',
   'a doc a page opened, edited and left',
