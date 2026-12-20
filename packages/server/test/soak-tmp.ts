@@ -36,7 +36,7 @@ if (SENTRY) {
   await initServerSentry({ dsn: `http://abc@127.0.0.1:${sink.port}/1`, release: null });
 }
 const dataDir = mkdtempSync(join(tmpdir(), 'soak-'));
-const h = createServer({ port: 0, dataDir, collabCoreDefault: true });
+const h = createServer({ port: 0, dataDir, emailCodeSignIn: true, collabCoreDefault: true });
 const base = `http://127.0.0.1:${h.port}`;
 const rig = await createRig(h, dataDir);
 const kind = (word: string) => {

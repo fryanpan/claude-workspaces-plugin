@@ -42,7 +42,7 @@ describe('a doc evicted from memory', () => {
 
   beforeAll(async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'evicted-docs-'));
-    h = createServer({ port: 0, dataDir, collabCoreDefault: true });
+    h = createServer({ port: 0, dataDir, emailCodeSignIn: true, collabCoreDefault: true });
     rig = await createRig(h, dataDir);
   });
 

@@ -34,4 +34,4 @@ jobs:
         run: cd packages/server && bun test test/evicted-docs-freed.test.ts
       - name: Soak
         if: ${{ !cancelled() }}
-        run: cd packages/server && bun --preload ./test/timing.preload.ts test/soak-tmp.ts ${{ matrix.mode }} 2>/tmp/err.txt; rc=$?; tail -c 3000 /tmp/err.txt; exit $rc
+        run: cd packages/server && bun --preload ./test/timing.preload.ts test/soak-tmp.ts ${{ matrix.mode }} 2>/tmp/err.txt && rc=0 || rc=$?; tail -c 3000 /tmp/err.txt; exit $rc

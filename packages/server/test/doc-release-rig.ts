@@ -11,7 +11,8 @@ import type * as Y from 'yjs';
 import type { ServerHandle } from '../src/server.ts';
 import { workspaceDocId } from '../src/task-projection.ts';
 import { taskBodyDocId } from '../src/task-row.ts';
-import { appendParagraph, openPage } from './collab-core-page.ts';
+import { signIn } from './auth-widget-token-harness.ts';
+import { appendParagraph, openPage, proseText } from './collab-core-page.ts';
 import { waitFor } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
@@ -51,6 +52,8 @@ export async function createRig(h: ServerHandle, dataDir: string): Promise<Rig> 
     return JSON.parse(text) as T;
   };
   const ws = await seedBoard(base, { name: 'Riverbend' });
+  // Signed in, because a page that is not has its edits dropped unread.
+  const cookie = await signIn(base, 'alice@example.com');
   const at = (d: DocAddress) => `/workspaces/${d.ws}/docs/${encodeURIComponent(d.docId)}`;
 
   const addTask = async (board: string, n: number): Promise<string> =>
@@ -115,7 +118,7 @@ export async function createRig(h: ServerHandle, dataDir: string): Promise<Rig> 
       name: 'a markdown doc bound to a file',
       make: (n) => addDoc('bound', n),
       use: async (d) => {
-        await call('GET', at(d));
+        await call('GET', `${at(d)}/content`);
       },
     },
     {
@@ -134,9 +137,14 @@ export async function createRig(h: ServerHandle, dataDir: string): Promise<Rig> 
       name: 'a doc a page opened, edited and left',
       make: (n) => addDoc('paged', n),
       use: async (d, round) => {
-        const page = openPage(`${base.replace('http', 'ws')}${at(d)}/y`, base);
+        const page = openPage(`${base.replace('http', 'ws')}${at(d)}/y`, base, { cookie });
         await page.ready;
         appendParagraph(page.ydoc, `Round ${round}`);
+        const words = `Round ${round}`;
+        await waitFor(
+          () => proseText(h.docStore.peek(d.docId)?.ydoc ?? page.ydoc).includes(words),
+          { describe: 'the edit to land' },
+        );
         page.close();
         await waitFor(() => h.docStore.peek(d.docId)?.conns.size === 0, {
           describe: 'the page to leave',
