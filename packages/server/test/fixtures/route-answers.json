@@ -333,7 +333,7 @@
   "GET /api/meeting-engines": "200 application/json {default,engines} | by meetings-calendar.ts:handleMeetingCalendarRoutes",
   "GET /api/meeting-engines/": "404 text/plain | by chain",
   "GET /api/meeting-engines/zz-unrouted": "404 text/plain | by chain",
-  "GET /api/metrics": "200 application/json {activations,activationsTotal,activeBindings,awareness,bindings,blockingWait,coldThreads,loads,loadsTotal,notesQuality,residentBy,residentDocs,rssMb,timers,uptimeSec} | by ops.ts:handleOpsMetricsRoute",
+  "GET /api/metrics": "200 application/json {activations,activationsTotal,activeBindings,awareness,bindings,blockingWait,coldThreads,loads,loadsTotal,notesQuality,residentBy,residentDocs,rssMb,timers,uncollected,uptimeSec} | by ops.ts:handleOpsMetricsRoute",
   "GET /api/mounts": "200 application/json {projects} | by mounts.ts:handleMountRoutes",
   "GET /api/mounts/conventions": "400 application/json error=path is required {error} | by mounts.ts:handleMountRoutes",
   "GET /api/mounts/files": "400 application/json error=path is required {error} | by mounts.ts:handleMountRoutes",

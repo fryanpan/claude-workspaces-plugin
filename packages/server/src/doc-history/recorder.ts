@@ -60,6 +60,8 @@ export interface DocHistoryOptions {
   /** More roots a restore leaves alone in this doc: the ones another store
    *  owns and reasserts, such as a board doc's projected tasks. */
   ownedElsewhere?: (doc: LiveDoc) => readonly string[];
+  /** Handed each copy replayed to check a log, once finished with. */
+  onReplayed?: (replayed: YJS.Doc) => void;
 }
 
 /** One record, without its bytes. */
@@ -211,6 +213,7 @@ export class DocHistory {
       for (const update of log.endUpdates()) YJS.applyUpdate(replayed, update);
       current = YJS.equalSnapshots(YJS.snapshot(replayed), YJS.snapshot(doc.ydoc));
       replayed.destroy();
+      this.opts.onReplayed?.(replayed);
     }
     if (!current) {
       log.appendBase({

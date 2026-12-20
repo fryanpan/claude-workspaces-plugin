@@ -233,6 +233,13 @@ export function createPersonPresence(deps: PersonPresenceDeps): PersonPresence {
         directed: null,
       };
       rooms.set(workspaceId, room);
+      // The board's doc left memory and took its presence along. The room
+      // reaches that doc through the awareness, so it goes too.
+      awareness.on('destroy', () => {
+        if (rooms.get(workspaceId) !== room) return;
+        if (room.timer !== undefined) clearTimer(room.timer);
+        rooms.delete(workspaceId);
+      });
       awareness.on(
         'update',
         (

@@ -236,6 +236,9 @@ export interface MemoryLogStats {
    *  `loaded=` off without them. */
   loads?: { tag: string; count: number }[];
   loadsTotal?: number;
+  /** Docs let go and not yet garbage-collected (`UncollectedDocs`). The line
+   *  leaves `uncollected=` off without it. */
+  uncollected?: Record<string, number>;
 }
 
 export type PrintReason = 'first' | 'delta' | 'interval';
@@ -297,17 +300,19 @@ export function formatMemoryLine(i: MemoryLineInput): string {
     // Last, so a grep written against the heap and census fields still reads.
     ` ${i.buffers ? formatBufferCounters(i.buffers) : 'buffers=unavailable'}` +
     // After the buffers, for the same reason: what holds each resident doc.
-    formatResidentBy(s.residentBy) +
+    formatCounts('held', s.residentBy) +
     // And what loaded them, after what holds them.
-    (i.loads ? formatLoads(i.loads) : '')
+    (i.loads ? formatLoads(i.loads) : '') +
+    // Last: the docs let go that are still in memory.
+    formatCounts('uncollected', s.uncollected)
   );
 }
 
-/** ` held=connected:2,short-window:40,…` — every reason, in the order
+/** ` held=connected:2,short-window:40,…` — every key, in the order
  *  given, zeros included so a field's absence never reads as a zero. */
-function formatResidentBy(by: Record<string, number> | undefined): string {
+function formatCounts(field: string, by: Record<string, number> | undefined): string {
   const parts = Object.entries(by ?? {}).map(([why, n]) => `${why}:${n}`);
-  return parts.length > 0 ? ` held=${parts.join(',')}` : '';
+  return parts.length > 0 ? ` ${field}=${parts.join(',')}` : '';
 }
 
 export interface MemoryLogOptions {

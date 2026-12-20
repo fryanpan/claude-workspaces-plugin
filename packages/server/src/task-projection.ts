@@ -147,9 +147,10 @@ export class TaskProjection {
    * evicted while nobody works on it leaves memory.
    */
   private wired = new WeakSet<Y.Doc>();
-  /** Same identity rule for body docs: docId → the ydoc whose snapshot
-   *  observer is wired. A recreated doc re-arms rather than going quiet. */
-  private bodyWired = new Map<string, Y.Doc>();
+  /** The same rule for body docs: the ydocs whose snapshot observer is wired.
+   *  A recreated doc re-arms rather than going quiet. Weak for `wired`'s
+   *  reason: held by docId, every body ever loaded stayed in memory. */
+  private bodyWired = new WeakSet<Y.Doc>();
   private snapshotTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private off: (() => void) | null = null;
   /** Which rows each board doc was last written against — keyed to the ydoc
@@ -524,7 +525,6 @@ export class TaskProjection {
       const timer = this.snapshotTimers.get(docId);
       if (timer) clearTimeout(timer);
       this.snapshotTimers.delete(docId);
-      this.bodyWired.delete(docId);
     }
     for (const docId of this.workspaceDocIds(workspaceId, taskIds)) {
       // force: a task body's discussion threads are part of what's being
@@ -706,8 +706,8 @@ export class TaskProjection {
 
   /** Arm the snapshot observer on this instance of a body doc, once. */
   private armBody(docId: string, ydoc: Y.Doc): void {
-    if (this.bodyWired.get(docId) === ydoc) return;
-    this.bodyWired.set(docId, ydoc);
+    if (this.bodyWired.has(ydoc)) return;
+    this.bodyWired.add(ydoc);
     prose.getProseFragment(ydoc).observeDeep(() => {
       if (!this.seeding.has(docId)) this.scheduleSnapshot(docId);
     });
@@ -724,9 +724,9 @@ export class TaskProjection {
    * prefix would have been an edit to each of them buying nothing a reader
    * could see.
    *
-   * Shares `bodyWired`, and correctly: that map is keyed on docId, which is
-   * the doc's identity rather than the row's kind. Two rows cannot claim one
-   * docId, so there is nothing for the two kinds to collide over.
+   * Shares `bodyWired`, and correctly: it is keyed on the doc instance, not
+   * the row's kind. Two rows cannot claim one docId, so there is nothing for
+   * the two kinds to collide over.
    */
   ensureGoalBody(goal: GoalRow): void {
     this.ensureBody(taskBodyDocId(goal.id), goal.title, goal.body);
@@ -814,7 +814,7 @@ export class TaskProjection {
     const rowId = taskIdOfBodyDoc(doc.docId);
     // `ensureBody` arms what it creates itself, after its seed.
     if (!rowId || this.seeding.has(doc.docId)) return;
-    if (this.bodyWired.get(doc.docId) === doc.ydoc) return;
+    if (this.bodyWired.has(doc.ydoc)) return;
     const goal = this.tasks.getGoalRow(rowId);
     const task = goal ? undefined : this.tasks.getTask(rowId);
     if (!goal && !task) return;

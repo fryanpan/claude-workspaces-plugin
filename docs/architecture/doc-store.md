@@ -144,6 +144,21 @@ jumps. It found the board projection re-arming every task body whenever a
 board doc came back into memory (`TaskProjection.docLoaded` now arms a body as
 it loads instead, and projects a board doc as it loads).
 
+`uncollected-docs.ts` joins the doc-store group and moves no boundary. It
+counts the docs the store has let go and the garbage collector has not freed
+yet, by kind, so the mem line ends `uncollected=board:N,body:N,doc:N,history:N`
+and `/api/metrics` carries the same counts. `residentDocs` cannot see a doc
+that left the store while something else still holds it. A count that only
+climbs names the kind being held; one that rises and falls is the collector
+taking its time. `history` is the copy `doc-history/recorder.ts` replays a
+doc's log into on the first change after a load. The rule it watches is that
+nothing outside `DocStore` keeps a doc by id: per-doc bookkeeping is a
+`WeakMap` or `WeakSet` on the `Y.Doc`, or is dropped when the doc's awareness
+is destroyed, as `person-presence.ts` drops a board's room. It was added when
+task and goal bodies, and boards a page had opened, were found to stay in
+memory after eviction; `test/evicted-docs-freed.test.ts` loads, uses and
+evicts each kind of doc and fails when one is kept.
+
 `doc-residency.ts` joins the doc-store group and moves no boundary. It is the
 eviction WINDOWS as a pure function over each resident doc's clocks — a week
 for a doc a person's editor left, for at most 500 such docs, and thirty minutes
