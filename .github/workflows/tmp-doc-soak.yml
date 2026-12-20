@@ -50,6 +50,7 @@ jobs:
           CW_COLLAB_CORE_DEFAULT: 'on'
         run: |
           ls packages/server/test/*.test.ts packages/server/test/**/*.test.ts | sort -u | awk 'NR % 12 == ${{ matrix.shard }}' > /tmp/files
+          timeout 90 bun test --preload ./packages/server/test/leakscan-tmp.preload.ts ./packages/server/test/cold-board-projection.test.ts 2>&1 | tail -30; cat /tmp/leakscan.txt
           xargs -P 6 -I{} sh -c 'timeout 90 bun test --preload ./packages/server/test/leakscan-tmp.preload.ts ./{} >/dev/null 2>&1; true' < /tmp/files
           grep -v "^DONE" /tmp/leakscan.txt | cut -c1-700 || true
           echo "files $(wc -l < /tmp/files), done $(grep -c '^DONE' /tmp/leakscan.txt), with evictions $(grep '^DONE' /tmp/leakscan.txt | grep -vc 'evicted 0 ')"

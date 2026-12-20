@@ -4,6 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as Y from 'yjs';
+import { resolveAgentAuthor } from '../../mcp/src/author.ts';
 import { createServer } from '../src/server.ts';
 import { openPage } from './collab-core-page.ts';
 import {
@@ -185,7 +186,11 @@ const steps: Array<[string, () => Promise<unknown>]> = [
   [
     'mcp',
     async () => {
+      const aid = resolveAgentAuthor({ CW_AGENT_NAME: 'Alice', CW_AUTHOR: 'agent' }).id;
+      const minted = await fetch(`${base}/api/agents/${aid}/token`);
+      const { token } = (await minted.json()) as { token: string };
       const hd = {
+        authorization: `Bearer ${token}`,
         ...identityHeaders('Alice', dataDir),
         'content-type': 'application/json',
         accept: 'application/json, text/event-stream',

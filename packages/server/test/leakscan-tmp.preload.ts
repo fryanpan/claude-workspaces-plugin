@@ -1,6 +1,7 @@
 // TEMPORARY: removed before the branch's final head.
 // Runs any test file with every idle doc evicted at once, and reports the
 // evicted docs that are still in memory two seconds later.
+import { afterAll } from 'bun:test';
 import { appendFileSync } from 'node:fs';
 import { DocStore } from '../src/doc-store.ts';
 import { EvictedMark, printPaths } from './paths-tmp.ts';
@@ -67,6 +68,6 @@ const scan = setInterval(() => {
   }
 }, 700);
 scan.unref?.();
-process.on('exit', () => {
+afterAll(() => {
   write(`DONE ${Bun.main.split('/').at(-1)} evicted ${gone.length} reported ${reported}`);
 });
