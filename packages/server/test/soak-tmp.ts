@@ -223,8 +223,8 @@ const steps: Array<[string, () => Promise<unknown>]> = [
       await tool('declare_wait', {
         workspaceId: big.ws,
         taskId: rows[0],
-        reason: 'the tide',
-        minutes: 30,
+        waitingOn: 'the tide',
+        hours: 1,
       });
       await tool('task_transition', { workspaceId: big.ws, taskId: rows[1], to: 'in-progress' });
       each = async (n) => {
@@ -234,8 +234,8 @@ const steps: Array<[string, () => Promise<unknown>]> = [
         await tool('declare_wait', {
           workspaceId: big.ws,
           taskId: rows[0],
-          reason: `the tide ${n}`,
-          minutes: 30,
+          waitingOn: `the tide ${n}`,
+          hours: 1,
         });
         await tool('task_transition', {
           workspaceId: big.ws,
