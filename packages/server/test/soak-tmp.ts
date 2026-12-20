@@ -187,9 +187,9 @@ const steps: Array<[string, () => Promise<unknown>]> = [
     'mcp',
     async () => {
       const aid = resolveAgentAuthor({ CW_AGENT_NAME: 'Alice', CW_AUTHOR: 'agent' }).id;
-      const minted = await fetch(`${base}/api/agents/${aid}/token`);
-      const text = await minted.text();
-      console.log('mcp token', minted.status, minted.ok ? '' : text.slice(0, 200));
+      const minted = Bun.spawn(['curl', '-s', `${base}/api/agents/${aid}/token`]);
+      const text = await new Response(minted.stdout).text();
+      console.log('mcp token', text.includes('token'));
       const { token } = JSON.parse(text) as { token: string };
       const hd = {
         authorization: `Bearer ${token}`,
