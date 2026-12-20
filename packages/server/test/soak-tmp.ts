@@ -39,7 +39,14 @@ if (SENTRY) {
   await initServerSentry({ dsn: `http://abc@127.0.0.1:${sink.port}/1`, release: null });
 }
 const dataDir = mkdtempSync(join(tmpdir(), 'soak-'));
-const h = createServer({ port: 0, dataDir, emailCodeSignIn: true, collabCoreDefault: true });
+const ALICE_ID = resolveAgentAuthor({ CW_AGENT_NAME: 'Alice', CW_AUTHOR: 'agent' }).id;
+const h = createServer({
+  port: 0,
+  dataDir,
+  emailCodeSignIn: true,
+  collabCoreDefault: true,
+  identifyAgentCaller: async () => ({ ok: true, agentId: ALICE_ID, via: 'session' }),
+});
 const base = `http://127.0.0.1:${h.port}`;
 const rig = await createRig(h, dataDir);
 const kind = (word: string) => {
@@ -111,12 +118,13 @@ const report = (label: string, force: boolean) => {
   const t = s.objectTypeCounts;
   const MB = (n: number) => Math.round(n / 1048576);
   console.log(
-    `${label.padEnd(22)} ${force ? 'forced ' : 'natural'} heap=${MB(s.heapSize)} ab=${MB(m.arrayBuffers)} rss=${MB(m.rss)} str=${t.string} obj=${t.Object} arr=${t.Array} u8=${t.Uint8Array} promise=${t.Promise} fn=${t.Function} alive=${JSON.stringify(alive)} of ${JSON.stringify(total)}`,
+    `${label.padEnd(22)} ${force ? 'forced ' : 'natural'} heap=${MB(s.heapSize)} ab=${MB(m.arrayBuffers)} rss=${MB(m.rss)} str=${t.string} obj=${t.Object} arr=${t.Array} u8=${t.Uint8Array} promise=${t.Promise} fn=${t.Function} figure=${JSON.stringify(h.docStore.stats().uncollected)} alive=${JSON.stringify(alive)} of ${JSON.stringify(total)}`,
   );
   return Object.values(alive).reduce((a, b) => a + b, 0);
 };
 const pause = () => new Promise((r) => setTimeout(r, 20));
 let round = -1;
+let each = async (_round: number): Promise<void> => {};
 const phase = async (name: string, cycles: number) => {
   for (let c = 1; c <= cycles; c++) {
     round++;
@@ -128,6 +136,7 @@ const phase = async (name: string, cycles: number) => {
       title: `Riverbend again ${round}`,
       author: ALICE,
     });
+    await each(round);
     evictAll();
     await pause();
     if (c % Math.ceil(cycles / 4) === 0) report(`${name} ${c}`, false);
@@ -186,10 +195,7 @@ const steps: Array<[string, () => Promise<unknown>]> = [
   [
     'mcp',
     async () => {
-      const aid = resolveAgentAuthor({ CW_AGENT_NAME: 'Alice', CW_AUTHOR: 'agent' }).id;
-      const minted = Bun.spawn(['curl', '-s', `${base}/api/agents/${aid}/token`]);
-      const text = await new Response(minted.stdout).text();
-      console.log('mcp token', text.includes('token'));
+      const text = await (await fetch(`${base}/api/agents/${ALICE_ID}/token`)).text();
       const { token } = JSON.parse(text) as { token: string };
       const hd = {
         authorization: `Bearer ${token}`,
@@ -205,9 +211,10 @@ const steps: Array<[string, () => Promise<unknown>]> = [
         });
       const sid = await initialize(send, hd);
       listen(await openStream(send, sid, hd));
+      let calls = 0;
       const tool = async (name: string, args: unknown) => {
         const r = await rpc(send, sid, hd, 'tools/call', { name, arguments: args });
-        console.log('mcp', name, JSON.stringify(r.body).slice(0, 160));
+        if (++calls < 20) console.log('mcp', name, JSON.stringify(r.body).slice(0, 160));
       };
       await tool('attach_agent', { workspaceId: big.ws });
       await tool('list_tasks', { workspaceId: big.ws });
@@ -220,6 +227,27 @@ const steps: Array<[string, () => Promise<unknown>]> = [
         minutes: 30,
       });
       await tool('task_transition', { workspaceId: big.ws, taskId: rows[1], to: 'in-progress' });
+      each = async (n) => {
+        await tool('list_tasks', { workspaceId: big.ws });
+        await tool('next_tasks', { workspaceId: big.ws });
+        await tool('post_status', { workspaceId: big.ws, taskId: rows[2], text: `Tide ${n}` });
+        await tool('declare_wait', {
+          workspaceId: big.ws,
+          taskId: rows[0],
+          reason: `the tide ${n}`,
+          minutes: 30,
+        });
+        await tool('task_transition', {
+          workspaceId: big.ws,
+          taskId: rows[(n % 300) + 3],
+          to: 'in-progress',
+        });
+        for (const { docs } of small) {
+          const d = docs[n % docs.length];
+          await tool('list_threads', { docId: d?.docId, workspaceId: d?.ws });
+        }
+        await (await fetch(`${base}/`, { headers: { accept: 'text/html' } })).text();
+      };
     },
   ],
 ];
@@ -229,7 +257,7 @@ for (const [name, step] of steps) {
   } catch (e) {
     console.log(`step ${name} failed:`, String(e).slice(0, 300));
   }
-  await phase(`after ${name}`, Math.ceil(CYCLES / 3));
+  await phase(`after ${name}`, name === 'mcp' ? CYCLES * 2 : Math.ceil(CYCLES / 3));
 }
 evictAll();
 // timed: past every debounce, so what is left is held.

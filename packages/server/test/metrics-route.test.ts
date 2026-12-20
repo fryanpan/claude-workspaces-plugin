@@ -163,10 +163,11 @@ describe('GET /api/metrics', () => {
     const parsed = JSON.parse(body) as Record<string, unknown>;
     for (const [key, value] of Object.entries(parsed)) {
       if (key === 'activations' || key === 'loads') continue;
-      // `notesQuality`, `blockingWait`, `residentBy` and `coldThreads` are
+      // `notesQuality`, `blockingWait`, `residentBy`, `coldThreads` and
+      // `uncollected` are
       // nested counts; every leaf under them is still a number, which is what
       // keeps the no-identifiers promise true as the rollups grow fields.
-      const nested = ['notesQuality', 'blockingWait', 'residentBy', 'coldThreads'];
+      const nested = ['notesQuality', 'blockingWait', 'residentBy', 'coldThreads', 'uncollected'];
       if (nested.includes(key)) {
         for (const leaf of numbersUnder(value)) expect(typeof leaf).toBe('number');
         continue;

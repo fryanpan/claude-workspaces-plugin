@@ -59,6 +59,7 @@ import {
   FileBindings,
   type PrereadFile,
 } from './file-binding.ts';
+import { UncollectedDocs, type UncollectedKind, kindOfDoc } from './uncollected-docs.ts';
 
 /** Moved to `live-doc-fanout.ts` with the presence ticker it drives — re-exported
  *  under the name it was first published as. */
@@ -733,6 +734,8 @@ export class DocStore {
   });
   /** Which caller brought each doc into memory (doc-load-sites.ts). */
   private readonly loadSites = new DocLoadSites();
+  /** Docs let go and not yet garbage-collected (uncollected-docs.ts). */
+  readonly uncollected = new UncollectedDocs();
   private evictTicker: ReturnType<typeof setInterval> | null = null;
   /** The `?v=` each open doc's relative images are asked for with. */
   private readonly imageVersions = new DocImageVersions({
@@ -979,6 +982,7 @@ export class DocStore {
       // purely to destroy it.
       doc.peekAwareness()?.destroy();
       doc.ydoc.destroy();
+      this.uncollected.add(doc.ydoc, kindOfDoc(docId));
     } catch {}
     return true;
   }
@@ -1347,6 +1351,8 @@ export class DocStore {
      *  (`DocLoadSites`): source locations and counts, nothing from a doc. */
     loads: { tag: string; count: number }[];
     loadsTotal: number;
+    /** Docs let go and not yet garbage-collected, by kind. */
+    uncollected: Record<UncollectedKind, number>;
     /** Cold threads held between walks, and the `.ydoc` decodes paid since boot. */
     coldThreads: ColdThreadsStats & { decodes: number };
   } {
@@ -1371,6 +1377,7 @@ export class DocStore {
       activationsTotal: files.activationsTotal,
       residentBy: this.residentBy(),
       ...this.loadSites.stats(),
+      uncollected: this.uncollected.stats(),
       coldThreads: { ...this.coldThreads.stats(), decodes: this.coldThreadDecodes },
     };
   }
@@ -1515,6 +1522,7 @@ export class DocStore {
       // (and register a fresh sweep entry) purely to destroy it.
       doc.peekAwareness()?.destroy();
       doc.ydoc.destroy();
+      this.uncollected.add(doc.ydoc, kindOfDoc(docId));
     } catch {}
   }
 

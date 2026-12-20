@@ -540,6 +540,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     // A board doc's rows are the task store's projection, which reverts any
     // other write to them (`task-projection.ts`), so a restore leaves them.
     ownedElsewhere: (doc) => (doc.docId.startsWith('ws:') ? ['tasks', 'workspace'] : []),
+    onReplayed: (replayed) => docStore.uncollected.add(replayed, 'history'),
   });
   const docStore: DocStore = new DocStore({
     dataDir,

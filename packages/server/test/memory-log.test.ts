@@ -192,6 +192,21 @@ describe('the line', () => {
     );
   });
 
+  it('ends with the docs let go and not yet collected, after the loads', () => {
+    const r = rig();
+    r.setStats(
+      baseStats({
+        residentBy: { 'short-window': 3 },
+        loads: [{ tag: 'packages/server/src/boot.ts:10', count: 3 }],
+        loadsTotal: 3,
+        uncollected: { board: 1, body: 12, doc: 0, history: 4 },
+      }),
+    );
+    expect(r.log.sample()).toEndWith(
+      ' held=short-window:3 loaded=+3 by=packages/server/src/boot.ts:10*3 uncollected=board:1,body:12,doc:0,history:4',
+    );
+  });
+
   it('ends with the docs loaded in the window and the sites that loaded them', () => {
     const r = rig();
     r.setStats(
