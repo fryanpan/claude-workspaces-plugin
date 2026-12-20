@@ -113,7 +113,7 @@ const report = (label: string, force: boolean) => {
   return Object.values(alive).reduce((a, b) => a + b, 0);
 };
 const pause = () => new Promise((r) => setTimeout(r, 20));
-let round = 0;
+let round = -1;
 const phase = async (name: string, cycles: number) => {
   for (let c = 1; c <= cycles; c++) {
     round++;

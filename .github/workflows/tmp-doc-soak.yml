@@ -29,9 +29,6 @@ jobs:
           git checkout -q "${{ matrix.ref }}"
           cp "$RUNNER_TEMP"/keep/*.ts packages/server/test/
       - run: bun install --frozen-lockfile
-      - name: Test
-        if: ${{ !cancelled() }}
-        run: cd packages/server && bun test test/evicted-docs-freed.test.ts
       - name: Soak
         if: ${{ !cancelled() }}
         run: cd packages/server && bun --preload ./test/timing.preload.ts test/soak-tmp.ts ${{ matrix.mode }} 2>/tmp/err.txt && rc=0 || rc=$?; tail -c 3000 /tmp/err.txt; exit $rc

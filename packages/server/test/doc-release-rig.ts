@@ -7,7 +7,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type * as Y from 'yjs';
+import * as Y from 'yjs';
 import type { ServerHandle } from '../src/server.ts';
 import { workspaceDocId } from '../src/task-projection.ts';
 import { taskBodyDocId } from '../src/task-row.ts';
@@ -142,7 +142,7 @@ export async function createRig(h: ServerHandle, dataDir: string): Promise<Rig> 
         appendParagraph(page.ydoc, `Round ${round}`);
         const words = `Round ${round}`;
         await waitFor(
-          () => proseText(h.docStore.peek(d.docId)?.ydoc ?? page.ydoc).includes(words),
+          () => proseText(h.docStore.peek(d.docId)?.ydoc ?? new Y.Doc()).includes(words),
           { describe: 'the edit to land' },
         );
         page.close();
