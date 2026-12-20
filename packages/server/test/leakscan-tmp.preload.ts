@@ -1,7 +1,7 @@
 // TEMPORARY: removed before the branch's final head.
 // Runs any test file with every idle doc evicted at once, and reports the
 // evicted docs that are still in memory two seconds later.
-import { afterAll } from 'bun:test';
+import { afterAll, afterEach } from 'bun:test';
 import { appendFileSync } from 'node:fs';
 import { DocStore } from '../src/doc-store.ts';
 import { EvictedMark, printPaths } from './paths-tmp.ts';
@@ -30,6 +30,7 @@ const realEvict = DocStore.prototype.evictDoc;
 DocStore.prototype.evictDoc = function (this: DocStore, docId: string) {
   const ydoc = (this as unknown as Inner).docs.get(docId)?.ydoc;
   if (ydoc) {
+    if (process.env.LEAKSCAN_CONTROL) control.push(ydoc);
     (ydoc as Record<string, unknown>).__mark = new EvictedMark();
     gone.push({ ref: new WeakRef(ydoc), at: performance.now(), id: docId.split(':')[0] ?? '' });
   }
@@ -54,20 +55,32 @@ const evictTimer = setInterval(() => {
 evictTimer.unref?.();
 let reported = 0;
 let snapshots = 0;
-const scan = setInterval(() => {
+const control: object[] = [];
+let checked = 0;
+let checks = 0;
+afterEach(async () => {
+  if (gone.length === checked || checks >= 40) return;
+  checks++;
+  checked = gone.length;
+  // timed: past every scaled debounce, so what is left is held.
+  await new Promise((r) => setTimeout(r, 450));
   const now = performance.now();
-  const old = gone.filter((g) => now - g.at > 2000);
-  if (old.length === 0) return;
+  const old = gone.filter((g) => now - g.at > 420);
   Bun.gc(true);
-  const alive = old.filter((g) => g.ref.deref() !== undefined).length;
-  if (alive >= reported + 2 && snapshots < 3) {
-    reported = alive;
+  const held = old.filter((g) => g.ref.deref() !== undefined);
+  if (held.length >= reported + 2 && snapshots < 3) {
+    reported = held.length;
     snapshots++;
-    write(`HELD ${alive} of ${old.length} in ${Bun.main.split('/').at(-1)}`);
+    const kinds = held
+      .map((g) => (g.id.length > 4 ? 'doc' : g.id))
+      .join(' ')
+      .slice(0, 80);
+    write(`HELD ${held.length} of ${old.length} in ${Bun.main.split('/').at(-1)}: ${kinds}`);
     printPaths(write);
   }
-}, 700);
-scan.unref?.();
+}, 20_000);
 afterAll(() => {
-  write(`DONE ${Bun.main.split('/').at(-1)} evicted ${gone.length} reported ${reported}`);
+  write(
+    `DONE ${Bun.main.split('/').at(-1)} evicted ${gone.length} checks ${checks} reported ${reported} control ${control.length}`,
+  );
 });

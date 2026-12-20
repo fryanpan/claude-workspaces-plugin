@@ -188,7 +188,9 @@ const steps: Array<[string, () => Promise<unknown>]> = [
     async () => {
       const aid = resolveAgentAuthor({ CW_AGENT_NAME: 'Alice', CW_AUTHOR: 'agent' }).id;
       const minted = await fetch(`${base}/api/agents/${aid}/token`);
-      const { token } = (await minted.json()) as { token: string };
+      const text = await minted.text();
+      console.log('mcp token', minted.status, minted.ok ? '' : text.slice(0, 200));
+      const { token } = JSON.parse(text) as { token: string };
       const hd = {
         authorization: `Bearer ${token}`,
         ...identityHeaders('Alice', dataDir),
