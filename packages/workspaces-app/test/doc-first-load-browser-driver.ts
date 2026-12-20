@@ -137,6 +137,10 @@ async function coldLoad(url: string, cpuSlowdown: number): Promise<DocLoad> {
         .map((r) => r.startTime);
       return starts.length ? Math.min(...starts) : null;
     })()`)) as number | null;
+    const pageWaitMs = (await cdp.evaluate(`(() => {
+      const nav = performance.getEntriesByType('navigation')[0];
+      return nav.responseStart - nav.requestStart;
+    })()`)) as number;
     cdp.close();
     return {
       // Unrounded: the order case compares the text's stamp with the chunk's
@@ -146,6 +150,7 @@ async function coldLoad(url: string, cpuSlowdown: number): Promise<DocLoad> {
       bytesBeforeText: text.bytes,
       editorMs: editor.at,
       editorChunkRequestedMs: editorChunkAt,
+      pageWaitMs,
     };
   } finally {
     await stopBrowser(b.proc, b.profile);
@@ -227,6 +232,7 @@ async function main(): Promise<void> {
     const run: DocFirstLoadRun = {
       relayBitsPerSecond: Math.round(rate.bitsPerSecond),
       configuredBitsPerSecond: PHONE_5G.downBitsPerSecond,
+      configuredRoundTripMs: PHONE_5G.roundTripMs,
       throttled: slow,
       unthrottled: fast,
     };
