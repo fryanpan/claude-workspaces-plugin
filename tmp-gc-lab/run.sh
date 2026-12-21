@@ -3,6 +3,8 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 uname -a
+bun stalled.ts
+[ "${ONLY_STALLED:-}" = 1 ] && exit 0
 for target in 300 700 1200; do
   for shape in live garbage; do
     [ "$target" = 300 ] && [ "$shape" = garbage ] && continue
