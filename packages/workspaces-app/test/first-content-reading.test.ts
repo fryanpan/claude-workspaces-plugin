@@ -13,6 +13,7 @@ const load = (contentMs: number | null, trips: PageLoad['trips']): PageLoad => (
   pageEndMs: 160,
   trips,
   frameAskedMs: null,
+  mockWidth: null,
 });
 
 describe('the trips a load waited for one after another', () => {

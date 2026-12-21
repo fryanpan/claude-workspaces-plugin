@@ -227,8 +227,6 @@ export function slowLoadVerdict(report: LoadReportReading): SlowLoadVerdict | nu
   return { page, reason: 'over-budget', msToContent, budgetMs: PAGE_LOAD_BUDGET_MS };
 }
 
-/** The one line a reader of the alert sees first. It leads with the page
- *  type, because that decides where to look. */
 /** A mock's frame stamps, in the order they happen. */
 const FRAME_FIELDS = [
   'msToFrameStart',
@@ -264,6 +262,8 @@ export function frameExtra(report: LoadReportReading): Record<string, string> {
   return out;
 }
 
+/** The one line a reader of the alert sees first. It leads with the page
+ *  type, because that decides where to look. */
 export function slowLoadMessage(workspaceId: string | null, verdict: SlowLoadVerdict): string {
   const where = workspaceId
     ? `${verdict.page} page on board ${workspaceId}`

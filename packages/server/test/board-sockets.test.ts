@@ -153,6 +153,10 @@ describe('A. a board socket is held to its board', () => {
       connection: 'Upgrade',
     });
     expect(upgrade.status).toBe(403);
+    // Nor the board doc's bytes, which the refused upgrade would have sent.
+    const doc = `/workspaces/${harborlight}/y?snapshot=1`;
+    expect((await on(harborlight, doc)).status).toBe(403);
+    expect((await tcp(doc)).status).toBe(200);
     const mint = await on(
       harborlight,
       '/api/board-tokens',

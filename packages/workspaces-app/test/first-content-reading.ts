@@ -24,6 +24,8 @@ export interface PageLoad {
   trips: Trip[];
   /** A mock only: when its frame was given an address to load. */
   frameAskedMs: number | null;
+  /** A mock only: the window width its own first script read. */
+  mockWidth: number | null;
 }
 
 export type Page = 'board' | 'mock';
@@ -40,6 +42,8 @@ export interface FirstContentRun {
   loads: Record<`${Page} ${Cache}`, PageLoad[]>;
   /** A board opened in a browser whose sockets never open. */
   boardWithoutSocket: PageLoad;
+  /** A mock whose host page is never answered for its stylesheets. */
+  mockBeforeStyles: PageLoad;
 }
 
 /**

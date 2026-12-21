@@ -225,7 +225,9 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // coin flip per row. Reloading is the whole answer: the board keeps no local
   // state to lose, `board-projection.ts` never writes to the ydoc, and every
   // board mutation goes through the REST gate. It cannot loop — a reloaded tab
-  // comes back with an empty state vector, which the server never refuses.
+  // comes back with no state, which the server never refuses, or with the
+  // snapshot this load fetched from that same doc. The snapshot is `no-store`
+  // for this reason too: a kept one could be refused again on every reload.
   client.onReset(() => location.reload());
   client.onReady(loadWidgetOnce);
   // The board doc as the page already fetched it, in before the socket opens.

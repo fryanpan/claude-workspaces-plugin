@@ -57,7 +57,7 @@ const step = (what: string): void => {
 const PROBE = (row: string, sockets: boolean): string => `(() => {
   if (window.top !== window) return;
   try { localStorage.setItem('feedback-user-name', 'Alice'); } catch {}
-  const seen = window.__cwFirst = { content: null, frameAsked: null, sockets: [] };
+  const seen = window.__cwFirst = { content: null, frameAsked: null, sockets: [], mockWidth: null };
   const look = () => {
     if (seen.content === null && document.querySelector(${JSON.stringify(row)})) {
       seen.content = performance.now();
@@ -68,6 +68,7 @@ const PROBE = (row: string, sockets: boolean): string => `(() => {
   };
   new MutationObserver(look).observe(document, { subtree: true, childList: true, attributes: true });
   window.addEventListener('message', (ev) => {
+    if (ev.data && 'mockWidth' in Object(ev.data)) seen.mockWidth ??= ev.data.mockWidth;
     if (ev.data && ev.data.cw === 'frame-start') seen.frameStart ??= performance.now();
     if (ev.data && ev.data.cw === 'frame-ready') seen.content ??= performance.now();
   });
@@ -118,6 +119,7 @@ interface Raw {
   content: number | null;
   frameAsked: number | null;
   frameStart?: number;
+  mockWidth: number | null;
   sockets: Array<{ asked: number; opened: number | null; synced: number | null }>;
   pageWaitMs: number;
   pageEndMs: number;
@@ -143,13 +145,20 @@ function loadOf(raw: Raw): PageLoad {
     pageEndMs: raw.pageEndMs,
     trips,
     frameAskedMs: raw.frameAsked,
+    mockWidth: raw.mockWidth,
   };
 }
 
 let browser: { proc: ChildProcess; profile: string } | undefined;
 
-/** `loads` visits to `url`, one after another, in a browser of their own. */
-async function visit(url: string, row: string, loads: number, sockets = true): Promise<PageLoad[]> {
+/** `loads` visits to `url`, one after another, in a browser of their own.
+ *  `holdStyles` never answers the page's requests for its stylesheets. */
+async function visit(
+  url: string,
+  row: string,
+  loads: number,
+  { sockets = true, holdStyles = false } = {},
+): Promise<PageLoad[]> {
   const b = await launchChrome(
     resolveChromeBin(undefined),
     (profile) => chromeLaunchArgs({ width: 430, height: 932 }, profile),
@@ -169,6 +178,7 @@ async function visit(url: string, row: string, loads: number, sockets = true): P
     await call('Page.enable');
     await call('Runtime.enable');
     await call('Page.addScriptToEvaluateOnNewDocument', { source: PROBE(row, sockets) });
+    if (holdStyles) await call('Fetch.enable', { patterns: [{ resourceType: 'Stylesheet' }] });
     const out: PageLoad[] = [];
     let last = 0;
     for (let i = 0; i < loads; i++) {
@@ -254,7 +264,8 @@ async function main(): Promise<void> {
     const file = join(dir, 'ferry.html');
     writeFileSync(
       file,
-      `<!doctype html><html><head><meta charset="utf-8"><title>Riverbend ferry</title></head>
+      `<!doctype html><html><head><meta charset="utf-8"><title>Riverbend ferry</title>
+<script>parent.postMessage({ mockWidth: innerWidth }, '*')</script></head>
 <body><h1>Riverbend ferry</h1><p>Leaves on the hour.</p></body></html>`,
     );
     const mock = String(
@@ -283,8 +294,14 @@ async function main(): Promise<void> {
       if (mockWarm) loads['mock warm'].push(mockWarm);
     }
     step('a board whose socket never opens');
-    const [boardWithoutSocket] = await visit(`${far}${boardPath}`, row, 1, false);
+    const [boardWithoutSocket] = await visit(`${far}${boardPath}`, row, 1, { sockets: false });
     if (!boardWithoutSocket) throw new Error('no reading of the board without a socket');
+
+    step('a mock whose host page is still waiting for its stylesheets');
+    const [mockBeforeStyles] = await visit(`${far}${boardPath}/mockups/${mock}`, row, 1, {
+      holdStyles: true,
+    });
+    if (!mockBeforeStyles) throw new Error('no reading of the mock without its styles');
 
     const run: FirstContentRun = {
       roundTripMs: PHONE_5G.roundTripMs,
@@ -294,6 +311,7 @@ async function main(): Promise<void> {
       boardPath,
       loads,
       boardWithoutSocket,
+      mockBeforeStyles,
     };
     process.stdout.write(`\n${JSON.stringify(run)}\n`);
   } finally {

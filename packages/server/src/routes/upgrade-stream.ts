@@ -252,6 +252,9 @@ export interface UpgradeStreamRequest {
   personProof?: () => IdentityRecord | null;
   /** Whether an agent's board token (`at2`/`at3`) admitted this request. */
   boardAgent?: boolean;
+  /** The board an agent's door held this request to, or null. A board's own
+   *  unix socket sets it with no token at all, and takes no upgrade. */
+  leadBoard?: string | null;
   /** The Access address of a visitor admitted as a board member, or null:
    *  the same value an app's write is judged by (`appWriteRefusal`). */
   appMember?: string | null;
@@ -386,6 +389,7 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
     appMember,
     personProof,
     boardAgent,
+    leadBoard = null,
   }: UpgradeStreamRequest): StreamOutcome => {
     // A page on another origin sends the reader's cookie with every socket it
     // opens: a dev server on another port is same-site, and a handshake has
@@ -745,7 +749,8 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
         // (`board-first-reads.ts`). It is for a person's page, so a token or
         // an agent's grant, which only the socket's own rules cover, gets none.
         if (isBoardSnapshot(req, url)) {
-          if (boardAgent || widgetTokenProved || widgetDoorGrant !== null) {
+          const byAgent = boardAgent || leadBoard !== null;
+          if (byAgent || widgetTokenProved || widgetDoorGrant !== null) {
             return j(403, { error: 'socket_only' });
           }
           const board = docStore.get(`ws:${boardRoom.workspaceId}`);
