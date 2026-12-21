@@ -155,8 +155,8 @@ async function main(): Promise<void> {
     ];
     // Each size and each tab is a call, not a pass of a loop. In Bun 1.3.10 a
     // closure made in a later pass can read an earlier pass's variables
-    // (#1699). A wait that asks the first size's closed page hangs at
-    // "430 tasks", which is where this driver hung on CI on 8 Dec.
+    // (#1699). Such a wait asks the first size's closed page, the likely cause
+    // of this driver's hang at "430 tasks" on CI on 8 Dec.
     const walkAt = async (width: number, height: number): Promise<void> => {
       step(`walking at ${width}`);
       const firstPerson = await openPerson(width, height, {

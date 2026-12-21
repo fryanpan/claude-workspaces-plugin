@@ -182,7 +182,10 @@ async function launchOnce(bin, waitMs) {
   };
   const portFile = join(profile, 'DevToolsActivePort');
   const deadline = Date.now() + waitMs;
-  while (Date.now() < deadline && running()) {
+  while (true) {
+    // Read before looking at the file, so a port written during the last sleep
+    // is still seen.
+    const last = Date.now() >= deadline || !running();
     if (existsSync(portFile)) {
       const [port, path] = readFileSync(portFile, 'utf8').split('\n');
       if (port && path) {
@@ -194,6 +197,7 @@ async function launchOnce(bin, waitMs) {
         }
       }
     }
+    if (last) break;
     await sleep(100);
   }
   const silent = running();
