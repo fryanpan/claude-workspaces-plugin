@@ -41,7 +41,7 @@ import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
 import type { FirstContentRun, PageLoad } from './first-content-reading.ts';
 import { PHONE_5G, startRelay } from './throttle-relay.ts';
 
-const RUNS = Number(process.env.FIRST_CONTENT_RUNS ?? 5);
+const RUNS = Number(process.env.FIRST_CONTENT_RUNS ?? 10);
 /** How long a page may take before the reading says it never showed. */
 const CONTENT_DEADLINE_MS = 12_000;
 /** How long the browser may take to answer one call. */

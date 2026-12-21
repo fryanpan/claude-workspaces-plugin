@@ -92,10 +92,14 @@ export function firstContentTable(run: FirstContentRun): string {
     );
   });
   const without = run.boardWithoutSocket.contentMs;
+  const widths = (loads: PageLoad[]) =>
+    loads.map((l) => `${l.mockWidth}/${l.windowWidth}`).join(' ');
   return [
     '| load | shown | median ms | range ms | trips in series | longest series |',
     '|---|---|---|---|---|---|',
     ...rows,
     `Board with no socket: ${without === null ? 'never shown' : `${Math.round(without)} ms`}`,
+    `Width the mock's first script read / its window: cold ${widths(run.loads['mock cold'])}; ` +
+      `warm ${widths(run.loads['mock warm'])}; styles held ${widths([run.mockBeforeStyles])}`,
   ].join('\n');
 }
