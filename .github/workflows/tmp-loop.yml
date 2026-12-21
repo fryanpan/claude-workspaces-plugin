@@ -5,16 +5,23 @@ on:
 permissions:
   contents: read
 jobs:
-  scope:
+  loop:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
-        bun: [1.3.10, 1.3.11, 1.3.14, 1.4.5]
+        arm: [fake, written, written-low, tabs, tabs-low]
+    env:
+      CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
+      CW_BROWSER_TESTS: '1'
+      CW_VITEST_KIND: browser
+      CW_TEST_APP_BUNDLE: ${{ github.workspace }}/../cw-test-app
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: oven-sh/setup-bun@v2
-        with: { bun-version: '${{ matrix.bun }}' }
+        with: { bun-version: 1.3.10 }
       - run: bun install --frozen-lockfile || bun install --frozen-lockfile
-      - run: bash scripts/tmp-loop/scope.sh
+      - run: bun packages/workspaces-app/scripts/build.ts --outdir "$RUNNER_TEMP/cw-first-app"
+      - run: bash scripts/tmp-loop/scope.sh ${{ matrix.arm }}

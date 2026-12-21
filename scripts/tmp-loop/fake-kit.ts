@@ -5,13 +5,27 @@
  * asked, and a question put to a page already closed is printed.
  */
 import type { ServerWebSocket } from 'bun';
-import { Cdp } from '../headless-chrome.ts';
+import { Cdp, sleep } from '../headless-chrome.ts';
 export {
   ADDRESS,
   SIZES,
   phase,
-  until,
 } from '../../packages/workspaces-app/test/follow-browser-kit.ts';
+
+/** `until` as it was before its reads were bounded. */
+export async function until<T>(
+  what: string,
+  read: () => Promise<T | null | undefined> | T | null | undefined,
+  ms = 20_000,
+): Promise<T> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const v = await read();
+    if (v !== null && v !== undefined) return v;
+    await sleep(25);
+  }
+  throw new Error(`never happened: ${what}`);
+}
 
 const POLLS = Number(process.env.POLLS ?? 20);
 // 25ms between looks is the drivers' pace; the count is what matters here.
