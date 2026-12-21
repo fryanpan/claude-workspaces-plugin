@@ -15,11 +15,11 @@ import { EMBED_PARAM } from '@claude-workspaces/core/board-embeds';
 import { withAppStateSeed } from './app-state/seed.ts';
 import { withAppVoiceSeed } from './app-voice/seed.ts';
 import type { FrameHost } from './frame-host.ts';
-import { injectFrameScripts } from './mockup-frame-scripts.ts';
 import {
   MOCK_FRAME_CSP,
   MOCK_FRAME_PARAM,
   MOCK_FRAME_SANDBOX,
+  injectFrameScripts,
   isMockFrameRequest,
 } from './mockup-frame.ts';
 import { injectWidget } from './mockup-widget.ts';

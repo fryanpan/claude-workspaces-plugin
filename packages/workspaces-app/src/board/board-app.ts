@@ -48,7 +48,6 @@ import { createBoardLoads } from './board-data-loads.ts';
 import { createBoardDeepLinks } from './board-deep-links.ts';
 import { createBoardDetailPanel } from './board-detail-panel.ts';
 import { createBoardDiscussion } from './board-discussion.ts';
-import { type EarlyReads, earlyOr, seedBoardDoc } from './board-early-reads.ts';
 import { createBoardHomeRegion } from './board-home-region.ts';
 import { mountBoardIsland } from './board-island.tsx';
 import { mountBoardIslands } from './board-islands.ts';
@@ -116,8 +115,6 @@ export interface BoardBootEnv {
    * A test that renders no widget leaves it out.
    */
   loadWidget?: () => Promise<unknown>;
-  /** What the page asked for before this bundle arrived (`board-early-reads.ts`). */
-  early?: EarlyReads | null;
 }
 
 // The deadline every boot claim is decided by now lives with the claims
@@ -225,13 +222,9 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // coin flip per row. Reloading is the whole answer: the board keeps no local
   // state to lose, `board-projection.ts` never writes to the ydoc, and every
   // board mutation goes through the REST gate. It cannot loop — a reloaded tab
-  // comes back with no state, which the server never refuses, or with the
-  // snapshot this load fetched from that same doc. The snapshot is `no-store`
-  // for this reason too: a kept one could be refused again on every reload.
+  // comes back with an empty state vector, which the server never refuses.
   client.onReset(() => location.reload());
   client.onReady(loadWidgetOnce);
-  // The board doc as the page already fetched it, in before the socket opens.
-  const seeded = seedBoardDoc(client, env.early);
   const tasksMap = client.ydoc.getMap('tasks');
   const wsMap = client.ydoc.getMap('workspace');
 
@@ -239,7 +232,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // answers both the write gate and the identity lookup — they asked the same
   // route one after the other — and the workspace record does not depend on
   // either answer, so it is in flight while they settle.
-  const session = earlyOr(env.early?.session, readSessionBody);
+  const session = readSessionBody();
   // Both answers are bounded from the moment the read starts, not from when
   // each is asked for: a session route that hangs costs one timeout, not the
   // write gate's and then the identity lookup's back to back.
@@ -247,10 +240,8 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // `?format=json` is what asks for the RECORD. This path also serves the
   // board page — one address, HTML by default — so a read without it would
   // hand this fetch the shell that is currently running it.
-  const initialRead = earlyOr(env.early?.record, () =>
-    fetchJson<{ workspace: BoardWorkspaceInfo; collabCore?: unknown }>(
-      `/workspaces/${encodeURIComponent(workspaceId)}?format=json`,
-    ),
+  const initialRead = fetchJson<{ workspace: BoardWorkspaceInfo; collabCore?: unknown }>(
+    `/workspaces/${encodeURIComponent(workspaceId)}?format=json`,
   );
 
   // Same order as the doc surface: the write answer decides whether the name
@@ -1069,10 +1060,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // that lands later is stamped after its observer tick has repainted.
   // Stamped at registration instead, a fast sync would read earlier than the
   // list it is meant to time.
-  //
-  // A seed is a sync for all of this: the whole board doc, moments old, and
-  // the list drawn from it is what the reader waited for.
-  const projected = (): void => {
+  client.onReady(() => {
     if (msToFirstProjection === null) {
       msToFirstProjection = Math.round(performance.now());
       sendLoadReport();
@@ -1081,10 +1069,6 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
     // which changes no task and so never reaches the observeDeep tick.
     walkSources.projection = true;
     autoWalkTick?.();
-  };
-  client.onReady(projected);
-  void seeded.then((landed) => {
-    if (landed) projected();
   });
   // Fallback: a load whose ydoc never syncs is the slowest kind and must
   // still get recorded — report boot-only after 15s rather than never.
