@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'bun:test';
-import type { ConnectionCounts } from '../src/connection-counts.ts';
+import { type ConnectionCounts, SoundTally } from '../src/connection-counts.ts';
 import {
   FORCED_COLLECTION_DEFERRED_LOG_MS,
   FORCED_COLLECTION_GAP_MS,
   FORCED_COLLECTION_HEAP_BYTES,
   FORCED_COLLECTION_HELD_GAP_MS,
   ForcedCollection,
+  SOUND_RECENT_MS,
 } from '../src/forced-collection.ts';
 
 const MB = 1024 * 1024;
@@ -25,6 +26,7 @@ function rig(over: { gc?: null } = {}) {
     sockets: { yjs: 3 } as Record<string, number>,
   };
   const lines: string[] = [];
+  const sound = new SoundTally(() => state.now);
   const connections = (): ConnectionCounts => ({
     sockets: state.sockets,
     sse: { streams: 4, queuedChars: 90, maxQueuedChars: 60 },
@@ -47,11 +49,12 @@ function rig(over: { gc?: null } = {}) {
     },
     readBuffers: () => ({ arrayBuffers: state.arrayBuffersMb * MB, external: 40 * MB }),
     connections,
+    soundWithin: (ms) => sound.within(ms),
     now: () => state.now,
     perfNow: () => state.clock,
     write: (line) => lines.push(line),
   });
-  return { state, lines, forced };
+  return { state, lines, forced, sound };
 }
 
 describe('ForcedCollection', () => {
@@ -59,7 +62,7 @@ describe('ForcedCollection', () => {
     const r = rig();
     expect(r.forced.check()).toBe(
       '[mem] forced collection heap=1200->300 MB arrayBuffers=321->6 MB external=40->40 MB ' +
-        'took=140 ms result=freed sockets=yjs:3 sseStreams=4 sseQueuedChars=90 sseQueuedMax=60',
+        'took=140 ms result=freed baseline=300MB sockets=yjs:3 sseStreams=4 sseQueuedChars=90 sseQueuedMax=60',
     );
     expect(r.lines).toHaveLength(1);
     expect(r.state.collections).toBe(1);
@@ -117,28 +120,28 @@ describe('ForcedCollection', () => {
 
   it('repeats the waiting line each hour, with how long it has waited', () => {
     const r = rig();
-    r.state.sockets = { spoken: 1 };
+    r.state.recording = 1;
     r.forced.check();
     r.state.now += FORCED_COLLECTION_DEFERRED_LOG_MS - 1;
     expect(r.forced.check()).toBeNull();
     r.state.now += 1;
-    expect(r.forced.check()).toContain('for=spoken:1 waited=60min');
+    expect(r.forced.check()).toContain('for=meeting:1 waited=60min');
     expect(r.state.collections).toBe(0);
   });
 
-  it.each(['audio', 'voice', 'spoken', 'app-voice', 'recall'])(
-    'waits while a %s socket is open',
-    (kind) => {
-      const r = rig();
-      r.state.sockets = { yjs: 3, [kind]: 2 };
-      expect(r.forced.check()).toContain(`for=${kind}:2`);
-      expect(r.state.collections).toBe(0);
-    },
-  );
-
-  it('does not wait for sockets that carry no sound', () => {
+  it('waits while a socket carries sound, and for a minute after the last frame', () => {
     const r = rig();
-    r.state.sockets = { yjs: 3, app: 1, 'app-state': 2 };
+    r.sound.heard('spoken');
+    r.state.now += SOUND_RECENT_MS - 1;
+    expect(r.forced.check()).toContain('for=spoken waited=');
+    expect(r.state.collections).toBe(0);
+    r.state.now += 1;
+    expect(r.forced.check()).toContain('result=freed');
+  });
+
+  it('does not wait for sound sockets that are open and silent', () => {
+    const r = rig();
+    r.state.sockets = { audio: 1, 'app-voice': 1, spoken: 1, voice: 1, yjs: 3 };
     expect(r.forced.check()).toContain('result=freed');
   });
 

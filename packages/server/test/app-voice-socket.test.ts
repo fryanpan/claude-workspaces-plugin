@@ -1,12 +1,3 @@
-/**
- * The app voice socket through the REAL server: a served app frame carries a
- * token, speaks a line, hears a scripted reply with its turn end, and makes a
- * `say` write that reaches the app's dev server. Then every refusal the
- * upgrade makes on its own, through the same server.
- *
- * The engines are scripted and injected through `spokenReply`, so nothing
- * here reaches a vendor. Fixture names are the house ones.
- */
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,6 +8,16 @@ import {
   type AppVoiceSeed,
   parseAppVoiceSeed,
 } from '@claude-workspaces/core/app-voice';
+/**
+ * The app voice socket through the REAL server: a served app frame carries a
+ * token, speaks a line, hears a scripted reply with its turn end, and makes a
+ * `say` write that reaches the app's dev server. Then every refusal the
+ * upgrade makes on its own, through the same server.
+ *
+ * The engines are scripted and injected through `spokenReply`, so nothing
+ * here reaches a vendor. Fixture names are the house ones.
+ */
+import { recentSound } from '../src/connection-counts.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import type { SpokenVoice } from '../src/spoken-reply/tts.ts';
 import type { TranscriptionEngine, TranscriptionOpenOpts } from '../src/transcribe.ts';
@@ -211,6 +212,7 @@ describe('the app voice socket', () => {
     await waitFor(() => frames.some((f) => f.type === 'spoken'), { describe: 'spoken' });
     expect(spoken.at(-1)).toEqual({ text: 'Welcome to Riverbend.' });
     expect(audio).toEqual([480, 480]);
+    expect(recentSound.within(60_000)).toContain('app-voice');
     expect(frames.filter((f) => f.type === 'speaking' || f.type === 'spoken')).toEqual([
       { type: 'speaking', id: 'l1' },
       { type: 'spoken', id: 'l1', stopped: false },

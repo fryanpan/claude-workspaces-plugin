@@ -13,6 +13,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { VoiceTarget } from '@claude-workspaces/core';
+import { recentSound } from '../src/connection-counts.ts';
 import { type MockScriptTurn, createMockTranscriptionEngine } from '../src/transcribe.ts';
 import { VOICE_PAUSE_MS, VoiceFeedbackRelay, type VoiceWs } from '../src/voice-feedback-relay.ts';
 import type { TidyComplete } from '../src/voice-feedback-tidy.ts';
@@ -132,6 +133,7 @@ describe('a clarifying question edits the note it is about', () => {
     await until(() => of('ask-audio').length === 2, 'the question said');
     expect(spoken).toEqual(['Which Save button?']);
     expect(audio).toBe(1);
+    expect(recentSound.within(60_000)).toContain('voice');
     expect(of('ask-audio').map((f) => f.on)).toEqual([true, false]);
 
     send({ type: 'answer', key: 'v1', choice: 1 });

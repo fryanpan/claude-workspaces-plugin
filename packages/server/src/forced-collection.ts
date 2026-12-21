@@ -14,19 +14,21 @@
  *
  * `result=held` means the collection freed less than a quarter, so the memory
  * is in use and the climb has another cause. After `freed`, compare the second
- * heap figure with the usual 300 MB: what is left above it was not garbage. The next try then waits six
+ * heap figure with the usual 300 MB (`baseline=`): what is left above it was
+ * not garbage. A leak from 300 to 500 MB under 200 MB of garbage says `freed`. The next try then waits six
  * hours, because each one stops the server while it runs.
  *
- * The pause is audible, so it never runs while a meeting is recording or a
- * socket carrying sound is open; the next check tries again. An open socket
- * counts even when nobody is speaking, so a page left open can hold it off for
- * hours; the `deferred` line repeats each hour to show that. The voice
- * conversation API streams text over HTTP and is not waited for.
+ * The pause is audible, so it never runs while a meeting records or within a
+ * minute of an audio frame on a sound socket; the next check tries again, and
+ * the `deferred` line repeats each hour. An open socket with no sound does not
+ * count. Two kinds of sound are not seen: the voice conversation API
+ * (`/v1/chat/completions`), which sends text, and an attached app's own socket.
  */
 import {
   type ConnectionCounts,
   connectionCounts,
   formatConnectionCounts,
+  recentSound,
 } from './connection-counts.ts';
 import { backgroundPasses } from './event-loop.ts';
 import { readHeap } from './process-sample.ts';
@@ -44,8 +46,11 @@ export const FORCED_COLLECTION_DEFERRED_LOG_MS = 60 * 60_000;
 /** Freeing less than this share of the heap means it is held. */
 const FREED_SHARE = 0.25;
 
-/** Socket kinds that carry sound, one way or the other. */
-const SOUND_KINDS = ['audio', 'voice', 'spoken', 'app-voice', 'recall'];
+/** How long after an audio frame a socket still counts as carrying sound. Long
+ *  enough for a page to finish playing an answer that was sent all at once. */
+export const SOUND_RECENT_MS = 60_000;
+/** The heap prod settles at, printed for the reader to compare against. */
+const BASELINE = '300MB';
 
 export interface ForcedCollectionOptions {
   /** Meetings recording now. */
@@ -55,6 +60,8 @@ export interface ForcedCollectionOptions {
   readHeapBytes?: () => number;
   readBuffers?: () => { arrayBuffers: number; external: number };
   connections?: () => ConnectionCounts;
+  /** Socket kinds that carried sound in the last `ms`. */
+  soundWithin?: (ms: number) => string[];
   now?: () => number;
   /** The clock the pause is measured on. */
   perfNow?: () => number;
@@ -71,6 +78,7 @@ export class ForcedCollection {
   private readonly readHeapBytes: () => number;
   private readonly readBuffers: () => { arrayBuffers: number; external: number };
   private readonly connections: () => ConnectionCounts;
+  private readonly soundWithin: (ms: number) => string[];
   private readonly now: () => number;
   private readonly perfNow: () => number;
   private readonly write: (line: string) => void;
@@ -84,6 +92,7 @@ export class ForcedCollection {
     this.readHeapBytes = opts.readHeapBytes ?? readHeap;
     this.readBuffers = opts.readBuffers ?? (() => process.memoryUsage());
     this.connections = opts.connections ?? connectionCounts;
+    this.soundWithin = opts.soundWithin ?? ((ms) => recentSound.within(ms));
     this.now = opts.now ?? Date.now;
     this.perfNow = opts.perfNow ?? (() => performance.now());
     this.write = opts.write ?? ((line) => console.error(line));
@@ -114,8 +123,7 @@ export class ForcedCollection {
         this.deferred = null;
         return null;
       }
-      const connections = this.connections();
-      const sound = this.soundNow(connections);
+      const sound = this.soundNow();
       if (sound) {
         const last = this.deferred;
         if (last && nowMs - last.loggedMs < FORCED_COLLECTION_DEFERRED_LOG_MS) return null;
@@ -127,6 +135,7 @@ export class ForcedCollection {
         );
       }
       this.deferred = null;
+      const connections = this.connections();
       const before = this.readBuffers();
       // Set first, so a collection that throws is not retried every check.
       this.dueMs = nowMs + FORCED_COLLECTION_GAP_MS;
@@ -142,18 +151,21 @@ export class ForcedCollection {
         `[mem] forced collection heap=${span(heapBefore, heapAfter)} ` +
           `arrayBuffers=${span(before.arrayBuffers, after.arrayBuffers)} ` +
           `external=${span(before.external, after.external)} took=${Math.round(tookMs)} ms ` +
-          `result=${held ? 'held' : 'freed'} ${formatConnectionCounts(connections)}`,
+          `result=${held ? 'held' : 'freed'} baseline=${BASELINE} ${formatConnectionCounts(connections)}`,
       );
     } catch {
       return null;
     }
   }
 
-  /** What a pause would be heard in, as `meeting:1,audio:2`, or null. */
-  private soundNow(c: ConnectionCounts): string | null {
-    const on = SOUND_KINDS.map((kind) => ({ kind, n: c.sockets[kind] ?? 0 }));
-    const live = [{ kind: 'meeting', n: this.opts.recording() }, ...on].filter((s) => s.n > 0);
-    return live.map((s) => `${s.kind}:${s.n}`).join(',') || null;
+  /** What a pause would be heard in, as `meeting:1,spoken`, or null. */
+  private soundNow(): string | null {
+    const meetings = this.opts.recording();
+    const live = [
+      ...(meetings > 0 ? [`meeting:${meetings}`] : []),
+      ...this.soundWithin(SOUND_RECENT_MS),
+    ];
+    return live.join(',') || null;
   }
 
   private print(line: string): string {

@@ -11,6 +11,7 @@ import {
   APP_VOICE_CLOSE_TOO_MANY,
   type AppVoiceServerMessage,
 } from '@claude-workspaces/core/app-voice';
+import { recentSound } from '../connection-counts.ts';
 import type { SpokenEngines } from '../spoken-reply/session.ts';
 import { APP_VOICE_LIMITS, AppVoiceBudget, type AppVoiceLimits } from './limits.ts';
 import { AppVoiceSession, type AppVoiceSessionDeps } from './session.ts';
@@ -66,7 +67,10 @@ export class AppVoiceRelay {
       listener,
       say: this.deps.sayFor(docId),
       sendJson: (msg: AppVoiceServerMessage) => send(JSON.stringify(msg)),
-      sendAudio: send,
+      sendAudio: (pcm) => {
+        recentSound.heard('app-voice');
+        send(pcm);
+      },
       freshToken: () => this.deps.mint(workspaceId, docId),
       ...(this.deps.every ? { every: this.deps.every } : {}),
       ...(this.deps.now ? { now: this.deps.now } : {}),

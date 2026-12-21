@@ -83,9 +83,13 @@ front door; neither module imports a subsystem.
 boundary. The first runs `Bun.gc(true)` when the heap is over 700 MB, at most
 every 30 minutes, and logs `[mem] forced collection` with what it freed.
 `result=held` means it freed under a quarter, so the memory is in use; the next
-try waits six hours. It does not run while a meeting records or a sound socket
-is open, and logs `forced collection deferred` at once and each hour instead; a
-page left open with a voice socket can hold it off for hours. The second
+try waits six hours. `result=freed` means only that it freed more than that:
+compare the second heap figure with the `baseline=` of about 300 MB, because a
+leak from 300 to 500 MB under 200 MB of garbage also says `freed`. It does not
+run while a meeting records or within a minute of an audio frame on a sound
+socket, and logs `forced collection deferred` at once and each hour instead. An
+open, silent socket does not hold it off. The `/v1/chat/completions` voice API
+and an attached app's proxied socket are not counted as sound. The second
 counts open sockets by kind and SSE streams for that line and the memory line.
 
 Why the heap climbs without a leak: Bun asks for a collection about once a
@@ -96,7 +100,7 @@ for about four times what the last full one left. Measured in CI on
 2026-12-21, on Linux and macOS with the RAM size set to 16 GB: a 300 MB heap
 fed only short-lived objects climbed to 1,194 MB, then fell to 300 MB. With
 `BUN_JSC_heapGrowthMaxIncrease=1` it fell at 597 MB. That a prod climb is this
-and not a leak is not proven until a `result=freed` line says so.
+and not a leak is not proven until a `result=freed` line ends near the baseline.
 
 `Bun.gc(true)` stopped the thread for these times (median, then longest):
 

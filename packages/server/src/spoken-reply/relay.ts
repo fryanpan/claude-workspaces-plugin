@@ -11,6 +11,7 @@ import {
   type SpokenHeldSetups,
   type SpokenServerMessage,
 } from '@claude-workspaces/core/spoken-reply';
+import { recentSound } from '../connection-counts.ts';
 import { cryptoId } from '../task-fields.ts';
 import { isCategoryAuthor } from '../task-owner.ts';
 import type { VoiceActor } from '../voice-action.ts';
@@ -224,6 +225,7 @@ export class SpokenReplyRelay {
       ownerOnPage: ws.data.ownerProven === true,
       sendJson: send,
       sendAudio: (pcm) => {
+        recentSound.heard('spoken');
         try {
           ws.send(pcm);
         } catch {

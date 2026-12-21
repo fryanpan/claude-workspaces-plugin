@@ -1,9 +1,10 @@
+import { describe, expect, it } from 'bun:test';
 /**
  * The conversation with one named agent, on its own: what each turn carries,
  * when a talk starts over, and who may hold one at all. The clock and the ids
  * are injected; the line is a fake that records what it was handed.
  */
-import { describe, expect, it } from 'bun:test';
+import { recentSound } from '../src/connection-counts.ts';
 import {
   AgentConversation,
   type AgentLine,
@@ -213,5 +214,7 @@ describe('who may talk to an agent by name', () => {
     const r = await sayTo({ author: { id: 'known-bob', name: 'Bob' } });
     expect(r.spoken).toBe('Only the owner can talk to an agent here.');
     expect(r.frames).toHaveLength(0);
+    // Saying it counts as sound, so no forced collection pauses it.
+    await waitFor(() => recentSound.within(60_000).includes('spoken'), { describe: 'sound out' });
   });
 });

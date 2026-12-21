@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { SocketTally, formatConnectionCounts, openSockets } from '../src/connection-counts.ts';
+import {
+  SocketTally,
+  SoundTally,
+  formatConnectionCounts,
+  openSockets,
+  recentSound,
+} from '../src/connection-counts.ts';
 import { MemoryLog } from '../src/memory-log.ts';
 import { createSocketHandlers } from '../src/socket-handlers.ts';
 
@@ -44,6 +50,40 @@ describe('SocketTally', () => {
   });
 });
 
+describe('sound heard by the socket handlers', () => {
+  it('is an audio frame, not an open socket or a text frame', () => {
+    const none = {} as never;
+    const relay = { onOpen: () => {}, onText: () => {}, onAudio: () => {}, onClose: () => {} };
+    const handlers = createSocketHandlers({
+      docStore: {
+        fanout: { trackShareSocket: () => {}, untrackShareSocket: () => {} },
+      } as never,
+      meetingRelay: none,
+      recallRelay: none,
+      voiceRelay: none,
+      spokenRelay: relay as never,
+      appVoiceRelay: none,
+      appStateRelay: none,
+    });
+    const ws = { data: { docId: '', kind: 'spoken' } } as unknown as Parameters<
+      NonNullable<typeof handlers.open>
+    >[0];
+    const heard: string[] = [];
+    const real = recentSound.heard;
+    recentSound.heard = (kind) => void heard.push(kind);
+    try {
+      handlers.open?.(ws);
+      handlers.message(ws, '{"type":"stop"}');
+      expect(heard).toEqual([]);
+      handlers.message(ws, Buffer.from([1, 2]));
+      expect(heard).toEqual(['spoken']);
+      handlers.close?.(ws, 1000, '');
+    } finally {
+      recentSound.heard = real;
+    }
+  });
+});
+
 describe('the connection fields', () => {
   const sse = { streams: 2, queuedChars: 70, maxQueuedChars: 50 };
 
@@ -73,5 +113,19 @@ describe('the connection fields', () => {
       readConnections: () => ({ sockets: { yjs: 2 }, sse }),
     });
     expect(log.sample()).toEndWith(' sockets=yjs:2 sseStreams=2 sseQueuedChars=70 sseQueuedMax=50');
+  });
+});
+
+describe('SoundTally', () => {
+  it('names a kind until its last frame is older than the window', () => {
+    let now = 1000;
+    const t = new SoundTally(() => now);
+    expect(t.within(60_000)).toEqual([]);
+    t.heard('voice');
+    now += 30_000;
+    t.heard('spoken');
+    expect(t.within(60_000)).toEqual(['spoken', 'voice']);
+    now += 30_000;
+    expect(t.within(60_000)).toEqual(['spoken']);
   });
 });

@@ -74,8 +74,10 @@ export interface SseStreamStats {
   maxQueuedChars: number;
 }
 
-/** Every open writer, as a reader of how much text it has queued. */
-const open = new Set<() => number>();
+/** Open writers, each as a reader of how much text it has queued. */
+export type OpenWriters = Set<() => number>;
+/** Every open writer in this process. A test passes a set of its own. */
+const allOpen: OpenWriters = new Set();
 
 /**
  * Open streams and the text waiting in this module's queues. It does not see
@@ -84,7 +86,7 @@ const open = new Set<() => number>();
  * 100 MB written left `desiredSize` at 1 and the heap at 1 MB, and grew the
  * process by over 100 MB, on Linux and macOS both.
  */
-export function sseStreamStats(): SseStreamStats {
+export function sseStreamStats(open: OpenWriters = allOpen): SseStreamStats {
   let queuedChars = 0;
   let maxQueuedChars = 0;
   for (const queuedOn of open) {
@@ -97,6 +99,7 @@ export function sseStreamStats(): SseStreamStats {
 
 export function createSseStreamWriter(
   controller: ReadableStreamDefaultController<Uint8Array>,
+  open: OpenWriters = allOpen,
 ): SseStreamWriter {
   const encoder = new TextEncoder();
   let pending: string[] = [];

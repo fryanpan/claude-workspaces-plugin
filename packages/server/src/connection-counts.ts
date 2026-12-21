@@ -1,6 +1,6 @@
 /**
- * How many sockets of each kind and how many SSE streams are open, for the
- * memory lines. If the heap climbs because something is held, a count that
+ * How many sockets of each kind and how many SSE streams are open, and which
+ * sockets carried sound last, for the memory lines and the forced collection. If the heap climbs because something is held, a count that
  * climbs with it names the holder. Counts only: no id, name or content.
  *
  * One tally per process, like the heap it is read beside.
@@ -25,6 +25,33 @@ export class SocketTally {
     return Object.fromEntries([...this.open].sort(([a], [b]) => (a < b ? -1 : 1)));
   }
 }
+
+/**
+ * When each kind of socket last carried sound, in or out. An open voice socket
+ * is not sound: the lead chat keeps its own open after the microphone is off.
+ */
+export class SoundTally {
+  private readonly last = new Map<string, number>();
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  /** One audio frame went in or out on a socket of this kind. */
+  heard(kind: string): void {
+    this.last.set(kind, this.now());
+  }
+
+  /** The kinds that carried sound in the last `ms`. */
+  within(ms: number): string[] {
+    const since = this.now() - ms;
+    return [...this.last]
+      .filter(([, at]) => at > since)
+      .map(([kind]) => kind)
+      .sort();
+  }
+}
+
+/** Fed by `socket-handlers.ts` for frames in and by each relay for frames out. */
+export const recentSound = new SoundTally();
 
 /** Fed by `socket-handlers.ts` as each socket opens and closes. */
 export const openSockets = new SocketTally();

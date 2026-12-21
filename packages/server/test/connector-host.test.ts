@@ -403,12 +403,13 @@ describe('a connector stream whose reader went away', () => {
   it('leaves the count of open streams', async () => {
     const { host, send } = build();
     const sid = await initialize(send, ALPHA);
-    const before = sseStreamStats().streams;
     const feed = listen(await openStream(send, sid, ALPHA));
     await provenAlive(feed);
-    expect(sseStreamStats().streams).toBe(before + 1);
+    // Compared with itself: an earlier test's stream may close meanwhile.
+    const whileOpen = sseStreamStats().streams;
+    expect(whileOpen).toBeGreaterThan(0);
     feed.stop();
-    await waitFor(() => sseStreamStats().streams === before, {
+    await waitFor(() => sseStreamStats().streams < whileOpen, {
       describe: 'the cancelled stream leaving the count',
     });
     host.stop();
