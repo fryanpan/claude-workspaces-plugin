@@ -1,5 +1,5 @@
 // Temporary: how long a forced full collection holds the thread.
-import { fullGC, heapSize, heapStats } from 'bun:jsc';
+import { edenGC, fullGC, heapSize, heapStats } from 'bun:jsc';
 
 const MB = 1024 * 1024;
 const target = Number(process.argv[2]);
@@ -26,8 +26,22 @@ function block(): Block {
 const mb = () => heapSize() / MB;
 const live: Block[] = [];
 const fill = (into: Block[], to: number) => {
-  while (mb() < to) for (let i = 0; i < 10; i++) into.push(block());
+  while (mb() < to) {
+    for (let i = 0; i < 10; i++) into.push(block());
+    // The reading misses what this cycle allocated until a collection.
+    edenGC();
+  }
 };
+/** Fill to `to` with blocks nothing keeps. Its own function, so no frame of
+ *  the caller's still names them. Returns the live object count at the top. */
+function makeGarbage(to: number): number {
+  const junk: Block[] = [];
+  fill(junk, to);
+  const n = heapStats().objectCount;
+  junk.length = 0;
+  return n;
+}
+if (shape === 'garbage') fullGC();
 const collect = { 'gc-true': () => Bun.gc(true), 'gc-false': () => Bun.gc(false), fullGC }[method]!;
 fill(live, shape === 'live' ? target : 300);
 await Bun.sleep(200);
@@ -36,16 +50,11 @@ let before = 0;
 let after = 0;
 let objects = 0;
 for (let n = 0; n < samples; n++) {
-  let junk: Block[] | null = [];
   if (shape === 'garbage') {
-    // Survives young collections across turns, then all of it is let go.
-    while (mb() < target) {
-      for (let i = 0; i < 10; i++) junk.push(block());
-      await Bun.sleep(1);
-    }
-  } else await Bun.sleep(50);
-  if (n === 0) objects = heapStats().objectCount;
-  junk = null;
+    const count = makeGarbage(target);
+    if (n === 0) objects = count;
+  } else if (n === 0) objects = heapStats().objectCount;
+  await Bun.sleep(50);
   before = mb();
   const t = performance.now();
   collect();

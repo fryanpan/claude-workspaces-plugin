@@ -1,6 +1,6 @@
 // Temporary: at what heap size JSC takes a full collection by itself, when
 // everything allocated outlives a young collection and is then dropped.
-import { heapSize } from 'bun:jsc';
+import { edenGC, heapSize } from 'bun:jsc';
 
 const MB = 1024 * 1024;
 const base = Number(process.argv[2]);
@@ -13,7 +13,10 @@ const part = () =>
     return { id, a: `alpha-${id}-`.padEnd(120, 'x'), b: `beta-${id}-`.padEnd(120, 'y') };
   });
 const live: unknown[] = [];
-while (heapSize() / MB < base) live.push(part());
+while (heapSize() / MB < base) {
+  for (let i = 0; i < 50; i++) live.push(part());
+  edenGC();
+}
 Bun.gc(true);
 const start = heapSize() / MB;
 const recent: unknown[] = [];
