@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { type ConnectionCounts, formatConnectionCounts } from './connection-counts.ts';
 import { formatLoads, loadsInWindow } from './doc-load-sites.ts';
 import { backgroundPasses } from './event-loop.ts';
 /**
@@ -276,6 +277,8 @@ export interface MemoryLineInput {
   buffers: BufferCounters | null;
   /** Docs loaded in this window and by which site; absent, no field. */
   loads?: { loaded: number; by: { tag: string; count: number }[] } | null;
+  /** Open sockets and SSE streams (`connection-counts.ts`); absent, no field. */
+  connections?: ConnectionCounts;
 }
 
 /** The line itself. Space-separated `key=value`; no value holds a space. */
@@ -303,8 +306,10 @@ export function formatMemoryLine(i: MemoryLineInput): string {
     formatCounts('held', s.residentBy) +
     // And what loaded them, after what holds them.
     (i.loads ? formatLoads(i.loads) : '') +
-    // Last: the docs let go that are still in memory.
-    formatCounts('uncollected', s.uncollected)
+    // Then the docs let go that are still in memory.
+    formatCounts('uncollected', s.uncollected) +
+    // Last: what is connected, so a climb can be read against it.
+    (i.connections ? ` ${formatConnectionCounts(i.connections)}` : '')
   );
 }
 
@@ -329,6 +334,8 @@ export interface MemoryLogOptions {
   perfNow?: () => number;
   /** The per-doc buffer counters; the line says `buffers=unavailable` without them. */
   readBuffers?: () => BufferCounters;
+  /** Open sockets and SSE streams; the line leaves them off without it. */
+  readConnections?: () => ConnectionCounts;
 }
 
 /**
@@ -404,6 +411,7 @@ export class MemoryLog {
         census: this.takeCensus(nowMs),
         buffers: this.buffers(),
         loads: this.takeLoads(stats),
+        connections: this.opts.readConnections?.(),
       });
       this.lastActivationsTotal = stats.activationsTotal;
       this.last = { atMs: nowMs, mb };

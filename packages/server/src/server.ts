@@ -87,6 +87,7 @@ import { createEffortScoring } from './effort-scoring.ts';
 import { InflightRegistry, LoopLagMonitor } from './event-loop.ts';
 import { originOfHeaders, withEventOrigin } from './event-origin.ts';
 import { createFolderWatches, liveSourceOf, timerWatch, watchCanWedge } from './folder-watch.ts';
+import { ForcedCollection } from './forced-collection.ts';
 import { createFrameHost } from './frame-host.ts';
 import { frameKeys } from './frame-ticket.ts';
 import { personProofOf, refuseStaleSignIn } from './fresh-signin.ts';
@@ -2650,6 +2651,10 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     thresholdMs: opts.loopBlockThresholdMs ?? undefined,
     inflight: () => inflight.snapshot(),
   });
+  const forcedCollection = new ForcedCollection({
+    recording: () => meetingStore.recordingCount,
+  });
+  forcedCollection.start();
   const workspaceRoutesCtx: WorkspaceRoutesContext = {
     parkedComments,
     agentConnect: {
@@ -3199,6 +3204,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       // onto its dead registry and write `[loop]` lines into unrelated tests'
       // output for the rest of the run.
       loopLag.stop();
+      forcedCollection.stop();
       const signInClosed = boardSignIn?.close();
       taskScheduler.stop();
       doneArchiver.stop();

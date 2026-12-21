@@ -69,7 +69,9 @@ describe('meeting store', () => {
       store.start({ docId: 'one-at-a-time', engine: 'mock', sampleRate: 16_000, mode: 'solo' }),
     ).toBeNull();
     expect(store.active('one-at-a-time')?.meetingId).toBe(first?.meetingId);
+    expect(store.recordingCount).toBe(1);
     first?.stop();
+    expect(store.recordingCount).toBe(0);
     expect(store.active('one-at-a-time')).toBeUndefined();
     const second = store.start({
       docId: 'one-at-a-time',

@@ -47,7 +47,7 @@
 import { randomUUID } from 'node:crypto';
 import { CONNECTOR_INSTRUCTIONS } from '../../../mcp/src/connector-instructions.ts';
 import type { ConnectorSession } from '../../../mcp/src/connector-session.ts';
-import { createSseStreamWriter } from '../sse-writer.ts';
+import { type SseStreamWriter, createSseStreamWriter } from '../sse-writer.ts';
 import { answerSessionMessage } from './answer.ts';
 import type { ConnectorDoor, ConnectorHost, ConnectorHostDeps } from './host-types.ts';
 import {
@@ -237,9 +237,11 @@ export function createConnectorHost(deps: ConnectorHostDeps): ConnectorHost {
     // may not have noticed yet that its reader is gone.
     session.closeStream?.();
     let cleanup: (() => void) | null = null;
+    let writer: SseStreamWriter | null = null;
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
         const out = createSseStreamWriter(controller);
+        writer = out;
         if (rehydrated) {
           out.write(
             sseFrame(null, {
@@ -282,6 +284,7 @@ export function createConnectorHost(deps: ConnectorHostDeps): ConnectorHost {
       },
       cancel() {
         cleanup?.();
+        writer?.cancel();
       },
     });
     if (rehydrated) void entry.connector.ensureWatchesRestored();

@@ -67,6 +67,34 @@ function schedule(w: Waiting): void {
   setImmediate(pump);
 }
 
+export interface SseStreamStats {
+  streams: number;
+  /** Characters queued here on every stream, and on the fullest one. */
+  queuedChars: number;
+  maxQueuedChars: number;
+}
+
+/** Every open writer, as a reader of how much text it has queued. */
+const open = new Set<() => number>();
+
+/**
+ * Open streams and the text waiting in this module's queues. It does not see
+ * a slow reader: Bun takes each chunk at once and holds the backlog outside
+ * the JS heap. Measured in CI on Bun 1.3.10 with a reader that had stopped:
+ * 100 MB written left `desiredSize` at 1 and the heap at 1 MB, and grew the
+ * process by over 100 MB, on Linux and macOS both.
+ */
+export function sseStreamStats(): SseStreamStats {
+  let queuedChars = 0;
+  let maxQueuedChars = 0;
+  for (const queuedOn of open) {
+    const n = queuedOn();
+    queuedChars += n;
+    if (n > maxQueuedChars) maxQueuedChars = n;
+  }
+  return { streams: open.size, queuedChars, maxQueuedChars };
+}
+
 export function createSseStreamWriter(
   controller: ReadableStreamDefaultController<Uint8Array>,
 ): SseStreamWriter {
@@ -74,6 +102,12 @@ export function createSseStreamWriter(
   let pending: string[] = [];
   let queued = false;
   let closed = false;
+  const queuedChars = () => pending.reduce((n, text) => n + text.length, 0);
+  open.add(queuedChars);
+  const end = () => {
+    closed = true;
+    open.delete(queuedChars);
+  };
 
   const self: Waiting = {
     flush() {
@@ -87,7 +121,7 @@ export function createSseStreamWriter(
       } catch {
         // The stream ended between the write and this turn. Nothing to hand
         // over to; the bus removes the sink on the same cancel.
-        closed = true;
+        end();
         return false;
       }
     },
@@ -105,7 +139,7 @@ export function createSseStreamWriter(
       if (closed) return;
       // Still in `waiting` if it was queued; the pump finds nothing to send.
       self.flush();
-      closed = true;
+      end();
       try {
         controller.close();
       } catch {
@@ -113,7 +147,7 @@ export function createSseStreamWriter(
       }
     },
     cancel() {
-      closed = true;
+      end();
       pending = [];
     },
   };

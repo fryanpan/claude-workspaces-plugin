@@ -79,6 +79,36 @@ heap's commonest object types and biggest growers, so heap growth can be told
 from native growth. `doc-store.ts` owns the sampler and `server.ts` counts each request at the
 front door; neither module imports a subsystem.
 
+`forced-collection.ts` and `connection-counts.ts` join Ops and move no
+boundary. The first runs `Bun.gc(true)` when the heap is over 700 MB, at most
+every 30 minutes, and logs `[mem] forced collection` with what it freed.
+`result=held` means it freed under a quarter, so the memory is in use; the next
+try waits six hours. It does not run while a meeting records or a sound socket
+is open, and logs one `forced collection deferred` line instead. The second
+counts open sockets by kind and SSE streams for that line and the memory line.
+
+Why the heap climbs without a leak: Bun asks for a collection about once a
+second, but JavaScriptCore makes nearly all of them "eden" ones, which never
+free an object that survived an earlier one. Its rule for a full collection
+(`Heap::updateAllocationLimits`, with the growth factor Bun 1.3.10 sets) waits
+for about four times what the last full one left. Measured in CI on
+2026-12-21, on Linux and macOS with the RAM size set to 16 GB: a 300 MB heap
+fed only short-lived objects climbed to 1,194 MB, then fell to 300 MB. With
+`BUN_JSC_heapGrowthMaxIncrease=1` it fell at 597 MB. That a prod climb is this
+and not a leak is not proven until a `result=freed` line says so.
+
+`Bun.gc(true)` stopped the thread for these times (median, then longest):
+
+| Heap | Kind | Runs | macOS arm64 | Linux x64 |
+| --- | --- | --- | --- | --- |
+| 700 MB | freed to 307 MB | 20 | 83, 183 ms | 99, 156 ms |
+| 700 MB | all in use | 10 | 118, 147 ms | 221, 232 ms |
+| 1.2 GB | freed to 307 MB | 20 | 236, 330 ms | 145, 154 ms |
+| 1.2 GB | all in use | 10 | 132, 439 ms | 286, 298 ms |
+
+A slow SSE reader is not a cause of heap growth: Bun holds its backlog outside
+the JS heap (`sse-writer.ts` has the measurement), so it shows as footprint.
+
 `server-starts.ts` joins Ops and moves no boundary. `bin.ts` records every
 start of the process in `server-starts.json` beside the deploy log: once at
 start, and again once serving, with the deploy it confirmed. It reads the

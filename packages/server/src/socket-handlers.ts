@@ -40,6 +40,7 @@ import type { AppSocketLink } from './app-socket-link.ts';
 import type { AppStateRelay } from './app-state/relay.ts';
 import type { AppVoiceRelay } from './app-voice/relay.ts';
 import type { CoreSync } from './collab-core-path.ts';
+import { openSockets } from './connection-counts.ts';
 import { type DocStore, type FeedbackWs } from './doc-store.ts';
 import type { SocketEditor } from './edit-sessions.ts';
 import type { MeetingRelay } from './meeting-protocol.ts';
@@ -182,6 +183,7 @@ export function createSocketHandlers(ctx: SocketHandlersContext): WebSocketHandl
     // context per socket.
     perMessageDeflate: true,
     open(ws) {
+      openSockets.opened(ws.data.kind ?? 'yjs');
       if (ws.data.kind === 'recall') return;
       if (ws.data.kind === 'app') {
         // In no doc's `conns`, so a revoked share reaches it only from here.
@@ -326,6 +328,7 @@ export function createSocketHandlers(ctx: SocketHandlersContext): WebSocketHandl
       onMessage(doc, typed, data, ctx.core);
     },
     close(ws, code, reason) {
+      openSockets.closed(ws.data.kind ?? 'yjs');
       if (ws.data.kind === 'recall') {
         // NOT the end of the meeting — see RecallMeetingRelay.onSocketClose.
         if (ws.data.token) recallRelay.onSocketClose(ws.data.token);

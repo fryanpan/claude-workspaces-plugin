@@ -9,7 +9,7 @@
  * stepping the event loop one `setImmediate` at a time, with no clock.
  */
 import { describe, expect, it } from 'bun:test';
-import { createSseStreamWriter } from '../src/sse-writer.ts';
+import { createSseStreamWriter, sseStreamStats } from '../src/sse-writer.ts';
 
 /** A controller that records what was handed to it. */
 function fakeController(opts: { throwOnEnqueue?: boolean } = {}) {
@@ -117,5 +117,38 @@ describe('the SSE stream writer', () => {
     expect(live.chunks).toEqual(['y']);
     // …and the dead one now says so to its next writer.
     expect(() => wDead.write('again')).toThrow();
+  });
+});
+
+describe('the count of open streams', () => {
+  it('holds a stream from its opening to its close, cancel or failed hand-over', async () => {
+    const before = sseStreamStats().streams;
+    const closed = createSseStreamWriter(fakeController().controller);
+    const cancelled = createSseStreamWriter(fakeController().controller);
+    const dead = createSseStreamWriter(fakeController({ throwOnEnqueue: true }).controller);
+    expect(sseStreamStats().streams).toBe(before + 3);
+    closed.close();
+    expect(sseStreamStats().streams).toBe(before + 2);
+    cancelled.cancel();
+    expect(sseStreamStats().streams).toBe(before + 1);
+    dead.write('x');
+    await nextTurn();
+    expect(sseStreamStats().streams).toBe(before);
+  });
+
+  it('adds up the text waiting to be handed over, and names the most on one stream', async () => {
+    const before = sseStreamStats();
+    const a = createSseStreamWriter(fakeController().controller);
+    const b = createSseStreamWriter(fakeController().controller);
+    a.write('x'.repeat(5000));
+    a.write('x'.repeat(1000));
+    b.write('x'.repeat(200));
+    expect(sseStreamStats().queuedChars).toBe(before.queuedChars + 6200);
+    expect(sseStreamStats().maxQueuedChars).toBe(6000);
+    await nextTurn();
+    await nextTurn();
+    expect(sseStreamStats().queuedChars).toBe(before.queuedChars);
+    a.cancel();
+    b.cancel();
   });
 });

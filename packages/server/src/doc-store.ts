@@ -33,6 +33,7 @@ import {
   forgettingWrites,
 } from './cold-threads-cache.ts';
 import { ComponentGrants } from './component-grants.ts';
+import { connectionCounts } from './connection-counts.ts';
 import { DocActivityRecorder } from './doc-activity-recorder.ts';
 import { DocCatalog, type DocCatalogHost } from './doc-catalog.ts';
 import { plotChartError } from './doc-chart-errors.ts';
@@ -731,6 +732,7 @@ export class DocStore {
   private readonly memoryLog = new MemoryLog({
     stats: () => this.stats(),
     readBuffers: () => this.bufferCounters(),
+    readConnections: connectionCounts,
   });
   /** Which caller brought each doc into memory (doc-load-sites.ts). */
   private readonly loadSites = new DocLoadSites();
