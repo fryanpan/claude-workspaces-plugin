@@ -43,7 +43,7 @@ export const COMPRESS_MIN_BYTES = 1024;
 /** Content types worth compressing. Deliberately a short allowlist rather than
  *  a `text/*` sweep, so a streaming body can never fall into it by default. */
 const COMPRESSIBLE =
-  /^(?:application\/json|application\/javascript|application\/manifest\+json|text\/css|text\/html|text\/javascript|image\/svg\+xml)\b/i;
+  /^(?:application\/json|application\/javascript|application\/manifest\+json|application\/x-yjs-update|text\/css|text\/html|text\/javascript|image\/svg\+xml)\b/i;
 
 /** Exported for the test that pins `text/event-stream` OUT of the list. The
  *  gate's value is entirely in what it excludes, and nothing else can observe

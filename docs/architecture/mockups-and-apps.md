@@ -95,6 +95,16 @@ page". Nothing else changes in the data flow: the calls are the same routes
 and sockets, made from a different page. The rule and its limits are in
 [security.md](security.md).
 
+**The host page's script is in its HTML, and the report splits the frame's
+time.** The host page carries `mock-host.js` inline in its head, so the frame's
+request leaves as soon as the frame element is parsed and not one round trip
+later. `mockup-frame-scripts.ts` writes the scripts into the frame, with a
+stamp before the widget's script and one at its end. The mock's load report
+carries them as `msToWidgetStart` and `msToWidgetEnd`, beside `msToFrameStart`
+and `msToFrameLoad`. A slow-load alarm for a mock adds `msWidget` (between the
+two stamps) and `msMockOwn` (the rest of the time after the frame started: the
+mock's own scripts, styles and images).
+
 **The frame may ask for the microphone and the viewer's location.** Its
 `allow` attribute is `microphone; geolocation`, so a map app's "my location"
 button reaches the browser, which still asks each viewer, member or share

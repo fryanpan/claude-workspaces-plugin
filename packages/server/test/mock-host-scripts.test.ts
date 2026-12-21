@@ -4,6 +4,9 @@
  * loads only the presence room's script.
  */
 import { describe, expect, it } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { renderMockHost } from '../src/mockup-frame.ts';
 
 describe('the mock host page', () => {
@@ -53,5 +56,40 @@ describe('the mock host page', () => {
     // The host's own rules come after, so its bar keeps its look.
     expect(owner.indexOf(links)).toBeLessThan(owner.indexOf('<style>'));
     expect(visitor).not.toContain('stylesheet');
+  });
+
+  it("carries its own script's bytes, ahead of everything the frame's request would wait for", async () => {
+    const dist = mkdtempSync(join(tmpdir(), 'mock-host-dist-'));
+    writeFileSync(join(dist, 'mock-host.js'), 'var end="</script>";');
+    const html = renderMockHost({
+      workspaceId: 'w-harbor',
+      docId: 'd-mock',
+      html: '<title>Harborlight mock</title>',
+      url: new URL('http://b.test/workspaces/w-harbor/mockups/d-mock'),
+      items: [{ taskId: 't-1', reviewItemId: 'r-1' }],
+      visitor: false,
+      leadChatHref: '/app/lead-chat-0123456789abcdef.js',
+      styleHrefs: ['/app/styles-0123456789abcdef.css'],
+      widgetDist: dist,
+      headTags: '<script id="errors">hold()</script>',
+    });
+    rmSync(dist, { recursive: true, force: true });
+    const order: string[] = [];
+    await new HTMLRewriter()
+      .on('script, link[rel=stylesheet], iframe', {
+        element: (el) => {
+          if (el.getAttribute('data-items')) {
+            order.push('host');
+            expect(el.getAttribute('src')).toBeNull();
+            expect(el.getAttribute('data-doc-id')).toBe('d-mock');
+          } else order.push(el.getAttribute('id') ?? el.tagName);
+        },
+      })
+      .transform(new Response(html))
+      .text();
+    // An error the host's script throws is held by the buffer before it, and
+    // no stylesheet link is above either: a script after one waits for it.
+    expect(order).toEqual(['errors', 'host', 'link', 'iframe', 'script']);
+    expect(html).toContain('var end="<\\/script>";');
   });
 });

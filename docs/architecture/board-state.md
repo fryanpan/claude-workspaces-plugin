@@ -22,6 +22,18 @@ one reader who opens it. `board-doc-compaction.ts` sheds the doc's delete set
 at hydrate, which is safe for a `ws:` doc and nothing else because the sidecar
 is the record and the projection is reasserted after load. Measured together
 on the live board: 1.53 MB on the wire before, 0.22 MB after.
+**A board's page asks for its content before its script has arrived.** The
+board shell's head runs a short inline script (`board-first-reads.ts`) that
+starts three reads at once: who is signed in, the board's record, and the
+`ws:` doc as one Yjs update (`GET /workspaces/<ws>/y?snapshot=1`). The shell
+also names every static chunk of `board.js` as a `modulepreload`, as Home's
+does. `board/board-early-reads.ts` hands the first two to the code that used
+to start them, and applies the update to the socket's doc if the socket has
+not opened yet, so the rows paint without waiting for the upgrade and the
+sync that follows it. A read that failed, or an update that came after the
+socket opened, is dropped, and the board loads from the socket as before.
+The snapshot is answered at the end of the socket route's own checks, so
+nobody gets one who would be refused the socket.
 **Every page reports its own load, and a slow one raises.** The board, Home,
 the review page, a doc, a mock, a diff and a folder each post one report per
 page load naming the page type and the ms to its main content

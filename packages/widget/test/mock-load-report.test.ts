@@ -6,7 +6,7 @@
  * `mock-load-report-browser.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { reportMockLoad } from '../src/mock-host.ts';
+import { reportMockLoad, whenParsed } from '../src/mock-host.ts';
 
 type Listener = (ev: MessageEvent) => void;
 
@@ -73,6 +73,25 @@ describe('the mock load report', () => {
     });
   });
 
+  it('stamps either side of our widget, so the rest of the wait is the mock’s', () => {
+    const r = rig();
+    r.at(40);
+    r.say('frame-start');
+    r.at(900);
+    r.say('widget-start');
+    r.at(980);
+    r.say('widget-end');
+    r.at(1000);
+    r.say('frame-ready');
+    r.load();
+    expect(r.posted[0]).toMatchObject({
+      msToFrameStart: 40,
+      msToWidgetStart: 900,
+      msToWidgetEnd: 980,
+      msToContent: 1000,
+    });
+  });
+
   it('falls back to the frame load when no bridge said the frame was ready', () => {
     const r = rig();
     r.at(70);
@@ -99,5 +118,29 @@ describe('the mock load report', () => {
     r.load();
     expect(r.post).toHaveBeenCalledTimes(1);
     expect(r.posted[0]?.msToContent).toBe(90);
+  });
+});
+
+describe('starting the host as the page is parsed', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('runs once when the frame is added, and at once when it is there', async () => {
+    let runs = 0;
+    const run = () => {
+      runs += 1;
+    };
+    whenParsed(document, 'iframe[data-cw-mock-frame]', run);
+    document.body.append(document.createElement('p'));
+    await vi.waitFor(() => expect(document.querySelector('p')).not.toBeNull());
+    expect(runs).toBe(0);
+    const frame = document.createElement('iframe');
+    frame.setAttribute('data-cw-mock-frame', '');
+    document.body.append(frame);
+    await vi.waitFor(() => expect(runs).toBe(1));
+    document.body.append(document.createElement('p'));
+    whenParsed(document, 'iframe[data-cw-mock-frame]', run);
+    expect(runs).toBe(2);
   });
 });

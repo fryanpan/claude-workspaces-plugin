@@ -40,7 +40,7 @@ import type { AppVoiceSeed } from '@claude-workspaces/core/app-voice';
 import { assetHref } from '@claude-workspaces/core/asset-manifest';
 import { withAppVoiceSeed } from '../app-voice/seed.ts';
 import type { BrowserSentryConfig, PageType } from '../browser-sentry.ts';
-import { injectSentryHead } from '../browser-sentry.ts';
+import { injectSentryHead, sentryHeadTags } from '../browser-sentry.ts';
 import type { DocStore } from '../doc-store.ts';
 import { type FrameHost, ownWindowHeaders } from '../frame-host.ts';
 import type { LandingReview } from '../landing-review.ts';
@@ -54,11 +54,11 @@ import {
   readMockupCapture,
   readMockupHtml,
 } from '../mockup-capture.ts';
+import { injectFrameScripts } from '../mockup-frame-scripts.ts';
 import {
   MOCK_FRAME_CSP,
   MOCK_HOST_HEADERS,
   fileSandboxHeaders,
-  injectFrameScripts,
   isMockFrameRequest,
   renderMockHost,
   withHeaders,
@@ -76,7 +76,7 @@ import {
   buildProjectArtifacts,
   collectLandingProjects,
   collectLandingWorkspaces,
-  landingModulePreloads,
+  entryModulePreloads,
   readAppAssetManifest,
   renderBoardNotFound,
   renderBoardShell,
@@ -423,31 +423,27 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
     if (!isMockFrameRequest(url)) {
       const frame =
         frameHost?.frameFor(req, Boolean(visitor), workspaceId, mayMintAppVoice) ?? null;
-      const host = injectSentryHead(
-        renderMockHost({
-          workspaceId,
-          docId: doc.meta.docId,
-          html,
-          workspaceName: taskStore.getWorkspace(workspaceId)?.name,
-          docTitle: doc.meta.title,
-          url,
-          // The host relays an answer only for what the frame may answer.
-          items: linked
-            .filter((i) => i.answerAt === undefined)
-            .map((i) => ({ taskId: i.taskId, reviewItemId: i.reviewItemId })),
-          visitor: Boolean(visitor),
-          coachHref: assetHref(readAppAssetManifest(markdownAppDist), 'coach.js'),
-          leadChatHref: assetHref(readAppAssetManifest(markdownAppDist), 'lead-chat.js'),
-          styleHrefs: ['styles.css', 'tokens.css'].map((n) =>
-            assetHref(readAppAssetManifest(markdownAppDist), n),
-          ),
-          presenceHref: assetHref(readAppAssetManifest(markdownAppDist), 'presence.js'),
-          frame,
-        }),
-        browserSentry,
-        'mockup',
-        readAppAssetManifest(markdownAppDist),
-      );
+      const assets = readAppAssetManifest(markdownAppDist);
+      const host = renderMockHost({
+        workspaceId,
+        docId: doc.meta.docId,
+        html,
+        workspaceName: taskStore.getWorkspace(workspaceId)?.name,
+        docTitle: doc.meta.title,
+        url,
+        // The host relays an answer only for what the frame may answer.
+        items: linked
+          .filter((i) => i.answerAt === undefined)
+          .map((i) => ({ taskId: i.taskId, reviewItemId: i.reviewItemId })),
+        visitor: Boolean(visitor),
+        coachHref: assetHref(assets, 'coach.js'),
+        leadChatHref: assetHref(assets, 'lead-chat.js'),
+        styleHrefs: ['styles.css', 'tokens.css'].map((n) => assetHref(assets, n)),
+        presenceHref: assetHref(assets, 'presence.js'),
+        frame,
+        widgetDist,
+        headTags: sentryHeadTags(browserSentry, 'mockup', assets),
+      });
       return new Response(host, {
         headers: {
           ...MOCK_HOST_HEADERS,
@@ -540,7 +536,7 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
         // Never for a visitor, like the widget: the chat's own route refuses
         // one, and an id it cannot use is a board it was not shared.
         feedback ? (review.planWorkspaceId ?? '') : '',
-        landingModulePreloads(markdownAppDist, assets),
+        entryModulePreloads(markdownAppDist, assets, 'landing.js'),
       ),
       { headers: HTML_SHELL_HEADERS },
     );
@@ -634,6 +630,7 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
           headers: { 'content-type': 'text/html; charset=utf-8' },
         });
       }
+      const assets = readAppAssetManifest(markdownAppDist);
       return new Response(
         renderBoardShell(workspace.id, workspace.name, {
           feedback: !visitor,
@@ -643,7 +640,8 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
           visitor: Boolean(visitor),
           visitorHome,
           sentry: browserSentry,
-          assets: readAppAssetManifest(markdownAppDist),
+          assets,
+          preloadChunks: entryModulePreloads(markdownAppDist, assets, 'board.js'),
         }),
         { headers: HTML_SHELL_HEADERS },
       );

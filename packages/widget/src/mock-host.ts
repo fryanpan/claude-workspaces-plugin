@@ -3,7 +3,8 @@
  * makes a board call for it.
  *
  * `server/src/mockup-frame.ts` renders this page with one empty iframe and
- * this script, whose data attributes name the workspace, the doc and the
+ * this script, written into its head so that the frame is asked for as the
+ * page is parsed. Its data attributes name the workspace, the doc and the
  * ticket items docked on it — ids the server resolved, so the frame has no say
  * in them. The script:
  *
@@ -380,8 +381,11 @@ const LOAD_DEADLINE_MS = 15_000;
  * two images took 3s from another server reported 3,051ms against 52ms to
  * DOMContentLoaded. It is still sent, as `msToFrameLoad`, so the extra time
  * stays in the board's log. `msToFrameStart` is when the bridge first ran:
- * the frame's HTML had arrived, so a gap from there to the content stamp is
- * the mock's own parser-blocking scripts or our widget.
+ * the frame's HTML had begun to arrive. `msToWidgetStart` and `msToWidgetEnd`
+ * are either side of the comment widget's script (the server writes the two
+ * words around it, `mockup-frame-scripts.ts`), so a gap from the frame's
+ * start to the content stamp splits: between those two is our widget, and the
+ * rest is the mock's own stylesheets and scripts.
  *
  * Every stamp is this page's clock read when the word arrives; the frame
  * sends no numbers. A frame that never says `frame-ready` (no bridge) is
@@ -397,6 +401,8 @@ export function reportMockLoad(
   if (!frame || !workspaceId) return;
   const msToBoot = Math.round(now());
   let frameStart: number | null = null;
+  let widgetStart: number | null = null;
+  let widgetEnd: number | null = null;
   let ready: number | null = null;
   let loaded: number | null = null;
   let sent = false;
@@ -414,6 +420,8 @@ export function reportMockLoad(
         msToBoot,
         ...(content === null ? {} : { msToContent: content }),
         ...(frameStart === null ? {} : { msToFrameStart: frameStart }),
+        ...(widgetStart === null ? {} : { msToWidgetStart: widgetStart }),
+        ...(widgetEnd === null ? {} : { msToWidgetEnd: widgetEnd }),
         ...(loaded === null ? {} : { msToFrameLoad: loaded }),
       }),
     }).catch(() => {});
@@ -423,6 +431,8 @@ export function reportMockLoad(
     if (sent || ev.source !== frame.contentWindow) return;
     const cw = (ev.data as { cw?: unknown } | null)?.cw;
     if (cw === 'frame-start' && frameStart === null) frameStart = Math.round(now());
+    if (cw === 'widget-start' && widgetStart === null) widgetStart = Math.round(now());
+    if (cw === 'widget-end' && widgetEnd === null) widgetEnd = Math.round(now());
     if (cw === 'frame-ready' && ready === null) ready = Math.round(now());
   });
   frame.addEventListener(
@@ -435,33 +445,54 @@ export function reportMockLoad(
   );
 }
 
+/** Runs `run` once the page holds `selector`: now, or as the parser adds it.
+ *  The element is written after this script, and waiting for the whole page
+ *  would wait for its stylesheets too. */
+export function whenParsed(doc: Document, selector: string, run: () => void): void {
+  if (doc.querySelector(selector)) {
+    run();
+    return;
+  }
+  const seen = new MutationObserver(() => {
+    if (!doc.querySelector(selector)) return;
+    seen.disconnect();
+    run();
+  });
+  seen.observe(doc, { childList: true, subtree: true });
+}
+
+const FRAME = 'iframe[data-cw-mock-frame]';
+// Read now: it is null once this script has finished.
 const hostScript = document.currentScript as HTMLScriptElement | null;
-hostMock({
-  script: hostScript,
-  placeholder: document.querySelector<HTMLIFrameElement>('iframe[data-cw-mock-frame]'),
-  location: window.location,
-  storage: () => window.localStorage,
-  keep: () => window.localStorage,
-  bar: document.querySelector<HTMLElement>('[data-cw-comments]'),
-  session: () => window.sessionStorage,
-  fetch: (input, init) => window.fetch(input, init),
-  WebSocket: window.WebSocket,
-  EventSource: window.EventSource,
-  onMessage: (fn) => window.addEventListener('message', fn),
-  onWake: (fn) => {
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) fn();
-    });
-    window.addEventListener('pageshow', fn);
-    window.addEventListener('online', fn);
-  },
-  activated: () => tapConfirmed(navigator),
-  startCapture: startPcmCapture,
-});
-reportMockLoad(
-  document.querySelector<HTMLIFrameElement>('iframe[data-cw-mock-frame]'),
-  hostScript?.dataset.workspaceId ?? '',
-  (path, init) => window.fetch(path, init),
-  (fn) => window.addEventListener('message', fn),
-);
-tellFrameView(document.querySelector<HTMLIFrameElement>('iframe[data-cw-mock-frame]'));
+const startHost = (): void => {
+  hostMock({
+    script: hostScript,
+    placeholder: document.querySelector<HTMLIFrameElement>(FRAME),
+    location: window.location,
+    storage: () => window.localStorage,
+    keep: () => window.localStorage,
+    bar: document.querySelector<HTMLElement>('[data-cw-comments]'),
+    session: () => window.sessionStorage,
+    fetch: (input, init) => window.fetch(input, init),
+    WebSocket: window.WebSocket,
+    EventSource: window.EventSource,
+    onMessage: (fn) => window.addEventListener('message', fn),
+    onWake: (fn) => {
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) fn();
+      });
+      window.addEventListener('pageshow', fn);
+      window.addEventListener('online', fn);
+    },
+    activated: () => tapConfirmed(navigator),
+    startCapture: startPcmCapture,
+  });
+  reportMockLoad(
+    document.querySelector<HTMLIFrameElement>(FRAME),
+    hostScript?.dataset.workspaceId ?? '',
+    (path, init) => window.fetch(path, init),
+    (fn) => window.addEventListener('message', fn),
+  );
+  tellFrameView(document.querySelector<HTMLIFrameElement>(FRAME));
+};
+if (hostScript) whenParsed(document, FRAME, startHost);

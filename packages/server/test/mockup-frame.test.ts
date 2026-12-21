@@ -271,7 +271,7 @@ describe('serving a mock through its host, and stamping what the frame sends', (
     expect(host.status).toBe(200);
     expect(host.headers.get('content-security-policy')).toBe("frame-ancestors 'self'");
     expect(hostHtml).toContain('data-src="?v=1&amp;cw-frame=1"');
-    expect(hostHtml).toContain('/widget/mock-host.js');
+    expect(hostHtml).toMatch(/<script[^>]* data-doc-id="[^"]+" data-items="\[\]">/);
     expect(hostHtml).not.toContain('Riverbend prices');
 
     const frame = await get(`/workspaces/${ws}/mockups/${mock}?v=1&cw-frame=1`);

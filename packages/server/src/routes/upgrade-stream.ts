@@ -57,6 +57,7 @@ import { appStateBelowEdit, appStateViewerRole, refuseAppState } from '../app-st
 import type { AppStateTokenCheck } from '../app-state/token.ts';
 import { refuseAppVoice } from '../app-voice/gate.ts';
 import { authorizeAgentCaller } from '../auth/agent-token.ts';
+import { boardSnapshotResponse, isBoardSnapshot } from '../board-first-reads.ts';
 import type { DocStore } from '../doc-store.ts';
 import type { SocketEditor } from '../edit-sessions.ts';
 import { currentEventOrigin } from '../event-origin.ts';
@@ -740,6 +741,18 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
           taskStore.getWorkspace(boardRoom.workspaceId) !== undefined ||
           docStore.list().some((m) => m.workspaceId === boardRoom.workspaceId);
         if (!roomExists) return j(404, { error: 'workspace not found' });
+        // `?snapshot=1`: the board page asking for the doc before its socket
+        // (`board-first-reads.ts`). It is for a person's page, so a token or
+        // an agent's grant, which only the socket's own rules cover, gets none.
+        if (isBoardSnapshot(req, url)) {
+          if (boardAgent || widgetTokenProved || widgetDoorGrant !== null) {
+            return j(403, { error: 'socket_only' });
+          }
+          const board = docStore.get(`ws:${boardRoom.workspaceId}`);
+          return board
+            ? boardSnapshotResponse(board.ydoc)
+            : j(404, { error: 'workspace not found' });
+        }
         const roomReadOnly = requireSignInToWrite && provedNobody();
         // `?presence=1`: a doc or whiteboard page joining the room to say
         // where its person is. Same gate as the board's own socket; it is

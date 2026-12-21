@@ -103,6 +103,13 @@ export interface LoadReportReading {
   connReused?: unknown;
   viaServiceWorker?: unknown;
   nextHopProtocol?: unknown;
+  /** A mock's frame (`reportMockLoad` in the widget's `mock-host.ts`): its
+   *  first script ran, the widget's began and ended, and everything in it had
+   *  loaded. Never judged; `frameExtra` splits the time by whose it was. */
+  msToFrameStart?: unknown;
+  msToWidgetStart?: unknown;
+  msToWidgetEnd?: unknown;
+  msToFrameLoad?: unknown;
 }
 
 /**
@@ -222,6 +229,41 @@ export function slowLoadVerdict(report: LoadReportReading): SlowLoadVerdict | nu
 
 /** The one line a reader of the alert sees first. It leads with the page
  *  type, because that decides where to look. */
+/** A mock's frame stamps, in the order they happen. */
+const FRAME_FIELDS = [
+  'msToFrameStart',
+  'msToWidgetStart',
+  'msToWidgetEnd',
+  'msToFrameLoad',
+] as const satisfies readonly (keyof LoadReportReading)[];
+
+/**
+ * Where a mock's time went once its frame had arrived, as Sentry extra
+ * strings: the stamps, and from them the widget's own share (`msWidget`) and
+ * the mock's (`msMockOwn`, its stylesheets and scripts that hold the page
+ * up). The two add up to the time from the frame's start to its content, and
+ * are left out when a stamp they need never came.
+ */
+export function frameExtra(report: LoadReportReading): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of FRAME_FIELDS) {
+    const v = report[key];
+    if (typeof v === 'number') out[key] = String(v);
+  }
+  const { msToFrameStart: start, msToWidgetStart: from, msToWidgetEnd: to } = report;
+  const content = report.msToContent;
+  if (
+    typeof start === 'number' &&
+    typeof from === 'number' &&
+    typeof to === 'number' &&
+    typeof content === 'number'
+  ) {
+    out.msWidget = String(to - from);
+    out.msMockOwn = String(content - start - (to - from));
+  }
+  return out;
+}
+
 export function slowLoadMessage(workspaceId: string | null, verdict: SlowLoadVerdict): string {
   const where = workspaceId
     ? `${verdict.page} page on board ${workspaceId}`
@@ -277,6 +319,7 @@ export class SlowLoadAlarm {
       msToContent: String(verdict.msToContent ?? 'never'),
       budgetMs: String(verdict.budgetMs),
       ...navigationExtra(report),
+      ...frameExtra(report),
     });
     return verdict;
   }
