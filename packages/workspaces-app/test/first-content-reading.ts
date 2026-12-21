@@ -92,6 +92,10 @@ export function firstContentTable(run: FirstContentRun): string {
     );
   });
   const without = run.boardWithoutSocket.contentMs;
+  const frame = (loads: PageLoad[]) => {
+    const trips = loads.flatMap((l) => l.trips.filter((t) => t.name === 'frame'));
+    return `${Math.round(median(trips.map((t) => t.asked)))} / ${Math.round(median(trips.map((t) => t.end)))}`;
+  };
   const widths = (loads: PageLoad[]) =>
     loads.map((l) => `${l.mockWidth}/${l.windowWidth}`).join(' ');
   return [
@@ -99,6 +103,8 @@ export function firstContentTable(run: FirstContentRun): string {
     '|---|---|---|---|---|---|',
     ...rows,
     `Board with no socket: ${without === null ? 'never shown' : `${Math.round(without)} ms`}`,
+    `The mock's frame, median ms asked for / started: cold ${frame(run.loads['mock cold'])}; ` +
+      `warm ${frame(run.loads['mock warm'])}`,
     `Width the mock's first script read / its window: cold ${widths(run.loads['mock cold'])}; ` +
       `warm ${widths(run.loads['mock warm'])}; styles held ${widths([run.mockBeforeStyles])}`,
   ].join('\n');
