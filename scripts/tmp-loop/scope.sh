@@ -13,8 +13,8 @@ one() {
   done
   echo "RESULT $name looks=$p wrong=$bad/10 other=$other ${said:0:200}"
 }
-for p in 3 10 20 50 150 500; do one default $p; done
-for p in 20 50 150; do
+for p in 3 10 30 100; do one default $p; done
+for p in 10 30; do
   BUN_JSC_useDFGJIT=0 one no-dfg $p
   BUN_JSC_useFTLJIT=0 one no-ftl $p
   BUN_JSC_useConcurrentJIT=0 one no-concurrent $p
