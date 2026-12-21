@@ -119,9 +119,9 @@ describe.skipIf(CHROME === null)('first content on a phone link', () => {
       expect(load.trips.filter((t) => t.name.endsWith('.css'))).toHaveLength(0);
     }
     // Chrome hands a frame in a process of its own its size a moment after the
-    // frame commits, and now and then a script is sooner (1 load in 40, styles
-    // held or not, and as many before the frame was asked for this early). So
-    // one zero says nothing; a frame the page had not laid out reads only zeros.
+    // frame commits, and now and then a script is sooner: 1 ordinary load in
+    // 40, and as many before the frame was asked for this early. So one zero
+    // says nothing. Without the host's own layout, 10 loads of 10 read zero.
     const real = mockBeforeStyles.filter((l) => l.mockWidth === l.windowWidth);
     expect(real.length).toBeGreaterThan(mockBeforeStyles.length / 2);
   });
