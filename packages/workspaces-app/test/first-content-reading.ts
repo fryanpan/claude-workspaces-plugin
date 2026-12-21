@@ -1,0 +1,95 @@
+/**
+ * What `first-content-browser-driver.ts` reads off one page load, and the
+ * arithmetic on it. Every time is milliseconds from navigation start.
+ */
+
+/** One request, or one half of a socket's opening. */
+export interface Trip {
+  name: string;
+  /** When the page asked for it, queued or not. */
+  asked: number;
+  /** When it went out on a connection. */
+  start: number;
+  end: number;
+}
+
+export interface PageLoad {
+  /** When the reader's content was on screen; null when it never was. */
+  contentMs: number | null;
+  /** How long the page's own request waited for its first byte. */
+  pageWaitMs: number;
+  /** When the page's HTML had arrived in full. */
+  pageEndMs: number;
+  /** Every request that had finished, and a socket's opening and first sync. */
+  trips: Trip[];
+  /** A mock only: when its frame was given an address to load. */
+  frameAskedMs: number | null;
+}
+
+export type Page = 'board' | 'mock';
+export type Cache = 'cold' | 'warm';
+
+export interface FirstContentRun {
+  roundTripMs: number;
+  runs: number;
+  /** The addresses of the board bundle and the chunks it imports statically. */
+  boardEntry: string;
+  boardChunks: string[];
+  /** The board's address, for telling its own reads apart. */
+  boardPath: string;
+  loads: Record<`${Page} ${Cache}`, PageLoad[]>;
+  /** A board opened in a browser whose sockets never open. */
+  boardWithoutSocket: PageLoad;
+}
+
+/**
+ * The longest run of requests before `until` that each began after the one
+ * before it had ended, the page itself included: how many round trips the
+ * content waited for one after another. An answer that took under
+ * `0.8 * roundTripMs` came from the browser's cache and made no trip.
+ */
+export function tripsInSeries(load: PageLoad, roundTripMs: number): string[] {
+  const until = load.contentMs;
+  if (until === null) return [];
+  const real = load.trips
+    .filter((t) => t.end <= until && t.end - t.start >= roundTripMs * 0.8)
+    .sort((a, b) => a.end - b.end);
+  const best: string[][] = [];
+  real.forEach((t, i) => {
+    let before: string[] = ['page'];
+    for (let j = 0; j < i; j++) {
+      const chain = best[j];
+      const prev = real[j];
+      if (chain && prev && prev.end <= t.start && chain.length > before.length) before = chain;
+    }
+    best.push([...before, t.name]);
+  });
+  return best.reduce((a, b) => (b.length > a.length ? b : a), ['page']);
+}
+
+export function median(values: number[]): number {
+  const s = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? (s[mid] ?? Number.NaN) : ((s[mid - 1] ?? 0) + (s[mid] ?? 0)) / 2;
+}
+
+/** The table a CI log carries, one row per page and cache state. */
+export function firstContentTable(run: FirstContentRun): string {
+  const rows = Object.entries(run.loads).map(([name, loads]) => {
+    const times = loads.map((l) => l.contentMs).filter((t): t is number => t !== null);
+    const chains = loads.map((l) => tripsInSeries(l, run.roundTripMs));
+    const longest = chains.reduce((a, b) => (b.length > a.length ? b : a), []);
+    return (
+      `| ${name} | ${times.length}/${loads.length} | ${Math.round(median(times))} | ` +
+      `${Math.round(Math.min(...times))}-${Math.round(Math.max(...times))} | ` +
+      `${median(chains.map((c) => c.length))} | ${longest.join(' > ')} |`
+    );
+  });
+  const without = run.boardWithoutSocket.contentMs;
+  return [
+    '| load | shown | median ms | range ms | trips in series | longest series |',
+    '|---|---|---|---|---|---|',
+    ...rows,
+    `Board with no socket: ${without === null ? 'never shown' : `${Math.round(without)} ms`}`,
+  ].join('\n');
+}
