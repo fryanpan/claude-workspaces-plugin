@@ -64,7 +64,7 @@ import {
 import type { AppStateReader } from '../app-state/gate.ts';
 import { fetchFromApp, readAppBody } from '../app-upstream-timing.ts';
 import { APP_DOWN_HEADER, renderAppWaiting } from '../app-waiting-page.ts';
-import { type BrowserSentryConfig, sentryHeadTags } from '../browser-sentry.ts';
+import { type BrowserSentryConfig, injectSentryHead } from '../browser-sentry.ts';
 import type { DocStore } from '../doc-store.ts';
 import { type FrameHost, ownWindowHeaders, repeatedDoorRedirect } from '../frame-host.ts';
 import { type WorkspaceScope, restIs } from '../middleware/workspace-scope.ts';
@@ -462,23 +462,26 @@ async function serveApp(
           rq.member ?? undefined,
           ctx.appStateFrameGrant(rq.appStateReader(workspaceId)),
         ) ?? null;
-      const host = renderMockHost({
-        workspaceId,
-        docId: meta.docId,
-        html: page,
-        workspaceName: boardName(rq.scope),
-        docTitle: meta.title,
-        url,
-        items: [],
-        visitor: rq.visitor,
-        coachHref: assetHref(assets, 'coach.js'),
-        leadChatHref: assetHref(assets, 'lead-chat.js'),
-        styleHrefs: [assetHref(assets, 'styles.css'), assetHref(assets, 'tokens.css')],
-        presenceHref: assetHref(assets, 'presence.js'),
-        frame,
-        widgetDist: ctx.widgetDist,
-        headTags: sentryHeadTags(ctx.browserSentry, 'mockup', assets),
-      });
+      const host = injectSentryHead(
+        renderMockHost({
+          workspaceId,
+          docId: meta.docId,
+          html: page,
+          workspaceName: boardName(rq.scope),
+          docTitle: meta.title,
+          url,
+          items: [],
+          visitor: rq.visitor,
+          coachHref: assetHref(assets, 'coach.js'),
+          leadChatHref: assetHref(assets, 'lead-chat.js'),
+          styleHrefs: [assetHref(assets, 'styles.css'), assetHref(assets, 'tokens.css')],
+          presenceHref: assetHref(assets, 'presence.js'),
+          frame,
+        }),
+        ctx.browserSentry,
+        'mockup',
+        assets,
+      );
       return new Response(host, {
         status: up.status,
         headers: { ...MOCK_HOST_HEADERS, ...ownWindowHeaders(frame) },
