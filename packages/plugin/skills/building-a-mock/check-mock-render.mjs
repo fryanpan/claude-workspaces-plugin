@@ -10,6 +10,7 @@
  * Usage:
  *   node check-mock-render.mjs --url <the mock's URL on the board> [--out <dir>]
  *        [--sizes 1900x1200,1180x820,430x932] [--timeout <ms>] [--chrome <path>]
+ *        [--launch-timeout <ms>]
  *
  * Exit 0: the widget showed at every size, every own stylesheet and script
  * loaded, and nothing scrolled sideways at the narrowest. Exit 1: a check
@@ -41,12 +42,19 @@ const CHROME_CANDIDATES = [
 ];
 
 const USAGE =
-  'usage: node check-mock-render.mjs --url <mock url> [--out <dir>] [--sizes WxH,...] [--timeout <ms>] [--chrome <path>]';
+  'usage: node check-mock-render.mjs --url <mock url> [--out <dir>] [--sizes WxH,...] [--timeout <ms>] [--chrome <path>] [--launch-timeout <ms>]';
 
 class UsageError extends Error {}
 
 function parseArgs(argv) {
-  const opts = { url: '', out: '', sizes: DEFAULT_SIZES, timeout: 20000, chrome: '' };
+  const opts = {
+    url: '',
+    out: '',
+    sizes: DEFAULT_SIZES,
+    timeout: 20000,
+    chrome: '',
+    launchTimeout: 30000,
+  };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     const value = argv[i + 1];
@@ -57,16 +65,19 @@ function parseArgs(argv) {
       '--sizes': 'sizes',
       '--timeout': 'timeout',
       '--chrome': 'chrome',
+      '--launch-timeout': 'launchTimeout',
     }[flag];
     if (!key || value === undefined)
       throw new UsageError(`unknown or incomplete argument ${flag}\n${USAGE}`);
-    opts[key] = key === 'timeout' ? Number(value) : value;
+    opts[key] = typeof opts[key] === 'number' ? Number(value) : value;
     i++;
   }
   if (!/^https?:\/\//.test(opts.url))
     throw new UsageError(`--url must be an http(s) address\n${USAGE}`);
   if (!Number.isFinite(opts.timeout) || opts.timeout <= 0)
     throw new UsageError('--timeout must be a positive number of ms');
+  if (!Number.isFinite(opts.launchTimeout) || opts.launchTimeout <= 0)
+    throw new UsageError('--launch-timeout must be a positive number of ms');
   opts.sizes = opts.sizes.split(',').map((s) => {
     const m = /^(\d+)x(\d+)$/.exec(s.trim());
     if (!m) throw new UsageError(`bad size "${s}", expected WxH`);
@@ -121,7 +132,25 @@ class Cdp {
   }
 }
 
-async function launch(bin) {
+/**
+ * Chrome sometimes starts and never announces its DevTools port. That one is
+ * killed and started again, once. One that exited is not: a second start would
+ * fail the same way.
+ */
+async function launch(bin, waitMs) {
+  const first = await launchOnce(bin, waitMs);
+  if (first.cdp) return first;
+  if (first.silent) {
+    process.stderr.write(`Chrome announced no DevTools port in ${waitMs}ms; relaunching it once\n`);
+    const second = await launchOnce(bin, waitMs);
+    if (second.cdp) return second;
+    throw new UsageError(`Chrome never came up (${bin}): ${second.why}, on its second launch`);
+  }
+  throw new UsageError(`Chrome never came up (${bin}): ${first.why}`);
+}
+
+/** One launch: the open client and its `stop`, or why there is none. */
+async function launchOnce(bin, waitMs) {
   const profile = mkdtempSync(join(tmpdir(), 'cw-mock-check-'));
   const extra = (process.env.CW_CHROME_ARGS ?? '').split(/\s+/).filter(Boolean);
   const proc = spawn(
@@ -141,8 +170,9 @@ async function launch(bin) {
   // Chrome keeps writing its profile until it has actually exited, so wait
   // for the exit before removing it, and never let cleanup fail the verdict.
   const exited = new Promise((r) => proc.once('exit', r));
+  const running = () => proc.exitCode === null && proc.signalCode === null;
   const stop = async () => {
-    if (proc.exitCode === null) proc.kill('SIGKILL');
+    if (running()) proc.kill('SIGKILL');
     await Promise.race([exited, sleep(5000)]);
     try {
       rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
@@ -151,16 +181,27 @@ async function launch(bin) {
     }
   };
   const portFile = join(profile, 'DevToolsActivePort');
-  for (let i = 0; i < 300; i++) {
+  const deadline = Date.now() + waitMs;
+  while (Date.now() < deadline && running()) {
     if (existsSync(portFile)) {
       const [port, path] = readFileSync(portFile, 'utf8').split('\n');
-      if (port && path) return { cdp: await Cdp.open(`ws://127.0.0.1:${port}${path}`), stop };
+      if (port && path) {
+        try {
+          return { cdp: await Cdp.open(`ws://127.0.0.1:${port}${path}`), stop };
+        } catch (e) {
+          await stop();
+          throw e;
+        }
+      }
     }
-    if (proc.exitCode !== null) break;
     await sleep(100);
   }
+  const silent = running();
+  const why = silent
+    ? `no DevTools port in ${waitMs}ms`
+    : `it exited (${proc.exitCode ?? proc.signalCode})`;
   await stop();
-  throw new UsageError(`Chrome never came up (${bin})`);
+  return { silent, why };
 }
 
 /** Runs in every document on the page: the host and the mock's own frame. */
@@ -339,7 +380,7 @@ async function main() {
     }
     opts.out = opts.out || mkdtempSync(join(tmpdir(), 'cw-mock-shots-'));
     mkdirSync(opts.out, { recursive: true });
-    browser = await launch(findChrome(opts.chrome));
+    browser = await launch(findChrome(opts.chrome), opts.launchTimeout);
   } catch (e) {
     process.stderr.write(`${e.message}\n`);
     return 2;

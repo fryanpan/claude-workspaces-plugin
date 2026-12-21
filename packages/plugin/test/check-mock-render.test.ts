@@ -9,8 +9,10 @@
  * nothing here reads a source file, a bundle or a stylesheet.
  */
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { chromeForSuite } from '../../../scripts/browser-tests.ts';
 // Types only: importing a value would run the driver in this process.
 import type { RenderReading } from './check-mock-render-driver.ts';
@@ -39,6 +41,60 @@ describe('the check refuses to run on bad input, without launching anything', ()
     expect(r.status).toBe(2);
     expect(r.stderr).toContain('bad size "430"');
   });
+});
+
+describe('a Chrome that does not come up', () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  /** Runs the check on a stand-in Chrome: `body` is shell, where `$n` is which
+   *  launch this is and `$prof` the profile it was given. */
+  const checkWith = (body: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'cw-fake-chrome-'));
+    dirs.push(dir);
+    const bin = join(dir, 'chrome');
+    const count = join(dir, 'launches');
+    writeFileSync(
+      bin,
+      `#!/bin/sh
+for a in "$@"; do case "$a" in --user-data-dir=*) prof="\${a#--user-data-dir=}";; esac; done
+echo x >> '${count}'; n=$(wc -l < '${count}')
+${body}
+`,
+      { mode: 0o755 },
+    );
+    const args = ['--url', 'http://127.0.0.1:1/', '--chrome', bin, '--launch-timeout', '1500'];
+    const r = spawnSync('node', [CHECK, ...args], { encoding: 'utf8' });
+    return { ...r, launches: readFileSync(count, 'utf8').trim().split('\n').length };
+  };
+
+  it('is started again once when it says nothing, and the second one is used', () => {
+    const r = checkWith(`[ "$n" -le 1 ] && exec sleep 60
+printf '1\\n/devtools/browser/fake\\n' > "$prof/DevToolsActivePort"
+exec sleep 60`);
+    expect(r.launches).toBe(2);
+    expect(r.stderr).toContain('relaunching it once');
+    // Nothing listens on the port the stand-in names, so the check stops at
+    // connecting to it: past the launch.
+    expect(r.stderr).not.toContain('never came up');
+    expect(r.status).toBe(2);
+  }, 30_000);
+
+  it('fails after two silent launches, and says so', () => {
+    const r = checkWith('exec sleep 60');
+    expect(r.launches).toBe(2);
+    expect(r.stderr).toContain('no DevTools port in 1500ms, on its second launch');
+    expect(r.status).toBe(2);
+  }, 30_000);
+
+  it('is not started again when it exited, and the exit is named', () => {
+    const r = checkWith('exit 3');
+    expect(r.launches).toBe(1);
+    expect(r.stderr).toContain('it exited (3)');
+    expect(r.status).toBe(2);
+  }, 30_000);
 });
 
 let reading: RenderReading;

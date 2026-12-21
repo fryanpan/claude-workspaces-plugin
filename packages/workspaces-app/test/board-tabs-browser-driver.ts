@@ -153,7 +153,11 @@ async function main(): Promise<void> {
         shown: '[data-pane="prompts"]',
       },
     ];
-    for (const [width, height] of SIZES) {
+    // Each size and each tab is a call, not a pass of a loop. In Bun 1.3.10 a
+    // closure made in a later pass can read an earlier pass's variables
+    // (#1699). Here that is the first size's page, already closed, and a wait
+    // on it hung this driver at the second size until its deadline.
+    const walkAt = async (width: number, height: number): Promise<void> => {
       step(`walking at ${width}`);
       const firstPerson = await openPerson(width, height, {
         anonId: `first-person-tabs${width}`,
@@ -161,7 +165,7 @@ async function main(): Promise<void> {
         ws,
       });
       await navigate(firstPerson, `${base}${B}`);
-      for (const tab of tabs) {
+      const openTab = async (tab: Tab): Promise<void> => {
         step(`${width} ${tab.name}`);
         await reach(firstPerson, base, tab);
         const seen = async () =>
@@ -196,9 +200,11 @@ async function main(): Promise<void> {
           shownAfterReload,
           ...(readings.length > 0 ? { missing: readings } : {}),
         });
-      }
+      };
+      for (const tab of tabs) await openTab(tab);
       await closePerson(firstPerson);
-    }
+    };
+    for (const [width, height] of SIZES) await walkAt(width, height);
     const run: BoardTabsRun = {
       workspaceId: ws,
       taskId: board.taskId,

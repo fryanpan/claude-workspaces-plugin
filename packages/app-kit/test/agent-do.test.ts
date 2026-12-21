@@ -76,9 +76,9 @@ describe('a live dashboard', { timeout: 20_000 }, () => {
   it('turns a burst of writes into one push every view-role page renders', async () => {
     const alice = await dashboardPage('riverbend', 'alice');
     const bob = await dashboardPage('riverbend', 'bob');
-    // Only the last write names a delay the test waits out. Three writes a
-    // loaded runner spreads over more than the fixture's 300ms are not a
-    // burst: the first ones are pushed alone, and the count of pushes is 2.
+    // The first two ask for a delay no runner outlasts, and the last takes the
+    // fixture's own 300ms. With 300ms on all three, a loaded runner that took
+    // longer between posts got two pushes, and this count never came.
     const burst = [
       { value: 6, debounceMs: 60_000 },
       { value: 7, debounceMs: 60_000 },
