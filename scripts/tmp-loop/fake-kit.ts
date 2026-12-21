@@ -17,19 +17,12 @@ const rect = { left: 1, top: 1, width: 10, height: 10 };
 let looks = 0;
 let closed = false;
 let ended = false;
-let hear = (): void => {};
-let sent = 0;
 /** The tap after the bar's tap is End meeting. */
 const tapsToEnd = { next: false, armed: false };
 const settle = new WeakMap<ServerWebSocket<unknown>, number>();
 
 function page(ws: ServerWebSocket<unknown>): Record<string, unknown> {
   looks++;
-  // Twenty frames are what a move waits for; they take LOOKS looks to arrive.
-  while (sent < looks / (LOOKS / 21)) {
-    sent++;
-    hear();
-  }
   const left = settle.get(ws) ?? 0;
   settle.set(ws, left - 1);
   const on = left <= 0 ? rect : null;
@@ -113,7 +106,8 @@ export function createServer(o: {
   transcription: { open(x: unknown): Promise<Session> };
 }): Record<string, unknown> {
   void o.transcription.open({ onTurn: () => {} }).then((s) => {
-    hear = () => s.send(null);
+    // A move waits for twenty frames, and looks about once a millisecond.
+    setInterval(() => s.send(null), Math.max(1, LOOKS / 20)).unref();
   });
   const s = Bun.serve({
     port: 0,
