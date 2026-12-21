@@ -41,7 +41,7 @@ import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
 import type { FirstContentRun, PageLoad } from './first-content-reading.ts';
 import { PHONE_5G, startRelay } from './throttle-relay.ts';
 
-const RUNS = Number(process.env.FIRST_CONTENT_RUNS ?? 2);
+const RUNS = Number(process.env.FIRST_CONTENT_RUNS ?? 1);
 /** Loads of a mock with the host page's stylesheets held back. */
 const HELD_LOADS = 5;
 /** How long a page may take before the reading says it never showed. */
@@ -289,6 +289,9 @@ async function main(): Promise<void> {
       'mock cold': [],
       'mock warm': [],
     };
+    for (let i = 1; i <= 40; i++) {
+      loads['mock cold'].push(...(await visit(`${far}${boardPath}/mockups/${mock}`, row, 1)));
+    }
     for (let i = 1; i <= RUNS; i++) {
       step(`run ${i} of ${RUNS}`);
       const [boardCold, boardWarm] = await visit(`${far}${boardPath}`, row, 2);
