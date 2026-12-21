@@ -1,97 +1,128 @@
 /**
- * Temporary. `follow-browser-kit.ts` with every browser swapped for a socket
- * that answers CDP by itself, so a driver's own loop runs in seconds. The real
- * `until`, `phase` and `Cdp` are used. A page's answer names the page that was
- * asked, and a question put to a page already closed is printed.
+ * Temporary. The meeting driver's browser, server and widget build, each
+ * replaced by a socket or a handler that answers at once, so the driver's own
+ * loop over sizes runs in seconds. `Cdp`, `boundCdp`, `read`, `go`, `tap` and
+ * `until` stay the real ones. LOOKS is how many looks each wait takes.
  */
+import { writeFileSync } from 'node:fs';
 import type { ServerWebSocket } from 'bun';
-import { Cdp, sleep } from '../headless-chrome.ts';
-export {
-  ADDRESS,
-  SIZES,
-  phase,
-} from '../../packages/workspaces-app/test/follow-browser-kit.ts';
+import type { Browser } from '../headless-chrome.ts';
 
-/** `until` as it was before its reads were bounded. */
-export async function until<T>(
-  what: string,
-  read: () => Promise<T | null | undefined> | T | null | undefined,
-  ms = 20_000,
-): Promise<T> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    const v = await read();
-    if (v !== null && v !== undefined) return v;
-    await sleep(25);
-  }
-  throw new Error(`never happened: ${what}`);
-}
-
-const POLLS = Number(process.env.POLLS ?? 20);
-// 25ms between looks is the drivers' pace; the count is what matters here.
+const LOOKS = Number(process.env.LOOKS ?? 100);
 const later = globalThis.setTimeout;
 globalThis.setTimeout = ((fn: () => void, ms?: number, ...a: unknown[]) =>
   later(fn, ms === 25 ? 0 : ms, ...a)) as typeof setTimeout;
 
-interface Seat {
-  looks: Map<string, number>;
-  address: string;
+const rect = { left: 1, top: 1, width: 10, height: 10 };
+let looks = 0;
+let closed = false;
+let ended = false;
+let hear = (): void => {};
+let sent = 0;
+/** The tap after the bar's tap is End meeting. */
+const tapsToEnd = { next: false, armed: false };
+const settle = new WeakMap<ServerWebSocket<unknown>, number>();
+
+function page(ws: ServerWebSocket<unknown>): Record<string, unknown> {
+  looks++;
+  // Twenty frames are what a move waits for; they take LOOKS looks to arrive.
+  while (sent < looks / (LOOKS / 21)) {
+    sent++;
+    hear();
+  }
+  const left = settle.get(ws) ?? 0;
+  settle.set(ws, left - 1);
+  const on = left <= 0 ? rect : null;
+  const said = 'said at 1180. said at 430.';
+  const notes = [1180, 430]
+    .map((w) => `The slipway opens at nine, said at ${w}. The ferry leaves at ten, said at ${w}.`)
+    .join(said);
+  return {
+    button: on,
+    pane: closed ? null : on,
+    start: on,
+    next: on,
+    go: on,
+    head: ended ? null : on,
+    end: closed ? null : on,
+    tap: null,
+    notes: on ? notes : '',
+    barText: on ? notes : '',
+    bar: on,
+    navLinks: [],
+    headText: '',
+  };
 }
-const seats = new WeakMap<ServerWebSocket<unknown>, Seat>();
-const server = Bun.serve({
+
+const chrome = Bun.serve({
   port: 0,
-  fetch: (req, s) => (s.upgrade(req, { data: null }) ? undefined : new Response('no')),
+  fetch(req, s) {
+    const at = `127.0.0.1:${s.port}`;
+    if (s.upgrade(req, { data: null })) return undefined;
+    const target = { type: 'page', url: 'about:blank', webSocketDebuggerUrl: `ws://${at}/p` };
+    return Response.json(new URL(req.url).pathname === '/json/new' ? target : [target]);
+  },
   websocket: {
-    open: (ws) => void seats.set(ws, { looks: new Map(), address: '/' }),
     message(ws, raw) {
-      const seat = seats.get(ws) as Seat;
       const m = JSON.parse(String(raw)) as {
         id: number;
         method: string;
-        params: { expression?: string; url?: string };
+        params: { expression?: string; type?: string };
       };
-      if (m.method === 'Page.navigate') {
-        seat.address = String(m.params.url).replace(/^http:\/\/[^/]+/, '');
-        seat.looks.clear();
-        ws.send(JSON.stringify({ id: m.id, result: {} }));
-        return;
-      }
+      let value: unknown;
       const x = m.params.expression ?? '';
-      let value: unknown = seat.address;
-      if (x.includes('querySelector')) {
-        const n = (seat.looks.get(x) ?? 0) + 1;
-        seat.looks.set(x, n);
-        value = n >= POLLS;
+      if (x === 'location.pathname') value = '/workspaces/w/docs/notes';
+      else if (x.includes('.lc-close')) closed = true;
+      else if (x) value = page(ws);
+      if (m.method === 'Page.navigate') {
+        settle.set(ws, LOOKS);
+        closed = false;
+        ended = false;
       }
+      if (m.params.type === 'mouseReleased') {
+        settle.set(ws, LOOKS);
+        if (closed) closed = false;
+        else if (looks > 0 && tapsToEnd.armed) ended = true;
+        tapsToEnd.armed = !closed && tapsToEnd.next;
+      }
+      if (x.includes('.lc-close')) tapsToEnd.next = true;
       ws.send(JSON.stringify({ id: m.id, result: { result: { value } } }));
+      if (m.method === 'Page.navigate') {
+        tapsToEnd.next = false;
+        tapsToEnd.armed = false;
+        ws.send(JSON.stringify({ method: 'Page.loadEventFired', params: {} }));
+      }
     },
   },
 });
 
-export async function bootBoard(): Promise<Record<string, unknown>> {
-  return { base: 'http://h', ws: 'w', taskId: 't', goalId: 'g', lead: { close() {} } };
+export async function launchChrome(): Promise<Browser> {
+  const proc = { exitCode: null, signalCode: null, pid: 0 };
+  return { proc, port: chrome.port, profile: '' } as unknown as Browser;
 }
-export async function openPerson(width: number): Promise<Cdp> {
-  const cdp = await Cdp.connect(`ws://127.0.0.1:${server.port}/`);
-  const send = cdp.send.bind(cdp);
-  let closed = false;
-  cdp.send = async (method, params) => {
-    if (closed) {
-      console.log(`WRONG PAGE: the ${width} page was asked after it closed`);
-      process.exit(7);
-    }
-    return send(method, params);
-  };
-  cdp.close = () => {
-    closed = true;
-  };
-  return cdp;
+export async function stopBrowser(): Promise<void> {}
+export async function buildWidget(): Promise<void> {}
+export function spawnSync(): { status: number; stderr: string } {
+  return { status: 0, stderr: '' };
 }
-export async function closePerson(cdp: Cdp): Promise<void> {
-  cdp.close();
+
+interface Session {
+  send(frame: unknown): void;
 }
-export async function navigate(cdp: Cdp, url: string): Promise<void> {
-  await cdp.send('Page.navigate', { url });
+export function createServer(o: {
+  transcription: { open(x: unknown): Promise<Session> };
+}): Record<string, unknown> {
+  void o.transcription.open({ onTurn: () => {} }).then((s) => {
+    hear = () => s.send(null);
+  });
+  const s = Bun.serve({
+    port: 0,
+    fetch: (req) =>
+      req.method === 'POST'
+        ? Response.json({ workspace: { id: 'w' }, docId: 'd' })
+        : Response.json({ meeting: ended ? null : { docId: 'notes', meetingId: 'm' } }),
+  });
+  return { port: s.port, stop: async () => writeFileSync('/dev/null', String(looks)) };
 }
-export async function shutdown(): Promise<void> {}
-export function deadline(): void {}
+/** Printed at exit: how many looks the run took. */
+process.on('exit', () => process.stderr.write(`looks ${looks}\n`));
