@@ -680,6 +680,11 @@ export class MeetingStore {
     return this.live.get(docId);
   }
 
+  /** How many meetings are recording now, on every doc. */
+  get recordingCount(): number {
+    return this.live.size;
+  }
+
   /**
    * Begin recording. Returns null when the doc is already recording — the
    * `already_recording` case the wire contract names, expressed as the

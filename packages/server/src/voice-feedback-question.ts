@@ -15,6 +15,7 @@ import type { VoiceAskFrame, VoiceServerMessage } from '@claude-workspaces/core'
  * server; with none the page shows the question as text, choices and all.
  */
 import { SPOKEN_OUTPUT_RATE } from '@claude-workspaces/core/spoken-reply';
+import { recentSound } from './connection-counts.ts';
 import {
   type AskProposal,
   type AskVerdict,
@@ -86,6 +87,7 @@ export class VoiceQuestions {
     try {
       const audio = (pcm: Uint8Array) => {
         try {
+          recentSound.heard('voice');
           s.ws.send(pcm);
         } catch {
           // A socket that closed mid-send has its close handler coming.

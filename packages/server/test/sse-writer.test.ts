@@ -9,7 +9,7 @@
  * stepping the event loop one `setImmediate` at a time, with no clock.
  */
 import { describe, expect, it } from 'bun:test';
-import { createSseStreamWriter } from '../src/sse-writer.ts';
+import { type OpenWriters, createSseStreamWriter, sseStreamStats } from '../src/sse-writer.ts';
 
 /** A controller that records what was handed to it. */
 function fakeController(opts: { throwOnEnqueue?: boolean } = {}) {
@@ -117,5 +117,38 @@ describe('the SSE stream writer', () => {
     expect(live.chunks).toEqual(['y']);
     // …and the dead one now says so to its next writer.
     expect(() => wDead.write('again')).toThrow();
+  });
+});
+
+describe('the count of open streams', () => {
+  it('holds a stream from its opening to its close, cancel or failed hand-over', async () => {
+    const open: OpenWriters = new Set();
+    const closed = createSseStreamWriter(fakeController().controller, open);
+    const cancelled = createSseStreamWriter(fakeController().controller, open);
+    const dead = createSseStreamWriter(fakeController({ throwOnEnqueue: true }).controller, open);
+    expect(sseStreamStats(open).streams).toBe(3);
+    closed.close();
+    expect(sseStreamStats(open).streams).toBe(2);
+    cancelled.cancel();
+    expect(sseStreamStats(open).streams).toBe(1);
+    dead.write('x');
+    await nextTurn();
+    expect(sseStreamStats(open).streams).toBe(0);
+  });
+
+  it('adds up the text waiting to be handed over, and names the most on one stream', async () => {
+    const open: OpenWriters = new Set();
+    const a = createSseStreamWriter(fakeController().controller, open);
+    const b = createSseStreamWriter(fakeController().controller, open);
+    a.write('x'.repeat(5000));
+    a.write('x'.repeat(1000));
+    b.write('x'.repeat(200));
+    expect(sseStreamStats(open).queuedChars).toBe(6200);
+    expect(sseStreamStats(open).maxQueuedChars).toBe(6000);
+    await nextTurn();
+    await nextTurn();
+    expect(sseStreamStats(open).queuedChars).toBe(0);
+    a.cancel();
+    b.cancel();
   });
 });

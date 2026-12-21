@@ -29,6 +29,7 @@ import {
   createConnectorHost,
 } from '../src/connector/host.ts';
 import { SUPPORTED_PROTOCOL_VERSIONS } from '../src/connector/protocol.ts';
+import { sseStreamStats } from '../src/sse-writer.ts';
 import {
   type Feed,
   type Send,
@@ -395,5 +396,22 @@ describe('/mcp lifecycle', () => {
     } finally {
       feed.stop();
     }
+  });
+});
+
+describe('a connector stream whose reader went away', () => {
+  it('leaves the count of open streams', async () => {
+    const { host, send } = build();
+    const sid = await initialize(send, ALPHA);
+    const feed = listen(await openStream(send, sid, ALPHA));
+    await provenAlive(feed);
+    // Compared with itself: an earlier test's stream may close meanwhile.
+    const whileOpen = sseStreamStats().streams;
+    expect(whileOpen).toBeGreaterThan(0);
+    feed.stop();
+    await waitFor(() => sseStreamStats().streams < whileOpen, {
+      describe: 'the cancelled stream leaving the count',
+    });
+    host.stop();
   });
 });

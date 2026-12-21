@@ -40,6 +40,7 @@ import type { AppSocketLink } from './app-socket-link.ts';
 import type { AppStateRelay } from './app-state/relay.ts';
 import type { AppVoiceRelay } from './app-voice/relay.ts';
 import type { CoreSync } from './collab-core-path.ts';
+import { openSockets, recentSound } from './connection-counts.ts';
 import { type DocStore, type FeedbackWs } from './doc-store.ts';
 import type { SocketEditor } from './edit-sessions.ts';
 import type { MeetingRelay } from './meeting-protocol.ts';
@@ -114,6 +115,10 @@ export const SOCKET_KINDS = [
 ] as const;
 export type SocketKind = (typeof SOCKET_KINDS)[number];
 
+/** The kinds whose binary frames are audio. */
+const isSoundKind = (kind: SocketKind | undefined): kind is SocketKind =>
+  kind === 'audio' || kind === 'voice' || kind === 'spoken' || kind === 'app-voice';
+
 export type UpgradeData = {
   docId: string;
   kind?: SocketKind;
@@ -182,6 +187,7 @@ export function createSocketHandlers(ctx: SocketHandlersContext): WebSocketHandl
     // context per socket.
     perMessageDeflate: true,
     open(ws) {
+      openSockets.opened(ws.data.kind ?? 'yjs');
       if (ws.data.kind === 'recall') return;
       if (ws.data.kind === 'app') {
         // In no doc's `conns`, so a revoked share reaches it only from here.
@@ -243,6 +249,8 @@ export function createSocketHandlers(ctx: SocketHandlersContext): WebSocketHandl
       }
     },
     message(ws, message) {
+      // Only sound sockets take binary; the rest is Yjs or an app's own frames.
+      if (typeof message !== 'string' && isSoundKind(ws.data.kind)) recentSound.heard(ws.data.kind);
       if (ws.data.kind === 'recall') {
         // Text only. Recall's realtime transcript events are JSON frames;
         // this endpoint subscribes no binary media, so a binary frame here
@@ -326,6 +334,7 @@ export function createSocketHandlers(ctx: SocketHandlersContext): WebSocketHandl
       onMessage(doc, typed, data, ctx.core);
     },
     close(ws, code, reason) {
+      openSockets.closed(ws.data.kind ?? 'yjs');
       if (ws.data.kind === 'recall') {
         // NOT the end of the meeting — see RecallMeetingRelay.onSocketClose.
         if (ws.data.token) recallRelay.onSocketClose(ws.data.token);
