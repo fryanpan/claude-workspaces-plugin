@@ -53,8 +53,11 @@ for (let n = 0; n < samples; n++) {
   if (shape === 'garbage') {
     const count = makeGarbage(target);
     if (n === 0) objects = count;
-  } else if (n === 0) objects = heapStats().objectCount;
-  await Bun.sleep(50);
+    // No turn of the loop here: Bun's own timer would collect it first.
+  } else {
+    if (n === 0) objects = heapStats().objectCount;
+    await Bun.sleep(50);
+  }
   before = mb();
   const t = performance.now();
   collect();
