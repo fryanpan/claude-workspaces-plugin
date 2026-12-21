@@ -113,11 +113,12 @@ describe.skipIf(CHROME === null)('first content on a phone link', () => {
   });
 
   it("a mock's first script reads its real width, though the host page's styles are not in", () => {
-    // The driver's window is 430 wide, and the frame fills it.
-    for (const load of mocks()) expect(load.mockWidth).toBe(430);
     const { mockBeforeStyles } = result();
+    for (const load of [...mocks(), mockBeforeStyles]) {
+      expect(load.windowWidth).toBeGreaterThan(0);
+      expect(load.mockWidth).toBe(load.windowWidth);
+    }
     expect(mockBeforeStyles.contentMs).not.toBeNull();
     expect(mockBeforeStyles.trips.filter((t) => t.name.endsWith('.css'))).toHaveLength(0);
-    expect(mockBeforeStyles.mockWidth).toBe(430);
   });
 });

@@ -98,7 +98,9 @@ and sockets, made from a different page. The rule and its limits are in
 **The host page's script is in its HTML, and the report splits the frame's
 time.** The host page carries `mock-host.js` inline in its head, so the frame's
 request leaves as soon as the frame element is parsed and not one round trip
-later. `mockup-frame-scripts.ts` writes the scripts into the frame, with a
+later. The script lays the page out before the frame loads, because a mock's
+first script would otherwise read a window width of 0 while the host's
+stylesheets are still on their way. `mockup-frame-scripts.ts` writes the scripts into the frame, with a
 stamp before the widget's script and one at its end. The mock's load report
 carries them as `msToWidgetStart` and `msToWidgetEnd`, beside `msToFrameStart`
 and `msToFrameLoad`. A slow-load alarm for a mock adds `msWidget` (between the

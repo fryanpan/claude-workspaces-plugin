@@ -104,6 +104,7 @@ const READ = `(() => {
     ...window.__cwFirst,
     pageWaitMs: nav.responseStart - nav.requestStart,
     pageEndMs: nav.responseEnd,
+    windowWidth: innerWidth,
     resources: performance.getEntriesByType('resource')
       .filter((r) => r.initiatorType !== 'iframe')
       .map((r) => ({
@@ -120,6 +121,7 @@ interface Raw {
   frameAsked: number | null;
   frameStart?: number;
   mockWidth: number | null;
+  windowWidth: number;
   sockets: Array<{ asked: number; opened: number | null; synced: number | null }>;
   pageWaitMs: number;
   pageEndMs: number;
@@ -146,6 +148,7 @@ function loadOf(raw: Raw): PageLoad {
     trips,
     frameAskedMs: raw.frameAsked,
     mockWidth: raw.mockWidth,
+    windowWidth: raw.windowWidth,
   };
 }
 

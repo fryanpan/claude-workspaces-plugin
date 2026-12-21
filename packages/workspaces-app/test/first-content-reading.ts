@@ -26,6 +26,8 @@ export interface PageLoad {
   frameAskedMs: number | null;
   /** A mock only: the window width its own first script read. */
   mockWidth: number | null;
+  /** The page's own window width, which a mock's frame fills. */
+  windowWidth: number;
 }
 
 export type Page = 'board' | 'mock';
