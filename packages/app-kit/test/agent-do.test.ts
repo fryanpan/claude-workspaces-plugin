@@ -76,7 +76,15 @@ describe('a live dashboard', { timeout: 20_000 }, () => {
   it('turns a burst of writes into one push every view-role page renders', async () => {
     const alice = await dashboardPage('riverbend', 'alice');
     const bob = await dashboardPage('riverbend', 'bob');
-    for (const value of [6, 7, 8]) await post(`${dash.http}/rooms/riverbend/readings`, { value });
+    // The first two ask for a delay no runner outlasts, and the last takes the
+    // fixture's own 300ms. With 300ms on all three, a loaded runner that took
+    // longer between posts got two pushes, and this count never came.
+    const burst = [
+      { value: 6, debounceMs: 60_000 },
+      { value: 7, debounceMs: 60_000 },
+      { value: 8 },
+    ];
+    for (const write of burst) await post(`${dash.http}/rooms/riverbend/readings`, write);
     const pushed = JSON.stringify({ count: 3, mean: 7, pushes: 1 });
     await until('alice to render the push', () => figures(alice.last()) === pushed);
     await until('bob to render the push', () => figures(bob.last()) === pushed);

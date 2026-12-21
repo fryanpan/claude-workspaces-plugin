@@ -287,10 +287,9 @@ async function main(): Promise<void> {
     const homeUrl = `${base}/workspaces/${ws}/home`;
 
     const cases: WrittenCase[] = [];
-    for (const [width, height] of [
-      [1180, 820],
-      [430, 932],
-    ] as const) {
+    // Each size and each way is a call, not a pass of a loop: in Bun 1.3.10 a
+    // closure made in a later pass can read an earlier pass's variables (#1699).
+    const askAt = async (width: number, height: number): Promise<void> => {
       const { cdp, port } = await openBrowser(width, height);
       const load = async (): Promise<void> => {
         step('  load Home');
@@ -325,7 +324,7 @@ async function main(): Promise<void> {
         await until('the panel open', async () => ((await state()).paneOpen ? true : null));
       };
 
-      for (const way of ['open', 'closed', 'left'] as const) {
+      const ask = async (way: WrittenCase['way']): Promise<void> => {
         caseSteps = [];
         step(`${way} at ${width}`);
         for (let i = 0; i < 2; i++) {
@@ -338,12 +337,9 @@ async function main(): Promise<void> {
         step(`  say it (listeners opened: ${opened.length})`);
         opened.at(-1)?.onTurn({ turn: 0, text: said, final: true });
         const frame = await stream.heard(said);
-        // A tripwire, cause unknown. On CI (18 Dec and 8 Dec) the old poll,
-        // `until(() => stream.voice.find((v) => v.transcript === said))`,
-        // returned the open case's frame at once from the third case on,
-        // while the trace's own filter over the same array matched nothing.
-        // `heard` makes the same match; if a frame that does not match comes
-        // back again, stop here with the whole stream rather than answer it.
+        // A tripwire. Red CI runs answered the first case's frame from the
+        // third case on: the old poll's `v.transcript === said` was true for a
+        // frame that did not match, while the same filter below was right.
         if (frame.transcript !== said) {
           throw new Error(
             `asked for ${JSON.stringify(said)}, got ${JSON.stringify(frame)}; the lead holds ${JSON.stringify(stream.voice.map((v) => `${v.queueId}: ${v.transcript}`))}`,
@@ -472,9 +468,12 @@ async function main(): Promise<void> {
           landed,
           ...(trace ? { trace } : {}),
         });
-      }
+      };
+      for (const way of ['open', 'closed', 'left'] as const) await ask(way);
       cdp.close();
-    }
+    };
+    await askAt(1180, 820);
+    await askAt(430, 932);
     const run: WrittenRun = { docPath, cases };
     process.stdout.write(`\n${JSON.stringify(run)}\n`);
   } catch (e) {
