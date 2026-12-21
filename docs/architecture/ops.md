@@ -84,7 +84,8 @@ boundary. The first runs `Bun.gc(true)` when the heap is over 700 MB, at most
 every 30 minutes, and logs `[mem] forced collection` with what it freed.
 `result=held` means it freed under a quarter, so the memory is in use; the next
 try waits six hours. It does not run while a meeting records or a sound socket
-is open, and logs one `forced collection deferred` line instead. The second
+is open, and logs `forced collection deferred` at once and each hour instead; a
+page left open with a voice socket can hold it off for hours. The second
 counts open sockets by kind and SSE streams for that line and the memory line.
 
 Why the heap climbs without a leak: Bun asks for a collection about once a

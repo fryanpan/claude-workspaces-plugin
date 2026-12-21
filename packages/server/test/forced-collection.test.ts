@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { ConnectionCounts } from '../src/connection-counts.ts';
 import {
+  FORCED_COLLECTION_DEFERRED_LOG_MS,
   FORCED_COLLECTION_GAP_MS,
   FORCED_COLLECTION_HEAP_BYTES,
   FORCED_COLLECTION_HELD_GAP_MS,
@@ -104,12 +105,25 @@ describe('ForcedCollection', () => {
   it('waits while a meeting records, says so once, and collects at the first quiet check', () => {
     const r = rig();
     r.state.recording = 1;
-    expect(r.forced.check()).toBe('[mem] forced collection deferred heap=1200 MB for=meeting:1');
+    expect(r.forced.check()).toBe(
+      '[mem] forced collection deferred heap=1200 MB for=meeting:1 waited=0min',
+    );
     expect(r.forced.check()).toBeNull();
     expect(r.state.collections).toBe(0);
     r.state.recording = 0;
     expect(r.forced.check()).toContain('result=freed');
     expect(r.lines).toHaveLength(2);
+  });
+
+  it('repeats the waiting line each hour, with how long it has waited', () => {
+    const r = rig();
+    r.state.sockets = { spoken: 1 };
+    r.forced.check();
+    r.state.now += FORCED_COLLECTION_DEFERRED_LOG_MS - 1;
+    expect(r.forced.check()).toBeNull();
+    r.state.now += 1;
+    expect(r.forced.check()).toContain('for=spoken:1 waited=60min');
+    expect(r.state.collections).toBe(0);
   });
 
   it.each(['audio', 'voice', 'spoken', 'app-voice', 'recall'])(

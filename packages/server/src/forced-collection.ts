@@ -13,11 +13,15 @@
  * proven; the line below is the evidence.
  *
  * `result=held` means the collection freed less than a quarter, so the memory
- * is in use and the climb has another cause. The next try then waits six
+ * is in use and the climb has another cause. After `freed`, compare the second
+ * heap figure with the usual 300 MB: what is left above it was not garbage. The next try then waits six
  * hours, because each one stops the server while it runs.
  *
  * The pause is audible, so it never runs while a meeting is recording or a
- * socket carrying sound is open; the next check tries again.
+ * socket carrying sound is open; the next check tries again. An open socket
+ * counts even when nobody is speaking, so a page left open can hold it off for
+ * hours; the `deferred` line repeats each hour to show that. The voice
+ * conversation API streams text over HTTP and is not waited for.
  */
 import {
   type ConnectionCounts,
@@ -35,6 +39,8 @@ export const FORCED_COLLECTION_HEAP_BYTES = 700 * MB;
 export const FORCED_COLLECTION_GAP_MS = 30 * 60_000;
 /** The same, after one that found the memory in use. */
 export const FORCED_COLLECTION_HELD_GAP_MS = 6 * 60 * 60_000;
+/** How often a collection still waiting for quiet says so again. */
+export const FORCED_COLLECTION_DEFERRED_LOG_MS = 60 * 60_000;
 /** Freeing less than this share of the heap means it is held. */
 const FREED_SHARE = 0.25;
 
@@ -69,8 +75,8 @@ export class ForcedCollection {
   private readonly perfNow: () => number;
   private readonly write: (line: string) => void;
   private dueMs = Number.NEGATIVE_INFINITY;
-  /** Whether the current wait for quiet has been logged. */
-  private deferred = false;
+  /** The current wait for quiet: when it began and when it was last logged. */
+  private deferred: { sinceMs: number; loggedMs: number } | null = null;
   private ticker: ReturnType<typeof setInterval> | null = null;
 
   constructor(private readonly opts: ForcedCollectionOptions) {
@@ -105,19 +111,22 @@ export class ForcedCollection {
     try {
       const heapBefore = this.readHeapBytes();
       if (heapBefore <= FORCED_COLLECTION_HEAP_BYTES) {
-        this.deferred = false;
+        this.deferred = null;
         return null;
       }
       const connections = this.connections();
       const sound = this.soundNow(connections);
       if (sound) {
-        if (this.deferred) return null;
-        this.deferred = true;
+        const last = this.deferred;
+        if (last && nowMs - last.loggedMs < FORCED_COLLECTION_DEFERRED_LOG_MS) return null;
+        const sinceMs = last?.sinceMs ?? nowMs;
+        this.deferred = { sinceMs, loggedMs: nowMs };
         return this.print(
-          `[mem] forced collection deferred heap=${Math.round(heapBefore / MB)} MB for=${sound}`,
+          `[mem] forced collection deferred heap=${Math.round(heapBefore / MB)} MB for=${sound} ` +
+            `waited=${Math.round((nowMs - sinceMs) / 60_000)}min`,
         );
       }
-      this.deferred = false;
+      this.deferred = null;
       const before = this.readBuffers();
       // Set first, so a collection that throws is not retried every check.
       this.dueMs = nowMs + FORCED_COLLECTION_GAP_MS;
