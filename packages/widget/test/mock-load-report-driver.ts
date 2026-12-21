@@ -3,7 +3,8 @@
  * A served mock's load report, in headless Chromium against a real board
  * server at 1180x820. The mock shows two images from another server — a
  * stand-in for a CDN or a map's tiles — which holds each response for
- * `IMAGE_HOLD_MS`. The driver opens the mock through the board's mock route
+ * `IMAGE_HOLD_MS`, and in its head a script from the same server, which holds
+ * the page up for `SCRIPT_HOLD_MS`. The driver opens the mock through the board's mock route
  * and reads back the report the page filed in the board's load log.
  *
  * Spawned by `mock-load-report-browser.test.ts`, which reads the JSON it prints.
@@ -25,9 +26,12 @@ import { buildWidget } from './frame-driver-kit.ts';
 
 /** How long the other server holds each image. */
 export const IMAGE_HOLD_MS = 4_000;
+/** How long it holds the script the mock's own head waits for. */
+export const SCRIPT_HOLD_MS = 1_000;
 
 export interface Reading {
   holdMs: number;
+  scriptHoldMs: number;
   /** Image requests the other server answered: proof the mock asked for them. */
   imagesServed: number;
   report: {
@@ -35,6 +39,8 @@ export interface Reading {
     msToBoot?: unknown;
     msToContent?: unknown;
     msToFrameStart?: unknown;
+    msToWidgetStart?: unknown;
+    msToWidgetEnd?: unknown;
     msToFrameLoad?: unknown;
   };
 }
@@ -53,7 +59,13 @@ async function main(): Promise<void> {
   const tiles = Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
-    async fetch() {
+    async fetch(req) {
+      if (new URL(req.url).pathname === '/gate.js') {
+        await Bun.sleep(SCRIPT_HOLD_MS);
+        return new Response('window.gate=1;', {
+          headers: { 'content-type': 'text/javascript' },
+        });
+      }
       await Bun.sleep(IMAGE_HOLD_MS);
       imagesServed += 1;
       return new Response(PNG, { headers: { 'content-type': 'image/png' } });
@@ -88,7 +100,7 @@ async function main(): Promise<void> {
     const tile = `http://127.0.0.1:${tiles.port}`;
     writeFileSync(
       file,
-      `<!doctype html><html><head><meta charset="utf-8"><title>Riverbend tides</title></head>
+      `<!doctype html><html><head><meta charset="utf-8"><title>Riverbend tides</title><script src="${tile}/gate.js"></script></head>
 <body><h1>Riverbend tides</h1><p>Saltmarsh high water at six.</p>
 <img src="${tile}/tile-1.png" alt="map"><img src="${tile}/tile-2.png" alt="map"></body></html>`,
     );
@@ -125,7 +137,7 @@ async function main(): Promise<void> {
     );
     cdp.close();
     process.stdout.write(
-      `\n${JSON.stringify({ holdMs: IMAGE_HOLD_MS, imagesServed, report } satisfies Reading)}\n`,
+      `\n${JSON.stringify({ holdMs: IMAGE_HOLD_MS, scriptHoldMs: SCRIPT_HOLD_MS, imagesServed, report } satisfies Reading)}\n`,
     );
   } finally {
     if (browser) await stopBrowser(browser.proc, browser.profile);

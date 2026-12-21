@@ -61,4 +61,17 @@ describe.skipIf(CHROME === null)("a served mock's load report", () => {
     expect(typeof report.msToFrameStart).toBe('number');
     expect(report.msToFrameStart as number).toBeLessThanOrEqual(report.msToContent as number);
   });
+
+  it("tells the mock's own held script from our widget", () => {
+    const { report, scriptHoldMs } = reading();
+    const at = (k: 'msToFrameStart' | 'msToWidgetStart' | 'msToWidgetEnd' | 'msToContent') => {
+      expect(typeof report[k], k).toBe('number');
+      return report[k] as number;
+    };
+    // The hold is all before the widget began: a floor, which a slow runner
+    // only raises. Half of it is the margin for the bridge starting late.
+    expect(at('msToWidgetStart') - at('msToFrameStart')).toBeGreaterThanOrEqual(scriptHoldMs / 2);
+    expect(at('msToWidgetEnd')).toBeGreaterThanOrEqual(at('msToWidgetStart'));
+    expect(at('msToContent')).toBeGreaterThanOrEqual(at('msToWidgetEnd'));
+  });
 });

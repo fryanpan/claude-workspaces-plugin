@@ -179,7 +179,7 @@ describe('attaching and serving a dev server', () => {
       expect(r.headers.get('content-security-policy')).toBe("frame-ancestors 'self'");
       const html = await r.text();
       expect(html).toContain('data-src="?v=1&amp;cw-frame=1"');
-      expect(html).toContain('/widget/mock-host.js');
+      expect(html).toMatch(/<script[^>]* data-doc-id="[^"]+" data-items="\[\]">/);
       // The tab leads with the board's name, for a share visitor too, who
       // loads no script to put it there.
       expect(html).toMatch(/<title>Harborlight events · [^<]+ · Workspaces<\/title>/);

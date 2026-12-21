@@ -34,6 +34,7 @@ import {
   parseAssetManifest,
   staticChunkClosure,
 } from '@claude-workspaces/core/asset-manifest';
+import { boardFirstReads } from './board-first-reads.ts';
 import { type BrowserSentryConfig, sentryHeadTags } from './browser-sentry.ts';
 import { BOARD_FEEDBACK_DOC_ID } from './doc-ids.ts';
 import type { DocStore, WorkspaceDirNode, WorkspaceFileNode } from './doc-store.ts';
@@ -155,13 +156,14 @@ export function readAppAssetManifest(dist: string | null): AssetManifest {
   }
 }
 
-/** Home's static chunk closure, by the entry's content-addressed name. */
-const landingPreloadCache = new Map<string, string[]>();
+/** An entry's static chunk closure, by the entry's content-addressed name. */
+const entryPreloadCache = new Map<string, string[]>();
 
 /**
- * The chunks Home's entry imports statically, for `modulepreload` links.
+ * The chunks a page's entry imports statically, for `modulepreload` links:
+ * Home's (`landing.js`) and the board's (`board.js`).
  *
- * The landing bundle is split (its widget and lead chat load lazily), so its
+ * Both bundles are split (their widget and lead chat load lazily), so the
  * entry is a loader that imports shared chunks, and the browser learned
  * their names only after the entry had arrived: three requests in series —
  * the page, the entry, the chunks — before the page's script ran. Named in
@@ -169,10 +171,14 @@ const landingPreloadCache = new Map<string, string[]>();
  * content-addressed name, which changes whenever its imports could; an
  * unhashed name (a dist from before the manifest) is read every time.
  */
-export function landingModulePreloads(dist: string | null, assets: AssetManifest): string[] {
-  const entry = assets['landing.js'];
+export function entryModulePreloads(
+  dist: string | null,
+  assets: AssetManifest,
+  entryName: 'landing.js' | 'board.js',
+): string[] {
+  const entry = assets[entryName];
   if (!dist || !entry) return [];
-  const cached = landingPreloadCache.get(entry);
+  const cached = entryPreloadCache.get(entry);
   if (cached) return cached;
   const read = (name: string): string | null => {
     try {
@@ -182,7 +188,7 @@ export function landingModulePreloads(dist: string | null, assets: AssetManifest
     }
   };
   const chunks = staticChunkClosure(entry, read);
-  if (isContentHashedAsset(entry)) landingPreloadCache.set(entry, chunks);
+  if (isContentHashedAsset(entry)) entryPreloadCache.set(entry, chunks);
   return chunks;
 }
 
@@ -350,6 +356,8 @@ export function renderBoardShell(
     visitorHome?: { signedInAs: string } | null;
     sentry?: BrowserSentryConfig | null;
     assets?: AssetManifest;
+    /** The entry's static chunks, preloaded (`entryModulePreloads`). */
+    preloadChunks?: string[];
   } = {
     feedback: false,
   },
@@ -363,6 +371,9 @@ export function renderBoardShell(
   const boardCss = assetHref(assets, 'board.css');
   const settingsCss = assetHref(assets, 'settings.css');
   const tokensCss = assetHref(assets, 'tokens.css');
+  const preloads = (opts.preloadChunks ?? [])
+    .map((c) => `\n    <link rel="modulepreload" href="/app/${escape(c)}">`)
+    .join('');
   const safeName = escape(name);
   const safeId = escape(workspaceId);
   const sentryTags = sentryHeadTags(opts.sentry ?? null, 'board', assets);
@@ -399,6 +410,7 @@ export function renderBoardShell(
     <link rel="manifest" href="${manifestHref}" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#2e7dd7" />${sentryMeta}
+    ${boardFirstReads(workspaceId)}${preloads}
     <!-- The board's own rules load FIRST, and the order is load-bearing. The
          board block sat about a twelfth of the way into styles.css, so most of
          that file came AFTER it and won every equal-specificity tie. Loading
@@ -1146,7 +1158,7 @@ function landingShell(
   sentry: BrowserSentryConfig | null,
   assets: AssetManifest = {},
   pageCss = '',
-  /** Chunks to fetch beside the entry (`landingModulePreloads`). */
+  /** Chunks to fetch beside the entry (`entryModulePreloads`). */
   preloads: readonly string[] = [],
 ): string {
   const preloadLinks = preloads
@@ -1262,7 +1274,7 @@ export function renderLanding(
   owner = false,
   /** The board whose lead Home's agent button talks to, or '' for none. */
   leadWorkspaceId = '',
-  /** The entry's static chunks, preloaded (`landingModulePreloads`). */
+  /** The entry's static chunks, preloaded (`entryModulePreloads`). */
   preloads: readonly string[] = [],
 ): string {
   const days = Math.round(model.windowMs / 86_400_000);
