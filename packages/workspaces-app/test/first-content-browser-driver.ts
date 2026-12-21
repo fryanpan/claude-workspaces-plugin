@@ -29,6 +29,7 @@ import {
   pageSocketUrl,
   sleep,
   stopBrowser,
+  withTimeout,
 } from '../../../scripts/headless-chrome.ts';
 import {
   STARTUP_TIMEOUT_MS,
@@ -43,6 +44,8 @@ import { PHONE_5G, startRelay } from './throttle-relay.ts';
 const RUNS = Number(process.env.FIRST_CONTENT_RUNS ?? 5);
 /** How long a page may take before the reading says it never showed. */
 const CONTENT_DEADLINE_MS = 12_000;
+/** How long the browser may take to answer one call. */
+const CALL_MS = 15_000;
 /** Lets a load's last requests finish, so the next one finds them cached. */
 const SETTLE_MS = 1_200;
 
@@ -158,23 +161,36 @@ async function visit(url: string, row: string, loads: number, sockets = true): P
   );
   try {
     const cdp = await Cdp.connect(await pageSocketUrl(b.port, STARTUP_TIMEOUT_MS));
-    await cdp.send('Page.enable');
-    await cdp.send('Runtime.enable');
-    await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: PROBE(row, sockets) });
+    // A reply that never comes would otherwise hold the whole run, unnamed.
+    const call = (method: string, params: Record<string, unknown> = {}) =>
+      withTimeout(cdp.send(method, params), CALL_MS, method);
+    const read = (what: string, expression: string) =>
+      withTimeout(cdp.evaluate(expression), CALL_MS, what);
+    await call('Page.enable');
+    await call('Runtime.enable');
+    await call('Page.addScriptToEvaluateOnNewDocument', { source: PROBE(row, sockets) });
     const out: PageLoad[] = [];
+    let last = 0;
     for (let i = 0; i < loads; i++) {
-      await cdp.send('Page.navigate', { url: 'about:blank' });
-      await cdp.send('Page.navigate', { url });
+      await call('Page.navigate', { url });
       const end = Date.now() + CONTENT_DEADLINE_MS;
       while (Date.now() < end) {
-        const at = await cdp
-          .evaluate('location.href === "about:blank" ? null : (window.__cwFirst?.content ?? null)')
-          .catch(() => null);
+        // The page before this one answers too, until this one has replaced it.
+        const at = await read(
+          'reading the content stamp',
+          `performance.timeOrigin === ${last} ? null : (window.__cwFirst?.content ?? null)`,
+        ).catch((e: unknown) => {
+          step(String(e));
+          return null;
+        });
         if (at !== null) break;
         await sleep(50);
       }
       await sleep(SETTLE_MS);
-      out.push(loadOf((await cdp.evaluate(READ)) as Raw));
+      last = Number(await read('reading the time origin', 'performance.timeOrigin'));
+      const load = loadOf((await read('reading the load', READ)) as Raw);
+      step(`load ${i + 1} of ${loads}: content at ${load.contentMs?.toFixed(0) ?? 'never'}`);
+      out.push(load);
     }
     cdp.close();
     return out;
