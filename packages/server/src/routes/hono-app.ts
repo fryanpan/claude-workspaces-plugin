@@ -228,6 +228,7 @@ function createRouter(ctx: HonoAppContext): (req: Request) => Promise<Response |
       appMember: visitor && !gate.boardAgent ? (gate.visitorHome?.signedInAs ?? null) : null,
       personProof: provenIdentityFor,
       boardAgent: gate.boardAgent !== null && gate.boardAgent !== undefined,
+      leadBoard: gate.leadBoard,
     });
     if (!streamed) {
       await next();

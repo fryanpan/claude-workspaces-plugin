@@ -25,6 +25,7 @@
 import { connect } from '@claude-workspaces/core';
 import { browserStorage } from '../boot-env.ts';
 import { bootBoard } from './board-app.ts';
+import { takeEarlyReads } from './board-early-reads.ts';
 
 void bootBoard({
   document,
@@ -34,4 +35,5 @@ void bootBoard({
   window,
   connect,
   loadWidget: () => import('./board-feedback-mic.ts').then((m) => m.mountFeedbackWidget(document)),
+  early: takeEarlyReads(window),
 });
