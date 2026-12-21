@@ -13,7 +13,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SPEECH_WATCH_SCRIPT } from '@claude-workspaces/core/page-speech';
-import { injectFrameScripts } from '../src/mockup-frame.ts';
+import { WIDGET_END, WIDGET_START, injectFrameScripts } from '../src/mockup-frame-scripts.ts';
 
 /** The speech watch every frame gets first, built bundle or not
  *  (`core/page-speech.ts`). */
@@ -43,7 +43,11 @@ describe('what the server writes into a mock frame', () => {
     expect(out.indexOf(SPEECH)).toBeLessThan(out.indexOf('mine()'));
     expect(out).not.toContain('src="/widget.iife.js"');
     expect(out).not.toContain('src="/widget/mockup-live.js"');
-    expect(out).toContain('<script data-feedback-widget>var s="<\\/script><\\!--";</script>');
+    // The widget's own script says when it began and when it was done, so a
+    // load report can tell its time from the mock's.
+    expect(out).toContain(
+      `${WIDGET_START}<script data-feedback-widget>var s="<\\/script><\\!--";${WIDGET_END}</script>`,
+    );
     expect(out).toContain(
       '<script data-feedback-widget data-cw-live data-doc-id="d-1" data-versions="[1,2]">window.live=1;</script>',
     );
@@ -86,7 +90,7 @@ describe('what the server writes into a mock frame', () => {
         [
           '<script type="module" data-stand=\'1\'>window.harbor=1;</script>',
           '<script>window.harbor=1;</script>',
-          '<script data-feedback-widget defer>window.widget=1;</script>',
+          `${WIDGET_START}<script data-feedback-widget defer>window.widget=1;${WIDGET_END}</script>`,
           '<script data-feedback-widget>window.voice=1;</script>',
           '<script src="https://cdn.saltmarsh.test/app/harbor.js"></script>',
           '<script src="/app/chunked.js"></script>',

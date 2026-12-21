@@ -21,6 +21,7 @@ import {
   ALARM_COOLDOWN_MS,
   PAGE_LOAD_BUDGET_MS,
   SlowLoadAlarm,
+  frameExtra,
   slowLoadVerdict,
 } from '../src/slow-load-alarm.ts';
 
@@ -157,5 +158,37 @@ describe('the load-report route raises it', () => {
     // store.
     expect(await postReport({ msToBoot: 900, nested: { deep: 1 } }, a)).toBe(400);
     expect(raised).toHaveLength(0);
+  });
+});
+
+describe('a slow mock says whose time it was', () => {
+  const slow = {
+    page: 'mock',
+    msToBoot: 200,
+    msToFrameStart: 1_460,
+    msToWidgetStart: 7_900,
+    msToWidgetEnd: 8_050,
+    msToContent: 8_141,
+    msToFrameLoad: 8_300,
+  };
+
+  it('splits the wait after the frame started into the mock and the widget', () => {
+    const { it: a, raised } = alarm();
+    a.consider('w-harbor', slow, T0);
+    expect(raised[0]?.extra).toMatchObject({
+      msToFrameStart: '1460',
+      msToWidgetStart: '7900',
+      msToWidgetEnd: '8050',
+      msWidget: '150',
+      msMockOwn: '6531',
+    });
+  });
+
+  it('gives no split when the widget never said it was done', () => {
+    const { msToWidgetEnd: _, ...cut } = slow;
+    const extra = frameExtra(cut);
+    expect(extra.msToWidgetStart).toBe('7900');
+    expect(extra).not.toHaveProperty('msWidget');
+    expect(extra).not.toHaveProperty('msMockOwn');
   });
 });

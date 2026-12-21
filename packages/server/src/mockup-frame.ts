@@ -45,19 +45,24 @@
  * loaded the widget by URL would get a sign-in redirect instead of a script.
  * So the frame fetches nothing from the board by itself: the bridge, the
  * widget, the live-update script and any board script or stylesheet the mock
- * names are written into the frame's own bytes (`injectFrameScripts`), and
- * the rest — voice feedback's script, a round's page — comes through the
- * host. The host, a normal top-level page, loads its script by URL.
+ * names are written into the frame's own bytes (`injectFrameScripts` in
+ * `mockup-frame-scripts.ts`), and the rest — voice feedback's script, a
+ * round's page — comes through the host.
+ *
+ * ── Why the host's own script is inlined too ──
+ *
+ * It is what gives the frame its address, so the frame's request waits for
+ * it. By URL it was a round trip of its own on every visit, and a cold one
+ * also waited for the panel's stylesheets above it. Written into the head
+ * ahead of them, it asks for the frame as soon as the page is parsed.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { extname, join } from 'node:path';
+import { extname } from 'node:path';
 import type { WriteVia } from '@claude-workspaces/core';
-import { SPEECH_WATCH_SCRIPT } from '@claude-workspaces/core/page-speech';
 import { MOCK_FRAME_PARAM } from '@claude-workspaces/core/page-thread-link';
 import { NAV_BAR_H, NAV_RAIL_W, hostNav } from './board-host-nav.ts';
 import { FRAME_TICKET_PARAM } from './frame-ticket.ts';
+import { escapeAttr, inlineSafe, readAsset } from './mockup-frame-scripts.ts';
 import { NESTED_PARAM } from './nested-frame-token.ts';
-import { isWithinRoot } from './safe-path.ts';
 
 /** The parameters that are the board's, and never the page's. */
 const FRAME_PARAMS = new Set([MOCK_FRAME_PARAM, FRAME_TICKET_PARAM, NESTED_PARAM]);
@@ -173,9 +178,6 @@ export function queryParamName(part: string): string {
   return new URLSearchParams(part).keys().next().value ?? '';
 }
 
-const escapeAttr = (v: string): string =>
-  v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
 const TITLE = /<title[^>]*>([\s\S]*?)<\/title\s*>/i;
 
 /** A ticket item the host may answer on the reader's behalf. */
@@ -274,6 +276,12 @@ export function renderMockHost(args: {
    * Unset, the frame is the opaque same-host one.
    */
   frame?: { origin: string; ticket: string } | null;
+  /** The widget's build, for the host's script. Without it the page names
+   *  the script by its address. */
+  widgetDist?: string | null;
+  /** Monitoring's tags (`sentryHeadTags`), first in the head so that they
+   *  hold an error the host's script throws. */
+  headTags?: string;
 }): string {
   const title = TITLE.exec(args.html)?.[1]?.trim() ?? '';
   const boardLink = args.visitor
@@ -300,12 +308,20 @@ export function renderMockHost(args: {
     ? ''
     : page(args.leadChatHref, 'data-lead-chat-page', ` data-doc-title="${escapeAttr(name)}"`);
   const presence = args.visitor ? page(args.presenceHref, 'data-presence-page') : '';
+  const hostJs = readAsset(args.widgetDist ?? null, 'mock-host.js');
+  const hostScript =
+    `<script${hostJs === null ? ' src="/widget/mock-host.js"' : ''}` +
+    ` data-workspace-id="${escapeAttr(args.workspaceId)}" data-doc-id="${escapeAttr(args.docId)}"` +
+    ` data-items="${escapeAttr(items)}">${hostJs === null ? '' : inlineSafe(hostJs)}</script>`;
   return (
     '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     // `<` escaped: a browser ends <title> at `</title/>`, which TITLE does not
     // stop at, on this unsandboxed page. Entities still read as written.
     `<title>${(args.workspaceName ? `${args.workspaceName} · ${name} · Workspaces` : title).replace(/</g, '&lt;')}</title>` +
+    // Both ahead of the stylesheet links: a script after one waits for it.
+    (args.headTags ?? '') +
+    hostScript +
     styles +
     '<style>html,body{margin:0;height:100%;overflow:hidden;background:#fff}' +
     `iframe{border:0;width:100%;height:calc(100% - ${BAR_H}px);display:block}${BAR_STYLE}${boardLink.style}</style></head><body>` +
@@ -313,8 +329,6 @@ export function renderMockHost(args: {
     BAR(title) +
     `<iframe data-cw-mock-frame sandbox="${sandbox}" allow="microphone; geolocation"` +
     ` title="${escapeAttr(title || 'Mock')}" data-src="${escapeAttr(src)}"></iframe>` +
-    `<script src="/widget/mock-host.js" data-workspace-id="${escapeAttr(args.workspaceId)}"` +
-    ` data-doc-id="${escapeAttr(args.docId)}" data-items="${escapeAttr(items)}"></script>` +
     coach +
     leadChat +
     presence +
@@ -329,172 +343,3 @@ export const MOCK_HOST_HEADERS: Record<string, string> = {
   // The host is the board's own page and is framed by nobody.
   'content-security-policy': "frame-ancestors 'self'",
 };
-
-/**
- * A script's bytes, safe inside an inline `<script>`: nothing in them may end
- * the element early or switch the parser into its escaped states.
- */
-function inlineSafe(js: string): string {
-  return js.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
-}
-
-/** The bytes of one built widget asset, or null when that bundle is not built. */
-function readAsset(widgetDist: string | null, file: string): string | null {
-  if (!widgetDist) return null;
-  const p = join(widgetDist, file);
-  return existsSync(p) ? readFileSync(p, 'utf8') : null;
-}
-
-const HEAD_OPEN = /<head\b[^>]*>/i;
-
-/** One attribute's value off a tag, quoted either way or bare. */
-function attrOf(tag: string, name: string): string | null {
-  const m = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag);
-  return m ? (m[1] ?? m[2] ?? m[3] ?? '') : null;
-}
-
-/** The widget's bundles at the root, by the file each one serves. */
-const ROOT_WIDGET_FILES: Record<string, string> = {
-  '/widget.iife.js': 'widget.iife.js',
-  '/widget.js': 'widget.esm.js',
-  '/widget.esm.js': 'widget.esm.js',
-};
-
-/**
- * The built file a board address names, when it is one this server serves
- * from a build and it is on the page's own host: `/app/…` from the app,
- * `/widget/…` and the root widget bundles from the widget. `ext` is the one
- * extension asked for. A path that decodes out of its build is not a file.
- */
-function boardAssetOf(
-  href: string,
-  page: URL,
-  ext: '.js' | '.css',
-  roots: { app: string | null; widget: string | null },
-): { file: string; widget: boolean } | null {
-  let u: URL;
-  try {
-    u = new URL(href, page);
-  } catch {
-    return null;
-  }
-  if (u.host !== page.host || !u.pathname.endsWith(ext)) return null;
-  const root = ROOT_WIDGET_FILES[u.pathname];
-  if (root && roots.widget) return { file: join(roots.widget, root), widget: true };
-  const under = u.pathname.startsWith('/app/')
-    ? { dir: roots.app, rest: u.pathname.slice('/app/'.length), widget: false }
-    : u.pathname.startsWith('/widget/')
-      ? { dir: roots.widget, rest: u.pathname.slice('/widget/'.length), widget: true }
-      : null;
-  if (!under?.dir) return null;
-  let file: string;
-  try {
-    file = join(under.dir, decodeURIComponent(under.rest));
-  } catch {
-    return null;
-  }
-  return isWithinRoot(under.dir, file) ? { file, widget: under.widget } : null;
-}
-
-function readText(file: string): string | null {
-  try {
-    return readFileSync(file, 'utf8');
-  } catch {
-    return null;
-  }
-}
-
-/**
- * A script element with its body, or a link tag, in one pass: a script's body
- * is consumed whole, so a tag written inside a script's text is never read as
- * one, and nothing written into the page is read again.
- */
-const TAG = /<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>[\s\S]*?<\/script\s*>|<link\b[^>]*>/gi;
-const SRC_ATTR = /\ssrc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i;
-/** A module that loads others beside it by relative path: `import "./x.js"`, `import("./x.js")`. */
-const RELATIVE_IMPORT = /(?:\bfrom|\bimport)\s*\(?\s*["'`]\.\.?\//;
-
-/**
- * The frame's HTML with nothing left for it to fetch from the board: the
- * bridge and the speech watch first in the head, and every script and
- * stylesheet the page names on this board written into the page itself.
- *
- * The frame's own requests carry no cookie (see "Why the frame's scripts are
- * inlined" above), so behind Cloudflare Access or a share session each one
- * comes back a sign-in redirect. A `<script src>` for the widget, a
- * `/widget/…` script or an `/app/…` script on this host becomes the same
- * element with its bytes in place of its `src`, keeping every other attribute
- * (`type="module"` and the live script's `data-*` included). The widget's own
- * get `data-feedback-widget`, the marker a round swap keeps rather than
- * re-runs (`packages/widget/src/mockup-live.ts`). An `/app/` stylesheet link
- * becomes a `<style>`, keeping its `media`.
- *
- * What stays a tag, and so fails behind a sign-in: anything on another host,
- * a file that is not in the build, and an `/app/` module that imports files
- * beside it by relative path — inlined, those imports would resolve against
- * the mock's address instead. The board's split bundles are the only such
- * files, and a mock has no use for them. Images and fonts are not touched.
- * Without either build the page goes out as it came, still sandboxed by the
- * policy header its caller sets.
- *
- * `nest` is an app page's token for framing its own pages, which the bridge
- * reads off its own tag. A nested page gets no speech watch and loses any
- * comment widget it names itself: the page around it has both.
- */
-export function injectFrameScripts(
-  html: string,
-  page: URL,
-  widgetDist: string | null,
-  appDist: string | null,
-  nest?: { token: string; nested: boolean },
-): string {
-  const roots = { app: appDist, widget: widgetDist };
-  let out = html;
-  const bridge = readAsset(widgetDist, 'mock-bridge.js');
-  // The speech watch runs before the page's own scripts, so a line the page
-  // speaks at load is told to the lead chat's mic too (`core/page-speech.ts`).
-  const speech = `<script data-feedback-widget>${SPEECH_WATCH_SCRIPT}</script>`;
-  const mark = nest ? ` data-cw-nest="${escapeAttr(nest.token)}"` : '';
-  const tag =
-    (bridge === null ? '' : `<script data-feedback-widget${mark}>${inlineSafe(bridge)}</script>`) +
-    (nest?.nested ? '' : speech);
-  out = HEAD_OPEN.test(out) ? out.replace(HEAD_OPEN, (m) => `${m}${tag}`) : `${tag}${out}`;
-  return out.replace(TAG, (tag, attrs: string | undefined) =>
-    attrs === undefined
-      ? inlineStylesheet(tag, page, appDist)
-      : inlineScript(tag, attrs, page, roots, nest?.nested === true),
-  );
-}
-
-function inlineScript(
-  tag: string,
-  attrs: string,
-  page: URL,
-  roots: { app: string | null; widget: string | null },
-  noWidget: boolean,
-): string {
-  const src = attrOf(`${attrs}>`, 'src');
-  const asset = src === null ? null : boardAssetOf(src, page, '.js', roots);
-  const js = asset ? readText(asset.file) : null;
-  if (!asset || js === null) return tag;
-  if (noWidget && ROOT_WIDGET_FILES[new URL(src ?? '', page).pathname]) return '';
-  if (!asset.widget && RELATIVE_IMPORT.test(js)) return tag;
-  const kept = attrs.replace(SRC_ATTR, '');
-  const mark =
-    asset.widget && !/\sdata-feedback-widget\b/i.test(kept) ? ' data-feedback-widget' : '';
-  return `<script${mark}${kept}>${inlineSafe(js)}</script>`;
-}
-
-function inlineStylesheet(tag: string, page: URL, appDist: string | null): string {
-  const rel = attrOf(tag, 'rel');
-  const href = attrOf(tag, 'href');
-  if (!rel || !href || !/(?:^|\s)stylesheet(?:\s|$)/i.test(rel)) return tag;
-  const asset = boardAssetOf(href, page, '.css', { app: appDist, widget: null });
-  const css = asset ? readText(asset.file) : null;
-  if (!asset || css === null) return tag;
-  const media = attrOf(tag, 'media');
-  return (
-    `<style data-cw-inlined="${escapeAttr(new URL(href, page).pathname)}"${media ? ` media="${escapeAttr(media)}"` : ''}>` +
-    `${css.replace(/<\/style/gi, '<\\/style')}</style>`
-  );
-}

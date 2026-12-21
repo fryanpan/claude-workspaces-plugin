@@ -281,6 +281,9 @@ describe('B. through the tunnel, one board and nothing else', () => {
     expect((await asHolder(`/workspaces/${ownBoard}`)).status).toBe(200);
     expect((await asHolder(`/workspaces/${otherBoard}`)).status).toBe(403);
     expect((await asHolder('/api/mounts')).status).toBe(403);
+    // The board doc's bytes over HTTP are for a person's page, even on its board.
+    expect((await asHolder(`/workspaces/${ownBoard}/y?snapshot=1`)).status).toBe(403);
+    expect((await local(`/workspaces/${ownBoard}/y?snapshot=1`)).status).toBe(200);
   });
 });
 

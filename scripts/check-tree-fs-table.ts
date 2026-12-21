@@ -164,7 +164,8 @@ export const TREE_FS_TABLE: Readonly<Record<string, TreeFsLabel>> = {
   'packages/server/src/meetings.ts': 'not-in-inventory',
   'packages/server/src/middleware/loopback-uid-door.ts': 'not-in-inventory',
   'packages/server/src/mockup-capture.ts': 'tree-fs',
-  'packages/server/src/mockup-frame.ts': 'not-in-inventory',
+  // Reads this server's own widget and app builds, by names that stay inside them.
+  'packages/server/src/mockup-frame-scripts.ts': 'owner-checkout',
   'packages/server/src/mockup-versions.ts': 'data-dir',
   'packages/server/src/mount-reconcile.ts': 'refused-when-covered',
   'packages/server/src/mount-registry-file.ts': 'not-in-inventory',
