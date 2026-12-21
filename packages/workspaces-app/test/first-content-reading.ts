@@ -44,8 +44,8 @@ export interface FirstContentRun {
   loads: Record<`${Page} ${Cache}`, PageLoad[]>;
   /** A board opened in a browser whose sockets never open. */
   boardWithoutSocket: PageLoad;
-  /** A mock whose host page is never answered for its stylesheets. */
-  mockBeforeStyles: PageLoad;
+  /** Loads of a mock whose host page is never answered for its stylesheets. */
+  mockBeforeStyles: PageLoad[];
 }
 
 /**
@@ -106,6 +106,6 @@ export function firstContentTable(run: FirstContentRun): string {
     `The mock's frame, median ms asked for / started: cold ${frame(run.loads['mock cold'])}; ` +
       `warm ${frame(run.loads['mock warm'])}`,
     `Width the mock's first script read / its window: cold ${widths(run.loads['mock cold'])}; ` +
-      `warm ${widths(run.loads['mock warm'])}; styles held ${widths([run.mockBeforeStyles])}`,
+      `warm ${widths(run.loads['mock warm'])}; styles held ${widths(run.mockBeforeStyles)}`,
   ].join('\n');
 }

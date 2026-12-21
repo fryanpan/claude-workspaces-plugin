@@ -133,8 +133,6 @@ export function hostMock(env: HostEnv): void {
   // reaches a server, so it is added here, where the page can read it.
   frame.src = `${placeholder.dataset.src ?? '?cw-frame=1'}${location.hash ?? ''}`;
   placeholder.replaceWith(frame);
-  // Laid out now, not when the stylesheets are in: a mock reads its size at once.
-  frame.getBoundingClientRect();
 
   const wsBase = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
   // One listener for the page, however many sockets the frame has opened.

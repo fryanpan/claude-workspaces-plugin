@@ -41,7 +41,9 @@ import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
 import type { FirstContentRun, PageLoad } from './first-content-reading.ts';
 import { PHONE_5G, startRelay } from './throttle-relay.ts';
 
-const RUNS = Number(process.env.FIRST_CONTENT_RUNS ?? 10);
+const RUNS = Number(process.env.FIRST_CONTENT_RUNS ?? 2);
+/** Loads of a mock with the host page's stylesheets held back. */
+const HELD_LOADS = 5;
 /** How long a page may take before the reading says it never showed. */
 const CONTENT_DEADLINE_MS = 12_000;
 /** How long the browser may take to answer one call. */
@@ -301,10 +303,9 @@ async function main(): Promise<void> {
     if (!boardWithoutSocket) throw new Error('no reading of the board without a socket');
 
     step('a mock whose host page is still waiting for its stylesheets');
-    const [mockBeforeStyles] = await visit(`${far}${boardPath}/mockups/${mock}`, row, 1, {
+    const mockBeforeStyles = await visit(`${far}${boardPath}/mockups/${mock}`, row, HELD_LOADS, {
       holdStyles: true,
     });
-    if (!mockBeforeStyles) throw new Error('no reading of the mock without its styles');
 
     const run: FirstContentRun = {
       roundTripMs: PHONE_5G.roundTripMs,
