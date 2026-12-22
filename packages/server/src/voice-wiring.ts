@@ -300,7 +300,7 @@ export function wireVoice(ctx: VoiceWiringContext) {
     timings: spokenTimings,
     agentCallbacks,
     parseContext: parseVoiceContext,
-    pauses: SPOKEN_PAUSES,
+    pauses: opts.spokenPauses ?? SPOKEN_PAUSES,
     ...(opts.spokenKeepaliveMs !== undefined ? { keepaliveMs: opts.spokenKeepaliveMs } : {}),
     // The planning voice: a plan read at each pause, answers written in.
     interview: {

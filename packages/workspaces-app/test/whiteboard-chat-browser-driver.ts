@@ -25,6 +25,7 @@ import {
   tap,
   until,
 } from './follow-browser-kit.ts';
+import { quickPauses } from './quick-pauses.ts';
 import {
   type Point,
   agentButton,
@@ -313,7 +314,7 @@ async function main(part: WhiteboardChatPart): Promise<void> {
   const phases: readonly WhiteboardChatPhase[] = WHITEBOARD_CHAT_PARTS[part];
   const plays = (phase: WhiteboardChatPhase): boolean => phases.includes(phase);
   deadline('whiteboard-chat', 370_000);
-  const board = await bootBoard('whiteboard-chat');
+  const board = await bootBoard('whiteboard-chat', { spokenPauses: quickPauses() });
   const made = (await board.post(`/workspaces/${board.ws}/whiteboards`, {
     title: 'Ferry flow',
   })) as { url: string };

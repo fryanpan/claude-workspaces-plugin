@@ -48,6 +48,7 @@ import {
   resolveChromeBin,
 } from '../../../scripts/ui-shot-lib.ts';
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
+import { PROBE_EVERY_MS } from '../src/mock-host-liveness.ts';
 import {
   Q,
   SHADOW,
@@ -65,6 +66,17 @@ import { buildWidget } from './frame-driver-kit.ts';
 /** How long the driver reads a page before calling the resolve lost: past
  *  the longest a silent socket can last (`mock-host-liveness.ts`). */
 export const READ_MS = 35_000;
+
+/** The `silent` arm's page asks after its socket this often rather than every
+ *  `PROBE_EVERY_MS`, which `mock-host-liveness.test.ts` holds: the arm would
+ *  otherwise stand still for most of 20s. The other arms keep the real one,
+ *  so none of them can pass by it. */
+const SILENT_PROBE_MS = 3_000;
+const PROBE_SOONER = `(() => {
+  const every = window.setInterval;
+  window.setInterval = (run, ms, ...rest) =>
+    every(run, ms === ${PROBE_EVERY_MS} ? ${SILENT_PROBE_MS} : ms, ...rest);
+})();`;
 
 export interface Arm {
   /** The thread showed as open before the resolve. */
@@ -246,6 +258,9 @@ async function main(): Promise<void> {
     const cdp = await Cdp.connect(await pageSocketUrl(b.port, STARTUP_TIMEOUT_MS));
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
+    if (set === 'silent') {
+      await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: PROBE_SOONER });
+    }
     const sessions = await frameSessions(cdp);
     const frame = frameSurface(cdp, sessions);
 

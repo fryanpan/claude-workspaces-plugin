@@ -49,6 +49,7 @@ import {
   type FollowVoicePlace,
   isFollowVoicePart,
 } from './follow-voice-parts.ts';
+import { quickPauses } from './quick-pauses.ts';
 
 export interface ContextCase {
   width: number;
@@ -234,7 +235,7 @@ async function say(board: Board, text: string) {
 async function main(part: FollowVoicePart): Promise<void> {
   const plays = FOLLOW_VOICE_PARTS[part];
   deadline('follow-voice-driver', 200_000);
-  const board = await bootBoard('follow-voice');
+  const board = await bootBoard('follow-voice', { spokenPauses: quickPauses() });
   const { base, ws } = board;
   const B = `/workspaces/${ws}`;
   const contexts: ContextCase[] = [];

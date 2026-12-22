@@ -212,19 +212,25 @@ async function main(): Promise<void> {
     });
     stops.push(() => plain.stop(true));
     const staticOrigin = `http://127.0.0.1:${plain.port}`;
+    // Beside the others, not after them: these two spend most of their time
+    // waiting for a widget that never comes.
+    const absent = Promise.all([
+      runCheck(bare.urls.fits ?? '', join(dir, 'bare'), ABSENT_WIDGET_WAIT_MS),
+      runCheck(`${staticOrigin}/mock.html`, join(dir, 'dead-alone'), ABSENT_WIDGET_WAIT_MS),
+    ]);
+    const present = {
+      fits: await runCheck(withWidget.urls.fits ?? '', join(dir, 'fits')),
+      wide: await runCheck(withWidget.urls.wide ?? '', join(dir, 'wide')),
+      deadLinks: await runCheck(withWidget.urls.deadLinks ?? '', join(dir, 'dead')),
+    };
+    const [noWidget, deadLinksAlone] = await absent;
     const reading: RenderReading = {
       boardOrigin: new URL(withWidget.urls.fits ?? '').origin,
       otherOrigin,
       staticOrigin,
-      fits: await runCheck(withWidget.urls.fits ?? '', join(dir, 'fits')),
-      wide: await runCheck(withWidget.urls.wide ?? '', join(dir, 'wide')),
-      noWidget: await runCheck(bare.urls.fits ?? '', join(dir, 'bare'), ABSENT_WIDGET_WAIT_MS),
-      deadLinks: await runCheck(withWidget.urls.deadLinks ?? '', join(dir, 'dead')),
-      deadLinksAlone: await runCheck(
-        `${staticOrigin}/mock.html`,
-        join(dir, 'dead-alone'),
-        ABSENT_WIDGET_WAIT_MS,
-      ),
+      ...present,
+      noWidget,
+      deadLinksAlone,
     };
     process.stdout.write(`\n${JSON.stringify(reading)}\n`);
   } finally {
