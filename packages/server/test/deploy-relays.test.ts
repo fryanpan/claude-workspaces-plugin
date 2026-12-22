@@ -243,7 +243,8 @@ const MERGE = 'merge --ff-only @{u}';
 function behindGit(incoming: string[]) {
   const calls: string[] = [];
   const script: Record<string, string> = {
-    'fetch --quiet origin': '',
+    'rev-parse --symbolic-full-name @{u}': 'refs/remotes/origin/main\n',
+    'fetch --quiet origin +refs/heads/main:refs/remotes/origin/main': '',
     'rev-list --left-right --count HEAD...@{u}': '0\t2\n',
     'status --porcelain -z --untracked-files=no': '',
     'diff --name-only -z HEAD @{u}': incoming.map((p) => `${p}\0`).join(''),

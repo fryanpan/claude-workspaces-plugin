@@ -104,6 +104,7 @@ import { selfRestart } from './deploy-restart.ts';
 import {
   type DeploySource,
   type GitRunner,
+  fetchDeployBranch,
   parseStatusPorcelainZ,
   readDeploySource,
 } from './deploy-source.ts';
@@ -365,12 +366,12 @@ export async function runDeploy(deps: DeployDeps, req: DeployRequest = {}): Prom
   const requested = req.requestedBy?.trim();
   const attrib = requested ? { requestedBy: requested } : {};
 
-  const fetched = deps.git(['fetch', '--quiet', 'origin']);
+  const fetched = fetchDeployBranch(deps.git);
   if (!fetched.ok) {
     return fail(
       deps,
       before,
-      'git fetch failed — the deploy source could not reach origin',
+      `git fetch failed, so nothing was deployed: ${fetched.error}`,
       attrib,
     );
   }
@@ -694,15 +695,16 @@ export class Deployer {
 // Production wiring
 // ---------------------------------------------------------------------------
 
-function spawnGit(cwd: string): GitRunner {
+/** Real git in `cwd`. Exported for the test that drives a real remote. */
+export function spawnGit(cwd: string): GitRunner {
   return (args) => {
     try {
       const r = syncWaits.time(gitWait(args, 'deploy'), () =>
         Bun.spawnSync([serverGit(), ...args], { cwd, stdout: 'pipe', stderr: 'pipe' }),
       );
-      return { ok: r.exitCode === 0, stdout: r.stdout.toString() };
-    } catch {
-      return { ok: false, stdout: '' };
+      return { ok: r.exitCode === 0, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
+    } catch (e) {
+      return { ok: false, stdout: '', stderr: e instanceof Error ? e.message : String(e) };
     }
   };
 }
