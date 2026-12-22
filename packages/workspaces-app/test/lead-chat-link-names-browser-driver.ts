@@ -122,6 +122,18 @@ const BUTTON = `(() => {
   return r && r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
 })()`;
 
+/** What opens the chat from here: nothing while it is open, the bar where voice
+ *  came along from the page before, and the agent button otherwise. With the
+ *  bar out a tap on the button puts the bar away and opens nothing. */
+const OPENER = `(() => {
+  const btn = ${BUTTON};
+  if (!btn) return null;
+  const root = document.querySelector('[data-lead-chat="layer"]')?.shadowRoot;
+  if (root?.querySelector('.lc-pane:not([hidden])')) return { open: true };
+  const r = root?.querySelector('.lc-bar:not([hidden])')?.getBoundingClientRect();
+  return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : btn;
+})()`;
+
 const LINKS = `[...(document.querySelector('[data-lead-chat="layer"]')?.shadowRoot
   ?.querySelectorAll('.lc-msg[data-message-id="reply"] .lc-md li a') ?? [])]`;
 
@@ -245,10 +257,10 @@ async function main(): Promise<void> {
       const loaded = cdp.once('Page.loadEventFired');
       await cdp.send('Page.navigate', { url: homeUrl });
       await loaded;
-      const btn = await until('the agent button', async () => {
-        return (await cdp.evaluate(BUTTON)) as { x: number; y: number } | null;
+      const at = await until('the agent button', async () => {
+        return (await cdp.evaluate(OPENER)) as { open: true } | { x: number; y: number } | null;
       });
-      await click(cdp, btn.x, btn.y, 0);
+      if (!('open' in at)) await click(cdp, at.x, at.y, 0);
     };
     const clickFirst = async (cdp: Cdp, port: number, modifiers: number): Promise<ClickRun> => {
       await openChat(cdp);
