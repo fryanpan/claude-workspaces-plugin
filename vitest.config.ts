@@ -14,6 +14,28 @@ const installedPlot = createRequire(
 
 const DOM_APART = filesApart(import.meta.dirname, DOM_FILES, EXCLUDE);
 const NODE_APART = filesApart(import.meta.dirname, NODE_FILES, NODE_EXCLUDE);
+const BROWSER_FILES = [...DOM_APART.browser, ...NODE_APART.browser];
+
+/**
+ * The files that drive a real browser. Left out while the gate is shut: with
+ * the project there and none of its files to run, the `client` shards took
+ * about 11s longer on CI.
+ */
+const BROWSER_PROJECTS =
+  BROWSER_FILES.length === 0
+    ? []
+    : [
+        {
+          extends: true as const,
+          test: {
+            name: BROWSER_PROJECT,
+            isolate: false,
+            provide: { sharesWorker: true },
+            environment: 'node',
+            include: BROWSER_FILES,
+          },
+        },
+      ];
 
 /**
  * One set of files as two projects: most share a worker (`isolate: false`),
@@ -112,16 +134,7 @@ export default defineConfig({
         shared: 'node',
         alone: 'node',
       }),
-      {
-        extends: true as const,
-        test: {
-          name: BROWSER_PROJECT,
-          isolate: false,
-          provide: { sharesWorker: true },
-          environment: 'node',
-          include: [...DOM_APART.browser, ...NODE_APART.browser],
-        },
-      },
+      ...BROWSER_PROJECTS,
     ],
     coverage: {
       // Vitest's V8 provider, trimmed for shared workers: vitest.coverage.ts.

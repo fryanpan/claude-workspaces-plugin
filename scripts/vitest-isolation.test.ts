@@ -47,18 +47,24 @@ describe('whyAlone', () => {
 
 describe('placeOf', () => {
   it('puts browser files together, and leaves a plain one with its package', () => {
-    expect(placeOf(path, BROWSER)).toBe('browser');
-    expect(placeOf(path, PLAIN)).toBe('shared');
+    expect(placeOf(path, BROWSER, true)).toBe('browser');
+    expect(placeOf(path, PLAIN, true)).toBe('shared');
   });
 
   it('leaves a browser file alone that mocks a module or is listed', () => {
-    expect(placeOf(path, `${BROWSER}\nvi.mock('../src/a.ts');`)).toBe('alone');
-    expect(placeOf('packages/widget/test/widget-comment-click.test.ts', BROWSER)).toBe('alone');
+    expect(placeOf(path, `${BROWSER}\nvi.mock('../src/a.ts');`, true)).toBe('alone');
+    expect(placeOf('packages/widget/test/widget-comment-click.test.ts', BROWSER, true)).toBe(
+      'alone',
+    );
+  });
+
+  it('leaves a browser file with its package while its cases skip', () => {
+    expect(placeOf(path, BROWSER, false)).toBe('shared');
   });
 
   it('takes a browser file that asks for node, which it gets, and no other page', () => {
-    expect(placeOf(path, `// ${ENVIRONMENT} node\n${BROWSER}`)).toBe('browser');
-    expect(placeOf(path, `// ${ENVIRONMENT} happy-dom\n${BROWSER}`)).toBe('alone');
+    expect(placeOf(path, `// ${ENVIRONMENT} node\n${BROWSER}`, true)).toBe('browser');
+    expect(placeOf(path, `// ${ENVIRONMENT} happy-dom\n${BROWSER}`, true)).toBe('alone');
   });
 });
 

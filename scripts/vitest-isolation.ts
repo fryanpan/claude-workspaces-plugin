@@ -16,6 +16,7 @@
  */
 import { globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { browserTestsEnabled } from './browser-tests.ts';
 
 /** The call a file must make to launch a browser (`scripts/browser-tests.ts`). */
 const BROWSER_GATE = 'chromeForSuite(';
@@ -67,10 +68,17 @@ export function whyAlone(
   return listed[path] ?? null;
 }
 
-/** Which project a file goes to, beside the one its package names. */
-export function placeOf(path: string, text: string): 'alone' | 'browser' | 'shared' {
+/**
+ * Which project a file goes to, beside the one its package names. With
+ * `browsers` off, a browser file skips its cases and stays with its package.
+ */
+export function placeOf(
+  path: string,
+  text: string,
+  browsers: boolean,
+): 'alone' | 'browser' | 'shared' {
   if (whyAlone(path, text) !== null) return 'alone';
-  return launchesBrowser(path, text) ? 'browser' : 'shared';
+  return browsers && launchesBrowser(path, text) ? 'browser' : 'shared';
 }
 
 /** The files under `root` that match `include` and do not just share its project's worker. */
@@ -78,13 +86,14 @@ export function filesApart(
   root: string,
   include: readonly string[],
   exclude: readonly string[],
+  browsers = browserTestsEnabled(),
 ): { alone: string[]; browser: string[] } {
   const apart = { alone: [] as string[], browser: [] as string[] };
   const paths = globSync([...include], { cwd: root, exclude: [...exclude] })
     .map((path) => path.split('\\').join('/'))
     .sort();
   for (const path of paths) {
-    const place = placeOf(path, readFileSync(join(root, path), 'utf8'));
+    const place = placeOf(path, readFileSync(join(root, path), 'utf8'), browsers);
     if (place !== 'shared') apart[place].push(path);
   }
   return apart;
