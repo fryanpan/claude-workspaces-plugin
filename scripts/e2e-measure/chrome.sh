@@ -5,7 +5,7 @@ args=()
 for a in "$@"; do
   case "$a" in
     --disable-features=*) features="$features,${a#*=}" ;;
-    --headless=new) if [ -n "$E2E_SHELL" ]; then args+=(--headless); else args+=("$a"); fi ;;
+    --headless=new) if [ -n "$E2E_SHELL" ]; then args+=(--headless --no-sandbox); else args+=("$a"); fi ;;
     *) args+=("$a") ;;
   esac
 done

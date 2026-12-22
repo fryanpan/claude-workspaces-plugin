@@ -14,10 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { shard: 1/4, arms: wrap wrap-spare wrap-shell wrap-jsc wrap-v8 }
-          - { shard: 2/4, arms: wrap wrap-spare wrap-shell wrap-jsc wrap-v8 }
-          - { shard: 3/4, arms: wrap wrap-spare wrap-shell wrap-jsc wrap-v8 }
-          - { shard: 4/4, arms: wrap wrap-spare wrap-shell wrap-jsc wrap-v8 }
+          - { shard: 1/4, arms: wrap-shell corewrap-shell wrap-shell-jsc-v8 }
+          - { shard: 2/4, arms: wrap-shell corewrap-shell wrap-shell-jsc-v8 }
+          - { shard: 3/4, arms: wrap-shell corewrap-shell wrap-shell-jsc-v8 }
+          - { shard: 4/4, arms: wrap-shell corewrap-shell wrap-shell-jsc-v8 }
     steps:
       - uses: actions/checkout@v4
         with:
