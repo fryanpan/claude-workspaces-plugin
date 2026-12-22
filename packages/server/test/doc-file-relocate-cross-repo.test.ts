@@ -31,7 +31,6 @@ import { prose } from '@claude-workspaces/core';
 import { rootView } from '../src/bound-root-view.ts';
 import { relocateDocFile } from '../src/doc-file-relocate.ts';
 import { docKeyForPath } from '../src/doc-key.ts';
-import { DEFAULT_DOC_STORE_TIMINGS, DOC_STORE_TIMINGS } from '../src/doc-store-timings.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { boundFiles } from '../src/slow-fs.ts';
 import { pastWriteBack, waitFor } from './wait-for.ts';
@@ -124,11 +123,6 @@ describe('move_doc_file into another git repository', () => {
     ((await ok(await send('GET', docPath(docId, '/threads')))) as { threads: ThreadRow[] }).threads;
 
   beforeEach(async () => {
-    // A loaded CI runner took 437ms over one poll stat, past the scaled 300ms
-    // deadline; the file was quarantined and the move answered "unreadable"
-    // (server-core (3), 7 Dec). No case here is about slow files, so pool
-    // calls get the production deadline.
-    boundFiles.deadlineMs = DEFAULT_DOC_STORE_TIMINGS.boundReadDeadlineMs;
     dataDir = realpathSync(mkdtempSync(join(tmpdir(), 'cw-xrepo-data-')));
     drafts = realpathSync(mkdtempSync(join(tmpdir(), 'cw-xrepo-drafts-')));
     published = realpathSync(mkdtempSync(join(tmpdir(), 'cw-xrepo-public-')));
@@ -145,7 +139,6 @@ describe('move_doc_file into another git repository', () => {
   });
 
   afterEach(async () => {
-    boundFiles.deadlineMs = DOC_STORE_TIMINGS.boundReadDeadlineMs;
     await handle.stop();
     for (const dir of [dataDir, drafts, published, plain])
       rmSync(dir, { recursive: true, force: true });

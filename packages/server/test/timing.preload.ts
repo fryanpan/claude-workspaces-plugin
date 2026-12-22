@@ -8,7 +8,8 @@
  * override that only existed in an npm script would leave the command in
  * CLAUDE.md running the slow suite, which is the version people actually type.
  *
- * The scale is uniform, so every ratio between the cadences is preserved —
+ * The scale is uniform, so every ratio between the cadences is preserved
+ * (`boundReadDeadlineMs`, a wait on the disk, is the one left alone) —
  * the `.ydoc` still persists before the `.md` write-back, which is what makes
  * "a crash inside the flush window" a state the tests can still build.
  */

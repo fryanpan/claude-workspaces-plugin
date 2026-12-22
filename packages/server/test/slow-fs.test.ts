@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DEFAULT_DOC_STORE_TIMINGS, DOC_STORE_TIMINGS } from '../src/doc-store-timings.ts';
 import { BOUND_READ_MAX_OVERDUE, boundFiles, redactBoundPath } from '../src/slow-fs.ts';
-import { makeFifo, releaseFifo, releaseFifosIn } from './fifo.ts';
+import { PIPE_DEADLINE_MS, makeFifo, releaseFifo, releaseFifosIn } from './fifo.ts';
 import { waitFor } from './wait-for.ts';
 
 describe('boundFiles', () => {
@@ -213,15 +213,18 @@ describe('boundFiles', () => {
     expect(redactBoundPath(ordinary)).toBe(ordinary);
   });
 
-  it('runs on the scaled doc cadences, at three seconds and a minute in production', () => {
-    // The deadline is a cadence like the write-back and the poll, so it rides
-    // the same `CW_TEST_TIMING_SCALE` — otherwise every test here would pay
-    // three real seconds and sit two seconds under the runner's own timeout.
+  it('gives a file three seconds here as in production, and a pipe less', async () => {
     expect(DEFAULT_DOC_STORE_TIMINGS.boundReadDeadlineMs).toBe(3_000);
     expect(DEFAULT_DOC_STORE_TIMINGS.boundReadRetryMs).toBe(60_000);
-    // And the suite is genuinely running the scaled ones, not the defaults.
-    expect(DOC_STORE_TIMINGS.boundReadDeadlineMs).toBeLessThan(
-      DEFAULT_DOC_STORE_TIMINGS.boundReadDeadlineMs,
-    );
+    // The backoff is scaled in this suite and the deadline is not.
+    expect(DOC_STORE_TIMINGS.boundReadRetryMs).toBe(6_000);
+    expect(boundFiles.deadlineMs).toBe(3_000);
+    expect(boundFiles.deadlineFor?.(readable)).toBeUndefined();
+    expect(boundFiles.deadlineFor?.(stalled)).toBe(PIPE_DEADLINE_MS);
+    // A pipe replaced by a real file is an ordinary file again.
+    await releaseFifosIn(scratch);
+    rmSync(stalled);
+    writeFileSync(stalled, '# Readable now\n');
+    expect(boundFiles.deadlineFor?.(stalled)).toBeUndefined();
   });
 });

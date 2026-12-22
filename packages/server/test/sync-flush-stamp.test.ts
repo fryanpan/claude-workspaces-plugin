@@ -41,7 +41,7 @@ describe('the synchronous write-back and an outside write after its rename', () 
 
   beforeEach(() => {
     // Writes are held on the pool here for as long as a case needs; on a
-    // loaded runner that outlasts the suite's scaled deadline (300ms).
+    // loaded runner that may outlast the 3s deadline.
     boundFiles.deadlineMs = 60_000;
     dataDir = mkdtempSync(join(tmpdir(), 'cw-sync-stamp-'));
     path = join(dataDir, 'notes.md');
