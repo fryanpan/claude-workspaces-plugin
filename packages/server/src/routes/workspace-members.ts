@@ -253,8 +253,8 @@ export async function handleWorkspaceMembers(
   //
   // Two settings (`collab-core-switch.ts`): the board's own (`on`) and the
   // server-wide one (`serverWide`), and a board takes the core only while
-  // both are on. Both start off. The board page's switch sends both in one
-  // request, so moving a board is one tap. Read at connect, so a page takes
+  // both are on. Both start on. The board page's switch sends both in one
+  // request, so moving a board is one tap, and it moves no other board. Read at connect, so a page takes
   // the new path at its next reconnect. A server-wide setting the
   // environment fixed (`CW_COLLAB_CORE`) is refused with 409.
   if (scope.rest === 'collab-core' && req.method === 'POST') {
@@ -283,8 +283,12 @@ export async function handleWorkspaceMembers(
       if (unproven) return unproven;
     }
     try {
-      if (serverWide !== undefined) collabCoreSwitch.setServerWide(serverWide);
-      if (on !== undefined) collabCoreSwitch.set(workspaceId, on);
+      if (on && serverWide) {
+        collabCoreSwitch.bringOn(workspaceId);
+      } else {
+        if (serverWide !== undefined) collabCoreSwitch.setServerWide(serverWide);
+        if (on !== undefined) collabCoreSwitch.set(workspaceId, on);
+      }
     } catch (err) {
       console.error(`[collab-core] could not switch board ${workspaceId}:`, err);
       return j(500, { error: 'could not save the setting' });

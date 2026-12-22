@@ -2,7 +2,8 @@
  * The collab core's server-wide setting, switched at runtime through
  * `POST /workspaces/<id>/collab-core` (`collab-core-switch.ts`).
  *
- * Off by default. Turning it on needs the owner's own proof, like turning a
+ * These servers start with it off (`collabCoreDefault: false`), so there is a
+ * move to make. Turning it on needs the owner's own proof, like turning a
  * board on; turning it off is a narrowing any local caller may make. No share
  * visitor reaches either. An environment that fixes it (`CW_COLLAB_CORE`,
  * here `ServerOptions.collabCore`) wins, so an operator can always force it
@@ -14,6 +15,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { type ShareProofServer, post, startShareProofServer } from './share-proof-harness.ts';
 import { type Frame, listenFrames } from './sse-frames.ts';
 import { waitFor } from './wait-for.ts';
+import { seedBoard } from './workspace-seed.ts';
 
 const VISITOR = 'riverbend@harborlight.example';
 const servers: ShareProofServer[] = [];
@@ -24,10 +26,10 @@ afterEach(async () => {
 });
 
 async function boot(collabCore?: boolean): Promise<ShareProofServer> {
-  const s = await startShareProofServer(
-    'Harborlight',
-    collabCore === undefined ? {} : { collabCore },
-  );
+  const s = await startShareProofServer('Harborlight', {
+    ...(collabCore === undefined ? {} : { collabCore }),
+    collabCoreDefault: false,
+  });
   servers.push(s);
   return s;
 }
@@ -52,7 +54,7 @@ const flips = (frames: readonly Frame[]) =>
   frames.filter((f) => f.event === 'collab-core.changed').map((f) => f.data?.active);
 
 describe('the runtime server-wide switch', () => {
-  it('is off by default, and refuses on without the owner’s proof', async () => {
+  it('starts off, and refuses on without the owner’s proof', async () => {
     const s = await boot();
     const sw = s.handle.collabCore.switch;
     expect(await record(s)).toEqual({ active: false, on: false, serverWide: false, fixed: null });
@@ -121,5 +123,20 @@ describe('the runtime server-wide switch', () => {
     expect(board.status).toBe(200);
     expect(await board.json()).toMatchObject({ active: false, on: true, serverWide: false });
     expect(sw.usesCore(s.board)).toBe(false);
+  });
+
+  it('moves only the board asked for when it lifts a saved off, with the defaults on', async () => {
+    const s = await startShareProofServer('Harborlight', { collabCoreDefault: true });
+    servers.push(s);
+    const sw = s.handle.collabCore.switch;
+    const other = await seedBoard(`http://127.0.0.1:${s.handle.port}`, { name: 'Riverbend' });
+    expect(sw.usesCore(other)).toBe(true);
+    const off = await s.local(`${s.scope}/collab-core`, post({ serverWide: false }));
+    expect(off.status).toBe(200);
+
+    const on = await s.owner(`${s.scope}/collab-core`, post({ on: true, serverWide: true }));
+    expect(on.status, await on.clone().text()).toBe(200);
+    expect(sw.usesCore(s.board)).toBe(true);
+    expect(sw.usesCore(other)).toBe(false);
   });
 });
