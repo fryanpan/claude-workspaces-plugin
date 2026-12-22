@@ -46,8 +46,10 @@ export type PausedFor = 'history-size' | 'free-space';
 
 /** Which limit `history` bytes on this volume are past, or null. `slack` is
  *  the share of each limit that must be to spare. */
-export function pastLimit(_volume: Volume, _history: number, _slack = 0): PausedFor | null {
-  return null; // No limit yet: `doc-history-space.test.ts` fails on this.
+export function pastLimit(volume: Volume, history: number, slack = 0): PausedFor | null {
+  if (history > volume.total * HISTORY_SHARE * (1 - slack)) return 'history-size';
+  const reserve = Math.min(volume.total * FREE_SHARE, FREE_MOST) + history * BACKUP_COPIES;
+  return volume.free < reserve * (1 + slack) ? 'free-space' : null;
 }
 
 async function volumeOf(dir: string): Promise<Volume> {
