@@ -4,12 +4,13 @@
  *
  * Driven through the real boot with a fake socket and server: each case hands
  * the boot settled or held promises, as the page's own script would leave
- * them (`server/src/board-first-reads.ts`).
+ * them (`server/src/board-first-reads.ts`). How the socket waits for the board doc's
+ * bytes is `board-copy-wait.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { bootBoard } from '../src/board/board-app.ts';
-import { type EarlyReads, seedBoardDoc, takeEarlyReads } from '../src/board/board-early-reads.ts';
+import { type EarlyReads, takeEarlyReads } from '../src/board/board-early-reads.ts';
 import {
   type FakeServer,
   type FakeSockets,
@@ -106,7 +107,10 @@ describe('a board boots from the reads its page made', () => {
     // And the load is reported as shown, once, before any sync.
     const reports = server.calls.filter((c) => c.url.includes('/load-reports'));
     expect(reports).toHaveLength(1);
-    expect(reports[0]?.body).toMatchObject({ msToFirstProjection: expect.any(Number) });
+    expect(reports[0]?.body).toMatchObject({
+      msToFirstProjection: expect.any(Number),
+      earlyCopy: 'used',
+    });
     sockets.first().sync();
     await settle();
     expect(asked('/load-reports')).toBe(1);
@@ -138,51 +142,12 @@ describe('a board boots from the reads its page made', () => {
     sockets.first().sync();
     await settle();
     expect(shown()).toContain('Survey the pilings');
+    const report = server.calls.find((c) => c.url.includes('/load-reports'));
+    expect(report?.body).toMatchObject({ earlyCopy: 'failed' });
   });
 });
 
-describe('seeding the board doc', () => {
-  const client = () => fakeSockets().connect('wss://board.test/y');
-
-  it('leaves a snapshot out, and stops it, once the socket has opened', async () => {
-    const c = client();
-    let stopped = 0;
-    let arrive: (b: ArrayBuffer) => void = () => {};
-    const doc = new Promise<ArrayBuffer>((r) => {
-      arrive = r;
-    });
-    const seeded = seedBoardDoc(
-      c,
-      early({
-        doc,
-        stop: () => {
-          stopped += 1;
-        },
-      }),
-    );
-    c.moveTo('open');
-    expect(stopped).toBe(1);
-    arrive(snapshot());
-    expect(await seeded).toBe(false);
-    expect(c.ydoc.getMap('tasks').size).toBe(0);
-  });
-
-  it("applies a snapshot as the socket's own, so the client does not send it back", async () => {
-    const c = client();
-    const origins: unknown[] = [];
-    c.ydoc.on('update', (_u: Uint8Array, origin: unknown) => origins.push(origin));
-    expect(await seedBoardDoc(c, early())).toBe(true);
-    expect(origins).toEqual([c.ws]);
-    expect(c.ydoc.getMap('tasks').size).toBe(1);
-  });
-
-  it('ignores bytes that are not a doc', async () => {
-    const c = client();
-    const junk = new Uint8Array([9, 9, 9, 9]).buffer;
-    expect(await seedBoardDoc(c, early({ doc: Promise.resolve(junk) }))).toBe(false);
-    expect(await seedBoardDoc(c, null)).toBe(false);
-  });
-
+describe("the page's early reads", () => {
   it("hands the page's reads out once", () => {
     const reads = early();
     const win = { __cwEarly: reads };

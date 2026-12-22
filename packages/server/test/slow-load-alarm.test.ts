@@ -192,3 +192,12 @@ describe('a slow mock says whose time it was', () => {
     expect(extra).not.toHaveProperty('msMockOwn');
   });
 });
+
+it("a slow board's alarm says what became of its early copy", () => {
+  const { it: a, raised } = alarm();
+  a.consider('w-harbor', { page: 'board', msToBoot: 200, msToContent: 2_400 }, T0);
+  expect(raised[0]?.extra).not.toHaveProperty('earlyCopy');
+  const said = { page: 'board', msToBoot: 200, msToContent: 2_400, earlyCopy: 'stalled' };
+  a.consider('w-saltmarsh', said, T0);
+  expect(raised[1]?.extra.earlyCopy).toBe('stalled');
+});

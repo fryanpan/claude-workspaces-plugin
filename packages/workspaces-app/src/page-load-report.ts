@@ -62,8 +62,8 @@ export interface PageLoadReportInput {
   msToBoot: number;
   /** null when the content never arrived before the deadline. */
   msToContent: number | null;
-  /** Page-specific numbers that ride along, flat. */
-  fields?: Record<string, number>;
+  /** Page-specific values that ride along, flat. */
+  fields?: Record<string, number | string>;
 }
 
 /** Where a report goes: its board's route, or the one for pages on no board. */

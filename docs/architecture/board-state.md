@@ -28,10 +28,14 @@ starts three reads at once: who is signed in, the board's record, and the
 `ws:` doc as one Yjs update (`GET /workspaces/<ws>/y?snapshot=1`). The shell
 also names every static chunk of `board.js` as a `modulepreload`, as Home's
 does. `board/board-early-reads.ts` hands the first two to the code that used
-to start them, and applies the update to the socket's doc if the socket has
-not opened yet, so the rows paint without waiting for the upgrade and the
-sync that follows it. A read that failed, or an update that came after the
-socket opened, is dropped, and the board loads from the socket as before.
+to start them, and applies the update to the socket's doc, so the rows paint
+without waiting for the upgrade and the sync that follows it. **A socket that
+opens while the update is still arriving waits for it**: the page holds back
+its first sync frame until the update is in, so the doc is sent once, and the
+server still judges what the page holds (`board-sync-gate.ts`). The wait ends
+at once if the read fails, after 5 ticks of 100 ms with no byte of it, or after
+20 ticks whatever it does; the board then loads from the socket as before. The
+board's load report says which happened, as `earlyCopy`.
 The snapshot is answered at the end of the socket route's own checks, so
 nobody gets one who would be refused the socket.
 **Every page reports its own load, and a slow one raises.** The board, Home,

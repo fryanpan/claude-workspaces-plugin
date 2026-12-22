@@ -16,7 +16,7 @@
  * `bootBoard` and you have read the page: nothing between them is a surprise,
  * because a region can only reach what its deps object names.
  */
-import type { FeedbackClient, User } from '@claude-workspaces/core';
+import type { AcceptSync, FeedbackClient, User } from '@claude-workspaces/core';
 import { estimatesShown } from '@claude-workspaces/core/show-estimates';
 import type { BootHistory, BootLocation, BootStorage, BootWindow } from '../boot-env.ts';
 import { mountCoachCard } from '../coach-card.ts';
@@ -48,7 +48,7 @@ import { createBoardLoads } from './board-data-loads.ts';
 import { createBoardDeepLinks } from './board-deep-links.ts';
 import { createBoardDetailPanel } from './board-detail-panel.ts';
 import { createBoardDiscussion } from './board-discussion.ts';
-import { type EarlyReads, earlyOr, seedBoardDoc } from './board-early-reads.ts';
+import { type EarlyReads, boardSeed, earlyOr } from './board-early-reads.ts';
 import { createBoardHomeRegion } from './board-home-region.ts';
 import { mountBoardIsland } from './board-island.tsx';
 import { mountBoardIslands } from './board-islands.ts';
@@ -107,7 +107,7 @@ export interface BoardBootEnv {
   history: BootHistory;
   localStorage: BootStorage;
   window: BootWindow;
-  connect: (url: string) => FeedbackClient;
+  connect: (url: string, protocol?: undefined, acceptSync?: AcceptSync) => FeedbackClient;
   /**
    * Loads the comment widget into THIS bundle, for a shell that rendered a
    * `<claude-feedback-widget>`. It used to arrive as its own `/widget.esm.js`,
@@ -217,7 +217,8 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // write (`routes/upgrade-stream.ts`). The first sync can therefore
   // land before the observers below are wired; the boot's own
   // `readProjection()` before first paint is what picks it up.
-  const client = connect(boardSocketUrl(location, workspaceId));
+  const seed = boardSeed(env.early);
+  const client = connect(boardSocketUrl(location, workspaceId), undefined, seed.acceptSync);
   installStaleClientNotice(client);
   // The server rebuilt this board doc while this tab was away, so what the tab
   // holds cannot be reconciled with it — the two sets of structs are
@@ -230,8 +231,8 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // for this reason too: a kept one could be refused again on every reload.
   client.onReset(() => location.reload());
   client.onReady(loadWidgetOnce);
-  // The board doc as the page already fetched it, in before the socket opens.
-  const seeded = seedBoardDoc(client, env.early);
+  // The board doc as the page already asked for it; the socket waits for it.
+  const seeded = seed.into(client);
   const tasksMap = client.ydoc.getMap('tasks');
   const wsMap = client.ydoc.getMap('workspace');
 
@@ -809,7 +810,12 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   const sendLoadReport = (): void => {
     if (loadReportSent) return;
     loadReportSent = true;
-    postLoadReport({ workspaceId, msToBoot, msToFirstProjection });
+    postLoadReport({
+      workspaceId,
+      msToBoot,
+      msToFirstProjection,
+      earlyCopy: seed.outcome(),
+    });
   };
   // ── Wiring ──────────────────────────────────────────────────────────────
   //

@@ -58,4 +58,12 @@ describe.skipIf(CHROME === null)('a large board on a slow link', () => {
     // One stalled runner may lose a load's copy; dropping it loses every one.
     expect(twice.length).toBeLessThan(loads.length / 2);
   });
+
+  it('says in its load report what became of the copy', () => {
+    const said = (arm: CopyArm) => loadsOf(arm).map((l) => l.report?.earlyCopy);
+    const used = said('copy sent').filter((word) => word === 'used');
+    expect(used.length).toBeGreaterThan(loadsOf('copy sent').length / 2);
+    expect(new Set(said('copy refused'))).toEqual(new Set(['failed']));
+    expect(new Set(said('copy stalled'))).toEqual(new Set(['stalled']));
+  });
 });

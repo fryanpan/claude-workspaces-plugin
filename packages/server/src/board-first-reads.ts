@@ -39,18 +39,24 @@ export const BOARD_SNAPSHOT_TYPE = 'application/x-yjs-update';
  * links: a script after one waits for it to load.
  *
  * Every promise settles to a value or null and never rejects, so a read that
- * failed is one the bundle makes again. `stop` drops a snapshot still
- * arriving once the socket has overtaken it.
+ * failed is one the bundle makes again. The snapshot is read piece by piece,
+ * and `got` counts its bytes, so the bundle can tell one still arriving from
+ * one that has stalled; `stop` drops it.
  */
 export function boardFirstReads(workspaceId: string): string {
   // Percent-encoding leaves no quote or `<` in the path, and JSON quotes it.
   const board = JSON.stringify(`/workspaces/${encodeURIComponent(workspaceId)}`);
   return (
-    `<script>(function(w){if(!w.fetch||!w.AbortController)return;var b=${board},c=new AbortController();` +
-    'function g(u,k,s){return fetch(u,{signal:s}).then(function(r){return r.ok?r[k]():null})' +
+    `<script>(function(w){if(!w.fetch||!w.AbortController)return;var b=${board},c=new AbortController(),` +
+    `e=w.${EARLY_READS_GLOBAL}={got:0,stop:function(){c.abort()}};` +
+    'function g(u,f,s){return fetch(u,{signal:s}).then(function(r){return r.ok?f(r):null})' +
     '.catch(function(){return null})}' +
-    `w.${EARLY_READS_GLOBAL}={session:g("/api/auth/session","json"),record:g(b+"?format=json","json"),` +
-    `doc:g(b+"/y?${SNAPSHOT_PARAM}=1","arrayBuffer",c.signal),stop:function(){c.abort()}}` +
+    'function j(r){return r.json()}' +
+    'function d(r){if(!r.body||!r.body.getReader)return r.arrayBuffer();var p=[],q=r.body.getReader();' +
+    'function n(x){if(x.done)return new Response(new Blob(p)).arrayBuffer();' +
+    'p.push(x.value);e.got+=x.value.length;return q.read().then(n)}return q.read().then(n)}' +
+    'e.session=g("/api/auth/session",j);e.record=g(b+"?format=json",j);' +
+    `e.doc=g(b+"/y?${SNAPSHOT_PARAM}=1",d,c.signal)` +
     '})(window)</script>'
   );
 }
