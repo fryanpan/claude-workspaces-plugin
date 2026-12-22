@@ -40,7 +40,7 @@ const LINKS = (process.env.BOARD_COPY_LINKS ?? '2:150').split(',').map((link) =>
   if (!mbps || !rtt) throw new Error(`not a link: ${link}`);
   return { mbps, rtt };
 });
-const WARM_LOADS = Number(process.env.BOARD_COPY_LOADS ?? 3);
+const WARM_LOADS = Number(process.env.BOARD_COPY_LOADS ?? 2);
 const ARMS = (process.env.BOARD_COPY_ARMS ?? 'copy sent,copy refused,copy stalled').split(
   ',',
 ) as CopyArm[];
