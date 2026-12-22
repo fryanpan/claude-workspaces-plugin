@@ -72,9 +72,11 @@ describe('the runtime server-wide switch, with the defaults off', () => {
     expect(fixedOff.serverWide).toBe(false);
     expect(fixedOff.usesCore('harborlight')).toBe(false);
     expect(() => fixedOff.setServerWide(true)).toThrow(CollabCoreFixedError);
-    // Asking for what the environment already says is not a change.
-    fixedOff.setServerWide(false);
+    // The refusal wrote nothing. An off asked for is kept, for when the
+    // variable is taken away.
     expect(JSON.parse(readFileSync(collabCoreServerPath(dataDir), 'utf8'))).toEqual({ on: true });
+    fixedOff.setServerWide(false);
+    expect(JSON.parse(readFileSync(collabCoreServerPath(dataDir), 'utf8'))).toEqual({ on: false });
   });
 
   it('reads a malformed file as off', () => {
