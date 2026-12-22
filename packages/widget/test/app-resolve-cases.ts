@@ -14,9 +14,8 @@
  * other. As one file it was a 95s floor under whichever client shard drew it;
  * as two, the shards can run them side by side.
  *
- * Within a file, two drivers side by side: the silent-socket arm waits out
- * most of `READ_MS` doing nothing, and the other five take about 18s. One
- * after the other they took 47-85s on CI and set the slowest shard's time.
+ * Within a file, two drivers side by side: the silent-socket arm waits for
+ * the page's probe of its socket, and the other five take about 18s.
  *
  * audit: no-text — the driver reads a running page; nothing here reads a
  * source file, a bundle or a stylesheet.

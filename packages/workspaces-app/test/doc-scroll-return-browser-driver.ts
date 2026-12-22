@@ -135,7 +135,7 @@ const MAP_PAGE = `<!doctype html><html><body style="margin:0">
 <script>
 setTimeout(() => {
   window.parent.postMessage({ type: 'sfworks:height', height: 640 }, '*');
-}, 500);
+}, 900);
 </script></body></html>`;
 
 const IMAGES = 16;
@@ -306,7 +306,7 @@ async function main(): Promise<void> {
         still = now === last ? still + 1 : 0;
         last = now;
         // A second past the map page's own delay.
-        return still >= 15;
+        return still >= 19;
       });
       // Two frames, so the last resize has been laid out.
       await cdp.evaluate(

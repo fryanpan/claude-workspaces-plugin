@@ -182,7 +182,7 @@ name: CI
 # THE NINTH PASS, 2026-12-22. The browser files. Each started a process and a
 # happy-dom page beside the Chrome it tests, 158s of CPU a run; they now share
 # workers with no page (38s). The voice drivers waited out the real 2.5s end
-# of a turn, and four other drivers a fixed wait. Three rounds of main against
+# of a turn, and three other drivers a fixed wait. Three rounds of main against
 # this on one runner (run 51097657250) took 445s and 387s of vitest at the
 # median, 441s and 379s in core mode. What is left is mostly Chrome and the
 # drivers' own servers, with the CPU 86% busy.

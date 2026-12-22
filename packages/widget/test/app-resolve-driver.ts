@@ -10,7 +10,7 @@
  *
  * Six arms, a thread each. The second argument says which: `told` plays the
  * first five on one open page, and `silent` plays the last on a page of its
- * own, because it waits most of `READ_MS` and can do so beside the others:
+ * own, because it waits for the page's probe and can do so beside the others:
  *
  * - `live`: nothing wrong with the connection.
  * - `panel`: the same, with the comment list open on the thread.
