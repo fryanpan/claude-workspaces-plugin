@@ -7,9 +7,9 @@
  *
  * No request leaves the machine. Google's Maps script is answered with the
  * stand-in in `fake-google-maps.ts`, its tiles and OpenStreetMap's with a grey
- * PNG, and anything else is failed and reported. Every request is filed under
- * the page that made it, so the test can say which page asked Google for
- * anything and which asked the server for the key.
+ * PNG, and anything else is failed and reported. A request from a page already
+ * read is not counted for the one now open, so the test can say which page
+ * asked Google for anything and which asked the server for the key.
  *
  * Spawned by `mdx-street-map-google-browser.test.ts`, which reads the JSON it
  * prints.
@@ -233,6 +233,28 @@ async function main(): Promise<void> {
     const js = Buffer.from(FAKE_GOOGLE_MAPS_JS).toString('base64');
     /** The requests of the page now open. */
     let seen = { scriptKeys: [] as string[], google: 0, keys: 0, stray: [] as string[] };
+    /** Documents already read. Each can still ask for tiles until the next one
+     *  replaces it, and those are not the next page's. Anything not known to
+     *  come from one of them is counted. */
+    const read = new Set<string>();
+    const isTile = (url: URL) =>
+      url.origin === 'https://maps.googleapis.com' && url.pathname === '/maps/vt';
+    const isScript = (url: URL) => url.href.startsWith(`${google.script}?`);
+    cdp.on('Network.requestWillBeSent', (p) => {
+      if (read.has(String(p.loaderId))) return;
+      const url = new URL(String((p.request as { url: string }).url));
+      if (!url.protocol.startsWith('http')) return;
+      if (ours.has(url.origin)) {
+        if (url.pathname.includes('/map-key/')) seen.keys++;
+      } else if (basemapAllows(google, url.href)) {
+        seen.google++;
+        if (isScript(url)) seen.scriptKeys.push(url.searchParams.get('key') ?? '');
+        else if (!isTile(url)) seen.stray.push(url.origin);
+      } else if (!basemapAllows(osm, url.href)) {
+        seen.stray.push(url.origin);
+      }
+    });
+    await cdp.send('Network.enable');
     const fulfil = (requestId: string, type: string, body: string) =>
       cdp.send('Fetch.fulfillRequest', {
         requestId,
@@ -247,28 +269,16 @@ async function main(): Promise<void> {
       const requestId = String(p.requestId);
       const url = new URL(String((p.request as { url: string }).url));
       if (ours.has(url.origin)) {
-        if (url.pathname.includes('/map-key/')) seen.keys++;
         void cdp.send('Fetch.continueRequest', { requestId });
-      } else if (basemapAllows(google, url.href)) {
-        seen.google++;
-        if (url.href.startsWith(`${google.script}?`)) {
-          const key = url.searchParams.get('key') ?? '';
-          seen.scriptKeys.push(key);
-          if (key === UNLOADED_KEY) {
-            void cdp.send('Fetch.failRequest', { requestId, errorReason: 'ConnectionFailed' });
-          } else {
-            void fulfil(requestId, 'text/javascript', js);
-          }
-        } else if (url.hostname === 'maps.googleapis.com' && url.pathname === '/maps/vt') {
-          void fulfil(requestId, 'image/png', png);
+      } else if (isScript(url)) {
+        if (url.searchParams.get('key') === UNLOADED_KEY) {
+          void cdp.send('Fetch.failRequest', { requestId, errorReason: 'ConnectionFailed' });
         } else {
-          seen.stray.push(url.origin);
-          void cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
+          void fulfil(requestId, 'text/javascript', js);
         }
-      } else if (basemapAllows(osm, url.href)) {
+      } else if (isTile(url) || basemapAllows(osm, url.href)) {
         void fulfil(requestId, 'image/png', png);
       } else {
-        seen.stray.push(url.origin);
         void cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
       }
     });
@@ -284,11 +294,13 @@ async function main(): Promise<void> {
       step(`open ${new URL(url).pathname} at ${width}x${height}`);
       seen = { scriptKeys: [], google: 0, keys: 0, stray: [] };
       const loaded = cdp.once('Page.loadEventFired');
-      await cdp.send('Page.navigate', { url });
+      const { loaderId } = await cdp.send('Page.navigate', { url });
+      if (typeof loaderId !== 'string') throw new Error(`no new document for ${url}`);
       await loaded;
       const page = (await until(`the map at ${url} drew`, async () =>
         cdp.evaluate(READ_PAGE),
       )) as Omit<PageReading, 'scriptKeys' | 'googleRequests' | 'keyRequests' | 'strayRequests'>;
+      read.add(loaderId);
       return {
         ...page,
         scriptKeys: seen.scriptKeys,
