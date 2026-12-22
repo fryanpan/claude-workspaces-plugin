@@ -18,7 +18,9 @@
  * One number is not scaled: `boundReadDeadlineMs`. It is not a delay this
  * server schedules but how long a disk gets to answer, and the scale makes no
  * disk faster. At a tenth it was 300ms, which a loaded CI runner's healthy
- * stat outlasts, and the file was then parked for 6s, past any test's wait.
+ * stat outlasts, and the file was then parked for 6s, past a default wait.
+ * So at 0.1 the deadline is half the backoff instead of a twentieth, and sixty
+ * polls instead of six. It stays the shorter of the two above a scale of 0.05.
  *
  * Unset, malformed, out of range: the defaults, unchanged. The variable can
  * only make the server FASTER (scale <= 1), so a stray value in a production
