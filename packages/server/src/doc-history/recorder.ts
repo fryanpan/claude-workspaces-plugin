@@ -164,7 +164,7 @@ export class DocHistory {
       this.restoring = null;
       past.destroy();
     }
-    return { seq: restoring.seq, ...result, skipped };
+    return { seq: this.records(doc.docId).length - 1, ...result, skipped };
   }
 
   /** Forget every cached scope answer: a board's switch just changed. */

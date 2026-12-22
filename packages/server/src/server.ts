@@ -540,7 +540,6 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   historySpace.start();
   const docHistory = new DocHistory({
     store: historySpace.store,
-    paused: () => historySpace.pausedFor !== null,
     inScope: (doc) => historyScope?.(doc) ?? false,
     // A board doc's rows are the task store's projection, which reverts any
     // other write to them (`task-projection.ts`), so a restore leaves them.

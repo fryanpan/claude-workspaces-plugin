@@ -53,7 +53,7 @@ export function pastLimit(
   was: PausedFor | null = null,
 ): PausedFor | null {
   const most = volume.total * HISTORY_SHARE;
-  if (history > most * (was === 'history-size' ? 1 - RESUME : 1)) return 'history-size';
+  if (history > most * (was ? 1 - RESUME : 1)) return 'history-size';
   const reserve = Math.min(volume.total * FREE_SHARE, FREE_MOST) + history * BACKUP_COPIES;
   return volume.free < reserve * (was === 'free-space' ? 1 + RESUME : 1) ? 'free-space' : null;
 }
@@ -160,9 +160,7 @@ export class HistorySpace {
   /** Read the volume, and the first time the folder too. Never rejects. One
    *  at a time: two walks would count the folder twice. */
   check(): Promise<void> {
-    this.checking ??= this.measure().finally(() => {
-      this.checking = null;
-    });
+    this.checking = this.measure();
     return this.checking;
   }
 
@@ -176,12 +174,10 @@ export class HistorySpace {
       // The volume first, so a server that boots on a full one stops at once
       // and not after the walk.
       if (this.touched) {
-        this.judge();
         await this.walk();
       }
       this.saidUnreadable = false;
     } catch (err) {
-      if (this.stopped) return;
       this.volume = null;
       if (!this.saidUnreadable) {
         console.error('[doc-history] cannot read the free space; still recording:', err);
@@ -193,9 +189,9 @@ export class HistorySpace {
 
   /** Count what is on disk. A doc that changed meanwhile is asked again. */
   private async walk(): Promise<void> {
+    const before = this.bytes;
     const sums = await this.readFolder(historyDir(this.opts.dataDir));
-    for (const id of this.touched ?? []) sums.set(id, this.opts.store.size(id));
-    this.bytes = [...sums.values()].reduce((a, b) => a + b, 0);
+    this.bytes = before + [...sums.values()].reduce((a, b) => a + b, 0);
     this.touched = null;
   }
 
