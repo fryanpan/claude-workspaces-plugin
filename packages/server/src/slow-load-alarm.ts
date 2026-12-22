@@ -110,7 +110,13 @@ export interface LoadReportReading {
   msToWidgetStart?: unknown;
   msToWidgetEnd?: unknown;
   msToFrameLoad?: unknown;
+  /** A board's: what became of its early copy (`EARLY_COPY_WORDS`). */
+  earlyCopy?: unknown;
 }
+
+/** What a board may say became of the copy of its doc the page's HTML asked
+ *  for (`EarlyCopy` in the app's `board-early-reads.ts`). */
+export const EARLY_COPY_WORDS = ['used', 'none', 'failed', 'stalled', 'slow', 'waiting'] as const;
 
 /**
  * The navigation split's ms fields, as the app's `navigationSplit` sends them:
@@ -320,6 +326,7 @@ export class SlowLoadAlarm {
       budgetMs: String(verdict.budgetMs),
       ...navigationExtra(report),
       ...frameExtra(report),
+      ...(typeof report.earlyCopy === 'string' ? { earlyCopy: report.earlyCopy } : {}),
     });
     return verdict;
   }

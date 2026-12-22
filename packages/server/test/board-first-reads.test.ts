@@ -24,11 +24,13 @@ import {
   accessHarness,
   mintAccessShare,
 } from './access-share.ts';
+import { waitFor } from './wait-for.ts';
 
 interface Reads {
   session: Promise<unknown>;
   record: Promise<unknown>;
   doc: Promise<ArrayBuffer | null>;
+  got: number;
   stop: () => void;
 }
 
@@ -62,6 +64,30 @@ describe("the shell's script", () => {
     ]);
     expect(await reads.record).toEqual({ path: '/workspaces/w%20harbor?format=json' });
     expect(new Uint8Array((await reads.doc) ?? new ArrayBuffer(0))).toEqual(new Uint8Array([1, 2]));
+  });
+
+  it("counts the doc's bytes as they arrive, and puts the pieces together in order", async () => {
+    let body: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const { reads } = runScript(boardFirstReads('w-harbor'), async (path) =>
+      path.includes('/y?')
+        ? new Response(
+            new ReadableStream<Uint8Array>({
+              start: (c) => {
+                body = c;
+              },
+            }),
+          )
+        : Response.json({}),
+    );
+    expect(reads.got).toBe(0);
+    body?.enqueue(new Uint8Array([1, 2, 3]));
+    await waitFor(() => reads.got === 3);
+    body?.enqueue(new Uint8Array([4]));
+    body?.close();
+    expect(new Uint8Array((await reads.doc) ?? new ArrayBuffer(0))).toEqual(
+      new Uint8Array([1, 2, 3, 4]),
+    );
+    expect(reads.got).toBe(4);
   });
 
   it('settles a refused read and a dropped one to null', async () => {

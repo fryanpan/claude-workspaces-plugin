@@ -25,18 +25,29 @@ afterEach(() => {
 describe('postLoadReport', () => {
   it('posts both phases to the board’s load-reports route', () => {
     const f = captureFetch();
-    postLoadReport({ workspaceId: 'w 1', msToBoot: 120, msToFirstProjection: 900 });
+    postLoadReport({
+      workspaceId: 'w 1',
+      msToBoot: 120,
+      msToFirstProjection: 900,
+      earlyCopy: 'used',
+    });
     expect(f.calls).toHaveLength(1);
     expect(f.calls[0]?.url).toBe('/workspaces/w%201/load-reports');
     expect(f.calls[0]?.body.msToBoot).toBe(120);
     expect(f.calls[0]?.body.msToFirstProjection).toBe(900);
+    expect(f.calls[0]?.body.earlyCopy).toBe('used');
   });
 
   it('reports boot-only when the ydoc never synced, rather than reporting nothing', () => {
     // That slow load is the one most worth recording, so the fallback must
     // still produce a line — with the missing phase absent, not zero.
     const f = captureFetch();
-    postLoadReport({ workspaceId: 'w-1', msToBoot: 120, msToFirstProjection: null });
+    postLoadReport({
+      workspaceId: 'w-1',
+      msToBoot: 120,
+      msToFirstProjection: null,
+      earlyCopy: 'used',
+    });
     expect(f.calls[0]?.body.msToBoot).toBe(120);
     expect('msToFirstProjection' in (f.calls[0]?.body ?? {})).toBe(false);
   });
@@ -47,7 +58,7 @@ describe('postLoadReport', () => {
       { transferSize: 100, decodedBodySize: 400 },
       { transferSize: 25, decodedBodySize: 60 },
     ] as never);
-    postLoadReport({ workspaceId: 'w-1', msToBoot: 1, msToFirstProjection: 2 });
+    postLoadReport({ workspaceId: 'w-1', msToBoot: 1, msToFirstProjection: 2, earlyCopy: 'used' });
     expect(f.calls[0]?.body.resourceCount).toBe(2);
     expect(f.calls[0]?.body.transferBytes).toBe(125);
     expect(f.calls[0]?.body.decodedBytes).toBe(460);
@@ -56,7 +67,12 @@ describe('postLoadReport', () => {
   it('never breaks the page it measures', () => {
     vi.stubGlobal('fetch', () => Promise.reject(new Error('offline')));
     expect(() =>
-      postLoadReport({ workspaceId: 'w-1', msToBoot: 1, msToFirstProjection: 2 }),
+      postLoadReport({
+        workspaceId: 'w-1',
+        msToBoot: 1,
+        msToFirstProjection: 2,
+        earlyCopy: 'used',
+      }),
     ).not.toThrow();
   });
 });
