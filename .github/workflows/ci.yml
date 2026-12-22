@@ -388,8 +388,14 @@ jobs:
         # No CW_BROWSER_TESTS here: it is read only by chromeForSuite(), and
         # a file that calls chromeForSuite() is a browser file by definition,
         # so none of them runs in these shards.
+        #
+        # CW_COLLAB_CORE_DEFAULT off, as in `client-browser` and `server`.
+        # `gates-build` boots servers on the shipped default, the core. No file in these shards starts a board server today; one that
+        # is added runs on the old path, and the core job covers it only if it
+        # is a browser file.
         env:
           CW_VITEST_KIND: unit
+          CW_COLLAB_CORE_DEFAULT: 'off'
         run: |
           bun run test:vitest --shard=${{ matrix.shard }}/${{ strategy.job-total }} \
             --coverage.enabled --coverage.reporter=lcovonly \
@@ -481,7 +487,13 @@ jobs:
         # and widget. It cost each of these shards about 4.5s at the end, on
         # the jobs the verdict waits for. Leaving those lines out can only
         # lower the number the floor is held to, never raise it.
+        #
+        # CW_COLLAB_CORE_DEFAULT off: a server's boards are on the collab core
+        # unless told otherwise, and this job tests the old path until it is
+        # removed. board-engine-browser.test.ts fails if the servers these
+        # drivers start took the core.
         env:
+          CW_COLLAB_CORE_DEFAULT: 'off'
           CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
           CW_BROWSER_TESTS: '1'
           CW_VITEST_KIND: browser
@@ -534,6 +546,10 @@ jobs:
         # what names a hung file. A healthy shard takes about two minutes;
         # without either, one hung chunk held this job for six hours.
         timeout-minutes: 20
+        # The old path, until it is removed: `server-core` runs the shipped
+        # default. collab-core-mode.test.ts fails if this stopped arriving.
+        env:
+          CW_COLLAB_CORE_DEFAULT: 'off'
         run: |
           bun run test:server --shard ${{ matrix.shard }}/${{ strategy.job-total }} --jobs 8 \
             --coverage --coverage-dir .coverage/server
@@ -544,12 +560,11 @@ jobs:
           path: .coverage/server/lcov.info
           if-no-files-found: error
 
-  # CORE MODE (M8 cutover trial): the same server suite with every test board
-  # on the collab core. `--core` sets CW_COLLAB_CORE_DEFAULT=on for the test
-  # processes and leaves out the three files that test the switch itself
-  # (scripts/server-core-mode.ts names them and why); no test changes.
-  # `collab-core-mode.test.ts` fails here if the variable stopped reaching the
-  # test servers. No coverage: the `server` job already measures these lines,
+  # CORE MODE: the same server suite with every test board on the collab core,
+  # which is what a server ships with. `--core` sets CW_COLLAB_CORE_DEFAULT=on
+  # for the test processes and leaves out the files that start no server
+  # (scripts/server-core-mode.ts). `collab-core-mode.test.ts` fails here if
+  # those servers took the old path. No coverage: the `server` job already measures these lines,
   # and a second lcov would change the `ci` job's expected count.
   server-core:
     runs-on: ubuntu-latest
@@ -574,8 +589,8 @@ jobs:
 
   # CORE MODE for the browser files: the drivers boot real servers and drive
   # the real board and doc pages, so with CW_COLLAB_CORE_DEFAULT=on every page
-  # they open syncs through the collab core. No coverage, for the reason
-  # `server-core` gives. At 7 shards this was the slowest job of the run
+  # they open syncs through the collab core. `board-engine-browser.test.ts` is
+  # the control. No coverage, for the reason `server-core` gives. At 7 shards this was the slowest job of the run
   # (110-128s). It has as many as `client-browser`: the two now take about the
   # same time (medians of 2,070 and 2,156 file-seconds over run 50238213873's
   # five attempts). The total is the 40-job budget at the top of this file.

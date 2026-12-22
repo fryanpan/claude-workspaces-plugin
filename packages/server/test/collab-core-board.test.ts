@@ -44,8 +44,15 @@ afterEach(async () => {
 });
 
 function boot(dataDir: string, collabCore: boolean): { handle: ServerHandle; base: string } {
-  // Pages here prove nobody, so writes need the sign-in gate off.
-  const handle = createServer({ port: 0, dataDir, collabCore, requireSignInToWrite: false });
+  // Pages here prove nobody, so writes need the sign-in gate off. Boards
+  // start off, so one server can hold a board on each path.
+  const handle = createServer({
+    port: 0,
+    dataDir,
+    collabCore,
+    collabCoreDefault: false,
+    requireSignInToWrite: false,
+  });
   handles.push(handle);
   return { handle, base: `http://127.0.0.1:${handle.port}` };
 }
