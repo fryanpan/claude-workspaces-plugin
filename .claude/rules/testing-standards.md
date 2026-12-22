@@ -116,10 +116,11 @@ removed from the environment.
 
 `boundReadDeadlineMs` is the one doc timing left at its production 3s: it is
 how long a disk gets to answer, and a loaded runner's healthy disk outlasts
-300ms. Its ratios are the ones that move: at `0.1` it is half of
-`boundReadRetryMs` rather than a twentieth, and still the shorter. A pipe from
-`makeFifo` gets `PIPE_DEADLINE_MS` instead, so a test that waits out a file
-that never answers stays short.
+300ms. Its ratios are the ones that move: at `0.1` deadline to backoff goes
+from 1:20 to 1:2 (3000/6000ms), and the deadline is ten times longer against
+the poll and the write-back. The order is production's at any scale above
+`0.05`. A pipe from `makeFifo` gets `PIPE_DEADLINE_MS` instead, so a test that
+waits out a file that never answers stays short.
 
 The board's own debounces and the spoken pauses take the same factor, in
 `packages/server/src/board-timings.ts`.

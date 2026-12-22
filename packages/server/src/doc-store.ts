@@ -4314,5 +4314,12 @@ export class DocStore {
         this.bindings.flushWrite(docId, this.docs.get(docId));
       }
     }
+    // A write the passes could not make (its path is paused) must be on the
+    // doc's row, or the next boot takes the file's older text. An earlier
+    // write landing late may have cleared it.
+    for (const doc of this.docs.values()) {
+      if (!this.bindings.hasFailedWrite(doc.docId)) continue;
+      if (!this.catalog.entry(doc.docId)?.pendingFileWrite) this.persistDocNow(doc);
+    }
   }
 }
