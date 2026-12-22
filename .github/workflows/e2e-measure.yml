@@ -14,10 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { shard: 1/4, arms: head corehead base corebase }
-          - { shard: 2/4, arms: head corehead base corebase }
-          - { shard: 3/4, arms: head corehead base corebase }
-          - { shard: 4/4, arms: head corehead base corebase }
+          - { shard: 1/4, arms: wrap wrap-spare wrap-shell wrap-jsc wrap-v8 }
+          - { shard: 2/4, arms: wrap wrap-spare wrap-shell wrap-jsc wrap-v8 }
+          - { shard: 3/4, arms: wrap wrap-spare wrap-shell wrap-jsc wrap-v8 }
+          - { shard: 4/4, arms: wrap wrap-spare wrap-shell wrap-jsc wrap-v8 }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,9 +26,15 @@ jobs:
         with:
           bun-version: 1.3.10
       - run: bun install --frozen-lockfile
-      - run: |
-          git worktree add "$RUNNER_TEMP/base" f6f824d0f
-          cd "$RUNNER_TEMP/base" && bun install --frozen-lockfile
+      - name: headless shell
+        run: |
+          google-chrome --version
+          v=$(google-chrome --version | grep -oE '[0-9]+(\.[0-9]+){3}')
+          u=$(curl -fsS "https://googlechromelabs.github.io/chrome-for-testing/latest-patch-versions-per-build.json" | jq -r --arg b "${v%.*}" '.builds[$b].version')
+          echo "shell $u"; mkdir "$RUNNER_TEMP/shell"
+          time curl -fsS -o "$RUNNER_TEMP/s.zip" "https://storage.googleapis.com/chrome-for-testing-public/$u/linux64/chrome-headless-shell-linux64.zip"
+          time unzip -q "$RUNNER_TEMP/s.zip" -d "$RUNNER_TEMP/shell"; ls -la "$RUNNER_TEMP/s.zip"
+          ldd "$RUNNER_TEMP"/shell/*/chrome-headless-shell | grep 'not found' || true
       - name: arms
         env:
           CW_BROWSER_TESTS: '1'
