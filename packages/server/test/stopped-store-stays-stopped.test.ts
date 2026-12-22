@@ -1,5 +1,5 @@
 /**
- * A stopped store reads no file and saves no doc.
+ * A stopped store's file poll stays stopped.
  *
  * Stopping right after a write-back landed, before its callback ran, used to
  * start the file poll again: the shutdown flush met the store's own bytes and
@@ -22,6 +22,8 @@ import { pastExternalRead, waitFor, waitForFile } from './wait-for.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const realWrite = boundFiles.guards.write;
+const realRead = boundFiles.guards.read;
+const realDeadline = boundFiles.deadlineMs;
 const DOC = '# Harborlight ferry\n\nThe first crossing leaves at dawn.\n';
 
 let root = '';
@@ -42,6 +44,7 @@ function makeStore(): DocStore {
 }
 
 beforeEach(() => {
+  boundFiles.deadlineMs = 60_000;
   root = mkdtempSync(join(tmpdir(), 'cw-stays-stopped-'));
   path = join(root, 'ferry.md');
   ydoc = join(root, 'data', 'ferry.ydoc');
@@ -51,6 +54,9 @@ beforeEach(() => {
 afterEach(() => {
   release();
   boundFiles.guards.write = realWrite;
+  boundFiles.guards.read = realRead;
+  boundFiles.useStatForTests();
+  boundFiles.deadlineMs = realDeadline;
   for (const store of stores.splice(0)) store.simulateCrash();
   rmSync(root, { recursive: true, force: true });
 });
@@ -101,3 +107,40 @@ it('does not poll again, so the next store’s saved doc keeps its history', asy
   expect(lost).toEqual([]);
   expect(first.getDoc('ferry')?.plainText).not.toContain('leaves at nine');
 });
+
+for (const out of ['stat', 'read'] as const) {
+  it(`ignores the poll's ${out} that was out when it stopped`, async () => {
+    const store = makeStore();
+    store.getOrCreate('ferry', { type: 'markdown', sourceUrl: path });
+    expect((await store.attachFileAsync('ferry', path)).ok).toBe(true);
+
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let edited = false;
+    let waiting = false;
+    /** Ask now, answer when released; calls from before the edit go through. */
+    const hold = async <T>(p: string, ask: () => Promise<T>): Promise<T> => {
+      const after = edited && p === path;
+      const answer = await ask();
+      if (after) {
+        waiting = true;
+        await gate;
+      }
+      return answer;
+    };
+    if (out === 'stat') boundFiles.useStatForTests((p) => hold(p, () => boundFiles.guards.stat(p)));
+    else
+      boundFiles.guards.read = function (this: typeof boundFiles.guards, p) {
+        return hold(p, () => realRead.call(this, p));
+      };
+    writeFileSync(path, DOC.replace('at dawn', 'at noon, by hand'));
+    edited = true;
+    await waitFor(() => waiting, { describe: `the poll's ${out} of the edited file` });
+    store.stop();
+    release();
+    // timed: an answer the store took would reach the doc in here.
+    await sleep(pastExternalRead());
+    expect(store.getDoc('ferry')?.plainText).toContain('at dawn');
+  });
+}

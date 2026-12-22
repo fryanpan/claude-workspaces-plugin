@@ -50,7 +50,8 @@ export interface WhereWordsWere {
   writePending: boolean;
   filePaused: boolean;
   syncError: string | null;
-  /** The try's socket events and server log lines, from its cut on. */
+  /** Socket events and server log lines since the latest cut: this try's own
+   *  at the miss, the last try's at the end of the run. */
   log: string[];
 }
 

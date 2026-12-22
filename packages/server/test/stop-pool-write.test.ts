@@ -12,12 +12,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { boundFiles } from '../src/slow-fs.ts';
-import { waitFor } from './wait-for.ts';
+import { waitFor, waitForFile } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const realWrite = boundFiles.guards.write;
 const realDeadline = boundFiles.deadlineMs;
+const realQuarantined = boundFiles.quarantined;
 
 const DOC = '# Harborlight ferry\n\nThe first crossing leaves at dawn.\n';
 
@@ -79,6 +80,7 @@ describe('a server stopped with a write-back on the pool', () => {
   };
 
   it('leaves the newest text in the file when the older write lands during the stop', async () => {
+    handle.docStore.bindings.landWaitMs = 60_000;
     const stopped = handle.stop();
     // timed: a stop that does not wait for the write flushes in here.
     await sleep(100);
@@ -92,5 +94,30 @@ describe('a server stopped with a write-back on the pool', () => {
     handle.docStore.bindings.landWaitMs = 50;
     await handle.stop();
     expect(readFileSync(path, 'utf8')).toContain('leaves at nine');
+  });
+
+  it('puts the newest text back at the next start when the file was paused at the flush', async () => {
+    handle.docStore.bindings.landWaitMs = 60_000;
+    const stopped = handle.stop();
+    // timed: the newest text's own save runs in here.
+    await sleep(100);
+    // As after a write that met its deadline and then landed.
+    boundFiles.quarantined = () => true;
+    try {
+      release();
+      await stopped;
+    } finally {
+      boundFiles.quarantined = realQuarantined;
+    }
+    expect(readFileSync(path, 'utf8')).toContain('leaves at first light');
+
+    handle = createServer({ port: 0, dataDir: join(root, 'data') });
+    try {
+      expect(handle.docStore.get(docId)).toBeDefined();
+      await waitForFile(path, (t) => t.includes('leaves at nine'));
+      expect(handle.docStore.getDoc(docId)?.plainText).toContain('leaves at nine');
+    } finally {
+      await handle.stop();
+    }
   });
 });

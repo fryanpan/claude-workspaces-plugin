@@ -3268,7 +3268,8 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       // see meeting-wiring.ts.
       await meetings.dispose();
       // Older text already on its way to a file lands before the flush below
-      // writes the newest, not after it.
+      // writes the newest, not after it. The `.ydoc` and task saves run on
+      // their own timers meanwhile.
       await docStore.bindings.poolWritesLanded();
       // Flush pending body snapshots into the store BEFORE the store's own
       // flush, so the last keystrokes in a task body reach the sidecar.

@@ -7,6 +7,7 @@
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import * as Y from 'yjs';
 import type { Cdp } from '../../../scripts/headless-chrome.ts';
 import type { ServerHandle } from '../../server/src/server.ts';
 import { boundFiles } from '../../server/src/slow-fs.ts';
@@ -26,6 +27,7 @@ const browserCopy = (docId: string): string => `(async () => {
     const o = indexedDB.open(name);
     o.onerror = () => r(null);
     o.onsuccess = () => {
+      if (!o.result.objectStoreNames.contains(store)) return r(null);
       const g = o.result.transaction(store).objectStore(store).getAll(range);
       g.onsuccess = () => r(g.result);
       g.onerror = () => r(null);
@@ -93,14 +95,15 @@ export function watchSaves(o: {
         `document.querySelector('#editor .ProseMirror')?.textContent ?? ''`,
       );
       const store = o.server()?.docStore;
-      const doc = store?.peek(o.docId) ? store.getDoc(o.docId) : null;
+      // Peeked, never opened: opening could bind the file and end the miss.
+      const live = store?.peek(o.docId);
       const ydoc = join(o.dataDir, `${o.docId}.ydoc`);
       const backups = join(o.dataDir, 'clobber-backups');
       return {
         onPage: String(page).includes(words),
         inBrowserCopy: held(copy.full),
         inBrowserEdits: held(copy.edits),
-        inServerDoc: doc?.plainText.includes(words) ?? false,
+        inServerDoc: live ? has(Y.encodeStateAsUpdate(live.ydoc), words) : false,
         inYdoc: existsSync(ydoc) && has(readFileSync(ydoc), words),
         inBackups: existsSync(backups)
           ? readdirSync(backups).filter((f) =>

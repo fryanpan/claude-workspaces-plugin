@@ -45,12 +45,16 @@ export async function crashOwingWriteBack(
   o: { dataDir: string; docId: string; path: string; edit: { find: string; replace: string } },
 ): Promise<void> {
   const crash = holdWriteBacks(o.path);
-  expect(store.docEdits.findAndReplace(o.docId, o.edit).ok).toBe(true);
-  const ydoc = join(o.dataDir, `${o.docId}.ydoc`);
-  // Its bytes, not its mtime: a save from before the edit moves the mtime
-  // too. The CRDT update carries inserted text verbatim.
-  await waitFor(() => existsSync(ydoc) && readFileSync(ydoc).includes(o.edit.replace), {
-    describe: `the .ydoc of ${o.docId} to hold ${JSON.stringify(o.edit.replace)}`,
-  });
-  crash(store);
+  try {
+    expect(store.docEdits.findAndReplace(o.docId, o.edit).ok).toBe(true);
+    const ydoc = join(o.dataDir, `${o.docId}.ydoc`);
+    // Its bytes, not its mtime: a save from before the edit moves the mtime
+    // too. The CRDT update carries inserted text verbatim.
+    await waitFor(() => existsSync(ydoc) && readFileSync(ydoc).includes(o.edit.replace), {
+      describe: `the .ydoc of ${o.docId} to hold ${JSON.stringify(o.edit.replace)}`,
+    });
+  } finally {
+    // Also when the wait fails: the held writes are every later test's too.
+    crash(store);
+  }
 }

@@ -685,7 +685,7 @@ export class FileBindings {
   /** A late write's restore waiting out its path's quarantine, per path. */
   private readonly lateRestores = new Map<string, ReturnType<typeof setTimeout>>();
   /** Set by `stopPolling`: a write that lands after this changes nothing, and
-   *  no read of a file reaches a doc. */
+   *  what the poll had out is ignored. */
   private stopped = false;
   /** Where the idle rotation of the shared sweep left off. */
   private idleCursor = 0;
@@ -707,8 +707,8 @@ export class FileBindings {
    * nobody has recorded (`isOwnUnhandledWrite`).
    */
   private readonly poolWrites = new Map<string, Set<PoolWrite>>();
-  /** Ends a stopping server's wait for those writes (`poolWritesLanded`). */
-  private onPoolWritesLanded: (() => void) | undefined;
+  /** Each ends one wait for those writes (`poolWritesLanded`). */
+  private readonly landWaiters = new Set<() => void>();
   /** How long that wait may last. A disk that is slower than this can still
    *  land an old write after the shutdown flush. Tests may shorten it. */
   landWaitMs = 2_000;
@@ -3224,7 +3224,7 @@ export class FileBindings {
       if (entry.stamp) this.noteSeen(path, entry.stamp);
       held.delete(entry);
       if (held.size === 0 && this.poolWrites.get(path) === held) this.poolWrites.delete(path);
-      if (this.poolWrites.size === 0) this.onPoolWritesLanded?.();
+      if (this.poolWrites.size === 0) for (const done of this.landWaiters) done();
     };
     return { entry, handled };
   }
@@ -3237,13 +3237,15 @@ export class FileBindings {
    */
   async poolWritesLanded(): Promise<void> {
     if (this.poolWrites.size === 0) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await new Promise<void>((done) => {
-      this.onPoolWritesLanded = done;
-      timer = setTimeout(done, this.landWaitMs);
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(() => done(), this.landWaitMs);
+      const done = (): void => {
+        clearTimeout(timer);
+        this.landWaiters.delete(done);
+        resolve();
+      };
+      this.landWaiters.add(done);
     });
-    clearTimeout(timer);
-    this.onPoolWritesLanded = undefined;
   }
 
   /**

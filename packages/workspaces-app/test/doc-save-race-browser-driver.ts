@@ -343,6 +343,8 @@ async function main(): Promise<void> {
     // the last try one, and count every try's words now.
     await sleep(tries.some((t) => t.inFileAfterOnline > 0) ? SECOND_COPY_WAIT_MS : 0);
     const onDisk = readFileSync(file, 'utf8');
+    // One watch for all of them, so many misses still end before the watchdog.
+    const watchUntil = Date.now() + LATE_WATCH_MS;
     for (const t of tries) {
       t.inFileAfterOnline = count(onDisk, t.words);
       if (t.inFileAfterOnline === 1 && !t.missing) continue;
@@ -354,7 +356,7 @@ async function main(): Promise<void> {
       t.missing.landedLateMs = await until(
         'the words, late',
         () => (readFileSync(file, 'utf8').includes(t.words) ? Date.now() - from : null),
-        LATE_WATCH_MS,
+        Math.max(0, watchUntil - Date.now()),
       ).catch(() => null);
       t.missing.afterLateWatch = await saves.look(t.words);
     }
