@@ -24,10 +24,33 @@ import { constants, closeSync, openSync, readSync, readdirSync, statSync } from 
 import { join } from 'node:path';
 import { boundFiles } from '../src/slow-fs.ts';
 
+/**
+ * How long a bound read of a pipe made here waits before it is written off.
+ *
+ * Bound files get production's three seconds in this suite, because a loaded
+ * runner's healthy disk needs them. A pipe with no writer never answers, so a
+ * test that waits one out learns nothing from the other 2.7s.
+ */
+export const PIPE_DEADLINE_MS = 300;
+
+/** Every path `makeFifo` made. One replaced by a real file is no longer a pipe. */
+const pipes = new Set<string>();
+
+function isPipe(path: string): boolean {
+  try {
+    return statSync(path).isFIFO();
+  } catch {
+    return false; // already gone
+  }
+}
+
+boundFiles.deadlineFor = (path) => (pipes.has(path) && isPipe(path) ? PIPE_DEADLINE_MS : undefined);
+
 /** A named pipe at `path`, with nobody on the write end. */
 export function makeFifo(path: string): string {
   // No mkfifo in node:fs, and Bun has no equivalent — this is the POSIX tool.
   execFileSync('mkfifo', [path]);
+  pipes.add(path);
   return path;
 }
 
@@ -47,13 +70,7 @@ export function makeFifo(path: string): string {
  * two readers still blocked. So callers loop — see `releaseFifosIn`.
  */
 export function releaseFifo(path: string): boolean {
-  let isFifo = false;
-  try {
-    isFifo = statSync(path).isFIFO();
-  } catch {
-    return false; // already gone, or was never a pipe
-  }
-  if (!isFifo) return false;
+  if (!isPipe(path)) return false;
   try {
     // Succeeds immediately when the read end is open; ENXIO immediately when
     // it is not. Either way it cannot block, which is the whole point.
@@ -79,13 +96,7 @@ export function releaseFifo(path: string): boolean {
  * out, which is how the caller knows a writer was actually released.
  */
 export function drainFifo(path: string): boolean {
-  let isFifo = false;
-  try {
-    isFifo = statSync(path).isFIFO();
-  } catch {
-    return false;
-  }
-  if (!isFifo) return false;
+  if (!isPipe(path)) return false;
   let fd: number | undefined;
   try {
     fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
@@ -124,7 +135,7 @@ export function drainFifo(path: string): boolean {
  *
  * On a passing run nothing is parked in `open` on the main thread, and the
  * test calls the returned function to kill the child before it fires.
- * `afterMs` must sit well past `boundReadDeadlineMs`, so that a pool call the
+ * `afterMs` must sit well past `PIPE_DEADLINE_MS`, so that a pool call the
  * code under test walked away from has already been written off by then.
  */
 export function armFifoValve(path: string, afterMs: number, end: 'read' | 'write'): () => void {

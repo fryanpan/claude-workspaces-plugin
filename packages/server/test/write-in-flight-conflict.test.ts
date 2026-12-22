@@ -54,9 +54,8 @@ describe('a write-back still on the pool', () => {
 
   beforeEach(() => {
     boundFiles.reset();
-    // The suite's scaled deadline is 300ms. A loaded runner's write of a
-    // healthy file outlasts it and comes back `timeout` with nothing on disk
-    // yet. Only the last case is about a file that does not answer.
+    // Writes are held on the pool here. One that outlasts the 3s deadline
+    // comes back `timeout`; only the last case is about that.
     boundFiles.deadlineMs = 60_000;
     root = mkdtempSync(join(tmpdir(), 'cw-inflight-'));
     dataDir = mkdtempSync(join(tmpdir(), 'cw-inflight-data-'));

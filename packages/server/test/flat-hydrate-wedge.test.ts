@@ -25,16 +25,15 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DOC_STORE_TIMINGS } from '../src/doc-store-timings.ts';
 import { DocStore } from '../src/doc-store.ts';
 import { boundFiles } from '../src/slow-fs.ts';
 import { SseBus } from '../src/sse.ts';
 import { createWebhookDispatcher } from '../src/webhooks.ts';
-import { armFifoValve, makeFifo, releaseFifosIn } from './fifo.ts';
+import { PIPE_DEADLINE_MS, armFifoValve, makeFifo, releaseFifosIn } from './fifo.ts';
 import { waitFor } from './wait-for.ts';
 
 /** Well past the read deadline — see `armFifoValve`. */
-const VALVE_MS = DOC_STORE_TIMINGS.boundReadDeadlineMs * 6;
+const VALVE_MS = PIPE_DEADLINE_MS * 6;
 
 function git(repo: string, args: string[]): void {
   execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
