@@ -80,10 +80,10 @@ if(!p[i].complete||!p[i].naturalWidth)return requestAnimationFrame(look);shown++
 if(!past||!shown)return requestAnimationFrame(look);
 requestAnimationFrame(function(){requestAnimationFrame(function(){say('screen');parent.postMessage({probe:'shown',at:shown},'*')})})};
 requestAnimationFrame(look);
-var up=function(){var w=document.querySelector('claude-feedback-widget'),r=w&&w.shadowRoot;
+var up=function(){var w=document.querySelector('claude-'+'feedback-widget'),r=w&&w.shadowRoot;
 if(!r||!r.querySelector('.fab-mic'))return requestAnimationFrame(up);say('controls');parent.postMessage({probe:'state',at:document.readyState},'*')};
 requestAnimationFrame(up);
-addEventListener('message',function(e){if((e.data||{}).tap!==1)return;var r=document.querySelector('claude-feedback-widget').shadowRoot;
+addEventListener('message',function(e){if((e.data||{}).tap!==1)return;var r=document.querySelector('claude-'+'feedback-widget').shadowRoot;
 r.querySelector('.fab').click();requestAnimationFrame(function(){if(document.body.classList.contains('cfw-feedback-mode'))say('comment')})})
 })()</script>`;
 
@@ -253,7 +253,7 @@ for (const [mbps = 9, rtt = 150] of LINKS) {
         url: `http://127.0.0.1:${board}/workspaces/${ws}/mockups/${id}`,
       });
       let s: Stamps = {};
-      const end = Date.now() + 25_000;
+      const end = Date.now() + 12_000;
       while (Date.now() < end) {
         await sleep(100);
         s = ((await cdp.evaluate('window.__m ?? {}').catch(() => ({}))) ?? {}) as Stamps;
@@ -269,7 +269,9 @@ for (const [mbps = 9, rtt = 150] of LINKS) {
       await sleep(1_000);
       return s;
     };
-    await open(warm, false, false);
+    const ready = await open(warm, false, false);
+    if (ready.controls === undefined)
+      throw new Error(`${arm}: no widget: ${JSON.stringify(ready)}`);
     picturesAsked = 0;
     const cold: Stamps[] = [];
     for (let n = 0; n < LOADS; n++) cold.push(await open(ids[n] as string, false));
