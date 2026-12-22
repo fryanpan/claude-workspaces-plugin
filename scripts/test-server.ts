@@ -74,12 +74,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type ModuleGraph, diskTree, moduleGraph } from './module-graph.ts';
 import { killGroup, runWithDeadline } from './run-with-deadline.ts';
-import {
-  CORE_MODE_ENV,
-  CORE_MODE_SKIPS,
-  boardlessFiles,
-  coreModeFiles,
-} from './server-core-mode.ts';
+import { CORE_MODE_ENV, boardlessFiles, coreModeFiles } from './server-core-mode.ts';
 import { loadServerDurations, packLists, serverShard, serverWeight } from './server-durations.ts';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -318,14 +313,14 @@ async function main(): Promise<void> {
   const graph = moduleGraph(diskTree(REPO_ROOT));
   const boardless = boardlessFiles(graph, all);
   if (core) {
-    files = coreModeFiles(files, all, boardless);
+    files = coreModeFiles(files, boardless);
     console.log('CORE MODE: every test board on the collab core (CW_COLLAB_CORE_DEFAULT=on).');
-    for (const [f, why] of Object.entries(CORE_MODE_SKIPS))
-      console.log(`  left out: ${f} — ${why}`);
     console.log(
       `  left out: ${boardless.length} file(s) that cannot reach createServer, where the switch is read`,
     );
     console.log('');
+  } else if (process.env.CW_COLLAB_CORE_DEFAULT === 'off') {
+    console.log('OLD PATH: test boards off the collab core (CW_COLLAB_CORE_DEFAULT=off).\n');
   }
   if (shard) {
     const [i, n] = shard.split('/').map(Number);

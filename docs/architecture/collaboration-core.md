@@ -88,14 +88,18 @@ local workerd through Miniflare, hibernation included; `outside-app.test.ts`
 installs the tarball beside a Worker app with a plain tsconfig and checks its
 typecheck and server bundle.
 
-**Workspaces runs a board on the core when two switches say so** (D1 step
-5). `server/src/collab-core-switch.ts` holds the per-board setting
-(`collab-core-boards.json`, set by `POST /workspaces/<id>/collab-core`, every
-board off) and the server-wide one (`collab-core-server.json`, set by the
-same route, off until set; `CW_COLLAB_CORE` fixes it when the environment
-sets it); a board takes the core only when both are on, so turning the
-server-wide one off returns every board to the current code for every socket
-opened afterwards. The owner moves a board with one tap on the settings
+**Workspaces runs every board on the core unless a server is told not to.**
+`server/src/collab-core-switch.ts` holds the per-board setting
+(`collab-core-boards.json`, set by `POST /workspaces/<id>/collab-core`) and
+the server-wide one (`collab-core-server.json`, set by the same route;
+`CW_COLLAB_CORE` fixes it when the environment sets it). Both start on, and a
+board takes the core only while both are on, so turning the server-wide one
+off returns every board to the old path for every socket opened afterwards.
+An off somebody saved is kept across an upgrade. A saved file that cannot be
+read counts as off: both paths hold the same words, so a wrong off costs
+history records and a wrong on overrides a person. A server upgraded from the
+old default moves the boards its file did not name, because that file named
+only the ones turned on. The old path stays until it is removed on its own. The owner moves a board with one tap on the settings
 page's Collab core row (`workspaces-app/src/board/collab-core-row.ts`), which
 sends both settings in one request.
 The board and doc socket upgrades read it at connect and stamp the socket
@@ -107,13 +111,14 @@ write gate; presence, the access frame and the probe stay in
 share sweeps and eviction holds see it. Both paths sync the same Y.Doc the
 doc store persists to the same `.ydoc`, so switching loses nothing.
 `server/test/collab-core-board.test.ts` drives both paths side by side.
-`CW_COLLAB_CORE_DEFAULT=on` starts every board and the server-wide setting
-on instead of off; it is how core mode runs the suites with every test board
-on the core and no test changed (`bun run test:server --core`, which leaves
-out the switch's own three test files, `scripts/server-core-mode.ts`; ci.yml's
-`server-core` and `client-browser-core` jobs).
-`server/test/collab-core-mode.test.ts` is the control that the mode reached
-the test servers, `collab-core-edit-latency.test.ts` measures an edit
+`CW_COLLAB_CORE_DEFAULT=off` starts both settings off instead. CI uses it to
+run the server and browser suites on each engine: `server` and
+`client-browser` set it off, `server-core` (`bun run test:server --core`,
+`scripts/server-core-mode.ts`) and `client-browser-core` set it on.
+`server/test/collab-core-mode.test.ts` and
+`workspaces-app/test/board-engine-browser.test.ts` run in both and fail when
+a server took a path its job's name does not promise
+(`server/test/ci-engine.ts`). `server/test/collab-core-edit-latency.test.ts` measures an edit
 reaching a second page's stored state, and
 `workspaces-app/test/core-edit-latency-browser.test.ts` measures the board's
 doc page's screen and has a page on another origin join a room on the core.
