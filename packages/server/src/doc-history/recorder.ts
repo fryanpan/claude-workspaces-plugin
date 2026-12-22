@@ -94,7 +94,8 @@ export class DocHistory {
   private readonly attached = new WeakSet<LiveDoc>();
   private scopes = new WeakMap<LiveDoc, { until: number; on: boolean }>();
   /** Set for the length of a restore's transaction. */
-  private restoring: { author: HistoryAuthor; restoredTo: number } | null = null;
+  private restoring: { author: HistoryAuthor; restoredTo: number; seq: number | null } | null =
+    null;
 
   constructor(private readonly opts: DocHistoryOptions) {
     this.store = opts.store;
@@ -151,10 +152,10 @@ export class DocHistory {
       throw new Error(`${doc.docId} has no version ${seq}`);
     }
     const past = versionAt(records, seq);
-    const before = this.logFor(doc.docId).length;
     const skipped = [...RESTORE_SKIPS, ...(this.opts.ownedElsewhere?.(doc) ?? [])];
     let result = { changed: [] as string[], refused: [] as string[] };
-    this.restoring = { author, restoredTo: seq };
+    const restoring = { author, restoredTo: seq, seq: null };
+    this.restoring = restoring;
     try {
       doc.ydoc.transact(() => {
         result = applyVersion(doc.ydoc, past, new Set(skipped));
@@ -163,8 +164,7 @@ export class DocHistory {
       this.restoring = null;
       past.destroy();
     }
-    const log = this.logFor(doc.docId);
-    return { seq: log.length > before ? log.length - 1 : null, ...result, skipped };
+    return { seq: restoring.seq, ...result, skipped };
   }
 
   /** Forget every cached scope answer: a board's switch just changed. */
@@ -264,6 +264,7 @@ export class DocHistory {
       update,
       ...(restoring ? { restoredTo: restoring.restoredTo } : {}),
     });
+    if (restoring) restoring.seq = log.length - 1;
     // The next change checks again, and starts a new segment with a base.
     if (log.full) this.inStep.delete(doc);
   }

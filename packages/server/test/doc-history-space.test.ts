@@ -5,7 +5,15 @@
  * recorder are real.
  */
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statfsSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DiskHistoryStore, historyDir } from '../src/doc-history/log.ts';
@@ -20,9 +28,13 @@ import {
 } from '../src/doc-history/space.ts';
 import { MemoryDocStateStore } from '../src/doc-state/memory.ts';
 import { DocStore, type LiveDoc } from '../src/doc-store.ts';
+import { createServer } from '../src/server.ts';
 import { SseBus } from '../src/sse.ts';
 import { createWebhookDispatcher } from '../src/webhooks.ts';
+import { appendParagraph, openPage } from './collab-core-page.ts';
 import { DOC_KINDS } from './doc-state-docs.ts';
+import { waitFor } from './wait-for.ts';
+import { seedBoard } from './workspace-seed.ts';
 
 const MB = 1024 ** 2;
 const dirs: string[] = [];
@@ -88,6 +100,19 @@ describe('pastLimit', () => {
     expect(pastLimit(big, 1000 * MB)).toBe(null);
     // The same volume does stop once 2 GB and the backup's copies are at risk.
     expect(pastLimit({ ...big, free: 4_000 * MB }, 1000 * MB)).toBe('free-space');
+  });
+});
+
+describe('the room a stopped limit needs before recording starts again', () => {
+  const machine = { total: 974 * MB, free: 834 * MB };
+
+  it('holds the limit that stopped it, and only that one', () => {
+    // Between the size limit (146 MB) and a tenth under it (131 MB).
+    expect(pastLimit(machine, 140 * MB, 'history-size')).toBe('history-size');
+    expect(pastLimit(machine, 131 * MB, 'history-size')).toBe(null);
+    // A dip in free space must not leave the size limit holding instead.
+    expect(pastLimit({ ...machine, free: 500 * MB }, 140 * MB)).toBe('free-space');
+    expect(pastLimit(machine, 140 * MB, 'free-space')).toBe(null);
   });
 });
 
@@ -185,6 +210,42 @@ describe('recording on a volume with a limit', () => {
     expect(s.space.pausedFor).toBe('history-size');
   });
 
+  it('counts a doc written before and during the walk at its size on disk', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'cw-history-space-'));
+    mkdirSync(historyDir(dataDir), { recursive: true });
+    writeFileSync(join(historyDir(dataDir), 'saltmarsh.yhist'), new Uint8Array(300_000));
+    const s = setup({ total: 1_000_000, free: 1_000_000 }, dataDir);
+    // 100 KB before the walk starts, which twice would be over the limit.
+    s.type('x'.repeat(100_000));
+    const checked = s.space.check();
+    // The older history goes while the walk runs: it must not take the new
+    // doc's bytes off with it, nor stay counted.
+    s.space.store.remove('saltmarsh');
+    await checked;
+    expect(s.space.pausedFor).toBe(null);
+    s.type('x'.repeat(50_000));
+    expect(s.space.pausedFor).toBe('history-size');
+  });
+
+  it('gives no seq for a restore whose full copy used up the room', async () => {
+    const s = setup({ total: 1_000_000, free: 1_000_000 });
+    await s.space.check();
+    s.type('x'.repeat(60_000));
+    const target = s.kinds().length - 1;
+    // A gap, so the next change writes a full copy before it.
+    s.volume.free = 0;
+    await s.space.check();
+    s.type('x'.repeat(40_000));
+    s.volume.free = 1_000_000;
+    await s.space.check();
+    expect(s.space.pausedFor).toBe(null);
+    const before = s.kinds().length;
+    expect(s.history.restore(s.doc, target, AUTHOR).seq).toBe(null);
+    // Control: the full copy is there, and is not the restore.
+    expect(s.kinds().slice(before)).toEqual(['base']);
+    expect(s.space.pausedFor).toBe('history-size');
+  });
+
   it('counts the folder once when two checks overlap', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'cw-history-space-'));
     mkdirSync(historyDir(dataDir), { recursive: true });
@@ -235,6 +296,48 @@ describe('recording on a volume with a limit', () => {
       expect(said.mock.calls.filter((c) => String(c[0]).includes('free space'))).toHaveLength(1);
     } finally {
       said.mockRestore();
+    }
+  });
+
+  it('is what a running server records by', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'cw-history-space-'));
+    dirs.push(dataDir);
+    mkdirSync(historyDir(dataDir), { recursive: true });
+    // An empty file with a length past the limit of this test's own volume.
+    const { blocks, bsize } = statfsSync(dataDir);
+    const big = join(historyDir(dataDir), 'saltmarsh.yhist');
+    writeFileSync(big, '');
+    truncateSync(big, Math.ceil(blocks * bsize * HISTORY_SHARE) + MB);
+    const handle = createServer({
+      port: 0,
+      dataDir,
+      collabCore: true,
+      collabCoreDefault: true,
+      requireSignInToWrite: false,
+    });
+    try {
+      await waitFor(() => handle.docHistory.paused, { describe: 'the server to stop recording' });
+      const base = `http://127.0.0.1:${handle.port}`;
+      const ws = await seedBoard(base, { name: 'Harborlight' });
+      const path = join(dataDir, 'riverbend.md');
+      writeFileSync(path, '# Riverbend\n\nIntro.\n');
+      const r = await fetch(`${base}/workspaces/${ws}/docs`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ docId: 'riverbend', type: 'markdown', sourceUrl: path }),
+      });
+      const { docId } = (await r.json()) as { docId: string };
+      const page = openPage(`ws://127.0.0.1:${handle.port}/workspaces/${ws}/docs/${docId}/y`, base);
+      await page.ready;
+      appendParagraph(page.ydoc, 'Typed while paused');
+      // The edit reaches the file; nothing reaches the history.
+      await waitFor(() => readFileSync(path, 'utf8').includes('Typed while paused'), {
+        describe: 'the edit in the file',
+      });
+      page.close();
+      expect(handle.docHistory.versions(docId)).toEqual([]);
+    } finally {
+      await handle.stop();
     }
   });
 

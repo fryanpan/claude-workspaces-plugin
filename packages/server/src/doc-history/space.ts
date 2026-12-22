@@ -44,12 +44,18 @@ export interface Volume {
 /** Why recording is stopped: the history's own size, or the volume's room. */
 export type PausedFor = 'history-size' | 'free-space';
 
-/** Which limit `history` bytes on this volume are past, or null. `slack` is
- *  the share of each limit that must be to spare. */
-export function pastLimit(volume: Volume, history: number, slack = 0): PausedFor | null {
-  if (history > volume.total * HISTORY_SHARE * (1 - slack)) return 'history-size';
+/** Which limit `history` bytes on this volume are past, or null. The limit
+ *  recording is stopped by now, `was`, holds until it has `RESUME` to spare;
+ *  the other one is judged as if recording were on. */
+export function pastLimit(
+  volume: Volume,
+  history: number,
+  was: PausedFor | null = null,
+): PausedFor | null {
+  const most = volume.total * HISTORY_SHARE;
+  if (history > most * (was === 'history-size' ? 1 - RESUME : 1)) return 'history-size';
   const reserve = Math.min(volume.total * FREE_SHARE, FREE_MOST) + history * BACKUP_COPIES;
-  return volume.free < reserve * (1 + slack) ? 'free-space' : null;
+  return volume.free < reserve * (was === 'free-space' ? 1 + RESUME : 1) ? 'free-space' : null;
 }
 
 async function volumeOf(dir: string): Promise<Volume> {
@@ -57,21 +63,23 @@ async function volumeOf(dir: string): Promise<Volume> {
   return { total: s.blocks * s.bsize, free: s.bavail * s.bsize };
 }
 
-/** Bytes in the history folder, one `stat` at a time. */
-async function folderBytes(dir: string): Promise<number> {
-  let sum = 0;
+/** Bytes of history per doc id, one `stat` at a time. */
+async function folderBytes(dir: string): Promise<Map<string, number>> {
+  const sums = new Map<string, number>();
   const names = await fs.readdir(dir).catch((err: NodeJS.ErrnoException) => {
     if (err.code === 'ENOENT') return [];
     throw err;
   });
   for (const name of names) {
     // A file removed since the listing takes no room.
-    sum += await fs.stat(join(dir, name)).then(
+    const size = await fs.stat(join(dir, name)).then(
       (s) => s.size,
       () => 0,
     );
+    const docId = name.replace(/\.yhist(\.\d+)?$/, '');
+    sums.set(docId, (sums.get(docId) ?? 0) + size);
   }
-  return sum;
+  return sums;
 }
 
 const mb = (n: number) => `${Math.round(n / 1024 ** 2)} MB`;
@@ -93,7 +101,10 @@ export class HistorySpace {
   private bytes = 0;
   /** Bytes appended since the volume was read, which it has less free by. */
   private since = 0;
-  private walked = false;
+  /** Docs whose history changed before the walk ended, which it may have
+   *  read at either size; null once it has. */
+  private touched: Set<string> | null = new Set();
+  private stopped = false;
   private checking: Promise<void> | null = null;
   private paused: PausedFor | null = null;
   private saidUnreadable = false;
@@ -110,6 +121,7 @@ export class HistorySpace {
       append: (id, segment, bytes) => {
         inner.append(id, segment, bytes);
         this.bytes += bytes.length;
+        this.touched?.add(id);
         this.since += bytes.length;
         this.judge();
       },
@@ -117,6 +129,7 @@ export class HistorySpace {
         const gone = inner.size(id);
         inner.remove(id);
         this.bytes = Math.max(0, this.bytes - gone);
+        this.touched?.add(id);
         this.judge();
       },
     };
@@ -135,6 +148,7 @@ export class HistorySpace {
   }
 
   stop(): void {
+    this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
   }
@@ -150,19 +164,20 @@ export class HistorySpace {
 
   private async measure(): Promise<void> {
     try {
-      if (!this.walked) {
-        // Added to what was appended meanwhile. A file that grew during the
-        // walk is counted a little high, never low.
-        this.bytes += await folderBytes(historyDir(this.opts.dataDir));
-        this.walked = true;
-      }
       const sinceBefore = this.since;
       const volume = await this.readVolume(this.opts.dataDir);
       if (!(volume.total > 0)) throw new Error('the volume reports no size');
       this.volume = volume;
       this.since -= sinceBefore;
+      // The volume first, so a server that boots on a full one stops at once
+      // and not after the walk.
+      if (this.touched) {
+        this.judge();
+        await this.walk();
+      }
       this.saidUnreadable = false;
     } catch (err) {
+      if (this.stopped) return;
       this.volume = null;
       if (!this.saidUnreadable) {
         console.error('[doc-history] cannot read the free space; still recording:', err);
@@ -172,11 +187,20 @@ export class HistorySpace {
     this.judge();
   }
 
+  /** Count what is on disk. A doc that changed meanwhile is asked again. */
+  private async walk(): Promise<void> {
+    const sums = await folderBytes(historyDir(this.opts.dataDir));
+    for (const id of this.touched ?? []) sums.set(id, this.opts.store.size(id));
+    this.bytes = [...sums.values()].reduce((a, b) => a + b, 0);
+    this.touched = null;
+  }
+
   private judge(): void {
+    if (this.stopped) return;
     const was = this.paused;
     const v = this.volume && { ...this.volume, free: this.volume.free - this.since };
-    this.paused = v && pastLimit(v, this.bytes, was ? RESUME : 0);
-    if (this.paused && !was) {
+    this.paused = v && pastLimit(v, this.bytes, was);
+    if (this.paused && this.paused !== was) {
       const why =
         this.paused === 'history-size'
           ? 'the history has reached its share of the volume'
