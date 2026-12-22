@@ -77,8 +77,11 @@ describe('the deploy fetch', () => {
   it('deploys main when another branch on the remote cannot be stored', async () => {
     clashingBranch();
     const tip = pushCommit('main', 'second');
-    // Control: the clash is real, so a fetch of every branch fails here.
-    expect(() => git(checkout, 'fetch', '--quiet', 'origin')).toThrow(/cannot lock ref/);
+    // Control: the clash is real, so a fetch of every branch fails here. Git's
+    // wording depends on its version.
+    expect(() => git(checkout, 'fetch', '--quiet', 'origin')).toThrow(
+      /cannot lock ref|local refs could not be updated/,
+    );
     git(checkout, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
 
     const { result, restarts } = await deploy();
@@ -130,11 +133,36 @@ describe('gitErrorLine', () => {
     expect(gitErrorLine(stderr)).toBe('git@git.example: Permission denied (publickey).');
   });
 
-  it('removes credentials from a URL', () => {
-    const line = gitErrorLine(
-      "fatal: unable to access 'https://alice:not-a-real-one@git.example/menu.git/': timed out",
+  it('joins a sentence that git breaks before a quoted command', () => {
+    const stderr = [
+      'error: some local refs could not be updated; try running',
+      " 'git remote prune origin' to remove any old, conflicting branches",
+    ].join('\n');
+    expect(gitErrorLine(stderr)).toBe(
+      "error: some local refs could not be updated; try running 'git remote prune origin' to remove any old, conflicting branches",
     );
-    expect(line).toBe("fatal: unable to access 'https://git.example/menu.git/': timed out");
+  });
+
+  it('names a refused host key rather than the banner above it', () => {
+    const stderr = [
+      '@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@',
+      '@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @',
+      'Host key for git.example has changed and you have requested strict checking.',
+      'Host key verification failed.',
+      'fatal: Could not read from remote repository.',
+    ].join('\n');
+    expect(gitErrorLine(stderr)).toBe('Host key verification failed.');
+  });
+
+  it('removes credentials from a URL', () => {
+    const clean = "fatal: unable to access 'https://git.example/menu.git': timed out";
+    for (const url of [
+      'https://alice:not-a-real-one@git.example/menu.git',
+      'https://alice:not/a-real-one@git.example/menu.git',
+      'https://git.example/menu.git?key=not-a-real-one',
+    ]) {
+      expect(gitErrorLine(`fatal: unable to access '${url}': timed out`)).toBe(clean);
+    }
   });
 
   it('says so when git printed nothing', () => {

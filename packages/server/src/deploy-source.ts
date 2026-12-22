@@ -217,15 +217,26 @@ export function fetchDeployBranch(run: GitRunner): { ok: true } | { ok: false; e
 
 /** Lines git and ssh print beside the error: progress, advice and warnings. */
 const NOT_THE_ERROR = /^(\s|\*\*|From |hint:|warning:)/i;
+/** Ssh prints a banner of about ten lines before it says this. */
+const HOST_KEY_REFUSED = /^Host key verification failed/;
 const MAX_ERROR_LINE = 300;
 
 /** The first line of git's stderr that says what went wrong, with any
- *  credentials in a URL removed. */
+ *  credentials in a URL removed. Newer git breaks one of these sentences
+ *  before a quoted command, so that break is joined first. */
 export function gitErrorLine(stderr: string): string {
-  const lines = stderr.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  const line = lines.find((l) => !NOT_THE_ERROR.test(l)) ?? lines[0] ?? 'git gave no reason';
+  const lines = stderr
+    .replace(/\r?\n '/g, " '")
+    .split(/\r?\n/)
+    .filter((l) => l.trim().length > 0);
+  const line =
+    lines.find((l) => HOST_KEY_REFUSED.test(l)) ??
+    lines.find((l) => !NOT_THE_ERROR.test(l)) ??
+    lines[0] ??
+    'git gave no reason';
   return line
     .trim()
-    .replace(/:\/\/[^/\s]*@/g, '://')
+    .replace(/:\/\/[^\s'"]*@/g, '://')
+    .replace(/(:\/\/[^\s'"?]*)\?[^\s'"]*/g, '$1')
     .slice(0, MAX_ERROR_LINE);
 }
