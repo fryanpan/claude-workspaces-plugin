@@ -39,7 +39,7 @@ import { LeadChatLog } from '../../server/src/lead-chat/log.ts';
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
 import { agentStream } from '../../server/test/agent-voice-stream.ts';
 import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
-import { openLeadChat } from './lead-chat-opener.ts';
+import { FORGET_TAB } from './lead-chat-fresh-tab.ts';
 
 const LEAD = { agentId: 'harborlight-lead', agentName: 'Harborlight Lead' };
 const ALICE = { id: 'known-alice', name: 'Alice', kind: 'known' };
@@ -126,6 +126,13 @@ async function tabs(port: number): Promise<Array<{ id: string; url: string }>> {
   const list = (await res.json()) as Array<{ id: string; type: string; url: string }>;
   return list.filter((t) => t.type === 'page').map((t) => ({ id: t.id, url: t.url }));
 }
+
+const BUTTON = `(() => {
+  const host = document.querySelector('[data-lead-chat="button"]');
+  const btn = host && host.shadowRoot && host.shadowRoot.querySelector('button');
+  const r = btn ? btn.getBoundingClientRect() : null;
+  return r && r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+})()`;
 
 /** The centre of an element inside the chat's shadow root, or null when it
  *  is not drawn. It is scrolled into view, and then to a few px short of
@@ -299,10 +306,16 @@ async function main(): Promise<void> {
         const name = `${msg}-${which}`;
         step(`${name} at ${width}`);
         const asked = await ask(`Which doc for ${name} at ${width}?`);
+        // A link followed while voice was starting brings the bar out on the next
+        // page, where a tap on the agent button closes it and opens no chat.
+        await cdp.evaluate(`location.protocol === 'about:' || ${FORGET_TAB}`);
         const loaded = cdp.once('Page.loadEventFired');
         await cdp.send('Page.navigate', { url: homeUrl });
         await loaded;
-        await openLeadChat(cdp, until, (x, y) => tap(cdp, x, y));
+        const btn = await until('the agent button', async () => {
+          return (await cdp.evaluate(BUTTON)) as { x: number; y: number } | null;
+        });
+        await tap(cdp, btn.x, btn.y);
         const body = `.lc-msg[data-message-id="${msg}"] .lc-md`;
         const link = await until(`the ${name} link`, async () => {
           return (await cdp.evaluate(centreOf(`${body} li:nth-of-type(${nth}) a`))) as {
