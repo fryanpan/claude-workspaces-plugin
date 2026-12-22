@@ -227,6 +227,63 @@ describe('recording on a volume with a limit', () => {
     expect(s.space.pausedFor).toBe('history-size');
   });
 
+  /** A folder read the test ends by hand, having found `found`. */
+  function heldWalk(volume: Volume, found: Record<string, number>) {
+    const dataDir = mkdtempSync(join(tmpdir(), 'cw-history-space-'));
+    dirs.push(dataDir);
+    let begin = () => {};
+    const begun = new Promise<void>((res) => {
+      begin = res;
+    });
+    let end = () => {};
+    const held = new Promise<Map<string, number>>((res) => {
+      end = () => res(new Map(Object.entries(found)));
+    });
+    let walks = 0;
+    const space = new HistorySpace({
+      dataDir,
+      store: new DiskHistoryStore(dataDir),
+      readVolume: async () => volume,
+      readFolder: () => {
+        walks += 1;
+        begin();
+        return held;
+      },
+    });
+    return { space, begun, end, walks: () => walks };
+  }
+
+  it('counts bytes appended while the folder is being read', async () => {
+    const w = heldWalk({ total: 1_000_000, free: 1_000_000 }, { saltmarsh: 100_000 });
+    const checked = w.space.check();
+    await w.begun;
+    // The walk has passed this doc's place in the folder and never saw it.
+    w.space.store.append('riverbend', 0, new Uint8Array(60_000));
+    w.end();
+    await checked;
+    expect(w.space.pausedFor).toBe('history-size');
+  });
+
+  it('shares one folder read between checks that overlap', async () => {
+    const w = heldWalk({ total: 1_000_000, free: 1_000_000 }, { saltmarsh: 100_000 });
+    const first = w.space.check();
+    await w.begun;
+    const second = w.space.check();
+    w.end();
+    await Promise.all([first, second]);
+    expect(w.walks()).toBe(1);
+    expect(w.space.pausedFor).toBe(null);
+  });
+
+  it('stops for low space before the folder has been read', async () => {
+    const w = heldWalk({ total: 1_000_000, free: 100_000 }, {});
+    const checked = w.space.check();
+    await w.begun;
+    expect(w.space.pausedFor).toBe('free-space');
+    w.end();
+    await checked;
+  });
+
   it('gives no seq for a restore whose full copy used up the room', async () => {
     const s = setup({ total: 1_000_000, free: 1_000_000 });
     await s.space.check();
@@ -294,6 +351,22 @@ describe('recording on a volume with a limit', () => {
       s.type('Harborlight');
       expect(s.kinds().length).toBeGreaterThan(before);
       expect(said.mock.calls.filter((c) => String(c[0]).includes('free space'))).toHaveLength(1);
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  it('logs nothing for a check still running when the server stops', async () => {
+    const said = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const s = setup(roomy());
+      s.disk.read = async () => {
+        throw new Error('the folder is gone');
+      };
+      const checked = s.space.check();
+      s.space.stop();
+      await checked;
+      expect(said).not.toHaveBeenCalled();
     } finally {
       said.mockRestore();
     }
