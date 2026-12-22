@@ -390,9 +390,10 @@ jobs:
         # so none of them runs in these shards.
         #
         # CW_COLLAB_CORE_DEFAULT off, as in `client-browser` and `server`.
-        # `gates-build` boots servers on the shipped default, the core. No file in these shards starts a board server today; one that
-        # is added runs on the old path, and the core job covers it only if it
-        # is a browser file.
+        # `gates-build` boots servers on the shipped default, the core. No file
+        # in these shards starts a board server today; one that is added runs
+        # on the old path, and the core job covers it only if it is a browser
+        # file.
         env:
           CW_VITEST_KIND: unit
           CW_COLLAB_CORE_DEFAULT: 'off'
@@ -564,8 +565,9 @@ jobs:
   # which is what a server ships with. `--core` sets CW_COLLAB_CORE_DEFAULT=on
   # for the test processes and leaves out the files that start no server
   # (scripts/server-core-mode.ts). `collab-core-mode.test.ts` fails here if
-  # those servers took the old path. No coverage: the `server` job already measures these lines,
-  # and a second lcov would change the `ci` job's expected count.
+  # those servers took the old path. No coverage: the `server` job already
+  # measures these lines, and a second lcov would change the `ci` job's
+  # expected count.
   server-core:
     runs-on: ubuntu-latest
     permissions:
@@ -590,8 +592,8 @@ jobs:
   # CORE MODE for the browser files: the drivers boot real servers and drive
   # the real board and doc pages, so with CW_COLLAB_CORE_DEFAULT=on every page
   # they open syncs through the collab core. `board-engine-browser.test.ts` is
-  # the control. No coverage, for the reason `server-core` gives. At 7 shards this was the slowest job of the run
-  # (110-128s). It has as many as `client-browser`: the two now take about the
+  # the control. No coverage, for the reason `server-core` gives. At 7 shards
+  # this was the slowest job of the run (110-128s). It has as many as `client-browser`: the two now take about the
   # same time (medians of 2,070 and 2,156 file-seconds over run 50238213873's
   # five attempts). The total is the 40-job budget at the top of this file.
   client-browser-core:
