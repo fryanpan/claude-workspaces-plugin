@@ -77,10 +77,10 @@ describe('the deploy fetch', () => {
   it('deploys main when another branch on the remote cannot be stored', async () => {
     clashingBranch();
     const tip = pushCommit('main', 'second');
-    // Control: the clash is real, so a fetch of every branch fails here. Git's
-    // wording depends on its version.
-    expect(() => git(checkout, 'fetch', '--quiet', 'origin')).toThrow(
-      /cannot lock ref|local refs could not be updated/,
+    // Control: the clash is real, so a fetch of every branch exits 1 here.
+    // Its wording depends on git's version, so only the exit code is read.
+    expect(Bun.spawnSync(['git', 'fetch', '--quiet', 'origin'], { cwd: checkout }).exitCode).toBe(
+      1,
     );
     git(checkout, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
 
