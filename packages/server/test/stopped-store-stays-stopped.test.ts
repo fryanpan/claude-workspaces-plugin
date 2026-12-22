@@ -77,7 +77,8 @@ it('does not poll again, so the next store’s saved doc keeps its history', asy
   first.flush();
   boundFiles.guards.write = realWrite;
   release();
-  expect(first.bindings.stats(Date.now()).tickers).toBe(0);
+  const { tickers } = first.bindings.stats(Date.now());
+  expect(tickers).toBe(0);
 
   const second = makeStore();
   expect(second.get('ferry')).toBeDefined();
