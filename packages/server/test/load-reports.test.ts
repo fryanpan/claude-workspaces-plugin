@@ -123,6 +123,18 @@ describe('board load reports', () => {
       expect((await post(wide)).status).toBe(400);
     });
 
+    it('takes what became of the early copy as one of its own words, and keeps it', async () => {
+      for (const word of ['used', 'none', 'failed', 'stalled', 'slow', 'waiting']) {
+        expect((await post({ msToBoot: 1, earlyCopy: word })).status, word).toBe(200);
+      }
+      const got = await fetch(`${base}/workspaces/${wsId}/load-reports`);
+      const { reports } = (await got.json()) as { reports: Array<{ earlyCopy?: string }> };
+      expect(reports[0]?.earlyCopy).toBe('waiting');
+      for (const bad of ['Harborlight', '', true, 1, null]) {
+        expect((await post({ msToBoot: 1, earlyCopy: bad })).status, String(bad)).toBe(400);
+      }
+    });
+
     it('keeps the log bounded, so a member cannot fill the owner’s disk', async () => {
       const logPath = join(dataDir, 'workspaces', `${wsId}.load-reports.jsonl`);
       // Each of these is a legal report at close to the per-row ceiling —

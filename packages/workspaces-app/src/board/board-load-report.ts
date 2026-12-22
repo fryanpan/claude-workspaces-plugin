@@ -16,6 +16,7 @@
  * contains.
  */
 import { postPageLoadReport } from '../page-load-report.ts';
+import type { EarlyCopy } from './board-early-reads.ts';
 
 /** The one report, as `bootBoard` has it at send time. */
 export interface LoadReportInput {
@@ -26,16 +27,18 @@ export interface LoadReportInput {
    *  fallback deadline reports boot-only rather than nothing, because that
    *  slow load is the one most worth recording. */
   msToFirstProjection: number | null;
+  /** What became of the copy of the board doc the page asked for early. */
+  earlyCopy: EarlyCopy;
 }
 
 /** POST the board's report. */
 export function postLoadReport(input: LoadReportInput): void {
-  const { workspaceId, msToBoot, msToFirstProjection } = input;
+  const { workspaceId, msToBoot, msToFirstProjection, earlyCopy } = input;
   postPageLoadReport({
     page: 'board',
     workspaceId,
     msToBoot,
     msToContent: msToFirstProjection,
-    ...(msToFirstProjection !== null ? { fields: { msToFirstProjection } } : {}),
+    fields: { earlyCopy, ...(msToFirstProjection !== null ? { msToFirstProjection } : {}) },
   });
 }

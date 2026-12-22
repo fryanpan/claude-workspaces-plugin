@@ -18,6 +18,7 @@
 import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  EARLY_COPY_WORDS,
   type LoadReportReading,
   NAV_SPLIT_MS_FIELDS,
   PAGE_LOAD_BUDGET_MS,
@@ -75,6 +76,10 @@ export function loadReportRefusal(body: unknown): string | null {
   }
   if (pageTypeOf((body as LoadReportReading).page) === null) {
     return `page must be one of ${PAGE_TYPES.join(', ')}`;
+  }
+  const { earlyCopy } = body as LoadReportReading;
+  if (earlyCopy !== undefined && !(EARLY_COPY_WORDS as readonly unknown[]).includes(earlyCopy)) {
+    return `earlyCopy must be one of ${EARLY_COPY_WORDS.join(', ')}`;
   }
   return navigationSplitRefusal(body as Record<string, unknown>);
 }
