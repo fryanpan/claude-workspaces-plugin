@@ -178,10 +178,22 @@ describe('recording on a volume with a limit', () => {
   it('counts the history an earlier run left on disk', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'cw-history-space-'));
     mkdirSync(historyDir(dataDir), { recursive: true });
-    writeFileSync(join(historyDir(dataDir), 'saltmarsh.yhist'), new Uint8Array(200_000));
+    const file = join(historyDir(dataDir), 'saltmarsh.yhist');
+    writeFileSync(file, new Uint8Array(200_000));
     const s = setup({ total: 1_000_000, free: 1_000_000 }, dataDir);
     await s.space.check();
     expect(s.space.pausedFor).toBe('history-size');
+  });
+
+  it('counts the folder once when two checks overlap', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'cw-history-space-'));
+    mkdirSync(historyDir(dataDir), { recursive: true });
+    // Under the limit counted once, over it counted twice.
+    const file = join(historyDir(dataDir), 'saltmarsh.yhist');
+    writeFileSync(file, new Uint8Array(100_000));
+    const s = setup({ total: 1_000_000, free: 1_000_000 }, dataDir);
+    await Promise.all([s.space.check(), s.space.check()]);
+    expect(s.space.pausedFor).toBe(null);
   });
 
   it('says once that it stopped and once that it started, and does not flap', async () => {

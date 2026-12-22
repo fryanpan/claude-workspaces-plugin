@@ -94,6 +94,7 @@ export class HistorySpace {
   /** Bytes appended since the volume was read, which it has less free by. */
   private since = 0;
   private walked = false;
+  private checking: Promise<void> | null = null;
   private paused: PausedFor | null = null;
   private saidUnreadable = false;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -138,8 +139,16 @@ export class HistorySpace {
     this.timer = null;
   }
 
-  /** Read the volume, and the first time the folder too. Never rejects. */
-  async check(): Promise<void> {
+  /** Read the volume, and the first time the folder too. Never rejects. One
+   *  at a time: two walks would count the folder twice. */
+  check(): Promise<void> {
+    this.checking ??= this.measure().finally(() => {
+      this.checking = null;
+    });
+    return this.checking;
+  }
+
+  private async measure(): Promise<void> {
     try {
       if (!this.walked) {
         // Added to what was appended meanwhile. A file that grew during the
