@@ -10,7 +10,8 @@ n=0
 for arm in "$@"; do
   n=$((n + 1))
   unset CW_COLLAB_CORE_DEFAULT CW_CHROME_BIN BUN_JSC_useFTLJIT
-  export E2E_FEATURES=BackForwardCache E2E_SHELL="" E2E_JS=""
+  export E2E_FEATURES=BackForwardCache E2E_SHELL="" E2E_JS="" E2E_SITES=""
+  case "$arm" in *sites*) export E2E_SITES=--site-per-process ;; esac
   case "$arm" in *wrap*) export CW_CHROME_BIN="$here/chrome.sh" ;; esac
   case "$arm" in *spare*) export E2E_FEATURES=BackForwardCache,SpareRendererForSitePerProcess ;; esac
   case "$arm" in *shell*) export E2E_SHELL="$(ls "$RUNNER_TEMP"/shell/*/chrome-headless-shell)" ;; esac
