@@ -104,6 +104,8 @@ export const TREE_FS_TABLE: Readonly<Record<string, TreeFsLabel>> = {
   'packages/server/src/doc-store-workspaces.ts': 'tree-fs',
   // `<dataDir>/_history/<docId>.yhist`, a path built from the data dir alone.
   'packages/server/src/doc-history/log.ts': 'data-dir',
+  // The same folder's sizes, and the free space of the data dir's volume.
+  'packages/server/src/doc-history/space.ts': 'data-dir',
   'packages/server/src/doc-state/disk.ts': 'data-dir',
   'packages/server/src/doc-store.ts': 'tree-fs',
   // `<dataDir>/workspaces/<id>.events.jsonl`, a path built from the data dir.

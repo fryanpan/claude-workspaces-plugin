@@ -146,6 +146,8 @@ new and switching a board off loses nothing. The log is cut into segments,
 starting with the doc's full state. Recording reads and appends to the newest
 only, and never reads one over 16 MB (`SEGMENT_LIMITS`): an older, larger file
 is left as it is and a new segment begun. Reading a past version reads them all.
+`space.ts` stops the recording while the history, or the volume, is past its
+limit, and deletes nothing; after the gap a log goes on from a full state.
 `replay.ts` reads a doc as it was after any record and names who changed
 each part since; `restore.ts` puts a past version back as one forward edit,
 which `recorder.ts` records as a change of its own. `recorder.ts` attaches to
