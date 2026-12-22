@@ -157,13 +157,13 @@ export interface ServerOptions {
    * Fixes the collab core's server-wide setting (`collab-core-switch.ts`). A
    * board whose own switch is on takes the core's path only while that is on.
    * Unset reads `CW_COLLAB_CORE`; unset there too, the owner's runtime switch
-   * decides, which starts off.
+   * decides, which starts on.
    */
   collabCore?: boolean;
   /**
-   * Starts every board, and the server-wide setting, ON rather than off
-   * (`collab-core-switch.ts`): the core-mode test runs. Unset reads
-   * `CW_COLLAB_CORE_DEFAULT`. A fixed `collabCore: false` still wins.
+   * Whether every board, and the server-wide setting, start on
+   * (`collab-core-switch.ts`). Unset reads `CW_COLLAB_CORE_DEFAULT`; unset
+   * there too, they do. A fixed `collabCore: false` still wins.
    */
   collabCoreDefault?: boolean;
   /**

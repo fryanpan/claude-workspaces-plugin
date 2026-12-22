@@ -322,6 +322,7 @@ describe('the saved files, read with the defaults on', () => {
     ['not JSON', '{not json'],
     ['null', 'null'],
     ['a list', '["harborlight"]'],
+    ['a number', '7'],
     ['an off that is not a list', '{"boards":[],"off":"harborlight"}'],
     ['empty', ''],
   ])('reads a boards file that is %s as every board off', (_what, text) => {

@@ -253,7 +253,7 @@ export async function handleWorkspaceMembers(
   //
   // Two settings (`collab-core-switch.ts`): the board's own (`on`) and the
   // server-wide one (`serverWide`), and a board takes the core only while
-  // both are on. Both start off. The board page's switch sends both in one
+  // both are on. Both start on. The board page's switch sends both in one
   // request, so moving a board is one tap. Read at connect, so a page takes
   // the new path at its next reconnect. A server-wide setting the
   // environment fixed (`CW_COLLAB_CORE`) is refused with 409.
