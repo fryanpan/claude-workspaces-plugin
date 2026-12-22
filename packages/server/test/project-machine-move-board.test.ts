@@ -30,14 +30,10 @@ import {
   exportBoard,
   importBoard,
 } from '../../../infra/project-machine/board-bundle.ts';
-import { boardPrint, loopbackGet } from '../../../infra/project-machine/board-print.ts';
-import {
-  readImportRecord,
-  replaceBoard,
-  writeImportRecord,
-} from '../../../infra/project-machine/board-replace.ts';
-import { type MoveTarget, moveBoard } from '../../../infra/project-machine/move-board.ts';
-import { type BootedBin, bootBin, stopBin as stop } from './boot-bin.ts';
+import { readImportRecord } from '../../../infra/project-machine/board-replace.ts';
+import { moveBoard } from '../../../infra/project-machine/move-board.ts';
+import { type BootedBin, bootBin } from './boot-bin.ts';
+import { api, loopbackTarget } from './move-board-target.ts';
 import { waitFor } from './wait-for.ts';
 
 const scratch = mkdtempSync(join(tmpdir(), 'cw-move-board-'));
@@ -53,58 +49,6 @@ type Server = BootedBin;
 /** A real server on the data dir, on a port it picks itself (see boot-bin.ts). */
 function boot(dataDir: string): Promise<Server> {
   return bootBin({ dataDir, children, env: { HOME: join(scratch, 'home') } });
-}
-
-function api(base: string) {
-  const host = `localhost:${new URL(base).port}`;
-  return async (method: string, path: string, body?: unknown): Promise<Record<string, unknown>> => {
-    const res = await fetch(`${base}${path}`, {
-      method,
-      headers: { host, 'content-type': 'application/json' },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    const text = await res.text();
-    if (!res.ok) throw new Error(`${method} ${path} -> ${res.status}: ${text}`);
-    return JSON.parse(text) as Record<string, unknown>;
-  };
-}
-
-/**
- * A target on this machine: the move stops it, imports, and boots it again.
- * Its import records live in `<dataDir>-imports`, as `/data/board-imports` on a machine.
- */
-function loopbackTarget(dataDir: string, start: Server): MoveTarget & { server: () => Server } {
-  let server = start;
-  const imports = `${dataDir}-imports`;
-  return {
-    describe: 'the loopback target',
-    server: () => server,
-    async holds(boardId) {
-      const res = await fetch(`${server.base}/workspaces/${boardId}?format=json`, {
-        headers: { host: `localhost:${new URL(server.base).port}` },
-      });
-      return res.status === 200;
-    },
-    async importBundle(bundleDir, boardId, supersede) {
-      await stop(server.child);
-      try {
-        if (!supersede) return importBoard(bundleDir, dataDir);
-        return replaceBoard(bundleDir, dataDir, imports, boardId, supersede.stamp).superseded.dir;
-      } finally {
-        server = await boot(dataDir);
-      }
-    },
-    print(boardId, limits) {
-      return boardPrint(loopbackGet(server.base), dataDir, boardId, limits);
-    },
-    async recordImport(boardId) {
-      const print = await boardPrint(loopbackGet(server.base), dataDir, boardId);
-      writeImportRecord(imports, boardId, print);
-    },
-    async recordedPrint(boardId) {
-      return readImportRecord(imports, boardId);
-    },
-  };
 }
 
 const DOCS = [
@@ -190,7 +134,7 @@ describe('machine:move-board', () => {
         id: string;
       }
     ).id;
-    target = loopbackTarget(targetDir, tgt);
+    target = loopbackTarget(targetDir, tgt, boot);
 
     // The target never had the Mac's repo.
     const lines: string[] = [];
@@ -292,7 +236,7 @@ describe('machine:move-board', () => {
     });
     const other = join(scratch, 'target-drift');
     mkdirSync(other);
-    const drift = loopbackTarget(other, await boot(other));
+    const drift = loopbackTarget(other, await boot(other), boot);
     const lines: string[] = [];
     const r = await moveBoard({
       boardId: id,
@@ -342,7 +286,7 @@ describe('machine:move-board', () => {
     ).id;
     const other = join(scratch, 'target-late');
     mkdirSync(other);
-    const late = loopbackTarget(other, await boot(other));
+    const late = loopbackTarget(other, await boot(other), boot);
     staleId = id;
     stale = late;
     const lines: string[] = [];
@@ -408,6 +352,48 @@ describe('machine:move-board', () => {
     expect(readImportRecord(join(scratch, 'target-late-imports'), staleId)).not.toBeNull();
   }, 120_000);
 
+  it('a trial leaves the source live, and the real move replaces its copy', async () => {
+    const src = api(source.base);
+    const id = (
+      (await src('POST', '/workspaces', { name: 'Riverbend trial' })).workspace as { id: string }
+    ).id;
+    await src('POST', `/workspaces/${id}/tasks`, { assignee: 'Bob', title: 'Light the pier' });
+    const other = join(scratch, 'target-trial');
+    mkdirSync(other);
+    const tgt = loopbackTarget(other, await boot(other), boot);
+    const retiredAt = async () =>
+      ((await src('GET', `/workspaces/${id}?format=json`)).workspace as { retiredAt?: number })
+        .retiredAt;
+    const move = (opts: { trial?: boolean; replaceStale?: boolean }) =>
+      moveBoard({
+        boardId: id,
+        source: { dataDir: sourceDir, base: source.base },
+        target: tgt,
+        stamp: '20261201T100000Z',
+        log: () => {},
+        ...opts,
+      });
+
+    const trial = await move({ trial: true });
+    expect(trial.ok).toBe(true);
+    expect(trial.archived).toBe(false);
+    expect(await tgt.holds(id)).toBe(true);
+    expect(await retiredAt()).toBeUndefined();
+
+    // Work goes on at the source between the trial and the move.
+    await src('POST', `/workspaces/${id}/tasks`, { assignee: 'Bob', title: 'Paint the pier' });
+    const record = join(sourceDir, 'workspaces', `${id}.tasks.json`);
+    await waitFor(() => (readFileSync(record, 'utf8').includes('Paint the pier') ? true : null));
+
+    const real = await move({ replaceStale: true });
+    expect(real.ok).toBe(true);
+    expect(real.archived).toBe(true);
+    expect(await retiredAt()).toBeGreaterThan(0);
+    const moved = (await api(tgt.server().base)('GET', `/workspaces/${id}/tasks?format=json`))
+      .tasks as { title: string }[];
+    expect(moved.map((t) => t.title).sort()).toEqual(['Light the pier', 'Paint the pier']);
+  }, 120_000);
+
   it('refuses to replace a copy somebody used since its import, and moves nothing', async () => {
     const src = api(source.base);
     const id = (
@@ -416,7 +402,7 @@ describe('machine:move-board', () => {
     await src('POST', `/workspaces/${id}/tasks`, { assignee: 'Bob', title: 'Buoy the bar' });
     const other = join(scratch, 'target-used');
     mkdirSync(other);
-    const used = loopbackTarget(other, await boot(other));
+    const used = loopbackTarget(other, await boot(other), boot);
     // A failed move: imported and recorded, then the source changed, so not archived.
     const first = await moveBoard({
       boardId: id,

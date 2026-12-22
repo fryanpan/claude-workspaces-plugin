@@ -3,7 +3,7 @@
  * Moves one board from the Mac's server onto a project machine, with the
  * same ids, so `/workspaces/<id>/…` links keep working behind the router.
  *
- *   bun run machine:move-board --board <id> --project <name> [--dry-run]
+ *   bun run machine:move-board --board <id> --project <name> [--dry-run | --trial]
  *       [--replace-stale [--unrecorded-copy]]
  *       [--source-data-dir <dir>] [--source-url http://127.0.0.1:8787]
  *       [--sync-config <path> [--no-access]] [--target-url https://<project>-workspaces.<zone>]
@@ -14,7 +14,9 @@
  * target's server stopped, fingerprint the target, and only when every part
  * matches archive the source board (`PUT /workspaces/<id>/retired`, a soft
  * delete). Nothing on the source is ever removed. `--dry-run` stops after
- * the export and says what would move.
+ * the export and says what would move. `--trial` takes every step but the
+ * archive: the machine gets a copy, the source board stays live, and
+ * `--replace-stale` replaces that copy when the real move runs.
  *
  * Every import records the target's print just after it. `--replace-stale`
  * lets a move go onto a target that already holds the board, but only when
@@ -155,6 +157,8 @@ export async function moveBoard(opts: {
   source: MoveSource;
   target: MoveTarget;
   dryRun?: boolean;
+  /** Copy and compare, then leave the source board live instead of archiving it. */
+  trial?: boolean;
   /** Replace a copy the target holds, only when it is stale (`checkStale`). */
   replaceStale?: boolean;
   /** With `replaceStale`: accept a copy imported before prints were recorded. */
@@ -233,6 +237,10 @@ export async function moveBoard(opts: {
         lines: changed,
         ...(superseded ? { superseded } : {}),
       };
+    }
+    if (opts.trial) {
+      log(`PASS (trial): ${target.describe} holds a matching copy; the source board is still live`);
+      return { ok, archived: false, manifest, lines, ...(superseded ? { superseded } : {}) };
     }
     await archiveSource(source, boardId, target.describe);
     log(`PASS: ${boardId} is on ${target.describe}; the source board is archived`);
@@ -395,6 +403,10 @@ async function main(): Promise<void> {
     console.error('[move-board] --board <id> --project <name> are required');
     process.exit(2);
   }
+  if (args.includes('--dry-run') && args.includes('--trial')) {
+    console.error('[move-board] --dry-run and --trial are two different runs; pick one');
+    process.exit(2);
+  }
   const source: MoveSource = {
     dataDir:
       at('source-data-dir') ??
@@ -409,6 +421,7 @@ async function main(): Promise<void> {
     source,
     target,
     dryRun: args.includes('--dry-run'),
+    trial: args.includes('--trial'),
     replaceStale: args.includes('--replace-stale'),
     unrecordedCopy: args.includes('--unrecorded-copy'),
   });
