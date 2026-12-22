@@ -33,6 +33,7 @@ import {
 import { LeadChatLog } from '../../server/src/lead-chat/log.ts';
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
 import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
+import { openLeadChat } from './lead-chat-opener.ts';
 
 const LEAD = { agentId: 'harborlight-lead', agentName: 'Harborlight Lead' };
 const ALICE = { id: 'known-alice', name: 'Alice', kind: 'known' };
@@ -114,25 +115,6 @@ async function tabs(port: number): Promise<Array<{ id: string; url: string }>> {
   const list = (await res.json()) as Array<{ id: string; type: string; url: string }>;
   return list.filter((t) => t.type === 'page').map((t) => ({ id: t.id, url: t.url }));
 }
-
-const BUTTON = `(() => {
-  const host = document.querySelector('[data-lead-chat="button"]');
-  const btn = host && host.shadowRoot && host.shadowRoot.querySelector('button');
-  const r = btn ? btn.getBoundingClientRect() : null;
-  return r && r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
-})()`;
-
-/** What opens the chat from here: nothing while it is open, the bar where voice
- *  came along from the page before, and the agent button otherwise. With the
- *  bar out a tap on the button puts the bar away and opens nothing. */
-const OPENER = `(() => {
-  const btn = ${BUTTON};
-  if (!btn) return null;
-  const root = document.querySelector('[data-lead-chat="layer"]')?.shadowRoot;
-  if (root?.querySelector('.lc-pane:not([hidden])')) return { open: true };
-  const r = root?.querySelector('.lc-bar:not([hidden])')?.getBoundingClientRect();
-  return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : btn;
-})()`;
 
 const LINKS = `[...(document.querySelector('[data-lead-chat="layer"]')?.shadowRoot
   ?.querySelectorAll('.lc-msg[data-message-id="reply"] .lc-md li a') ?? [])]`;
@@ -257,10 +239,7 @@ async function main(): Promise<void> {
       const loaded = cdp.once('Page.loadEventFired');
       await cdp.send('Page.navigate', { url: homeUrl });
       await loaded;
-      const at = await until('the agent button', async () => {
-        return (await cdp.evaluate(OPENER)) as { open: true } | { x: number; y: number } | null;
-      });
-      if (!('open' in at)) await click(cdp, at.x, at.y, 0);
+      await openLeadChat(cdp, until, (x, y) => click(cdp, x, y, 0));
     };
     const clickFirst = async (cdp: Cdp, port: number, modifiers: number): Promise<ClickRun> => {
       await openChat(cdp);
