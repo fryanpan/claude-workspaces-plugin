@@ -53,6 +53,9 @@ export interface DocHistoryOptions {
   /** Whether this doc's changes are recorded now: its board is on the core. */
   inScope: (doc: LiveDoc) => boolean;
   now?: () => number;
+  /** Whether there is no room to record in (`space.ts`). Edits, saves and
+   *  restores go on; the first change afterwards starts with a base. */
+  paused?: () => boolean;
   /** How long one doc's `inScope` answer is reused, in ms. Asking costs a
    *  walk of the board membership, and the answer is asked on every change.
    *  Default 1000; a switch flip reaches a doc within it. */
@@ -91,7 +94,8 @@ export class DocHistory {
   private readonly attached = new WeakSet<LiveDoc>();
   private scopes = new WeakMap<LiveDoc, { until: number; on: boolean }>();
   /** Set for the length of a restore's transaction. */
-  private restoring: { author: HistoryAuthor; restoredTo: number } | null = null;
+  private restoring: { author: HistoryAuthor; restoredTo: number; seq: number | null } | null =
+    null;
 
   constructor(private readonly opts: DocHistoryOptions) {
     this.store = opts.store;
@@ -105,12 +109,17 @@ export class DocHistory {
     doc.ydoc.on('beforeTransaction', () => {
       if (this.inStep.has(doc)) return;
       this.guard(doc, () => {
-        if (this.inScope(doc)) this.catchUp(doc);
+        if (this.inScope(doc) && !this.paused) this.catchUp(doc);
       });
     });
     doc.ydoc.on('update', (update: Uint8Array, origin: unknown) => {
       this.guard(doc, () => this.record(doc, update, origin));
     });
+  }
+
+  /** Whether changes go unrecorded for want of room. */
+  get paused(): boolean {
+    return this.opts.paused?.() ?? false;
   }
 
   /** Every record of a doc, oldest first, without the bytes. */
@@ -128,8 +137,9 @@ export class DocHistory {
 
   /**
    * Put the version after record `seq` back into `doc`, as one change
-   * recorded under `author`. Returns the restore's own seq. Throws when the
-   * doc is not recorded now, since the restore would then be unrecorded.
+   * recorded under `author`. Returns the restore's own seq, or null when it
+   * changed nothing or recording is paused for room. Throws when the doc's
+   * board keeps no history.
    */
   restore(
     doc: LiveDoc,
@@ -142,10 +152,10 @@ export class DocHistory {
       throw new Error(`${doc.docId} has no version ${seq}`);
     }
     const past = versionAt(records, seq);
-    const before = this.logFor(doc.docId).length;
     const skipped = [...RESTORE_SKIPS, ...(this.opts.ownedElsewhere?.(doc) ?? [])];
     let result = { changed: [] as string[], refused: [] as string[] };
-    this.restoring = { author, restoredTo: seq };
+    const restoring = { author, restoredTo: seq, seq: null };
+    this.restoring = restoring;
     try {
       doc.ydoc.transact(() => {
         result = applyVersion(doc.ydoc, past, new Set(skipped));
@@ -154,8 +164,7 @@ export class DocHistory {
       this.restoring = null;
       past.destroy();
     }
-    const log = this.logFor(doc.docId);
-    return { seq: log.length > before ? log.length - 1 : null, ...result, skipped };
+    return { seq: restoring.seq, ...result, skipped };
   }
 
   /** Forget every cached scope answer: a board's switch just changed. */
@@ -236,7 +245,7 @@ export class DocHistory {
   }
 
   private record(doc: LiveDoc, update: Uint8Array, origin: unknown): void {
-    if (!this.inScope(doc)) {
+    if (!this.inScope(doc) || this.paused) {
       // A change nobody recorded: the log no longer ends at this doc.
       this.inStep.delete(doc);
       return;
@@ -255,6 +264,7 @@ export class DocHistory {
       update,
       ...(restoring ? { restoredTo: restoring.restoredTo } : {}),
     });
+    if (restoring) restoring.seq = log.length - 1;
     // The next change checks again, and starts a new segment with a base.
     if (log.full) this.inStep.delete(doc);
   }
