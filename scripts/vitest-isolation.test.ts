@@ -4,7 +4,13 @@
  * audit: no-text — the texts are given inline; nothing here reads a source file.
  */
 import { describe, expect, it } from 'vitest';
-import { aloneProject, baseProject, isAloneProject, whyAlone } from './vitest-isolation.ts';
+import {
+  aloneProject,
+  baseProject,
+  isAloneProject,
+  placeOf,
+  whyAlone,
+} from './vitest-isolation.ts';
 
 const PLAIN = "import { it } from 'vitest';\nit('x', () => {});";
 // Both built, not written out: each is read from any test file that spells it.
@@ -14,33 +20,45 @@ const ENVIRONMENT = ['@vitest', 'environment'].join('-');
 
 describe('whyAlone', () => {
   it('lets a plain file share a worker — the control', () => {
-    expect(whyAlone(path, PLAIN, true)).toBeNull();
+    expect(whyAlone(path, PLAIN)).toBeNull();
   });
 
-  it('keeps a browser file alone while browsers run, and shares it while its cases skip', () => {
-    expect(whyAlone(path, BROWSER, true)).toContain('browser');
-    expect(whyAlone(path, BROWSER, false)).toBeNull();
-  });
-
-  it('keeps a file alone that launches Chrome whether or not the gate is open', () => {
-    expect(whyAlone('scripts/chrome-orphans.test.ts', PLAIN, false)).toContain('browser');
+  it('keeps a file alone that launches Chrome past the gate', () => {
+    expect(whyAlone('scripts/chrome-orphans.test.ts', PLAIN)).toContain('browser');
   });
 
   it('keeps a file alone that mocks a module, however it spells the call', () => {
-    expect(whyAlone(path, "vi.mock('../src/a.ts', () => ({}));", false)).toContain('mock');
-    expect(whyAlone(path, "vi.doMock('../src/a.ts', () => ({}));", false)).toContain('mock');
-    expect(whyAlone(path, 'const f = vi.mocked(g);', false)).toBeNull();
+    expect(whyAlone(path, "vi.mock('../src/a.ts', () => ({}));")).toContain('mock');
+    expect(whyAlone(path, "vi.doMock('../src/a.ts', () => ({}));")).toContain('mock');
+    expect(whyAlone(path, 'const f = vi.mocked(g);')).toBeNull();
   });
 
   it('keeps a file alone that names its own environment', () => {
-    expect(whyAlone(path, `// ${ENVIRONMENT} node\n${PLAIN}`, false)).toContain('page');
-    expect(whyAlone(path, `// ${ENVIRONMENT}-options {}\n${PLAIN}`, false)).toContain('page');
+    expect(whyAlone(path, `// ${ENVIRONMENT} node\n${PLAIN}`)).toContain('page');
+    expect(whyAlone(path, `// ${ENVIRONMENT}-options {}\n${PLAIN}`)).toContain('page');
   });
 
   it('gives a listed file its listed reason', () => {
-    expect(whyAlone(path, PLAIN, false, { [path]: 'it leaves a server running' })).toBe(
+    expect(whyAlone(path, PLAIN, { [path]: 'it leaves a server running' })).toBe(
       'it leaves a server running',
     );
+  });
+});
+
+describe('placeOf', () => {
+  it('puts browser files together, and leaves a plain one with its package', () => {
+    expect(placeOf(path, BROWSER)).toBe('browser');
+    expect(placeOf(path, PLAIN)).toBe('shared');
+  });
+
+  it('leaves a browser file alone that mocks a module or is listed', () => {
+    expect(placeOf(path, `${BROWSER}\nvi.mock('../src/a.ts');`)).toBe('alone');
+    expect(placeOf('packages/widget/test/widget-comment-click.test.ts', BROWSER)).toBe('alone');
+  });
+
+  it('takes a browser file that asks for node, which it gets, and no other page', () => {
+    expect(placeOf(path, `// ${ENVIRONMENT} node\n${BROWSER}`)).toBe('browser');
+    expect(placeOf(path, `// ${ENVIRONMENT} happy-dom\n${BROWSER}`)).toBe('alone');
   });
 });
 
