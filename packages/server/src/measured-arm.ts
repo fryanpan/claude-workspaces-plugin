@@ -2,9 +2,9 @@
 const OURS = /<claude-feedback-widget[\s\S]*<\/script>(?=<\/body>)/;
 const PICTURE = /(<img\b[^>]*?) src="(data:image\/[^"]+)"/g;
 
-export function measuredArm(html: string, docId: string): string {
-  const early = docId.includes('early');
-  const last = docId.includes('last');
+export function measuredArm(html: string): string {
+  const early = /<title>Riverbend [a-z-]*early /.test(html);
+  const last = /<title>Riverbend last /.test(html);
   if (!early && !last) return html;
   const ours = OURS.exec(html)?.[0];
   if (!ours) throw new Error('no embed at the end of the body');

@@ -27,6 +27,7 @@ export async function buildWidget(dist: string): Promise<void> {
     outdir: dist,
     target: 'browser',
     format: 'iife',
+    minify: true,
     naming: '[name].js',
   });
   if (!built.success) throw new Error(`widget build failed: ${built.logs.join('\n')}`);

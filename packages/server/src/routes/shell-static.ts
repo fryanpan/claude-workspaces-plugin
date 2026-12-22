@@ -468,12 +468,7 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
     const withVoice = withAppVoiceSeed(withWidget, () =>
       mayMintAppVoice ? appVoiceSeed(workspaceId, doc.meta.docId) : null,
     );
-    const body = injectFrameScripts(
-      measuredArm(withVoice, doc.meta.docId),
-      url,
-      widgetDist,
-      markdownAppDist,
-    );
+    const body = injectFrameScripts(measuredArm(withVoice), url, widgetDist, markdownAppDist);
     return new Response(body, {
       headers: {
         'content-type': 'text/html; charset=utf-8',

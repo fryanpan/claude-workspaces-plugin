@@ -6,6 +6,10 @@ jobs:
   measure:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        link: ['9:150', '20:50']
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -14,4 +18,5 @@ jobs:
       - run: bun install --frozen-lockfile
       - env:
           CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
+          MOCK_LINKS: ${{ matrix.link }}
         run: bun packages/widget/test/mock-open-driver.ts

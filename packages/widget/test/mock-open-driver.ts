@@ -79,9 +79,15 @@ for(var i=0;i<n;i++){if(p[i].getBoundingClientRect().top>=innerHeight){past=true
 if(!p[i].complete||!p[i].naturalWidth)return requestAnimationFrame(look);shown++}
 if(!past||!shown)return requestAnimationFrame(look);
 requestAnimationFrame(function(){requestAnimationFrame(function(){say('screen');parent.postMessage({probe:'shown',at:shown},'*')})})};
-requestAnimationFrame(look)})()</script>`;
+requestAnimationFrame(look);
+var up=function(){var w=document.querySelector('claude-feedback-widget'),r=w&&w.shadowRoot;
+if(!r||!r.querySelector('.fab-mic'))return requestAnimationFrame(up);say('controls');parent.postMessage({probe:'state',at:document.readyState},'*')};
+requestAnimationFrame(up);
+addEventListener('message',function(e){if((e.data||{}).tap!==1)return;var r=document.querySelector('claude-feedback-widget').shadowRoot;
+r.querySelector('.fab').click();requestAnimationFrame(function(){if(document.body.classList.contains('cfw-feedback-mode'))say('comment')})})
+})()</script>`;
 
-/** In the page that holds the mock. With \`tap\`, taps Comments until it opens. */
+/** In the page that holds the mock. With \`tap\`, taps the comment button once the widget has run. */
 const HOST_PROBE = `(() => {
   if (window.top !== window) return;
   const s = window.__m = { origin: performance.timeOrigin };
@@ -90,13 +96,7 @@ const HOST_PROBE = `(() => {
     const d = e.data || {};
     if (d.probe && s[d.probe] === undefined) s[d.probe] = d.at;
     if (['frame-start','frame-ready','widget-start','widget-end'].includes(d.cw) && s[d.cw] === undefined) s[d.cw] = now();
-    if (d.cw === 'comments-state' && d.open === true && s.comments === undefined) s.comments = now();
-    if (d.cw === 'widget-end' && window.name === 'tap') {
-      const t = setInterval(() => {
-        if (s.comments !== undefined) return clearInterval(t);
-        document.querySelector('[data-cw-comments]')?.click();
-      }, 50);
-    }
+    if (d.cw === 'widget-end' && window.name === 'tap') e.source.postMessage({ tap: 1 }, '*');
   });
 })()`;
 
@@ -196,7 +196,15 @@ setTimeout(() => {
 }, 1_300_000).unref();
 
 type Stamps = Record<string, number>;
-const KEYS = ['frame-start', 'paint', 'screen', 'widget-end', 'comments', 'frame-ready'] as const;
+const KEYS = [
+  'frame-start',
+  'paint',
+  'screen',
+  'widget-end',
+  'comment',
+  'controls',
+  'frame-ready',
+] as const;
 const med = (v: number[]): number =>
   [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] ?? Number.NaN;
 const cell = (loads: Stamps[], k: string): string => {
@@ -250,7 +258,12 @@ for (const [mbps = 9, rtt = 150] of LINKS) {
         await sleep(100);
         s = ((await cdp.evaluate('window.__m ?? {}').catch(() => ({}))) ?? {}) as Stamps;
         if (s.origin === last || s['frame-ready'] === undefined) continue;
-        if ((!picturesInIt || s.screen !== undefined) && (!tap || s.comments !== undefined)) break;
+        if (
+          (!picturesInIt || s.screen !== undefined) &&
+          (!tap || s.comment !== undefined) &&
+          s.controls !== undefined
+        )
+          break;
       }
       last = s.origin ?? 0;
       await sleep(1_000);
@@ -277,14 +290,14 @@ for (const [mbps = 9, rtt = 150] of LINKS) {
     await stopBrowser(b.proc, b.profile);
     browser = undefined;
     const row = (what: string, loads: Stamps[], asked: number): string =>
-      `| ${mbps} / ${rtt} | ${arm} | ${what} | ${KEYS.map((k) => cell(loads, k)).join(' | ')} | ${loads.map((l) => l.shown ?? '-').join(' ')} | ${asked / loads.length} | ${bytes.length} | ${Bun.gzipSync(bytes).length} |`;
+      `| ${mbps} / ${rtt} | ${arm} | ${what} | ${KEYS.map((k) => cell(loads, k)).join(' | ')} | ${loads.map((l) => l.shown ?? '-').join(' ')} ${loads[0]?.state} | ${asked / loads.length} | ${bytes.length} | ${Bun.gzipSync(bytes).length} |`;
     rows.push(row('first', cold, askedCold), row('repeat', again, askedAgain), row('tap', taps, 0));
     for (const r of rows.slice(-3)) step(r);
   }
   await link.close();
 }
 console.log(
-  `| Mbps / RTT | arm | open | ${KEYS.join(' | ')} | pictures on first screen | picture requests per open | frame bytes | gzip |\n|${'---|'.repeat(13)}\n${rows.join('\n')}`,
+  `| Mbps / RTT | arm | open | ${KEYS.join(' | ')} | pictures on first screen | picture requests per open | frame bytes | gzip |\n|${'---|'.repeat(14)}\n${rows.join('\n')}`,
 );
 rmSync(dir, { recursive: true, force: true });
 process.exit(0);
