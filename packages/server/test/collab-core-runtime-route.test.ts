@@ -2,7 +2,8 @@
  * The collab core's server-wide setting, switched at runtime through
  * `POST /workspaces/<id>/collab-core` (`collab-core-switch.ts`).
  *
- * Off by default. Turning it on needs the owner's own proof, like turning a
+ * These servers start with it off (`collabCoreDefault: false`), so there is a
+ * move to make. Turning it on needs the owner's own proof, like turning a
  * board on; turning it off is a narrowing any local caller may make. No share
  * visitor reaches either. An environment that fixes it (`CW_COLLAB_CORE`,
  * here `ServerOptions.collabCore`) wins, so an operator can always force it
@@ -24,10 +25,10 @@ afterEach(async () => {
 });
 
 async function boot(collabCore?: boolean): Promise<ShareProofServer> {
-  const s = await startShareProofServer(
-    'Harborlight',
-    collabCore === undefined ? {} : { collabCore },
-  );
+  const s = await startShareProofServer('Harborlight', {
+    ...(collabCore === undefined ? {} : { collabCore }),
+    collabCoreDefault: false,
+  });
   servers.push(s);
   return s;
 }
@@ -52,7 +53,7 @@ const flips = (frames: readonly Frame[]) =>
   frames.filter((f) => f.event === 'collab-core.changed').map((f) => f.data?.active);
 
 describe('the runtime server-wide switch', () => {
-  it('is off by default, and refuses on without the owner’s proof', async () => {
+  it('starts off, and refuses on without the owner’s proof', async () => {
     const s = await boot();
     const sw = s.handle.collabCore.switch;
     expect(await record(s)).toEqual({ active: false, on: false, serverWide: false, fixed: null });

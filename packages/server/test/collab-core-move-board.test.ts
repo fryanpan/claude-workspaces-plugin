@@ -55,8 +55,14 @@ describe('a board moved onto the collab core and back with pages open', () => {
   it('keeps doc text, comments and presence in both directions', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'collab-core-move-'));
     dirs.push(dataDir);
-    // No `collabCore` option and no CW_COLLAB_CORE: the runtime switch decides.
-    const handle = createServer({ port: 0, dataDir, requireSignInToWrite: false });
+    // No `collabCore` option and no CW_COLLAB_CORE: the runtime switch
+    // decides. The default is off, so the board starts on the old path.
+    const handle = createServer({
+      port: 0,
+      dataDir,
+      requireSignInToWrite: false,
+      collabCoreDefault: false,
+    });
     handles.push(handle);
     const base = `http://127.0.0.1:${handle.port}`;
     const sw = handle.collabCore.switch;
