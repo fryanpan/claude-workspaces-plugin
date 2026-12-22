@@ -187,6 +187,11 @@ name: CI
 # median, 441s and 379s in core mode. What is left is mostly Chrome and the
 # drivers' own servers, with the CPU 86% busy.
 #
+# The verdict hardly moved: first browser shard start to last shard end took
+# 75s and 79s (core) at the median of 11 runs, against 76s and 79s on main.
+# The slowest of ten runners decides it, and shards of equal work took from
+# 31s to 61s in one run.
+#
 # Tried and not kept: Chrome's headless shell in place of full Chrome was
 # about 7% faster, but it draws every tab as the front one, so tests of a tab
 # behind another failed. The spare renderer off, no V8 optimizer and no JSC

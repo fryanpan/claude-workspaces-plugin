@@ -16,11 +16,8 @@ const DOM_APART = filesApart(import.meta.dirname, DOM_FILES, EXCLUDE);
 const NODE_APART = filesApart(import.meta.dirname, NODE_FILES, NODE_EXCLUDE);
 const BROWSER_FILES = [...DOM_APART.browser, ...NODE_APART.browser];
 
-/**
- * The files that drive a real browser. Left out while the gate is shut: with
- * the project there and none of its files to run, the `client` shards took
- * about 11s longer on CI.
- */
+/** The files that drive a real browser. Left out while the gate is shut, so a
+ *  run without browsers has the same projects as before. */
 const BROWSER_PROJECTS =
   BROWSER_FILES.length === 0
     ? []
