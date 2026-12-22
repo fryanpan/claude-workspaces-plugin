@@ -16,7 +16,11 @@ version is backed up there too and the live doc is written over it. While one
 of our own writes is still on the thread pool, a flush does not read the file
 at all and re-arms instead, because the file then holds our bytes under an
 mtime not yet recorded, and reading it would back up our own write as an
-outside change. After a restart nobody knows which side moved, so the side
+outside change. A stopping server waits up to 2s for those writes to land before its
+last flush (`poolWritesLanded`), because one landing after it puts older text
+back; a disk slower than that still can. A file the flush had to skip stays
+marked on the doc's row, so the next start writes it. A stopped store never polls a file
+again. After a restart nobody knows which side moved, so the side
 saved last wins, and a tie goes to the file. The doc's side of that is when its
 TEXT was last saved, not the `.ydoc`'s mtime: a comment posted before the file
 has been read saves the `.ydoc` too, so the listing row keeps the text's own

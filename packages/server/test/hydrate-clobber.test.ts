@@ -35,6 +35,7 @@ import { DocStore } from '../src/doc-store.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { SseBus } from '../src/sse.ts';
 import { createWebhookDispatcher } from '../src/webhooks.ts';
+import { crashOwingWriteBack } from './crash-before-write-back.ts';
 import { pastWriteBack, waitFor } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
@@ -44,6 +45,8 @@ const DOC = `# Harborlight ferry
 
 The first crossing leaves at dawn.
 `;
+
+const FIRST_LIGHT = { find: 'leaves at dawn', replace: 'leaves at first light' };
 
 /** What a person edits the file to while the doc-set is dormant. */
 const ON_DISK_NOW = `# Harborlight ferry
@@ -100,18 +103,7 @@ describe('hydrating a dormant binding', () => {
     first.getOrCreate(docId, { type: 'markdown', sourceUrl: path });
     expect((await first.attachFileAsync(docId, path)).ok).toBe(true);
     const ydoc = join(dataDir, `${docId}.ydoc`);
-    await waitFor(() => existsSync(ydoc) || undefined, { describe: 'the first .ydoc snapshot' });
-    const persistedAt = statSync(ydoc).mtimeMs;
-    expect(
-      first.docEdits.findAndReplace(docId, {
-        find: 'leaves at dawn',
-        replace: 'leaves at first light',
-      }).ok,
-    ).toBe(true);
-    await waitFor(() => statSync(ydoc).mtimeMs > persistedAt || undefined, {
-      describe: 'the edit to reach the .ydoc',
-    });
-    first.simulateCrash();
+    await crashOwingWriteBack(first, { dataDir, docId, path, edit: FIRST_LIGHT });
     // The edit never reached the file: that is what the row is owed for.
     expect(readFileSync(path, 'utf8')).toBe(DOC);
 
@@ -154,18 +146,7 @@ describe('hydrating a dormant binding', () => {
     first.getOrCreate(docId, { type: 'markdown', sourceUrl: path });
     expect((await first.attachFileAsync(docId, path)).ok).toBe(true);
     const ydoc = join(dataDir, `${docId}.ydoc`);
-    await waitFor(() => existsSync(ydoc) || undefined, { describe: 'the first .ydoc snapshot' });
-    const persistedAt = statSync(ydoc).mtimeMs;
-    expect(
-      first.docEdits.findAndReplace(docId, {
-        find: 'leaves at dawn',
-        replace: 'leaves at first light',
-      }).ok,
-    ).toBe(true);
-    await waitFor(() => statSync(ydoc).mtimeMs > persistedAt || undefined, {
-      describe: 'the edit to reach the .ydoc',
-    });
-    first.simulateCrash();
+    await crashOwingWriteBack(first, { dataDir, docId, path, edit: FIRST_LIGHT });
 
     writeFileSync(path, ON_DISK_NOW);
     // A month ago: the save, then the person's edit a minute after it.
@@ -195,19 +176,7 @@ describe('hydrating a dormant binding', () => {
     const first = makeStore();
     first.getOrCreate(docId, { type: 'markdown', sourceUrl: path });
     expect((await first.attachFileAsync(docId, path)).ok).toBe(true);
-    const ydoc = join(dataDir, `${docId}.ydoc`);
-    await waitFor(() => existsSync(ydoc) || undefined, { describe: 'the first .ydoc snapshot' });
-    const persistedAt = statSync(ydoc).mtimeMs;
-    expect(
-      first.docEdits.findAndReplace(docId, {
-        find: 'leaves at dawn',
-        replace: 'leaves at first light',
-      }).ok,
-    ).toBe(true);
-    await waitFor(() => statSync(ydoc).mtimeMs > persistedAt || undefined, {
-      describe: 'the edit to reach the .ydoc',
-    });
-    first.simulateCrash();
+    await crashOwingWriteBack(first, { dataDir, docId, path, edit: FIRST_LIGHT });
     expect(readFileSync(path, 'utf8')).toBe(DOC);
 
     const second = makeStore();

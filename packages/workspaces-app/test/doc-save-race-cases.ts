@@ -81,10 +81,12 @@ export function describeDocSaveRace(chrome: string | null, part: DocSaveRacePart
 
       it('once online the words reach the file exactly once, and were not there while offline', () => {
         for (const t of result().tries) {
+          // Where else the words were, for a count that is wrong.
+          const where = `${t.words} ${JSON.stringify(t.missing ?? {}, null, 1)}`;
           expect(t.inFileWhileOffline, t.words).toBe(0);
           // Never twice, inside the window or not; once, for every try that counts.
-          expect(t.inFileAfterOnline, t.words).toBeLessThanOrEqual(1);
-          if (t.inWindow) expect(t.inFileAfterOnline, t.words).toBe(1);
+          expect(t.inFileAfterOnline, where).toBeLessThanOrEqual(1);
+          if (t.inWindow) expect(t.inFileAfterOnline, where).toBe(1);
         }
       });
 

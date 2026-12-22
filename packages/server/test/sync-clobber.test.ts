@@ -18,6 +18,7 @@ import { DocStore } from '../src/doc-store.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { SseBus } from '../src/sse.ts';
 import { createWebhookDispatcher } from '../src/webhooks.ts';
+import { crashOwingWriteBack } from './crash-before-write-back.ts';
 import { pastWriteBack, waitFor, waitForFile } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
@@ -100,33 +101,6 @@ Keep this sentence intact.
 
 /** The board this file's docs, tasks and reviews are filed under. */
 let WS = '';
-
-/**
- * Build the state a crash inside the write-back window leaves behind: the
- * `.ydoc` saved, the `.md` still holding the pre-edit bytes.
- *
- * Waiting for the `.ydoc` to be REWRITTEN, then dropping the pending file
- * write, replaces a `sleep(afterPersist())` that had to land between a ~20ms
- * persist and an ~80ms write-back. Neither half is a race any more: the wait
- * returns when the persist has actually happened, and the write it drops can
- * no longer fire late. A loaded runner overshooting that window was enough to
- * turn "the reassert snapshots the disk version" red — measured, +120ms.
- */
-async function crashAfterPersist(
-  store: DocStore,
-  dataDir: string,
-  docId: string,
-  edit: string,
-): Promise<void> {
-  const ydoc = join(dataDir, `${docId}.ydoc`);
-  // The snapshot's own bytes, not its mtime: a persist that predates the edit
-  // would bump the mtime and let the "crash" happen before the state it is
-  // supposed to have saved. The CRDT update carries inserted text verbatim.
-  await waitFor(() => existsSync(ydoc) && readFileSync(ydoc).includes(Buffer.from(edit)), {
-    describe: `the .ydoc snapshot for ${docId} to hold ${JSON.stringify(edit)}`,
-  });
-  store.simulateCrash();
-}
 
 describe('sync-clobber regressions', () => {
   let dataDir: string;
@@ -300,16 +274,15 @@ describe('sync-clobber regressions', () => {
       // ~200ms after an edit, the .md ~800ms after. A crash in between leaves
       // the hydrated doc NEWER than the file — the attach-time reconcile must
       // compare mtimes and keep the live edit, not revert it from disk.
-      expect(
-        docStore.docEdits.findAndReplace('d1', {
-          find: 'Intro paragraph.',
-          replace: 'Edit persisted to ydoc only.',
-        }).ok,
-      ).toBe(true);
       // The whole case is a crash BETWEEN the two debounces: the .ydoc saved,
       // the .md write-back never fired. Built, not timed — see
-      // `crashAfterPersist`.
-      await crashAfterPersist(docStore, dataDir, 'd1', 'Edit persisted to ydoc only.');
+      // `crashOwingWriteBack`.
+      await crashOwingWriteBack(docStore, {
+        dataDir,
+        docId: 'd1',
+        path,
+        edit: { find: 'Intro paragraph.', replace: 'Edit persisted to ydoc only.' },
+      });
       expect(readFileSync(path, 'utf8')).not.toContain('Edit persisted to ydoc only.');
       const docStore2 = makeDocStore(dataDir);
       expect(docStore2.getDoc('d1')?.plainText).toContain('Edit persisted to ydoc only.');
@@ -378,15 +351,14 @@ describe('sync-clobber regressions', () => {
       // The reassert branch is the ONE writer that replaces disk content the
       // server never backed up — make it symmetric with the apply branch,
       // which snapshots the live side before pulling disk in.
-      expect(
-        docStore.docEdits.findAndReplace('d1', {
-          find: 'Intro paragraph.',
-          replace: 'Unflushed edit.',
-        }).ok,
-      ).toBe(true);
       // The restart must find the .ydoc saved and the .md un-flushed — that is
       // what makes the reassert fire, and it is built rather than timed.
-      await crashAfterPersist(docStore, dataDir, 'd1', 'Unflushed edit.');
+      await crashOwingWriteBack(docStore, {
+        dataDir,
+        docId: 'd1',
+        path,
+        edit: { find: 'Intro paragraph.', replace: 'Unflushed edit.' },
+      });
       const diskBefore = readFileSync(path, 'utf8');
       expect(diskBefore).not.toContain('Unflushed edit.');
 

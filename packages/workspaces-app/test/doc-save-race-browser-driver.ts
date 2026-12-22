@@ -53,6 +53,7 @@ import {
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
 import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
 import { PERSIST_DELAY_MS } from '../src/doc-cache.ts';
+import { watchSaves } from './doc-save-race-browser-diagnosis.ts';
 import type { IdentityChange, SaveRaceRun, SaveRaceTry } from './doc-save-race-browser-reading.ts';
 import {
   DOC_SAVE_RACE_PARTS,
@@ -79,6 +80,9 @@ const TRIES = Math.max(1, Number(process.env.SAVE_RACE_TRIES ?? PART_TRIES) || P
 const WORDS = ['slipway', 'jetty', 'mooring', 'breakwater', 'boathouse', 'lighthouse', 'buoy'];
 /** After the last try's words land: room for a second copy's write-back. */
 const SECOND_COPY_WAIT_MS = 2_500;
+/** How long a run that failed keeps looking for missing words: past the 60s a
+ *  file is paused for after a slow answer (`slow-fs.ts`). */
+const LATE_WATCH_MS = 75_000;
 /** Every try may be run twice more outside the window before the run stops. */
 const MAX_ATTEMPTS = TRIES * 3;
 /** Setup and the closing steps, plus room for every attempt (one takes ~6s
@@ -176,6 +180,13 @@ async function main(): Promise<void> {
     });
     cdp.on('Page.javascriptDialogOpening', () => {
       void cdp.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
+    });
+    const saves = watchSaves({
+      cdp,
+      server: () => handle,
+      docId,
+      dataDir: join(dir, 'data'),
+      file,
     });
     const text = async () => String(await cdp.evaluate(TEXT));
     const load = async (go: () => Promise<unknown>) => {
@@ -293,6 +304,7 @@ async function main(): Promise<void> {
       attempt++;
       const words = ` Riverbend ${WORDS[i % WORDS.length]} ${attempt} typed offline.`;
       step(`try ${i + 1} (attempt ${attempt}): cut, type at ${rate}x CPU, reload at once`);
+      saves.reset();
       await goOffline();
       const r = await typeAndReload(words, rate);
       const inFileWhileOffline = count(readFileSync(file, 'utf8'), words.trim());
@@ -300,6 +312,7 @@ async function main(): Promise<void> {
       await goOnline();
       await load(() => cdp.send('Page.reload', {}));
       await showsDoc();
+      const onlineAt = Date.now();
       const landed = await until(
         'the words in the file',
         () => {
@@ -308,6 +321,7 @@ async function main(): Promise<void> {
         },
         10_000,
       ).catch(() => 0);
+      const landedAfterMs = landed > 0 ? Date.now() - onlineAt : null;
       const inWindow = r.typedToReloadMs < PERSIST_DELAY_MS;
       tries.push({
         words: words.trim(),
@@ -317,6 +331,8 @@ async function main(): Promise<void> {
         inFileWhileOffline,
         // Counted again for every try once the loop ends.
         inFileAfterOnline: landed,
+        landedAfterMs,
+        ...(landed === 1 ? {} : { missing: { atMiss: await saves.look(words.trim()) } }),
       });
       step(`try ${i + 1}: ${JSON.stringify(tries[tries.length - 1])}`);
       if (inWindow) i++;
@@ -327,7 +343,23 @@ async function main(): Promise<void> {
     // the last try one, and count every try's words now.
     await sleep(tries.some((t) => t.inFileAfterOnline > 0) ? SECOND_COPY_WAIT_MS : 0);
     const onDisk = readFileSync(file, 'utf8');
-    for (const t of tries) t.inFileAfterOnline = count(onDisk, t.words);
+    // One watch for all of them, so many misses still end before the watchdog.
+    const watchUntil = Date.now() + LATE_WATCH_MS;
+    for (const t of tries) {
+      t.inFileAfterOnline = count(onDisk, t.words);
+      if (t.inFileAfterOnline === 1 && !t.missing) continue;
+      const atEnd = await saves.look(t.words);
+      t.missing = { atMiss: t.missing?.atMiss ?? atEnd, atEnd };
+      if (t.inFileAfterOnline > 0) continue;
+      // Late or lost: the count above stands either way, and this says which.
+      const from = Date.now();
+      t.missing.landedLateMs = await until(
+        'the words, late',
+        () => (readFileSync(file, 'utf8').includes(t.words) ? Date.now() - from : null),
+        Math.max(0, watchUntil - Date.now()),
+      ).catch(() => null);
+      t.missing.afterLateWatch = await saves.look(t.words);
+    }
     step(`after the wait: ${tries.map((t) => `${t.inFileAfterOnline}x ${t.words}`).join('; ')}`);
 
     // One more cut after the last try, which the probes count.

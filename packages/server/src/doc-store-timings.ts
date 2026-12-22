@@ -19,8 +19,9 @@
  * server schedules but how long a disk gets to answer, and the scale makes no
  * disk faster. At a tenth it was 300ms, which a loaded CI runner's healthy
  * stat outlasts, and the file was then parked for 6s, past a default wait.
- * So at 0.1 the deadline is half the backoff instead of a twentieth, and sixty
- * polls instead of six. It stays the shorter of the two above a scale of 0.05.
+ * So at 0.1 deadline to backoff is 1:2, not 1:20, and the deadline is ten times
+ * longer against the poll and the write-back. The order is production's at any
+ * scale above 0.05; at or below it the backoff no longer outlasts the deadline.
  *
  * Unset, malformed, out of range: the defaults, unchanged. The variable can
  * only make the server FASTER (scale <= 1), so a stray value in a production
