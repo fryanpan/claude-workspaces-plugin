@@ -58,9 +58,9 @@ export async function earlyOr<T>(
 }
 
 /**
- * What became of the early copy, for the load report. `waiting`: neither the
- * copy nor the socket had come when the report went. The server takes these
- * words and no others (`EARLY_COPY_WORDS` in its `slow-load-alarm.ts`).
+ * What became of the early copy, for the load report. `waiting`: the report
+ * went while the copy was still awaited. The server takes these words and no
+ * others (`EARLY_COPY_WORDS` in its `slow-load-alarm.ts`).
  */
 export type EarlyCopy = 'used' | 'none' | 'failed' | 'stalled' | 'slow' | 'waiting';
 
