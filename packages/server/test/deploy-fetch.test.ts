@@ -157,8 +157,8 @@ describe('gitErrorLine', () => {
   it('removes credentials from a URL', () => {
     const clean = "fatal: unable to access 'https://git.example/menu.git': timed out";
     for (const url of [
-      'https://alice:not-a-real-one@git.example/menu.git',
-      'https://alice:not/a-real-one@git.example/menu.git',
+      'https://user:not-a-real-one@git.example/menu.git',
+      'https://user:not/a-real-one@git.example/menu.git',
       'https://git.example/menu.git?key=not-a-real-one',
     ]) {
       expect(gitErrorLine(`fatal: unable to access '${url}': timed out`)).toBe(clean);
