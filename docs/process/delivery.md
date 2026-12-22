@@ -208,6 +208,10 @@ to disk, since the restart ends the process that would otherwise report on it.
 `GET /api/deploy` reads that record back and is safe at any time; reading is not
 deploying.
 
+It fetches only the branch the checkout follows, so another branch's name cannot
+stop a deploy. When the fetch fails, the result's `message` carries git's own
+error line.
+
 **There is no "just restart" verb, here or anywhere else, and that is the
 design.** A restart over an unpulled checkout rebuilds the same bundles and
 publishes the same client while printing a successful deploy — the failure the

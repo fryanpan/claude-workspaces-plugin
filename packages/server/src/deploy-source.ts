@@ -157,7 +157,7 @@ export function parseStatusPorcelainZ(out: string): string[] {
 
 /** One git invocation. Injectable so the decision can be tested without a
  *  repo, and so a test can make git fail on demand. */
-export type GitRunner = (args: string[]) => { ok: boolean; stdout: string };
+export type GitRunner = (args: string[]) => { ok: boolean; stdout: string; stderr?: string };
 
 function spawnGit(cwd: string): GitRunner {
   return (args) => {
@@ -192,4 +192,51 @@ export function readDeploySource(
     describe,
     modifiedPaths: status.ok ? parseStatusPorcelainZ(status.stdout) : null,
   });
+}
+
+const TRACKING_PREFIX = 'refs/remotes/origin/';
+
+/**
+ * Fetch only the branch the deploy source follows. A plain `git fetch origin`
+ * also stores every other branch on the remote, and exits 1 when any one of
+ * them cannot be stored: a leftover local `origin/tmp` blocks a new `tmp/x`.
+ */
+export function fetchDeployBranch(run: GitRunner): { ok: true } | { ok: false; error: string } {
+  const upstream = run(['rev-parse', '--symbolic-full-name', '@{u}']);
+  const ref = upstream.ok ? upstream.stdout.trim() : '';
+  const branch = ref.startsWith(TRACKING_PREFIX) ? ref.slice(TRACKING_PREFIX.length) : 'main';
+  const fetched = run([
+    'fetch',
+    '--quiet',
+    'origin',
+    `+refs/heads/${branch}:${TRACKING_PREFIX}${branch}`,
+  ]);
+  if (fetched.ok) return { ok: true };
+  return { ok: false, error: gitErrorLine(fetched.stderr ?? '') };
+}
+
+/** Lines git and ssh print beside the error: progress, advice and warnings. */
+const NOT_THE_ERROR = /^(\s|\*\*|From |hint:|warning:)/i;
+/** Ssh prints a banner of about ten lines before it says this. */
+const HOST_KEY_REFUSED = /^Host key verification failed/;
+const MAX_ERROR_LINE = 300;
+
+/** The first line of git's stderr that says what went wrong, with any
+ *  credentials in a URL removed. Newer git breaks one of these sentences
+ *  before a quoted command, so that break is joined first. */
+export function gitErrorLine(stderr: string): string {
+  const lines = stderr
+    .replace(/\r?\n '/g, " '")
+    .split(/\r?\n/)
+    .filter((l) => l.trim().length > 0);
+  const line =
+    lines.find((l) => HOST_KEY_REFUSED.test(l)) ??
+    lines.find((l) => !NOT_THE_ERROR.test(l)) ??
+    lines[0] ??
+    'git gave no reason';
+  return line
+    .trim()
+    .replace(/:\/\/[^\s'"]*@/g, '://')
+    .replace(/(:\/\/[^\s'"?]*)\?[^\s'"]*/g, '$1')
+    .slice(0, MAX_ERROR_LINE);
 }

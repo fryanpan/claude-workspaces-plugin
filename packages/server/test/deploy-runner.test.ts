@@ -37,6 +37,8 @@ function fakeGit(script: Record<string, { ok: boolean; stdout: string }>) {
   return { run, calls };
 }
 
+const UPSTREAM = 'rev-parse --symbolic-full-name @{u}';
+const FETCH = 'fetch --quiet origin +refs/heads/main:refs/remotes/origin/main';
 const AHEAD_BEHIND = 'rev-list --left-right --count HEAD...@{u}';
 const STATUS = 'status --porcelain -z --untracked-files=no';
 const INCOMING = 'diff --name-only -z HEAD @{u}';
@@ -80,7 +82,8 @@ function fakeWait() {
 /** The happy case: 3 commits behind, clean tree, nothing bound is busy. */
 function behindScript(): Record<string, { ok: boolean; stdout: string }> {
   return {
-    'fetch --quiet origin': { ok: true, stdout: '' },
+    [UPSTREAM]: { ok: true, stdout: 'refs/remotes/origin/main\n' },
+    [FETCH]: { ok: true, stdout: '' },
     [AHEAD_BEHIND]: { ok: true, stdout: '0\t3\n' },
     [STATUS]: { ok: true, stdout: '' },
     [INCOMING]: { ok: true, stdout: 'packages/server/src/server.ts\0' },
@@ -213,7 +216,8 @@ describe('runDeploy — dependencies are part of the delivery', () => {
     // the retry decides `restart-only`. If that path skipped the install,
     // the failure would be unrecoverable through the deploy verb.
     const git = fakeGit({
-      'fetch --quiet origin': { ok: true, stdout: '' },
+      [UPSTREAM]: { ok: true, stdout: 'refs/remotes/origin/main\n' },
+      [FETCH]: { ok: true, stdout: '' },
       [AHEAD_BEHIND]: { ok: true, stdout: '0\t0\n' },
       [STATUS]: { ok: true, stdout: '' },
     });
@@ -238,7 +242,8 @@ describe('runDeploy — dependencies are part of the delivery', () => {
 
   it('and a failed install refuses the restart-only restart as well', async () => {
     const git = fakeGit({
-      'fetch --quiet origin': { ok: true, stdout: '' },
+      [UPSTREAM]: { ok: true, stdout: 'refs/remotes/origin/main\n' },
+      [FETCH]: { ok: true, stdout: '' },
       [AHEAD_BEHIND]: { ok: true, stdout: '0\t0\n' },
       [STATUS]: { ok: true, stdout: '' },
     });
@@ -269,7 +274,8 @@ describe('runDeploy — dependencies are part of the delivery', () => {
       return { ok: true };
     };
     const upToDate = fakeGit({
-      'fetch --quiet origin': { ok: true, stdout: '' },
+      [UPSTREAM]: { ok: true, stdout: 'refs/remotes/origin/main\n' },
+      [FETCH]: { ok: true, stdout: '' },
       [AHEAD_BEHIND]: { ok: true, stdout: '0\t0\n' },
       [STATUS]: { ok: true, stdout: '' },
     });
@@ -302,7 +308,8 @@ describe('runDeploy — dependencies are part of the delivery', () => {
 describe('runDeploy — the refusals', () => {
   it('an up-to-date source does not restart and does not merge', async () => {
     const git = fakeGit({
-      'fetch --quiet origin': { ok: true, stdout: '' },
+      [UPSTREAM]: { ok: true, stdout: 'refs/remotes/origin/main\n' },
+      [FETCH]: { ok: true, stdout: '' },
       [AHEAD_BEHIND]: { ok: true, stdout: '0\t0\n' },
       [STATUS]: { ok: true, stdout: '' },
     });
@@ -324,7 +331,8 @@ describe('runDeploy — the refusals', () => {
 
   it('refuses a diverged source without touching it', async () => {
     const git = fakeGit({
-      'fetch --quiet origin': { ok: true, stdout: '' },
+      [UPSTREAM]: { ok: true, stdout: 'refs/remotes/origin/main\n' },
+      [FETCH]: { ok: true, stdout: '' },
       [AHEAD_BEHIND]: { ok: true, stdout: '2\t5\n' },
       [STATUS]: { ok: true, stdout: '' },
     });
@@ -406,7 +414,8 @@ describe('runDeploy — bound documents holding un-flushed edits', () => {
     // Otherwise a checkout with an unpushed commit AND an open doc sends
     // someone off to close their editor over the wrong problem.
     const git = fakeGit({
-      'fetch --quiet origin': { ok: true, stdout: '' },
+      [UPSTREAM]: { ok: true, stdout: 'refs/remotes/origin/main\n' },
+      [FETCH]: { ok: true, stdout: '' },
       [AHEAD_BEHIND]: { ok: true, stdout: '1\t1\n' },
       [STATUS]: { ok: true, stdout: '' },
     });
@@ -492,7 +501,8 @@ describe('runDeploy — bound documents holding un-flushed edits', () => {
 
   it('does not consult bound documents at all when there is nothing to pull', async () => {
     const git = fakeGit({
-      'fetch --quiet origin': { ok: true, stdout: '' },
+      [UPSTREAM]: { ok: true, stdout: 'refs/remotes/origin/main\n' },
+      [FETCH]: { ok: true, stdout: '' },
       [AHEAD_BEHIND]: { ok: true, stdout: '0\t0\n' },
       [STATUS]: { ok: true, stdout: '' },
     });
@@ -515,7 +525,8 @@ describe('runDeploy — a checkout at the tip serving an older client', () => {
   /** Nothing to fetch: the checkout is exactly where origin is. */
   function currentScript(): Record<string, { ok: boolean; stdout: string }> {
     return {
-      'fetch --quiet origin': { ok: true, stdout: '' },
+      [UPSTREAM]: { ok: true, stdout: 'refs/remotes/origin/main\n' },
+      [FETCH]: { ok: true, stdout: '' },
       [AHEAD_BEHIND]: { ok: true, stdout: '0\t0\n' },
       [STATUS]: { ok: true, stdout: '' },
     };
@@ -612,7 +623,7 @@ describe('runDeploy — a checkout at the tip serving an older client', () => {
 
 describe('runDeploy — git going wrong', () => {
   it('a failed fetch is an error, not an up-to-date', async () => {
-    const git = fakeGit({ 'fetch --quiet origin': { ok: false, stdout: '' } });
+    const git = fakeGit({ [FETCH]: { ok: false, stdout: '' } });
     const res = await runDeploy(deps({ git: git.run }));
     expect(res.status).toBe('error');
     expect(res.ok).toBe(false);
@@ -623,7 +634,8 @@ describe('runDeploy — git going wrong', () => {
   it('an unreadable ahead/behind count is an error, never 0/0', async () => {
     // 0/0 renders as "already current" — the quietest way to skip a deploy.
     const git = fakeGit({
-      'fetch --quiet origin': { ok: true, stdout: '' },
+      [UPSTREAM]: { ok: true, stdout: 'refs/remotes/origin/main\n' },
+      [FETCH]: { ok: true, stdout: '' },
       [AHEAD_BEHIND]: { ok: true, stdout: 'fatal: no upstream configured\n' },
     });
     const res = await runDeploy(deps({ git: git.run }));
@@ -634,7 +646,8 @@ describe('runDeploy — git going wrong', () => {
 
   it('an unreadable working tree is an error, not a clean one', async () => {
     const git = fakeGit({
-      'fetch --quiet origin': { ok: true, stdout: '' },
+      [UPSTREAM]: { ok: true, stdout: 'refs/remotes/origin/main\n' },
+      [FETCH]: { ok: true, stdout: '' },
       [AHEAD_BEHIND]: { ok: true, stdout: '0\t2\n' },
       [STATUS]: { ok: false, stdout: '' },
     });
