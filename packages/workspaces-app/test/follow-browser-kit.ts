@@ -123,6 +123,8 @@ export interface Board {
   mockId: string;
   /** Every listener the server opened; `onTurn` is how the driver speaks. */
   opened: TranscriptionOpenOpts[];
+  /** Microphone frames the listeners have been given so far. */
+  micFrames: () => number;
   lead: Awaited<ReturnType<typeof agentStream>>;
   post: (path: string, payload: unknown) => Promise<Record<string, unknown>>;
   /** The server itself, for a setting no loopback route may widen. */
@@ -174,11 +176,17 @@ export async function bootBoard(
   );
   if (built.status !== 0) throw new Error(`app build failed:\n${built.stderr}`);
   const opened: TranscriptionOpenOpts[] = [];
+  let frames = 0;
   const listener: TranscriptionEngine = {
     name: 'driver',
     async open(opts) {
       opened.push(opts);
-      return { send: () => {}, close: async () => {} };
+      return {
+        send: () => {
+          frames++;
+        },
+        close: async () => {},
+      };
     },
   };
   const quiet: SpokenVoice = { name: 'quiet', speak: async (_t, out) => out(new Uint8Array(480)) };
@@ -270,6 +278,7 @@ export async function bootBoard(
     docId,
     mockId,
     opened,
+    micFrames: () => frames,
     lead,
     post,
     point,

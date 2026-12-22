@@ -39,6 +39,7 @@ import { agentStream } from '../../server/test/agent-voice-stream.ts';
 import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
 import { FORGET_TAB } from './lead-chat-fresh-tab.ts';
 import { tapPointDelivered } from './lead-chat-tap-probe.ts';
+import { quickPauses } from './quick-pauses.ts';
 
 const LEAD = { agentId: 'harborlight-lead', agentName: 'Harborlight Lead' };
 const ALICE = { id: 'known-alice', name: 'Alice', kind: 'known' };
@@ -176,6 +177,7 @@ async function main(): Promise<void> {
       speak: async (_t, onAudio) => onAudio(new Uint8Array(480)),
     };
     handle = createServer({
+      spokenPauses: quickPauses(),
       spokenReply: { listener, voices: { 1: quiet, 2: null }, gemini: null } as never,
       port: 0,
       dataDir: join(dir, 'data'),

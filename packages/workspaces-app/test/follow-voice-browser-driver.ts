@@ -49,6 +49,7 @@ import {
   type FollowVoicePlace,
   isFollowVoicePart,
 } from './follow-voice-parts.ts';
+import { quickPauses } from './quick-pauses.ts';
 
 export interface ContextCase {
   width: number;
@@ -234,7 +235,7 @@ async function say(board: Board, text: string) {
 async function main(part: FollowVoicePart): Promise<void> {
   const plays = FOLLOW_VOICE_PARTS[part];
   deadline('follow-voice-driver', 200_000);
-  const board = await bootBoard('follow-voice');
+  const board = await bootBoard('follow-voice', { spokenPauses: quickPauses() });
   const { base, ws } = board;
   const B = `/workspaces/${ws}`;
   const contexts: ContextCase[] = [];
@@ -320,6 +321,14 @@ async function main(part: FollowVoicePart): Promise<void> {
               const spot = JSON.stringify(board.spotOf(personIdOf(`first-person-voice${width}`)));
               throw new Error(`${e.message} (spot ${spot})`);
             });
+          }
+          if (where === 'doc section' || where === 'mock section') {
+            // The page says where it is before its next frame of sound, so the
+            // words wait until some have come since the move.
+            const from = board.micFrames();
+            await until('mic frames after the move', () =>
+              board.micFrames() - from >= 3 ? true : null,
+            );
           }
           const address = (await ask(firstPerson, 'the address', ADDRESS)) as string;
           const heard = await say(board, `What is here, from the ${where} at ${width}?`);
