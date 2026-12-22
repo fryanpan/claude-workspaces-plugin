@@ -48,7 +48,9 @@ const ARMS = (process.env.BOARD_COPY_ARMS ?? 'copy sent,copy refused,copy stalle
 const DOC_GZIP_BYTES = 180_000;
 const CONTENT_DEADLINE_MS = 20_000;
 const CALL_MS = 15_000;
-/** Lets a load's report and last requests finish before the next one. */
+/** How long a load's report may take to reach the server. */
+const REPORT_DEADLINE_MS = 10_000;
+/** Lets a load's last requests finish before the next one. */
 const SETTLE_MS = 1_000;
 const GIVE_UP_MS = Number(process.env.BOARD_COPY_GIVE_UP_MS ?? 220_000);
 
@@ -154,7 +156,12 @@ async function visit(
       await sleep(SETTLE_MS);
       last = Number(await read('reading the time origin', 'performance.timeOrigin'));
       const raw = (await read('reading the load', READ)) as Raw;
-      const report = await latestReport();
+      let report = await latestReport();
+      const reportBy = Date.now() + REPORT_DEADLINE_MS;
+      while ((report?.ts ?? 0) <= before && Date.now() < reportBy) {
+        await sleep(50);
+        report = await latestReport();
+      }
       out.push({
         tasksMs: raw.tasks,
         socketOpenMs: raw.open,
