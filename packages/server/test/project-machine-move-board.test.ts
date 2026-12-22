@@ -33,6 +33,7 @@ import {
 import { readImportRecord } from '../../../infra/project-machine/board-replace.ts';
 import { moveBoard } from '../../../infra/project-machine/move-board.ts';
 import { type BootedBin, bootBin } from './boot-bin.ts';
+import { api, loopbackTarget } from './move-board-target.ts';
 import { waitFor } from './wait-for.ts';
 
 const scratch = mkdtempSync(join(tmpdir(), 'cw-move-board-'));
