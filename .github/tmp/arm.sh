@@ -4,10 +4,14 @@ set -u
 echo "== $1 $(nproc) cores"
 case $1 in
   proof)
-    bun test ./.github/tmp/crash-proof.test.ts ./packages/server/test/stop-pool-write.test.ts 2>&1 | tail -n 80
+    bun test ./.github/tmp ./packages/server/test/{stop-pool-write,crash-before-write-back}.test.ts 2>&1 | tail -n 120
+    git checkout bde69118a -- packages/server/src
+    echo "== the same stop, before the fix"
+    bun test ./.github/tmp/stop-reopen.test.ts 2>&1 | grep -E 'PROOF|error|pass|fail'
+    git checkout HEAD -- packages/server/src
     # Natural: the crash cases as they are, many processes at once.
     for p in $(seq 12); do
-      bun test packages/server/test/hydrate-clobber.test.ts -t 'hydrating a dormant' --rerun-each 60 > "out.$p" 2>&1 &
+      bun test ./packages/server/test/{hydrate-clobber,sync-clobber,stop-pool-write,crash-before-write-back}.test.ts --rerun-each 15 > "out.$p" 2>&1 &
     done
     wait
     cat out.* | awk '/^ *[0-9]+ pass$/{p+=$1} /^ *[0-9]+ fail$/{f+=$1} END{print "RESULT pass="p+0" fail="f+0}'
