@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { boundFiles } from '../src/slow-fs.ts';
-import { waitFor, waitForFile } from './wait-for.ts';
+import { pastSave, waitFor, waitForFile } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -98,9 +98,13 @@ describe('a server stopped with a write-back on the pool', () => {
 
   it('puts the newest text back at the next start when the file was paused at the flush', async () => {
     handle.docStore.bindings.landWaitMs = 60_000;
+    // With every save done, only the flush is left to mark the file as owed.
+    await waitFor(() => handle.docStore.peek(docId)?.pendingRevisionBump === false, {
+      describe: 'the revision bump to settle',
+    });
+    // timed: the bump's own save.
+    await sleep(pastSave());
     const stopped = handle.stop();
-    // timed: the newest text's own save runs in here.
-    await sleep(100);
     // As after a write that met its deadline and then landed.
     boundFiles.quarantined = () => true;
     try {
