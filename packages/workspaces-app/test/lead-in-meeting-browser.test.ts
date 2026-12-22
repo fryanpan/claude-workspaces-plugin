@@ -31,7 +31,12 @@ describe.skipIf(CHROME === null)('the lead speaks into a meeting, in a browser',
     const r = spawnSync('bun', [DRIVER], {
       encoding: 'utf8',
       timeout: SPAWN_MS,
-      env: { HOME: process.env.HOME ?? '', PATH: process.env.PATH ?? '' },
+      env: {
+        HOME: process.env.HOME ?? '',
+        PATH: process.env.PATH ?? '',
+        // Which engine this job tests, or the driver's server takes the core.
+        CW_COLLAB_CORE_DEFAULT: process.env.CW_COLLAB_CORE_DEFAULT ?? '',
+      },
     });
     expect(r.status, r.stderr).toBe(0);
     sizes = (JSON.parse(r.stdout.trim().split('\n').pop() ?? '') as { sizes: LeadInMeetingSize[] })

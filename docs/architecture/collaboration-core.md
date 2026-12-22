@@ -99,9 +99,10 @@ An off somebody saved is kept across an upgrade. A saved file that cannot be
 read counts as off: both paths hold the same words, so a wrong off costs
 history records and a wrong on overrides a person. A server upgraded from the
 old default moves the boards its file did not name, because that file named
-only the ones turned on. The old path stays until it is removed on its own. The owner moves a board with one tap on the settings
-page's Collab core row (`workspaces-app/src/board/collab-core-row.ts`), which
-sends both settings in one request.
+only the ones turned on. The old path stays until it is removed on its own.
+The owner moves a board with one tap on the settings page's Collab core row (`workspaces-app/src/board/collab-core-row.ts`), which
+sends both settings in one request; when that lifts a server-wide off, the
+other boards nobody turned on by name are named off, so one tap moves one board.
 The board and doc socket upgrades read it at connect and stamp the socket
 `core`. `server/src/collab-core-path.ts` is one core room host over the doc
 store's live docs: for a `core` socket it sends sync step 1 and answers the
@@ -132,14 +133,14 @@ swaps the strip on an open page and re-reads the record after a stream gap.
 the strip's own buttons (`presence-island.tsx` takes the face as an option,
 so press, follow and clamp are shared), and it links the Web Awesome theme
 file `workspaces-app/src/wa-theme.css`, built to `/app/wa-theme.css` by
-`scripts/build-wa-theme.ts`. A board on the current code fetches neither.
+`scripts/build-wa-theme.ts`. A board on the old path fetches neither.
 
 **A board on the core keeps history** (D1 step 12). `server/src/doc-history/`
 records every saved change to a doc of a board on the core, with who made it:
 the identity a socket's upgrade proved, or the identity the request being
 answered proved (`event-origin.ts` carries it below the route), never a name
 a page sends. `log.ts` is one append-only log per doc,
-beside the `.ydoc` and never instead of it, so the current code reads nothing
+beside the `.ydoc` and never instead of it, so the old path reads nothing
 new and switching a board off loses nothing. The log is cut into segments,
 `_history/<docId>.yhist` then `.yhist.1`, `.2` and so on, each after the first
 starting with the doc's full state. Recording reads and appends to the newest
@@ -149,7 +150,7 @@ is left as it is and a new segment begun. Reading a past version reads them all.
 each part since; `restore.ts` puts a past version back as one forward edit,
 which `recorder.ts` records as a change of its own. `recorder.ts` attaches to
 every doc the store wires (`DocStore`'s `onDocWired`) and records nothing
-for a board on the current code. Each time a doc comes back into memory, its
+for a board on the old path. Each time a doc comes back into memory, its
 first change checks the log against the doc, reading only the last full state
 in the newest segment and the changes after it; past `REPLAY_LIMIT` records it
 writes a new full state instead of replaying them. A doc destroyed (a purge, a forced board

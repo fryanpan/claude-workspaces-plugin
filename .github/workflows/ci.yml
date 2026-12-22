@@ -389,8 +389,8 @@ jobs:
         # a file that calls chromeForSuite() is a browser file by definition,
         # so none of them runs in these shards.
         #
-        # CW_COLLAB_CORE_DEFAULT off, as in every job without `-core` in its
-        # name. No file in these shards starts a board server today; one that
+        # CW_COLLAB_CORE_DEFAULT off, as in `client-browser` and `server`.
+        # `gates-build` boots servers on the shipped default, the core. No file in these shards starts a board server today; one that
         # is added runs on the old path, and the core job covers it only if it
         # is a browser file.
         env:

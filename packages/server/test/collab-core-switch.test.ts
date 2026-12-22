@@ -9,7 +9,7 @@
  * off pass `defaultOn: false`, as `CW_COLLAB_CORE_DEFAULT=off` does.
  */
 import { afterEach, describe, expect, it } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -354,5 +354,42 @@ describe('the saved files, read with the defaults on', () => {
     for (const s of [sw, open(dataDir)]) {
       expect(known.map((ws) => s.usesCore(ws))).toEqual([true, false, false]);
     }
+  });
+
+  it('one tap on a board lifts a server-wide off for that board alone', () => {
+    const dataDir = fresh();
+    write(collabCoreServerPath(dataDir), '{"on":false}');
+    write(collabCoreBoardsPath(dataDir), '{"boards":["riverbend"]}');
+    const sw = open(dataDir);
+    const told: string[] = [];
+    sw.onChange((ws) => told.push(ws));
+    sw.bringOn('harborlight');
+    // Riverbend was turned on by name before the off, so it comes back;
+    // nobody ever asked for Saltmarsh.
+    expect(told.sort()).toEqual(['harborlight', 'riverbend']);
+    for (const s of [sw, open(dataDir)]) {
+      expect(known.map((ws) => s.usesCore(ws))).toEqual([true, true, false]);
+    }
+  });
+
+  it('one tap where the server is on already turns no other board off', () => {
+    const dataDir = fresh();
+    const sw = open(dataDir);
+    sw.set('harborlight', false);
+    sw.bringOn('harborlight');
+    expect(known.map((ws) => open(dataDir).usesCore(ws))).toEqual([true, true, true]);
+  });
+
+  it('refuses the one tap, and saves nothing, while the environment fixes it off', () => {
+    const dataDir = fresh();
+    const sw = new CollabCoreSwitch({ dataDir, fixed: false, knownBoards: () => known });
+    expect(() => sw.bringOn('harborlight')).toThrow(CollabCoreFixedError);
+    expect(existsSync(collabCoreBoardsPath(dataDir))).toBe(false);
+  });
+
+  it('keeps an off asked for while the environment fixes it off', () => {
+    const dataDir = fresh();
+    new CollabCoreSwitch({ dataDir, fixed: false }).setServerWide(false);
+    expect(open(dataDir).serverWide).toBe(false);
   });
 });

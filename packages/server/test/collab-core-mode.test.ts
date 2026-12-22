@@ -234,6 +234,7 @@ describe('engineOfJob', () => {
     expect(engineOfJob(ci('server-core'))).toBe('core');
     expect(() => engineOfJob(ci('server-renamed'))).toThrow(/server-renamed/);
     expect(engineOfJob({})).toBe(null);
-    expect(engineOfJob({ GITHUB_WORKFLOW: 'Nightly', GITHUB_JOB: 'server' })).toBe(null);
+    expect(engineOfJob({ GITHUB_WORKFLOW: 'Renamed', GITHUB_JOB: 'server' })).toBe('old');
+    expect(engineOfJob({ GITHUB_WORKFLOW: 'Nightly', GITHUB_JOB: 'ui' })).toBe(null);
   });
 });

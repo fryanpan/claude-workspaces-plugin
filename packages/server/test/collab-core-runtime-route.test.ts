@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { type ShareProofServer, post, startShareProofServer } from './share-proof-harness.ts';
 import { type Frame, listenFrames } from './sse-frames.ts';
 import { waitFor } from './wait-for.ts';
+import { seedBoard } from './workspace-seed.ts';
 
 const VISITOR = 'riverbend@harborlight.example';
 const servers: ShareProofServer[] = [];
@@ -122,5 +123,20 @@ describe('the runtime server-wide switch', () => {
     expect(board.status).toBe(200);
     expect(await board.json()).toMatchObject({ active: false, on: true, serverWide: false });
     expect(sw.usesCore(s.board)).toBe(false);
+  });
+
+  it('moves only the board asked for when it lifts a saved off, with the defaults on', async () => {
+    const s = await startShareProofServer('Harborlight', { collabCoreDefault: true });
+    servers.push(s);
+    const sw = s.handle.collabCore.switch;
+    const other = await seedBoard(`http://127.0.0.1:${s.handle.port}`, { name: 'Riverbend' });
+    expect(sw.usesCore(other)).toBe(true);
+    const off = await s.local(`${s.scope}/collab-core`, post({ serverWide: false }));
+    expect(off.status).toBe(200);
+
+    const on = await s.owner(`${s.scope}/collab-core`, post({ on: true, serverWide: true }));
+    expect(on.status, await on.clone().text()).toBe(200);
+    expect(sw.usesCore(s.board)).toBe(true);
+    expect(sw.usesCore(other)).toBe(false);
   });
 });

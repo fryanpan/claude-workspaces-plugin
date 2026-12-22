@@ -17,11 +17,13 @@ const ENGINE_OF_JOB: Readonly<Record<string, Engine>> = {
   'client-browser-core': 'core',
 };
 
-/** The engine this run must be on, or null outside ci.yml. Throws for a
- *  ci.yml job that is not listed, so a renamed job cannot skip its control. */
+/** The engine this run must be on, or null where no listed job runs it.
+ *  Throws for a ci.yml job that is not listed, so a renamed job cannot skip
+ *  its control; a renamed workflow keeps it. */
 export function engineOfJob(env: Record<string, string | undefined>): Engine | null {
-  if (env.GITHUB_WORKFLOW !== 'CI' || !env.GITHUB_JOB) return null;
+  if (!env.GITHUB_JOB) return null;
   const engine = ENGINE_OF_JOB[env.GITHUB_JOB];
+  if (!engine && env.GITHUB_WORKFLOW !== 'CI') return null;
   if (!engine) throw new Error(`ci-engine.ts names no engine for the job ${env.GITHUB_JOB}`);
   return engine;
 }

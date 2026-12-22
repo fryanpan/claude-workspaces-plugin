@@ -165,14 +165,41 @@ export class CollabCoreSwitch {
       boards.delete(workspaceId);
       off.add(workspaceId);
     }
+    const before = this.usesCore(workspaceId);
+    this.save(boards, off);
+    if (this.usesCore(workspaceId) !== before) this.tell(workspaceId);
+  }
+
+  /**
+   * Turn one board on and the server-wide setting with it: the owner's one
+   * tap on a board. When that lifts a server-wide off, every other board not
+   * named on is named off first, so the tap moves the board it was made on
+   * and no board that off was keeping back. Throws as `set` and
+   * `setServerWide` do; the server-wide half goes last, so a failed save
+   * moves nothing.
+   */
+  bringOn(workspaceId: string): void {
+    if (!BOARD_ID.test(workspaceId)) throw new Error(`not a board id: ${workspaceId}`);
+    if (this.fixed === false) throw new CollabCoreFixedError(false);
+    if (!this.serverWide && this.startsOn) {
+      const boards = new Set(this.boardsOn()).add(workspaceId);
+      const off = new Set(this.off);
+      for (const ws of this.knownBoards()) if (BOARD_ID.test(ws) && !boards.has(ws)) off.add(ws);
+      off.delete(workspaceId);
+      this.save(boards, off);
+    } else {
+      this.set(workspaceId, true);
+    }
+    this.setServerWide(true);
+  }
+
+  private save(boards: Set<string>, off: Set<string>): void {
     const body: { boards: string[]; off?: string[] } = { boards: [...boards].sort() };
     if (off.size > 0) body.off = [...off].sort();
     replaceFile(this.path, `${JSON.stringify(body)}\n`, 0o600);
-    const before = this.usesCore(workspaceId);
     this.boards = boards;
     this.off = off;
     this.damaged = false;
-    if (this.usesCore(workspaceId) !== before) this.tell(workspaceId);
   }
 
   /**
@@ -185,13 +212,14 @@ export class CollabCoreSwitch {
   setServerWide(on: boolean): void {
     if (this.fixed !== undefined) {
       if (this.fixed !== on) throw new CollabCoreFixedError(this.fixed);
-      return;
+      // Kept for when the variable is taken away.
+      if (on || this.saved === false) return;
     }
-    const before = this.runtimeOn;
+    const before = this.serverWide;
     if (before === on && (on || this.saved === false)) return;
     replaceFile(this.serverPath, `${JSON.stringify({ on })}\n`, 0o600);
     this.saved = on;
-    if (before === on) return;
+    if (this.serverWide === before) return;
     const affected = new Set(this.boardsOn());
     if (this.startsOn) {
       for (const ws of this.knownBoards()) if (this.boardOn(ws)) affected.add(ws);
