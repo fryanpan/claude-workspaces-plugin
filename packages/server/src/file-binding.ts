@@ -706,6 +706,11 @@ export class FileBindings {
    * nobody has recorded (`isOwnUnhandledWrite`).
    */
   private readonly poolWrites = new Map<string, Set<PoolWrite>>();
+  /** Ends a stopping server's wait for those writes (`poolWritesLanded`). */
+  private onPoolWritesLanded: (() => void) | undefined;
+  /** How long that wait may last. A disk that is slower than this can still
+   *  land an old write after the shutdown flush. Tests may shorten it. */
+  landWaitMs = 2_000;
   /** The poll reads still out, each with the stamps accounted for since it
    *  began: bytes that come back under one of those are known already. */
   private readonly pollReads = new Set<{ path: string; seen: FileStamp[] }>();
@@ -3213,8 +3218,26 @@ export class FileBindings {
       if (entry.stamp) this.noteSeen(path, entry.stamp);
       held.delete(entry);
       if (held.size === 0 && this.poolWrites.get(path) === held) this.poolWrites.delete(path);
+      if (this.poolWrites.size === 0) this.onPoolWritesLanded?.();
     };
     return { entry, handled };
+  }
+
+  /**
+   * Every write on the pool has landed, or `landWaitMs` has passed. Awaited
+   * by a stopping server before its flush: a pool write cannot be called
+   * back, and its rename could otherwise run after the flush and leave the
+   * file with the older text.
+   */
+  async poolWritesLanded(): Promise<void> {
+    if (this.poolWrites.size === 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await new Promise<void>((done) => {
+      this.onPoolWritesLanded = done;
+      timer = setTimeout(done, this.landWaitMs);
+    });
+    clearTimeout(timer);
+    this.onPoolWritesLanded = undefined;
   }
 
   /**

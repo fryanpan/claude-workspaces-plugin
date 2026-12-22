@@ -80,7 +80,7 @@ describe('a server stopped with a write-back on the pool', () => {
 
   it('leaves the newest text in the file when the older write lands during the stop', async () => {
     const stopped = handle.stop();
-    // timed: the flush runs in here when nothing holds it back for the write.
+    // timed: a stop that does not wait for the write flushes in here.
     await sleep(100);
     release();
     await stopped;
@@ -89,6 +89,7 @@ describe('a server stopped with a write-back on the pool', () => {
   });
 
   it('still stops, with the newest text written, when the older write never answers', async () => {
+    handle.docStore.bindings.landWaitMs = 50;
     await handle.stop();
     expect(readFileSync(path, 'utf8')).toContain('leaves at nine');
   });
