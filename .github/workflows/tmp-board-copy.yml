@@ -1,0 +1,36 @@
+name: tmp board copy
+on:
+  push:
+    branches: [perf/board-early-copy-kept]
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [main, branch]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+      - run: bun install --frozen-lockfile
+      - if: matrix.arm == 'main'
+        run: git checkout origin/main -- packages/server/src packages/workspaces-app/src packages/core/src
+      - env:
+          CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
+          BOARD_COPY_LINKS: '9:50,9:150,5:50,5:150,3:50,3:150,1.5:150'
+          BOARD_COPY_LOADS: '5'
+          BOARD_COPY_GIVE_UP_MS: '900000'
+        run: |
+          bun packages/workspaces-app/test/board-copy-browser-driver.ts > out.txt
+          tail -n 1 out.txt > run.json
+          bun -e 'import { boardCopyTable } from "./packages/workspaces-app/test/board-copy-reading.ts"; const r = await Bun.file("run.json").json(); console.log(boardCopyTable(r)); for (const g of r.groups) for (const l of g.loads) console.log(JSON.stringify({ l: `${g.mbps}/${g.roundTripMs} ${g.cache} ${g.arm}`, ...l, report: l.report && { b: l.report.msToBoot, c: l.report.msToContent, n: l.report.resourceCount, t: l.report.transferBytes, e: l.report.earlyCopy } }));'
+      - if: always()
+        env:
+          CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
+          CW_BROWSER_TESTS: '1'
+        run: bunx vitest run packages/workspaces-app/test/board-copy-browser.test.ts
