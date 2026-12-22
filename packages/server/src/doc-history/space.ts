@@ -89,12 +89,15 @@ export interface HistorySpaceOptions {
   store: HistoryStore;
   /** Read the volume; tests hand in one of any shape. */
   readVolume?: (dir: string) => Promise<Volume>;
+  /** Read the folder's bytes per doc; tests hand in one they can hold open. */
+  readFolder?: (dir: string) => Promise<Map<string, number>>;
 }
 
 export class HistorySpace {
   /** The store to record through: it counts what it is given. */
   readonly store: HistoryStore;
   private readonly readVolume: (dir: string) => Promise<Volume>;
+  private readonly readFolder: (dir: string) => Promise<Map<string, number>>;
   /** The last reading, or null when there is none to go by. */
   private volume: Volume | null = null;
   /** Bytes of history on disk; until the walk ends, those added since boot. */
@@ -112,6 +115,7 @@ export class HistorySpace {
 
   constructor(private readonly opts: HistorySpaceOptions) {
     this.readVolume = opts.readVolume ?? volumeOf;
+    this.readFolder = opts.readFolder ?? folderBytes;
     const inner = opts.store;
     this.store = {
       read: (id, segment, from) => inner.read(id, segment, from),
@@ -189,7 +193,7 @@ export class HistorySpace {
 
   /** Count what is on disk. A doc that changed meanwhile is asked again. */
   private async walk(): Promise<void> {
-    const sums = await folderBytes(historyDir(this.opts.dataDir));
+    const sums = await this.readFolder(historyDir(this.opts.dataDir));
     for (const id of this.touched ?? []) sums.set(id, this.opts.store.size(id));
     this.bytes = [...sums.values()].reduce((a, b) => a + b, 0);
     this.touched = null;
