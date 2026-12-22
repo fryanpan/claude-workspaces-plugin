@@ -684,7 +684,8 @@ export class FileBindings {
   private pollTicker: ReturnType<typeof setInterval> | null = null;
   /** A late write's restore waiting out its path's quarantine, per path. */
   private readonly lateRestores = new Map<string, ReturnType<typeof setTimeout>>();
-  /** Set by `stopPolling`: a write that lands after this changes nothing. */
+  /** Set by `stopPolling`: a write that lands after this changes nothing, and
+   *  what the poll had out is ignored. */
   private stopped = false;
   /** Where the idle rotation of the shared sweep left off. */
   private idleCursor = 0;
@@ -706,6 +707,11 @@ export class FileBindings {
    * nobody has recorded (`isOwnUnhandledWrite`).
    */
   private readonly poolWrites = new Map<string, Set<PoolWrite>>();
+  /** Each ends one wait for those writes (`poolWritesLanded`). */
+  private readonly landWaiters = new Set<() => void>();
+  /** How long that wait may last. A disk that is slower than this can still
+   *  land an old write after the shutdown flush. Tests may shorten it. */
+  landWaitMs = 2_000;
   /** The poll reads still out, each with the stamps accounted for since it
    *  began: bytes that come back under one of those are known already. */
   private readonly pollReads = new Set<{ path: string; seen: FileStamp[] }>();
@@ -1849,6 +1855,7 @@ export class FileBindings {
       .statMtime(binding.path)
       .then((res) => {
         this.noteSlowStat(docId, performance.now() - startedAt, res);
+        if (this.stopped) return;
         if (res.status !== 'ok') return; // quarantined, busy, or never answered
         if (!res.exists) return; // the ordinary case: a deleted worktree
         this.applyPolledStat(docId, binding, res.mtimeMs, res.size);
@@ -1942,6 +1949,7 @@ export class FileBindings {
       // fast lane for the life of the process. `writeTimer` has always nulled
       // itself here for the same reason.
       binding.readTimer = null;
+      if (this.stopped) return;
       // The read the reconcile needs also goes through the pool. This is the
       // syscall the outage actually wedged on (`openat`, not `stat`), so a
       // guarded stat above with a blocking read here would guard nothing.
@@ -1953,7 +1961,7 @@ export class FileBindings {
       this.pollReads.add(read);
       void boundFiles.read(binding.path, { quiet }).then((res) => {
         this.pollReads.delete(read);
-        if (this.bindings.get(docId) !== binding) return;
+        if (this.stopped || this.bindings.get(docId) !== binding) return;
         if (res.status !== 'ok') {
           // The read was refused or never answered. Forget that we spotted
           // this mtime so the next sweep tries again: committing it here
@@ -2057,7 +2065,10 @@ export class FileBindings {
    * had open, plus 4,228 entries on the timer heap that never came off.
    */
   private ensureFilePollTicker(): void {
-    if (this.pollTicker) return;
+    // The shutdown flush can re-arm a write-back, which asks for the sweep. A
+    // stopped store that polled again read the next server's writes in as
+    // outside edits and saved its own old doc over that server's `.ydoc`.
+    if (this.pollTicker || this.stopped) return;
     const timer = setInterval(
       () => backgroundPasses.run('file-poll', () => this.sweepFilePolls()),
       FILE_POLL_MS,
@@ -3213,8 +3224,28 @@ export class FileBindings {
       if (entry.stamp) this.noteSeen(path, entry.stamp);
       held.delete(entry);
       if (held.size === 0 && this.poolWrites.get(path) === held) this.poolWrites.delete(path);
+      if (this.poolWrites.size === 0) for (const done of this.landWaiters) done();
     };
     return { entry, handled };
+  }
+
+  /**
+   * Every write on the pool has landed, or `landWaitMs` has passed. Awaited
+   * by a stopping server before its flush: a pool write cannot be called
+   * back, and its rename could otherwise run after the flush and leave the
+   * file with the older text.
+   */
+  async poolWritesLanded(): Promise<void> {
+    if (this.poolWrites.size === 0) return;
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(() => done(), this.landWaitMs);
+      const done = (): void => {
+        clearTimeout(timer);
+        this.landWaiters.delete(done);
+        resolve();
+      };
+      this.landWaiters.add(done);
+    });
   }
 
   /**

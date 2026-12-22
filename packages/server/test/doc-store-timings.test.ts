@@ -89,10 +89,18 @@ describe('doc timings', () => {
     expect(t.persistMs).toBeLessThan(t.writeBackMs);
     expect(t.readDebounceMs).toBeLessThan(t.filePollMs);
     // A bound file gets longer to answer than the poll's whole tick, and the
-    // backoff outlasts the deadline by a wide margin — one doomed read per
-    // path, not one per reconnect.
+    // backoff outlasts the deadline: one doomed read per path, not one per
+    // reconnect.
     expect(t.boundReadDeadlineMs).toBeGreaterThan(t.filePollMs);
     expect(t.boundReadRetryMs).toBeGreaterThan(t.boundReadDeadlineMs);
+  });
+
+  it('keeps the backoff longer than the disk deadline only above a scale of 0.05', () => {
+    const above = resolveDocStoreTimings('0.051');
+    expect(above.boundReadRetryMs).toBeGreaterThan(above.boundReadDeadlineMs);
+    // The limit itself: here the two are equal, so the suite must run above it.
+    const at = resolveDocStoreTimings('0.05');
+    expect(at.boundReadRetryMs).toBe(at.boundReadDeadlineMs);
   });
 
   it('floors every cadence so an extreme scale cannot collapse two into one', () => {
