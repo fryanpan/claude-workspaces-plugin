@@ -53,7 +53,7 @@ import type { SeedBoard } from './seed-board.ts';
 import type { CfApi } from './share/cf-api.ts';
 import type { ShareConfig } from './share/types.ts';
 import type { MeetingEars } from './spoken-reply/meeting-ears.ts';
-import type { SpokenEngines } from './spoken-reply/session.ts';
+import type { SpokenEngines, SpokenSessionDeps } from './spoken-reply/session.ts';
 import type { SseBus } from './sse.ts';
 import type { ThreadSummarizer } from './summarize.ts';
 import type { TranscriptionEngine } from './transcribe.ts';
@@ -971,6 +971,9 @@ export interface ServerOptions {
   /** How often a converse socket gets a keepalive frame. Tests shorten it;
    *  the default is `SPOKEN_KEEPALIVE_MS` (30s, inside Cloudflare's 100s). */
   spokenKeepaliveMs?: number;
+  /** The silences that end a tapped turn. Browser tests shorten them; the
+   *  default is `SPOKEN_PAUSES` (`board-timings.ts`). */
+  spokenPauses?: SpokenSessionDeps['pauses'];
   /**
    * The features this server's profile turned off, as the lines the pages
    * show (`project-profile.ts`). Built by `server-deps.ts`; absent on the Mac

@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { defineConfig } from 'vitest/config';
 import { DOM_FILES, EXCLUDE, NODE_EXCLUDE, NODE_FILES } from './scripts/vitest-files.ts';
-import { aloneProject, filesAlone } from './scripts/vitest-isolation.ts';
+import { BROWSER_PROJECT, aloneProject, filesApart } from './scripts/vitest-isolation.ts';
 import { DurationSequencer } from './scripts/vitest-sequencer.ts';
 
 // `core/plot-chart.ts` imports Plot from the esm.sh address a doc build
@@ -12,19 +12,41 @@ const installedPlot = createRequire(
   new URL('./packages/workspaces-app/package.json', import.meta.url),
 ).resolve('@observablehq/plot');
 
+const DOM_APART = filesApart(import.meta.dirname, DOM_FILES, EXCLUDE);
+const NODE_APART = filesApart(import.meta.dirname, NODE_FILES, NODE_EXCLUDE);
+const BROWSER_FILES = [...DOM_APART.browser, ...NODE_APART.browser];
+
+/** The files that drive a real browser. Left out while the gate is shut, so a
+ *  run without browsers has the same projects as before. */
+const BROWSER_PROJECTS =
+  BROWSER_FILES.length === 0
+    ? []
+    : [
+        {
+          extends: true as const,
+          test: {
+            name: BROWSER_PROJECT,
+            isolate: false,
+            provide: { sharesWorker: true },
+            environment: 'node',
+            include: BROWSER_FILES,
+          },
+        },
+      ];
+
 /**
  * One set of files as two projects: most share a worker (`isolate: false`),
- * and the ones `scripts/vitest-isolation.ts` names get one each. Every file is
- * in exactly one of the two. Each inherits the config below through
- * `extends: true`.
+ * and the ones `scripts/vitest-isolation.ts` names get one each. The files
+ * that drive a browser are in neither (`browser` below). Each inherits the
+ * config through `extends: true`.
  */
 function sharedAndAlone(
   name: string,
   include: string[],
   exclude: string[],
+  { alone, browser }: typeof DOM_APART,
   environment: { shared: string; alone: string },
 ) {
-  const alone = filesAlone(import.meta.dirname, include, exclude);
   return [
     {
       extends: true as const,
@@ -34,7 +56,7 @@ function sharedAndAlone(
         provide: { sharesWorker: true },
         environment: environment.shared,
         include,
-        exclude: [...exclude, ...alone],
+        exclude: [...exclude, ...alone, ...browser],
       },
     },
     {
@@ -97,14 +119,19 @@ export default defineConfig({
     // `--shard` splits by measured duration and each shard starts its longest
     // files first, across both projects. Why, measured: scripts/vitest-shard.ts.
     sequence: { sequencer: DurationSequencer },
-    // Two kinds of file, each in two projects (`sharedAndAlone` above). They
-    // replace the `environmentMatchGlobs` that vitest 4 removed.
+    // Two kinds of file, each in two projects (`sharedAndAlone` above), and
+    // the files that drive a real browser. They replace the
+    // `environmentMatchGlobs` that vitest 4 removed.
     projects: [
-      ...sharedAndAlone('dom', DOM_FILES, EXCLUDE, {
+      ...sharedAndAlone('dom', DOM_FILES, EXCLUDE, DOM_APART, {
         shared: './vitest.page.ts',
         alone: 'happy-dom',
       }),
-      ...sharedAndAlone('node', NODE_FILES, NODE_EXCLUDE, { shared: 'node', alone: 'node' }),
+      ...sharedAndAlone('node', NODE_FILES, NODE_EXCLUDE, NODE_APART, {
+        shared: 'node',
+        alone: 'node',
+      }),
+      ...BROWSER_PROJECTS,
     ],
     coverage: {
       // Vitest's V8 provider, trimmed for shared workers: vitest.coverage.ts.

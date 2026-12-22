@@ -46,6 +46,7 @@ import {
   resolveChromeBin,
 } from '../../../scripts/ui-shot-lib.ts';
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
+import { AGENT_TURN_PAUSE } from '../../server/src/spoken-reply/session.ts';
 import type { SpokenVoice } from '../../server/src/spoken-reply/tts.ts';
 import type { TranscriptionEngine, TranscriptionOpenOpts } from '../../server/src/transcribe.ts';
 import { agentStream } from '../../server/test/agent-voice-stream.ts';
@@ -57,6 +58,7 @@ import {
   CHUNK_GAP_MS,
   isBurstWay,
 } from './lead-chat-voice-burst-ways.ts';
+import { quickPauses } from './quick-pauses.ts';
 
 const LEAD = { agentId: 'harborlight-lead', agentName: 'Harborlight Lead' };
 const ALICE = { id: 'known-alice', name: 'Alice', kind: 'known' };
@@ -276,6 +278,8 @@ interface Burst {
   docUrl: string;
   ws: string;
   post: (path: string, body: unknown) => Promise<Response>;
+  /** Read by the server as each listener opens. */
+  pauses: ReturnType<typeof quickPauses>;
 }
 
 /**
@@ -293,7 +297,7 @@ async function caseAt(
   way: BurstWay,
   burst: Burst,
 ): Promise<BurstCase> {
-  const { opened, stream, docUrl, ws, post } = burst;
+  const { opened, stream, docUrl, ws, post, pauses } = burst;
   const cdp = await openBrowser(width, height);
   const state = async () =>
     (await evaluate(cdp, STATE, 'listening and the panel')) as {
@@ -324,6 +328,9 @@ async function caseAt(
   for (let n = 1; n <= 4; n++) {
     const asked = `Question ${n}, ${way} at ${width}?`;
     const listeners = opened.length;
+    // The listener after the last question hears a reader stop in
+    // mid-sentence while the answers come, so its silence is the real one.
+    if (n === 4 && way === 'talking') pauses.agent = AGENT_TURN_PAUSE;
     opened.at(-1)?.onTurn({ turn: 0, text: asked, final: true });
     const frame = await until(
       'the lead heard it',
@@ -399,7 +406,9 @@ async function main(way: BurstWay, width: number, height: number): Promise<void>
         return { send: () => {}, close: async () => {} };
       },
     };
+    const pauses = quickPauses();
     handle = createServer({
+      spokenPauses: pauses,
       spokenReply: { listener, voices: { 1: levelVoice, 2: null }, gemini: null } as never,
       port: 0,
       dataDir: join(dir, 'data'),
@@ -435,7 +444,7 @@ async function main(way: BurstWay, width: number, height: number): Promise<void>
     const docId = String(((await doc.json()) as { docId: string }).docId);
     const docUrl = `${base}/workspaces/${ws}/docs/${docId}`;
 
-    const cases = [await caseAt(width, height, way, { opened, stream, docUrl, ws, post })];
+    const cases = [await caseAt(width, height, way, { opened, stream, docUrl, ws, post, pauses })];
     const run: BurstRun = { chunksPerAnswer: CHUNKS, cases };
     process.stdout.write(`\n${JSON.stringify(run)}\n`);
   } finally {

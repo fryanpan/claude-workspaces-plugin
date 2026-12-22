@@ -65,7 +65,8 @@ export async function earlyOr<T>(
 export type EarlyCopy = 'used' | 'none' | 'failed' | 'stalled' | 'slow' | 'waiting';
 
 /** The wait is counted in timer ticks and not read off a clock, so a page
- *  whose own scripts held the thread has not used it up. */
+ *  whose own scripts held the thread has not used it up. A hidden tab's timers
+ *  run about once a second, so there 500 ms and 2 s become about 5 s and 20 s. */
 export const TICK_MS = 100;
 export const QUIET_TICKS = 5;
 export const MAX_TICKS = 20;

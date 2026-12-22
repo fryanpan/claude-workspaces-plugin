@@ -135,13 +135,13 @@ const MAP_PAGE = `<!doctype html><html><body style="margin:0">
 <script>
 setTimeout(() => {
   window.parent.postMessage({ type: 'sfworks:height', height: 640 }, '*');
-}, 1500);
+}, 900);
 </script></body></html>`;
 
 const IMAGES = 16;
 const FRAMES = 4;
 /** The least time the browser holds an image request back. */
-const IMAGE_DELAY_MS = 1200;
+const IMAGE_DELAY_MS = 600;
 
 function docMarkdown(): string {
   const parts = ['# Harborlight trip notes', ''];
@@ -305,7 +305,8 @@ async function main(): Promise<void> {
         const now = String(await cdp.evaluate(FRAME_HEIGHTS));
         still = now === last ? still + 1 : 0;
         last = now;
-        return still >= 25;
+        // A second past the map page's own delay.
+        return still >= 19;
       });
       // Two frames, so the last resize has been laid out.
       await cdp.evaluate(

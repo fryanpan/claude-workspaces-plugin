@@ -14,7 +14,8 @@ import { launchesBrowser } from './vitest-isolation.ts';
 // scripts, most of core — so the DOM is opt-in by PACKAGE, and one core file
 // asks for it in its own docblock (`@vitest-environment happy-dom` in
 // element.test.ts, which is about anchoring to real elements). A docblock
-// still wins over the project's environment, and gives the file its own worker.
+// still wins over the project's environment, and gives the file its own worker
+// (a browser file may ask for `node`, which it has anyway).
 //
 // A file that needs a DOM and does not get one fails loudly on `document is
 // not defined`, so this cannot silently weaken a test.
