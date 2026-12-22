@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Temporary measurement: runs a driver with the profiler loaded first. Removed before merge.
+a=("$@")
+[ "${1:-}" = run ] && a=("${@:2}")
+case "${a[0]:-}" in
+  *.ts) exec "$REAL_BUN" --preload "$E2E_PROF_TS" "${a[@]}" ;;
+esac
+exec "$REAL_BUN" "$@"

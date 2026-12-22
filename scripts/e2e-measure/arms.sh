@@ -5,11 +5,12 @@ shard=$1
 shift
 here=$(cd "$(dirname "$0")" && pwd)
 fail=0
+path0=$PATH
 for arm in "$@"; do
   export CW_CHROME_ARGS="--no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache"
-  export TMPDIR=/tmp E2E_CHROME_EXTRA="" E2E_PROF_OUT="" BUN_OPTIONS=""
+  export TMPDIR=/tmp E2E_CHROME_EXTRA="" E2E_PROF_OUT="" PATH="$path0"
   unset CW_CHROME_BIN CW_COLLAB_CORE_DEFAULT
-  case "$arm" in *prof*) export E2E_PROF_OUT="$RUNNER_TEMP/prof.jsonl" BUN_OPTIONS="--preload $here/prof.ts" ;; esac
+  case "$arm" in *prof*) export E2E_PROF_OUT="$RUNNER_TEMP/prof.jsonl" E2E_PROF_TS="$here/prof.ts" REAL_BUN="$(command -v bun)" PATH="$here/bin:$path0" ;; esac
   case "$arm" in *shm*) export TMPDIR=/dev/shm/t; mkdir -p "$TMPDIR" ;; esac
   case "$arm" in *nogpu*) export CW_CHROME_BIN="$here/chrome.sh" E2E_CHROME_EXTRA="--disable-gpu" ;; esac
   case "$arm" in *core*) export CW_COLLAB_CORE_DEFAULT=on ;; esac

@@ -14,14 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { shard: 1/4, arms: base-prof shm nogpu shm-nogpu }
-          - { shard: 2/4, arms: base-prof nogpu shm-nogpu shm }
-          - { shard: 3/4, arms: base-prof shm-nogpu shm nogpu }
-          - { shard: 4/4, arms: base-prof shm nogpu shm-nogpu }
-          - { shard: 1/4, arms: shm-nogpu nogpu shm base }
-          - { shard: 2/4, arms: shm shm-nogpu nogpu base }
-          - { shard: 3/4, arms: nogpu shm shm-nogpu base }
-          - { shard: 4/4, arms: shm-nogpu nogpu shm base }
+          - { shard: 1/4, arms: prof }
+          - { shard: 2/4, arms: prof }
+          - { shard: 3/4, arms: prof }
+          - { shard: 4/4, arms: prof }
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
