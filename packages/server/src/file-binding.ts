@@ -684,7 +684,8 @@ export class FileBindings {
   private pollTicker: ReturnType<typeof setInterval> | null = null;
   /** A late write's restore waiting out its path's quarantine, per path. */
   private readonly lateRestores = new Map<string, ReturnType<typeof setTimeout>>();
-  /** Set by `stopPolling`: a write that lands after this changes nothing. */
+  /** Set by `stopPolling`: a write that lands after this changes nothing, and
+   *  no read of a file reaches a doc. */
   private stopped = false;
   /** Where the idle rotation of the shared sweep left off. */
   private idleCursor = 0;
@@ -1854,6 +1855,7 @@ export class FileBindings {
       .statMtime(binding.path)
       .then((res) => {
         this.noteSlowStat(docId, performance.now() - startedAt, res);
+        if (this.stopped) return;
         if (res.status !== 'ok') return; // quarantined, busy, or never answered
         if (!res.exists) return; // the ordinary case: a deleted worktree
         this.applyPolledStat(docId, binding, res.mtimeMs, res.size);
@@ -1947,6 +1949,7 @@ export class FileBindings {
       // fast lane for the life of the process. `writeTimer` has always nulled
       // itself here for the same reason.
       binding.readTimer = null;
+      if (this.stopped) return;
       // The read the reconcile needs also goes through the pool. This is the
       // syscall the outage actually wedged on (`openat`, not `stat`), so a
       // guarded stat above with a blocking read here would guard nothing.
@@ -1958,7 +1961,7 @@ export class FileBindings {
       this.pollReads.add(read);
       void boundFiles.read(binding.path, { quiet }).then((res) => {
         this.pollReads.delete(read);
-        if (this.bindings.get(docId) !== binding) return;
+        if (this.stopped || this.bindings.get(docId) !== binding) return;
         if (res.status !== 'ok') {
           // The read was refused or never answered. Forget that we spotted
           // this mtime so the next sweep tries again: committing it here
@@ -2062,7 +2065,10 @@ export class FileBindings {
    * had open, plus 4,228 entries on the timer heap that never came off.
    */
   private ensureFilePollTicker(): void {
-    if (this.pollTicker) return;
+    // The shutdown flush can re-arm a write-back, which asks for the sweep. A
+    // stopped store that polled again read the next server's writes in as
+    // outside edits and saved its own old doc over that server's `.ydoc`.
+    if (this.pollTicker || this.stopped) return;
     const timer = setInterval(
       () => backgroundPasses.run('file-poll', () => this.sweepFilePolls()),
       FILE_POLL_MS,
