@@ -53,6 +53,9 @@ export interface DocHistoryOptions {
   /** Whether this doc's changes are recorded now: its board is on the core. */
   inScope: (doc: LiveDoc) => boolean;
   now?: () => number;
+  /** Whether there is no room to record in (`space.ts`). Edits, saves and
+   *  restores go on; the first change afterwards starts with a base. */
+  paused?: () => boolean;
   /** How long one doc's `inScope` answer is reused, in ms. Asking costs a
    *  walk of the board membership, and the answer is asked on every change.
    *  Default 1000; a switch flip reaches a doc within it. */
@@ -105,12 +108,17 @@ export class DocHistory {
     doc.ydoc.on('beforeTransaction', () => {
       if (this.inStep.has(doc)) return;
       this.guard(doc, () => {
-        if (this.inScope(doc)) this.catchUp(doc);
+        if (this.inScope(doc) && !this.paused) this.catchUp(doc);
       });
     });
     doc.ydoc.on('update', (update: Uint8Array, origin: unknown) => {
       this.guard(doc, () => this.record(doc, update, origin));
     });
+  }
+
+  /** Whether changes go unrecorded for want of room. */
+  get paused(): boolean {
+    return this.opts.paused?.() ?? false;
   }
 
   /** Every record of a doc, oldest first, without the bytes. */
@@ -128,8 +136,9 @@ export class DocHistory {
 
   /**
    * Put the version after record `seq` back into `doc`, as one change
-   * recorded under `author`. Returns the restore's own seq. Throws when the
-   * doc is not recorded now, since the restore would then be unrecorded.
+   * recorded under `author`. Returns the restore's own seq, or null when it
+   * changed nothing or recording is paused for room. Throws when the doc's
+   * board keeps no history.
    */
   restore(
     doc: LiveDoc,
@@ -236,7 +245,7 @@ export class DocHistory {
   }
 
   private record(doc: LiveDoc, update: Uint8Array, origin: unknown): void {
-    if (!this.inScope(doc)) {
+    if (!this.inScope(doc) || this.paused) {
       // A change nobody recorded: the log no longer ends at this doc.
       this.inStep.delete(doc);
       return;

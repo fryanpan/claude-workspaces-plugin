@@ -81,6 +81,7 @@ import { FileDirectMessageStore } from './direct-messages.ts';
 import { wireDispatches } from './dispatch-wiring.ts';
 import { DiskHistoryStore } from './doc-history/log.ts';
 import { DocHistory } from './doc-history/recorder.ts';
+import { HistorySpace } from './doc-history/space.ts';
 import { mountedFolderHolding } from './doc-image-store.ts';
 import { DocStore, type LiveDoc } from './doc-store.ts';
 import { createEffortScoring } from './effort-scoring.ts';
@@ -535,8 +536,11 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   // docs it records is late-bound: the core switch and the board membership
   // are built further down. Until then it records nothing.
   let historyScope: ((doc: LiveDoc) => boolean) | null = null;
+  const historySpace = new HistorySpace({ dataDir, store: new DiskHistoryStore(dataDir) });
+  historySpace.start();
   const docHistory = new DocHistory({
-    store: new DiskHistoryStore(dataDir),
+    store: historySpace.store,
+    paused: () => historySpace.pausedFor !== null,
     inScope: (doc) => historyScope?.(doc) ?? false,
     // A board doc's rows are the task store's projection, which reverts any
     // other write to them (`task-projection.ts`), so a restore leaves them.
@@ -3187,6 +3191,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     webhookLog,
     stop: async () => {
       clearInterval(shareSweep);
+      historySpace.stop();
       // Release before anything else can fail: a lock left behind by a clean
       // shutdown would make the next repair refuse for no reason. It is
       // reclaimed as stale on a crash either way, but only after a pid check
