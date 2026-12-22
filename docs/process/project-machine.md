@@ -1456,7 +1456,7 @@ machine has sent no relay message yet: send one each way first.
 ## Moving a board onto the machine
 
 ```bash
-bun run machine:move-board --board <id> --project <project> [--dry-run]
+bun run machine:move-board --board <id> --project <project> [--dry-run | --trial]
     [--replace-stale [--unrecorded-copy]] [--source-data-dir <dir>] [--source-url http://127.0.0.1:8787] [--sync-config <path> [--no-access]]
 ```
 
@@ -1498,6 +1498,13 @@ machine. In order:
    reversible. It never deletes anything on the Mac.
 
 `--dry-run` stops after step 3 and prints what would move.
+
+`--trial` takes every step except the archive in step 5. It shows, before the
+day of the move, that the board arrives whole and how long that takes. The
+Mac's board stays live and the router is not touched. The machine restarts
+twice, and keeps the copy. Don't work on that copy: the real move then needs
+`--replace-stale`, which refuses a copy that has changed since its import. To
+check that it is still replaceable, run `--dry-run --replace-stale`.
 
 ### Redoing a move that failed
 
