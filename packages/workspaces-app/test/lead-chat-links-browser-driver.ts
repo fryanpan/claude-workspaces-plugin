@@ -39,6 +39,7 @@ import { LeadChatLog } from '../../server/src/lead-chat/log.ts';
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
 import { agentStream } from '../../server/test/agent-voice-stream.ts';
 import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
+import { FORGET_TAB } from './lead-chat-fresh-tab.ts';
 
 const LEAD = { agentId: 'harborlight-lead', agentName: 'Harborlight Lead' };
 const ALICE = { id: 'known-alice', name: 'Alice', kind: 'known' };
@@ -305,6 +306,9 @@ async function main(): Promise<void> {
         const name = `${msg}-${which}`;
         step(`${name} at ${width}`);
         const asked = await ask(`Which doc for ${name} at ${width}?`);
+        // A link followed while voice was starting brings the bar out on the next
+        // page, where a tap on the agent button closes it and opens no chat.
+        await cdp.evaluate(`location.protocol === 'about:' || ${FORGET_TAB}`);
         const loaded = cdp.once('Page.loadEventFired');
         await cdp.send('Page.navigate', { url: homeUrl });
         await loaded;

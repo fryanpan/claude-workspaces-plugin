@@ -8,6 +8,8 @@
  * out, and the driver's tap on the agent button then means "close and stop
  * listening". lead-chat-written-browser failed that way four times on
  * 16 Nov (`listening` false, bar not out, the press and click both seen).
+ * lead-chat-link-names-browser failed three times by 22 Dec, on a link followed
+ * while voice was starting.
  * So the page that is about to be left also loses the ability to write.
  */
 export const FORGET_TAB = `(() => {
