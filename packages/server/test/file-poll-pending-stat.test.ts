@@ -138,7 +138,7 @@ describe('the file poll while one bound file’s stat is pending', () => {
     const otherBefore = seam.otherCalls();
     let quarantinedFirst = false;
     // Two more sweeps over the healthy file BEFORE the held one hits the
-    // slow-fs deadline (six poll ticks at any timing scale). A sweep that
+    // slow-fs deadline (sixty poll ticks in this suite, six in production). A sweep that
     // waited on the held stat would resume only once the deadline freed it,
     // by which time the held path is quarantined. That ordering is the
     // assertion; a count of event-loop turns would measure the runner's speed.
@@ -181,7 +181,7 @@ describe('the file poll while one bound file’s stat is pending', () => {
       writeFileSync(harbor, doc('Harborlight after a slow stat.'));
       await waitFor(() => seam?.calls() === 1, { describe: 'the poll to stat the held file' });
       // timed: holds the stat past the slow-stat threshold it is proving
-      await new Promise((r) => setTimeout(r, SLOW_POLL_STAT_MS * 2));
+      await new Promise((r) => setTimeout(r, SLOW_POLL_STAT_MS * 1.2));
       seam.release();
       const line = await waitFor(
         () => lines.find((l) => l.startsWith('[file-poll] d-pharb: stat took')),

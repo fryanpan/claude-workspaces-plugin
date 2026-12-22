@@ -155,7 +155,7 @@ async function settled(docStore: DocStore, docId: string, path: string): Promise
   } catch (err) {
     // A quarantined path cannot answer a reconcile at all, and the backoff
     // (6s under the test scale) outlasts bun's per-test budget — so no wait
-    // here can recover from one. Say so: a loaded runner missing the 300ms
+    // here can recover from one. Say so: a loaded runner missing the 3s
     // bound-read deadline reads as "the bookkeeping never caught up", and
     // that sentence sent one CI failure looking for a cause in the
     // write-back that was in the pool.

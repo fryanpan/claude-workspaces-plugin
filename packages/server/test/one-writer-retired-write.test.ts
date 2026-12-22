@@ -61,7 +61,7 @@ describe('a superseded write that lands late', () => {
 
   beforeEach(() => {
     // Every case holds a write on the pool for as long as it needs, which on
-    // a loaded runner outlasts the suite's scaled deadline (300ms). A held
+    // a loaded runner may outlast the 3s deadline. A held
     // write that times out is a different case, built on purpose below.
     boundFiles.deadlineMs = 60_000;
     root = mkdtempSync(join(tmpdir(), 'cw-two-sets-'));

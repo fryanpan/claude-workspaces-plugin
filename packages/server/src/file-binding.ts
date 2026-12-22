@@ -542,7 +542,7 @@ const IDLE_SWEEP_BUDGET = 128;
  * stat answers in well under a millisecond, so anything past this is the disk
  * or the file's provider, and it is far enough below the 3s deadline that a
  * disk going slow shows in the log before anything is quarantined. Derived
- * from the deadline so the suite's timing scale keeps the two in proportion.
+ * from the deadline, so like it this is not scaled in a test run.
  *
  * The time is measured to the stat's ANSWER as the main thread receives it,
  * so a loop held by something else also makes every stat in flight read as

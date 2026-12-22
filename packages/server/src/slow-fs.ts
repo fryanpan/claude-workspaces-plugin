@@ -44,8 +44,8 @@ import { type FileStamp, type OnStamp, stampOf } from './file-stamp.ts';
 export { redactBoundPath };
 
 /**
- * The deadline and the backoff live in `doc-store-timings.ts`, scaled with
- * every other cadence a bound doc runs on. Three seconds and one minute.
+ * The deadline and the backoff live in `doc-store-timings.ts`. Three seconds
+ * and one minute; a test run scales the backoff and not the deadline.
  * Three seconds is far above any healthy local or network read (a warm
  * cloud-sync file answers in single-digit milliseconds) and far below the
  * supervisor's own patience, so a stalled file parks its doc without ever
@@ -159,11 +159,12 @@ class BoundFileReader {
    */
   readonly guards = new PathGuards();
 
-  /** The poll's stat, from a checked descriptor under a guard. A field only
-   *  so a test can hold one pending. */
+  /** The poll's stat, under the guards. A field only so a test can hold one pending. */
   private statFile = (path: string): Promise<BigIntStats> => this.guards.stat(path);
   /** How long `race` waits. Tests only may move it, for a suite not about slow files. */
   deadlineMs = DEADLINE_MS;
+  /** Tests only: a shorter wait for a path that never answers (test/fifo.ts). */
+  deadlineFor?: (path: string) => number | undefined;
   /** Just-completed reads, waiting to be consumed by the hydrate that asked. */
   private readonly fresh = new Map<
     string,
@@ -466,10 +467,10 @@ class BoundFileReader {
     };
     void running.then(settle, settle);
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const waitMs = this.deadlineFor?.(path) ?? this.deadlineMs;
     const deadline = new Promise<Raced<T>>((resolve) => {
-      timer = setTimeout(() => resolve({ kind: 'late', running }), this.deadlineMs);
-      // Never a reason to hold the process open; a stalled read must not be
-      // able to stop the server exiting.
+      timer = setTimeout(() => resolve({ kind: 'late', running }), waitMs);
+      // A stalled read must not be able to stop the server exiting.
       (timer as unknown as { unref?: () => void }).unref?.();
     });
     const outcome = await Promise.race<Raced<T>>([
@@ -487,7 +488,7 @@ class BoundFileReader {
         counted = true;
         this.leaked++;
       }
-      this.markStalled(path, `no answer in ${this.deadlineMs}ms`);
+      this.markStalled(path, `no answer in ${waitMs}ms`);
     }
     return outcome;
   }

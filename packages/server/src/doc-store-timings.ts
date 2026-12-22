@@ -15,6 +15,11 @@
  * uniform scale preserves every ratio; five independent overrides would let a
  * careless value invert one and quietly delete the case a test was covering.
  *
+ * One number is not scaled: `boundReadDeadlineMs`. It is not a delay this
+ * server schedules but how long a disk gets to answer, and the scale makes no
+ * disk faster. At a tenth it was 300ms, which a loaded CI runner's healthy
+ * stat outlasts, and the file was then parked for 6s, past any test's wait.
+ *
  * Unset, malformed, out of range: the defaults, unchanged. The variable can
  * only make the server FASTER (scale <= 1), so a stray value in a production
  * environment cannot slow a deploy down or widen a race window.
@@ -33,7 +38,7 @@ export type DocStoreTimings = {
   revisionSettleMs: number;
   /** How long after a content change the thread re-anchor sweep runs. */
   reanchorMs: number;
-  /** How long a bound file gets to answer a read before it is parked (slow-fs). */
+  /** How long a bound file gets to answer a read before it is parked (slow-fs). Never scaled. */
   boundReadDeadlineMs: number;
   /** Minimum gap between attempts on a bound file that blew the deadline. */
   boundReadRetryMs: number;
@@ -86,9 +91,12 @@ export function scaleTimings<K extends string>(
   return out;
 }
 
-/** The doc cadences under a scale factor. */
+/** The doc cadences under a scale factor, the disk's own deadline aside. */
 export function resolveDocStoreTimings(scale: string | undefined): DocStoreTimings {
-  return scaleTimings(DEFAULT_DOC_STORE_TIMINGS, scale);
+  return {
+    ...scaleTimings(DEFAULT_DOC_STORE_TIMINGS, scale),
+    boundReadDeadlineMs: DEFAULT_DOC_STORE_TIMINGS.boundReadDeadlineMs,
+  };
 }
 
 /**

@@ -69,7 +69,7 @@ describe('doc timings', () => {
     expect(JSON.parse(out.trim())).toEqual(DEFAULT_DOC_STORE_TIMINGS);
   });
 
-  it('scales every cadence by one factor, preserving their order', () => {
+  it('scales every cadence by one factor, the disk deadline aside, preserving their order', () => {
     const t = resolveDocStoreTimings('0.1');
     expect(t).toEqual({
       filePollMs: 50,
@@ -78,7 +78,8 @@ describe('doc timings', () => {
       persistMs: 20,
       revisionSettleMs: 100,
       reanchorMs: 25,
-      boundReadDeadlineMs: 300,
+      // How long a disk gets to answer. The scale makes no disk faster.
+      boundReadDeadlineMs: 3000,
       boundReadRetryMs: 6000,
       whiteboardSettleMs: 150,
     });
@@ -95,8 +96,9 @@ describe('doc timings', () => {
   });
 
   it('floors every cadence so an extreme scale cannot collapse two into one', () => {
-    const t = resolveDocStoreTimings('0.000001');
-    for (const ms of Object.values(t)) expect(ms).toBe(5);
+    const { boundReadDeadlineMs, ...cadences } = resolveDocStoreTimings('0.000001');
+    for (const ms of Object.values(cadences)) expect(ms).toBe(5);
+    expect(boundReadDeadlineMs).toBe(3000);
   });
 
   it('runs this suite scaled, which is the only reason the feature exists', () => {
