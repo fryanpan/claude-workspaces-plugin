@@ -441,7 +441,7 @@ if (parsed) {
       mountHeld(widget);
     }
   };
-  if (document.readyState === 'loading') {
+  if (document.readyState === 'loading' && !script?.hasAttribute('data-now')) {
     document.addEventListener('DOMContentLoaded', start, { once: true });
   } else {
     start();

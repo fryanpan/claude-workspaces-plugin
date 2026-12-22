@@ -1,3 +1,16 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { basename, extname, join } from 'node:path';
+import { attachmentIdOf } from '@claude-workspaces/core';
+import type { DocType } from '@claude-workspaces/core';
+import type { AppVoiceSeed } from '@claude-workspaces/core/app-voice';
+import { assetHref } from '@claude-workspaces/core/asset-manifest';
+import { withAppVoiceSeed } from '../app-voice/seed.ts';
+import type { BrowserSentryConfig, PageType } from '../browser-sentry.ts';
+import { injectSentryHead, sentryHeadTags } from '../browser-sentry.ts';
+import type { DocStore } from '../doc-store.ts';
+import { type FrameHost, ownWindowHeaders } from '../frame-host.ts';
+import type { LandingReview } from '../landing-review.ts';
+import { type LandingWorkspaceInput, buildLandingModel } from '../landing.ts';
 /**
  * ── Shell and static serving: which page or asset does this address get ──
  *
@@ -32,19 +45,7 @@
  * the bottom of the handler, so the ordering inside the run and the ordering
  * around it are both unchanged.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { basename, extname, join } from 'node:path';
-import { attachmentIdOf } from '@claude-workspaces/core';
-import type { DocType } from '@claude-workspaces/core';
-import type { AppVoiceSeed } from '@claude-workspaces/core/app-voice';
-import { assetHref } from '@claude-workspaces/core/asset-manifest';
-import { withAppVoiceSeed } from '../app-voice/seed.ts';
-import type { BrowserSentryConfig, PageType } from '../browser-sentry.ts';
-import { injectSentryHead, sentryHeadTags } from '../browser-sentry.ts';
-import type { DocStore } from '../doc-store.ts';
-import { type FrameHost, ownWindowHeaders } from '../frame-host.ts';
-import type { LandingReview } from '../landing-review.ts';
-import { type LandingWorkspaceInput, buildLandingModel } from '../landing.ts';
+import { measuredArm } from '../measured-arm.ts';
 import type { ShareTarget } from '../middleware/host-guard.ts';
 import {
   captureMockup,
@@ -467,7 +468,12 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
     const withVoice = withAppVoiceSeed(withWidget, () =>
       mayMintAppVoice ? appVoiceSeed(workspaceId, doc.meta.docId) : null,
     );
-    const body = injectFrameScripts(withVoice, url, widgetDist, markdownAppDist);
+    const body = injectFrameScripts(
+      measuredArm(withVoice, doc.meta.docId),
+      url,
+      widgetDist,
+      markdownAppDist,
+    );
     return new Response(body, {
       headers: {
         'content-type': 'text/html; charset=utf-8',
