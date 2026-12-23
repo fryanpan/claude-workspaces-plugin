@@ -33,6 +33,7 @@ const DOCS = env('DOCS', 25);
 const SPEED = env('SPEED', 20);
 const VHOURS = env('VHOURS', 6);
 const RATE = env('RATE', 1);
+const TEXT = env('TEXT', 1);
 const OFF = new Set((process.env.OFF ?? '').split(',').filter(Boolean));
 const PORT = 18787;
 const CONTROL = 18788;
@@ -163,7 +164,7 @@ await pool(BOARDS * TASKS, async (i) => {
     for (let t = 0; t < 1 + (i % 3); t++) {
       const r = await post(`${at(ws, id)}/threads`, {
         author: t % 2 ? ALICE : author,
-        text: prose(60),
+        text: prose(60 * TEXT),
         anchor: { kind: 'subject' },
       });
       const tid = r.thread?.id ?? r.threadId;
@@ -172,7 +173,7 @@ await pool(BOARDS * TASKS, async (i) => {
       for (let c = 0; c < 4; c++)
         await post(`${at(ws, id)}/threads/${tid}/comments`, {
           author: c % 2 ? ALICE : author,
-          text: prose(60),
+          text: prose(60 * TEXT),
         });
     }
     threaded.push({ ws, id, threads });
@@ -197,14 +198,17 @@ await pool(BOARDS * DOCS, async (i) => {
   for (let t = 0; t < 4; t++) {
     const r = await post(`${at(ws, docId)}/threads/by_find`, {
       author,
-      text: prose(50),
+      text: prose(50 * TEXT),
       find: `Mark ${t * 9} of ${i}:`,
     });
     const tid = r.thread?.id ?? r.threadId;
     if (!tid) continue;
     threads.push(tid);
     for (let c = 0; c < 3; c++)
-      await post(`${at(ws, docId)}/threads/${tid}/comments`, { author: ALICE, text: prose(50) });
+      await post(`${at(ws, docId)}/threads/${tid}/comments`, {
+        author: ALICE,
+        text: prose(50 * TEXT),
+      });
   }
   threaded.push({ ws, id: docId, threads });
 });

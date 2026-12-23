@@ -6,23 +6,38 @@ on:
 permissions:
   contents: read
 jobs:
-  lru:
+  soak:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
-        bun: ['1.3.10', 'latest']
+        include:
+          - { name: over-cap-old, os: macos-latest, vhours: 3, text: 2, old: '1' }
+          - { name: over-cap-new, os: macos-latest, vhours: 3, text: 2, old: '0' }
+          - { name: under-cap-old, os: macos-latest, vhours: 3, text: 0.5, old: '1' }
+          - { name: under-cap-new, os: macos-latest, vhours: 3, text: 0.5, old: '0' }
+          - { name: watch, os: ubuntu-latest, vhours: 1.5, text: 2, old: '1', watch: '1' }
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-        with: { bun-version: '${{ matrix.bun }}' }
+        with: { bun-version: 1.3.10 }
       - run: bun install --frozen-lockfile
-      - run: |
-          cd packages/server
-          for i in 1 2; do
-            for m in move evict class class-evict stamp stamp-evict renew renew-evict pin pin-evict pin-renew pin-renew-evict; do
-              bun test/lru-tmp.ts $m
-            done
-          done
+      - name: Soak ${{ matrix.name }}
+        run: cd packages/server && bun test/holder-drive-tmp.ts
+        env:
+          BIN: '1'
+          STUCK: '0'
+          SNAP: end
+          OFF: ''
+          CHURN_OFF: ${{ matrix.old }}
+          MAPWATCH: ${{ matrix.watch }}
+          TEXT: ${{ matrix.text }}
+          BOARDS: 30
+          TASKS: 100
+          DOCS: 25
+          VHOURS: ${{ matrix.vhours }}
+          SPEED: 20
+          RATE: 3
+      - if: ${{ matrix.watch == '1' }}
+        run: cut -c1-600 /tmp/mapwatch.txt | head -60

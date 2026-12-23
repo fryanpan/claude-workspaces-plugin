@@ -1,6 +1,6 @@
 // TEMPORARY measuring file: never merged. Every clock and timer in this
 // process runs SPEED times faster than real time.
-import './mapwatch-tmp.ts';
+if (process.env.MAPWATCH) await import('./mapwatch-tmp.ts');
 
 const SPEED = Number(process.env.SPEED ?? 20);
 const RealDate = Date;
