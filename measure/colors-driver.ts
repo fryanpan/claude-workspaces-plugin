@@ -7,7 +7,7 @@
  * and of every rule in every stylesheet, matched or not.
  */
 import { type ChildProcess, execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as Y from 'yjs';
@@ -25,14 +25,37 @@ import {
   resolveChromeBin,
 } from '../../../scripts/ui-shot-lib.ts';
 import { prose } from '@claude-workspaces/core';
+import { renderAppWaiting } from '../../server/src/app-waiting-page.ts';
+import { generateAnswerKeys } from '../../server/src/auth/home-answer-signature.ts';
+import { type FetchLike, parseHomeRemotesConfig } from '../../server/src/home-remotes.ts';
 import { LeadChatLog } from '../../server/src/lead-chat/log.ts';
+import { renderMemberHome, renderNotAMember } from '../../server/src/member-home.ts';
+import { renderMockHost } from '../../server/src/mockup-frame.ts';
+import { renderSharingOffPage } from '../../server/src/routes/sharing-off-page.ts';
+import { widgetAuthPage } from '../../server/src/widget-auth-page.ts';
+import { InboxBodies } from '../../server/src/inbox/bodies.ts';
+import { InboxStore } from '../../server/src/inbox/store.ts';
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
 import { signedInPerson } from '../../server/test/signed-in-person.ts';
+import { press } from './inbox-front-page.ts';
+import { BARS, LINE, WATERFALL } from './fixtures/mdx-charts.ts';
 import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
 
 const OUT = process.env.OUT ?? '';
 const SHOTS = process.env.SHOTS;
 const CONTROL = process.env.CONTROL === '1';
+/** The page also carries a design's own plain names: nothing may move. */
+const OWN = process.env.OWN === '1';
+function ownNames(): string {
+  const css = ['styles.css', 'tokens.css']
+    .map((f) => readFileSync(join(import.meta.dirname, '..', 'src', f), 'utf8'))
+    .join('\n');
+  const names = new Set([...css.matchAll(/^\s*(--[\w-]+):/gm)].map((m) => m[1] ?? ''));
+  return [...names]
+    .filter((n) => n.startsWith('--cw-') && !names.has(n.replace('--cw-', '--')))
+    .map((n) => `${n.replace('--cw-', '--')}:${n === '--cw-shade-strength' ? '3' : 'rgb(9,9,9)'}`)
+    .join(';');
+}
 const OWNER_EMAIL = 'owner@harborlight.test';
 const LEAD = { agentId: 'harborlight-lead', agentName: 'Harborlight Lead' };
 const ALICE = { id: 'known-alice', name: 'Alice', kind: 'known' as const };
@@ -112,6 +135,149 @@ const READ = `(() => {
   return { values, els, rules, sheets };
 })()`;
 
+/** Home on a second server: asks under goals, and another server's board. */
+async function goalsHome(dir: string, appDist: string, widgetDist: string) {
+  const dataDir = join(dir, 'data2');
+  mkdirSync(dataDir, { recursive: true });
+  const MASTER = { id: 'agent-harbour-master', name: 'Harbour Master', kind: 'agent' };
+  const BOARD = 'w-riverbend';
+  const [mac, cloud] = ['mac-origin.harborlight.test', 'riverbend-origin.harborlight.test'];
+  const boot = (extra: Parameters<typeof createServer>[0] = {}) =>
+    createServer({
+      port: 0,
+      dataDir,
+      ownerEmail: OWNER_EMAIL,
+      spawnerAgentId: null,
+      identifyAgentCaller: async () => ({ ok: true, agentId: MASTER.id, via: 'session' }),
+      keepMovingCadenceMs: 0,
+      markdownAppDistDir: appDist,
+      widgetDistDir: widgetDist,
+      ...extra,
+    });
+  const send = async (h: ServerHandle, method: string, path: string, body: unknown, headers = {}) => {
+    const r = await fetch(`http://127.0.0.1:${h.port}${path}`, {
+      method,
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
+  };
+  const first = boot();
+  const plan = first.tasks.createWorkspace('Saltmarsh plan').id;
+  await send(first, 'PUT', `/workspaces/${plan}/lead`, { leadAgentId: MASTER.id, author: MASTER });
+  await first.stop();
+  writeFileSync(join(dataDir, 'review-plan.json'), JSON.stringify({ planWorkspaceId: plan }));
+  const keyFile = join(dir, 'answers.pem');
+  writeFileSync(keyFile, generateAnswerKeys().privateKey, { mode: 0o600 });
+  const config = parseHomeRemotesConfig(
+    JSON.stringify({
+      address: 'https://workspaces.harborlight.test',
+      self: mac,
+      boardOrigins: { [mac as string]: [plan], [cloud as string]: [BOARD] },
+      serviceTokens: { [cloud as string]: { clientId: 'test.access', clientSecret: 'test-secret' } },
+      addresses: { [cloud as string]: 'https://riverbend.harborlight.test' },
+      answerKeys: { [cloud as string]: keyFile },
+    }),
+  );
+  if ('error' in config) throw new Error(config.error);
+  const rows = [1, 2, 3].map((n) => ({
+    key: `${BOARD}:task-review:t-${n}:r-${n}`,
+    kind: 'task-review',
+    title: `Riverbend t-${n}`,
+    ask: `Ship part ${n} on Friday?`,
+    askedBy: 'Riverbend lead',
+    since: Date.UTC(2026, 10, 1),
+    href: `/workspaces/${BOARD}?task=t-${n}`,
+    content: {
+      shape: 'decision',
+      detail: 'Friday reaches more readers.',
+      options: [
+        { id: 'fri', label: 'Friday' },
+        { id: 'mon', label: 'Monday', detail: 'After the freeze' },
+      ],
+      answerable: true,
+    },
+  }));
+  const remote: FetchLike = async (input) =>
+    new URL(input).pathname.endsWith('/events:stream')
+      ? new Response(new ReadableStream<Uint8Array>({ start() {} }), {
+          headers: { 'content-type': 'text/event-stream' },
+        })
+      : Response.json({ v: 1, boardId: BOARD, boardName: 'Riverbend', rows });
+  const h = boot({ homeRemotes: { config, fetch: remote, retryMs: 50 } });
+  const base = `http://127.0.0.1:${h.port}`;
+  const html = async () => (await fetch(`${base}/`)).text();
+  await until('the remote rows', async () => ((await html()).includes('t-3:r-3') ? true : null));
+  const { token } = (await (await fetch(`${base}/api/agents/${MASTER.id}/token`)).json()) as {
+    token: string;
+  };
+  for (const [n, goal] of [[1, 'urgent'], [2, 'not-this-week']] as const) {
+    await send(
+      h,
+      'POST',
+      '/api/review-queue/rank',
+      { agentId: MASTER.id, key: rows[n - 1]?.key, rank: n, goal },
+      { authorization: `Bearer ${token}` },
+    );
+  }
+  return {
+    base,
+    stop: () => h.stop(),
+    cookie: signedInPerson(h, dataDir, base, { email: OWNER_EMAIL }).headers.cookie ?? '',
+  };
+}
+
+/** Pages a member, a visitor or an outage gets, drawn by their own renderers
+ *  and served as they answer, `/app/*` coming from the real server. */
+function standalone(base: string, html: string) {
+  const now = Date.now();
+  const row = (id: string, name: string, retired: boolean) => ({
+    id,
+    name,
+    role: (retired ? 'editor' : 'owner') as 'owner',
+    lastActivityAt: now - 60_000,
+    retired,
+  });
+  const ago = (min: number, extra: object = {}) =>
+    renderAppWaiting({
+      app: 'Harborlight',
+      boardHref: '/workspaces/w-1',
+      askUrl: '/ask',
+      askedName: 'Harborlight Lead',
+      now,
+      outage: { since: now - min * 60_000, askedAt: now - min * 60_000, to: 'a', addressedAs: 'attacher', ...extra },
+    });
+  const pages: Record<string, () => string> = {
+    '/member': () => renderMemberHome('alice@harborlight.test', [row('w-1', 'Harborlight', false), row('w-2', 'Riverbend', true)], now),
+    '/member-none': () => renderMemberHome('alice@harborlight.test', [], now),
+    '/not-a-member': () => renderNotAMember('alice@harborlight.test', '/'),
+    '/sharing-off': () =>
+      renderSharingOffPage({ enabled: false, card: { path: '/x', change: {}, headline: 'Sharing was turned off', detail: 'It was off at noon.' } }).html,
+    '/widget-auth': () => widgetAuthPage(),
+    '/waiting': () => ago(0),
+    '/waiting-stuck': () => ago(9),
+    '/visitor-mock': () =>
+      renderMockHost({ workspaceId: 'w-1', docId: 'mock', html, workspaceName: 'Harborlight', url: new URL('http://127.0.0.1/workspaces/w-1/mockups/mock'), items: [], visitor: true }),
+  };
+  const s = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch(req) {
+      const u = new URL(req.url);
+      const page = req.method === 'GET' ? pages[u.pathname] : undefined;
+      if (page) return new Response(page(), { headers: { 'content-type': 'text/html; charset=utf-8' } });
+      if (u.pathname.startsWith('/app/')) return fetch(`${base}${u.pathname}${u.search}`);
+      return new Response('', { status: 503, headers: { 'x-cw-app-down': '1' } });
+    },
+  });
+  return { base: `http://127.0.0.1:${s.port}`, stop: () => s.stop(true), paths: Object.keys(pages) };
+}
+
+/** One name per surface, so a page where the reader sees nothing says so. */
+const CONTROLS = ['--home-fg', '--home-inbox-line', '--cw-accent-fill-hover', '--cw-bg-control-hover', '--cw-diff-add-bg',
+  '--cw-chat-agent-bg', '--cw-signin-fill-hover', '--cw-danger-fg', '--cw-coach-bg', '--cw-banner-bg', '--cw-banner-joined-bg',
+  '--cw-dock-fg-muted', '--cw-series-1', '--cw-bar-bg', '--cw-nav-bg', '--cw-pill-bg', '--page-fg', '--cw-code-bg', '--cw-on-fill'];
+
 const browsers: Array<{ proc: ChildProcess; profile: string }> = [];
 
 async function main() {
@@ -134,6 +300,31 @@ async function main() {
       slack: [{ workspace: 'harbor', label: 'Harbor', host: 'harborlight' }],
     }),
   );
+  const inbox = new InboxStore(dataDir);
+  const at = Date.now();
+  const posted = inbox.post(
+    ['Wants a yes on the Saltmarsh dates', 'Asks whether Riverbend can move', 'Sends the survey', 'Asks for the timetable', 'Wants the dock lit', 'Asks about noon'].map(
+      (purpose, i) => ({
+        dedupeKey: `gmail:c${i}`,
+        source: 'gmail' as const,
+        workspace: 'email',
+        senderLabel: i % 2 ? 'Bob (Saltmarsh)' : 'Alice (Riverbend)',
+        senderKey: `a1b2c3d4e5f6071${i}`,
+        senderKnown: i !== 2,
+        purpose,
+        askKind: (i % 2 ? 'reply' : 'decision') as 'decision',
+        replyBy: 'tomorrow' as const,
+        goal: null,
+        link: null,
+        receivedAt: at - (i + 1) * 25 * 60_000,
+        messageCount: i + 1,
+        lastFromOwner: false,
+      }),
+    ),
+    'pass-c',
+  );
+  if (!posted.ok) throw new Error('inbox refused');
+  new InboxBodies(dataDir).putAll(posted.ids.map((id, i) => [id, `Message ${i} text.`]));
   const handle: ServerHandle = createServer({
     port: 0,
     dataDir,
@@ -141,6 +332,7 @@ async function main() {
     markdownAppDistDir: appDist,
     requireSignInToWrite: false,
     ownerEmail: OWNER_EMAIL,
+    emailCodeSignIn: true,
     spawnerAgentId: null,
     inboxTransport: { ready: () => false, send: async () => ({ ok: false, error: 'unused' }) },
   });
@@ -270,15 +462,78 @@ async function main() {
   const diff = member('app.js');
   const redline = member('notes.md');
   const board = `/workspaces/${ws}`;
+  // A ticket item that names the doc: the bar at the doc's foot.
+  const dock = handle.tasks.addReviewItem(
+    tasks[1] as string,
+    {
+      shape: 'decision',
+      headline: 'Is the signup page ready?',
+      detail: `Read [the page](${board}/docs/${doc}).\n\nIt has \`code\`.\n\n\`\`\`\nconst a = 1;\n\`\`\``,
+      options: [
+        { id: 'y', label: 'Ready' },
+        { id: 'n', label: 'Not yet' },
+      ],
+    },
+    { actor: { id: LEAD.agentId, name: LEAD.agentName, kind: 'agent' } },
+  );
+  if (!dock.ok) throw new Error('dock item refused');
+  const chartFile = join(dir, 'charts.mdx');
+  writeFileSync(chartFile, `# Charts\n\n${LINE}\n\nBetween.\n\n${BARS('vertical')}\n\nAnd.\n\n${WATERFALL}\n\nEnd.\n`);
+  const charts = String(
+    (await post(`${board}/docs`, { docId: 'charts', type: 'markdown', sourceUrl: chartFile })).docId,
+  );
+  const mockFile = join(dir, 'mock.html');
+  const mockHtml = '<!doctype html><title>Harborlight mock</title><h1>Dock</h1><p>A mock.</p>';
+  writeFileSync(mockFile, mockHtml);
+  const mock = String(
+    (await post(`${board}/docs`, { docId: 'mock', type: 'mockup', sourceUrl: mockFile })).docId,
+  );
+  await post(`${board}/docs:attach`, { docId: mock });
+  const white = String((await post(`${board}/whiteboards`, { title: 'Riverbend plan' })).url);
+  const home2 = await goalsHome(dir, appDist, widgetDist);
+  const still = standalone(base, mockHtml);
   const nav = (n: string) =>
     `(() => { const b = document.querySelector('.board-nav-item[data-nav="${n}"]'); if (!b) return false; b.click(); return true; })()`;
   const click = (sel: string) =>
     `(() => { const b = document.querySelector(${JSON.stringify(sel)}); if (!b) return false; b.click(); return true; })()`;
   const chat = `(() => { const b = document.querySelector('[data-lead-chat="button"]')?.shadowRoot?.querySelector('button'); if (!b) return false; b.click(); return true; })()`;
+  const banner = `document.querySelector('meeting-banner')?.shadowRoot?.querySelector('.banner')`;
+  const coach = `document.querySelector('.coach-card-host')?.shadowRoot?.querySelector('.cw-coach')`;
+  const dockRoot = `document.querySelector('.doc-dock-host')?.shadowRoot`;
   const chatOpen = `!!document.querySelector('[data-lead-chat="layer"]')?.shadowRoot?.querySelector('.lc-list')?.textContent.includes('Message 7')`;
   /** name, path, what says it has drawn, then clicks each followed by a read. */
   const pages: Array<[string, string, string, Array<[string, string, string?]>]> = [
-    ['home', '/', `!!document.querySelector('#landing-boards') && !!document.querySelector('.home-nav')`, []],
+    ['home', '/', `document.querySelectorAll('#inbox .inbox-rows > .inbox-row').length > 1 && document.activeElement?.id === 'inbox'`, [
+      ['inbox-cursor', 'key:j', `!!document.querySelector('.inbox-row-cursor')`],
+      ['inbox-open', 'key:o', `/Message \\d text/.test(document.querySelector('.inbox-row-open .inbox-msg')?.textContent ?? '')`],
+      ['inbox-snooze', click('.inbox-row-open [data-act="snooze"]'), `!!document.querySelector('.inbox-modal')`],
+      ['inbox-closed', 'key:Escape', `!document.querySelector('.inbox-modal')`],
+      ['inbox-keys', 'key:?', `!!document.querySelector('.inbox-keys')`],
+      ['inbox-keys-closed', 'key:Escape', `!document.querySelector('.inbox-keys')`],
+      ['inbox-toast', 'key:e', `!!document.querySelector('.inbox-toast:not([hidden]) button')`],
+    ]],
+    ['home-offer', '/?cw=offer', `${banner}?.textContent.includes('Saltmarsh call')`, [
+      ['failed', `(() => { ${banner}.querySelector('button.primary').click(); return true; })()`, `!!${banner}?.querySelector('.error')`],
+    ]],
+    ['home-joined', '/?cw=joined', `!!${banner}?.classList.contains('joined')`, []],
+    ['home-goals', `${home2.base}/`, `!!document.querySelector('.goalbar .goal-top') && !!document.querySelector('[data-remote-item]')`, [
+      ['by-goal', click('label[for="goal-view-goals"]'), `document.querySelector('#goal-view-goals').checked`],
+      ['remote-item', click('.goal-view-goals [data-remote-item]'), `!document.getElementById('remote-item').hidden && !!document.querySelector('#remote-item .board-walk-title')`],
+    ]],
+    ['board-coach', `${board}?cw=coach`, `!!${coach}`, [
+      ['why', `(() => { ${coach}.querySelectorAll('.cw-coach-acts button')[1].click(); return true; })()`, `!!${coach}?.querySelector('.cw-coach-why')`],
+    ]],
+    ['charts', `${board}/docs/${charts}`, `document.querySelectorAll('svg .mdx-bar-value, svg.mdx-chart, .mdx-chart svg').length > 1 && document.querySelector('.ProseMirror')?.textContent.includes('End.')`, []],
+    ['mock', `${board}/mockups/${mock}`, `!!document.querySelector('.cw-host-nav') && !!document.querySelector('.cw-bar')`, [
+      ['comments', click('.cw-comments')],
+    ]],
+    ['whiteboard', white, `!!document.querySelector('.excalidraw canvas')`, []],
+    ...still.paths.map((p): [string, string, string, []] => [
+      `page${p.replace('/', '-')}`,
+      `${still.base}${p}`,
+      p === '/waiting-stuck' ? `document.querySelector('#cw-wait')?.dataset.state === 'stuck'` : `document.readyState === 'complete' && document.body.textContent.trim().length > 10`,
+      [],
+    ]),
     ['board', board, `!!document.querySelector('.board-nav-item[data-nav]') && document.body.textContent.includes('Paint the slipway')`, [
       ['tasks', nav('tasks')],
       ['library', nav('library')],
@@ -291,12 +546,14 @@ async function main() {
     ['doc', `${board}/docs/${doc}`, `!!document.querySelector('.ProseMirror')?.textContent.includes('dusk') && !!document.querySelector('#shell[data-rp-comments]')`, [
       ['comments', click('#toggle-threads')],
       ['chat', chat, chatOpen],
+      ['split', `(() => { const b = document.querySelector('.rp-split') ?? [...document.querySelectorAll('*')].map((e) => e.shadowRoot?.querySelector('.rp-split')).find(Boolean); if (!b) return false; b.click(); return true; })()`],
+      ['dock-open', `(() => { const b = ${dockRoot}?.querySelector('.cw-dock-item'); if (!b) return false; b.click(); return true; })()`, `!!${dockRoot}?.querySelector('.cw-dock-scrim .doc-dock-md')`],
     ]],
     ['diff', `${board}/docs/${encodeURIComponent(diff)}`, `[...document.querySelectorAll('.cm-line')].some((l) => l.textContent.startsWith('const tide = 10'))`, []],
     ['redline', `${board}/docs/${encodeURIComponent(redline)}`, `!!document.querySelector('.ProseMirror ins.cw-ins') && !!document.querySelector('del.cw-del, .cw-balloon, .cw-del-chip')`, []],
     ['settings', '/settings', `(document.getElementById('settings-root')?.children.length ?? 0) > 0 && !/Loading/.test(document.body.textContent)`, []],
     ['access', '/access', `(document.getElementById('settings-root')?.children.length ?? 0) > 0 && !/Loading/.test(document.body.textContent)`, []],
-    ['signin', '/signin', `document.body.children.length > 0`, []],
+    ['signin', '/signin', `!!document.querySelector('input') && !document.body.textContent.includes('not_found')`, []],
   ];
   const owner = signedInPerson(handle, dataDir, base, { email: OWNER_EMAIL });
   const [name, value] = (owner.headers.cookie ?? '').split(/=(.*)/s);
@@ -307,6 +564,7 @@ async function main() {
     [430, 932, false],
     [1180, 820, true],
   ] as const) {
+    if (OWN && (dark || width !== 1180)) continue;
     const b = await launchChrome(
       resolveChromeBin(undefined),
       (p) => chromeLaunchArgs({ width, height }, p),
@@ -333,15 +591,44 @@ async function main() {
     await cdp.send('Emulation.setEmulatedMedia', {
       features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }],
     });
-    await cdp.send('Network.setCookie', { name, value, url: base, httpOnly: true, sameSite: 'Lax' });
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
-      source: `try { localStorage.setItem('feedback-user-name', 'Alice'); } catch {}${
-        CONTROL
-          ? `document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style');
-             s.textContent = ':root{--home-fg:rgb(1,2,3) !important;--accent-fill-hover:rgb(1,2,3) !important;--bg-control-hover:rgb(1,2,3) !important;--diff-add-bg:rgb(1,2,3) !important;--chat-agent-bg:rgb(1,2,3) !important;--signin-fill-hover:rgb(1,2,3) !important;--danger-fg:rgb(1,2,3) !important}';
+      source: `try { localStorage.setItem('feedback-user-name', 'Alice'); } catch {}
+        (() => {
+          const want = new URLSearchParams(location.search).get('cw');
+          if (want === 'offer' || want === 'joined') {
+            window.open = () => null;
+            const real = window.fetch;
+            window.fetch = (u, init) => {
+              const s = String(u?.url ?? u);
+              if (s.endsWith('/api/calendar/events')) return Promise.resolve(Response.json({ events: [{ id: 'e1', title: 'Saltmarsh call',
+                startTime: new Date(Date.now() + 300000).toISOString(), endTime: null, hasMeetingLink: true, joinable: true,
+                joined: want === 'joined', docUrl: '/x' }] }));
+              if (s.includes('/calendar/events/')) return Promise.resolve(Response.json({ message: 'The bot could not join.' }, { status: 500 }));
+              return real(u, init);
+            };
+          }
+          if (want === 'coach') {
+            const Real = window.EventSource;
+            window.EventSource = function (url, init) {
+              if (!String(url).startsWith('/coach/stream')) return new Real(url, init);
+              const t = new EventTarget();
+              t.close = () => {};
+              setTimeout(() => t.dispatchEvent(new MessageEvent('coach', { data: JSON.stringify({ type: 'moment', moment: {
+                id: 'm-1', at: Date.now(), name: 'Coach', line: 'Ship the Saltmarsh notes before lunch.', goal: 'Friday holds' } }) })), 50);
+              return t;
+            };
+          }
+        })();${
+          CONTROL || OWN
+            ? `document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style');
+             s.textContent = ':root{${
+               OWN
+                 ? ownNames()
+                 : CONTROLS.map((n) => `${n}:rgb(1,2,3) !important`).join(';')
+             }}';
              document.head.append(s); });`
-          : ''
-      }`,
+            : ''
+        }`,
     });
     for (const [page, path, ready, clicks] of pages) {
       if (dark && page !== 'doc' && page !== 'redline') continue;
@@ -374,13 +661,20 @@ async function main() {
         }
       };
       step(tag);
+      // One host, two servers: the cookie of the one about to be opened.
+      const at2 = home2.cookie.indexOf('=');
+      const mine = path.startsWith(home2.base)
+        ? { name: home2.cookie.slice(0, at2), value: home2.cookie.slice(at2 + 1) }
+        : { name, value };
+      await cdp.send('Network.setCookie', { ...mine, url: base, httpOnly: true, sameSite: 'Lax' });
       const loaded = cdp.once('Page.loadEventFired');
-      await cdp.send('Page.navigate', { url: `${base}${path}` });
+      await cdp.send('Page.navigate', { url: path.startsWith('http') ? path : `${base}${path}` });
       await withTimeout(loaded, 30_000, tag);
       await ok(`${tag} drawn`, ready);
       await read(tag);
       for (const [what, act, then] of clicks) {
-        if (!(await cdp.evaluate(act))) {
+        if (act.startsWith('key:')) await press(cdp, act.slice(4));
+        else if (!(await cdp.evaluate(act))) {
           missed.push(`${tag} ${what}: nothing to click`);
           continue;
         }
@@ -394,6 +688,8 @@ async function main() {
   writeFileSync(OUT, JSON.stringify({ reads, missed }));
   step(`missed: ${JSON.stringify(missed)}`);
   for (const b of browsers) await stopBrowser(b.proc, b.profile);
+  still.stop();
+  await home2.stop();
   await handle.stop();
 }
 await main();
