@@ -87,7 +87,7 @@ const READ = `(() => {
     const go = (el, p) => {
       for (const a of el.getAnimations ? el.getAnimations({ subtree: false }) : []) { try { a.finish(); } catch { a.cancel(); } }
       const cls = (el.getAttribute('class') || '').trim().split(/\\s+/).filter(Boolean).sort().join('.');
-      const key = p + '>' + el.localName + (cls ? '.' + cls : '') + '[' + [...el.parentNode.children].indexOf(el) + ']';
+      const key = p + '>' + el.localName + (cls ? '.' + cls : '') + '[' + [...el.parentNode.children].filter((s) => s.localName === el.localName && (s.getAttribute('class') || '') === (el.getAttribute('class') || '')).indexOf(el) + ']';
       els[key] = colors(el, null);
       for (const ps of ['::before', '::after']) {
         if (getComputedStyle(el, ps).content !== 'none') els[key + ps] = colors(el, ps);
@@ -122,6 +122,7 @@ const READ = `(() => {
       }
     };
     for (const s of [...root.styleSheets, ...(root.adoptedStyleSheets || [])]) {
+      if (s.disabled || (s.media.mediaText && !matchMedia(s.media.mediaText).matches)) continue;
       let list; try { list = s.cssRules; } catch { continue; }
       sheets++;
       add(list, '');
