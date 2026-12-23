@@ -136,6 +136,36 @@ describe("Home's cold threads when other docs fill the cache", () => {
   });
 });
 
+describe('a cold doc whose state could not be read', () => {
+  it('has its threads again on the next read, not when it is next written', async () => {
+    const state = new MemoryDocStateStore();
+    const docStore = new DocStore({
+      dataDir,
+      docState: state,
+      sse: new SseBus(),
+      webhooks: createWebhookDispatcher({ onLog: () => {} }),
+    });
+    try {
+      docStore.getOrCreate('riverbend-plan', { type: 'markdown', title: 'Riverbend plan' });
+      expect(docStore.docEdits.setDocContent('riverbend-plan', 'Ten boats\n').ok).toBe(true);
+      const find = { find: 'Ten boats' };
+      const made = await docStore.createThreadByFind('riverbend-plan', find, AGENT, 'Which ten?');
+      expect(made.ok).toBe(true);
+      expect(docStore.evictDoc('riverbend-plan')).toBe(true);
+
+      const read = state.read.bind(state);
+      state.read = () => {
+        throw new Error('the disk did not answer');
+      };
+      expect(docStore.peekThreads('riverbend-plan')).toEqual([]);
+      state.read = read;
+      expect(docStore.peekThreads('riverbend-plan')).toHaveLength(1);
+    } finally {
+      docStore.stop();
+    }
+  });
+});
+
 describe('the length of a cold doc', () => {
   it('is read off its state once while that is unchanged, and again after a write', () => {
     const state = new MemoryDocStateStore();
