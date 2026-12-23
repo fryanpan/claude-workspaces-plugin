@@ -38,7 +38,9 @@ Bun.serve({
     const m = process.memoryUsage();
     const t = s.objectTypeCounts;
     const MB = (n: number) => Math.round(n / 1048576);
+    const c0 = Bun.nanoseconds();
     const now = heldSizes.read();
+    const sizesMs = (Bun.nanoseconds() - c0) / 1e6;
     const grew = [...now]
       .map(([l, v]) => {
         const b = before?.get(l);
@@ -55,7 +57,7 @@ Bun.serve({
         .join(' ');
     const st = h.docStore.stats();
     return new Response(
-      `heap=${MB(s.heapSize)} ab=${MB(m.arrayBuffers)} rss=${MB(m.rss)} str=${t.string} obj=${t.Object} arr=${t.Array} u8=${t.Uint8Array} resident=${st.residentDocs} uncollected=${JSON.stringify(st.uncollected)} cold=${JSON.stringify(st.coldThreads)}\n    n: ${top('dn')}\n    b: ${top('db')}`,
+      `sizesRead=${sizesMs.toFixed(2)}ms/${now.size} heap=${MB(s.heapSize)} ab=${MB(m.arrayBuffers)} rss=${MB(m.rss)} str=${t.string} obj=${t.Object} arr=${t.Array} u8=${t.Uint8Array} resident=${st.residentDocs} uncollected=${JSON.stringify(st.uncollected)} cold=${JSON.stringify(st.coldThreads)}\n    n: ${top('dn')}\n    b: ${top('db')}`,
     );
   },
 });
