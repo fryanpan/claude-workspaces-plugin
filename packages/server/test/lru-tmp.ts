@@ -30,7 +30,15 @@ const cache = new ColdThreadsCache(100_000, 600 * 2600);
 const wrote = () => {
   if (mode.includes('renew') && ++writes % 1024 === 0) m = new Map(m);
 };
+const small = new Map<string, unknown>();
 const touch = (k: string) => {
+  // A few entries set and deleted all day, each a promise with a little state.
+  if (mode.startsWith('small')) {
+    const held = { k, at: ++clock };
+    small.set(k, Promise.resolve(held));
+    if (small.size > 6) small.delete(small.keys().next().value as string);
+    return;
+  }
   if (mode.startsWith('class')) {
     cache.get(k, () => fresh(k).t as never);
     return;
@@ -58,7 +66,7 @@ const touch = (k: string) => {
 };
 for (let i = 0; i < 600; i++) touch(`k${i}`);
 if (mode.includes('pin')) {
-  const it = m.values();
+  const it = (mode.startsWith('small') ? small : m).values();
   it.next();
   pin = it;
 }
