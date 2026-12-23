@@ -96,6 +96,8 @@ export {
   inlineMarksToDelta,
   normalizeHeadingLevels,
   applyMarkdownToFragment,
+  applyReadMarkdown,
+  readMarkdown,
   parseMarkdownBlocks,
   normalizeMarkdown,
   serializeFragmentToMarkdown,

@@ -461,22 +461,6 @@ function blockTexts(blocks: readonly Y.XmlElement[]): string[] {
 }
 
 /**
- * The same, for blocks straight out of `parseMarkdownBlocks`.
- *
- * They belong to no document yet, and reading a Yjs type before it is in one
- * is an error — every block would have come back "unreadable" and the count
- * would have been the doc's own block count, which is right only by accident.
- * A scratch `Y.Doc` is the cheapest place to put them; the caller has already
- * paid for the parse and uses these blocks for nothing else.
- */
-function incomingBlockTexts(blocks: Y.XmlElement[]): string[] {
-  const scratch = new Y.Doc();
-  const fragment = prose.getProseFragment(scratch);
-  fragment.push(blocks);
-  return blockTexts(fragment.toArray() as Y.XmlElement[]);
-}
-
-/**
  * The one log line for an attach whose file is not on disk (`isDataless`):
  * the doc, the errno and what happens next. No stack, because nothing here is
  * a fault to debug, and no path, because a path under a cloud-sync folder can
@@ -2237,9 +2221,8 @@ export class FileBindings {
       binding.lastSyncError = undefined;
       return { ok: true };
     }
-    const opts = parseOptsFor(binding.path);
-    const diskBlocks = prose.parseMarkdownBlocks(md, opts);
-    if (diskBlocks.length === 0) return { ok: false, error: 'missing' };
+    const disk = prose.readMarkdown(md, parseOptsFor(binding.path));
+    if (disk.fragment.length === 0) return { ok: false, error: 'missing' };
     binding.diskSource = md;
     const fragment = prose.getProseFragment(doc.ydoc);
     // A force-pull is the bluntest disk-wins path there is: it cleared the
@@ -2250,13 +2233,13 @@ export class FileBindings {
     const liveBefore = prose.serializeFragmentToMarkdown(fragment);
     const delta = blockDelta(
       blockTexts(fragment.toArray() as Y.XmlElement[]),
-      incomingBlockTexts(diskBlocks),
+      blockTexts(disk.fragment.toArray() as Y.XmlElement[]),
     );
     doc.ydoc.transact(() => {
       // Block-level diff, not delete-all + push: blocks the rewrite didn't
       // touch keep their Y.XmlText identity, so their thread anchors keep
       // resolving instead of every thread in the doc orphaning.
-      prose.applyMarkdownToFragment(fragment, md, opts);
+      prose.applyReadMarkdown(fragment, disk);
     }, 'file-watch');
     // The diff above keys blocks by their serialized markdown, so a block
     // whose only defect is an ATTRIBUTE (a legacy string heading level, which
@@ -2376,8 +2359,10 @@ export class FileBindings {
     // rewrite, broken anchors) or, with un-flushed live edits, 'conflict'
     // (backup + syncError + reassert over the human's formatting). Parse
     // cost is fine here: we only get this far on a detected mtime change.
-    const opts = parseOptsFor(binding.path);
-    const diskNormalized = prose.normalizeMarkdown(md, opts);
+    // One parse for the whole reconcile: this comparison, the block delta and
+    // the apply below all read it.
+    const disk = prose.readMarkdown(md, parseOptsFor(binding.path));
+    const diskNormalized = prose.serializeFragmentToMarkdown(disk.fragment);
     if (diskNormalized === currentSerialized) {
       // Formatting-variant of the live content — semantically in-sync.
       // Leave the file as the external tool wrote it.
@@ -2403,19 +2388,7 @@ export class FileBindings {
       return decision;
     }
     // decision === 'apply' — disk changed externally and the live doc is clean.
-    let blocks: Y.XmlElement[];
-    try {
-      blocks = prose.parseMarkdownBlocks(md, opts);
-    } catch (err) {
-      // A parse throw used to vanish into the setTimeout callback, leaving
-      // the doc silently serving pre-edit content. Record + log instead so
-      // getDoc can report WHY it's stale. The fragment is left untouched
-      // (we never started the transact), so the next edit retries cleanly.
-      const message = err instanceof Error ? err.message : String(err);
-      this.recordSyncError(doc, binding, `parse failed: ${message}`);
-      console.error(`[doc-store] ${doc.docId}: disk→doc parse failed for ${binding.path}:`, err);
-      return decision;
-    }
+    const blocks = disk.fragment.toArray() as Y.XmlElement[];
     if (blocks.length === 0) {
       // Don't wipe to empty on a parse that produced nothing — but DON'T
       // do it silently either (the old behavior). Surface it.
@@ -2446,12 +2419,9 @@ export class FileBindings {
     // safe to let disk win — but it says nothing about the file having moved
     // FORWARD. A shortened copy is applied by the same arm as an edited one,
     // and the words it drops were only ever in the `.ydoc`.
-    const delta = blockDelta(
-      blockTexts(fragment.toArray() as Y.XmlElement[]),
-      incomingBlockTexts(blocks),
-    );
+    const delta = blockDelta(blockTexts(fragment.toArray() as Y.XmlElement[]), blockTexts(blocks));
     doc.ydoc.transact(() => {
-      prose.applyMarkdownToFragment(fragment, md, opts);
+      prose.applyReadMarkdown(fragment, disk);
     }, 'file-watch');
     const sidsAfter = new Set(suggestOps.scanSuggestions(fragment).keys());
     const droppedSids = [...sidsBefore].filter((sid) => !sidsAfter.has(sid));
