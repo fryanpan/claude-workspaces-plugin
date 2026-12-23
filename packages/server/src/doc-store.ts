@@ -60,7 +60,9 @@ import {
   FileBindings,
   type PrereadFile,
 } from './file-binding.ts';
+import { sizesLine, tracked, trackedNested } from './held-sizes.ts';
 import { UncollectedDocs, type UncollectedKind, kindOfDoc } from './uncollected-docs.ts';
+import { registerDocSizes } from './ydoc-sizes.ts';
 
 /** Moved to `live-doc-fanout.ts` with the presence ticker it drives — re-exported
  *  under the name it was first published as. */
@@ -559,7 +561,7 @@ function commentsIn(threads: readonly Thread[]): number {
 }
 
 export class DocStore {
-  private docs = new Map<string, LiveDoc>();
+  private docs = tracked('doc-store.docs', new Map<string, LiveDoc>());
 
   /**
    * Everything that keeps a live doc and a file on disk saying the same
@@ -714,11 +716,14 @@ export class DocStore {
    * `staleWriteCheck`: a reader whose last read predates the last human edit
    * is holding a stale copy. In-memory, like the marker it is compared to.
    */
-  private agentReads = new Map<string, Map<string, number>>();
+  private agentReads = trackedNested(
+    'doc-store.agentReads',
+    new Map<string, Map<string, number>>(),
+  );
   /** docId → last time anything reached for this doc (see `touchDoc`). */
-  private lastTouchedAt = new Map<string, number>();
+  private lastTouchedAt = tracked('doc-store.lastTouchedAt', new Map<string, number>());
   /** docId → last time a person's editor left it (`notePersonLeft`). */
-  private lastPersonAt = new Map<string, number>();
+  private lastPersonAt = tracked('doc-store.lastPersonAt', new Map<string, number>());
 
   /**
    * Set by `stop()`. A deferred bind is the one piece of work that can land
@@ -733,6 +738,7 @@ export class DocStore {
     stats: () => this.stats(),
     readBuffers: () => this.bufferCounters(),
     readConnections: connectionCounts,
+    readSizes: sizesLine(),
   });
   /** Which caller brought each doc into memory (doc-load-sites.ts). */
   private readonly loadSites = new DocLoadSites();
@@ -759,7 +765,7 @@ export class DocStore {
    * that was just created or just hydrated is never evicted before anyone
    * has had a chance to touch it.
    */
-  private hydratedAt = new Map<string, number>();
+  private hydratedAt = tracked('doc-store.hydratedAt', new Map<string, number>());
 
   /** The eviction policy's clock. See `DocStoreConfig.now`. */
   /** The thread verbs, and this store seen through the contract they need. */
@@ -1239,6 +1245,7 @@ export class DocStore {
 
   constructor(private cfg: DocStoreConfig) {
     if (!existsSync(cfg.dataDir)) mkdirSync(cfg.dataDir, { recursive: true });
+    registerDocSizes(this.docs);
     this.repos = new RepoRegistry(cfg.dataDir);
     this.componentGrants = new ComponentGrants(cfg.dataDir);
     this.componentBuilds = new DocComponentBuilds(
@@ -1639,19 +1646,22 @@ export class DocStore {
    * `lastTextEditAt` when it FIRST parked, carried across re-parks, so
    * the bind that finally lands knows whether anybody wrote in the meantime.
    */
-  private readonly parkedSources = new Map<
-    string,
-    {
-      reason: string;
-      at: number;
-      note: string;
-      retryPath?: string;
-      editedBefore?: number;
-      /** Set by a deferred read that came back with no bytes, so the retry's
-       *  own "being read" park does not hide why the last one failed. */
-      failed?: true;
-    }
-  >();
+  private readonly parkedSources = tracked(
+    'doc-store.parkedSources',
+    new Map<
+      string,
+      {
+        reason: string;
+        at: number;
+        note: string;
+        retryPath?: string;
+        editedBefore?: number;
+        /** Set by a deferred read that came back with no bytes, so the retry's
+         *  own "being read" park does not hide why the last one failed. */
+        failed?: true;
+      }
+    >(),
+  );
 
   /** Note why `docId` is parked, replacing any older reason. */
   private parkSource(
@@ -2044,7 +2054,7 @@ export class DocStore {
    * a board's fan-out asks for the same doc from several callers in the same
    * tick, and each of those must not start its own read.
    */
-  private readonly deferredBinds = new Set<string>();
+  private readonly deferredBinds = tracked('doc-store.deferredBinds', new Set<string>());
 
   /**
    * Read a doc's bound file off the main thread, then bind it.
@@ -2469,7 +2479,7 @@ export class DocStore {
    * Cleared the moment anything asks for the doc through `get` (which binds
    * it properly) and when it leaves memory.
    */
-  private readonly unboundReads = new Set<string>();
+  private readonly unboundReads = tracked('doc-store.unboundReads', new Set<string>());
 
   /**
    * A doc for a request that only READS it — the threads listing, and
@@ -3080,7 +3090,10 @@ export class DocStore {
    *  coming into memory, `peekThreads` asks the resident doc first, and a doc
    *  leaving memory is struck from every map, so nothing here can answer for
    *  a doc that moved. */
-  private readonly threadsAhead = new Set<Map<string, Thread[]>>();
+  private readonly threadsAhead = trackedNested(
+    'doc-store.threadsAhead',
+    new Set<Map<string, Thread[]>>(),
+  );
 
   /**
    * Read, ahead of a synchronous walk, the cold docs that walk will ask
@@ -4197,7 +4210,10 @@ export class DocStore {
     }
   }
 
-  private saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private saveTimers = tracked(
+    'doc-store.saveTimers',
+    new Map<string, ReturnType<typeof setTimeout>>(),
+  );
 
   private saveToDisk(doc: LiveDoc): void {
     const prev = this.saveTimers.get(doc.docId);

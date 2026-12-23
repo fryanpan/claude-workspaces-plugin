@@ -64,6 +64,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, watch, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { resolveCommit } from './git-diff.ts';
+import { tracked } from './held-sizes.ts';
 
 const FILENAME = 'dispatches.json';
 const FORMAT_VERSION = 1;
@@ -184,7 +185,7 @@ export class DispatchRegistry {
   private readonly watchFactory: WatchFactory;
   private readonly isTaskOver: (taskId: string) => boolean;
   private readonly headCommitOf: (worktreePath: string) => string | null;
-  private readonly entries = new Map<string, Entry>();
+  private readonly entries = tracked('dispatch-registry.entries', new Map<string, Entry>());
   /** Set when the file on disk was unreadable and moved aside. */
   readonly loadError: string | null = null;
   /** Task ids whose persisted dispatch was already stale at boot — a finished

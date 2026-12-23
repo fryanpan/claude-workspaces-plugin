@@ -25,6 +25,7 @@
  */
 
 import { LEAD_PRESENCE_EVENT, type LeadPresence } from '@claude-workspaces/core';
+import { tracked } from './held-sizes.ts';
 
 export { LEAD_PRESENCE_EVENT, type LeadPresence };
 
@@ -90,7 +91,7 @@ export function createLeadPresenceMonitor(deps: LeadPresenceMonitorDeps): LeadPr
   // docId → the last `live` its pages were told. Change-only is keyed on
   // this one bit: it is what the banner shows, and an observedAt that ticks
   // on every heartbeat is not a change anybody needs to hear about.
-  const last = new Map<string, boolean>();
+  const last = tracked('lead-presence.last', new Map<string, boolean>());
 
   const reread = (docId: string): void => {
     const presence = readLeadPresence(deps.source, docId);

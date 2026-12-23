@@ -5,6 +5,7 @@ import { type Event, buildEventDoc, eventId, payloadDigest, toUtcIso } from './a
 import { type ActorKind, isOwnerActor } from './actor-identity.ts';
 import type { FeedbackWs, LiveDoc } from './doc-store.ts';
 import { type EventDevice, currentEventOrigin, inOpenRequest } from './event-origin.ts';
+import { tracked } from './held-sizes.ts';
 import { announcedNameOf } from './yjs-protocol.ts';
 
 /**
@@ -104,7 +105,7 @@ export interface EditSessionTrackerOptions {
 }
 
 export class EditSessionTracker {
-  private readonly open = new Map<string, OpenSession>();
+  private readonly open = tracked('edit-sessions.open', new Map<string, OpenSession>());
   private readonly idleMs: number;
   private readonly maxSessionMs: number;
 

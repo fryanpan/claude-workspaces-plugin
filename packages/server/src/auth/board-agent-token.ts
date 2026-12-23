@@ -47,6 +47,7 @@
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { tracked } from '../held-sizes.ts';
 import { type TokenFormat, mintToken, tokenClaims, tokenKey } from './signed-token.ts';
 
 const VERSION = 'at2';
@@ -157,7 +158,10 @@ export function boardTokensPath(dataDir: string): string {
 export class BoardAgentTokens {
   private records: BoardTokenRecord[] | null = null;
   /** The tokens held for board socket sessions, in this process only. */
-  private readonly held = new Map<string, BoardTokenRecord>();
+  private readonly held = tracked(
+    'auth/board-agent-token.held',
+    new Map<string, BoardTokenRecord>(),
+  );
 
   constructor(
     private readonly path: string,

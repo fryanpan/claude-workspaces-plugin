@@ -36,6 +36,7 @@ import {
 } from './bound-path-checked.ts';
 import { type OnStamp, stampOf } from './file-stamp.ts';
 import { GuardRefused } from './guard-refused.ts';
+import { tracked } from './held-sizes.ts';
 import { syncWaits } from './sync-waits.ts';
 import { createTree, existsTree } from './tree-fs-create.ts';
 import {
@@ -94,7 +95,7 @@ export interface PathGuard {
  * whichever set.
  */
 export class PathGuards {
-  private readonly set = new Set<PathGuard>();
+  private readonly set = tracked('bound-path-guard.set', new Set<PathGuard>());
 
   add(guard: PathGuard): () => void {
     this.set.add(guard);

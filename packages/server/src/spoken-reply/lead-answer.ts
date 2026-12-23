@@ -20,6 +20,7 @@
  * by then. A socket that spoke for nobody drops its waits, and the route tells
  * the lead the answer reached nobody.
  */
+import { tracked } from '../held-sizes.ts';
 import { type SpokenAnswer, shapedAnswer } from './answer.ts';
 import { withoutCues } from './cues.ts';
 
@@ -59,7 +60,7 @@ interface Waiting {
 }
 
 export class LeadAnswers {
-  private waiting = new Map<string, Waiting>();
+  private waiting = tracked('spoken-reply/lead-answer.waiting', new Map<string, Waiting>());
 
   constructor(private readonly now: () => number = Date.now) {}
 

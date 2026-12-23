@@ -35,6 +35,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { trackedNested } from './held-sizes.ts';
 import { meetingDirPath, meetingWrittenPath } from './meetings.ts';
 import { NOTES_AUTHOR_ID, type NotesDocStore, readNotesOutline } from './notes-doc-access.ts';
 
@@ -67,7 +68,7 @@ function idsOf(raw: unknown): string[] {
  * data dir is given. Without one it lasts as long as the process.
  */
 export function createNotesWrittenBlocks(dataDir?: string): NotesWrittenBlocks {
-  const byMeeting = new Map<string, Set<string>>();
+  const byMeeting = trackedNested('notes-written-blocks.byMeeting', new Map<string, Set<string>>());
   const keyOf = ({ docId, meetingId }: WrittenBlocksIds): string => `${docId}::${meetingId}`;
   const load = (ids: WrittenBlocksIds): Set<string> => {
     const key = keyOf(ids);

@@ -72,6 +72,7 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { heldSizes, sumOf } from './held-sizes.ts';
 import type { FiledItemAddress } from './keep-moving.ts';
 import { type StallSnapshot, withoutStandingWaits } from './stall-nudge.ts';
 
@@ -186,6 +187,9 @@ export class KeepMovingRecorder {
   private lastPersisted = '';
 
   constructor(opts: KeepMovingRecorderOptions) {
+    heldSizes.register('keep-moving-verdict.sidecar', this, (s) =>
+      sumOf(Object.values(s.sidecar), (h) => h.length),
+    );
     this.path = opts.path;
     this.cadenceMs = opts.cadenceMs ?? KEEP_MOVING_CADENCE_DEFAULT_MS;
     this.heldOverMs = opts.heldOverMs ?? HELD_OVER_DEFAULT_MS;

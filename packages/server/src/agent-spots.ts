@@ -32,6 +32,7 @@ import {
   type PresenceSpot,
 } from '@claude-workspaces/core/workspace-presence';
 import type * as awarenessProtocol from 'y-protocols/awareness';
+import { tracked, trackedNested } from './held-sizes.ts';
 
 export interface AgentSpotsDeps {
   /** The boards a doc is filed on. */
@@ -66,9 +67,9 @@ export interface AgentSpots {
 export function createAgentSpots(deps: AgentSpotsDeps): AgentSpots {
   // One entry per agent per board. Bounded by the agents that have pointed
   // on a board since boot, which is the roster, not the traffic.
-  const latest = new Map<string, Map<string, AgentSpot>>();
+  const latest = trackedNested('agent-spots.latest', new Map<string, Map<string, AgentSpot>>());
   // Pointers the server holds itself, per board; cleared with their spot.
-  const held = new Set<string>();
+  const held = tracked('agent-spots.held', new Set<string>());
   const heldKey = (workspaceId: string, agentId: string) => `${workspaceId}\n${agentId}`;
   // Only an agent holding its stream is drawn, the board strip's own rule:
   // a spot left by a session that exited is a mark for somebody absent.

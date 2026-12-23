@@ -30,6 +30,7 @@ import {
   parseCaptureMode,
   streamsForSource,
 } from '@claude-workspaces/core';
+import { tracked } from './held-sizes.ts';
 import {
   DEFAULT_MEETING_RETENTION,
   type MeetingRetention,
@@ -612,7 +613,7 @@ function appendReconnectGap(
  * owners of it would be two answers.
  */
 export class MeetingStore {
-  private readonly live = new Map<string, ActiveMeeting>();
+  private readonly live = tracked('meetings.live', new Map<string, ActiveMeeting>());
   /** See the `now` option. */
   readonly clock: () => number;
   private readonly docInfo: DocInfoResolver;

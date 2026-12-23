@@ -32,6 +32,7 @@ import { type KeyTerms, boardKeyTerms } from './board-key-terms.ts';
 import type { BoardMembership } from './board-membership.ts';
 import { parseDocKey } from './doc-key.ts';
 import type { DocStore } from './doc-store.ts';
+import { tracked } from './held-sizes.ts';
 import { spokenReviewComment } from './huddle.ts';
 import type { LandingPart } from './landing-changes.ts';
 import { createMeetingAttendees, parseMeetingEvent } from './meeting-attendees.ts';
@@ -456,7 +457,10 @@ export function wireMeetings(deps: MeetingWiringDeps) {
    * /callback. In memory on purpose: a state that did not survive a restart
    * only costs the person one more click on Connect.
    */
-  const calendarOauthStates = new Map<string, number>();
+  const calendarOauthStates = tracked(
+    'meeting-wiring.calendarOauthStates',
+    new Map<string, number>(),
+  );
 
   return {
     meetingStore,

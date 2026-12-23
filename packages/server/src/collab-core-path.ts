@@ -32,6 +32,7 @@ import {
 import type * as Y from 'yjs';
 import type { CollabRooms } from './collab-rooms.ts';
 import type { FeedbackWs, LiveDoc } from './doc-store.ts';
+import { heldSizes, tracked } from './held-sizes.ts';
 
 /** Close code for "the doc you were synced to was replaced; reconnect". */
 const DOC_REPLACED = 1012;
@@ -86,9 +87,10 @@ export class CollabCorePath implements CoreSync {
   private readonly host: RoomHost;
   private readonly held = new WeakMap<FeedbackWs, Held>();
   /** Room id → doc id, for the rooms open now. */
-  private readonly docOfRoom = new Map<string, string>();
+  private readonly docOfRoom = tracked('collab-core-path.docOfRoom', new Map<string, string>());
 
   constructor(private readonly opts: CollabCorePathOptions) {
+    heldSizes.register('collab-core-path.rooms', this, (c) => c.host.openRooms().length);
     this.host = createRoomHost({
       role: (who) => roleOfSocket((who as SocketPrincipal).ws),
       docs: {

@@ -33,6 +33,7 @@ import {
   notesMethodUsesLedger,
 } from '@claude-workspaces/core';
 import type { prose } from '@claude-workspaces/core';
+import { tracked } from './held-sizes.ts';
 import { type HaikuNotesComposerOpts, createHaikuNotesComposer } from './meeting-notes-composer.ts';
 import type { NotesComposeInput, NotesComposer } from './meeting-notes.ts';
 import { type NotesLedger, createNotesLedger, nestedNotesInstructions } from './notes-ledger.ts';
@@ -187,7 +188,7 @@ export function createNotesMethodComposer(deps: NotesMethodComposerDeps): NotesC
   // (`nestedNotesInstructions`), which is what gives every point on the
   // checklist somewhere to go. Keyed by model alone, `ledger-haiku` would
   // silently reuse the original's composer and run as the original.
-  const byBuild = new Map<string, NotesComposer>();
+  const byBuild = tracked('notes-method-composer.byBuild', new Map<string, NotesComposer>());
   const buildKey = (method: NotesMethod): string =>
     `${COMPOSE_MODEL[method] ?? 'default'}|${notesMethodUsesLedger(method) ? 'nested' : 'flat'}`;
   for (const method of Object.keys(COMPOSE_MODEL) as NotesMethod[]) {
@@ -220,7 +221,7 @@ export function createNotesMethodComposer(deps: NotesMethodComposerDeps): NotesC
     byBuild.set(key, composer);
   }
 
-  const ledgers = new Map<string, NotesLedger>();
+  const ledgers = tracked('notes-method-composer.ledgers', new Map<string, NotesLedger>());
   function ledgerFor(meetingId: string): NotesLedger | null {
     if (!ledgerCredential) return null;
     const held = ledgers.get(meetingId);

@@ -49,6 +49,7 @@
  * spent (`DIGEST_TEXT_CHARS`); past it the oldest marks go as their line
  * alone, and the digest says how many (`textDropped`).
  */
+import { tracked } from '../held-sizes.ts';
 import { HeldWindow } from '../held-window.ts';
 import type { CoachBacklog, HeldDigest, HeldMark } from './backlog.ts';
 import { type CarriedCount, type CoachCoverage, hourOf } from './coverage.ts';
@@ -179,7 +180,7 @@ export class SessionFeed {
   private readonly runs = new SessionRuns();
 
   /** Closed windows when there is no backlog on disk. */
-  private readonly memory: HeldDigest[] = [];
+  private readonly memory: HeldDigest[] = tracked('coach/session-feed.memory', []);
   private sending: Promise<void> | null = null;
   private stopped = false;
 

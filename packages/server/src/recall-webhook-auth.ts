@@ -19,6 +19,7 @@
  * — which on this server means a `bun install` that has taken prod down
  * before.
  */
+import { tracked } from './held-sizes.ts';
 
 /** Reject a signature older than this. Bounds replay of a captured request. */
 const TOLERANCE_SEC = 5 * 60;
@@ -118,7 +119,7 @@ function timingSafeEqual(a: string, b: string): boolean {
  * grow this without limit.
  */
 export class WebhookReplayGuard {
-  private readonly seen = new Map<string, number>();
+  private readonly seen = tracked('recall-webhook-auth.seen', new Map<string, number>());
   private readonly ttlSec: number;
   private readonly maxEntries: number;
 

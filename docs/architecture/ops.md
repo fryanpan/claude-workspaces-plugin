@@ -79,6 +79,17 @@ heap's commonest object types and biggest growers, so heap growth can be told
 from native growth. `doc-store.ts` owns the sampler and `server.ts` counts each request at the
 front door; neither module imports a subsystem.
 
+`held-sizes.ts` joins Ops and `ydoc-sizes.ts` the doc-store group; neither
+moves a boundary. A collection that lives as long as the server is wrapped
+where it is made (`tracked('activity.seen', new Map())`), under a label fixed in the
+source, and each mem line ends with the ten largest (`sizes=`), the eight that
+grew most since the line before (`sizesGrew=`), and the same two for the
+collections that count bytes (`sizesBytes=`, `sizesBytesGrew=`).
+`cold-threads.anchorBuffers` is the bytes that cached comments' anchors keep
+alive. `yjs.unfinished` and `yjs.pending` are zero on healthy docs. A label a
+reader could not answer for is named in `sizesUnread=`. A new long-lived
+collection takes a label, or growth in it goes unnamed.
+
 `forced-collection.ts` and `connection-counts.ts` join Ops and move no
 boundary. The first runs `Bun.gc(true)` when the heap is over 700 MB, at most
 every 30 minutes, and logs `[mem] forced collection` with what it freed.

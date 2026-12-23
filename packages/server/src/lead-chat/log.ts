@@ -30,6 +30,7 @@ import {
   compareLeadChatEntries,
   parseLeadChatMessage,
 } from '@claude-workspaces/core/lead-chat';
+import { heldSizes, sumOf } from '../held-sizes.ts';
 
 /** How many bytes off the tail one load reads. Four thousand characters at
  *  most per message, so this holds several hundred of the longest. */
@@ -159,7 +160,11 @@ export class LeadChatLog {
   constructor(
     private readonly dataDir: string,
     private readonly readCap: number = LEAD_CHAT_READ_BYTES,
-  ) {}
+  ) {
+    heldSizes.register('lead-chat/log.historyCache', this.historyCache, (m) =>
+      sumOf(m.values(), (h) => h.messages.length),
+    );
+  }
 
   /** The latest `LEAD_CHAT_KEEP` messages the tail holds, the latest line
    *  per id, oldest first. */

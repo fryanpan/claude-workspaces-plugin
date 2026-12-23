@@ -44,6 +44,7 @@ import { DOC_STORE_TIMINGS } from './doc-store-timings.ts';
 import type { FeedbackWs, LiveDoc, ShareAuthorizedSocket } from './doc-store.ts';
 import { type EditSessionTracker, editAuthorOf, noteEditTransaction } from './edit-sessions.ts';
 import { newEventId } from './event-id.ts';
+import { tracked } from './held-sizes.ts';
 import { isPrivateMetaKey } from './private-meta.ts';
 import { newlyOrphaned, orphanedThreadIds } from './review-stale-notify.ts';
 import { touchedBlockKeys } from './scoped-edit-guard.ts';
@@ -251,7 +252,7 @@ export interface LiveDocFanoutHost {
 export class LiveDocFanout {
   /** DocStore that have a live Awareness instance, i.e. the ones the shared
    *  presence ticker has to visit. */
-  private awarenessDocs = new Set<LiveDoc>();
+  private awarenessDocs = tracked('live-doc-fanout.awarenessDocs', new Set<LiveDoc>());
 
   private awarenessTicker: ReturnType<typeof setInterval> | null = null;
 
@@ -370,7 +371,10 @@ export class LiveDocFanout {
    * Registered from the websocket `open` handler and dropped from `close`
    * (server.ts, via `DocStore`), so this holds exactly the live ones.
    */
-  private readonly trackedShareSockets = new Set<ShareAuthorizedSocket>();
+  private readonly trackedShareSockets = tracked(
+    'live-doc-fanout.trackedShareSockets',
+    new Set<ShareAuthorizedSocket>(),
+  );
 
   /**
    * Put a non-doc socket in front of the sweeps below.

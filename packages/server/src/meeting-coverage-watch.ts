@@ -29,6 +29,7 @@ import {
   type CoverageState,
   type MeetingCoverageLive,
 } from '@claude-workspaces/core';
+import { tracked } from './held-sizes.ts';
 import { type ActiveMeeting, NO_AUDIO_GAP_REASON } from './meetings.ts';
 
 /**
@@ -60,7 +61,7 @@ interface Watched {
 }
 
 export class MeetingCoverageWatch {
-  private readonly watched = new Map<string, Watched>();
+  private readonly watched = tracked('meeting-coverage-watch.watched', new Map<string, Watched>());
 
   constructor(private readonly deps: CoverageWatchDeps) {}
 

@@ -45,6 +45,7 @@ import {
   slotForService,
 } from './claude-key-slot.ts';
 import { ACCESS_TOKEN_ENV, claudeKeyAddHint } from './claude-key-source.ts';
+import { tracked } from './held-sizes.ts';
 import { fixedHostFetch } from './outbound-fetch.ts';
 import { ORG_KEY_ENV, isProjectServer } from './project-profile.ts';
 import { readKeychainPassword } from './share/keychain.ts';
@@ -347,11 +348,14 @@ export class ThreadSummarizer {
   private readonly debounceMs: number;
   private readonly waitImpl: WaitFactory;
   /** Pending debounce timer per doc+thread. */
-  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly timers = tracked(
+    'summarize.timers',
+    new Map<string, ReturnType<typeof setTimeout>>(),
+  );
   /** In-flight call per doc+thread — the dedup that makes N browsers cost 1. */
-  private readonly inflight = new Map<string, Promise<void>>();
+  private readonly inflight = tracked('summarize.inflight', new Map<string, Promise<void>>());
   /** A change that landed while a call was in flight; re-run once it lands. */
-  private readonly dirty = new Set<string>();
+  private readonly dirty = tracked('summarize.dirty', new Set<string>());
   /** True while a backfill is draining; cleared by dispose() to stop it. */
   private backfilling = false;
   /** Ends the current pacing wait early, so a stop takes effect at once. */

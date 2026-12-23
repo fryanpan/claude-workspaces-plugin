@@ -71,6 +71,7 @@
  * never grows past one, since the composer mints a fresh requestId per
  * comment and only ever repeats it for its OWN retries.
  */
+import { trackedNested } from './held-sizes.ts';
 
 /** How long a COMPLETED create is remembered, timed from completion. Wide
  *  enough to outlast a realistic client-side timeout-then-retry — this repo
@@ -91,7 +92,7 @@ interface Entry<T> {
 }
 
 export class ThreadRequestDedup<T> {
-  private readonly seen = new Map<string, Entry<T>[]>();
+  private readonly seen = trackedNested('thread-request-dedup.seen', new Map<string, Entry<T>[]>());
 
   /** `now` is the clock the TTL is read from; tests pass their own so a
    *  slow runner cannot age an entry out mid-test. */

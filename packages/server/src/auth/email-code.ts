@@ -39,6 +39,7 @@
  */
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { isEmailLike, normalizeEmail } from '@claude-workspaces/core';
+import { trackedNested } from '../held-sizes.ts';
 
 /** How long a code stays usable. */
 export const CODE_TTL_MS = 10 * 60 * 1000;
@@ -131,11 +132,26 @@ export class EmailCodes {
   private readonly globalStartsPerHour: number;
   private readonly peerStartsPerHour: number;
   /** Up to `MAX_LIVE_CHALLENGES` per address, oldest first. */
-  private readonly challenges = new Map<string, Challenge[]>();
-  private readonly startsByEmail = new Map<string, number[]>();
-  private readonly startsByPeer = new Map<string, number[]>();
-  private readonly verifiesByPeer = new Map<string, number[]>();
-  private readonly hourlyStartsByPeer = new Map<string, number[]>();
+  private readonly challenges = trackedNested(
+    'auth/email-code.challenges',
+    new Map<string, Challenge[]>(),
+  );
+  private readonly startsByEmail = trackedNested(
+    'auth/email-code.startsByEmail',
+    new Map<string, number[]>(),
+  );
+  private readonly startsByPeer = trackedNested(
+    'auth/email-code.startsByPeer',
+    new Map<string, number[]>(),
+  );
+  private readonly verifiesByPeer = trackedNested(
+    'auth/email-code.verifiesByPeer',
+    new Map<string, number[]>(),
+  );
+  private readonly hourlyStartsByPeer = trackedNested(
+    'auth/email-code.hourlyStartsByPeer',
+    new Map<string, number[]>(),
+  );
   private hourlyStarts: number[] = [];
 
   constructor(opts: EmailCodeOptions = {}) {

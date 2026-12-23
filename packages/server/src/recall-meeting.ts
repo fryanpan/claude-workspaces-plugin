@@ -35,6 +35,7 @@ import {
   isTerminalBotState,
   meetingPlatformOf,
 } from '@claude-workspaces/core';
+import { tracked } from './held-sizes.ts';
 import type { MeetingClaude } from './meeting-claude.ts';
 import {
   type MeetingNotesDeps,
@@ -153,11 +154,11 @@ interface BotRecord {
 }
 
 export class RecallMeetingRelay {
-  private readonly byDoc = new Map<string, BotRecord>();
-  private readonly byToken = new Map<string, BotRecord>();
-  private readonly byBotId = new Map<string, BotRecord>();
+  private readonly byDoc = tracked('recall-meeting.byDoc', new Map<string, BotRecord>());
+  private readonly byToken = tracked('recall-meeting.byToken', new Map<string, BotRecord>());
+  private readonly byBotId = tracked('recall-meeting.byBotId', new Map<string, BotRecord>());
   /** Same reason as MeetingRelay's: a WeakMap of sockets cannot be drained. */
-  private readonly inFlight = new Set<Promise<void>>();
+  private readonly inFlight = tracked('recall-meeting.inFlight', new Set<Promise<void>>());
 
   constructor(private readonly deps: RecallMeetingDeps) {}
 

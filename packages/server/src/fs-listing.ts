@@ -7,6 +7,7 @@ import {
   scanFolderPathsOrThrow,
 } from './fs-scan.ts';
 import { gitBarred } from './git-hardening.ts';
+import { heldSizes, sumOf, tracked } from './held-sizes.ts';
 import { realPathUnder } from './safe-path.ts';
 
 /**
@@ -97,7 +98,7 @@ export async function isListedFileAsync(
 }
 
 /** Rescans requests are waiting on, so a burst of them shares one. */
-const rescanning = new Map<string, Promise<Listing>>();
+const rescanning = tracked('fs-listing.rescanning', new Map<string, Promise<Listing>>());
 
 function rescan(key: string, root: string, include: readonly string[]): Promise<Listing> {
   const running = rescanning.get(key);
@@ -247,7 +248,7 @@ function cachedListing(
 }
 
 /** Keys with a background rescan in flight, so a burst of stale hits starts one. */
-const refreshing = new Set<string>();
+const refreshing = tracked('fs-listing.refreshing', new Set<string>());
 
 function refreshInBackground(key: string, root: string, include: readonly string[]): void {
   if (refreshing.has(key) || rescanning.has(key)) return;
@@ -281,7 +282,10 @@ function refreshInBackground(key: string, root: string, include: readonly string
  * or newly ignored stops being admitted within it, as before. Only a root git
  * listed is kept warm; a plain folder is rescanned on request, as before.
  */
-const inUse = new Map<string, { root: string; include: readonly string[]; at: number }>();
+const inUse = tracked(
+  'fs-listing.inUse',
+  new Map<string, { root: string; include: readonly string[]; at: number }>(),
+);
 export const LISTING_KEEP_WARM_MS = 15 * 60_000;
 /** How often keep-warm looks. An object so a test can shorten it. */
 export const KEEP_WARM_TICK = { ms: 10_000 };
@@ -360,6 +364,7 @@ interface Listing {
   paths: Set<string>;
 }
 const listingCache = new Map<string, Listing>();
+heldSizes.register('fs-listing.paths', listingCache, (m) => sumOf(m.values(), (l) => l.paths.size));
 
 /**
  * Rescan now. When git fails on a repository, `keep` is answered instead (a

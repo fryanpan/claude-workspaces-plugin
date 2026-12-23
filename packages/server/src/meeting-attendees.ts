@@ -15,6 +15,7 @@
  * Join ties it to this meeting.
  */
 import { MAX_SPEAKER_NAME } from '@claude-workspaces/core';
+import { tracked } from './held-sizes.ts';
 import { raceDeadline } from './race-deadline.ts';
 
 /** People start a recording a little before the event does. */
@@ -185,7 +186,10 @@ export function createMeetingAttendees(deps: MeetingAttendeesDeps): MeetingAtten
   // By minute, so the start of a recording, which reads a moment before the
   // meeting has its own start time, and the menu share one read.
   let link: { until: number; connected: boolean } | null = null;
-  const held = new Map<number, { until: number; events: Promise<MeetingEvent[]> }>();
+  const held = tracked(
+    'meeting-attendees.held',
+    new Map<number, { until: number; events: Promise<MeetingEvent[]> }>(),
+  );
 
   function read(at: number): Promise<MeetingEvent[]> {
     const key = Math.floor(at / 60_000);

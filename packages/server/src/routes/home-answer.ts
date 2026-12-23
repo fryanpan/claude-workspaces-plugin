@@ -37,6 +37,7 @@ import {
 } from '../auth/home-answer-signature.ts';
 import type { CrossReviewItem } from '../cross-review-queue.ts';
 import type { CrossReview } from '../cross-review.ts';
+import { tracked } from '../held-sizes.ts';
 import { takesWords } from '../home-feed-item.ts';
 import type { Recorded } from '../home-remote-answers.ts';
 import {
@@ -104,7 +105,7 @@ interface HomeAnswerRequest {
 
 /** Answers to one item run one at a time, so two that arrive together cannot
  *  both find it open. */
-const turns = new Map<string, Promise<unknown>>();
+const turns = tracked('routes/home-answer.turns', new Map<string, Promise<unknown>>());
 
 async function inTurn<T>(key: string, run: () => Promise<T>): Promise<T> {
   const before = turns.get(key) ?? Promise.resolve();

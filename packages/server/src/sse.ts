@@ -1,4 +1,5 @@
 import { newEventId } from './event-id.ts';
+import { tracked, trackedNested } from './held-sizes.ts';
 import type { ReplayMarks } from './sse-marks.ts';
 import { type SseStreamWriter, createSseStreamWriter } from './sse-writer.ts';
 
@@ -136,10 +137,13 @@ export class SseBus {
    * shareId nor a membership. It is what lets the master switch hang that
    * stream up when external access goes off (`closeExternal`).
    */
-  private byDoc = new Map<
-    string,
-    Map<Sink, { shareId?: string; agentId?: string; shareMember?: string; external?: true }>
-  >();
+  private byDoc = trackedNested(
+    'sse.byDoc',
+    new Map<
+      string,
+      Map<Sink, { shareId?: string; agentId?: string; shareMember?: string; external?: true }>
+    >(),
+  );
 
   /** channel → recent frames (broadcast + addressed), oldest first. Bounded by REPLAY_MAX_EVENTS
    *  and REPLAY_MAX_AGE_MS (see the constants above for why those numbers).
@@ -147,7 +151,7 @@ export class SseBus {
    *  subscribers, because "zero subscribers" is precisely what a disconnect
    *  looks like from here, and the whole point is to hold those events for
    *  the reconnect. */
-  private replay = new Map<string, BufferedEvent[]>();
+  private replay = trackedNested('sse.replay', new Map<string, BufferedEvent[]>());
   private lastSweepAt = 0;
 
   /** Called with the channel and event name of every `broadcast`, after the
@@ -191,7 +195,7 @@ export class SseBus {
    * peer and every open tab. Splitting the mark by audience measures a cursor
    * against the stream it actually belongs to.
    */
-  private channelMarks = new Map<string, ChannelMarks>();
+  private channelMarks = tracked('sse.channelMarks', new Map<string, ChannelMarks>());
 
   /** `now` is injectable so the age-bound behaviour can be tested without
    *  sleeping ten minutes. Production passes nothing. */

@@ -30,6 +30,7 @@ import {
 } from './doc-image-store.ts';
 import { DOC_STORE_TIMINGS } from './doc-store-timings.ts';
 import type { LiveDoc } from './doc-store.ts';
+import { tracked } from './held-sizes.ts';
 import { boundFiles } from './slow-fs.ts';
 
 /** The transaction origin of every write here. Not an authoring origin. */
@@ -62,7 +63,7 @@ function targetOf(
 
 export class DocImageVersions {
   private ticker: ReturnType<typeof setInterval> | null = null;
-  private readonly inFlight = new Set<string>();
+  private readonly inFlight = tracked('doc-image-versions.inFlight', new Set<string>());
 
   constructor(private readonly host: ImageVersionHost) {}
 

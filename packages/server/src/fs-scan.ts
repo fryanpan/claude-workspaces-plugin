@@ -13,6 +13,7 @@ import {
 import { serverGit } from './git-binary.ts';
 import { containedGit, isSafeGitName } from './git-contained.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv, noRepositoryAbove } from './git-hardening.ts';
+import { tracked } from './held-sizes.ts';
 import { syncWaits } from './sync-waits.ts';
 
 /** Filesystem scanning + file-type gating for folder binds. */
@@ -237,7 +238,7 @@ type RepoKind = 'work-tree' | 'not-a-repo';
 
 // Roots git said are work trees. Only that answer is kept: a `git init` makes
 // a folder a repo, and a kept "not a repo" would send it back to readdir.
-const repoKinds = new Map<string, 'work-tree'>();
+const repoKinds = tracked('fs-scan.repoKinds', new Map<string, 'work-tree'>());
 
 /** What `git rev-parse --is-inside-work-tree` said, or null when it could not say. */
 type GitAnswer = { error?: Error | null; status: number | null; stdout?: string; stderr?: string };
@@ -306,7 +307,7 @@ export function clearRepoKinds(): void {
 
 /** Whether git listed each root when last scanned. Only these are kept warm
  *  between requests (`fs-listing.ts`): any other root is a main-thread readdir. */
-const gitListedRoots = new Map<string, boolean>();
+const gitListedRoots = tracked('fs-scan.gitListedRoots', new Map<string, boolean>());
 /**
  * Whether a background rescan of `root` runs git rather than a readdir. A
  * walled lead's root (`gitBarred`) that no rescan has tried yet counts: its

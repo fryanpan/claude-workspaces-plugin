@@ -32,6 +32,7 @@ import * as YJS from 'yjs';
 import { classifyActor } from '../actor-identity.ts';
 import type { FeedbackWs, LiveDoc } from '../doc-store.ts';
 import { BOARD_LOAD_ORIGIN, currentRequestAuthor, inOpenRequest } from '../event-origin.ts';
+import { tracked } from '../held-sizes.ts';
 import { type HistoryAuthor, HistoryLog, type HistoryRecord, type HistoryStore } from './log.ts';
 import { type ChangedPart, changesSince, seqAtTime, versionAt } from './replay.ts';
 import { applyVersion } from './restore.ts';
@@ -88,7 +89,7 @@ export interface VersionRead {
 export class DocHistory {
   private readonly store: HistoryStore;
   private readonly now: () => number;
-  private readonly logs = new Map<string, HistoryLog>();
+  private readonly logs = tracked('doc-history/recorder.logs', new Map<string, HistoryLog>());
   /** Doc instances whose log is known to end at the doc's state. */
   private readonly inStep = new WeakSet<LiveDoc>();
   private readonly attached = new WeakSet<LiveDoc>();

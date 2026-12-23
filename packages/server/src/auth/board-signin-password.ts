@@ -30,6 +30,7 @@
  * that it failed.
  */
 import { normalizeEmail } from '@claude-workspaces/core';
+import { tracked } from '../held-sizes.ts';
 import { fixedHostFetch } from '../outbound-fetch.ts';
 
 export type MailKind = 'set-password';
@@ -91,7 +92,10 @@ export function createLinkThrottle(
   now: () => number = Date.now,
 ): LinkThrottle {
   const max = { perAddress: 3, perIp: 10, ...limits };
-  const windows = new Map<string, { start: number; count: number }>();
+  const windows = tracked(
+    'auth/board-signin-password.windows',
+    new Map<string, { start: number; count: number }>(),
+  );
   const used = (key: string, t: number) => {
     const w = windows.get(key);
     return w && t - w.start < LINK_WINDOW_MS ? w : null;

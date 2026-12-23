@@ -26,6 +26,7 @@
 import { type Thread, reviewIsFor, reviewItemState } from '@claude-workspaces/core';
 import type { DocStore } from './doc-store.ts';
 import { type ForYouRow, forYouKey, forYouRows } from './for-you.ts';
+import { tracked } from './held-sizes.ts';
 import {
   type BriefCoverage,
   type BriefInput,
@@ -134,7 +135,7 @@ export function createHomePane(ctx: HomePaneContext): HomePane {
   const homeBriefs = new HomeBriefStore(dataDir);
   /** One generation in flight per workspace+reader: the client polls while
    *  `generating`, and N polls must cost one call, not N. */
-  const homeBriefInflight = new Set<string>();
+  const homeBriefInflight = tracked('home-pane.homeBriefInflight', new Set<string>());
   /** Sizes ride on every row so Home, the landing page and the cross-board
    *  flow filter by one estimate. See `review-sizing.ts`. */
   const sizer = createReviewSizer({

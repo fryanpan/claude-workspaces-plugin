@@ -13,6 +13,7 @@
  * The caller owns what a subject is and what a commit writes; this module
  * owns only the words of the read-back and the bookkeeping of what was sent.
  */
+import { tracked } from '../held-sizes.ts';
 import { isYes, refusal, stops, undoes } from './review-words.ts';
 
 export interface Proposal {
@@ -42,7 +43,10 @@ function sentence(s: string): string {
 export class Confirm<S> {
   private pending: Proposal | null = null;
   private window: { subject: S; id: string } | null = null;
-  private sent = new Map<string, { subject: S; action: SentAction }>();
+  private sent = tracked(
+    'spoken-reply/confirm.sent',
+    new Map<string, { subject: S; action: SentAction }>(),
+  );
   private seq = 0;
 
   /** A read-back is waiting on a yes or no. */

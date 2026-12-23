@@ -22,6 +22,7 @@
 
 import type { DocMeta, DocTitleSource } from '@claude-workspaces/core';
 import { defaultMeetingTitle, titleIsUnnamed } from '@claude-workspaces/core';
+import { tracked } from './held-sizes.ts';
 import { CLOCK_TITLE } from './huddle.ts';
 import { type MeetingNamer, countNoteBullets, hasNotes } from './meeting-namer.ts';
 
@@ -58,10 +59,10 @@ export function createMeetingTitler(deps: {
   onError?: (message: string) => void;
 }): MeetingTitler {
   /** Docs already named early this meeting. */
-  const early = new Set<string>();
+  const early = tracked('meeting-titler.early', new Set<string>());
   /** One naming at a time per doc, so an early call still out cannot land
    *  after the at-stop one and put the thinner title back. */
-  const chains = new Map<string, Promise<NamingOutcome>>();
+  const chains = tracked('meeting-titler.chains', new Map<string, Promise<NamingOutcome>>());
 
   const nameOnce = async (docId: string): Promise<NamingOutcome> => {
     const store = deps.store();

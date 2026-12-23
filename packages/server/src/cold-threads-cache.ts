@@ -36,6 +36,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Thread } from '@claude-workspaces/core';
 import type { DocStateArea, DocStateStore } from './doc-state/store.ts';
+import { heldSizes, sumOf } from './held-sizes.ts';
 
 /** Default bounds: enough for every live row on a large install, small next
  *  to a single resident doc set. */
@@ -54,6 +55,25 @@ function weigh(threads: readonly Thread[]): number {
     for (const c of t.comments) chars += COMMENT_OVERHEAD + (c.text?.length ?? 0);
   }
   return chars;
+}
+
+/**
+ * Bytes of the buffers a thread list keeps alive through its anchors. An
+ * anchor's positions decode as views into the bytes they were read from, so
+ * one can hold a doc's whole state in memory; `chars` does not see that.
+ */
+export function anchorBufferBytes(threads: readonly Thread[]): number {
+  const buffers = new Set<ArrayBufferLike>();
+  // Walked as unknown: a restored entry was JSON, checked for comments only.
+  const add = (anchor: unknown): void => {
+    if (typeof anchor !== 'object' || anchor === null) return;
+    for (const v of Object.values(anchor)) if (v instanceof Uint8Array) buffers.add(v.buffer);
+  };
+  for (const { anchor } of threads) {
+    add(anchor);
+    add((anchor as { original?: unknown } | undefined)?.original);
+  }
+  return sumOf(buffers, (b) => b.byteLength);
 }
 
 /** Enough of a `Thread[]` for every reader to walk it: a damaged file must
@@ -92,6 +112,8 @@ interface SavedCache {
 interface Entry {
   threads: Thread[];
   chars: number;
+  /** `anchorBufferBytes` when it was put in. */
+  bufferBytes: number;
   /** The doc state's save time when it was decoded; undefined when unknown,
    *  and then the entry is never written out. */
   stamp: number | undefined;
@@ -109,7 +131,13 @@ export class ColdThreadsCache {
   constructor(
     private readonly maxDocs: number = COLD_THREADS_MAX_DOCS,
     private readonly maxChars: number = COLD_THREADS_MAX_CHARS,
-  ) {}
+  ) {
+    heldSizes.register('cold-threads.docs', this, (c) => ({ n: c.entries.size, bytes: c.chars }));
+    heldSizes.register('cold-threads.anchorBuffers', this, (c) => ({
+      n: sumOf(c.entries.values(), (e) => (e.bufferBytes > 0 ? 1 : 0)),
+      bytes: sumOf(c.entries.values(), (e) => e.bufferBytes),
+    }));
+  }
 
   /** The threads `read` gives for `docId`, decoded at most once while its
    *  state is unchanged. A fresh array each call, so no caller can reorder
@@ -134,7 +162,7 @@ export class ColdThreadsCache {
     // Before the read, so a stamp can only be older than the bytes it names.
     const stamp = stampOf?.();
     const threads = read();
-    this.put(docId, { threads, chars: weigh(threads), stamp, restored: false });
+    this.put(docId, { threads, stamp, restored: false });
     return threads.slice();
   }
 
@@ -191,13 +219,15 @@ export class ColdThreadsCache {
       }
       if (this.entries.has(docId)) continue;
       const list = threads as Thread[];
-      this.put(docId, { threads: list, chars: weigh(list), stamp, restored: true });
+      this.put(docId, { threads: list, stamp, restored: true });
       n++;
     }
     return n;
   }
 
-  private put(docId: string, entry: Entry): void {
+  private put(docId: string, read: Omit<Entry, 'chars' | 'bufferBytes'>): void {
+    const bufferBytes = anchorBufferBytes(read.threads);
+    const entry: Entry = { ...read, chars: weigh(read.threads), bufferBytes };
     if (entry.chars > this.maxChars) return;
     this.entries.set(docId, entry);
     this.chars += entry.chars;

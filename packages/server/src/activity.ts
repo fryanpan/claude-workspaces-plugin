@@ -14,6 +14,7 @@ import {
   readLine,
   repoOf,
 } from './git-hardening.ts';
+import { tracked } from './held-sizes.ts';
 import { syncWaits } from './sync-waits.ts';
 
 /**
@@ -187,7 +188,7 @@ export function payloadDigest(input: string | undefined | null): string {
   return createHash('sha256').update(input).digest('hex').slice(0, 16);
 }
 
-const repoCache = new Map<string, EventDocRepo | null>();
+const repoCache = tracked('activity.repoCache', new Map<string, EventDocRepo | null>());
 
 /** The work tree's top folder as git names it, or null outside one. */
 function askWorkTreeTop(dir: string): string | null {

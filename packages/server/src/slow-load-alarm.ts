@@ -32,6 +32,7 @@
  * Nothing here reads the log or the network. It is a decision over one report
  * plus a clock, which is why it can be driven directly by a test.
  */
+import { tracked } from './held-sizes.ts';
 
 /** Every page that reports its load, by the word its report names it with. */
 export const PAGE_TYPES = [
@@ -291,7 +292,7 @@ export function slowLoadMessage(workspaceId: string | null, verdict: SlowLoadVer
  * silences another.
  */
 export class SlowLoadAlarm {
-  private lastRaised = new Map<string, number>();
+  private lastRaised = tracked('slow-load-alarm.lastRaised', new Map<string, number>());
 
   constructor(
     /** Where a raised alarm goes. Injected so the decision can be tested

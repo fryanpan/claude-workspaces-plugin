@@ -22,6 +22,7 @@ import {
   isValidGithubPushKeyId,
   mintGithubPushKey,
 } from './auth/github-push-key.ts';
+import { trackedNested } from './held-sizes.ts';
 
 /** The board event an accepted push becomes, addressed to each agent on it. */
 export const GITHUB_EVENT = 'workspace.github_event';
@@ -118,7 +119,7 @@ export function githubHubPath(dataDir: string): string {
 
 export class GithubHub {
   private boards: Map<string, BoardRecord> | null = null;
-  private readonly seen = new Map<string, string[]>();
+  private readonly seen = trackedNested('github-hub.seen', new Map<string, string[]>());
 
   constructor(
     private readonly path: string,

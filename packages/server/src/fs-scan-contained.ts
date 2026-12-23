@@ -19,6 +19,7 @@
 import { type Dirent, type Stats, lstatSync, readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { GuardRefused } from './guard-refused.ts';
+import { tracked } from './held-sizes.ts';
 import { boundFiles } from './slow-fs.ts';
 import { type Contained, type TreeListed, walkTree } from './tree-fs.ts';
 
@@ -31,7 +32,7 @@ export const CONTAINED_WALK = { max: 200_000 };
 export const CAPPED_RETRY = { ms: 10 * 60_000 };
 
 /** When each folder was last walked past the cap, by its contained path. */
-const capped = new Map<string, number>();
+const capped = tracked('fs-scan-contained.capped', new Map<string, number>());
 
 /** Forget every folder past the cap. Tests only. */
 export function clearCappedFolders(): void {

@@ -2,6 +2,7 @@ import type { Stats } from 'node:fs';
 import { join } from 'node:path';
 import { mapSliced } from './fs-scan-contained.ts';
 import { GitListingFailed, scanFolderPaths, scanFolderPathsAsync } from './fs-scan.ts';
+import { heldSizes, sumOf, tracked } from './held-sizes.ts';
 import { boundFiles } from './slow-fs.ts';
 
 /**
@@ -101,7 +102,10 @@ export function createMarkdownLister(now: () => number = Date.now): MarkdownList
   // already stale and every load after it would start another. `started` is
   // when it was asked for, so an older build never replaces a newer one.
   const cache = new Map<string, { at: number; started: number; files: ProjectFile[] }>();
-  const building = new Map<string, Promise<ProjectFile[]>>();
+  heldSizes.register('library-lister.files', cache, (m) =>
+    sumOf(m.values(), (c) => c.files.length),
+  );
+  const building = tracked('library-lister.building', new Map<string, Promise<ProjectFile[]>>());
   const store = (root: string, started: number, files: ProjectFile[]): ProjectFile[] => {
     const held = cache.get(root);
     if (!held || held.started <= started) cache.set(root, { at: now(), started, files });

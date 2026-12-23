@@ -16,6 +16,7 @@
  * When the polls stop, every job on that board fails with `ProxyGone`: the
  * Mac may or may not have finished it, and the caller says so.
  */
+import { tracked } from '../held-sizes.ts';
 import type { FetchUpToDate, ProxyJob, PushVerdict, Refusal } from './proxy-jobs.ts';
 
 /** The Mac is not connected, or went away before it answered. */
@@ -68,7 +69,7 @@ interface Board {
 }
 
 export class ProxyLink {
-  private readonly boards = new Map<string, Board>();
+  private readonly boards = tracked('git-push/proxy-link.boards', new Map<string, Board>());
   private readonly connected: ((boardId: string) => void)[] = [];
   private stopped = false;
 

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
+import { heldSizes } from './held-sizes.ts';
 import type { MeetingHomeChoice } from './meeting-home.ts';
 import {
   DEFAULT_CONVENTIONS_PATH,
@@ -89,6 +90,7 @@ export class MountRegistry {
   private byFileId: Map<string, string> | null = null;
 
   constructor(dataDir: string) {
+    heldSizes.register('mount-registry.byFileId', this, (s) => s.byFileId?.size ?? 0);
     this.path = join(dataDir, MOUNT_REGISTRY_FILE);
     this.data = readMountRegistryFile(this.path);
   }

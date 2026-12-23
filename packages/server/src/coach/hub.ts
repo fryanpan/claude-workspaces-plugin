@@ -1,3 +1,4 @@
+import { tracked } from '../held-sizes.ts';
 import { type SseStreamWriter, createSseStreamWriter } from '../sse-writer.ts';
 /**
  * The coach's own event stream, `GET /coach/stream`: the moment, to every
@@ -40,7 +41,7 @@ export interface CoachHubOptions {
 
 export class CoachHub {
   /** Each open page, and where it is. */
-  private readonly sinks = new Map<SseStreamWriter, CoachPagePlace>();
+  private readonly sinks = tracked('coach/hub.sinks', new Map<SseStreamWriter, CoachPagePlace>());
   private readonly keepaliveMs: number;
   private readonly offAt: (place: { workspaceId: string; docId?: string }) => boolean;
 

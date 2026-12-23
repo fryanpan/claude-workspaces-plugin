@@ -48,6 +48,7 @@
  * module owns the event and the frame: the push that tells an open board the
  * answer changed, which no store write would otherwise announce.
  */
+import { tracked } from './held-sizes.ts';
 
 /** The frame pushed when an agent's stream opens or closes. Transient — the
  *  answer is a fact about right now, so a page that reconnects asks again
@@ -124,8 +125,8 @@ export interface AnnouncerTimers {
  * know who is there, and neither does a board that reconnected to it.
  */
 export class ListeningAnnouncer {
-  private readonly announced = new Map<string, boolean>();
-  private readonly pending = new Map<string, unknown>();
+  private readonly announced = tracked('agent-listening.announced', new Map<string, boolean>());
+  private readonly pending = tracked('agent-listening.pending', new Map<string, unknown>());
 
   constructor(
     private readonly emit: (frame: AgentListeningFrame) => void,

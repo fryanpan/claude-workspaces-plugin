@@ -43,6 +43,7 @@
  * Pure apart from `SessionRuns`'s memory; every time is handed in.
  */
 import { basename } from 'node:path';
+import { tracked } from '../held-sizes.ts';
 import type { CoverageSource } from './coverage.ts';
 
 /** The most a turn end or an injected prompt adds. */
@@ -134,7 +135,7 @@ interface Run {
 
 /** Each session's run: its previous mark and his last typed prompt. */
 export class SessionRuns {
-  private readonly runs = new Map<string, Run>();
+  private readonly runs = tracked('coach/session-minutes.runs', new Map<string, Run>());
 
   /** The time this mark adds, or null when it is outside a run. */
   mark(session: string, at: number, kind: MarkKind, source?: CoverageSource): number | null {

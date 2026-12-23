@@ -279,6 +279,8 @@ export interface MemoryLineInput {
   loads?: { loaded: number; by: { tag: string; count: number }[] } | null;
   /** Open sockets and SSE streams (`connection-counts.ts`); absent, no field. */
   connections?: ConnectionCounts;
+  /** The held collections' fields (`held-sizes.ts`); absent, none. */
+  sizes?: string;
 }
 
 /** The line itself. Space-separated `key=value`; no value holds a space. */
@@ -308,8 +310,10 @@ export function formatMemoryLine(i: MemoryLineInput): string {
     (i.loads ? formatLoads(i.loads) : '') +
     // Then the docs let go that are still in memory.
     formatCounts('uncollected', s.uncollected) +
-    // Last: what is connected, so a climb can be read against it.
-    (i.connections ? ` ${formatConnectionCounts(i.connections)}` : '')
+    // What is connected, so a climb can be read against it.
+    (i.connections ? ` ${formatConnectionCounts(i.connections)}` : '') +
+    // Last: the collections holding the most, and those that grew.
+    (i.sizes ? ` ${i.sizes}` : '')
   );
 }
 
@@ -336,6 +340,8 @@ export interface MemoryLogOptions {
   readBuffers?: () => BufferCounters;
   /** Open sockets and SSE streams; the line leaves them off without it. */
   readConnections?: () => ConnectionCounts;
+  /** The held collections' fields; the line leaves them off without it. */
+  readSizes?: () => string;
 }
 
 /**
@@ -412,6 +418,7 @@ export class MemoryLog {
         buffers: this.buffers(),
         loads: this.takeLoads(stats),
         connections: this.opts.readConnections?.(),
+        sizes: this.sizes(),
       });
       this.lastActivationsTotal = stats.activationsTotal;
       this.last = { atMs: nowMs, mb };
@@ -435,6 +442,14 @@ export class MemoryLog {
       return this.opts.readBuffers?.() ?? null;
     } catch {
       return null;
+    }
+  }
+
+  private sizes(): string | undefined {
+    try {
+      return this.opts.readSizes?.();
+    } catch {
+      return 'sizes=unavailable';
     }
   }
 

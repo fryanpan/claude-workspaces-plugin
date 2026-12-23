@@ -51,6 +51,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { trackedNested } from './held-sizes.ts';
 
 const FILENAME = 'agent-watches.json';
 const FORMAT_VERSION = 1;
@@ -120,7 +121,10 @@ export class AgentWatches {
    * up and reconnect — trading the socket-per-key storm this store's reader
    * exists to end for a reconnect-per-watch one.
    */
-  private readonly listeners = new Map<string, Set<() => void>>();
+  private readonly listeners = trackedNested(
+    'agent-watches.listeners',
+    new Map<string, Set<() => void>>(),
+  );
   /** Set when the file on disk was unreadable and moved aside. */
   readonly loadError: string | null = null;
 

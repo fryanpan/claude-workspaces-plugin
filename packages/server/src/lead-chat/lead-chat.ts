@@ -41,6 +41,7 @@ import {
   type LeadChatSnapshot,
   compareLeadChatEntries,
 } from '@claude-workspaces/core/lead-chat';
+import { tracked, trackedNested } from '../held-sizes.ts';
 import {
   type AgentLine,
   type AgentVoiceFrame,
@@ -101,21 +102,24 @@ interface Waiting {
 }
 
 export class LeadChat {
-  private readonly boards = new Map<string, LeadChatMessage[]>();
+  private readonly boards = trackedNested(
+    'lead-chat/lead-chat.boards',
+    new Map<string, LeadChatMessage[]>(),
+  );
   /** Boards whose held list is their whole conversation, so a page back
    *  never needs the log. */
   private readonly complete = new Set<string>();
   /** queueId → the person's message it answers. Rebuilt from the log. */
-  private readonly waiting = new Map<string, Waiting>();
+  private readonly waiting = tracked('lead-chat/lead-chat.waiting', new Map<string, Waiting>());
   /** queueId → the message a spoken turn wrote, for its answer. */
-  private readonly spoken = new Map<string, Waiting>();
+  private readonly spoken = tracked('lead-chat/lead-chat.spoken', new Map<string, Waiting>());
   /** How many turns the lead's session has begun (mirrored prompts), per
    *  board. A count, not a clock: an ack can land in the millisecond its
    *  turn's prompt did, and must still order after it. */
-  private readonly turns = new Map<string, number>();
+  private readonly turns = tracked('lead-chat/lead-chat.turns', new Map<string, number>());
   /** messageId → the turn that took it: the one whose prompt delivered it,
    *  or for an ack, the one after the turn running when it landed. */
-  private readonly takenBy = new Map<string, number>();
+  private readonly takenBy = tracked('lead-chat/lead-chat.takenBy', new Map<string, number>());
   private readonly now: () => number;
 
   constructor(private readonly deps: LeadChatDeps) {

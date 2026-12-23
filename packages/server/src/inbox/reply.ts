@@ -19,6 +19,7 @@
  * are recorded (`sends.ts`) whether it worked or not, since a failure may
  * still have reached the source. Logs name the row id and channel only.
  */
+import { tracked } from '../held-sizes.ts';
 import type { InboxConfig } from './config.ts';
 import { replyTargetFor } from './reply-target.ts';
 import { channelName } from './section.ts';
@@ -52,8 +53,11 @@ const notSetUp = (row: InboxRow, config: InboxConfig): string =>
   `Sending isn't set up for ${channelName(row, config)} yet.`;
 
 export class InboxReplies {
-  private readonly inflight = new Map<string, Promise<ReplyAnswer>>();
-  private readonly busyRows = new Set<string>();
+  private readonly inflight = tracked(
+    'inbox/reply.inflight',
+    new Map<string, Promise<ReplyAnswer>>(),
+  );
+  private readonly busyRows = tracked('inbox/reply.busyRows', new Set<string>());
 
   constructor(private readonly deps: ReplyDeps) {}
 

@@ -9,6 +9,7 @@
  * Kept apart from `SpokenAnswerer`'s pending goal choice on purpose: that is
  * one question with one answer, and this is a queue.
  */
+import { tracked } from '../held-sizes.ts';
 import type { PlanGap } from './interview-gaps.ts';
 
 export type SlotTransition = 'placed' | 'skipped' | 'deferred' | 'gone' | 'ended';
@@ -90,7 +91,7 @@ export const MEETING_WARMUP_MS = 60_000;
 /** Whether a meeting on a doc is still inside its opening, timed from the
  *  first pause it was heard at. */
 export class MeetingWarmup {
-  private readonly from = new Map<string, number>();
+  private readonly from = tracked('spoken-reply/interview-state.from', new Map<string, number>());
 
   constructor(
     private readonly now: () => number,

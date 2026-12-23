@@ -26,6 +26,7 @@ import {
   sign,
   verify,
 } from 'node:crypto';
+import { tracked } from '../held-sizes.ts';
 
 const DOMAIN = 'cw-home-answer-v1\n';
 const VERSION = 1;
@@ -118,7 +119,7 @@ export type HomeAnswerFailure =
  * process, whose nonces are gone, so it is refused.
  */
 export class HomeAnswerNonces {
-  private readonly seen = new Map<string, number>();
+  private readonly seen = tracked('auth/home-answer-signature.seen', new Map<string, number>());
   constructor(private readonly startedAt: number) {}
 
   /** True the first time, and only when a restart cannot have hidden a use. */

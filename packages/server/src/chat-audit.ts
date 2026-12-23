@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { heldSizes } from './held-sizes.ts';
 
 /**
  * Chat-audit counters: the per-agent "unfiled asks" numbers the daily chat
@@ -182,6 +183,7 @@ export class ChatAudit {
   loadError: string | null = null;
 
   constructor(opts: { dataDir: string; now?: () => number }) {
+    heldSizes.register('chat-audit.rows', this, (s) => s.rows.length);
     this.path = chatAuditLogPath(opts.dataDir);
     this.now = opts.now ?? Date.now;
     this.load(opts.dataDir);

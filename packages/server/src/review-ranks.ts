@@ -43,6 +43,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tracked } from './held-sizes.ts';
 
 const FILENAME = 'review-ranks.json';
 
@@ -121,10 +122,10 @@ export function parseRank(raw: unknown): number | null | undefined {
 
 export class ReviewRanks {
   private readonly path: string;
-  private readonly ranks = new Map<string, LeadRank>();
-  private readonly boardRanks = new Map<string, LeadRank>();
-  private readonly tags = new Map<string, LeadTag>();
-  private readonly personMoves = new Map<string, number>();
+  private readonly ranks = tracked('review-ranks.ranks', new Map<string, LeadRank>());
+  private readonly boardRanks = tracked('review-ranks.boardRanks', new Map<string, LeadRank>());
+  private readonly tags = tracked('review-ranks.tags', new Map<string, LeadTag>());
+  private readonly personMoves = tracked('review-ranks.personMoves', new Map<string, number>());
 
   constructor(
     dataDir: string,

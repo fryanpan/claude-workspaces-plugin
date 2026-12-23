@@ -61,6 +61,7 @@ import {
 } from '@claude-workspaces/core';
 import type { prose } from '@claude-workspaces/core';
 import { readRenamedEnv } from '@claude-workspaces/core/env-names';
+import { tracked, trackedNested } from './held-sizes.ts';
 import { docLookupUrl } from './meeting-lookup.ts';
 import { correctNotesSection } from './meeting-notes-correction.ts';
 import { type NotesDocMint, createNotesTargets } from './meeting-notes-target.ts';
@@ -398,16 +399,22 @@ export function createNotesHeadingMemory(store?: NotesHeadingStore): NotesHeadin
   // The map is now a CACHE over `store`, which keeps the same fact beside the
   // meeting's transcript. Without one the memory behaves exactly as it did:
   // remembered for the life of the process and no longer.
-  const byMeeting = new Map<string, string>();
+  const byMeeting = tracked('meeting-notes-doc.byMeeting', new Map<string, string>());
   // Every heading this PROCESS has seen a meeting take, per doc, with the
   // moment that meeting stopped once it has. Added to and never removed by
   // `beginMeeting`: which recording opened a section is a fact about the doc
   // that outlives the recording, and it is what says whether the next one is
   // continuing a finished meeting's notes or writing beside a live one's.
-  const claimedByDoc = new Map<string, Map<string, NotesSectionClaim>>();
+  const claimedByDoc = trackedNested(
+    'meeting-notes-doc.claimedByDoc',
+    new Map<string, Map<string, NotesSectionClaim>>(),
+  );
   // Every heading the note-taker has OPENED on a doc, sections and their
   // sibling topics alike. See `topicsIn` for why this is not the claim map.
-  const topicsByDoc = new Map<string, Set<string>>();
+  const topicsByDoc = trackedNested(
+    'meeting-notes-doc.topicsByDoc',
+    new Map<string, Set<string>>(),
+  );
   // A CLAIM IS ALWAYS RECORDED LIVE, INCLUDING OVER A FINISHED ONE. The
   // meeting claiming the heading is recording right now, and the heading it
   // takes over is its section until IT stops — otherwise a third recording
@@ -420,7 +427,10 @@ export function createNotesHeadingMemory(store?: NotesHeadingStore): NotesHeadin
   };
   // What each meeting found in the section it adopted, by meeting key. Only a
   // meeting that CONTINUED somebody's section has an entry.
-  const priorByMeeting = new Map<string, ReadonlySet<string>>();
+  const priorByMeeting = trackedNested(
+    'meeting-notes-doc.priorByMeeting',
+    new Map<string, ReadonlySet<string>>(),
+  );
   const keyOf = ({ docId, meetingId }: NotesMeetingIds): string => `${docId}::${meetingId}`;
   const present = (id: string, outline: readonly prose.OutlineEntry[]): boolean =>
     outline.some((e) => e.id === id && e.kind === 'heading');
@@ -554,7 +564,7 @@ export function createNotesHeadingMemory(store?: NotesHeadingStore): NotesHeadin
  * The condition is a property of the DOC, not of the tick, so a meeting that
  * ticks for an hour would otherwise say the same line sixty times.
  */
-const legacyKeptReported = new Set<string>();
+const legacyKeptReported = tracked('meeting-notes-doc.legacyKeptReported', new Set<string>());
 
 function noteLegacyKept(docId: string): void {
   if (legacyKeptReported.has(docId)) return;

@@ -40,6 +40,7 @@ import { type ReviewPayload, isReviewItemOpen } from '@claude-workspaces/core';
 import type { EnvLike } from '@claude-workspaces/core/env-names';
 import { type AnswerCoverage, threadOpenParts, ticketOpenParts } from './answer-coverage.ts';
 import { BOARD_FEEDBACK_DOC_ID } from './doc-ids.ts';
+import { tracked } from './held-sizes.ts';
 import { boardHref } from './home-feed.ts';
 import { fixedHostFetch } from './outbound-fetch.ts';
 import { compareSemver } from './plugin-release.ts';
@@ -372,7 +373,10 @@ export class VoiceRouter {
   private instructions: (() => string) | undefined;
   /** Recent text writes, keyed by workspace + verb + target + exact words —
    *  see `once`. Pruned on every write, so it cannot grow without bound. */
-  private recentWrites = new Map<string, { at: number; outcome: Promise<ActionOutcome> }>();
+  private recentWrites = tracked(
+    'voice.recentWrites',
+    new Map<string, { at: number; outcome: Promise<ActionOutcome> }>(),
+  );
   private answerCoverage: AnswerCoverage | undefined;
   /**
    * "Did you mean A or B?" — the two the router offered, per speaker, so the
@@ -382,14 +386,17 @@ export class VoiceRouter {
    * what "pick the second one" means once they have tapped into a decision
    * doc — there it is an answer to the decision, and it used to navigate.
    */
-  private pendingChoices = new Map<
-    string,
-    { candidates: ScoredCandidate[]; at: number; anchor: string }
-  >();
+  private pendingChoices = tracked(
+    'voice.pendingChoices',
+    new Map<string, { candidates: ScoredCandidate[]; at: number; anchor: string }>(),
+  );
   /** "I want to leave feedback" — asked "what's the feedback?", so the next
    *  thing this speaker says on the same page is it. Same window and anchor
    *  rules as `pendingChoices`. */
-  private pendingFeedback = new Map<string, { at: number; anchor: string }>();
+  private pendingFeedback = tracked(
+    'voice.pendingFeedback',
+    new Map<string, { at: number; anchor: string }>(),
+  );
   private now: () => number;
   /** What a doc shows the speaker, for the agent (`voice-nearby.ts`). */
   private nearbyReader: VoiceNearbyReader | undefined;

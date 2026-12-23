@@ -27,6 +27,7 @@
  */
 import { agentIdForName } from '@claude-workspaces/core';
 import { isSharedAgentName, normalizeAgent } from './chat-audit.ts';
+import { trackedNested } from './held-sizes.ts';
 import type { Task, TaskNote, TaskStore } from './tasks.ts';
 
 /** How many notes one agent's ring remembers. */
@@ -227,7 +228,7 @@ export interface AgentRingNote extends AgentNoteInput {
 export class AgentNoteRing {
   /** Insertion order is recency of the last write: a record deletes and
    *  re-sets its key, so the first entry is always the eviction candidate. */
-  private readonly rings = new Map<string, AgentRingNote[]>();
+  private readonly rings = trackedNested('agent-notes.rings', new Map<string, AgentRingNote[]>());
 
   record(note: AgentRingNote): void {
     const key = normalizeAgent(note.agent);

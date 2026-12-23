@@ -36,6 +36,7 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { heldSizes } from './held-sizes.ts';
 
 export type OpenerProofKind = 'board-token' | 'agent-token';
 
@@ -100,7 +101,9 @@ export class ThreadOpenerProofs {
     private readonly path: string,
     private readonly now: () => number = Date.now,
     private readonly max: number = MAX_OPENER_PROOFS,
-  ) {}
+  ) {
+    heldSizes.register('thread-opener-proofs.rows', this, (s) => s.rows?.size ?? 0);
+  }
 
   private load(): Map<string, ProofRow> {
     if (this.rows) return this.rows;

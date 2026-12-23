@@ -57,6 +57,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { DONE_WHEN_VERDICTS, type DoneWhenVerdict } from '@claude-workspaces/core/done-when';
 import { isValidDispatchTaskId } from './dispatch-registry.ts';
+import { heldSizes } from './held-sizes.ts';
 import type { DispatchReportedEvent, TaskActor, TaskStoreEvent } from './tasks.ts';
 
 const FILENAME = 'dispatch-reports.json';
@@ -294,6 +295,7 @@ export class DispatchReportStore {
   readonly loadError: string | null = null;
 
   constructor(opts: DispatchReportStoreOptions) {
+    heldSizes.register('dispatch-reports.reports', this, (s) => s.reports.length);
     this.path = join(opts.dataDir, FILENAME);
     this.now = opts.now ?? Date.now;
     this.sink = opts.sink;

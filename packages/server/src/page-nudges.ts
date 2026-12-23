@@ -24,6 +24,7 @@
  */
 import type { DocMeta } from '@claude-workspaces/core';
 import type { DocIndexEntry } from './doc-index.ts';
+import { tracked } from './held-sizes.ts';
 
 /** On `ws~<boardId>`: the board's Library list changed. */
 export const LIBRARY_CHANGED = 'library.changed';
@@ -69,7 +70,7 @@ export function createPageNudger(opts: {
   coalesceMs?: number;
 }): PageNudger {
   const coalesceMs = opts.coalesceMs ?? NUDGE_COALESCE_MS;
-  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const timers = tracked('page-nudges.timers', new Map<string, ReturnType<typeof setTimeout>>());
   return {
     nudge(channel, event) {
       const key = `${channel}\u0000${event}`;

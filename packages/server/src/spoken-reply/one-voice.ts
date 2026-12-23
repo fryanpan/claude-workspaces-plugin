@@ -28,6 +28,7 @@
  * (`echoOf`, the test `cut-in.ts` uses for a meeting's own voice).
  */
 
+import { trackedNested } from '../held-sizes.ts';
 import { echoOf } from './cut-in.ts';
 
 /** When a turn's words were heard: its first word, and its last new word. */
@@ -76,9 +77,12 @@ interface Passed {
 }
 
 export class OneVoice {
-  private passed = new Map<string, Passed[]>();
+  private passed = trackedNested('spoken-reply/one-voice.passed', new Map<string, Passed[]>());
   /** Answers said to each person, newest last. */
-  private answers = new Map<string, Array<{ text: string; at: number }>>();
+  private answers = trackedNested(
+    'spoken-reply/one-voice.answers',
+    new Map<string, Array<{ text: string; at: number }>>(),
+  );
 
   /** An answer was said to `person` at `at`. */
   said(person: string, text: string, at: number): void {

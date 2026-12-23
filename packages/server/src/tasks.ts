@@ -24,6 +24,7 @@ import type {
 } from '@claude-workspaces/core/task-wire';
 import { classifyActor } from './actor-identity.ts';
 import type { DecisionShapeGap } from './decision-shape.ts';
+import { tracked } from './held-sizes.ts';
 import type { LibraryFolder } from './library-folders.ts';
 import { type LibraryStar, type StarKind, setStar } from './library-stars.ts';
 import { type LibraryView, recordView } from './library-views.ts';
@@ -2025,14 +2026,17 @@ export { eventsLogPath } from './task-event-bus.ts';
 export class TaskStore {
   // Not `private`: `task-persistence.ts` reads and writes these directly,
   // through the exact same `Map` instances — see `TaskPersistenceHost`.
-  workspaces = new Map<string, WorkspaceState>();
-  taskIndex = new Map<string, string>(); // taskId → workspaceId
+  workspaces = tracked('tasks.workspaces', new Map<string, WorkspaceState>());
+  taskIndex = tracked('tasks.taskIndex', new Map<string, string>()); // taskId → workspaceId
   /** goalId → workspaceId. Deliberately NOT merged into `taskIndex`: that one
    *  is what `getTask` resolves through, and a goal id resolving there would
    *  put goal rows within reach of every task verb by id. */
-  goalIndex = new Map<string, string>();
-  saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  attachmentSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  goalIndex = tracked('tasks.goalIndex', new Map<string, string>());
+  saveTimers = tracked('tasks.saveTimers', new Map<string, ReturnType<typeof setTimeout>>());
+  attachmentSaveTimers = tracked(
+    'tasks.attachmentSaveTimers',
+    new Map<string, ReturnType<typeof setTimeout>>(),
+  );
   // Not `private`, for the same reason as the maps above.
   dataDir: string;
   private debounceMs: number;

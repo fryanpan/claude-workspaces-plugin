@@ -7,6 +7,7 @@ import {
 } from './doc-index.ts';
 import type { DocStateStore } from './doc-state/store.ts';
 import type { LiveDoc } from './doc-store.ts';
+import { heldSizes, tracked } from './held-sizes.ts';
 
 /**
  * What the store can answer about a doc WITHOUT opening it: the listing rows,
@@ -53,7 +54,10 @@ export class DocCatalog {
    */
   private docIndex = new Map<string, DocIndexEntry>();
 
-  constructor(private readonly host: DocCatalogHost) {}
+  constructor(private readonly host: DocCatalogHost) {
+    // By owner, not by map: `load` replaces the map.
+    heldSizes.register('doc-catalog.docIndex', this, (c) => c.docIndex.size);
+  }
 
   /**
    * Readable alias → the doc id it was minted alongside.
@@ -67,7 +71,7 @@ export class DocCatalog {
    * a captured URL a promise rather than a hint — a link that resolved
    * yesterday cannot be pointed at somebody else's document today.
    */
-  private aliases = new Map<string, string>();
+  private aliases = tracked('doc-catalog.aliases', new Map<string, string>());
 
   /**
    * docId → `.ydoc` mtime (ms), the value `withActivity` reports.
@@ -79,7 +83,7 @@ export class DocCatalog {
    * two or three times over by the workspace-thread and grouped-diff views.
    * Deleting an entry is always safe — the next read re-stats.
    */
-  private activityMtime = new Map<string, number>();
+  private activityMtime = tracked('doc-catalog.activityMtime', new Map<string, number>());
 
   /** Read every row off disk. The boot, before anything else asks. */
   load(): void {

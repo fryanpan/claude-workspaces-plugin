@@ -4,6 +4,7 @@ import { isCredentialShapedName } from './fs-scan.ts';
 import { serverGit } from './git-binary.ts';
 import { containedGit, isSafeGitName } from './git-contained.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
+import { heldSizes, sumOf, tracked } from './held-sizes.ts';
 import { boundFiles } from './slow-fs.ts';
 
 /**
@@ -54,7 +55,10 @@ interface Listing {
 }
 
 const listings = new Map<string, Listing>();
-const inflight = new Map<string, Promise<Listing>>();
+heldSizes.register('doc-file-listing.paths', listings, (m) =>
+  sumOf(m.values(), (l) => l.paths?.size ?? 0),
+);
+const inflight = tracked('doc-file-listing.inflight', new Map<string, Promise<Listing>>());
 let nextGeneration = 1;
 let scans = 0;
 

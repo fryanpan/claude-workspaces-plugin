@@ -52,6 +52,7 @@
  */
 import type { Comment, Thread, WebhookPayload } from '@claude-workspaces/core';
 import { classifyActor } from './actor-identity.ts';
+import { tracked, trackedNested } from './held-sizes.ts';
 
 /** The addressed frame's event name, on the board's `ws~` channel. */
 export const SLOW_COMMENTS_EVENT = 'workspace.slow_comments';
@@ -187,8 +188,11 @@ export interface SlowCommentDeps {
 }
 
 export class SlowCommentWatch {
-  private readonly byBoard = new Map<string, Request[]>();
-  private readonly woken = new Map<string, { at: number; keys: Set<string> }>();
+  private readonly byBoard = trackedNested('slow-comments.byBoard', new Map<string, Request[]>());
+  private readonly woken = tracked(
+    'slow-comments.woken',
+    new Map<string, { at: number; keys: Set<string> }>(),
+  );
 
   constructor(private readonly deps: SlowCommentDeps) {}
 

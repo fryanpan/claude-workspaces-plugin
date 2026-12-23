@@ -29,6 +29,7 @@
  * notice, marked `askedAgain`, and it refuses a repeat sooner than
  * `ASK_AGAIN_MS` however many times it is called.
  */
+import { tracked } from './held-sizes.ts';
 
 /** The addressed frame's event name, on the board's `ws~` channel. */
 export const APP_UNREACHABLE_EVENT = 'workspace.app_unreachable';
@@ -105,7 +106,7 @@ interface Outage extends OutageView {
 
 export class AppOutages {
   /** docId → its current outage. */
-  private readonly down = new Map<string, Outage>();
+  private readonly down = tracked('app-outage.down', new Map<string, Outage>());
 
   constructor(private readonly deps: AppOutageDeps) {}
 
