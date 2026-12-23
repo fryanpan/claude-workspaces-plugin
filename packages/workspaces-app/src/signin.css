@@ -77,7 +77,7 @@
 .signin-form input:focus,
 .signin-code input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(46, 125, 215, 0.18);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 .signin-btn {
   display: block;
@@ -87,7 +87,7 @@
   font: inherit;
   font-size: 15px;
   font-weight: 600;
-  color: #fff;
+  color: var(--on-fill);
   background: var(--accent);
   border: none;
   border-radius: var(--radius);
@@ -95,7 +95,7 @@
   cursor: pointer;
 }
 .signin-btn:hover {
-  background: #2568b8;
+  background: var(--signin-fill-hover);
 }
 .signin-btn:disabled {
   opacity: 0.6;

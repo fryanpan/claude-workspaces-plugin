@@ -46,7 +46,7 @@
   --shadow: var(--shadow-1);
   /* Open Props depth plus the 1px ring the base --shadow-lg carried — the
      ring is what gives popovers an edge on white, and no OP shadow has one. */
-  --shadow-lg: var(--shadow-5), 0 0 0 1px rgba(27, 31, 35, 0.08);
+  --shadow-lg: var(--shadow-5), 0 0 0 1px var(--shadow-ring, rgba(27, 31, 35, 0.08));
 
   /* Previously fallback-only names (every call site wrote
      `var(--name, #literal)` and no stylesheet defined the name). Defining
@@ -56,4 +56,14 @@
   --warn-wash: var(--orange-0); /* fallback #fff4e5 → #fff4e6 */
   --accent-line: var(--blue-1); /* fallback #cfe2f7 → #d0ebff */
   --accent-subtle: var(--blue-0); /* fallback rgba(46,125,215,.1) → #e7f5ff */
+
+  /* Color roles (styles.css) that already took an Open Props step at the use
+     site, so the page keeps the color it drew before the role had a name. */
+  --danger-wash: var(--red-0); /* #fdecec → #fff5f5 */
+  --danger-line: var(--red-3); /* #f3b6b6 → #ffa8a8 */
+  --ok-fg: var(--green-7); /* #2b8a3e → #37b24d */
+  --ok-wash: var(--green-0); /* #e7f6ec → #ebfbee */
+  --warn-line: var(--orange-2); /* #ffd8a8 → #ffd8a8 */
+  --fg-code: var(--gray-7); /* #495057 → #495057 */
+  --fg-code-muted: var(--gray-6); /* #868e96 → #868e96 */
 }

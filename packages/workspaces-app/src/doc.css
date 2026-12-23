@@ -445,7 +445,7 @@ body.has-set .doc-switcher-caret {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 0 0 8px 8px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, calc(0.08 * var(--shade-strength)));
   padding: 6px;
   margin-left: 14px;
   font-size: 13px;
@@ -485,7 +485,7 @@ body.has-set .doc-switcher-caret {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, calc(0.08 * var(--shade-strength)));
   padding: 4px;
   font-size: 13px;
 }
@@ -635,10 +635,10 @@ body.is-archived #editor .ProseMirror {
   border-radius: 12px;
   cursor: pointer;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-fill);
   font: 700 16px var(--sans);
   text-align: center;
-  box-shadow: 0 8px 28px rgba(46, 125, 215, 0.38);
+  box-shadow: 0 8px 28px var(--accent-glow);
 }
 /* `display: inline-flex` out-specifies the UA's `[hidden]` rule, so without
    this the float showed on EVERY doc — plan-gate.ts sets `hidden` on all
@@ -664,7 +664,7 @@ body.is-archived #editor .ProseMirror {
    here that changes the board, and it has read green since #536. */
 .plan-float--approve {
   background: var(--green-strong);
-  box-shadow: 0 8px 28px rgba(26, 127, 55, 0.42);
+  box-shadow: 0 8px 28px var(--approve-glow);
 }
 .plan-float--approve:hover {
   background: var(--green);
@@ -673,7 +673,7 @@ body.is-archived #editor .ProseMirror {
    it — so it must not offer a pointer. */
 .plan-float--done {
   background: var(--green-strong);
-  box-shadow: 0 8px 28px rgba(26, 127, 55, 0.42);
+  box-shadow: 0 8px 28px var(--approve-glow);
   cursor: default;
 }
 .plan-float:hover {
@@ -719,7 +719,7 @@ body.is-archived #editor .ProseMirror {
   color: var(--red, #dc322f);
   font-size: 12.5px;
   text-align: center;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, calc(0.14 * var(--shade-strength)));
 }
 .plan-gate-error[hidden] {
   display: none;
@@ -783,9 +783,9 @@ body.view-mode .format-bar {
   background: var(--bg-hover);
 }
 .format-bar button.active {
-  background: #e4edf9;
+  background: var(--control-on-bg);
   color: var(--accent);
-  border-color: #cfe0f5;
+  border-color: var(--control-on-line);
 }
 /* The picture glyph is an emoji the platform paints in colour; grey it to
    match the bar's other glyphs (calm by default). */
@@ -838,7 +838,7 @@ body.view-mode .format-bar {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, calc(0.12 * var(--shade-strength)));
 }
 .table-menu.hidden {
   display: none;
@@ -860,10 +860,10 @@ body.view-mode .format-bar {
   background: var(--bg-hover);
 }
 .table-menu-item.danger {
-  color: #b4232a;
+  color: var(--menu-danger-fg);
 }
 .table-menu-item.danger:hover {
-  background: #fbeaea;
+  background: var(--menu-danger-bg);
 }
 
 /* ===== The reassign menu =====
@@ -879,10 +879,10 @@ body.view-mode .format-bar {
   z-index: 960;
   min-width: 15rem;
   max-width: min(22rem, calc(100vw - 1rem));
-  background: var(--surface, #fff);
+  background: var(--bg);
   border: 1px solid var(--border, rgba(127, 127, 127, 0.25));
   border-radius: 12px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, calc(0.18 * var(--shade-strength)));
   overflow: hidden;
 }
 /* Transparent on a pointer: it exists to catch the click that dismisses the
@@ -941,7 +941,7 @@ body.view-mode .format-bar {
   padding: 0.25rem 0.75rem;
   font: inherit;
   color: var(--fg, #111827);
-  background: var(--chip-bg, rgba(127, 127, 127, 0.12));
+  background: var(--chip-bg);
   border: 1px solid var(--border, rgba(127, 127, 127, 0.25));
   border-radius: 999px;
   cursor: pointer;
@@ -972,7 +972,7 @@ body.view-mode .format-bar {
 .speaker-menu-voice:focus-visible,
 .speaker-menu-nobody:focus-visible,
 .speaker-menu-rename:focus-visible {
-  background: var(--chip-bg, rgba(127, 127, 127, 0.12));
+  background: var(--chip-bg);
 }
 .speaker-menu-who {
   display: block;
@@ -1042,7 +1042,7 @@ body.view-mode .format-bar {
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
   .speaker-menu-scrim {
-    background: rgba(0, 0, 0, 0.35);
+    background: var(--scrim);
   }
   .speaker-menu-voice,
   .speaker-menu-nobody {
@@ -1162,13 +1162,13 @@ body.view-mode .format-bar {
 #editor > .ProseMirror .mdx-name,
 #editor > .ProseMirror .mdx-muted {
   font: 12px / 1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: var(--gray-7);
+  color: var(--fg-code);
   flex: none;
 }
 #editor > .ProseMirror .mdx-muted {
   flex: 1 1 auto;
   font-size: 13px;
-  color: var(--gray-6);
+  color: var(--fg-code-muted);
 }
 #editor > .ProseMirror .mdx-block[data-kind="expr"] .mdx-muted {
   font-style: italic;
@@ -1294,9 +1294,9 @@ body.view-mode .format-bar {
   --muted: var(--fg-muted);
   --rule: var(--border);
   --paper: var(--bg-panel);
-  --seq-3: #2f7d76;
-  --seq-2: #c8a25e;
-  --seq-1: #9c5f3c;
+  --seq-3: var(--chart-3);
+  --seq-2: var(--chart-2);
+  --seq-1: var(--chart-1);
 }
 /* The slot's height is the chart's, set inline before Plot loads; the SVG
    fills its width at that height, and renderPlot redraws it as the width
@@ -1308,7 +1308,7 @@ body.view-mode .format-bar {
   padding: 8px 12px;
   font: 13px / 1.4 var(--mono);
   color: var(--red);
-  background: rgba(215, 58, 73, 0.08);
+  background: var(--error-wash);
   border-left: 3px solid var(--red);
   border-radius: var(--radius-sm);
   white-space: pre-wrap;
@@ -1349,7 +1349,7 @@ body.view-mode .format-bar {
   padding: 8px 12px;
   font: 13px / 1.4 var(--mono);
   color: var(--red);
-  background: rgba(215, 58, 73, 0.08);
+  background: var(--error-wash);
   border: 0;
   border-left: 3px solid var(--red);
   border-radius: var(--radius-sm);
@@ -1615,7 +1615,7 @@ body.view-mode .format-bar {
   font-family: var(--mono);
   font-size: 13px;
   padding: 8px 12px;
-  background: rgba(215, 58, 73, 0.08);
+  background: var(--error-wash);
   border-left: 3px solid var(--red);
   border-radius: var(--radius-sm);
   white-space: pre-wrap;
@@ -1643,7 +1643,7 @@ body.view-mode .format-bar {
   font-weight: 600;
 }
 #editor > .ProseMirror tr:nth-child(even) td {
-  background: rgba(246, 248, 250, 0.5);
+  background: var(--bg-stripe);
 }
 #editor > .ProseMirror td > p,
 #editor > .ProseMirror th > p {
@@ -1800,28 +1800,28 @@ body.preview-open #preview-pane {
 
 /* ========== thread highlights ========== */
 #editor > .ProseMirror .thread-range {
-  background: rgba(255, 213, 79, 0.35);
-  border-bottom: 2px solid rgba(191, 135, 0, 0.55);
+  background: var(--highlight);
+  border-bottom: 2px solid var(--highlight-line);
   cursor: pointer;
   transition: background 180ms ease;
 }
 #editor > .ProseMirror .thread-range:hover {
-  background: rgba(255, 213, 79, 0.55);
+  background: var(--highlight-hover);
 }
 #editor > .ProseMirror .thread-range.resolved {
-  background: rgba(45, 164, 78, 0.12);
-  border-bottom-color: rgba(45, 164, 78, 0.45);
+  background: var(--highlight-resolved);
+  border-bottom-color: var(--highlight-resolved-line);
 }
 #editor > .ProseMirror .thread-range.active {
-  background: rgba(46, 125, 215, 0.22);
-  border-bottom-color: rgba(46, 125, 215, 0.8);
+  background: var(--highlight-active);
+  border-bottom-color: var(--highlight-active-line);
 }
 /* The words a comment is being written about, while the composer is open —
    the same wash the selection wears then (`styles.css`), held by a
    decoration because the selection itself goes when the caret leaves. */
 #editor > .ProseMirror .comment-pending {
-  background: rgba(255, 213, 79, 0.85);
-  color: #1b1f23;
+  background: var(--highlight-strong);
+  color: var(--on-highlight);
 }
 
 /* The highlight carries the SAME glyph as its card — comments mock 3. One
@@ -1848,8 +1848,8 @@ body.preview-open #preview-pane {
   background-image: var(--ic-question);
 }
 #editor > .ProseMirror .thread-range.answered {
-  background: rgba(45, 164, 78, 0.1);
-  border-bottom-color: rgba(45, 164, 78, 0.5);
+  background: var(--highlight-answered);
+  border-bottom-color: var(--highlight-answered-line);
 }
 #editor > .ProseMirror .thread-range.answered::before,
 #editor > .ProseMirror .thread-range.resolved::before {
@@ -2068,7 +2068,7 @@ body.doc-heading-in-view:not(.doc-renaming) #doc-title {
 .note-unlink:hover,
 .note-unlink:focus-visible {
   opacity: 1;
-  background: var(--panel-2, rgba(0, 0, 0, 0.06));
+  background: var(--bg-control-hover);
   color: var(--text);
 }
 
@@ -2125,7 +2125,7 @@ body.doc-heading-in-view:not(.doc-renaming) #doc-title {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #d98b1f;
+  background: var(--attention-dot);
 }
 .lead-banner__text {
   flex: 1 1 auto;
@@ -2307,18 +2307,18 @@ body.doc-heading-in-view:not(.doc-renaming) #doc-title {
      is not a readout — it is the text being READ, continuously, off an iPad
      held at arm's length in a room with glare, and it had been #4b535c at
      7.80:1 until the settle mock's restyle folded it into the muted token.
-     This is that value back, as the zone's own, so the two cannot drift
-     again: 7.80:1 on --bg and 7.40:1 on --bg-panel. Same argument the strip
+     This is that value back, under a name of its own (`--fg-transcript`,
+     styles.css), so the two cannot drift again: 7.80:1 on --bg and 7.40:1 on --bg-panel. Same argument the strip
      makes for `.meeting-note-dismiss`, and the same answer.
      It is one step darker and nothing else — the transcript stays secondary
      to the notes by TYPE, which is the whole of how the mock marks it. */
-  --lz-fg: #4b535c;
+  --lz-fg: var(--fg-transcript);
   /* The words a tick has already LIFTED into a note (Bryan, 2026-09-06:
      "Recede"). One tone lighter than the stream and nothing else — no size,
      no weight, no box — so the split moves not one word. `--fg-muted`'s
      value, 4.55:1 on white: the mock's shade sat at 3.45:1, and these words
      are still being read for the few seconds before the chunk fades. */
-  --lz-fg-kept: #6e7781;
+  --lz-fg-kept: var(--fg-muted);
   margin: 0;
   padding: 2px 0 8px;
   background: transparent;
@@ -2444,7 +2444,7 @@ body.is-reading-width #editor > .live-zone {
   letter-spacing: 0.01em;
   padding: 0.1em 0.5em;
   border-radius: var(--radius-pill);
-  background: rgba(127, 127, 127, 0.12);
+  background: var(--chip-bg);
   color: inherit;
   white-space: nowrap;
 }
@@ -2463,7 +2463,7 @@ button.lz-speaker .lz-speaker-pill::before {
   content: "✎ ";
 }
 button.lz-speaker:hover .lz-speaker-pill {
-  background: rgba(127, 127, 127, 0.22);
+  background: var(--speaker-pill-hover);
 }
 .lz-partial::after {
   content: "";
@@ -2632,7 +2632,7 @@ button.lz-speaker:hover .lz-speaker-pill {
     border-left: none;
     border-top: 1px solid var(--border);
     border-radius: 16px 16px 0 0;
-    box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.25);
+    box-shadow: 0 -10px 40px rgba(0, 0, 0, calc(0.25 * var(--shade-strength)));
     padding-top: 0;
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
@@ -2666,7 +2666,7 @@ button.lz-speaker:hover .lz-speaker-pill {
   .scrim {
     position: fixed;
     inset: 0;
-    background: rgba(15, 18, 22, 0.4);
+    background: var(--scrim-sheet);
     opacity: 0;
     pointer-events: none;
     transition: opacity 180ms ease;
@@ -2887,7 +2887,7 @@ claude-feedback-widget {
   padding: 1px 5px;
   border-radius: 3px 3px 3px 0;
   background: var(--agent-color, var(--accent));
-  color: #fff;
+  color: var(--on-fill);
   font: 600 11px / 1.3 var(--sans);
   white-space: nowrap;
   pointer-events: none;
@@ -2977,8 +2977,8 @@ claude-feedback-widget {
   line-height: 1.55;
   font-style: italic;
   color: var(--fg);
-  background: rgba(255, 213, 79, 0.22);
-  border-left: 3px solid rgba(191, 135, 0, 0.55);
+  background: var(--highlight-quote);
+  border-left: 3px solid var(--highlight-line);
   padding: 10px 12px;
   border-radius: 0 8px 8px 0;
   margin-bottom: 16px;
@@ -3042,7 +3042,7 @@ claude-feedback-widget {
 }
 .thread-view-actions button.primary {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-fill);
   border-color: var(--accent);
 }
 .thread-view-reply {
@@ -3092,7 +3092,7 @@ claude-feedback-widget {
   position: fixed;
   inset: 0;
   z-index: 1190;
-  background: rgba(15, 18, 22, 0.42);
+  background: var(--scrim-thread);
 }
 .thread-modal {
   position: fixed;
@@ -3311,7 +3311,7 @@ body.media-mode .media-view video {
 }
 .view-toggle-btn.active {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-fill);
 }
 
 /* Wrapper for the floating view controls. `display: contents` by default so
@@ -3464,7 +3464,7 @@ body.diff-mode .cm-collapsedLines {
 .diff-nav-toggle button.active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-fill);
 }
 .diff-group {
   margin: 0 0 2px;
@@ -3616,7 +3616,7 @@ body.diff-mode .ws-toggle {
    button's background back to --bg and leave .active's white text on white. */
 body.diff-mode .ws-toggle.active {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-fill);
 }
 
 /* File mode on a diff doc: whole live file with added/changed lines still
@@ -3641,27 +3641,27 @@ body.code-mode .cm-lineNumbers .cm-gutterElement:hover {
    with GitHub-style solid tints: line-level wash + stronger word-level
    emphasis, no underlines. */
 body.code-mode .cm-editor .cm-changedLine {
-  background-color: #e6ffec !important;
+  background-color: var(--diff-add-bg) !important;
 }
 body.code-mode .cm-editor .cm-changedText {
-  background: #abf2bc !important;
+  background: var(--diff-add-strong) !important;
 }
 body.code-mode .cm-editor .cm-deletedChunk {
-  background-color: #ffebe9 !important;
+  background-color: var(--diff-del-bg) !important;
 }
 body.code-mode .cm-editor .cm-deletedChunk .cm-deletedText {
-  background: #ffc9c0 !important;
+  background: var(--diff-del-strong) !important;
 }
 
 /* "Show All Files": make changed files unmistakable — tinted row + bold
    name + status letter; folders on the path to changes auto-expand and
    carry the orange dot. */
 .tree-file a.changed {
-  background: rgba(45, 164, 78, 0.09);
+  background: var(--changed-row-bg);
   font-weight: 600;
 }
 .tree-file a.changed:hover {
-  background: rgba(45, 164, 78, 0.16);
+  background: var(--changed-row-hover);
 }
 
 /* Attachment-set panel: wider by default (320px) and drag-resizable on
@@ -3711,7 +3711,7 @@ body.redline-mode #editor {
 }
 
 body.redline-mode .ProseMirror ins.cw-ins {
-  background: #e6ffec;
+  background: var(--diff-add-bg);
   color: inherit;
   text-decoration: underline;
   text-decoration-thickness: 2px;
@@ -3722,8 +3722,8 @@ body.redline-mode .ProseMirror ins.cw-ins {
 }
 
 body.redline-mode .ProseMirror del.cw-del {
-  background: #ffebe9;
-  color: #57606a;
+  background: var(--diff-del-bg);
+  color: var(--diff-del-fg);
   text-decoration: line-through;
   text-decoration-thickness: 2px;
   text-decoration-color: var(--red-strong);
@@ -3746,7 +3746,7 @@ body.redline-mode .ProseMirror [data-cw-change]::before {
   bottom: 0.1em;
   width: 3px;
   border-radius: 2px;
-  background: #d0d7de;
+  background: var(--diff-bar);
 }
 
 body.redline-mode .ProseMirror .cw-block-ins::before {
@@ -3758,7 +3758,7 @@ body.redline-mode .ProseMirror .cw-block-del::before {
 }
 
 body.redline-mode .ProseMirror .cw-block-changed::before {
-  background: #9a6700;
+  background: var(--diff-changed-bar);
 }
 
 /* A deleted block is context, not the live document — recede it so the
@@ -3784,19 +3784,6 @@ body.redline-mode .ProseMirror del.cw-del {
   .view-toggle {
     max-width: calc(100vw - 24px);
     flex-wrap: wrap;
-  }
-}
-
-@media (prefers-color-scheme: dark) {
-  body.redline-mode .ProseMirror ins.cw-ins {
-    background: rgba(46, 160, 67, 0.2);
-    text-decoration-color: #3fb950;
-  }
-
-  body.redline-mode .ProseMirror del.cw-del {
-    background: rgba(248, 81, 73, 0.15);
-    color: #8b949e;
-    text-decoration-color: #f85149;
   }
 }
 
@@ -3971,7 +3958,7 @@ body.redline-mode .ProseMirror del.cw-del {
   text-overflow: ellipsis;
   cursor: pointer;
   user-select: none;
-  box-shadow: 0 1px 2px rgba(27, 31, 35, 0.07);
+  box-shadow: 0 1px 2px rgba(27, 31, 35, calc(0.07 * var(--shade-strength)));
 }
 .cw-edge[hidden] {
   display: none;
@@ -3998,7 +3985,7 @@ body.redline-mode .ProseMirror del.cw-del {
 /* The only state that earns colour: something that way is waiting on an
    answer. A count on its own stays grey. */
 .cw-edge.has-ask {
-  border-color: #e7c69a;
+  border-color: var(--question-line);
   background: var(--warn-wash, #fff4e5);
   color: var(--warn-fg, #b25e09);
 }
@@ -4061,7 +4048,7 @@ body.redline-mode .ProseMirror del.cw-del {
   left: 0;
   right: 0;
   padding: 6px 9px;
-  border: 1px solid var(--border-soft, #e6eaee);
+  border: 1px solid var(--border-faint);
   border-radius: var(--radius);
   background: var(--bg-panel);
   color: var(--fg-muted);
@@ -4117,7 +4104,7 @@ body.redline-mode .ProseMirror del.cw-del {
   font-size: 13px;
   line-height: 1.45;
   color: var(--fg);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, calc(0.06 * var(--shade-strength)));
 }
 
 .cw-balloon-label {
@@ -4133,7 +4120,7 @@ body.redline-mode .ProseMirror del.cw-del {
 .cw-balloon-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  color: #57606a;
+  color: var(--diff-del-fg);
 }
 
 .cw-balloon-text.is-clamped {
@@ -4173,7 +4160,7 @@ body.redline-mode .ProseMirror del.cw-del {
    amber for an open review item, green once answered or resolved. */
 .cw-balloon-comment.thread-kind-question {
   border-left-color: var(--warn-fg, #b25e09);
-  background: #fffaf3;
+  background: var(--question-bg);
 }
 .cw-balloon-comment.thread-kind-answered,
 .cw-balloon-comment.thread-kind-resolved {
@@ -4226,7 +4213,7 @@ body.redline-mode .ProseMirror del.cw-del {
   z-index: 3;
   background: var(--bg);
   border-color: var(--accent);
-  box-shadow: 0 6px 18px rgba(27, 31, 35, 0.16);
+  box-shadow: 0 6px 18px rgba(27, 31, 35, calc(0.16 * var(--shade-strength)));
 }
 /* The leader follows its balloon. `cw-leader-on` / `cw-leader-dim` are
    written by positionBalloons — an SVG line in a detached overlay has no
@@ -4274,7 +4261,7 @@ body.redline-mode .ProseMirror del.cw-del {
 .cw-balloon-comment:hover,
 .cw-balloon-comment:focus-visible {
   border-color: var(--accent);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, calc(0.1 * var(--shade-strength)));
 }
 .cw-balloon-comment:focus-visible {
   outline: 2px solid var(--accent);
@@ -4511,7 +4498,7 @@ body.redline-mode .ProseMirror del.cw-del {
   padding: 0 4px;
   border-radius: var(--radius-lg);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-fill);
   font-size: 11px;
   font-weight: 600;
   line-height: 16px;
@@ -4723,36 +4710,6 @@ body[data-cards="inline"]:not(.is-reading-width) #editor.redline-layout > .Prose
   }
 }
 
-@media (prefers-color-scheme: dark) {
-  .cw-balloon {
-    border-left-color: #f85149;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
-  }
-
-  .cw-balloon-label {
-    color: #f85149;
-  }
-
-  .cw-balloon-text {
-    color: #8b949e;
-  }
-
-  .cw-leader {
-    stroke: #f85149;
-  }
-
-  .cw-del-chip {
-    color: #f85149;
-  }
-
-  /* --accent is not theme-varying (styles.css defines it once at :root), so
-     .cw-balloon-comment / .cw-leader-comment / .cw-balloon-suggestion /
-     .cw-leader-suggestion need no dark override — they already read
-     var(--accent) via the base rules above. The suggestion marks and chip
-     read the author's own --cw-suggest-color the same way, and are in
-     styles.css. */
-}
-
 /* ================= INLINE THREAD CARDS (mobile) =================
    The phone's comment surface: the same `.thread` card the drawer and the
    balloon margin render, placed IN THE FLOW under the text (or the source
@@ -4775,11 +4732,11 @@ body[data-cards="inline"]:not(.is-reading-width) #editor.redline-layout > .Prose
   border-radius: var(--radius);
   background: var(--bg-panel);
   padding: 10px 12px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, calc(0.06 * var(--shade-strength)));
 }
 .cw-inline-card.thread-kind-question {
   border-left-color: var(--warn-fg, #b25e09);
-  background: #fffaf3;
+  background: var(--question-bg);
 }
 .cw-inline-card.thread-kind-answered,
 .cw-inline-card.thread-kind-resolved {
