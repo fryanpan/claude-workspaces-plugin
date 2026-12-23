@@ -36,12 +36,15 @@ function allocatedBy(run: () => void): number {
     includeObjectsCollectedByMajorGC: true,
     includeObjectsCollectedByMinorGC: true,
   } as HeapProfiler.StartSamplingParameterType);
-  run();
-  session.post('HeapProfiler.stopSampling', (err, res) => {
-    if (err) throw err;
-    profile = res.profile;
-  });
-  session.disconnect();
+  // Workers are shared: a run that throws must not leave the sampling on.
+  try {
+    run();
+  } finally {
+    session.post('HeapProfiler.stopSampling', (err, res) => {
+      if (!err) profile = res.profile;
+    });
+    session.disconnect();
+  }
   if (!profile) throw new Error('the profiler answered nothing');
   const sum = (n: HeapProfiler.SamplingHeapProfileNode): number =>
     n.selfSize + n.children.reduce((total, child) => total + sum(child), 0);
