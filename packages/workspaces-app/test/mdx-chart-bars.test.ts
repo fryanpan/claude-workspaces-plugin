@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { type EditorHandle, createEditor } from '../src/editor.ts';
+import { BAR_FILL } from '../src/mdx-chart-bars.ts';
 import { renderMdxSummary, summarizeMdx } from '../src/mdx-preview.ts';
 import { BARS } from './fixtures/mdx-charts.ts';
 
@@ -46,7 +47,7 @@ describe('a bar chart block on the doc page', () => {
       expect(texts(svg, '.mdx-bar-value')).toEqual(['42%', '31%', '17%']);
       // A row's own colour wins; the rest wear the site's fill. highlightIndex
       // mutes nothing, because the site's component never reads it.
-      expect(bars.map((b) => b.getAttribute('fill'))).toEqual(['#5b8def', '#0b7285', '#5b8def']);
+      expect(bars.map((b) => b.getAttribute('fill'))).toEqual([BAR_FILL, '#0b7285', BAR_FILL]);
       // Longer bars for larger values, along the chart's own axis.
       const size = orientation === 'horizontal' ? 'width' : 'height';
       const lengths = bars.map((b) => Number(b.getAttribute(size)));

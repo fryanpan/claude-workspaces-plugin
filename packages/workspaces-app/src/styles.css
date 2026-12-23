@@ -184,6 +184,17 @@
   --cw-chart-2: #c8a25e;
   --cw-chart-3: #2f7d76;
 
+  /* A <Chart>'s lines and bars (mdx-chart*.ts), each repeated there as the
+     fallback. */
+  --cw-series-1: #2a78d6;
+  --cw-series-2: #eb6834;
+  --cw-series-3: #1baf7a;
+  --cw-series-4: #eda100;
+  --cw-series-5: #e87ba4;
+  --cw-series-6: #008300;
+  --cw-series-7: #4a3aa7;
+  --cw-chart-bar: #5b8def;
+
   /* The lead chat (lead-chat/*.ts). It draws in shadow roots, which these
      cross, and on pages without this file, so each use there repeats the
      value as its fallback: `color-roles-css.test.ts` holds the two equal. */
@@ -217,6 +228,25 @@
   --cw-chat-wizard-line: #e5e0d6;
   --cw-chat-wizard-line-soft: #f0ece0;
   --cw-chat-wizard-on-bg: #f0ece0;
+
+  /* Three more that draw in a shadow root and repeat the value as a fallback:
+     the coach card, the meeting banner and the doc's linked-review bar. */
+  --cw-coach-bg: #fff;
+  --cw-coach-fg: #1b1f23;
+  --cw-coach-fg-muted: #6e7781;
+  --cw-coach-line: #d8dee4;
+  --cw-coach-mark: #5b7f4e;
+  --cw-coach-hover: #f6f8fa;
+  --cw-banner-bg: #f8f9fb;
+  --cw-banner-joined-bg: #e8f5ed;
+  --cw-banner-joined-line: #b7e0c4;
+  --cw-banner-error: #b3261e;
+  --cw-dock-control-bg: #fff;
+  --cw-dock-fg: #1b1f23;
+  --cw-dock-fg-muted: #6e7781;
+  --cw-dock-line: #d1d5da;
+  --cw-dock-fill: #2e7dd7;
+  --cw-dock-code-bg: #f6f8fa;
 
   /* What dims the page behind a sheet, a menu or a panel. */
   --cw-scrim: rgba(0, 0, 0, 0.35);

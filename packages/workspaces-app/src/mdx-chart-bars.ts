@@ -15,7 +15,7 @@ import type { BarChart } from './mdx-chart-props.ts';
 import { clip, el, frame, niceTicks, text, tip } from './mdx-chart-svg.ts';
 
 /** The site's bar fill. */
-export const BAR_FILL = '#5b8def';
+export const BAR_FILL = 'var(--cw-chart-bar, #5b8def)';
 /** A horizontal bar chart's narrowest plot, and narrowest row-label column. */
 const MIN_PLOT_W = 48;
 const MIN_LABEL_W = 24;

@@ -80,18 +80,18 @@ export interface CoachCardOptions {
 const STYLES = `
 :host { all: initial; }
 * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
-.cw-coach { position: fixed; left: 16px; bottom: calc(var(--kb-bottom, 0px) + var(--doc-foot-h, var(--doc-dock-h, 0px)) + var(--board-bottom-bar, 0px) + var(--lc-agent-room, 0px) + 16px); z-index: 1050; width: min(340px, calc(100vw - 136px)); padding: 12px 14px; background: #fff; color: #1b1f23; border: 1px solid #d8dee4; border-left: 3px solid #5b7f4e; border-radius: 8px; box-shadow: 0 4px 16px rgba(27,31,35,.12); }
-.cw-coach-who { margin: 0 0 4px; font-size: 12.5px; font-weight: 600; color: #5b7f4e; }
+.cw-coach { position: fixed; left: 16px; bottom: calc(var(--kb-bottom, 0px) + var(--doc-foot-h, var(--doc-dock-h, 0px)) + var(--board-bottom-bar, 0px) + var(--lc-agent-room, 0px) + 16px); z-index: 1050; width: min(340px, calc(100vw - 136px)); padding: 12px 14px; background: var(--cw-coach-bg, #fff); color: var(--cw-coach-fg, #1b1f23); border: 1px solid var(--cw-coach-line, #d8dee4); border-left: 3px solid var(--cw-coach-mark, #5b7f4e); border-radius: 8px; box-shadow: 0 4px 16px rgba(27,31,35,calc(.12 * var(--cw-shade-strength, 1))); }
+.cw-coach-who { margin: 0 0 4px; font-size: 12.5px; font-weight: 600; color: var(--cw-coach-mark, #5b7f4e); }
 .cw-coach-line { margin: 0 0 6px; font-size: 14.5px; line-height: 1.4; }
-.cw-coach-goal { margin: 0 0 10px; font-size: 12.5px; line-height: 1.35; color: #6e7781; }
+.cw-coach-goal { margin: 0 0 10px; font-size: 12.5px; line-height: 1.35; color: var(--cw-coach-fg-muted, #6e7781); }
 .cw-coach-acts { display: flex; gap: 6px; }
-.cw-coach-acts button { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 8px; border: 1px solid #d8dee4; border-radius: 6px; background: #fff; color: #1b1f23; font-size: 13.5px; cursor: pointer; }
+.cw-coach-acts button { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 8px; border: 1px solid var(--cw-coach-line, #d8dee4); border-radius: 6px; background: var(--cw-coach-bg, #fff); color: var(--cw-coach-fg, #1b1f23); font-size: 13.5px; cursor: pointer; }
 .cw-coach-acts svg { width: 18px; height: 18px; flex: none; }
-.cw-coach-why { display: block; width: 100%; min-height: 64px; margin: 0 0 8px; padding: 8px 10px; border: 1px solid #d8dee4; border-radius: 6px; background: #fff; color: #1b1f23; font-size: 16px; line-height: 1.35; resize: none; }
-.cw-coach-why:focus { outline: 2px solid #5b7f4e; outline-offset: 0; border-color: #5b7f4e; }
-.cw-coach-acts button:hover { background: #f6f8fa; }
+.cw-coach-why { display: block; width: 100%; min-height: 64px; margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--cw-coach-line, #d8dee4); border-radius: 6px; background: var(--cw-coach-bg, #fff); color: var(--cw-coach-fg, #1b1f23); font-size: 16px; line-height: 1.35; resize: none; }
+.cw-coach-why:focus { outline: 2px solid var(--cw-coach-mark, #5b7f4e); outline-offset: 0; border-color: var(--cw-coach-mark, #5b7f4e); }
+.cw-coach-acts button:hover { background: var(--cw-coach-hover, #f6f8fa); }
 .cw-coach-acts button:disabled { opacity: .55; cursor: default; }
-.cw-coach-off { display: block; margin: 8px 0 0; padding: 6px 0; min-height: 32px; border: none; background: none; color: #6e7781; font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.cw-coach-off { display: block; margin: 8px 0 0; padding: 6px 0; min-height: 32px; border: none; background: none; color: var(--cw-coach-fg-muted, #6e7781); font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .cw-coach-off:disabled { opacity: .55; cursor: default; }
 `;
 
