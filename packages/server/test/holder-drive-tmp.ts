@@ -14,6 +14,8 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as Y from 'yjs';
+import { agentTokenKey, mintAgentToken } from '../src/auth/agent-token.ts';
+import { loadCookieKey } from '../src/share/link-session.ts';
 import { appendParagraph, openPage } from './collab-core-page.ts';
 import {
   type Send,
@@ -311,6 +313,8 @@ console.log(
 const runLog = join(root, 'run.log');
 child = await boot(SPEED, runLog, BIN);
 const cookie = await (await fetch(`http://127.0.0.1:${CONTROL}/cookie`)).text();
+const tokenKey = agentTokenKey(loadCookieKey(dataDir));
+const bearer = (id: string) => ({ authorization: `Bearer ${mintAgentToken(id, tokenKey)}` });
 const own = { cookie, origin: base, 'sec-fetch-site': 'same-origin' };
 let streams: AbortController[] = [];
 const stream = async (path: string, headers: Record<string, string> = {}) => {
@@ -356,9 +360,21 @@ const send: Send = (method, headers, body) =>
   });
 const sessions: Array<{ sid: string; headers: Record<string, string>; stop: () => void }> = [];
 const connect = async (i: number) => {
-  const headers = identityHeaders(agents[i % 10]!.name, repos[i % (repos.length || 1)] ?? files);
+  const headers = {
+    ...identityHeaders(agents[i % 10]!.name, repos[i % (repos.length || 1)] ?? files),
+    ...bearer(agents[i % 10]!.id),
+  };
   const sid = await initialize(send, headers);
   const feed = listen(await openStream(send, sid, headers));
+  const mine = boards.filter((_, b) => b % 10 === i % 10);
+  let id = 100;
+  const use = (name: string, args: unknown) =>
+    rpc(send, sid, headers, 'tools/call', { name, arguments: args }, id++);
+  for (const workspaceId of mine) await use('attach_agent', { workspaceId });
+  for (const d of docs.filter((x) => mine.includes(x.ws)).slice(0, 25))
+    await use('watch_doc', { docId: d.id });
+  // One call that is never answered, as a lost loopback reply would leave.
+  if (process.env.STUCK === '1' && i % 10 < 3) void use('get_doc', { docId: 'stuck-doc' });
   return { sid, headers, stop: () => feed.stop() };
 };
 if (!OFF.has('mcp')) {
@@ -456,25 +472,47 @@ const jobs: Job[] = [
       );
     },
   ],
-  ['inbox', 0.3, () => req('GET', `/inbox/rows?agentId=${agents[0]!.id}`)],
+  [
+    'inbox',
+    0.3,
+    () => req('GET', `/inbox/rows?agentId=${agents[0]!.id}`, undefined, bearer(agents[0]!.id)),
+  ],
   [
     'mcp',
-    2,
+    10,
     async (n) => {
       const i = n % (sessions.length || 1);
       const s = sessions[i];
       if (!s) return;
-      const tool = n % 2 ? 'list_tasks' : 'next_tasks';
+      const d = pick(docs.filter((x) => x.ws === boards[i]));
+      const [tool, args] = pick([
+        ['list_tasks', { workspaceId: boards[i] }],
+        ['next_tasks', { workspaceId: boards[i] }],
+        ['get_workspace', { workspaceId: boards[i] }],
+        ['list_threads', { docId: d.id }],
+        ['get_doc', { docId: d.id }],
+        ['read_doc_outline', { docId: d.id }],
+        ['find_related_work', { workspaceId: boards[i], query: prose(4) }],
+        ['list_docs', { workspaceId: boards[i] }],
+        ['post_status', { workspaceId: boards[i], text: prose(40) }],
+        ['create_thread', { docId: d.id, text: prose(20), find: `Mark ${n % 40} of` }],
+        ['heartbeat', { workspaceId: boards[i] }],
+        ['list_agents', { workspaceId: boards[i] }],
+      ] as Array<[string, unknown]>);
       const r = await rpc(
         send,
         s.sid,
         s.headers,
         'tools/call',
-        { name: tool, arguments: { workspaceId: boards[i] } },
+        { name: tool, arguments: args },
         n + 10,
       );
       if (r.status !== 200)
         bad.set(`mcp call ${r.status}`, (bad.get(`mcp call ${r.status}`) ?? 0) + 1);
+      if (JSON.stringify(r.body).includes('"isError":true')) {
+        const k = `tool ${tool} ${JSON.stringify(r.body).slice(0, 200)}`;
+        bad.set(k, (bad.get(k) ?? 0) + 1);
+      }
       // A session that ends and comes back, as a restarted agent does.
       if (n % 12 === 11) {
         s.stop();

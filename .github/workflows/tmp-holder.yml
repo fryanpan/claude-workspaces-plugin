@@ -8,13 +8,14 @@ permissions:
 jobs:
   soak:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: bin, os: ubuntu-latest, boards: 6, tasks: 40, docs: 10, vhours: 1.5, speed: 20, rate: 2 }
-          - { name: bin-mac, os: macos-latest, boards: 6, tasks: 40, docs: 10, vhours: 1.5, speed: 20, rate: 2 }
+          - { name: linux, os: ubuntu-latest, boards: 30, tasks: 100, docs: 25, vhours: 6, speed: 20, rate: 3, stuck: 0 }
+          - { name: mac, os: macos-latest, boards: 30, tasks: 100, docs: 25, vhours: 5, speed: 20, rate: 3, stuck: 0 }
+          - { name: stuck, os: ubuntu-latest, boards: 30, tasks: 100, docs: 25, vhours: 6, speed: 20, rate: 3, stuck: 1 }
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -24,6 +25,7 @@ jobs:
         run: cd packages/server && bun test/holder-drive-tmp.ts
         env:
           BIN: '1'
+          STUCK: ${{ matrix.stuck }}
           SNAP: end
           BOARDS: ${{ matrix.boards }}
           TASKS: ${{ matrix.tasks }}

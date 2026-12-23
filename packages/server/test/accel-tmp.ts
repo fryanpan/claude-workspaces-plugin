@@ -27,6 +27,7 @@ const rf = globalThis.fetch;
 let calls = 0;
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+  if (url.pathname.includes('stuck-doc')) return new Promise<Response>(() => {});
   if (['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return rf(input, init);
   await new Promise((r) => st(r, 1500 / SPEED));
   if (url.hostname !== 'api.anthropic.com') return new Response('down', { status: 503 });
