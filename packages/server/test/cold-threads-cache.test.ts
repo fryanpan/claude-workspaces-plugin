@@ -171,6 +171,31 @@ describe('the docs a ColdThreadsCache is told to keep', () => {
     expect(readAll(cache, ['x'])).toEqual(['x']);
   });
 
+  it('nor does any other doc that would not fit beside them', () => {
+    const cache = new ColdThreadsCache(100, 12_000);
+    const sized = (chars: number) => reader([thread('t1', 'x'.repeat(chars))]);
+    cache.keep(new Set(['a']));
+    cache.get('a', sized(8_000).read);
+    cache.get('x', sized(2_000).read);
+    cache.get('y', sized(5_000).read);
+    expect(readAll(cache, ['a', 'x'])).toEqual([]);
+  });
+
+  it('give their room back once no longer named, and once forgotten', () => {
+    const sized = (chars: number) => reader([thread('t1', 'x'.repeat(chars))]);
+    for (const release of [
+      (cache: ColdThreadsCache) => cache.keep(new Set(['b'])),
+      (cache: ColdThreadsCache) => cache.forget('a'),
+    ]) {
+      const cache = new ColdThreadsCache(100, 12_000);
+      cache.keep(new Set(['a', 'b']));
+      cache.get('a', sized(8_000).read);
+      release(cache);
+      cache.get('b', sized(5_000).read);
+      expect(readAll(cache, ['b'])).toEqual([]);
+    }
+  });
+
   it('go like any other once a later call leaves them out', () => {
     const cache = new ColdThreadsCache(2, ROOM);
     cache.keep(new Set(['a', 'b']));
