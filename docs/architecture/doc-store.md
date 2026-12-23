@@ -206,7 +206,8 @@ still read `.ydoc` files directly and run on the disk backend only.
 keeps the threads `DocStore.peekThreads` decoded off a cold doc's `.ydoc`, so
 Home's review queue and the stall pass decode an unchanged doc once rather
 than on every read, and it wraps the `doc-state/` store so every write, move or
-removal forgets that doc's entry. It holds `Thread[]` only, never a `Y.Doc`,
+removal forgets that doc's entry. It holds `Thread[]` only, never a `Y.Doc`, and copies
+the anchors' positions, which otherwise hold the whole `.ydoc` in memory. It is
 bounded by doc count and by estimated text. It outlives a restart: shutdown
 and the boot warm write it to `cold-threads.json` in the data dir, and the next
 start reads it back, trusting an entry only while its `.ydoc` still has the
