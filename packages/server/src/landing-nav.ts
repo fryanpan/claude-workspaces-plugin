@@ -98,14 +98,14 @@ html[data-lc-docked] body{margin-right:var(--lc-dock-w,0px)}
 @media (max-width:1100px){
 body{--board-bottom-bar:58px;padding-bottom:calc(98px + env(safe-area-inset-bottom,0px))}
 body:has(claude-feedback-widget){padding-bottom:calc(132px + env(safe-area-inset-bottom,0px))}
-.home-nav{display:flex;flex-direction:row;align-items:center;position:fixed;left:0;right:0;top:auto;bottom:0;z-index:60;gap:0;background:#f8f9fa;border-top:1px solid #ced4da;padding:0 0 env(safe-area-inset-bottom,0px)}
+.home-nav{display:flex;flex-direction:row;align-items:center;position:fixed;left:0;right:0;top:auto;bottom:0;z-index:60;gap:0;background:var(--home-nav-bg);border-top:1px solid var(--home-nav-line);padding:0 0 env(safe-area-inset-bottom,0px)}
 body:has(claude-feedback-widget) .home-nav{padding-right:calc(max(18px, env(safe-area-inset-right)) + 54px)}
-.home-nav .board-nav-item{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:54px;padding:7px 4px 9px;font-size:11.5px;font-weight:600;line-height:1.25;color:#6e7781;text-decoration:none;white-space:nowrap;-webkit-tap-highlight-color:transparent}
-.home-nav .board-nav-item:hover{color:#1b1f23;text-decoration:none}
+.home-nav .board-nav-item{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:54px;padding:7px 4px 9px;font-size:11.5px;font-weight:600;line-height:1.25;color:var(--home-fg-muted);text-decoration:none;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+.home-nav .board-nav-item:hover{color:var(--home-fg);text-decoration:none}
 .home-nav .board-nav-icon{flex:none;width:18px;height:18px}
 .home-nav .board-nav-icon svg{display:block;width:100%;height:100%}
 .home-nav .board-nav-label{max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.home-nav > .board-nav-dock{order:-1;display:flex;align-items:center;align-self:stretch;padding:0 10px;border-right:1px solid #ced4da}
+.home-nav > .board-nav-dock{order:-1;display:flex;align-items:center;align-self:stretch;padding:0 10px;border-right:1px solid var(--home-nav-line)}
 #landing-review,#inbox,#landing-boards{scroll-margin-top:12px}
 }
 `;

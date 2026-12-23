@@ -1,14 +1,15 @@
 /**
  * Incoming Messages' styles, inlined into the front page beside the review
  * bar's. The front page keeps its own inline stylesheet and palette (no app
- * tokens, no app CSS bundle), so the section names that palette once and
+ * tokens, no app CSS bundle; `--home-*` in `shells.ts`), so the section names
+ * that palette once and
  * borrows the board's review-row anatomy under the same class names, scoped
  * to `.inbox-front` so nothing leaks into the rest of the page.
  *
  * From the round-3 mock, less the reply-by menus Bryan dropped.
  */
 export const INBOX_SECTION_CSS = `
-.inbox-front{--accent:#2e7dd7;--border:#e6e9ed;--fg:#1b1f23;--fg-muted:#6e7781;--bg-panel:#fff;--bg-subtle:#f6f8fa;--bg-hover:#f8f9fb;--radius:8px;--radius-lg:10px;margin:0 0 22px}
+.inbox-front{--accent:var(--home-active);--border:var(--home-inbox-line);--fg:var(--home-fg);--fg-muted:var(--home-fg-muted);--bg-panel:var(--home-card-bg);--bg-subtle:var(--home-subtle-bg);--bg-hover:var(--home-row-hover);--radius:8px;--radius-lg:10px;margin:0 0 22px}
 .inbox-head{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;margin:0 0 4px;min-height:36px}
 .inbox-head h2{flex:1 1 auto;margin:0}
 .inbox-pass{font-size:12.5px;color:var(--fg-muted)}
@@ -66,8 +67,8 @@ export const INBOX_SECTION_CSS = `
 .inbox-foot{display:flex;align-items:center;gap:12px;padding-top:8px;border-top:1px solid var(--border)}
 .inbox-count{margin-right:auto}
 /* Gmail's snooze picker: a modal over the page, whichever way it was asked for. */
-.inbox-modal-back{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:16px;background:color-mix(in srgb,#000 35%,transparent)}
-.inbox-modal{width:min(320px,100%);padding:8px 0;border-radius:var(--radius-lg);background:var(--bg-panel);color:var(--fg);box-shadow:0 8px 28px color-mix(in srgb,#000 30%,transparent)}
+.inbox-modal-back{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:16px;background:var(--home-scrim)}
+.inbox-modal{width:min(320px,100%);padding:8px 0;border-radius:var(--radius-lg);background:var(--bg-panel);color:var(--fg);box-shadow:0 8px 28px var(--home-modal-shade)}
 .inbox-modal-title{padding:10px 20px 8px;font-weight:600}
 .inbox-modal-opt{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:0 20px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .inbox-modal-opt:hover,.inbox-modal-opt:focus-visible{background:var(--bg-hover)}
@@ -84,7 +85,7 @@ export const INBOX_SECTION_CSS = `
 .inbox-keys dt{font-family:ui-monospace,monospace}
 .inbox-keys dd,.inbox-keys p{margin:0}
 #inbox:focus{outline:none}
-.inbox-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;max-width:calc(100vw - 32px);padding:10px 16px;border-radius:8px;background:#1b1f23;color:#fff;font-size:13px;z-index:60}
+.inbox-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;max-width:calc(100vw - 32px);padding:10px 16px;border-radius:8px;background:var(--home-inverse-bg);color:var(--home-inverse-fg);font-size:13px;z-index:60}
 .inbox-toast[hidden]{display:none}
-.inbox-toast button{min-height:32px;padding:0;border:none;background:none;color:#9cc7f5;font:inherit;font-weight:600;cursor:pointer}
+.inbox-toast button{min-height:32px;padding:0;border:none;background:none;color:var(--home-inverse-link);font:inherit;font-weight:600;cursor:pointer}
 `;

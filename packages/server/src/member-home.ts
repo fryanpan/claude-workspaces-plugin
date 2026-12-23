@@ -82,16 +82,16 @@ function roleWords(role: BoardRole): string {
 }
 
 const MEMBER_CSS = `
-.who{color:#6e7781;font-size:13px;margin:0 0 18px;display:flex;flex-wrap:wrap;gap:0 10px;align-items:center}
-.who b{color:#1b1f23;font-weight:600}
+.who{color:var(--home-fg-muted);font-size:13px;margin:0 0 18px;display:flex;flex-wrap:wrap;gap:0 10px;align-items:center}
+.who b{color:var(--home-fg);font-weight:600}
 .who a{display:inline-flex;align-items:center;min-height:44px}
-.notice{border:1px solid #e3e6ea;border-radius:10px;padding:18px 16px;margin:18px 0}
-.notice h2{font-size:18px;margin:0 0 6px;text-transform:none;letter-spacing:0;color:#1b1f23;display:block}
-.notice p{margin:0 0 12px;color:#57606a;font-size:14px}
+.notice{border:1px solid var(--home-notice-line);border-radius:10px;padding:18px 16px;margin:18px 0}
+.notice h2{font-size:18px;margin:0 0 6px;text-transform:none;letter-spacing:0;color:var(--home-fg);display:block}
+.notice p{margin:0 0 12px;color:var(--home-fg-soft);font-size:14px}
 .actions{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
 .actions a{display:inline-flex;align-items:center;min-height:44px;font-size:14px}
-.primary{font-weight:600;background:#2e7dd7;color:#fff !important;border-radius:99px;padding:0 16px}
-.primary:hover{text-decoration:none;background:#2669b8}
+.primary{font-weight:600;background:var(--home-fill);color:var(--home-on-fill) !important;border-radius:99px;padding:0 16px}
+.primary:hover{text-decoration:none;background:var(--home-fill-hover)}
 `;
 
 function page(title: string, body: string): string {

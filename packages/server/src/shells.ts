@@ -691,7 +691,7 @@ export function renderNotFoundPage(opts: {
       .notfound-body p { margin: 0 0 12px; }
       .notfound-body a { color: var(--accent, #2e7dd7); }
       .notfound-body code {
-        background: var(--code-bg, rgba(127, 127, 127, 0.14));
+        background: var(--cw-code-bg, rgba(127, 127, 127, 0.14));
         border-radius: 3px;
         padding: 1px 5px;
         font-size: 90%;
@@ -1095,13 +1095,12 @@ function renderLandingArtifact(a: LandingArtifact): string {
  */
 export const LANDING_CSS = `
 *{box-sizing:border-box}
-/* This sheet's colors by the job each does, so a second theme redefines these
-   and none of its rules. The goal rows, other servers' boards, the bottom bar
-   and the inbox still write their own in landing-goals, landing-remote,
-   landing-nav and inbox/section-css. Named --home-* because the lead chat docks on this page and
-   reads the app's names (--fg, --border) with fallbacks of its own: defining
-   those here would recolor it. The page sets no ground, so a dark theme adds
-   one to body. */
+/* The page's colors by the job each does, so a second theme redefines these
+   and no rule. The goal rows, other servers' boards, the bottom bar, the
+   inbox and a member's own page read them too. Named --home-* because the
+   lead chat docks on this page and reads the app's names (--fg, --border)
+   with fallbacks of its own: defining those here would recolor it. The page
+   sets no ground, so a dark theme adds one to body. */
 :root{
 --home-fg:#1b1f23;--home-fg-soft:#57606a;--home-fg-muted:#6e7781;--home-fg-faint:#8b95a1;
 --home-link:#2e7dd7;--home-focus:#2e7dd7;--home-fill:#2e7dd7;--home-fill-hover:#2669b8;--home-on-fill:#fff;
@@ -1110,6 +1109,11 @@ export const LANDING_CSS = `
 --home-resolved-bg:#e8f5ed;--home-resolved-fg:#2da44e;
 --home-review-bg:#fff8f2;--home-review-line:#f5d9c2;
 --home-group-hover:rgba(27,31,35,.05);--home-group-press:rgba(27,31,35,.09);
+--home-active:#2e7dd7;--home-card-bg:#fff;--home-subtle-bg:#f6f8fa;
+--home-control-line:#d0d7de;--home-goal-line:#eadfd4;--home-panel-line:#d8dee4;--home-panel-rule:#eaeef2;
+--home-inbox-line:#e6e9ed;--home-notice-line:#e3e6ea;--home-nav-bg:#f8f9fa;--home-nav-line:#ced4da;
+--home-scrim:color-mix(in srgb,#000 35%,transparent);--home-modal-shade:color-mix(in srgb,#000 30%,transparent);
+--home-inverse-bg:#1b1f23;--home-inverse-fg:#fff;--home-inverse-link:#9cc7f5;
 }
 body{font:15px/1.55 system-ui,-apple-system,sans-serif;margin:0 auto;max-width:760px;padding:20px 14px 40px;color:var(--home-fg);overflow-wrap:anywhere}
 /* The feedback buttons are fixed in the bottom-right ~120px; room below the

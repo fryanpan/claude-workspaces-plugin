@@ -188,26 +188,26 @@ export function renderGoalReview(
 
 export const LANDING_GOALS_CSS = `
 .goalbar .allline{margin:0 0 2px}
-.goal-lede{margin:0 0 10px;color:#57606a;font-size:13px}
+.goal-lede{margin:0 0 10px;color:var(--home-fg-soft);font-size:13px}
 /* The two views are radio-driven tabs: no script, and the label that is on
    only changes colour, so neither tab moves. */
 .goal-pick{position:absolute;opacity:0;pointer-events:none}
 .goal-tabs{display:flex;gap:8px;margin:0 0 10px}
-.goal-tabs label{border:1px solid #d0d7de;background:#fff;color:#1b1f23;padding:6px 14px;min-height:32px;box-sizing:border-box;display:inline-flex;align-items:center;border-radius:99px;font-size:13px;cursor:pointer}
-#goal-view-top:checked ~ .goal-tabs label[for="goal-view-top"],#goal-view-goals:checked ~ .goal-tabs label[for="goal-view-goals"]{border-color:#2e7dd7;color:#2e7dd7}
-#goal-view-top:focus-visible ~ .goal-tabs label[for="goal-view-top"],#goal-view-goals:focus-visible ~ .goal-tabs label[for="goal-view-goals"]{outline:2px solid #2e7dd7;outline-offset:1px}
+.goal-tabs label{border:1px solid var(--home-control-line);background:var(--home-card-bg);color:var(--home-fg);padding:6px 14px;min-height:32px;box-sizing:border-box;display:inline-flex;align-items:center;border-radius:99px;font-size:13px;cursor:pointer}
+#goal-view-top:checked ~ .goal-tabs label[for="goal-view-top"],#goal-view-goals:checked ~ .goal-tabs label[for="goal-view-goals"]{border-color:var(--home-active);color:var(--home-active)}
+#goal-view-top:focus-visible ~ .goal-tabs label[for="goal-view-top"],#goal-view-goals:focus-visible ~ .goal-tabs label[for="goal-view-goals"]{outline:2px solid var(--home-focus);outline-offset:1px}
 .goal-view-goals{display:none}
 #goal-view-goals:checked ~ .goal-view-top{display:none}
 #goal-view-goals:checked ~ .goal-view-goals{display:block}
 .goal-top{list-style:none;margin:0;padding:0}
-.goal-row{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;margin:0 0 6px;background:#fff;border:1px solid #eadfd4;border-radius:8px;color:inherit;min-height:44px;box-sizing:border-box}
+.goal-row{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;margin:0 0 6px;background:var(--home-card-bg);border:1px solid var(--home-goal-line);border-radius:8px;color:inherit;min-height:44px;box-sizing:border-box}
 button.goal-row{width:100%;font:inherit;text-align:left;cursor:pointer}
-.goal-row:hover{text-decoration:none;border-color:#2e7dd7}
-.goal-row:focus-visible{outline:2px solid #2e7dd7;outline-offset:1px}
-.goal-n{flex-shrink:0;min-width:18px;font-weight:600;color:#8b95a1;font-variant-numeric:tabular-nums}
+.goal-row:hover{text-decoration:none;border-color:var(--home-active)}
+.goal-row:focus-visible{outline:2px solid var(--home-focus);outline-offset:1px}
+.goal-n{flex-shrink:0;min-width:18px;font-weight:600;color:var(--home-fg-faint);font-variant-numeric:tabular-nums}
 .goal-row-body{display:flex;flex-direction:column;gap:2px;min-width:0}
-.goal-row-title{font-size:14px;font-weight:600;color:#1b1f23;line-height:1.3;overflow-wrap:anywhere}
-.goal-row-sub{font-size:12px;color:#57606a}
+.goal-row-title{font-size:14px;font-weight:600;color:var(--home-fg);line-height:1.3;overflow-wrap:anywhere}
+.goal-row-sub{font-size:12px;color:var(--home-fg-soft)}
 .goal-sec{margin:0 0 4px}
-.goal-sec > summary{font-size:13px;font-weight:600;color:#1b1f23}
+.goal-sec > summary{font-size:13px;font-weight:600;color:var(--home-fg)}
 `;
