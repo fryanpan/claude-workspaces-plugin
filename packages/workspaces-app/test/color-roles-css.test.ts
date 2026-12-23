@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { CHANNEL_STYLES } from '../src/lead-chat/lead-chat-channels.ts';
 import { COMPOSER_STYLES } from '../src/lead-chat/lead-chat-composer-styles.ts';
 import { MEETING_STYLES } from '../src/lead-chat/lead-chat-meeting-view.ts';
-import { LAYER_STYLES } from '../src/lead-chat/lead-chat-styles.ts';
+import { BUTTON_STYLES, LAYER_STYLES } from '../src/lead-chat/lead-chat-styles.ts';
 import { WIZARD_STYLES } from '../src/lead-chat/lead-chat-wizard.ts';
 import { IPAD, attach, installSheets, setViewport, styleOf } from './css-harness.ts';
 
@@ -171,10 +171,11 @@ describe('the lead chat with and without the app’s sheets', () => {
     for (const [what, classes, prop, attrs] of READS) {
       const last = classes[classes.length - 1] ?? '';
       const parent = chain(...classes.slice(0, -1));
-      const el =
-        last === last.toUpperCase()
-          ? attach('', { tag: last.toLowerCase(), parent, attrs })
-          : attach(last, { parent, attrs });
+      const isTag = last === last.toUpperCase();
+      const opts = { ...(isTag ? { tag: last.toLowerCase() } : {}), parent };
+      // Second of two: the first in a list may draw no line above itself.
+      if (isTag) attach('', opts);
+      const el = attach(isTag ? '' : last, { ...opts, attrs });
       out[what] = prop === 'ground' ? ground(el) : styleOf(el)[prop];
     }
     return out;
@@ -182,7 +183,14 @@ describe('the lead chat with and without the app’s sheets', () => {
 
   const chatSheets = (): void =>
     install(
-      [LAYER_STYLES, COMPOSER_STYLES, MEETING_STYLES, WIZARD_STYLES, CHANNEL_STYLES].join(''),
+      [
+        BUTTON_STYLES,
+        LAYER_STYLES,
+        COMPOSER_STYLES,
+        MEETING_STYLES,
+        WIZARD_STYLES,
+        CHANNEL_STYLES,
+      ].join(''),
     );
 
   it('keeps its colors on a page whose own design uses the plain names', () => {
