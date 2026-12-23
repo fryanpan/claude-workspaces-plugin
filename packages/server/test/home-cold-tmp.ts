@@ -126,7 +126,7 @@ const wrap = (name: string) => {
     return r;
   };
 };
-for (const m of ['readThreadsAhead', 'peekTextLength', 'list', 'newestThreadActivity']) wrap(m);
+for (const m of ['readThreadsAhead', 'peekTextLength', 'list', 'newestThreadActivity', 'keepColdThreads']) if (typeof ds[m] === 'function') wrap(m);
 const cold = () => h.docStore.stats().coldThreads;
 const evictAll = () => {
   for (const m of h.docStore.list()) h.docStore.evictDoc(m.docId);
@@ -188,5 +188,8 @@ for (let rep = 0; rep < n('REPS', 5); rep++) {
     await home(arm);
   }
 }
-console.log(`ROW ${JSON.stringify({ cache: cold(), rssMb: h.docStore.stats().rssMb })}`);
+Bun.gc(true);
+await new Promise((r) => setTimeout(r, 50));
+Bun.gc(true);
+console.log(`ROW ${JSON.stringify({ heapMb: f1(process.memoryUsage().heapUsed / 1048576), cache: cold(), rssMb: h.docStore.stats().rssMb })}`);
 process.exit(0);

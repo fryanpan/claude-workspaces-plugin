@@ -13,10 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        src: [f0e75ff9d]
-        live: ['1700']
+        src: [f0e75ff9d, ee1d8dd72]
+        live: ['1700', '2000']
         # 1200 takes the stall pass's set past the cache cap; 0 keeps it under.
-        retired: ['1200', '0']
+        retired: ['1200']
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
