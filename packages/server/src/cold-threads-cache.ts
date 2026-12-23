@@ -12,9 +12,10 @@
  *
  * What is kept is the decoded `Thread[]` and nothing else: no `Y.Doc`, no
  * text, no entry in the resident-doc map, so it does not bring back the
- * whole-corpus residency PRs 1723/1725 removed. It is bounded twice, by doc
- * count and by an estimate of the comment text it holds, and the least
- * recently read doc goes first.
+ * whole-corpus residency PRs 1723/1725 removed. Anchor positions decode as
+ * views into the whole `.ydoc`, so they are copied out first. It is bounded
+ * twice, by doc count and by an estimate of the comment text it holds, and
+ * the least recently read doc goes first.
  *
  * It is exact because the server is the only writer of a doc's state, and
  * every write goes through the `DocStateStore` the store holds:
@@ -74,6 +75,22 @@ export function anchorBufferBytes(threads: readonly Thread[]): number {
     add((anchor as { original?: unknown } | undefined)?.original);
   }
   return sumOf(buffers, (b) => b.byteLength);
+}
+
+/**
+ * `anchor` with its own copy of each position's bytes, so keeping it does not
+ * keep the doc it was decoded from (see `anchorBufferBytes`). Only real bytes
+ * are copied: any peer may have written the anchor, so anything else in it is
+ * passed on as it came.
+ */
+function ownedAnchor<A>(anchor: A): A {
+  if (typeof anchor !== 'object' || anchor === null) return anchor;
+  const own: Record<string, unknown> = { ...anchor };
+  for (const [k, v] of Object.entries(own)) {
+    if (v instanceof Uint8Array) own[k] = new Uint8Array(v);
+    else if (k === 'original') own[k] = ownedAnchor(v);
+  }
+  return own as A;
 }
 
 /** Enough of a `Thread[]` for every reader to walk it: a damaged file must
@@ -161,7 +178,7 @@ export class ColdThreadsCache {
     this.misses++;
     // Before the read, so a stamp can only be older than the bytes it names.
     const stamp = stampOf?.();
-    const threads = read();
+    const threads = read().map((t) => ({ ...t, anchor: ownedAnchor(t.anchor) }));
     this.put(docId, { threads, stamp, restored: false });
     return threads.slice();
   }
