@@ -10,7 +10,8 @@
  *
  * A reading is a `size` or a `length`, or one pass over the outer collection
  * to add up its inner ones. Nothing serializes or walks what an entry holds,
- * so a line costs well under a millisecond. Where an entry's count hides its
+ * so a line costs 2 to 5 ms
+ * (30 boards, 3,750 docs, on a CI runner). Where an entry's count hides its
  * bytes (a page cache, a doc), the reader answers with the bytes its owner
  * already counts.
  *
@@ -80,7 +81,9 @@ export class HeldSizes {
 /** The process's one registry; the memory line reads it. */
 export const heldSizes = new HeldSizes();
 
-/** Count a Map, Set or array by its entries, and hand it back. */
+/** Count a Map, Set or array by its entries, and hand it back. For a field
+ *  that is given a new collection later, register its owner instead: the
+ *  label would go on counting the old one. */
 export function tracked<C extends Sized>(label: string, collection: C): C {
   return heldSizes.register(label, collection, lengthOf);
 }

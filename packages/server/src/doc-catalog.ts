@@ -7,7 +7,7 @@ import {
 } from './doc-index.ts';
 import type { DocStateStore } from './doc-state/store.ts';
 import type { LiveDoc } from './doc-store.ts';
-import { tracked } from './held-sizes.ts';
+import { heldSizes, tracked } from './held-sizes.ts';
 
 /**
  * What the store can answer about a doc WITHOUT opening it: the listing rows,
@@ -52,9 +52,12 @@ export class DocCatalog {
    * Maintained by the same write that persists the doc, and by every path
    * that stages, restores, purges or moves one — see `doc-index.ts`.
    */
-  private docIndex = tracked('doc-catalog.docIndex', new Map<string, DocIndexEntry>());
+  private docIndex = new Map<string, DocIndexEntry>();
 
-  constructor(private readonly host: DocCatalogHost) {}
+  constructor(private readonly host: DocCatalogHost) {
+    // By owner, not by map: `load` replaces the map.
+    heldSizes.register('doc-catalog.docIndex', this, (c) => c.docIndex.size);
+  }
 
   /**
    * Readable alias → the doc id it was minted alongside.

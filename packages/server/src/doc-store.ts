@@ -60,8 +60,7 @@ import {
   FileBindings,
   type PrereadFile,
 } from './file-binding.ts';
-import { tracked, trackedNested } from './held-sizes.ts';
-import { sizesLine } from './held-sizes.ts';
+import { sizesLine, tracked, trackedNested } from './held-sizes.ts';
 import { UncollectedDocs, type UncollectedKind, kindOfDoc } from './uncollected-docs.ts';
 import { registerDocSizes } from './ydoc-sizes.ts';
 
