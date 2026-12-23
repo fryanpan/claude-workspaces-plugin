@@ -26,6 +26,7 @@ afterEach(() => store?.bindings.stopPolling());
 
 /** How many texts `run` builds from markdown: each one is filled once. */
 function textsBuilt(run: () => void): number {
+  const own = Object.getOwnPropertyDescriptor(Y.XmlText.prototype, 'applyDelta');
   const fill = Y.XmlText.prototype.applyDelta;
   const filled = new Set<Y.XmlText>();
   Y.XmlText.prototype.applyDelta = function (this: Y.XmlText, ...args) {
@@ -35,7 +36,9 @@ function textsBuilt(run: () => void): number {
   try {
     run();
   } finally {
-    Y.XmlText.prototype.applyDelta = fill;
+    // The method is inherited: put back what was there, not a copy of it.
+    if (own) Object.defineProperty(Y.XmlText.prototype, 'applyDelta', own);
+    else Reflect.deleteProperty(Y.XmlText.prototype, 'applyDelta');
   }
   return filled.size;
 }

@@ -5,8 +5,9 @@
  * A reload used to parse the whole file again to get the blocks to insert, so
  * one changed line in a 600 KB file cost hundreds of megabytes for a moment.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { LCS_CELL_BUDGET } from '../src/lcs.ts';
 import {
   type MarkdownParseOptions,
   applyMarkdownToFragment,
@@ -20,18 +21,25 @@ function docOf(markdown: string, opts?: MarkdownParseOptions): Y.XmlFragment {
   return fragment;
 }
 
-/** How many texts `run` builds from markdown: each one is filled once. */
-function textsBuilt(run: () => void): number {
+afterEach(() => vi.restoreAllMocks());
+
+/** How many texts `run` builds from markdown: each one is filled once. A
+ *  text past `limit` throws, as a parse that runs out of memory would. */
+function textsBuilt(run: () => void, limit = Number.POSITIVE_INFINITY): number {
+  const own = Object.getOwnPropertyDescriptor(Y.XmlText.prototype, 'applyDelta');
   const fill = Y.XmlText.prototype.applyDelta;
   const filled = new Set<Y.XmlText>();
   Y.XmlText.prototype.applyDelta = function (this: Y.XmlText, ...args) {
     filled.add(this);
+    if (filled.size > limit) throw new Error('out of memory');
     return fill.apply(this, args);
   };
   try {
     run();
   } finally {
-    Y.XmlText.prototype.applyDelta = fill;
+    // The method is inherited: put back what was there, not a copy of it.
+    if (own) Object.defineProperty(Y.XmlText.prototype, 'applyDelta', own);
+    else Reflect.deleteProperty(Y.XmlText.prototype, 'applyDelta');
   }
   return filled.size;
 }
@@ -105,5 +113,35 @@ describe('applyMarkdownToFragment', () => {
     // 200 to compare with, 1 to insert. A second parse of the file makes 400.
     expect(textsBuilt(() => applyMarkdownToFragment(fragment, after))).toBe(201);
     expect(shape(fragment)).toEqual(shape(docOf(after)));
+  });
+
+  /** One block more than the diff can compare: the whole doc is replaced. */
+  const PAST_BUDGET = Math.floor(Math.sqrt(LCS_CELL_BUDGET)) + 1;
+  const many = (word: string) =>
+    Array.from({ length: PAST_BUDGET }, (_, i) => `${word}${i}`).join('\n\n');
+
+  it('replaces a doc too large to compare with what a whole parse holds', () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fragment = docOf(many('a'));
+    expect(applyMarkdownToFragment(fragment, many('b'))).toBe(true);
+    // The control: this really is the replace, not the diff.
+    expect(warned.mock.calls.flat().join()).toContain('exceeds the diff budget');
+    expect(shape(fragment)).toEqual(shape(docOf(many('b'))));
+  });
+
+  it('leaves the doc as it was when a block to insert cannot be built', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (const [before, after, texts] of [
+      ['Alice.\n\nBob.', 'Alice.\n\nHarborlight.', 2],
+      [many('a'), many('b'), PAST_BUDGET],
+    ] as Array<[string, string, number]>) {
+      const fragment = docOf(before);
+      const held = shape(fragment);
+      // The parse that reads the file passes; the first block after it throws.
+      expect(() => textsBuilt(() => applyMarkdownToFragment(fragment, after), texts)).toThrow(
+        'out of memory',
+      );
+      expect(shape(fragment)).toEqual(held);
+    }
   });
 });
