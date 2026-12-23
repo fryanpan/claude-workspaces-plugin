@@ -1,37 +1,77 @@
-// TEMPORARY measuring file: never merged. A map kept in recency order, alone:
-// does its memory stay level while its entries are only moved to the end?
+// TEMPORARY measuring file: never merged. One way of keeping a recency map
+// per process: does its memory stay level when its entries do?
 import { heapStats } from 'bun:jsc';
-const mb = () => {
+import { ColdThreadsCache } from '../src/cold-threads-cache.ts';
+
+const mode = process.argv[2] ?? 'move';
+const tick = () => new Promise((r) => setImmediate(r));
+const census = async () => {
+  await tick();
   Bun.gc(true);
+  await tick();
   Bun.gc(true);
-  return (heapStats().heapSize / 1e6).toFixed(1);
+  const s = heapStats();
+  return `${(s.heapSize / 1e6).toFixed(0)}/${((s.objectTypeCounts.string ?? 0) / 1e3).toFixed(0)}`;
 };
-const make = (i: number) => ({
-  list: Array.from({ length: 20 }, (_, j) => ({ t: `${i}-${j}-${'x'.repeat(200)}` })),
+const thread = (i: string) => ({
+  id: i,
+  comments: Array.from({ length: 20 }, (_, j) => ({
+    id: `${i}-${j}`,
+    text: `${i}-${j}-${'x'.repeat(100)}`,
+  })),
 });
-for (const mode of ['move', 'move+iterate', 'move+evict', 'reads']) {
-  const m = new Map<string, unknown>();
-  for (let i = 0; i < 600; i++) m.set(`k${i}`, make(i));
-  const line = [mode, mb()];
-  for (let round = 0; round < 8; round++) {
-    for (let n = 0; n < 40_000; n++) {
-      const k = `k${(n * 7) % 120}`;
-      const v = m.get(k);
-      if (mode !== 'reads') {
-        m.delete(k);
-        m.set(k, v);
-      }
-      if (mode === 'move+iterate' && n % 50 === 0) for (const _ of m.values()) if (n % 100) break;
-      if (mode === 'move+evict' && n % 20 === 0) {
-        m.set(`e${round}-${n}`, make(n));
-        for (const [old] of m) {
-          if (m.size <= 600) break;
-          m.delete(old);
-        }
-      }
-      if (n % 2000 === 0) await new Promise((r) => setImmediate(r));
-    }
-    line.push(mb());
+type V = { t: ReturnType<typeof thread>[]; used: number };
+const fresh = (i: string): V => ({ t: [thread(i)], used: 0 });
+let m = new Map<string, V>();
+let clock = 0;
+let writes = 0;
+let pin: unknown;
+const cache = new ColdThreadsCache(100_000, 600 * 2600);
+const wrote = () => {
+  if (mode.includes('renew') && ++writes % 1024 === 0) m = new Map(m);
+};
+const touch = (k: string) => {
+  if (mode.startsWith('class')) {
+    cache.get(k, () => fresh(k).t as never);
+    return;
   }
-  console.log(process.platform, process.arch, line.join(' '), 'size', m.size);
+  const v = m.get(k) ?? fresh(k);
+  if (mode.includes('stamp')) {
+    v.used = ++clock;
+    if (!m.has(k)) m.set(k, v);
+  } else {
+    m.delete(k);
+    m.set(k, v);
+    wrote();
+  }
+  if (m.size <= 600) return;
+  if (mode.includes('stamp')) {
+    const old = [...m].sort((a, b) => a[1].used - b[1].used).slice(0, 60);
+    for (const [o] of old) m.delete(o);
+    return;
+  }
+  for (const [old] of m) {
+    if (m.size <= 600) break;
+    m.delete(old);
+    wrote();
+  }
+};
+for (let i = 0; i < 600; i++) touch(`k${i}`);
+if (mode.includes('pin')) {
+  const it = m.values();
+  it.next();
+  pin = it;
 }
+const line = [await census()];
+for (let round = 0; round < 6; round++) {
+  for (let n = 0; n < 40_000; n++) {
+    touch(mode.includes('evict') && n % 20 === 0 ? `e${round}-${n}` : `k${(n * 7) % 120}`);
+    if (n % 2000 === 0) await tick();
+  }
+  line.push(await census());
+}
+m = new Map();
+line.push(`dropped ${await census()}`);
+console.log(
+  `${Bun.version} ${process.platform} ${process.arch} ${mode.padEnd(16)} ${line.join(' ')}${pin ? ' pinned' : ''}`,
+);
