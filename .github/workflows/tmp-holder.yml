@@ -13,16 +13,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: mac-base, os: macos-latest, boards: 30, tasks: 100, docs: 25, vhours: 2.5, speed: 20, rate: 3, stuck: 0, off: '' }
-          - { name: mac-no-mcp, os: macos-latest, boards: 30, tasks: 100, docs: 25, vhours: 2.5, speed: 20, rate: 3, stuck: 0, off: 'mcp' }
-          - { name: mac-no-repos, os: macos-latest, boards: 30, tasks: 100, docs: 25, vhours: 2.5, speed: 20, rate: 3, stuck: 0, off: 'repos,build,commit' }
-          - { name: mac-no-reads, os: macos-latest, boards: 30, tasks: 100, docs: 25, vhours: 2.5, speed: 20, rate: 3, stuck: 0, off: 'threads,deploy,home,board' }
-          - { name: mac-no-chat, os: macos-latest, boards: 30, tasks: 100, docs: 25, vhours: 2.5, speed: 20, rate: 3, stuck: 0, off: 'mirror,prompts,notes' }
+          - { name: mac, os: macos-latest, boards: 30, tasks: 100, docs: 25, vhours: 1.5, speed: 20, rate: 3, stuck: 0, off: '' }
+          - { name: linux-arm, os: ubuntu-24.04-arm, boards: 30, tasks: 100, docs: 25, vhours: 1.5, speed: 20, rate: 3, stuck: 0, off: '' }
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with: { bun-version: 1.3.10 }
       - run: bun install --frozen-lockfile
+      - run: cd packages/server && bun test/lru-tmp.ts
       - name: Soak ${{ matrix.name }}
         run: cd packages/server && bun test/holder-drive-tmp.ts
         env:
@@ -36,3 +34,5 @@ jobs:
           VHOURS: ${{ matrix.vhours }}
           SPEED: ${{ matrix.speed }}
           RATE: ${{ matrix.rate }}
+      - if: always()
+        run: cut -c1-900 /tmp/mapwatch.txt | head -60
