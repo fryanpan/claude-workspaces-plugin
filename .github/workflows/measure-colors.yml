@@ -1,0 +1,48 @@
+# Measuring only: this branch is never merged.
+name: measure-colors
+on:
+  push:
+    branches: ['measure/colors-light-parity']
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+      - name: Main and the branch, side by side
+        run: |
+          git worktree add --detach ../before ad24ecec1
+          git worktree add --detach ../after origin/feat/colors-on-variables
+          for t in before after; do
+            (cd ../$t && git log -1 --oneline && bun install --frozen-lockfile)
+            cp measure/colors-driver.ts ../$t/packages/workspaces-app/test/colors-driver.ts
+          done
+          mkdir -p out/before out/before2 out/after out/control
+      - name: Read the colors
+        env:
+          CW_COLLAB_CORE_DEFAULT: 'off'
+          CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
+          CW_BROWSER_TESTS: '1'
+        run: |
+          o=$PWD/out
+          (cd ../before && OUT=$o/before.json SHOTS=$o/before timeout 420 bun packages/workspaces-app/test/colors-driver.ts)
+          (cd ../after && OUT=$o/after.json SHOTS=$o/after timeout 420 bun packages/workspaces-app/test/colors-driver.ts)
+          (cd ../before && OUT=$o/before2.json SHOTS=$o/before2 timeout 420 bun packages/workspaces-app/test/colors-driver.ts)
+          (cd ../after && CONTROL=1 OUT=$o/control.json SHOTS=$o/control timeout 420 bun packages/workspaces-app/test/colors-driver.ts)
+      - name: Compare
+        run: |
+          bun measure/compare.ts 'NOISE: main against main' out/before.json out/before2.json
+          bun measure/compare.ts 'RESULT: main against the branch' out/before.json out/after.json
+          bun measure/compare.ts 'CONTROL: the branch against itself with seven variables changed' out/after.json out/control.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: colors
+          path: out
