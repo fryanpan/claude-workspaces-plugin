@@ -78,8 +78,9 @@ export function renderSharingOffPage(view: SharingOffView): {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sharing</title>
 <style nonce="${nonce}">
-body{font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem;color:#1d1d1f}
-button{font:inherit;padding:.6rem 1.2rem;border-radius:8px;border:1px solid #0a66d8;background:#0a66d8;color:#fff;min-width:11rem;min-height:44px}
+:root{--page-fg:#1d1d1f;--page-fill:#0a66d8;--page-on-fill:#fff}
+body{font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem;color:var(--page-fg)}
+button{font:inherit;padding:.6rem 1.2rem;border-radius:8px;border:1px solid var(--page-fill);background:var(--page-fill);color:var(--page-on-fill);min-width:11rem;min-height:44px}
 #status{min-height:1.5em}
 </style></head><body>${body}${script}</body></html>`;
   return {

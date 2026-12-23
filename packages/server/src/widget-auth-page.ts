@@ -29,9 +29,10 @@ export function widgetAuthPage(): string {
 <meta name="robots" content="noindex">
 <title>Sign in to comment</title>
 <style>
-  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; display: grid; place-items: center; min-height: 100vh; background: #f6f7f9; color: #1c2733; }
+  :root { --page-bg: #f6f7f9; --page-fg: #1c2733; --page-link: #2e7dd7; }
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; display: grid; place-items: center; min-height: 100vh; background: var(--page-bg); color: var(--page-fg); }
   main { max-width: 320px; padding: 32px; text-align: center; }
-  a { color: #2e7dd7; }
+  a { color: var(--page-link); }
 </style>
 </head>
 <body>
