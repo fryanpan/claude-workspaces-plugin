@@ -30,8 +30,8 @@ export const NAV_BAR_H = 54;
 const DOCK_STYLE =
   '.cw-host-nav>.board-nav-dock{display:flex;align-items:center;justify-content:center;flex:none}' +
   '.cw-host-nav>.board-nav-dock:not(:has(>:not([hidden]))){display:none}' +
-  '@media (min-width:1101px){.cw-host-nav>.board-nav-dock{margin-top:auto;padding-top:8px;border-top:1px solid #d1d9e0}}' +
-  '@media (max-width:1100px){.cw-host-nav>.board-nav-dock{order:-1;padding:0 10px;border-right:1px solid #d1d9e0}}';
+  '@media (min-width:1101px){.cw-host-nav>.board-nav-dock{margin-top:auto;padding-top:8px;border-top:1px solid var(--cw-nav-line)}}' +
+  '@media (max-width:1100px){.cw-host-nav>.board-nav-dock{order:-1;padding:0 10px;border-right:1px solid var(--cw-nav-line)}}';
 
 export function hostNav(
   workspaceId: string,
@@ -44,16 +44,17 @@ export function hostNav(
   ).join('');
   return {
     style:
-      '.cw-host-nav{position:fixed;z-index:800;display:flex;box-sizing:border-box;background:#f6f8fa;' +
+      ':root{--cw-nav-bg:#f6f8fa;--cw-nav-line:#d1d9e0;--cw-nav-fg:#57606a;--cw-nav-fg-hover:#1f2328}' +
+      '.cw-host-nav{position:fixed;z-index:800;display:flex;box-sizing:border-box;background:var(--cw-nav-bg);' +
       'font:600 11px/14px -apple-system,BlinkMacSystemFont,system-ui,sans-serif}' +
       '.cw-host-nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;' +
-      'color:#57606a;text-decoration:none;-webkit-tap-highlight-color:transparent}' +
-      '.cw-host-nav a:hover{color:#1f2328}.cw-host-nav svg{width:20px;height:20px;display:block}' +
+      'color:var(--cw-nav-fg);text-decoration:none;-webkit-tap-highlight-color:transparent}' +
+      '.cw-host-nav a:hover{color:var(--cw-nav-fg-hover)}.cw-host-nav svg{width:20px;height:20px;display:block}' +
       `@media (min-width:1101px){.cw-host-nav{top:0;left:0;bottom:0;width:${NAV_RAIL_W}px;flex-direction:column;` +
-      'padding:8px 0;gap:2px;border-right:1px solid #d1d9e0}.cw-host-nav a{height:54px}}' +
+      'padding:8px 0;gap:2px;border-right:1px solid var(--cw-nav-line)}.cw-host-nav a{height:54px}}' +
       `@media (max-width:1100px){:root{--doc-dock-h:${NAV_BAR_H}px}.cw-host-nav{left:0;right:0;bottom:0;` +
       `height:calc(${NAV_BAR_H}px + env(safe-area-inset-bottom,0px));padding-bottom:env(safe-area-inset-bottom,0px);` +
-      'border-top:1px solid #d1d9e0}.cw-host-nav a{flex:1}}' +
+      'border-top:1px solid var(--cw-nav-line)}.cw-host-nav a{flex:1}}' +
       (opts.dock ? DOCK_STYLE : ''),
     html:
       `<nav class="cw-host-nav board-nav" aria-label="Workspace pages">${links}` +

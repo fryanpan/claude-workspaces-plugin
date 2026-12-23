@@ -189,10 +189,12 @@ export interface HostItem {
 /** The visitor's way back to the board: a fixed pill over the frame. */
 const BOARD_LINK = (workspaceId: string): { style: string; anchor: string } => ({
   style:
+    ':root{--cw-pill-bg:rgba(255,255,255,.94);--cw-pill-fg:#1f2328;--cw-pill-line:rgba(0,0,0,.14);' +
+    '--cw-pill-shade:rgba(0,0,0,.12)}' +
     '.cw-board-link{position:fixed;top:8px;left:8px;z-index:2147483646;padding:4px 10px;' +
-    'border-radius:999px;border:1px solid rgba(0,0,0,.14);background:rgba(255,255,255,.94);' +
-    'color:#1f2328;font:500 13px/18px system-ui,-apple-system,sans-serif;text-decoration:none;' +
-    'box-shadow:0 1px 3px rgba(0,0,0,.12)}' +
+    'border-radius:999px;border:1px solid var(--cw-pill-line);background:var(--cw-pill-bg);' +
+    'color:var(--cw-pill-fg);font:500 13px/18px system-ui,-apple-system,sans-serif;text-decoration:none;' +
+    'box-shadow:0 1px 3px var(--cw-pill-shade)}' +
     // It stands at the bar's left, so the bar's title starts after it.
     '.cw-bar-title{padding-left:84px}',
   anchor:
@@ -208,21 +210,26 @@ const BOARD_LINK = (workspaceId: string): { style: string; anchor: string } => (
  * is hidden so the label never moves.
  */
 const BAR_STYLE =
+  // The colors by job, so a theme changes these and no rule. `--cw-bar-page`
+  // is the ground a mock with none of its own shows through to.
+  ':root{--cw-bar-page:#fff;--cw-bar-bg:#fff;--cw-bar-fg:#1b1f23;--cw-bar-fg-soft:#57606a;' +
+  '--cw-bar-line:#d1d5da;--cw-bar-active:#2e7dd7;--cw-bar-new:#5b3f8f}' +
   '.cw-bar{height:44px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 6px 0 14px;' +
-  'background:#fff;border-bottom:1px solid #d1d5da;font:13px/18px system-ui,-apple-system,sans-serif;color:#57606a}' +
-  '.cw-bar-title{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#1b1f23;font-weight:600}' +
-  '.cw-comments{min-height:36px;padding:0 12px;border:1px solid #d1d5da;border-radius:6px;background:#fff;color:#1b1f23;' +
+  'background:var(--cw-bar-bg);border-bottom:1px solid var(--cw-bar-line);font:13px/18px system-ui,-apple-system,sans-serif;color:var(--cw-bar-fg-soft)}' +
+  '.cw-bar-title{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--cw-bar-fg);font-weight:600}' +
+  '.cw-comments{min-height:36px;padding:0 12px;border:1px solid var(--cw-bar-line);border-radius:6px;background:var(--cw-bar-bg);color:var(--cw-bar-fg);' +
   'font:inherit;display:inline-flex;align-items:center;gap:6px;cursor:pointer}' +
-  '.cw-comments:hover{border-color:#2e7dd7}' +
-  '.cw-comments[aria-pressed=true]{border-color:#2e7dd7;color:#2e7dd7;box-shadow:inset 0 0 0 1px #2e7dd7}' +
-  '.cw-new{display:inline-block;width:8px;height:8px;border-radius:50%;background:#5b3f8f}' +
+  '.cw-comments:hover{border-color:var(--cw-bar-active)}' +
+  '.cw-comments[aria-pressed=true]{border-color:var(--cw-bar-active);color:var(--cw-bar-active);' +
+  'box-shadow:inset 0 0 0 1px var(--cw-bar-active)}' +
+  '.cw-new{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--cw-bar-new)}' +
   '.cw-new[hidden]{display:inline-block;visibility:hidden}' +
   // The mock's star (`doc-star.ts`, mounted by the lead-chat script): the
   // doc page's square, its outline filling when pressed, so nothing moves.
-  '.doc-star{flex:0 0 auto;width:40px;height:36px;padding:0;border:1px solid #d1d5da;border-radius:6px;' +
-  'background:#fff;color:#1b1f23;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}' +
+  '.doc-star{flex:0 0 auto;width:40px;height:36px;padding:0;border:1px solid var(--cw-bar-line);border-radius:6px;' +
+  'background:var(--cw-bar-bg);color:var(--cw-bar-fg);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}' +
   '.doc-star[hidden]{display:none}.doc-star svg{fill:none}' +
-  '.doc-star[aria-pressed=true]{color:#2e7dd7}.doc-star[aria-pressed=true] svg{fill:currentColor}';
+  '.doc-star[aria-pressed=true]{color:var(--cw-bar-active)}.doc-star[aria-pressed=true] svg{fill:currentColor}';
 
 const BAR = (title: string): string =>
   `<div class="cw-bar" data-top-bar><span class="cw-bar-title">${title.replace(/</g, '&lt;')}</span>` +
@@ -323,7 +330,7 @@ export function renderMockHost(args: {
     (args.headTags ?? '') +
     hostScript +
     styles +
-    '<style>html,body{margin:0;height:100%;overflow:hidden;background:#fff}' +
+    '<style>html,body{margin:0;height:100%;overflow:hidden;background:var(--cw-bar-page)}' +
     `iframe{border:0;width:100%;height:calc(100% - ${BAR_H}px);display:block}${BAR_STYLE}${boardLink.style}</style></head><body>` +
     boardLink.anchor +
     BAR(title) +

@@ -231,15 +231,15 @@ export function renderRemoteReview(
 }
 
 export const LANDING_REMOTE_CSS = `
-.remote-review{border:1px solid #d8dee4;border-radius:10px;padding:12px 14px;margin:0 0 18px}
+.remote-review{border:1px solid var(--home-panel-line);border-radius:10px;padding:12px 14px;margin:0 0 18px}
 .remote-review .rb{margin:8px 0 0}
-.rb-name{font-size:13px;font-weight:600;color:#1b1f23;margin:0 0 4px}
-.rb-note{color:#57606a;font-size:13px;margin:0 0 4px}
+.rb-name{font-size:13px;font-weight:600;color:var(--home-fg);margin:0 0 4px}
+.rb-note{color:var(--home-fg-soft);font-size:13px;margin:0 0 4px}
 .remote-review ul{list-style:none;margin:0;padding:0}
-.rr{display:flex;flex-direction:column;gap:2px;padding:6px 0;border-top:1px solid #eaeef2;overflow-wrap:anywhere}
-.rr-title{font-size:14px;font-weight:600;color:#1b1f23}
-a.rr-title,button.rr-title,a.rb-link{color:#2e7dd7}
+.rr{display:flex;flex-direction:column;gap:2px;padding:6px 0;border-top:1px solid var(--home-panel-rule);overflow-wrap:anywhere}
+.rr-title{font-size:14px;font-weight:600;color:var(--home-fg)}
+a.rr-title,button.rr-title,a.rb-link{color:var(--home-link)}
 button.rr-title{align-self:flex-start;padding:0;border:0;background:none;font-family:inherit;text-align:left;cursor:pointer}
-.rr-ask{font-size:13px;color:#1b1f23;white-space:pre-wrap}
-.rr-by{font-size:12px;color:#8b95a1}
+.rr-ask{font-size:13px;color:var(--home-fg);white-space:pre-wrap}
+.rr-by{font-size:12px;color:var(--home-fg-faint)}
 `;

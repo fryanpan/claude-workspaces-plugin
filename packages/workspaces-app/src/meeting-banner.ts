@@ -59,13 +59,13 @@ const STYLES = `
   padding: 10px 14px;
   border: 1px solid var(--border, #e4e7eb);
   border-radius: 10px;
-  background: var(--bg-raised, #f8f9fb);
+  background: var(--cw-banner-bg, #f8f9fb);
   font: 14px/1.45 system-ui, -apple-system, sans-serif;
   color: var(--fg, #1b1f23);
 }
 .banner.joined {
-  background: var(--ok-bg, #e8f5ed);
-  border-color: var(--ok-border, #b7e0c4);
+  background: var(--cw-banner-joined-bg, #e8f5ed);
+  border-color: var(--cw-banner-joined-line, #b7e0c4);
 }
 .glyph { flex-shrink: 0; font-size: 16px; }
 .text { flex: 1; min-width: 180px; }
@@ -94,10 +94,10 @@ button {
 button.primary {
   background: var(--accent, #2e7dd7);
   border-color: var(--accent, #2e7dd7);
-  color: #fff;
+  color: var(--cw-on-fill, #fff);
 }
 button:disabled { opacity: 0.6; cursor: default; }
-.error { flex-basis: 100%; color: var(--danger, #b3261e); font-size: 12.5px; }
+.error { flex-basis: 100%; color: var(--cw-banner-error, #b3261e); font-size: 12.5px; }
 /* A phone: the actions become their own full-width row with thumb-sized
    targets (design-mobile.md's 44px floor for primary actions). */
 @media (max-width: 640px) {

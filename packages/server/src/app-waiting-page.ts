@@ -166,7 +166,7 @@ const WAITING_CSS = `
         border-radius: 6px;
         border: 1px solid var(--accent, #2e7dd7);
         background: var(--accent, #2e7dd7);
-        color: #fff;
+        color: var(--cw-on-fill, #fff);
         font: inherit;
         line-height: 1.3;
         cursor: pointer;

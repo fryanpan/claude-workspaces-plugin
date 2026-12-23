@@ -93,9 +93,10 @@ describe('the cursor', () => {
   });
 
   it('draws a bar on the line the reader sees, and none on the others', () => {
-    // The section's own stylesheet, as the front page inlines it.
+    // The section's own stylesheet, as the front page inlines it, on the one
+    // color of that page it needs here.
     const style = document.createElement('style');
-    style.textContent = INBOX_SECTION_CSS;
+    style.textContent = `:root{--home-active:#2e7dd7}${INBOX_SECTION_CSS}`;
     document.head.append(style);
     try {
       expect(bar('ib-aaaaaaaaaaaa')).not.toContain('inset');

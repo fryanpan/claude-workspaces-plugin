@@ -36,13 +36,13 @@ export const MEETING_STYLES = `
 .lc-start { flex: none; height: 36px; margin: 0; padding: 0 12px; border: 1px solid var(--border, #d1d5da); border-radius: 8px; background: var(--bg, #fff); color: var(--fg, #1b1f23); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .lc-start:hover { background: var(--bg-hover, #f6f8fa); }
 .lc-meet { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
-.lc-meet-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #d1242f; }
-.lc-meet-dot.lc-off { background: #8a8780; }
+.lc-meet-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--cw-chat-alert, #d1242f); }
+.lc-meet-dot.lc-off { background: var(--cw-chat-meeting-off, #8a8780); }
 .lc-meet-name { flex: none; font-size: 15px; font-weight: 650; }
 .lc-meet-status { flex: none; width: 14.75em; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--fg-muted, #57606a); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.lc-meet-status.lc-warn { color: #a40e26; font-weight: 600; }
+.lc-meet-status.lc-warn { color: var(--cw-chat-warn-fg, #a40e26); font-weight: 600; }
 .lc-faces { flex: 1 1 0; min-width: 0; display: flex; overflow: hidden; container-type: inline-size; }
-.lc-face { flex: none; width: 26px; height: 26px; margin-left: -6px; border: 2px solid var(--bg, #fff); border-radius: 50%; background: #e5e0d6; color: #3d3a33; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 650; }
+.lc-face { flex: none; width: 26px; height: 26px; margin-left: -6px; border: 2px solid var(--bg, #fff); border-radius: 50%; background: var(--cw-chat-face-bg, #e5e0d6); color: var(--cw-chat-face-fg, #3d3a33); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 650; }
 .lc-face:first-child { margin-left: 0; }
 /* The status can leave the faces little room: a face that
    does not fit is hidden whole, never drawn as a clipped sliver. After the
@@ -52,17 +52,17 @@ export const MEETING_STYLES = `
 @container (max-width: 77px) { .lc-face:nth-child(n+3) { display: none; } }
 @container (max-width: 101px) { .lc-face:nth-child(n+4) { display: none; } }
 .lc-meet-sp { flex: none; }
-.lc-end { flex: none; height: 36px; margin: 0; padding: 0 12px; border: 1px solid #1a1a18; border-radius: 8px; background: #1a1a18; color: #fff; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.lc-end { flex: none; height: 36px; margin: 0; padding: 0 12px; border: 1px solid var(--cw-chat-ink, #1a1a18); border-radius: 8px; background: var(--cw-chat-ink, #1a1a18); color: var(--cw-chat-on-ink, #fff); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .lc-end:disabled { opacity: .5; cursor: default; }
-.lc-notes { flex: none; display: flex; flex-direction: column; border-top: 1px solid var(--border, #d1d5da); background: #faf8f3; }
+.lc-notes { flex: none; display: flex; flex-direction: column; border-top: 1px solid var(--border, #d1d5da); background: var(--cw-chat-notes-bg, #faf8f3); }
 .lc-notes-row { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 16px; }
 .lc-line { flex: 1; min-width: 0; font-size: 13.5px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lc-line b { font-weight: 600; }
 .lc-line.lc-dim { color: var(--fg-muted, #57606a); }
 .lc-notes-n { flex: none; font-size: 12.5px; color: var(--fg-muted, #57606a); font-variant-numeric: tabular-nums; }
-.lc-tap { flex: none; margin: 4px 16px 8px; height: 40px; border: 1px solid #d1242f; border-radius: 8px; background: var(--bg, #fff); color: #d1242f; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.lc-tap { flex: none; margin: 4px 16px 8px; height: 40px; border: 1px solid var(--cw-chat-alert, #d1242f); border-radius: 8px; background: var(--bg, #fff); color: var(--cw-chat-alert, #d1242f); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .lc-run-note { flex: none; margin: 0 16px 6px; font-size: 12.5px; color: var(--fg-muted, #57606a); }
-.lc-alert { flex: none; margin: 6px 16px 2px; padding: 6px 10px; border-left: 3px solid #d1242f; background: #fff5f5; color: #82071e; font-size: 14px; line-height: 20px; }
+.lc-alert { flex: none; margin: 6px 16px 2px; padding: 6px 10px; border-left: 3px solid var(--cw-chat-alert, #d1242f); background: var(--cw-chat-alert-bg, #fff5f5); color: var(--cw-chat-alert-fg, #82071e); font-size: 14px; line-height: 20px; }
 `;
 
 export interface MeetingViewModel {

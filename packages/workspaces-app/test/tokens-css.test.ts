@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { OPEN_PROPS_FILES } from '../src/tokens-manifest.ts';
+import { OPEN_PROPS_FILES, openPropsCss } from '../src/tokens-manifest.ts';
 import { IPAD, attach, installSheets, setViewport, styleOf } from './css-harness.ts';
 
 /**
@@ -48,7 +48,7 @@ const vendored = (file: string): string => readFileSync(req.resolve(`open-props/
 
 /** The whole vendored subset, in manifest order — the first half of what
  *  `scripts/build.ts` writes to `dist/tokens.css`. */
-const openProps = (): string => OPEN_PROPS_FILES.map(vendored).join('\n');
+const openProps = (): string => openPropsCss(vendored);
 
 let cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -182,6 +182,58 @@ describe('tokens.css mapping layer', () => {
     const base = token('--fg');
     expect(base).not.toBe('');
     expect(base).not.toBe(trial);
+  });
+
+  it('keeps each color role that takes an Open Props step on that step', () => {
+    // The page's order: the role's plain value in styles.css, then the step.
+    installApp('styles.css');
+    installBuiltTokens();
+    setViewport(IPAD);
+    const roles = [
+      ['--cw-danger-wash', '--red-0'],
+      ['--cw-danger-line', '--red-3'],
+      ['--cw-ok-fg', '--green-7'],
+      ['--cw-ok-wash', '--green-0'],
+      ['--cw-warn-line', '--orange-2'],
+      ['--cw-fg-code', '--gray-7'],
+      ['--cw-fg-code-muted', '--gray-6'],
+    ] as const;
+    for (const [role, stepName] of roles) {
+      expect(token(stepName), stepName).not.toBe('');
+      expect(token(role), role).toBe(token(stepName));
+    }
+  });
+
+  it('leaves a design’s own plain names alone when a mock links it', () => {
+    const own = document.createElement('style');
+    own.textContent = ':root { --danger-wash: rgb(9, 9, 9); --ok-fg: rgb(8, 8, 8); }';
+    document.head.appendChild(own);
+    cleanups.push(() => own.remove());
+    installBuiltTokens();
+    setViewport(IPAD);
+    expect(token('--danger-wash')).toBe('rgb(9, 9, 9)');
+    expect(token('--ok-fg')).toBe('rgb(8, 8, 8)');
+  });
+
+  it('draws the same shadow on a device set to dark, since the page stays light', () => {
+    const device = (
+      window as unknown as { happyDOM: { settings: { device: { prefersColorScheme: string } } } }
+    ).happyDOM.settings.device;
+    cleanups.push(() => {
+      device.prefersColorScheme = 'light';
+    });
+    installBuiltTokens();
+    setViewport(IPAD);
+    const light = token('--shadow', 'box-shadow');
+    device.prefersColorScheme = 'dark';
+    expect(light).not.toBe('');
+    expect(token('--shadow', 'box-shadow')).toBe(light);
+    // Control: Open Props as published does deepen it there.
+    const published = document.createElement('style');
+    published.textContent = vendored('shadows.min.css');
+    document.head.appendChild(published);
+    cleanups.push(() => published.remove());
+    expect(token('--shadow', 'box-shadow')).not.toBe(light);
   });
 
   it('re-points names the app’s own rules actually read', () => {

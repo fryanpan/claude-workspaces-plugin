@@ -691,7 +691,7 @@ export function renderNotFoundPage(opts: {
       .notfound-body p { margin: 0 0 12px; }
       .notfound-body a { color: var(--accent, #2e7dd7); }
       .notfound-body code {
-        background: var(--code-bg, rgba(127, 127, 127, 0.14));
+        background: var(--cw-code-bg, rgba(127, 127, 127, 0.14));
         border-radius: 3px;
         padding: 1px 5px;
         font-size: 90%;
@@ -1095,7 +1095,27 @@ function renderLandingArtifact(a: LandingArtifact): string {
  */
 export const LANDING_CSS = `
 *{box-sizing:border-box}
-body{font:15px/1.55 system-ui,-apple-system,sans-serif;margin:0 auto;max-width:760px;padding:20px 14px 40px;color:#1b1f23;overflow-wrap:anywhere}
+/* The page's colors by the job each does, so a second theme redefines these
+   and no rule. The goal rows, other servers' boards, the bottom bar, the
+   inbox and a member's own page read them too. Named --home-* because the
+   lead chat docks on this page and reads the app's names (--fg, --border)
+   with fallbacks of its own: defining those here would recolor it. The page
+   sets no ground, so a dark theme adds one to body. */
+:root{
+--home-fg:#1b1f23;--home-fg-soft:#57606a;--home-fg-muted:#6e7781;--home-fg-faint:#8b95a1;
+--home-link:#2e7dd7;--home-focus:#2e7dd7;--home-fill:#2e7dd7;--home-fill-hover:#2669b8;--home-on-fill:#fff;
+--home-line:#f0f2f4;--home-line-item:#f3f4f6;--home-line-files:#eef0f2;--home-row-hover:#f8f9fb;
+--home-badge-bg:#f6f8fa;--home-open-bg:#fff1e6;--home-open-fg:#bf5b16;--home-open-line:#e36f1e;
+--home-resolved-bg:#e8f5ed;--home-resolved-fg:#2da44e;
+--home-review-bg:#fff8f2;--home-review-line:#f5d9c2;
+--home-group-hover:rgba(27,31,35,.05);--home-group-press:rgba(27,31,35,.09);
+--home-active:#2e7dd7;--home-card-bg:#fff;--home-subtle-bg:#f6f8fa;
+--home-control-line:#d0d7de;--home-goal-line:#eadfd4;--home-panel-line:#d8dee4;--home-panel-rule:#eaeef2;
+--home-inbox-line:#e6e9ed;--home-notice-line:#e3e6ea;--home-nav-bg:#f8f9fa;--home-nav-line:#ced4da;
+--home-scrim:color-mix(in srgb,#000 35%,transparent);--home-modal-shade:color-mix(in srgb,#000 30%,transparent);
+--home-inverse-bg:#1b1f23;--home-inverse-fg:#fff;--home-inverse-link:#9cc7f5;
+}
+body{font:15px/1.55 system-ui,-apple-system,sans-serif;margin:0 auto;max-width:760px;padding:20px 14px 40px;color:var(--home-fg);overflow-wrap:anywhere}
 /* The feedback buttons are fixed in the bottom-right ~120px; room below the
    last row so it can scroll out from under them on a phone. */
 body:has(claude-feedback-widget){padding-bottom:132px}
@@ -1104,27 +1124,27 @@ h1{font-size:20px;margin:0 0 2px}
    the far end. Padded to a 36px tap target (design-mobile.md). */
 .top{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .top-link{font-size:13px;display:inline-block;padding:9px 0;flex-shrink:0}
-h2{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#57606a;margin:26px 0 8px;display:flex;flex-wrap:wrap;align-items:baseline;gap:8px}
-.count{font-size:11px;font-weight:500;letter-spacing:0;text-transform:none;color:#8b95a1}
-.summary{color:#6e7781;font-size:12px;margin:0 0 4px}
+h2{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--home-fg-soft);margin:26px 0 8px;display:flex;flex-wrap:wrap;align-items:baseline;gap:8px}
+.count{font-size:11px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--home-fg-faint)}
+.summary{color:var(--home-fg-muted);font-size:12px;margin:0 0 4px}
 ul{padding:0;list-style:none;margin:0}
-a{color:#2e7dd7;text-decoration:none}
+a{color:var(--home-link);text-decoration:none}
 a:hover{text-decoration:underline}
-.grp{border-bottom:1px solid #f0f2f4}
+.grp{border-bottom:1px solid var(--home-line)}
 .grp-link{display:block;padding:10px 4px;color:inherit;min-height:44px}
-.grp-link:hover{text-decoration:none;background:#f8f9fb}
+.grp-link:hover{text-decoration:none;background:var(--home-row-hover)}
 .grp-row{display:flex;align-items:baseline;gap:8px}
-.grp-name{flex:1;min-width:0;font-weight:600;font-size:15px;color:#2e7dd7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.grp-meta{color:#8b95a1;font-size:12px;margin-top:2px}
+.grp-name{flex:1;min-width:0;font-weight:600;font-size:15px;color:var(--home-link);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grp-meta{color:var(--home-fg-faint);font-size:12px;margin-top:2px}
 .grp-flex{display:flex;align-items:center;gap:8px}
 .grp-flex .grp-link{flex:1;min-width:0}
-.badge{font-size:10.5px;padding:1.5px 7px;border-radius:99px;background:#f6f8fa;color:#6e7781;font-weight:500;flex-shrink:0}
-.badge-open{background:#fff1e6;color:#bf5b16}
-.badge-resolved{background:#e8f5ed;color:#2da44e}
-.badge-kind{background:#f6f8fa;color:#8b95a1}
+.badge{font-size:10.5px;padding:1.5px 7px;border-radius:99px;background:var(--home-badge-bg);color:var(--home-fg-muted);font-weight:500;flex-shrink:0}
+.badge-open{background:var(--home-open-bg);color:var(--home-open-fg)}
+.badge-resolved{background:var(--home-resolved-bg);color:var(--home-resolved-fg)}
+.badge-kind{background:var(--home-badge-bg);color:var(--home-fg-faint)}
 .badges{display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}
-li.artifact{padding:9px 0;border-bottom:1px solid #f3f4f6}
-li.artifact.has-open{border-left:3px solid #e36f1e;padding-left:10px;margin-left:-13px}
+li.artifact{padding:9px 0;border-bottom:1px solid var(--home-line-item)}
+li.artifact.has-open{border-left:3px solid var(--home-open-line);padding-left:10px;margin-left:-13px}
 .row{display:flex;align-items:baseline;gap:8px}
 .art-glyph{flex-shrink:0;font-size:13px;width:1.4em;text-align:center}
 .art-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1132,25 +1152,25 @@ li.artifact.has-open{border-left:3px solid #e36f1e;padding-left:10px;margin-left
    so every link a thumb aims at gets vertical padding rather than a bigger
    font — this page is read on a phone. */
 .art-name a{font-weight:600;display:inline-block;padding:7px 0}
-.art-sub{color:#8b95a1;font-size:11px;flex-shrink:0}
-.meta{color:#8b95a1;font-size:11px;margin-top:3px;padding-left:1.4em}
+.art-sub{color:var(--home-fg-faint);font-size:11px;flex-shrink:0}
+.meta{color:var(--home-fg-faint);font-size:11px;margin-top:3px;padding-left:1.4em}
 details > summary{display:flex;align-items:baseline;gap:8px;cursor:pointer;list-style:none;min-height:36px;align-items:center}
 details > summary::-webkit-details-marker{display:none}
-details > summary::before{content:'\\25B8';color:#8b95a1;font-size:11px;flex-shrink:0}
+details > summary::before{content:'\\25B8';color:var(--home-fg-faint);font-size:11px;flex-shrink:0}
 details[open] > summary::before{content:'\\25BE'}
 /* The landing page's folded sections (inactive workspaces, attachments).
    Styled like the h2s so a fold reads as a section heading you can open —
    quiet on purpose: the page is the active list, the folds are the archive. */
 .fold{margin-top:26px}
-.fold > summary{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#57606a}
-.ws-files{margin:6px 0 0 1.8em;border-left:1px solid #eef0f2;padding-left:10px}
+.fold > summary{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--home-fg-soft)}
+.ws-files{margin:6px 0 0 1.8em;border-left:1px solid var(--home-line-files);padding-left:10px}
 .ws-file{display:flex;align-items:baseline;gap:8px;padding:3px 0}
 .ws-file-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
 .ws-file-name a{display:inline-block;padding:9px 0}
-.ws-file.empty{color:#8b95a1;font-style:italic}
-.empty{color:#6e7781;padding:18px 0;font-style:italic;font-size:13px}
+.ws-file.empty{color:var(--home-fg-faint);font-style:italic}
+.empty{color:var(--home-fg-muted);padding:18px 0;font-style:italic;font-size:13px}
 .back{font-size:13px;display:inline-block;padding:8px 0;margin-bottom:4px}
-footer{margin-top:28px;color:#8b95a1;font-size:11px}
+footer{margin-top:28px;color:var(--home-fg-faint);font-size:11px}
 `;
 
 function landingShell(

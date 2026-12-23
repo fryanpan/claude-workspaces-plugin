@@ -60,12 +60,217 @@
   --green-strong: #1a7f37;
   --red-strong: #cf222e;
   --warn-fg: #b25e09;
+
+  /* ----- COLOR ROLES -----
+     One variable per job a color does, so that a second theme changes a page
+     by redefining these and nothing else. Name a new one for what it paints
+     (surface, text, border, status), never for its hue, and give it a value
+     here even when it equals another one's: two jobs that share a color in
+     one theme often part in the next. The few that take an Open Props step
+     are re-pointed in tokens.css, like the names above.
+
+     The `--cw-` is there because a mock links tokens.css and its page hosts
+     the lead chat. A plain name like `--on-fill` could be the design's own,
+     and then one of the two would recolor the other. */
+
+  /* Text and marks on something filled. `--cw-on-fill` is for a solid accent,
+     green or orange ground; `--cw-on-avatar` is for a person's or an agent's own
+     color, which no theme changes; `--bg` is the page, which is a different
+     job even though all three are white. */
+  --cw-on-fill: #fff;
+  --cw-on-avatar: #fff;
+  --cw-on-highlight: #1b1f23;
+
+  /* A dark notice over the page: the toasts and the stale-client line. */
+  --cw-inverse-bg: #1b1f23;
+  --cw-inverse-bg-soft: rgba(27, 31, 35, 0.92);
+  --cw-inverse-fg: #fff;
+  --cw-inverse-fg-muted: #b8bfc7;
+  --cw-inverse-control: rgba(255, 255, 255, 0.16);
+  --cw-inverse-control-hover: rgba(255, 255, 255, 0.26);
+
+  /* Surfaces. `--cw-bg-embed` is the ground under somebody else's HTML (the
+     mock excerpt's frame), which is written for white. */
+  --cw-bg-embed: #fff;
+  --cw-bg-card-hover: #fbfcfd;
+  --cw-bg-stripe: rgba(246, 248, 250, 0.5);
+  --cw-bg-control-hover: rgba(0, 0, 0, 0.06);
+  --cw-code-bg: rgba(127, 127, 127, 0.14);
+  --cw-chip-bg: rgba(127, 127, 127, 0.12);
+  --cw-chip-bg-hover: rgba(127, 127, 127, 0.2);
+  --cw-speaker-pill-hover: rgba(127, 127, 127, 0.22);
+  --cw-control-on-bg: #e4edf9;
+  --cw-control-on-line: #cfe0f5;
+  --cw-segment-track-bg: #eef0f2;
+  --cw-segment-on-bg: #d9803a;
+  --cw-border-faint: #e6eaee;
+
+  /* Secondary text. `--cw-fg-transcript` is argued at `.live-zone` (doc.css). */
+  --cw-fg-withdrawn: #8a8f98;
+  --cw-fg-transcript: #4b535c;
+  --cw-fg-code: #495057;
+  --cw-fg-code-muted: #868e96;
+
+  /* The accent as a wash, a ring, a glow or a pressed fill. */
+  --cw-accent-wash: rgba(59, 111, 212, 0.07);
+  --cw-accent-wash-hover: rgba(46, 125, 215, 0.06);
+  --cw-accent-soft: rgba(46, 125, 215, 0.14);
+  --cw-accent-fill-hover: #2569b5;
+  --cw-signin-fill-hover: #2568b8;
+  --cw-active-ring: rgba(46, 125, 215, 0.2);
+  --cw-focus-ring: rgba(46, 125, 215, 0.18);
+  --cw-link-underline: rgba(46, 125, 215, 0.35);
+  --cw-accent-glow: rgba(46, 125, 215, 0.38);
+  --cw-approve-glow: rgba(26, 127, 55, 0.42);
+
+  /* Status: saved, unsaved, offline, out of date, errors, verdicts. */
+  --cw-saved-fg: #2c6a3f;
+  --cw-saved-wash: rgba(46, 125, 50, 0.09);
+  --cw-unsaved-fg: #8a5a00;
+  --cw-unsaved-wash: rgba(255, 160, 0, 0.14);
+  --cw-offline-fg: #7a0f14;
+  --cw-offline-wash: rgba(220, 53, 69, 0.12);
+  --cw-offline-banner-bg: rgba(220, 53, 69, 0.1);
+  --cw-offline-banner-line: rgba(220, 53, 69, 0.28);
+  --cw-stale-fg: #6b4708;
+  --cw-stale-banner-bg: rgba(214, 158, 46, 0.12);
+  --cw-stale-banner-line: rgba(180, 120, 10, 0.3);
+  --cw-danger-fg: #b42318;
+  --cw-field-error-fg: #c0392b;
+  --cw-menu-danger-fg: #b4232a;
+  --cw-menu-danger-bg: #fbeaea;
+  --cw-danger-wash: #fdecec;
+  --cw-danger-line: #f3b6b6;
+  --cw-error-wash: rgba(215, 58, 73, 0.08);
+  --cw-ok-fg: #2b8a3e;
+  --cw-ok-wash: #e7f6ec;
+  --cw-warn-line: #ffd8a8;
+  --cw-revised-fg: #1f7a3a;
+  --cw-revised-wash: rgba(45, 164, 78, 0.12);
+  --cw-question-bg: #fffaf3;
+  --cw-question-line: #e7c69a;
+  --cw-attention-dot: #d98b1f;
+  --cw-mark-working: #5b3f8f;
+  --cw-mark-done: #0a7b83;
+
+  /* The words a comment is about, by the state of its thread. */
+  --cw-highlight: rgba(255, 213, 79, 0.35);
+  --cw-highlight-hover: rgba(255, 213, 79, 0.55);
+  --cw-highlight-strong: rgba(255, 213, 79, 0.85);
+  --cw-highlight-faint: rgba(255, 213, 79, 0.1);
+  --cw-highlight-quote: rgba(255, 213, 79, 0.22);
+  --cw-highlight-line: rgba(191, 135, 0, 0.55);
+  --cw-highlight-quote-line: rgba(255, 213, 79, 0.9);
+  --cw-highlight-active: rgba(46, 125, 215, 0.22);
+  --cw-highlight-active-line: rgba(46, 125, 215, 0.8);
+  --cw-highlight-resolved: rgba(45, 164, 78, 0.12);
+  --cw-highlight-resolved-line: rgba(45, 164, 78, 0.45);
+  --cw-highlight-answered: rgba(45, 164, 78, 0.1);
+  --cw-highlight-answered-line: rgba(45, 164, 78, 0.5);
+
+  /* Added and removed text, in the source diff and the redline alike. */
+  --cw-diff-add-bg: #e6ffec;
+  --cw-diff-add-strong: #abf2bc;
+  --cw-diff-del-bg: #ffebe9;
+  --cw-diff-del-strong: #ffc9c0;
+  --cw-diff-del-fg: #57606a;
+  --cw-diff-bar: #d0d7de;
+  --cw-diff-changed-bar: #9a6700;
+  --cw-changed-row-bg: rgba(45, 164, 78, 0.09);
+  --cw-changed-row-hover: rgba(45, 164, 78, 0.16);
+
+  /* A <PlotChart>'s series, handed to it at `.mdx-plot` (doc.css). */
+  --cw-chart-1: #9c5f3c;
+  --cw-chart-2: #c8a25e;
+  --cw-chart-3: #2f7d76;
+
+  /* A <Chart>'s lines and bars (mdx-chart*.ts), each repeated there as the
+     fallback. */
+  --cw-series-1: #2a78d6;
+  --cw-series-2: #eb6834;
+  --cw-series-3: #1baf7a;
+  --cw-series-4: #eda100;
+  --cw-series-5: #e87ba4;
+  --cw-series-6: #008300;
+  --cw-series-7: #4a3aa7;
+  --cw-chart-bar: #5b8def;
+
+  /* The lead chat (lead-chat/*.ts). It draws in shadow roots, which these
+     cross, and on pages without this file, so each use there repeats the
+     value as its fallback: `color-roles-css.test.ts` holds the two equal. */
+  --cw-chat-active: #c96442;
+  --cw-chat-paused-bg: #fff;
+  --cw-chat-alert: #d1242f;
+  --cw-chat-alert-bg: #fff5f5;
+  --cw-chat-alert-fg: #82071e;
+  --cw-chat-warn-fg: #a40e26;
+  --cw-chat-done: #2da44e;
+  --cw-chat-idle: #c8ccd1;
+  --cw-chat-you-bg: #e8f1fc;
+  --cw-chat-agent-bg: #f0ece0;
+  --cw-chat-person-bg: #eef1f4;
+  --cw-chat-selected-bg: #e8f1fc;
+  --cw-chat-person-fill: #2e7dd7;
+  --cw-chat-lead-fill: #1a7f37;
+  --cw-chat-general-fill: #e9ecef;
+  --cw-chat-tile-bg: #f6f8fa;
+  --cw-chat-code-bg: rgba(27, 31, 35, 0.07);
+  --cw-chat-output-bg: rgba(27, 31, 35, 0.06);
+  --cw-chat-table-line: rgba(27, 31, 35, 0.18);
+  --cw-chat-scrim: rgba(27, 31, 35, 0.28);
+  --cw-chat-meeting-off: #8a8780;
+  --cw-chat-face-bg: #e5e0d6;
+  --cw-chat-face-fg: #3d3a33;
+  --cw-chat-notes-bg: #faf8f3;
+  --cw-chat-ink: #1a1a18;
+  --cw-chat-on-ink: #fff;
+  --cw-chat-fg-quiet: #8a8780;
+  --cw-chat-wizard-line: #e5e0d6;
+  --cw-chat-wizard-line-soft: #f0ece0;
+  --cw-chat-wizard-on-bg: #f0ece0;
+
+  /* Three more that draw in a shadow root and repeat the value as a fallback:
+     the coach card, the meeting banner and the doc's linked-review bar. */
+  --cw-coach-bg: #fff;
+  --cw-coach-fg: #1b1f23;
+  --cw-coach-fg-muted: #6e7781;
+  --cw-coach-line: #d8dee4;
+  --cw-coach-mark: #5b7f4e;
+  --cw-coach-hover: #f6f8fa;
+  --cw-banner-bg: #f8f9fb;
+  --cw-banner-joined-bg: #e8f5ed;
+  --cw-banner-joined-line: #b7e0c4;
+  --cw-banner-error: #b3261e;
+  --cw-dock-control-bg: #fff;
+  --cw-dock-fg: #1b1f23;
+  --cw-dock-fg-muted: #6e7781;
+  --cw-dock-line: #d1d5da;
+  --cw-dock-fill: #2e7dd7;
+  --cw-dock-code-bg: #f6f8fa;
+
+  /* What dims the page behind a sheet, a menu or a panel. */
+  --cw-scrim: rgba(0, 0, 0, 0.35);
+  --cw-scrim-menu: rgba(0, 0, 0, 0.28);
+  --cw-scrim-split: rgba(0, 0, 0, 0.18);
+  --cw-scrim-voice: rgba(0, 0, 0, 0.25);
+  --cw-scrim-composer: rgba(15, 18, 22, 0.35);
+  --cw-scrim-sheet: rgba(15, 18, 22, 0.4);
+  --cw-scrim-thread: rgba(15, 18, 22, 0.42);
+  --cw-scrim-identity: rgba(27, 31, 35, 0.45);
+
+  /* Depth. A drop shadow written at its use site multiplies its alpha by
+     `--cw-shade-strength`, so a dark theme can deepen every one at once.
+     `--cw-shadow-ring` is the hairline inside `--shadow-lg`: the edge a popover
+     has against the page, so it has to stand out from `--bg`. */
+  --cw-shade-strength: 1;
+  --cw-shadow-ring: rgba(27, 31, 35, 0.08);
+
   --radius: 6px;
   --radius-sm: 4px;
   --radius-lg: 8px;
   --radius-pill: 999px;
   --shadow: 0 1px 2px rgba(27, 31, 35, 0.06), 0 0 1px rgba(27, 31, 35, 0.12);
-  --shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(27, 31, 35, 0.08);
+  --shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.25), 0 0 0 1px var(--cw-shadow-ring);
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --sans: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "Segoe UI", system-ui,
     sans-serif;
@@ -344,16 +549,16 @@ button {
   white-space: nowrap;
 }
 .save-state--saved {
-  color: #2c6a3f;
-  background: rgba(46, 125, 50, 0.09);
+  color: var(--cw-saved-fg);
+  background: var(--cw-saved-wash);
 }
 .save-state--dirty {
-  color: #8a5a00;
-  background: rgba(255, 160, 0, 0.14);
+  color: var(--cw-unsaved-fg);
+  background: var(--cw-unsaved-wash);
 }
 .save-state--offline {
-  color: #7a0f14;
-  background: rgba(220, 53, 69, 0.12);
+  color: var(--cw-offline-fg);
+  background: var(--cw-offline-wash);
 }
 .toolbar {
   display: flex;
@@ -382,7 +587,7 @@ button {
 }
 .icon-btn[aria-pressed="true"] {
   background: var(--accent);
-  color: #fff;
+  color: var(--cw-on-fill);
   border-color: var(--accent);
 }
 /* A control that cannot be used has to LOOK unusable, because the sign-in
@@ -531,7 +736,7 @@ body.is-reading-width #editor > .ProseMirror {
 #editor > .ProseMirror a {
   color: var(--accent);
   text-decoration: underline;
-  text-decoration-color: rgba(46, 125, 215, 0.35);
+  text-decoration-color: var(--cw-link-underline);
 }
 #editor > .ProseMirror a:hover {
   text-decoration-color: currentColor;
@@ -582,7 +787,7 @@ body.is-reading-width #editor > .ProseMirror {
   padding: 0.05em 0.4em;
   margin-right: 0.15em;
   border-radius: 999px;
-  background: var(--chip-bg, rgba(127, 127, 127, 0.12));
+  background: var(--cw-chip-bg);
   white-space: nowrap;
   /* A pointer, because the tag IS the control: tapping it opens the menu
      that corrects the attribution. It went nowhere before that gesture
@@ -591,11 +796,11 @@ body.is-reading-width #editor > .ProseMirror {
 }
 #editor > .ProseMirror a[href^="speaker:"]:hover {
   text-decoration: none;
-  background: var(--chip-bg-hover, rgba(127, 127, 127, 0.2));
+  background: var(--cw-chip-bg-hover);
   color: var(--fg, #111827);
 }
 #editor > .ProseMirror a[href^="speaker:"][aria-expanded="true"] {
-  background: var(--accent-soft, rgba(46, 125, 215, 0.14));
+  background: var(--cw-accent-soft);
   color: var(--accent, #2e7dd7);
 }
 /* An attribution the ENGINE could not settle. Its end-of-session pass moved
@@ -891,11 +1096,12 @@ body.is-reading-width #editor > .ProseMirror {
   border-radius: 50%;
   border: 0;
   background: var(--accent);
-  color: #fff;
+  color: var(--cw-on-fill);
   font-size: 16px;
   line-height: 1;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, calc(0.2 * var(--cw-shade-strength))), 0 0 0 1px
+    rgba(0, 0, 0, calc(0.06 * var(--cw-shade-strength)));
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -925,7 +1131,7 @@ body.role-view .thread .thread-resolve {
   background: var(--bg);
   color: var(--accent);
   border: 1px solid var(--accent);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, calc(0.12 * var(--cw-shade-strength)));
 }
 
 /* ================= THREADS PANE ================= */
@@ -1023,7 +1229,7 @@ body.threads-resizing {
   border-bottom-color: var(--accent);
 }
 .threads-tabs .tab:hover {
-  background: rgba(46, 125, 215, 0.06);
+  background: var(--cw-accent-wash-hover);
 }
 
 #threads-list {
@@ -1065,11 +1271,11 @@ body.threads-resizing {
 }
 .thread:hover {
   border-color: var(--border-strong);
-  background: #fbfcfd;
+  background: var(--cw-bg-card-hover);
 }
 .thread.active {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(46, 125, 215, 0.2);
+  box-shadow: 0 0 0 2px var(--cw-active-ring);
 }
 
 /* ---------- one glyph per state, everywhere a thread appears ----------
@@ -1113,11 +1319,11 @@ body.threads-resizing {
    the widget's 16px layout in percent. Longhands, as there, so tests can
    read them computed. */
 .thread-glyph.thread-mark {
-  background: #5b3f8f;
+  background: var(--cw-mark-working);
   border-radius: 50%;
 }
 .thread-glyph.thread-mark[data-mark="done"] {
-  background: #0a7b83;
+  background: var(--cw-mark-done);
 }
 .thread-mark .cw-pg {
   position: absolute;
@@ -1136,7 +1342,7 @@ body.threads-resizing {
   width: 16.9%;
   height: 16.9%;
   border-radius: 50%;
-  background: #fff;
+  background: var(--cw-on-fill);
   opacity: 0.35;
   animation-name: cw-breathe;
   animation-duration: 4.5s;
@@ -1584,7 +1790,7 @@ body.threads-resizing {
 .thread.resolved .thread-resolve {
   border-color: var(--green);
   background: var(--green);
-  color: #fff;
+  color: var(--cw-on-fill);
 }
 
 .thread .comments {
@@ -1625,11 +1831,11 @@ body.threads-resizing {
    as one more question. Muted accent and a struck headline; the words stay
    legible because a reader may already have acted on them. */
 .comment-review-withdrawn {
-  border-left-color: var(--muted, #8a8f98);
+  border-left-color: var(--cw-fg-withdrawn);
   opacity: 0.75;
 }
 .comment-review-withdrawn .comment-review-k {
-  color: var(--muted, #8a8f98);
+  color: var(--cw-fg-withdrawn);
 }
 .comment-review-withdrawn .comment-review-headline {
   text-decoration: line-through;
@@ -1639,7 +1845,7 @@ body.threads-resizing {
   margin-top: 2px;
   font-size: 11.5px;
   line-height: 1.35;
-  color: var(--muted, #8a8f98);
+  color: var(--cw-fg-withdrawn);
   overflow-wrap: anywhere;
 }
 /* The FULL review-item interface, rendered first in the expanded thread that
@@ -1966,7 +2172,7 @@ body.threads-resizing {
 .thread .body code {
   font-family: var(--mono, ui-monospace, monospace);
   font-size: 0.92em;
-  background: var(--code-bg, rgba(127, 127, 127, 0.14));
+  background: var(--cw-code-bg);
   padding: 0.1em 0.32em;
   border-radius: var(--radius-sm);
   word-break: break-word;
@@ -2018,7 +2224,7 @@ body.threads-resizing {
 }
 .thread-actions button.primary {
   background: var(--accent);
-  color: #fff;
+  color: var(--cw-on-fill);
   border-color: var(--accent);
 }
 .thread-actions button.danger {
@@ -2070,7 +2276,7 @@ body.threads-resizing {
 .composer-scrim {
   position: fixed;
   inset: 0;
-  background: rgba(15, 18, 22, 0.35);
+  background: var(--cw-scrim-composer);
   opacity: 0;
   pointer-events: none;
   transition: opacity 180ms ease;
@@ -2106,14 +2312,14 @@ body.threads-resizing {
   line-height: 1.35;
   color: var(--fg-muted);
   font-style: italic;
-  border-left: 3px solid rgba(255, 213, 79, 0.9);
+  border-left: 3px solid var(--cw-highlight-quote-line);
   margin: 10px 12px 0 12px;
   max-height: 2.7em;
   overflow: hidden;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  background: rgba(255, 213, 79, 0.1);
+  background: var(--cw-highlight-faint);
   border-radius: 2px 6px 6px 2px;
   padding-top: 6px;
   padding-bottom: 6px;
@@ -2138,7 +2344,7 @@ body.threads-resizing {
   justify-content: center;
   font-size: 13px;
   font-weight: 600;
-  color: #fff;
+  color: var(--cw-on-avatar);
   margin-bottom: 4px;
 }
 #composer-text,
@@ -2169,7 +2375,7 @@ body.threads-resizing {
   border-radius: 50%;
   border: 0;
   background: var(--accent);
-  color: #fff;
+  color: var(--cw-on-fill);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
@@ -2193,8 +2399,8 @@ body.threads-resizing {
 /* When the composer is open, the selection highlight in the editor
    becomes more prominent so it stands out above the dim scrim. */
 body.composer-open #editor > .ProseMirror ::selection {
-  background: rgba(255, 213, 79, 0.85);
-  color: #1b1f23;
+  background: var(--cw-highlight-strong);
+  color: var(--cw-on-highlight);
 }
 
 /* ================= MARKDOWN COMPOSER =================
@@ -2346,7 +2552,7 @@ body.composer-open #editor > .ProseMirror ::selection {
   background: var(--bg);
   border: 1px solid var(--border-strong);
   border-radius: 8px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, calc(0.14 * var(--cw-shade-strength)));
   font-size: 14px;
   line-height: 1.3;
 }
@@ -2385,7 +2591,7 @@ body.composer-open #editor > .ProseMirror ::selection {
   height: 24px;
   border-radius: 50%;
   background: var(--accent);
-  color: #fff;
+  color: var(--cw-on-avatar);
   font-size: 11px;
   font-weight: 600;
 }
@@ -2539,7 +2745,7 @@ body.composer-open #editor > .ProseMirror ::selection {
   border: 1px solid var(--border);
   border-radius: 50%;
   background: var(--bg-hover);
-  color: #fff;
+  color: var(--cw-on-avatar);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -2902,7 +3108,7 @@ body.composer-open #editor > .ProseMirror ::selection {
 .board-presence-act-primary:hover {
   border-color: var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--cw-on-fill);
 }
 .board-presence-card-hint {
   margin: 10px 0 0;
@@ -2985,8 +3191,8 @@ body.composer-open #editor > .ProseMirror ::selection {
   width: max-content;
   max-width: calc(100vw - 32px);
   box-sizing: border-box;
-  background: #1b1f23;
-  color: #fff;
+  background: var(--cw-inverse-bg);
+  color: var(--cw-inverse-fg);
   padding: 10px 16px;
   border-radius: 99px;
   font-size: 14px;
@@ -3009,18 +3215,18 @@ body.composer-open #editor > .ProseMirror ::selection {
   padding: 6px 10px;
   border: 0;
   border-radius: 99px;
-  background: rgba(255, 255, 255, 0.16);
-  color: #fff;
+  background: var(--cw-inverse-control);
+  color: var(--cw-inverse-fg);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
   min-height: 32px;
 }
 #toast .toast-action:hover {
-  background: rgba(255, 255, 255, 0.26);
+  background: var(--cw-inverse-control-hover);
 }
 #toast .toast-action:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid var(--cw-inverse-fg);
   outline-offset: 2px;
 }
 
@@ -3036,9 +3242,9 @@ body.composer-open #editor > .ProseMirror ::selection {
 
 .conn-banner {
   padding: 7px 14px;
-  border-bottom: 1px solid rgba(220, 53, 69, 0.28);
-  background: rgba(220, 53, 69, 0.1);
-  color: #7a0f14;
+  border-bottom: 1px solid var(--cw-offline-banner-line);
+  background: var(--cw-offline-banner-bg);
+  color: var(--cw-offline-fg);
   font-size: 13px;
   font-weight: 600;
   line-height: 1.35;
@@ -3053,9 +3259,9 @@ body.composer-open #editor > .ProseMirror ::selection {
    bars at 430px read as the app falling over rather than as one sentence
    about the doc and one about the queue. */
 .conn-banner--stale {
-  border-bottom-color: rgba(180, 120, 10, 0.3);
-  background: rgba(214, 158, 46, 0.12);
-  color: #6b4708;
+  border-bottom-color: var(--cw-stale-banner-line);
+  background: var(--cw-stale-banner-bg);
+  color: var(--cw-stale-fg);
   font-weight: 500;
 }
 
@@ -3073,8 +3279,8 @@ body.composer-open #editor > .ProseMirror ::selection {
   align-items: center;
   gap: 10px;
   max-width: min(92vw, 520px);
-  background: #1b1f23;
-  color: #fff;
+  background: var(--cw-inverse-bg);
+  color: var(--cw-inverse-fg);
   padding: 8px 10px 8px 16px;
   /* Not a pill: the copy wraps at narrow widths, and a 99px radius on a
      three-line box reads as a lozenge. */
@@ -3094,22 +3300,22 @@ body.composer-open #editor > .ProseMirror ::selection {
   padding: 5px 12px;
   font-size: 13px;
   font-weight: 600;
-  color: #1b1f23;
-  background: #fff;
+  color: var(--cw-inverse-bg);
+  background: var(--cw-inverse-fg);
   cursor: pointer;
 }
 .stale-client__dismiss {
   flex: 0 0 auto;
   border: 0;
   background: transparent;
-  color: #b8bfc7;
+  color: var(--cw-inverse-fg-muted);
   font-size: 14px;
   line-height: 1;
   padding: 6px;
   cursor: pointer;
 }
 .stale-client__dismiss:hover {
-  color: #fff;
+  color: var(--cw-inverse-fg);
 }
 
 /* ================= MIC IN ANOTHER TAB =================
@@ -3318,7 +3524,7 @@ body.composer-open #editor > .ProseMirror ::selection {
   border: 1px solid var(--accent);
   border-radius: var(--radius);
   background: var(--accent);
-  color: #fff;
+  color: var(--cw-on-fill);
   font-size: 13px;
   text-decoration: none;
   cursor: pointer;
@@ -3438,7 +3644,7 @@ body.signin-gated #main {
   align-items: flex-start;
   justify-content: center;
   padding: max(12dvh, 24px) 16px 16px;
-  background: rgba(27, 31, 35, 0.45);
+  background: var(--cw-scrim-identity);
 }
 .identity-card {
   width: min(360px, 100%);
@@ -3494,7 +3700,7 @@ body.signin-gated #main {
 .identity-actions button[type="submit"] {
   border: 1px solid var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--cw-on-fill);
 }
 .identity-actions .identity-skip {
   border: 1px solid var(--border);

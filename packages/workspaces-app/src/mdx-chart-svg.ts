@@ -6,12 +6,16 @@
  */
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-/** The reference categorical palette, in its fixed order (light surface). */
+/** The reference categorical palette, in its fixed order (light surface). Each
+ *  is the fallback of a `--cw-series-N` a theme may set (styles.css). */
 const SERIES = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#4a3aa7'];
 /** Rough width of a 12px sans glyph; no layout is read, so jsdom draws alike. */
 export const CH = 6.6;
 
-export const seriesColor = (i: number): string => SERIES[i % SERIES.length] ?? '#2a78d6';
+export const seriesColor = (i: number): string => {
+  const n = i % SERIES.length;
+  return `var(--cw-series-${n + 1}, ${SERIES[n]})`;
+};
 
 export function el<K extends keyof SVGElementTagNameMap>(
   tag: K,

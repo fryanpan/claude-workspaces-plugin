@@ -134,29 +134,29 @@ export function agoText(ts: number, now: number): string {
 }
 
 export const LANDING_REVIEW_CSS = `${LANDING_GOALS_CSS}
-.allbar{display:block;background:#fff8f2;border:1px solid #f5d9c2;border-radius:10px;padding:12px 14px;margin:10px 0 18px}
-.alltitle{font-size:15px;font-weight:600;color:#1b1f23;margin:0 0 2px;text-transform:none;letter-spacing:0;display:block}
+.allbar{display:block;background:var(--home-review-bg);border:1px solid var(--home-review-line);border-radius:10px;padding:12px 14px;margin:10px 0 18px}
+.alltitle{font-size:15px;font-weight:600;color:var(--home-fg);margin:0 0 2px;text-transform:none;letter-spacing:0;display:block}
 /* The groups and Start review share one line; on a narrow screen the button wraps below. */
 .allline{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
 .allline .allgo{margin-left:auto}
-.allgo{font-size:14px;font-weight:600;background:#2e7dd7;color:#fff;border-radius:99px;padding:9px 16px;min-height:40px;display:inline-flex;align-items:center}
-.allgo:hover{text-decoration:none;background:#2669b8}
+.allgo{font-size:14px;font-weight:600;background:var(--home-fill);color:var(--home-on-fill);border-radius:99px;padding:9px 16px;min-height:40px;display:inline-flex;align-items:center}
+.allgo:hover{text-decoration:none;background:var(--home-fill-hover)}
 /* One group per project, in queue order; the group is the tap target. */
 .qblocks{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 -6px;padding:0;flex:1 1 auto;min-width:0}
 .qgrp{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-height:44px;padding:5px 6px 6px;border-radius:8px;color:inherit}
-.qgrp:hover{text-decoration:none;background:rgba(27,31,35,.05)}
-.qgrp:focus-visible{outline:2px solid #2e7dd7;outline-offset:1px}
-.qgrp:active{background:rgba(27,31,35,.09)}
-.qname{font-size:13px;font-weight:600;color:#1b1f23;line-height:1.2;white-space:nowrap}
-.qn{font-weight:400;color:#57606a;margin-left:5px;font-variant-numeric:tabular-nums}
+.qgrp:hover{text-decoration:none;background:var(--home-group-hover)}
+.qgrp:focus-visible{outline:2px solid var(--home-focus);outline-offset:1px}
+.qgrp:active{background:var(--home-group-press)}
+.qname{font-size:13px;font-weight:600;color:var(--home-fg);line-height:1.2;white-space:nowrap}
+.qn{font-weight:400;color:var(--home-fg-soft);margin-left:5px;font-variant-numeric:tabular-nums}
 /* Ten blocks to a row, so a long run wraps inside its own group. */
 .qrun{display:flex;flex-wrap:wrap;gap:3px;max-width:230px}
 .qb{width:20px;height:20px;border-radius:4px;background:var(--c)}
 /* One shiny block stands for five: the board colour under a still sheen and a gold rim. */
 .qb5{position:relative;overflow:hidden;background:linear-gradient(135deg,rgba(255,255,255,.55) 0%,rgba(255,255,255,0) 45%),linear-gradient(315deg,rgba(0,0,0,.18) 0%,rgba(0,0,0,0) 50%),var(--c);box-shadow:0 0 0 1.5px #e0a82e,0 1px 3px rgba(224,168,46,.55)}
 .qb5::after{content:"";position:absolute;left:4px;top:3px;width:6px;height:3px;border-radius:2px;background:rgba(255,255,255,.85);transform:rotate(-35deg)}
-.prio-label{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#57606a;margin:0 0 4px}
-.rank{flex-shrink:0;width:22px;align-self:flex-start;padding-top:10px;color:#8b95a1;font-weight:600;font-size:14px}
-.ago{color:#8b95a1;white-space:nowrap}
-.grp-summary{color:#57606a;font-size:13px;margin-top:3px;line-height:1.4}
+.prio-label{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--home-fg-soft);margin:0 0 4px}
+.rank{flex-shrink:0;width:22px;align-self:flex-start;padding-top:10px;color:var(--home-fg-faint);font-weight:600;font-size:14px}
+.ago{color:var(--home-fg-faint);white-space:nowrap}
+.grp-summary{color:var(--home-fg-soft);font-size:13px;margin-top:3px;line-height:1.4}
 `;

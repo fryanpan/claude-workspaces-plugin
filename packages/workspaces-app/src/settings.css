@@ -307,10 +307,10 @@ body.settings-body {
 .prompt-btn-primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--cw-on-fill);
 }
 .prompt-btn-primary:hover:not(:disabled) {
-  background: #2569b5;
+  background: var(--cw-accent-fill-hover);
 }
 .prompt-default-view {
   flex: none;
@@ -389,8 +389,8 @@ body.settings-body {
   max-width: min(92vw, 520px);
   padding: 8px 14px;
   border-radius: var(--radius-pill);
-  background: rgba(27, 31, 35, 0.92);
-  color: #fff;
+  background: var(--cw-inverse-bg-soft);
+  color: var(--cw-inverse-fg);
   box-shadow: var(--shadow-lg);
 }
 .settings-toast[hidden] {

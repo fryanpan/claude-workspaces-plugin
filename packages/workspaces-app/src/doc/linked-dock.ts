@@ -51,10 +51,10 @@ import type { DocRecordReader } from './doc-record.ts';
 const HOST_STYLES = `
 :host { all: initial; --cw-vv-bottom: 0px; --cw-vv-left: 0px; --cw-vv-right: 100vw; --cw-edge: max(0px, 100% - var(--cw-vv-right)); }
 * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
-.icon-btn { background: transparent; border: 0; font-size: 18px; cursor: pointer; color: #6e7781; min-width: 44px; min-height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
-.icon-btn:hover { color: #1b1f23; }
-.primary, .cancel { background: #fff; border: 1px solid #d1d5da; border-radius: 6px; padding: 6px 12px; font-size: 12px; cursor: pointer; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
-.primary { background: #2e7dd7; color: #fff; border-color: #2e7dd7; }
+.icon-btn { background: transparent; border: 0; font-size: 18px; cursor: pointer; color: var(--cw-dock-fg-muted, #6e7781); min-width: 44px; min-height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.icon-btn:hover { color: var(--cw-dock-fg, #1b1f23); }
+.primary, .cancel { background: var(--cw-dock-control-bg, #fff); border: 1px solid var(--cw-dock-line, #d1d5da); border-radius: 6px; padding: 6px 12px; font-size: 12px; cursor: pointer; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+.primary { background: var(--cw-dock-fill, #2e7dd7); color: var(--cw-on-fill, #fff); border-color: var(--cw-dock-fill, #2e7dd7); }
 .primary:hover { filter: brightness(1.06); }
 button:disabled, textarea:disabled { opacity: 0.55; cursor: default; }
 `;
@@ -71,8 +71,8 @@ const PAGE_STYLES = `.cw-dock { z-index: 900; }
 .doc-dock-md p, .doc-dock-md ul, .doc-dock-md ol, .doc-dock-md pre { margin: 0 0 6px; }
 .doc-dock-md > :last-child { margin-bottom: 0; }
 .doc-dock-md ul, .doc-dock-md ol { padding-left: 20px; }
-.doc-dock-md code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: #f6f8fa; border-radius: 3px; padding: 0 3px; }
-.doc-dock-md pre { background: #f6f8fa; border-radius: 4px; padding: 6px; overflow-x: auto; white-space: pre; }
+.doc-dock-md code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--cw-dock-code-bg, #f6f8fa); border-radius: 3px; padding: 0 3px; }
+.doc-dock-md pre { background: var(--cw-dock-code-bg, #f6f8fa); border-radius: 4px; padding: 6px; overflow-x: auto; white-space: pre; }
 .doc-dock-md .cm-h { font-size: inherit; margin: 6px 0 2px; }
 .cw-dock.doc-dock-readable { display: flex; align-items: center; }
 .doc-dock-readable .cw-dock-item { flex: 1 1 auto; min-width: 0; }
