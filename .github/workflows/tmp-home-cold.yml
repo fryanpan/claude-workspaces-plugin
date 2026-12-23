@@ -14,6 +14,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         src: [f0e75ff9d]
+        live: ['1700']
         # 1200 takes the stall pass's set past the cache cap; 0 keeps it under.
         retired: ['1200', '0']
     steps:
@@ -35,3 +36,4 @@ jobs:
           grep ROW "$RUNNER_TEMP/out"
         env:
           RETIRED: ${{ matrix.retired }}
+          LIVE: ${{ matrix.live }}
