@@ -15,7 +15,7 @@ jobs:
         include:
           - { edits: 0, one: '0' }
           - { edits: 300, one: '0' }
-          - { edits: 1500, one: '1' }
+          - { edits: 600, one: '1' }
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2

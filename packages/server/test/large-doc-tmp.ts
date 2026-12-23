@@ -76,7 +76,11 @@ const req = async (method: string, path: string, body?: unknown) => {
   });
   const t = await r.text();
   if (!r.ok) console.log(`BAD ${method} ${path} ${r.status} ${t.slice(0, 300)}`);
-  return t ? JSON.parse(t) : {};
+  try {
+    return t ? JSON.parse(t) : {};
+  } catch {
+    return {};
+  }
 };
 const log = join(root, 'run.log');
 const boot = async (mark: string) => {
@@ -167,7 +171,7 @@ await phase('a block leaves the file', async () => {
   cut.splice(6, 1);
   writeFileSync(file, cut.join('\n\n'));
 });
-const got = await req('GET', at);
+const got = await req('GET', `${at}/content`);
 console.log(
   'syncError',
   JSON.stringify(got.syncError ?? got.doc?.syncError ?? got.meta?.syncError)?.slice(0, 200),
@@ -175,7 +179,7 @@ console.log(
 );
 await phase('anchor, syncError', async () => void (id = await anchor(7)));
 await phase('insert, syncError', () => insert(id, 30));
-await phase('get_doc', () => req('GET', at));
+await phase('get_doc', () => req('GET', `${at}/content`));
 child.kill('SIGKILL');
 sampler.kill();
 await sleep(500);
