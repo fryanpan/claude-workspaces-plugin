@@ -252,10 +252,12 @@ async function main() {
     }).trim();
   git('init', '-q');
   writeFileSync(join(repo, 'app.js'), "const port = 'riverbend';\nfunction dock(b) {\n  return b.berth;\n}\nconst tide = 1;\n");
+  writeFileSync(join(repo, 'notes.md'), '# Notes\n\nThe ferry leaves at noon.\n\nThe old pier stays shut.\n\nLast line.\n');
   git('add', '-A');
   git('commit', '-qm', 'base');
   const from = git('rev-parse', 'HEAD');
   writeFileSync(join(repo, 'app.js'), "const port = 'harborlight';\nfunction dock(b) {\n  const berth = b.berth ?? 0; // new\n  return berth;\n}\nconst tide = 10;\n");
+  writeFileSync(join(repo, 'notes.md'), '# Notes\n\nThe ferry leaves at dusk.\n\nLast line.\n\nA new line.\n');
   git('add', '-A');
   git('commit', '-qm', 'target');
   const review = (await post(`/workspaces/${ws}/attachments`, {
@@ -263,8 +265,10 @@ async function main() {
     base: from,
     target: git('rev-parse', 'HEAD'),
     owner: repo,
-  })) as { files?: Array<{ docId: string }> };
-  const diff = review.files?.[0]?.docId as string;
+  })) as { files?: Array<{ docId: string; relPath?: string }> };
+  const member = (n: string) => review.files?.find((f) => f.relPath === n)?.docId ?? `no-${n}`;
+  const diff = member('app.js');
+  const redline = member('notes.md');
   const board = `/workspaces/${ws}`;
   const nav = (n: string) =>
     `(() => { const b = document.querySelector('.board-nav-item[data-nav="${n}"]'); if (!b) return false; b.click(); return true; })()`;
@@ -284,11 +288,12 @@ async function main() {
     ['task', `${board}?task=${T0}`, `!!document.querySelector('.board-detail')?.textContent.includes('Ship the Saltmarsh notes today')`, [
       ['chat', chat, chatOpen],
     ]],
-    ['doc', `${board}/docs/${doc}`, `!!document.querySelector('.ProseMirror ins.cw-ins, .ProseMirror ins') && !!document.querySelector('#shell[data-rp-comments]')`, [
+    ['doc', `${board}/docs/${doc}`, `!!document.querySelector('.ProseMirror')?.textContent.includes('dusk') && !!document.querySelector('#shell[data-rp-comments]')`, [
       ['comments', click('#toggle-threads')],
       ['chat', chat, chatOpen],
     ]],
     ['diff', `${board}/docs/${encodeURIComponent(diff)}`, `[...document.querySelectorAll('.cm-line')].some((l) => l.textContent.startsWith('const tide = 10'))`, []],
+    ['redline', `${board}/docs/${encodeURIComponent(redline)}`, `!!document.querySelector('.ProseMirror ins.cw-ins') && !!document.querySelector('del.cw-del, .cw-balloon, .cw-del-chip')`, []],
     ['settings', '/settings', `(document.getElementById('settings-root')?.children.length ?? 0) > 0 && !/Loading/.test(document.body.textContent)`, []],
     ['access', '/access', `(document.getElementById('settings-root')?.children.length ?? 0) > 0 && !/Loading/.test(document.body.textContent)`, []],
     ['signin', '/signin', `document.body.children.length > 0`, []],
@@ -312,6 +317,12 @@ async function main() {
       },
     );
     const cdp = await Cdp.connect(await pageSocketUrl(b.port, STARTUP_TIMEOUT_MS));
+    const send = cdp.send.bind(cdp);
+    cdp.send = (m, p, sid) => withTimeout(send(m, p, sid), 30_000, `${m} ${String(p?.expression ?? '').slice(0, 80)}`);
+    cdp.on('Page.javascriptDialogOpening', (d) => {
+      step(`dialog: ${JSON.stringify(d)}`);
+      void send('Page.handleJavaScriptDialog', { accept: false });
+    });
     for (const d of ['Page', 'Runtime', 'Network']) await cdp.send(`${d}.enable`);
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width,
@@ -333,13 +344,14 @@ async function main() {
       }`,
     });
     for (const [page, path, ready, clicks] of pages) {
-      if (dark && page !== 'doc') continue;
+      if (dark && page !== 'doc' && page !== 'redline') continue;
       const tag = `${page}@${width}${dark ? '-dark' : ''}`;
       const ok = async (what: string, expr: string) =>
         until(what, async () => ((await cdp.evaluate(expr)) ? true : null), 20_000).then(
           () => true,
           () => {
             missed.push(what);
+            step(`missed ${what}`);
             return false;
           },
         );
@@ -353,8 +365,10 @@ async function main() {
           if (!same) await sleep(1000);
           return same ? true : null;
         }).catch(() => missed.push(`${n} still`));
+        step(`read ${n}`);
         reads[n] = await cdp.evaluate(READ);
         if (SHOTS) {
+          step('shot');
           const png = (await cdp.send('Page.captureScreenshot', { format: 'png' })) as { data: string };
           writeFileSync(join(SHOTS, `${n.replace(/\W+/g, '-')}.png`), Buffer.from(png.data, 'base64'));
         }
