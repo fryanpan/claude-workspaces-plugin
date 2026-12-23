@@ -50,14 +50,25 @@ export interface TextSegment {
  * synthetic "\n\n" separator between them so the flat text has paragraph
  * breaks — but the separator is NOT part of any node (no way to edit it
  * via find_and_replace, which is what we want).
+ *
+ * The text is collected in pieces and joined once. Reading the text so far at
+ * each block (`plainText.endsWith`) makes the engine copy all of it each time:
+ * one walk of a 600 KB doc with 1,300 bullets allocated over a gigabyte.
  */
 export function walkProse(fragment: Y.XmlFragment): {
   plainText: string;
   segments: TextSegment[];
 } {
   const segments: TextSegment[] = [];
-  let plainText = '';
+  const pieces: string[] = [];
+  /** The last two characters collected, enough to know if a break is due. */
+  let tail = '';
   let docOffset = 0;
+
+  const append = (text: string): void => {
+    pieces.push(text);
+    tail = (tail + text.slice(-2)).slice(-2);
+  };
 
   const visit = (
     node: Y.XmlElement | Y.XmlText | Y.XmlFragment,
@@ -85,15 +96,15 @@ export function walkProse(fragment: Y.XmlFragment): {
       // would silently no-match or land edits in the wrong place.
       // toDelta() gives us the raw insert strings without the wrappers.
       for (const op of node.toDelta() as Array<{ insert?: string }>) {
-        if (typeof op.insert === 'string') plainText += op.insert;
+        if (typeof op.insert === 'string') append(op.insert);
       }
       docOffset += length;
       return;
     }
     if (node instanceof Y.XmlElement) {
       // New block? Insert a paragraph break before it (but not at the start).
-      if (isBlock(node.nodeName) && plainText.length > 0 && !plainText.endsWith('\n\n')) {
-        plainText += '\n\n';
+      if (isBlock(node.nodeName) && tail !== '' && tail !== '\n\n') {
+        append('\n\n');
         docOffset += 2;
       }
       const childBlock = isBlock(node.nodeName) ? node : currentBlock;
@@ -110,7 +121,7 @@ export function walkProse(fragment: Y.XmlFragment): {
   };
 
   visit(fragment, null, null);
-  return { plainText, segments };
+  return { plainText: pieces.join(''), segments };
 }
 
 function isBlock(tag: string): boolean {
