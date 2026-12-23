@@ -11,7 +11,7 @@ import {
   rewriteAssetRefs,
 } from '@claude-workspaces/core/asset-manifest';
 import { computeBuildId } from '../src/build-id.ts';
-import { OPEN_PROPS_FILES } from '../src/tokens-manifest.ts';
+import { openPropsCss } from '../src/tokens-manifest.ts';
 import { buildWaTheme } from './build-wa-theme.ts';
 import { buildWhiteboard, copyWhiteboardAssets } from './build-whiteboard.ts';
 import { docCss } from './doc-css.ts';
@@ -405,7 +405,7 @@ async function emit(buildId: string): Promise<boolean> {
   // this package's node_modules, same as any bundled dependency.
   const requireFromPkg = createRequire(join(pkgRoot, 'package.json'));
   const tokensCss = [
-    ...OPEN_PROPS_FILES.map((f) => readFileSync(requireFromPkg.resolve(`open-props/${f}`), 'utf8')),
+    openPropsCss((f) => readFileSync(requireFromPkg.resolve(`open-props/${f}`), 'utf8')),
     readFileSync(join(pkgRoot, 'src', 'tokens.css'), 'utf8'),
   ].join('\n');
   writeFileSync(join(dist, 'tokens.css'), tokensCss);

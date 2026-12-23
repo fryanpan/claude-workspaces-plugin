@@ -25,3 +25,13 @@ export const OPEN_PROPS_FILES = [
   'borders.min.css',
   'shadows.min.css',
 ] as const;
+
+/**
+ * The subset as the app ships it: without the rules for a device set to dark.
+ * `shadows.min.css` deepens every shadow there, on pages that otherwise stay
+ * light. A dark theme sets `--shadow-color` and `--shadow-strength` itself.
+ */
+export function openPropsCss(read: (file: string) => string): string {
+  const deviceDark = /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{(?:[^{}]*\{[^{}]*\})*\s*\}/g;
+  return OPEN_PROPS_FILES.map(read).join('\n').replace(deviceDark, '');
+}
