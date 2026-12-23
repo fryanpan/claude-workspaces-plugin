@@ -14,8 +14,16 @@
  * text, no entry in the resident-doc map, so it does not bring back the
  * whole-corpus residency PRs 1723/1725 removed. Anchor positions decode as
  * views into the whole `.ydoc`, so they are copied out first. It is bounded
- * twice, by doc count and by an estimate of the comment text it holds, and
- * the least recently read doc goes first.
+ * twice, by doc count and by an estimate of the comment text it holds.
+ *
+ * Over a bound, the docs Home reads (`keep`) stay and the least recently read
+ * of the others goes first. Recency alone was wrong for this: Home reads its
+ * docs in the same order every time, so once other docs had pushed out the
+ * first few, each one Home decoded pushed out one it was about to need. The
+ * stall pass, which reads retired boards too, did that every ten minutes. For
+ * the same reason a queue that does not fit on its own keeps the docs already
+ * held and turns the newcomer away: only the docs over the bound are decoded
+ * each time, not all of them.
  *
  * It is exact because the server is the only writer of a doc's state, and
  * every write goes through the `DocStateStore` the store holds:
@@ -121,7 +129,7 @@ export function coldThreadsPath(dataDir: string): string {
   return join(dataDir, 'cold-threads.json');
 }
 
-/** The file `save` writes: entries in recency order, oldest first. */
+/** The file `save` writes: the entries that would go first, first. */
 interface SavedCache {
   v: 1;
   entries: Array<[docId: string, stamp: number, threads: Thread[]]>;
@@ -140,8 +148,13 @@ interface Entry {
 }
 
 export class ColdThreadsCache {
-  /** Insertion order is recency: a read moves its entry to the end. */
+  /** Entries of docs no `keep` names, which go first. Insertion order is
+   *  recency: a read moves its entry to the end. */
   private readonly entries = new ChurnMap<string, Entry>();
+  /** Entries of the docs in `wanted`, in no particular order. */
+  private readonly kept = new ChurnMap<string, Entry>();
+  /** The docs the last `keep` named. */
+  private wanted: ReadonlySet<string> = new Set();
   private chars = 0;
   private hits = 0;
   private misses = 0;
@@ -150,19 +163,48 @@ export class ColdThreadsCache {
     private readonly maxDocs: number = COLD_THREADS_MAX_DOCS,
     private readonly maxChars: number = COLD_THREADS_MAX_CHARS,
   ) {
-    heldSizes.register('cold-threads.docs', this, (c) => ({ n: c.entries.size, bytes: c.chars }));
+    heldSizes.register('cold-threads.docs', this, (c) => ({ n: c.size, bytes: c.chars }));
     heldSizes.register('cold-threads.anchorBuffers', this, (c) => ({
-      n: sumOf(c.entries.values(), (e) => (e.bufferBytes > 0 ? 1 : 0)),
-      bytes: sumOf(c.entries.values(), (e) => e.bufferBytes),
+      n: sumOf(c.all(), ([, e]) => (e.bufferBytes > 0 ? 1 : 0)),
+      bytes: sumOf(c.all(), ([, e]) => e.bufferBytes),
     }));
+    heldSizes.register('cold-threads.wanted', this, (c) => ({ n: c.wanted.size }));
+  }
+
+  private get size(): number {
+    return this.entries.size + this.kept.size;
+  }
+
+  /** Every entry, the ones that would go first ahead of the kept ones. */
+  private *all(): Generator<[string, Entry]> {
+    yield* this.entries;
+    yield* this.kept;
+  }
+
+  /** From now on hold `docIds` ahead of every other doc, in place of the set
+   *  the last call named. It decodes nothing and drops nothing. */
+  keep(docIds: ReadonlySet<string>): void {
+    this.wanted = docIds;
+    for (const [docId, entry] of [...this.kept]) {
+      if (docIds.has(docId)) continue;
+      this.kept.delete(docId);
+      this.entries.set(docId, entry);
+    }
+    for (const [docId, entry] of [...this.entries]) {
+      if (!docIds.has(docId)) continue;
+      this.entries.delete(docId);
+      this.kept.set(docId, entry);
+    }
   }
 
   /** The threads `read` gives for `docId`, decoded at most once while its
    *  state is unchanged. A fresh array each call, so no caller can reorder
    *  another's. `stampOf` is the doc state's save time now: it is recorded
-   *  with a decode, and a restored entry answers only while it still matches. */
-  get(docId: string, read: () => Thread[], stampOf?: () => number | undefined): Thread[] {
-    let hit = this.entries.get(docId);
+   *  with a decode, and a restored entry answers only while it still matches.
+   *  A `read` that answers null had nothing to read or could not read it: that
+   *  answers empty and is not kept, so the next read tries again. */
+  get(docId: string, read: () => Thread[] | null, stampOf?: () => number | undefined): Thread[] {
+    let hit = this.kept.get(docId) ?? this.entries.get(docId);
     if (hit?.restored) {
       if (hit.stamp !== undefined && stampOf?.() === hit.stamp) hit.restored = false;
       else {
@@ -172,28 +214,30 @@ export class ColdThreadsCache {
     }
     if (hit) {
       this.hits++;
-      this.entries.delete(docId);
-      this.entries.set(docId, hit);
+      if (this.entries.delete(docId)) this.entries.set(docId, hit);
       return hit.threads.slice();
     }
     this.misses++;
     // Before the read, so a stamp can only be older than the bytes it names.
     const stamp = stampOf?.();
-    const threads = read().map((t) => ({ ...t, anchor: ownedAnchor(t.anchor) }));
+    const decoded = read();
+    if (decoded === null) return [];
+    const threads = decoded.map((t) => ({ ...t, anchor: ownedAnchor(t.anchor) }));
     this.put(docId, { threads, stamp, restored: false });
     return threads.slice();
   }
 
   /** The doc's state changed or went away: the next read decodes it. */
   forget(docId: string): void {
-    const gone = this.entries.get(docId);
+    const gone = this.kept.get(docId) ?? this.entries.get(docId);
     if (!gone) return;
+    this.kept.delete(docId);
     this.entries.delete(docId);
     this.chars -= gone.chars;
   }
 
   stats(): ColdThreadsStats {
-    return { docs: this.entries.size, chars: this.chars, hits: this.hits, misses: this.misses };
+    return { docs: this.size, chars: this.chars, hits: this.hits, misses: this.misses };
   }
 
   /** Write every stamped entry to `path`, replacing it whole. Never throws:
@@ -201,7 +245,7 @@ export class ColdThreadsCache {
    *  more. Answers how many entries were written. */
   save(path: string): number {
     const entries: SavedCache['entries'] = [];
-    for (const [docId, e] of this.entries) {
+    for (const [docId, e] of this.all()) {
       if (e.stamp !== undefined) entries.push([docId, e.stamp, e.threads]);
     }
     try {
@@ -235,7 +279,7 @@ export class ColdThreadsCache {
       if (typeof docId !== 'string' || typeof stamp !== 'number' || !isThreadList(threads)) {
         continue;
       }
-      if (this.entries.has(docId)) continue;
+      if (this.kept.has(docId) || this.entries.has(docId)) continue;
       const list = threads as Thread[];
       this.put(docId, { threads: list, stamp, restored: true });
       n++;
@@ -247,14 +291,21 @@ export class ColdThreadsCache {
     const bufferBytes = anchorBufferBytes(read.threads);
     const entry: Entry = { ...read, chars: weigh(read.threads), bufferBytes };
     if (entry.chars > this.maxChars) return;
-    this.entries.set(docId, entry);
+    const wanted = this.wanted.has(docId);
+    (wanted ? this.kept : this.entries).set(docId, entry);
     this.chars += entry.chars;
     this.trim();
+    // Nothing but kept docs left and still over: the newcomer goes.
+    if (wanted && this.over()) this.forget(docId);
+  }
+
+  private over(): boolean {
+    return this.size > this.maxDocs || this.chars > this.maxChars;
   }
 
   private trim(): void {
     for (const [docId, entry] of this.entries) {
-      if (this.entries.size <= this.maxDocs && this.chars <= this.maxChars) return;
+      if (!this.over()) return;
       this.entries.delete(docId);
       this.chars -= entry.chars;
     }

@@ -247,8 +247,11 @@ export function createCrossReview(ctx: CrossReviewContext): CrossReview {
    * time, WITHOUT loading them (`DocStore.peekThreads` answers from what was
    * read). Dropped when the walk returns, so nothing is held between reads.
    */
-  const withThreadsAhead = async <T>(boards: BoardWorkspace[], walk: () => T): Promise<T> => {
-    const ahead = await docStore.readThreadsAhead(readTargets(boards));
+  const withThreadsAhead = async <T>(
+    targets: ReadonlyMap<string, undefined>,
+    walk: () => T,
+  ): Promise<T> => {
+    const ahead = await docStore.readThreadsAhead(targets);
     try {
       return walk();
     } finally {
@@ -256,8 +259,16 @@ export function createCrossReview(ctx: CrossReviewContext): CrossReview {
     }
   };
 
+  /** `walk` over every live board: the read Home makes on each load, so its
+   *  docs are the ones the cold-threads cache holds on to when it is full. */
+  const overEveryBoard = async <T>(walk: () => T): Promise<T> => {
+    const targets = readTargets(liveBoards());
+    docStore.keepColdThreads(targets.keys());
+    return withThreadsAhead(targets, walk);
+  };
+
   const queue = async () => {
-    const q = await withThreadsAhead(liveBoards(), () => compute());
+    const q = await overEveryBoard(() => compute());
     shown = { at: Date.now(), ranks: new Map(q.projects.map((p) => [p.workspaceId, p.rank])) };
     return q;
   };
@@ -284,7 +295,7 @@ export function createCrossReview(ctx: CrossReviewContext): CrossReview {
   };
 
   const item: CrossReview['item'] = async (key, onBoard) => {
-    const q = await withThreadsAhead(liveBoards(), () => compute());
+    const q = await overEveryBoard(() => compute());
     const found = findQueueItem(
       onBoard ? q.items.filter((i) => onBoard(i.workspaceId)) : q.items,
       key,
@@ -303,7 +314,7 @@ export function createCrossReview(ctx: CrossReviewContext): CrossReview {
 
   const recordAnswer: CrossReview['recordAnswer'] = async (args) => {
     if (!isLive(args.workspaceId)) return null;
-    const read = await withThreadsAhead(liveBoards(), () => {
+    const read = await overEveryBoard(() => {
       // Asked again: the board can be retired while the reads hand back.
       const w = taskStore.getWorkspace(args.workspaceId);
       if (!w || isRetired(w)) return null;
@@ -438,7 +449,7 @@ export function createCrossReview(ctx: CrossReviewContext): CrossReview {
       // loaded, so the pair stays one synchronous stretch over the same state.
       const onThread = (r: SizedReviewItemRow) =>
         r.kind !== 'task-review' && r.docId === event.docId && r.threadId === event.threadId;
-      const { still, before } = await withThreadsAhead([w], () => ({
+      const { still, before } = await withThreadsAhead(readTargets([w]), () => ({
         still: new Set(
           reviewItemsFor(w)
             .filter(onThread)
@@ -465,9 +476,7 @@ export function createCrossReview(ctx: CrossReviewContext): CrossReview {
     plan,
     projects: () => projectsOf(liveBoards()),
     queue,
-    warm: async () => {
-      (await docStore.readThreadsAhead(readTargets(liveBoards()))).drop();
-    },
+    warm: () => overEveryBoard(() => {}),
     item,
     ledger,
     recordAnswer,

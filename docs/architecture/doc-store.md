@@ -208,7 +208,10 @@ Home's review queue and the stall pass decode an unchanged doc once rather
 than on every read, and it wraps the `doc-state/` store so every write, move or
 removal forgets that doc's entry. It holds `Thread[]` only, never a `Y.Doc`, and copies
 the anchors' positions, which otherwise hold the whole `.ydoc` in memory. It is
-bounded by doc count and by estimated text. It outlives a restart: shutdown
+bounded by doc count and by estimated text. When it is full it holds on to the docs
+the cross-board queue last read (`keep`, called by `cross-review.ts`) and drops
+the others first, so the stall pass over retired boards cannot push Home's docs out.
+It outlives a restart: shutdown
 and the boot warm write it to `cold-threads.json` in the data dir, and the next
 start reads it back, trusting an entry only while its `.ydoc` still has the
 mtime it was decoded at. On the disk backend only.
