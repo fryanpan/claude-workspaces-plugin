@@ -48,18 +48,18 @@ export const CHANNEL_STYLES = `
 .lc-chan-btn .lc-unread { position: absolute; top: 4px; right: 0; }
 .lc-unread { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent, #2e7dd7); opacity: 0; }
 .lc-unread.on { opacity: 1; }
-.lc-chan-menu { position: absolute; left: 8px; right: 8px; top: 52px; z-index: 7; max-height: calc(100% - 64px); overflow-y: auto; padding: 6px; border: 1px solid var(--border, #d1d5da); border-radius: 12px; background: var(--bg, #fff); box-shadow: 0 8px 28px rgba(0,0,0,calc(.14 * var(--shade-strength, 1))); }
+.lc-chan-menu { position: absolute; left: 8px; right: 8px; top: 52px; z-index: 7; max-height: calc(100% - 64px); overflow-y: auto; padding: 6px; border: 1px solid var(--border, #d1d5da); border-radius: 12px; background: var(--bg, #fff); box-shadow: 0 8px 28px rgba(0,0,0,calc(.14 * var(--cw-shade-strength, 1))); }
 .lc-chan-group { margin: 6px 8px 4px; font-size: 12px; font-weight: 600; color: var(--fg-muted, #57606a); }
 .lc-chan { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; margin: 0; padding: 6px 8px; border: 0; border-radius: 8px; background: none; color: var(--fg, #1b1f23); font: inherit; text-align: left; cursor: pointer; }
 .lc-chan:hover, .lc-chan:focus-visible { background: var(--bg-hover, #f6f8fa); outline: none; }
-.lc-chan[aria-selected="true"] { background: var(--chat-selected-bg, #e8f1fc); }
-.lc-av { flex: none; width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: var(--on-fill, #fff); background: var(--chat-person-fill, #2e7dd7); }
-.lc-av.lead { border-radius: 9px; background: var(--chat-lead-fill, #1a7f37); }
-.lc-av.general { border-radius: 9px; background: var(--chat-general-fill, #e9ecef); color: var(--fg, #1b1f23); font-size: 16px; }
+.lc-chan[aria-selected="true"] { background: var(--cw-chat-selected-bg, #e8f1fc); }
+.lc-av { flex: none; width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: var(--cw-on-fill, #fff); background: var(--cw-chat-person-fill, #2e7dd7); }
+.lc-av.lead { border-radius: 9px; background: var(--cw-chat-lead-fill, #1a7f37); }
+.lc-av.general { border-radius: 9px; background: var(--cw-chat-general-fill, #e9ecef); color: var(--fg, #1b1f23); font-size: 16px; }
 .lc-chan-text { flex: 1; min-width: 0; }
 .lc-chan-name { display: block; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lc-chan-sub { display: block; font-size: 12.5px; color: var(--fg-muted, #57606a); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lc-person .lc-msg-text { background: var(--chat-person-bg, #eef1f4); }
+.lc-person .lc-msg-text { background: var(--cw-chat-person-bg, #eef1f4); }
 .lc-pane[data-channel="dm"] .lc-chip, .lc-pane[data-channel="dm"] .lc-mic, .lc-pane[data-channel="dm"] .lc-actions > .lc-round:first-child { visibility: hidden; }
 `;
 

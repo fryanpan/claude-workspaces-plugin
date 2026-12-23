@@ -49,10 +49,10 @@ function chain(...classes: string[]): HTMLElement {
 describe('a theme redefines roles, not rules', () => {
   const THEME = `:root {
     --bg: rgb(1, 1, 1);
-    --on-fill: rgb(2, 2, 2);
-    --inverse-bg: rgb(3, 3, 3);
-    --highlight: rgb(4, 4, 4);
-    --diff-del-bg: rgb(5, 5, 5);
+    --cw-on-fill: rgb(2, 2, 2);
+    --cw-inverse-bg: rgb(3, 3, 3);
+    --cw-highlight: rgb(4, 4, 4);
+    --cw-diff-del-bg: rgb(5, 5, 5);
   }`;
 
   function doc(): Record<string, string> {
@@ -119,56 +119,84 @@ describe('a device set to dark', () => {
 });
 
 describe('the lead chat with and without the app’s sheets', () => {
-  type Read = [what: string, classes: string[], prop: 'color' | 'ground' | 'borderTopColor'];
+  type Read = [
+    what: string,
+    classes: string[],
+    prop: 'color' | 'ground' | 'borderTopColor',
+    attrs?: Record<string, string>,
+  ];
   const READS: Read[] = [
-    ['--chat-you-bg', ['lc-you', 'lc-msg-text'], 'ground'],
-    ['--chat-agent-bg', ['lc-agent', 'lc-msg-text'], 'ground'],
-    ['--chat-person-bg', ['lc-person', 'lc-msg-text'], 'ground'],
-    ['--chat-idle', ['lc-dot'], 'ground'],
-    ['--chat-done', ['lc-row-icon'], 'color'],
-    ['--chat-table-line', ['lc-md', 'TH'], 'borderTopColor'],
-    ['--chat-code-bg', ['lc-md', 'PRE'], 'ground'],
-    ['--chat-output-bg', ['lc-row-body', 'PRE'], 'ground'],
-    ['--chat-tile-bg', ['lc-tile'], 'ground'],
-    ['--chat-scrim', ['lc-scrim'], 'ground'],
-    ['--chat-alert', ['lc-tap'], 'color'],
-    ['--chat-alert-bg', ['lc-alert'], 'ground'],
-    ['--chat-alert-fg', ['lc-alert'], 'color'],
-    ['--chat-warn-fg', ['lc-meet-status lc-warn'], 'color'],
-    ['--chat-meeting-off', ['lc-meet-dot lc-off'], 'ground'],
-    ['--chat-face-bg', ['lc-face'], 'ground'],
-    ['--chat-face-fg', ['lc-face'], 'color'],
-    ['--chat-notes-bg', ['lc-notes'], 'ground'],
-    ['--chat-ink', ['lc-end'], 'ground'],
-    ['--chat-on-ink', ['lc-end'], 'color'],
-    ['--chat-fg-quiet', ['lc-wiz-note'], 'color'],
-    ['--chat-wizard-line', ['lc-wiz-opt'], 'borderTopColor'],
-    ['--chat-active', ['lc-wiz-opt is-on'], 'borderTopColor'],
-    ['--chat-person-fill', ['lc-av'], 'ground'],
-    ['--chat-lead-fill', ['lc-av lead'], 'ground'],
-    ['--chat-general-fill', ['lc-av general'], 'ground'],
-    ['--on-fill', ['lc-av'], 'color'],
+    ['--cw-chat-you-bg', ['lc-you', 'lc-msg-text'], 'ground'],
+    ['--cw-chat-agent-bg', ['lc-agent', 'lc-msg-text'], 'ground'],
+    ['--cw-chat-person-bg', ['lc-person', 'lc-msg-text'], 'ground'],
+    ['--cw-chat-idle', ['lc-dot'], 'ground'],
+    ['--cw-chat-done', ['lc-row-icon'], 'color'],
+    ['--cw-chat-table-line', ['lc-md', 'TH'], 'borderTopColor'],
+    ['--cw-chat-code-bg', ['lc-md', 'PRE'], 'ground'],
+    ['--cw-chat-output-bg', ['lc-row-body', 'PRE'], 'ground'],
+    ['--cw-chat-tile-bg', ['lc-tile'], 'ground'],
+    ['--cw-chat-scrim', ['lc-scrim'], 'ground'],
+    ['--cw-chat-alert', ['lc-tap'], 'color'],
+    ['--cw-chat-alert-bg', ['lc-alert'], 'ground'],
+    ['--cw-chat-alert-fg', ['lc-alert'], 'color'],
+    ['--cw-chat-warn-fg', ['lc-meet-status lc-warn'], 'color'],
+    ['--cw-chat-meeting-off', ['lc-meet-dot lc-off'], 'ground'],
+    ['--cw-chat-face-bg', ['lc-face'], 'ground'],
+    ['--cw-chat-face-fg', ['lc-face'], 'color'],
+    ['--cw-chat-notes-bg', ['lc-notes'], 'ground'],
+    ['--cw-chat-ink', ['lc-end'], 'ground'],
+    ['--cw-chat-on-ink', ['lc-end'], 'color'],
+    ['--cw-chat-fg-quiet', ['lc-wiz-note'], 'color'],
+    ['--cw-chat-wizard-line', ['lc-wiz-opt'], 'borderTopColor'],
+    ['--cw-chat-active', ['lc-wiz-opt is-on'], 'borderTopColor'],
+    ['--cw-chat-person-fill', ['lc-av'], 'ground'],
+    ['--cw-chat-lead-fill', ['lc-av lead'], 'ground'],
+    ['--cw-chat-general-fill', ['lc-av general'], 'ground'],
+    ['--cw-chat-selected-bg', ['lc-chan'], 'ground', { 'aria-selected': 'true' }],
+    [
+      '--cw-chat-paused-bg',
+      ['BUTTON'],
+      'ground',
+      { 'data-listening': 'true', 'data-paused': 'true' },
+    ],
+    ['--cw-chat-wizard-line-soft', ['lc-wiz-docs', 'BUTTON'], 'borderTopColor'],
+    ['--cw-chat-wizard-on-bg', ['lc-wiz-docs', 'BUTTON'], 'ground', { 'aria-selected': 'true' }],
+    ['--cw-on-fill', ['lc-av'], 'color'],
   ];
 
   function readAll(): Record<string, string> {
     document.body.replaceChildren();
     setViewport(IPAD);
     const out: Record<string, string> = {};
-    for (const [what, classes, prop] of READS) {
+    for (const [what, classes, prop, attrs] of READS) {
       const last = classes[classes.length - 1] ?? '';
-      const tag = last === last.toUpperCase() ? last.toLowerCase() : null;
-      const el = tag
-        ? attach('', { tag, parent: chain(...classes.slice(0, -1)) })
-        : chain(...classes);
+      const parent = chain(...classes.slice(0, -1));
+      const el =
+        last === last.toUpperCase()
+          ? attach('', { tag: last.toLowerCase(), parent, attrs })
+          : attach(last, { parent, attrs });
       out[what] = prop === 'ground' ? ground(el) : styleOf(el)[prop];
     }
     return out;
   }
 
-  it('is the same color for every role, and each role moves when a theme names it', () => {
+  const chatSheets = (): void =>
     install(
       [LAYER_STYLES, COMPOSER_STYLES, MEETING_STYLES, WIZARD_STYLES, CHANNEL_STYLES].join(''),
     );
+
+  it('keeps its colors on a page whose own design uses the plain names', () => {
+    chatSheets();
+    const bare = readAll();
+    const own = READS.map(([what]) => `${what.replace('--cw-', '--')}: rgb(9, 9, 9);`).join('\n');
+    install(`:root { ${own} } .own-probe { color: var(--on-fill); }`);
+    expect(readAll()).toEqual(bare);
+    // Control: the page's own names do reach an element that reads them.
+    expect(styleOf(attach('own-probe')).color).toBe('rgb(9, 9, 9)');
+  });
+
+  it('is the same color for every role, and each role moves when a theme names it', () => {
+    chatSheets();
     const bare = readAll();
     for (const [what, value] of Object.entries(bare)) expect(value, what).not.toBe('');
     cleanups.push(installSheets('styles.css'));
