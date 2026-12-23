@@ -13,9 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { edits: 0, one: '0' }
-          - { edits: 300, one: '0' }
-          - { edits: 600, one: '1' }
+          - { edits: 0, one: '0', walk: old, dash: '0' }
+          - { edits: 0, one: '0', walk: old, dash: '1' }
+          - { edits: 0, one: '0', walk: new, dash: '0' }
+          - { edits: 0, one: '0', walk: new, dash: '1' }
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -25,3 +26,5 @@ jobs:
         env:
           EDITS: ${{ matrix.edits }}
           ONE_LIST: ${{ matrix.one }}
+          WALK: ${{ matrix.walk }}
+          DASH: ${{ matrix.dash }}

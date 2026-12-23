@@ -15,6 +15,7 @@
  */
 import * as Y from 'yjs';
 import { decodeRelativePositionSafe } from './anchor/validate.ts';
+import { mark } from './mark-tmp.ts';
 import { readBlockAuthor } from './prose-identity.ts';
 
 export const PROSE_FRAGMENT_KEY = 'prose';
@@ -55,9 +56,28 @@ export function walkProse(fragment: Y.XmlFragment): {
   plainText: string;
   segments: TextSegment[];
 } {
+  return mark('walkProse', () => walkProse0(fragment));
+}
+function walkProse0(fragment: Y.XmlFragment): {
+  plainText: string;
+  segments: TextSegment[];
+} {
   const segments: TextSegment[] = [];
   let plainText = '';
   let docOffset = 0;
+  const NEW = process.env.WALK === 'new';
+  const pieces: string[] = [];
+  let tail = '';
+  const append = (t: string): void => {
+    if (!NEW) {
+      plainText += t;
+      return;
+    }
+    pieces.push(t);
+    tail = t.length >= 2 ? t.slice(-2) : (tail + t).slice(-2);
+  };
+  const atBreak = () =>
+    NEW ? tail === '' || tail === '\n\n' : plainText.length === 0 || plainText.endsWith('\n\n');
 
   const visit = (
     node: Y.XmlElement | Y.XmlText | Y.XmlFragment,
@@ -85,15 +105,15 @@ export function walkProse(fragment: Y.XmlFragment): {
       // would silently no-match or land edits in the wrong place.
       // toDelta() gives us the raw insert strings without the wrappers.
       for (const op of node.toDelta() as Array<{ insert?: string }>) {
-        if (typeof op.insert === 'string') plainText += op.insert;
+        if (typeof op.insert === 'string') append(op.insert);
       }
       docOffset += length;
       return;
     }
     if (node instanceof Y.XmlElement) {
       // New block? Insert a paragraph break before it (but not at the start).
-      if (isBlock(node.nodeName) && plainText.length > 0 && !plainText.endsWith('\n\n')) {
-        plainText += '\n\n';
+      if (isBlock(node.nodeName) && !atBreak()) {
+        append('\n\n');
         docOffset += 2;
       }
       const childBlock = isBlock(node.nodeName) ? node : currentBlock;
@@ -110,7 +130,7 @@ export function walkProse(fragment: Y.XmlFragment): {
   };
 
   visit(fragment, null, null);
-  return { plainText, segments };
+  return { plainText: NEW ? pieces.join('') : plainText, segments };
 }
 
 function isBlock(tag: string): boolean {

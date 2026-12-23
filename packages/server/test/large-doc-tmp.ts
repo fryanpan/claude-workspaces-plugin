@@ -16,6 +16,7 @@ import { join } from 'node:path';
 
 const EDITS = Number(process.env.EDITS ?? 0);
 const ONE_LIST = process.env.ONE_LIST === '1';
+const DASH = process.env.DASH === '1';
 const PORT = 18787;
 const base = `http://127.0.0.1:${PORT}`;
 const root = mkdtempSync(join(tmpdir(), 'large-'));
@@ -33,7 +34,7 @@ const words =
     /(?<!\[the|\*Bob|\*slack) /,
   );
 const prose = (chars: number) => {
-  let s = 'The';
+  let s = DASH ? 'The \u2014' : 'The';
   while (s.length < chars) s += ` ${words[rnd(words.length)]}`;
   return s;
 };
