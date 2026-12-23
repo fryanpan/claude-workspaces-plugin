@@ -33,6 +33,7 @@
  * (`spoken-reply/meeting-errands.ts`). In a planning meeting either minute
  * goes under the plan section the request names (`spoken-reply/plan-minutes.ts`).
  */
+import { tracked } from './held-sizes.ts';
 import type { RecallClient } from './recall.ts';
 import { type SpokenAnswer, SpokenAnswerer, type SpokenBoard } from './spoken-reply/answer.ts';
 import { INTERVIEW_ROUTE } from './spoken-reply/interview.ts';
@@ -168,8 +169,8 @@ export function minuteFor(a: SpokenAnswer): string | null {
 
 export class MeetingClaude {
   /** Bots saying an answer now. A second request waits for none. */
-  private readonly speaking = new Set<string>();
-  private readonly calls = new Map<string, BotCall>();
+  private readonly speaking = tracked('meeting-claude.speaking', new Set<string>());
+  private readonly calls = tracked('meeting-claude.calls', new Map<string, BotCall>());
 
   constructor(private readonly deps: MeetingClaudeDeps) {}
 

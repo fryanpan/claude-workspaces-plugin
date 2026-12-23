@@ -1,4 +1,5 @@
 import type { BigIntStats } from 'node:fs';
+import { heldSizes, tracked } from './held-sizes.ts';
 import { boundFiles } from './slow-fs.ts';
 
 /**
@@ -35,8 +36,9 @@ interface Entry {
 }
 
 const pages = new Map<string, Entry>();
-const building = new Map<string, Promise<Body | null>>();
+const building = tracked('doc-file-page-cache.building', new Map<string, Promise<Body | null>>());
 let held = 0;
+heldSizes.register('doc-file-page-cache.pages', pages, (p) => ({ n: p.size, bytes: held }));
 let builds = 0;
 let checks = 0;
 

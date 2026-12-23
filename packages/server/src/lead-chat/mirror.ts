@@ -14,6 +14,7 @@
  * Nothing here is sent to the lead or spoken.
  */
 import type { LeadChatMessage, LeadChatToolCall } from '@claude-workspaces/core/lead-chat';
+import { tracked } from '../held-sizes.ts';
 import type { LeadChat } from './lead-chat.ts';
 
 /** One flush of a message the lead's session is writing. */
@@ -39,7 +40,7 @@ interface Stream {
 }
 
 export class LeadSessionMirror {
-  private readonly streams = new Map<string, Stream>();
+  private readonly streams = tracked('lead-chat/mirror.streams', new Map<string, Stream>());
 
   constructor(
     private readonly chat: Pick<LeadChat, 'isLead' | 'leadAuthor' | 'showMirrored'>,

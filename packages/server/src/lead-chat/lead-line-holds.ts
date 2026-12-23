@@ -13,6 +13,7 @@
  * `off` says every line at once as before. The replay that chose the
  * default is `scripts/lead-hold-replay.ts`.
  */
+import { tracked } from '../held-sizes.ts';
 import type { MeetingEars } from '../spoken-reply/meeting-ears.ts';
 import type { GateTimers } from '../spoken-reply/pause-gate.ts';
 import type { ThoughtJudge } from '../spoken-reply/thought-finished.ts';
@@ -62,7 +63,7 @@ interface Room {
 }
 
 export class LeadLineHolds {
-  private readonly rooms = new Map<string, Room>();
+  private readonly rooms = tracked('lead-chat/lead-line-holds.rooms', new Map<string, Room>());
 
   constructor(private readonly deps: LeadLineHoldsDeps) {}
 

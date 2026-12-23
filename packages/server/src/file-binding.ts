@@ -47,6 +47,7 @@ import { patchFlatText } from './flat-text-patch.ts';
 import { showFile } from './git-diff.ts';
 import { gitBarred, repoOf } from './git-hardening.ts';
 import { gitConflictHint, gitTracking } from './git-provenance.ts';
+import { heldSizes, sumOf, tracked, trackedNested } from './held-sizes.ts';
 import { bornForRecord } from './library-lister.ts';
 import { isWithinRoot } from './safe-path.ts';
 import { type BoundStatResult, boundFiles, isDataless, redactBoundPath } from './slow-fs.ts';
@@ -675,15 +676,21 @@ export interface FileBindingHost {
  * touches a file.
  */
 export class FileBindings {
-  private bindings = new Map<string, FileBinding>();
+  private bindings = tracked('file-binding.bindings', new Map<string, FileBinding>());
   /**
    * Rate-limits the re-place probe for a home-pinned doc that has NO binding
    * (`maybeRebindHome`) — the probe is cheap, but not per-keystroke.
    */
-  private homeRebindAttemptAt = new Map<string, number>();
+  private homeRebindAttemptAt = tracked(
+    'file-binding.homeRebindAttemptAt',
+    new Map<string, number>(),
+  );
   private pollTicker: ReturnType<typeof setInterval> | null = null;
   /** A late write's restore waiting out its path's quarantine, per path. */
-  private readonly lateRestores = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly lateRestores = tracked(
+    'file-binding.lateRestores',
+    new Map<string, ReturnType<typeof setTimeout>>(),
+  );
   /** Set by `stopPolling`: a write that lands after this changes nothing, and
    *  what the poll had out is ignored. */
   private stopped = false;
@@ -699,26 +706,32 @@ export class FileBindings {
    * finished one — and the doc index row is what tells the next boot to come
    * back for it.
    */
-  private failedWrites = new Set<string>();
+  private failedWrites = tracked('file-binding.failedWrites', new Set<string>());
   /**
    * Every pool write whose landing has not been handled yet, by path, with
    * the stamp its file will carry once that is known. A rename lands on disk
    * before this thread hears of it, and in that gap a disk read sees bytes
    * nobody has recorded (`isOwnUnhandledWrite`).
    */
-  private readonly poolWrites = new Map<string, Set<PoolWrite>>();
+  private readonly poolWrites = trackedNested(
+    'file-binding.poolWrites',
+    new Map<string, Set<PoolWrite>>(),
+  );
   /** Each ends one wait for those writes (`poolWritesLanded`). */
-  private readonly landWaiters = new Set<() => void>();
+  private readonly landWaiters = tracked('file-binding.landWaiters', new Set<() => void>());
   /** How long that wait may last. A disk that is slower than this can still
    *  land an old write after the shutdown flush. Tests may shorten it. */
   landWaitMs = 2_000;
   /** The poll reads still out, each with the stamps accounted for since it
    *  began: bytes that come back under one of those are known already. */
-  private readonly pollReads = new Set<{ path: string; seen: FileStamp[] }>();
+  private readonly pollReads = tracked(
+    'file-binding.pollReads',
+    new Set<{ path: string; seen: FileStamp[] }>(),
+  );
 
   /** When we last wrote each doc's bound file ourselves, in epoch ms. Read
    *  by the live-copy rule; see the write-back that sets it. */
-  private readonly writeBackAt = new Map<string, number>();
+  private readonly writeBackAt = tracked('file-binding.writeBackAt', new Map<string, number>());
 
   /** The doc content most recently snapshotted into `clobber-backups/` for
    *  each doc, so a reconcile that removes the same block twice keeps one
@@ -728,7 +741,11 @@ export class FileBindings {
    *  binding — otherwise a long-running server holds a copy of every doc it
    *  ever backed up, and a doc rebound under the same id would have its first
    *  real backup suppressed by a match against content nothing keeps. */
-  private readonly lastLiveBackup = new Map<string, string>();
+  private readonly lastLiveBackup = heldSizes.register(
+    'file-binding.lastLiveBackup',
+    new Map<string, string>(),
+    (m) => ({ n: m.size, bytes: sumOf(m.values(), (text) => text.length) }),
+  );
 
   /** When we last wrote this doc's file ourselves, if we ever have. */
   lastWriteBackAt(docId: string): number | undefined {

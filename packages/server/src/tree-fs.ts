@@ -47,6 +47,7 @@ import {
 import { type FileHandle, open } from 'node:fs/promises';
 import type { OnStamp } from './file-stamp.ts';
 import { GuardRefused } from './guard-refused.ts';
+import { tracked } from './held-sizes.ts';
 import {
   DT_DIR,
   DT_LNK,
@@ -93,7 +94,7 @@ export function namesOf(c: Contained): string[] {
   return names;
 }
 
-const pins = new Map<string, { dev: number; ino: number }>();
+const pins = tracked('tree-fs.pins', new Map<string, { dev: number; ino: number }>());
 
 /** Record what `root` is now, so a folder put in its place later is refused.
  *  Called when a root is registered; a root first seen otherwise is pinned

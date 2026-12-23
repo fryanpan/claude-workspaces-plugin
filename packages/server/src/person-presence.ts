@@ -39,6 +39,7 @@ import {
   parseSpot,
 } from '@claude-workspaces/core/workspace-presence';
 import type * as awarenessProtocol from 'y-protocols/awareness';
+import { tracked, trackedNested } from './held-sizes.ts';
 
 /** What a landing names besides the spot: the kind of page and its id. */
 export interface LandedResource {
@@ -152,10 +153,10 @@ export function createPersonPresence(deps: PersonPresenceDeps): PersonPresence {
   const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer =
     deps.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout> | undefined));
-  const rooms = new Map<string, Room>();
+  const rooms = tracked('person-presence.rooms', new Map<string, Room>());
   // Per board, kept apart from the room: a watch outlives the room's doc
   // being evicted and rehydrated with a new awareness.
-  const watchers = new Map<string, Set<string>>();
+  const watchers = trackedNested('person-presence.watchers', new Map<string, Set<string>>());
   let lastSeq = 0;
 
   const attended = (

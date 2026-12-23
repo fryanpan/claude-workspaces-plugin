@@ -40,6 +40,7 @@
  * goes, the word stops and the owner is asked there. This is the only call
  * the Mac makes for it, and it goes to the server it already pulls.
  */
+import { tracked } from './held-sizes.ts';
 import type { HomeFeedEscalation } from './home-feed.ts';
 import type { RemoteBoardView } from './home-remotes.ts';
 import type { TeamLeadReach } from './stall-escalation.ts';
@@ -78,10 +79,13 @@ export interface RemoteEscalationsOptions {
 
 export class RemoteEscalations {
   /** Board id → the dead stretch already told, by its `deadSince`. */
-  private readonly told = new Map<string, number>();
+  private readonly told = tracked('remote-escalations.told', new Map<string, number>());
   /** Board id → the stretch last acknowledged to its server, and when. */
-  private readonly acked = new Map<string, { deadSince: number; at: number }>();
-  private readonly acking = new Set<string>();
+  private readonly acked = tracked(
+    'remote-escalations.acked',
+    new Map<string, { deadSince: number; at: number }>(),
+  );
+  private readonly acking = tracked('remote-escalations.acking', new Set<string>());
   private readonly report: (message: string) => void;
 
   constructor(private readonly opts: RemoteEscalationsOptions) {

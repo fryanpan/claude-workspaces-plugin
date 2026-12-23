@@ -14,6 +14,7 @@
  *
  * Read on `GET /api/voice/latency` (`routes/voice-latency.ts`), loopback only.
  */
+import { tracked } from './held-sizes.ts';
 
 /** Answers kept per board and agent; the median and p90 are over these. */
 export const VOICE_LATENCY_KEEP = 50;
@@ -45,9 +46,12 @@ export function percentile(sorted: readonly number[], p: number): number {
 
 export class VoiceLatency {
   /** `workspaceId \0 queueId` → when it was put on an agent's stream. */
-  private readonly pending = new Map<string, number>();
+  private readonly pending = tracked('voice-latency.pending', new Map<string, number>());
   /** `workspaceId \0 agentId` → answer times in ms, oldest first. */
-  private readonly samples = new Map<string, { ms: number[]; lastAt: number }>();
+  private readonly samples = tracked(
+    'voice-latency.samples',
+    new Map<string, { ms: number[]; lastAt: number }>(),
+  );
 
   constructor(private readonly now: () => number = Date.now) {}
 

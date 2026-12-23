@@ -41,6 +41,7 @@ import { type CdnFetch, CdnStore } from './component-cdn.ts';
 import { DOC_STORE_TIMINGS } from './doc-store-timings.ts';
 import type { LiveDoc } from './doc-store.ts';
 import { gitBarred } from './git-hardening.ts';
+import { tracked, trackedNested } from './held-sizes.ts';
 import { boundFiles } from './slow-fs.ts';
 
 /** The transaction origin of every write here. Not an authoring origin. */
@@ -78,9 +79,18 @@ interface TagState {
 
 export class DocComponentBuilds {
   private ticker: ReturnType<typeof setInterval> | null = null;
-  private readonly inFlight = new Map<string, Promise<void>>();
-  private readonly tags = new Map<string, Map<string, TagState>>();
-  private readonly workTrees = new Map<string, Promise<string | null>>();
+  private readonly inFlight = tracked(
+    'doc-component-builds.inFlight',
+    new Map<string, Promise<void>>(),
+  );
+  private readonly tags = trackedNested(
+    'doc-component-builds.tags',
+    new Map<string, Map<string, TagState>>(),
+  );
+  private readonly workTrees = tracked(
+    'doc-component-builds.workTrees',
+    new Map<string, Promise<string | null>>(),
+  );
   private readonly cdn: CdnStore;
   readonly bundleDir: string;
   private readonly guards: BuildGuards;

@@ -95,6 +95,7 @@ import { personProofOf, refuseStaleSignIn } from './fresh-signin.ts';
 import { ProxyLink } from './git-push/proxy-link.ts';
 import { GithubHub, githubHubPath } from './github-hub.ts';
 import { moveTasksForMergedPr } from './github-merge-tasks.ts';
+import { tracked } from './held-sizes.ts';
 import { HomeFeedFollowers } from './home-feed-followers.ts';
 import { homeFeedOf } from './home-feed.ts';
 import { createHomeLeadWatch } from './home-lead-watch.ts';
@@ -440,7 +441,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
         onChange: () => landingChanges.notify('boards'),
       })
     : null;
-  const webhookLog: WebhookLogEntry[] = [];
+  const webhookLog: WebhookLogEntry[] = tracked('server.webhookLog', []);
   const webhooks = createWebhookDispatcher({
     ...(opts.webhookFetch ? { fetchImpl: opts.webhookFetch } : {}),
     onLog: (e) => {
@@ -2197,7 +2198,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   /** The newest value a remote session presented at `/mcp` for each board
    *  agent token, by token id: what that hosted session's REST calls carry
    *  (routes/mcp-connector.ts). Memory only, like the held tokens. */
-  const presentedBoardTokens = new Map<string, string>();
+  const presentedBoardTokens = tracked('server.presentedBoardTokens', new Map<string, string>());
   const connectorHost = createConnectorHost({
     createSession: hostedSessionFactory({
       baseUrl: () => `http://127.0.0.1:${server.port}`,

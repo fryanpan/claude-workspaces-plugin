@@ -20,6 +20,7 @@
  * The hourly count is held in memory, so a server restart starts it again.
  * An agent cannot reset it by editing a file.
  */
+import { trackedNested } from '../held-sizes.ts';
 import { type BrokerVerb, isBrokerVerb, parseArgs, serviceOf } from './catalog.ts';
 import type { BrokerTransport } from './google.ts';
 import type { BrokerPolicyStore } from './policy-store.ts';
@@ -67,7 +68,7 @@ export interface BrokerCaller {
 export class Broker {
   /** Call times per verb and board: one board's calls never use up
    *  another's hour. Agents with their own `at1` share one count. */
-  private readonly calls = new Map<string, number[]>();
+  private readonly calls = trackedNested('broker/broker.calls', new Map<string, number[]>());
 
   constructor(private readonly deps: BrokerDeps) {}
 

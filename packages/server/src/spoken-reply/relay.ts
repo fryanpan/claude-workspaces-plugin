@@ -12,6 +12,7 @@ import {
   type SpokenServerMessage,
 } from '@claude-workspaces/core/spoken-reply';
 import { recentSound } from '../connection-counts.ts';
+import { tracked } from '../held-sizes.ts';
 import { cryptoId } from '../task-fields.ts';
 import { isCategoryAuthor } from '../task-owner.ts';
 import type { VoiceActor } from '../voice-action.ts';
@@ -118,7 +119,7 @@ function heirOf(ws: SpokenWs): string | null {
 export class SpokenReplyRelay {
   private readonly sessions = new WeakMap<SpokenWs, SpokenSession>();
   /** The sockets open now, oldest first; a WeakMap cannot be walked. */
-  private readonly open = new Set<SpokenWs>();
+  private readonly open = tracked('spoken-reply/relay.open', new Set<SpokenWs>());
   /** Where each session's lead answers are said: itself, until a page
    *  change hands its waits to the next session (`LeadAnswers.adopt`). */
   private readonly sayOn = new WeakMap<object, { session: SpokenSession }>();

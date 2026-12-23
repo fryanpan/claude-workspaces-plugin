@@ -23,6 +23,7 @@
  * what speaking into that socket could do, for as long as the socket is open.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { tracked } from '../held-sizes.ts';
 import { AGENT_SESSION_FIELD } from './elevenlabs-agent.ts';
 
 /** The one path the route answers. The agent's server URL is this minus
@@ -39,7 +40,10 @@ const TOKEN_SHAPE = /^[0-9a-f]{32}$/;
 
 /** The per-socket answerers the route reaches, keyed by callback token. */
 export class AgentCallbacks {
-  private readonly live = new Map<string, (question: string) => Promise<string>>();
+  private readonly live = tracked(
+    'spoken-reply/agent-llm.live',
+    new Map<string, (question: string) => Promise<string>>(),
+  );
 
   /** A fresh token for one socket's conversation. */
   mint(answer: (question: string) => Promise<string>): string {

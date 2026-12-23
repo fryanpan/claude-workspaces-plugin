@@ -20,6 +20,7 @@
  */
 import type { prose } from '@claude-workspaces/core';
 import { GOALS_HEADING, NAME_HEADING } from '../coach/goals-doc.ts';
+import { tracked, trackedNested } from '../held-sizes.ts';
 import { type GoalsPlacement, placeGoals } from './interview-goals-place.ts';
 import {
   type InterviewCommand,
@@ -82,11 +83,14 @@ export function goalsShape(outline: readonly prose.OutlineEntry[]): GoalsShape |
 const bullet = (text: string) => `- ${text.replace(/\s+/g, ' ').trim().slice(0, MAX_ANSWER_CHARS)}`;
 
 export class GoalsInterview {
-  private readonly asked = new Map<string, Set<Ask>>();
+  private readonly asked = trackedNested(
+    'spoken-reply/interview-goals.asked',
+    new Map<string, Set<Ask>>(),
+  );
   /** The question out, and the doc it is on. */
   private out: { docId: string; ask: Ask } | null = null;
   /** Docs where the speaker said "that's enough": quiet until asked again. */
-  private readonly over = new Set<string>();
+  private readonly over = tracked('spoken-reply/interview-goals.over', new Set<string>());
   private engagedOn: string | null = null;
 
   constructor(

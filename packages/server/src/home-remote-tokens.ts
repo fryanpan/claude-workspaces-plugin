@@ -21,6 +21,7 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { BOARD_AGENT_TOKEN_TTL_MS } from './auth/board-agent-token.ts';
+import { tracked } from './held-sizes.ts';
 import { refreshDue } from './org-relay/relay-bearers.ts';
 
 export const HOME_REMOTE_TOKENS_FILE = 'home-remote-tokens.json';
@@ -79,7 +80,7 @@ export function createHomeRemoteTokens(opts: {
       current.set(boardId, entry.value);
     }
   }
-  const renewing = new Map<string, Promise<void>>();
+  const renewing = tracked('home-remote-tokens.renewing', new Map<string, Promise<void>>());
 
   const save = (): void => {
     const path = opts.stateFile;

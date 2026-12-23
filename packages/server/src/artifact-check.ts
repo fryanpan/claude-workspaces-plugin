@@ -26,6 +26,7 @@
  * of them is loud.
  */
 
+import { tracked } from './held-sizes.ts';
 import { fixedHostFetch } from './outbound-fetch.ts';
 import type { ArtifactCheck, ArtifactLinkCheck, Ref, Task, TaskStoreEvent } from './tasks.ts';
 
@@ -209,7 +210,7 @@ export interface ArtifactCheckerDeps extends ArtifactCheckDeps {
  * awaits it.
  */
 export class ArtifactChecker {
-  private readonly pending = new Set<Promise<void>>();
+  private readonly pending = tracked('artifact-check.pending', new Set<Promise<void>>());
 
   constructor(private readonly deps: ArtifactCheckerDeps) {}
 

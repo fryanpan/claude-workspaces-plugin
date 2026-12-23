@@ -20,6 +20,7 @@ import {
   extractWorkspaceLinks,
   reviewSize,
 } from '@claude-workspaces/core';
+import { tracked } from './held-sizes.ts';
 import type { ReviewItemRow } from './review-queue.ts';
 
 export const CHARS_PER_WORD = 6;
@@ -92,7 +93,7 @@ export function createReviewSizer(
   source: ReviewSizingSource,
   now: () => number = Date.now,
 ): ReviewSizer {
-  const words = new Map<string, { at: number; words: number }>();
+  const words = tracked('review-sizing.words', new Map<string, { at: number; words: number }>());
   const docWords = (docId: string): number => {
     const t = now();
     const hit = words.get(docId);

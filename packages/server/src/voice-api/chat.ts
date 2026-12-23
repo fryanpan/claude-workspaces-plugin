@@ -10,6 +10,7 @@
  * server implements over its boards (`backend.ts`). Timers are injected, so
  * a test drives the waits without sleeping.
  */
+import { trackedNested } from '../held-sizes.ts';
 import {
   type ApiError,
   type ChatTurn,
@@ -79,7 +80,7 @@ const LATE_PER_CONVERSATION = 5;
 const LATE_CONVERSATIONS = 200;
 
 export class VoiceChat {
-  private late = new Map<string, string[]>();
+  private late = trackedNested('voice-api/chat.late', new Map<string, string[]>());
   private seq = 0;
 
   constructor(

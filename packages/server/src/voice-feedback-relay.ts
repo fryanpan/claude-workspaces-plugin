@@ -37,6 +37,7 @@ import {
   type VoiceServerMessage,
   parseVoiceClientMessage,
 } from '@claude-workspaces/core';
+import { tracked } from './held-sizes.ts';
 import { isCategoryAuthor } from './task-owner.ts';
 import type { EngineTurn, TranscriptionEngine } from './transcribe.ts';
 import { type VoiceNoteThreads, keepLater } from './voice-feedback-keep.ts';
@@ -98,7 +99,7 @@ const BYTES_PER_MS = (MEETING_SAMPLE_RATE * 2) / 1000;
 
 export class VoiceFeedbackRelay {
   private readonly sessions = new WeakMap<VoiceWs, Session>();
-  private readonly live = new Set<Session>();
+  private readonly live = tracked('voice-feedback-relay.live', new Set<Session>());
   private readonly timers: VoiceTimers;
   private readonly cadenceMs: number;
   private readonly pauseMs: number;

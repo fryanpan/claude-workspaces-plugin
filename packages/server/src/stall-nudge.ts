@@ -82,6 +82,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { backgroundPasses } from './event-loop.ts';
+import { tracked, trackedNested } from './held-sizes.ts';
 import type { ParallelismCapSummary } from './ready-nudge.ts';
 import {
   STALL_MOVED_WITHIN_DEFAULT_MS,
@@ -863,14 +864,17 @@ export class StallNudger {
   private readonly sentSets: WakeSentSets;
   private readonly report: (message: string) => void;
   /** The stamp each workspace was last woken for. */
-  private readonly armed = new Map<string, string>();
+  private readonly armed = tracked('stall-nudge.armed', new Map<string, string>());
   /**
    * The board's escalation high-water mark, and the ROW that set it — see
    * `priorFor`. Held so a finding flickering off the list for a pass cannot
    * lower the bucket and make its own return read as an escalation; scoped to
    * the row so the hold cannot outlive it and swallow the next row's repeat.
    */
-  private readonly held = new Map<string, { rowId: string; bucket: number }>();
+  private readonly held = tracked(
+    'stall-nudge.held',
+    new Map<string, { rowId: string; bucket: number }>(),
+  );
   /**
    * Which rows each board's lead has already been told about, and when each
    * was last seen on the list.
@@ -888,14 +892,17 @@ export class StallNudger {
    * a clean board the moment the owner posts anything, and forgetting there
    * would restore the exact loop this removes.
    */
-  private readonly told = new Map<string, Map<string, ToldRow>>();
+  private readonly told = trackedNested(
+    'stall-nudge.told',
+    new Map<string, Map<string, ToldRow>>(),
+  );
   /** The unevaluable condition each workspace was last REPORTED for. Separate
    *  from `armed` because the two fire on different rules: a wake is owed once
    *  per board stamp, while the report is owed once per distinct condition
    *  however many stamps pass under it. Deliberately NOT persisted — a
    *  condition worth naming is worth naming again after a restart, and a
    *  duplicate log line is the cheapest failure in this file. */
-  private readonly reported = new Map<string, string>();
+  private readonly reported = tracked('stall-nudge.reported', new Map<string, string>());
   /**
    * Held items whose filer has been nudged, by `<workspaceId>|<reviewItemId>`.
    * Once per item per process, and deliberately NOT persisted: a filer's
@@ -903,7 +910,7 @@ export class StallNudger {
    * call), and a duplicate after a deploy is worth less than the code to
    * avoid it. Pruned when the item leaves the held list.
    */
-  private readonly filersTold = new Set<string>();
+  private readonly filersTold = tracked('stall-nudge.filersTold', new Set<string>());
   /**
    * When each task last cost the lead a check-in reminder, by
    * `<workspaceId>|<taskId>`.
@@ -914,7 +921,7 @@ export class StallNudger {
    * again has to be said afresh. Memory only: after a restart a board pays at
    * most one duplicate reminder, the same trade every other map here makes.
    */
-  private readonly checkInTold = new Map<string, number>();
+  private readonly checkInTold = tracked('stall-nudge.checkInTold', new Map<string, number>());
   private timer: ReturnType<typeof setInterval> | null = null;
   /** A timed tick is still preparing; the next interval skips rather than
    *  stacking a second pass behind it. */

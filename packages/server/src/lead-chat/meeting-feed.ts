@@ -41,6 +41,7 @@
  * instructions. A request to the lead still goes through "Lead, …", which
  * checks for the owner's proof first.
  */
+import { tracked } from '../held-sizes.ts';
 import type { TickScheduler } from '../pause-ticker.ts';
 import { compareSemver } from '../plugin-release.ts';
 
@@ -103,9 +104,12 @@ interface Held {
 }
 
 export class LeadMeetingFeed {
-  private readonly held = new Map<string, Held>();
+  private readonly held = tracked('lead-chat/meeting-feed.held', new Map<string, Held>());
   /** Per board: the meeting, and every lead id already sent its start. */
-  private readonly greeted = new Map<string, { meetingId: string; leads: Set<string> }>();
+  private readonly greeted = tracked(
+    'lead-chat/meeting-feed.greeted',
+    new Map<string, { meetingId: string; leads: Set<string> }>(),
+  );
   private readonly now: () => number;
 
   constructor(private readonly deps: LeadMeetingFeedDeps) {

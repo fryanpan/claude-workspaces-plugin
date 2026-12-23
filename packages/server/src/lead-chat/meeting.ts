@@ -33,6 +33,7 @@ import {
   leadLineTurn,
   upsertMeetingLine,
 } from '@claude-workspaces/core/lead-chat';
+import { tracked } from '../held-sizes.ts';
 
 /** Board ids are the server's own (`w-…`); anything else never names a file. */
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -123,7 +124,10 @@ export interface LeadChatMeetingsDeps {
 }
 
 export class LeadChatMeetings {
-  private readonly held = new Map<string, LeadChatMeeting | null>();
+  private readonly held = tracked(
+    'lead-chat/meeting.held',
+    new Map<string, LeadChatMeeting | null>(),
+  );
   private readonly now: () => number;
 
   constructor(private readonly deps: LeadChatMeetingsDeps) {

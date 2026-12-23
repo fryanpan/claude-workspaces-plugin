@@ -33,6 +33,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { tracked } from './held-sizes.ts';
 import { isLoopbackAddress } from './middleware/host-guard.ts';
 import { memberAddressed } from './middleware/workspace-scope.ts';
 import type { ProjectPrivacy } from './mount-registry-file.ts';
@@ -75,7 +76,7 @@ export function privacyNote(privacy: AttachmentPrivacy): string {
 
 export class AttachmentPrivacyStore {
   private readonly path: string;
-  private readonly localOnly = new Set<string>();
+  private readonly localOnly = tracked('attachment-privacy.localOnly', new Set<string>());
   /** Set when the file on disk could not be read; see the header. */
   readonly loadError: string | null = null;
 

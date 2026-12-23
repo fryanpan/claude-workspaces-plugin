@@ -24,6 +24,7 @@
  * withdrawal the board has already accepted.
  */
 
+import { tracked } from './held-sizes.ts';
 import type {
   NotesQualityFiledIds,
   NotesQualityFiledStore,
@@ -107,7 +108,7 @@ const keyOf = (ids: NotesQualityFiledIds): string => JSON.stringify([ids.docId, 
 export function createNotesQualityMeetingMemory(
   store?: NotesQualityFiledStore,
 ): NotesQualityMeetingMemory {
-  const state = new Map<string, HeldMeeting>();
+  const state = tracked('notes-quality-meeting-memory.state', new Map<string, HeldMeeting>());
 
   /** Bring the map back under its bound, oldest first. */
   const evict = (keep: string): void => {

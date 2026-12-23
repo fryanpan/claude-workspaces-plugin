@@ -26,6 +26,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readEventRowsSince } from './event-log-tail.ts';
+import { tracked } from './held-sizes.ts';
 import type { BriefEventRow } from './home-brief.ts';
 
 const FILENAME = 'board-summaries.json';
@@ -116,7 +117,10 @@ export function acceptBoardSummary(reply: string | null): string | null {
 
 export class BoardSummaryStore {
   private readonly path: string;
-  private readonly byBoard = new Map<string, StoredBoardSummary>();
+  private readonly byBoard = tracked(
+    'board-summary.byBoard',
+    new Map<string, StoredBoardSummary>(),
+  );
 
   constructor(dataDir: string) {
     this.path = join(dataDir, FILENAME);
@@ -166,7 +170,7 @@ export function createBoardSummaries(deps: {
   const readRows =
     deps.readRows ?? ((id: string, since: number) => readEventRowsSince(deps.dataDir, id, since));
   const store = new BoardSummaryStore(deps.dataDir);
-  const tried = new Map<string, number>();
+  const tried = tracked('board-summary.tried', new Map<string, number>());
 
   return {
     read(workspaceId) {

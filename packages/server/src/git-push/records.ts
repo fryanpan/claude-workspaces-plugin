@@ -5,6 +5,7 @@
  */
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tracked } from '../held-sizes.ts';
 import type { WorkflowApprovers } from './policy.ts';
 import type { PullRequestText } from './proxy-jobs.ts';
 
@@ -51,7 +52,7 @@ const MAX_FINISHED = 500;
 const isWaiting = (r: PushRecord) => r.state === 'awaiting-approval' || r.state === 'approved';
 
 export class PushRecords {
-  private readonly records = new Map<string, PushRecord>();
+  private readonly records = tracked('git-push/records.records', new Map<string, PushRecord>());
 
   /** @param root `<dataDir>/git-push`. */
   constructor(private readonly root: string) {

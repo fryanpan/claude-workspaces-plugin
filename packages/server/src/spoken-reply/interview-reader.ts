@@ -15,6 +15,7 @@
  * on real words; a reply that names neither is no question at all.
  */
 import type { prose } from '@claude-workspaces/core';
+import { tracked, trackedNested } from '../held-sizes.ts';
 import { type PlanGap, gapLine } from './interview-gaps.ts';
 
 export type PlanComplete = (args: { system: string; user: string }) => Promise<string>;
@@ -170,8 +171,14 @@ const HEARD_KEPT = 2_000;
  * since the last question, so it hears all of it and not only the last turn.
  */
 export class ReadingMemory {
-  private readonly asked = new Map<string, string[]>();
-  private readonly since = new Map<string, string>();
+  private readonly asked = trackedNested(
+    'spoken-reply/interview-reader.asked',
+    new Map<string, string[]>(),
+  );
+  private readonly since = tracked(
+    'spoken-reply/interview-reader.since',
+    new Map<string, string>(),
+  );
   /** What `since` held when the latest question was asked. */
   private sinceAsked = '';
 

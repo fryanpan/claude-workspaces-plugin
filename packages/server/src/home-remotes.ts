@@ -47,6 +47,7 @@
  *
  * Everything a remote answers goes through `readHomeFeed` before it is kept.
  */
+import { tracked } from './held-sizes.ts';
 import {
   type HomeFeedEscalation,
   type HomeFeedLead,
@@ -176,7 +177,7 @@ export function createHomeRemotes(opts: {
   const retryMs = opts.retryMs ?? 1000;
   const maxRetryMs = opts.maxRetryMs ?? 30_000;
   const held = boardsByOrigin(config.table);
-  const views = new Map<string, RemoteBoardView>();
+  const views = tracked('home-remotes.views', new Map<string, RemoteBoardView>());
   for (const [boardId, origin] of config.table) {
     if (origin === config.self) continue;
     if (!config.tokens.has(origin) && !config.boardTokens.has(boardId)) continue;
@@ -191,8 +192,8 @@ export function createHomeRemotes(opts: {
       ...(own ? { linkBase: own } : {}),
     });
   }
-  const controllers = new Set<AbortController>();
-  const pending = new Set<() => void>();
+  const controllers = tracked('home-remotes.controllers', new Set<AbortController>());
+  const pending = tracked('home-remotes.pending', new Set<() => void>());
   let disposed = false;
   const schedule = opts.schedule ?? onTimer;
   const later: Schedule = (fn, ms) => {
@@ -316,12 +317,15 @@ export function createHomeRemotes(opts: {
   };
 
   // One read at a time per board; a frame during a read asks for one more.
-  const reading = new Map<string, Promise<void>>();
-  const again = new Set<string>();
+  const reading = tracked('home-remotes.reading', new Map<string, Promise<void>>());
+  const again = tracked('home-remotes.again', new Set<string>());
   // A read that failed while its board's stream is open has nothing else to
   // repeat it, so it repeats itself. With no stream, `follow` reads each try.
-  const streaming = new Set<string>();
-  const retries = new Map<string, { delay: number; cancel: () => void }>();
+  const streaming = tracked('home-remotes.streaming', new Set<string>());
+  const retries = tracked(
+    'home-remotes.retries',
+    new Map<string, { delay: number; cancel: () => void }>(),
+  );
   const clearRetry = (boardId: string): void => {
     retries.get(boardId)?.cancel();
     retries.delete(boardId);

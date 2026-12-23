@@ -31,6 +31,7 @@
  * follows sends nothing.
  */
 import { LISTENING_DEPARTURE_GRACE_MS } from './agent-listening.ts';
+import { tracked, trackedNested } from './held-sizes.ts';
 import type { HomeFeedLead } from './home-feed.ts';
 import { OBSERVED_LIVE_MS } from './task-agents.ts';
 
@@ -96,10 +97,13 @@ export function createHomeLeadWatch(deps: HomeLeadWatchDeps): HomeLeadWatch {
   const schedule = deps.schedule ?? onTimer;
   const graceMs = deps.graceMs ?? LISTENING_DEPARTURE_GRACE_MS;
   /** Board → the pair its feed last reported, as one string. */
-  const told = new Map<string, string>();
+  const told = tracked('home-lead-watch.told', new Map<string, string>());
   /** Board → the agents whose stream closed and has not reopened. Every agent,
    *  not only the lead: the seat can move to one that has already gone. */
-  const departures = new Map<string, Map<string, Departure>>();
+  const departures = trackedNested(
+    'home-lead-watch.departures',
+    new Map<string, Map<string, Departure>>(),
+  );
   let stopped = false;
 
   const current = (workspaceId: string): HomeFeedLead | undefined => {

@@ -14,12 +14,16 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type ReviewSize, parseReviewSize } from '@claude-workspaces/core';
+import { tracked } from './held-sizes.ts';
 
 const FILENAME = 'review-size-prefs.json';
 
 export class ReviewSizePrefs {
   private readonly path: string;
-  private readonly byIdentity = new Map<string, ReviewSize>();
+  private readonly byIdentity = tracked(
+    'review-size-prefs.byIdentity',
+    new Map<string, ReviewSize>(),
+  );
 
   constructor(dataDir: string) {
     this.path = join(dataDir, FILENAME);

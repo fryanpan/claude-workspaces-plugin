@@ -1,5 +1,6 @@
 import { serverGit } from './git-binary.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
+import { trackedNested } from './held-sizes.ts';
 /**
  * Where a file went, according to git.
  *
@@ -31,7 +32,10 @@ const RENAME_SCAN_COMMITS = 20_000;
  * bounded, and so is the wait — a corpus walk cannot afford one repository
  * to hang it.
  */
-const renameScans = new Map<string, Map<string, string>>();
+const renameScans = trackedNested(
+  'doc-identity-renames.renameScans',
+  new Map<string, Map<string, string>>(),
+);
 
 /** Forget the memoized scans. For a caller that renames and then asks again. */
 export function clearRenameScans(): void {

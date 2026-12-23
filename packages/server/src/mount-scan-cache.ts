@@ -15,6 +15,7 @@
  *     project never walked since the server started waits, and its walk
  *     yields the loop between slices.
  */
+import { heldSizes, sumOf, tracked } from './held-sizes.ts';
 import type { ScanResult } from './mount-reconcile.ts';
 
 /** How long a walk's verdict is trusted before the walk runs again. */
@@ -27,15 +28,22 @@ export class MountScanCache {
    *  answer rather than the whole history. */
   private readonly last = new Map<string, ScanResult>();
   /** The sliced walk in progress per project: one at a time. */
-  private readonly walking = new Map<string, Promise<ScanResult>>();
+  private readonly walking = tracked(
+    'mount-scan-cache.walking',
+    new Map<string, Promise<ScanResult>>(),
+  );
 
   /** Bumped by `forget` and by every walk in a turn, so a sliced walk that
    *  began before a mount changed, or before a newer walk, stops writing the
    *  registry and does not land its answer. One per project: a mount on one
    *  project says nothing about another's walk. */
-  private readonly epochs = new Map<string, number>();
+  private readonly epochs = tracked('mount-scan-cache.epochs', new Map<string, number>());
 
-  constructor(private readonly now: () => number = Date.now) {}
+  constructor(private readonly now: () => number = Date.now) {
+    heldSizes.register('mount-scan-cache.present', this.last, (m) =>
+      sumOf(m.values(), (s) => s.present.size),
+    );
+  }
 
   /** Drop what is known of a project: its mounts just changed. */
   forget(repoKey: string): void {

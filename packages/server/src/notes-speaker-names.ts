@@ -19,6 +19,7 @@ import {
   speakerIsGuess,
   speakerSureName,
 } from '@claude-workspaces/core';
+import { trackedNested } from './held-sizes.ts';
 
 /** A voice the note-taker is asked about. */
 export interface VoiceToName {
@@ -134,7 +135,7 @@ export function createVoiceNaming(
   names: Readonly<Record<string, string>>,
   known: () => readonly string[] = () => [],
 ): VoiceNaming {
-  const openings = new Map<string, string[]>();
+  const openings = trackedNested('notes-speaker-names.openings', new Map<string, string[]>());
   const settled = (label: string): string | undefined => {
     const name = names[label];
     return name === undefined || speakerIsGuess(name) || NO_NAME.test(name) ? undefined : name;

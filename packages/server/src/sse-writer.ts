@@ -26,6 +26,7 @@
  * replayed tail and the live feed still meet exactly where they met before.
  * Only the moment the bytes leave moves — by one turn per stream ahead of it.
  */
+import { tracked } from './held-sizes.ts';
 
 export interface SseStreamWriter {
   /** Queue one complete frame (or comment line). Throws once the writer is
@@ -48,7 +49,7 @@ interface Waiting {
 }
 
 /** Streams with text waiting, oldest first. Each appears at most once. */
-const waiting: Waiting[] = [];
+const waiting: Waiting[] = tracked('sse-writer.waiting', []);
 let pumping = false;
 
 /** One stream per turn, then yield: the next turn's write is the first again. */
@@ -77,7 +78,7 @@ export interface SseStreamStats {
 /** Open writers, each as a reader of how much text it has queued. */
 export type OpenWriters = Set<() => number>;
 /** Every open writer in this process. A test passes a set of its own. */
-const allOpen: OpenWriters = new Set();
+const allOpen: OpenWriters = tracked('sse-writer.allOpen', new Set<() => number>());
 
 /**
  * Open streams and the text waiting in this module's queues. It does not see

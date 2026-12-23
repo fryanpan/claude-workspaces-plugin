@@ -17,6 +17,7 @@
  *
  * Kept in memory: after a restart the reader reads again.
  */
+import { tracked } from '../held-sizes.ts';
 import { pacificDay, pacificInstant } from './due.ts';
 
 /** How long a full read stands behind an order. */
@@ -60,7 +61,7 @@ function lastRecheck(now: number): { at: number; hour: number } {
 }
 
 export class FullReads {
-  private readonly byAgent = new Map<string, AgentReads>();
+  private readonly byAgent = tracked('inbox/full-read.byAgent', new Map<string, AgentReads>());
 
   constructor(private readonly now: () => number = Date.now) {}
 

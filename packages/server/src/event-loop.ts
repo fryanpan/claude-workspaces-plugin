@@ -44,6 +44,7 @@
  */
 
 import { HeapProbe, heapClause } from './heap-probe.ts';
+import { tracked } from './held-sizes.ts';
 import { type ProcessSample, countersLine, processSample } from './process-sample.ts';
 import { type WaitTotal, syncWaits, waitsClause } from './sync-waits.ts';
 
@@ -81,7 +82,7 @@ export function redactInflightPath(path: string): string {
 }
 
 export class InflightRegistry {
-  private readonly live = new Set<InflightRequest>();
+  private readonly live = tracked('event-loop.inflight', new Set<InflightRequest>());
   private readonly now: () => number;
 
   constructor(now: () => number = () => performance.now()) {
@@ -142,7 +143,7 @@ export class InflightRegistry {
  */
 export class BackgroundPasses {
   /** Live passes, counted, so two overlapping runs of one name nest. */
-  private readonly live = new Map<string, number>();
+  private readonly live = tracked('event-loop.passes', new Map<string, number>());
   /** Every pass that entered since the last `drain`. */
   private seen = new Set<string>();
   /** The longest synchronous hold of each name's `run` since the last `drain`. */

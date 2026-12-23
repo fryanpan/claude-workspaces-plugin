@@ -30,6 +30,7 @@
  * silently skipped: the stream gets a `replay.gap` line telling the agent to
  * refetch, the same line the event bus has always sent.
  */
+import { heldSizes, sumOf } from '../held-sizes.ts';
 
 /** A live GET stream, as the outbox sees it. */
 export interface OutboxStream {
@@ -96,7 +97,10 @@ export function sseFrame(id: string | null, message: unknown): string {
 }
 
 export function createOutbox(opts: OutboxOptions): Outbox {
-  const held: Held[] = [];
+  const held = heldSizes.register('connector/outbox.held', [] as Held[], (h) => ({
+    n: h.length,
+    bytes: sumOf(h, (f) => f.text.length),
+  }));
   const streams: OutboxStream[] = [];
   let seq = 0;
   /** The highest seq handed to any stream. */

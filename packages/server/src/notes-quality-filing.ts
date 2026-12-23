@@ -91,6 +91,7 @@
  * it is not the item's words, is `notes-quality-verdict.ts`.
  */
 
+import { tracked } from './held-sizes.ts';
 import type { TickScheduler } from './meeting-notes.ts';
 import type {
   NotesQualityFiledStore,
@@ -348,7 +349,7 @@ export function createNotesQualityFiler(deps: NotesQualityFilerDeps): NotesQuali
    * withdraws the item the meeting has, and does nothing at all for a meeting
    * that never had one.
    */
-  const pending = new Set<Promise<void>>();
+  const pending = tracked('notes-quality-filing.pending', new Set<Promise<void>>());
   const commit = (ids: MeetingIds): void => {
     const h = memory.peek(ids);
     if (!h) return;

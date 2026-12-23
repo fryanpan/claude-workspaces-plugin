@@ -27,6 +27,7 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tracked } from './held-sizes.ts';
 
 // ── The sidecar ────────────────────────────────────────────────────────────
 
@@ -734,7 +735,7 @@ function emptySidecar(): HomeSidecar {
  * (write-temp-then-rename, so a crash can tear nothing).
  */
 export class HomeBriefStore {
-  private cache = new Map<string, HomeSidecar>();
+  private cache = tracked('home-brief.cache', new Map<string, HomeSidecar>());
   constructor(private dataDir: string) {}
 
   read(workspaceId: string): HomeSidecar {

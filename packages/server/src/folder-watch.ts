@@ -70,6 +70,7 @@ import { serverGit } from './git-binary.ts';
 import { containedGit, isSafeGitName } from './git-contained.ts';
 import { diffFilesAsync } from './git-diff.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv, noRepositoryAbove } from './git-hardening.ts';
+import { tracked } from './held-sizes.ts';
 import { type Contained, type TreeListed, walkTree } from './tree-fs.ts';
 
 /** Quiet time that closes a burst. */
@@ -393,9 +394,9 @@ export function createFolderWatches(
   const settleMs = opts.settleMs ?? SETTLE_MS;
   const maxWaitMs = opts.maxWaitMs ?? MAX_WAIT_MS;
   const maxFolders = opts.maxFolders ?? MAX_WATCHED_FOLDERS;
-  const watches = new Map<string, Watch>();
+  const watches = tracked('folder-watch.watches', new Map<string, Watch>());
   /** Channels already found to have no folder, until their pages leave. */
-  const noFolder = new Set<string>();
+  const noFolder = tracked('folder-watch.noFolder', new Set<string>());
 
   const run = async (setId: string, w: Watch): Promise<void> => {
     w.timer = null;

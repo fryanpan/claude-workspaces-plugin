@@ -38,6 +38,7 @@ import { boardFirstReads } from './board-first-reads.ts';
 import { type BrowserSentryConfig, sentryHeadTags } from './browser-sentry.ts';
 import { BOARD_FEEDBACK_DOC_ID } from './doc-ids.ts';
 import type { DocStore, WorkspaceDirNode, WorkspaceFileNode } from './doc-store.ts';
+import { trackedNested } from './held-sizes.ts';
 import { LANDING_NAV_CSS, landingSections, renderLandingNav } from './landing-nav.ts';
 import { LANDING_REMOTE_CSS } from './landing-remote.ts';
 import {
@@ -157,7 +158,7 @@ export function readAppAssetManifest(dist: string | null): AssetManifest {
 }
 
 /** An entry's static chunk closure, by the entry's content-addressed name. */
-const entryPreloadCache = new Map<string, string[]>();
+const entryPreloadCache = trackedNested('shells.entryPreloadCache', new Map<string, string[]>());
 
 /**
  * The chunks a page's entry imports statically, for `modulepreload` links:

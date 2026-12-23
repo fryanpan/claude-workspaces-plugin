@@ -32,6 +32,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tracked } from './held-sizes.ts';
 import { configuredHostFetch } from './outbound-fetch.ts';
 
 /** Hosts a component may import from. */
@@ -129,7 +130,7 @@ interface Stored {
 const sha256 = (b: Uint8Array | string) => createHash('sha256').update(b).digest('hex');
 
 export class CdnStore {
-  private readonly inFlight = new Map<string, Promise<string>>();
+  private readonly inFlight = tracked('component-cdn.inFlight', new Map<string, Promise<string>>());
   /** How many modules were fetched rather than read from the store. */
   fetched = 0;
 

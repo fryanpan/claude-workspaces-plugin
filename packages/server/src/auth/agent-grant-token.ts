@@ -44,6 +44,7 @@
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { tracked } from '../held-sizes.ts';
 import type { AccessRole } from '../share/board-access.ts';
 import { type BoardRole, normalizeBoardRole } from '../share/board-role.ts';
 import { type BoardAgentClaims, boardAgentMemberKey } from './board-agent-token.ts';
@@ -178,7 +179,10 @@ export type AgentGrantMint =
 export class AgentGrantTokens {
   private records: AgentGrantRecord[] | null = null;
   /** When each grant's last use was last written. */
-  private readonly usedWrittenAt = new Map<string, number>();
+  private readonly usedWrittenAt = tracked(
+    'auth/agent-grant-token.usedWrittenAt',
+    new Map<string, number>(),
+  );
   private readonly now: () => number;
   private readonly newId: () => string;
 

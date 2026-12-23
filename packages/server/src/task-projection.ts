@@ -4,6 +4,7 @@ import { BoardRowSync, type RowSyncStats, sameJson } from './board-row-sync.ts';
 import { isWorkspaceProjectionDoc } from './doc-ids.ts';
 import type { DocStore, LiveDoc } from './doc-store.ts';
 import { BOARD_LOAD_ORIGIN } from './event-origin.ts';
+import { tracked } from './held-sizes.ts';
 import { slimTaskRow } from './task-row-slim.ts';
 import {
   projectGoalMeta,
@@ -151,7 +152,10 @@ export class TaskProjection {
    *  A recreated doc re-arms rather than going quiet. Weak for `wired`'s
    *  reason: held by docId, every body ever loaded stayed in memory. */
   private bodyWired = new WeakSet<Y.Doc>();
-  private snapshotTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private snapshotTimers = tracked(
+    'task-projection.snapshotTimers',
+    new Map<string, ReturnType<typeof setTimeout>>(),
+  );
   private off: (() => void) | null = null;
   /** Which rows each board doc was last written against — keyed to the ydoc
    *  for the reasons `wired` is: a recreated doc starts with a full pass. */
@@ -702,7 +706,7 @@ export class TaskProjection {
   }
 
   /** Body docs `ensureBody` is creating or seeding right now. */
-  private readonly seeding = new Set<string>();
+  private readonly seeding = tracked('task-projection.seeding', new Set<string>());
 
   /** Arm the snapshot observer on this instance of a body doc, once. */
   private armBody(docId: string, ydoc: Y.Doc): void {

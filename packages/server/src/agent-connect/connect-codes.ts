@@ -18,6 +18,7 @@
  * old one, so at most one link per member per board works at a time.
  */
 import { createHash, randomBytes } from 'node:crypto';
+import { tracked } from '../held-sizes.ts';
 
 /** How long a link works after it is made. */
 export const CONNECT_CODE_TTL_MS = 15 * 60_000;
@@ -47,7 +48,10 @@ function hashOf(code: string): string {
 }
 
 export class ConnectCodes {
-  private readonly byHash = new Map<string, CodeRecord>();
+  private readonly byHash = tracked(
+    'agent-connect/connect-codes.byHash',
+    new Map<string, CodeRecord>(),
+  );
 
   constructor(
     private readonly now: () => number = Date.now,

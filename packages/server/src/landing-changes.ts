@@ -28,6 +28,7 @@
  * call `notify` with their part. `/review` listens on the same channel and
  * re-reads its queue on `boards`.
  */
+import { tracked } from './held-sizes.ts';
 
 /** The bus channel open `/` pages listen on. Not a doc id or a board key,
  *  so nothing else broadcasts on it. */
@@ -66,7 +67,7 @@ export function createLandingChanges(opts: {
 }): LandingChanges {
   const coalesceMs = opts.coalesceMs ?? LANDING_COALESCE_MS;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const pending = new Set<LandingPart>();
+  const pending = tracked('landing-changes.pending', new Set<LandingPart>());
   const notify = (part: LandingPart = 'boards'): void => {
     pending.add(part);
     if (timer) return;

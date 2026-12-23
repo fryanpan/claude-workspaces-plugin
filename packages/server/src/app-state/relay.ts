@@ -31,6 +31,7 @@ import {
   readComponentState,
 } from '@claude-workspaces/core/mdx-component-state';
 import type * as Y from 'yjs';
+import { tracked } from '../held-sizes.ts';
 import { APP_STATE_TOKEN_REFRESH_MS, type AppStateRole } from './token.ts';
 
 /** What the upgrade stamps on an app state socket. */
@@ -78,8 +79,11 @@ export const APP_STATE_MAX_MESSAGE_CHARS = 300 * 1024;
 export const appStateOrigin = (viewer: string) => ({ appStateBy: viewer });
 
 export class AppStateRelay {
-  private readonly docs = new Map<string, Watched>();
-  private readonly timers = new Map<AppStateSocket, ReturnType<typeof setInterval>>();
+  private readonly docs = tracked('app-state/relay.docs', new Map<string, Watched>());
+  private readonly timers = tracked(
+    'app-state/relay.timers',
+    new Map<AppStateSocket, ReturnType<typeof setInterval>>(),
+  );
 
   constructor(private readonly deps: AppStateRelayDeps) {}
 

@@ -47,6 +47,7 @@
 import { randomUUID } from 'node:crypto';
 import { CONNECTOR_INSTRUCTIONS } from '../../../mcp/src/connector-instructions.ts';
 import type { ConnectorSession } from '../../../mcp/src/connector-session.ts';
+import { tracked } from '../held-sizes.ts';
 import { type SseStreamWriter, createSseStreamWriter } from '../sse-writer.ts';
 import { answerSessionMessage } from './answer.ts';
 import type { ConnectorDoor, ConnectorHost, ConnectorHostDeps } from './host-types.ts';
@@ -124,8 +125,8 @@ export function createConnectorHost(deps: ConnectorHostDeps): ConnectorHost {
   const now = deps.now ?? Date.now;
   const epoch = deps.epoch ?? randomUUID().slice(0, 8);
   const newSessionId = deps.newSessionId ?? randomUUID;
-  const identities = new Map<string, HostedIdentity>();
-  const sessions = new Map<string, HostedSession>();
+  const identities = tracked('connector/host.identities', new Map<string, HostedIdentity>());
+  const sessions = tracked('connector/host.sessions', new Map<string, HostedSession>());
   let initCounter = 0;
 
   const gapNotice = () => replayGapNotice(now());

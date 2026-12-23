@@ -26,6 +26,7 @@ import {
   type LeadModelAlias,
   type LeadModelState,
 } from '@claude-workspaces/core/lead-chat';
+import { tracked } from '../held-sizes.ts';
 import { leadChatLogPath } from './log.ts';
 import type { LeadRef, PaneSend } from './pane.ts';
 
@@ -59,7 +60,7 @@ interface Held extends LeadModelState {
 }
 
 export class LeadModels {
-  private readonly boards = new Map<string, Held>();
+  private readonly boards = tracked('lead-chat/lead-model.boards', new Map<string, Held>());
 
   constructor(private readonly deps: LeadModelsDeps) {}
 

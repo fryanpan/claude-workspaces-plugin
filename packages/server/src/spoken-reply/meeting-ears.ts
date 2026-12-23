@@ -31,6 +31,7 @@
  * Nothing here is a vendor, a timer or a file: a map of listeners and a map
  * of held deliveries, keyed by doc id.
  */
+import { tracked, trackedNested } from '../held-sizes.ts';
 import type { EngineTurn, TranscriptionEngine } from '../transcribe.ts';
 import { MEETING_HEARD_MS } from '../voice-meeting-context.ts';
 
@@ -68,8 +69,11 @@ function flat(s: string): string {
 }
 
 export class MeetingEars {
-  private readonly listeners = new Map<string, Set<(turn: EngineTurn) => void>>();
-  private readonly rooms = new Map<string, Room>();
+  private readonly listeners = trackedNested(
+    'spoken-reply/meeting-ears.listeners',
+    new Map<string, Set<(turn: EngineTurn) => void>>(),
+  );
+  private readonly rooms = tracked('spoken-reply/meeting-ears.rooms', new Map<string, Room>());
 
   constructor(private readonly now: () => number = () => Date.now()) {}
 

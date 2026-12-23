@@ -34,14 +34,21 @@
  * `stall-nudge.ts` makes for its told rows, and for the same reason: a deploy
  * must not re-send a set its reader already had.
  */
+import { trackedNested } from './held-sizes.ts';
 
 /** Board → session → the ids its last delivered frame named, sorted. */
 export type SentSetsJson = Record<string, Record<string, string[]>>;
 
 export class WakeSentSets {
   private readonly forgetMs: number;
-  private readonly sent = new Map<string, Map<string, string[]>>();
-  private readonly seen = new Map<string, Map<string, number>>();
+  private readonly sent = trackedNested(
+    'wake-sent-sets.sent',
+    new Map<string, Map<string, string[]>>(),
+  );
+  private readonly seen = trackedNested(
+    'wake-sent-sets.seen',
+    new Map<string, Map<string, number>>(),
+  );
 
   constructor(forgetMs: number) {
     this.forgetMs = forgetMs;

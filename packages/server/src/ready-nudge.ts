@@ -74,6 +74,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { backgroundPasses } from './event-loop.ts';
+import { tracked } from './held-sizes.ts';
 import type { HoldReason, UndeterminedRow } from './ready-gate.ts';
 import { type ReadyMark, freedRows, readyMark } from './ready-release.ts';
 import type { ParallelismCapChange } from './tasks.ts';
@@ -431,21 +432,21 @@ export class ReadyWorkNudger {
   private readonly report: (message: string) => void;
   /** Activity this process has observed, by workspace. Floored by the
    *  snapshot's own clock, never replacing it. */
-  private readonly observed = new Map<string, number>();
+  private readonly observed = tracked('ready-nudge.observed', new Map<string, number>());
   /** The stamp each workspace was last nudged for. */
-  private readonly armed = new Map<string, string>();
+  private readonly armed = tracked('ready-nudge.armed', new Map<string, string>());
   /** The unevaluable condition each workspace was last REPORTED for. Separate
    *  from `armed` because the two fire on different rules: a wake is owed once
    *  per board stamp, while the report is owed once per distinct condition
    *  however many stamps pass under it. Deliberately NOT persisted — a
    *  condition worth naming is worth naming again after a restart, and a
    *  duplicate log line is the cheapest failure in this file. */
-  private readonly reported = new Map<string, string>();
+  private readonly reported = tracked('ready-nudge.reported', new Map<string, string>());
   /** The board state each workspace was last COUNTED for. A third map rather
    *  than a reuse of `armed`, because the two answer different questions: a
    *  wake is owed once per state the lead can be reached in, while an
    *  evaluation happened once per state whether anyone was there or not. */
-  private readonly counted = new Map<string, string>();
+  private readonly counted = tracked('ready-nudge.counted', new Map<string, string>());
   /** See `NudgeTally` — the instrument that can retire this feature. */
   private tallyState: NudgeTally;
   private timer: ReturnType<typeof setInterval> | null = null;

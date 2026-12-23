@@ -22,6 +22,7 @@
  * write, and the caller writes the minute into the meeting's notes as before.
  */
 import type { prose } from '@claude-workspaces/core';
+import { tracked } from '../held-sizes.ts';
 import { planHeadings } from './interview-gaps.ts';
 import type { InterviewDocs } from './interview.ts';
 
@@ -60,7 +61,7 @@ export function minuteHeading(
 
 export class PlanMinutes {
   /** Per doc, the heading of the section the meeting last talked about. */
-  private readonly topic = new Map<string, string>();
+  private readonly topic = tracked('spoken-reply/plan-minutes.topic', new Map<string, string>());
 
   constructor(
     private readonly docs: Pick<InterviewDocs, 'outline' | 'writeUnder'>,

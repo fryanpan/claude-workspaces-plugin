@@ -10,7 +10,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Thread } from '@claude-workspaces/core';
-import { ColdThreadsCache, forgettingWrites } from '../src/cold-threads-cache.ts';
+import {
+  ColdThreadsCache,
+  anchorBufferBytes,
+  forgettingWrites,
+} from '../src/cold-threads-cache.ts';
 import { MemoryDocStateStore } from '../src/doc-state/memory.ts';
 
 const thread = (id: string, text = 'Alice, which tide?'): Thread =>
@@ -154,6 +158,34 @@ describe('ColdThreadsCache across processes', () => {
       expect(cache.load(path)).toBe(1);
       expect(cache.stats().docs).toBe(1);
     });
+  });
+});
+
+describe('anchorBufferBytes', () => {
+  /** A thread anchored by two views into `state`, as a decode leaves it. */
+  const anchored = (state: Uint8Array, orphan = false): Thread => {
+    const anchor = {
+      kind: 'text-range',
+      startRel: state.subarray(0, 4),
+      endRel: state.subarray(4, 8),
+    };
+    return {
+      ...thread('t'),
+      anchor: orphan ? { kind: 'orphan', original: anchor } : anchor,
+    } as unknown as Thread;
+  };
+
+  it('counts the whole buffer behind a view, once however many views share it', () => {
+    const state = new Uint8Array(1000);
+    expect(anchorBufferBytes([anchored(state)])).toBe(1000);
+    expect(anchorBufferBytes([anchored(state), anchored(state, true)])).toBe(1000);
+    expect(anchorBufferBytes([anchored(state), anchored(new Uint8Array(50), true)])).toBe(1050);
+  });
+
+  it('is zero for threads whose anchors hold no bytes', () => {
+    expect(anchorBufferBytes([])).toBe(0);
+    const onElement = { ...thread('t'), anchor: { kind: 'element', selector: 'p' } };
+    expect(anchorBufferBytes([onElement as unknown as Thread])).toBe(0);
   });
 });
 

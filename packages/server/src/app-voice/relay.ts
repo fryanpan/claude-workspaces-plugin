@@ -12,6 +12,7 @@ import {
   type AppVoiceServerMessage,
 } from '@claude-workspaces/core/app-voice';
 import { recentSound } from '../connection-counts.ts';
+import { tracked } from '../held-sizes.ts';
 import type { SpokenEngines } from '../spoken-reply/session.ts';
 import { APP_VOICE_LIMITS, AppVoiceBudget, type AppVoiceLimits } from './limits.ts';
 import { AppVoiceSession, type AppVoiceSessionDeps } from './session.ts';
@@ -35,7 +36,7 @@ export interface AppVoiceRelayDeps {
 export class AppVoiceRelay {
   private readonly sessions = new WeakMap<AppVoiceWs, AppVoiceSession>();
   /** Open sessions per board and doc. */
-  private readonly perDoc = new Map<string, number>();
+  private readonly perDoc = tracked('app-voice/relay.perDoc', new Map<string, number>());
   private readonly limits: AppVoiceLimits;
   private readonly budget: AppVoiceBudget;
 

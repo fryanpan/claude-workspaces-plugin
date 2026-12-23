@@ -44,6 +44,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { contentKind, type prose } from '@claude-workspaces/core';
+import { tracked } from './held-sizes.ts';
 import { isMeetingDocAlias, meetingDocAlias, meetingDocFilePath } from './huddle.ts';
 import { docLookupUrl } from './meeting-lookup.ts';
 import type { MeetingTitleStore } from './meeting-titler.ts';
@@ -190,12 +191,15 @@ export function createNotesTargets(deps: {
   // goes to the notes doc the first one made, where the doc's one-recorder
   // claim refuses a second recording, instead of minting another notes doc
   // and adding another link line.
-  const handedOff = new Map<string, { to: NotesDocHandoff; at: number }>();
+  const handedOff = tracked(
+    'meeting-notes-target.handedOff',
+    new Map<string, { to: NotesDocHandoff; at: number }>(),
+  );
   // Per meeting: what the first leg decided. Per doc: what the meeting
   // recording on it now writes into. The store wrapper is keyed by doc only,
   // because every `NotesDocStore` call is.
-  const decided = new Map<string, string | null>();
-  const current = new Map<string, string>();
+  const decided = tracked('meeting-notes-target.decided', new Map<string, string | null>());
+  const current = tracked('meeting-notes-target.current', new Map<string, string>());
   const keyOf = ({ docId, meetingId }: NotesTargetIds): string => `${docId}::${meetingId}`;
 
   const readRecord = (ids: NotesTargetIds): string | null | undefined => {

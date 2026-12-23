@@ -20,6 +20,7 @@
  */
 import type { KeyObject } from 'node:crypto';
 import { signHomeAnswer } from './auth/home-answer-signature.ts';
+import { tracked } from './held-sizes.ts';
 import { readAnswerKey } from './home-remotes-config.ts';
 
 /** The other server may ask a model which questions an answer covers before
@@ -130,9 +131,12 @@ export function createRemoteAnswers(opts: {
   // Reads and answers are numbered from one counter, so "this read began
   // before that answer" is a comparison of two numbers, not of two clocks.
   let seq = 0;
-  const busy = new Set<string>();
-  const settled = new Map<string, number>();
-  const doubtful = new Map<string, { boardId: string; at: number }>();
+  const busy = tracked('home-remote-answers.busy', new Set<string>());
+  const settled = tracked('home-remote-answers.settled', new Map<string, number>());
+  const doubtful = tracked(
+    'home-remote-answers.doubtful',
+    new Map<string, { boardId: string; at: number }>(),
+  );
 
   const outcomeOf = async (res: Response): Promise<RemoteAnswerResult> => {
     if (res.status >= 500 || res.status === 408) return { ok: false, reason: 'unconfirmed' };

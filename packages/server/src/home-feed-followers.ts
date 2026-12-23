@@ -9,13 +9,14 @@
  * that no Mac pulls is unchanged. Memory only: after a restart a follower is
  * known again as soon as its stream reopens, within seconds.
  */
+import { tracked } from './held-sizes.ts';
 
 /** How long after a read a board still counts as followed. */
 export const FOLLOW_READ_WINDOW_MS = 15 * 60_000;
 
 export class HomeFeedFollowers {
-  private readonly open = new Map<string, number>();
-  private readonly readAt = new Map<string, number>();
+  private readonly open = tracked('home-feed-followers.open', new Map<string, number>());
+  private readonly readAt = tracked('home-feed-followers.readAt', new Map<string, number>());
 
   constructor(private readonly now: () => number = Date.now) {}
 
