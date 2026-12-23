@@ -165,6 +165,14 @@ for (let n = 0; n < 6; n++)
     lines[at] = `${lines[at]} Alice adds word ${n}.`;
     writeFileSync(file, lines.join('\n'));
   });
+for (let n = 0; n < 3; n++)
+  await phase(`one bullet changes ${n}`, async () => {
+    const lines = readFileSync(file, 'utf8').split('\n');
+    let at = 100 + n * 90;
+    while (!/^- The .{100}/.test(lines[at]!)) at++;
+    lines[at] = `${lines[at]} Bob adds bullet ${n}.`;
+    writeFileSync(file, lines.join('\n'));
+  });
 const got = await req('GET', `${at}/content`);
 console.log(
   'FINAL',

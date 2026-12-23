@@ -12,11 +12,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fix: ['0', '1']
+        fix: [2fff63f18, b96a1ea1ca00ef6eeaba90847087ff1a94a02cf8]
         ballast: [0, 700]
-        rep: [1, 2, 3]
+        rep: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      # The real sources of one commit, under this branch's harness.
+      - run: |
+          cp packages/core/src/mark-tmp.ts "$RUNNER_TEMP/"
+          git checkout ${{ matrix.fix }} -- packages/core/src packages/server/src
+          cp "$RUNNER_TEMP/mark-tmp.ts" packages/core/src/
+          grep -c 'mark(' packages/core/src/prose-markdown.ts || true
       - uses: oven-sh/setup-bun@v2
         with: { bun-version: 1.3.10 }
       - run: bun install --frozen-lockfile
