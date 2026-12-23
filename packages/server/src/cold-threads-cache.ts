@@ -156,6 +156,8 @@ export class ColdThreadsCache {
   /** The docs the last `keep` named. */
   private wanted: ReadonlySet<string> = new Set();
   private chars = 0;
+  /** The part of `chars` that is in `kept`. */
+  private keptChars = 0;
   private hits = 0;
   private misses = 0;
 
@@ -188,12 +190,14 @@ export class ColdThreadsCache {
     for (const [docId, entry] of [...this.kept]) {
       if (docIds.has(docId)) continue;
       this.kept.delete(docId);
+      this.keptChars -= entry.chars;
       this.entries.set(docId, entry);
     }
     for (const [docId, entry] of [...this.entries]) {
       if (!docIds.has(docId)) continue;
       this.entries.delete(docId);
       this.kept.set(docId, entry);
+      this.keptChars += entry.chars;
     }
   }
 
@@ -231,7 +235,7 @@ export class ColdThreadsCache {
   forget(docId: string): void {
     const gone = this.kept.get(docId) ?? this.entries.get(docId);
     if (!gone) return;
-    this.kept.delete(docId);
+    if (this.kept.delete(docId)) this.keptChars -= gone.chars;
     this.entries.delete(docId);
     this.chars -= gone.chars;
   }
@@ -290,13 +294,15 @@ export class ColdThreadsCache {
   private put(docId: string, read: Omit<Entry, 'chars' | 'bufferBytes'>): void {
     const bufferBytes = anchorBufferBytes(read.threads);
     const entry: Entry = { ...read, chars: weigh(read.threads), bufferBytes };
-    if (entry.chars > this.maxChars) return;
-    const wanted = this.wanted.has(docId);
-    (wanted ? this.kept : this.entries).set(docId, entry);
+    // No room beside the kept docs, which stay: it goes in nowhere, and must
+    // not push the others out on the way.
+    if (this.kept.size >= this.maxDocs || this.keptChars + entry.chars > this.maxChars) return;
+    if (this.wanted.has(docId)) {
+      this.kept.set(docId, entry);
+      this.keptChars += entry.chars;
+    } else this.entries.set(docId, entry);
     this.chars += entry.chars;
     this.trim();
-    // Nothing but kept docs left and still over: the newcomer goes.
-    if (wanted && this.over()) this.forget(docId);
   }
 
   private over(): boolean {

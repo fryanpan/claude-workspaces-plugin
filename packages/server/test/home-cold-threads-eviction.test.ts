@@ -167,39 +167,65 @@ describe('a cold doc whose state could not be read', () => {
 });
 
 describe('the length of a cold doc', () => {
-  it('is read off its state once while that is unchanged, and again after a write', () => {
+  const ID = 'saltmarsh-plan';
+  let docStore: DocStore;
+  let reads: number;
+
+  beforeEach(() => {
     const state = new MemoryDocStateStore();
-    let reads = 0;
     const read = state.read.bind(state);
     state.read = (docId) => {
       reads++;
       return read(docId);
     };
-    const docStore = new DocStore({
+    docStore = new DocStore({
       dataDir,
       docState: state,
       sse: new SseBus(),
       webhooks: createWebhookDispatcher({ onLog: () => {} }),
     });
-    try {
-      const write = (text: string) => {
-        docStore.getOrCreate('saltmarsh-plan', { type: 'markdown', title: 'Saltmarsh plan' });
-        expect(docStore.docEdits.setDocContent('saltmarsh-plan', text).ok).toBe(true);
-        expect(docStore.evictDoc('saltmarsh-plan')).toBe(true);
-      };
-      write('Ten boats\n');
-      reads = 0;
-      expect(docStore.peekTextLength('saltmarsh-plan')).toBe('Ten boats'.length);
-      expect(reads).toBe(1);
-      expect(docStore.peekTextLength('saltmarsh-plan')).toBe('Ten boats'.length);
-      expect(reads).toBe(1);
+  });
+  afterEach(() => docStore.stop());
 
-      write('Ten boats and two ferries\n');
-      reads = 0;
-      expect(docStore.peekTextLength('saltmarsh-plan')).toBe('Ten boats and two ferries'.length);
-      expect(reads).toBe(1);
-    } finally {
-      docStore.stop();
-    }
+  const write = (text: string) => {
+    docStore.getOrCreate(ID, { type: 'markdown', title: 'Saltmarsh plan' });
+    expect(docStore.docEdits.setDocContent(ID, `${text}\n`).ok).toBe(true);
+    expect(docStore.evictDoc(ID)).toBe(true);
+    reads = 0;
+  };
+
+  it('is read off its state once while that is unchanged, and again after a write', () => {
+    write('Ten boats');
+    expect(docStore.peekTextLength(ID)).toBe('Ten boats'.length);
+    expect(reads).toBe(1);
+    expect(docStore.peekTextLength(ID)).toBe('Ten boats'.length);
+    expect(reads).toBe(1);
+
+    write('Ten boats and two ferries');
+    expect(docStore.peekTextLength(ID)).toBe('Ten boats and two ferries'.length);
+    expect(reads).toBe(1);
+  });
+
+  it('is the same one read through an alias, and follows a write there too', () => {
+    write('Ten boats');
+    docStore.catalog.claimAlias('tide-plan', ID);
+    expect(docStore.peekTextLength(ID)).toBe('Ten boats'.length);
+    expect(docStore.peekTextLength('tide-plan')).toBe('Ten boats'.length);
+    expect(reads).toBe(1);
+    write('Ten boats and two ferries');
+    expect(docStore.peekTextLength('tide-plan')).toBe('Ten boats and two ferries'.length);
+  });
+
+  it('is gone while the doc is archived, and read again once it is back', () => {
+    write('Ten boats');
+    expect(docStore.peekTextLength(ID)).toBe('Ten boats'.length);
+    const by = { archivedBy: 'Alice' };
+    expect(docStore.workspaces.archiveDoc(ID, by).ok).toBe(true);
+    expect(docStore.peekTextLength(ID)).toBeNull();
+    expect(docStore.workspaces.unarchiveDoc(ID, by).ok).toBe(true);
+    docStore.evictDoc(ID);
+    reads = 0;
+    expect(docStore.peekTextLength(ID)).toBe('Ten boats'.length);
+    expect(reads).toBe(1);
   });
 });
