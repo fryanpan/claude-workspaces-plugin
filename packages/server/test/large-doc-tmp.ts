@@ -65,6 +65,9 @@ for (let h = 0; h < 33; h++) {
       ).join('\n'),
     );
 }
+// Past the diff budget: 2,100 paragraphs and bullets, the same 600 KB.
+if (process.env.MANY === '1')
+  parts.splice(0, parts.length, ...Array.from({ length: 2100 }, () => prose(275)));
 const text = `${parts.join('\n\n')}\n`;
 writeFileSync(file, text);
 console.log(`doc ${text.length} chars, ${text.split('\n').length} lines, ${parts.length} blocks`);
@@ -163,14 +166,6 @@ for (let n = 0; n < 6; n++)
     let at = 40 + n * 60;
     while (!/^The .{200}/.test(lines[at]!)) at++;
     lines[at] = `${lines[at]} Alice adds word ${n}.`;
-    writeFileSync(file, lines.join('\n'));
-  });
-for (let n = 0; n < 3; n++)
-  await phase(`one bullet changes ${n}`, async () => {
-    const lines = readFileSync(file, 'utf8').split('\n');
-    let at = 100 + n * 90;
-    while (!/^- The .{100}/.test(lines[at]!)) at++;
-    lines[at] = `${lines[at]} Bob adds bullet ${n}.`;
     writeFileSync(file, lines.join('\n'));
   });
 const got = await req('GET', `${at}/content`);

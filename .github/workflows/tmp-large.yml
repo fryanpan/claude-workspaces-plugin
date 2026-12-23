@@ -12,9 +12,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fix: [2fff63f18, b96a1ea1ca00ef6eeaba90847087ff1a94a02cf8]
-        ballast: [0, 700]
+        fix: [2fff63f18, b96a1ea1ca00ef6eeaba90847087ff1a94a02cf8, c8916daabd5de837cfc3ff19db0480e70f8ea686]
+        ballast: [700]
         rep: [1, 2, 3, 4]
+        many: ['0', '1']
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -34,3 +35,4 @@ jobs:
           DASH: '1'
           FIX: ${{ matrix.fix }}
           BALLAST_MB: ${{ matrix.ballast }}
+          MANY: ${{ matrix.many }}
