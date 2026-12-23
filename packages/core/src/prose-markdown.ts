@@ -356,18 +356,26 @@ export function normalizeHeadingLevels(
   return stale.length;
 }
 
-/** Serialization keys for a fresh parse of `markdown`. A prelim (not yet
- *  integrated) Y.XmlElement exposes neither children nor attributes, so the
- *  blocks are integrated into a throwaway doc to be read. */
-function markdownBlockKeys(
-  markdown: string,
-  key: (node: Y.XmlElement | Y.XmlText, i: number) => string,
-  opts: MarkdownParseOptions,
-): string[] {
-  const scratch = new Y.Doc();
-  const fragment = getProseFragment(scratch);
-  fragment.push(parseMarkdownBlocks(markdown, opts));
-  return (fragment.toArray() as (Y.XmlElement | Y.XmlText)[]).map(key);
+/** One parse of a file, for reading only. On a large file each parse costs
+ *  about a hundred megabytes for a moment, so a reload makes one and every
+ *  step reads it. */
+export interface ReadableMarkdown {
+  /** The parsed blocks, in a throwaway doc. Never edit it: an insert into the
+   *  live doc is built from `lines`. */
+  fragment: Y.XmlFragment;
+  lines: string[];
+  starts: number[];
+  opts: MarkdownParseOptions;
+}
+
+/** Parse `markdown` into a throwaway doc. A prelim (not yet integrated)
+ *  Y.XmlElement exposes neither children nor attributes, so the blocks have to
+ *  be in some doc to be read. */
+export function readMarkdown(markdown: string, opts: MarkdownParseOptions = {}): ReadableMarkdown {
+  const { blocks, lines, starts } = parseMarkdownSource(markdown, opts);
+  const fragment = getProseFragment(new Y.Doc());
+  if (blocks.length > 0) fragment.push(blocks);
+  return { fragment, lines, starts, opts };
 }
 
 /**
@@ -387,6 +395,11 @@ export function applyMarkdownToFragment(
   markdown: string,
   opts: MarkdownParseOptions = {},
 ): boolean {
+  return applyReadMarkdown(fragment, readMarkdown(markdown, opts));
+}
+
+/** `applyMarkdownToFragment`, for a caller that has already parsed the file. */
+export function applyReadMarkdown(fragment: Y.XmlFragment, read: ReadableMarkdown): boolean {
   const prev = fragment.toArray() as (Y.XmlElement | Y.XmlText)[];
   // serializeBlock returns null for a text-empty heading, an empty XmlText and
   // a src-less image. Those still have to be told apart, so the fallback key
@@ -419,17 +432,11 @@ export function applyMarkdownToFragment(
     if (!suggestedPrev[i]) acceptedIdx.push(i);
   }
   const prevKeys = acceptedIdx.map((i) => key(prev[i]!, i));
-  const nextKeys = markdownBlockKeys(markdown, key, opts);
-  // Keyed separately from the blocks we insert: reading a prelim block's
-  // content requires integrating it into a doc, and an integrated Yjs type
-  // can't then be re-parented into the live fragment. (So the markdown is
-  // parsed twice per call — cheap next to the Yjs work, and this runs at most
-  // once per 500ms mtime poll.)
-  const next = parseMarkdownBlocks(markdown, opts);
+  const nextKeys = (read.fragment.toArray() as (Y.XmlElement | Y.XmlText)[]).map(key);
 
   // Never wipe the doc to empty. Both call sites already guard on a zero-block
   // parse, but this is exported — make it safe by construction.
-  if (next.length === 0) return false;
+  if (nextKeys.length === 0) return false;
 
   // Guard the O(n·m) table. Beyond this the destructive replace is the only
   // option — which reinstates the thread-orphaning this function exists to
@@ -441,7 +448,7 @@ export function applyMarkdownToFragment(
         'falling back to a destructive replace — thread anchors in this doc will orphan',
     );
     fragment.delete(0, fragment.length);
-    fragment.push(next);
+    fragment.push(parseLines(read.lines, read.opts).blocks);
     return true;
   }
 
@@ -451,6 +458,14 @@ export function applyMarkdownToFragment(
   const m = nextKeys.length;
   const { keptA: keptOld, keptB: keptNew } = lcsKept(prevKeys, nextKeys);
   if (keptOld.size === n && keptNew.size === m) return false;
+
+  // The blocks to insert are built again from their own lines: an integrated
+  // Yjs type can't be re-parented into the live fragment. Built before the
+  // first deletion, so a throw leaves the doc as it was.
+  const inserts = new Map<number, Y.XmlElement>();
+  for (let j = 0; j < m; j++) {
+    if (!keptNew.has(j)) inserts.set(j, blockAt(read, j));
+  }
 
   // Deletions first, right-to-left so earlier indices stay valid. `keptOld`
   // indexes the ACCEPTED (non-suggested) blocks; map back through acceptedIdx
@@ -463,9 +478,7 @@ export function applyMarkdownToFragment(
   // j-th accepted block sits (append past the end), counting suggested
   // blocks as transparent — so a proposal stays attached to its preceding
   // accepted neighbor.
-  for (let j = 0; j < m; j++) {
-    if (!keptNew.has(j)) fragment.insert(acceptedInsertPos(fragment, j), [next[j]]);
-  }
+  for (const [j, block] of inserts) fragment.insert(acceptedInsertPos(fragment, j), [block]);
   return true;
 }
 
@@ -510,10 +523,30 @@ export function parseMarkdownSource(
   markdown: string,
   opts: MarkdownParseOptions = {},
 ): ParsedMarkdownSource {
-  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  return parseLines(markdown.replace(/\r\n/g, '\n').split('\n'), opts);
+}
+
+/** A new copy of block `j` of `read`, in no doc yet. */
+function blockAt(read: ReadableMarkdown, j: number): Y.XmlElement {
+  const block = parseLines(read.lines, read.opts, read.starts[j]).blocks[0];
+  if (!block) throw new Error(`no block at line ${read.starts[j]}`);
+  return block;
+}
+
+/**
+ * The parse itself. With `only`, the line a block starts on, it reads that one
+ * block and stops. The result is the block a whole parse makes there, because
+ * the line number is all one pass of the loop carries into the next, and the
+ * lines after the block are still there to look ahead at.
+ */
+function parseLines(
+  lines: string[],
+  opts: MarkdownParseOptions,
+  only?: number,
+): ParsedMarkdownSource {
   const out: Y.XmlElement[] = [];
   const starts: number[] = [];
-  let i = 0;
+  let i = only ?? 0;
 
   // These read a line that has already had its indent stripped by the
   // caller. The indent-aware forms — `isListItemLine`, `indentOf` — are
@@ -762,7 +795,7 @@ export function parseMarkdownSource(
   // so the keys aren't merged into a single space-joined paragraph by the
   // generic line-coalescer below, and the serializer can emit `---\n…\n---`
   // verbatim. Falls through to normal parsing if there's no closing `---`.
-  if (i < lines.length && (lines[i] ?? '').trim() === '---') {
+  if (i === 0 && (lines[i] ?? '').trim() === '---') {
     let j = i + 1;
     while (j < lines.length && (lines[j] ?? '').trim() !== '---') j++;
     if (j < lines.length) {
@@ -780,7 +813,7 @@ export function parseMarkdownSource(
     }
   }
 
-  while (i < lines.length) {
+  while (i < lines.length && !(only !== undefined && out.length > 0)) {
     const line = lines[i] ?? '';
     if (line.trim() === '') {
       i++;
