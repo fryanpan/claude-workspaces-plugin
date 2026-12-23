@@ -372,7 +372,7 @@ const connect = async (i: number) => {
     rpc(send, sid, headers, 'tools/call', { name, arguments: args }, id++);
   for (const workspaceId of mine) await use('attach_agent', { workspaceId });
   for (const d of docs.filter((x) => mine.includes(x.ws)).slice(0, 25))
-    await use('watch_doc', { docId: d.id });
+    await use('watch_doc', { workspaceId: d.ws, docId: d.id });
   // One call that is never answered, as a lost loopback reply would leave.
   if (process.env.STUCK === '1' && i % 10 < 3) void use('get_doc', { docId: 'stuck-doc' });
   return { sid, headers, stop: () => feed.stop() };
@@ -489,13 +489,16 @@ const jobs: Job[] = [
         ['list_tasks', { workspaceId: boards[i] }],
         ['next_tasks', { workspaceId: boards[i] }],
         ['get_workspace', { workspaceId: boards[i] }],
-        ['list_threads', { docId: d.id }],
-        ['get_doc', { docId: d.id }],
-        ['read_doc_outline', { docId: d.id }],
+        ['list_threads', { workspaceId: d.ws, docId: d.id }],
+        ['get_doc', { workspaceId: d.ws, docId: d.id }],
+        ['read_doc_outline', { workspaceId: d.ws, docId: d.id }],
         ['find_related_work', { workspaceId: boards[i], query: prose(4) }],
         ['list_docs', { workspaceId: boards[i] }],
         ['post_status', { workspaceId: boards[i], text: prose(40) }],
-        ['create_thread', { docId: d.id, text: prose(20), find: `Mark ${n % 40} of` }],
+        [
+          'create_thread',
+          { workspaceId: d.ws, docId: d.id, text: prose(20), find: `Mark ${n % 40} of` },
+        ],
         ['heartbeat', { workspaceId: boards[i] }],
         ['list_agents', { workspaceId: boards[i] }],
       ] as Array<[string, unknown]>);

@@ -13,9 +13,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: linux, os: ubuntu-latest, boards: 30, tasks: 100, docs: 25, vhours: 6, speed: 20, rate: 3, stuck: 0 }
-          - { name: mac, os: macos-latest, boards: 30, tasks: 100, docs: 25, vhours: 5, speed: 20, rate: 3, stuck: 0 }
-          - { name: stuck, os: ubuntu-latest, boards: 30, tasks: 100, docs: 25, vhours: 6, speed: 20, rate: 3, stuck: 1 }
+          - { name: mac-base, os: macos-latest, boards: 30, tasks: 100, docs: 25, vhours: 2.5, speed: 20, rate: 3, stuck: 0, off: '' }
+          - { name: mac-no-mcp, os: macos-latest, boards: 30, tasks: 100, docs: 25, vhours: 2.5, speed: 20, rate: 3, stuck: 0, off: 'mcp' }
+          - { name: mac-no-repos, os: macos-latest, boards: 30, tasks: 100, docs: 25, vhours: 2.5, speed: 20, rate: 3, stuck: 0, off: 'repos,build,commit' }
+          - { name: mac-no-reads, os: macos-latest, boards: 30, tasks: 100, docs: 25, vhours: 2.5, speed: 20, rate: 3, stuck: 0, off: 'threads,deploy,home,board' }
+          - { name: mac-no-chat, os: macos-latest, boards: 30, tasks: 100, docs: 25, vhours: 2.5, speed: 20, rate: 3, stuck: 0, off: 'mirror,prompts,notes' }
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -26,7 +28,8 @@ jobs:
         env:
           BIN: '1'
           STUCK: ${{ matrix.stuck }}
-          SNAP: end
+          SNAP: ''
+          OFF: ${{ matrix.off }}
           BOARDS: ${{ matrix.boards }}
           TASKS: ${{ matrix.tasks }}
           DOCS: ${{ matrix.docs }}

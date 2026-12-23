@@ -91,3 +91,86 @@ const walk = (n: number, depth: number, prefix: string) => {
   if (depth < 24) for (const k of list.slice(0, 12)) walk(k, depth + 1, label(k));
 };
 walk(0, 0, 'root');
+
+// Bytes by class, the big single nodes with what points at them and what they
+// point at, and strings by who holds them.
+const cls = (n: number) => String(snap.strings[snap.nodes[n * N + iName]] ?? '?').slice(0, 60);
+const ntypes = snap.snapshot.meta.node_types[0] as string[];
+const iType = nf.indexOf('type');
+const nt = (n: number) => ntypes[snap.nodes[n * N + iType]] ?? '?';
+const edgeName = (e: number) => {
+  const t = types[snap.edges[e * E + eType]];
+  const nm = snap.edges[e * E + eName];
+  return t === 'element' || t === 'hidden'
+    ? `[${nm}]`
+    : String(snap.strings[nm] ?? nm).slice(0, 40);
+};
+const owner = new Int32Array(snap.edges.length / E);
+for (let n = 0; n < count; n++) for (let e = first[n]!; e < first[n + 1]!; e++) owner[e] = n;
+const inStart = new Uint32Array(count + 1);
+for (let e = 0; e < owner.length; e++) inStart[snap.edges[e * E + eTo] / N + 1]!++;
+for (let i = 0; i < count; i++) inStart[i + 1] = inStart[i + 1]! + inStart[i]!;
+const inFill = inStart.slice();
+const inEdge = new Uint32Array(owner.length);
+for (let e = 0; e < owner.length; e++) inEdge[inFill[snap.edges[e * E + eTo] / N]!++] = e;
+const self = (n: number) => snap.nodes[n * N + iSelf] as number;
+const byClass = new Map<string, [number, number]>();
+for (let n = 0; n < count; n++) {
+  const k = nt(n) === 'string' ? '(string)' : `${nt(n)} ${cls(n)}`;
+  const c = byClass.get(k) ?? [0, 0];
+  c[0] += 1;
+  c[1] += self(n);
+  byClass.set(k, c);
+}
+console.log('-- bytes by class');
+for (const [k, [n, b]] of [...byClass].sort((a, b) => b[1][1] - a[1][1]).slice(0, 25))
+  console.log(`${(b / 1e6).toFixed(1)}MB ${n} ${k}`);
+const up = (n: number, depth: number): string => {
+  const out: string[] = [];
+  let at = n;
+  const been = new Set<number>([n]);
+  for (let d = 0; d < depth; d++) {
+    let next = -1;
+    for (let i = inStart[at]!; i < inStart[at + 1]!; i++) {
+      const e = inEdge[i]!;
+      if (been.has(owner[e]!)) continue;
+      next = owner[e]!;
+      out.push(`${edgeName(e)}<-${cls(next)}`);
+      break;
+    }
+    if (next < 0) break;
+    been.add(next);
+    at = next;
+  }
+  return out.join(' ');
+};
+const big: number[] = [];
+for (let n = 0; n < count; n++) if (self(n) > 400_000) big.push(n);
+big.sort((a, b) => self(b) - self(a));
+console.log(`-- ${big.length} nodes over 400KB, ${big.reduce((s, n) => s + self(n), 0) / 1e6}MB`);
+for (const n of big.slice(0, 60)) {
+  const kidsOf: string[] = [];
+  const step = Math.max(1, Math.floor((first[n + 1]! - first[n]!) / 4));
+  for (let e = first[n]!; e < first[n + 1]! && kidsOf.length < 5; e += step)
+    kidsOf.push(`${edgeName(e)}=${cls(snap.edges[e * E + eTo] / N)}`);
+  console.log(
+    `${(self(n) / 1e6).toFixed(2)}MB #${snap.nodes[n * N + nf.indexOf('id')]} ${nt(n)} ${JSON.stringify(cls(n))} in=${inStart[n + 1]! - inStart[n]!} out=${first[n + 1]! - first[n]!} UP ${up(n, 8)} KIDS ${kidsOf.join(' | ')}`.slice(
+      0,
+      900,
+    ),
+  );
+}
+const holders = new Map<string, { n: number; b: number; eg: string }>();
+for (let n = 0; n < count; n++) {
+  if (nt(n) !== 'string' && cls(n) !== 'string') continue;
+  const k = up(n, 3)
+    .replace(/\[\d+\]/g, '[]')
+    .replace(/w-[\w-]+|t-[\w-]+/g, ':id');
+  const h = holders.get(k) ?? { n: 0, b: 0, eg: cls(n) };
+  h.n += 1;
+  h.b += self(n);
+  holders.set(k, h);
+}
+console.log('-- strings by holder');
+for (const [k, h] of [...holders].sort((a, b) => b[1].b - a[1].b).slice(0, 40))
+  console.log(`${(h.b / 1e6).toFixed(1)}MB ${h.n} ${k.slice(0, 260)} eg ${JSON.stringify(h.eg)}`);
