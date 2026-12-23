@@ -20,7 +20,26 @@ const via = new Int32Array(count).fill(-1);
 const order = new Int32Array(count);
 let len = 1;
 parent[0] = -1;
-for (let q = 0; q < len; q++) {
+const seen = new Uint8Array(count);
+for (let e = 0; e < snap.edges.length / E; e++) {
+  if (types[snap.edges[e * E + eType]] !== 'weak') seen[snap.edges[e * E + eTo] / N] = 1;
+}
+// JSC links many roots nowhere: once the root is walked, start again from
+// each node nothing points to, then from whatever is left (cycles).
+let pass = 0;
+let scan = 0;
+for (let q = 0; ; q++) {
+  if (q === len) {
+    while (pass < 2) {
+      while (scan < count && (parent[scan] !== -2 || (pass === 0 && seen[scan]))) scan++;
+      if (scan < count) break;
+      pass++;
+      scan = 0;
+    }
+    if (pass === 2) break;
+    parent[scan] = 0;
+    order[len++] = scan;
+  }
   const n = order[q]!;
   for (let e = first[n]!; e < first[n + 1]!; e++) {
     if (types[snap.edges[e * E + eType]] === 'weak') continue;

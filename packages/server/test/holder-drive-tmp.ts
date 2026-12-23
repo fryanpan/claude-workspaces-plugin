@@ -1,6 +1,6 @@
 // TEMPORARY measuring file: never merged. Builds a production-shaped data
 // dir, then drives the server with production's request mix, sped up.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   appendFileSync,
   mkdirSync,
@@ -8,12 +8,21 @@ import {
   readFileSync,
   readdirSync,
   statSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as Y from 'yjs';
 import { appendParagraph, openPage } from './collab-core-page.ts';
+import {
+  type Send,
+  identityHeaders,
+  initialize,
+  listen,
+  openStream,
+  rpc,
+} from './connector-harness.ts';
 
 const env = (k: string, d: number) => Number(process.env[k] ?? d);
 const BOARDS = env('BOARDS', 30);
@@ -56,7 +65,8 @@ const req = async (
   }
 };
 const post = (p: string, b: unknown) => req('POST', p, b);
-const boot = async (speed: number, log: string) => {
+const BIN = process.env.BIN ?? '0';
+const boot = async (speed: number, log: string, bin = '0') => {
   const args = speed > 1 ? ['--preload', './test/accel-tmp.ts'] : [];
   const child = spawn('bun', [...args, 'test/holder-server-tmp.ts'], {
     env: {
@@ -65,6 +75,7 @@ const boot = async (speed: number, log: string) => {
       PORT: String(PORT),
       CONTROL: String(CONTROL),
       DATA_DIR: dataDir,
+      BIN: bin,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -195,6 +206,62 @@ await pool(BOARDS * DOCS, async (i) => {
   }
   threaded.push({ ws, id: docId, threads });
 });
+// Asks on tasks, a diff review of a repo per board, and builders in worktrees.
+const repos: string[] = [];
+const git = (cwd: string, ...a: string[]) =>
+  execFileSync('git', ['-c', 'user.name=Alice', '-c', 'user.email=alice@example.com', ...a], {
+    cwd,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+const builders: Array<{ ws: string; id: string; path: string; author: unknown }> = [];
+if (!OFF.has('repos')) {
+  for (let r = 0; r < Math.min(BOARDS, 10); r++) {
+    const dir = join(files, `repo-${r}`);
+    mkdirSync(join(dir, 'docs'), { recursive: true });
+    for (let f = 0; f < 60; f++)
+      writeFileSync(join(dir, 'docs', `quay-${f}.${f % 2 ? 'ts' : 'md'}`), `${prose(300)}\n`);
+    git(dir, 'init', '-q');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-qm', 'tide');
+    for (let f = 0; f < 20; f++)
+      appendFileSync(join(dir, 'docs', `quay-${f}.${f % 2 ? 'ts' : 'md'}`), `${prose(40)}\n`);
+    repos.push(dir);
+    const ws = boards[r]!;
+    await post(`/workspaces/${ws}/attachments`, { repo: dir, base: 'HEAD' });
+    await post('/api/mounts', { path: join(dir, 'docs') });
+    for (let k = 0; k < 2; k++) {
+      const wt = join(files, `wt-${r}-${k}`);
+      git(dir, 'worktree', 'add', '-q', '-b', `b${k}`, wt);
+      const t = tasks.filter((x) => x.ws === ws)[k * 3];
+      if (!t) continue;
+      const author = agents[r % 10];
+      await post(`/workspaces/${ws}/dispatches`, {
+        taskId: t.id,
+        worktreePath: wt,
+        agentName: 'Bob builder',
+        author,
+      });
+      builders.push({ ws, id: t.id, path: wt, author });
+    }
+  }
+}
+await pool(BOARDS * 6, async (i) => {
+  const d = threaded[(i * 7) % threaded.length]!;
+  await post(`${at(d.ws, d.id)}/threads`, {
+    author: agents[i % 10],
+    text: prose(30),
+    anchor: { kind: 'subject' },
+    review: {
+      shape: 'decision',
+      headline: `Which tide table the chart ${i} reads`,
+      detail: 'The harbour table is hourly. The coast table is every ten minutes.',
+      options: [
+        { id: 'o-1', label: 'Harbour table' },
+        { id: 'o-2', label: 'Coast table' },
+      ],
+    },
+  });
+});
 await stop(child);
 console.log(
   `boards ${boards.length} tasks ${tasks.length} docs ${docs.length} threaded ${threaded.length}`,
@@ -242,10 +309,10 @@ console.log(
 
 // ---- the run
 const runLog = join(root, 'run.log');
-child = await boot(SPEED, runLog);
+child = await boot(SPEED, runLog, BIN);
 const cookie = await (await fetch(`http://127.0.0.1:${CONTROL}/cookie`)).text();
-const own = { cookie, origin: base };
-const streams: AbortController[] = [];
+const own = { cookie, origin: base, 'sec-fetch-site': 'same-origin' };
+let streams: AbortController[] = [];
 const stream = async (path: string, headers: Record<string, string> = {}) => {
   const ac = new AbortController();
   streams.push(ac);
@@ -261,12 +328,47 @@ const stream = async (path: string, headers: Record<string, string> = {}) => {
     } catch {}
   })();
 };
-if (!OFF.has('streams')) {
-  for (let b = 0; b < BOARDS; b++) {
+const openAgents = async (which: readonly number[]) => {
+  for (const b of which) {
     const a = agents[b % 10]!;
     await stream(`/workspaces/${boards[b]}/events:stream?agentId=${a.id}`);
   }
+};
+const closeStreams = () => {
+  for (const s of streams) s.abort();
+  streams = [];
+};
+const allBoards = boards.map((_, i) => i);
+if (!OFF.has('streams')) {
+  await openAgents(allBoards);
   for (const d of docs.slice(0, 5)) await stream(`${at(d.ws, d.id)}/events:stream`);
+}
+// Connector sessions, as the plugin opens them.
+const send: Send = (method, headers, body) =>
+  fetch(`${base}/mcp`, {
+    method,
+    headers: {
+      accept: 'application/json, text/event-stream',
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...headers,
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+const sessions: Array<{ sid: string; headers: Record<string, string>; stop: () => void }> = [];
+const connect = async (i: number) => {
+  const headers = identityHeaders(agents[i % 10]!.name, repos[i % (repos.length || 1)] ?? files);
+  const sid = await initialize(send, headers);
+  const feed = listen(await openStream(send, sid, headers));
+  return { sid, headers, stop: () => feed.stop() };
+};
+if (!OFF.has('mcp')) {
+  for (let i = 0; i < 10; i++) {
+    try {
+      sessions.push(await connect(i));
+    } catch (e) {
+      bad.set(`mcp ${String(e).slice(0, 200)}`, 1);
+    }
+  }
 }
 const wsBase = base.replace('http', 'ws');
 const pages = OFF.has('pages')
@@ -354,7 +456,54 @@ const jobs: Job[] = [
       );
     },
   ],
-  ['inbox', 0.3, () => req('GET', '/inbox/rows')],
+  ['inbox', 0.3, () => req('GET', `/inbox/rows?agentId=${agents[0]!.id}`)],
+  [
+    'mcp',
+    2,
+    async (n) => {
+      const i = n % (sessions.length || 1);
+      const s = sessions[i];
+      if (!s) return;
+      const tool = n % 2 ? 'list_tasks' : 'next_tasks';
+      const r = await rpc(
+        send,
+        s.sid,
+        s.headers,
+        'tools/call',
+        { name: tool, arguments: { workspaceId: boards[i] } },
+        n + 10,
+      );
+      if (r.status !== 200)
+        bad.set(`mcp call ${r.status}`, (bad.get(`mcp call ${r.status}`) ?? 0) + 1);
+      // A session that ends and comes back, as a restarted agent does.
+      if (n % 12 === 11) {
+        s.stop();
+        sessions[i] = await connect(i);
+      }
+    },
+  ],
+  [
+    'build',
+    2,
+    async (n) => {
+      const b = builders.length ? pick(builders) : null;
+      if (b)
+        appendFileSync(
+          join(b.path, 'docs', `quay-${n % 60}.${n % 2 ? 'ts' : 'md'}`),
+          `${prose(12)}\n`,
+        );
+      const r = repos.length ? pick(repos) : null;
+      if (r)
+        appendFileSync(join(r, 'docs', `quay-${n % 60}.${n % 2 ? 'ts' : 'md'}`), `${prose(12)}\n`);
+    },
+  ],
+  [
+    'commit',
+    0.2,
+    async () => {
+      if (builders.length) git(pick(builders).path, 'commit', '-qam', 'ebb');
+    },
+  ],
   [
     'suggestions',
     0.5,
@@ -452,6 +601,21 @@ for (let i = 1; i <= reports; i++) {
   await sleep((15 * 60_000) / SPEED);
   const text = await (await fetch(`http://127.0.0.1:${CONTROL}/`)).text();
   console.log(`t=${(i / 4).toFixed(2)}h ${text}`);
+  // A third of the way in most agents leave; two thirds in they come back.
+  if (!OFF.has('leave') && i === Math.round(reports / 3)) {
+    console.log('-- agents leave');
+    closeStreams();
+    for (const s of sessions) s.stop();
+    await openAgents(allBoards.slice(0, 5));
+  }
+  if (!OFF.has('leave') && i === Math.round((2 * reports) / 3)) {
+    console.log('-- agents return, one bound file hangs');
+    closeStreams();
+    await openAgents(allBoards);
+    const d = docs[7]!;
+    unlinkSync(d.file);
+    execFileSync('mkfifo', [d.file]);
+  }
   if (i === 2 && process.env.SNAP !== 'end') await snap(join(root, 'early.heapsnapshot'));
 }
 console.log('requests', JSON.stringify(Object.fromEntries(counts)));
