@@ -85,7 +85,7 @@ export function anchorBufferBytes(threads: readonly Thread[]): number {
  */
 function ownedAnchor<A>(anchor: A): A {
   if (typeof anchor !== 'object' || anchor === null) return anchor;
-  const own: Record<string, unknown> = { ...anchor };
+  const own = { ...anchor } as Record<string, unknown>;
   for (const [k, v] of Object.entries(own)) {
     if (v instanceof Uint8Array) own[k] = new Uint8Array(v);
     else if (k === 'original') own[k] = ownedAnchor(v);
