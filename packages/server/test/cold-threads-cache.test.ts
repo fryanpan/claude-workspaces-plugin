@@ -123,6 +123,59 @@ describe('ColdThreadsCache', () => {
   });
 });
 
+describe('the docs a ColdThreadsCache is told to keep', () => {
+  const ROOM = Number.MAX_SAFE_INTEGER;
+  /** Reads `ids` in order; answers which of them were decoded. */
+  const readAll = (cache: ColdThreadsCache, ids: string[]): string[] =>
+    ids.filter((id) => {
+      const r = reader([thread('t1')]);
+      cache.get(id, r.read);
+      return r.calls() > 0;
+    });
+
+  it('stay while other docs come and go, whether held before the call or after it', () => {
+    const cache = new ColdThreadsCache(3, ROOM);
+    cache.get('a', reader([thread('t1')]).read);
+    cache.keep(new Set(['a', 'b']));
+    cache.get('b', reader([thread('t1')]).read);
+    expect(readAll(cache, ['x', 'y', 'z'])).toEqual(['x', 'y', 'z']);
+    expect(readAll(cache, ['a', 'b', 'z'])).toEqual([]);
+    // Control: among the others the least recently read still goes first.
+    expect(readAll(cache, ['x'])).toEqual(['x']);
+    expect(cache.stats().docs).toBe(3);
+  });
+
+  it('are held up to the bound and no further: only the ones over it are decoded again', () => {
+    const cache = new ColdThreadsCache(3, ROOM);
+    const ids = ['a', 'b', 'c', 'd'];
+    cache.keep(new Set(ids));
+    expect(readAll(cache, ids)).toEqual(ids);
+    expect(cache.stats().docs).toBe(3);
+    expect(readAll(cache, ids)).toEqual(['d']);
+    expect(readAll(cache, ids)).toEqual(['d']);
+    expect(cache.stats().docs).toBe(3);
+  });
+
+  it('go like any other once a later call leaves them out', () => {
+    const cache = new ColdThreadsCache(2, ROOM);
+    cache.keep(new Set(['a', 'b']));
+    readAll(cache, ['a', 'b']);
+    cache.keep(new Set(['b', 'c']));
+    expect(readAll(cache, ['c'])).toEqual(['c']);
+    expect(readAll(cache, ['b', 'c'])).toEqual([]);
+    expect(readAll(cache, ['a'])).toEqual(['a']);
+  });
+
+  it('are decoded again after forget, and leave no weight behind', () => {
+    const cache = new ColdThreadsCache();
+    cache.keep(new Set(['a']));
+    readAll(cache, ['a']);
+    cache.forget('a');
+    expect(cache.stats()).toMatchObject({ docs: 0, chars: 0 });
+    expect(readAll(cache, ['a'])).toEqual(['a']);
+  });
+});
+
 describe('ColdThreadsCache across processes', () => {
   const withDir = (run: (path: string) => void) => {
     const dir = mkdtempSync(join(tmpdir(), 'cold-threads-save-'));
@@ -157,6 +210,22 @@ describe('ColdThreadsCache across processes', () => {
       const r = reader([thread('t1-read')]);
       expect(unstamped.get('task:harborlight', r.read).map((t) => t.id)).toEqual(['t1-read']);
       expect(r.calls()).toBe(1);
+    });
+  });
+
+  it('saves the kept docs last, so a smaller cache drops the others on the way in', () => {
+    withDir((path) => {
+      const cache = new ColdThreadsCache();
+      cache.keep(new Set(['task:harborlight']));
+      for (const id of ['task:harborlight', 'task:riverbend', 'task:saltmarsh']) {
+        cache.get(id, reader([thread('t1')]).read, () => 100);
+      }
+      expect(cache.save(path)).toBe(3);
+      const next = new ColdThreadsCache(1, Number.MAX_SAFE_INTEGER);
+      next.load(path);
+      const r = reader([thread('never')]);
+      next.get('task:harborlight', r.read, () => 100);
+      expect(r.calls()).toBe(0);
     });
   });
 

@@ -3159,6 +3159,17 @@ export class DocStore {
     );
   }
 
+  /** Keep these docs' cold threads ahead of any other doc's when the cache is
+   *  full (`ColdThreadsCache.keep`): the docs Home reads on every load. */
+  keepColdThreads(docIds: Iterable<string>): void {
+    const wanted = new Set<string>();
+    for (const docId of docIds) {
+      if (this.indexSaysNoThreads(docId)) continue;
+      wanted.add(this.catalog.aliasTarget(docId) ?? docId);
+    }
+    this.coldThreads.keep(wanted);
+  }
+
   /** Write the cold threads for the next start to read back; shutdown and the
    *  boot warm call it. Answers how many docs it wrote. */
   saveColdThreads(): number {
@@ -3202,17 +3213,29 @@ export class DocStore {
   /**
    * `getDocStatus().textLength`, WITHOUT making the doc resident: a resident
    * doc answers from memory, a cold one from its `.ydoc` decoded into a copy
-   * nothing keeps. Null for a doc that does not exist. The review sizer asks
-   * it of every doc a queued item links to; through `getDocStatus` each ask
-   * loaded and BOUND the doc for its window.
+   * nothing keeps, once until that state is next written. Null for a doc that
+   * does not exist. The review sizer asks it of every doc a queued item links
+   * to; through `getDocStatus` each ask loaded and BOUND the doc for its window.
    */
   peekTextLength(docId: string): number | null {
     const resident = this.peek(docId);
     if (resident) return textLengthOf(resident.ydoc, resident.meta.type);
     const type = this.peekMeta(docId)?.type;
     if (type === undefined) return null;
-    return this.readCold<number | null>(docId, null, (ydoc) => textLengthOf(ydoc, type));
+    const target = this.catalog.aliasTarget(docId) ?? docId;
+    const known = this.coldTextLengths.get(target);
+    if (known?.type === type) return known.length;
+    const length = this.readCold<number | null>(target, null, (ydoc) => textLengthOf(ydoc, type));
+    if (length !== null) this.coldTextLengths.set(target, { type, length });
+    return length;
   }
+
+  /** What `peekTextLength` read off cold docs, each forgotten by the write
+   *  that changes its doc's state. Numbers, for the docs review items link to. */
+  private readonly coldTextLengths = tracked(
+    'doc-store.coldTextLengths',
+    new Map<string, { type: DocType; length: number }>(),
+  );
 
   /**
    * Every comment across a doc's threads, WITHOUT making it resident — the
@@ -4151,10 +4174,14 @@ export class DocStore {
    * Doc ids are validated in the API layer before they get here.
    */
   private get state(): DocStateStore {
-    // Every write forgets the doc's cached cold threads (`cold-threads-cache.ts`).
+    // Every write forgets what was read off the doc's state while it was cold:
+    // its threads (`cold-threads-cache.ts`) and its length.
     this.stateStore ??= forgettingWrites(
       this.cfg.docState ?? new DiskDocStateStore(this.cfg.dataDir),
-      (docId) => this.coldThreads.forget(docId),
+      (docId) => {
+        this.coldThreads.forget(docId);
+        this.coldTextLengths.delete(docId);
+      },
     );
     return this.stateStore;
   }
