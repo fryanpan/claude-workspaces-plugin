@@ -10,6 +10,8 @@ import { join } from 'node:path';
 import * as Y from 'yjs';
 import { DocStore } from '../src/doc-store.ts';
 import { heldSizes } from '../src/held-sizes.ts';
+import { SseBus } from '../src/sse.ts';
+import { createWebhookDispatcher } from '../src/webhooks.ts';
 import {
   largestStructs,
   pendingUpdates,
@@ -75,7 +77,11 @@ describe('a doc store', () => {
   afterEach(() => rmSync(dataDir, { recursive: true, force: true }));
 
   it('counts its resident docs under the registry', () => {
-    const store = new DocStore({ dataDir });
+    const store = new DocStore({
+      dataDir,
+      sse: new SseBus(),
+      webhooks: createWebhookDispatcher({ onLog: () => {} }),
+    });
     try {
       const before = heldSizes.read();
       const doc = store.getOrCreate('saltmarsh');
