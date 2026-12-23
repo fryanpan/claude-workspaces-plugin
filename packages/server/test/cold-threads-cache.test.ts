@@ -9,7 +9,8 @@ import { describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Thread } from '@claude-workspaces/core';
+import { type Thread, createThread, listThreadsWithLinks } from '@claude-workspaces/core';
+import * as Y from 'yjs';
 import {
   ColdThreadsCache,
   anchorBufferBytes,
@@ -186,6 +187,49 @@ describe('anchorBufferBytes', () => {
     expect(anchorBufferBytes([])).toBe(0);
     const onElement = { ...thread('t'), anchor: { kind: 'element', selector: 'p' } };
     expect(anchorBufferBytes([onElement as unknown as Thread])).toBe(0);
+  });
+});
+
+describe('a cached doc and the bytes it was decoded from', () => {
+  /** The threads of a saved doc of about 50KB, decoded as a cold read does. */
+  const decoded = (): Thread[] => {
+    const doc = new Y.Doc();
+    const text = doc.getText('content');
+    text.insert(0, 'The tide turns at noon. '.repeat(2_000));
+    const rel = (i: number) =>
+      Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(text, i));
+    const range = {
+      kind: 'text-range' as const,
+      startRel: rel(4),
+      endRel: rel(8),
+      snippet: { text: 'tide' },
+    };
+    const anchors = [range, { kind: 'orphan' as const, original: range, lastSeenAt: 1 }];
+    for (const [i, anchor] of anchors.entries()) {
+      createThread(doc, {
+        threadId: `t${i}`,
+        anchor,
+        createdBy: { id: 'alice', name: 'Alice', kind: 'known', color: '#2a6f97' },
+        firstComment: { id: `c${i}`, text: 'Which tide?' },
+      });
+    }
+    const copy = new Y.Doc();
+    Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc));
+    return listThreadsWithLinks(copy);
+  };
+
+  it('keeps the anchor positions and lets the rest of the doc go', () => {
+    const fresh = decoded();
+    // The control: straight from the decode, an anchor holds the whole doc.
+    expect(anchorBufferBytes(fresh)).toBeGreaterThan(40_000);
+
+    const cache = new ColdThreadsCache();
+    const first = cache.get('chart', () => fresh);
+    const again = cache.get('chart', () => []);
+    for (const kept of [first, again]) {
+      expect(kept).toEqual(fresh);
+      expect(anchorBufferBytes(kept)).toBeLessThan(1_000);
+    }
   });
 });
 
