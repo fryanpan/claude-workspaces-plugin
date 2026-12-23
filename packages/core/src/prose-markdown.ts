@@ -447,8 +447,10 @@ export function applyReadMarkdown(fragment: Y.XmlFragment, read: ReadableMarkdow
       `[prose] ${prevKeys.length}→${nextKeys.length} blocks exceeds the diff budget; ` +
         'falling back to a destructive replace — thread anchors in this doc will orphan',
     );
+    // Built before the delete, so a throw leaves the doc as it was.
+    const next = parseLines(read.lines, read.opts).blocks;
     fragment.delete(0, fragment.length);
-    fragment.push(parseLines(read.lines, read.opts).blocks);
+    fragment.push(next);
     return true;
   }
 
