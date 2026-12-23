@@ -261,7 +261,7 @@ export function createCrossReview(ctx: CrossReviewContext): CrossReview {
 
   /** `walk` over every live board: the read Home makes on each load, so its
    *  docs are the ones the cold-threads cache holds on to when it is full. */
-  const overEveryBoard = <T>(walk: () => T): Promise<T> => {
+  const overEveryBoard = async <T>(walk: () => T): Promise<T> => {
     const targets = readTargets(liveBoards());
     docStore.keepColdThreads(targets.keys());
     return withThreadsAhead(targets, walk);

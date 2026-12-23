@@ -200,8 +200,10 @@ export class ColdThreadsCache {
   /** The threads `read` gives for `docId`, decoded at most once while its
    *  state is unchanged. A fresh array each call, so no caller can reorder
    *  another's. `stampOf` is the doc state's save time now: it is recorded
-   *  with a decode, and a restored entry answers only while it still matches. */
-  get(docId: string, read: () => Thread[], stampOf?: () => number | undefined): Thread[] {
+   *  with a decode, and a restored entry answers only while it still matches.
+   *  A `read` that answers null had nothing to read or could not read it: that
+   *  answers empty and is not kept, so the next read tries again. */
+  get(docId: string, read: () => Thread[] | null, stampOf?: () => number | undefined): Thread[] {
     let hit = this.kept.get(docId) ?? this.entries.get(docId);
     if (hit?.restored) {
       if (hit.stamp !== undefined && stampOf?.() === hit.stamp) hit.restored = false;
@@ -218,7 +220,9 @@ export class ColdThreadsCache {
     this.misses++;
     // Before the read, so a stamp can only be older than the bytes it names.
     const stamp = stampOf?.();
-    const threads = read().map((t) => ({ ...t, anchor: ownedAnchor(t.anchor) }));
+    const decoded = read();
+    if (decoded === null) return [];
+    const threads = decoded.map((t) => ({ ...t, anchor: ownedAnchor(t.anchor) }));
     this.put(docId, { threads, stamp, restored: false });
     return threads.slice();
   }

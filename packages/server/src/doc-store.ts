@@ -3147,7 +3147,7 @@ export class DocStore {
       target,
       () => {
         this.coldThreadDecodes++;
-        return this.readCold(target, [], (ydoc) => listThreadsWithLinks(ydoc));
+        return this.readCold<Thread[] | null>(target, null, (ydoc) => listThreadsWithLinks(ydoc));
       },
       () => {
         try {
