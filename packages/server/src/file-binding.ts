@@ -1,3 +1,14 @@
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import {
+  type DocMeta,
+  type DocOriginRepo,
+  type WebhookPayload,
+  contentKind,
+  prose,
+  suggestOps,
+} from '@claude-workspaces/core';
+import * as Y from 'yjs';
 /**
  * The file bindings: everything that keeps a live doc and a file on disk
  * saying the same thing. `attachFile` and its flat-text twins, the shared
@@ -21,17 +32,7 @@
  * bound-doc sync behaviour rests on, and this file moved them without
  * touching them.
  */
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import {
-  type DocMeta,
-  type DocOriginRepo,
-  type WebhookPayload,
-  contentKind,
-  prose,
-  suggestOps,
-} from '@claude-workspaces/core';
-import * as Y from 'yjs';
+import { mark } from '../../core/src/mark-tmp.ts';
 import { isBoardOwnedDoc } from './doc-ids.ts';
 import {
   canonicalRepoRoot,
@@ -2377,7 +2378,10 @@ export class FileBindings {
     // (backup + syncError + reassert over the human's formatting). Parse
     // cost is fine here: we only get this far on a detected mtime change.
     const opts = parseOptsFor(binding.path);
-    const diskNormalized = prose.normalizeMarkdown(md, opts);
+    const shared = process.env.FIX === '1' ? prose.parseMarkdownFragment(md, opts) : undefined;
+    const diskNormalized = shared
+      ? prose.serializeFragmentToMarkdown(shared)
+      : prose.normalizeMarkdown(md, opts);
     if (diskNormalized === currentSerialized) {
       // Formatting-variant of the live content — semantically in-sync.
       // Leave the file as the external tool wrote it.
@@ -2405,7 +2409,7 @@ export class FileBindings {
     // decision === 'apply' — disk changed externally and the live doc is clean.
     let blocks: Y.XmlElement[];
     try {
-      blocks = prose.parseMarkdownBlocks(md, opts);
+      blocks = shared ? (shared.toArray() as Y.XmlElement[]) : prose.parseMarkdownBlocks(md, opts);
     } catch (err) {
       // A parse throw used to vanish into the setTimeout callback, leaving
       // the doc silently serving pre-edit content. Record + log instead so
@@ -2446,12 +2450,16 @@ export class FileBindings {
     // safe to let disk win — but it says nothing about the file having moved
     // FORWARD. A shortened copy is applied by the same arm as an edited one,
     // and the words it drops were only ever in the `.ydoc`.
-    const delta = blockDelta(
-      blockTexts(fragment.toArray() as Y.XmlElement[]),
-      incomingBlockTexts(blocks),
+    const delta = mark('block delta', () =>
+      blockDelta(
+        mark('texts of live blocks', () => blockTexts(fragment.toArray() as Y.XmlElement[])),
+        mark('texts of incoming blocks', () =>
+          shared ? blockTexts(blocks) : incomingBlockTexts(blocks),
+        ),
+      ),
     );
     doc.ydoc.transact(() => {
-      prose.applyMarkdownToFragment(fragment, md, opts);
+      prose.applyMarkdownToFragment(fragment, md, opts, shared);
     }, 'file-watch');
     const sidsAfter = new Set(suggestOps.scanSuggestions(fragment).keys());
     const droppedSids = [...sidsBefore].filter((sid) => !sidsAfter.has(sid));

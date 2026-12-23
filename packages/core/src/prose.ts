@@ -98,6 +98,7 @@ export {
   applyMarkdownToFragment,
   parseMarkdownBlocks,
   normalizeMarkdown,
+  parseMarkdownFragment,
   serializeFragmentToMarkdown,
   serializeFragmentDroppingHardBreaks,
   serializeBlockToMarkdown,

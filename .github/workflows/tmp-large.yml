@@ -12,9 +12,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { edits: 0, one: '0', walk: old, dash: '1', ballast: 700 }
-          - { edits: 0, one: '0', walk: new, dash: '1', ballast: 700 }
+        fix: ['0', '1']
+        ballast: [0, 700]
+        rep: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -22,8 +22,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: cd packages/server && bun test/large-doc-tmp.ts
         env:
-          EDITS: ${{ matrix.edits }}
-          ONE_LIST: ${{ matrix.one }}
-          WALK: ${{ matrix.walk }}
-          DASH: ${{ matrix.dash }}
+          EDITS: 0
+          ONE_LIST: '0'
+          DASH: '1'
+          FIX: ${{ matrix.fix }}
           BALLAST_MB: ${{ matrix.ballast }}

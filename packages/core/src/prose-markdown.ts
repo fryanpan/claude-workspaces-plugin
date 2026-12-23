@@ -1,3 +1,7 @@
+import * as Y from 'yjs';
+import { frontMatterLines } from './doc-metadata.ts';
+import { footnoteEndAt } from './footnotes.ts';
+import { LCS_CELL_BUDGET, lcsKept } from './lcs.ts';
 /**
  * Markdown in, markdown out: the only two directions the prose fragment is
  * ever converted along, and the block vocabulary shared by both.
@@ -17,10 +21,6 @@
  * Builds on `prose-fragment.ts`. Imports no sibling in the family.
  */
 import { mark } from './mark-tmp.ts';
-import * as Y from 'yjs';
-import { frontMatterLines } from './doc-metadata.ts';
-import { footnoteEndAt } from './footnotes.ts';
-import { LCS_CELL_BUDGET, lcsKept } from './lcs.ts';
 import { getProseFragment, headingLevelOf } from './prose-fragment.ts';
 import { BLOCK_IDENTITY_ATTRS } from './prose-identity.ts';
 import { imageFromLine, imageLineOf, isImageLine } from './prose-image-line.ts';
@@ -361,7 +361,10 @@ export function normalizeHeadingLevels(
  *  integrated) Y.XmlElement exposes neither children nor attributes, so the
  *  blocks are integrated into a throwaway doc to be read. */
 function markdownBlockKeys(...a: any[]): any {
-  return mark(() => `markdownBlockKeys`, () => (markdownBlockKeys0 as any)(...a));
+  return mark(
+    () => `markdownBlockKeys`,
+    () => (markdownBlockKeys0 as any)(...a),
+  );
 }
 function markdownBlockKeys0(
   markdown: string,
@@ -387,12 +390,16 @@ function markdownBlockKeys0(
  * Returns true if the fragment changed.
  */
 export function applyMarkdownToFragment(...a: any[]): any {
-  return mark(() => `applyMarkdownToFragment`, () => (applyMarkdownToFragment0 as any)(...a));
+  return mark(
+    () => `applyMarkdownToFragment`,
+    () => (applyMarkdownToFragment0 as any)(...a),
+  );
 }
 function applyMarkdownToFragment0(
   fragment: Y.XmlFragment,
   markdown: string,
   opts: MarkdownParseOptions = {},
+  parsed?: Y.XmlFragment,
 ): boolean {
   const prev = fragment.toArray() as (Y.XmlElement | Y.XmlText)[];
   // serializeBlock returns null for a text-empty heading, an empty XmlText and
@@ -425,14 +432,18 @@ function applyMarkdownToFragment0(
   for (let i = 0; i < prev.length; i++) {
     if (!suggestedPrev[i]) acceptedIdx.push(i);
   }
-  const prevKeys = acceptedIdx.map((i) => key(prev[i]!, i));
-  const nextKeys = markdownBlockKeys(markdown, key, opts);
+  const prevKeys = mark('prevKeys', () => acceptedIdx.map((i) => key(prev[i]!, i)));
+  const nextKeys = parsed
+    ? mark('nextKeys, shared parse', () =>
+        (parsed.toArray() as (Y.XmlElement | Y.XmlText)[]).map(key),
+      )
+    : markdownBlockKeys(markdown, key, opts);
   // Keyed separately from the blocks we insert: reading a prelim block's
   // content requires integrating it into a doc, and an integrated Yjs type
   // can't then be re-parented into the live fragment. (So the markdown is
   // parsed twice per call — cheap next to the Yjs work, and this runs at most
   // once per 500ms mtime poll.)
-  const next = parseMarkdownBlocks(markdown, opts);
+  const next = mark('parse of the blocks to insert', () => parseMarkdownBlocks(markdown, opts));
 
   // Never wipe the doc to empty. Both call sites already guard on a zero-block
   // parse, but this is exported — make it safe by construction.
@@ -462,17 +473,19 @@ function applyMarkdownToFragment0(
   // Deletions first, right-to-left so earlier indices stay valid. `keptOld`
   // indexes the ACCEPTED (non-suggested) blocks; map back through acceptedIdx
   // so fully-suggested blocks are never deleted.
-  for (let a = n - 1; a >= 0; a--) {
-    if (!keptOld.has(a)) fragment.delete(acceptedIdx[a]!, 1);
-  }
-  // The fragment now holds the kept accepted blocks in order, interleaved
-  // with any surviving fully-suggested blocks. Insert new block j where the
-  // j-th accepted block sits (append past the end), counting suggested
-  // blocks as transparent — so a proposal stays attached to its preceding
-  // accepted neighbor.
-  for (let j = 0; j < m; j++) {
-    if (!keptNew.has(j)) fragment.insert(acceptedInsertPos(fragment, j), [next[j]]);
-  }
+  mark(`the Yjs writes, ${n - keptOld.size} out ${m - keptNew.size} in`, () => {
+    for (let a = n - 1; a >= 0; a--) {
+      if (!keptOld.has(a)) fragment.delete(acceptedIdx[a]!, 1);
+    }
+    // The fragment now holds the kept accepted blocks in order, interleaved
+    // with any surviving fully-suggested blocks. Insert new block j where the
+    // j-th accepted block sits (append past the end), counting suggested
+    // blocks as transparent — so a proposal stays attached to its preceding
+    // accepted neighbor.
+    for (let j = 0; j < m; j++) {
+      if (!keptNew.has(j)) fragment.insert(acceptedInsertPos(fragment, j), [next[j]]);
+    }
+  });
   return true;
 }
 
@@ -488,6 +501,18 @@ function acceptedInsertPos(fragment: Y.XmlFragment, j: number): number {
     accepted++;
   }
   return kids.length;
+}
+
+export function parseMarkdownFragment(
+  markdown: string,
+  opts: MarkdownParseOptions = {},
+): Y.XmlFragment {
+  return mark('parseMarkdownFragment', () => {
+    const scratch = getProseFragment(new Y.Doc());
+    const blocks = parseMarkdownBlocks(markdown, opts);
+    if (blocks.length > 0) scratch.push(blocks);
+    return scratch;
+  });
 }
 
 export function parseMarkdownBlocks(
@@ -514,7 +539,10 @@ export interface ParsedMarkdownSource {
  * edit did not touch (`prose-keep-source.ts`).
  */
 export function parseMarkdownSource(...a: any[]): any {
-  return mark(() => `parseMarkdownSource`, () => (parseMarkdownSource0 as any)(...a));
+  return mark(
+    () => `parseMarkdownSource`,
+    () => (parseMarkdownSource0 as any)(...a),
+  );
 }
 function parseMarkdownSource0(
   markdown: string,
@@ -1223,7 +1251,10 @@ function cellParagraph(lines: string[]): Y.XmlElement {
  * uses this to tell pure normalization drift apart from a real edit.
  */
 export function normalizeMarkdown(...a: any[]): any {
-  return mark(() => `normalizeMarkdown`, () => (normalizeMarkdown0 as any)(...a));
+  return mark(
+    () => `normalizeMarkdown`,
+    () => (normalizeMarkdown0 as any)(...a),
+  );
 }
 function normalizeMarkdown0(markdown: string, opts: MarkdownParseOptions = {}): string {
   const doc = new Y.Doc();
@@ -1262,7 +1293,10 @@ export function serializeFragmentToMarkdown(fragment: Y.XmlFragment): string {
  * one piece.
  */
 export function serializeFragmentParts(...a: any[]): any {
-  return mark(() => `serializeFragmentParts`, () => (serializeFragmentParts0 as any)(...a));
+  return mark(
+    () => `serializeFragmentParts`,
+    () => (serializeFragmentParts0 as any)(...a),
+  );
 }
 function serializeFragmentParts0(fragment: Y.XmlFragment): string[] {
   const children = fragment.toArray();

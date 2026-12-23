@@ -127,12 +127,12 @@ const anchor = async (h: number) => {
   const a = await req('POST', `${at}/agent_anchors`, { find: `Watch ${h}`, occurrence: 1 });
   return a.anchorId ?? a.id ?? a.anchor?.id;
 };
-const insert = async (id: string, n: number) =>
+const _insert = async (id: string, n: number) =>
   req('POST', `${at}/agent_anchors/${id}/insert_blocks`, {
     markdown: `- Note ${n}: ${prose(300)}\n- Second: ${prose(200)}`,
     author: ALICE,
   });
-for (let i = 0; i < EDITS; i++) await insert(await anchor(1 + (i % 9)), i);
+for (let i = 0; i < EDITS; i++) await _insert(await anchor(1 + (i % 9)), i);
 await sleep(3000);
 await stop(child);
 const du = (d: string): string[] =>
@@ -154,33 +154,25 @@ const phase = async (name: string, f: () => Promise<unknown>, settle = 8000) => 
   await sleep(settle);
   phases.push([`${name} (${ms}ms)`, from, Date.now()]);
 };
-let id = '';
+
 await phase('idle', async () => {}, 5000);
-await phase('anchor, doc cold', async () => void (id = await anchor(5)));
-await phase('insert 1', () => insert(id, 1));
-await phase('anchor again', async () => void (id = await anchor(6)));
-await phase('insert 2', () => insert(id, 2));
-await phase('ten inserts', async () => {
-  for (let i = 0; i < 10; i++) {
-    await insert(id, 10 + i);
-    await sleep(1200);
-  }
-});
-await phase('a block leaves the file', async () => {
-  const now = readFileSync(file, 'utf8');
-  const cut = now.split('\n\n');
-  cut.splice(6, 1);
-  writeFileSync(file, cut.join('\n\n'));
-});
+await phase('cold load', () => req('GET', `${at}/content`));
+for (let n = 0; n < 6; n++)
+  await phase(`one line changes ${n}`, async () => {
+    const lines = readFileSync(file, 'utf8').split('\n');
+    let at = 40 + n * 60;
+    while (!/^The .{200}/.test(lines[at]!)) at++;
+    lines[at] = `${lines[at]} Alice adds word ${n}.`;
+    writeFileSync(file, lines.join('\n'));
+  });
 const got = await req('GET', `${at}/content`);
 console.log(
+  'FINAL',
+  Bun.hash(JSON.stringify([got.plainText, got.blocks])).toString(16),
+  `words found ${[0, 1, 2, 3, 4, 5].filter((n) => String(got.plainText).includes(`Alice adds word ${n}.`)).length}`,
   'syncError',
-  JSON.stringify(got.syncError ?? got.doc?.syncError ?? got.meta?.syncError)?.slice(0, 200),
-  Object.keys(got).join(),
+  JSON.stringify(got.syncError),
 );
-await phase('anchor, syncError', async () => void (id = await anchor(7)));
-await phase('insert, syncError', () => insert(id, 30));
-await phase('get_doc', () => req('GET', `${at}/content`));
 child.kill('SIGKILL');
 sampler.kill();
 await sleep(500);

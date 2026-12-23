@@ -15,7 +15,6 @@
  */
 import * as Y from 'yjs';
 import { decodeRelativePositionSafe } from './anchor/validate.ts';
-import { mark } from './mark-tmp.ts';
 import { readBlockAuthor } from './prose-identity.ts';
 
 export const PROSE_FRAGMENT_KEY = 'prose';
@@ -51,33 +50,25 @@ export interface TextSegment {
  * synthetic "\n\n" separator between them so the flat text has paragraph
  * breaks — but the separator is NOT part of any node (no way to edit it
  * via find_and_replace, which is what we want).
+ *
+ * The text is collected in pieces and joined once. Reading the text so far at
+ * each block (`plainText.endsWith`) makes the engine copy all of it each time:
+ * one walk of a 600 KB doc with 1,300 bullets allocated over a gigabyte.
  */
 export function walkProse(fragment: Y.XmlFragment): {
   plainText: string;
   segments: TextSegment[];
 } {
-  return mark('walkProse', () => walkProse0(fragment));
-}
-function walkProse0(fragment: Y.XmlFragment): {
-  plainText: string;
-  segments: TextSegment[];
-} {
   const segments: TextSegment[] = [];
-  let plainText = '';
-  let docOffset = 0;
-  const NEW = process.env.WALK === 'new';
   const pieces: string[] = [];
+  /** The last two characters collected, enough to know if a break is due. */
   let tail = '';
-  const append = (t: string): void => {
-    if (!NEW) {
-      plainText += t;
-      return;
-    }
-    pieces.push(t);
-    tail = t.length >= 2 ? t.slice(-2) : (tail + t).slice(-2);
+  let docOffset = 0;
+
+  const append = (text: string): void => {
+    pieces.push(text);
+    tail = (tail + text.slice(-2)).slice(-2);
   };
-  const atBreak = () =>
-    NEW ? tail === '' || tail === '\n\n' : plainText.length === 0 || plainText.endsWith('\n\n');
 
   const visit = (
     node: Y.XmlElement | Y.XmlText | Y.XmlFragment,
@@ -112,7 +103,7 @@ function walkProse0(fragment: Y.XmlFragment): {
     }
     if (node instanceof Y.XmlElement) {
       // New block? Insert a paragraph break before it (but not at the start).
-      if (isBlock(node.nodeName) && !atBreak()) {
+      if (isBlock(node.nodeName) && tail !== '' && tail !== '\n\n') {
         append('\n\n');
         docOffset += 2;
       }
@@ -130,7 +121,7 @@ function walkProse0(fragment: Y.XmlFragment): {
   };
 
   visit(fragment, null, null);
-  return { plainText: NEW ? pieces.join('') : plainText, segments };
+  return { plainText: pieces.join(''), segments };
 }
 
 function isBlock(tag: string): boolean {
