@@ -156,6 +156,21 @@ describe('the docs a ColdThreadsCache is told to keep', () => {
     expect(cache.stats().docs).toBe(3);
   });
 
+  it('do not push the others out when they would not fit anyway', () => {
+    const cache = new ColdThreadsCache(100, 12_000);
+    const sized = (chars: number) => reader([thread('t1', 'x'.repeat(chars))]);
+    cache.keep(new Set(['a', 'b']));
+    cache.get('a', sized(8_000).read);
+    cache.get('x', sized(2_000).read);
+    // Bigger than the room the kept docs leave: turned away, and 'x' stays.
+    cache.get('b', sized(5_000).read);
+    expect(readAll(cache, ['a', 'x'])).toEqual([]);
+    // Control: a kept doc that does fit takes the room 'x' had.
+    cache.get('b', sized(3_000).read);
+    expect(readAll(cache, ['a', 'b'])).toEqual([]);
+    expect(readAll(cache, ['x'])).toEqual(['x']);
+  });
+
   it('go like any other once a later call leaves them out', () => {
     const cache = new ColdThreadsCache(2, ROOM);
     cache.keep(new Set(['a', 'b']));
@@ -226,6 +241,24 @@ describe('ColdThreadsCache across processes', () => {
       const r = reader([thread('never')]);
       next.get('task:harborlight', r.read, () => 100);
       expect(r.calls()).toBe(0);
+    });
+  });
+
+  it('a kept entry read back is decoded again when its doc was written since', () => {
+    withDir((path) => {
+      const first = new ColdThreadsCache();
+      first.get('task:harborlight', reader([thread('t1')]).read, () => 100);
+      expect(first.save(path)).toBe(1);
+
+      const next = new ColdThreadsCache();
+      next.keep(new Set(['task:harborlight']));
+      next.load(path);
+      const moved = reader([thread('t1-new')]);
+      for (let i = 0; i < 2; i++) {
+        const threads = next.get('task:harborlight', moved.read, () => 101);
+        expect(threads.map((t) => t.id)).toEqual(['t1-new']);
+      }
+      expect(moved.calls()).toBe(1);
     });
   });
 
