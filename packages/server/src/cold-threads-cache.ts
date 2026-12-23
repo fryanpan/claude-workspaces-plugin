@@ -36,6 +36,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Thread } from '@claude-workspaces/core';
+import { ChurnMap } from './churn-map.ts';
 import type { DocStateArea, DocStateStore } from './doc-state/store.ts';
 import { heldSizes, sumOf } from './held-sizes.ts';
 
@@ -140,7 +141,7 @@ interface Entry {
 
 export class ColdThreadsCache {
   /** Insertion order is recency: a read moves its entry to the end. */
-  private readonly entries = new Map<string, Entry>();
+  private readonly entries = new ChurnMap<string, Entry>();
   private chars = 0;
   private hits = 0;
   private misses = 0;

@@ -45,6 +45,39 @@ describe('ColdThreadsCache', () => {
     expect(cache.stats()).toMatchObject({ docs: 1, hits: 1, misses: 1 });
   });
 
+  // A Map that drops and re-adds entries rebuilds its table, and each old
+  // table points at the next. On macOS a stale pointer in the engine keeps one
+  // old table, and through it every later one and all it ever held. A paused
+  // iterator keeps one the same way on every system.
+  it('lets go of evicted comments while an early table of its map is still held', async () => {
+    const LIVE = 100;
+    const cache = new ColdThreadsCache(LIVE);
+    const decoded: WeakRef<object>[] = [];
+    const visit = (from: number, to: number): void => {
+      for (let i = from; i < to; i++) {
+        cache.get(`task:saltmarsh-${i}`, () => {
+          const threads = [thread(`t${i}`)];
+          decoded.push(new WeakRef(threads[0]?.comments as object));
+          return threads;
+        });
+      }
+    };
+    visit(0, LIVE);
+    const entries = Reflect.get(cache, 'entries') as { values(): Iterator<unknown> };
+    const paused = entries.values();
+    paused.next();
+    for (let from = LIVE; from < 4000; from += 100) {
+      visit(from, from + 100);
+      await new Promise((r) => setImmediate(r));
+    }
+    Bun.gc(true);
+    await new Promise((r) => setImmediate(r));
+    Bun.gc(true);
+    expect(cache.stats().docs).toBe(LIVE);
+    expect(decoded.filter((r) => r.deref() !== undefined).length).toBeLessThan(1000);
+    expect(paused.next().done).toBe(false);
+  });
+
   it('forget makes the next read decode again', () => {
     const cache = new ColdThreadsCache();
     const r = reader([thread('t1')]);

@@ -213,6 +213,12 @@ and the boot warm write it to `cold-threads.json` in the data dir, and the next
 start reads it back, trusting an entry only while its `.ydoc` still has the
 mtime it was decoded at. On the disk backend only.
 
+`churn-map.ts` joins the doc-store group and moves no boundary. It is the `Map`
+the cold-threads cache keeps its entries in, replaced by a fresh copy after as
+many deletes as it has entries. A plain `Map` that drops entries all day could
+keep every entry it ever dropped on macOS; the file's header says how. Use it
+for a long-lived collection whose dropped entries are large.
+
 `doc-create-conflict.ts` joins the doc-store group and moves no boundary; the
 `doc-*.ts` glob draws it. It decides whether a create naming an existing doc
 would repoint that doc to another file or type, which `POST
