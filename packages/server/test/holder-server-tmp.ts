@@ -101,3 +101,9 @@ Bun.serve({
   },
 });
 console.log('ready');
+
+// Live heap of the size a long-running server holds: small objects, kept.
+const ballast: object[] = [];
+for (let i = 0; i < Number(process.env.BALLAST_MB ?? 0) * 9000; i++)
+  ballast.push({ id: i, name: `Harborlight ${i}`, tags: [i, i + 1], next: null });
+(globalThis as unknown as { __ballast: object[] }).__ballast = ballast;
