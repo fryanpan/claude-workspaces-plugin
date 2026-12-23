@@ -70,9 +70,11 @@
      are re-pointed in tokens.css, like the names above. */
 
   /* Text and marks on something filled. `--on-fill` is for a solid accent,
-     green, orange or avatar ground; `--bg` is the page, which is a different
-     job even though both are white. */
+     green or orange ground; `--on-avatar` is for a person's or an agent's own
+     color, which no theme changes; `--bg` is the page, which is a different
+     job even though all three are white. */
   --on-fill: #fff;
+  --on-avatar: #fff;
   --on-highlight: #1b1f23;
 
   /* A dark notice over the page: the toasts and the stale-client line. */
@@ -180,7 +182,8 @@
 
   /* The lead chat (lead-chat/*.ts). It draws in shadow roots, which these
      cross, and on pages without this file, so each use there repeats the
-     value as its fallback: `color-roles-css.test.ts` holds the two equal. */
+     value as its fallback. Change both: `color-roles-css.test.ts` compares
+     all but four of them (paused, selected, and two of the wizard's). */
   --chat-active: #c96442;
   --chat-paused-bg: #fff;
   --chat-alert: #d1242f;
@@ -2308,7 +2311,7 @@ body.threads-resizing {
   justify-content: center;
   font-size: 13px;
   font-weight: 600;
-  color: var(--on-fill);
+  color: var(--on-avatar);
   margin-bottom: 4px;
 }
 #composer-text,
@@ -2555,7 +2558,7 @@ body.composer-open #editor > .ProseMirror ::selection {
   height: 24px;
   border-radius: 50%;
   background: var(--accent);
-  color: var(--on-fill);
+  color: var(--on-avatar);
   font-size: 11px;
   font-weight: 600;
 }
@@ -2709,7 +2712,7 @@ body.composer-open #editor > .ProseMirror ::selection {
   border: 1px solid var(--border);
   border-radius: 50%;
   background: var(--bg-hover);
-  color: var(--on-fill);
+  color: var(--on-avatar);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.02em;

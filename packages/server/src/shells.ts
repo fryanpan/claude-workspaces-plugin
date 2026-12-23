@@ -1095,8 +1095,10 @@ function renderLandingArtifact(a: LandingArtifact): string {
  */
 export const LANDING_CSS = `
 *{box-sizing:border-box}
-/* The page's colors by the job each does, so a second theme redefines these
-   and no rule. Named --home-* because the lead chat docks on this page and
+/* This sheet's colors by the job each does, so a second theme redefines these
+   and none of its rules. The goal rows, other servers' boards, the bottom bar
+   and the inbox still write their own in landing-goals, landing-remote,
+   landing-nav and inbox/section-css. Named --home-* because the lead chat docks on this page and
    reads the app's names (--fg, --border) with fallbacks of its own: defining
    those here would recolor it. The page sets no ground, so a dark theme adds
    one to body. */

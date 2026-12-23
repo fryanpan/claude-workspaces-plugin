@@ -2887,7 +2887,7 @@ claude-feedback-widget {
   padding: 1px 5px;
   border-radius: 3px 3px 3px 0;
   background: var(--agent-color, var(--accent));
-  color: var(--on-fill);
+  color: var(--on-avatar);
   font: 600 11px / 1.3 var(--sans);
   white-space: nowrap;
   pointer-events: none;

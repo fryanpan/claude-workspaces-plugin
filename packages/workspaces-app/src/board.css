@@ -370,7 +370,7 @@ body.board-body {
   border: none;
   border-radius: 50%;
   background: var(--bg-hover);
-  color: var(--on-fill);
+  color: var(--on-avatar);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -1070,7 +1070,7 @@ body.board-body {
   border-radius: 50%;
   border: 1px solid var(--border);
   background-color: var(--bg-hover);
-  color: var(--on-fill);
+  color: var(--on-avatar);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.02em;
