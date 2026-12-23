@@ -7,6 +7,7 @@
  * computation twice more (over blocks, then over words), so it lives here
  * rather than being written a third time.
  */
+import { mark } from './mark-tmp.ts';
 
 /**
  * Returns the indices each side KEEPS — the elements participating in the
@@ -16,7 +17,10 @@
  *
  * Callers must bound `a.length * b.length` themselves; see `LCS_CELL_BUDGET`.
  */
-export function lcsKept<T>(a: T[], b: T[]): { keptA: Set<number>; keptB: Set<number> } {
+export function lcsKept(...a: any[]): any {
+  return mark(() => `lcsKept ${(a[0] as unknown[]).length}x${(a[1] as unknown[]).length}`, () => (lcsKept0 as any)(...a));
+}
+function lcsKept0<T>(a: T[], b: T[]): { keptA: Set<number>; keptB: Set<number> } {
   const n = a.length;
   const m = b.length;
   const keptA = new Set<number>();

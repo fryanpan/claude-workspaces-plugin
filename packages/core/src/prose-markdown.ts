@@ -16,6 +16,7 @@
  *
  * Builds on `prose-fragment.ts`. Imports no sibling in the family.
  */
+import { mark } from './mark-tmp.ts';
 import * as Y from 'yjs';
 import { frontMatterLines } from './doc-metadata.ts';
 import { footnoteEndAt } from './footnotes.ts';
@@ -359,7 +360,10 @@ export function normalizeHeadingLevels(
 /** Serialization keys for a fresh parse of `markdown`. A prelim (not yet
  *  integrated) Y.XmlElement exposes neither children nor attributes, so the
  *  blocks are integrated into a throwaway doc to be read. */
-function markdownBlockKeys(
+function markdownBlockKeys(...a: any[]): any {
+  return mark(() => `markdownBlockKeys`, () => (markdownBlockKeys0 as any)(...a));
+}
+function markdownBlockKeys0(
   markdown: string,
   key: (node: Y.XmlElement | Y.XmlText, i: number) => string,
   opts: MarkdownParseOptions,
@@ -382,7 +386,10 @@ function markdownBlockKeys(
  *
  * Returns true if the fragment changed.
  */
-export function applyMarkdownToFragment(
+export function applyMarkdownToFragment(...a: any[]): any {
+  return mark(() => `applyMarkdownToFragment`, () => (applyMarkdownToFragment0 as any)(...a));
+}
+function applyMarkdownToFragment0(
   fragment: Y.XmlFragment,
   markdown: string,
   opts: MarkdownParseOptions = {},
@@ -506,7 +513,10 @@ export interface ParsedMarkdownSource {
  * start; the write-back uses these to reuse the author's bytes for a block an
  * edit did not touch (`prose-keep-source.ts`).
  */
-export function parseMarkdownSource(
+export function parseMarkdownSource(...a: any[]): any {
+  return mark(() => `parseMarkdownSource`, () => (parseMarkdownSource0 as any)(...a));
+}
+function parseMarkdownSource0(
   markdown: string,
   opts: MarkdownParseOptions = {},
 ): ParsedMarkdownSource {
@@ -1212,7 +1222,10 @@ function cellParagraph(lines: string[]): Y.XmlElement {
  * preserve (blank-line runs, list indent style, ...). Sync arbitration
  * uses this to tell pure normalization drift apart from a real edit.
  */
-export function normalizeMarkdown(markdown: string, opts: MarkdownParseOptions = {}): string {
+export function normalizeMarkdown(...a: any[]): any {
+  return mark(() => `normalizeMarkdown`, () => (normalizeMarkdown0 as any)(...a));
+}
+function normalizeMarkdown0(markdown: string, opts: MarkdownParseOptions = {}): string {
   const doc = new Y.Doc();
   try {
     const fragment = getProseFragment(doc);
@@ -1248,7 +1261,10 @@ export function serializeFragmentToMarkdown(fragment: Y.XmlFragment): string {
  * one per block that writes anything, with a legacy frontmatter run counted as
  * one piece.
  */
-export function serializeFragmentParts(fragment: Y.XmlFragment): string[] {
+export function serializeFragmentParts(...a: any[]): any {
+  return mark(() => `serializeFragmentParts`, () => (serializeFragmentParts0 as any)(...a));
+}
+function serializeFragmentParts0(fragment: Y.XmlFragment): string[] {
   const children = fragment.toArray();
   // Recognize a leading YAML-frontmatter pattern: horizontalRule, then one or
   // more paragraphs (the YAML lines), then a closing horizontalRule. The

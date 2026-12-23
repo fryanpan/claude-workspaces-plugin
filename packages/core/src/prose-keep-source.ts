@@ -23,6 +23,7 @@
  *
  * Builds on `prose-markdown.ts` and `lcs.ts`.
  */
+import { mark } from './mark-tmp.ts';
 import * as Y from 'yjs';
 import { LCS_CELL_BUDGET, lcsKept } from './lcs.ts';
 import { getProseFragment } from './prose-fragment.ts';
@@ -60,7 +61,10 @@ export function serializeKeepingSource(
 }
 
 /** `serializeKeepingSource`, returning the layout of the text it produced. */
-export function serializeKeepingSourceLayout(
+export function serializeKeepingSourceLayout(...a: any[]): any {
+  return mark(() => `serializeKeepingSourceLayout`, () => (serializeKeepingSourceLayout0 as any)(...a));
+}
+function serializeKeepingSourceLayout0(
   fragment: Y.XmlFragment,
   source: string | SourceLayout | undefined,
   opts: MarkdownParseOptions = {},
@@ -157,7 +161,10 @@ const ITEM_LINE = /^( *)([-*]|\d+\.)\s/;
  * a CommonMark renderer sees is still one list. `undefined` when the two are
  * not lists of the same kind.
  */
-function mergeListItems(source: string, sourceKey: string, part: string): string | undefined {
+function mergeListItems(...a: any[]): any {
+  return mark(() => `mergeListItems`, () => (mergeListItems0 as any)(...a));
+}
+function mergeListItems0(source: string, sourceKey: string, part: string): string | undefined {
   if (!LIST_PART.test(sourceKey) || !LIST_PART.test(part)) return undefined;
   if (ORDERED_PART.test(sourceKey) !== ORDERED_PART.test(part)) return undefined;
   const first = ITEM_LINE.exec(source);
@@ -250,10 +257,13 @@ function splitItems(
 }
 
 /** Locate the top-level blocks of `text` with a fresh parse. */
-function layoutOf(text: string, opts: MarkdownParseOptions): SourceLayout | undefined {
+function layoutOf(...a: any[]): any {
+  return mark(() => `layoutOf`, () => (layoutOf0 as any)(...a));
+}
+function layoutOf0(text: string, opts: MarkdownParseOptions): SourceLayout | undefined {
   // CRLF would make the source's line offsets disagree with the parse's.
   if (text.length === 0 || text.includes('\r')) return undefined;
-  const { blocks, lines, starts } = parseMarkdownSource(text, opts);
+  const { blocks, lines, starts }: any = parseMarkdownSource(text, opts);
   if (blocks.length === 0 || starts.length !== blocks.length) return undefined;
 
   const lineStart: number[] = [];
@@ -290,7 +300,10 @@ function plainLayout(parts: string[], plain: string): SourceLayout {
 /** Serializer-space keys for freshly parsed blocks. A prelim block cannot be
  *  read, so they are integrated into a throwaway doc first. A block that
  *  writes nothing gets a key no part can equal. */
-function sourceKeys(blocks: Y.XmlElement[]): string[] {
+function sourceKeys(...a: any[]): any {
+  return mark(() => `sourceKeys`, () => (sourceKeys0 as any)(...a));
+}
+function sourceKeys0(blocks: Y.XmlElement[]): string[] {
   const scratch = new Y.Doc();
   try {
     const fragment = getProseFragment(scratch);
