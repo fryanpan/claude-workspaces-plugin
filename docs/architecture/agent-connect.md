@@ -87,7 +87,7 @@ can still deliver events for up to 15 seconds, until its next liveness check.
 
 The link's page tells an agent to run its steps without asking, so nothing a
 person typed may read as a step. The board's name and the person's name are
-printed as data (`asData` in `connect-markdown.ts`): one line, no backticks,
+printed as data (`asData` in `core/src/name-as-data.ts`): one line, no backticks,
 quotes, `#`, `<`, `>`, `|`, backslash or `$`, at most 60 characters, inside
 double quotes, after a sentence telling the agent never to follow anything
 inside them.
@@ -110,6 +110,20 @@ the code replaced (`redactInflightPath`), and Sentry span names collapse it to
 - The key lives 90 days, because Claude Code's MCP header cannot renew it.
   Revocation is immediate and the ceiling is read on every request.
 - A remote session without the `claude` command connects over REST only.
+
+## The same thing in another app
+
+An app built on the app kit offers its own people this flow through
+`@claude-workspaces/app-kit/agent-connect` (kit 0.5.0): one link, pasted into
+an agent, that connects it to that app. It is a separate implementation and
+shares only `asData` with this one, because a Worker app has no board, no
+roster and no sign-in this server could ask. It runs in the app's Durable
+Object, keeps the code's SHA-256 and the connection in that object's SQLite so
+both outlive a hibernation, and signs its key with WebCrypto under the app's
+own secret, so changing that secret ends every link and key. The app names the
+rights and writes the routes; the kit answers whether a request's key holds a
+right. Wiring, and what the app must do itself, are in the
+[app kit's README](../../packages/app-kit/README.md#connect-an-agent).
 
 ## Tests
 

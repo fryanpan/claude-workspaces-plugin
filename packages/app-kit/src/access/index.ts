@@ -21,6 +21,7 @@
  * out when the cache expires.
  */
 import type { Principal } from '../collab/index.ts';
+import { base64UrlBytes } from '../text/base64url.ts';
 
 /** A person Access vouched for. `id` is `access:<sub>`. */
 export interface AccessPrincipal extends Principal {
@@ -104,20 +105,6 @@ export function normalizeTeamDomain(teamDomain: string): string {
 }
 
 const textDecoder = new TextDecoder();
-
-function base64UrlBytes(part: string): Uint8Array<ArrayBuffer> | null {
-  if (!/^[A-Za-z0-9_-]*$/.test(part)) return null;
-  const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
-  const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
-  try {
-    const bin = atob(padded);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  } catch {
-    return null;
-  }
-}
 
 function jsonPart(part: string): Record<string, unknown> | null {
   const bytes = base64UrlBytes(part);

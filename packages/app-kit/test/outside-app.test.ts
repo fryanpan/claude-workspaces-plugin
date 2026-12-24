@@ -1,5 +1,5 @@
 /**
- * The tarball `packKit` writes, packed once for the two questions below.
+ * The tarball `packKit` writes, packed once for the three questions below.
  *
  * What it holds: every entry point the manifest exports, the prebuilt page
  * client among them, and none of this repo's tests or dev-only dependencies.
@@ -9,6 +9,11 @@
  * plain tsconfig (no DOM lib, no `allowImportingTsExtensions`), the program it
  * typechecks holds none of the page's DOM code, and neither does its server
  * bundle, which holds no Web Awesome either.
+ *
+ * Whether a person's agent can use such an app: the second Worker in
+ * `fixtures/outside-app/` runs in workerd from the packed kit, and a guest
+ * with no login makes a link that connects an agent, which reads the room and
+ * adds a note, and is refused what its rights do not include.
  *
  * The app's dependencies are linked from this repo's install, so nothing is
  * fetched. Web Awesome is not linked: a server import of it fails the build.
@@ -30,6 +35,8 @@ import { dirname, join } from 'node:path';
 import { build } from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { packKit } from '../scripts/pack.ts';
+import { until } from './poll.ts';
+import { type LocalWorker, startWorker } from './workerd-harness.ts';
 
 const PKG_ROOT = join(import.meta.dirname, '..');
 const LINKED = ['yjs', 'lib0', 'y-protocols', '@cloudflare/workers-types'];
@@ -66,7 +73,9 @@ beforeAll(() => {
     symlinkSync(realpathSync(join(PKG_ROOT, 'node_modules', name)), target, 'dir');
   }
   mkdirSync(join(app, 'src'));
-  copyFileSync(join(PKG_ROOT, 'test/fixtures/outside-app/worker.ts'), join(app, 'src/worker.ts'));
+  for (const file of ['worker.ts', 'agent-connect-worker.ts']) {
+    copyFileSync(join(PKG_ROOT, 'test/fixtures/outside-app', file), join(app, 'src', file));
+  }
   writeFileSync(
     join(app, 'tsconfig.json'),
     JSON.stringify({
@@ -135,6 +144,7 @@ describe('a Worker app outside this repo', () => {
     expect(run.stdout).not.toContain('error TS');
     expect(run.status).toBe(0);
     expect(kit.some((p) => p.endsWith('/markdown-file/index.d.ts'))).toBe(true);
+    expect(kit.some((p) => p.endsWith('/agent-connect/index.d.ts'))).toBe(true);
     expect(kit.filter((p) => p.includes('/client/'))).toEqual([]);
   }, 60_000);
 
@@ -167,5 +177,207 @@ describe('a Worker app outside this repo', () => {
     };
     expect(Object.keys(manifest.dependencies)).not.toContain('@awesome.me/webawesome');
     expect(manifest.peerDependenciesMeta?.['@awesome.me/webawesome']?.optional).toBe(true);
+  });
+});
+
+describe('an app with no login, on the packed kit', { timeout: 20_000 }, () => {
+  let worker: LocalWorker;
+
+  const start = (stayMs: number, code = 'tide', persist?: string): Promise<LocalWorker> =>
+    startWorker(
+      'agent-connect-worker.ts',
+      { ROOM: 'HarborlightRoom' },
+      {
+        dir: join(app, 'src'),
+        bindings: {
+          APP_SECRET: 'harborlight test words, not a real secret',
+          GROUP_CODE: code,
+          STAY_MS: String(stayMs),
+        },
+        persist,
+      },
+    );
+
+  beforeAll(async () => {
+    worker = await start(60 * 60_000);
+  }, 60_000);
+
+  afterAll(() => worker?.dispose());
+
+  /** A browser that has joined with the group code. */
+  async function guest(name?: string, on = worker) {
+    const joined = await fetch(`${on.http}/join`, {
+      method: 'POST',
+      body: JSON.stringify({ code: 'tide', name }),
+    });
+    const cookie = (joined.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    const send = (method: string, path: string, body?: string, origin = on.http) =>
+      fetch(`${on.http}${path}`, { method, headers: { cookie, origin }, body });
+    const link = async () =>
+      ((await (await send('POST', '/my-agent')).json()) as { url: string }).url;
+    const agentState = async () =>
+      ((await (await send('GET', '/my-agent')).json()) as { state: string }).state;
+    return { cookie, send, link, agentState };
+  }
+
+  /** An agent that knows only the link: it follows the redeem's reply. */
+  async function agent(link: string) {
+    const res = await fetch(link, { method: 'POST' });
+    expect(res.status, await res.clone().text()).toBe(201);
+    type Call = { method: string; url: string };
+    const reply = (await res.json()) as { key: string; firstRead: Call; calls: Call[] };
+    const headers = { authorization: `Bearer ${reply.key}` };
+    const send = (method: string, url: string, body?: string) =>
+      fetch(new URL(url, link), { method, headers, body });
+    return { ...reply, headers, send };
+  }
+
+  /** A socket the agent watches the room on, and the code it closed with. */
+  function watch(on: LocalWorker, headers: Record<string, string>) {
+    // Node's own WebSocket takes headers, which the DOM's type leaves out.
+    const Socket = WebSocket as unknown as new (
+      url: string,
+      init: { headers: Record<string, string> },
+    ) => WebSocket;
+    const ws = new Socket(`${on.ws}/ws`, { headers });
+    const seen = { opened: false, closedWith: 0 };
+    ws.addEventListener('open', () => {
+      // Ask for the doc, as every client of a room does (an empty sync step
+      // 1). A client that never sends learns of a close up to 10s late here.
+      ws.send(new Uint8Array([0, 0, 1, 0]));
+    });
+    ws.addEventListener('message', () => {
+      seen.opened = true;
+    });
+    ws.addEventListener('close', (e) => {
+      seen.closedWith = e.code;
+    });
+    return seen;
+  }
+
+  const roomOf = async (res: Response) =>
+    (await res.json()) as { text: string; notes: Record<string, { by: string; text: string }> };
+
+  it('takes an agent from a link to reading the room and adding a note', async () => {
+    const alice = await guest('Alice');
+    await alice.send('PUT', '/text', 'Tide at noon.');
+    const link = await alice.link();
+    const page = await (await fetch(link)).text();
+    expect(page).toContain(`curl -sS -X POST '${link}'`);
+    expect(await alice.agentState()).toBe('none');
+    const a = await agent(link);
+    expect(await alice.agentState()).toBe('waiting');
+    const read = await a.send(a.firstRead.method, a.firstRead.url);
+    expect((await roomOf(read)).text).toBe('Tide at noon.');
+    expect(await alice.agentState()).toBe('connected');
+    const [add] = a.calls;
+    if (!add) throw new Error('the reply names no way to add a note');
+    const noted = await a.send(add.method, add.url, JSON.stringify({ text: 'High water 12:04.' }));
+    expect(noted.status).toBe(200);
+    const bob = await guest('Bob');
+    const { notes } = await roomOf(await bob.send('GET', '/room'));
+    expect(Object.values(notes)).toContainEqual({
+      by: "Alice's agent",
+      text: 'High water 12:04.',
+    });
+  });
+
+  it('refuses the agent an edit, and the text stays', async () => {
+    const alice = await guest('Alice');
+    await alice.send('PUT', '/text', 'Tide at dusk.');
+    const a = await agent(await alice.link());
+    const res = await a.send('PUT', '/text', 'Gone.');
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      error: 'right_missing',
+      message: expect.stringContaining('Ask your person'),
+    });
+    expect((await roomOf(await alice.send('GET', '/room'))).text).toBe('Tide at dusk.');
+  });
+
+  it('refuses the agent an erase, even of its own note', async () => {
+    const alice = await guest('Alice');
+    const a = await agent(await alice.link());
+    const note = await a.send('POST', '/notes', JSON.stringify({ text: 'Bring a lamp.' }));
+    const { id } = (await note.json()) as { id: string };
+    const res = await a.send('DELETE', `/notes/${id}`);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: 'right_missing' });
+    expect((await roomOf(await alice.send('GET', '/room'))).notes[id]?.text).toBe('Bring a lamp.');
+    // The control: a person can.
+    expect((await alice.send('DELETE', `/notes/${id}`)).status).toBe(200);
+    expect((await roomOf(await alice.send('GET', '/room'))).notes[id]).toBeUndefined();
+  });
+
+  it('closes the agent’s socket and refuses its key when the person disconnects', async () => {
+    const alice = await guest();
+    const a = await agent(await alice.link());
+    const socket = watch(worker, a.headers);
+    await until('the socket to open', () => socket.opened);
+    expect(await (await alice.send('DELETE', '/my-agent')).json()).toEqual({ ended: true });
+    await until('the socket to close', () => socket.closedWith !== 0);
+    expect(socket.closedWith).toBe(1008);
+    expect((await a.send('GET', '/room')).status).toBe(401);
+    expect(await alice.agentState()).toBe('none');
+  });
+
+  it('closes the agent’s socket when the person’s own access runs out', async () => {
+    // The stay is real time, because the object's alarm is. A loaded runner
+    // can outlast a short one before the socket opens; that attempt tested
+    // nothing, so try again with a longer stay.
+    let closedWith = 0;
+    for (const stayMs of [2_000, 8_000, 32_000]) {
+      const short = await start(stayMs);
+      try {
+        const alice = await guest('Alice', short);
+        const made = await alice.send('POST', '/my-agent');
+        if (made.status !== 201) continue;
+        const redeemed = await fetch(((await made.json()) as { url: string }).url, {
+          method: 'POST',
+        });
+        if (redeemed.status !== 201) continue;
+        const { key } = (await redeemed.json()) as { key: string };
+        const socket = watch(short, { authorization: `Bearer ${key}` });
+        await until('the socket to open or fail', () => socket.opened || socket.closedWith !== 0);
+        if (!socket.opened) continue;
+        await until('the alarm to close it', () => socket.closedWith !== 0, stayMs + 10_000);
+        closedWith = socket.closedWith;
+        break;
+      } finally {
+        await short.dispose();
+      }
+    }
+    expect(closedWith).toBe(1008);
+  }, 90_000);
+
+  it('ends every guest, link and agent when the group code changes', async () => {
+    const persist = join(dir, 'kept-storage');
+    const restart = (code: string) => start(60 * 60_000, code, persist);
+    let on = await restart('tide');
+    try {
+      const alice = await guest('Alice', on);
+      const a = await agent(await alice.link());
+      const bobsLink = new URL(await (await guest('Bob', on)).link()).pathname;
+      const statuses = async () => ({
+        agent: (await fetch(`${on.http}/room`, { headers: a.headers })).status,
+        guest: (await fetch(`${on.http}/room`, { headers: { cookie: alice.cookie } })).status,
+        link: (await fetch(`${on.http}${bobsLink}`)).status,
+      });
+      // The same code after a restart: everything was kept.
+      await on.dispose();
+      on = await restart('tide');
+      expect(await statuses()).toEqual({ agent: 200, guest: 200, link: 200 });
+      await on.dispose();
+      on = await restart('ebb');
+      expect(await statuses()).toEqual({ agent: 401, guest: 401, link: 410 });
+    } finally {
+      await on.dispose();
+    }
+  }, 60_000);
+
+  it('makes no link for a page on another site', async () => {
+    const alice = await guest('Alice');
+    const res = await alice.send('POST', '/my-agent', undefined, 'https://saltmarsh.example');
+    expect(res.status).toBe(403);
   });
 });
