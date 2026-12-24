@@ -2,6 +2,7 @@ import { getThreads, markOrphan, setStatus } from '@claude-workspaces/core';
 import { createAnchor } from '@claude-workspaces/core/anchor/element';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { openLinkedThread } from '../src/mock-thread-link.ts';
 import { mountPageList } from '../src/widget-page-list.ts';
 import { renderThreadsInto } from '../src/widget-threads.ts';
 import type { FeedbackWidgetEl } from '../src/widget.ts';
@@ -57,6 +58,52 @@ const rows = (el: FeedbackWidgetEl, section: string): string[] =>
 
 /** The spot is scrolled to a frame after the thread opens. */
 const frame = () => new Promise((r) => requestAnimationFrame(r));
+
+/**
+ * The list loads after the widget and in no fixed order with the doc's sync,
+ * so the pin a link names can be drawn, and tapped, before the list hears
+ * taps. The thread then stayed shut, in about one page open in seven.
+ */
+describe('a link to a thread, opened at its pin', () => {
+  function pinsWithNoList(): FeedbackWidgetEl {
+    const ydoc = new Y.Doc();
+    thread(ydoc, 't-old', on('h', `${PAGE}?all=1`), T0, 'Oldest here');
+    thread(ydoc, 't-new', on('p', `${PAGE}?all=1`), T0 + 3000, 'Newest here');
+    const el = widgetAt(ydoc, `${PAGE}?all=1`);
+    el.scheduleRender = () => renderThreadsInto(el);
+    el.scheduleRender();
+    history.replaceState(null, '', `${PAGE}?all=1&thread=t-old`);
+    return el;
+  }
+
+  it('opens the thread when its pin was tapped before the list loaded', () => {
+    const el = pinsWithNoList();
+    openLinkedThread(window);
+    expect(location.search).toBe('?all=1');
+    expect(el.activeThread).toBe(null);
+    mountPageList(el);
+    expect(el.activeThread).toBe('t-old');
+    expect(el.shadow.querySelectorAll('.thread-popover').length).toBe(1);
+    expect(
+      el.shadow.querySelector('.thread[data-thread-id="t-old"] .thread-popover'),
+    ).not.toBeNull();
+  });
+
+  it('opens it once, so a later tap on another pin stands', () => {
+    for (const listFirst of [true, false]) {
+      document.querySelectorAll('.cfw-overlay').forEach((o) => o.remove());
+      const el = pinsWithNoList();
+      if (listFirst) mountPageList(el);
+      openLinkedThread(window);
+      if (!listFirst) mountPageList(el);
+      expect(el.activeThread).toBe('t-old');
+      pinOf(el, 't-new')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect(el.activeThread).toBe('t-new');
+      el.scheduleRender();
+      expect(el.activeThread).toBe('t-new');
+    }
+  });
+});
 
 describe('a dimmed pin with the page list mounted', () => {
   it('opens its thread in the list and leaves the page where it is', () => {

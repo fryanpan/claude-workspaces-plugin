@@ -66,6 +66,8 @@ export interface AfterTap {
 
 export interface WidthReading {
   ids: { linked: string; slashless: string; index: string };
+  /** The link opened its thread, before any tap. */
+  linkOpened: boolean;
   /** The frame's search once the reader panned. */
   panned: string;
   /** After a tap on the card of the thread made without the trailing slash. */
@@ -356,12 +358,11 @@ async function main(): Promise<void> {
           `document.querySelector('.cfw-pin[data-thread-id="${ids.linked}"]') ? true : null`,
         ),
       );
-      // The frame opens the linked thread itself; let it, if it does, before marking.
-      await poll('the linked thread open', () =>
+      const linkOpened = await poll('the linked thread open', () =>
         frame
           .eval(AFTER)
           .then((a) => ((a as AfterTap | null)?.active === ids.linked ? true : null)),
-      ).catch(() => step('the link did not open its thread'));
+      ).catch(() => false);
       await frame.eval('(window.__cwBefore = 1)');
       await top.eval('(window.__cwHostBefore = 1)');
       loads = 0;
@@ -392,7 +393,7 @@ async function main(): Promise<void> {
       const index = await tapCard(top, frame, ids.index);
       await shoot(`${width}-index`);
 
-      runs[String(width)] = { ids, panned, slashless, index, pin: pinAfter };
+      runs[String(width)] = { ids, linkOpened, panned, slashless, index, pin: pinAfter };
     }
     cdp.close();
     process.stdout.write(`\n${JSON.stringify({ runs } satisfies Reading)}\n`);

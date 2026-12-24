@@ -58,6 +58,14 @@ describe.skipIf(CHROME === null)('a tap on a comment on an attached app page', (
 
   for (const width of ['1180', '430']) {
     it(
+      `opens the thread a link names, at ${width} wide`,
+      () => {
+        expect(run(width).linkOpened).toBe(true);
+      },
+      CASE_MS,
+    );
+
+    it(
       `opens a thread made without the trailing slash in place, at ${width} wide`,
       () => {
         const got = run(width);
