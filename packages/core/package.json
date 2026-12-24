@@ -21,6 +21,7 @@
     "./lead-chat": "./src/lead-chat.ts",
     "./direct-messages": "./src/direct-messages.ts",
     "./agent-connect": "./src/agent-connect.ts",
+    "./name-as-data": "./src/name-as-data.ts",
     "./board-nav": "./src/board-nav.ts",
     "./ws-probe": "./src/ws-probe.ts",
     "./app-voice": "./src/app-voice.ts",

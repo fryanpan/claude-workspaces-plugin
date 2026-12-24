@@ -126,6 +126,8 @@ vitest's `node` project runs their tests.
   `durable-presence.ts` for presence sockets in the same object) and
   `client/` (the page side), `access/` verifies a Cloudflare Access token
   into a principal for a Worker app; it imports only the core's types.
+  `agent-connect/` lets such an app's people connect their own agent with one
+  link ([agent-connect.md](agent-connect.md)).
 
 ## The main data flows
 
@@ -165,7 +167,7 @@ One line per subsystem. When you add a top-level module, add it to the diagram o
 - [server-edge.md](server-edge.md) — routes and the route table, Hono, span names, the MCP connector and relay, sign-in, fresh sign-in, clock loops, and safe file reads.
 - [routes.md](routes.md) — every front-door path pattern and the gate it sits behind, generated from `route-table-rows.ts`.
 - [security.md](security.md) — the trust boundaries, and which gate decides each one.
-- [agent-connect.md](agent-connect.md) — a member connects their own agent to one board with one link; the code, the grant's limits, and how it ends. `core/agent-connect.ts` holds the shapes the page and server share.
+- [agent-connect.md](agent-connect.md) — a member connects their own agent to one board with one link; the code, the grant's limits, and how it ends. `core/agent-connect.ts` holds the shapes the page and server share. `core/name-as-data.ts` prints a typed name in a page an agent follows, for this link and the app kit's.
 - [lead-tree-containment.md](lead-tree-containment.md) — every server path that touches a walled lead's files, and how each is contained.
 - [model-prompts.md](model-prompts.md) — the voice router's model seam and the prompt catalog.
 - [ops.md](ops.md) — the Ops box: health, restarts, liveness, memory, deploy, and the relay LaunchAgents a deploy restarts.

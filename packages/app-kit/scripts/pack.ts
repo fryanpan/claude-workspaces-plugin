@@ -4,12 +4,15 @@
  * can install: `bun run --cwd packages/app-kit pack [outDir]`.
  *
  * The folders in `OWN_FOLDERS` are this package's own and are packed as
- * they are. Its two other source paths point back into this repo, so the
- * packed copy replaces them with what they point at:
+ * they are. Three source paths point back into this repo, so the packed copy
+ * replaces them with what they point at:
  *
  *   src/collab/   becomes the files of `packages/core/src/collab/`, which
  *                 import only yjs, y-protocols and lib0
  *                 (`core/test/collab/collab-imports.test.ts` holds that)
+ *   src/text/name-as-data.ts
+ *                 becomes a copy of `packages/core/src/name-as-data.ts`,
+ *                 which imports nothing
  *   src/theme.css becomes a copy of `packages/workspaces-app/src/wa-theme.css`
  *
  * Then it compiles all of that TypeScript into `lib/` as `.js` and `.d.ts`
@@ -42,7 +45,16 @@ import { compileLib } from './compile-lib.ts';
 
 const PKG_ROOT = resolve(import.meta.dirname, '..');
 /** The folders under `src/` that are this package's own, packed as they are. */
-export const OWN_FOLDERS = ['access', 'agent', 'auth', 'client', 'do', 'markdown-file', 'text'];
+export const OWN_FOLDERS = [
+  'access',
+  'agent',
+  'agent-connect',
+  'auth',
+  'client',
+  'do',
+  'markdown-file',
+  'text',
+];
 const REPO = resolve(PKG_ROOT, '../..');
 
 type ExportTarget = string | { types: string; default: string };
@@ -107,6 +119,10 @@ export function packKit(outDir: string): string {
       recursive: true,
       filter: (src) => !src.endsWith('.test.ts'),
     });
+    cpSync(
+      join(REPO, 'packages/core/src/name-as-data.ts'),
+      join(stage, 'src/text/name-as-data.ts'),
+    );
     compileLib(stage, tsFiles(join(stage, 'src')));
     for (const folder of [...OWN_FOLDERS, 'collab']) {
       rmSync(join(stage, 'src', folder), { recursive: true });

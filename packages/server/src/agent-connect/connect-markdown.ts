@@ -11,6 +11,7 @@
  * command it can run, every error names the sentence to say to its person,
  * and nothing asks the person to type.
  */
+import { asData } from '@claude-workspaces/core/name-as-data';
 import type { ConnectCodeError } from './connect-codes.ts';
 import type { RedeemError } from './connect-service.ts';
 
@@ -65,26 +66,6 @@ export function addCommandFor(opts: {
     `--header 'X-CW-Agent: ${opts.agentId}'`,
     `--header 'X-CW-Cwd: /'`,
   ].join(' ');
-}
-
-/** The longest name the page prints. */
-export const NAME_MAX = 60;
-
-/**
- * A name as data. The board's name is set by its owner and a person's by
- * that person, and this page tells an agent to run its steps without
- * asking, so a name must never read as a step: one line, with no
- * backticks, quotes, `#`, `<`, `>`, `|`, backslash or `$`, capped at
- * NAME_MAX characters. The page prints the result inside double quotes.
- */
-export function asData(name: string, fallback: string): string {
-  const flat = name
-    .replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')
-    .replace(/[`'"\u2018\u2019\u201c\u201d#<>|\\$]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  const capped = flat.length > NAME_MAX ? `${flat.slice(0, NAME_MAX - 1).trimEnd()}…` : flat;
-  return capped === '' ? fallback : capped;
 }
 
 function hhmm(ms: number): string {
