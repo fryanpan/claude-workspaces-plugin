@@ -2,6 +2,7 @@ import { getThreads, markOrphan, setStatus } from '@claude-workspaces/core';
 import { createAnchor } from '@claude-workspaces/core/anchor/element';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { openLinkedThread } from '../src/mock-thread-link.ts';
 import { mountPageList } from '../src/widget-page-list.ts';
 import { renderThreadsInto } from '../src/widget-threads.ts';
 import type { FeedbackWidgetEl } from '../src/widget.ts';
@@ -57,6 +58,54 @@ const rows = (el: FeedbackWidgetEl, section: string): string[] =>
 
 /** The spot is scrolled to a frame after the thread opens. */
 const frame = () => new Promise((r) => requestAnimationFrame(r));
+
+/**
+ * The list loads after the widget and in no fixed order with the doc's sync,
+ * so the pin a link names can be drawn, and tapped, before the list hears
+ * taps. The thread then stayed shut, in about one page open in seven.
+ */
+describe('a link to a thread, opened at its pin', () => {
+  /** `run` names the threads: a list mounted by an earlier test still hears
+   *  taps on the document, on threads it knows. */
+  function pinsWithNoList(run: string): FeedbackWidgetEl {
+    const ydoc = new Y.Doc();
+    thread(ydoc, `${run}-linked`, on('h', `${PAGE}?all=1`), T0, 'The linked one');
+    thread(ydoc, `${run}-other`, on('p', `${PAGE}?all=1`), T0 + 3000, 'Another');
+    const el = widgetAt(ydoc, `${PAGE}?all=1`);
+    el.scheduleRender = () => renderThreadsInto(el);
+    el.scheduleRender();
+    history.replaceState(null, '', `${PAGE}?all=1&thread=${run}-linked`);
+    return el;
+  }
+
+  it('opens the thread when its pin was tapped before the list loaded', () => {
+    const el = pinsWithNoList('late');
+    openLinkedThread(window);
+    expect(location.search).toBe('?all=1');
+    expect(el.activeThread).toBe(null);
+    mountPageList(el);
+    expect(el.activeThread).toBe('late-linked');
+    expect(el.shadow.querySelectorAll('.thread-popover').length).toBe(1);
+    expect(
+      el.shadow.querySelector('.thread[data-thread-id="late-linked"] .thread-popover'),
+    ).not.toBeNull();
+  });
+
+  it.each([
+    ['before', 'first'],
+    ['after', 'second'],
+  ])('opens it once when the list loads %s the tap, so a later tap stands', (when, run) => {
+    const el = pinsWithNoList(run);
+    if (when === 'before') mountPageList(el);
+    openLinkedThread(window);
+    if (when === 'after') mountPageList(el);
+    expect(el.activeThread).toBe(`${run}-linked`);
+    pinOf(el, `${run}-other`)?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(el.activeThread).toBe(`${run}-other`);
+    el.scheduleRender();
+    expect(el.activeThread).toBe(`${run}-other`);
+  });
+});
 
 describe('a dimmed pin with the page list mounted', () => {
   it('opens its thread in the list and leaves the page where it is', () => {

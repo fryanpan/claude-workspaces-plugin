@@ -17,7 +17,7 @@ import {
 } from './comment-view-model.ts';
 import { mountBadges, pageLinks } from './link-badges.ts';
 import { refreshAnchors } from './widget-anchor-refresh.ts';
-import { goTo, offerItsState, takeGoTo } from './widget-goto.ts';
+import { goTo, offerItsState, retapLink, takeGoTo } from './widget-goto.ts';
 import { type HostBar, followHostList, hostLists, reachSpot } from './widget-host-list.ts';
 import { IGNORE_ATTR } from './widget-picker.ts';
 import type { ThreadRow } from './widget-threads.ts';
@@ -494,6 +494,7 @@ export function mountPageList(el: FeedbackWidgetEl): void {
       }
     }
     ring();
+    retapLink(el);
   };
   el.scheduleRender();
 }

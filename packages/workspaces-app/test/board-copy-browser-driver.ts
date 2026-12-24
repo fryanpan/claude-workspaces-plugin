@@ -8,6 +8,10 @@
  * the warm loads on each; every link and arm is one browser, whose first load
  * is the cold one. `BOARD_COPY_ARMS` is a comma list of the arms.
  *
+ * A link's arms run side by side, since most of a load is spent waiting on the
+ * link. Each browser says its arm in its user agent, which the server keeps on
+ * every load report, so an arm reads only its own.
+ *
  * The relay paces each connection by itself, so a socket beside the copy
  * costs the copy no bandwidth here, as it would on a real link.
  *
@@ -99,24 +103,33 @@ interface Raw {
   copyEnd: number | null;
 }
 
-type Report = NonNullable<BoardCopyLoad['report']> & { ts: number };
+type Report = NonNullable<BoardCopyLoad['report']> & { ts: number; ua?: string };
 
-let browser: { proc: ChildProcess; profile: string } | undefined;
+const browsers = new Set<{ proc: ChildProcess; profile: string }>();
+
+const stopAll = (): Promise<unknown> =>
+  Promise.all([...browsers].map((b) => stopBrowser(b.proc, b.profile)));
+
+/** What an arm's browser adds to its user agent. */
+const armTag = (arm: CopyArm): string => `cw-${arm.replace(' ', '-')}`;
 
 /** A cold load of `url` and `WARM_LOADS` more, in a browser of their own. */
 async function visit(
   url: string,
   row: string,
   arm: CopyArm,
-  latestReport: () => Promise<Report | null>,
+  latestReportOf: (arm: CopyArm) => Promise<Report | null>,
 ): Promise<BoardCopyLoad[]> {
+  const latestReport = () => latestReportOf(arm);
+  let mine: { proc: ChildProcess; profile: string } | undefined;
   const b = await launchChrome(
     resolveChromeBin(undefined),
     (profile) => chromeLaunchArgs({ width: 430, height: 932 }, profile),
     STARTUP_TIMEOUT_MS,
-    `board-copy-${process.pid}`,
+    `board-copy-${process.pid}-${armTag(arm)}`,
     (started) => {
-      browser = started;
+      mine = started;
+      browsers.add(started);
     },
   );
   try {
@@ -128,6 +141,8 @@ async function visit(
     await call('Page.enable');
     await call('Runtime.enable');
     await call('Page.addScriptToEvaluateOnNewDocument', { source: PROBE(row) });
+    const { userAgent } = (await call('Browser.getVersion')) as { userAgent: string };
+    await call('Network.setUserAgentOverride', { userAgent: `${userAgent} ${armTag(arm)}` });
     if (arm === 'copy refused') {
       await call('Network.enable');
       await call('Network.setBlockedURLs', { urls: ['*/y?snapshot=1'] });
@@ -176,7 +191,7 @@ async function visit(
     return out;
   } finally {
     await stopBrowser(b.proc, b.profile);
-    browser = undefined;
+    if (mine) browsers.delete(mine);
   }
 }
 
@@ -250,9 +265,10 @@ async function main(): Promise<void> {
     }
     step(`the board doc is ${docBytes} bytes, ${docGzipBytes} compressed`);
 
-    const latestReport = async (): Promise<Report | null> => {
+    const latestReportOf = async (arm: CopyArm): Promise<Report | null> => {
       const res = await fetch(`${direct}/workspaces/${ws}/load-reports`);
-      return ((await res.json()) as { reports: Report[] }).reports[0] ?? null;
+      const { reports } = (await res.json()) as { reports: Report[] };
+      return reports.find((r) => r.ua?.includes(armTag(arm))) ?? null;
     };
     const groups: BoardCopyGroup[] = [];
     for (const { mbps, rtt } of LINKS) {
@@ -261,14 +277,19 @@ async function main(): Promise<void> {
         upBitsPerSecond: mbps * 500_000,
         roundTripMs: rtt,
       });
-      for (const arm of ARMS) {
-        step(`${mbps} Mbps, ${rtt} ms, ${arm}`);
-        const loads = await visit(
-          `http://127.0.0.1:${relay.port}/workspaces/${ws}`,
-          `[data-task-id="${taskId}"]`,
-          arm,
-          latestReport,
-        );
+      const visits = await Promise.all(
+        ARMS.map(async (arm) => {
+          step(`${mbps} Mbps, ${rtt} ms, ${arm}`);
+          const loads = await visit(
+            `http://127.0.0.1:${relay.port}/workspaces/${ws}`,
+            `[data-task-id="${taskId}"]`,
+            arm,
+            latestReportOf,
+          );
+          return { arm, loads };
+        }),
+      );
+      for (const { arm, loads } of visits) {
         const at = { mbps, roundTripMs: rtt, arm };
         groups.push({ ...at, cache: 'cold', loads: loads.slice(0, 1) });
         groups.push({ ...at, cache: 'warm', loads: loads.slice(1) });
@@ -278,7 +299,7 @@ async function main(): Promise<void> {
     const run: BoardCopyRun = { docBytes, docGzipBytes, groups };
     process.stdout.write(`\n${JSON.stringify(run)}\n`);
   } finally {
-    if (browser) await stopBrowser(browser.proc, browser.profile);
+    await stopAll();
     await handle?.stop();
     rmSync(dir, { recursive: true, force: true });
   }
@@ -286,8 +307,7 @@ async function main(): Promise<void> {
 
 setTimeout(() => {
   step(`gave up after ${GIVE_UP_MS} ms`);
-  const b = browser;
-  void (b ? stopBrowser(b.proc, b.profile) : Promise.resolve()).finally(() => process.exit(3));
+  void stopAll().finally(() => process.exit(3));
 }, GIVE_UP_MS).unref();
 await main();
 process.exit(0);
