@@ -156,9 +156,13 @@ describe('the link', () => {
     expect(got.filter((x) => x === 'link_used')).toHaveLength(got.length - 1);
   });
 
-  it('leaves nothing connected when a disconnect lands among its redeems', async () => {
+  it('gives no key when a disconnect lands in the middle of its redeem', async () => {
     const r = await room('race-disconnect');
-    expect(await r.op({ op: 'raceDisconnect' })).toEqual({ state: 'none' });
+    expect(await r.op({ op: 'raceDisconnect' })).toEqual({
+      overlaps: 1,
+      error: 'link_cancelled',
+      state: 'none',
+    });
   });
 
   it('gives no key when a newer link lands among its redeems', async () => {

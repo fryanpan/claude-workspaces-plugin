@@ -55,6 +55,9 @@ export class ConnectRoom {
   private readonly kv: ReturnType<typeof sqlKeyValue>;
   private readonly changes: ConnectChange[] = [];
   private errors = 0;
+  /** Runs when the kit asks for the guide, which is between a redeem's look
+   *  at its link and the moment it spends it. */
+  private onGuide: () => void = () => {};
   private readonly instance = crypto.randomUUID();
 
   constructor(ctx: DurableObjectState) {
@@ -70,13 +73,16 @@ export class ConnectRoom {
       app: { id: app, name: APPS[app] ?? app },
       now: () => Number(this.kv.read('clock') ?? '0'),
       ...(max ? { maxAccessMs: Number(max) } : {}),
-      guide: ({ rights }) => ({
-        about: 'You can read the tide notes.',
-        firstRead: { what: 'Read the notes', url: `/rooms/x/${app}/whoami` },
-        calls: rights.includes('note')
-          ? [{ what: 'Add a note', method: 'POST', url: '/notes', body: { text: "Tide's in" } }]
-          : [],
-      }),
+      guide: ({ rights }) => {
+        this.onGuide();
+        return {
+          about: 'You can read the tide notes.',
+          firstRead: { what: 'Read the notes', url: `/rooms/x/${app}/whoami` },
+          calls: rights.includes('note')
+            ? [{ what: 'Add a note', method: 'POST', url: '/notes', body: { text: "Tide's in" } }]
+            : [],
+        };
+      },
       onChange: (change) => {
         this.changes.push(change);
         if (this.kv.read('throws')) throw new Error('the app failed to handle a change');
@@ -125,14 +131,16 @@ export class ConnectRoom {
         const makeLink = () => connect.makeLink(owner, { rights: ['read'], endsAt: 9e15 });
         const made = await makeLink();
         if (!made.ok) return made;
-        const redeem = () =>
-          connect.redeem(
-            new Request('https://harborlight.example/', { method: 'POST' }),
-            made.code,
-          );
+        const post = () => new Request('https://harborlight.example/', { method: 'POST' });
+        const redeem = () => connect.redeem(post(), made.code);
         if (body.op === 'raceDisconnect') {
-          await Promise.all([redeem(), connect.disconnect(owner.id), redeem()]);
-          return connect.status(owner.id);
+          const ending: Promise<boolean>[] = [];
+          this.onGuide = () => ending.push(connect.disconnect(owner.id));
+          const res = await connect.linkResponse(post(), made.code);
+          this.onGuide = () => {};
+          await Promise.all(ending);
+          const { error } = (await res.json()) as { error?: string };
+          return { overlaps: ending.length, error, ...(await connect.status(owner.id)) };
         }
         const wordOf = (r: Awaited<ReturnType<typeof redeem>>) => (r.ok ? 'key' : r.refusal.error);
         if (body.op === 'raceNewLink') {
