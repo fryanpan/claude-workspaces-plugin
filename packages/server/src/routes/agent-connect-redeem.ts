@@ -131,7 +131,8 @@ async function answerLink(ctx: AgentConnectRedeemContext, rq: Rq): Promise<Respo
       person: out.personName,
       token: out.token,
       expiresAt: out.expiresAt,
-      tasksUrl: `${board}/tasks`,
+      // Without `format=json` this address is the board's own page.
+      tasksUrl: `${board}/tasks?format=json`,
       mcp: {
         name: serverName,
         url: mcpUrl,

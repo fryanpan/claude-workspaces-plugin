@@ -4,7 +4,7 @@
  * app. See `agent-connect.ts`.
  */
 export * from './agent-connect.ts';
-export type { ConnectCall, ConnectGuide } from './connect-page.ts';
+export { type ConnectCall, type ConnectGuide, askToConnect } from './connect-page.ts';
 export {
   type ConnectErrorName,
   type ConnectRefusal,

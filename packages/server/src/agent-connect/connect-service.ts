@@ -215,11 +215,12 @@ export class ConnectService {
     return ended.length > 0;
   }
 
-  /** Called for every request a board agent grant admitted. */
-  noteRequest(grant: BoardAgentClaims, pathname: string, method: string): void {
+  /** Called for every request a board agent grant admitted. `json` is whether
+   *  it asked for data: the same address without it is the board's page. */
+  noteRequest(grant: BoardAgentClaims, pathname: string, method: string, json: boolean): void {
     const g = grant as BoardAgentClaims & { source?: string; personId?: string };
     if (g.source !== 'connect' || !g.personId) return;
-    if (!isTaskListRead(pathname, method, grant.boardId)) return;
+    if (!json || !isTaskListRead(pathname, method, grant.boardId)) return;
     if (this.deps.grants.markProven(grant.tokenId)) this.deps.announce(grant.boardId, g.personId);
   }
 

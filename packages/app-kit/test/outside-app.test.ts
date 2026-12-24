@@ -215,9 +215,11 @@ describe('an app with no login, on the packed kit', { timeout: 20_000 }, () => {
       fetch(`${on.http}${path}`, { method, headers: { cookie, origin }, body });
     const link = async () =>
       ((await (await send('POST', '/my-agent')).json()) as { url: string }).url;
+    const paste = async () =>
+      ((await (await send('POST', '/my-agent')).json()) as { paste: string }).paste;
     const agentState = async () =>
       ((await (await send('GET', '/my-agent')).json()) as { state: string }).state;
-    return { cookie, send, link, agentState };
+    return { cookie, send, link, paste, agentState };
   }
 
   /** An agent that knows only the link: it follows the redeem's reply. */
@@ -280,6 +282,15 @@ describe('an app with no login, on the packed kit', { timeout: 20_000 }, () => {
       by: "Alice's agent",
       text: 'High water 12:04.',
     });
+  });
+
+  it('gives the person a request to paste, not a bare link', async () => {
+    const paste = await (await guest('Alice')).paste();
+    const [said, link] = paste.split(': http');
+    expect(said).toBe(
+      'Connect to Harborlight as my agent. Open this link and follow the steps on it',
+    );
+    expect((await fetch(`http${link}`)).status).toBe(200);
   });
 
   it('refuses the agent an edit, and the text stays', async () => {

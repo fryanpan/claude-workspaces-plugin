@@ -14,7 +14,9 @@ member or the owner can end the connection at any time.
    `/workspaces/<id>/connect/<code>`. The code is 256 random bits. It works
    once, for 15 minutes, for that person on that board, and a newer link for
    the same person and board replaces it. Only its SHA-256 is kept, in memory.
-2. **The member pastes the link into Claude Code.** A `GET` of the link
+2. **The member pastes a sentence and the link into Claude Code.** Copy gives
+   both (`connectAsk` in `core/src/agent-connect.ts`), because Claude Code
+   given only a link asks what to do with it. A `GET` of the link
    answers markdown instructions (`agent-connect/connect-markdown.ts`) and
    spends nothing, so a preview or a second read is harmless. The agent
    follows them: `POST` the same link, read the task list with the returned
@@ -27,8 +29,9 @@ member or the owner can end the connection at any time.
    (`auth/agent-grant-token.ts`) marked `source: 'connect'`. Running setup
    again names the same agent and ends the earlier grant, whose open
    connections are hung up.
-4. **The proof.** The agent's first `GET /workspaces/<id>/tasks` with the
-   grant marks it proven (`ConnectService.noteRequest`, called from admission
+4. **The proof.** The agent's first `GET /workspaces/<id>/tasks?format=json`
+   with the grant marks it proven; without `format=json` that address is the
+   board's page and proves nothing (`ConnectService.noteRequest`, called from admission
    after the board-agent door admits). Every change sends
    `agent-connect.changed` on the board's stream, and the member's bar turns
    into "<name>'s agent connected" without a reload.
@@ -114,7 +117,7 @@ the code replaced (`redactInflightPath`), and Sentry span names collapse it to
 ## The same thing in another app
 
 An app built on the app kit offers its own people this flow through
-`@claude-workspaces/app-kit/agent-connect` (kit 0.5.0): one link, pasted into
+`@claude-workspaces/app-kit/agent-connect` (from kit 0.5.0): one link, pasted into
 an agent, that connects it to that app. It is a separate implementation and
 shares only `asData` with this one, because a Worker app has no board, no
 roster and no sign-in this server could ask. It runs in the app's Durable

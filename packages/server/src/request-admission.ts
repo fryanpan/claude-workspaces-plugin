@@ -85,6 +85,7 @@ import type { Shares } from './share/shares.ts';
 import type { SharingGate } from './share/sharing-gate.ts';
 import type { Share } from './share/types.ts';
 import type { BoardWorkspace } from './tasks.ts';
+import { wantsJson } from './workspace-path.ts';
 
 /** The two `ServerOptions` fields the origin policy reads. */
 export interface OriginPolicyOptions {
@@ -303,7 +304,12 @@ export interface RequestAdmissionContext {
   boardAgentHeld: (tokenId: string) => boolean;
   /** Told of every request a board agent token admitted, after the door: the
    *  connect flow's proof read (`agent-connect/connect-service.ts`). */
-  noteBoardAgentRequest?: (grant: BoardAgentClaims, pathname: string, method: string) => void;
+  noteBoardAgentRequest?: (
+    grant: BoardAgentClaims,
+    pathname: string,
+    method: string,
+    json: boolean,
+  ) => void;
   /** The agent holding a board's lead seat (`set_workspace_lead`), or
    *  undefined. A board token whose agent it names is that board's lead,
    *  through the edge or on loopback (`middleware/board-agent-door.ts`). */
@@ -891,7 +897,7 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
         visitor = door.target;
         visitorMemberKey = door.memberKey;
         boardAgent = door.grant;
-        noteBoardAgentRequest?.(door.grant, pathname, req.method);
+        noteBoardAgentRequest?.(door.grant, pathname, req.method, wantsJson(new URL(req.url)));
         if (door.lead) leadBoard = door.grant.boardId;
         seatLead = door.seatLead;
       } else if (decision.kind === 'share') {

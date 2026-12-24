@@ -58,6 +58,13 @@ export function resolveCall(call: ConnectCall, base: string): ConnectCall {
   return { ...call, method: call.method ?? 'GET', url: new URL(call.url, base).href };
 }
 
+/** What the person pastes: the link with the request in front of it. Claude
+ *  Code given a bare link asks what to do with it instead of opening it.
+ *  `appName` is the app's own name, never something a person typed. */
+export function askToConnect(url: string, appName: string): string {
+  return `Connect to ${appName} as my agent. Open this link and follow the steps on it: ${url}`;
+}
+
 /** Where the page tells the agent to keep its key. A file, because an agent's
  *  shell forgets its variables between commands. */
 function keyFile(appId: string): string {
