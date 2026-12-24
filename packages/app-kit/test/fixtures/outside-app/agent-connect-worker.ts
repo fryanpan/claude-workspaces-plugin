@@ -31,6 +31,9 @@ import {
  */
 import type { DurableObjectNamespace, DurableObjectState } from '@cloudflare/workers-types';
 
+// The Workers runtime has this; the DOM types this repo checks with do not.
+declare const WebSocketPair: { new (): { 0: WebSocket; 1: WebSocket } };
+
 interface Env {
   ROOM: DurableObjectNamespace;
   APP_SECRET: string;
@@ -178,7 +181,6 @@ export class HarborlightRoom {
     this.room.message(ws, message);
   }
 
-  /** Without this, a socket the room closes never finishes closing. */
   webSocketClose(ws: Socket): void {
     this.room.close(ws);
   }
@@ -197,7 +199,7 @@ export class HarborlightRoom {
       role: 'view',
     });
     if (!res.ok) return refused(403, res.error);
-    return new Response(null, { status: 101, webSocket: pair[0] });
+    return new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit);
   }
 
   private async asGuest(req: Request, path: string, guest: Guest): Promise<Response> {

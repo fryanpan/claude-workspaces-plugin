@@ -296,7 +296,7 @@ export class Room {
     if (at !== null) await this.ctx.storage.setAlarm(at);
   }
 
-  // Both are needed: without webSocketClose a revoked socket never closes.
+  // The room answers a socket's messages and forgets one that closed.
   webSocketMessage(ws, msg) { this.room.message(ws, msg); }
   webSocketClose(ws) { this.room.close(ws); }
 }
