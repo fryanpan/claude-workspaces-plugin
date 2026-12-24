@@ -37,3 +37,9 @@ export interface AgentConnectLink {
   expiresAt: number;
   madeFor: string;
 }
+
+/** What the member copies: the link with the request in front of it. Claude
+ *  Code given a bare link asks what to do with it instead of opening it. */
+export function connectAsk(url: string): string {
+  return `Connect to my board as my agent. Open this link and follow the steps on it: ${url}`;
+}

@@ -229,7 +229,7 @@ everybody in and a signed cookie holds a random guest id:
 
 ```ts
 import {
-  createAgentConnect, refusalResponse, rightRefusal,
+  askToConnect, createAgentConnect, refusalResponse, rightRefusal,
 } from '@claude-workspaces/app-kit/agent-connect';
 import { createDurableRoom, sqlCollabStorage } from '@claude-workspaces/app-kit/do';
 
@@ -284,7 +284,8 @@ export class Room {
         endsAt: guest.cookieEndsAt,
       });
       if (!made.ok) return refusalResponse(made.refusal);
-      return Response.json({ url: `${url.origin}/connect/${made.code}` });
+      const link = `${url.origin}/connect/${made.code}`;
+      return Response.json({ url: link, paste: askToConnect(link, 'Harborlight') });
     }
     // GET /my-agent: connect.status(guest.id). DELETE: connect.disconnect(guest.id).
   }
@@ -307,6 +308,9 @@ export class Room {
 With one object per room, put the room in the link's path
 (`/rooms/<room>/connect/<code>`), so the Worker knows which object to ask, and
 in `app.id`, so a key works in that room only.
+
+Have the page's Copy button copy `paste`, not the bare link. Claude Code given
+only a link asks what to do with it and does not open it.
 
 `test/fixtures/outside-app/agent-connect-worker.ts` is the whole app, running.
 
@@ -370,7 +374,7 @@ What the app must do itself:
 It is distributed as a tarball, `claude-workspaces-app-kit-<version>.tgz`,
 built from the claude-workspaces repo with
 `bun run --cwd packages/app-kit pack <outDir>`. An app names it in its
-`package.json` (`"@claude-workspaces/app-kit": "file:./vendor/claude-workspaces-app-kit-0.5.0.tgz"`)
+`package.json` (`"@claude-workspaces/app-kit": "file:./vendor/claude-workspaces-app-kit-0.5.1.tgz"`)
 and moves to a new version by replacing the tarball and that line.
 
 - 0.3.0: `./do`, `./markdown-file`, `./agent`, `./client` and the prebuilt
@@ -406,6 +410,8 @@ and moves to a new version by replacing the tarball and that line.
 - 0.5.0: `./agent-connect` (`createAgentConnect`): a person connects their own
   agent to the app with one link, the app says what it may do, and the
   person can end it.
+- 0.5.1: `askToConnect(url, app)`, the sentence and link a person pastes.
+  A bare link is not enough: Claude Code asks what to do with it.
 
 ## Testing this package
 

@@ -178,8 +178,15 @@ describe('bring your own agent over the real server', () => {
     const before = await mine(alice);
     expect(before.connection).toMatchObject({ agentId: out.agent.id, agentName: "Alice's agent" });
     expect(before.connection?.provenAt).toBeUndefined();
-    const tasks = await asAgent(out.token, linkPath(out.tasksUrl));
+    // The board's page is at the same address: reading it proves nothing.
+    const shell = await asAgent(out.token, `/workspaces/${ws}/tasks`);
+    expect(shell.headers.get('content-type')).toContain('text/html');
+    expect((await mine(alice)).connection?.provenAt).toBeUndefined();
+    // The address the agent was given, as given.
+    const { pathname, search } = new URL(out.tasksUrl);
+    const tasks = await asAgent(out.token, `${pathname}${search}`);
     expect(tasks.status).toBe(200);
+    expect(await tasks.json()).toMatchObject({ workspaceId: ws, tasks: [] });
     await waitFor(async () => (await mine(alice)).connection?.provenAt !== undefined, {
       describe: 'the connection to be proven',
     });

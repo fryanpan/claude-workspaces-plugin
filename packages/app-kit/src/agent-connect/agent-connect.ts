@@ -5,7 +5,7 @@
  *    rights the agent gets and the latest moment it may have them. The code
  *    is 256 random bits, works once, for 15 minutes, and a newer link for
  *    the same person replaces it. Only its SHA-256 is stored.
- * 2. The person pastes the link to their agent. `linkResponse` answers a
+ * 2. The person pastes `askToConnect(link, app)` to their agent. `linkResponse` answers a
  *    `GET` with instructions, which spends nothing, and a `POST` with a key,
  *    which spends the link.
  * 3. The agent sends the key as a bearer token. `check` says who it is and

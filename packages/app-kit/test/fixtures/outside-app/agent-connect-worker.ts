@@ -2,6 +2,7 @@ import { editDocAction } from '@claude-workspaces/app-kit/agent';
 import {
   type AgentConnect,
   type CheckedAgent,
+  askToConnect,
   createAgentConnect,
   refusalResponse,
   rightRefusal,
@@ -223,7 +224,9 @@ export class HarborlightRoom {
           endsAt: guest.endsAt,
         });
         if (!made.ok) return refusalResponse(made.refusal);
-        return json(201, { url: `${new URL(req.url).origin}/connect/${made.code}` });
+        const url = `${new URL(req.url).origin}/connect/${made.code}`;
+        // The page's Copy button copies `paste`, not the bare link.
+        return json(201, { url, paste: askToConnect(url, 'Harborlight') });
       }
       case 'GET /my-agent':
         return json(200, { state: (await this.connect.status(guest.id)).state });

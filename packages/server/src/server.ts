@@ -1533,8 +1533,8 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     frameHost,
     boardAgentGrantFor: verifyBoardBearer,
     boardAgentHeld: (tokenId) => boardAgentTokens.isHeld(tokenId),
-    noteBoardAgentRequest: (grant, pathname, method) =>
-      agentConnect.noteRequest(grant, pathname, method),
+    noteBoardAgentRequest: (grant, pathname, method, json) =>
+      agentConnect.noteRequest(grant, pathname, method, json),
     boardLeadOf: (boardId) => taskStore.getWorkspace(boardId)?.leadAgentId,
     // Forward reference: the board sockets are opened below.
     boardOfSocket: (req) => boardSockets?.boardOf(req) ?? null,

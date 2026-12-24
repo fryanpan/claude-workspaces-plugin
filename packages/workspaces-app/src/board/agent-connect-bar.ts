@@ -5,8 +5,8 @@ import { escapeHtml } from '@claude-workspaces/core';
  *
  * Off: "Bring your own Claude agent to this board." and a Connect your agent
  * button. The button makes a one-time link (`POST me/agent-connect`) and a
- * popover shows it with Copy. The member pastes it into Claude Code; the
- * agent does the rest (`packages/server/src/agent-connect/`).
+ * popover shows it, after one sentence asking the agent to follow it, with
+ * Copy. The member pastes both into Claude Code; the agent does the rest (`packages/server/src/agent-connect/`).
  *
  * On: "<name>'s agent connected" and Disconnect, in the same bar at the same
  * size. Both labels are stacked in one grid cell and only one is visible, so
@@ -19,7 +19,11 @@ import { escapeHtml } from '@claude-workspaces/core';
  * Shown only when the server says the reader can connect an agent here
  * (`available`): a signed-in member who is not the owner.
  */
-import type { AgentConnectLink, MyAgentConnection } from '@claude-workspaces/core/agent-connect';
+import {
+  type AgentConnectLink,
+  type MyAgentConnection,
+  connectAsk,
+} from '@claude-workspaces/core/agent-connect';
 
 export interface AgentConnectBarDeps {
   /** The empty element the bar is drawn into. */
@@ -100,7 +104,7 @@ export function mountAgentConnectBar(deps: AgentConnectBarDeps): AgentConnectBar
         : `Made for ${escapeHtml(link.madeFor)}. Works for 15 minutes, until ${clockOf(link.expiresAt)}, for one connection.`;
     return `<div class="byoa-pop" role="dialog" aria-label="Connect your agent">
       <h2>Paste this into Claude Code</h2>
-      <div class="byoa-cmd"><code class="byoa-link">${escapeHtml(link.url)}</code><button type="button" class="byoa-copy"${expired ? ' disabled' : ''}>Copy</button></div>
+      <div class="byoa-cmd"><code class="byoa-link">${escapeHtml(connectAsk(link.url))}</code><button type="button" class="byoa-copy"${expired ? ' disabled' : ''}>Copy</button></div>
       <p class="byoa-meta">${meta}</p>
     </div>`;
   }
@@ -177,12 +181,12 @@ export function mountAgentConnectBar(deps: AgentConnectBarDeps): AgentConnectBar
       } else void makeLink();
     } else if (t.closest('.byoa-copy') && link) {
       const btn = t.closest('.byoa-copy') as HTMLButtonElement;
-      void copy(link.url).then(
+      void copy(connectAsk(link.url)).then(
         () => {
           btn.textContent = 'Copied';
           btn.classList.add('done');
         },
-        () => deps.toast('Could not copy. Select the link and copy it.'),
+        () => deps.toast('Could not copy. Select the text and copy it.'),
       );
     } else if (t.closest('.byoa-cancel')) {
       pop = 'none';

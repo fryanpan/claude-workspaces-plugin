@@ -86,7 +86,7 @@ describe('the Connect your agent bar', () => {
     expect(h.host.textContent).toBe('');
   });
 
-  it('makes a one-time link the member copies, for them, for 15 minutes', async () => {
+  it('makes a one-time link the member copies with the request in front of it, for 15 minutes', async () => {
     const h = harness(off);
     await vi.waitFor(() => expect(h.host.hidden).toBe(false));
     expect(h.host.dataset.state).toBe('off');
@@ -98,8 +98,12 @@ describe('the Connect your agent bar', () => {
     expect(h.pop()?.textContent).toContain('for one connection');
     (h.host.querySelector('.byoa-copy') as HTMLButtonElement).click();
     await vi.waitFor(() =>
-      expect(h.copied).toEqual([`https://board.example/workspaces/${WS}/connect/cc1_x`]),
+      expect(h.copied).toEqual([
+        `Connect to my board as my agent. Open this link and follow the steps on it: https://board.example/workspaces/${WS}/connect/cc1_x`,
+      ]),
     );
+    // What the reader sees is what they paste.
+    expect(h.host.querySelector('.byoa-link')?.textContent).toBe(h.copied[0]);
     expect(h.host.querySelector('.byoa-copy')?.textContent).toBe('Copied');
   });
 
