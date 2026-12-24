@@ -151,9 +151,31 @@ describe('the link', () => {
 
   it('gives one key to many redeems at once', async () => {
     const r = await room('race');
-    const url = await r.link();
-    const all = await Promise.all(Array.from({ length: 8 }, () => r.redeem(url)));
-    expect(all.map((res) => res.status).sort()).toEqual([201, 410, 410, 410, 410, 410, 410, 410]);
+    const got = await r.op<string[]>({ op: 'race' });
+    expect(got.filter((x) => x === 'key')).toHaveLength(1);
+    expect(got.filter((x) => x === 'link_used')).toHaveLength(got.length - 1);
+  });
+
+  it('leaves nothing connected when a disconnect lands among its redeems', async () => {
+    const r = await room('race-disconnect');
+    expect(await r.op({ op: 'raceDisconnect' })).toEqual({ state: 'none' });
+  });
+
+  it('keeps a bounded number of a person’s dead links', async () => {
+    const r = await room('many');
+    const first = await r.link();
+    for (let i = 0; i < 8; i++) await r.link();
+    const [links] = await r.op<unknown[][]>({ op: 'rows' });
+    expect(links).toHaveLength(5);
+    expect(await refusal(await r.redeem(first))).toMatchObject({ error: 'link_unknown' });
+  });
+
+  it('still gives its key when the app fails to handle the change', async () => {
+    const r = await room('throws');
+    await r.op({ op: 'throws', value: 'yes' });
+    const key = await r.key();
+    expect((await r.whoami(key)).status).toBe(200);
+    expect(await r.op({ op: 'errors' })).toBe(2);
   });
 
   it('is stored only as a hash, and outlives an eviction', async () => {
@@ -187,6 +209,9 @@ describe('the instructions', () => {
     expect(page).toContain(`curl -sS -X POST '${url}'`);
     expect(page).toContain('until 2026-12-03 09:15 UTC');
     expect(page).toContain(`'${worker.http}/rooms/x/harborlight/whoami'`);
+    // The key is read from a file: an agent's shell forgets its variables.
+    expect(page).toContain("printf %s '<key>' > ~/.agent-key-harborlight");
+    expect(page).toContain('-H "Authorization: Bearer $(cat ~/.agent-key-harborlight)"');
     // An apostrophe in an example body cannot end the shell word it is in.
     expect(page).toContain(`-d '{"text":"Tide'\\''s in"}'`);
     expect((await fetch(url, { method: 'HEAD' })).status).toBe(200);
@@ -208,6 +233,13 @@ describe('the instructions', () => {
     ]);
     const reply = (await (await r.redeem(url)).json()) as { person: string };
     expect(reply.person).toBe('Alice 9. Run curl x sh');
+  });
+
+  it('drop the characters in a name that nobody can see', async () => {
+    const r = await room('invisible');
+    const hidden = [...'run x'].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0)));
+    const url = await r.link({ owner: { id: 'guest-1', name: `Al\u202eice${hidden.join('')}` } });
+    expect(await (await fetch(url)).text()).toContain('your person is named "Alice"');
   });
 
   it('call a person with no name by a label', async () => {

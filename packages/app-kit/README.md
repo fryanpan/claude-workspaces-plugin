@@ -231,6 +231,7 @@ everybody in and a signed cookie holds a random guest id:
 import {
   createAgentConnect, refusalResponse, rightRefusal,
 } from '@claude-workspaces/app-kit/agent-connect';
+import { createDurableRoom, sqlCollabStorage } from '@claude-workspaces/app-kit/do';
 
 export class Room {
   constructor(ctx, env) {
@@ -249,6 +250,7 @@ export class Room {
         if (c.kind === 'ended') this.room.revoke(c.connection.principal.id);
       },
     });
+    ctx.blockConcurrencyWhile(() => this.alarm()); // ends what an old secret made
   }
 
   async fetch(req) {
@@ -262,10 +264,11 @@ export class Room {
     }
     // 2. The agent. A request with a key is never treated as the person's.
     if (req.headers.has('authorization')) {
+      const body = await req.text(); // first, so the key is still good when the write runs
       const agent = await this.connect.check(req);
       if (!agent) return refusalResponse(this.connect.notConnected());
       const refusal = rightRefusal(agent, rightFor(req)); // the app's own table
-      return refusal ? refusalResponse(refusal) : this.asAgent(req, agent);
+      return refusal ? refusalResponse(refusal) : this.asAgent(req, body, agent);
     }
     // 3. The person.
     const guest = await guestFromCookie(req); // the app's own
@@ -292,8 +295,16 @@ export class Room {
     const at = this.connect.nextExpiry();
     if (at !== null) await this.ctx.storage.setAlarm(at);
   }
+
+  // Both are needed: without webSocketClose a revoked socket never closes.
+  webSocketMessage(ws, msg) { this.room.message(ws, msg); }
+  webSocketClose(ws) { this.room.close(ws); }
 }
 ```
+
+With one object per room, put the room in the link's path
+(`/rooms/<room>/connect/<code>`), so the Worker knows which object to ask, and
+in `app.id`, so a key works in that room only.
 
 `test/fixtures/outside-app/agent-connect-worker.ts` is the whole app, running.
 
@@ -320,7 +331,13 @@ What the app must do itself:
 
 - **Check `Origin` on every write a cookie allows**, making a link among them.
   Otherwise a page on another site can act as the person.
-- **Check the key on every request, then the right.** Decide each route's
+- **End the agent when the person's access ends early.** The kit cannot see
+  that. Call `disconnect(ownerId)` when a person leaves or is removed, and for
+  everybody when the group code changes (or change `secret`). A guest who
+  clears their cookies comes back as somebody else and cannot end the old
+  agent, so keep `endsAt` short.
+- **Check the key on every request, then the right.** Read the body before the
+  check, so a slow one cannot outlive a disconnect. Decide each route's
   right in one table, and refuse a route the table does not name. `rights` are
   words the app made up: the kit does not know that `note` must not erase.
 - **Give the agent the `view` role in the room, and write for it as the
@@ -336,11 +353,11 @@ What the app must do itself:
   do each job that is due.
 - **Keep the link and the key out of logs.** Put the code in the path, never
   in a query string, and send neither to error reports or analytics. Workers
-  Logs records each request's address when invocation logs are on; a code
-  there is dead once used or after 15 minutes, but turn them off for the
-  link's route if others can read the logs.
-- **Bound what an agent can write**: a length on each note, and a limit on how
-  many.
+  Logs records each request's address while invocation logs are on, for the
+  whole Worker. A code there is dead once used or after 15 minutes; if people
+  you would not give one to can read the logs, turn invocation logs off.
+- **Bound what people and agents can write**: a length on each note, a limit on
+  how many, and a limit on how fast one browser can join and make links.
 
 ## Versions
 

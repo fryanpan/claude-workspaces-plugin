@@ -183,28 +183,35 @@ describe('a Worker app outside this repo', () => {
 describe('an app with no login, on the packed kit', { timeout: 20_000 }, () => {
   let worker: LocalWorker;
 
-  beforeAll(async () => {
-    worker = await startWorker(
+  const start = (stayMs: number): Promise<LocalWorker> =>
+    startWorker(
       'agent-connect-worker.ts',
       { ROOM: 'HarborlightRoom' },
       {
         dir: join(app, 'src'),
-        bindings: { APP_SECRET: 'harborlight test words, not a real secret', GROUP_CODE: 'tide' },
+        bindings: {
+          APP_SECRET: 'harborlight test words, not a real secret',
+          GROUP_CODE: 'tide',
+          STAY_MS: String(stayMs),
+        },
       },
     );
+
+  beforeAll(async () => {
+    worker = await start(60 * 60_000);
   }, 60_000);
 
   afterAll(() => worker?.dispose());
 
   /** A browser that has joined with the group code. */
-  async function guest(name?: string) {
-    const joined = await fetch(`${worker.http}/join`, {
+  async function guest(name?: string, on = worker) {
+    const joined = await fetch(`${on.http}/join`, {
       method: 'POST',
       body: JSON.stringify({ code: 'tide', name }),
     });
     const cookie = (joined.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
-    const send = (method: string, path: string, body?: string, origin = worker.http) =>
-      fetch(`${worker.http}${path}`, { method, headers: { cookie, origin }, body });
+    const send = (method: string, path: string, body?: string, origin = on.http) =>
+      fetch(`${on.http}${path}`, { method, headers: { cookie, origin }, body });
     const link = async () =>
       ((await (await send('POST', '/my-agent')).json()) as { url: string }).url;
     const agentState = async () =>
@@ -220,8 +227,26 @@ describe('an app with no login, on the packed kit', { timeout: 20_000 }, () => {
     const reply = (await res.json()) as { key: string; firstRead: Call; calls: Call[] };
     const headers = { authorization: `Bearer ${reply.key}` };
     const send = (method: string, url: string, body?: string) =>
-      fetch(new URL(url, worker.http), { method, headers, body });
+      fetch(new URL(url, link), { method, headers, body });
     return { ...reply, headers, send };
+  }
+
+  /** A socket the agent watches the room on, and the code it closed with. */
+  function watch(on: LocalWorker, headers: Record<string, string>) {
+    // Node's own WebSocket takes headers, which the DOM's type leaves out.
+    const Socket = WebSocket as unknown as new (
+      url: string,
+      init: { headers: Record<string, string> },
+    ) => WebSocket;
+    const ws = new Socket(`${on.ws}/ws`, { headers });
+    const seen = { opened: false, closedWith: 0 };
+    ws.addEventListener('open', () => {
+      seen.opened = true;
+    });
+    ws.addEventListener('close', (e) => {
+      seen.closedWith = e.code;
+    });
+    return seen;
   }
 
   const roomOf = async (res: Response) =>
@@ -281,23 +306,43 @@ describe('an app with no login, on the packed kit', { timeout: 20_000 }, () => {
   it('closes the agent’s socket and refuses its key when the person disconnects', async () => {
     const alice = await guest();
     const a = await agent(await alice.link());
-    // Node's own WebSocket takes headers, which the DOM's type leaves out.
-    const Socket = WebSocket as unknown as new (
-      url: string,
-      init: { headers: Record<string, string> },
-    ) => WebSocket;
-    const ws = new Socket(`${worker.ws}/ws`, { headers: a.headers });
-    let closedWith = 0;
-    ws.addEventListener('close', (e) => {
-      closedWith = e.code;
-    });
-    await until('the socket to open', () => ws.readyState === WebSocket.OPEN);
+    const socket = watch(worker, a.headers);
+    await until('the socket to open', () => socket.opened);
     expect(await (await alice.send('DELETE', '/my-agent')).json()).toEqual({ ended: true });
-    await until('the socket to close', () => closedWith !== 0);
-    expect(closedWith).toBe(1008);
+    await until('the socket to close', () => socket.closedWith !== 0);
+    expect(socket.closedWith).toBe(1008);
     expect((await a.send('GET', '/room')).status).toBe(401);
     expect(await alice.agentState()).toBe('none');
   });
+
+  it('closes the agent’s socket when the person’s own access runs out', async () => {
+    // The stay is real time, because the object's alarm is. A loaded runner
+    // can outlast a short one before the socket opens; that attempt tested
+    // nothing, so try again with a longer stay.
+    let closedWith = 0;
+    for (const stayMs of [2_000, 8_000, 32_000]) {
+      const short = await start(stayMs);
+      try {
+        const alice = await guest('Alice', short);
+        const made = await alice.send('POST', '/my-agent');
+        if (made.status !== 201) continue;
+        const redeemed = await fetch(((await made.json()) as { url: string }).url, {
+          method: 'POST',
+        });
+        if (redeemed.status !== 201) continue;
+        const { key } = (await redeemed.json()) as { key: string };
+        const socket = watch(short, { authorization: `Bearer ${key}` });
+        await until('the socket to open or fail', () => socket.opened || socket.closedWith !== 0);
+        if (!socket.opened) continue;
+        await until('the alarm to close it', () => socket.closedWith !== 0, stayMs + 10_000);
+        closedWith = socket.closedWith;
+        break;
+      } finally {
+        await short.dispose();
+      }
+    }
+    expect(closedWith).toBe(1008);
+  }, 90_000);
 
   it('makes no link for a page on another site', async () => {
     const alice = await guest('Alice');

@@ -6,14 +6,17 @@
  * while one waits on a promise, so whatever must happen once (spending a
  * link) is decided and written in one call, inside one transaction.
  *
- * A dead link is kept for an hour after it was made, so its holder is told
- * what happened to it rather than "unknown".
+ * A dead link is kept for at least an hour after it was made, so its holder is
+ * told what happened to it rather than "unknown", but only an owner's newest
+ * few are, so nobody can fill the storage by making links.
  */
 import type { SqlStorageLike } from '../do/sql-storage.ts';
 
 const LINKS = 'cw_agent_links';
 const GRANTS = 'cw_agent_grants';
 const REMEMBER_MS = 60 * 60_000;
+/** The most links kept for one owner. */
+const LINKS_KEPT = 5;
 
 /** Why a link stopped working before its time. */
 export type DeadLink = 'used' | 'replaced' | 'cancelled';
@@ -106,6 +109,7 @@ export function connectStore(storage: SqlStorageLike): ConnectStore {
       ends_at INTEGER NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
       epoch TEXT NOT NULL, dead TEXT)`,
   );
+  run(`CREATE INDEX IF NOT EXISTS ${LINKS}_owner ON ${LINKS} (app, owner, created_at)`);
   run(
     `CREATE TABLE IF NOT EXISTS ${GRANTS} (app TEXT NOT NULL, owner TEXT NOT NULL,
       owner_name TEXT NOT NULL, grant_id TEXT NOT NULL UNIQUE, agent TEXT NOT NULL,
@@ -158,6 +162,15 @@ export function connectStore(storage: SqlStorageLike): ConnectStore {
           now,
           l.expiresAt,
           l.epoch,
+        );
+        run(
+          `DELETE FROM ${LINKS} WHERE app = ? AND owner = ? AND hash NOT IN (
+            SELECT hash FROM ${LINKS} WHERE app = ? AND owner = ?
+            ORDER BY created_at DESC, rowid DESC LIMIT ${LINKS_KEPT})`,
+          l.app,
+          l.owner,
+          l.app,
+          l.owner,
         );
       });
     },

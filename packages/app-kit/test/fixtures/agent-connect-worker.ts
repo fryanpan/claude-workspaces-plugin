@@ -33,9 +33,13 @@ export interface Op {
     | 'endExpired'
     | 'nextExpiry'
     | 'changes'
+    | 'errors'
     | 'rows'
     | 'instance'
-    | 'sign';
+    | 'sign'
+    | 'throws'
+    | 'race'
+    | 'raceDisconnect';
   value?: string;
   owner?: { id: string; name?: string };
   rights?: string[];
@@ -49,6 +53,7 @@ export class ConnectRoom {
   private readonly storage: SqlStorageLike;
   private readonly kv: ReturnType<typeof sqlKeyValue>;
   private readonly changes: ConnectChange[] = [];
+  private errors = 0;
   private readonly instance = crypto.randomUUID();
 
   constructor(ctx: DurableObjectState) {
@@ -71,7 +76,11 @@ export class ConnectRoom {
           ? [{ what: 'Add a note', method: 'POST', url: '/notes', body: { text: "Tide's in" } }]
           : [],
       }),
-      onChange: (change) => this.changes.push(change),
+      onChange: (change) => {
+        this.changes.push(change);
+        if (this.kv.read('throws')) throw new Error('the app failed to handle a change');
+      },
+      onError: () => this.errors++,
     });
   }
 
@@ -82,6 +91,7 @@ export class ConnectRoom {
       case 'clock':
       case 'secret':
       case 'max':
+      case 'throws':
         this.kv.write(body.op, body.value ?? '');
         return true;
       case 'link':
@@ -99,12 +109,31 @@ export class ConnectRoom {
         return connect.nextExpiry();
       case 'changes':
         return this.changes.splice(0);
+      case 'errors':
+        return this.errors;
       case 'rows':
         return ['cw_agent_links', 'cw_agent_grants'].map((t) =>
           this.storage.sql.exec(`SELECT * FROM ${t}`).toArray(),
         );
       case 'instance':
         return this.instance;
+      case 'race':
+      case 'raceDisconnect': {
+        // Inside one request, so the calls really do overlap at each wait.
+        const made = await connect.makeLink(owner, { rights: ['read'], endsAt: 9e15 });
+        if (!made.ok) return made;
+        const redeem = () =>
+          connect.redeem(
+            new Request('https://harborlight.example/', { method: 'POST' }),
+            made.code,
+          );
+        if (body.op === 'raceDisconnect') {
+          await Promise.all([redeem(), connect.disconnect(owner.id), redeem()]);
+          return connect.status(owner.id);
+        }
+        const all = await Promise.all(Array.from({ length: 6 }, redeem));
+        return all.map((r) => (r.ok ? 'key' : r.refusal.error));
+      }
       case 'sign': {
         // What an app might sign with the same secret for its own cookie.
         const text = new TextEncoder();

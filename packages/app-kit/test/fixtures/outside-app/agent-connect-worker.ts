@@ -35,6 +35,8 @@ interface Env {
   ROOM: DurableObjectNamespace;
   APP_SECRET: string;
   GROUP_CODE: string;
+  /** How long a guest stays, in milliseconds. */
+  STAY_MS: string;
 }
 
 type Socket = HibernatingSocket & { readonly readyState: number };
@@ -45,7 +47,6 @@ interface Guest {
 }
 
 const ROOM = 'harborlight';
-const STAY_MS = 8 * 60 * 60_000;
 const utf8 = new TextEncoder();
 const json = (status: number, body: unknown): Response => Response.json(body, { status });
 const refused = (status: number, error: string): Response => json(status, { error });
@@ -106,6 +107,8 @@ export class HarborlightRoom {
         if (change.kind === 'ended') this.room.revoke(change.connection.principal.id);
       },
     });
+    // Ends what an earlier secret made, and re-arms the alarm.
+    void ctx.blockConcurrencyWhile(() => this.alarm());
   }
 
   /** Close an agent's sockets when its time is up. */
@@ -134,8 +137,13 @@ export class HarborlightRoom {
     return res.ok ? json(200, { ok: true, id: body.id }) : refused(400, res.error);
   }
 
-  private async note(req: Request, by: string): Promise<Response> {
-    const { text } = (await req.json()) as { text?: unknown };
+  private note(body: string, by: string): Response {
+    let text: unknown;
+    try {
+      ({ text } = JSON.parse(body) as { text?: unknown });
+    } catch {
+      return refused(400, 'bad_note');
+    }
     if (typeof text !== 'string' || text.length > 2000) return refused(400, 'bad_note');
     return this.write('addNote', { id: crypto.randomUUID(), by, text });
   }
@@ -150,9 +158,12 @@ export class HarborlightRoom {
     }
     // A request with a key is the agent's, whatever cookie came with it.
     if (req.headers.has('authorization')) {
+      // The body first: a key checked before a slow body arrives may have
+      // ended by the time the write runs.
+      const body = await req.text();
       const agent = await this.connect.check(req);
       return agent
-        ? this.asAgent(req, pathname, agent)
+        ? this.asAgent(req, pathname, body, agent)
         : refusalResponse(this.connect.notConnected());
     }
     const guest = await guestOf(this.env, req);
@@ -163,12 +174,21 @@ export class HarborlightRoom {
     return this.asGuest(req, pathname, guest);
   }
 
-  private async asAgent(req: Request, path: string, agent: CheckedAgent): Promise<Response> {
+  webSocketMessage(ws: Socket, message: ArrayBuffer | string): void {
+    this.room.message(ws, message);
+  }
+
+  /** Without this, a socket the room closes never finishes closing. */
+  webSocketClose(ws: Socket): void {
+    this.room.close(ws);
+  }
+
+  private asAgent(req: Request, path: string, body: string, agent: CheckedAgent): Response {
     const route = `${req.method} ${path.replace(/^\/notes\/.+/, '/notes/:id')}`;
     const need = { 'GET /room': 'read', 'GET /ws': 'read', 'POST /notes': 'note' }[route] ?? 'edit';
     const refusal = rightRefusal(agent, need);
     if (refusal) return refusalResponse(refusal);
-    if (route === 'POST /notes') return this.note(req, agent.name);
+    if (route === 'POST /notes') return this.note(body, agent.name);
     if (route !== 'GET /ws') return this.read();
     const pair = new WebSocketPair();
     const res = this.room.accept(pair[1] as unknown as Socket, {
@@ -188,7 +208,7 @@ export class HarborlightRoom {
       case 'PUT /text':
         return this.write('editText', { text: await req.text() });
       case 'POST /notes':
-        return this.note(req, guest.name || 'A guest');
+        return this.note(await req.text(), guest.name || 'A guest');
       case 'DELETE /notes/:id':
         return this.write('eraseNote', { id: path.slice('/notes/'.length) });
       case 'POST /my-agent': {
@@ -212,9 +232,13 @@ export class HarborlightRoom {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     if (new URL(req.url).pathname === '/join' && req.method === 'POST') {
-      const { code, name } = (await req.json()) as { code?: string; name?: string };
+      const { code, name } = (await req.json()) as { code?: unknown; name?: unknown };
       if (code !== env.GROUP_CODE) return refused(403, 'wrong_code');
-      const guest = { id: crypto.randomUUID(), name: name ?? '', endsAt: Date.now() + STAY_MS };
+      const guest = {
+        id: crypto.randomUUID(),
+        name: typeof name === 'string' ? name.slice(0, 60) : '',
+        endsAt: Date.now() + Number(env.STAY_MS),
+      };
       const cookie = `${await guestCookie(env, guest)}; Path=/; HttpOnly; Secure; SameSite=Lax`;
       return new Response(null, { status: 204, headers: { 'set-cookie': cookie } });
     }

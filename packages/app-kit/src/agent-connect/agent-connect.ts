@@ -121,6 +121,9 @@ export interface AgentConnectOptions {
    *  `room.revoke(connection.principal.id)` and close what else is open.
    *  A replaced connection ends before its successor's key is handed out. */
   onChange?: (change: ConnectChange) => void;
+  /** Told when `onChange` throws. The change is stored either way, so the
+   *  agent still gets its key or its answer. Default `console.error`. */
+  onError?: (err: unknown) => void;
 }
 
 export interface AgentConnect {
@@ -147,7 +150,9 @@ export interface AgentConnect {
   /** End every connection past its time or made under an earlier secret.
    *  For the object's `alarm()`. */
   endExpired(): Promise<AgentConnection[]>;
-  /** When to run `endExpired` next, or `null` with nothing connected. */
+  /** When the next connection expires, or `null` with nothing connected.
+   *  It cannot see a changed secret: run `endExpired` when the object
+   *  starts, too. */
   nextExpiry(): number | null;
 }
 
@@ -155,11 +160,11 @@ export interface AgentConnect {
  *  is not here: Node's `fetch` sends it too. */
 const BROWSER_HEADERS = ['origin', 'sec-fetch-site', 'sec-fetch-dest'];
 
-const cleanName = (name: string | undefined): string => {
-  const clean = asData(name ?? '', '');
-  // A name with nothing to see in it, such as a zero-width space, is blank.
-  return /[\p{L}\p{N}\p{P}\p{S}]/u.test(clean) ? clean : '';
-};
+/** A typed name, without the characters nobody can see (zero-width, text
+ *  direction and tag characters), which could carry words to the agent that
+ *  its person cannot read. */
+const cleanName = (name: string | undefined): string =>
+  asData((name ?? '').replace(/\p{Cf}/gu, ''), '');
 
 const agentName = (ownerName: string): string => `${ownerName.split(' ')[0] || 'A guest'}'s agent`;
 
@@ -198,18 +203,17 @@ export function createAgentConnect(opts: AgentConnectOptions): AgentConnect {
     return made;
   };
 
+  const onError = opts.onError ?? ((err) => console.error('agent-connect: onChange threw', err));
   /** Tell the app of every change, even when it throws on one: the rows are
-   *  already gone, so a change skipped here would never be told again. */
+   *  already written, so a change skipped here would never be told again. */
   const tell = (changes: ConnectChange[]): void => {
-    const errors: unknown[] = [];
     for (const change of changes) {
       try {
         opts.onChange?.(change);
       } catch (err) {
-        errors.push(err);
+        onError(err);
       }
     }
-    if (errors.length > 0) throw errors[0];
   };
 
   const endOf = (g: GrantRow, epoch: string, otherwise: ConnectionEnd): ConnectChange => ({
@@ -245,7 +249,22 @@ export function createAgentConnect(opts: AgentConnectOptions): AgentConnect {
 
   const accessEnd = (link: LinkRow): number => Math.min(link.endsAt, now() + maxAccess);
 
-  const redeem: AgentConnect['redeem'] = async (req, code) => {
+  /** The guide with its addresses made absolute. */
+  const callsFor = (rights: readonly string[], linkUrl: string) => {
+    const guide = opts.guide({ rights });
+    return {
+      firstRead: resolveCall(guide.firstRead, linkUrl),
+      calls: (guide.calls ?? []).map((call) => resolveCall(call, linkUrl)),
+    };
+  };
+
+  /** `prepare` is the app's code the reply needs. It runs before the link is
+   *  spent, so if it throws, the link still works. */
+  const redeemWith = async <T>(
+    req: Request,
+    code: string,
+    prepare: (rights: readonly string[]) => T,
+  ): Promise<(RedeemResult & { ok: false }) | (RedeemResult & { ok: true; prepared: T })> => {
     if (BROWSER_HEADERS.some((h) => req.headers.has(h))) {
       return { ok: false, refusal: refuse('browser_not_allowed') };
     }
@@ -255,6 +274,7 @@ export function createAgentConnect(opts: AgentConnectOptions): AgentConnect {
     const found = await find(code);
     if (!found.ok) return found;
     const { hash, link, keys: k } = found;
+    const prepared = prepare(link.rights);
     const grant: GrantRow = {
       app: app.id,
       owner: link.owner,
@@ -289,11 +309,14 @@ export function createAgentConnect(opts: AgentConnectOptions): AgentConnect {
       ...(spent.replaced ? [endOf(spent.replaced, k.epoch, 'replaced')] : []),
       { kind: 'redeemed', connection },
     ]);
-    return { ok: true, key, connection };
+    return { ok: true, key, connection, prepared };
   };
 
   return {
-    redeem,
+    async redeem(req, code) {
+      const res = await redeemWith(req, code, () => null);
+      return res.ok ? { ok: true, key: res.key, connection: res.connection } : res;
+    },
     async makeLink(owner, { rights, endsAt }) {
       if (!ID.test(owner.id)) {
         throw new TypeError('makeLink: `owner.id` is 1 to 256 visible ASCII characters');
@@ -329,10 +352,9 @@ export function createAgentConnect(opts: AgentConnectOptions): AgentConnect {
       const url = new URL(publicUrl ?? req.url);
       const linkUrl = `${url.origin}${url.pathname}`;
       if (req.method === 'POST') {
-        const res = await redeem(req, code);
+        const res = await redeemWith(req, code, (rights) => callsFor(rights, linkUrl));
         if (!res.ok) return refusalResponse(res.refusal);
-        const { connection: c, key } = res;
-        const guide = opts.guide({ rights: c.rights });
+        const { connection: c, key, prepared } = res;
         return new Response(
           JSON.stringify({
             ok: true,
@@ -342,22 +364,23 @@ export function createAgentConnect(opts: AgentConnectOptions): AgentConnect {
             agent: { id: c.principal.id, name: c.name },
             person: c.owner.name ?? null,
             rights: c.rights,
-            firstRead: resolveCall(guide.firstRead, linkUrl),
-            calls: (guide.calls ?? []).map((call) => resolveCall(call, linkUrl)),
+            ...prepared,
           }),
           { status: 201, headers: { 'content-type': 'application/json', ...PRIVATE_HEADERS } },
         );
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') {
-        return new Response('method not allowed', {
+        const message = 'GET this link to read what to do, then POST it to connect.';
+        return new Response(JSON.stringify({ error: 'method_not_allowed', message }), {
           status: 405,
-          headers: { allow: 'GET, HEAD, POST' },
+          headers: { 'content-type': 'application/json', allow: 'GET, HEAD, POST' },
         });
       }
       const found = await find(code);
       const text = found.ok
         ? connectPage({
             linkUrl,
+            appId: app.id,
             appName: app.name,
             ownerName: found.link.ownerName,
             rights: found.link.rights,
