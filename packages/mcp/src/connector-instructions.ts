@@ -5,7 +5,7 @@
  * the shared server's `/mcp` endpoint. A copy in each would be two versions of
  * the one paragraph that tells an agent never to Write a bound file.
  */
-export const CONNECTOR_INSTRUCTIONS = [
+const GENERAL = [
   'Every markdown attachment is backed by a .md file on disk. The file is the',
   'source of truth at rest; the live editor is the source of truth at runtime;',
   'the plugin keeps them in sync bidirectionally (~1s debounced).',
@@ -106,3 +106,15 @@ export const CONNECTOR_INSTRUCTIONS = [
   'import_tasks_markdown moves an existing hand-maintained markdown tracker',
   'onto the board (dry-run first — review the mapping before apply:true).',
 ].join(' ');
+
+/**
+ * What a session is told at initialize. A session held to one board (a
+ * connected agent's key, a board's own socket) is told that board's id, and
+ * told it first: nearly every tool requires a `workspaceId`, a later session
+ * never saw the connect link the id was in, and Claude Code shows only the
+ * start of a long text.
+ */
+export function connectorInstructions(boardId?: string): string {
+  if (boardId === undefined) return GENERAL;
+  return `This connection reaches one board, workspaceId "${boardId}". Pass that id to every tool that takes a workspaceId; do not ask your person for it. For the board's tasks, call list_tasks.\n\n${GENERAL}`;
+}

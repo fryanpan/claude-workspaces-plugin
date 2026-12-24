@@ -222,8 +222,9 @@ async function mcpSession(token: string, agentId: string) {
   });
   expect(init.status, await init.clone().text()).toBe(200);
   const sid = init.headers.get('mcp-session-id') ?? '';
+  const { result } = (await init.json()) as { result: { instructions: string } };
   let id = 1;
-  return async (name: string, args: Record<string, unknown>) => {
+  const call = async (name: string, args: Record<string, unknown>) => {
     id += 1;
     const res = await fetch(`${base}/workspaces/${ws}/mcp`, {
       method: 'POST',
@@ -243,6 +244,7 @@ async function mcpSession(token: string, agentId: string) {
       text: (body.result?.content ?? []).map((c) => c.text ?? '').join('\n'),
     };
   };
+  return Object.assign(call, { instructions: result.instructions });
 }
 
 describe('B. the view-only member’s agent over MCP', () => {
@@ -264,6 +266,11 @@ describe('B. the view-only member’s agent over MCP', () => {
     ],
     ['create_thread', () => ({ workspaceId: ws, docId: `task:${task}`, text: 'A comment' })],
   ];
+
+  it('is told its board’s id first, which every later session needs', async () => {
+    const { instructions } = await mcpSession(keys.view, agentOf.view);
+    expect(instructions.split('\n')[0]).toContain(`workspaceId "${ws}"`);
+  });
 
   it('reads the task list', async () => {
     const call = await mcpSession(keys.view, agentOf.view);

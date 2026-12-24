@@ -11,7 +11,7 @@ import { version as manifestVersion } from '../../plugin/.claude-plugin/plugin.j
 };
 import { serverFetch } from './access-headers.ts';
 import { resolveAgentAuthor } from './author.ts';
-import { CONNECTOR_INSTRUCTIONS } from './connector-instructions.ts';
+import { connectorInstructions } from './connector-instructions.ts';
 import { createConnectorSession } from './connector-session.ts';
 import { resolveBaseUrl as baseUrlFrom, readDiscoveryText } from './http-client.ts';
 
@@ -91,7 +91,7 @@ const server = new Server(
       // via `notifications/claude/channel`.
       experimental: { 'claude/channel': {} },
     },
-    instructions: CONNECTOR_INSTRUCTIONS,
+    instructions: connectorInstructions(),
   },
 );
 
