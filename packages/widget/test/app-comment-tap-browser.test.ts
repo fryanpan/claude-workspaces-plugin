@@ -52,12 +52,19 @@ describe.skipIf(CHROME === null)('a tap on a comment on an attached app page', (
       timeout: SPAWN_MS,
       env: process.env,
     });
-    console.log(out.stderr);
     expect(out.status, out.stderr).toBe(0);
     r = JSON.parse(out.stdout.trim().split('\n').pop() ?? '') as Reading;
   }, SUITE_MS);
 
   for (const width of ['1180', '430']) {
+    it(
+      `opens the thread a link names, at ${width} wide`,
+      () => {
+        expect(run(width).linkOpened).toBe(true);
+      },
+      CASE_MS,
+    );
+
     it(
       `opens a thread made without the trailing slash in place, at ${width} wide`,
       () => {

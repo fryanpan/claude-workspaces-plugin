@@ -6,6 +6,11 @@
  * made on, so `thread` has to leave the address once the widget has read it
  * (it opens a review item's dock with it), at DOMContentLoaded. A review
  * item is the dock's to open; any other thread is opened at its pin.
+ *
+ * The comment list opens the thread on that tap, and it loads on its own,
+ * sometimes after the pin is drawn. It stops a tap it hears before the pin
+ * does, so a tap that reaches the pin was not heard: the thread's id is left on
+ * the window for the list, in another bundle, to tap again (`retapLink`).
  */
 export function openLinkedThread(window: Window & typeof globalThis): void {
   const { location, document } = window;
@@ -13,12 +18,15 @@ export function openLinkedThread(window: Window & typeof globalThis): void {
   const linked = here.searchParams.get('thread');
   if (linked) {
     const tap = (pin: HTMLElement): void => {
-      const w = document.querySelector('claude-feedback-widget') as any;
-      ((window as any).__tr ??= []).push(`tap@${performance.now().toFixed(0)} listHook=${!!w?.listHook} host=${(window as any).cwHostList} state=${pin.dataset.state}`);
       if (pin.dataset.state === 'review') return;
       const b = pin.getBoundingClientRect();
       const at = { clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 };
+      const unheard = (): void => {
+        (window as unknown as { cwLinkTap?: string }).cwLinkTap = linked;
+      };
+      pin.addEventListener('click', unheard);
       pin.dispatchEvent(new MouseEvent('click', { bubbles: true, ...at }));
+      pin.removeEventListener('click', unheard);
     };
     const settle = (): void => {
       const rest = here.search

@@ -33,7 +33,6 @@ export function followHostList(o: {
   // at load) closes, and its thread goes to the host.
   addEventListener('cw-host-list', () => {
     const t = o.open();
-    ((window as any).__tr ??= []).push(`hostlist@${performance.now().toFixed(0)} open=${t?.id}`);
     o.closeView();
     if (!t) return;
     o.show(t);
