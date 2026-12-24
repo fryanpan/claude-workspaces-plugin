@@ -20,11 +20,17 @@ const FIXTURES = join(import.meta.dirname, 'fixtures');
 
 /** Bundle `fixtures/<entry>` and run it. `classes` maps each binding to the
  *  Durable Object class the fixture exports. `dir` is another folder to take
- *  the entry from, and `bindings` are the Worker's text variables. */
+ *  the entry from, and `bindings` are the Worker's text variables. With
+ *  `persist`, a folder, storage outlives `dispose` for the next Worker
+ *  started on it. */
 export async function startWorker(
   entry: string,
   classes: Record<string, string>,
-  { dir = FIXTURES, bindings = {} }: { dir?: string; bindings?: Record<string, string> } = {},
+  {
+    dir = FIXTURES,
+    bindings = {},
+    persist,
+  }: { dir?: string; bindings?: Record<string, string>; persist?: string } = {},
 ): Promise<LocalWorker> {
   const out = await build({
     entryPoints: [join(dir, entry)],
@@ -57,6 +63,7 @@ export async function startWorker(
       // Never the default 8787: that is the board's own port on this machine.
       host: '127.0.0.1',
       port: 0,
+      ...(persist ? { resourcePersistencePath: persist } : {}),
     }),
   );
   const url = await mf.ready;

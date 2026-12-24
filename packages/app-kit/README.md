@@ -239,7 +239,9 @@ export class Room {
     this.room = createDurableRoom({ ctx, storage: sqlCollabStorage(ctx.storage), actions });
     this.connect = createAgentConnect({
       storage: ctx.storage,
-      secret: env.APP_SECRET, // 32 characters or more
+      // 32 characters or more. The shared code is part of it, so changing the
+      // code ends every link and agent.
+      secret: `${env.APP_SECRET}:${env.GROUP_CODE}`,
       app: { id: 'harborlight', name: 'Harborlight' },
       guide: () => ({
         about: 'You can read the room and add a note. You cannot edit or erase.',
@@ -332,8 +334,12 @@ What the app must do itself:
 - **Check `Origin` on every write a cookie allows**, making a link among them.
   Otherwise a page on another site can act as the person.
 - **End the agent when the person's access ends early.** The kit cannot see
-  that. Call `disconnect(ownerId)` when a person leaves or is removed, and for
-  everybody when the group code changes (or change `secret`). A guest who
+  that. Call `disconnect(ownerId)` when a person leaves or is removed. Where
+  one shared code is the only way in, build `secret` from that code, as above,
+  and sign the guests' cookies with the same words: then changing the code
+  ends every agent, and an old cookie cannot make a new link. If the code is
+  kept in storage rather than a Worker setting, call `createAgentConnect`
+  again with the new `secret` when it changes, then `endExpired`. A guest who
   clears their cookies comes back as somebody else and cannot end the old
   agent, so keep `endsAt` short.
 - **Check the key on every request, then the right.** Read the body before the

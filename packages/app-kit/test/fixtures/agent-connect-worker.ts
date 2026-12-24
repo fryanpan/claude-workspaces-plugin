@@ -39,7 +39,8 @@ export interface Op {
     | 'sign'
     | 'throws'
     | 'race'
-    | 'raceDisconnect';
+    | 'raceDisconnect'
+    | 'raceNewLink';
   value?: string;
   owner?: { id: string; name?: string };
   rights?: string[];
@@ -118,9 +119,11 @@ export class ConnectRoom {
       case 'instance':
         return this.instance;
       case 'race':
-      case 'raceDisconnect': {
+      case 'raceDisconnect':
+      case 'raceNewLink': {
         // Inside one request, so the calls really do overlap at each wait.
-        const made = await connect.makeLink(owner, { rights: ['read'], endsAt: 9e15 });
+        const makeLink = () => connect.makeLink(owner, { rights: ['read'], endsAt: 9e15 });
+        const made = await makeLink();
         if (!made.ok) return made;
         const redeem = () =>
           connect.redeem(
@@ -131,8 +134,12 @@ export class ConnectRoom {
           await Promise.all([redeem(), connect.disconnect(owner.id), redeem()]);
           return connect.status(owner.id);
         }
-        const all = await Promise.all(Array.from({ length: 6 }, redeem));
-        return all.map((r) => (r.ok ? 'key' : r.refusal.error));
+        const wordOf = (r: Awaited<ReturnType<typeof redeem>>) => (r.ok ? 'key' : r.refusal.error);
+        if (body.op === 'raceNewLink') {
+          const [first, , second] = await Promise.all([redeem(), makeLink(), redeem()]);
+          return [first, second].map(wordOf);
+        }
+        return (await Promise.all(Array.from({ length: 6 }, redeem))).map(wordOf);
       }
       case 'sign': {
         // What an app might sign with the same secret for its own cookie.

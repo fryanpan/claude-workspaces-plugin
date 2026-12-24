@@ -183,7 +183,7 @@ describe('a Worker app outside this repo', () => {
 describe('an app with no login, on the packed kit', { timeout: 20_000 }, () => {
   let worker: LocalWorker;
 
-  const start = (stayMs: number): Promise<LocalWorker> =>
+  const start = (stayMs: number, code = 'tide', persist?: string): Promise<LocalWorker> =>
     startWorker(
       'agent-connect-worker.ts',
       { ROOM: 'HarborlightRoom' },
@@ -191,9 +191,10 @@ describe('an app with no login, on the packed kit', { timeout: 20_000 }, () => {
         dir: join(app, 'src'),
         bindings: {
           APP_SECRET: 'harborlight test words, not a real secret',
-          GROUP_CODE: 'tide',
+          GROUP_CODE: code,
           STAY_MS: String(stayMs),
         },
+        persist,
       },
     );
 
@@ -216,7 +217,7 @@ describe('an app with no login, on the packed kit', { timeout: 20_000 }, () => {
       ((await (await send('POST', '/my-agent')).json()) as { url: string }).url;
     const agentState = async () =>
       ((await (await send('GET', '/my-agent')).json()) as { state: string }).state;
-    return { send, link, agentState };
+    return { cookie, send, link, agentState };
   }
 
   /** An agent that knows only the link: it follows the redeem's reply. */
@@ -348,6 +349,31 @@ describe('an app with no login, on the packed kit', { timeout: 20_000 }, () => {
     }
     expect(closedWith).toBe(1008);
   }, 90_000);
+
+  it('ends every guest, link and agent when the group code changes', async () => {
+    const persist = join(dir, 'kept-storage');
+    const restart = (code: string) => start(60 * 60_000, code, persist);
+    let on = await restart('tide');
+    try {
+      const alice = await guest('Alice', on);
+      const a = await agent(await alice.link());
+      const bobsLink = new URL(await (await guest('Bob', on)).link()).pathname;
+      const statuses = async () => ({
+        agent: (await fetch(`${on.http}/room`, { headers: a.headers })).status,
+        guest: (await fetch(`${on.http}/room`, { headers: { cookie: alice.cookie } })).status,
+        link: (await fetch(`${on.http}${bobsLink}`)).status,
+      });
+      // The same code after a restart: everything was kept.
+      await on.dispose();
+      on = await restart('tide');
+      expect(await statuses()).toEqual({ agent: 200, guest: 200, link: 200 });
+      await on.dispose();
+      on = await restart('ebb');
+      expect(await statuses()).toEqual({ agent: 401, guest: 401, link: 410 });
+    } finally {
+      await on.dispose();
+    }
+  }, 60_000);
 
   it('makes no link for a page on another site', async () => {
     const alice = await guest('Alice');

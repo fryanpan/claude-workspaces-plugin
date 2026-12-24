@@ -161,6 +161,12 @@ describe('the link', () => {
     expect(await r.op({ op: 'raceDisconnect' })).toEqual({ state: 'none' });
   });
 
+  it('gives no key when a newer link lands among its redeems', async () => {
+    const r = await room('race-new-link');
+    expect(await r.op({ op: 'raceNewLink' })).toEqual(['link_replaced', 'link_replaced']);
+    expect(await r.op({ op: 'status' })).toEqual({ state: 'none' });
+  });
+
   it('keeps a bounded number of a person’s dead links', async () => {
     const r = await room('many');
     const first = await r.link();

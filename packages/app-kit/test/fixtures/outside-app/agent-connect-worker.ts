@@ -54,9 +54,13 @@ const utf8 = new TextEncoder();
 const json = (status: number, body: unknown): Response => Response.json(body, { status });
 const refused = (status: number, error: string): Response => json(status, { error });
 
+/** What cookies and agent keys are signed under. The group code is part of it,
+ *  so changing the code ends every guest, link and agent at once. */
+const signingSecret = (env: Env): string => `${env.APP_SECRET}:${env.GROUP_CODE}`;
+
 async function cookieKey(env: Env): Promise<CryptoKey> {
   const algorithm = { name: 'HMAC', hash: 'SHA-256' };
-  const raw = utf8.encode(`guest-cookie:${env.APP_SECRET}`);
+  const raw = utf8.encode(`guest-cookie:${signingSecret(env)}`);
   return crypto.subtle.importKey('raw', raw, algorithm, false, ['sign', 'verify']);
 }
 
@@ -99,7 +103,7 @@ export class HarborlightRoom {
     });
     this.connect = createAgentConnect({
       storage: ctx.storage,
-      secret: env.APP_SECRET,
+      secret: signingSecret(env),
       app: { id: ROOM, name: 'Harborlight' },
       guide: () => ({
         about: 'You can read the shared text and notes, and add a note. You cannot edit or erase.',
