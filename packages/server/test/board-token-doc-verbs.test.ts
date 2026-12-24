@@ -231,6 +231,10 @@ describe('A. a walled lead works its own board’s docs over its socket', () => 
       text: 'And a reply.',
     });
     expect(reply.isError, reply.text).toBe(false);
+    const said = JSON.parse(reply.text) as Record<string, unknown>;
+    expect(said).toMatchObject({ threadId, status: 'open', commentCount: 2 });
+    expect(said.commentId).toEqual(expect.any(String));
+    expect(said.thread).toBeUndefined();
 
     const otherOpen = await call('create_thread', {
       workspaceId: riverbend,

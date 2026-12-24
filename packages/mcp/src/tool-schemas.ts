@@ -310,7 +310,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'post_reply',
       description:
-        'Reply to a thread. Pass review when the reply asks a person to decide or look. Without it the reply is an ordinary comment and stays off the queue. A comment is an ask, a decision, or a reply to a person, and where the work stands goes through post_status instead. `held: true` means the item waits for a revision. Use revise_review_item for the next round, not a new thread. Returns `url`, the absolute link to the page that shows this thread. Give that link to a person.',
+        'Reply to a thread. Pass review when the reply asks a person to decide or look. Without it the reply is an ordinary comment and stays off the queue. A comment is an ask, a decision, or a reply to a person, and where the work stands goes through post_status instead. `held: true` means the item waits for a revision. Use revise_review_item for the next round, not a new thread. Returns `url`, the absolute link to the page that shows this thread. Give that link to a person. The answer carries the ids and the thread’s state, not its comments; get_thread reads those.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -732,7 +732,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'resolve_thread',
       description:
-        "Mark a thread resolved. It retires every review item on the thread, so use withdraw_review_item to take back one of your own asks while the others stay answerable. When you made the change a person's comment asked for, call set_thread_progress with 'done' and then resolve_thread in the same turn. Do not resolve a thread that holds your answer to a person's question (the person reads it and resolves it), or a thread that still waits on a person, such as one with another open review item.",
+        "Mark a thread resolved. It retires every review item on the thread, so use withdraw_review_item to take back one of your own asks while the others stay answerable. When you made the change a person's comment asked for, call set_thread_progress with 'done' and then resolve_thread in the same turn. Do not resolve a thread that holds your answer to a person's question (the person reads it and resolves it), or a thread that still waits on a person, such as one with another open review item. The answer carries the thread’s state, not its comments.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -750,7 +750,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'set_thread_progress',
       description:
-        "Show a person what you are doing with their comment. Send 'working' when you start on it. When the change is made, send 'done' and then call resolve_thread in the same turn. 'open' clears the mark. Their reply on a done thread clears it too, because that reply sends the work back. Refused on a resolved thread. A comment on a mock or app should be done within 2 minutes; when the work will take longer (a rerun, a build), send 'working' with estimateMinutes as you start, and the thread is judged against your estimate instead.",
+        "Show a person what you are doing with their comment. Send 'working' when you start on it. When the change is made, send 'done' and then call resolve_thread in the same turn. 'open' clears the mark. Their reply on a done thread clears it too, because that reply sends the work back. Refused on a resolved thread. A comment on a mock or app should be done within 2 minutes; when the work will take longer (a rerun, a build), send 'working' with estimateMinutes as you start, and the thread is judged against your estimate instead. The answer carries the thread’s state, not its comments.",
       inputSchema: {
         type: 'object',
         properties: {
