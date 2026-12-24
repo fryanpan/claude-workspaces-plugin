@@ -74,6 +74,10 @@ the agent from the `X-CW-Agent` header through `agentIdForName`, so the
 redeem hands back a header value that resolves to the grant's agent id
 (`headerNameForAgentId`).
 
+The first line of the introduction the connector sends (`instructions` at
+initialize, `connectorInstructions`) gives the board's id. A later session
+never saw the connect link, and nearly every tool requires a `workspaceId`.
+
 ## Ending it
 
 - The member: Disconnect in the bar or in their menu (`DELETE

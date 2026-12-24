@@ -45,7 +45,7 @@
  * session-factory.ts. This module is the two tables and their protocol.
  */
 import { randomUUID } from 'node:crypto';
-import { CONNECTOR_INSTRUCTIONS } from '../../../mcp/src/connector-instructions.ts';
+import { connectorInstructions } from '../../../mcp/src/connector-instructions.ts';
 import type { ConnectorSession } from '../../../mcp/src/connector-session.ts';
 import { tracked } from '../held-sizes.ts';
 import { type SseStreamWriter, createSseStreamWriter } from '../sse-writer.ts';
@@ -347,7 +347,7 @@ export function createConnectorHost(deps: ConnectorHostDeps): ConnectorHost {
         name: 'claude-workspaces',
         version: pluginVersionOf(opened.entry),
       },
-      instructions: CONNECTOR_INSTRUCTIONS,
+      instructions: connectorInstructions(door?.boardId),
     };
     return Response.json(rpcResult(id, result), {
       headers: { 'mcp-session-id': sid },
