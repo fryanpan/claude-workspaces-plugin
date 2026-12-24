@@ -362,6 +362,7 @@ async function main(): Promise<void> {
           .eval(AFTER)
           .then((a) => ((a as AfterTap | null)?.active === ids.linked ? true : null)),
       ).catch(() => step('the link did not open its thread'));
+      step(`TRACE ${JSON.stringify(await frame.eval(`({tr: window.__tr, pops: document.querySelector('claude-feedback-widget')?.shadowRoot?.querySelectorAll('.thread-popover,.popover').length ?? -1, active: document.querySelector('claude-feedback-widget')?.activeThread})`))}`);
       await frame.eval('(window.__cwBefore = 1)');
       await top.eval('(window.__cwHostBefore = 1)');
       loads = 0;

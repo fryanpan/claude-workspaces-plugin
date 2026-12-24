@@ -13,6 +13,8 @@ export function openLinkedThread(window: Window & typeof globalThis): void {
   const linked = here.searchParams.get('thread');
   if (linked) {
     const tap = (pin: HTMLElement): void => {
+      const w = document.querySelector('claude-feedback-widget') as any;
+      ((window as any).__tr ??= []).push(`tap@${performance.now().toFixed(0)} listHook=${!!w?.listHook} host=${(window as any).cwHostList} state=${pin.dataset.state}`);
       if (pin.dataset.state === 'review') return;
       const b = pin.getBoundingClientRect();
       const at = { clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 };

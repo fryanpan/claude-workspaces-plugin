@@ -124,6 +124,7 @@ export function mountPageList(el: FeedbackWidgetEl): void {
       list.scrollTop = 0;
     }
     if (!isOpen()) {
+      ((window as any).__tr ??= []).push(`toggle clears ${el.activeThread}@${performance.now().toFixed(0)}`);
       el.activeThread = null;
       drawn = '';
     }
@@ -169,6 +170,7 @@ export function mountPageList(el: FeedbackWidgetEl): void {
     (ev) => {
       const pin = (ev.target as Element | null)?.closest?.('.cfw-pin') as HTMLElement | null;
       const t = pin && threads.get(pin.dataset.threadId ?? '');
+      if (pin) ((window as any).__tr ??= []).push(`pinclick@${performance.now().toFixed(0)} known=${!!t}`);
       if (!t) return;
       ev.stopPropagation();
       if (hostLists()) host?.pin?.(t.id);
@@ -468,13 +470,14 @@ export function mountPageList(el: FeedbackWidgetEl): void {
     g?.scrollIntoView({ block: 'start' });
   });
 
+  ((window as any).__tr ??= []).push(`listHook set@${performance.now().toFixed(0)}`);
   el.listHook = (rows, open) => {
     lastRows = rows.map((r) => ({ ...r, thread: withExtras(el, r.thread) }));
     markPins(el, lastRows);
     threads = new Map(lastRows.map((r) => [r.thread.id, r.thread]));
     openPop = open;
     take();
-    if (el.activeThread && !threads.has(el.activeThread)) el.activeThread = null;
+    if (el.activeThread && !threads.has(el.activeThread)) { ((window as any).__tr ??= []).push(`gone clears`); el.activeThread = null; }
     render();
     // What each pinned element says now, for the next round of a rewritten mock.
     refreshAnchors(el, rows);
