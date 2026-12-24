@@ -1,5 +1,5 @@
 /**
- * The tarball `packKit` writes, packed once for the two questions below.
+ * The tarball `packKit` writes, packed once for the three questions below.
  *
  * What it holds: every entry point the manifest exports, the prebuilt page
  * client among them, and none of this repo's tests or dev-only dependencies.
@@ -9,6 +9,11 @@
  * plain tsconfig (no DOM lib, no `allowImportingTsExtensions`), the program it
  * typechecks holds none of the page's DOM code, and neither does its server
  * bundle, which holds no Web Awesome either.
+ *
+ * Whether a person's agent can use such an app: the second Worker in
+ * `fixtures/outside-app/` runs in workerd from the packed kit, and a guest
+ * with no login makes a link that connects an agent, which reads the room and
+ * adds a note, and is refused what its rights do not include.
  *
  * The app's dependencies are linked from this repo's install, so nothing is
  * fetched. Web Awesome is not linked: a server import of it fails the build.
@@ -30,6 +35,8 @@ import { dirname, join } from 'node:path';
 import { build } from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { packKit } from '../scripts/pack.ts';
+import { until } from './poll.ts';
+import { type LocalWorker, startWorker } from './workerd-harness.ts';
 
 const PKG_ROOT = join(import.meta.dirname, '..');
 const LINKED = ['yjs', 'lib0', 'y-protocols', '@cloudflare/workers-types'];
@@ -66,7 +73,9 @@ beforeAll(() => {
     symlinkSync(realpathSync(join(PKG_ROOT, 'node_modules', name)), target, 'dir');
   }
   mkdirSync(join(app, 'src'));
-  copyFileSync(join(PKG_ROOT, 'test/fixtures/outside-app/worker.ts'), join(app, 'src/worker.ts'));
+  for (const file of ['worker.ts', 'agent-connect-worker.ts']) {
+    copyFileSync(join(PKG_ROOT, 'test/fixtures/outside-app', file), join(app, 'src', file));
+  }
   writeFileSync(
     join(app, 'tsconfig.json'),
     JSON.stringify({
@@ -135,6 +144,7 @@ describe('a Worker app outside this repo', () => {
     expect(run.stdout).not.toContain('error TS');
     expect(run.status).toBe(0);
     expect(kit.some((p) => p.endsWith('/markdown-file/index.d.ts'))).toBe(true);
+    expect(kit.some((p) => p.endsWith('/agent-connect/index.d.ts'))).toBe(true);
     expect(kit.filter((p) => p.includes('/client/'))).toEqual([]);
   }, 60_000);
 
@@ -167,5 +177,131 @@ describe('a Worker app outside this repo', () => {
     };
     expect(Object.keys(manifest.dependencies)).not.toContain('@awesome.me/webawesome');
     expect(manifest.peerDependenciesMeta?.['@awesome.me/webawesome']?.optional).toBe(true);
+  });
+});
+
+describe('an app with no login, on the packed kit', { timeout: 20_000 }, () => {
+  let worker: LocalWorker;
+
+  beforeAll(async () => {
+    worker = await startWorker(
+      'agent-connect-worker.ts',
+      { ROOM: 'HarborlightRoom' },
+      {
+        dir: join(app, 'src'),
+        bindings: { APP_SECRET: 'harborlight test words, not a real secret', GROUP_CODE: 'tide' },
+      },
+    );
+  }, 60_000);
+
+  afterAll(() => worker?.dispose());
+
+  /** A browser that has joined with the group code. */
+  async function guest(name?: string) {
+    const joined = await fetch(`${worker.http}/join`, {
+      method: 'POST',
+      body: JSON.stringify({ code: 'tide', name }),
+    });
+    const cookie = (joined.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    const send = (method: string, path: string, body?: string, origin = worker.http) =>
+      fetch(`${worker.http}${path}`, { method, headers: { cookie, origin }, body });
+    const link = async () =>
+      ((await (await send('POST', '/my-agent')).json()) as { url: string }).url;
+    const agentState = async () =>
+      ((await (await send('GET', '/my-agent')).json()) as { state: string }).state;
+    return { send, link, agentState };
+  }
+
+  /** An agent that knows only the link: it follows the redeem's reply. */
+  async function agent(link: string) {
+    const res = await fetch(link, { method: 'POST' });
+    expect(res.status, await res.clone().text()).toBe(201);
+    type Call = { method: string; url: string };
+    const reply = (await res.json()) as { key: string; firstRead: Call; calls: Call[] };
+    const headers = { authorization: `Bearer ${reply.key}` };
+    const send = (method: string, url: string, body?: string) =>
+      fetch(new URL(url, worker.http), { method, headers, body });
+    return { ...reply, headers, send };
+  }
+
+  const roomOf = async (res: Response) =>
+    (await res.json()) as { text: string; notes: Record<string, { by: string; text: string }> };
+
+  it('takes an agent from a link to reading the room and adding a note', async () => {
+    const alice = await guest('Alice');
+    await alice.send('PUT', '/text', 'Tide at noon.');
+    const link = await alice.link();
+    const page = await (await fetch(link)).text();
+    expect(page).toContain(`curl -sS -X POST '${link}'`);
+    expect(await alice.agentState()).toBe('none');
+    const a = await agent(link);
+    expect(await alice.agentState()).toBe('waiting');
+    const read = await a.send(a.firstRead.method, a.firstRead.url);
+    expect((await roomOf(read)).text).toBe('Tide at noon.');
+    expect(await alice.agentState()).toBe('connected');
+    const [add] = a.calls;
+    if (!add) throw new Error('the reply names no way to add a note');
+    const noted = await a.send(add.method, add.url, JSON.stringify({ text: 'High water 12:04.' }));
+    expect(noted.status).toBe(200);
+    const bob = await guest('Bob');
+    const { notes } = await roomOf(await bob.send('GET', '/room'));
+    expect(Object.values(notes)).toContainEqual({
+      by: "Alice's agent",
+      text: 'High water 12:04.',
+    });
+  });
+
+  it('refuses the agent an edit, and the text stays', async () => {
+    const alice = await guest('Alice');
+    await alice.send('PUT', '/text', 'Tide at dusk.');
+    const a = await agent(await alice.link());
+    const res = await a.send('PUT', '/text', 'Gone.');
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      error: 'right_missing',
+      message: expect.stringContaining('Ask your person'),
+    });
+    expect((await roomOf(await alice.send('GET', '/room'))).text).toBe('Tide at dusk.');
+  });
+
+  it('refuses the agent an erase, even of its own note', async () => {
+    const alice = await guest('Alice');
+    const a = await agent(await alice.link());
+    const note = await a.send('POST', '/notes', JSON.stringify({ text: 'Bring a lamp.' }));
+    const { id } = (await note.json()) as { id: string };
+    const res = await a.send('DELETE', `/notes/${id}`);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ error: 'right_missing' });
+    expect((await roomOf(await alice.send('GET', '/room'))).notes[id]?.text).toBe('Bring a lamp.');
+    // The control: a person can.
+    expect((await alice.send('DELETE', `/notes/${id}`)).status).toBe(200);
+    expect((await roomOf(await alice.send('GET', '/room'))).notes[id]).toBeUndefined();
+  });
+
+  it('closes the agent’s socket and refuses its key when the person disconnects', async () => {
+    const alice = await guest();
+    const a = await agent(await alice.link());
+    // Node's own WebSocket takes headers, which the DOM's type leaves out.
+    const Socket = WebSocket as unknown as new (
+      url: string,
+      init: { headers: Record<string, string> },
+    ) => WebSocket;
+    const ws = new Socket(`${worker.ws}/ws`, { headers: a.headers });
+    let closedWith = 0;
+    ws.addEventListener('close', (e) => {
+      closedWith = e.code;
+    });
+    await until('the socket to open', () => ws.readyState === WebSocket.OPEN);
+    expect(await (await alice.send('DELETE', '/my-agent')).json()).toEqual({ ended: true });
+    await until('the socket to close', () => closedWith !== 0);
+    expect(closedWith).toBe(1008);
+    expect((await a.send('GET', '/room')).status).toBe(401);
+    expect(await alice.agentState()).toBe('none');
+  });
+
+  it('makes no link for a page on another site', async () => {
+    const alice = await guest('Alice');
+    const res = await alice.send('POST', '/my-agent', undefined, 'https://saltmarsh.example');
+    expect(res.status).toBe(403);
   });
 });

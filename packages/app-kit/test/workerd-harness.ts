@@ -19,13 +19,16 @@ export interface LocalWorker {
 const FIXTURES = join(import.meta.dirname, 'fixtures');
 
 /** Bundle `fixtures/<entry>` and run it. `classes` maps each binding to the
- *  Durable Object class the fixture exports. */
+ *  Durable Object class the fixture exports. `dir` is another folder to take
+ *  the entry from, and `bindings` are the Worker's text variables. */
 export async function startWorker(
   entry: string,
   classes: Record<string, string>,
+  { dir = FIXTURES, bindings = {} }: { dir?: string; bindings?: Record<string, string> } = {},
 ): Promise<LocalWorker> {
   const out = await build({
-    entryPoints: [join(FIXTURES, entry)],
+    entryPoints: [join(dir, entry)],
+    absWorkingDir: dir,
     bundle: true,
     format: 'esm',
     platform: 'neutral',
@@ -50,6 +53,7 @@ export async function startWorker(
       script,
       compatibilityDate: '2026-11-01',
       durableObjects,
+      bindings,
       // Never the default 8787: that is the board's own port on this machine.
       host: '127.0.0.1',
       port: 0,
