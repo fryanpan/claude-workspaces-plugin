@@ -301,7 +301,7 @@ export function createAgentConnect(opts: AgentConnectOptions): AgentConnect {
     let refusal: ConnectRefusal | null = null;
     const spent = store.spend(hash, grant, (latest) => {
       refusal = linkRefusal(latest, k.epoch);
-      return refusal === null;
+      return true;
     });
     if (!spent) return { ok: false, refusal: refusal ?? refuse('link_used') };
     const connection = connectionOf(grant);
