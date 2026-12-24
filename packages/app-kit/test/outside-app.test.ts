@@ -241,6 +241,11 @@ describe('an app with no login, on the packed kit', { timeout: 20_000 }, () => {
     const ws = new Socket(`${on.ws}/ws`, { headers });
     const seen = { opened: false, closedWith: 0 };
     ws.addEventListener('open', () => {
+      // Ask for the doc, as every client of a room does (an empty sync step
+      // 1). A client that never sends learns of a close up to 10s late here.
+      ws.send(new Uint8Array([0, 0, 1, 0]));
+    });
+    ws.addEventListener('message', () => {
       seen.opened = true;
     });
     ws.addEventListener('close', (e) => {
