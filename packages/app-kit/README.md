@@ -13,6 +13,9 @@ own Durable Objects:
   markdown file the app reads and writes itself.
 - `@claude-workspaces/app-kit/agent`: an agent session as a principal, and
   the doc and dashboard edits its tools run.
+- `@claude-workspaces/app-kit/agent-connect`: a person connects their own
+  Claude agent to the app with one link. See
+  [Connect an agent](#connect-an-agent).
 - `@claude-workspaces/app-kit/client`: the page side, as TypeScript for an
   app with a bundler. `connectDoc`, `connectPresence`, `bindTextarea`,
   `watchMap`, `splice`, `Y`.
@@ -213,12 +216,138 @@ if (req.headers.get('Origin') !== new URL(req.url).origin) {
 }
 ```
 
+## Connect an agent
+
+A person makes one link in the app and pastes it to their own Claude agent.
+The agent reads the link, trades it for a key, and calls the app's own HTTP
+routes with that key. There is no MCP server and nothing to install.
+
+It needs no login. The app says who the person is (`{ id, name? }`, where the
+name may be blank and nobody checked it), which rights the agent gets, and the
+latest moment it may have them. This is an app where one group code lets
+everybody in and a signed cookie holds a random guest id:
+
+```ts
+import {
+  createAgentConnect, refusalResponse, rightRefusal,
+} from '@claude-workspaces/app-kit/agent-connect';
+
+export class Room {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.room = createDurableRoom({ ctx, storage: sqlCollabStorage(ctx.storage), actions });
+    this.connect = createAgentConnect({
+      storage: ctx.storage,
+      secret: env.APP_SECRET, // 32 characters or more
+      app: { id: 'harborlight', name: 'Harborlight' },
+      guide: () => ({
+        about: 'You can read the room and add a note. You cannot edit or erase.',
+        firstRead: { what: 'Read the room', url: '/room' },
+        calls: [{ what: 'Add a note', method: 'POST', url: '/notes', body: { text: 'Hello' } }],
+      }),
+      onChange: (c) => {
+        if (c.kind === 'ended') this.room.revoke(c.connection.principal.id);
+      },
+    });
+  }
+
+  async fetch(req) {
+    const url = new URL(req.url);
+    // 1. The link. Before the cookie check: the agent has no cookie.
+    const code = /^\/connect\/([^/]+)$/.exec(url.pathname)?.[1];
+    if (code) {
+      const res = await this.connect.linkResponse(req, code);
+      await this.armExpiry();
+      return res;
+    }
+    // 2. The agent. A request with a key is never treated as the person's.
+    if (req.headers.has('authorization')) {
+      const agent = await this.connect.check(req);
+      if (!agent) return refusalResponse(this.connect.notConnected());
+      const refusal = rightRefusal(agent, rightFor(req)); // the app's own table
+      return refusal ? refusalResponse(refusal) : this.asAgent(req, agent);
+    }
+    // 3. The person.
+    const guest = await guestFromCookie(req); // the app's own
+    if (!guest) return new Response('join first', { status: 401 });
+    if (req.method !== 'GET' && req.headers.get('Origin') !== url.origin) {
+      return new Response('forbidden', { status: 403 });
+    }
+    if (url.pathname === '/my-agent' && req.method === 'POST') {
+      const made = await this.connect.makeLink(guest, {
+        rights: ['read', 'note'],
+        endsAt: guest.cookieEndsAt,
+      });
+      if (!made.ok) return refusalResponse(made.refusal);
+      return Response.json({ url: `${url.origin}/connect/${made.code}` });
+    }
+    // GET /my-agent: connect.status(guest.id). DELETE: connect.disconnect(guest.id).
+  }
+
+  async alarm() {
+    await this.connect.endExpired();
+    await this.armExpiry();
+  }
+  async armExpiry() {
+    const at = this.connect.nextExpiry();
+    if (at !== null) await this.ctx.storage.setAlarm(at);
+  }
+}
+```
+
+`test/fixtures/outside-app/agent-connect-worker.ts` is the whole app, running.
+
+What the kit holds:
+
+- The link's code is 256 random bits. It works once, for 15 minutes, and a
+  newer link for the same person replaces it. The object's SQLite holds only
+  its SHA-256, so a link outlives hibernation.
+- A `GET` of the link spends nothing, so a chat preview is harmless. A `POST`
+  from a browser, or with a cookie or an `Authorization` header, is refused
+  and spends nothing.
+- The key expires at `endsAt` or after `maxAccessMs`, whichever is first
+  (at most 90 days). It stops at once on `disconnect`, when the same person
+  connects again, and when `secret` changes, which also ends every link.
+- `status(ownerId)` says `connected` only after the agent's first checked
+  request; before that it is `waiting`. `onChange` fires on each step, so an
+  open page can be told.
+- Every refusal has a `message` the agent can repeat to its person.
+- The page prints the person's name and the app's name as data, never as
+  something to follow. `guide` is printed as written, so never put a person's
+  words in it.
+
+What the app must do itself:
+
+- **Check `Origin` on every write a cookie allows**, making a link among them.
+  Otherwise a page on another site can act as the person.
+- **Check the key on every request, then the right.** Decide each route's
+  right in one table, and refuse a route the table does not name. `rights` are
+  words the app made up: the kit does not know that `note` must not erase.
+- **Give the agent the `view` role in the room, and write for it as the
+  server.** The core has no role that adds but cannot edit, so an agent
+  granted `edit` could change anything through a socket. Add its note with
+  `room.action(roomId, SERVER_PRINCIPAL, 'addNote', …)` after checking the
+  right.
+- **Close sockets.** A socket outlives the key that opened it. On `ended`,
+  `room.revoke(principal.id)` closes the room's; call `presence.revoke` too if
+  the agent has one there. For expiry, run `endExpired` from the object's
+  alarm as above. An object has one alarm: if `markdownFileRoom` or a debounce
+  uses it too, set it to the earliest time anything needs, and have `alarm()`
+  do each job that is due.
+- **Keep the link and the key out of logs.** Put the code in the path, never
+  in a query string, and send neither to error reports or analytics. Workers
+  Logs records each request's address when invocation logs are on; a code
+  there is dead once used or after 15 minutes, but turn them off for the
+  link's route if others can read the logs.
+- **Bound what an agent can write**: a length on each note, and a limit on how
+  many.
+
 ## Versions
 
 It is distributed as a tarball, `claude-workspaces-app-kit-<version>.tgz`,
 built from the claude-workspaces repo with
 `bun run --cwd packages/app-kit pack <outDir>`. An app names it in its
-`package.json` (`"@claude-workspaces/app-kit": "file:./vendor/claude-workspaces-app-kit-0.4.0.tgz"`)
+`package.json` (`"@claude-workspaces/app-kit": "file:./vendor/claude-workspaces-app-kit-0.5.0.tgz"`)
 and moves to a new version by replacing the tarball and that line.
 
 - 0.3.0: `./do`, `./markdown-file`, `./agent`, `./client` and the prebuilt
@@ -251,6 +380,9 @@ and moves to a new version by replacing the tarball and that line.
   state it was replacing; a bare `ctx.storage.sql` still works, without
   that guarantee. Of a person's tabs, presence shows the
   one that moved last, also after the object wakes.
+- 0.5.0: `./agent-connect` (`createAgentConnect`): a person connects their own
+  agent to the app with one link, the app says what it may do, and the
+  person can end it.
 
 ## Testing this package
 
