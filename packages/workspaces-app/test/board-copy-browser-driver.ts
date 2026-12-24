@@ -55,7 +55,7 @@ const SETTLE_MS = 1_000;
 const GIVE_UP_MS = Number(process.env.BOARD_COPY_GIVE_UP_MS ?? 220_000);
 
 const step = (what: string): void => {
-  process.stderr.write(`[board-copy-driver] ${what}\n`);
+  process.stderr.write(`[TT ${performance.now().toFixed(0)}] ${what}\n`);
 };
 
 /** Installed before the page's own scripts. */
@@ -153,6 +153,7 @@ async function visit(
         if (at !== null) break;
         await sleep(50);
       }
+      step('tasks shown');
       await sleep(SETTLE_MS);
       last = Number(await read('reading the time origin', 'performance.timeOrigin'));
       const raw = (await read('reading the load', READ)) as Raw;
@@ -200,12 +201,14 @@ async function main(): Promise<void> {
     const widgetDist = join(dir, 'widget');
     await buildWidget(widgetDist);
     const appDist = join(dir, 'app');
+    step('widget built');
     const built = spawnSync(
       'bun',
       ['run', join(import.meta.dirname, '..', 'scripts', 'build.ts'), '--outdir', appDist],
       { encoding: 'utf8', timeout: 120_000 },
     );
     if (built.status !== 0) throw new Error(`app build failed:\n${built.stderr}`);
+    step('app built');
     handle = createServer({
       port: 0,
       dataDir: join(dir, 'data'),

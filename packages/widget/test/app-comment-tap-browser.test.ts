@@ -52,6 +52,7 @@ describe.skipIf(CHROME === null)('a tap on a comment on an attached app page', (
       timeout: SPAWN_MS,
       env: process.env,
     });
+    console.log(out.stderr);
     expect(out.status, out.stderr).toBe(0);
     r = JSON.parse(out.stdout.trim().split('\n').pop() ?? '') as Reading;
   }, SUITE_MS);

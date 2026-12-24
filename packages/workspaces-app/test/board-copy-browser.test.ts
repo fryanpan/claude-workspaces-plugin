@@ -34,6 +34,7 @@ const loadsOf = (arm: CopyArm): BoardCopyLoad[] =>
 describe.skipIf(CHROME === null)('a large board on a slow link', () => {
   beforeAll(() => {
     const r = spawnSync('bun', [DRIVER], { encoding: 'utf8', timeout: 240_000 });
+    console.log(r.stderr);
     expect(r.status, r.stderr).toBe(0);
     run = JSON.parse(r.stdout.trim().split('\n').pop() ?? '') as BoardCopyRun;
     console.log(boardCopyTable(run));

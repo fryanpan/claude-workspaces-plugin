@@ -51,7 +51,7 @@ export interface Reading {
 export const TAG = 'claude-feedback-widget';
 
 export const step = (what: string): void => {
-  process.stderr.write(`[draft-reload-driver] ${what}\n`);
+  process.stderr.write(`[TT ${performance.now().toFixed(0)}] ${what}\n`);
 };
 
 export async function poll<T>(
