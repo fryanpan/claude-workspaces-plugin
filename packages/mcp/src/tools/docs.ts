@@ -37,6 +37,7 @@ import {
 import { inactiveWatches } from '../sse-loop.ts';
 import { type ThreadCreateInput, threadCreateRequest } from '../thread-create.ts';
 import type { RestoreState, WatchCoverage } from '../watch-coverage.ts';
+import { threadChange } from './thread-change.ts';
 
 /** What the document tools read out of `mcp.ts`. */
 export interface DocsToolContext {
@@ -251,7 +252,7 @@ export async function handleDocsTool(
           },
         })
         .then((r) => r.json());
-      return ok(res);
+      return ok(threadChange(res, text));
     }
     case 'link_review_item': {
       const { docId, threadId, item, text } = a as {
@@ -266,7 +267,7 @@ export async function handleDocsTool(
           json: { author: AUTHOR, item, text },
         })
         .then((r) => r.json());
-      return ok(res);
+      return ok(threadChange(res));
     }
     case 'edit_comment': {
       const { docId, threadId, commentId, text, reason } = a as {
@@ -282,7 +283,7 @@ export async function handleDocsTool(
           json: { author: AUTHOR, commentId, text, reason },
         })
         .then((r) => r.json());
-      return ok(res);
+      return ok(threadChange(res));
     }
     case 'post_status': {
       // A status is a NOTE on the row (kind `status`, beside the hooks'
@@ -352,7 +353,7 @@ export async function handleDocsTool(
       const res = await threadsApi()
         .threads[':threadId'].resolve.$post({ param: threadParam(docId, threadId) })
         .then((r) => r.json());
-      return ok(res);
+      return ok(threadChange(res));
     }
     case 'set_thread_progress': {
       const { docId, threadId, state, estimateMinutes } = a as {
@@ -374,7 +375,7 @@ export async function handleDocsTool(
           },
         })
         .then((r) => r.json());
-      return ok(res);
+      return ok(threadChange(res));
     }
     case 'summarize_thread': {
       const { docId, threadId, force } = a as {
@@ -388,14 +389,14 @@ export async function handleDocsTool(
           json: force ? { force: true } : {},
         })
         .then((r) => r.json());
-      return ok(res);
+      return ok(threadChange(res));
     }
     case 'reopen_thread': {
       const { docId, threadId } = a as { docId: string; threadId: string };
       const res = await threadsApi()
         .threads[':threadId'].reopen.$post({ param: threadParam(docId, threadId) })
         .then((r) => r.json());
-      return ok(res);
+      return ok(threadChange(res));
     }
     case 'get_doc': {
       const { docId } = a as { docId: string };
