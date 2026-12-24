@@ -65,43 +65,45 @@ const frame = () => new Promise((r) => requestAnimationFrame(r));
  * taps. The thread then stayed shut, in about one page open in seven.
  */
 describe('a link to a thread, opened at its pin', () => {
-  function pinsWithNoList(): FeedbackWidgetEl {
+  /** `run` names the threads: a list mounted by an earlier test still hears
+   *  taps on the document, on threads it knows. */
+  function pinsWithNoList(run: string): FeedbackWidgetEl {
     const ydoc = new Y.Doc();
-    thread(ydoc, 't-old', on('h', `${PAGE}?all=1`), T0, 'Oldest here');
-    thread(ydoc, 't-new', on('p', `${PAGE}?all=1`), T0 + 3000, 'Newest here');
+    thread(ydoc, `${run}-linked`, on('h', `${PAGE}?all=1`), T0, 'The linked one');
+    thread(ydoc, `${run}-other`, on('p', `${PAGE}?all=1`), T0 + 3000, 'Another');
     const el = widgetAt(ydoc, `${PAGE}?all=1`);
     el.scheduleRender = () => renderThreadsInto(el);
     el.scheduleRender();
-    history.replaceState(null, '', `${PAGE}?all=1&thread=t-old`);
+    history.replaceState(null, '', `${PAGE}?all=1&thread=${run}-linked`);
     return el;
   }
 
   it('opens the thread when its pin was tapped before the list loaded', () => {
-    const el = pinsWithNoList();
+    const el = pinsWithNoList('late');
     openLinkedThread(window);
     expect(location.search).toBe('?all=1');
     expect(el.activeThread).toBe(null);
     mountPageList(el);
-    expect(el.activeThread).toBe('t-old');
+    expect(el.activeThread).toBe('late-linked');
     expect(el.shadow.querySelectorAll('.thread-popover').length).toBe(1);
     expect(
-      el.shadow.querySelector('.thread[data-thread-id="t-old"] .thread-popover'),
+      el.shadow.querySelector('.thread[data-thread-id="late-linked"] .thread-popover'),
     ).not.toBeNull();
   });
 
-  it('opens it once, so a later tap on another pin stands', () => {
-    for (const listFirst of [true, false]) {
-      document.querySelectorAll('.cfw-overlay').forEach((o) => o.remove());
-      const el = pinsWithNoList();
-      if (listFirst) mountPageList(el);
-      openLinkedThread(window);
-      if (!listFirst) mountPageList(el);
-      expect(el.activeThread).toBe('t-old');
-      pinOf(el, 't-new')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      expect(el.activeThread).toBe('t-new');
-      el.scheduleRender();
-      expect(el.activeThread).toBe('t-new');
-    }
+  it.each([
+    ['before', 'first'],
+    ['after', 'second'],
+  ])('opens it once when the list loads %s the tap, so a later tap stands', (when, run) => {
+    const el = pinsWithNoList(run);
+    if (when === 'before') mountPageList(el);
+    openLinkedThread(window);
+    if (when === 'after') mountPageList(el);
+    expect(el.activeThread).toBe(`${run}-linked`);
+    pinOf(el, `${run}-other`)?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(el.activeThread).toBe(`${run}-other`);
+    el.scheduleRender();
+    expect(el.activeThread).toBe(`${run}-other`);
   });
 });
 

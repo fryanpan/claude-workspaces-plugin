@@ -92,3 +92,13 @@ export function madeAt(url: string): string {
     return state || path;
   }
 }
+
+/** Tap the pin a link to a thread tapped before the list was there to hear it
+ *  (`mock-thread-link.ts`), once. */
+export function retapLink(el: FeedbackWidgetEl): void {
+  const w = window as unknown as { cwLinkTap?: string };
+  const id = w.cwLinkTap;
+  if (!id) return;
+  w.cwLinkTap = undefined;
+  el.pinLayer?.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(id)}"]`)?.click();
+}
