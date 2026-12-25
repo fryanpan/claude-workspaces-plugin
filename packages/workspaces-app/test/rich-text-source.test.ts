@@ -274,6 +274,7 @@ describe('a component whose text is indented', () => {
     editor.commands.setTextSelection(endOf(editor, 'b();'));
     press(editor, 'Enter');
     type(editor, 'c');
+    // The author's own `}` on the next line is not part of what was typed.
     expect(source.text()).toMatch(/\n {4}b\(\);\n {2}\s*c\n {2}\}\n {2}```\n$/);
   });
 

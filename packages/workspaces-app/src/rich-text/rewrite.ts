@@ -303,7 +303,9 @@ function withRawNeighbours(change: Located, before: string, after: string): Loca
     at--;
     insert = (after[at] ?? '') + insert;
   }
-  while (to < before.length && isRaw(before[to])) insert += before[to++];
+  // One on the far side of a space or a new line reads as it did.
+  const apart = /^\s?$/.test(after[at + insert.length - 1] ?? '');
+  while (!apart && to < before.length && isRaw(before[to])) insert += before[to++];
   return { from, to, at, insert };
 }
 
