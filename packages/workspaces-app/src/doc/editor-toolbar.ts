@@ -59,12 +59,16 @@ interface TableMenuController {
   close: () => void;
 }
 
-function wireTableMenu(editor: EditorHandle, scope: MountScope): TableMenuController {
+function wireTableMenu(
+  editor: ToolbarEditor,
+  scope: MountScope,
+  menuParent: HTMLElement,
+): TableMenuController {
   const menu = document.createElement('div');
   menu.className = 'table-menu hidden';
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-hidden', 'true');
-  document.body.appendChild(menu);
+  menuParent.appendChild(menu);
   scope.onCleanup(() => menu.remove());
 
   let anchorBtn: HTMLElement | null = null;
@@ -159,11 +163,19 @@ function wireTableMenu(editor: EditorHandle, scope: MountScope): TableMenuContro
   };
 }
 
-export function wireFormatBar(editor: EditorHandle, scope: MountScope): void {
-  const bar = document.getElementById('format-bar');
+/** What the bar needs of the editor it formats. */
+export type ToolbarEditor = Pick<EditorHandle, 'editor' | 'attachImage'>;
+
+/** Wire the page's format bar, or the copy of it given in `at`. */
+export function wireFormatBar(
+  editor: ToolbarEditor,
+  scope: MountScope,
+  at: { bar?: HTMLElement; menuParent?: HTMLElement } = {},
+): void {
+  const bar = at.bar ?? document.getElementById('format-bar');
   if (!bar) return;
   const chain = () => editor.editor.chain().focus();
-  const tableMenu = wireTableMenu(editor, scope);
+  const tableMenu = wireTableMenu(editor, scope, at.menuParent ?? document.body);
   const handlers: Record<string, () => void> = {
     bold: () => chain().toggleBold().run(),
     italic: () => chain().toggleItalic().run(),

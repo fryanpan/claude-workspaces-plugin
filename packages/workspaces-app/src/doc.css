@@ -820,6 +820,21 @@ body.view-mode .format-bar {
   }
 }
 
+/* The same bar over a component's rich text (rich-text/rich-text-bar.ts):
+   fixed, so showing it moves nothing, and under the table menu it opens. */
+.format-bar.cw-rich-bar {
+  position: fixed;
+  z-index: 39;
+  max-width: calc(100vw - 16px);
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, calc(0.12 * var(--cw-shade-strength)));
+}
+.format-bar.cw-rich-bar[hidden] {
+  display: none;
+}
+
 /* Table operations popover — anchored under the ▦ button, driven by
    @tiptap/extension-table commands. Fixed-positioned in <body> so it escapes
    the format bar's overflow clipping. */
@@ -1568,6 +1583,48 @@ body.view-mode .format-bar {
   color: var(--red);
 }
 #editor > .ProseMirror .mdx-live-status[hidden] {
+  display: none;
+}
+/* A component's own text, edited in place (rich-text/rich-text.ts). Its size
+   and colour are the component's; the blocks inside are the doc's. */
+.cw-rich .ProseMirror {
+  min-height: 1.5em;
+  outline: none;
+  cursor: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cw-rich .ProseMirror > :first-child {
+  margin-top: 0;
+}
+.cw-rich .ProseMirror > :last-child {
+  margin-bottom: 0;
+}
+.cw-rich .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: var(--fg-muted);
+}
+/* Code inside the text, kept as it is and not typed in. */
+.cw-rich .cw-source-chip {
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-panel);
+  font: 0.85em / 1.4 var(--mono);
+  color: var(--fg-muted);
+}
+.cw-rich .cw-source-chip.ProseMirror-selectednode {
+  border-color: var(--accent);
+}
+.cw-rich .cw-rich-status {
+  margin-top: 6px;
+  font: 13px / 1.4 var(--sans);
+  color: var(--red);
+}
+.cw-rich .cw-rich-status[hidden] {
   display: none;
 }
 /* A ```choice block (choice-block.ts): a row of buttons, its source hidden

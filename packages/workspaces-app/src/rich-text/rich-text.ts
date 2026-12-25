@@ -1,0 +1,347 @@
+/**
+ * The doc's markdown editor over part of a component's source text.
+ *
+ * Same blocks, input rules, shortcuts, list behaviour and formatting menu as
+ * the doc page, from the same extension list (`prose-extensions.ts`). What
+ * differs is where the words live: not in Yjs but in a range of a tag's
+ * source, read through `source-blocks.ts` and written back through
+ * `rewrite.ts`, which touches only what a person changed. The source belongs
+ * to somebody else, so its undo, its write permission and its remote changes
+ * are asked for through `RichTextSource`.
+ */
+import { Editor, Extension } from '@tiptap/core';
+import Placeholder from '@tiptap/extension-placeholder';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import { Plugin, Selection, type Transaction } from '@tiptap/pm/state';
+import { ySyncPluginKey } from '@tiptap/y-tiptap';
+import { docIdFromPathOrNull } from '../doc-path.ts';
+import { wireLinkClicks } from '../doc/link-click.ts';
+import { proseExtensions } from '../prose-extensions.ts';
+import { keepSelectAllInside } from '../select-all-inside.ts';
+import { chipNode } from './chip-node.ts';
+import { type Change, changesBetween, rebase } from './diff.ts';
+import { endOfChange, patchDoc, replaceDoc } from './patch-doc.ts';
+import { type Surroundings, rewrite, sameBlocks } from './rewrite.ts';
+import { richTextBar } from './rich-text-bar.ts';
+import { type ParsedSource, SourceGrammar } from './source-blocks.ts';
+
+/** The live span of the source being edited. Text inserted at either end is
+ *  inside it. */
+export interface RichTextRange {
+  readonly from: number;
+  readonly to: number;
+  text(): string;
+}
+
+/** What the editor needs of a component's source; a `ComponentSource` is one. */
+export interface RichTextSource {
+  readonly canWrite: boolean;
+  text(): string;
+  /** Called after each change, when a range already reads the new text. */
+  on(fn: (text: string, by: 'here' | 'elsewhere') => void): () => void;
+  edit(changes: Change[]): { ok: true } | { ok: false; error: string };
+  undo(): void;
+  redo(): void;
+}
+
+export interface RichTextOptions {
+  placeholder?: string;
+  /** The range is one item of a numbered list inside a comment: Enter adds
+   *  an indented line to the item, and only `*\/` is escaped. */
+  inComment?: true;
+}
+
+export interface RichTextHandle {
+  focus(): void;
+  destroy(): void;
+}
+
+/** ProseMirror reads the last composed letters shortly after the browser
+ *  says composition ended. */
+const COMPOSITION_SETTLE_MS = 50;
+
+/** What a further line of the comment item at `range` starts with: the
+ *  indentation its lines already have, or the width of the item's marker. */
+function commentIndent(source: RichTextSource, range: RichTextRange): string {
+  const more = /\n([ \t]+)\S/.exec(range.text())?.[1];
+  if (more) return more;
+  const text = source.text();
+  const line = text.slice(text.lastIndexOf('\n', range.from - 1) + 1, range.from);
+  const marker = /^[ \t]*(?:(?:\d+[.)]|[-*])[ \t]+)?/.exec(line)?.[0] ?? '';
+  return marker.replace(/[^\t]/g, ' ');
+}
+
+function surroundings(source: RichTextSource, range: RichTextRange): Surroundings {
+  const text = source.text();
+  const before = text.slice(text.lastIndexOf('\n', range.from - 1) + 1, range.from).trim();
+  const nl = text.indexOf('\n', range.to);
+  const after = text.slice(range.to, nl < 0 ? text.length : nl).trim();
+  return {
+    midStart: range.from > 0 && before !== '',
+    midEnd: after !== '',
+    tagged: before.endsWith('>') || after.startsWith('</'),
+  };
+}
+
+/** Put the editor for `range` of `source` in `host`. Throws, with words a
+ *  person can read, when the text holds something it could not keep. */
+export function createRichText(
+  host: HTMLElement,
+  source: RichTextSource,
+  range: RichTextRange,
+  opts: RichTextOptions = {},
+): RichTextHandle {
+  const inComment = opts.inComment === true;
+  const imageDocId = docIdFromPathOrNull(location.pathname) ?? undefined;
+  let grammar: SourceGrammar | null = null;
+  let session: RichTextSession | null = null;
+
+  const wrap = document.createElement('div');
+  wrap.className = 'cw-rich';
+  const editor = new Editor({
+    element: wrap,
+    editable: source.canWrite,
+    extensions: proseExtensions({
+      imageDocId,
+      extraExtensions: [
+        chipNode((raw) => grammar?.chips.has(raw) ?? false),
+        ...(opts.placeholder ? [Placeholder.configure({ placeholder: opts.placeholder })] : []),
+        sourceKeys(() => session, inComment),
+      ],
+    }),
+  });
+  try {
+    const indent = inComment ? commentIndent(source, range) : '';
+    grammar = new SourceGrammar(editor.schema, inComment ? 'comment' : 'text', indent);
+    session = new RichTextSession(editor, wrap, source, range, grammar);
+  } catch (err) {
+    editor.destroy();
+    throw err;
+  }
+  host.appendChild(wrap);
+  const live = session;
+  const bar = richTextBar(editor, wrap, imageDocId);
+  const unwire = [
+    wireLinkClicks(editor.view.dom, undefined),
+    keepSelectAllInside(editor, host.ownerDocument),
+  ];
+  return {
+    focus: () => {
+      editor.commands.focus();
+    },
+    destroy: () => {
+      if (editor.isDestroyed) return;
+      for (const off of unwire) off();
+      live.stop();
+      bar?.destroy();
+      editor.destroy();
+      wrap.remove();
+    },
+  };
+}
+
+/** Undo and redo belong to the source, and in a comment a line break is a
+ *  new line of the item. */
+function sourceKeys(session: () => RichTextSession | null, inComment: boolean) {
+  const undo = () => session()?.history('undo') ?? true;
+  const redo = () => session()?.history('redo') ?? true;
+  return Extension.create({
+    name: 'richTextSource',
+    priority: 1001,
+    addKeyboardShortcuts() {
+      const enter = () =>
+        this.editor.commands.first(({ commands }) => [
+          () => commands.newlineInCode(),
+          () => commands.splitListItem('listItem'),
+          () => commands.liftEmptyBlock(),
+          () => commands.splitBlock(),
+        ]);
+      return {
+        'Mod-z': undo,
+        'Shift-Mod-z': redo,
+        'Mod-y': redo,
+        // The same keys on a Russian layout, as Tiptap's own undo binds them.
+        'Mod-я': undo,
+        'Shift-Mod-я': redo,
+        ...(inComment ? { 'Shift-Enter': enter, 'Mod-Enter': enter } : {}),
+      };
+    },
+    addProseMirrorPlugins() {
+      return [
+        new Plugin({
+          props: {
+            handleDOMEvents: {
+              // The browser's own Undo, from a menu or a shake.
+              beforeinput: (_view, ev) => {
+                const type = (ev as InputEvent).inputType;
+                if (type !== 'historyUndo' && type !== 'historyRedo') return false;
+                ev.preventDefault();
+                return type === 'historyUndo' ? undo() : redo();
+              },
+              compositionend: () => {
+                setTimeout(() => session()?.settle(), COMPOSITION_SETTLE_MS);
+                return false;
+              },
+            },
+          },
+        }),
+      ];
+    },
+  });
+}
+
+/** Keeps one editor and one range of source saying the same thing. */
+class RichTextSession {
+  /** The source as the editor now shows it. */
+  private seen: ParsedSource;
+  /** Inside our own `edit`, whose echo is not news. */
+  private writing = false;
+  /** A change arrived while letters were being composed. */
+  private held = false;
+  private readonly status = document.createElement('div');
+  private readonly unsubscribe: () => void;
+
+  constructor(
+    private readonly editor: Editor,
+    wrap: HTMLElement,
+    private readonly source: RichTextSource,
+    private readonly range: RichTextRange,
+    private readonly grammar: SourceGrammar,
+  ) {
+    this.seen = grammar.parse(range.text());
+    this.apply((tr) => replaceDoc(tr, this.seen.doc));
+    this.status.className = 'cw-rich-status';
+    this.status.setAttribute('role', 'status');
+    this.status.hidden = true;
+    wrap.appendChild(this.status);
+    editor.on('update', () => this.push());
+    editor.on('transaction', () => {
+      if (this.held && !editor.view.composing) queueMicrotask(() => this.settle());
+    });
+    this.unsubscribe = source.on(() => {
+      if (!this.writing) this.pull();
+    });
+  }
+
+  stop(): void {
+    this.unsubscribe();
+  }
+
+  /** Undo or redo in the source, then put the caret where it changed. */
+  history(which: 'undo' | 'redo'): boolean {
+    if (this.editor.view.composing || !this.source.canWrite) return true;
+    const was = this.editor.state.doc;
+    this.source[which]();
+    this.pull();
+    const at = endOfChange(was, this.editor.state.doc);
+    if (at !== null) {
+      const { state, view } = this.editor;
+      const pos = Math.min(at, state.doc.content.size);
+      view.dispatch(state.tr.setSelection(Selection.near(state.doc.resolve(pos), -1)));
+    }
+    return true;
+  }
+
+  /** Take in what arrived during a composition that has now ended. */
+  settle(): void {
+    if (!this.held || this.editor.isDestroyed || this.editor.view.composing) return;
+    this.held = false;
+    this.show();
+    this.pull();
+  }
+
+  /** Write what a person just changed. */
+  private push(): void {
+    const next = this.grammar.blocksOf(this.editor.state.doc);
+    if (sameBlocks(next, this.seen.blocks)) return;
+    const around = surroundings(this.source, this.range);
+    const { parsed, exact } = rewrite(this.grammar, this.seen, next, around);
+    let changes: Change[] = changesBetween(this.seen.source, parsed.source);
+    const now = this.range.text();
+    if (now !== this.seen.source) changes = rebase(changes, changesBetween(this.seen.source, now));
+    const out = changes.length > 0 ? this.write(changes) : { ok: true as const };
+    if (out.ok) this.seen = parsed;
+    this.say(out.ok ? '' : out.error);
+    // The editor goes back to what the source holds, or to how it reads.
+    if (!out.ok || !exact) this.show();
+    this.pull();
+  }
+
+  private write(changes: Change[]): ReturnType<RichTextSource['edit']> {
+    const from = this.range.from;
+    this.writing = true;
+    try {
+      return this.source.edit(
+        changes.map((c) => ({ from: c.from + from, to: c.to + from, insert: c.insert })),
+      );
+    } finally {
+      this.writing = false;
+    }
+  }
+
+  /** Bring the editor to the range's text as it is now. */
+  private pull(): void {
+    this.editor.setEditable(this.source.canWrite, false);
+    const now = this.range.text();
+    if (now === this.seen.source) return;
+    if (this.editor.view.composing) {
+      this.held = true;
+      return;
+    }
+    try {
+      this.seen = this.grammar.parse(now);
+    } catch (err) {
+      this.editor.setEditable(false, false);
+      this.say(err instanceof Error ? err.message : String(err));
+      return;
+    }
+    this.show();
+  }
+
+  /** Make the editor show `seen`, changing only the blocks that differ. */
+  private show(): void {
+    const { editor, seen, grammar } = this;
+    if (editor.view.composing) {
+      this.held = true;
+      return;
+    }
+    if (sameBlocks(grammar.blocksOf(editor.state.doc), seen.blocks)) return;
+    const caret = editor.state.selection.from;
+    const written = (node: PMNode) => grammar.written(node);
+    this.apply((tr) =>
+      patchDoc(
+        tr,
+        seen.doc,
+        (a, b) => a.type === b.type && written(a) === written(b),
+        (node, pos) =>
+          editor.isFocused &&
+          node.isTextblock &&
+          written(node) === '' &&
+          caret > pos &&
+          caret < pos + node.nodeSize,
+      ),
+    );
+    if (!sameBlocks(grammar.blocksOf(editor.state.doc), seen.blocks)) {
+      this.apply((tr) => replaceDoc(tr, seen.doc));
+    }
+  }
+
+  /** A change of ours to the document, which is not a person's typing: it is
+   *  not written back, turned into links, or joined into longer lists. */
+  private apply(change: (tr: Transaction) => void): void {
+    const { state, view } = this.editor;
+    const { tr } = state;
+    change(tr);
+    if (!tr.docChanged) return;
+    tr.setMeta(ySyncPluginKey, { isChangeOrigin: true })
+      .setMeta('preventAutolink', true)
+      .setMeta('preventUpdate', true)
+      .setMeta('addToHistory', false);
+    view.dispatch(tr);
+  }
+
+  private say(text: string): void {
+    this.status.textContent = text;
+    this.status.hidden = text === '';
+  }
+}

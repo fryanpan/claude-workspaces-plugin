@@ -1,0 +1,170 @@
+/**
+ * Character and block diffs for the rich text editor: which parts of two
+ * sequences match (Myers' O(ND) walk), the smallest changes that turn one
+ * string into another, and moving changes past somebody else's.
+ */
+
+/** `n` items equal in both, at `a` in the first and `b` in the second. */
+export interface Run {
+  a: number;
+  b: number;
+  n: number;
+}
+
+/** Past this many differences the middle counts as wholly changed, which
+ *  bounds the walk's memory at about four megabytes. */
+const MAX_DIFFERENCES = 1000;
+
+export function matchRuns<T>(
+  a: ArrayLike<T>,
+  b: ArrayLike<T>,
+  same: (x: T, y: T) => boolean = (x, y) => x === y,
+): Run[] {
+  const eq = (i: number, j: number) => same(a[i] as T, b[j] as T);
+  let head = 0;
+  while (head < a.length && head < b.length && eq(head, head)) head++;
+  let tail = 0;
+  while (
+    tail < a.length - head &&
+    tail < b.length - head &&
+    eq(a.length - 1 - tail, b.length - 1 - tail)
+  )
+    tail++;
+  const runs: Run[] = head > 0 ? [{ a: 0, b: 0, n: head }] : [];
+  const n = a.length - head - tail;
+  const m = b.length - head - tail;
+  if (n > 0 && m > 0) {
+    for (const r of myers(n, m, (i, j) => eq(head + i, head + j))) {
+      runs.push({ a: r.a + head, b: r.b + head, n: r.n });
+    }
+  }
+  if (tail > 0) runs.push({ a: a.length - tail, b: b.length - tail, n: tail });
+  return runs;
+}
+
+function myers(n: number, m: number, eq: (i: number, j: number) => boolean): Run[] {
+  const max = Math.min(n + m, MAX_DIFFERENCES);
+  const off = max + 1;
+  const v = new Int32Array(2 * max + 3);
+  /** `trace[d]` is `v` over diagonals -d..d once d differences are spent. */
+  const trace: Int32Array[] = [];
+  const down = (at: (k: number) => number, k: number, d: number) =>
+    k === -d || (k !== d && at(k - 1) < at(k + 1));
+  const live = (k: number) => v[off + k] ?? 0;
+  let found = -1;
+  for (let d = 0; d <= max && found < 0; d++) {
+    for (let k = -d; k <= d; k += 2) {
+      let x = d === 0 ? 0 : down(live, k, d) ? live(k + 1) : live(k - 1) + 1;
+      while (x < n && x - k < m && eq(x, x - k)) x++;
+      v[off + k] = x;
+      if (x >= n && x - k >= m) {
+        found = d;
+        break;
+      }
+    }
+    trace.push(v.slice(off - d, off + d + 1));
+  }
+  if (found < 0) return [];
+  const runs: Run[] = [];
+  let x = n;
+  let y = m;
+  for (let d = found; d > 0; d--) {
+    const k = x - y;
+    const prev = trace[d - 1] as Int32Array;
+    const at = (kk: number) => (Math.abs(kk) <= d - 1 ? (prev[kk + d - 1] ?? 0) : -1);
+    const goDown = down(at, k, d);
+    const px = goDown ? at(k + 1) : at(k - 1);
+    const start = goDown ? px : px + 1;
+    if (x > start) runs.push({ a: start, b: start - k, n: x - start });
+    x = px;
+    y = px - (goDown ? k + 1 : k - 1);
+  }
+  if (x > 0) runs.push({ a: 0, b: 0, n: x });
+  return runs.reverse();
+}
+
+/** One replacement: `insert` in place of `from`..`to`. */
+export interface Change {
+  from: number;
+  to: number;
+  insert: string;
+}
+
+/** A change that also says where in the new string its text came from. */
+export interface Located extends Change {
+  at: number;
+}
+
+/** A match shorter than this between two changes is a coincidence, and
+ *  keeping it would cut one edit into several. */
+const SHORTEST_MATCH = 3;
+
+const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
+const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff;
+
+/** The changes that turn `a` into `b`, in order, none splitting a character
+ *  written as a surrogate pair. */
+export function changesBetween(a: string, b: string): Located[] {
+  if (a === b) return [];
+  const runs = matchRuns(a, b).filter(
+    (r) =>
+      r.n >= SHORTEST_MATCH ||
+      (r.a === 0 && r.b === 0) ||
+      (r.a + r.n === a.length && r.b + r.n === b.length),
+  );
+  const out: Located[] = [];
+  let x = 0;
+  let y = 0;
+  for (const r of [...runs, { a: a.length, b: b.length, n: 0 }]) {
+    if (r.a > x || r.b > y) {
+      let [from, to, at, end] = [x, r.a, y, r.b];
+      if (from > 0 && at > 0 && isHigh(a.charCodeAt(from - 1))) {
+        from--;
+        at--;
+      }
+      if (to < a.length && end < b.length && isLow(a.charCodeAt(to))) {
+        to++;
+        end++;
+      }
+      out.push({ from, to, insert: b.slice(at, end), at });
+    }
+    x = r.a + r.n;
+    y = r.b + r.n;
+  }
+  return out;
+}
+
+export function applyChanges(text: string, changes: readonly Change[]): string {
+  let out = '';
+  let at = 0;
+  for (const c of changes) {
+    out += text.slice(at, c.from) + c.insert;
+    at = c.to;
+  }
+  return out + text.slice(at);
+}
+
+/** Where `pos` lands after `changes`. `side` picks the end of text inserted
+ *  exactly there: -1 before it, 1 after it. */
+export function mapPos(changes: readonly Change[], pos: number, side: -1 | 1): number {
+  let shift = 0;
+  for (const c of changes) {
+    if (c.to < pos || (c.to === pos && (c.from < c.to || side > 0))) {
+      shift += c.insert.length - (c.to - c.from);
+    } else if (c.from < pos) {
+      return c.from + shift + (side > 0 ? c.insert.length : 0);
+    } else break;
+  }
+  return pos + shift;
+}
+
+/** `changes`, made to the same text as `past`, moved to apply after it. */
+export function rebase(changes: readonly Change[], past: readonly Change[]): Change[] {
+  let floor = 0;
+  return changes.map((c) => {
+    const from = Math.max(floor, mapPos(past, c.from, 1));
+    const to = Math.max(from, mapPos(past, c.to, -1));
+    floor = to;
+    return { from, to, insert: c.insert };
+  });
+}
