@@ -236,7 +236,7 @@ describe('text MDX or JSX would read as something else', () => {
       },
       { type: 'image', attrs: { src: 'https://example.com/a.png', alt: 'boat', width: 480 } },
     ]);
-    expect(source.text()).toBe('Start\n\n```steal()\nx\n```\n\n![boat](https://example.com/a.png)');
+    expect(source.text()).toBe('Start\n\n```\nx\n```\n\n![boat](https://example.com/a.png)');
   });
 });
 

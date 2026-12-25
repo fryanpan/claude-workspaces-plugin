@@ -2,12 +2,14 @@
  * What an editor may show that a component's source has no spelling for. It
  * is taken out as it arrives, so a paste shows only what is stored.
  */
+import { MDX_FLOW_LANGUAGE } from '@claude-workspaces/core/prose';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
+import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { RESERVED } from './source-codec.ts';
 
 /** Code blocks core writes without a fence, whose text would be markdown. */
-const FENCELESS = new Set(['mdx-flow', 'yaml-frontmatter']);
+const FENCELESS = new Set([MDX_FLOW_LANGUAGE, 'yaml-frontmatter']);
 
 /** A code block's or an image's attributes as the source can hold them, or null
  *  when it holds them already. A language is one word; an image's words lose
@@ -42,6 +44,10 @@ export function tidy(state: EditorState, holds: (raw: string) => boolean): Trans
   state.doc.descendants((node, pos, parent) => {
     const attrs = storable(node, holds);
     if (attrs) tr.setNodeMarkup(tr.mapping.map(pos), undefined, attrs, node.marks);
+    // `mdxReadOnly` refuses a step inside a component's block unless it is synced.
+    if (attrs && node.attrs.language === MDX_FLOW_LANGUAGE) {
+      tr.setMeta(ySyncPluginKey, { isChangeOrigin: true });
+    }
     // A table's first row is its headings, and no other cell is one.
     if (node.type.name === 'table') {
       node.forEach((row, rowAt, r) =>
