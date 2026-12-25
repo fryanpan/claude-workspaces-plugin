@@ -9,7 +9,7 @@
  * to somebody else, so its undo, its write permission and its remote changes
  * are asked for through `RichTextSource`.
  */
-import { Editor, Extension, ExtensionManager } from '@tiptap/core';
+import { Editor, Extension, resolveExtensions } from '@tiptap/core';
 import Placeholder from '@tiptap/extension-placeholder';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, Selection, type Transaction } from '@tiptap/pm/state';
@@ -124,7 +124,7 @@ export function createRichText(
     // stays the characters typed.
     enableInputRules:
       inComment ||
-      ExtensionManager.resolve(extensions)
+      resolveExtensions(extensions)
         .map((e) => e.name)
         .filter((name) => name !== 'blockquote'),
   });
