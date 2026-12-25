@@ -122,7 +122,7 @@ export default function mount(el, props, state, source) {
     const range = source.range(at, words.lastIndexOf('</'));
     box.value = range.text();
     box.oninput = () => {
-      const out = source.edit([{ from: range.from, to: range.to, insert: box.value }]);
+      const out = source.edit([{ from: range.from, to: range.to, insert: box.value }], { typing: true });
       if (!out.ok) box.title = out.error;
     };
     // Without this, the next key typed here would undo what others wrote.
@@ -142,7 +142,7 @@ export default function mount(el, props, state, source) {
 | `text()` | The tag's exact source. |
 | `on(fn)` | Calls `fn(text, by)` after each change. `by` is `'here'` for a change made through this component on this page, else `'elsewhere'`. Returns the unsubscribe. |
 | `range(from, to)` | A span that keeps its place as others type. Text inserted at either end is inside it. |
-| `edit(changes)` | Applies `[{ from, to, insert }]`, all offsets into the current `text()`, as one undo step. Returns `{ ok: true }`, or `{ ok: false, error }` with nothing changed. |
+| `edit(changes, opts?)` | Applies `[{ from, to, insert }]`, all offsets into the current `text()`, as one undo step. For a call at each key pass `{ typing: true }`: keys less than half a second apart then undo together. Returns `{ ok: true }`, or `{ ok: false, error }` with nothing changed. |
 | `undo()`, `redo()` | Only this page's changes made through this component. |
 | `onEdit(fn)` | The block's Edit button calls `fn(true)`, and Done calls `fn(false)`, in place of opening the source. |
 | `setEditing(on, resume?)` | While on, no rebuild replaces the component, and the button reads Done. When it goes off, the newest build mounts, and finds `resume` in `source.resume`. |

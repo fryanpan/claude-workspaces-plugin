@@ -209,8 +209,10 @@ export class ComponentMount {
     });
     // The editor has redrawn the change by the time a microtask runs.
     const onBlocks = (tr: Y.Transaction) => {
+      // A block's own text counts too: the sync can swap two blocks of one
+      // kind by writing each one's words into the other.
       for (const [type, keys] of tr.changed)
-        if (keys.has(null) && type instanceof Y.XmlFragment) {
+        if (this.source.holds(type) || (keys.has(null) && type instanceof Y.XmlFragment)) {
           queueMicrotask(() => this.checkPlace());
           return;
         }
@@ -242,7 +244,13 @@ export class ComponentMount {
     const ended = this.wasHeld && !this.held;
     this.wasHeld = this.held;
     this.place.onEditing();
-    if (ended) this.show();
+    if (!ended) return;
+    this.show();
+    // The text is as it was when this build drew, so no mount follows, and a
+    // later one, made for another reason, must not get what was left for it.
+    const key = this.keyOf();
+    const due = key && componentBuildOf(componentBuildsMap(this.live.ydoc), key)?.hash;
+    if (due && due === this.mounted) this.source.dropResume();
   }
 
   /** Draw the component again when the block became another one under it. */
