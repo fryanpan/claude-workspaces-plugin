@@ -12,7 +12,13 @@
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { alignBlock } from './align.ts';
 import { type Change, type Located, applyChanges, changesBetween, matchRuns } from './diff.ts';
-import type { ParsedSource, SourceBlock, SourceGrammar, WrittenBlock } from './source-blocks.ts';
+import {
+  type ParsedSource,
+  type SourceBlock,
+  type SourceGrammar,
+  type WrittenBlock,
+  fitsCell,
+} from './source-blocks.ts';
 import { SEP, type SourceMode, literalOf, plain } from './source-codec.ts';
 import { type Spelling, code, leadTo, spell } from './spell.ts';
 
@@ -92,8 +98,9 @@ function underscores(was: ParsedSource, regions: Region[]): boolean {
   return under.test(old) || (!/(?:^|[^\\*])\*(?=[^\s*])/.test(old) && under.test(was.source));
 }
 
-/** Bare braces or angle brackets that stand together: an expression's two
- *  braces, or all that one run of code or TeX holds. */
+/** Bare braces or angle brackets that stand together: an expression's own, or
+ *  one run of code's or TeX's, from the first of them to the last. A string in
+ *  an expression may hold a brace, so what is between them is not told apart. */
 interface Span {
   from: number;
   to: number;
@@ -104,6 +111,11 @@ interface Span {
  *  would run. Typing inside one must not add to what runs. */
 function bareSpans({ source, masked }: ParsedSource): Span[] {
   const runs: Span[] = masked.code.map((c) => ({ ...c, marks: [] }));
+  const spanOf = (marks: number[]): Span => ({
+    from: marks[0] ?? 0,
+    to: (marks.at(-1) ?? 0) + 1,
+    marks,
+  });
   const pairs: Span[] = [];
   const open: number[] = [];
   let r = 0;
@@ -115,12 +127,14 @@ function bareSpans({ source, masked }: ParsedSource): Span[] {
     const run = runs[r];
     if (run && at >= run.from) run.marks.push(at);
     else if (ch === '{') open.push(at);
-    else if (ch === '}' && open.length > 0) {
-      const from = open.pop() as number;
-      pairs.push({ from, to: at + 1, marks: [from, at] });
+    else if (ch === '}') {
+      const from = open.pop();
+      const last = pairs.at(-1);
+      if (from !== undefined) pairs.push(spanOf([from, at]));
+      else if (last) pairs[pairs.length - 1] = spanOf([...last.marks, at]);
     }
   }
-  return [...runs.filter((s) => s.marks.length > 0), ...pairs];
+  return [...runs.filter((s) => s.marks.length > 0).map((s) => spanOf(s.marks)), ...pairs];
 }
 
 /** An expression that opens in one block and closes in another cannot be
@@ -146,26 +160,18 @@ const holds = (blocks: readonly WrittenBlock[], test: (node: PMNode) => boolean)
     return found;
   });
 
-const childrenOf = (n: PMNode) => Array.from({ length: n.childCount }, (_, k) => n.child(k));
-
-/** Core writes any other block in a cell as its bare words. */
-const fitsCell = (n: PMNode): boolean =>
-  n.type.name === 'paragraph' ||
-  (/List$/.test(n.type.name) && childrenOf(n).every((item) => item.childCount === 1));
-
 /** What has no spelling that would survive: a fence inside a code block ends
  *  it, and the board builds a component as JSX, which refuses a quote's `>`. */
 function refusal(regions: Region[], mode: SourceMode): string | null {
   const fence = (n: PMNode) => n.type.spec.code === true && /^\s*```/m.test(n.textContent);
   const quote = (n: PMNode) => n.type.name === 'blockquote';
-  const inCell = (n: PMNode) =>
-    /^table(?:Cell|Header)$/.test(n.type.name) && !childrenOf(n).every(fitsCell);
   const equation = (n: PMNode) =>
     n.type.spec.code === true &&
     n.attrs.language === 'math-display' &&
     !/^\$\$[^$]*\n\$\$\s*$/.test(n.textContent);
   for (const { old, next } of regions) {
-    if (holds(next, inCell)) return 'A table cell holds only words and lists of one level.';
+    if (holds(next, (n) => !fitsCell(n)))
+      return 'A table cell holds only words and lists of one level.';
     if (holds(next, equation)) return 'An equation block starts and ends with a line of $$.';
     if (holds(next, fence)) return 'A code block cannot hold a line that starts with ```.';
     if (mode === 'text' && holds(next, quote) && !holds(old, quote)) {
@@ -354,7 +360,16 @@ function patched(
     const to = c.from < c.to ? Math.max(from, end[c.to - 1] ?? stop) : from;
     floor = to;
     const item = (p: number) => itemNear(p, c, before, after, was, (n) => at[n]);
-    const insert = spell(after, c.at, c.at + c.insert.length, grammar.chips, { ...way, item });
+    // A blank line has none of its neighbours' spaces, so its first words bring them.
+    const blank =
+      c.insert !== '' &&
+      !/^[\n\ue8ff]/.test(c.insert) &&
+      before[c.from - 1] === '\n' &&
+      before[c.to] === '\n' &&
+      was.source[from - 1] === '\n';
+    const insert =
+      (blank ? way.indent : '') +
+      spell(after, c.at, c.at + c.insert.length, grammar.chips, { ...way, item });
     return { from, to, insert };
   });
   const all = [...changes, ...escapedIn(bare, changes, was.source)].sort((x, y) => x.from - y.from);

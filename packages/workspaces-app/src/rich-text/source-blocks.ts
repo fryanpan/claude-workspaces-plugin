@@ -62,6 +62,9 @@ interface Part {
   code: boolean;
 }
 
+/** Ends a table no source holds, so it never compares equal to one that does. */
+const UNFIT = '\ue881';
+
 const LISTS = new Set(['bulletList', 'orderedList']);
 const isCodeMark = (m: Mark) => m.type.name === 'code' || m.type.name === 'math';
 
@@ -149,7 +152,13 @@ export class SourceGrammar {
     );
     const el = fragment.get(0);
     let out = el instanceof Y.XmlElement ? serializeBlockToMarkdown(el) : '';
-    if (node.type.name === 'table') out = unpadded(out);
+    if (node.type.name === 'table') {
+      out = unpadded(out);
+      // Core writes what a cell cannot hold as its bare words, or not at all.
+      node.descendants((n) => {
+        if (!fitsCell(n)) out += UNFIT;
+      });
+    }
     if (node.type.name === 'orderedList') out = numberedFrom(out, Number(node.attrs.start ?? 1));
     // MDX reads a paragraph opening on either word as code.
     if (this.mode === 'text' && node.type.name === 'paragraph' && /^(?:im|ex)port\b/.test(out)) {
@@ -272,6 +281,20 @@ export class SourceGrammar {
       ...('footnotes' in attrs ? { footnotes: words(attrs.footnotes) } : {}),
     };
   }
+}
+
+/** False for a table cell holding more than paragraphs and lists of one level. */
+export function fitsCell(node: PMNode): boolean {
+  if (!/^table(?:Cell|Header)$/.test(node.type.name)) return true;
+  let fits = true;
+  node.forEach((block) => {
+    if (LISTS.has(block.type.name)) {
+      block.forEach((item) => {
+        if (item.childCount > 1) fits = false;
+      });
+    } else if (block.type.name !== 'paragraph') fits = false;
+  });
+  return fits;
 }
 
 function mapStrings(

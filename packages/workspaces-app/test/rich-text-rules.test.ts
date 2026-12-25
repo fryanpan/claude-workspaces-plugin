@@ -23,6 +23,12 @@ describe('typing where the author left braces bare', () => {
   it.each([
     ['math', 'Let $x_{a+b}$ be.', 'x_{a', 'Let $x_&#123;a+steal()+b&#125;$ be.'],
     ['inline code', 'See `{x + 1}` ok.', '{x', 'See `&#123;x+steal() + 1&#125;` ok.'],
+    [
+      'a string in an expression',
+      'A {"}" + wide && <b>don\'t</b>} end.',
+      'wide',
+      'A &#123;"&#125;" + wide+steal() && <b>don\'t</b>&#125; end.',
+    ],
     ['a fence', '```js\nif (a) { b }\n```', '{ b', '```js\nif (a) &#123; b+steal() &#125;\n```'],
     [
       'an expression the editor shows as words',
@@ -141,9 +147,12 @@ describe('what the editor shows and the source holds', () => {
 
   it('stores code pasted as a component block as code', () => {
     const { source, editor } = mountOn('Here');
-    caret(editor, 'Here');
-    editor.view.pasteHTML('<pre><code class="language-mdx-flow">**x** y</code></pre>');
-    expect(source.text()).toContain('```\n**x** y\n```');
+    editor.commands.insertContentAt(endOf(editor, 'Here') + 1, {
+      type: 'codeBlock',
+      attrs: { language: 'mdx-flow' },
+      content: [{ type: 'text', text: '**x** y' }],
+    });
+    expect(source.text()).toBe('Here\n\n```\n**x** y\n```');
   });
 
   it('refuses an equation without its dollars', () => {

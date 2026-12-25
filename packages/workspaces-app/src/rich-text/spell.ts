@@ -44,19 +44,20 @@ export function spell(
   const newline = how.eol + how.indent;
   let out = '';
   for (let p = from; p < to; p++) {
+    if (how.item && (p === 0 || /[\n\ue8ff]/.test(written[p - 1] as string))) {
+      ITEM.lastIndex = p;
+      const spaces = ITEM.exec(written)?.[1]?.length;
+      const lead = spaces === undefined ? undefined : how.item(p)?.lead;
+      if (spaces !== undefined && lead !== undefined && p + spaces < to) {
+        out += lead;
+        p += spaces;
+      }
+    }
     const ch = written[p] as string;
     const lit = literalOf(ch);
     if (ch === SEP) out += how.mode === 'comment' ? newline : how.eol + newline;
-    else if (ch === '\n') {
-      out += written[p + 1] === '\n' ? how.eol : newline;
-      ITEM.lastIndex = p + 1;
-      const spaces = ITEM.exec(written)?.[1];
-      const lead = spaces === undefined ? undefined : how.item?.(p + 1)?.lead;
-      if (spaces !== undefined && lead !== undefined && p + 1 + spaces.length <= to) {
-        out += lead;
-        p += spaces.length;
-      }
-    } else if (ch === NBSP) out += how.mode === 'comment' ? '\u00a0' : '&nbsp;';
+    else if (ch === '\n') out += written[p + 1] === '\n' ? how.eol : newline;
+    else if (ch === NBSP) out += how.mode === 'comment' ? '\u00a0' : '&nbsp;';
     else if (lit === null) {
       // The only bare `<` core writes is a table cell's line break.
       if (written.startsWith('<br>', p) && p + 4 <= to) {
