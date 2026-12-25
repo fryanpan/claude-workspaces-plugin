@@ -357,12 +357,26 @@ function maskComment(s: string, indent: string): Masked {
       const joined = [isTableLine, isQuoteLine].some((is) => is(text) && is(prev?.text ?? ''));
       if (!fenced && !joined) out.put('\n', i, i);
     }
-    if (CODE_FENCE.test(text)) fenced = !fenced;
+    const fence = CODE_FENCE.test(text);
+    let codeTo = fenced || fence ? stop : i;
+    if (fence) fenced = !fenced;
     while (i < stop) {
+      if (i >= codeTo && s[i] === '`') {
+        const close = s.indexOf('`', i + 1);
+        if (close > i + 1 && close < stop) codeTo = close + 1;
+      }
       if (s.startsWith('*\\/', i)) {
         out.put(literal('*'), i, i + 1);
         out.put(literal('/'), i + 1, i + 3);
         i += 3;
+      } else if (
+        i >= codeTo &&
+        s[i] === '\\' &&
+        i + 1 < stop &&
+        PUNCTUATION.test(s[i + 1] as string)
+      ) {
+        out.put(literal(s[i + 1] as string), i, i + 2);
+        i += 2;
       } else {
         const ch = s[i] as string;
         out.put(ch === '\u00a0' ? NBSP : ch, i, i + 1);
@@ -389,6 +403,8 @@ export function mask(source: string, chips: Chips, mode: SourceMode, indent: str
 const MARKUP = /[\\`*_~[\]$|^]/;
 /** What only means something at the start of a line. */
 const LINE_MARKUP = /[#+\->:]/;
+/** A line up to its bullet, with what follows that. */
+const BULLET = /(?:^|[\n\ue8ff]) *- $/;
 /** The markers core has already written before a line's words. */
 const LINE_LEAD = /(?:^|[\n\ue8ff])\s*(?:(?:[-*>]|\d+\.|#{1,6})\s+)*(\d*)$/;
 
@@ -401,6 +417,8 @@ export interface Spelling {
   /** What each line of the source starts with. */
   indent: string;
   emphasis: '*' | '_';
+  /** The marker of the bulleted item written at `p`; core writes `-`. */
+  bullet?: (p: number) => string;
   /** Also escape a literal character markdown could read as markup. */
   escape: boolean;
 }
@@ -428,9 +446,17 @@ export function spell(
         p += 3;
       } else if (ch === '*' && written[p - 1] !== '*' && written[p + 1] !== '*') {
         out += how.emphasis;
+      } else if (
+        ch === '-' &&
+        how.bullet &&
+        BULLET.test(written.slice(Math.max(0, p - 40), p + 2))
+      ) {
+        out += how.bullet(p);
       } else out += chips.rawOf(ch) ?? ch;
-    } else if (how.mode === 'comment') out += lit;
-    else if (lit === '<') out += '&lt;';
+    } else if (how.mode === 'comment') {
+      // Nothing decodes an entity there, so markdown's own escape is used.
+      out += how.escape && needsEscape(written, p, lit) ? `\\${lit}` : lit;
+    } else if (lit === '<') out += '&lt;';
     // The board builds a component as JSX, which refuses a bare `>`.
     else if (lit === '>') out += '&gt;';
     else if (/[a-z]/.test(lit) || opensInMdx(written, p, lit)) out += code(lit);

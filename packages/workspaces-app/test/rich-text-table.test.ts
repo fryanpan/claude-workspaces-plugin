@@ -51,12 +51,12 @@ const CASES: Case[] = [
   },
   {
     name: 'a paragraph split in two',
-    block: 'One _line_ and two.',
+    block: 'One _line_ and pair.',
     edit: (e) => {
-      caret(e, 'and');
+      e.commands.setTextSelection(startOf(e, 'pair'));
       press(e, 'Enter');
     },
-    want: 'One _line_ and\n\ntwo.',
+    want: 'One _line_ and\n\npair.',
   },
   {
     name: 'a new item in a starred list',
@@ -167,9 +167,9 @@ const CASES: Case[] = [
   },
   {
     name: 'inline code',
-    block: 'Run `a b` _now_.',
-    edit: typing('<{', 'a'),
-    want: 'Run `a&lt;&#123; b` _now_.',
+    block: 'Run `go on` _now_.',
+    edit: typing('<{', 'go'),
+    want: 'Run `go&lt;&#123; on` _now_.',
   },
   {
     name: 'beside a link with a title',
@@ -237,9 +237,9 @@ const CASES: Case[] = [
   },
   {
     name: 'beside entities',
-    block: 'a &amp; b &lt;c&gt; d',
-    edit: typing('!', 'd'),
-    want: 'a &amp; b &lt;c&gt; d!',
+    block: 'a &amp; b &lt;c&gt; done',
+    edit: typing('!', 'done'),
+    want: 'a &amp; b &lt;c&gt; done!',
   },
 ];
 
@@ -302,6 +302,24 @@ describe('one edit in a comment’s item', () => {
       want: 'Zoom _in_\n   _and hide_\n   then wait',
     },
     {
+      name: 'stars that are only stars',
+      block: 'Zoom _in_ now',
+      edit: (e) => e.commands.insertContentAt(endOf(e, 'now'), { type: 'text', text: ' *so* \\' }),
+      want: 'Zoom _in_ now \\*so\\* \\',
+    },
+    {
+      name: 'bold typed with its stars',
+      block: 'Zoom _in_ now',
+      edit: typing(' **so** then', 'now'),
+      want: 'Zoom _in_ now **so** then',
+    },
+    {
+      name: 'beside an escape that was there',
+      block: 'Zoom \\*in\\* now, `a\\*b`',
+      edit: typing('!', 'now'),
+      want: 'Zoom \\*in\\* now!, `a\\*b`',
+    },
+    {
       name: 'a link with a title',
       block: 'See [the map](https://example.com/a_b "Town map")',
       edit: typing(' big', 'the'),
@@ -336,10 +354,11 @@ describe('a change no spelling holds', () => {
     expect(host.querySelector<HTMLElement>('[role="status"]')?.hidden).toBe(false);
   };
 
-  it('is not written, and the editor goes back: marks a comment cannot escape', () => {
-    const m = mountOn('{/* 1. Zoom in\n*/}', 'Zoom in', { inComment: true });
+  it('is not written, and the editor goes back: a fence inside a comment’s code', () => {
+    const item = 'Zoom\n   ```\n   x\n   ```';
+    const m = mountOn(`{/* 1. ${item}\n*/}`, item, { inComment: true });
     refused(m, () =>
-      m.editor.commands.insertContentAt(endOf(m.editor, 'in'), { type: 'text', text: ' *so*' }),
+      m.editor.commands.insertContentAt(endOf(m.editor, 'x'), { type: 'text', text: '\n```' }),
     );
   });
 
@@ -418,6 +437,10 @@ describe('boxes split by markers in one source', () => {
         .replace('a phone', 'a small phone')
         .replace('streets\n', 'streets\n   and wait\n'),
     );
-    expect(shown(second)).toEqual(['The second box', 'starts in the same paragraph.']);
+    // The space the paragraph was split at stays on screen until it is reopened.
+    expect(shown(second).map((p) => p.trim())).toEqual([
+      'The second box',
+      'starts in the same paragraph.',
+    ]);
   });
 });

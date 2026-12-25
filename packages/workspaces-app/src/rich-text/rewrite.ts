@@ -7,7 +7,7 @@
  * core writes and the markdown the author wrote. The result is read again
  * before it is used. If it does not read back as what the editor shows, the
  * next way is tried: escaping what a person typed, then writing the block
- * whole.
+ * whole. When no way reads back exactly, nothing is written.
  */
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { type Located, applyChanges, changesBetween, matchRuns } from './diff.ts';
@@ -25,13 +25,8 @@ export interface Surroundings {
   indent: string;
 }
 
-export interface Rewritten {
-  parsed: ParsedSource;
-  /** False when nothing written reads back as what the editor shows. */
-  exact: boolean;
-  /** Why nothing is written, in words for the person editing. */
-  why?: string;
-}
+/** The new source, or why nothing is written, in words for the person editing. */
+export type Rewritten = { ok: true; parsed: ParsedSource } | { ok: false; why: string };
 
 interface Region {
   old: SourceBlock[];
@@ -62,17 +57,11 @@ export function rewrite(
   };
   const regions = regionsOf(was.blocks, next);
   const why = refusal(regions, grammar.mode);
-  if (why) return { parsed: was, exact: false, why };
-  // A comment keeps `*` and `_` as they are, so it has nothing to escape with.
-  const escapes = grammar.mode === 'comment' ? [false] : [false, true];
+  if (why) return { ok: false, why };
   // Core writes emphasis with `*`; an author who used `_` here keeps it.
-  const underscored = regions.some(({ old }) =>
-    old.some((b) => /(?:^|[^\\\w])_(?=\S)/.test(was.source.slice(b.from, b.to))),
-  );
-  const marks = underscored ? (['_', '*'] as const) : (['*'] as const);
-  let fallback: ParsedSource | null = null;
+  const marks = underscores(was, regions) ? (['_', '*'] as const) : (['*'] as const);
   for (const [whole, emphasis] of [false, true].flatMap((w) => marks.map((m) => [w, m] as const))) {
-    for (const escape of escapes) {
+    for (const escape of [false, true]) {
       const way = { ...base, whole, emphasis, escape };
       const text = compose(grammar, was, regions, next, around, way);
       let parsed: ParsedSource;
@@ -81,14 +70,18 @@ export function rewrite(
       } catch {
         continue;
       }
-      if (sameBlocks(parsed.blocks, next)) return { parsed, exact: true };
-      if (escape === escapes.length > 1 && !whole && keepsRest(regions, next, parsed)) {
-        fallback = parsed;
-      }
+      if (sameBlocks(parsed.blocks, next)) return { ok: true, parsed };
     }
   }
-  if (fallback) return { parsed: fallback, exact: false };
-  return { parsed: was, exact: false, why: 'This change cannot be stored in the source.' };
+  return { ok: false, why: 'This change cannot be stored in the source.' };
+}
+
+/** Whether the author writes emphasis with `_`: in the blocks being changed,
+ *  or anywhere when those hold none. */
+function underscores(was: ParsedSource, regions: Region[]): boolean {
+  const old = regions.flatMap((r) => r.old.map((b) => was.source.slice(b.from, b.to))).join('\n');
+  const under = /(?:^|[^\\\w])_(?=\S)/;
+  return under.test(old) || (!/(?:^|[^\\*])\*(?=[^\s*])/.test(old) && under.test(was.source));
 }
 
 const holds = (blocks: readonly WrittenBlock[], test: (node: PMNode) => boolean): boolean =>
@@ -113,18 +106,6 @@ function refusal(regions: Region[], mode: SourceMode): string | null {
     }
   }
   return null;
-}
-
-/** Whether every block outside `regions` is still in `parsed`, in order. */
-function keepsRest(regions: Region[], next: WrittenBlock[], parsed: ParsedSource): boolean {
-  const changed = new Set(regions.flatMap((r) => r.next));
-  let at = 0;
-  for (const block of next) {
-    if (changed.has(block)) continue;
-    while (at < parsed.blocks.length && !sameBlock(block, parsed.blocks[at] as SourceBlock)) at++;
-    if (at++ >= parsed.blocks.length) return false;
-  }
-  return true;
 }
 
 function regionsOf(old: SourceBlock[], next: WrittenBlock[]): Region[] {
@@ -286,10 +267,30 @@ function patched(
     );
     const to = c.from < c.to ? Math.max(from, end[c.to - 1] ?? stop) : from;
     floor = to;
-    const insert = spell(after, c.at, c.at + c.insert.length, grammar.chips, way);
+    const bullet = (p: number) => bulletNear(p, c, before, after, (n) => was.source[at[n] ?? -1]);
+    const insert = spell(after, c.at, c.at + c.insert.length, grammar.chips, { ...way, bullet });
     return { from: from - start, to: to - start, insert };
   });
   return applyChanges(was.source.slice(start, stop), changes);
+}
+
+/** The marker the author gave the nearest item as deep as the one `after`
+ *  has at `p`: a list that changes marker is two lists. */
+function bulletNear(
+  p: number,
+  change: Located,
+  before: string,
+  after: string,
+  authored: (n: number) => string | undefined,
+): string {
+  const line = Math.max(after.lastIndexOf('\n', p - 1), after.lastIndexOf(SEP, p - 1)) + 1;
+  let near = -1;
+  for (const m of before.matchAll(/(?<=^|[\n\ue8ff])( *)- /g)) {
+    if (m[1] !== after.slice(line, p)) continue;
+    const at = m.index + m[1].length;
+    if (near < 0 || Math.abs(at - change.from) < Math.abs(near - change.from)) near = at;
+  }
+  return near >= 0 && authored(near) === '*' ? '*' : '-';
 }
 
 const isRaw = (ch: string | undefined) => /[<>{}]/.test(literalOf(ch ?? '') ?? '');

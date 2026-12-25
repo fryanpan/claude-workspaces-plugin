@@ -24,7 +24,7 @@ import { type Change, changesBetween, rebase } from './diff.ts';
 import { endOfChange, patchDoc, replaceDoc } from './patch-doc.ts';
 import { type Surroundings, rewrite, sameBlocks } from './rewrite.ts';
 import { richTextBar } from './rich-text-bar.ts';
-import { type ParsedSource, SourceGrammar } from './source-blocks.ts';
+import { type ParsedSource, SourceGrammar, storable } from './source-blocks.ts';
 
 /** The live span of the source being edited. Text inserted at either end is
  *  inside it. */
@@ -187,6 +187,16 @@ function sourceKeys(session: () => RichTextSession | null, inComment: boolean) {
     addProseMirrorPlugins() {
       return [
         new Plugin({
+          // A pasted picture or code block shows only what the source keeps.
+          appendTransaction: (trs, _old, state) => {
+            if (!trs.some((t) => t.docChanged && !t.getMeta('preventUpdate'))) return null;
+            const tr = state.tr;
+            state.doc.descendants((node, pos) => {
+              const attrs = storable(node);
+              if (attrs) tr.setNodeMarkup(pos, undefined, attrs, node.marks);
+            });
+            return tr.docChanged ? tr : null;
+          },
           props: {
             handleDOMEvents: {
               // The browser's own Undo, from a menu or a shake.
@@ -279,15 +289,29 @@ class RichTextSession {
     const next = this.grammar.blocksOf(this.editor.state.doc);
     if (sameBlocks(next, this.seen.blocks)) return;
     const around = surroundings(this.source, this.range);
-    const { parsed, exact, why } = rewrite(this.grammar, this.seen, next, around);
+    const wanted = rewrite(this.grammar, this.seen, next, around);
+    if (!wanted.ok) {
+      this.refuse(wanted.why);
+      return;
+    }
+    const { parsed } = wanted;
     let changes: Change[] = changesBetween(this.seen.source, parsed.source);
     const now = this.range.text();
     if (now !== this.seen.source) changes = rebase(changes, changesBetween(this.seen.source, now));
     const out = changes.length > 0 ? this.write(changes) : { ok: true as const };
-    if (out.ok) this.seen = parsed;
-    this.say(out.ok ? (why ?? '') : out.error);
-    // The editor goes back to what the source holds, or to how it reads.
-    if (!out.ok || !exact) this.show();
+    if (!out.ok) {
+      this.refuse(out.error);
+      return;
+    }
+    this.seen = parsed;
+    this.say('');
+    this.pull();
+  }
+
+  /** Nothing was written: the editor goes back to what the source holds. */
+  private refuse(why: string): void {
+    this.say(why);
+    this.show();
     this.pull();
   }
 

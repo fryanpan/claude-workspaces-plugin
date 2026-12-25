@@ -120,15 +120,19 @@ export class SourceGrammar {
     return { source, masked, blocks, doc: this.schema.topNodeType.create(null, nodes) };
   }
 
-  /** The blocks of an editor's document that hold something. */
+  /** The blocks of an editor's document that hold something. Two lists with
+   *  only an empty line between them are one, as they are in the source. */
   blocksOf(doc: PMNode): WrittenBlock[] {
     const out: WrittenBlock[] = [];
     doc.forEach((node) => {
       for (const part of this.mode === 'comment' ? linesOf(node) : [node]) {
-        const written = this.written(part);
-        if (written !== '') {
-          out.push({ written, paragraph: node.type.name === 'paragraph', node: part });
-        }
+        const last = out.at(-1);
+        const joins = last?.node.type === part.type && LISTS.has(part.type.name);
+        const block = joins ? last.node.copy(last.node.content.append(part.content)) : part;
+        const written = this.written(block);
+        if (written === '') continue;
+        if (joins) out.pop();
+        out.push({ written, paragraph: block.type.name === 'paragraph', node: block });
       }
     });
     return out;
@@ -194,17 +198,14 @@ export class SourceGrammar {
   private encode(node: PMNode, inCell: boolean): PMNode {
     if (node.type.spec.code) {
       const text = encodeCode(node.textContent, inCell);
-      const { language } = node.attrs;
-      const attrs =
-        typeof language === 'string'
-          ? { ...node.attrs, language: language.replace(/[<>{}&`\s]/g, '') || null }
-          : node.attrs;
-      return node.type.create(attrs, text ? this.schema.text(text) : null);
+      return node.type.create(storable(node) ?? node.attrs, text ? this.schema.text(text) : null);
     }
     if (node.isTextblock) {
       return node.type.create(node.attrs, this.encodeInline(node, inCell));
     }
-    if (node.type.name === 'image') return node.type.create(this.encodeImage(node.attrs));
+    if (node.type.name === 'image') {
+      return node.type.create(this.encodeImage(storable(node) ?? node.attrs));
+    }
     const cell = inCell || node.type.name === 'tableCell' || node.type.name === 'tableHeader';
     const kids: PMNode[] = [];
     node.forEach((child, _offset, k) => {
@@ -259,21 +260,40 @@ export class SourceGrammar {
     return mark.type.create({ ...mark.attrs, href });
   }
 
-  /** An image's line has no escapes in core, so its words are marked as code
-   *  is and lose the characters that would end them. Core stores a width as
-   *  `{width=…}`, which inside a component is an expression, so it is left out. */
+  /** An image's line has no escapes in core, so its words are marked as code is. */
   private encodeImage(attrs: Record<string, unknown>): Record<string, unknown> {
-    const words = (v: unknown, ends: RegExp) =>
-      typeof v === 'string' ? encodeCode(v.replace(ends, ' ')) : v;
+    const words = (v: unknown) => (typeof v === 'string' ? encodeCode(v) : v);
     return {
       ...attrs,
       src: typeof attrs.src === 'string' ? encodeHref(attrs.src, this.chips) : attrs.src,
-      alt: words(attrs.alt, /[\]\n]/g),
-      title: words(attrs.title, /["\n]/g),
-      ...('width' in attrs ? { width: null } : {}),
-      ...('footnotes' in attrs ? { footnotes: words(attrs.footnotes, /\n/g) } : {}),
+      alt: words(attrs.alt),
+      title: words(attrs.title),
+      ...('footnotes' in attrs ? { footnotes: words(attrs.footnotes) } : {}),
     };
   }
+}
+
+/** A code block's or an image's attributes as the source can hold them, or null
+ *  when it holds them already. A language is one word; an image's words lose
+ *  what would end them; and core stores a width as `{width=…}`, which inside a
+ *  component is an expression, so there is none. */
+export function storable(node: PMNode): Record<string, unknown> | null {
+  const without = (v: unknown, ends: RegExp, put: string) =>
+    typeof v === 'string' ? v.replace(ends, put) : v;
+  let attrs: Record<string, unknown> = node.attrs;
+  if (node.type.spec.code && typeof attrs.language === 'string') {
+    const word = attrs.language.trim().split(/\s/)[0] ?? '';
+    attrs = { ...attrs, language: word.replace(/[<>{}&`\ue800-\uefff]/g, '') || null };
+  } else if (node.type.name === 'image') {
+    attrs = {
+      ...attrs,
+      alt: without(attrs.alt, /[\]\n]/g, ' '),
+      title: without(attrs.title, /["\n]/g, ' '),
+      ...('width' in attrs ? { width: null } : {}),
+      ...('footnotes' in attrs ? { footnotes: without(attrs.footnotes, /\n/g, ' ') } : {}),
+    };
+  }
+  return Object.keys(attrs).every((k) => attrs[k] === node.attrs[k]) ? null : attrs;
 }
 
 function mapStrings(
