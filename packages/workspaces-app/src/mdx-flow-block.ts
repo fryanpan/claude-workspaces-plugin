@@ -91,6 +91,18 @@ function drawInto(
   return { failed: view.querySelector('.plot-spec-error')?.textContent ?? undefined, release };
 }
 
+/** Blocks whose component a person is editing in, on this page. */
+const editingBlocks = new Set<HTMLElement>();
+
+/** Say on `body` whether any component is being edited: the corner buttons
+ *  step aside for it on a narrow page (doc.css). A class, since a `:has()` on
+ *  `body` is checked again on every key typed. */
+function markEditing(block: HTMLElement, on: boolean): void {
+  if (on) editingBlocks.add(block);
+  else editingBlocks.delete(block);
+  document.body.classList.toggle('component-editing', editingBlocks.size > 0);
+}
+
 export function mdxFlowNodeView(
   initial: PMNode,
   editor: Editor,
@@ -212,10 +224,10 @@ export function mdxFlowNodeView(
     edit.textContent = on ? 'Done' : 'Edit';
     edit.setAttribute('aria-pressed', String(on));
   };
-  // The class also hides the corner buttons on a phone (doc.css).
   const componentEditing = () => {
     const held = component?.held === true;
     wrapper.classList.toggle('is-component-editing', held);
+    markEditing(wrapper, held);
     labelEdit();
     // The text may have changed under the held drawing.
     if (!held) render();
@@ -327,6 +339,7 @@ export function mdxFlowNodeView(
       resized?.disconnect();
       release();
       component?.destroy();
+      markEditing(wrapper, false);
     },
   };
 }

@@ -5,6 +5,7 @@ import * as Y from 'yjs';
 import { setDocSaved } from '../src/connection-state.ts';
 import { planChanges } from '../src/mdx-component-source.ts';
 import {
+  DOC,
   TAG,
   deleteBlock,
   docOf,

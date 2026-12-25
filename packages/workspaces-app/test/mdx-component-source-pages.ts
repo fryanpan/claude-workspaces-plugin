@@ -21,7 +21,7 @@ const IMPORT = "import Story from './components/story.tsx'";
 export const TAG = '<Story id="ferry">The ferry runs hourly.</Story>';
 export const docOf = (...blocks: string[]) =>
   `# Riverbend\n\n${[IMPORT, ...blocks].join('\n\n')}\n`;
-const DOC = docOf('Harborlight notes.', TAG);
+export const DOC = docOf('Harborlight notes.', TAG);
 const HASH = (c: string) => c.repeat(32);
 
 export interface Mounted {

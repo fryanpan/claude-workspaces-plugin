@@ -23,6 +23,7 @@ import type {
 } from '@claude-workspaces/core/mdx-component-runtime';
 import { MDX_FLOW_LANGUAGE } from '@claude-workspaces/core/prose';
 import type { Editor } from '@tiptap/core';
+import type { Node as PMNode } from '@tiptap/pm/model';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import * as Y from 'yjs';
 import { docSaved } from './connection-state.ts';
@@ -40,6 +41,15 @@ export function sourceText(text: Y.XmlText): string {
   return s;
 }
 
+/** Whether `node` has the `synced` children the synced doc holds. The editor
+ *  shows an empty paragraph after a doc that ends in a code block, which StarterKit
+ *  adds and which is not synced until somebody types. */
+function sameChildren(node: PMNode, synced: number): boolean {
+  const extra = node.childCount - synced;
+  const last = node.lastChild;
+  return extra === 0 || (extra === 1 && last?.type.name === 'paragraph' && last.childCount === 0);
+}
+
 /**
  * The Y.XmlText of the `mdx-flow` block at `pos`, or null when the editor and
  * the synced doc do not agree on it. The editor's doc mirrors the synced one
@@ -55,7 +65,7 @@ export function blockTextAt(editor: Editor, pos: number | undefined): Y.XmlText 
   let here: Y.XmlFragment = sync.type;
   for (let d = 0; d <= at.depth; d++) {
     const kids = here.toArray();
-    if (kids.length !== at.node(d).childCount) return null;
+    if (!sameChildren(at.node(d), kids.length)) return null;
     const next = kids[at.index(d)];
     if (!(next instanceof Y.XmlElement)) return null;
     here = next;

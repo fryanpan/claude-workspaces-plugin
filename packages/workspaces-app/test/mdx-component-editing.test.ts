@@ -88,8 +88,10 @@ describe('while a component is being edited', () => {
     const { b, theirs, mySource } = await drawn();
     mySource.setEditing(true);
     const range = mySource.range(3, 9);
+    expect(document.body.classList.contains('component-editing')).toBe(true);
     deleteBlock(b, 0);
     await drain();
+    expect(document.body.classList.contains('component-editing')).toBe(false);
     expect(md(theirs)).not.toContain('<Story');
     expect(mySource.canWrite).toBe(false);
     const out = mySource.edit([{ from: 0, to: 0, insert: 'x' }]);
