@@ -64,6 +64,12 @@ describe('a mark that comes to stand at the start of a line', () => {
     expect(source.text()).toBe('[Note]&#58; see');
   });
 
+  it('when a link definition’s name goes on over a line of the source', () => {
+    const { source, editor } = mountOn('[Note\nthat] see');
+    type(editor, ':', endOf(editor, 'that]'));
+    expect(source.text()).toBe('[Note\nthat]&#58; see');
+  });
+
   it('after a line break, where dashes make a heading', () => {
     const { source, editor } = mountOn('Start');
     caret(editor, endOf(editor, 'Start'));
@@ -87,6 +93,29 @@ describe('the author’s spelling', () => {
     press(editor, 'Enter');
     type(editor, 'new');
     expect(source.text()).toBe('1. a1\n1. new\n1. b1\n1. c1');
+  });
+
+  it('counts on in a list of one item beside another such list', () => {
+    const { source, editor } = mountOn('- a1\n  1. x1\n- b1\n  1. y1');
+    caret(editor, endOf(editor, 'x1'));
+    press(editor, 'Enter');
+    type(editor, 'new');
+    expect(source.text()).toBe('- a1\n  1. x1\n  2. new\n- b1\n  1. y1');
+  });
+
+  it('takes numbered lines of code for code', () => {
+    const { source, editor } = mountOn('```js {1,3}\n1. {a} x\n1. {b} x\n```');
+    editor.commands.insertContentAt(endOf(editor, '{b} x'), { type: 'text', text: '\n2. c' });
+    expect(source.text()).toBe('```js {1,3}\n1. {a} x\n1. {b} x\n2. c\n```');
+  });
+
+  it('takes two line breaks in a table cell', () => {
+    const { source, editor } = mountOn('| a | b |\n| --- | --- |\n| zed | y |');
+    caret(editor, endOf(editor, 'zed'));
+    press(editor, 'Shift-Enter');
+    press(editor, 'Shift-Enter');
+    type(editor, 'two');
+    expect(source.text()).toBe('| a | b |\n| --- | --- |\n| zed<br/><br/>two | y |');
   });
 
   it('is kept around letters that would complete an entity', () => {
@@ -250,12 +279,23 @@ describe('a long session', () => {
     const many = Array.from({ length: 2000 }, (_, n) => `<b>${n}</b>`).join(' ');
     expect(() => mask(many, chips, 'text', '')).toThrow(/too many/);
   });
+});
 
-  it('keeps letters another person put inside words being replaced', () => {
-    const base = 'one two three';
-    const mine = [{ from: 4, to: 7, insert: '2' }];
-    const theirs = [{ from: 5, to: 5, insert: 'X' }];
-    const both = applyChanges(applyChanges(base, theirs), rebase(mine, theirs));
-    expect(both).toBe('one 2X three');
+describe('words two people replace at once', () => {
+  const base = 'one two three';
+  const mine = [{ from: 4, to: 7, insert: '2' }];
+
+  it.each([
+    ['inside them', { from: 5, to: 5, insert: 'X' }, 'one X2 three'],
+    ['all of them', { from: 4, to: 7, insert: 'deux' }, 'one deux2 three'],
+    ['their start', { from: 4, to: 5, insert: 'BIG T' }, 'one BIG T2 three'],
+    ['their end', { from: 6, to: 7, insert: 'XY' }, 'one XY2 three'],
+    ['past their start', { from: 2, to: 5, insert: 'Z' }, 'onZ2 three'],
+    ['past their end', { from: 5, to: 9, insert: 'Z' }, 'one 2Zhree'],
+    ['far around them', { from: 0, to: 13, insert: 'all' }, 'all2'],
+  ])('keep what each wrote, whoever is moved past the other: %s', (_name, change, want) => {
+    const theirs = [change];
+    expect(applyChanges(applyChanges(base, theirs), rebase(mine, theirs))).toBe(want);
+    expect(applyChanges(applyChanges(base, mine), rebase(theirs, mine, -1))).toBe(want);
   });
 });

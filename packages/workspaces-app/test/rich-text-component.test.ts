@@ -97,6 +97,24 @@ describe('the doc editor a component asks for', () => {
     file(mine, TAG, 'b');
     await drain();
     expect(editor.isDestroyed).toBe(true);
+    expect(on('mine')).toHaveLength(2);
+    expect(on('mine').at(-1)?.host.textContent).toBe('story b');
+  });
+
+  it('is taken down when the component throws after asking for it', async () => {
+    const asked: string[] = [];
+    hooks.onMount = (m) => {
+      const { host, source, page } = m;
+      source?.richText?.(host, source.range(TAG.indexOf('>') + 1, TAG.lastIndexOf('<')));
+      if (host.querySelector('.ProseMirror')) asked.push(page);
+      throw new Error('drawing');
+    };
+    await drawn(docOf(TAG), TAG);
+    await drain();
+    expect([...asked].sort()).toEqual(['mine', 'theirs']);
+    for (const m of [...on('mine'), ...on('theirs')]) {
+      expect(m.host.querySelector('.ProseMirror')).toBeNull();
+    }
   });
 });
 
