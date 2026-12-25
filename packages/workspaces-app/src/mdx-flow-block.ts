@@ -155,6 +155,14 @@ export function mdxFlowNodeView(
     if (!component) {
       component = new ComponentMount(live, {
         locate: () => (typeof getPos === 'function' ? blockTextAt(editor, getPos()) : null),
+        inDoc: () => {
+          let here = false;
+          editor.state.doc.descendants((n) => {
+            here ||= n === node;
+            return !here;
+          });
+          return here;
+        },
         onEditing: componentEditing,
       });
       // A tap inside the component works the component; it does not open
@@ -219,8 +227,11 @@ export function mdxFlowNodeView(
     wrapper.classList.toggle('has-chart', isChartTag(summary));
   };
   const editing = () => wrapper.classList.contains('is-editing');
+  /** The component drawn here, when it took over the Edit button. */
+  const editsItself = () =>
+    component?.ownsEdit && component.host.parentNode === view ? component : null;
   const labelEdit = () => {
-    const on = editing() || (component?.ownsEdit === true && component.held);
+    const on = editing() || editsItself()?.held === true;
     edit.textContent = on ? 'Done' : 'Edit';
     edit.setAttribute('aria-pressed', String(on));
   };
@@ -296,8 +307,9 @@ export function mdxFlowNodeView(
   // Keep the tap from moving the caret before the click lands.
   edit.addEventListener('mousedown', (e) => e.preventDefault());
   edit.addEventListener('click', () => {
-    if (editing() || !component?.ownsEdit) setEditing(!editing());
-    else if (component.held || editor.isEditable) component.tapEdit();
+    const own = editsItself();
+    if (editing() || !own) setEditing(!editing());
+    else if (own.held || editor.isEditable) own.tapEdit();
   });
   render();
   // A node view is made while the editor builds its view, before the doc it

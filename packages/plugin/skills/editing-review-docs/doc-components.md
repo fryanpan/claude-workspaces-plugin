@@ -121,10 +121,14 @@ export default function mount(el, props, state, source) {
     const at = words.indexOf('>') + 1;
     const range = source.range(at, words.lastIndexOf('</'));
     box.value = range.text();
-    box.onchange = () => {
+    box.oninput = () => {
       const out = source.edit([{ from: range.from, to: range.to, insert: box.value }]);
       if (!out.ok) box.title = out.error;
     };
+    // Without this, the next key typed here would undo what others wrote.
+    source.on((_text, by) => {
+      if (by === 'elsewhere') box.value = range.text();
+    });
     source.onEdit(show);
   }
   box.hidden = true;
@@ -146,7 +150,8 @@ export default function mount(el, props, state, source) {
 
 Every `edit` changes the doc, and so the file. Each one rebuilds the component,
 so call `setEditing(true)` before the first and `setEditing(false)` when the
-person is done. The board escapes nothing: text you insert must be valid MDX.
+person is done. Save as the person types: a write from the cleanup is refused
+when the block was deleted. The board escapes nothing: text you insert must be valid MDX.
 
 `find_and_replace` and `rewrite_thread_region` with `suggest: true` are refused
 inside a component with `inside-component`. A pending suggestion would leave

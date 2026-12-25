@@ -96,10 +96,8 @@ describe('suggestReplace (creation primitive)', () => {
     if (!miss.ok) expect(miss.error).toBe('no-match');
     const ambi = suggestReplace(doc, { find: 'Same word', replace: 'x', author });
     expect(ambi.ok).toBe(false);
-    if (!ambi.ok) {
-      expect(ambi.error).toBe('ambiguous');
-      expect(ambi.candidates?.length).toBe(2);
-    }
+    expect(ambi).toMatchObject({ error: 'ambiguous' });
+    expect('candidates' in ambi ? ambi.candidates : undefined).toHaveLength(2);
     // occurrence disambiguates, same as findAndReplace.
     const ok = suggestReplace(doc, {
       find: 'Same word',

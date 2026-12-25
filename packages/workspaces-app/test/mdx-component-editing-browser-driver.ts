@@ -63,7 +63,7 @@ export interface EditingReading {
   /** The words on both pages once Alice undid everything Alice typed. */
   aliceUndone: string;
   bobAfterUndo: string;
-  /** The words the newest build drew on Alice's page after Done. */
+  /** The words built into the component that mounted on Alice's page after Done. */
   drawnAfterDone: string;
   widths: WidthReading[];
 }
@@ -91,6 +91,7 @@ const STORY = `export default function mount(el, props, state, source) {
   const page = window;
   page.storyDraws = (page.storyDraws ?? 0) + 1;
   page.storySource = source;
+  page.storyBuilt = props.children.map((n) => n.textContent).join('');
   const words = document.createElement('p');
   words.className = 'story-words';
   const box = document.createElement('textarea');
@@ -328,9 +329,9 @@ async function main(): Promise<void> {
     await tapEdit(alice);
     await tapEdit(bob);
     await until('the newest build on Alice’s page', async () =>
-      (await draws(alice)) > drew[0] ? true : null,
-    );
-    const drawnAfterDone = await words(alice);
+      (await alice.evaluate(`window.storyBuilt.length === ${left} || null`)) ? true : null,
+    ).catch(() => {});
+    const drawnAfterDone = String(await alice.evaluate('window.storyBuilt'));
 
     const corner = async (tab: Cdp) =>
       (await tab.evaluate(CORNER)) as { pencil: Spot | null; mic: Spot | null };

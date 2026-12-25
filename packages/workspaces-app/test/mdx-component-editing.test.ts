@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { EditorHandle } from '../src/editor.ts';
 import { IPAD, PHONE, installSheets, setViewport, styleOf } from './css-harness.ts';
 import {
+  type Mounted,
   TAG,
   deleteBlock,
   drain,
@@ -25,6 +26,10 @@ import {
  */
 
 useSourcePages();
+
+const onMountCleanup = (run: (m: Mounted) => void) => {
+  hooks.onMount = (m) => () => run(m);
+};
 
 describe('while a component is being edited', () => {
   it('no build replaces it, and the newest mounts once when editing ends', async () => {
@@ -55,6 +60,37 @@ describe('while a component is being edited', () => {
     file(mine, sourceOf('mine').text(), 'd');
     await settle(() => on('mine').length === 3);
     expect(sourceOf('mine').resume).toBeUndefined();
+  });
+
+  it('the replaced drawing’s cleanup does not take the resume from the next', async () => {
+    onMountCleanup((m) => m.source?.setEditing(false));
+    const { mine, mySource } = await drawn();
+    mySource.setEditing(true);
+    file(mine, TAG, 'b');
+    mySource.setEditing(false, { caret: 3 });
+    await settle(() => on('mine').length === 2);
+    expect(sourceOf('mine').resume).toEqual({ caret: 3 });
+  });
+
+  const saveInCleanup = () =>
+    onMountCleanup((m) => {
+      if (m.source && m.page === 'mine') insertBefore(m.source, 'hourly', 'late ');
+    });
+
+  it('a cleanup can save as the page closes', async () => {
+    saveInCleanup();
+    const { theirs, a } = await drawn();
+    a.editor.destroy();
+    expect(md(theirs)).toContain('late hourly');
+  });
+
+  it('a cleanup’s save does not bring back a block its own page deleted', async () => {
+    saveInCleanup();
+    const { mine, theirs, a } = await drawn();
+    deleteBlock(a, 0);
+    await drain();
+    expect(md(mine)).not.toContain('<Story');
+    expect(md(theirs)).not.toContain('<Story');
   });
 
   it('a build that was already loading does not replace it either', async () => {
@@ -140,6 +176,16 @@ describe('the block’s Edit button', () => {
     await settle(() => on('mine').length === 2);
     await drain();
     expect(on('mine').map((m) => m.hash)).toEqual(['a', 'b']);
+  });
+
+  it('opens the source once the tag no longer names the component that took it', async () => {
+    const { a, mySource } = await drawn();
+    mySource.onEdit((on) => mySource.setEditing(on));
+    const wrapper = block(a);
+    replace(mySource, TAG, '<Pier />');
+    expect(wrapper.classList.contains('has-component')).toBe(false);
+    (wrapper.querySelector('.mdx-edit') as HTMLButtonElement).click();
+    expect(wrapper.classList.contains('is-editing')).toBe(true);
   });
 
   it('opens the source for a component that did not, as it always has', async () => {

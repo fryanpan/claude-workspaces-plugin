@@ -164,6 +164,8 @@ export function setComponentLoaderForTest(loader: Loader | null): void {
 export interface ComponentPlace {
   /** The synced text the block shows, or null when it cannot be told. */
   locate: () => Y.XmlText | null;
+  /** False once the editor's doc no longer holds the block. */
+  inDoc: () => boolean;
   /** Editing in the component went on or off, or it took over or gave back
    *  the block's Edit button. */
   onEditing: () => void;
@@ -310,6 +312,8 @@ export class ComponentMount {
       this.say(componentBuildOf(componentBuildsMap(this.live.ydoc), this.keyOf() ?? ''));
       drew = true;
     } catch (err) {
+      // The drawing before this one is gone, so its build may mount again.
+      this.mounted = null;
       this.source.close();
       this.fail(err);
     }
@@ -367,6 +371,9 @@ export class ComponentMount {
     this.destroyed = true;
     this.token++;
     this.stopObserve?.();
+    // A cleanup may still save what it held as the page closes. In a block
+    // somebody just deleted, that write would bring the block back.
+    if (!this.place.inDoc()) this.source.close();
     this.release();
     this.source.destroy();
   }

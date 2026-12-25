@@ -284,8 +284,8 @@ export class BlockSource {
       setEditing: (on, resumeWith) => {
         const why = refusal();
         if (block.handed !== mine || (on && why !== null)) return;
-        if (!on) this.resume = resumeWith;
         if (on === this.on) return;
+        if (!on) this.resume = resumeWith;
         this.on = on;
         this.opts.changed();
       },
