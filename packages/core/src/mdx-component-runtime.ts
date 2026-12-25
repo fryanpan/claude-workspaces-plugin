@@ -104,8 +104,9 @@ export interface ComponentSource {
   range(from: number, to: number): SourceRange;
   /** Apply `changes`, whose offsets are all into the current text, as one
    *  transaction and one undo step. Overlapping or out-of-range changes are
-   *  refused whole. */
-  edit(changes: readonly SourceChange[]): SourceWrite;
+   *  refused whole. With `typing`, for a call made at each key, edits within
+   *  half a second of each other share one undo step. */
+  edit(changes: readonly SourceChange[], opts?: { typing?: boolean }): SourceWrite;
   /** Undo or redo this page's changes made through this component. */
   undo(): void;
   redo(): void;
@@ -121,8 +122,13 @@ export interface ComponentSource {
   /** False while a change has not reached the server. */
   saved(): boolean;
   /** Put the doc editor on `range` inside `host`. Absent on a page that has
-   *  no doc editor to offer. */
-  richText?(host: HTMLElement, range: SourceRange, opts?: { placeholder?: string }): RichTextHandle;
+   *  no doc editor to offer. `inComment` says the range is inside an
+   *  MDX comment. */
+  richText?(
+    host: HTMLElement,
+    range: SourceRange,
+    opts?: { placeholder?: string; inComment?: true },
+  ): RichTextHandle;
 }
 
 /** A component's default export. It may return a cleanup; one that returns

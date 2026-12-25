@@ -275,6 +275,57 @@ describe('what a build refuses, each with the fix', () => {
   });
 });
 
+describe('a tag holding steps, comments and object props', () => {
+  it('builds, and hands the source to the outer tag alone', async () => {
+    put(
+      'components/tour.tsx',
+      `type Source = { text(): string } | undefined;
+const mountAs = (name: string) => (el: HTMLElement, props: any, _s: unknown, source: Source) => {
+  el.append(name + '=' + (source ? source.text() : 'none') + ' ' + JSON.stringify(props.state ?? null), ...props.children);
+};
+export default mountAs('tour');
+export const TourStop = mountAs('stop');`,
+    );
+    const tag = `<Tour map="demo">
+
+<TourStop state={{"view": "all"}}>
+
+{/* show 4c1e09
+1. Show the whole town
+*/}
+
+**Welcome to Harborlight**, with a [link](https://example.com).
+
+</TourStop>
+<TourStop state={{"view": "north", "over": 75}} states={{"2": {"over": null}, "2.5": {"under": 20}}}>
+
+[1] Here is the first box.  [2.5] This one arrives halfway.
+
+</TourStop>
+</Tour>`;
+    const input = componentInputs([
+      "import Tour, { TourStop } from './components/tour.tsx'",
+      tag,
+    ])[0];
+    if (!input) throw new Error('no tag');
+    const out = await buildComponent({
+      docPath: join(repo, 'post.mdx'),
+      input,
+      cdn,
+      guards: OPEN,
+    });
+    const host = await draw(out, {}, { source: () => ({ text: () => 'the tag' }) });
+    const text = host.textContent ?? '';
+    expect(text).toContain('tour=the tag');
+    expect(text.match(/stop=none \{"view":"\w+"/g)).toEqual([
+      'stop=none {"view":"all"',
+      'stop=none {"view":"north"',
+    ]);
+    expect(text).toContain('[2.5] This one arrives halfway.');
+    expect(text).not.toContain('4c1e09');
+  });
+});
+
 describe('a macro import runs nothing at build', () => {
   const macro = (marker: string) =>
     [

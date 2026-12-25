@@ -19,6 +19,45 @@ import { setComponentDoc, setComponentLoaderForTest } from '../src/mdx-component
 
 const IMPORT = "import Story from './components/story.tsx'";
 export const TAG = '<Story id="ferry">The ferry runs hourly.</Story>';
+/** A long source with tags, comments and lists inside it. The `<` and the
+ *  braces in its words would not build; these pages load a stand-in. */
+export const TOUR = `<Story map="demo">
+
+<StoryStep state={{"view": "all"}}>
+
+{/* show 4c1e09
+1. Show the whole town
+*/}
+
+**Welcome to Harborlight**
+
+This is the *first* box. It has **bold**, a [link](https://example.com) and 3 < 5.
+
+It also has a second paragraph.
+
+</StoryStep>
+<StoryStep state={{"view": "north", "over": 75}} states={{"2": {"over": null, "under": 50}, "2.5": {"under": 20}}}>
+
+{/* show a03b7f draft
+1. Zoom to the north side
+2. Highlight the **quiet** streets
+*/}
+
+**The North Side**
+
+[1] Here is the first box.  [2] The second box starts in the same paragraph.
+
+[2.5] This one arrives halfway.
+
+- a list item
+- another with {braces}
+
+[3, 5s] This one arrives after five seconds.
+
+[4*] And this one clears the others on a phone.
+
+</StoryStep>
+</Story>`;
 export const docOf = (...blocks: string[]) =>
   `# Riverbend\n\n${[IMPORT, ...blocks].join('\n\n')}\n`;
 export const DOC = docOf('Harborlight notes.', TAG);
@@ -140,9 +179,9 @@ export function sourceOf(name: string): ComponentSource {
   return s;
 }
 
-export async function drawn(md?: string) {
+export async function drawn(md?: string, tag = TAG) {
   const pages = twoPages(md);
-  file(pages.mine, TAG, 'a');
+  file(pages.mine, tag, 'a');
   await settle(() => on('mine').length > 0 && on('theirs').length > 0);
   return { ...pages, mySource: sourceOf('mine'), theirSource: sourceOf('theirs') };
 }

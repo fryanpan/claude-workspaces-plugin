@@ -28,6 +28,9 @@ import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import * as Y from 'yjs';
 import { docSaved } from './connection-state.ts';
 
+/** Typing with no pause this long is one undo step, as in the doc editor. */
+const TYPING_RUN_MS = 500;
+
 const READ_ONLY = 'this page can only read the doc';
 const GONE = 'this component is no longer in the doc';
 const REPLACED = 'this drawing of the component was replaced by a newer one';
@@ -249,7 +252,11 @@ export class BlockSource {
       return this.opts.canWrite() ? null : READ_ONLY;
     };
     const step = (verb: 'undo' | 'redo') => {
-      if (refusal() === null) this.undoFor(mine.text)[verb]();
+      if (refusal() !== null) return;
+      const undoer = this.undoFor(mine.text);
+      undoer[verb]();
+      // What is typed next is a step of its own.
+      undoer.stopCapturing();
     };
     return {
       get canWrite() {
@@ -266,9 +273,10 @@ export class BlockSource {
         const at = (n: number) => Math.min(size, Math.max(0, Math.trunc(n) || 0));
         return liveRange(ydoc, mine.text, at(from), Math.max(at(from), at(to)));
       },
-      edit: (changes) => {
+      edit: (changes, opts) => {
         const why = refusal();
-        return why === null ? this.write(mine.text, changes) : { ok: false, error: why };
+        if (why !== null) return { ok: false, error: why };
+        return this.write(mine.text, changes, opts?.typing === true);
       },
       undo: () => step('undo'),
       redo: () => step('redo'),
@@ -294,7 +302,7 @@ export class BlockSource {
     };
   }
 
-  private write(text: Y.XmlText, changes: readonly SourceChange[]): SourceWrite {
+  private write(text: Y.XmlText, changes: readonly SourceChange[], typing: boolean): SourceWrite {
     const now = sourceText(text);
     if (text.length !== now.length)
       return { ok: false, error: 'the source holds something that is not text' };
@@ -302,7 +310,8 @@ export class BlockSource {
     if ('error' in plan) return { ok: false, error: plan.error };
     if (plan.length === 0) return { ok: true };
     // Made before the write, so the write is on its stack.
-    this.undoFor(text);
+    const undoer = this.undoFor(text);
+    if (!typing) undoer.stopCapturing();
     this.opts.ydoc.transact(() => {
       // Last first, so the offsets of the ones before it still hold.
       for (const { from, to, insert } of plan.reverse()) {
@@ -310,6 +319,7 @@ export class BlockSource {
         if (insert !== '') text.insert(from, insert);
       }
     }, this.origin);
+    if (!typing) undoer.stopCapturing();
     return { ok: true };
   }
 
@@ -318,14 +328,24 @@ export class BlockSource {
       this.undoer?.manager.destroy();
       this.undoer = {
         text,
-        // One edit is one step however quickly the next follows it.
+        // How long a pause ends a run of typing; `write` cuts every other step.
         manager: new Y.UndoManager(text, {
           trackedOrigins: new Set([this.origin]),
-          captureTimeout: 0,
+          captureTimeout: TYPING_RUN_MS,
         }),
       };
     }
     return this.undoer.manager;
+  }
+
+  /** Whether `type` is the text the mount was handed. */
+  holds(type: unknown): boolean {
+    return this.handed?.text === type;
+  }
+
+  /** Forget what the last edit left for a mount that is not coming. */
+  dropResume(): void {
+    this.resume = undefined;
   }
 
   /**

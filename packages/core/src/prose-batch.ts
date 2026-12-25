@@ -28,6 +28,7 @@
  * file decides which edits apply, and whether directly or as a proposal.
  */
 import * as Y from 'yjs';
+import { mdxFlowSources, parseImports } from './mdx-components.ts';
 import {
   holdsNoWords,
   isTextlessLeaf,
@@ -128,7 +129,7 @@ const TABLE_PROPOSED =
 const TEXTLESS_BLOCK =
   'the replacement holds a block with no text (a rule), which a suggestion cannot carry';
 const IMPORT_PROPOSED =
-  'an import run cannot be replaced as a suggestion: until somebody answers it the doc would ' +
+  'an import cannot be replaced or repeated by a suggestion: until somebody answers it the doc would ' +
   'import the same names twice and no component would build; use find_and_replace to change it';
 const IMAGE_DIRECT =
   'the image was written directly, since a suggestion cannot carry one; the words it replaces ' +
@@ -150,7 +151,7 @@ function proposeEdit(
   const struck = blockText(el);
   if (struck === null) return { error: 'suggest-failed', reason: ALREADY_PROPOSED };
   if (struck.length === 0) return { error: 'no-range' };
-  if (replacement !== null && isMdxImports(el))
+  if (replacement !== null && (isMdxImports(el) || repeatsImport(fragment, replacement, opts)))
     return { error: 'suggest-failed', reason: IMPORT_PROPOSED };
   let offered: Y.XmlElement[] = [];
   let direct: Y.XmlElement[] = [];
@@ -165,6 +166,21 @@ function proposeEdit(
   }
   const suggestionId = markBlockProposal(struck, offered, opts.suggestionAuthor);
   return direct.length > 0 ? { suggestionId, reason: IMAGE_DIRECT } : { suggestionId };
+}
+
+/** Whether `md` imports a name the doc already imports. */
+function repeatsImport(
+  fragment: Y.XmlFragment,
+  md: string,
+  opts: Pick<ApplyBlockEditsOptions, 'parse'>,
+): boolean {
+  if (opts.parse?.mdx !== true) return false;
+  const names = (blocks: string[]) =>
+    blocks
+      .filter((b) => /^import\b/.test(b))
+      .flatMap((b) => parseImports(b).flatMap((i) => i.names));
+  const had = new Set(names(mdxFlowSources(fragment)));
+  return names(md.split(/\n\s*\n/).map((b) => b.trim())).some((n) => had.has(n));
 }
 
 /** Whether `el` holds an `.mdx` doc's `import` / `export` run. */

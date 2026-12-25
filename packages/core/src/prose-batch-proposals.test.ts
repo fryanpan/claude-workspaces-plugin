@@ -465,6 +465,14 @@ describe('a person’s .mdx blocks', () => {
     expect(mdxFlowSources(getProseFragment(doc))).toEqual([IMPORT, TAG, '<Ferry stop="South" />']);
   });
 
+  it('refuse one that repeats an import the doc has, and take one for a new name', () => {
+    const again = propose(1, `${IMPORT}\n\n<Ferry stop="South" />`);
+    expect(again.outcome).toMatchObject({ status: 'failed', error: 'suggest-failed' });
+    expect(mdxFlowSources(getProseFragment(again.doc))).toEqual([IMPORT, TAG]);
+    const fresh = propose(1, "import Pier from './pier.tsx'\n\n<Pier />");
+    expect(fresh.outcome?.status).toBe('suggested');
+  });
+
   it('refuse one for an import run, which would import a name twice', () => {
     const { doc, before, outcome } = propose(0, "import Ferry from './boat.tsx'");
     expect(outcome).toMatchObject({ status: 'failed', error: 'suggest-failed' });

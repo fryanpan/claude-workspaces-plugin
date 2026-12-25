@@ -72,6 +72,17 @@ describe('while a component is being edited', () => {
     expect(sourceOf('mine').resume).toEqual({ caret: 3 });
   });
 
+  it('what Done left is dropped when nothing changed, not kept for a later build', async () => {
+    const { mine, mySource } = await drawn();
+    mySource.setEditing(true);
+    mySource.setEditing(false, { caret: 3 });
+    await drain();
+    expect(on('mine')).toHaveLength(1);
+    file(mine, TAG, 'b');
+    await settle(() => on('mine').length === 2);
+    expect(sourceOf('mine').resume).toBeUndefined();
+  });
+
   const saveInCleanup = () =>
     onMountCleanup((m) => {
       if (m.source && m.page === 'mine') insertBefore(m.source, 'hourly', 'late ');
@@ -135,7 +146,8 @@ describe('while a component is being edited', () => {
     mySource.undo();
     mySource.redo();
     mySource.setEditing(false);
-    expect(typeof range.from).toBe('number');
+    expect(range.text()).toBe('');
+    expect(mySource.text()).toBe('');
     expect(md(theirs)).not.toContain('x<');
   });
 });
