@@ -4130,7 +4130,8 @@ export class DocStore {
         // proposal vanish when the other one is rejected.
         error: 'not-found' | 'no-match' | 'ambiguous' | 'match-in-pending-suggestion';
         candidates?: Array<{ docOffset: number; preview: string }>;
-      } {
+      }
+    | suggestOps.InsideComponent {
     return this.docSuggests.createSuggestion(docId, opts);
   }
 

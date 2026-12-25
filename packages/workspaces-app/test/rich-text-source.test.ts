@@ -170,6 +170,115 @@ describe('characters that mean something in the source', () => {
   });
 });
 
+describe('text MDX or JSX would read as something else', () => {
+  it.each([
+    [' -> b', 'Start -&gt; b'],
+    [' <b> {c}', 'Start &lt;b&gt; &#123;c&#125;'],
+  ])('stores typed `%s` so the component still builds', (typed, want) => {
+    const { source, editor } = mountOn('Start');
+    type(editor, typed, endOf(editor, 'Start'));
+    expect(source.text()).toBe(want);
+  });
+
+  it.each([
+    ['export prices fell', '&#101;xport prices fell'],
+    ['import taxes', '&#105;mport taxes'],
+    ['exports fell', 'exports fell'],
+    ['+ x', '&#43; x'],
+    ['1) x', '1&#41; x'],
+    ['~~~ x', '~~&#126; x'],
+    ['[Note]: x', '[Note]&#58; x'],
+  ])('stores a paragraph typed as `%s` as those words', (typed, want) => {
+    const { source, editor } = mountOn('Start');
+    editor.commands.setTextSelection(endOf(editor, 'Start'));
+    press(editor, 'Enter');
+    type(editor, typed);
+    expect(source.text()).toBe(`Start\n\n${want}`);
+    expect(shown(editor)).toEqual(['Start', typed]);
+  });
+
+  it('escapes a raw `<` once the letters beside it change', () => {
+    const { source, editor } = mountOn('if i < n then, 3 < 5');
+    const at = endOf(editor, 'if i <');
+    editor.commands.deleteRange({ from: at, to: at + 1 });
+    expect(source.text()).toBe('if i &lt;n then, 3 < 5');
+  });
+
+  it('refuses a quote block, says why, and keeps the text', () => {
+    const { source, editor, host } = mountOn('Start');
+    editor.commands.toggleBlockquote();
+    expect(source.text()).toBe('Start');
+    expect(shown(editor)).toEqual(['Start']);
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('quote');
+    editor.commands.setTextSelection(endOf(editor, 'Start'));
+    press(editor, 'Enter');
+    type(editor, '> 5 boats');
+    expect(source.text()).toBe('Start\n\n&gt; 5 boats');
+  });
+
+  it('refuses a fence typed inside a code block, which would end it', () => {
+    const md = '```\nx\n```\n\nNext.';
+    const { source, editor } = mountOn(md);
+    type(editor, '``', endOf(editor, 'x'));
+    editor.commands.insertContentAt(endOf(editor, 'x``'), { type: 'text', text: '\n```' });
+    expect(source.text()).toBe(md.replace('x', 'x``'));
+    expect(shown(editor)).toEqual(['x``', 'Next.']);
+  });
+
+  it('stores no code from a pasted code block’s language or an image’s width', () => {
+    const { source, editor } = mountOn('Start');
+    editor.commands.insertContentAt(endOf(editor, 'Start') + 1, [
+      {
+        type: 'codeBlock',
+        attrs: { language: '{steal()}' },
+        content: [{ type: 'text', text: 'x' }],
+      },
+      { type: 'image', attrs: { src: 'https://example.com/a.png', alt: 'boat', width: 480 } },
+    ]);
+    expect(source.text()).toBe('Start\n\n```steal()\nx\n```\n\n![boat](https://example.com/a.png)');
+  });
+});
+
+describe('a component whose text is indented', () => {
+  const MD =
+    '\n  First.\n\n  Second.\n\n  7. seventh\n     - inner\n\n  ```js\n  if (a) {\n    b();\n  }\n  ```\n';
+
+  it('reads the blocks the indentation holds', () => {
+    const { editor } = mountOn(MD);
+    const types: string[] = [];
+    editor.state.doc.forEach((n) => types.push(n.type.name));
+    expect(types).toEqual(['paragraph', 'paragraph', 'orderedList', 'codeBlock']);
+    expect(editor.state.doc.lastChild?.textContent).toBe('if (a) {\n  b();\n}');
+  });
+
+  it('starts every new line where the others start', () => {
+    const { source, editor } = mountOn(MD);
+    editor.commands.setTextSelection(endOf(editor, 'First.'));
+    press(editor, 'Enter');
+    type(editor, '- one');
+    press(editor, 'Enter');
+    type(editor, 'two');
+    expect(source.text()).toBe(MD.replace('First.\n', 'First.\n\n  - one\n  - two\n'));
+    editor.commands.setTextSelection(endOf(editor, 'seventh'));
+    press(editor, 'Enter');
+    type(editor, 'eighth');
+    expect(source.text()).toContain('  7. seventh\n');
+    expect(source.text()).toMatch(/\n {2}8\. eighth\n/);
+    editor.commands.setTextSelection(endOf(editor, 'b();'));
+    press(editor, 'Enter');
+    type(editor, 'c');
+    expect(source.text()).toMatch(/\n {4}b\(\);\n {2}\s*c\n {2}\}\n {2}```\n$/);
+  });
+
+  it('knows the indentation of a range that starts after it', () => {
+    const { source, editor } = mountOn('<Stop>\n  First.\n</Stop>', 'First.');
+    editor.commands.setTextSelection(endOf(editor, 'First.'));
+    press(editor, 'Enter');
+    type(editor, 'Next.');
+    expect(source.text()).toBe('<Stop>\n  First.\n\n  Next.\n</Stop>');
+  });
+});
+
 describe('the doc’s own editing', () => {
   it('formats as you type, from the same input rules', () => {
     const { source, editor } = mountOn('Start');

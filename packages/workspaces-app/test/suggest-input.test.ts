@@ -5,6 +5,7 @@ import {
   prose,
 } from '@claude-workspaces/core';
 import { Fragment, Slice } from '@tiptap/pm/model';
+import { TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Awareness } from 'y-protocols/awareness';
@@ -411,5 +412,52 @@ describe('Suggesting mode — undo discipline', () => {
     handle.editor.commands.undo();
     expect(docText(handle)).toBe('Alpha beta gamma.');
     expect(opsWith(textDelta(fragment), SUGGEST_INSERT_MARK)).toHaveLength(1);
+  });
+});
+
+describe('Suggesting mode — an .mdx component', () => {
+  const TAG = '<Ferry stop="North">Leaves at noon.</Ferry>';
+  const mountMdx = () => {
+    const m = mountEditor('');
+    m.fragment.delete(0, m.fragment.length);
+    m.fragment.push(prose.parseMarkdownBlocks(`Alpha.\n\n${TAG}\n\nOmega.\n`, { mdx: true }));
+    let at = -1;
+    m.view.state.doc.descendants((n, pos) => {
+      if (n.textContent === TAG && n.type.name === 'codeBlock') at = pos + 1;
+      return n.type.name !== 'codeBlock';
+    });
+    suggestOn(m.view);
+    /** Every run of the component's text, as [words, marked]. */
+    const runs = () =>
+      textDelta(m.fragment, 1).map((op) => [
+        op.insert,
+        Object.keys(op.attributes ?? {}).length > 0,
+      ]);
+    return { ...m, at, runs };
+  };
+
+  it('takes no mark from typing, a delete, a cut or a paste inside it', () => {
+    const { view, at, runs } = mountMdx();
+    const noon = at + TAG.indexOf('noon');
+    expect(typeAt(view, noon, noon + 4, 'dawn')).toBe(true);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, noon)));
+    expect(press(view, 'Backspace')).toBe(true);
+    expect(pasteAt(view, textSlice(view, 'dawn'))).toBe(true);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, noon, noon + 4)));
+    expect(press(view, 'Delete')).toBe(true);
+    handleSuggestCut(view, { preventDefault: vi.fn() } as unknown as ClipboardEvent);
+    expect(runs()).toEqual([[TAG, false]]);
+  });
+
+  it('is marked whole or not at all by a range across it', () => {
+    const { fragment, view, at, runs } = mountMdx();
+    const doc = () => view.state.doc;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(doc(), 3, at + 10)));
+    press(view, 'Backspace');
+    expect(opsWith(textDelta(fragment, 0), SUGGEST_DELETE_MARK)).toHaveLength(1);
+    expect(runs()).toEqual([[TAG, false]]);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(doc(), 3, at + TAG.length + 4)));
+    press(view, 'Backspace');
+    expect(runs()).toEqual([[TAG, true]]);
   });
 });

@@ -81,6 +81,25 @@ describe('a change from elsewhere', () => {
     expect(source.text()).toBe('Alice writes here.\n\nAnd here.\n\nBob wrote _there_.');
   });
 
+  it('leaves the caret with its words when somebody splits the paragraph', () => {
+    const { source, editor } = mountOn(TWO);
+    editor.commands.setTextSelection(endOf(editor, 'Alice writes he'));
+    source.elsewhere('Alice writes', 'Alice\n\nwrites');
+    expect(shown(editor)[1]).toBe('writes here.');
+    expect(editor.state.selection.from).toBe(endOf(editor, 'writes he'));
+  });
+
+  it('says when it cannot be shown, and stops saying so once it can', () => {
+    const { source, editor, host } = mountOn(TWO);
+    const status = host.querySelector<HTMLElement>('[role="status"]');
+    source.elsewhere('Bob', 'Bob\ue900');
+    expect(status?.hidden).toBe(false);
+    expect(editor.isEditable).toBe(false);
+    source.elsewhere('\ue900', '');
+    expect(status?.hidden).toBe(true);
+    expect(editor.isEditable).toBe(true);
+  });
+
   it('outside the range changes nothing here', () => {
     const { source, editor, range } = mountOn(`[1] ${TWO}`, TWO);
     source.elsewhere('[1] ', 'Riverbend [10] ');
@@ -125,6 +144,18 @@ describe('undo and redo', () => {
     expect(shown(editor)[0]).toBe('Alice writes here!.');
     expect(undo).toHaveBeenCalledTimes(1);
     expect(redo).toHaveBeenCalledTimes(1);
+  });
+
+  it('are told which writes are typing, so a word is one step', () => {
+    const { source, editor } = mountOn(TWO);
+    type(editor, ' <now', endOf(editor, 'here'));
+    const from = startOf(editor, 'Bob');
+    editor
+      .chain()
+      .setTextSelection({ from, to: from + 3 })
+      .toggleBold()
+      .run();
+    expect(source.typing).toEqual([...Array(source.edits.length - 1).fill(true), false]);
   });
 
   it('come from the browser’s own Undo too', () => {

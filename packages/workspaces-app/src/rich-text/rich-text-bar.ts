@@ -11,11 +11,13 @@ import { MountScope } from '../mount-scope.ts';
 const GAP = 6;
 const EDGE = 8;
 
-/** Add the menu for `editor`. Null on a page with no formatting bar. */
+/** Add the menu for `editor`, with no quote button when `quotes` is false.
+ *  Null on a page with no formatting bar. */
 export function richTextBar(
   editor: Editor,
   wrap: HTMLElement,
   imageDocId: string | undefined,
+  quotes: boolean,
 ): { destroy(): void } | null {
   const page = document.getElementById('format-bar');
   if (!page) return null;
@@ -30,13 +32,14 @@ export function richTextBar(
     width.previousElementSibling.remove();
   }
   width?.remove();
+  if (!quotes) bar.querySelector('[data-cmd="blockquote"]')?.remove();
   // A modal dialog hides everything outside it, so the menu goes inside.
   const parent = wrap.closest<HTMLElement>('dialog') ?? document.body;
   parent.appendChild(bar);
 
   const scope = new MountScope();
   scope.onCleanup(() => bar.remove());
-  wireFormatBar(
+  const closeMenu = wireFormatBar(
     {
       editor,
       ...(imageDocId ? { attachImage: () => pickDocImages(editor, imageDocId) } : {}),
@@ -66,8 +69,11 @@ export function richTextBar(
   const hide = ({ event }: { event: FocusEvent }) => {
     if (!(event.relatedTarget instanceof Node && bar.contains(event.relatedTarget))) {
       bar.hidden = true;
+      closeMenu();
     }
   };
+  // A component keeps its clicks from the page, which would close the menu.
+  scope.listen(wrap, 'mousedown', closeMenu);
   editor.on('focus', show);
   editor.on('blur', hide);
   editor.on('transaction', place);

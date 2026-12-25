@@ -24,6 +24,7 @@ import {
   encodeCode,
   encodeHref,
   encodeText,
+  literal,
   mask,
   plain,
 } from './source-codec.ts';
@@ -32,6 +33,7 @@ export interface WrittenBlock {
   written: string;
   /** A plain paragraph, which may start or end in the middle of a line. */
   paragraph: boolean;
+  node: PMNode;
 }
 
 /** A block that is in the source, at `from`..`to` of it. */
@@ -64,10 +66,12 @@ export class SourceGrammar {
     readonly indent: string,
   ) {}
 
-  /** Read `source`. Throws, with words a person can read, when the editor
-   *  could not hold all of it. */
-  parse(source: string): ParsedSource {
-    const masked = mask(source, this.chips, this.mode, this.indent);
+  /** Read `source`, whose first line starts with `outside` before the range.
+   *  Throws, with words a person can read, when the editor could not hold all
+   *  of it. */
+  parse(source: string, outside = ''): ParsedSource {
+    const indent = this.mode === 'comment' ? this.indent : outside;
+    const masked = mask(source, this.chips, this.mode, indent);
     const { fragment, lines, starts } = readMarkdown(masked.text);
     const words = textOf(fragment);
     const root = yXmlFragmentToProseMirrorRootNode(fragment, this.schema);
@@ -95,6 +99,7 @@ export class SourceGrammar {
       blocks.push({
         written,
         paragraph: node.type.name === 'paragraph',
+        node,
         from: masked.at[maskFrom] ?? source.length,
         to: maskTo > 0 ? (masked.end[maskTo - 1] ?? source.length) : 0,
         maskFrom,
@@ -112,7 +117,9 @@ export class SourceGrammar {
     doc.forEach((node) => {
       for (const part of this.mode === 'comment' ? linesOf(node) : [node]) {
         const written = this.written(part);
-        if (written !== '') out.push({ written, paragraph: node.type.name === 'paragraph' });
+        if (written !== '') {
+          out.push({ written, paragraph: node.type.name === 'paragraph', node: part });
+        }
       }
     });
     return out;
@@ -129,6 +136,10 @@ export class SourceGrammar {
     const el = fragment.get(0);
     let out = el instanceof Y.XmlElement ? serializeBlockToMarkdown(el) : '';
     if (node.type.name === 'table') out = unpadded(out);
+    // MDX reads a paragraph opening on either word as code.
+    if (this.mode === 'text' && node.type.name === 'paragraph' && /^(?:im|ex)port\b/.test(out)) {
+      out = literal(out[0] as string) + out.slice(1);
+    }
     this.memo.set(node, out);
     return out;
   }
@@ -173,12 +184,17 @@ export class SourceGrammar {
   private encode(node: PMNode, inCell: boolean): PMNode {
     if (node.type.spec.code) {
       const text = encodeCode(node.textContent, inCell);
-      return node.type.create(node.attrs, text ? this.schema.text(text) : null);
+      const { language } = node.attrs;
+      const attrs =
+        typeof language === 'string'
+          ? { ...node.attrs, language: language.replace(/[<>{}&`\s]/g, '') || null }
+          : node.attrs;
+      return node.type.create(attrs, text ? this.schema.text(text) : null);
     }
     if (node.isTextblock) {
       return node.type.create(node.attrs, this.encodeInline(node, inCell));
     }
-    if (node.type.name === 'image') return node.type.create(encodeImage(node.attrs));
+    if (node.type.name === 'image') return node.type.create(this.encodeImage(node.attrs));
     const cell = inCell || node.type.name === 'tableCell' || node.type.name === 'tableHeader';
     const kids: PMNode[] = [];
     node.forEach((child, _offset, k) => {
@@ -206,7 +222,7 @@ export class SourceGrammar {
               ? encodeCode(child.text ?? '', inCell)
               : encodeText(child.text ?? '')
             : null;
-      parts.push({ text, node: child, marks: child.marks.map(encodeMark), code });
+      parts.push({ text, node: child, marks: child.marks.map((m) => this.encodeMark(m)), code });
     });
     let atStart = true;
     for (const p of parts) {
@@ -226,25 +242,28 @@ export class SourceGrammar {
       p.text === null ? [p.node] : p.text === '' ? [] : [this.schema.text(p.text, p.marks)],
     );
   }
-}
 
-function encodeMark(mark: Mark): Mark {
-  if (mark.type.name !== 'link') return mark;
-  return mark.type.create({ ...mark.attrs, href: encodeHref(String(mark.attrs.href ?? '')) });
-}
+  private encodeMark(mark: Mark): Mark {
+    if (mark.type.name !== 'link') return mark;
+    const href = encodeHref(String(mark.attrs.href ?? ''), this.chips);
+    return mark.type.create({ ...mark.attrs, href });
+  }
 
-/** An image's line has no escapes in core, so its words are marked as code is
- *  and lose the characters that would end them. */
-function encodeImage(attrs: Record<string, unknown>): Record<string, unknown> {
-  const words = (v: unknown, ends: RegExp) =>
-    typeof v === 'string' ? encodeCode(v.replace(ends, ' ')) : v;
-  return {
-    ...attrs,
-    src: typeof attrs.src === 'string' ? encodeHref(attrs.src) : attrs.src,
-    alt: words(attrs.alt, /[\]\n]/g),
-    title: words(attrs.title, /["\n]/g),
-    ...('footnotes' in attrs ? { footnotes: words(attrs.footnotes, /\n/g) } : {}),
-  };
+  /** An image's line has no escapes in core, so its words are marked as code
+   *  is and lose the characters that would end them. Core stores a width as
+   *  `{width=…}`, which inside a component is an expression, so it is left out. */
+  private encodeImage(attrs: Record<string, unknown>): Record<string, unknown> {
+    const words = (v: unknown, ends: RegExp) =>
+      typeof v === 'string' ? encodeCode(v.replace(ends, ' ')) : v;
+    return {
+      ...attrs,
+      src: typeof attrs.src === 'string' ? encodeHref(attrs.src, this.chips) : attrs.src,
+      alt: words(attrs.alt, /[\]\n]/g),
+      title: words(attrs.title, /["\n]/g),
+      ...('width' in attrs ? { width: null } : {}),
+      ...('footnotes' in attrs ? { footnotes: words(attrs.footnotes, /\n/g) } : {}),
+    };
+  }
 }
 
 function mapStrings(

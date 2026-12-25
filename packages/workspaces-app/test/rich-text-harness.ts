@@ -15,6 +15,8 @@ export class FakeSource implements RichTextSource {
   /** Set to refuse the next writes with these words. */
   refusal: string | null = null;
   readonly edits: Change[][] = [];
+  /** Whether each of `edits` was called typing. */
+  readonly typing: boolean[] = [];
   private readonly ranges: { from: number; to: number }[] = [];
   private readonly listeners = new Set<(text: string, by: 'here' | 'elsewhere') => void>();
   private readonly undone: string[] = [];
@@ -49,10 +51,14 @@ export class FakeSource implements RichTextSource {
     };
   }
 
-  edit(changes: Change[]): { ok: true } | { ok: false; error: string } {
+  edit(
+    changes: Change[],
+    opts?: { typing?: boolean },
+  ): { ok: true } | { ok: false; error: string } {
     if (this.refusal) return { ok: false, error: this.refusal };
     if (!this.canWrite) return { ok: false, error: 'This page is read only.' };
     this.edits.push(changes);
+    this.typing.push(opts?.typing === true);
     this.done.push(this.value);
     this.undone.length = 0;
     this.change(changes, 'here');

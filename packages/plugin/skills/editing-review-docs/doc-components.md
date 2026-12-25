@@ -1,4 +1,4 @@
-# Charts and maps in an `.mdx` doc
+# Charts, maps and your own components in an `.mdx` doc
 
 Two tags draw in a bound `.mdx` doc with no import and no build:
 `<PlotChart>` for a chart and `<StreetMap>` for a street map. Both draw in
@@ -99,3 +99,62 @@ appears if Google refuses the key or its script does not load. Markers,
 rings, points, popups and the legend are the same on every basemap. Google
 bills each map load; write `basemap="osm"` for a map that does not need
 Google's.
+
+## A component that edits its own tag
+
+A component you write (`place_component` puts one in a doc) is a module whose
+default export is `mount(el, props, state, source)`. `source` reads and writes
+the tag's own text in the `.mdx` file, so a person can edit a story's words
+where they are drawn. Only the tag's outermost component is handed it. It is
+`undefined` for a component nested in another and on a site outside the board,
+so check for it.
+
+```ts
+export default function mount(el, props, state, source) {
+  const box = document.createElement('textarea');
+  const show = (on) => {
+    source.setEditing(on);
+    box.hidden = !on;
+  };
+  if (source?.canWrite) {
+    const words = source.text();
+    const at = words.indexOf('>') + 1;
+    const range = source.range(at, words.lastIndexOf('</'));
+    box.value = range.text();
+    box.oninput = () => {
+      const out = source.edit([{ from: range.from, to: range.to, insert: box.value }], { typing: true });
+      if (!out.ok) box.title = out.error;
+    };
+    // Without this, the next key typed here would undo what others wrote.
+    source.on((_text, by) => {
+      if (by === 'elsewhere') box.value = range.text();
+    });
+    source.onEdit(show);
+  }
+  box.hidden = true;
+  el.append(...props.children, box);
+}
+```
+
+| Member | What it does |
+| --- | --- |
+| `canWrite` | False on a read-only page and once the block is gone. It can change, so read it each time. |
+| `text()` | The tag's exact source. |
+| `on(fn)` | Calls `fn(text, by)` after each change. `by` is `'here'` for a change made through this component on this page, else `'elsewhere'`. Returns the unsubscribe. |
+| `range(from, to)` | A span that keeps its place as others type. Text inserted at either end is inside it. |
+| `edit(changes, opts?)` | Applies `[{ from, to, insert }]`, all offsets into the current `text()`, as one undo step. For a call at each key pass `{ typing: true }`: keys less than half a second apart then undo together. Returns `{ ok: true }`, or `{ ok: false, error }` with nothing changed. |
+| `undo()`, `redo()` | Only this page's changes made through this component. |
+| `onEdit(fn)` | The block's Edit button calls `fn(true)`, and Done calls `fn(false)`, in place of opening the source. |
+| `setEditing(on, resume?)` | While on, no rebuild replaces the component, and the button reads Done. When it goes off, the newest build mounts, and finds `resume` in `source.resume`. |
+| `richText(host, range, opts?)` | Puts the doc's editor on `range` inside `host`: the same markdown, shortcuts and formatting menu, live with other pages. It writes only what changed and escapes what is typed. A quote block is refused, because the build refuses a bare `>`. `{ inComment: true }` is for one item of a numbered list inside `{/* … */}`. Returns `{ focus(), destroy() }`. Absent where there is no doc editor, so check for it. |
+| `saved()` | False while a change may not have reached the server. |
+
+Every `edit` changes the doc, and so the file. Each one rebuilds the component,
+so call `setEditing(true)` before the first and `setEditing(false)` when the
+person is done. Save as the person types: a write from the cleanup is refused
+when the block was deleted. `edit` escapes nothing: text you insert must be valid MDX. `richText` escapes for you.
+
+`find_and_replace` and `rewrite_thread_region` with `suggest: true` are refused
+inside a component with `inside-component`. A pending suggestion would leave
+the old and new words in the source together. Make the plain edit, or propose
+the change in a comment.

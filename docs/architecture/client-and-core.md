@@ -313,8 +313,7 @@ answers the MCP tools `list_components`, `get_component_state`,
 whose git-ignored files the owner let a build read. Only the owner's Approve on
 an access card writes it.
 
-A component tag in an `.mdx` doc runs, not just previews, and the modules
-that do it are described in [mdx-components](mdx-components.md). Core's
+A component tag in an `.mdx` doc runs, not just previews. Core's
 `mdx-components.ts` joins the document-model tier: it decides which tags
 are component tags and the key each build is filed under, and
 `mdx-component-runtime.ts` is the JSX runtime each bundle carries.
@@ -331,6 +330,34 @@ serves a bundle. On the client, `mdx-component.ts` mounts the bundle in the
 words a component drew to the tag's source, quoting those words, so a comment
 can anchor where the doc has no text. None of them changes the picture.
 
+`mdx-component-source.ts` lets a tag's component read and write the tag's own
+source, as a fourth mount argument (the interface is `ComponentSource` in
+`mdx-component-runtime.ts`; how to use it is in the `editing-review-docs`
+skill's `doc-components.md`). Five rules hold it together:
+
+- **Only the outermost component gets it.** JSX builds children before
+  parents, so the runtime cannot tell a nested component. The build marks the
+  outermost tag (`markOutermost` in `mdx-components.ts`) and the runtime
+  hands the source to that one.
+- **A block is found by its place, not its words.** Two tags can read the
+  same, so the Y.XmlText is looked up by the block's path in the editor's
+  doc. When a peer deletes one of two equal tags, the editor may keep the
+  deleted one's view for the other; the component is then mounted again on
+  the text it now stands for.
+- **A write is inserts and deletes in that text**, one transaction per
+  `edit`, with an origin of its own. Its undo stack is the block's. The doc
+  editor's undo tracks only what was typed in the editor, so neither undoes
+  the other's changes or another person's.
+- **Nothing remounts while a component says it is being edited.** The view
+  keeps the drawing whatever the text says, a build that was already loading
+  is dropped, and the newest build mounts when editing ends.
+- **A suggestion cannot sit inside a component.** A pending suggestion keeps
+  old and new words in one text, and the component is built from that text.
+  `suggest-ops.ts` refuses one with `inside-component`, and the page's
+  suggesting mode marks no part of a component. A whole block can still be
+  proposed, because each version is then a block of its own; an import run
+  cannot, because both versions would import the same names.
+
 `rich-text/` is the doc's editor over part of a tag's source, for a component
 that lets a person edit its words in place. `rich-text.ts` takes a small port
 (a live range, `edit`, `undo`, `redo`, a change feed) and holds no Yjs of its
@@ -339,7 +366,11 @@ markdown reader sees only markdown; `source-blocks.ts` turns the range into
 editor blocks and blocks into source; `rewrite.ts` finds the smallest edits
 that say what a person changed and re-reads the result before it is written,
 so an untouched block keeps its bytes; `patch-doc.ts` brings a remote change
-into the open editor block by block. `prose-extensions.ts` is the one list of
+into the open editor block by block, and `caret.ts` keeps the caret on its
+letters. A quote block and a fence inside a code block are refused, since
+neither has a spelling a component's build accepts. The doc page hands the
+editor to `mdx-component.ts` (`setComponentDoc`), because the editor's own
+blocks import that module. `prose-extensions.ts` is the one list of
 editor extensions, which `editor.ts` asks for with a synced doc and
 `rich-text/` without one. `select-all-inside.ts` is the composer's select-all
 rule, shared the same way.

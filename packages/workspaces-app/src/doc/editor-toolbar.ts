@@ -166,14 +166,15 @@ function wireTableMenu(
 /** What the bar needs of the editor it formats. */
 export type ToolbarEditor = Pick<EditorHandle, 'editor' | 'attachImage'>;
 
-/** Wire the page's format bar, or the copy of it given in `at`. */
+/** Wire the page's format bar, or the copy of it given in `at`. Returns what
+ *  closes its table menu. */
 export function wireFormatBar(
   editor: ToolbarEditor,
   scope: MountScope,
   at: { bar?: HTMLElement; menuParent?: HTMLElement } = {},
-): void {
+): () => void {
   const bar = at.bar ?? document.getElementById('format-bar');
-  if (!bar) return;
+  if (!bar) return () => {};
   const chain = () => editor.editor.chain().focus();
   const tableMenu = wireTableMenu(editor, scope, at.menuParent ?? document.body);
   const handlers: Record<string, () => void> = {
@@ -264,4 +265,5 @@ export function wireFormatBar(
   };
   editor.editor.on('selectionUpdate', refresh);
   editor.editor.on('transaction', refresh);
+  return tableMenu.close;
 }

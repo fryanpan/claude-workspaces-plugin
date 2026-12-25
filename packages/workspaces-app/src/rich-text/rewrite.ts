@@ -9,9 +9,10 @@
  * next way is tried: escaping what a person typed, then writing the block
  * whole.
  */
-import { applyChanges, changesBetween, matchRuns } from './diff.ts';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import { type Located, applyChanges, changesBetween, matchRuns } from './diff.ts';
 import type { ParsedSource, SourceBlock, SourceGrammar, WrittenBlock } from './source-blocks.ts';
-import { SEP, type Spelling, literalOf, spell } from './source-codec.ts';
+import { SEP, type SourceMode, type Spelling, literalOf, spell } from './source-codec.ts';
 
 /** What stands beside the range on its first and last lines. */
 export interface Surroundings {
@@ -20,12 +21,16 @@ export interface Surroundings {
   midEnd: boolean;
   /** Those characters are a tag's, so a second paragraph needs lines of its own. */
   tagged: boolean;
+  /** The spaces that the range's first line starts with, before the range. */
+  indent: string;
 }
 
 export interface Rewritten {
   parsed: ParsedSource;
   /** False when nothing written reads back as what the editor shows. */
   exact: boolean;
+  /** Why nothing is written, in words for the person editing. */
+  why?: string;
 }
 
 interface Region {
@@ -53,9 +58,11 @@ export function rewrite(
   const base = {
     mode: grammar.mode,
     eol: /\r\n/.test(was.source) ? '\r\n' : '\n',
-    indent: grammar.indent,
+    indent: grammar.mode === 'comment' ? grammar.indent : was.masked.indent,
   };
   const regions = regionsOf(was.blocks, next);
+  const why = refusal(regions, grammar.mode);
+  if (why) return { parsed: was, exact: false, why };
   // A comment keeps `*` and `_` as they are, so it has nothing to escape with.
   const escapes = grammar.mode === 'comment' ? [false] : [false, true];
   let fallback: ParsedSource | null = null;
@@ -64,15 +71,54 @@ export function rewrite(
       const text = compose(grammar, was, regions, next, around, { ...base, whole, escape });
       let parsed: ParsedSource;
       try {
-        parsed = grammar.parse(text);
+        parsed = grammar.parse(text, around.indent);
       } catch {
         continue;
       }
       if (sameBlocks(parsed.blocks, next)) return { parsed, exact: true };
-      if (escape === escapes.length > 1 && !whole) fallback = parsed;
+      if (escape === escapes.length > 1 && !whole && keepsRest(regions, next, parsed)) {
+        fallback = parsed;
+      }
     }
   }
-  return { parsed: fallback ?? was, exact: false };
+  if (fallback) return { parsed: fallback, exact: false };
+  return { parsed: was, exact: false, why: 'This change cannot be stored in the source.' };
+}
+
+const holds = (blocks: readonly WrittenBlock[], test: (node: PMNode) => boolean): boolean =>
+  blocks.some(({ node }) => {
+    let found = test(node);
+    node.descendants((n) => {
+      found ||= test(n);
+      return !found;
+    });
+    return found;
+  });
+
+/** What has no spelling that would survive: a fence inside a code block ends
+ *  it, and the board builds a component as JSX, which refuses a quote's `>`. */
+function refusal(regions: Region[], mode: SourceMode): string | null {
+  const fence = (n: PMNode) => n.type.spec.code === true && /^\s*```/m.test(n.textContent);
+  const quote = (n: PMNode) => n.type.name === 'blockquote';
+  for (const { old, next } of regions) {
+    if (holds(next, fence)) return 'A code block cannot hold a line that starts with ```.';
+    if (mode === 'text' && holds(next, quote) && !holds(old, quote)) {
+      return 'A component’s text cannot hold a quote block.';
+    }
+  }
+  return null;
+}
+
+/** Whether every block outside `regions` is still in `parsed`, in order. */
+function keepsRest(regions: Region[], next: WrittenBlock[], parsed: ParsedSource): boolean {
+  const changed = new Set(regions.flatMap((r) => r.next));
+  let at = 0;
+  for (const block of next) {
+    if (changed.has(block)) continue;
+    while (at < parsed.blocks.length && !sameBlock(block, parsed.blocks[at] as SourceBlock)) at++;
+    if (at++ >= parsed.blocks.length) return false;
+  }
+  return true;
 }
 
 function regionsOf(old: SourceBlock[], next: WrittenBlock[]): Region[] {
@@ -107,7 +153,7 @@ function compose(
 ): string {
   const s = was.source;
   const comment = way.mode === 'comment';
-  const gap = comment ? way.eol + way.indent : way.eol + way.eol;
+  const gap = (comment ? '' : way.eol) + way.eol + way.indent;
   /** Whether the source between two blocks already keeps them apart. */
   const parts = (between: string) =>
     between.trim() === '' && between.split('\n').length > (comment ? 1 : 2);
@@ -191,7 +237,9 @@ function padded(
     now !== undefined &&
     ((!now.paragraph && (old?.paragraph ?? true)) ||
       (around.tagged && next.length > 1 && was.blocks.length < 2));
-  if (around.midStart && needs(next[0], was.blocks[0]) && !/^\s*\n/.test(out)) out = blank + out;
+  if (around.midStart && needs(next[0], was.blocks[0]) && !/^\s*\n/.test(out)) {
+    out = blank + way.indent + out;
+  }
   if (around.midEnd && needs(next.at(-1), was.blocks.at(-1)) && !/\n\s*$/.test(out)) out += blank;
   return out;
 }
@@ -224,7 +272,8 @@ function patched(
   const start = old[0]?.from ?? 0;
   const stop = old[old.length - 1]?.to ?? start;
   let floor = start;
-  const changes = changesBetween(before, after).map((c) => {
+  const changes = changesBetween(before, after).map((change) => {
+    const c = way.mode === 'comment' ? change : withRawNeighbours(change, before, after);
     const from = Math.max(
       floor,
       c.from < c.to ? (at[c.from] ?? stop) : c.from > 0 ? (end[c.from - 1] ?? stop) : start,
@@ -235,6 +284,21 @@ function patched(
     return { from: from - start, to: to - start, insert };
   });
   return applyChanges(was.source.slice(start, stop), changes);
+}
+
+const isRaw = (ch: string | undefined) => /[<>{}]/.test(literalOf(ch ?? '') ?? '');
+
+/** `change` with any `<`, `>`, `{` or `}` touching it, which the author may
+ *  have left unescaped and which may open a tag beside new letters. */
+function withRawNeighbours(change: Located, before: string, after: string): Located {
+  let { from, to, at, insert } = change;
+  while (from > 0 && at > 0 && isRaw(before[from - 1])) {
+    from--;
+    at--;
+    insert = (after[at] ?? '') + insert;
+  }
+  while (to < before.length && isRaw(before[to])) insert += before[to++];
+  return { from, to, at, insert };
 }
 
 /** Letters the author may have written another way: `_` for `*`, and a line

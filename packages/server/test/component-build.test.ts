@@ -56,7 +56,7 @@ async function build(mdx: string): Promise<BuildOutcome> {
 }
 
 /** Draw a built bundle in a fresh DOM and return the host's text. */
-async function draw(out: BuildOutcome, builtins = {}): Promise<HTMLElement> {
+async function draw(out: BuildOutcome, builtins = {}, api = {}): Promise<HTMLElement> {
   if (!out.ok) throw new Error(out.error);
   const win = new Window();
   const g = globalThis as Record<string, unknown>;
@@ -66,7 +66,7 @@ async function draw(out: BuildOutcome, builtins = {}): Promise<HTMLElement> {
   writeFileSync(file, out.code);
   const mod = (await import(file)) as { default: (h: HTMLElement, api: unknown) => () => void };
   const host = win.document.createElement('div') as unknown as HTMLElement;
-  mod.default(host, { builtins });
+  mod.default(host, { builtins, ...api });
   return host;
 }
 
@@ -163,6 +163,33 @@ describe('a component tag builds and draws', () => {
   });
 });
 
+describe('a component’s own source', () => {
+  it('reaches the tag’s outermost component and no other', async () => {
+    put(
+      'components/story.tsx',
+      [
+        'export default function mount(el: HTMLElement, props: any, _s: unknown, source?: { text(): string }) {',
+        "  const p = document.createElement('p');",
+        "  p.className = 'reads';",
+        "  p.textContent = `${props.name}: ${source ? source.text() : 'none'} ${Object.keys(props).join()}`;",
+        '  el.append(p, ...props.children);',
+        '}',
+      ].join('\n'),
+    );
+    const out = await build(
+      [
+        "import Story from './components/story.tsx'",
+        '<div>\n  <Story name="Alice"><Story name="Bob" /></Story>\n</div>',
+      ].join('\n\n'),
+    );
+    const host = await draw(out, {}, { source: () => ({ text: () => 'the tag' }) });
+    expect([...host.querySelectorAll('.reads')].map((p) => p.textContent)).toEqual([
+      'Alice: the tag name,children',
+      'Bob: none name,children',
+    ]);
+  });
+});
+
 describe('what a build refuses, each with the fix', () => {
   const refusal = async (mdx: string) => {
     const out = await build(mdx);
@@ -245,6 +272,57 @@ describe('what a build refuses, each with the fix', () => {
       guards: { allows: () => true, covers: () => true },
     });
     expect(out.ok ? '' : out.error).toContain('walled lead');
+  });
+});
+
+describe('a tag holding steps, comments and object props', () => {
+  it('builds, and hands the source to the outer tag alone', async () => {
+    put(
+      'components/tour.tsx',
+      `type Source = { text(): string } | undefined;
+const mountAs = (name: string) => (el: HTMLElement, props: any, _s: unknown, source: Source) => {
+  el.append(name + '=' + (source ? source.text() : 'none') + ' ' + JSON.stringify(props.state ?? null), ...props.children);
+};
+export default mountAs('tour');
+export const TourStop = mountAs('stop');`,
+    );
+    const tag = `<Tour map="demo">
+
+<TourStop state={{"view": "all"}}>
+
+{/* show 4c1e09
+1. Show the whole town
+*/}
+
+**Welcome to Harborlight**, with a [link](https://example.com).
+
+</TourStop>
+<TourStop state={{"view": "north", "over": 75}} states={{"2": {"over": null}, "2.5": {"under": 20}}}>
+
+[1] Here is the first box.  [2.5] This one arrives halfway.
+
+</TourStop>
+</Tour>`;
+    const input = componentInputs([
+      "import Tour, { TourStop } from './components/tour.tsx'",
+      tag,
+    ])[0];
+    if (!input) throw new Error('no tag');
+    const out = await buildComponent({
+      docPath: join(repo, 'post.mdx'),
+      input,
+      cdn,
+      guards: OPEN,
+    });
+    const host = await draw(out, {}, { source: () => ({ text: () => 'the tag' }) });
+    const text = host.textContent ?? '';
+    expect(text).toContain('tour=the tag');
+    expect(text.match(/stop=none \{"view":"\w+"/g)).toEqual([
+      'stop=none {"view":"all"',
+      'stop=none {"view":"north"',
+    ]);
+    expect(text).toContain('[2.5] This one arrives halfway.');
+    expect(text).not.toContain('4c1e09');
   });
 });
 

@@ -21,6 +21,20 @@
  * takes it down.
  */
 import type { ConnectionStatus } from '@claude-workspaces/core';
+import type * as Y from 'yjs';
+
+const savedReads = new WeakMap<Y.Doc, () => boolean>();
+
+/** Give a doc page's reading of "all changes saved" to whoever asks for it. */
+export function setDocSaved(ydoc: Y.Doc, read: () => boolean): void {
+  savedReads.set(ydoc, read);
+}
+
+/** Whether this page's changes to `ydoc` have reached the server, as its
+ *  save chip reads it. True on a surface that keeps no such reading. */
+export function docSaved(ydoc: Y.Doc): boolean {
+  return savedReads.get(ydoc)?.() ?? true;
+}
 
 export type ConnectionView = 'online' | 'reconnecting';
 

@@ -20,6 +20,7 @@ import { hasPendingDocSpot } from '../presence/doc-spot-slot.ts';
 import { wireDocSpot } from '../presence/doc-spot.ts';
 import { startReadingTracker } from '../reading-tracker.ts';
 import { type ReviewChrome, mountReviewChrome } from '../review-chrome.ts';
+import { createRichText } from '../rich-text/rich-text.ts';
 import { navigateTo } from '../router.ts';
 import { wireAgentFocus } from './agent-focus.ts';
 import { el, showToast } from './chrome-dom.ts';
@@ -129,7 +130,8 @@ export async function mountMarkdown(ctx: MountContext): Promise<void> {
   scope.onCleanup(() => {
     if (redrawFrame !== null) cancelAnimationFrame(redrawFrame);
   });
-  setComponentDoc(ydoc, isMdxPath(ctx.relPath) || isMdxPath(ctx.sourceUrl), canWrite);
+  const isMdx = isMdxPath(ctx.relPath) || isMdxPath(ctx.sourceUrl);
+  setComponentDoc(ydoc, isMdx, canWrite, createRichText);
   const editor: EditorHandle = createEditor({
     parent: editorMount,
     ydoc,

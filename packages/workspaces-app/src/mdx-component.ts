@@ -1,4 +1,10 @@
-import type { ComponentHostApi, StateHook } from '@claude-workspaces/core/mdx-component-runtime';
+import type {
+  ComponentHostApi,
+  ComponentSource,
+  RichTextHandle,
+  SourceRange,
+  StateHook,
+} from '@claude-workspaces/core/mdx-component-runtime';
 import {
   COMPONENT_STATE_ID,
   type OwnedStateHook,
@@ -31,16 +37,32 @@ import {
  * A tag with an `id` gets that id's live state (`core/mdx-component-state.ts`),
  * kept in the doc's Y.Doc so every open page follows a write. A refused write
  * (a read-only page, or one past a limit) shows its reason in the status line.
+ *
+ * The tag's outermost component is handed the tag's source to read and write
+ * (`mdx-component-source.ts`). While it says a person is editing in it, no
+ * build mounts; the newest one mounts when it says they have stopped.
  */
 import { MDX_FLOW_LANGUAGE } from '@claude-workspaces/core/prose';
 import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
-import type * as Y from 'yjs';
+import * as Y from 'yjs';
+import { docAccessOf, typingAllowed } from './doc-access.ts';
 import { api, docIdFromPathOrNull } from './doc-path.ts';
 import { UNREADABLE } from './mdx-chart-props.ts';
+import { BlockSource } from './mdx-component-source.ts';
 import { plotChartOf, renderPlotChart } from './mdx-plot-chart.ts';
 import { renderStreetMap, streetMapOf } from './mdx-street-map.ts';
+
+/** Makes the doc's editor on `range` of `source`. The doc page hands it in
+ *  (`rich-text/rich-text.ts`): that module builds an editor, whose blocks
+ *  import this one. */
+export type RichTextMaker = (
+  host: HTMLElement,
+  source: ComponentSource,
+  range: SourceRange,
+  opts?: { placeholder?: string; inComment?: true },
+) => RichTextHandle;
 
 export interface ComponentLive {
   ydoc: Y.Doc;
@@ -48,17 +70,23 @@ export interface ComponentLive {
   canWrite: boolean;
   /** `…/docs/<id>/components`, no trailing slash. */
   base: string;
+  richText?: RichTextMaker;
 }
 
 /** The synced docs whose page said they are bound to an `.mdx` file, and
  *  whether that page may write. Only those run components: in a `.md` doc an
  *  `mdx-flow` block is something an editor typed, not a tag the server builds. */
-const componentDocs = new WeakMap<Y.Doc, { canWrite: boolean }>();
+const componentDocs = new WeakMap<Y.Doc, { canWrite: boolean; richText?: RichTextMaker }>();
 
 /** Say whether `ydoc`'s page is an `.mdx` doc, and whether it may write.
  *  Called before the editor is made, since node views read it while it is made. */
-export function setComponentDoc(ydoc: Y.Doc, isMdx: boolean, canWrite = true): void {
-  if (isMdx) componentDocs.set(ydoc, { canWrite });
+export function setComponentDoc(
+  ydoc: Y.Doc,
+  isMdx: boolean,
+  canWrite = true,
+  richText?: RichTextMaker,
+): void {
+  if (isMdx) componentDocs.set(ydoc, { canWrite, richText });
   else componentDocs.delete(ydoc);
 }
 
@@ -73,6 +101,7 @@ export function componentLiveOf(editor: Editor): ComponentLive | null {
     ydoc: state.doc,
     canWrite: page.canWrite,
     base: api(`docs/${encodeURIComponent(docId)}/components`),
+    richText: page.richText,
   };
 }
 
@@ -154,6 +183,17 @@ export function setComponentLoaderForTest(loader: Loader | null): void {
   load = loader ?? ((url) => import(url));
 }
 
+/** What the block's view gives its component. */
+export interface ComponentPlace {
+  /** The synced text the block shows, or null when it cannot be told. */
+  locate: () => Y.XmlText | null;
+  /** False once the editor's doc no longer holds the block. */
+  inDoc: () => boolean;
+  /** Editing in the component went on or off, or it took over or gave back
+   *  the block's Edit button. */
+  onEditing: () => void;
+}
+
 /** One tag's live drawing: a host the component draws into, and a status
  *  line for a build that is pending or failed. */
 export class ComponentMount {
@@ -166,8 +206,18 @@ export class ComponentMount {
   private keyOf: () => string | null = () => null;
   /** The state hooks the mounted bundle was handed, torn down with it. */
   private hooks: OwnedStateHook[] = [];
+  /** The text editors the mounted bundle asked for, gone when it is. */
+  private editors: RichTextHandle[] = [];
+  private readonly source: BlockSource;
+  private destroyed = false;
+  /** A mount is being taken down or made; `show` waits for it. */
+  private busy = false;
+  private wasHeld = false;
 
-  constructor(private readonly live: ComponentLive) {
+  constructor(
+    private readonly live: ComponentLive,
+    private readonly place: ComponentPlace,
+  ) {
     this.host.className = 'mdx-live';
     this.status.className = 'mdx-live-status';
     this.status.setAttribute('role', 'status');
@@ -175,7 +225,67 @@ export class ComponentMount {
     const map = componentBuildsMap(live.ydoc);
     const onChange = () => this.show();
     map.observe(onChange);
-    this.stopObserve = () => map.unobserve(onChange);
+    this.source = new BlockSource({
+      ydoc: live.ydoc,
+      // The page's own answer, then the level the socket was last told.
+      canWrite: () => live.canWrite && typingAllowed(docAccessOf(live.ydoc)?.current() ?? null),
+      locate: place.locate,
+      changed: () => this.editingChanged(),
+    });
+    // The editor has redrawn the change by the time a microtask runs.
+    const onBlocks = (tr: Y.Transaction) => {
+      // A block's own text counts too: the sync can swap two blocks of one
+      // kind by writing each one's words into the other.
+      for (const [type, keys] of tr.changed)
+        if (this.source.holds(type) || (keys.has(null) && type instanceof Y.XmlFragment)) {
+          queueMicrotask(() => this.checkPlace());
+          return;
+        }
+    };
+    live.ydoc.on('afterTransaction', onBlocks);
+    this.stopObserve = () => {
+      map.unobserve(onChange);
+      live.ydoc.off('afterTransaction', onBlocks);
+    };
+  }
+
+  /** A person is editing in the component, so nothing may replace it. */
+  get held(): boolean {
+    return this.source.editing;
+  }
+
+  /** The component runs the block's Edit button. */
+  get ownsEdit(): boolean {
+    return this.source.tookButton;
+  }
+
+  /** Tell the component the block's Edit or Done was tapped. */
+  tapEdit(): void {
+    this.source.tap(!this.source.editing);
+  }
+
+  private editingChanged(): void {
+    if (this.destroyed) return;
+    const ended = this.wasHeld && !this.held;
+    this.wasHeld = this.held;
+    this.place.onEditing();
+    if (!ended) return;
+    this.show();
+    // The text is as it was when this build drew, so no mount follows, and a
+    // later one, made for another reason, must not get what was left for it.
+    const key = this.keyOf();
+    const due = key && componentBuildOf(componentBuildsMap(this.live.ydoc), key)?.hash;
+    if (due && due === this.mounted) this.source.dropResume();
+  }
+
+  /** Draw the component again when the block became another one under it. */
+  private checkPlace(): void {
+    if (this.destroyed || !this.source.moved()) return;
+    this.busy = true;
+    this.release();
+    this.busy = false;
+    this.mounted = null;
+    this.show();
   }
 
   /**
@@ -191,6 +301,7 @@ export class ComponentMount {
   }
 
   private show(): void {
+    if (this.destroyed || this.held || this.busy) return;
     const key = this.keyOf();
     if (key === null) return;
     const build = componentBuildOf(componentBuildsMap(this.live.ydoc), key);
@@ -216,17 +327,45 @@ export class ComponentMount {
       if (mine === this.token) this.fail(err);
       return;
     }
-    if (mine !== this.token) return;
-    this.release();
+    // Editing that began during the load holds this build too; `show` asks
+    // for the newest one when it ends.
+    if (mine !== this.token || this.held) return;
+    this.busy = true;
+    let drew = false;
     try {
+      this.release();
       const stateFor = (id: string) => this.stateFor(id);
-      const out = mod.default(this.host, { ...builtinsWith(stateFor), state: stateFor });
+      const out = mod.default(this.host, {
+        ...builtinsWith(stateFor),
+        state: stateFor,
+        source: () => this.sourceFor(),
+      });
       if (typeof out === 'function') this.cleanup = out as () => void;
       this.mounted = hash;
       this.say(componentBuildOf(componentBuildsMap(this.live.ydoc), this.keyOf() ?? ''));
+      drew = true;
     } catch (err) {
+      // The drawing before this one is gone, so its build may mount again.
+      this.mounted = null;
+      this.source.close();
       this.fail(err);
     }
+    this.busy = false;
+    if (drew) this.show();
+  }
+
+  /** The tag's source for the component mounting now, with the doc's editor
+   *  on it where the page has one. */
+  private sourceFor(): ComponentSource | undefined {
+    const source = this.source.open();
+    const make = this.live.richText;
+    if (!source || !make) return source;
+    source.richText = (host, range, opts) => {
+      const handle = make(host, source, range, opts);
+      this.editors.push(handle);
+      return handle;
+    };
+    return source;
   }
 
   /** A live state hook for `id`, whose refused writes say why in the status
@@ -259,10 +398,14 @@ export class ComponentMount {
     };
   }
 
-  /** Run the mounted bundle's cleanup and drop its state listeners. */
+  /** Run the mounted bundle's cleanup and drop its state listeners. The
+   *  source closes last, so a cleanup can still write what it was holding. */
   private release(): void {
     this.cleanup?.();
     this.cleanup = null;
+    // A second `destroy` does nothing.
+    for (const e of this.editors.splice(0)) e.destroy();
+    this.source.close();
     for (const h of this.hooks.splice(0)) h.dispose();
   }
 
@@ -274,8 +417,13 @@ export class ComponentMount {
   }
 
   destroy(): void {
+    this.destroyed = true;
     this.token++;
     this.stopObserve?.();
+    // A cleanup may still save what it held as the page closes. In a block
+    // somebody just deleted, that write would bring the block back.
+    if (!this.place.inDoc()) this.source.close();
     this.release();
+    this.source.destroy();
   }
 }

@@ -1517,6 +1517,10 @@ body.view-mode .format-bar {
   align-items: center;
   padding-right: 66px;
 }
+/* A component being edited keeps its Done even when the doc locks meanwhile. */
+#editor > .ProseMirror .mdx-block.is-component-editing .mdx-edit {
+  display: block;
+}
 /* A chart with no title still gets the row, so the button sits above the plot. */
 #editor
   > .ProseMirror[contenteditable="true"]
@@ -2913,6 +2917,14 @@ body.plan-float-shown.plan-float-in-margin {
 claude-feedback-widget {
   position: relative;
   z-index: 930;
+}
+/* On a phone or tablet they stand over the end of the text column, where a
+   component being edited can have its own buttons (mdx-component-source.ts),
+   so they and the comment pill step aside until the editing ends. */
+@media (max-width: 1100px) {
+  body.component-editing :is(claude-feedback-widget, .comment-pill) {
+    visibility: hidden;
+  }
 }
 
 /* ================= THE AGENT'S CURSOR (doc/agent-focus.ts) =================

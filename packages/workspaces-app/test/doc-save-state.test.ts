@@ -1,6 +1,7 @@
 import type { FeedbackClient } from '@claude-workspaces/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
+import { docSaved } from '../src/connection-state.ts';
 import { mountDocSaveState } from '../src/doc/doc-save-state.ts';
 import { MountScope } from '../src/mount-scope.ts';
 
@@ -135,5 +136,20 @@ describe('the save-state chip', () => {
     chip().textContent = 'the next document';
     vi.advanceTimersByTime(2000);
     expect(chip().textContent).toBe('the next document');
+  });
+
+  it('answers whether the page’s changes are saved, as the chip says it', () => {
+    const { ydoc, status } = mount();
+    expect(docSaved(new Y.Doc())).toBe(true);
+    expect(docSaved(ydoc)).toBe(true);
+    status('open');
+    typeSomething(ydoc);
+    expect(docSaved(ydoc)).toBe(false);
+    vi.advanceTimersByTime(600);
+    expect(docSaved(ydoc)).toBe(true);
+    status('closed');
+    typeSomething(ydoc);
+    vi.advanceTimersByTime(5000);
+    expect(docSaved(ydoc)).toBe(false);
   });
 });

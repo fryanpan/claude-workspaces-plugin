@@ -9,7 +9,7 @@
  * to somebody else, so its undo, its write permission and its remote changes
  * are asked for through `RichTextSource`.
  */
-import { Editor, Extension } from '@tiptap/core';
+import { Editor, Extension, ExtensionManager } from '@tiptap/core';
 import Placeholder from '@tiptap/extension-placeholder';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, Selection, type Transaction } from '@tiptap/pm/state';
@@ -18,6 +18,7 @@ import { docIdFromPathOrNull } from '../doc-path.ts';
 import { wireLinkClicks } from '../doc/link-click.ts';
 import { proseExtensions } from '../prose-extensions.ts';
 import { keepSelectAllInside } from '../select-all-inside.ts';
+import { keepSelection } from './caret.ts';
 import { chipNode } from './chip-node.ts';
 import { type Change, changesBetween, rebase } from './diff.ts';
 import { endOfChange, patchDoc, replaceDoc } from './patch-doc.ts';
@@ -39,7 +40,8 @@ export interface RichTextSource {
   text(): string;
   /** Called after each change, when a range already reads the new text. */
   on(fn: (text: string, by: 'here' | 'elsewhere') => void): () => void;
-  edit(changes: Change[]): { ok: true } | { ok: false; error: string };
+  /** `typing` says the change is one key's, to undo with those around it. */
+  edit(changes: Change[], opts?: { typing?: boolean }): { ok: true } | { ok: false; error: string };
   undo(): void;
   redo(): void;
 }
@@ -60,6 +62,11 @@ export interface RichTextHandle {
  *  says composition ended. */
 const COMPOSITION_SETTLE_MS = 50;
 
+/** Whether `changes` are what one key does: a character, which may be stored as
+ *  an entity, put in or taken out. */
+const isTyping = (changes: Change[]): boolean =>
+  changes.length === 1 && changes.every((c) => c.insert.length <= 8 && c.to - c.from <= 8);
+
 /** What a further line of the comment item at `range` starts with: the
  *  indentation its lines already have, or the width of the item's marker. */
 function commentIndent(source: RichTextSource, range: RichTextRange): string {
@@ -67,19 +74,22 @@ function commentIndent(source: RichTextSource, range: RichTextRange): string {
   if (more) return more;
   const text = source.text();
   const line = text.slice(text.lastIndexOf('\n', range.from - 1) + 1, range.from);
-  const marker = /^[ \t]*(?:(?:\d+[.)]|[-*])[ \t]+)?/.exec(line)?.[0] ?? '';
+  const marker = /^[ \t]*(?:\{?\/\*+[ \t]*)?(?:(?:\d+[.)]|[-*])[ \t]+)?/.exec(line)?.[0] ?? '';
   return marker.replace(/[^\t]/g, ' ');
 }
 
 function surroundings(source: RichTextSource, range: RichTextRange): Surroundings {
   const text = source.text();
-  const before = text.slice(text.lastIndexOf('\n', range.from - 1) + 1, range.from).trim();
+  const lead =
+    range.from === 0 ? '' : text.slice(text.lastIndexOf('\n', range.from - 1) + 1, range.from);
+  const before = lead.trim();
   const nl = text.indexOf('\n', range.to);
   const after = text.slice(range.to, nl < 0 ? text.length : nl).trim();
   return {
     midStart: range.from > 0 && before !== '',
     midEnd: after !== '',
     tagged: before.endsWith('>') || after.startsWith('</'),
+    indent: /^[ \t]*/.exec(lead)?.[0] ?? '',
   };
 }
 
@@ -98,17 +108,25 @@ export function createRichText(
 
   const wrap = document.createElement('div');
   wrap.className = 'cw-rich';
+  const extensions = proseExtensions({
+    imageDocId,
+    extraExtensions: [
+      chipNode((raw) => grammar?.chips.has(raw) ?? false),
+      ...(opts.placeholder ? [Placeholder.configure({ placeholder: opts.placeholder })] : []),
+      sourceKeys(() => session, inComment),
+    ],
+  });
   const editor = new Editor({
     element: wrap,
     editable: source.canWrite,
-    extensions: proseExtensions({
-      imageDocId,
-      extraExtensions: [
-        chipNode((raw) => grammar?.chips.has(raw) ?? false),
-        ...(opts.placeholder ? [Placeholder.configure({ placeholder: opts.placeholder })] : []),
-        sourceKeys(() => session, inComment),
-      ],
-    }),
+    extensions,
+    // A quote cannot be stored in a component's text (`rewrite.ts`), so `> `
+    // stays the characters typed.
+    enableInputRules:
+      inComment ||
+      ExtensionManager.resolve(extensions)
+        .map((e) => e.name)
+        .filter((name) => name !== 'blockquote'),
   });
   try {
     const indent = inComment ? commentIndent(source, range) : '';
@@ -120,7 +138,7 @@ export function createRichText(
   }
   host.appendChild(wrap);
   const live = session;
-  const bar = richTextBar(editor, wrap, imageDocId);
+  const bar = richTextBar(editor, wrap, imageDocId, inComment);
   const unwire = [
     wireLinkClicks(editor.view.dom, undefined),
     keepSelectAllInside(editor, host.ownerDocument),
@@ -198,6 +216,8 @@ class RichTextSession {
   private writing = false;
   /** A change arrived while letters were being composed. */
   private held = false;
+  /** The range holds something the editor cannot show. */
+  private unreadable = false;
   private readonly status = document.createElement('div');
   private readonly unsubscribe: () => void;
 
@@ -208,7 +228,7 @@ class RichTextSession {
     private readonly range: RichTextRange,
     private readonly grammar: SourceGrammar,
   ) {
-    this.seen = grammar.parse(range.text());
+    this.seen = this.read(range.text());
     this.apply((tr) => replaceDoc(tr, this.seen.doc));
     this.status.className = 'cw-rich-status';
     this.status.setAttribute('role', 'status');
@@ -225,6 +245,10 @@ class RichTextSession {
 
   stop(): void {
     this.unsubscribe();
+  }
+
+  private read(text: string): ParsedSource {
+    return this.grammar.parse(text, surroundings(this.source, this.range).indent);
   }
 
   /** Undo or redo in the source, then put the caret where it changed. */
@@ -255,13 +279,13 @@ class RichTextSession {
     const next = this.grammar.blocksOf(this.editor.state.doc);
     if (sameBlocks(next, this.seen.blocks)) return;
     const around = surroundings(this.source, this.range);
-    const { parsed, exact } = rewrite(this.grammar, this.seen, next, around);
+    const { parsed, exact, why } = rewrite(this.grammar, this.seen, next, around);
     let changes: Change[] = changesBetween(this.seen.source, parsed.source);
     const now = this.range.text();
     if (now !== this.seen.source) changes = rebase(changes, changesBetween(this.seen.source, now));
     const out = changes.length > 0 ? this.write(changes) : { ok: true as const };
     if (out.ok) this.seen = parsed;
-    this.say(out.ok ? '' : out.error);
+    this.say(out.ok ? (why ?? '') : out.error);
     // The editor goes back to what the source holds, or to how it reads.
     if (!out.ok || !exact) this.show();
     this.pull();
@@ -273,6 +297,7 @@ class RichTextSession {
     try {
       return this.source.edit(
         changes.map((c) => ({ from: c.from + from, to: c.to + from, insert: c.insert })),
+        { typing: isTyping(changes) },
       );
     } finally {
       this.writing = false;
@@ -281,21 +306,32 @@ class RichTextSession {
 
   /** Bring the editor to the range's text as it is now. */
   private pull(): void {
-    this.editor.setEditable(this.source.canWrite, false);
     const now = this.range.text();
-    if (now === this.seen.source) return;
+    if (now === this.seen.source) {
+      this.editor.setEditable(this.source.canWrite, false);
+      this.readable();
+      return;
+    }
     if (this.editor.view.composing) {
       this.held = true;
       return;
     }
     try {
-      this.seen = this.grammar.parse(now);
+      this.seen = this.read(now);
     } catch (err) {
+      this.unreadable = true;
       this.editor.setEditable(false, false);
       this.say(err instanceof Error ? err.message : String(err));
       return;
     }
+    this.editor.setEditable(this.source.canWrite, false);
+    this.readable();
     this.show();
+  }
+
+  private readable(): void {
+    if (this.unreadable) this.say('');
+    this.unreadable = false;
   }
 
   /** Make the editor show `seen`, changing only the blocks that differ. */
@@ -306,9 +342,10 @@ class RichTextSession {
       return;
     }
     if (sameBlocks(grammar.blocksOf(editor.state.doc), seen.blocks)) return;
-    const caret = editor.state.selection.from;
+    const { doc: was, selection } = editor.state;
+    const caret = selection.from;
     const written = (node: PMNode) => grammar.written(node);
-    this.apply((tr) =>
+    this.apply((tr) => {
       patchDoc(
         tr,
         seen.doc,
@@ -319,10 +356,14 @@ class RichTextSession {
           written(node) === '' &&
           caret > pos &&
           caret < pos + node.nodeSize,
-      ),
-    );
+      );
+      keepSelection(tr, was, selection);
+    });
     if (!sameBlocks(grammar.blocksOf(editor.state.doc), seen.blocks)) {
-      this.apply((tr) => replaceDoc(tr, seen.doc));
+      this.apply((tr) => {
+        replaceDoc(tr, seen.doc);
+        keepSelection(tr, was, selection);
+      });
     }
   }
 

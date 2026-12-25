@@ -462,4 +462,36 @@ describe('suggested edits — HTTP routes', () => {
     );
     expect(list.suggestions).toHaveLength(1);
   });
+
+  it('refuses a proposal inside an .mdx component on both verbs, saying what to do', async () => {
+    const tag = '<Ferry stop="North">Leaves at noon.</Ferry>';
+    const file = join(dataDir, 'ferry.mdx');
+    writeFileSync(file, `# Harborlight\n\n${tag}\n`);
+    const at = `${base}/workspaces/${WS}/docs`;
+    const post = (path: string, body: unknown) =>
+      fetch(`${at}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    await j(await post('', { docId: 'sug-mdx', type: 'markdown', sourceUrl: file }));
+    const refused = async (res: Response) => {
+      expect(res.status).toBe(409);
+      const body = (await res.json()) as { error: string; message: string };
+      expect(body.error).toBe('inside-component');
+      expect(body.message).toContain('without `suggest`');
+    };
+    const edit = { find: 'North', replace: 'South', author };
+    await refused(await post('/sug-mdx/find_and_replace', { ...edit, suggest: true }));
+    const { thread } = await j<{ thread: { id: string } }>(
+      await post('/sug-mdx/threads/by_find', { author, text: 'Which stop?', find: 'noon' }),
+    );
+    const region = { replacement: 'dawn', author, suggest: true };
+    await refused(await post(`/sug-mdx/threads/${thread.id}/rewrite_region`, region));
+    const list = await j<{ suggestions: unknown[] }>(await fetch(`${at}/sug-mdx/suggestions`));
+    expect(list.suggestions).toEqual([]);
+    // The advice works: the same edit without `suggest` lands.
+    await j(await post('/sug-mdx/find_and_replace', edit));
+    await waitForFileToBe(file, `# Harborlight\n\n${tag.replace('North', 'South')}\n`);
+  });
 });
