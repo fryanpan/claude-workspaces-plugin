@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { after, before, closeAll, mountOn, press, shown, type } from './rich-text-harness.ts';
+import { closeAll, endOf, mountOn, press, shown, startOf, type } from './rich-text-harness.ts';
 
 /**
  * What the rich text editor writes to a component's source: nothing until a
@@ -70,7 +70,7 @@ describe('opening a range', () => {
 describe('typing in one block', () => {
   it('changes that block by the letters typed and leaves the rest byte for byte', () => {
     const { source, editor } = mountOn(AWKWARD);
-    type(editor, '!', after(editor, 'one after a backslash'));
+    type(editor, '!', endOf(editor, 'one after a backslash'));
     expect(source.text()).toBe(
       AWKWARD.replace('one after a backslash.', 'one after a backslash!.'),
     );
@@ -82,8 +82,8 @@ describe('typing in one block', () => {
   it('keeps the author’s spelling around it: underscores, entities, soft line breaks', () => {
     const md = 'An _old_ way\nof &rsquo;writing&rsquo; it\\*';
     const { source, editor } = mountOn(md);
-    type(editor, 'er', after(editor, 'old'));
-    type(editor, 's', after(editor, 'way'));
+    type(editor, 'er', endOf(editor, 'old'));
+    type(editor, 's', endOf(editor, 'way'));
     expect(source.text()).toBe('An _older_ ways\nof &rsquo;writing&rsquo; it\\*');
   });
 
@@ -96,13 +96,13 @@ describe('typing in one block', () => {
     ['a line with chips on it', 'stay, ', 'stay, {/*', 'stay, !{/*'],
   ])('writes one mark into %s', (_name, words, was, now) => {
     const { source, editor } = mountOn(AWKWARD);
-    type(editor, '!', after(editor, words));
+    type(editor, '!', endOf(editor, words));
     expect(source.text()).toBe(AWKWARD.replace(was, now));
   });
 
   it('writes a new paragraph on Enter and nothing for the empty one before it', () => {
     const { source, editor } = mountOn('One.\n\nTwo.');
-    editor.commands.setTextSelection(after(editor, 'One.'));
+    editor.commands.setTextSelection(endOf(editor, 'One.'));
     press(editor, 'Enter');
     expect(source.edits).toEqual([]);
     type(editor, 'New.');
@@ -111,7 +111,7 @@ describe('typing in one block', () => {
 
   it('deletes a whole block with the blank line it stood in', () => {
     const { source, editor } = mountOn('One.\n\nTwo.\n\nThree.');
-    const from = before(editor, 'Two.') - 1;
+    const from = startOf(editor, 'Two.') - 1;
     editor.commands.deleteRange({ from, to: from + 'Two.'.length + 2 });
     expect(source.text()).toBe('One.\n\nThree.');
   });
@@ -126,20 +126,20 @@ describe('typing in one block', () => {
 describe('characters that mean something in the source', () => {
   it('stores typed `<`, `{` and `}` as entities and shows them as typed', () => {
     const { source, editor } = mountOn('Say');
-    type(editor, ' a < b {c}', after(editor, 'Say'));
+    type(editor, ' a < b {c}', endOf(editor, 'Say'));
     expect(source.text()).toBe('Say a &lt; b &#123;c&#125;');
     expect(shown(editor)).toEqual(['Say a < b {c}']);
   });
 
   it('leaves an unescaped one that was there until that very piece is edited', () => {
     const { source, editor } = mountOn('3 < 5 and more');
-    type(editor, '!', after(editor, 'more'));
+    type(editor, '!', endOf(editor, 'more'));
     expect(source.text()).toBe('3 < 5 and more!');
   });
 
   it('escapes a mark only when markdown would read it as one', () => {
     const { source, editor } = mountOn('Sum');
-    type(editor, ': 2 * 3, a_b', after(editor, 'Sum'));
+    type(editor, ': 2 * 3, a_b', endOf(editor, 'Sum'));
     expect(source.text()).toBe('Sum: 2 * 3, a_b');
     editor.commands.insertContent({ type: 'text', text: ' *so*' });
     expect(source.text()).not.toContain('*so*');
@@ -150,7 +150,7 @@ describe('characters that mean something in the source', () => {
 
   it('writes an ampersand as an entity only where it would start one', () => {
     const { source, editor } = mountOn('Salt');
-    editor.commands.insertContentAt(after(editor, 'Salt'), { type: 'text', text: ' & sea &lt;' });
+    editor.commands.insertContentAt(endOf(editor, 'Salt'), { type: 'text', text: ' & sea &lt;' });
     expect(source.text()).toBe('Salt & sea &amp;lt;');
   });
 
@@ -159,7 +159,7 @@ describe('characters that mean something in the source', () => {
     const chips = [...host.querySelectorAll<HTMLElement>('.cw-source-chip')];
     expect(chips.map((c) => c.title)).toEqual(['<b>this</b>', '{total}', '{/* why */}']);
     expect(chips.every((c) => c.getAttribute('contenteditable') === 'false')).toBe(true);
-    type(editor, 'Do ', before(editor, 'See'));
+    type(editor, 'Do ', startOf(editor, 'See'));
     expect(source.text()).toBe('Do See <b>this</b>, {total} and {/* why */}.');
   });
 
@@ -173,7 +173,7 @@ describe('characters that mean something in the source', () => {
 describe('the doc’s own editing', () => {
   it('formats as you type, from the same input rules', () => {
     const { source, editor } = mountOn('Start');
-    editor.commands.setTextSelection(after(editor, 'Start'));
+    editor.commands.setTextSelection(endOf(editor, 'Start'));
     press(editor, 'Enter');
     type(editor, '## Harborlight');
     press(editor, 'Enter');
@@ -185,14 +185,14 @@ describe('the doc’s own editing', () => {
 
   it('indents a list item with Tab', () => {
     const { source, editor } = mountOn('- one\n- two');
-    editor.commands.setTextSelection(after(editor, 'two'));
+    editor.commands.setTextSelection(endOf(editor, 'two'));
     press(editor, 'Tab');
     expect(source.text()).toBe('- one\n  - two');
   });
 
   it('bolds a word by writing only the marks', () => {
     const { source, editor } = mountOn('A plain _line_.');
-    const from = before(editor, 'plain');
+    const from = startOf(editor, 'plain');
     editor
       .chain()
       .setTextSelection({ from, to: from + 5 })
@@ -207,13 +207,13 @@ describe('a range inside a line', () => {
 
   it('writes only between its ends', () => {
     const { source, editor } = mountOn(LINE, 'The first box.');
-    type(editor, ' More.', after(editor, 'box.'));
+    type(editor, ' More.', endOf(editor, 'box.'));
     expect(source.text()).toBe('[1] The first box. More.  [2] The second box.\n\nNext.');
   });
 
   it('holds a second paragraph after Enter', () => {
     const { source, editor, range } = mountOn(LINE, 'The first box.');
-    editor.commands.setTextSelection(after(editor, 'The first'));
+    editor.commands.setTextSelection(endOf(editor, 'The first'));
     press(editor, 'Enter');
     expect(range.text()).toBe('The first\n\nbox.');
     expect(source.text()).toBe('[1] The first\n\nbox.  [2] The second box.\n\nNext.');
@@ -221,7 +221,7 @@ describe('a range inside a line', () => {
 
   it('gives a list lines of its own', () => {
     const { source, editor } = mountOn(LINE, 'The first box.');
-    editor.commands.setTextSelection(after(editor, 'The'));
+    editor.commands.setTextSelection(endOf(editor, 'The'));
     editor.commands.toggleBulletList();
     expect(source.text()).toBe('[1] \n\n- The first box.\n\n  [2] The second box.\n\nNext.');
   });
@@ -233,7 +233,7 @@ describe('a comment item', () => {
 
   it('adds an indented line to the item on Enter and on Shift-Enter', () => {
     const { source, editor } = open();
-    editor.commands.setTextSelection(after(editor, 'now'));
+    editor.commands.setTextSelection(endOf(editor, 'now'));
     press(editor, 'Enter');
     type(editor, 'Then wait');
     press(editor, 'Shift-Enter');
@@ -250,13 +250,13 @@ describe('a comment item', () => {
       inComment: true,
     });
     expect(shown(editor)).toEqual(['Zoom to Riverbend now', 'then wait']);
-    type(editor, 's', after(editor, 'wait'));
+    type(editor, 's', endOf(editor, 'wait'));
     expect(source.text()).toBe(md.replace('_wait_', '_waits_'));
   });
 
   it('escapes only what would end the comment', () => {
     const { source, editor } = open();
-    type(editor, ' a < b {c} & */ d', after(editor, 'now'));
+    type(editor, ' a < b {c} & */ d', endOf(editor, 'now'));
     expect(source.text()).toContain('a < b {c} & *\\/ d');
     expect(source.text().match(/\*\//g)).toHaveLength(1);
     expect(shown(editor)[0]).toContain('& */ d');

@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   FakeSource,
-  after,
-  before,
   closeAll,
+  endOf,
   mountOn,
   mountSource,
   press,
   shown,
+  startOf,
   type,
 } from './rich-text-harness.ts';
 
@@ -27,16 +27,16 @@ const TWO = 'Alice writes here.\n\nBob writes _there_.';
 describe('a change from elsewhere', () => {
   it('shows at once and keeps the caret in its words', () => {
     const { source, editor } = mountOn(TWO);
-    editor.commands.setTextSelection(after(editor, 'Bob writes'));
+    editor.commands.setTextSelection(endOf(editor, 'Bob writes'));
     source.elsewhere('Alice writes', 'Alice now writes');
     expect(shown(editor)).toEqual(['Alice now writes here.', 'Bob writes there.']);
-    expect(editor.state.selection.from).toBe(after(editor, 'Bob writes'));
+    expect(editor.state.selection.from).toBe(endOf(editor, 'Bob writes'));
     expect(source.edits).toEqual([]);
   });
 
   it('keeps a selection in the very paragraph that changed', () => {
     const { source, editor } = mountOn(TWO);
-    const from = before(editor, 'here');
+    const from = startOf(editor, 'here');
     editor.commands.setTextSelection({ from, to: from + 4 });
     source.elsewhere('Alice writes', 'Alice still writes');
     const { selection, doc } = editor.state;
@@ -45,10 +45,10 @@ describe('a change from elsewhere', () => {
 
   it('brings marks and new blocks along without moving the caret', () => {
     const { source, editor } = mountOn(TWO);
-    editor.commands.setTextSelection(after(editor, 'Bob'));
+    editor.commands.setTextSelection(endOf(editor, 'Bob'));
     source.elsewhere('Bob writes', '## Harborlight\n\n- one\n\nBob **writes**');
-    expect(editor.state.selection.from).toBe(after(editor, 'Bob'));
-    editor.commands.setTextSelection(after(editor, 'Bob ') + 3);
+    expect(editor.state.selection.from).toBe(endOf(editor, 'Bob'));
+    editor.commands.setTextSelection(endOf(editor, 'Bob ') + 3);
     expect(editor.isActive('bold')).toBe(true);
     expect(shown(editor)).toEqual([
       'Alice writes here.',
@@ -62,10 +62,10 @@ describe('a change from elsewhere', () => {
     const source = new FakeSource(TWO);
     const alice = mountSource(source, source.rangeOf(TWO));
     const bob = mountSource(source, source.rangeOf(TWO));
-    type(alice.editor, ' now', after(alice.editor, 'Alice writes'));
-    type(bob.editor, ' again', after(bob.editor, 'Bob writes'));
-    type(alice.editor, ' indeed', after(alice.editor, 'here'));
-    type(bob.editor, 'Dear ', before(bob.editor, 'Alice'));
+    type(alice.editor, ' now', endOf(alice.editor, 'Alice writes'));
+    type(bob.editor, ' again', endOf(bob.editor, 'Bob writes'));
+    type(alice.editor, ' indeed', endOf(alice.editor, 'here'));
+    type(bob.editor, 'Dear ', startOf(bob.editor, 'Alice'));
     const want = 'Dear Alice writes now here indeed.\n\nBob writes again _there_.';
     expect(source.text()).toBe(want);
     expect(shown(alice.editor)).toEqual(shown(bob.editor));
@@ -74,7 +74,7 @@ describe('a change from elsewhere', () => {
   it('leaves an empty line somebody just opened', () => {
     const { source, editor } = mountOn(TWO);
     editor.view.dom.focus();
-    editor.commands.setTextSelection(after(editor, 'here.'));
+    editor.commands.setTextSelection(endOf(editor, 'here.'));
     press(editor, 'Enter');
     source.elsewhere('Bob writes', 'Bob wrote');
     type(editor, 'And here.');
@@ -84,7 +84,7 @@ describe('a change from elsewhere', () => {
   it('outside the range changes nothing here', () => {
     const { source, editor, range } = mountOn(`[1] ${TWO}`, TWO);
     source.elsewhere('[1] ', 'Riverbend [10] ');
-    type(editor, '!', after(editor, 'here'));
+    type(editor, '!', endOf(editor, 'here'));
     expect(range.text()).toBe(TWO.replace('here', 'here!'));
     expect(source.text()).toBe(`Riverbend [10] ${range.text()}`);
   });
@@ -95,7 +95,7 @@ describe('letters being composed', () => {
     vi.useFakeTimers();
     const { source, editor } = mountOn(TWO);
     const dom = editor.view.dom;
-    editor.commands.setTextSelection(after(editor, 'Bob writes'));
+    editor.commands.setTextSelection(endOf(editor, 'Bob writes'));
     dom.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
     expect(editor.view.composing).toBe(true);
     source.elsewhere('Alice writes', 'Alice reads');
@@ -115,12 +115,12 @@ describe('undo and redo', () => {
     const { source, editor } = mountOn(TWO);
     const undo = vi.spyOn(source, 'undo');
     const redo = vi.spyOn(source, 'redo');
-    type(editor, '!', after(editor, 'here'));
-    editor.commands.setTextSelection(after(editor, 'Bob writes'));
+    type(editor, '!', endOf(editor, 'here'));
+    editor.commands.setTextSelection(endOf(editor, 'Bob writes'));
     expect(press(editor, 'Mod-z')).toBe(true);
     expect(source.text()).toBe(TWO);
     expect(shown(editor)[0]).toBe('Alice writes here.');
-    expect(editor.state.selection.from).toBe(after(editor, 'here'));
+    expect(editor.state.selection.from).toBe(endOf(editor, 'here'));
     expect(press(editor, 'Mod-Shift-z')).toBe(true);
     expect(shown(editor)[0]).toBe('Alice writes here!.');
     expect(undo).toHaveBeenCalledTimes(1);
@@ -129,7 +129,7 @@ describe('undo and redo', () => {
 
   it('come from the browser’s own Undo too', () => {
     const { source, editor } = mountOn(TWO);
-    type(editor, '!', after(editor, 'here'));
+    type(editor, '!', endOf(editor, 'here'));
     const ev = new InputEvent('beforeinput', {
       inputType: 'historyUndo',
       bubbles: true,
@@ -155,13 +155,13 @@ describe('a source that takes no writes', () => {
   it('says why a write was refused and shows what the source still holds', () => {
     const { source, editor, host } = mountOn(TWO);
     source.refusal = 'This tag was deleted.';
-    type(editor, '!', after(editor, 'here'));
+    type(editor, '!', endOf(editor, 'here'));
     const status = host.querySelector<HTMLElement>('[role="status"]');
     expect(status?.textContent).toBe('This tag was deleted.');
     expect(status?.hidden).toBe(false);
     expect(shown(editor)[0]).toBe('Alice writes here.');
     source.refusal = null;
-    type(editor, '?', after(editor, 'here'));
+    type(editor, '?', endOf(editor, 'here'));
     expect(status?.hidden).toBe(true);
     expect(source.text()).toBe(TWO.replace('here', 'here?'));
   });
@@ -181,7 +181,7 @@ describe('the formatting menu', () => {
     editor.emit('focus', { editor, event: new FocusEvent('focus'), transaction: editor.state.tr });
     expect(bar?.hidden).toBe(false);
     expect(bar?.querySelector('[data-cmd="width"]')).toBeNull();
-    editor.commands.setTextSelection(after(editor, 'Bob'));
+    editor.commands.setTextSelection(endOf(editor, 'Bob'));
     bar?.querySelector<HTMLElement>('[data-cmd="h2"]')?.click();
     expect(source.text()).toBe('Alice writes here.\n\n## Bob writes _there_.');
     editor.emit('blur', { editor, event: new FocusEvent('blur'), transaction: editor.state.tr });

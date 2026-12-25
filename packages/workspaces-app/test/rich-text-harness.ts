@@ -127,7 +127,7 @@ export function mountSource(
 }
 
 /** The position just before `text` in the editor. */
-export function before(editor: Editor, text: string): number {
+export function startOf(editor: Editor, text: string): number {
   let at = -1;
   editor.state.doc.descendants((node, pos) => {
     if (at < 0 && node.isText && node.text?.includes(text)) at = pos + node.text.indexOf(text);
@@ -136,7 +136,7 @@ export function before(editor: Editor, text: string): number {
   return at;
 }
 
-export const after = (editor: Editor, text: string): number => before(editor, text) + text.length;
+export const endOf = (editor: Editor, text: string): number => startOf(editor, text) + text.length;
 
 /** Type `text` one letter at a time, through the input rules as a key would. */
 export function type(editor: Editor, text: string, at?: number): void {
