@@ -110,7 +110,7 @@ function esmEnd(lines: string[], start: number): number {
 }
 
 /** Index just past the `}` matching the `{` at `at`, or null. */
-function skipBraces(s: string, at: number): number | null {
+export function skipBraces(s: string, at: number): number | null {
   let depth = 0;
   let k = at;
   while (k < s.length) {
@@ -199,7 +199,7 @@ function scanElement(s: string, at: number): number | null {
 }
 
 /** The end of the opening tag at `at`, and whether it closed itself. */
-function scanOpenTag(s: string, at: number): { end: number; selfClosing: boolean } | null {
+export function scanOpenTag(s: string, at: number): { end: number; selfClosing: boolean } | null {
   let k = at + 1;
   while (k < s.length) {
     const ch = s[k];

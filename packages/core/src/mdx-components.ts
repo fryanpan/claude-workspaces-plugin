@@ -21,7 +21,8 @@
  * A scan, never an evaluation: nothing here runs the source.
  */
 import * as Y from 'yjs';
-import { MDX_FLOW_LANGUAGE } from './prose-mdx.ts';
+import { SOURCE_MARK } from './mdx-component-runtime.ts';
+import { MDX_FLOW_LANGUAGE, scanOpenTag, skipBraces } from './prose-mdx.ts';
 
 /** The doc's map of builds, keyed by `componentBuildKey`. */
 export const COMPONENT_BUILDS_MAP = 'componentBuilds';
@@ -152,6 +153,39 @@ export function componentTagIds(tag: string): string[] {
     if (id !== undefined && !out.includes(id)) out.push(id);
   }
   return out;
+}
+
+/**
+ * `tag` with `SOURCE_MARK` on its outermost function component, which is the
+ * one the page hands the tag's source. That is the first component written as
+ * an element, since only plain elements can stand around it; one inside a
+ * `{…}` expression is not looked for. `builtins` are drawn by the page and
+ * passed over. A tag with none, or one that does not scan, comes back as is.
+ */
+export function markOutermost(tag: string, builtins: readonly string[]): string {
+  let k = 0;
+  while (k < tag.length) {
+    if (tag[k] === '{') {
+      const end = skipBraces(tag, k);
+      if (end === null) return tag;
+      k = end;
+      continue;
+    }
+    if (tag[k] !== '<' || !/[A-Za-z]/.test(tag[k + 1] ?? '')) {
+      k++;
+      continue;
+    }
+    const name = /^[\w$.:-]+/.exec(tag.slice(k + 1))?.[0] ?? '';
+    const after = k + 1 + name.length;
+    if ((/^[A-Z]/.test(name) || name.includes('.')) && !builtins.includes(name)) {
+      if (!/[\s/>]/.test(tag[after] ?? '')) return tag;
+      return `${tag.slice(0, after)} ${SOURCE_MARK}${tag.slice(after)}`;
+    }
+    const open = scanOpenTag(tag, k);
+    if (open === null) return tag;
+    k = open.end;
+  }
+  return tag;
 }
 
 /** The key a tag's build is filed under: a hash of what goes into it. */

@@ -313,8 +313,7 @@ answers the MCP tools `list_components`, `get_component_state`,
 whose git-ignored files the owner let a build read. Only the owner's Approve on
 an access card writes it.
 
-A component tag in an `.mdx` doc runs, not just previews, and the modules
-that do it are described in [mdx-components](mdx-components.md). Core's
+A component tag in an `.mdx` doc runs, not just previews. Core's
 `mdx-components.ts` joins the document-model tier: it decides which tags
 are component tags and the key each build is filed under, and
 `mdx-component-runtime.ts` is the JSX runtime each bundle carries.
@@ -330,6 +329,34 @@ serves a bundle. On the client, `mdx-component.ts` mounts the bundle in the
 `mdx-flow` node view, and `selection-range.ts` maps a reader's selection of
 words a component drew to the tag's source, quoting those words, so a comment
 can anchor where the doc has no text. None of them changes the picture.
+
+`mdx-component-source.ts` lets a tag's component read and write the tag's own
+source, as a fourth mount argument (the interface is `ComponentSource` in
+`mdx-component-runtime.ts`; how to use it is in the `editing-review-docs`
+skill's `doc-components.md`). Five rules hold it together:
+
+- **Only the outermost component gets it.** JSX builds children before
+  parents, so the runtime cannot tell a nested component. The build marks the
+  outermost tag (`markOutermost` in `mdx-components.ts`) and the runtime
+  hands the source to that one.
+- **A block is found by its place, not its words.** Two tags can read the
+  same, so the Y.XmlText is looked up by the block's path in the editor's
+  doc. When a peer deletes one of two equal tags, the editor may keep the
+  deleted one's view for the other; the component is then mounted again on
+  the text it now stands for.
+- **A write is inserts and deletes in that text**, one transaction per
+  `edit`, with an origin of its own. Its undo stack is the block's. The doc
+  editor's undo tracks only what was typed in the editor, so neither undoes
+  the other's changes or another person's.
+- **Nothing remounts while a component says it is being edited.** The view
+  keeps the drawing whatever the text says, a build that was already loading
+  is dropped, and the newest build mounts when editing ends.
+- **A suggestion cannot sit inside a component.** A pending suggestion keeps
+  old and new words in one text, and the component is built from that text.
+  `suggest-ops.ts` refuses one with `inside-component`, and the page's
+  suggesting mode marks no part of a component. A whole block can still be
+  proposed, because each version is then a block of its own; an import run
+  cannot, because both versions would import the same names.
 
 Two more core modules serve the components a site shares with a doc, and
 neither changes the picture. `plot-chart.ts` is the library chart: one

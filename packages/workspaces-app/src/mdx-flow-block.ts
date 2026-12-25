@@ -6,6 +6,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { AddMarkStep, RemoveMarkStep, ReplaceStep, type Step } from '@tiptap/pm/transform';
 import type { EditorView, NodeView } from '@tiptap/pm/view';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
+import { blockTextAt } from './mdx-component-source.ts';
 import {
   type ComponentLive,
   ComponentMount,
@@ -33,7 +34,9 @@ import type { MapStateFor } from './mdx-street-map.ts';
  * offers Edit as a chart does: a props edit is a text edit, and the drawing
  * stays until the rebuilt bundle lands. Its mount lives in a `ComponentMount`
  * that only its own build hash moves, so an edit anywhere else in the doc,
- * here or on another page, never remounts it.
+ * here or on another page, never remounts it. A component that takes over
+ * Edit (`source.onEdit`) is told of the tap instead of the source opening,
+ * and while it is being edited its drawing stays whatever its text says.
  */
 
 export { MDX_FLOW_LANGUAGE };
@@ -138,7 +141,10 @@ export function mdxFlowNodeView(
   const drawComponent = () => {
     if (!live) return;
     if (!component) {
-      component = new ComponentMount(live);
+      component = new ComponentMount(live, {
+        locate: () => (typeof getPos === 'function' ? blockTextAt(editor, getPos()) : null),
+        onEditing: componentEditing,
+      });
       // A tap inside the component works the component; it does not open
       // the source.
       component.host.addEventListener('click', (e) => e.stopPropagation());
@@ -155,7 +161,7 @@ export function mdxFlowNodeView(
   let pending: ReturnType<typeof setTimeout> | null = null;
   const render = () => {
     pending = null;
-    if (node.textContent === rendered) return;
+    if (component?.held || node.textContent === rendered) return;
     rendered = node.textContent;
     const next = summarizeMdx(rendered);
     const key = live && next.kind === 'jsx' ? componentKeyOf(editor.state.doc, rendered) : null;
@@ -201,6 +207,19 @@ export function mdxFlowNodeView(
     wrapper.classList.toggle('has-chart', isChartTag(summary));
   };
   const editing = () => wrapper.classList.contains('is-editing');
+  const labelEdit = () => {
+    const on = editing() || (component?.ownsEdit === true && component.held);
+    edit.textContent = on ? 'Done' : 'Edit';
+    edit.setAttribute('aria-pressed', String(on));
+  };
+  // The class also hides the corner buttons on a phone (doc.css).
+  const componentEditing = () => {
+    const held = component?.held === true;
+    wrapper.classList.toggle('is-component-editing', held);
+    labelEdit();
+    // The text may have changed under the held drawing.
+    if (!held) render();
+  };
   // Typing redraws once the reader pauses; a change from elsewhere draws at once.
   const schedule = () => {
     if (pending) clearTimeout(pending);
@@ -246,8 +265,7 @@ export function mdxFlowNodeView(
   const setEditing = (on: boolean) => {
     if (on && !editor.isEditable) return;
     wrapper.classList.toggle('is-editing', on);
-    edit.textContent = on ? 'Done' : 'Edit';
-    edit.setAttribute('aria-pressed', String(on));
+    labelEdit();
     // The source takes the editor's own editability while it is open.
     if (on) code.removeAttribute('contenteditable');
     else code.setAttribute('contenteditable', 'false');
@@ -265,7 +283,10 @@ export function mdxFlowNodeView(
   };
   // Keep the tap from moving the caret before the click lands.
   edit.addEventListener('mousedown', (e) => e.preventDefault());
-  edit.addEventListener('click', () => setEditing(!editing()));
+  edit.addEventListener('click', () => {
+    if (editing() || !component?.ownsEdit) setEditing(!editing());
+    else if (component.held || editor.isEditable) component.tapEdit();
+  });
   render();
   // A node view is made while the editor builds its view, before the doc it
   // reads the imports from is settled: a tag that did not read as a

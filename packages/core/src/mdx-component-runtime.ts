@@ -20,11 +20,19 @@
  * one id share one state. A tag without an id, or a host with no state (an
  * Astro page), gets `undefined`, so a component works without state.
  *
+ * The doc tag's outermost function component gets the tag's own source as its
+ * fourth argument, from `api.source`. JSX builds children before parents, so
+ * a call cannot tell that it is nested; the build marks the outermost tag
+ * with a `SOURCE_MARK` prop (`core/mdx-components.ts`), which stops here.
+ *
  * Text only ever reaches the DOM as a text node. Nothing here sets
  * `innerHTML` or evaluates a string.
  */
 
 export const Fragment: unique symbol = Symbol.for('cw.fragment');
+
+/** The prop the build puts on the one component handed `api.source`. */
+export const SOURCE_MARK = '__cwSource';
 
 /** A tag the page draws itself. */
 export interface CwBuiltin {
@@ -132,6 +140,8 @@ export interface ComponentHostApi {
   builtins: Record<string, (el: HTMLElement, props: Record<string, unknown>) => void>;
   /** The live state for a tag's `id`, or undefined for an id that holds none. */
   state?: (id: string) => StateHook | undefined;
+  /** The source of the tag being drawn, for its outermost component. */
+  source?: () => ComponentSource | undefined;
 }
 
 /** The render in progress: where a component's cleanup goes, and the page's
@@ -166,7 +176,9 @@ export function jsx(type: unknown, props: Record<string, unknown> | null): Node 
     const el = document.createElement('div');
     el.className = 'mdx-component';
     const state = typeof p.id === 'string' ? current?.api.state?.(p.id) : undefined;
-    const out = (type as MountFn)(el, { ...p, children }, state);
+    const { [SOURCE_MARK]: outermost, ...own } = p;
+    const source = outermost === true ? current?.api.source?.() : undefined;
+    const out = (type as MountFn)(el, { ...own, children }, state, source);
     if (typeof out === 'function') current?.cleanups.push(out);
     return el;
   }

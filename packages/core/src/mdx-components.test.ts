@@ -6,6 +6,7 @@ import {
   componentInputs,
   componentTagIds,
   importKind,
+  markOutermost,
   mdxFlowSources,
   parseImports,
 } from './mdx-components.ts';
@@ -81,5 +82,25 @@ describe('the state ids a tag names', () => {
       '<Map id="map" zoom={12}>\n  <Pin id=\'harbor\' />\n  <Pin id={"saltmarsh"} />\n  <Pin id={`riverbend`} />\n  <div id="plain" />\n  <Pin id={name} />\n  <Pin id="map" />\n</Map>';
     expect(componentTagIds(tag)).toEqual(['map', 'harbor', 'saltmarsh', 'riverbend']);
     expect(componentTagIds('<Map zoom={12} />')).toEqual([]);
+  });
+});
+
+describe('which component is handed the source', () => {
+  const mark = (tag: string) => markOutermost(tag, ['PlotChart']);
+
+  it('is the outermost one, past plain elements, built-ins and expressions', () => {
+    expect(mark('<Story id="a"><Pin /></Story>')).toBe('<Story __cwSource id="a"><Pin /></Story>');
+    expect(mark('<Pin/>')).toBe('<Pin __cwSource/>');
+    expect(mark('<Kit.Story>Hi</Kit.Story>')).toBe('<Kit.Story __cwSource>Hi</Kit.Story>');
+    expect(
+      mark('<div title="<Pin />">\n  <PlotChart />\n  {/* <Pin /> */}\n  <Story />\n</div>'),
+    ).toBe(
+      '<div title="<Pin />">\n  <PlotChart />\n  {/* <Pin /> */}\n  <Story __cwSource />\n</div>',
+    );
+  });
+
+  it('is nobody where there is none, or the tag does not scan', () => {
+    for (const tag of ['<div>Harborlight</div>', '<PlotChart />', '<div>{"', '<Story<string> />'])
+      expect(mark(tag)).toBe(tag);
   });
 });
