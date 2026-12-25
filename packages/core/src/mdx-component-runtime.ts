@@ -4,7 +4,7 @@
  *
  * A component is a plain ES module (design decision 10):
  *
- *   export default function mount(el, props, state?) { … return cleanup? }
+ *   export default function mount(el, props, state?, source?) { … return cleanup? }
  *
  * so one file runs in a doc, on an Astro page and on SF Works with no
  * framework. JSX, in the doc's tag and in a component's own `.tsx`, compiles
@@ -53,12 +53,77 @@ export interface StateHook {
   readonly canWrite: boolean;
 }
 
+/** A span of a component's source that keeps its place as others type. The
+ *  characters just outside it hold its ends, so text inserted at either end
+ *  is inside it. Read `from` and `to` each time; they move. */
+export interface SourceRange {
+  readonly from: number;
+  readonly to: number;
+  text(): string;
+}
+
+/** One replacement: `insert` in place of `from`..`to` of the current text. */
+export interface SourceChange {
+  from: number;
+  to: number;
+  insert: string;
+}
+
+/** What a source write returns. A refused write changed nothing. */
+export type SourceWrite = { ok: true } | { ok: false; error: string };
+
+/** What `richText` puts in its host. */
+export interface RichTextHandle {
+  focus(): void;
+  destroy(): void;
+}
+
+/**
+ * The doc source of the tag a component was drawn from, handed to the tag's
+ * outermost function component on a doc page. Every page holding the doc
+ * sees a write as it lands.
+ */
+export interface ComponentSource {
+  /** False on a page that may read and may not write. Read it each time: a
+   *  person's access can change while the page is open. */
+  readonly canWrite: boolean;
+  /** The tag's exact source, as in the `.mdx` file. */
+  text(): string;
+  /** Called with the new text after each change. `'here'` is a change made
+   *  through this component on this page. Returns the unsubscribe. */
+  on(fn: (text: string, by: 'here' | 'elsewhere') => void): () => void;
+  /** A live range of the current text; ends past the text are clamped. */
+  range(from: number, to: number): SourceRange;
+  /** Apply `changes`, whose offsets are all into the current text, as one
+   *  transaction and one undo step. Overlapping or out-of-range changes are
+   *  refused whole. */
+  edit(changes: readonly SourceChange[]): SourceWrite;
+  /** Undo or redo this page's changes made through this component. */
+  undo(): void;
+  redo(): void;
+  /** Take over the board's Edit / Done button: `fn(true)` when a person taps
+   *  Edit, `fn(false)` on Done. The button's word follows `setEditing`, so
+   *  the component calls that itself. Returns the unregister. */
+  onEdit(fn: (on: boolean) => void): () => void;
+  /** While editing is on, the board does not remount the component. When it
+   *  ends, the newest build mounts and is handed `resume` once. */
+  setEditing(on: boolean, resume?: unknown): void;
+  /** What the mount before this one gave `setEditing(false, …)`. */
+  readonly resume?: unknown;
+  /** False while a change has not reached the server. */
+  saved(): boolean;
+  /** Put the doc editor on `range` inside `host`. Absent on a page that has
+   *  no doc editor to offer. */
+  richText?(host: HTMLElement, range: SourceRange, opts?: { placeholder?: string }): RichTextHandle;
+}
+
 /** A component's default export. It may return a cleanup; one that returns
  *  nothing is typed `void`, which is why the union names it. */
 export type MountFn = (
   el: HTMLElement,
   props: Record<string, unknown>,
   state?: StateHook,
+  source?: ComponentSource,
   // biome-ignore lint/suspicious/noConfusingVoidType: an author's mount that returns nothing is a () => void, and must be assignable
 ) => (() => void) | void;
 
