@@ -47,26 +47,76 @@ function patchList(
   const runs = matchRuns<Placed | PMNode>(old, next, (a, b) =>
     same((a as Placed).node, b as PMNode),
   );
-  let x = old.length;
-  let y = next.length;
-  for (const run of [{ a: 0, b: 0, n: 0 }, ...runs].reverse()) {
-    const a0 = run.a + run.n;
-    const b0 = run.b + run.n;
-    const pairs = Math.min(x - a0, y - b0);
-    const lastPair = old[a0 + pairs - 1];
-    const after = lastPair ? lastPair.pos + lastPair.node.nodeSize : start;
-    const extraOld = old.slice(a0 + pairs, x);
-    const extraNext = next.slice(b0 + pairs, y);
-    for (const { node, pos } of extraOld.reverse()) tr.delete(pos, pos + node.nodeSize);
-    if (extraNext.length > 0) tr.insert(after, extraNext);
-    for (let k = pairs - 1; k >= 0; k--) {
-      const was = old[a0 + k];
-      const now = next[b0 + k];
-      if (was && now) patchNode(tr, was, now);
+  const links: { a: number; b: number; same: boolean }[] = [];
+  let x = 0;
+  let y = 0;
+  for (const run of [...runs, { a: old.length, b: next.length, n: 0 }]) {
+    const was = old.slice(x, run.a).map((o) => o.node);
+    for (const [i, j] of likeliest(was, next.slice(y, run.b))) {
+      links.push({ a: x + i, b: y + j, same: false });
     }
-    x = run.a;
-    y = run.b;
+    for (let k = 0; k < run.n; k++) links.push({ a: run.a + k, b: run.b + k, same: true });
+    x = run.a + run.n;
+    y = run.b + run.n;
   }
+  for (const link of [{ a: -1, b: -1, same: true }, ...links].reverse()) {
+    const was = old[link.a];
+    const now = next[link.b];
+    const extraNext = next.slice(link.b + 1, y);
+    for (const { node, pos } of old.slice(link.a + 1, x).reverse()) {
+      tr.delete(pos, pos + node.nodeSize);
+    }
+    if (extraNext.length > 0) tr.insert(was ? was.pos + was.node.nodeSize : start, extraNext);
+    if (was && now && !link.same) patchNode(tr, was, now);
+    x = link.a;
+    y = link.b;
+  }
+}
+
+/** Past this many comparisons, blocks are paired in order. */
+const MAX_COMPARED = 2500;
+
+/** Which of `was` became which of `now`, in order: the pairing that shares
+ *  the most letters, so a caret stays with its words when blocks arrive
+ *  beside them. */
+function likeliest(was: PMNode[], now: PMNode[]): [number, number][] {
+  const n = was.length;
+  const m = now.length;
+  if ((n === 1 && m === 1) || n * m > MAX_COMPARED) {
+    return was.slice(0, m).map((_, i) => [i, i]);
+  }
+  const a = was.map((node) => node.textContent);
+  const b = now.map((node) => node.textContent);
+  const like = (i: number, j: number) => {
+    const sameType = was[i]?.type === now[j]?.type ? 1 : 0;
+    return 1 + sameType + 2 * sharedEnds(a[i] ?? '', b[j] ?? '');
+  };
+  /** `best[i][j]`: the most shared by the blocks from i and from j on. */
+  const best = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  const at = (i: number, j: number) => best[i]?.[j] ?? 0;
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      const row = best[i] as number[];
+      row[j] = Math.max(at(i + 1, j), at(i, j + 1), like(i, j) + at(i + 1, j + 1));
+    }
+  }
+  const out: [number, number][] = [];
+  for (let i = 0, j = 0; i < n && j < m; ) {
+    if (at(i, j) === like(i, j) + at(i + 1, j + 1)) out.push([i++, j++]);
+    else if (at(i, j) === at(i + 1, j)) i++;
+    else j++;
+  }
+  return out;
+}
+
+/** How many letters two strings share at their start and end. */
+function sharedEnds(a: string, b: string): number {
+  const most = Math.min(a.length, b.length);
+  let head = 0;
+  while (head < most && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < most - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  return head + tail;
 }
 
 function patchNode(tr: Transaction, { node, pos }: Placed, next: PMNode): void {

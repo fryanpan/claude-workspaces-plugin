@@ -25,8 +25,8 @@ const AWKWARD = [
   '',
   '    Not nested: 3 < 5, and &lt;b&gt; &amp; &rsquo; &nbsp; &#123;x&#125; &thinsp;.',
   '',
-  '7. seven',
-  '8. eight',
+  '7. seventh',
+  '8. eighth',
   '',
   'Escapes: \\< \\* \\_ \\[not a link\\](x) and 1\\. too, a [link](https://example.com/a_b?c=1&d=2).',
   '',
@@ -89,7 +89,7 @@ describe('typing in one block', () => {
 
   it.each([
     ['a nested star item', 'nested four in', '    * nested four in', '    * nested four in!'],
-    ['a list with its own numbers', 'eight', '8. eight', '8. eight!'],
+    ['a list with its own numbers', 'eighth', '8. eighth', '8. eighth!'],
     ['a table cell', 'dos', 'uno<br/>dos |', 'uno<br/>dos! |'],
     ['a code block', 'const a', 'const a =', 'const a! ='],
     ['a quote', 'twice', '> twice', '> twice!'],
