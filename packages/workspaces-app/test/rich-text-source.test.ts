@@ -274,8 +274,10 @@ describe('a component whose text is indented', () => {
     editor.commands.setTextSelection(endOf(editor, 'b();'));
     press(editor, 'Enter');
     type(editor, 'c');
-    // The author's own `}` on the next line is not part of what was typed.
-    expect(source.text()).toMatch(/\n {4}b\(\);\n {2}\s*c\n {2}\}\n {2}```\n$/);
+    // The code's bare braces are escaped with it: they would run as code.
+    expect(source.text()).toMatch(
+      /\n {2}if \(a\) &#123;\n {4}b\(\);\n {2}\s*c\n {2}&#125;\n {2}```\n$/,
+    );
   });
 
   it('knows the indentation of a range that starts after it', () => {

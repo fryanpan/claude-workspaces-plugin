@@ -143,8 +143,7 @@ const CASES: Case[] = [
     name: 'code holding bare braces, after a language with notes',
     block: '```js {1,3}\nconst a = { b: 1 };\n```',
     edit: typing(' // x', '};'),
-    want: '```js {1,3}\nconst a = { b: 1 }; // x\n```',
-    builds: false,
+    want: '```js {1,3}\nconst a = &#123; b: 1 &#125;; // x\n```',
   },
   {
     name: 'a quote that was there',
