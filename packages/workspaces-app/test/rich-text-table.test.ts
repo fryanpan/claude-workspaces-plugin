@@ -53,10 +53,10 @@ const CASES: Case[] = [
     name: 'a paragraph split in two',
     block: 'One _line_ and pair.',
     edit: (e) => {
-      e.commands.setTextSelection(startOf(e, 'pair'));
+      e.commands.setTextSelection(endOf(e, 'pa'));
       press(e, 'Enter');
     },
-    want: 'One _line_ and\n\npair.',
+    want: 'One _line_ and pa\n\nir.',
   },
   {
     name: 'a new item in a starred list',
@@ -305,7 +305,7 @@ describe('one edit in a comment’s item', () => {
       name: 'stars that are only stars',
       block: 'Zoom _in_ now',
       edit: (e) => e.commands.insertContentAt(endOf(e, 'now'), { type: 'text', text: ' *so* \\' }),
-      want: 'Zoom _in_ now \\*so\\* \\',
+      want: 'Zoom _in_ now \\*so\\* \\\\',
     },
     {
       name: 'bold typed with its stars',
