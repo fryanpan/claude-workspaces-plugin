@@ -1,12 +1,13 @@
 import type { ComponentSource } from '@claude-workspaces/core/mdx-component-runtime';
 import type { Editor } from '@tiptap/core';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   docOf,
   drain,
   drawn,
   file,
   hooks,
+  insertBefore,
   on,
   useSourcePages,
 } from './mdx-component-source-pages.ts';
@@ -69,5 +70,90 @@ describe('the doc editor a component asks for', () => {
     await drain();
     expect(on('mine')).toHaveLength(2);
     expect(editor.isDestroyed).toBe(true);
+  });
+
+  it('puts nothing on the page for a drawing that is gone', async () => {
+    const { mine, mySource } = await drawn(docOf(TAG), TAG);
+    const range = mySource.range(0, 0);
+    file(mine, TAG, 'b');
+    await drain();
+    expect(on('mine')).toHaveLength(2);
+    const host = document.body.appendChild(document.createElement('div'));
+    const handle = mySource.richText?.(host, range);
+    expect(host.childElementCount).toBe(0);
+    handle?.destroy();
+  });
+
+  it('is taken down even when the component’s own cleanup throws', async () => {
+    hooks.onMount = (m) =>
+      m.page === 'mine' && m.hash === 'a'
+        ? () => {
+            throw new Error('cleanup');
+          }
+        : undefined;
+    const { mine, mySource } = await drawn(docOf(TAG), TAG);
+    const editor = open(mySource, 'mine');
+    mySource.setEditing(false);
+    file(mine, TAG, 'b');
+    await drain();
+    expect(editor.isDestroyed).toBe(true);
+  });
+});
+
+describe('a caret while another person writes above it', () => {
+  const words = (body: string) => `<Story id="ferry">\n${body}\n</Story>`;
+  afterEach(() => {
+    hooks.onMount = () => undefined;
+  });
+
+  /** Alice's caret goes `caret` letters into the last `block`; Bob puts `put`
+   *  before the last `mark`; Alice types `!`. */
+  async function typedAfter(body: string, block: string, caret: number, put: string, mark = block) {
+    const { mySource, theirSource } = await drawn(docOf(words(body)), words(body));
+    const mine = open(mySource, 'mine');
+    open(theirSource, 'theirs');
+    let at = -1;
+    mine.state.doc.descendants((n, pos) => {
+      if (n.isText && n.text?.startsWith(block)) at = pos;
+    });
+    mine.commands.setTextSelection(at + caret);
+    const from = theirSource.text().lastIndexOf(mark);
+    theirSource.edit([{ from, to: from, insert: put }]);
+    type(mine, '!');
+    expect(shown(mine)).toHaveLength(shown(open(theirSource, 'theirs')).length);
+    return mySource.text();
+  }
+
+  it.each([
+    ['at the start of its paragraph', 'One.\n\nAlice writes', 'Alice writes', 0, 'New\n\n'],
+    ['among letters the new one shares', 'One.\n\nThe ferry', 'The ferry', 3, 'Then we go\n\n'],
+    ['below a copy of its own words', 'One.\n\nThe ferry', 'The ferry', 5, 'The ferry\n\n'],
+    ['at the start, below a copy', 'One.\n\nThe ferry', 'The ferry', 0, 'The ferry\n\n'],
+    ['in one of two equal items', '- one\n- one', 'one', 2, '- one\n', '- one'],
+    [
+      'in a table cell',
+      '| a | b |\n| --- | --- |\n| x | yes |',
+      'yes',
+      1,
+      '| x | yes |\n',
+      '| x |',
+    ],
+  ])('stays in its own words: %s', async (_name, body, block, caret, put, mark = block) => {
+    const text = await typedAfter(body, block, caret, put, mark);
+    const at = body.lastIndexOf(block);
+    const top = body.lastIndexOf(mark);
+    expect(text).toBe(
+      words(`${body.slice(0, top)}${put}${body.slice(top, at + caret)}!${body.slice(at + caret)}`),
+    );
+  });
+
+  it('keeps its place after a space the source does not hold yet', async () => {
+    const tag = words('One.\n\nThe');
+    const { mySource, theirSource } = await drawn(docOf(tag), tag);
+    const mine = open(mySource, 'mine');
+    type(mine, ' ', endOf(mine, 'The'));
+    insertBefore(theirSource, 'The', 'The\n\n');
+    type(mine, 'ferry');
+    expect(mySource.text()).toBe(words('One.\n\nThe\n\nThe ferry'));
   });
 });
