@@ -43,6 +43,16 @@ describe.skipIf(CHROME === null)('a component that edits its own tag, on two pag
   );
 
   it(
+    'opens the source from Edit for a component that offers no editing of its own',
+    () => {
+      const closed = { button: 'Edit', source: '' };
+      const open = { button: 'Done', source: '<Plain id="pier" />' };
+      expect(r.plain).toEqual([closed, open, closed]);
+    },
+    CASE_MS,
+  );
+
+  it(
     'keeps every key both pages typed at once, on both pages and in the file',
     () => {
       expect([r.alice, r.bob, r.disk]).toEqual([TYPED, TYPED, TYPED]);
