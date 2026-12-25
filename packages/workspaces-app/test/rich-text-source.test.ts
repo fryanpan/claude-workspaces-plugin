@@ -242,7 +242,7 @@ describe('text MDX or JSX would read as something else', () => {
 
 describe('a component whose text is indented', () => {
   const MD =
-    '\n  First.\n\n  Second.\n\n  7. seventh\n     - inner\n\n  ```js\n  if (a) {\n    b();\n  }\n  ```\n';
+    '\n  First.\n\n  Second.\n\n  7. seventh\n     - inner\n  8. eighth\n\n  ```js\n  if (a) {\n    b();\n  }\n  ```\n';
 
   it('reads the blocks the indentation holds', () => {
     const { editor } = mountOn(MD);
@@ -262,11 +262,15 @@ describe('a component whose text is indented', () => {
     press(editor, 'Enter');
     type(editor, 'two');
     expect(source.text()).toBe(MD.replace('First.\n', 'First.\n\n  - one\n  - two\n'));
-    editor.commands.setTextSelection(endOf(editor, 'seventh'));
+    editor.commands.setTextSelection(endOf(editor, 'inner'));
     press(editor, 'Enter');
-    type(editor, 'eighth');
-    expect(source.text()).toContain('  7. seventh\n');
-    expect(source.text()).toMatch(/\n {2}8\. eighth\n/);
+    type(editor, 'outer');
+    editor.commands.setTextSelection(endOf(editor, 'eighth'));
+    press(editor, 'Enter');
+    type(editor, 'ninth');
+    expect(source.text()).toContain(
+      '\n  7. seventh\n     - inner\n     - outer\n  8. eighth\n  9. ninth\n\n',
+    );
     editor.commands.setTextSelection(endOf(editor, 'b();'));
     press(editor, 'Enter');
     type(editor, 'c');
