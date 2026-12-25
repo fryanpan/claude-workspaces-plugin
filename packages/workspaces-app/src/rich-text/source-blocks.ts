@@ -53,6 +53,14 @@ export interface ParsedSource {
   doc: PMNode;
 }
 
+/** A run of a block's words, or a node that is not text. */
+interface Part {
+  text: string | null;
+  node: PMNode;
+  marks: readonly Mark[];
+  code: boolean;
+}
+
 const LISTS = new Set(['bulletList', 'orderedList']);
 const isCodeMark = (m: Mark) => m.type.name === 'code' || m.type.name === 'math';
 
@@ -83,7 +91,8 @@ export class SourceGrammar {
     const nodes: PMNode[] = [];
     const blocks: SourceBlock[] = [];
     root.forEach((raw, _offset, k) => {
-      const node = this.unmask(raw);
+      const first = lines[starts[k] ?? 0] ?? '';
+      const node = startingAt(this.unmask(raw), first);
       nodes.push(node);
       const written = this.written(node);
       if (written === '') return;
@@ -136,6 +145,7 @@ export class SourceGrammar {
     const el = fragment.get(0);
     let out = el instanceof Y.XmlElement ? serializeBlockToMarkdown(el) : '';
     if (node.type.name === 'table') out = unpadded(out);
+    if (node.type.name === 'orderedList') out = numberedFrom(out, Number(node.attrs.start ?? 1));
     // MDX reads a paragraph opening on either word as code.
     if (this.mode === 'text' && node.type.name === 'paragraph' && /^(?:im|ex)port\b/.test(out)) {
       out = literal(out[0] as string) + out.slice(1);
@@ -209,8 +219,7 @@ export class SourceGrammar {
   /** A block's words without the spaces at either end or after a line break,
    *  which core's parser does not keep. */
   private encodeInline(node: PMNode, inCell: boolean): PMNode[] {
-    const parts: { text: string | null; node: PMNode; marks: readonly Mark[]; code: boolean }[] =
-      [];
+    const parts: Part[] = [];
     node.forEach((child) => {
       const code = child.marks.some(isCodeMark);
       const raw = child.type.name === CHIP_NODE ? String(child.attrs.raw ?? '') : null;
@@ -224,6 +233,7 @@ export class SourceGrammar {
             : null;
       parts.push({ text, node: child, marks: child.marks.map((m) => this.encodeMark(m)), code });
     });
+    spacesOutside(parts);
     let atStart = true;
     for (const p of parts) {
       if (p.text === null) atStart = true;
@@ -305,6 +315,35 @@ function linesOf(node: PMNode): PMNode[] {
     else lines[lines.length - 1]?.push(child);
   });
   return lines.length === 1 ? [node] : lines.map((kids) => node.type.create(node.attrs, kids));
+}
+
+/** Take the spaces at either end of bold or emphasised words out of the mark,
+ *  which markdown would not close beside one: `_so _.` is not emphasis. */
+function spacesOutside(parts: Part[]): void {
+  const shared = (p: Part, beside: Part | undefined) =>
+    p.marks.filter((m) => m.type.name === 'link' || beside?.marks.some((o) => o.eq(m)));
+  for (let k = parts.length - 1; k >= 0; k--) {
+    const p = parts[k] as Part;
+    if (p.text === null || p.code || p.text.trim() === '') continue;
+    const [lead, words, tail] = [/^ */, /^ *(.*?) *$/s, / *$/].map((re) => re.exec(p.text ?? ''));
+    const out = [{ ...p, text: words?.[1] ?? p.text }];
+    if (tail?.[0]) out.push({ ...p, text: tail[0], marks: shared(p, parts[k + 1]) });
+    if (lead?.[0]) out.unshift({ ...p, text: lead[0], marks: shared(p, parts[k - 1]) });
+    parts.splice(k, 1, ...out);
+  }
+}
+
+/** A list whose first line is numbered otherwise than 1 starts there. */
+function startingAt(node: PMNode, line: string): PMNode {
+  const start = node.type.name === 'orderedList' ? /^\s*(\d+)/.exec(line)?.[1] : undefined;
+  if (!start || start === '1') return node;
+  return node.type.create({ ...node.attrs, start: Number(start) }, node.content, node.marks);
+}
+
+/** Core numbers every list from 1. */
+function numberedFrom(list: string, start: number): string {
+  if (start === 1) return list;
+  return list.replace(/^\d+(?=\. )/gm, (n) => String(Number(n) + start - 1));
 }
 
 /** Core pads a table's columns to line up, which would touch every row when

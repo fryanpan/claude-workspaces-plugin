@@ -65,10 +65,16 @@ export function rewrite(
   if (why) return { parsed: was, exact: false, why };
   // A comment keeps `*` and `_` as they are, so it has nothing to escape with.
   const escapes = grammar.mode === 'comment' ? [false] : [false, true];
+  // Core writes emphasis with `*`; an author who used `_` here keeps it.
+  const underscored = regions.some(({ old }) =>
+    old.some((b) => /(?:^|[^\\\w])_(?=\S)/.test(was.source.slice(b.from, b.to))),
+  );
+  const marks = underscored ? (['_', '*'] as const) : (['*'] as const);
   let fallback: ParsedSource | null = null;
-  for (const whole of [false, true]) {
+  for (const [whole, emphasis] of [false, true].flatMap((w) => marks.map((m) => [w, m] as const))) {
     for (const escape of escapes) {
-      const text = compose(grammar, was, regions, next, around, { ...base, whole, escape });
+      const way = { ...base, whole, emphasis, escape };
+      const text = compose(grammar, was, regions, next, around, way);
       let parsed: ParsedSource;
       try {
         parsed = grammar.parse(text, around.indent);

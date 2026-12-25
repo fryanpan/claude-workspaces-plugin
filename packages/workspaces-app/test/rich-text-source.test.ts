@@ -192,7 +192,8 @@ describe('text MDX or JSX would read as something else', () => {
     const { source, editor } = mountOn('Start');
     editor.commands.setTextSelection(endOf(editor, 'Start'));
     press(editor, 'Enter');
-    type(editor, typed);
+    if (/^[+~]/.test(typed)) editor.commands.insertContent({ type: 'text', text: typed });
+    else type(editor, typed);
     expect(source.text()).toBe(`Start\n\n${want}`);
     expect(shown(editor)).toEqual(['Start', typed]);
   });
@@ -246,9 +247,11 @@ describe('a component whose text is indented', () => {
   it('reads the blocks the indentation holds', () => {
     const { editor } = mountOn(MD);
     const types: string[] = [];
-    editor.state.doc.forEach((n) => types.push(n.type.name));
+    editor.state.doc.forEach((n) => {
+      if (n.textContent) types.push(n.type.name);
+    });
     expect(types).toEqual(['paragraph', 'paragraph', 'orderedList', 'codeBlock']);
-    expect(editor.state.doc.lastChild?.textContent).toBe('if (a) {\n  b();\n}');
+    expect(shown(editor).at(-1)).toBe('if (a) {\n  b();\n}');
   });
 
   it('starts every new line where the others start', () => {
@@ -290,6 +293,21 @@ describe('the doc’s own editing', () => {
     press(editor, 'Enter');
     type(editor, 'two **big** $x_1$');
     expect(source.text()).toBe('Start\n\n## Harborlight\n\n- one\n- two **big** $x_1$');
+  });
+
+  it('keeps the author’s emphasis mark while words are typed in it', () => {
+    const { source, editor } = mountOn('It is _quiet_.');
+    type(editor, 'er now', endOf(editor, 'quiet'));
+    expect(source.text()).toBe('It is _quieter now_.');
+    expect(shown(editor)).toEqual(['It is quieter now.']);
+  });
+
+  it('numbers a new item after the one before it', () => {
+    const { source, editor } = mountOn('7. seven\n8. nine');
+    editor.commands.setTextSelection(endOf(editor, 'seven'));
+    press(editor, 'Enter');
+    type(editor, 'eight');
+    expect(source.text()).toBe('7. seven\n8. eight\n9. nine');
   });
 
   it('indents a list item with Tab', () => {

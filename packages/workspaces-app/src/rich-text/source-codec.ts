@@ -400,6 +400,7 @@ export interface Spelling {
   eol: string;
   /** What each line of the source starts with. */
   indent: string;
+  emphasis: '*' | '_';
   /** Also escape a literal character markdown could read as markup. */
   escape: boolean;
 }
@@ -425,6 +426,8 @@ export function spell(
       if (written.startsWith('<br>', p) && p + 4 <= to) {
         out += '<br/>';
         p += 3;
+      } else if (ch === '*' && written[p - 1] !== '*' && written[p + 1] !== '*') {
+        out += how.emphasis;
       } else out += chips.rawOf(ch) ?? ch;
     } else if (how.mode === 'comment') out += lit;
     else if (lit === '<') out += '&lt;';

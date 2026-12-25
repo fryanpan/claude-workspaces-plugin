@@ -287,8 +287,21 @@ class RichTextSession {
     if (out.ok) this.seen = parsed;
     this.say(out.ok ? (why ?? '') : out.error);
     // The editor goes back to what the source holds, or to how it reads.
-    if (!out.ok || !exact) this.show();
+    if (!out.ok || why || (!exact && !this.onEmptyLine(parsed))) this.show();
     this.pull();
+  }
+
+  /** Only the empty line the caret is on has no spelling yet: it stays until
+   *  something is typed there. */
+  private onEmptyLine(parsed: ParsedSource): boolean {
+    const { doc, selection } = this.editor.state;
+    const { parent } = selection.$from;
+    return (
+      selection.empty &&
+      parent.isTextblock &&
+      parent.content.size === 0 &&
+      doc.textContent === parsed.doc.textContent
+    );
   }
 
   private write(changes: Change[]): ReturnType<RichTextSource['edit']> {
