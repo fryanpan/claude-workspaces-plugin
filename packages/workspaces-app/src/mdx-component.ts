@@ -1,4 +1,10 @@
-import type { ComponentHostApi, StateHook } from '@claude-workspaces/core/mdx-component-runtime';
+import type {
+  ComponentHostApi,
+  ComponentSource,
+  RichTextHandle,
+  SourceRange,
+  StateHook,
+} from '@claude-workspaces/core/mdx-component-runtime';
 import {
   COMPONENT_STATE_ID,
   type OwnedStateHook,
@@ -48,23 +54,39 @@ import { BlockSource } from './mdx-component-source.ts';
 import { plotChartOf, renderPlotChart } from './mdx-plot-chart.ts';
 import { renderStreetMap, streetMapOf } from './mdx-street-map.ts';
 
+/** Makes the doc's editor on `range` of `source`. The doc page hands it in
+ *  (`rich-text/rich-text.ts`): that module builds an editor, whose blocks
+ *  import this one. */
+export type RichTextMaker = (
+  host: HTMLElement,
+  source: ComponentSource,
+  range: SourceRange,
+  opts?: { placeholder?: string; inComment?: true },
+) => RichTextHandle;
+
 export interface ComponentLive {
   ydoc: Y.Doc;
   /** False on a page that may read and may not write. */
   canWrite: boolean;
   /** `…/docs/<id>/components`, no trailing slash. */
   base: string;
+  richText?: RichTextMaker;
 }
 
 /** The synced docs whose page said they are bound to an `.mdx` file, and
  *  whether that page may write. Only those run components: in a `.md` doc an
  *  `mdx-flow` block is something an editor typed, not a tag the server builds. */
-const componentDocs = new WeakMap<Y.Doc, { canWrite: boolean }>();
+const componentDocs = new WeakMap<Y.Doc, { canWrite: boolean; richText?: RichTextMaker }>();
 
 /** Say whether `ydoc`'s page is an `.mdx` doc, and whether it may write.
  *  Called before the editor is made, since node views read it while it is made. */
-export function setComponentDoc(ydoc: Y.Doc, isMdx: boolean, canWrite = true): void {
-  if (isMdx) componentDocs.set(ydoc, { canWrite });
+export function setComponentDoc(
+  ydoc: Y.Doc,
+  isMdx: boolean,
+  canWrite = true,
+  richText?: RichTextMaker,
+): void {
+  if (isMdx) componentDocs.set(ydoc, { canWrite, richText });
   else componentDocs.delete(ydoc);
 }
 
@@ -79,6 +101,7 @@ export function componentLiveOf(editor: Editor): ComponentLive | null {
     ydoc: state.doc,
     canWrite: page.canWrite,
     base: api(`docs/${encodeURIComponent(docId)}/components`),
+    richText: page.richText,
   };
 }
 
@@ -183,6 +206,10 @@ export class ComponentMount {
   private keyOf: () => string | null = () => null;
   /** The state hooks the mounted bundle was handed, torn down with it. */
   private hooks: OwnedStateHook[] = [];
+  /** The text editors the mounted bundle asked for, gone when it is. */
+  private editors: RichTextHandle[] = [];
+  /** Counts the drawings, so one that is gone can tell. */
+  private drawing = 0;
   private readonly source: BlockSource;
   private destroyed = false;
   /** A mount is being taken down or made; `show` waits for it. */
@@ -310,10 +337,11 @@ export class ComponentMount {
     try {
       this.release();
       const stateFor = (id: string) => this.stateFor(id);
+      const drawing = this.drawing;
       const out = mod.default(this.host, {
         ...builtinsWith(stateFor),
         state: stateFor,
-        source: () => this.source.open(),
+        source: () => (drawing === this.drawing ? this.sourceFor() : undefined),
       });
       if (typeof out === 'function') this.cleanup = out as () => void;
       this.mounted = hash;
@@ -322,11 +350,28 @@ export class ComponentMount {
     } catch (err) {
       // The drawing before this one is gone, so its build may mount again.
       this.mounted = null;
-      this.source.close();
+      this.closeSource();
       this.fail(err);
     }
     this.busy = false;
     if (drew) this.show();
+  }
+
+  /** The tag's source for the component mounting now, with the doc's editor
+   *  on it where the page has one. */
+  private sourceFor(): ComponentSource | undefined {
+    const source = this.source.open();
+    const make = this.live.richText;
+    if (!source || !make) return source;
+    const drawing = this.drawing;
+    source.richText = (host, range, opts) => {
+      // A drawing that is gone has nothing left to take an editor down.
+      if (drawing !== this.drawing) return { focus: () => {}, destroy: () => {} };
+      const handle = make(host, source, range, opts);
+      this.editors.push(handle);
+      return handle;
+    };
+    return source;
   }
 
   /** A live state hook for `id`, whose refused writes say why in the status
@@ -362,10 +407,24 @@ export class ComponentMount {
   /** Run the mounted bundle's cleanup and drop its state listeners. The
    *  source closes last, so a cleanup can still write what it was holding. */
   private release(): void {
-    this.cleanup?.();
+    const { cleanup } = this;
     this.cleanup = null;
-    this.source.close();
+    try {
+      cleanup?.();
+    } catch (err) {
+      // The next drawing is not this one's to stop.
+      console.error('[component] a cleanup threw', err);
+    }
+    this.closeSource();
     for (const h of this.hooks.splice(0)) h.dispose();
+  }
+
+  /** Take down the editors a drawing asked for, then its source. */
+  private closeSource(): void {
+    this.drawing++;
+    // A second `destroy` does nothing.
+    for (const e of this.editors.splice(0)) e.destroy();
+    this.source.close();
   }
 
   private fail(err: unknown): void {

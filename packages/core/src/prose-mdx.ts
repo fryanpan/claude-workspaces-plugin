@@ -109,6 +109,13 @@ function esmEnd(lines: string[], start: number): number {
   return mode === 'code' && depth <= 0 ? lines.length : (firstBlank ?? lines.length);
 }
 
+/** Index just past the inline tag or `{…}` expression that starts at `at`, or
+ *  null when none does or it never closes. */
+export function mdxInlineEnd(text: string, at: number): number | null {
+  if (text[at] === '{') return skipBraces(text, at);
+  return TAG_START.test(text.slice(at, at + 2)) ? scanElement(text, at) : null;
+}
+
 /** Index just past the `}` matching the `{` at `at`, or null. */
 export function skipBraces(s: string, at: number): number | null {
   let depth = 0;

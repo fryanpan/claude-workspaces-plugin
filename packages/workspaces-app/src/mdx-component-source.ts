@@ -121,6 +121,28 @@ export function planChanges(
   return out;
 }
 
+/** What `event` changed, in the text before it. */
+function changesOf(event: Y.YTextEvent): SourceChange[] {
+  const out: SourceChange[] = [];
+  let at = 0;
+  let open: SourceChange | null = null;
+  for (const op of event.delta) {
+    if (op.retain) {
+      at += op.retain;
+      open = null;
+      continue;
+    }
+    if (!open) {
+      open = { from: at, to: at, insert: '' };
+      out.push(open);
+    }
+    if (typeof op.insert === 'string') open.insert += op.insert;
+    at += op.delete ?? 0;
+    open.to = at;
+  }
+  return out;
+}
+
 /** A range of `text` whose ends are held by the characters just outside it. */
 function liveRange(doc: Y.Doc, text: Y.XmlText, a: number, b: number): SourceRange {
   const start = Y.createRelativePositionFromTypeIndex(text, a, -1);
@@ -173,7 +195,7 @@ export interface BlockSourceOptions {
 interface Handed {
   used: boolean;
   text: Y.XmlText;
-  listeners: Set<(text: string, by: 'here' | 'elsewhere') => void>;
+  listeners: Set<Parameters<ComponentSource['on']>[0]>;
   editHandlers: Set<(on: boolean) => void>;
   /** Stop watching `text`. */
   stop: () => void;
@@ -226,13 +248,13 @@ export class BlockSource {
     mine.stop();
     mine.text = text;
     let shown = sourceText(text);
-    const seen = (_e: unknown, tr: Y.Transaction) => {
+    const seen = (e: Y.YTextEvent, tr: Y.Transaction) => {
       const next = sourceText(text);
       if (next === shown) return;
       shown = next;
       const { origin } = tr;
       const here = origin === this.origin || (!!origin && origin === this.undoer?.manager);
-      callAll(mine.listeners, next, here ? 'here' : 'elsewhere');
+      callAll(mine.listeners, next, here ? 'here' : 'elsewhere', changesOf(e));
     };
     text.observe(seen);
     mine.stop = () => text.unobserve(seen);

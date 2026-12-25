@@ -13,6 +13,7 @@ import {
   drain,
   drawn,
   file,
+  hooks,
   insertBefore,
   md,
   on,
@@ -304,7 +305,15 @@ describe('two tags with the same source', () => {
     ]);
   });
 
-  it('two tags whose words are swapped in place each still write their own', async () => {
+  it.each([
+    ['', false],
+    [', though a cleanup throws', true],
+  ])('whose words are swapped in place each still write their own%s', async (_name, throws) => {
+    if (throws) {
+      hooks.onMount = () => () => {
+        throw new Error('cleanup');
+      };
+    }
     const OTHER = TAG.replace('hourly', 'on Sunday');
     const { mine } = await drawn(docOf(TAG, OTHER));
     file(mine, OTHER, 'b');

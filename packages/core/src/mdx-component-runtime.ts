@@ -98,8 +98,11 @@ export interface ComponentSource {
   /** The tag's exact source, as in the `.mdx` file. */
   text(): string;
   /** Called with the new text after each change. `'here'` is a change made
-   *  through this component on this page. Returns the unsubscribe. */
-  on(fn: (text: string, by: 'here' | 'elsewhere') => void): () => void;
+   *  through this component on this page. `changes` says what changed, with
+   *  offsets into the text before it. Returns the unsubscribe. */
+  on(
+    fn: (text: string, by: 'here' | 'elsewhere', changes: readonly SourceChange[]) => void,
+  ): () => void;
   /** A live range of the current text; ends past the text are clamped. */
   range(from: number, to: number): SourceRange;
   /** Apply `changes`, whose offsets are all into the current text, as one

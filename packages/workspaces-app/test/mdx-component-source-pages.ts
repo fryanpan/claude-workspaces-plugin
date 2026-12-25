@@ -9,6 +9,7 @@ import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { type EditorHandle, createEditor } from '../src/editor.ts';
 import { setComponentDoc, setComponentLoaderForTest } from '../src/mdx-component.ts';
+import { createRichText } from '../src/rich-text/rich-text.ts';
 
 /**
  * Pages for the tests of a component's `source`: the real editor over its
@@ -115,7 +116,7 @@ export function useSourcePages(): void {
 }
 
 export function page(ydoc: Y.Doc, name: string, canWrite = true): EditorHandle {
-  setComponentDoc(ydoc, true, canWrite);
+  setComponentDoc(ydoc, true, canWrite, createRichText);
   const parent = document.createElement('div');
   parent.id = 'editor';
   parent.dataset.page = name;
