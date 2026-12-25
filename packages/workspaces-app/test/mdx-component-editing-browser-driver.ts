@@ -49,7 +49,16 @@ export interface WidthReading {
   tapDuring: 'pencil' | 'page';
 }
 
+/** What Edit shows on a component that offers no editing of its own. */
+export interface PlainReading {
+  button: string;
+  /** The tag's source as a reader sees it, or '' while it is hidden. */
+  source: string;
+}
+
 export interface EditingReading {
+  /** The plain component before Edit, after it, and after Done. */
+  plain: [PlainReading, PlainReading, PlainReading];
   /** Edit opened the component's own box, and not the tag's source. */
   button: string;
   boxOpen: boolean;
@@ -133,13 +142,27 @@ const STORY = `export default function mount(el, props, state, source) {
 }
 `;
 
+/** Draws one line, and never asks for the Edit button. */
+const PLAIN = `export default function mount(el) {
+  const line = document.createElement('p');
+  line.className = 'plain-words';
+  line.textContent = 'Pier notes';
+  el.append(line);
+}
+`;
+
+const PLAIN_TAG = '<Plain id="pier" />';
+
 const DOC = `# Harborlight ferry
 
 The ferry log.
 
 import Story from './parts/story.tsx'
+import Plain from './parts/plain.tsx'
 
 <Story id="ferry">${WORDS}</Story>
+
+${PLAIN_TAG}
 
 Riverbend notes below.
 `;
@@ -185,6 +208,7 @@ async function main(): Promise<void> {
     spawnSync('git', ['init', '-q'], { cwd: repo });
     writeFileSync(join(repo, 'parts', 'component.json'), '{}');
     writeFileSync(join(repo, 'parts', 'story.tsx'), STORY);
+    writeFileSync(join(repo, 'parts', 'plain.tsx'), PLAIN);
     const file = join(repo, 'ferry.mdx');
     writeFileSync(file, DOC);
     handle = createServer({
@@ -280,6 +304,27 @@ async function main(): Promise<void> {
         `(() => { const b = document.querySelector('.story-box'); b.focus(); b.setSelectionRange(${at}, ${at}); return true; })()`,
       );
 
+    step('Edit and Done on the component that offers no editing');
+    const plainBlock = `document.querySelector('#editor .plain-words').closest('.mdx-block')`;
+    await until('the plain component', async () =>
+      alice.evaluate(`!!document.querySelector('#editor .plain-words') || null`),
+    );
+    const readPlain = async () =>
+      (await alice.evaluate(`(() => {
+        const block = ${plainBlock};
+        const pre = block.querySelector('.mdx-source');
+        return {
+          button: block.querySelector('.mdx-edit').textContent,
+          source: pre.getBoundingClientRect().height > 0 ? pre.innerText.trim() : '',
+        };
+      })()`)) as PlainReading;
+    const tapPlain = () => alice.evaluate(`${plainBlock}.querySelector('.mdx-edit').click(); true`);
+    const plainBefore = await readPlain();
+    await tapPlain();
+    const plainOpen = await readPlain();
+    await tapPlain();
+    const plain: EditingReading['plain'] = [plainBefore, plainOpen, await readPlain()];
+
     step('both pages open the component’s own box');
     const drew = [await draws(alice), await draws(bob)] as const;
     await tapEdit(alice);
@@ -368,6 +413,7 @@ async function main(): Promise<void> {
     alice.close();
     bob.close();
     const reading: EditingReading = {
+      plain,
       ...opened,
       ...typed,
       drawsWhileEditing,
