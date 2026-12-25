@@ -18,7 +18,7 @@ export class FakeSource implements RichTextSource {
   /** Whether each of `edits` was called typing. */
   readonly typing: boolean[] = [];
   private readonly ranges: { from: number; to: number }[] = [];
-  private readonly listeners = new Set<(text: string, by: 'here' | 'elsewhere') => void>();
+  private readonly listeners = new Set<Parameters<RichTextSource['on']>[0]>();
   private readonly undone: string[] = [];
   private readonly done: string[] = [];
 
@@ -28,7 +28,7 @@ export class FakeSource implements RichTextSource {
     return this.value;
   }
 
-  on(fn: (text: string, by: 'here' | 'elsewhere') => void): () => void {
+  on(fn: Parameters<RichTextSource['on']>[0]): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
   }
@@ -93,7 +93,7 @@ export class FakeSource implements RichTextSource {
       r.from = mapPos(changes, r.from, -1);
       r.to = mapPos(changes, r.to, 1);
     }
-    for (const fn of [...this.listeners]) fn(this.value, by);
+    for (const fn of [...this.listeners]) fn(this.value, by, changes);
   }
 }
 

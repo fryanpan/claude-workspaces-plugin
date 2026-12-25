@@ -29,6 +29,8 @@ export interface Spelling {
   /** What the author puts before the text of the item on the line at `p`: its
    *  spaces and its bullet. Null leaves them as core writes them. */
   item?: (p: number) => { lead: string; bullet: string } | null;
+  /** Places of `written` whose mark MDX would read as the start of something. */
+  opens?: ReadonlySet<number>;
   /** Also escape a literal character markdown could read as markup. */
   escape: boolean;
 }
@@ -74,7 +76,7 @@ export function spell(
     } else if (lit === '<') out += '&lt;';
     // The board builds a component as JSX, which refuses a bare `>`.
     else if (lit === '>') out += '&gt;';
-    else if (/[a-z]/.test(lit) || opensInMdx(written, p, lit)) out += code(lit);
+    else if (/[a-z]/.test(lit) || how.opens?.has(p)) out += code(lit);
     else if (lit === '{' || lit === '}') out += code(lit);
     else if (lit === '&') {
       out += startsEntity(plain(written.slice(p, p + 40), chips), 0) ? '&amp;' : '&';
@@ -86,21 +88,28 @@ export function spell(
 
 /** The digits between the start of a line and `p`, or null when anything but
  *  markers and digits stands there. */
-export const leadTo = (written: string, p: number): string | null =>
+const leadTo = (written: string, p: number): string | null =>
   LINE_LEAD.exec(written.slice(Math.max(0, p - 80), p))?.[1] ?? null;
 
-/** Whether the mark at `p` completes something MDX reads at the start of a
- *  line and core does not, so reading it back here would not show it. */
-function opensInMdx(written: string, p: number, lit: string): boolean {
-  const back = (n: number) => literalOf(written[p - n] ?? '');
-  if (lit === '+') return leadTo(written, p) === '';
-  if (lit === '=') return /\n\s*$/.test(written.slice(Math.max(0, p - 80), p));
-  if (lit === ')') return (leadTo(written, p) ?? '') !== '';
-  if (lit === '$') return back(1) === '$' && leadTo(written, p - 1) === '';
-  if (lit === '~') return back(1) === '~' && back(2) === '~' && leadTo(written, p - 2) === '';
-  if (lit !== ':' || back(1) !== ']') return false;
-  const start = Math.max(written.lastIndexOf('\n', p), written.lastIndexOf(SEP, p)) + 1;
-  return literalOf(written.slice(start, p).trimStart()[0] ?? '') === '[';
+/** A line that MDX reads as a list, a heading, a rule, an equation, a fence or
+ *  a link definition, up to the mark to escape. */
+const OPENS =
+  /^(?:[-+*](?=[ \t]|$)|-(?=-*[ \t]*$)|#(?=#{0,5}(?:[ \t]|$))|([-_*])(?=(?:[ \t]*\1){2,}[ \t]*$)|\d{1,9}[.)](?=[ \t]|$)|\$\$|~~~|\[[^\]]+\]:)/;
+
+/** Where a mark in `written` that stands for itself would be read by MDX as the
+ *  start of something. Core knows fewer of these, so reading back does not
+ *  show them all. */
+export function openers(written: string): Set<number> {
+  const out = new Set<number>();
+  for (const m of written.matchAll(/[^\n\ue8ff]+/g)) {
+    const lead = /^\s*(?:(?:[-*>]|\d+\.)\s+)*/.exec(m[0])?.[0].length ?? 0;
+    const line = m[0].slice(lead).replace(/[\ue800-\uefff]/g, (ch) => literalOf(ch) ?? '\ufffc');
+    const under = written[m.index - 1] === '\n' && /^=+[ \t]*$/.test(line);
+    const mark = under ? 1 : (OPENS.exec(line)?.[0].length ?? 0);
+    const at = m.index + lead + mark - 1;
+    if (mark > 0 && literalOf(written[at] ?? '') !== null) out.add(at);
+  }
+  return out;
 }
 
 function needsEscape(written: string, p: number, lit: string): boolean {

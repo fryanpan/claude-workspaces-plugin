@@ -38,15 +38,34 @@ export function literalOf(ch: string): string | null {
   return code >= LITERAL && code <= LAST_LITERAL ? String.fromCharCode(code - LITERAL) : null;
 }
 
-/** Source kept as it is and shown as a fixed chip: each spelling has one
- *  private-use character for as long as the editor lives. */
+/** Source kept as it is and shown as a fixed chip. Each spelling has one
+ *  private-use character until the text no longer holds it and another needs
+ *  that character. */
 export class Chips {
   private readonly raws: string[] = [];
+  /** Which character each spelling has, the one asked for longest ago first. */
+  private readonly slots = new Map<string, number>();
+  private readonly inUse = new Set<number>();
+
+  /** A text is about to be read: only what it holds is in use. */
+  begin(): void {
+    this.inUse.clear();
+  }
 
   charFor(raw: string): string {
-    let n = this.raws.indexOf(raw);
-    if (n < 0) n = this.raws.push(raw) - 1;
-    if (FIRST_CHIP + n > LAST_RESERVED) throw new Error('This text holds too many tags to edit.');
+    let n = this.slots.get(raw);
+    if (n === undefined) {
+      n = this.raws.length;
+      if (FIRST_CHIP + n > LAST_RESERVED) {
+        const [oldest, slot] = this.slots.entries().next().value ?? ['', 0];
+        if (this.inUse.has(slot)) throw new Error('This text holds too many tags to edit.');
+        this.slots.delete(oldest);
+        n = slot;
+      }
+      this.raws[n] = raw;
+    } else this.slots.delete(raw);
+    this.slots.set(raw, n);
+    this.inUse.add(n);
     return String.fromCharCode(FIRST_CHIP + n);
   }
 
@@ -55,7 +74,7 @@ export class Chips {
   }
 
   has(raw: string): boolean {
-    return this.raws.includes(raw);
+    return this.slots.has(raw);
   }
 }
 
@@ -216,6 +235,9 @@ function sharedIndent(s: string, outside: string): string {
 /** Where a block or a blank line ends the words around `$` or a backtick. */
 const WORDS_END = /\n(?=[ \t]*(?:\r?\n|#{1,6}\s|[-*]\s|\d+\.\s|```))/g;
 const CELL_END = /(?<!\\)\||\n/g;
+/** The width after a picture, alone on its line but for footnotes. To JSX it is
+ *  an expression, so one is stored only where the author wrote the same. */
+const WIDTH = /(?<=^[ \t]*!\[[^\]\n]*\]\([^)\n]*\))\{width=[1-9]\d{0,4}\}(?=[ \t\r]*$|\^\[)/gm;
 /** A whole tag, for one whose other half is outside the range. */
 const TAG = /<\/?[A-Za-z][\w.:-]*(?:\s[^<>{}]*)?>/y;
 
@@ -227,6 +249,7 @@ function maskText(s: string, chips: Chips, outside: string): Masked {
     while (n < indent.length && s[at + n - from] === indent[n]) n++;
     return at + n - from;
   };
+  const widths = new Set([...s.matchAll(WIDTH)].map((m) => m.index));
   let i = pastIndent(0, Math.min(outside.length, indent.length));
   // A blank first line, or a range that opens on `---` reads as front matter.
   out.put('\n', 0, i);
@@ -334,6 +357,8 @@ function maskText(s: string, chips: Chips, outside: string): Masked {
       }
     } else if (ch === '\u00a0') {
       out.put(NBSP, i, ++i);
+    } else if (ch === '{' && widths.has(i)) {
+      for (const to = s.indexOf('}', i) + 1; i < to; ) out.put(s[i] as string, i, ++i);
     } else if (ch === '<' || ch === '{') {
       const br = table && ch === '<' ? /^<br\s*\/?>/i.exec(s.slice(i, i + 12))?.[0] : undefined;
       const comment = ch === '<' && s.startsWith('<!--', i) ? s.indexOf('-->', i + 4) : -1;
@@ -414,5 +439,7 @@ export function mask(source: string, chips: Chips, mode: SourceMode, indent: str
   if (RESERVED.test(source)) {
     throw new Error('This text holds private-use characters the editor cannot show.');
   }
+  chips.begin();
+  for (const [width] of source.matchAll(WIDTH)) chips.charFor(width);
   return mode === 'text' ? maskText(source, chips, indent) : maskComment(source, indent);
 }

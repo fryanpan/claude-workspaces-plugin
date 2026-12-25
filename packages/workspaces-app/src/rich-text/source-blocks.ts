@@ -17,6 +17,7 @@ import { Fragment, type Mark, type Node as PMNode, type Schema } from '@tiptap/p
 import { prosemirrorToYXmlFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import * as Y from 'yjs';
 import { CHIP_NODE } from './chip-node.ts';
+import { fitsCell } from './shape.ts';
 import {
   Chips,
   type Masked,
@@ -205,16 +206,20 @@ export class SourceGrammar {
     return out;
   }
 
+  private storable(node: PMNode): Record<string, unknown> {
+    return storable(node, (raw) => this.chips.has(raw)) ?? node.attrs;
+  }
+
   private encode(node: PMNode, inCell: boolean): PMNode {
     if (node.type.spec.code) {
       const text = encodeCode(node.textContent, inCell);
-      return node.type.create(storable(node) ?? node.attrs, text ? this.schema.text(text) : null);
+      return node.type.create(this.storable(node), text ? this.schema.text(text) : null);
     }
     if (node.isTextblock) {
       return node.type.create(node.attrs, this.encodeInline(node, inCell));
     }
     if (node.type.name === 'image') {
-      return node.type.create(this.encodeImage(storable(node) ?? node.attrs));
+      return node.type.create(this.encodeImage(this.storable(node)));
     }
     const cell = inCell || node.type.name === 'tableCell' || node.type.name === 'tableHeader';
     const kids: PMNode[] = [];
@@ -281,20 +286,6 @@ export class SourceGrammar {
       ...('footnotes' in attrs ? { footnotes: words(attrs.footnotes) } : {}),
     };
   }
-}
-
-/** False for a table cell holding more than paragraphs and lists of one level. */
-export function fitsCell(node: PMNode): boolean {
-  if (!/^table(?:Cell|Header)$/.test(node.type.name)) return true;
-  let fits = true;
-  node.forEach((block) => {
-    if (LISTS.has(block.type.name)) {
-      block.forEach((item) => {
-        if (item.childCount > 1) fits = false;
-      });
-    } else if (block.type.name !== 'paragraph') fits = false;
-  });
-  return fits;
 }
 
 function mapStrings(

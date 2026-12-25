@@ -1,6 +1,7 @@
 /** The character entities a component's source may hold, and what each shows. */
 
-const ENTITY = /&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});/y;
+/** However many zeros a number starts with, a JSX compiler reads it. */
+const ENTITY = /&(?:#\d+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]{1,31});/y;
 
 /** Whether the `&` at `at` would be read as the start of an entity. */
 export function startsEntity(text: string, at: number): boolean {

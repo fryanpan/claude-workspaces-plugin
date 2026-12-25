@@ -208,6 +208,8 @@ export class ComponentMount {
   private hooks: OwnedStateHook[] = [];
   /** The text editors the mounted bundle asked for, gone when it is. */
   private editors: RichTextHandle[] = [];
+  /** Counts the drawings, so one that is gone can tell. */
+  private drawing = 0;
   private readonly source: BlockSource;
   private destroyed = false;
   /** A mount is being taken down or made; `show` waits for it. */
@@ -335,10 +337,11 @@ export class ComponentMount {
     try {
       this.release();
       const stateFor = (id: string) => this.stateFor(id);
+      const drawing = this.drawing;
       const out = mod.default(this.host, {
         ...builtinsWith(stateFor),
         state: stateFor,
-        source: () => this.sourceFor(),
+        source: () => (drawing === this.drawing ? this.sourceFor() : undefined),
       });
       if (typeof out === 'function') this.cleanup = out as () => void;
       this.mounted = hash;
@@ -360,7 +363,10 @@ export class ComponentMount {
     const source = this.source.open();
     const make = this.live.richText;
     if (!source || !make) return source;
+    const drawing = this.drawing;
     source.richText = (host, range, opts) => {
+      // A drawing that is gone has nothing left to take an editor down.
+      if (drawing !== this.drawing) return { focus: () => {}, destroy: () => {} };
       const handle = make(host, source, range, opts);
       this.editors.push(handle);
       return handle;
@@ -401,12 +407,17 @@ export class ComponentMount {
   /** Run the mounted bundle's cleanup and drop its state listeners. The
    *  source closes last, so a cleanup can still write what it was holding. */
   private release(): void {
-    this.cleanup?.();
+    const { cleanup } = this;
     this.cleanup = null;
-    // A second `destroy` does nothing.
-    for (const e of this.editors.splice(0)) e.destroy();
-    this.source.close();
-    for (const h of this.hooks.splice(0)) h.dispose();
+    try {
+      cleanup?.();
+    } finally {
+      this.drawing++;
+      // A second `destroy` does nothing.
+      for (const e of this.editors.splice(0)) e.destroy();
+      this.source.close();
+      for (const h of this.hooks.splice(0)) h.dispose();
+    }
   }
 
   private fail(err: unknown): void {

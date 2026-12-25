@@ -18,9 +18,9 @@ import { docIdFromPathOrNull } from '../doc-path.ts';
 import { wireLinkClicks } from '../doc/link-click.ts';
 import { proseExtensions } from '../prose-extensions.ts';
 import { keepSelectAllInside } from '../select-all-inside.ts';
-import { keepSelection } from './caret.ts';
+import { holdSelection, keepSelection } from './caret.ts';
 import { chipNode } from './chip-node.ts';
-import { type Change, changesBetween, rebase } from './diff.ts';
+import { type Change, arrived, changesBetween, rebase } from './diff.ts';
 import { endOfChange, patchDoc, replaceDoc } from './patch-doc.ts';
 import { type Surroundings, rewrite, sameBlocks } from './rewrite.ts';
 import { richTextBar } from './rich-text-bar.ts';
@@ -39,8 +39,9 @@ export interface RichTextRange {
 export interface RichTextSource {
   readonly canWrite: boolean;
   text(): string;
-  /** Called after each change, when a range already reads the new text. */
-  on(fn: (text: string, by: 'here' | 'elsewhere') => void): () => void;
+  /** Called after each change, when a range already reads the new text, with
+   *  what changed in the text before it. */
+  on(fn: (text: string, by: 'here' | 'elsewhere', changes: readonly Change[]) => void): () => void;
   /** `typing` says the change is one key's, to undo with those around it. */
   edit(changes: Change[], opts?: { typing?: boolean }): { ok: true } | { ok: false; error: string };
   undo(): void;
@@ -114,12 +115,13 @@ export function createRichText(
 
   const wrap = document.createElement('div');
   wrap.className = 'cw-rich';
+  const known = (raw: string) => grammar?.chips.has(raw) ?? false;
   const extensions = proseExtensions({
     imageDocId,
     extraExtensions: [
-      chipNode((raw) => grammar?.chips.has(raw) ?? false),
+      chipNode(known),
       ...(opts.placeholder ? [Placeholder.configure({ placeholder: opts.placeholder })] : []),
-      sourceKeys(() => session, inComment),
+      sourceKeys(() => session, known, inComment),
     ],
   });
   const editor = new Editor({
@@ -166,7 +168,11 @@ export function createRichText(
 
 /** Undo and redo belong to the source, and in a comment a line break is a
  *  new line of the item. */
-function sourceKeys(session: () => RichTextSession | null, inComment: boolean) {
+function sourceKeys(
+  session: () => RichTextSession | null,
+  known: (raw: string) => boolean,
+  inComment: boolean,
+) {
   const undo = () => session()?.history('undo') ?? true;
   const redo = () => session()?.history('redo') ?? true;
   return Extension.create({
@@ -180,14 +186,19 @@ function sourceKeys(session: () => RichTextSession | null, inComment: boolean) {
           () => commands.liftEmptyBlock(),
           () => commands.splitBlock(),
         ]);
+      // A heading is one line, and markdown has no underline.
+      const lineBreak = () => (inComment ? enter() : this.editor.isActive('heading'));
       return {
+        'Mod-u': () => true,
+        'Mod-U': () => true,
+        'Shift-Enter': lineBreak,
+        'Mod-Enter': lineBreak,
         'Mod-z': undo,
         'Shift-Mod-z': redo,
         'Mod-y': redo,
         // The same keys on a Russian layout, as Tiptap's own undo binds them.
         'Mod-я': undo,
         'Shift-Mod-я': redo,
-        ...(inComment ? { 'Shift-Enter': enter, 'Mod-Enter': enter } : {}),
       };
     },
     addProseMirrorPlugins() {
@@ -195,7 +206,7 @@ function sourceKeys(session: () => RichTextSession | null, inComment: boolean) {
         new Plugin({
           appendTransaction: (trs, _old, state) => {
             if (!trs.some((t) => t.docChanged && !t.getMeta('preventUpdate'))) return null;
-            return tidy(state);
+            return tidy(state, known);
           },
           props: {
             // A cell holds words, so what would start a block stays as typed.
@@ -231,6 +242,11 @@ function sourceKeys(session: () => RichTextSession | null, inComment: boolean) {
 class RichTextSession {
   /** The source as the editor now shows it. */
   private seen: ParsedSource;
+  /** What was changed elsewhere since, each set in the text the one before it
+   *  left, counted from the range's start. */
+  private news: Change[][] = [];
+  /** Where the range started when the source last changed. */
+  private start: number;
   /** Inside our own `edit`, whose echo is not news. */
   private writing = false;
   /** A change arrived while letters were being composed. */
@@ -247,6 +263,7 @@ class RichTextSession {
     private readonly range: RichTextRange,
     private readonly grammar: SourceGrammar,
   ) {
+    this.start = range.from;
     this.seen = this.read(range.text());
     this.apply((tr) => replaceDoc(tr, this.seen.doc));
     this.status.className = 'cw-rich-status';
@@ -257,8 +274,14 @@ class RichTextSession {
     editor.on('transaction', () => {
       if (this.held && !editor.view.composing) queueMicrotask(() => this.settle());
     });
-    this.unsubscribe = source.on(() => {
-      if (!this.writing) this.pull();
+    this.unsubscribe = source.on((_text, _by, changes) => {
+      const { start } = this;
+      this.start = range.from;
+      if (this.writing) return;
+      this.news.push(
+        changes.map((c) => ({ from: c.from - start, to: c.to - start, insert: c.insert })),
+      );
+      this.pull();
     });
   }
 
@@ -305,14 +328,18 @@ class RichTextSession {
     }
     const { parsed } = wanted;
     let changes: Change[] = changesBetween(this.seen.source, parsed.source);
-    const now = this.range.text();
-    if (now !== this.seen.source) changes = rebase(changes, changesBetween(this.seen.source, now));
+    const news = arrived(this.seen.source, this.range.text(), this.news).map((theirs) => {
+      const later = rebase(theirs, changes, -1);
+      changes = rebase(changes, theirs);
+      return later;
+    });
     const out = changes.length > 0 ? this.write(changes) : { ok: true as const };
     if (!out.ok) {
       this.refuse(out.error);
       return;
     }
     this.seen = parsed;
+    this.news = news;
     this.say('');
     this.pull();
   }
@@ -341,6 +368,7 @@ class RichTextSession {
   private pull(): void {
     const now = this.range.text();
     if (now === this.seen.source) {
+      this.news = [];
       this.editor.setEditable(this.source.canWrite, false);
       this.readable();
       return;
@@ -349,7 +377,11 @@ class RichTextSession {
       this.held = true;
       return;
     }
+    const { doc, selection } = this.editor.state;
+    const was = this.seen;
+    let hold: ReturnType<typeof holdSelection>;
     try {
+      hold = holdSelection(doc, selection, was, this.grammar);
       this.seen = this.read(now);
     } catch (err) {
       this.unreadable = true;
@@ -359,7 +391,9 @@ class RichTextSession {
     }
     this.editor.setEditable(this.source.canWrite, false);
     this.readable();
-    this.show();
+    const news = arrived(was.source, now, this.news);
+    this.news = [];
+    this.show((tr) => hold(tr, this.seen, news));
   }
 
   private readable(): void {
@@ -367,8 +401,9 @@ class RichTextSession {
     this.unreadable = false;
   }
 
-  /** Make the editor show `seen`, changing only the blocks that differ. */
-  private show(): void {
+  /** Make the editor show `seen`, changing only the blocks that differ, and
+   *  `place` the selection. Without it, what goes is this person's own. */
+  private show(place?: (tr: Transaction) => void): void {
     const { editor, seen, grammar } = this;
     if (editor.view.composing) {
       this.held = true;
@@ -377,6 +412,7 @@ class RichTextSession {
     if (sameBlocks(grammar.blocksOf(editor.state.doc), seen.blocks)) return;
     const { doc: was, selection } = editor.state;
     const caret = selection.from;
+    const settle = place ?? ((tr: Transaction) => keepSelection(tr, was, selection));
     const written = (node: PMNode) => grammar.written(node);
     this.apply((tr) => {
       patchDoc(
@@ -390,12 +426,12 @@ class RichTextSession {
           caret > pos &&
           caret < pos + node.nodeSize,
       );
-      keepSelection(tr, was, selection);
+      settle(tr);
     });
     if (!sameBlocks(grammar.blocksOf(editor.state.doc), seen.blocks)) {
       this.apply((tr) => {
         replaceDoc(tr, seen.doc);
-        keepSelection(tr, was, selection);
+        settle(tr);
       });
     }
   }

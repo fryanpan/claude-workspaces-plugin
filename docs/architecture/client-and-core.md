@@ -366,8 +366,8 @@ markdown reader sees only markdown; `source-blocks.ts` turns the range into
 editor blocks and blocks into source; `rewrite.ts` finds the smallest edits
 that say what a person changed and re-reads the result before it is written,
 so an untouched block keeps its bytes; `patch-doc.ts` brings a remote change
-into the open editor block by block, and `caret.ts` keeps the caret on its
-letters. A quote block and a fence inside a code block are refused, since
+into the open editor block by block, and `caret.ts` holds the caret to the
+source character beside it, moved past the change the source reports. A quote block and a fence inside a code block are refused, since
 neither has a spelling a component's build accepts. The doc page hands the
 editor to `mdx-component.ts` (`setComponentDoc`), because the editor's own
 blocks import that module. `prose-extensions.ts` is the one list of

@@ -158,13 +158,48 @@ export function mapPos(changes: readonly Change[], pos: number, side: -1 | 1): n
   return pos + shift;
 }
 
-/** `changes`, made to the same text as `past`, moved to apply after it. */
-export function rebase(changes: readonly Change[], past: readonly Change[]): Change[] {
+/** `changes`, made to the same text as `past`, moved to apply after it. What
+ *  `past` put inside words that `changes` take out is kept. `side` says which
+ *  goes first of two insertions at one place: `past`'s (1) or `changes`' (-1). */
+export function rebase(
+  changes: readonly Change[],
+  past: readonly Change[],
+  side: -1 | 1 = 1,
+): Change[] {
   let floor = 0;
-  return changes.map((c) => {
-    const from = Math.max(floor, mapPos(past, c.from, 1));
-    const to = Math.max(from, mapPos(past, c.to, -1));
-    floor = to;
-    return { from, to, insert: c.insert };
+  return changes.flatMap((c) => {
+    const cuts = past.filter((p) => p.insert !== '' && p.from > c.from && p.to < c.to);
+    const starts = [c.from, ...cuts.map((p) => p.to)];
+    const ends = [...cuts.map((p) => p.from), c.to];
+    return starts.map((start, k) => {
+      const stop = ends[k] as number;
+      const from = Math.max(floor, mapPos(past, start, start === stop ? side : 1));
+      const to = Math.max(from, mapPos(past, stop, -1));
+      floor = to;
+      return { from, to, insert: k === 0 ? c.insert : '' };
+    });
   });
+}
+
+/** What turned `was` into `now`, one set of changes after another: as `told`
+ *  by the source, whose changes may lie outside this text, or worked out from
+ *  the two when those do not lead there. */
+export function arrived(was: string, now: string, told: readonly Change[][]): Change[][] {
+  let text = was;
+  const out = told.map((set) => {
+    const inside = set
+      .filter((c) => !(c.from < 0 && c.to <= 0) && !(c.from >= text.length && c.to > text.length))
+      .flatMap((c) => {
+        if (c.from === c.to || c.insert === '') return [c];
+        // Words written over others: what is in both was not touched.
+        return changesBetween(text.slice(c.from, c.to), c.insert).map((d) => ({
+          from: c.from + d.from,
+          to: c.from + d.to,
+          insert: d.insert,
+        }));
+      });
+    text = applyChanges(text, inside);
+    return inside;
+  });
+  return text === now ? out : [changesBetween(was, now)];
 }

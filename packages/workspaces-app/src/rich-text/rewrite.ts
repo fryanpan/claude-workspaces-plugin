@@ -10,17 +10,13 @@
  * whole. When no way reads back exactly, nothing is written.
  */
 import type { Node as PMNode } from '@tiptap/pm/model';
-import { alignBlock } from './align.ts';
-import { type Change, type Located, applyChanges, changesBetween, matchRuns } from './diff.ts';
-import {
-  type ParsedSource,
-  type SourceBlock,
-  type SourceGrammar,
-  type WrittenBlock,
-  fitsCell,
-} from './source-blocks.ts';
-import { SEP, type SourceMode, literalOf, plain } from './source-codec.ts';
-import { type Spelling, code, leadTo, spell } from './spell.ts';
+import { alignBlocks } from './align.ts';
+import { type Change, applyChanges, changesBetween, matchRuns } from './diff.ts';
+import { itemNear, newOpeners, numbered, oneNumber, withRawNeighbours } from './neighbours.ts';
+import { fitsCell, shapeOf } from './shape.ts';
+import type { ParsedSource, SourceBlock, SourceGrammar, WrittenBlock } from './source-blocks.ts';
+import { SEP, type SourceMode } from './source-codec.ts';
+import { type Spelling, code, openers, spell } from './spell.ts';
 
 /** What stands beside the range on its first and last lines. */
 export interface Surroundings {
@@ -57,6 +53,11 @@ const sameBlock = (x: WrittenBlock, y: WrittenBlock) =>
 export const sameBlocks = (a: readonly WrittenBlock[], b: readonly WrittenBlock[]): boolean =>
   a.length === b.length && a.every((x, i) => sameBlock(x, b[i] as WrittenBlock));
 
+/** Whether `now`, read from a source, looks as the editor's `next` does. */
+const reads = (now: readonly WrittenBlock[], next: readonly WrittenBlock[]): boolean =>
+  sameBlocks(now, next) &&
+  now.every((b, i) => shapeOf(b.node) === shapeOf((next[i] as WrittenBlock).node));
+
 export function rewrite(
   grammar: SourceGrammar,
   was: ParsedSource,
@@ -84,7 +85,7 @@ export function rewrite(
       } catch {
         continue;
       }
-      if (sameBlocks(parsed.blocks, next)) return { ok: true, parsed };
+      if (reads(parsed.blocks, next)) return { ok: true, parsed };
     }
   }
   return { ok: false, why: 'This change cannot be stored in the source.' };
@@ -168,11 +169,14 @@ function refusal(regions: Region[], mode: SourceMode): string | null {
   const equation = (n: PMNode) =>
     n.type.spec.code === true &&
     n.attrs.language === 'math-display' &&
-    !/^\$\$[^$]*\n\$\$\s*$/.test(n.textContent);
+    (!/^\$\$[^$]*\n\$\$\s*$/.test(n.textContent) ||
+      // A reader without equations takes such a line as module code.
+      /^\s*(?:im|ex)port\b/m.test(n.textContent));
   for (const { old, next } of regions) {
     if (holds(next, (n) => !fitsCell(n)))
-      return 'A table cell holds only words and lists of one level.';
-    if (holds(next, equation)) return 'An equation block starts and ends with a line of $$.';
+      return 'A table cell holds only words and lists of one level, and cannot be merged.';
+    if (holds(next, equation))
+      return 'An equation block starts and ends with a line of $$, and holds no import or export.';
     if (holds(next, fence)) return 'A code block cannot hold a line that starts with ```.';
     if (mode === 'text' && holds(next, quote) && !holds(old, quote)) {
       return 'A component’s text cannot hold a quote block.';
@@ -315,7 +319,8 @@ function padded(
 
 function spellAll(blocks: readonly WrittenBlock[], grammar: SourceGrammar, way: Way): string {
   const text = joined(blocks);
-  return spell(text, 0, text.length, grammar.chips, way);
+  const opens = way.mode === 'text' ? openers(text) : undefined;
+  return spell(text, 0, text.length, grammar.chips, { ...way, opens });
 }
 
 /** The source of `old` with only the characters that changed rewritten. */
@@ -327,32 +332,22 @@ function patched(
   way: Way,
   bare: Span[],
 ): string {
-  const before = joined(old);
-  const after = joined(next);
-  const at: number[] = [];
-  const end: number[] = [];
-  old.forEach((b, k) => {
-    const prev = old[k - 1];
-    if (prev) {
-      at.push(prev.to);
-      end.push(b.from);
-    }
-    alignBlock(was, b, at, end);
-  });
   const start = old[0]?.from ?? 0;
   const stop = old[old.length - 1]?.to ?? start;
+  const number = oneNumber(was.source.slice(start, stop));
+  const blocks = numbered(old, number);
+  const before = joined(blocks);
+  const after = joined(numbered(next, number));
+  const { at, end } = alignBlocks(was, blocks);
   let floor = start;
   const edits = changesBetween(before, after);
-  const changes = edits.map((change, k) => {
-    const c =
-      way.mode === 'comment'
-        ? change
-        : withLineStart(
-            withRawNeighbours(change, before, after),
-            after,
-            edits[k + 1]?.from ?? before.length,
-            grammar,
-          );
+  const comment = way.mode === 'comment';
+  const wide = comment ? edits : edits.map((e) => withRawNeighbours(e, before, after));
+  const opens = comment
+    ? { now: new Set<number>(), kept: [] }
+    : newOpeners(before, edits, (n) => was.source.slice(at[n], end[n]).includes('\n'));
+  const how = { ...way, opens: opens.now };
+  const changes = wide.map((c) => {
     const from = Math.max(
       floor,
       c.from < c.to ? (at[c.from] ?? stop) : c.from > 0 ? (end[c.from - 1] ?? stop) : start,
@@ -369,9 +364,17 @@ function patched(
       was.source[from - 1] === '\n';
     const insert =
       (blank ? way.indent : '') +
-      spell(after, c.at, c.at + c.insert.length, grammar.chips, { ...way, item });
+      spell(after, c.at, c.at + c.insert.length, grammar.chips, { ...how, item });
     return { from, to, insert };
   });
+  for (const mark of opens.kept) {
+    const from = at[mark.was] ?? stop;
+    // One the author escaped already, or that a change rewrites, needs nothing.
+    if (end[mark.was] !== from + 1) continue;
+    if (wide.some((c) => c.from <= mark.was && mark.was < c.to)) continue;
+    const insert = spell(after, mark.now, mark.now + 1, grammar.chips, how);
+    changes.push({ from, to: from + 1, insert });
+  }
   const all = [...changes, ...escapedIn(bare, changes, was.source)].sort((x, y) => x.from - y.from);
   return applyChanges(
     was.source.slice(start, stop),
@@ -395,74 +398,4 @@ function escapedIn(bare: Span[], changes: Change[], source: string): Change[] {
       const insert = ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : code(ch);
       return { from: at, to: at + 1, insert };
     });
-}
-
-/** `change` with the mark it leaves at the start of a line, which MDX would
- *  read there: `+ x` once the words before it are on another line. */
-function withLineStart(
-  change: Located,
-  after: string,
-  limit: number,
-  grammar: SourceGrammar,
-): Located {
-  const end = change.at + change.insert.length;
-  if (change.insert === '' || leadTo(after, end) !== '') return change;
-  const rest = plain(after.slice(end, end + 200), grammar.chips);
-  const mark = /^(?:\+|=+|\d+\)|\$\$|~~~|\[[^\]\n]*\]:)/.exec(rest)?.[0].length ?? 0;
-  if (mark === 0 || change.to + mark > limit) return change;
-  return { ...change, to: change.to + mark, insert: after.slice(change.at, end + mark) };
-}
-
-/** How the author writes the item nearest to the one `after` has on the line
- *  at `p`, as deep or, failing that, less deep. A list that changes its marker
- *  is two lists, and one that changes its indentation is another level. */
-function itemNear(
-  p: number,
-  change: Located,
-  before: string,
-  after: string,
-  was: ParsedSource,
-  sourceOf: (n: number) => number | undefined,
-): { lead: string; bullet: string } | null {
-  const line = Math.max(after.lastIndexOf('\n', p - 1), after.lastIndexOf(SEP, p - 1)) + 1;
-  const depth = /^ */.exec(after.slice(line, line + 80))?.[0].length ?? 0;
-  let near: { at: number; depth: number } | null = null;
-  for (const m of before.matchAll(/(?<=^|[\n\ue8ff])( *)(?:-|\d+\.) /g)) {
-    const own = m[1]?.length ?? 0;
-    const at = m.index + own;
-    if (own > depth || (near && own < near.depth)) continue;
-    const closer = near && Math.abs(at - change.from) >= Math.abs(near.at - change.from);
-    if (!near || own > near.depth || !closer) near = { at, depth: own };
-  }
-  let marker = near ? sourceOf(near.at) : undefined;
-  if (!near || marker === undefined) return null;
-  const s = was.source;
-  while (s[marker] === ' ' || s[marker] === '\t') marker++;
-  const spaces = s.slice(s.lastIndexOf('\n', marker - 1) + 1, marker);
-  const { indent } = was.masked;
-  const lead =
-    spaces.trim() === '' && spaces.startsWith(indent)
-      ? spaces.slice(indent.length)
-      : ' '.repeat(near.depth);
-  return {
-    lead: lead + ' '.repeat(depth - near.depth),
-    bullet: near.depth === depth && s[marker] === '*' ? '*' : '-',
-  };
-}
-
-const isRaw = (ch: string | undefined) => /[<>{}]/.test(literalOf(ch ?? '') ?? '');
-
-/** `change` with any `<`, `>`, `{` or `}` touching it, which the author may
- *  have left unescaped and which may open a tag beside new letters. */
-function withRawNeighbours(change: Located, before: string, after: string): Located {
-  let { from, to, at, insert } = change;
-  while (from > 0 && at > 0 && isRaw(before[from - 1])) {
-    from--;
-    at--;
-    insert = (after[at] ?? '') + insert;
-  }
-  // One on the far side of a space or a new line reads as it did.
-  const apart = /^\s?$/.test(after[at + insert.length - 1] ?? '');
-  while (!apart && to < before.length && isRaw(before[to])) insert += before[to++];
-  return { from, to, at, insert };
 }

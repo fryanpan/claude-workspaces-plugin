@@ -18,13 +18,27 @@ function fold(text: string): string {
   return out;
 }
 
-/** Append, for each character of `block.written`, the source it came from. */
-export function alignBlock(
+/** For each character of `blocks` written one after another, where the source
+ *  it came from starts and ends. */
+export function alignBlocks(
   was: ParsedSource,
-  block: SourceBlock,
-  at: number[],
-  end: number[],
-): void {
+  blocks: readonly SourceBlock[],
+): { at: number[]; end: number[] } {
+  const at: number[] = [];
+  const end: number[] = [];
+  blocks.forEach((b, k) => {
+    const prev = blocks[k - 1];
+    if (prev) {
+      at.push(prev.to);
+      end.push(b.from);
+    }
+    alignBlock(was, b, at, end);
+  });
+  return { at, end };
+}
+
+/** Append, for each character of `block.written`, the source it came from. */
+function alignBlock(was: ParsedSource, block: SourceBlock, at: number[], end: number[]): void {
   const { masked } = was;
   const written = block.written.split('\n');
   const source = masked.text.slice(block.maskFrom, block.maskTo).split('\n');

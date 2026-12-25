@@ -140,7 +140,7 @@ export default function mount(el, props, state, source) {
 | --- | --- |
 | `canWrite` | False on a read-only page and once the block is gone. It can change, so read it each time. |
 | `text()` | The tag's exact source. |
-| `on(fn)` | Calls `fn(text, by)` after each change. `by` is `'here'` for a change made through this component on this page, else `'elsewhere'`. Returns the unsubscribe. |
+| `on(fn)` | Calls `fn(text, by, changes)` after each change. `by` is `'here'` for a change made through this component on this page, else `'elsewhere'`. `changes` is `[{ from, to, insert }]`, with offsets into the text before the change. Returns the unsubscribe. |
 | `range(from, to)` | A span that keeps its place as others type. Text inserted at either end is inside it. |
 | `edit(changes, opts?)` | Applies `[{ from, to, insert }]`, all offsets into the current `text()`, as one undo step. For a call at each key pass `{ typing: true }`: keys less than half a second apart then undo together. Returns `{ ok: true }`, or `{ ok: false, error }` with nothing changed. |
 | `undo()`, `redo()` | Only this page's changes made through this component. |
