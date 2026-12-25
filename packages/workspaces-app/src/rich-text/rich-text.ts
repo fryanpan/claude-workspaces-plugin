@@ -24,7 +24,8 @@ import { type Change, changesBetween, rebase } from './diff.ts';
 import { endOfChange, patchDoc, replaceDoc } from './patch-doc.ts';
 import { type Surroundings, rewrite, sameBlocks } from './rewrite.ts';
 import { richTextBar } from './rich-text-bar.ts';
-import { type ParsedSource, SourceGrammar, storable } from './source-blocks.ts';
+import { type ParsedSource, SourceGrammar } from './source-blocks.ts';
+import { tidy } from './tidy.ts';
 
 /** The live span of the source being edited. Text inserted at either end is
  *  inside it. */
@@ -67,6 +68,9 @@ const COMPOSITION_SETTLE_MS = 50;
 const isTyping = (changes: Change[]): boolean =>
   changes.length === 1 && changes.every((c) => c.insert.length <= 8 && c.to - c.from <= 8);
 
+/** Words that turn a paragraph into another block as they are typed. */
+const STARTS_BLOCK = /^(?:(?:#{1,6}|[-+*>]|\d+\.|```\S*|~~~\S*|\$\$|___|\*\*\*)\s|---|—-)$/;
+
 /** What a further line of the comment item at `range` starts with: the
  *  indentation its lines already have, or the width of the item's marker. */
 function commentIndent(source: RichTextSource, range: RichTextRange): string {
@@ -90,6 +94,8 @@ function surroundings(source: RichTextSource, range: RichTextRange): Surrounding
     midEnd: after !== '',
     tagged: before.endsWith('>') || after.startsWith('</'),
     indent: /^[ \t]*/.exec(lead)?.[0] ?? '',
+    eol: /\r\n/.test(text) ? '\r\n' : '\n',
+    star: lead.endsWith('*'),
   };
 }
 
@@ -187,17 +193,20 @@ function sourceKeys(session: () => RichTextSession | null, inComment: boolean) {
     addProseMirrorPlugins() {
       return [
         new Plugin({
-          // A pasted picture or code block shows only what the source keeps.
           appendTransaction: (trs, _old, state) => {
             if (!trs.some((t) => t.docChanged && !t.getMeta('preventUpdate'))) return null;
-            const tr = state.tr;
-            state.doc.descendants((node, pos) => {
-              const attrs = storable(node);
-              if (attrs) tr.setNodeMarkup(pos, undefined, attrs, node.marks);
-            });
-            return tr.docChanged ? tr : null;
+            return tidy(state);
           },
           props: {
+            // A cell holds words, so what would start a block stays as typed.
+            handleTextInput: (view, from, to, text) => {
+              const { $from } = view.state.selection;
+              if (!/^table(?:Cell|Header)$/.test($from.node(-1)?.type.name ?? '')) return false;
+              const line = $from.parent.textBetween(0, $from.parentOffset, '', ' ') + text;
+              if (!STARTS_BLOCK.test(line)) return false;
+              view.dispatch(view.state.tr.insertText(text, from, to));
+              return true;
+            },
             handleDOMEvents: {
               // The browser's own Undo, from a menu or a shake.
               beforeinput: (_view, ev) => {

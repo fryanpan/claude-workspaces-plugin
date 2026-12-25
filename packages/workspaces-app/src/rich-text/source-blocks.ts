@@ -28,6 +28,7 @@ import {
   mask,
   plain,
 } from './source-codec.ts';
+import { storable } from './tidy.ts';
 
 export interface WrittenBlock {
   written: string;
@@ -271,29 +272,6 @@ export class SourceGrammar {
       ...('footnotes' in attrs ? { footnotes: words(attrs.footnotes) } : {}),
     };
   }
-}
-
-/** A code block's or an image's attributes as the source can hold them, or null
- *  when it holds them already. A language is one word; an image's words lose
- *  what would end them; and core stores a width as `{width=…}`, which inside a
- *  component is an expression, so there is none. */
-export function storable(node: PMNode): Record<string, unknown> | null {
-  const without = (v: unknown, ends: RegExp, put: string) =>
-    typeof v === 'string' ? v.replace(ends, put) : v;
-  let attrs: Record<string, unknown> = node.attrs;
-  if (node.type.spec.code && typeof attrs.language === 'string') {
-    const word = attrs.language.trim().split(/\s/)[0] ?? '';
-    attrs = { ...attrs, language: word.replace(/[<>{}&`\ue800-\uefff]/g, '') || null };
-  } else if (node.type.name === 'image') {
-    attrs = {
-      ...attrs,
-      alt: without(attrs.alt, /[\]\n]/g, ' '),
-      title: without(attrs.title, /["\n]/g, ' '),
-      ...('width' in attrs ? { width: null } : {}),
-      ...('footnotes' in attrs ? { footnotes: without(attrs.footnotes, /\n/g, ' ') } : {}),
-    };
-  }
-  return Object.keys(attrs).every((k) => attrs[k] === node.attrs[k]) ? null : attrs;
 }
 
 function mapStrings(

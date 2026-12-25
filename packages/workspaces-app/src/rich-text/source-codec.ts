@@ -27,7 +27,7 @@ export const SEP = '\ue8ff';
 const FIRST_CHIP = 0xe900;
 const LAST_RESERVED = 0xefff;
 
-const RESERVED = /[\ue800-\uefff]/;
+export const RESERVED = /[\ue800-\uefff]/;
 const PUNCTUATION = /[!-/:-@[-`{-~]/;
 
 export const literal = (ch: string): string => String.fromCharCode(LITERAL + ch.charCodeAt(0));
@@ -113,7 +113,7 @@ export function encodeHref(href: string, chips: Chips): string {
   for (let i = 0; i < href.length; i++) {
     const ch = href[i] as string;
     if (RESERVED.test(ch)) continue;
-    if (/[\s<>{})|]/.test(ch))
+    if (/[\s<>{}()|\\]/.test(ch))
       out += `%${ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`;
     else out += ch === '&' && startsEntity(href, i) ? literal(ch) : ch;
   }
@@ -129,12 +129,16 @@ export interface Masked {
   end: number[];
   /** What every line of the source starts with, left out of `text`. */
   indent: string;
+  /** Where the source holds code or TeX: a bare brace there is an expression
+   *  to the board's build, though the editor shows it as a letter. */
+  code: { from: number; to: number }[];
 }
 
 class MaskBuilder {
   private text = '';
   private readonly at: number[] = [];
   private readonly end: number[] = [];
+  readonly code: { from: number; to: number }[] = [];
 
   /** `chars` stands for source `from`..`to`. */
   put(chars: string, from: number, to: number): void {
@@ -146,7 +150,7 @@ class MaskBuilder {
   }
 
   done(indent: string): Masked {
-    return { text: this.text, at: this.at, end: this.end, indent };
+    return { text: this.text, at: this.at, end: this.end, indent, code: this.code };
   }
 }
 
@@ -169,7 +173,8 @@ function fencedEnd(s: string, i: number): number | null {
   for (let at = lineEnd(s, i) + 1; at <= s.length; at = lineEnd(s, at) + 1) {
     const line = s.slice(at, lineEnd(s, at));
     if (code ? CODE_FENCE.test(line) : mathFenceCloses(unquoted(line), dollars)) {
-      return lineEnd(s, at);
+      const end = lineEnd(s, at);
+      return end < s.length && s[end - 1] === '\r' ? end - 1 : end;
     }
   }
   // Core runs an unclosed code fence to the end, and reads an unclosed `$$`
@@ -209,7 +214,10 @@ function sharedIndent(s: string, outside: string): string {
 }
 
 /** Where a block or a blank line ends the words around `$` or a backtick. */
-const WORDS_END = /\n(?=[ \t]*(?:\r?\n|#{1,6}\s|[-*]\s|\d+\.\s))/g;
+const WORDS_END = /\n(?=[ \t]*(?:\r?\n|#{1,6}\s|[-*]\s|\d+\.\s|```))/g;
+const CELL_END = /(?<!\\)\||\n/g;
+/** A whole tag, for one whose other half is outside the range. */
+const TAG = /<\/?[A-Za-z][\w.:-]*(?:\s[^<>{}]*)?>/y;
 
 function maskText(s: string, chips: Chips, outside: string): Masked {
   const out = new MaskBuilder();
@@ -231,8 +239,10 @@ function maskText(s: string, chips: Chips, outside: string): Masked {
   /** Where the words around `i` end. */
   const wordsEnd = () => {
     if (paragraphEnd <= i) {
-      WORDS_END.lastIndex = i;
-      paragraphEnd = WORDS_END.exec(s)?.index ?? s.length;
+      const end = table ? CELL_END : WORDS_END;
+      end.lastIndex = i;
+      paragraphEnd = end.exec(s)?.index ?? s.length;
+      if (/^\s*#{1,6}\s/.test(line)) paragraphEnd = Math.min(paragraphEnd, lineEnd(s, i));
     }
     return paragraphEnd;
   };
@@ -244,7 +254,8 @@ function maskText(s: string, chips: Chips, outside: string): Masked {
     fresh = true;
   };
   const isBreak = () => s[i] === '\n' || (s[i] === '\r' && s[i + 1] === '\n');
-  const verbatim = (to: number) => {
+  const verbatim = (to: number, from = i) => {
+    out.code.push({ from, to });
     while (i < to) {
       CODE_ESCAPE.lastIndex = i;
       const esc = s[i] === '&' ? CODE_ESCAPE.exec(s)?.[0] : undefined;
@@ -273,7 +284,8 @@ function maskText(s: string, chips: Chips, outside: string): Masked {
       const fenced = fencedEnd(s, i);
       table = false;
       if (fenced !== null) {
-        verbatim(fenced);
+        // The words after a fence's backticks are not its code.
+        verbatim(fenced, lineEnd(s, i));
         continue;
       }
       line = s.slice(i, lineEnd(s, i));
@@ -325,7 +337,12 @@ function maskText(s: string, chips: Chips, outside: string): Masked {
     } else if (ch === '<' || ch === '{') {
       const br = table && ch === '<' ? /^<br\s*\/?>/i.exec(s.slice(i, i + 12))?.[0] : undefined;
       const comment = ch === '<' && s.startsWith('<!--', i) ? s.indexOf('-->', i + 4) : -1;
-      const to = br ? null : comment > 0 ? comment + 3 : mdxInlineEnd(s, i);
+      TAG.lastIndex = i;
+      const to = br
+        ? null
+        : comment > 0
+          ? comment + 3
+          : (mdxInlineEnd(s, i) ?? (TAG.test(s) ? TAG.lastIndex : null));
       if (br) for (const c of br) out.put(c, i, ++i);
       else if (to !== null) chip(to);
       else {
@@ -344,7 +361,7 @@ function maskComment(s: string, indent: string): Masked {
   out.put('\n', 0, 0);
   /** The line before this one, and where it stopped. */
   let prev: { text: string; stop: number } | null = null;
-  let fenced = false;
+  let fencedTo = -1;
   for (let at = 0; at <= s.length; at = lineEnd(s, at) + 1) {
     const nl = lineEnd(s, at);
     const stop = nl < s.length && nl > at && s[nl - 1] === '\r' ? nl - 1 : nl;
@@ -355,18 +372,21 @@ function maskComment(s: string, indent: string): Masked {
       out.put('\n', prev.stop, i);
       // Each line of an item stands on its own line, so here it is a paragraph.
       const joined = [isTableLine, isQuoteLine].some((is) => is(text) && is(prev?.text ?? ''));
-      if (!fenced && !joined) out.put('\n', i, i);
+      if (at > fencedTo && !joined) out.put('\n', i, i);
     }
-    const fence = CODE_FENCE.test(text);
-    let codeTo = fenced || fence ? stop : i;
-    if (fence) fenced = !fenced;
+    if (at > fencedTo) fencedTo = fencedEnd(s, i) ?? -1;
+    let codeTo = at <= fencedTo ? stop : i;
     while (i < stop) {
       if (i >= codeTo && s[i] === '`') {
         const close = s.indexOf('`', i + 1);
         if (close > i + 1 && close < stop) codeTo = close + 1;
+      } else if (i >= codeTo && s[i] === '$') {
+        const math = mathTextAt(s.slice(0, stop), i);
+        if (math?.kind === 'math') codeTo = math.end;
       }
       if (s.startsWith('*\\/', i)) {
-        out.put(literal('*'), i, i + 1);
+        // The star may still close bold; one that is only a star is `\*`.
+        out.put('*', i, i + 1);
         out.put(literal('/'), i + 1, i + 3);
         i += 3;
       } else if (
@@ -395,102 +415,4 @@ export function mask(source: string, chips: Chips, mode: SourceMode, indent: str
     throw new Error('This text holds private-use characters the editor cannot show.');
   }
   return mode === 'text' ? maskText(source, chips, indent) : maskComment(source, indent);
-}
-
-// ── Written markdown → source ──────────────────────────────────────────────
-
-/** Markdown's own marks, wherever they stand on a line. */
-const MARKUP = /[\\`*_~[\]$|^]/;
-/** What only means something at the start of a line. */
-const LINE_MARKUP = /[#+\->:]/;
-/** A line up to its bullet, with what follows that. */
-const BULLET = /(?:^|[\n\ue8ff]) *- $/;
-/** The markers core has already written before a line's words. */
-const LINE_LEAD = /(?:^|[\n\ue8ff])\s*(?:(?:[-*>]|\d+\.|#{1,6})\s+)*(\d*)$/;
-
-const code = (ch: string) => `&#${ch.charCodeAt(0)};`;
-
-export interface Spelling {
-  mode: SourceMode;
-  /** The line break the source uses. */
-  eol: string;
-  /** What each line of the source starts with. */
-  indent: string;
-  emphasis: '*' | '_';
-  /** The marker of the bulleted item written at `p`; core writes `-`. */
-  bullet?: (p: number) => string;
-  /** Also escape a literal character markdown could read as markup. */
-  escape: boolean;
-}
-
-/** `written[from..to]` as source. The rest of `written` is its context. */
-export function spell(
-  written: string,
-  from: number,
-  to: number,
-  chips: Chips,
-  how: Spelling,
-): string {
-  const newline = how.eol + how.indent;
-  let out = '';
-  for (let p = from; p < to; p++) {
-    const ch = written[p] as string;
-    const lit = literalOf(ch);
-    if (ch === SEP) out += how.mode === 'comment' ? newline : how.eol + newline;
-    else if (ch === '\n') out += written[p + 1] === '\n' ? how.eol : newline;
-    else if (ch === NBSP) out += how.mode === 'comment' ? '\u00a0' : '&nbsp;';
-    else if (lit === null) {
-      // The only bare `<` core writes is a table cell's line break.
-      if (written.startsWith('<br>', p) && p + 4 <= to) {
-        out += '<br/>';
-        p += 3;
-      } else if (ch === '*' && written[p - 1] !== '*' && written[p + 1] !== '*') {
-        out += how.emphasis;
-      } else if (
-        ch === '-' &&
-        how.bullet &&
-        BULLET.test(written.slice(Math.max(0, p - 40), p + 2))
-      ) {
-        out += how.bullet(p);
-      } else out += chips.rawOf(ch) ?? ch;
-    } else if (how.mode === 'comment') {
-      // Nothing decodes an entity there, so markdown's own escape is used.
-      out += how.escape && needsEscape(written, p, lit) ? `\\${lit}` : lit;
-    } else if (lit === '<') out += '&lt;';
-    // The board builds a component as JSX, which refuses a bare `>`.
-    else if (lit === '>') out += '&gt;';
-    else if (/[a-z]/.test(lit) || opensInMdx(written, p, lit)) out += code(lit);
-    else if (lit === '{' || lit === '}') out += code(lit);
-    else if (lit === '&') {
-      out += startsEntity(plain(written.slice(p, p + 40), chips), 0) ? '&amp;' : '&';
-    } else if (how.escape && needsEscape(written, p, lit)) out += lit === '|' ? '\\|' : code(lit);
-    else out += lit;
-  }
-  return out;
-}
-
-/** The digits between the start of a line and `p`, or null when anything but
- *  markers and digits stands there. */
-const leadTo = (written: string, p: number): string | null =>
-  LINE_LEAD.exec(written.slice(Math.max(0, p - 80), p))?.[1] ?? null;
-
-/** Whether the mark at `p` completes something MDX reads at the start of a
- *  line and core does not, so reading it back here would not show it. */
-function opensInMdx(written: string, p: number, lit: string): boolean {
-  const back = (n: number) => literalOf(written[p - n] ?? '');
-  if (lit === '+') return leadTo(written, p) === '';
-  if (lit === '=') return /\n\s*$/.test(written.slice(Math.max(0, p - 80), p));
-  if (lit === ')') return (leadTo(written, p) ?? '') !== '';
-  if (lit === '$') return back(1) === '$' && leadTo(written, p - 1) === '';
-  if (lit === '~') return back(1) === '~' && back(2) === '~' && leadTo(written, p - 2) === '';
-  if (lit !== ':' || back(1) !== ']') return false;
-  const start = Math.max(written.lastIndexOf('\n', p), written.lastIndexOf(SEP, p)) + 1;
-  return literalOf(written.slice(start, p).trimStart()[0] ?? '') === '[';
-}
-
-function needsEscape(written: string, p: number, lit: string): boolean {
-  if (MARKUP.test(lit)) return true;
-  if (!LINE_MARKUP.test(lit) && lit !== '.') return false;
-  const lead = leadTo(written, p);
-  return lead !== null && (lit === '.') === (lead !== '');
 }

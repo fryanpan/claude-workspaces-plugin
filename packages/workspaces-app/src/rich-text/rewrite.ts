@@ -10,9 +10,11 @@
  * whole. When no way reads back exactly, nothing is written.
  */
 import type { Node as PMNode } from '@tiptap/pm/model';
-import { type Located, applyChanges, changesBetween, matchRuns } from './diff.ts';
+import { alignBlock } from './align.ts';
+import { type Change, type Located, applyChanges, changesBetween, matchRuns } from './diff.ts';
 import type { ParsedSource, SourceBlock, SourceGrammar, WrittenBlock } from './source-blocks.ts';
-import { SEP, type SourceMode, type Spelling, literalOf, spell } from './source-codec.ts';
+import { SEP, type SourceMode, literalOf, plain } from './source-codec.ts';
+import { type Spelling, code, leadTo, spell } from './spell.ts';
 
 /** What stands beside the range on its first and last lines. */
 export interface Surroundings {
@@ -23,6 +25,10 @@ export interface Surroundings {
   tagged: boolean;
   /** The spaces that the range's first line starts with, before the range. */
   indent: string;
+  /** The line break the whole source uses. */
+  eol: string;
+  /** A `*` stands just before the range, and with a `/` would end a comment. */
+  star: boolean;
 }
 
 /** The new source, or why nothing is written, in words for the person editing. */
@@ -39,7 +45,8 @@ interface Way extends Spelling {
   whole: boolean;
 }
 
-const sameBlock = (x: WrittenBlock, y: WrittenBlock) => x.written === y.written;
+const sameBlock = (x: WrittenBlock, y: WrittenBlock) =>
+  x.written === y.written && x.node.type === y.node.type;
 
 export const sameBlocks = (a: readonly WrittenBlock[], b: readonly WrittenBlock[]): boolean =>
   a.length === b.length && a.every((x, i) => sameBlock(x, b[i] as WrittenBlock));
@@ -52,18 +59,19 @@ export function rewrite(
 ): Rewritten {
   const base = {
     mode: grammar.mode,
-    eol: /\r\n/.test(was.source) ? '\r\n' : '\n',
+    eol: around.eol,
     indent: grammar.mode === 'comment' ? grammar.indent : was.masked.indent,
   };
   const regions = regionsOf(was.blocks, next);
-  const why = refusal(regions, grammar.mode);
+  const bare = grammar.mode === 'text' ? bareSpans(was) : [];
+  const why = refusal(regions, grammar.mode) ?? cutsSpan(regions, bare);
   if (why) return { ok: false, why };
   // Core writes emphasis with `*`; an author who used `_` here keeps it.
   const marks = underscores(was, regions) ? (['_', '*'] as const) : (['*'] as const);
   for (const [whole, emphasis] of [false, true].flatMap((w) => marks.map((m) => [w, m] as const))) {
     for (const escape of [false, true]) {
       const way = { ...base, whole, emphasis, escape };
-      const text = compose(grammar, was, regions, next, around, way);
+      const text = compose(grammar, was, regions, next, around, way, bare);
       let parsed: ParsedSource;
       try {
         parsed = grammar.parse(text, around.indent);
@@ -84,6 +92,50 @@ function underscores(was: ParsedSource, regions: Region[]): boolean {
   return under.test(old) || (!/(?:^|[^\\*])\*(?=[^\s*])/.test(old) && under.test(was.source));
 }
 
+/** Bare braces or angle brackets that stand together: an expression's two
+ *  braces, or all that one run of code or TeX holds. */
+interface Span {
+  from: number;
+  to: number;
+  marks: number[];
+}
+
+/** The spans of `was` the editor shows as letters and the board's build
+ *  would run. Typing inside one must not add to what runs. */
+function bareSpans({ source, masked }: ParsedSource): Span[] {
+  const runs: Span[] = masked.code.map((c) => ({ ...c, marks: [] }));
+  const pairs: Span[] = [];
+  const open: number[] = [];
+  let r = 0;
+  for (let m = 0; m < masked.text.length; m++) {
+    const ch = masked.text[m] as string;
+    const at = masked.at[m] ?? 0;
+    if (!/[<>{}]/.test(ch) || source[at] !== ch) continue;
+    while (r < runs.length && (runs[r] as Span).to <= at) r++;
+    const run = runs[r];
+    if (run && at >= run.from) run.marks.push(at);
+    else if (ch === '{') open.push(at);
+    else if (ch === '}' && open.length > 0) {
+      const from = open.pop() as number;
+      pairs.push({ from, to: at + 1, marks: [from, at] });
+    }
+  }
+  return [...runs.filter((s) => s.marks.length > 0), ...pairs];
+}
+
+/** An expression that opens in one block and closes in another cannot be
+ *  escaped without changing both. */
+function cutsSpan(regions: Region[], bare: Span[]): string | null {
+  for (const { old, before, after } of regions) {
+    const from = old[0]?.from ?? before?.to ?? 0;
+    const to = old.at(-1)?.to ?? after?.from ?? from;
+    if (bare.some((s) => s.from < to && s.to > from && (s.from < from || s.to > to))) {
+      return 'This text is inside an expression, which only the source can change.';
+    }
+  }
+  return null;
+}
+
 const holds = (blocks: readonly WrittenBlock[], test: (node: PMNode) => boolean): boolean =>
   blocks.some(({ node }) => {
     let found = test(node);
@@ -94,12 +146,27 @@ const holds = (blocks: readonly WrittenBlock[], test: (node: PMNode) => boolean)
     return found;
   });
 
+const childrenOf = (n: PMNode) => Array.from({ length: n.childCount }, (_, k) => n.child(k));
+
+/** Core writes any other block in a cell as its bare words. */
+const fitsCell = (n: PMNode): boolean =>
+  n.type.name === 'paragraph' ||
+  (/List$/.test(n.type.name) && childrenOf(n).every((item) => item.childCount === 1));
+
 /** What has no spelling that would survive: a fence inside a code block ends
  *  it, and the board builds a component as JSX, which refuses a quote's `>`. */
 function refusal(regions: Region[], mode: SourceMode): string | null {
   const fence = (n: PMNode) => n.type.spec.code === true && /^\s*```/m.test(n.textContent);
   const quote = (n: PMNode) => n.type.name === 'blockquote';
+  const inCell = (n: PMNode) =>
+    /^table(?:Cell|Header)$/.test(n.type.name) && !childrenOf(n).every(fitsCell);
+  const equation = (n: PMNode) =>
+    n.type.spec.code === true &&
+    n.attrs.language === 'math-display' &&
+    !/^\$\$[^$]*\n\$\$\s*$/.test(n.textContent);
   for (const { old, next } of regions) {
+    if (holds(next, inCell)) return 'A table cell holds only words and lists of one level.';
+    if (holds(next, equation)) return 'An equation block starts and ends with a line of $$.';
     if (holds(next, fence)) return 'A code block cannot hold a line that starts with ```.';
     if (mode === 'text' && holds(next, quote) && !holds(old, quote)) {
       return 'A component’s text cannot hold a quote block.';
@@ -137,6 +204,7 @@ function compose(
   next: WrittenBlock[],
   around: Surroundings,
   way: Way,
+  bare: Span[],
 ): string {
   const s = was.source;
   const comment = way.mode === 'comment';
@@ -156,7 +224,7 @@ function compose(
     if (first && last) {
       if (neu.length > 0) {
         keepTo(first.from);
-        out += way.whole ? spellAll(neu, grammar, way) : patched(grammar, was, old, neu, way);
+        out += way.whole ? spellAll(neu, grammar, way) : patched(grammar, was, old, neu, way, bare);
         at = last.to;
       } else if (before && after) {
         const lead = s.slice(before.to, first.from);
@@ -171,18 +239,25 @@ function compose(
       continue;
     }
     const text = spellAll(neu, grammar, way);
+    // Words between two blocks are an empty heading: a heading replaces it,
+    // and anything else goes before it.
+    const heading = neu[0]?.node.type.name === 'heading';
     if (before && after) {
       const between = s.slice(before.to, after.from);
+      const keeps = between.trim() === '' ? parts(between) : !heading;
       keepTo(before.to);
-      out += gap + text + (parts(between) ? between : gap);
+      out += gap + text + (keeps ? between : gap);
       at = after.from;
     } else if (before) {
       keepTo(before.to);
       out += gap + text;
-      // Anything left here is an empty heading, which this block replaces.
-      if (s.slice(at).trim() !== '') at = s.trimEnd().length;
+      if (heading && s.slice(at).trim() !== '') at = s.trimEnd().length;
     } else if (after) {
-      keepTo(after.from);
+      const lead = s.slice(0, after.from);
+      if (heading && lead.trim() !== '') {
+        out += lead.slice(0, lead.length - lead.trimStart().length);
+        at = after.from;
+      } else keepTo(after.from);
       out += text + gap;
     } else {
       return padded(intoEmpty(s, text, way.eol), was, next, around, way);
@@ -217,6 +292,7 @@ function padded(
   let out = text;
   if (way.mode === 'comment') {
     // Nothing in the text may close the comment that holds it.
+    if (around.star) out = out.replace(/^\//, '\\/');
     return out.replace(/\*\//g, '*\\/');
   }
   const blank = way.eol + way.eol;
@@ -243,6 +319,7 @@ function patched(
   old: SourceBlock[],
   next: WrittenBlock[],
   way: Way,
+  bare: Span[],
 ): string {
   const before = joined(old);
   const after = joined(next);
@@ -259,38 +336,103 @@ function patched(
   const start = old[0]?.from ?? 0;
   const stop = old[old.length - 1]?.to ?? start;
   let floor = start;
-  const changes = changesBetween(before, after).map((change) => {
-    const c = way.mode === 'comment' ? change : withRawNeighbours(change, before, after);
+  const edits = changesBetween(before, after);
+  const changes = edits.map((change, k) => {
+    const c =
+      way.mode === 'comment'
+        ? change
+        : withLineStart(
+            withRawNeighbours(change, before, after),
+            after,
+            edits[k + 1]?.from ?? before.length,
+            grammar,
+          );
     const from = Math.max(
       floor,
       c.from < c.to ? (at[c.from] ?? stop) : c.from > 0 ? (end[c.from - 1] ?? stop) : start,
     );
     const to = c.from < c.to ? Math.max(from, end[c.to - 1] ?? stop) : from;
     floor = to;
-    const bullet = (p: number) => bulletNear(p, c, before, after, (n) => was.source[at[n] ?? -1]);
-    const insert = spell(after, c.at, c.at + c.insert.length, grammar.chips, { ...way, bullet });
-    return { from: from - start, to: to - start, insert };
+    const item = (p: number) => itemNear(p, c, before, after, was, (n) => at[n]);
+    const insert = spell(after, c.at, c.at + c.insert.length, grammar.chips, { ...way, item });
+    return { from, to, insert };
   });
-  return applyChanges(was.source.slice(start, stop), changes);
+  const all = [...changes, ...escapedIn(bare, changes, was.source)].sort((x, y) => x.from - y.from);
+  return applyChanges(
+    was.source.slice(start, stop),
+    all.map((c) => ({ from: c.from - start, to: c.to - start, insert: c.insert })),
+  );
 }
 
-/** The marker the author gave the nearest item as deep as the one `after`
- *  has at `p`: a list that changes marker is two lists. */
-function bulletNear(
+/** The marks of every span one of `changes` is in, as entities, but for those
+ *  a change already replaces. */
+function escapedIn(bare: Span[], changes: Change[], source: string): Change[] {
+  const marks = new Set<number>();
+  for (const span of bare) {
+    if (changes.some((c) => c.from < span.to && c.to > span.from)) {
+      for (const at of span.marks) marks.add(at);
+    }
+  }
+  return [...marks]
+    .filter((at) => !changes.some((c) => c.from <= at && at < c.to))
+    .map((at) => {
+      const ch = source[at] as string;
+      const insert = ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : code(ch);
+      return { from: at, to: at + 1, insert };
+    });
+}
+
+/** `change` with the mark it leaves at the start of a line, which MDX would
+ *  read there: `+ x` once the words before it are on another line. */
+function withLineStart(
+  change: Located,
+  after: string,
+  limit: number,
+  grammar: SourceGrammar,
+): Located {
+  const end = change.at + change.insert.length;
+  if (change.insert === '' || leadTo(after, end) !== '') return change;
+  const rest = plain(after.slice(end, end + 200), grammar.chips);
+  const mark = /^(?:\+|=+|\d+\)|\$\$|~~~|\[[^\]\n]*\]:)/.exec(rest)?.[0].length ?? 0;
+  if (mark === 0 || change.to + mark > limit) return change;
+  return { ...change, to: change.to + mark, insert: after.slice(change.at, end + mark) };
+}
+
+/** How the author writes the item nearest to the one `after` has on the line
+ *  at `p`, as deep or, failing that, less deep. A list that changes its marker
+ *  is two lists, and one that changes its indentation is another level. */
+function itemNear(
   p: number,
   change: Located,
   before: string,
   after: string,
-  authored: (n: number) => string | undefined,
-): string {
+  was: ParsedSource,
+  sourceOf: (n: number) => number | undefined,
+): { lead: string; bullet: string } | null {
   const line = Math.max(after.lastIndexOf('\n', p - 1), after.lastIndexOf(SEP, p - 1)) + 1;
-  let near = -1;
-  for (const m of before.matchAll(/(?<=^|[\n\ue8ff])( *)- /g)) {
-    if (m[1] !== after.slice(line, p)) continue;
-    const at = m.index + m[1].length;
-    if (near < 0 || Math.abs(at - change.from) < Math.abs(near - change.from)) near = at;
+  const depth = /^ */.exec(after.slice(line, line + 80))?.[0].length ?? 0;
+  let near: { at: number; depth: number } | null = null;
+  for (const m of before.matchAll(/(?<=^|[\n\ue8ff])( *)(?:-|\d+\.) /g)) {
+    const own = m[1]?.length ?? 0;
+    const at = m.index + own;
+    if (own > depth || (near && own < near.depth)) continue;
+    const closer = near && Math.abs(at - change.from) >= Math.abs(near.at - change.from);
+    if (!near || own > near.depth || !closer) near = { at, depth: own };
   }
-  return near >= 0 && authored(near) === '*' ? '*' : '-';
+  let marker = near ? sourceOf(near.at) : undefined;
+  if (!near || marker === undefined) return null;
+  const s = was.source;
+  while (s[marker] === ' ' || s[marker] === '\t') marker++;
+  const spaces = s.slice(s.lastIndexOf('\n', marker - 1) + 1, marker);
+  const { indent } = was.masked;
+  const lead =
+    spaces.trim() === '' && spaces.startsWith(indent)
+      ? spaces.slice(indent.length)
+      : ' '.repeat(near.depth);
+  return {
+    lead: lead + ' '.repeat(depth - near.depth),
+    bullet: near.depth === depth && s[marker] === '*' ? '*' : '-',
+  };
 }
 
 const isRaw = (ch: string | undefined) => /[<>{}]/.test(literalOf(ch ?? '') ?? '');
@@ -308,46 +450,4 @@ function withRawNeighbours(change: Located, before: string, after: string): Loca
   const apart = /^\s?$/.test(after[at + insert.length - 1] ?? '');
   while (!apart && to < before.length && isRaw(before[to])) insert += before[to++];
   return { from, to, at, insert };
-}
-
-/** Letters the author may have written another way: `_` for `*`, and a line
- *  break for a space. */
-function fold(text: string): string {
-  let out = '';
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i] as string;
-    const lit = literalOf(ch) ?? ch;
-    out += lit === '_' ? '*' : lit === '\n' || lit === '\t' ? ' ' : lit;
-  }
-  return out;
-}
-
-/** Append, for each character of `block.written`, the source it came from. */
-function alignBlock(was: ParsedSource, block: SourceBlock, at: number[], end: number[]): void {
-  const { masked } = was;
-  const w = fold(block.written);
-  const m = fold(masked.text.slice(block.maskFrom, block.maskTo));
-  const srcAt = (i: number) => masked.at[block.maskFrom + i] ?? block.to;
-  const srcEnd = (i: number) => (i < 0 ? block.from : (masked.end[block.maskFrom + i] ?? block.to));
-  let x = 0;
-  let y = 0;
-  for (const run of [...matchRuns(w, m), { a: w.length, b: m.length, n: 0 }]) {
-    const paired = run.a - x === run.b - y;
-    for (let i = x; i < run.a; i++) {
-      if (paired) {
-        at.push(srcAt(y + i - x));
-        end.push(srcEnd(y + i - x));
-      } else {
-        // Written another way: the first character stands for all of it.
-        at.push(i === x && run.b > y ? srcAt(y) : srcEnd(run.b - 1));
-        end.push(srcEnd(run.b - 1));
-      }
-    }
-    for (let i = 0; i < run.n; i++) {
-      at.push(srcAt(run.b + i));
-      end.push(srcEnd(run.b + i));
-    }
-    x = run.a + run.n;
-    y = run.b + run.n;
-  }
 }
