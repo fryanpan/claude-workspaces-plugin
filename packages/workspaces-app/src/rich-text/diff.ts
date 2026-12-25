@@ -159,8 +159,8 @@ export function mapPos(changes: readonly Change[], pos: number, side: -1 | 1): n
 }
 
 /** `changes`, made to the same text as `past`, moved to apply after it. What
- *  `past` put inside words that `changes` take out is kept. `side` says which
- *  goes first of two insertions at one place: `past`'s (1) or `changes`' (-1). */
+ *  `past` wrote in or over words that `changes` take out is kept. `side` says
+ *  whose words go first where both wrote: `past`'s (1) or `changes`' (-1). */
 export function rebase(
   changes: readonly Change[],
   past: readonly Change[],
@@ -168,15 +168,32 @@ export function rebase(
 ): Change[] {
   let floor = 0;
   return changes.flatMap((c) => {
-    const cuts = past.filter((p) => p.insert !== '' && p.from > c.from && p.to < c.to);
+    const over = past.find(
+      (p) => p.from <= c.from && c.to <= p.to && p.to - p.from > c.to - c.from,
+    );
+    if (over && c.from < c.to) {
+      // `past` took out all of these words, and more.
+      const at = mapPos(past, over.from, -1) + (side > 0 ? over.insert.length : 0);
+      floor = Math.max(floor, at);
+      return c.insert === '' ? [] : [{ from: floor, to: floor, insert: c.insert }];
+    }
+    const cuts = past.filter(
+      (p) =>
+        p.insert !== '' &&
+        p.from >= c.from &&
+        p.to <= c.to &&
+        (p.from < p.to || (p.from > c.from && p.to < c.to)),
+    );
     const starts = [c.from, ...cuts.map((p) => p.to)];
     const ends = [...cuts.map((p) => p.from), c.to];
-    return starts.map((start, k) => {
+    const first = side > 0 ? cuts.length : 0;
+    return starts.flatMap((start, k) => {
       const stop = ends[k] as number;
       const from = Math.max(floor, mapPos(past, start, start === stop ? side : 1));
       const to = Math.max(from, mapPos(past, stop, -1));
       floor = to;
-      return { from, to, insert: k === 0 ? c.insert : '' };
+      const insert = k === first ? c.insert : '';
+      return from === to && insert === '' ? [] : [{ from, to, insert }];
     });
   });
 }

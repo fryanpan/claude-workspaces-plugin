@@ -350,7 +350,7 @@ export class ComponentMount {
     } catch (err) {
       // The drawing before this one is gone, so its build may mount again.
       this.mounted = null;
-      this.source.close();
+      this.closeSource();
       this.fail(err);
     }
     this.busy = false;
@@ -411,13 +411,20 @@ export class ComponentMount {
     this.cleanup = null;
     try {
       cleanup?.();
-    } finally {
-      this.drawing++;
-      // A second `destroy` does nothing.
-      for (const e of this.editors.splice(0)) e.destroy();
-      this.source.close();
-      for (const h of this.hooks.splice(0)) h.dispose();
+    } catch (err) {
+      // The next drawing is not this one's to stop.
+      console.error('[component] a cleanup threw', err);
     }
+    this.closeSource();
+    for (const h of this.hooks.splice(0)) h.dispose();
+  }
+
+  /** Take down the editors a drawing asked for, then its source. */
+  private closeSource(): void {
+    this.drawing++;
+    // A second `destroy` does nothing.
+    for (const e of this.editors.splice(0)) e.destroy();
+    this.source.close();
   }
 
   private fail(err: unknown): void {

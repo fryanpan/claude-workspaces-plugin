@@ -4,7 +4,7 @@
  * the edit adds to.
  */
 import { type Located, applyChanges } from './diff.ts';
-import type { ParsedSource, WrittenBlock } from './source-blocks.ts';
+import type { ParsedSource, SourceBlock, WrittenBlock } from './source-blocks.ts';
 import { SEP, literalOf } from './source-codec.ts';
 import { openers } from './spell.ts';
 
@@ -91,20 +91,57 @@ export function itemNear(
   };
 }
 
+const isList = (b: WrittenBlock) => /^(?:bullet|ordered)List$/.test(b.node.type.name);
+
+/** `text` with each line that is not inside a code fence changed by `fn`. */
+function outsideFences(text: string, fn: (line: string) => string): string {
+  let fence = '';
+  const lines = text.split('\n').map((line) => {
+    if (fence !== '') {
+      const end = line.trim();
+      if (end.startsWith(fence) && /^(`+|~+)$/.test(end)) fence = '';
+      return line;
+    }
+    fence = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1] ?? '';
+    return fn(line);
+  });
+  return lines.join('\n');
+}
+
 /** The number an author gives every item of a list, as in 1, 1, 1; null when
- *  `source` holds no two items that show it. */
-export function oneNumber(source: string): string | null {
-  const items = [...source.matchAll(/^([ \t]*)(\d+)\. /gm)];
-  const number = items[0]?.[2];
-  if (number === undefined || items.some((m) => m[2] !== number)) return null;
-  const depths = items.map((m) => m[1]);
-  return new Set(depths).size < depths.length ? number : null;
+ *  no list of `blocks`, which are in `source`, has two items that show it. */
+export function oneNumber(blocks: readonly SourceBlock[], source: string): string | null {
+  const numbers = new Set<string>();
+  let shown = false;
+  for (const b of blocks.filter(isList)) {
+    // The spaces before the block belong to its first line.
+    const line = source.lastIndexOf('\n', b.from - 1) + 1;
+    const from = source.slice(line, b.from).trim() === '' ? line : b.from;
+    /** How deep the numbered lists are that the line read last is in. */
+    let lists: number[] = [];
+    outsideFences(source.slice(from, b.to), (text) => {
+      const item = /^([ \t]*)(?:[-*+]|(\d+)[.)])[ \t]/.exec(text);
+      if (!item) return text;
+      const depth = item[1]?.length ?? 0;
+      const number = item[2];
+      const again = number !== undefined && lists.includes(depth);
+      lists = lists.filter((d) => d < depth);
+      if (number !== undefined) {
+        numbers.add(number);
+        lists.push(depth);
+        shown ||= again;
+      }
+      return text;
+    });
+  }
+  return shown && numbers.size === 1 ? ([...numbers][0] as string) : null;
 }
 
 export const numbered = <B extends WrittenBlock>(blocks: B[], number: string | null): B[] =>
   number === null
     ? blocks
-    : blocks.map((b) => ({
-        ...b,
-        written: b.written.replace(/(?<=^ *)\d+(?=\. )/gm, () => number),
-      }));
+    : blocks.map((b) => {
+        if (!isList(b)) return b;
+        const own = (line: string) => line.replace(/^( *)\d+(?=\. )/, (_all, s) => s + number);
+        return { ...b, written: outsideFences(b.written, own) };
+      });

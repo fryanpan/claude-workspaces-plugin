@@ -91,22 +91,30 @@ export function spell(
 const leadTo = (written: string, p: number): string | null =>
   LINE_LEAD.exec(written.slice(Math.max(0, p - 80), p))?.[1] ?? null;
 
-/** A line that MDX reads as a list, a heading, a rule, an equation, a fence or
- *  a link definition, up to the mark to escape. */
+/** A line that MDX reads as a list, a heading, a rule, an equation or a fence,
+ *  up to the mark to escape. */
 const OPENS =
-  /^(?:[-+*](?=[ \t]|$)|-(?=-*[ \t]*$)|#(?=#{0,5}(?:[ \t]|$))|([-_*])(?=(?:[ \t]*\1){2,}[ \t]*$)|\d{1,9}[.)](?=[ \t]|$)|\$\$|~~~|\[[^\]]+\]:)/;
+  /^(?:[-+*](?=[ \t]|$)|-(?=-*[ \t]*$)|#(?=#{0,5}(?:[ \t]|$))|([-_*])(?=(?:[ \t]*\1){2,}[ \t]*$)|\d{1,9}[.)](?=[ \t]|$)|\$\$|~~~)/;
+/** A link definition, whose name may go on over lines and is 999 letters at
+ *  most, up to its colon. */
+const DEFINES = /^\[(?:[^\]\n\ue8ff]|\n(?!\n)){1,999}\]:/;
 
 /** Where a mark in `written` that stands for itself would be read by MDX as the
  *  start of something. Core knows fewer of these, so reading back does not
  *  show them all. */
 export function openers(written: string): Set<number> {
   const out = new Set<number>();
+  const read = (text: string) => text.replace(/[\ue800-\ue87f]/g, (ch) => literalOf(ch) ?? ch);
   for (const m of written.matchAll(/[^\n\ue8ff]+/g)) {
     const lead = /^\s*(?:(?:[-*>]|\d+\.)\s+)*/.exec(m[0])?.[0].length ?? 0;
-    const line = m[0].slice(lead).replace(/[\ue800-\uefff]/g, (ch) => literalOf(ch) ?? '\ufffc');
+    const line = read(m[0].slice(lead));
+    const start = m.index + lead;
     const under = written[m.index - 1] === '\n' && /^=+[ \t]*$/.test(line);
-    const mark = under ? 1 : (OPENS.exec(line)?.[0].length ?? 0);
-    const at = m.index + lead + mark - 1;
+    const opens = line.startsWith('[')
+      ? DEFINES.exec(read(written.slice(start, start + 1002)))
+      : OPENS.exec(line);
+    const mark = under ? 1 : (opens?.[0].length ?? 0);
+    const at = start + mark - 1;
     if (mark > 0 && literalOf(written[at] ?? '') !== null) out.add(at);
   }
   return out;

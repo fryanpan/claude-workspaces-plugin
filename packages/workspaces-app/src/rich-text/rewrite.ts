@@ -334,7 +334,7 @@ function patched(
 ): string {
   const start = old[0]?.from ?? 0;
   const stop = old[old.length - 1]?.to ?? start;
-  const number = oneNumber(was.source.slice(start, stop));
+  const number = oneNumber(old, was.source);
   const blocks = numbered(old, number);
   const before = joined(blocks);
   const after = joined(numbered(next, number));

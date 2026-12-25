@@ -10,27 +10,48 @@ const CELL = /^table(?:Cell|Header)$/;
 /** Code blocks whose words are not between fences in the source. */
 const NAMED_CODE = new Set(['math-display', 'mdx-flow', 'yaml-frontmatter']);
 
-/** Two blocks of one shape and with the same words look the same. Empty lines,
- *  spaces and line breaks are left out: a source does not keep all of them. */
-export function shapeOf(node: PMNode): string {
-  const name = CELL.test(node.type.name) ? 'cell' : node.type.name;
+/** What the words of `blocks` are, one after another. */
+function wordsOf(blocks: readonly PMNode[]): string {
   let inside = '';
-  if (node.isTextblock) {
-    let last = '';
-    node.forEach((child) => {
+  let last = '';
+  for (const block of blocks) {
+    block.forEach((child) => {
       if (child.type.name === 'hardBreak' || child.text?.trim() === '') return;
       const marks = child.marks.map((m) => m.type.name).sort();
       const part = `${child.type.name}(${marks.join(' ')})`;
       if (part !== last) inside += part;
       last = part;
     });
+  }
+  return inside;
+}
+
+/** Two blocks of one shape and with the same words look the same. Empty lines,
+ *  spaces and line breaks are left out: a source does not keep all of them, and
+ *  in a table's cell two line breaks and a new paragraph are written alike. */
+export function shapeOf(node: PMNode): string {
+  const name = CELL.test(node.type.name) ? 'cell' : node.type.name;
+  if (node.isTextblock) {
+    const inside = wordsOf([node]);
     if (inside === '') return '';
     const language = String(node.attrs.language ?? '');
     return `${name}${NAMED_CODE.has(language) ? `:${language}` : ''}<${inside}>`;
   }
+  let inside = '';
+  let run: PMNode[] = [];
+  const endRun = () => {
+    const words = wordsOf(run);
+    if (words) inside += `paragraph<${words}>`;
+    run = [];
+  };
   node.forEach((child) => {
-    inside += shapeOf(child);
+    if (name === 'cell' && child.type.name === 'paragraph') run.push(child);
+    else {
+      endRun();
+      inside += shapeOf(child);
+    }
   });
+  endRun();
   return `${name}<${inside}>`;
 }
 
