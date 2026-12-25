@@ -99,6 +99,28 @@ export const TRACE_SCRIPT = `(() => {
     new PerformanceObserver((l) => { for (const e of l.getEntries()) if (e.initiatorType === 'script' || e.initiatorType === 'other') add('loaded ' + path(e.name) + ' in ' + Math.round(e.duration) + 'ms', e.responseEnd); })
       .observe({ type: 'resource', buffered: true });
   } catch {}
+  // A press and its release on two different nodes make no click on either.
+  const rows = (list) => {
+    const out = [];
+    for (const n of list) {
+      if (!(n instanceof Element)) continue;
+      if (n.hasAttribute('data-href')) out.push(n.getAttribute('data-href'));
+      for (const m of n.querySelectorAll('[data-href]')) out.push(m.getAttribute('data-href'));
+    }
+    return out;
+  };
+  new MutationObserver((all) => {
+    const gone = rows(all.flatMap((m) => [...m.removedNodes]));
+    const came = rows(all.flatMap((m) => [...m.addedNodes]));
+    if (gone.length) add('rows removed ' + gone.length + ': ' + gone.slice(0, 6).join(' '));
+    if (came.length) add('rows added ' + came.length + ': ' + came.slice(0, 6).join(' '));
+  }).observe(document, { childList: true, subtree: true });
+  try {
+    new PerformanceObserver((l) => {
+      for (const e of l.getEntries()) for (const s of e.sources ?? [])
+        add('moved ' + Math.round(s.previousRect.top) + ' to ' + Math.round(s.currentRect.top) + ' ' + named(s.node), e.startTime);
+    }).observe({ type: 'layout-shift', buffered: true });
+  } catch {}
   let title;
   const titled = () => { if (document.title !== title) add('title ' + JSON.stringify(title = document.title)); };
   new MutationObserver(titled).observe(document, { childList: true, subtree: true, characterData: true });
