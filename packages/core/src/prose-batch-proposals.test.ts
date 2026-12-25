@@ -18,6 +18,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
+import { mdxFlowSources } from './mdx-components.ts';
 import { type BlockEdit, applyBlockEdits, blocksAuthoredBy } from './prose-batch.ts';
 import { getProseFragment, walkProse } from './prose-fragment.ts';
 import { parseMarkdownBlocks, serializeFragmentToMarkdown } from './prose-markdown.ts';
@@ -437,5 +438,38 @@ describe('identity across an accepted whole-block proposal', () => {
     acceptSuggestion(person, res.outcomes[0]?.suggestionId as string);
     expect(md(person)).not.toContain('A bullet a person wrote');
     expect(readOutline(person).some((e) => e.id === blockId)).toBe(false);
+  });
+});
+
+describe('a person’s .mdx blocks', () => {
+  const IMPORT = "import Ferry from './ferry.tsx'";
+  const TAG = '<Ferry stop="North" />';
+  const propose = (at: number, markdown: string) => {
+    const doc = new Y.Doc();
+    const md0 = `${IMPORT}\n\n${TAG}\n`;
+    getProseFragment(doc).insert(0, parseMarkdownBlocks(md0, { mdx: true }));
+    ensureBlockIds(doc);
+    const blockId = readOutline(doc)[at]?.id ?? '';
+    const result = applyBlockEdits(doc, [{ op: 'replace_block', blockId, markdown }], {
+      author: AGENT,
+      suggestionAuthor: SUGGESTER,
+      parse: { mdx: true },
+    });
+    return { doc, before: md0.trimEnd(), outcome: result.outcomes[0] };
+  };
+
+  it('take a proposal for a whole component, each version in a block of its own', () => {
+    const { doc, before, outcome } = propose(1, '<Ferry stop="South" />');
+    expect(outcome?.status).toBe('suggested');
+    expect(md(doc)).toBe(before);
+    expect(mdxFlowSources(getProseFragment(doc))).toEqual([IMPORT, TAG, '<Ferry stop="South" />']);
+  });
+
+  it('refuse one for an import run, which would import a name twice', () => {
+    const { doc, before, outcome } = propose(0, "import Ferry from './boat.tsx'");
+    expect(outcome).toMatchObject({ status: 'failed', error: 'suggest-failed' });
+    expect(outcome?.reason).toContain('find_and_replace');
+    expect(md(doc)).toBe(before);
+    expect(mdxFlowSources(getProseFragment(doc))).toEqual([IMPORT, TAG]);
   });
 });

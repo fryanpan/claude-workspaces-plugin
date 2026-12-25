@@ -43,7 +43,7 @@ import {
 import { getProseFragment, headingLevelOf } from './prose-fragment.ts';
 import { BLOCK_AUTHOR_ATTR, readBlockAuthor, readBlockId } from './prose-identity.ts';
 import { parseMarkdownBlocks } from './prose-markdown.ts';
-import type { MarkdownParseOptions } from './prose-mdx.ts';
+import { MDX_FLOW_LANGUAGE, type MarkdownParseOptions } from './prose-mdx.ts';
 import { type NestBlocksError, nestBlocksOutcome } from './prose-nest.ts';
 import {
   addressableBlocks,
@@ -127,6 +127,9 @@ const TABLE_PROPOSED =
   'with the pipe rows (find one row, replace it with that row plus the new one, or with nothing)';
 const TEXTLESS_BLOCK =
   'the replacement holds a block with no text (a rule), which a suggestion cannot carry';
+const IMPORT_PROPOSED =
+  'an import run cannot be replaced as a suggestion: until somebody answers it the doc would ' +
+  'import the same names twice and no component would build; use find_and_replace to change it';
 const IMAGE_DIRECT =
   'the image was written directly, since a suggestion cannot carry one; the words it replaces ' +
   'are struck as a suggestion, and stay until a person accepts it';
@@ -147,6 +150,8 @@ function proposeEdit(
   const struck = blockText(el);
   if (struck === null) return { error: 'suggest-failed', reason: ALREADY_PROPOSED };
   if (struck.length === 0) return { error: 'no-range' };
+  if (replacement !== null && isMdxImports(el))
+    return { error: 'suggest-failed', reason: IMPORT_PROPOSED };
   let offered: Y.XmlElement[] = [];
   let direct: Y.XmlElement[] = [];
   if (replacement !== null) {
@@ -160,6 +165,14 @@ function proposeEdit(
   }
   const suggestionId = markBlockProposal(struck, offered, opts.suggestionAuthor);
   return direct.length > 0 ? { suggestionId, reason: IMAGE_DIRECT } : { suggestionId };
+}
+
+/** Whether `el` holds an `.mdx` doc's `import` / `export` run. */
+function isMdxImports(el: Y.XmlElement): boolean {
+  if (el.nodeName !== 'codeBlock' || el.getAttribute('language') !== MDX_FLOW_LANGUAGE)
+    return false;
+  const text = el.get(0);
+  return text instanceof Y.XmlText && /^\s*(?:import|export)\b/.test(text.toString());
 }
 
 /** The end of a heading's section: the index of the next heading at the same

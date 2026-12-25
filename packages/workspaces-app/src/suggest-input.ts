@@ -3,6 +3,7 @@ import {
   SUGGEST_INSERT_MARK,
   type SuggestionAttrs,
 } from '@claude-workspaces/core';
+import { MDX_FLOW_LANGUAGE } from '@claude-workspaces/core/prose';
 import { Extension } from '@tiptap/core';
 import type { MarkType, Node as PMNode, Slice } from '@tiptap/pm/model';
 import {
@@ -43,6 +44,12 @@ import { ySyncPluginKey } from '@tiptap/y-tiptap';
  *   and would leak a structural direct edit to disk, violating proposal
  *   isolation. (Whole-block proposals arrive via the agent tools / commit-5
  *   chrome instead.)
+ *
+ * An `.mdx` component's source takes no part of a proposal: it is built from
+ * its text, and a pending change would leave the old and new words in it
+ * together (core `suggest-ops.ts` refuses an agent's the same way). Typing,
+ * a delete or a paste that ends in one is suppressed, and a range that takes
+ * only part of one leaves it unmarked. A block taken whole is marked whole.
  *
  * With the mode OFF the plugin still does one thing: it strips suggestion
  * marks that default input INHERITED by typing inside a pending span, so a
@@ -128,6 +135,20 @@ function markTypes(state: EditorState): { ins: MarkType; del: MarkType } | null 
   return ins && del ? { ins, del } : null;
 }
 
+/** Whether `pos` is in the source of an `.mdx` component. */
+function inMdx(doc: PMNode, pos: number): boolean {
+  const { parent } = doc.resolve(pos);
+  return parent.type.name === 'codeBlock' && parent.attrs.language === MDX_FLOW_LANGUAGE;
+}
+
+/** Whether marking the text at `at`, as part of `from`..`to`, would mark only
+ *  some of an `.mdx` component's source. */
+function marksPartOfMdx(doc: PMNode, at: number, from: number, to: number): boolean {
+  if (!inMdx(doc, at)) return false;
+  const $at = doc.resolve(at);
+  return from > $at.start() || to < $at.end();
+}
+
 // --- segment scanning ---
 
 type SegKind = 'ins' | 'del' | 'plain';
@@ -204,7 +225,9 @@ function markRangeDeleted(
   types: { ins: MarkType; del: MarkType },
 ): void {
   const segs = collectSegments(tr.doc, from, to, types);
+  const { doc } = tr;
   for (const seg of segs.reverse()) {
+    if (marksPartOfMdx(doc, seg.from, from, to)) continue;
     if (seg.kind === 'ins') tr.delete(seg.from, seg.to);
     else if (seg.kind === 'plain') tr.addMark(seg.from, seg.to, types.del.create(attrs));
   }
@@ -220,6 +243,7 @@ function handleTextInput(view: EditorView, from: number, to: number, text: strin
   if (view.composing) return false;
   const types = markTypes(view.state);
   if (!types) return false;
+  if (inMdx(view.state.doc, from) || inMdx(view.state.doc, to)) return true;
   const $from = view.state.doc.resolve(from);
   // Contexts that don't allow the mark (code blocks) stay direct edits —
   // inserting disallowed marks would corrupt the doc.
@@ -272,6 +296,7 @@ function handleDeleteKey(view: EditorView, forward: boolean): boolean {
   }
 
   const pos = sel.from;
+  if (inMdx(view.state.doc, pos)) return true;
   const $pos = view.state.doc.resolve(pos);
   if (!$pos.parent.type.allowsMarkType(types.del)) return false; // code block: direct edit
   // Block boundary: a join/split cannot be represented as a text mark and
@@ -365,6 +390,7 @@ export function handleSuggestPaste(
   const types = markTypes(view.state);
   if (!types) return false;
   const sel = view.state.selection;
+  if (inMdx(view.state.doc, sel.from) || inMdx(view.state.doc, sel.to)) return true;
   // Contexts that don't allow the mark (code blocks) stay direct edits.
   if (!view.state.doc.resolve(sel.from).parent.type.allowsMarkType(types.ins)) return false;
   const text = slice.content.textBetween(0, slice.content.size, ' ', ' ');
@@ -442,6 +468,7 @@ function appendBackstop(trs: readonly Transaction[], newState: EditorState): Tra
         if (seg.kind !== 'plain') continue;
         const $seg = newState.doc.resolve(seg.from);
         if (!$seg.parent.type.allowsMarkType(types.ins)) continue;
+        if (marksPartOfMdx(newState.doc, seg.from, range.from, range.to)) continue;
         appended = appended ?? newState.tr;
         appended.addMark(seg.from, seg.to, types.ins.create(attrs));
         last = { from: seg.from, to: seg.to };

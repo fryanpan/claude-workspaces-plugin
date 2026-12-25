@@ -56,7 +56,7 @@ async function build(mdx: string): Promise<BuildOutcome> {
 }
 
 /** Draw a built bundle in a fresh DOM and return the host's text. */
-async function draw(out: BuildOutcome, builtins = {}): Promise<HTMLElement> {
+async function draw(out: BuildOutcome, builtins = {}, api = {}): Promise<HTMLElement> {
   if (!out.ok) throw new Error(out.error);
   const win = new Window();
   const g = globalThis as Record<string, unknown>;
@@ -66,7 +66,7 @@ async function draw(out: BuildOutcome, builtins = {}): Promise<HTMLElement> {
   writeFileSync(file, out.code);
   const mod = (await import(file)) as { default: (h: HTMLElement, api: unknown) => () => void };
   const host = win.document.createElement('div') as unknown as HTMLElement;
-  mod.default(host, { builtins });
+  mod.default(host, { builtins, ...api });
   return host;
 }
 
@@ -159,6 +159,33 @@ describe('a component tag builds and draws', () => {
     expect([...host.querySelectorAll('section')].map((s) => s.textContent)).toEqual([
       'Harborlight',
       'Saltmarsh',
+    ]);
+  });
+});
+
+describe('a component’s own source', () => {
+  it('reaches the tag’s outermost component and no other', async () => {
+    put(
+      'components/story.tsx',
+      [
+        'export default function mount(el: HTMLElement, props: any, _s: unknown, source?: { text(): string }) {',
+        "  const p = document.createElement('p');",
+        "  p.className = 'reads';",
+        "  p.textContent = `${props.name}: ${source ? source.text() : 'none'} ${Object.keys(props).join()}`;",
+        '  el.append(p, ...props.children);',
+        '}',
+      ].join('\n'),
+    );
+    const out = await build(
+      [
+        "import Story from './components/story.tsx'",
+        '<div>\n  <Story name="Alice"><Story name="Bob" /></Story>\n</div>',
+      ].join('\n\n'),
+    );
+    const host = await draw(out, {}, { source: () => ({ text: () => 'the tag' }) });
+    expect([...host.querySelectorAll('.reads')].map((p) => p.textContent)).toEqual([
+      'Alice: the tag name,children',
+      'Bob: none name,children',
     ]);
   });
 });

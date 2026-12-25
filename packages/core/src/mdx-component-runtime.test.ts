@@ -10,8 +10,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   type ComponentHostApi,
+  type ComponentSource,
   Fragment,
   type MountFn,
+  SOURCE_MARK,
   type StateHook,
   builtin,
   jsx,
@@ -150,5 +152,28 @@ describe('the component JSX runtime', () => {
     );
     expect(asked).toEqual(['harborlight']);
     expect(got).toEqual([hook, undefined]);
+  });
+});
+
+describe('the tag’s own source', () => {
+  it('goes to the marked component alone, which never sees the mark', () => {
+    const source = { canWrite: true } as unknown as ComponentSource;
+    const got: Array<[string, unknown, boolean]> = [];
+    const make =
+      (name: string): MountFn =>
+      (_el, props, _state, given) => {
+        got.push([name, given, SOURCE_MARK in props]);
+      };
+    const draw = () =>
+      jsx(make('outer'), { [SOURCE_MARK]: true, children: jsx(make('inner'), {}) });
+    render(document.createElement('div'), { builtins: {}, source: () => source }, draw);
+    // A host with no source, as on a site.
+    render(document.createElement('div'), NO_BUILTINS, draw);
+    expect(got).toEqual([
+      ['inner', undefined, false],
+      ['outer', source, false],
+      ['inner', undefined, false],
+      ['outer', undefined, false],
+    ]);
   });
 });

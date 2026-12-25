@@ -55,6 +55,7 @@ import {
   BUILTIN_TAGS,
   COMPONENT_EXTENSIONS,
   type ComponentInput,
+  markOutermost,
   parseImports,
 } from '@claude-workspaces/core/mdx-components';
 import * as esbuild from 'esbuild';
@@ -177,13 +178,13 @@ export function entrySource(input: ComponentInput): string {
   const bound = new Set(input.imports.flatMap((s) => parseImports(s).flatMap((i) => i.names)));
   const builtins = BUILTIN_TAGS.filter(
     (name) => !bound.has(name) && new RegExp(`<${name}[\\s/>]`).test(input.tag),
-  ).map((name) => `const ${name} = __cwBuiltin(${JSON.stringify(name)});`);
+  );
   return [
     "import { render as __cwRender, builtin as __cwBuiltin } from 'cw:runtime';",
     ...input.imports,
-    ...builtins,
+    ...builtins.map((name) => `const ${name} = __cwBuiltin(${JSON.stringify(name)});`),
     'export default (host, api) => __cwRender(host, api, () => (',
-    input.tag,
+    markOutermost(input.tag, builtins),
     '));',
     '',
   ].join('\n');

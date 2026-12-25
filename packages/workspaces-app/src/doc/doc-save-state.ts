@@ -15,7 +15,7 @@
  */
 import type { FeedbackClient } from '@claude-workspaces/core';
 import type * as Y from 'yjs';
-import { saveStateView, settlePending, watchConnection } from '../connection-state.ts';
+import { saveStateView, setDocSaved, settlePending, watchConnection } from '../connection-state.ts';
 import { type DocAccessTracker, roleLabel } from '../doc-access.ts';
 import type { MountScope } from '../mount-scope.ts';
 import { el } from './chrome-dom.ts';
@@ -45,6 +45,7 @@ export function mountDocSaveState(opts: DocSaveStateOptions): void {
   // and nothing went out for 500ms" debounce.
   const saveStateEl = el<HTMLElement>('save-state');
   let pendingLocalEdits = 0;
+  setDocSaved(ydoc, () => pendingLocalEdits === 0);
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   let wsOnline = false;
   let reconnecting = false;
