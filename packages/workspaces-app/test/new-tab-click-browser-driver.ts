@@ -28,6 +28,7 @@ import {
   shutdown,
   until,
 } from './follow-browser-kit.ts';
+import { readTrace, tracePage } from './page-trace.ts';
 
 export type ClickKind = 'new-tab' | 'new-window' | 'middle' | 'plain';
 
@@ -49,6 +50,9 @@ export interface ClickStep {
   /** For a surface whose address does its work on arrival: where the opened
    *  tab ended up once it settled. */
   landed?: string;
+  /** What the page saw, and every page the browser held, when a click that
+   *  should have opened a tab opened none. */
+  lost?: string[];
 }
 
 export interface NewTabRun {
@@ -239,6 +243,7 @@ async function main(): Promise<void> {
         name: 'Alice',
         ws,
       });
+      await tracePage(cdp);
       const port = debugPortOf(cdp);
       if (port === undefined) throw new Error('no debugging port for the person');
       // The browser's own endpoint says which window each target is in.
@@ -279,6 +284,7 @@ async function main(): Promise<void> {
             opened: string[] | null,
             ownWindow: boolean[] = [],
             landed?: string,
+            lost?: string[],
           ): void => {
             const one = {
               width,
@@ -290,7 +296,7 @@ async function main(): Promise<void> {
               opened,
               ownWindow,
             };
-            steps.push(landed === undefined ? one : { ...one, landed });
+            steps.push({ ...one, ...(landed ? { landed } : {}), ...(lost ? { lost } : {}) });
             process.stderr.write(`  ${JSON.stringify({ ...one, landed })}\n`);
           };
           if (!at) {
@@ -302,6 +308,7 @@ async function main(): Promise<void> {
           let opened: string[] = [];
           const ownWindow: boolean[] = [];
           let landed: string | undefined;
+          let lost: string[] | undefined;
           if (kind === 'plain') {
             // The page moves in place; wait for the address to name the place.
             await until(
@@ -321,6 +328,13 @@ async function main(): Promise<void> {
               5_000,
             ).catch(() => [] as Target[]);
             opened = added.map((t) => pathOf(t.url));
+            if (opened.length === 0) {
+              lost = [
+                `clicked ${at.x},${at.y}`,
+                ...(await readTrace(cdp)),
+                ...(await pages(port)).map((t) => `page ${had.has(t.id) ? 'old' : 'NEW'} ${t.url}`),
+              ];
+            }
             for (const t of added) ownWindow.push((await windowOf(t.id)) !== home);
             const first = added[0];
             if (s.landsOn && first) {
@@ -339,7 +353,7 @@ async function main(): Promise<void> {
             }
             for (const t of added) await fetch(`http://127.0.0.1:${port}/json/close/${t.id}`);
           }
-          record((await cdp.evaluate(ADDRESS)) as string, opened, ownWindow, landed);
+          record((await cdp.evaluate(ADDRESS)) as string, opened, ownWindow, landed, lost);
         }
       }
       browser.close();

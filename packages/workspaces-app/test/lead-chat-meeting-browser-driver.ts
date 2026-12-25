@@ -36,6 +36,7 @@ import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
 import { CHROME_LOG_ARGS, boundCdp, connectWatched, dumpRunning, watchOf } from './chrome-stall.ts';
 import type { MeetingBrowserRun, MeetingSizeRun, Rect } from './lead-chat-browser-reading.ts';
 import { bounded, go, read, tap, until } from './lead-chat-meeting-page.ts';
+import { dumpTrace, tracePage } from './page-trace.ts';
 
 /** The step under way, which the overall deadline names when it fires. */
 let current = 'starting';
@@ -45,6 +46,8 @@ const step = (what: string): void => {
 };
 
 const browsers: Array<{ proc: ChildProcess; profile: string }> = [];
+/** The two tabs under way, whose records a failed run prints. */
+let tabs: Array<[string, Cdp]> = [];
 /** A dump, written without becoming the step under way. */
 const dump = (text: string): void => {
   process.stderr.write(`[lead-chat-meeting-driver] ${text}\n`);
@@ -102,6 +105,12 @@ async function openBrowser(width: number, height: number) {
     width,
     height,
   );
+  await tracePage(main);
+  await tracePage(watcher);
+  tabs = [
+    [`the recording tab at ${width}`, main],
+    [`the watching tab at ${width}`, watcher],
+  ];
   return { main, watcher, browser: b };
 }
 
@@ -428,6 +437,7 @@ async function main(): Promise<void> {
     process.stdout.write(`\n${JSON.stringify(run)}\n`);
   } catch (e) {
     await dumpRunning(dump);
+    for (const [name, cdp] of tabs) await dumpTrace(cdp, name);
     throw e;
   } finally {
     for (const b of browsers) await stopBrowser(b.proc, b.profile);

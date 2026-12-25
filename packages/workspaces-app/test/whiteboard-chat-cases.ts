@@ -15,16 +15,18 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { SizeRun, WhiteboardChatRun } from './whiteboard-chat-browser-reading.ts';
+// `LIVE_MS` is the behaviour under test here, so what it bounds are real times.
+import {
+  LIVE_MS,
+  type SizeRun,
+  type WhiteboardChatRun,
+} from './whiteboard-chat-browser-reading.ts';
 import type { WhiteboardChatPart } from './whiteboard-chat-parts.ts';
 
 const DRIVER = join(import.meta.dirname, 'whiteboard-chat-browser-driver.ts');
 /** One bundle build, and one part's browser launches at each of two sizes. */
 const SUITE_MS = 390_000;
 const SPAWN_MS = 380_000;
-/** The product's bar for a change reaching an open page, which is the
- *  behaviour under test here, so these two are real times. */
-const LIVE_MS = 1000;
 
 /** Reads the driver's JSON. A part's run holds only its own phases' fields,
  *  and only that part's cases read it. */
@@ -94,8 +96,9 @@ const CASES: Record<WhiteboardChatPart, PartCases> = {
       it('shows the lead within a second of a person moving in, and of the lead pointing', () => {
         const moved = size(width).presence;
         if ('error' in moved) throw new Error(moved.error);
-        expect(moved.arrivalMs).toBeLessThan(LIVE_MS);
-        expect(moved.liveMs).toBeLessThan(LIVE_MS);
+        const saw = moved.late?.join('\n');
+        expect(moved.arrivalMs, saw).toBeLessThan(LIVE_MS);
+        expect(moved.liveMs, saw).toBeLessThan(LIVE_MS);
       }, 60_000);
 
       it('says where a question was asked, and shows the answer with no reload', () => {

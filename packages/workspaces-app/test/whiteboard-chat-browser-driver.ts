@@ -25,6 +25,7 @@ import {
   tap,
   until,
 } from './follow-browser-kit.ts';
+import { readTrace, tracePage } from './page-trace.ts';
 import { quickPauses } from './quick-pauses.ts';
 import {
   type Point,
@@ -47,15 +48,16 @@ import {
   VOICE_BUBBLES,
   leadPlace,
 } from './whiteboard-chat-browser-probes.ts';
-import type {
-  ArrivalCase,
-  CanvasRead,
-  ChatRead,
-  LinkCase,
-  LiveCase,
-  PageRead,
-  PresenceCase,
-  SizeRun,
+import {
+  type ArrivalCase,
+  type CanvasRead,
+  type ChatRead,
+  LIVE_MS,
+  type LinkCase,
+  type LiveCase,
+  type PageRead,
+  type PresenceCase,
+  type SizeRun,
 } from './whiteboard-chat-browser-reading.ts';
 import {
   WHITEBOARD_CHAT_PARTS,
@@ -140,6 +142,7 @@ async function presence(
     ws: board.ws,
     signIn: true,
   });
+  await tracePage(tab);
   await board.point({ docId: board.docId });
   await navigate(tab, `${board.base}${B}/docs/${board.docId}`);
   await until('the person on the doc', () =>
@@ -172,8 +175,20 @@ async function presence(
     10_000,
   );
   const liveMs = Date.now() - pointed;
+  const late =
+    Math.max(arrivalMs, liveMs) < LIVE_MS
+      ? {}
+      : {
+          late: [
+            `${arrived} the server heard the person`,
+            `${arrived + arrivalMs} the lead drawn on arrival`,
+            `${pointed} the lead pointed`,
+            `${pointed + liveMs} the lead drawn again`,
+            ...(await readTrace(tab)),
+          ].sort(),
+        };
   await closePerson(tab);
-  return { arrivalMs, liveMs };
+  return { arrivalMs, liveMs, ...late };
 }
 
 /** A question said on a whiteboard, and the answer reaching the open page. */

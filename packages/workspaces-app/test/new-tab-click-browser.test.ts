@@ -33,7 +33,7 @@ describe.skipIf(CHROME === null)('in-app places follow the browser link conventi
     for (const s of elsewhere) {
       const name = `${s.width} ${s.surface} ${s.kind}`;
       expect(s.opened, `${name} was not on screen`).not.toBeNull();
-      expect(s.opened, name).toEqual([s.expected]);
+      expect(s.opened, [name, ...(s.lost ?? [])].join('\n')).toEqual([s.expected]);
       expect(s.after, name).toBe(s.before);
       // Shift opens a window of its own; Cmd/Ctrl and middle a tab in this one.
       expect(s.ownWindow, name).toEqual([s.kind === 'new-window']);

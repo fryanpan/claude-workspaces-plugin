@@ -40,7 +40,10 @@ describe.skipIf(CHROME === null)('browser tab titles', () => {
         reads.filter((r) => r.width === width).map((r) => [r.page, r.title]),
       );
       expect(Object.keys(got), String(width)).toEqual([...PAGE_KINDS]);
-      expect(got, String(width)).toEqual(EXPECTED);
+      const missed = reads.flatMap((r) =>
+        r.width === width && r.trace ? [`${r.page} read:`, ...r.trace] : [],
+      );
+      expect(got, [String(width), ...missed].join('\n')).toEqual(EXPECTED);
     }
   });
 
