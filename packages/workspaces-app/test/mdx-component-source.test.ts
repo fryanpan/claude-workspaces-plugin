@@ -7,6 +7,7 @@ import { planChanges } from '../src/mdx-component-source.ts';
 import {
   DOC,
   TAG,
+  TOUR,
   deleteBlock,
   docOf,
   drain,
@@ -123,6 +124,50 @@ describe('writing a component’s source', () => {
     expect(range.text()).toBe('old ferry runs late');
   });
 
+  it('keeps what is typed at either end of a range inside it, an empty one too', async () => {
+    const { mySource } = await drawn();
+    const at = TAG.indexOf('hourly');
+    const range = mySource.range(at, at + 6);
+    const put = (from: number, insert: string) =>
+      expect(mySource.edit([{ from, to: from, insert }], { typing: true })).toEqual({ ok: true });
+    put(range.to, ' on');
+    put(range.to, ' Sunday');
+    put(range.from, 'near ');
+    expect(range.text()).toBe('near hourly on Sunday');
+
+    const empty = mySource.range(range.from, range.from);
+    expect(empty.text()).toBe('');
+    for (const ch of 'red') put(empty.to, ch);
+    expect(empty.text()).toBe('red');
+    expect(mySource.edit([{ from: empty.from, to: empty.to, insert: '' }])).toEqual({ ok: true });
+    put(empty.from, 'blue');
+    expect(empty.text()).toBe('blue');
+  });
+
+  it('changes several places of a long nested source at once, and keeps the rest', async () => {
+    const { mine, theirSource, mySource } = await drawn(docOf(TOUR), TOUR);
+    expect(mySource.text()).toBe(TOUR);
+    const swaps = [
+      ['[2]', '[3]'],
+      ['[2.5]', '[3.5]'],
+      ['"2": {"over"', '"3": {"over"'],
+      ['"2.5": {"under"', '"3.5": {"under"'],
+      ['"over": 75', '"over": 60'],
+    ] as const;
+    const changes = swaps.map(([was, insert]) => {
+      const from = TOUR.indexOf(was);
+      return { from, to: from + was.length, insert };
+    });
+    const list = theirSource.range(TOUR.indexOf('- a list'), TOUR.indexOf('{braces}') + 8);
+    expect(mySource.edit(changes)).toEqual({ ok: true });
+    const next = swaps.reduce((t, [was, insert]) => t.replace(was, insert), TOUR);
+    expect(theirSource.text()).toBe(next);
+    expect(list.text()).toBe('- a list item\n- another with {braces}');
+    expect(md(mine)).toContain(next);
+    mySource.undo();
+    expect(theirSource.text()).toBe(TOUR);
+  });
+
   it('says whether the page’s changes reached the server', async () => {
     const { mine, mySource } = await drawn();
     let saved = true;
@@ -166,6 +211,42 @@ describe('undo', () => {
     mySource.redo();
     mySource.redo();
     expect(theirSource.text()).toContain('The old red ferry runs Bob hourly');
+  });
+
+  it('takes a run of typing as one step, apart from every other edit', async () => {
+    const { mySource } = await drawn();
+    const type = (words: string) => {
+      for (const ch of words) {
+        const at = mySource.text().indexOf('hourly');
+        mySource.edit([{ from: at, to: at, insert: ch }], { typing: true });
+      }
+    };
+    type('one ');
+    insertBefore(mySource, 'ferry runs', 'old ');
+    type('two ');
+    mySource.undo();
+    expect(mySource.text()).toContain('old ferry runs one hourly');
+    type('six ');
+    mySource.undo();
+    expect(mySource.text()).toContain('old ferry runs one hourly');
+    mySource.undo();
+    expect(mySource.text()).toContain('The ferry runs one hourly');
+    mySource.undo();
+    expect(mySource.text()).toBe(TAG);
+  });
+
+  it('has told every listener the new text, ranges included, before it returns', async () => {
+    const { mySource } = await drawn();
+    const at = TAG.indexOf('hourly');
+    const range = mySource.range(at, at + 6);
+    const heard: string[] = [];
+    mySource.on((text) => heard.push(`${range.text()}|${text.slice(range.from, range.to)}`));
+    replace(mySource, 'hourly', 'daily');
+    expect(heard).toEqual(['daily|daily']);
+    mySource.undo();
+    expect(heard.slice(1)).toEqual(['hourly|hourly']);
+    mySource.redo();
+    expect(heard.slice(2)).toEqual(['daily|daily']);
   });
 
   it('and the doc editor’s undo do not touch each other’s changes', async () => {
@@ -221,6 +302,40 @@ describe('two tags with the same source', () => {
       TAG.replace('hourly', 'Alice hourly'),
       TAG.replace('hourly', 'Bob hourly'),
     ]);
+  });
+
+  it('two tags whose words are swapped in place each still write their own', async () => {
+    const OTHER = TAG.replace('hourly', 'on Sunday');
+    const { mine } = await drawn(docOf(TAG, OTHER));
+    file(mine, OTHER, 'b');
+    await settle(() => on('mine').length === 2);
+    for (const m of byPlace('mine')) m.source?.text();
+    const [first, second] = prose
+      .getProseFragment(mine)
+      .toArray()
+      .slice(-2)
+      .map((el) => (el as Y.XmlElement).get(0) as Y.XmlText);
+    mine.transact(() => {
+      for (const [text, words] of [
+        [first, OTHER],
+        [second, TAG],
+      ] as const) {
+        text?.delete(0, text.length);
+        text?.insert(0, words);
+      }
+    });
+    await drain();
+    expect(tags(mine)).toEqual([OTHER, TAG]);
+    const now = byPlace('mine').map((m) =>
+      on('mine')
+        .filter((x) => x.host === m.host)
+        .at(-1),
+    );
+    const [top, bottom] = [...new Set(now)];
+    expect(top?.source?.text()).toBe(OTHER);
+    expect(bottom?.source?.text()).toBe(TAG);
+    insertBefore(bottom?.source as ComponentSource, 'hourly', 'Bob ');
+    expect(tags(mine)).toEqual([OTHER, TAG.replace('hourly', 'Bob hourly')]);
   });
 
   for (const used of [true, false]) {
