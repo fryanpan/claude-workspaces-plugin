@@ -738,3 +738,47 @@ describe('a proposal whose change is a mark', () => {
     });
   });
 });
+
+describe('a proposal inside an .mdx component', () => {
+  const TAG = '<Ferry stop="North">Leaves at noon.</Ferry>';
+  const mdxDoc = (): Y.Doc => {
+    const doc = new Y.Doc();
+    const md = `Notes for Riverbend.\n\n${TAG}\n\n{/* a note */}\n`;
+    getProseFragment(doc).push(parseMarkdownBlocks(md, { mdx: true }));
+    return doc;
+  };
+
+  it('is refused in an attribute, between the tags and in an expression', () => {
+    for (const find of ['North', 'noon', 'a note']) {
+      const doc = mdxDoc();
+      const before = Y.encodeStateVector(doc);
+      const res = suggestReplace(doc, { find, replace: 'South', author });
+      expect(res).toMatchObject({ ok: false, error: 'inside-component' });
+      expect('message' in res ? res.message : '').toContain('without `suggest`');
+      expect(Y.encodeStateVector(doc)).toEqual(before);
+      expect(listSuggestions(doc)).toEqual([]);
+    }
+  });
+
+  it('is refused on a thread’s words there too', () => {
+    const doc = mdxDoc();
+    const text = blockText(doc, 1);
+    const at = TAG.indexOf('noon');
+    const rel = (i: number) =>
+      Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(text, i));
+    const res = suggestRewriteRange(doc, {
+      startRel: rel(at),
+      endRel: rel(at + 4),
+      replacement: 'dawn',
+      author,
+    });
+    expect(res).toMatchObject({ ok: false, error: 'inside-component' });
+    expect(listSuggestions(doc)).toEqual([]);
+  });
+
+  it('is taken in the prose beside one', () => {
+    const doc = mdxDoc();
+    expect(suggestReplace(doc, { find: 'Riverbend', replace: 'Saltmarsh', author }).ok).toBe(true);
+    expect(listSuggestions(doc)).toHaveLength(1);
+  });
+});

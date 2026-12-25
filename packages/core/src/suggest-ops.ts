@@ -8,6 +8,7 @@ import { type TextSlice, coveringInlineMarks, insertTextWithMarks } from './pros
 import { getProseFragment, resolveRelativePositionRaw, walkProse } from './prose-fragment.ts';
 import { BLOCK_ID_ATTR } from './prose-identity.ts';
 import { inlineMarkdownFromDelta, serializeBlockToMarkdown } from './prose-markdown.ts';
+import { MDX_FLOW_LANGUAGE } from './prose-mdx.ts';
 import {
   SUGGEST_DELETE_MARK,
   SUGGEST_INSERT_MARK,
@@ -126,11 +127,44 @@ export type SuggestReplaceResult =
       ok: false;
       error: 'no-match' | 'ambiguous' | 'match-in-pending-suggestion';
       candidates?: Array<{ docOffset: number; preview: string }>;
-    };
+    }
+  | InsideComponent;
 
 export type SuggestRewriteRangeResult =
   | { ok: true; sid: string }
-  | { ok: false; error: 'anchor-orphaned' | 'cross-block' };
+  | { ok: false; error: 'anchor-orphaned' | 'cross-block' }
+  | InsideComponent;
+
+/** A proposal refused because its words are an `.mdx` component's source. */
+export interface InsideComponent {
+  ok: false;
+  error: 'inside-component';
+  message: string;
+}
+
+/**
+ * A pending proposal keeps the old words and the new ones in one text. The
+ * component is built and drawn from that text, so `<Ferry stop="North" />`
+ * would become `stop="NorthSouth"`, and words between two tags would be drawn
+ * twice. Neither version is what anybody wrote, so a proposal inside a
+ * component, an expression or an import is refused; a whole block still can
+ * be proposed, since each of its two blocks holds one version.
+ */
+const INSIDE_COMPONENT: InsideComponent = {
+  ok: false,
+  error: 'inside-component',
+  message:
+    "These words are inside an .mdx component's source, which is built from its text, so a pending suggestion there would draw the old and new words together. Make the same edit without `suggest`, or say what you propose in a comment.",
+};
+
+/** Whether `block` holds the source of an `.mdx` construct. */
+function isMdxSource(block: unknown): boolean {
+  return (
+    block instanceof Y.XmlElement &&
+    block.nodeName === 'codeBlock' &&
+    block.getAttribute('language') === MDX_FLOW_LANGUAGE
+  );
+}
 
 /**
  * An op's attributes with the two suggestion marks (and any null-valued
@@ -656,6 +690,7 @@ export function suggestReplace(
     return { ok: false, error: resolved.error };
   }
   const { segment, offsetInNode, length } = resolved.match;
+  if (isMdxSource(segment.block)) return INSIDE_COMPONENT;
   // Read the replaced text's marks BEFORE the suggestDelete format rewrites
   // the delta, so the proposal carries the same bold/italic/code/link the
   // direct edit path would have inherited.
@@ -723,6 +758,7 @@ export function suggestRewriteRange(
   const start = resolveRelativePositionRaw(doc, opts.startRel);
   const end = resolveRelativePositionRaw(doc, opts.endRel);
   if (!start || !end) return { ok: false, error: 'anchor-orphaned' };
+  if (isMdxSource(start.node.parent) || isMdxSource(end.node.parent)) return INSIDE_COMPONENT;
   const parseInlineMarks = opts.parseInlineMarks !== false;
 
   const sid = newSid();

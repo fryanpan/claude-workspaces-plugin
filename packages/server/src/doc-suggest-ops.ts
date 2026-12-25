@@ -73,7 +73,8 @@ export class DocSuggestOps {
         // proposal vanish when the other one is rejected.
         error: 'not-found' | 'no-match' | 'ambiguous' | 'match-in-pending-suggestion';
         candidates?: Array<{ docOffset: number; preview: string }>;
-      } {
+      }
+    | suggestOps.InsideComponent {
     const doc = this.p.live(docId);
     if (!doc) return { ok: false, error: 'not-found' };
     const res = suggestOps.suggestReplace(doc.ydoc, opts);
@@ -106,7 +107,8 @@ export class DocSuggestOps {
     },
   ):
     | { ok: true; suggestionId: string }
-    | { ok: false; error: 'anchor-not-found' | 'anchor-orphaned' | 'cross-block' } {
+    | { ok: false; error: 'anchor-not-found' | 'anchor-orphaned' | 'cross-block' }
+    | suggestOps.InsideComponent {
     const doc = this.p.live(docId);
     if (!doc) return { ok: false, error: 'anchor-not-found' };
     const thread = this.p.thread(docId, threadId);
