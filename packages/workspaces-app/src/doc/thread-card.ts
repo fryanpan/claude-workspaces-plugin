@@ -330,7 +330,9 @@ function slotA(
   const msg = div('thread-message body');
   // Comments are untrusted input; renderCommentMarkdown escapes first and
   // only emits a fixed safe tag set, so innerHTML is safe here.
-  msg.innerHTML = renderCommentMarkdown(t.comments[0]?.text ?? '');
+  msg.innerHTML = renderCommentMarkdown(t.comments[0]?.text ?? '', {
+    writtenAt: t.comments[0]?.ts,
+  });
 
   // The banner an opening declaration carries — SUPPRESSED when slot B's
   // item card is already carrying this same declaration, which is the usual
@@ -821,7 +823,7 @@ function answeredRecord(
   // label is the verbatim words it recorded.
   const answerText =
     review.answerText ?? review.options?.find((o) => o.id === review.answeredWith)?.label ?? '';
-  words.innerHTML = renderCommentMarkdownInline(answerText);
+  words.innerHTML = renderCommentMarkdownInline(answerText, { writtenAt: review.answeredAt });
   strip.append(label, words);
   wrap.append(strip);
 
@@ -1001,7 +1003,7 @@ function commentRow(
   const body = div('body');
   // Comments are untrusted input; renderCommentMarkdown escapes first and
   // only emits a fixed safe tag set, so innerHTML is safe here.
-  body.innerHTML = renderCommentMarkdown(c.text);
+  body.innerHTML = renderCommentMarkdown(c.text, { writtenAt: c.ts });
 
   const header = carriedByItemCard ? null : reviewHeader(c.review);
   // Above the words, not instead of them: the text is what the agent said,

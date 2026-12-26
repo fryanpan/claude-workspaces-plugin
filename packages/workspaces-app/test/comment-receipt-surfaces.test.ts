@@ -102,6 +102,26 @@ describe('the review editor card', () => {
   });
 });
 
+describe('a comment from the box that stored `<` as `&lt;`', () => {
+  const old = { text: 'cat &lt;&lt;JSON' };
+  const since = { text: old.text, ts: Date.UTC(2027, 0, 5) };
+
+  it('is drawn as typed on the doc card, first comment and reply', () => {
+    const words = (over: Partial<Comment>) => {
+      const el = card(thread([comment(over), comment({ ...over, author: agent })]));
+      return [...el.querySelectorAll('p')].map((p) => p.textContent).filter(Boolean);
+    };
+    expect(words(old)).toEqual(['cat <<JSON', 'cat <<JSON']);
+    expect(words(since)).toEqual([old.text, old.text]);
+  });
+
+  it('is drawn as typed on the board', () => {
+    const c = { id: 'bc-1', author: 'Reader', ts, ...old };
+    const li = commentRow({ threadId: 'th-1', comment: c, siblings: [c] }, undefined, ts, 'Reader');
+    expect(li.querySelector('p')?.textContent).toBe('cat <<JSON');
+  });
+});
+
 describe('the board discussion stream', () => {
   const NOW = ts + 10_000;
   const row = (over: Record<string, unknown> = {}) => ({

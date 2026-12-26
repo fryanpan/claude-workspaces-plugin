@@ -1,3 +1,4 @@
+import { hideEscapes, showEscapes } from '@claude-workspaces/core/comment-escapes';
 import { editTexts } from './edit/edit-diff-view.ts';
 import type { FeedbackWidgetEl } from './widget.ts';
 
@@ -37,9 +38,11 @@ export const MD_CSS = [
  * `_italic_`, and a bare URL. Code is first so its contents are never marked;
  * a link's label and a mark's words are marked again inside. A bare URL is
  * kept as its text: board ids are base64url, and `w--_xK3_-P` is no italics.
+ * Words stand right inside both ends of a mark, so `5 ** 4 ** 3` has none. The
+ * text's escaped characters are already hidden (`core/comment-escapes.ts`).
  */
 const INLINE =
-  /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])\*([^*\s][^*]*?)\*(?!\*)|(?<!\w)_([^_\s][^_]*?)_(?!\w)|(https?:\/\/[^\s()<>]+)/g;
+  /`([^`]+)`|\*\*(?!\s)([^*]*[^*\s])\*\*|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])\*(?!\s)([^*]*[^*\s])\*(?!\*)|(?<!\w)_(?!\s)([^_]*[^_\s])_(?!\w)|(https?:\/\/[^\s()<>]+)/g;
 
 /** The address a link may go to, or null when it may not be a link. */
 function safeHref(url: string): string | null {
@@ -57,17 +60,20 @@ function el(tag: string, ...kids: Node[]): HTMLElement {
   return e;
 }
 
+/** Words as a text node, their escaped characters shown. */
+const words = (s: string): Text => document.createTextNode(showEscapes(s));
+
 function inline(text: string): DocumentFragment {
   const out = document.createDocumentFragment();
   let at = 0;
   for (const m of text.matchAll(INLINE)) {
     const [whole, code, bold, label, url, star, under, bare] = m;
     let node: Node;
-    if (bare !== undefined) node = document.createTextNode(bare);
-    else if (code !== undefined) node = el('code', document.createTextNode(code));
+    if (bare !== undefined) node = words(bare);
+    else if (code !== undefined) node = el('code', words(code));
     else if (bold !== undefined) node = el('strong', inline(bold));
     else if (label !== undefined && url !== undefined) {
-      const href = safeHref(url);
+      const href = safeHref(showEscapes(url));
       if (!href) continue;
       const a = el('a', inline(label)) as HTMLAnchorElement;
       a.href = href;
@@ -75,10 +81,10 @@ function inline(text: string): DocumentFragment {
       a.rel = 'noopener noreferrer';
       node = a;
     } else node = el('em', inline(star ?? under ?? ''));
-    out.append(text.slice(at, m.index), node);
+    out.append(words(text.slice(at, m.index)), node);
     at = m.index + whole.length;
   }
-  out.append(text.slice(at));
+  out.append(words(text.slice(at)));
   return out;
 }
 
@@ -92,7 +98,11 @@ export function renderMarkdown(text: string): DocumentFragment {
   let para: HTMLElement | null = null;
   let list: HTMLElement | null = null;
   let fence: string[] | null = null;
-  for (const line of text.replace(/\\\r?\n/g, '\n').split(/\r?\n/)) {
+  const lines = text.split(/\r?\n/);
+  for (const [i, written] of lines.entries()) {
+    // A backslash ending a line is a line break, except in a code block, where
+    // it is a shell command's own.
+    const line = fence || i === lines.length - 1 ? written : written.replace(/\\$/, '');
     if (FENCE.test(line)) {
       if (fence) out.append(el('pre', el('code', document.createTextNode(fence.join('\n')))));
       fence = fence ? null : [];
@@ -107,14 +117,14 @@ export function renderMarkdown(text: string): DocumentFragment {
     if (item) {
       const tag = item[1] ? 'UL' : 'OL';
       if (list?.tagName !== tag) out.append((list = el(tag)));
-      list.append(el('li', inline(item[2] ?? '')));
+      list.append(el('li', inline(hideEscapes(item[2] ?? ''))));
       para = null;
     } else if (!line.trim()) {
       para = list = null;
     } else {
       if (para) para.append(el('br'));
       else out.append((para = el('p')));
-      para.append(inline(line));
+      para.append(inline(hideEscapes(line)));
       list = null;
     }
   }

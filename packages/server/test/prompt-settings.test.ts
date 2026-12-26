@@ -209,8 +209,15 @@ describe('the prompt routes', () => {
     expect(await saved.json()).toMatchObject({ isDefault: false });
 
     const read = await local('/api/prompts/meeting-capture');
-    const body = (await read.json()) as { value: string; isDefault: boolean; default: string };
+    const body = (await read.json()) as {
+      value: string;
+      isDefault: boolean;
+      savedAt?: number;
+      default: string;
+    };
     expect(body.value).toBe('Only file a ticket when somebody says the word ticket.');
+    // The page tells an old save's `&lt;` from one typed on purpose by this.
+    expect(body.savedAt).toBeGreaterThan(0);
     expect(body.isDefault).toBe(false);
     // The default is still there to compare against, which is what "Show the
     // default" is for on an edited prompt.
@@ -222,6 +229,8 @@ describe('the prompt routes', () => {
       isDefault: true,
       value: DEFAULT_TASK_CAPTURE_SYSTEM,
     });
+    const after = (await (await local('/api/prompts/meeting-capture')).json()) as object;
+    expect('savedAt' in after).toBe(false);
   });
 
   it('refuses a read-only prompt, an empty one, and one over the cap', async () => {

@@ -371,7 +371,7 @@ export function commentRow(
   body.className = 'board-comment-body';
   // Same escape-then-allow-known-tags path the description uses, so a
   // comment written by anyone with write access is inert markup.
-  body.innerHTML = renderCommentMarkdown(c.text);
+  body.innerHTML = renderCommentMarkdown(c.text, { writtenAt: c.ts });
   li.append(body);
   if (c.review && reviewAnswered(c.review)) {
     // The answered state ON the declaration, in the history. The reply that

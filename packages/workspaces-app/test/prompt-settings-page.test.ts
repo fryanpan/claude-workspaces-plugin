@@ -228,6 +228,19 @@ describe('one prompt, open', () => {
     );
   });
 
+  it.each([
+    ['saved by the old box: `<` again', Date.UTC(2026, 10, 1), 'Fill in <topic>, not `&lt;`.'],
+    ['saved since: as typed', Date.UTC(2027, 0, 5), 'Fill in &lt;topic&gt;, not `&lt;`.'],
+    ['with no saved time: as it is', undefined, 'Fill in &lt;topic&gt;, not `&lt;`.'],
+  ])('a prompt holding `&lt;` %s, shown and saved', async (_when, savedAt, words) => {
+    const value = 'Fill in &lt;topic&gt;, not `&lt;`.';
+    const { api, saves } = stubApi({ detail: async () => ({ ...NOTES, value, savedAt }) });
+    await mountPromptsPage(root, env('/settings/prompts/meeting-notes', api).pageEnv).render();
+    expect(root.querySelector('.ProseMirror')?.textContent).toBe(words.replace(/`/g, ''));
+    (root.querySelector('#prompt-save') as HTMLButtonElement).click();
+    expect(saves).toEqual([{ id: 'meeting-notes', value: words }]);
+  });
+
   it('refuses an empty box instead of writing emptiness over the words', async () => {
     const { api, saves } = stubApi();
     const { pageEnv } = env('/settings/prompts/meeting-notes', api);

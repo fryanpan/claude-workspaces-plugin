@@ -33,6 +33,8 @@ export interface PromptDetail {
   /** The words in force: the override, or the shipped default. */
   value: string;
   isDefault: boolean;
+  /** When the override in force was saved. A board's prompt has no record. */
+  savedAt?: number;
   /** The override in force was saved before the defaults became markdown,
    *  and has not been saved over since. */
   writtenBeforeMarkdown?: boolean;

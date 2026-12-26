@@ -39,6 +39,7 @@
  */
 
 import { escapeHtml } from '@claude-workspaces/core';
+import { TYPED_TEXT_SINCE } from '@claude-workspaces/core/comment-escapes';
 import {
   attachMarkdownComposer,
   preloadComposerEditor,
@@ -157,7 +158,13 @@ export function mountPromptEditor(deps: PromptEditorDeps): PromptEditorHandle {
     refreshMarkdownComposer(box);
   }
 
-  function paint(detail: PromptDetail): void {
+  function paint(read: PromptDetail): void {
+    // The box once saved a typed `<` as `&lt;`. A prompt with no saved time may
+    // hold one typed on purpose, so it is left as it is.
+    const old = read.savedAt !== undefined && read.savedAt < TYPED_TEXT_SINCE;
+    const typed = (m: string) => (m === '&lt;' ? '<' : m === '&gt;' ? '>' : m);
+    const value = old ? read.value.replace(/`[^`]+`|&[lg]t;/g, typed) : read.value;
+    const detail = { ...read, value };
     const first = painted === null || painted.editable !== detail.editable;
     if (first) host.innerHTML = editorMarkup(detail);
     painted = detail;
