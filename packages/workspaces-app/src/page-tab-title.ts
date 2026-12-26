@@ -11,8 +11,8 @@
  * The page names its thing through `setPageTitle` whenever the name changes,
  * and the router names its board through `setPageWorkspace`. The workspace's
  * name stays current on its own: the board's stream announces a rename
- * (`workspace.renamed`), and a stream that dropped and came back reads the
- * name again, because a rename may have gone by while it was away.
+ * (`workspace.renamed`), and each time the stream opens the page reads the
+ * name again, because a rename may have gone by before it did.
  */
 import { openBoardStream } from './board-stream.ts';
 import { tabTitle } from './tab-title.ts';
@@ -65,13 +65,9 @@ function watchName(workspaceId: string): Watch {
     } catch {}
   });
   es.addEventListener('library.changed', () => onLibrary?.());
-  let dropped = false;
-  es.addEventListener('error', () => {
-    dropped = true;
-  });
+  // On every open, the first too: the name this page has was read before the
+  // stream was up, and a rename in between was announced to nobody.
   es.addEventListener('open', () => {
-    if (!dropped) return;
-    dropped = false;
     void readWorkspaceName(workspaceId).then((n) => n && rename(n));
     onLibrary?.();
   });

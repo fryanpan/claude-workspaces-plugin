@@ -72,6 +72,28 @@ describe('router', () => {
     expect(navigations).toBe(2);
   });
 
+  it('names the tab after the doc before its surface has mounted', async () => {
+    let titled = '';
+    stop = startRouter({
+      user: { id: 'u', name: 'U', kind: 'known', color: '#000' },
+      canWrite: true,
+      fetchMeta: async () => ({
+        ...meta,
+        docType: 'markdown',
+        workspaceId: '',
+        title: 'Riverbend tides',
+        backTo: { workspaceId: 'w-1', name: 'Harborlight' },
+      }),
+      connectFor: () => stubClient(),
+      mountFor: () => {
+        titled = document.title;
+        return new Promise(() => {});
+      },
+    });
+    await flush();
+    expect(titled).toBe('Harborlight · Riverbend tides · Workspaces');
+  });
+
   /**
    * The session answer reaches every mount as a VALUE.
    *

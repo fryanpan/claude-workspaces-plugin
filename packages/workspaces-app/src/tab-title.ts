@@ -50,6 +50,23 @@ export function tabName(label: string): string {
   return parts[parts.length - 1] ?? s;
 }
 
+/**
+ * A doc's tab name from its record, before its surface has mounted: the name
+ * `renderDocLabel` (`review-chrome.ts`) gives it from the synced meta. A file
+ * in a diff or a folder is named by its path, any other doc by its title.
+ */
+export function docTabName(meta: {
+  docType: string;
+  title?: string;
+  sourceUrl: string;
+  relPath: string;
+  /** The diff review or folder it is a file of; empty for any other doc. */
+  workspaceId: string;
+}): string {
+  if (meta.title && !meta.workspaceId) return meta.title;
+  return tabName(meta.docType === 'diff' ? meta.relPath : meta.sourceUrl || meta.relPath);
+}
+
 /** `tabTitle`, applied. Takes the document so a test can name its own. */
 export function setTabTitle(doc: Document, ...parts: Array<string | null | undefined>): void {
   doc.title = tabTitle(...parts);

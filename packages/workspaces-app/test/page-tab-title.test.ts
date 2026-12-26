@@ -72,13 +72,22 @@ describe('a page on a board', () => {
     expect(document.title).toBe('Saltmarsh · Riverbend tides · Workspaces');
   });
 
+  it('reads the name again when its stream first opens, for a rename before that', async () => {
+    const t = await load();
+    const heard = vi.fn();
+    t.onPageLibraryChanged(heard);
+    t.setPageWorkspace({ workspaceId: 'w-1', name: 'Harborlight' });
+    t.setPageTitle('Riverbend tides');
+    names.push('Saltmarsh');
+    FakeSource.all[0]?.fire('open');
+    await vi.waitFor(() => expect(document.title).toBe('Saltmarsh · Riverbend tides · Workspaces'));
+    expect(heard).toHaveBeenCalledTimes(1);
+  });
+
   it('reads the name again when a dropped stream comes back', async () => {
     const t = await load();
     t.setPageWorkspace({ workspaceId: 'w-1', name: 'Harborlight' });
     const stream = FakeSource.all[0];
-    // The first open is not a reconnect: nothing was missed.
-    stream?.fire('open');
-    expect(fetched).toEqual([]);
     names.push('Riverbend');
     stream?.fire('error');
     stream?.fire('open');
