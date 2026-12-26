@@ -23,6 +23,7 @@ import { recordLibraryView } from '../library-view.ts';
 import { announceUser } from '../presence/announce-user.ts';
 import type { PagePresence } from '../presence/page-presence.ts';
 import type { CanvasHandle } from './canvas-island.ts';
+import { type PlaceWhenReady, placeWhenReady } from './place-when-ready.ts';
 import {
   commitLocal,
   inGesture,
@@ -104,10 +105,10 @@ async function boot(): Promise<void> {
   // page for over a second on a slow device, and joined just before that, the
   // room's people were in hand and not drawn until it was over.
   let room = null as PagePresence | null;
+  const place = placeWhenReady();
   if (workspaceId) {
-    void joinRoom(workspaceId, docId, user, () => canvas).then((joined) => {
+    void joinRoom(workspaceId, docId, user, place).then((joined) => {
       room = joined;
-      if (canvas) room?.follower.refresh();
     });
   }
 
@@ -183,8 +184,9 @@ async function boot(): Promise<void> {
   showPresence();
   noteCount();
   body.dataset.whiteboardReady = '1';
-  // A follow that brought this tab here shows its spot now the canvas is up.
-  room?.follower.refresh();
+  // A follow, or an agent, that brought this tab here shows its spot now the
+  // canvas is up.
+  place.ready(canvas);
 }
 
 /** Join the board's presence room from this whiteboard. */
@@ -192,7 +194,7 @@ async function joinRoom(
   workspaceId: string,
   docId: string,
   user: { id: string; name: string; color: string },
-  canvas: () => CanvasHandle | null,
+  place: PlaceWhenReady,
 ) {
   const host = document.getElementById('doc-people');
   if (!host) return null;
@@ -209,7 +211,7 @@ async function joinRoom(
     address: () => location.pathname + location.search,
     go: (href) => location.assign(href),
     show: (spot) => {
-      if (spot.x !== undefined && spot.y !== undefined) canvas()?.centreOn(spot.x, spot.y);
+      if (spot.x !== undefined && spot.y !== undefined) place.show(spot.x, spot.y);
     },
     storage: sessionStorage,
     inputTarget: window,
