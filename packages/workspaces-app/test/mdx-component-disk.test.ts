@@ -78,6 +78,12 @@ describe('a file changed on disk while a component is edited', () => {
     ['putting another component above', ['Above.', TAG], ['Above.', OARS, DUSK]],
     ['putting another component below', [TAG, 'Below.'], [DUSK, OARS, 'Below it.']],
     ['taking out a component above', [OARS, 'Above.', TAG], ['Above, now.', DUSK]],
+    ['moving a block from below above', ['Above.', TAG, 'Below.'], ['Below.', 'Above.', DUSK]],
+    [
+      'putting a heading above that is below too',
+      ['Above.', TAG, '## Notes', 'End.'],
+      ['## Notes', 'Above.', DUSK, '## Notes', 'The end.'],
+    ],
     ['turning a component above to words', [OARS, TAG], ['Oars.', DUSK]],
   ])('%s: the edit stays open, and the next key is saved', async (_name, was, next) => {
     const cleaned: string[] = [];
@@ -219,6 +225,20 @@ describe('two equal tags in one doc', () => {
     },
   );
 
+  it('the edit goes on in its own when the file puts the other above', async () => {
+    const { mine, theirs, mySource } = await drawn(docOf('Above.', TAG, 'Below.'), TAG);
+    const editor = openOn(mySource, MILL);
+    applyFile(theirs, docOf(TAG, 'Above.', TAG, 'Below it.'));
+    await settle(() => on('mine').length === 2);
+    type(editor, ' Oats', endOf(editor, 'barley'));
+    const typed = TAG.replace('barley', 'barley Oats');
+    expect(md(mine)).toBe(written(docOf(TAG, 'Above.', typed, 'Below it.')));
+    expect([editor.view.dom.isConnected, document.querySelectorAll('.cw-rich').length]).toEqual([
+      true,
+      1,
+    ]);
+  });
+
   it('the edit ends when the file changes both, and writes in neither', async () => {
     const { mine, theirs, first } = await both();
     first.setEditing(true);
@@ -273,6 +293,19 @@ describe('what is gone from the file', () => {
     expect(md(mine)).toBe(written(docOf(next)));
     // The rest of the component is still there to edit.
     expect(insertBefore(mySource, 'noon', 'high ')).toEqual({ ok: true });
+  });
+
+  it('words opened once they are gone take no typing, and say why', async () => {
+    const { mine, theirs, mySource } = await drawn(docOf(TAG), TAG);
+    mySource.setEditing(true);
+    const at = TAG.indexOf(MILL);
+    const range = mySource.range(at, at + MILL.length);
+    const next = docOf(TAG.replace('grinds', 'always grinds'));
+    applyFile(theirs, next);
+    mySource.richText?.(host('mine'), range);
+    const dom = host('mine').querySelector('.ProseMirror') as HTMLElement & { editor: Editor };
+    expect([dom.editor.isEditable, status('mine')]).toEqual([false, NOT_SAVED]);
+    expect(md(mine)).toBe(written(next));
   });
 
   it('words a person deleted are not: the next key still lands', async () => {

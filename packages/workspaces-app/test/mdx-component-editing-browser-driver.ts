@@ -283,6 +283,11 @@ async function main(): Promise<void> {
     const tapPlain = () => alice.evaluate(`${plainBlock}.querySelector('.mdx-edit').click(); true`);
     const plainBefore = await readPlain();
     await tapPlain();
+    // The doc's editor takes the focus a frame later. Left to a slow page, that
+    // comes after the next step's box has it, and takes that box's keys.
+    await until('the focus in the source', async () =>
+      alice.evaluate(`document.activeElement?.matches('#editor .ProseMirror') || null`),
+    );
     const plainOpen = await readPlain();
     await tapPlain();
     const plain: EditingReading['plain'] = [plainBefore, plainOpen, await readPlain()];
