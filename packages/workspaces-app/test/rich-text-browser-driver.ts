@@ -42,6 +42,20 @@ export interface BarReading {
   goneAfter: boolean;
 }
 
+/** The menu in an element the component named, above the text. */
+export interface InPlaceReading {
+  viewport: number;
+  position: string;
+  /** How far the text moved when the menu came, and when it went. */
+  textMoved: [number, number];
+  shown: [boolean, boolean, boolean];
+  /** Every button is inside the element and the window, over nothing else,
+   *  and above the text. */
+  whole: boolean;
+  /** Rows the buttons take. */
+  wraps: boolean;
+}
+
 export interface RichTextReading {
   /** The words between the tags in the file, step by step. */
   typed: string;
@@ -58,6 +72,7 @@ export interface RichTextReading {
   /** Editors and menus left on the page after Done. */
   left: number;
   bars: BarReading[];
+  inPlace: InPlaceReading[];
 }
 
 const step = (what: string): void => {
@@ -87,7 +102,9 @@ const STORY = `export default function mount(el, props, state, source) {
   const host = document.createElement('div');
   host.className = 'story-host';
   host.textContent = 'closed';
-  el.append(host);
+  const menu = document.createElement('div');
+  menu.className = 'story-menu';
+  el.append(menu, host);
   let open = null;
   source.onEdit((on) => {
     open?.destroy();
@@ -97,7 +114,8 @@ const STORY = `export default function mount(el, props, state, source) {
     if (!on) return;
     const text = source.text();
     const range = source.range(text.indexOf('>') + 1, text.lastIndexOf('<'));
-    open = source.richText(host, range, { placeholder: 'Write here' });
+    const menuIn = page.storyMenuIn ? menu : undefined;
+    open = source.richText(host, range, { placeholder: 'Write here', menuIn });
     open.focus();
   });
 }
@@ -357,6 +375,59 @@ async function main(): Promise<void> {
       });
       await tapEdit(alice, false);
     }
+
+    const inPlace: InPlaceReading[] = [];
+    for (const [w, h] of [
+      [1180, 820],
+      [430, 932],
+    ] as const) {
+      await open(alice, w, h);
+      await alice.evaluate('window.storyMenuIn = true');
+      await tapEdit(alice, true);
+      const look = async () =>
+        (await alice.evaluate(`(() => {
+          const bar = ${BAR}, box = document.querySelector('.story-menu').getBoundingClientRect();
+          const text = ${EDITOR}.getBoundingClientRect();
+          const spots = [...bar.querySelectorAll('button')].map((b) => [b, b.getBoundingClientRect()])
+            .filter(([, r]) => r.width > 0);
+          return {
+            top: text.top,
+            position: getComputedStyle(bar).position,
+            shown: getComputedStyle(bar).visibility === 'visible' && getComputedStyle(bar).display !== 'none',
+            whole: spots.length > 0 && spots.every(([b, r]) =>
+              r.left >= box.left - 1 && r.right <= Math.min(box.right, innerWidth) + 1 &&
+              r.top >= box.top - 1 && r.bottom <= Math.min(box.bottom, text.top) + 1 &&
+              b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))),
+            wraps: new Set(spots.map(([, r]) => Math.round(r.top))).size > 1,
+          };
+        })()`)) as {
+          top: number;
+          position: string;
+          shown: boolean;
+          whole: boolean;
+          wraps: boolean;
+        };
+      const hidden = `(${BAR}.hidden || null)`;
+      await alice.evaluate('document.activeElement.blur(); true');
+      await until('the menu to go', async () => alice.evaluate(hidden));
+      await alice.evaluate(`${EDITOR}.scrollIntoView({ block: 'center' }); true`);
+      const before = await look();
+      await alice.evaluate(`${EDITOR}.focus({ preventScroll: true }); true`);
+      await until('the menu', async () => alice.evaluate(`(!${BAR}.hidden) || null`));
+      const during = await look();
+      await alice.evaluate('document.activeElement.blur(); true');
+      await until('the menu to go again', async () => alice.evaluate(hidden));
+      const after = await look();
+      inPlace.push({
+        viewport: w,
+        position: during.position,
+        textMoved: [Math.round(during.top - before.top), Math.round(after.top - during.top)],
+        shown: [before.shown, during.shown, after.shown],
+        whole: during.whole,
+        wraps: during.wraps,
+      });
+      await tapEdit(alice, false);
+    }
     alice.close();
     bob.close();
     const reading: RichTextReading = {
@@ -369,6 +440,7 @@ async function main(): Promise<void> {
       error,
       left,
       bars,
+      inPlace,
     };
     process.stdout.write(`\n${JSON.stringify(reading)}\n`);
   } finally {

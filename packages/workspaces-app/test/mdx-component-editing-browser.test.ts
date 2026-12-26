@@ -2,7 +2,8 @@
  * A component that edits its own tag, on two real doc pages at once: every
  * key typed on both is kept, on the pages and in the file, no build replaces
  * the component meanwhile, one page's undo leaves the other's words, and the
- * corner buttons step aside at 430 wide and stay at 1180x820.
+ * corner buttons step aside at 430 wide and stay at 1180x820. A file changed
+ * on disk leaves an open edit open, and a tag taken out of the file ends it.
  */
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -73,6 +74,53 @@ describe.skipIf(CHROME === null)('a component that edits its own tag, on two pag
     'takes back only what its own page typed',
     () => {
       expect([r.aliceUndone, r.bobAfterUndo]).toEqual([UNDONE, UNDONE]);
+    },
+    CASE_MS,
+  );
+
+  it(
+    'stays open when the file changes on disk, in its own tag and around it',
+    () => {
+      const words = UNDONE.replace('The ferry', 'The old ferry');
+      const { file, ...page } = r.changed;
+      expect(page).toEqual({
+        draws: 0,
+        sameBox: true,
+        focused: true,
+        box: `${words}!`,
+        undone: words,
+      });
+      expect(file).toBe(`# Harborlight ferry
+
+The new log.
+
+Two boats now.
+
+import Story from './parts/story.tsx'
+import Plain from './parts/plain.tsx'
+
+<Story id="ferry" pace={2}>${words}!</Story>
+
+<Plain id="pier" />
+
+Saltmarsh notes below.
+`);
+    },
+    CASE_MS,
+  );
+
+  it(
+    'closes when its tag is taken out of the file, and is told why it may not write',
+    () => {
+      const { file, ...page } = r.gone;
+      expect(page).toEqual({
+        cleanups: 1,
+        boxes: 0,
+        canWrite: false,
+        edit: { ok: false, error: 'this component is no longer in the doc' },
+      });
+      expect(file).not.toContain('<Story');
+      expect(file).toContain('<Plain id="pier" />');
     },
     CASE_MS,
   );

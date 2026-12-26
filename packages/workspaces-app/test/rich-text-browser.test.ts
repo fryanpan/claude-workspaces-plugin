@@ -94,4 +94,21 @@ describe.skipIf(CHROME === null)('the doc editor inside a component, on two page
     },
     CASE_MS,
   );
+
+  it(
+    'lays the menu out in the element a component names, moving nothing as focus comes and goes',
+    () => {
+      const good = {
+        position: 'static',
+        textMoved: [0, 0],
+        shown: [false, true, false],
+        whole: true,
+      };
+      expect(r.inPlace).toEqual([
+        { viewport: 1180, ...good, wraps: expect.any(Boolean) },
+        { viewport: 430, ...good, wraps: true },
+      ]);
+    },
+    CASE_MS,
+  );
 });

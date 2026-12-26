@@ -289,4 +289,41 @@ describe('.mdx components are blocks of their own source', () => {
     expect(text.slice(start?.index ?? 0).startsWith('Harborlight ferry riders')).toBe(true);
     expect(docStore.listThreads('post.mdx').map((t) => t.id)).toEqual(['t-chart']);
   });
+
+  it('a file changed elsewhere writes into the tag that changed, apart from the blocks', async () => {
+    const path = writeOld('post.mdx', POST);
+    const doc = docStore.getOrCreate('post.mdx', { type: 'markdown', sourceUrl: path });
+    expect((await docStore.attachFileAsync('post.mdx', path)).ok).toBe(true);
+    commentOn('post.mdx', 't-riders', 'Harborlight ferry riders');
+    const chart = () =>
+      (fragmentOf('post.mdx').toArray() as Y.XmlElement[]).findIndex((b) =>
+        String(b.get(0)).startsWith('<LineChart'),
+      );
+    const block = fragmentOf('post.mdx').get(chart());
+    /** Per transaction off the disk: what changed, the block list or a text. */
+    const seen: string[] = [];
+    doc.ydoc.on('afterTransaction', (tr: Y.Transaction) => {
+      if (tr.origin !== 'file-watch' || tr.changed.size === 0) return;
+      const kinds = [...tr.changed.keys()].map((t) => (t instanceof Y.XmlText ? 'text' : 'blocks'));
+      seen.push([...new Set(kinds)].sort().join('+'));
+    });
+    const next = POST.replace('all year', 'every month')
+      .replace('y: 135', 'y: 140')
+      .replace('The next post', 'New.\n\nThe next post');
+    writeFileSync(path, next);
+    await waitFor(() => blocksOf('post.mdx').some((b) => b.includes('y: 140')), {
+      timeout: pastReanchor() * 20,
+      describe: 'the file in the doc',
+    });
+    expect(fragmentOf('post.mdx').get(chart()) === block).toBe(true);
+    // A page redraws once per transaction, and keeps a component's drawing
+    // only when its text and the blocks beside it change apart.
+    expect(seen).toEqual(['text', 'blocks', 'blocks']);
+    expect(prose.serializeFragmentToMarkdown(fragmentOf('post.mdx'))).toBe(
+      prose.normalizeMarkdown(next, { mdx: true }),
+    );
+    expect(anchorOf('post.mdx', 't-riders')?.block === block).toBe(true);
+    // The author's file is not written back over.
+    expect(readFileSync(path, 'utf8')).toBe(next);
+  });
 });

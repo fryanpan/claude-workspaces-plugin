@@ -37,6 +37,14 @@ const L = (href: string) => ({ link: { href } });
 
 const CASES: Array<{ name: string; md: string; ops: Op[] }> = [
   {
+    name: 'marks with a space inside both of them are the characters',
+    md: '5 ** 4 ** 3, a __ b __ c and x ~~ y ~~ z, then **bold**',
+    ops: [
+      ['5 ** 4 ** 3, a __ b __ c and x ~~ y ~~ z, then ', undefined],
+      ['bold', B],
+    ],
+  },
+  {
     // Positive control: a bold run wrapping a nested span with NO adjacent
     // text always round-tripped — it is here so a serializer that emits
     // nothing at all cannot pass this file.
