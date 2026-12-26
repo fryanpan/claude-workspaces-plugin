@@ -328,7 +328,7 @@ export function mdxFlowNodeView(
       // With blocks changed on both sides ProseMirror offers a view the next
       // block of its kind. An edited component's view shows only its own tag.
       const holder = editedViewOf(next, editor);
-      if (holder ? holder.view !== self : component?.edits(next, editor) === false) return false;
+      if (holder ? holder.view !== self : component?.editsOther(next, editor)) return false;
       node = next;
       schedule();
       showComment();
@@ -362,7 +362,7 @@ export function mdxFlowNodeView(
   };
   const asEdited: EditedView = {
     view: self,
-    shows: (next, on) => (on === editor && component ? component.edits(next, on) : null),
+    shows: (next, on) => on === editor && component?.edits(next, on) === true,
     take(next, at) {
       [node, getPos] = [next, at];
       taken++;

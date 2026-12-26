@@ -16,7 +16,7 @@ import { Decoration, DecorationSet, type NodeView } from '@tiptap/pm/view';
 export interface EditedView {
   view: NodeView;
   /** Whether `next` is that block (`ComponentMount.edits`). */
-  shows: (next: PMNode, editor: Editor) => boolean | null;
+  shows: (next: PMNode, editor: Editor) => boolean;
   /** Go on as the view of `next`, at `getPos`. */
   take: (next: PMNode, getPos: NodeViewRendererProps['getPos']) => void;
   /** Where the block stands in the doc as last drawn. */
@@ -28,7 +28,7 @@ const editingBlocks = new Map<HTMLElement, EditedView>();
 
 /** The view that shows `next` while a person edits in it, if one does. */
 export function editedViewOf(next: PMNode, editor: Editor): EditedView | undefined {
-  return [...editingBlocks.values()].find((v) => v.shows(next, editor) === true);
+  return [...editingBlocks.values()].find((v) => v.shows(next, editor));
 }
 
 /** Say on `body` whether any component is being edited: the corner buttons
@@ -43,13 +43,13 @@ export function markEditing(block: HTMLElement, on: EditedView | null): void {
 /**
  * Keeps ProseMirror from giving an edited view away unasked. For a block it
  * draws, it takes the view of an equal block up to five places on, and destroys
- * the views it passes. So when a change replaces, adds or moves blocks around
- * the edited one, a decoration goes on it and on each block above it that
- * equals an old one from there down. No other block's view has the same
- * decoration, so none matches, and the edited view is asked before it changes.
+ * the views it passes. So a decoration goes on each changed or moved block above
+ * the edited one that equals an old one from there down, and on the edited one
+ * when it equals any other. No other block's view has the same decoration, so
+ * none matches, and the edited view is asked before it changes.
  *
- * Blocks unchanged at the doc's start and end keep their views as it is. Typing
- * in the component leaves only its own block between those, and marks nothing.
+ * Blocks above the first change take their own views. Typing in the component
+ * changes nothing above it, so it marks nothing there.
  */
 export function keepEditedViews(editor: Editor): Plugin {
   const key = new PluginKey<DecorationSet>('keepEditedViews');
@@ -57,23 +57,18 @@ export function keepEditedViews(editor: Editor): Plugin {
   const marked = new WeakSet<PMNode>();
   let drawn: PMNode | null = null;
   const mark = (was: PMNode, now: PMNode) => {
-    const [a, b] = [was.children, now.children];
-    const room = Math.min(a.length, b.length);
+    const [old, next] = [was.children, now.children];
     let head = 0;
-    while (head < room && a[head] === b[head]) head++;
-    let tail = 0;
-    while (tail < room - head && a.at(-1 - tail) === b.at(-1 - tail)) tail++;
-    const old = a.slice(head, a.length - tail);
-    const next = b.slice(head, b.length - tail);
-    if (old.length + next.length <= 2) return;
+    while (head < old.length && old[head] === next[head]) head++;
     for (const edited of editingBlocks.values()) {
-      const at = next.findIndex((n) => edited.shows(n, editor));
+      const at = next.findIndex((n, i) => i >= head && edited.shows(n, editor));
       const pos = at < 0 ? undefined : edited.pos();
       const from = pos === undefined ? -1 : old.findIndex((n) => n === was.nodeAt(pos));
       if (from < 0) continue;
-      next.slice(0, at + 1).forEach((n, i) => {
-        if (i === at || old.some((o, j) => j >= from && o.eq(n))) marked.add(n);
-      });
+      for (let i = head; i <= at; i++) {
+        const n = next[i];
+        if (n && old.some((o, k) => (i === at ? k !== from : k >= from) && o.eq(n))) marked.add(n);
+      }
     }
   };
   return new Plugin({

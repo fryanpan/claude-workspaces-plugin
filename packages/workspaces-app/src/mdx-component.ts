@@ -196,6 +196,14 @@ export interface ComponentPlace {
   onEditing: () => void;
 }
 
+/** The nodes the editor made, by the blocks of the synced doc they show. */
+function nodesMade(editor: Editor): ReadonlyMap<unknown, unknown> | undefined {
+  const sync = ySyncPluginKey.getState(editor.state) as
+    | { binding?: { mapping?: ReadonlyMap<unknown, unknown> } }
+    | undefined;
+  return sync?.binding?.mapping;
+}
+
 /** One tag's live drawing: a host the component draws into, and a status
  *  line for a build that is pending or failed. */
 export class ComponentMount {
@@ -262,19 +270,17 @@ export class ComponentMount {
     return this.source.editing;
   }
 
-  /** Whether the editor made `node` from the block being edited here: false
-   *  when it made it from another, null when nobody is editing or it did not
-   *  come from the synced doc. */
-  edits(node: PMNode, editor: Editor): boolean | null {
+  /** Whether the editor made `node` from the block being edited here. */
+  edits(node: PMNode, editor: Editor): boolean {
     const block = this.source.editedBlock;
-    const sync = ySyncPluginKey.getState(editor.state) as
-      | { binding?: { mapping?: ReadonlyMap<unknown, unknown> } }
-      | undefined;
-    const made = sync?.binding?.mapping;
-    if (block === null || !made) return null;
-    if (made.get(block) === node) return true;
-    for (const from of made.values()) if (from === node) return false;
-    return null;
+    return block !== null && nodesMade(editor)?.get(block) === node;
+  }
+
+  /** Whether somebody edits here and the editor made `node` from another block
+   *  of the synced doc. */
+  editsOther(node: PMNode, editor: Editor): boolean {
+    if (this.source.editedBlock === null || this.edits(node, editor)) return false;
+    return [...(nodesMade(editor)?.values() ?? [])].includes(node);
   }
 
   /** The component runs the block's Edit button. */
