@@ -168,8 +168,10 @@ export function autoReanchorDoc(
     const repeated = again ? (now as OtherAnchor).repeated === true : changed.get(id) === false;
     const orphan = () => {
       stillOrphan++;
-      // Its ends resolve, on words the comment is not about.
-      if (start && end) markThreadOrphan(doc, threadMap, opts.transactionOrigin, repeated);
+      // Its ends resolve, on words the comment is not about, or its words may be
+      // found later where it never was.
+      if ((start && end) || (repeated && !again))
+        markThreadOrphan(doc, threadMap, opts.transactionOrigin, repeated);
     };
     if (repeated) return orphan();
     // `snippet` is required by the type but not by anything that has ever

@@ -6,7 +6,8 @@
  * whose words changed under it is marked here, and `autoReanchorDoc` then
  * finds its words again or reports the thread, as it does for an anchor in a
  * block that was replaced. Words that were in the doc more than once cannot be
- * found that way: what is left may be the other ones.
+ * found that way: what is left may be the other ones. That holds for a tag that
+ * is replaced whole too, so those of its anchors are marked as well.
  */
 import * as Y from 'yjs';
 import { resolveRelativePositionRaw, walkProse } from './prose-fragment.ts';
@@ -30,20 +31,25 @@ export function takeLostThreads(doc: Y.Doc): ReadonlyMap<string, Once> {
   return ids ?? new Map();
 }
 
-/** Look at every anchor in `texts`, which are about to change. The answer is
+/** Look at every anchor in `texts`, which are about to change, and in
+ *  `replaced`, which are about to go. The answer is
  *  called once they have: it marks each thread whose words are not the ones it
  *  was on, and drops each such anchor an agent made for itself, which has no
  *  words to be found by. */
-export function watchAnchors(fragment: Y.XmlFragment, texts: ReadonlySet<Y.XmlText>): () => void {
+export function watchAnchors(
+  fragment: Y.XmlFragment,
+  texts: ReadonlySet<Y.XmlText>,
+  replaced: ReadonlySet<Y.XmlText>,
+): () => void {
   const doc = fragment.doc;
   if (!doc) return () => {};
-  /** What `ends` cover in each of `texts`, or null for one in none of them. */
-  const covered = (ends: Ends): string | null => {
+  /** What `ends` cover in each of `within`, or null for one in none of them. */
+  const covered = (ends: Ends, within = texts): string | null => {
     const [start, end] = [ends.startRel, ends.endRel].map((rel) =>
       rel instanceof Uint8Array ? resolveRelativePositionRaw(doc, rel) : null,
     );
     if (!start || !end) return null;
-    const nodes = [...new Set([start.node, end.node])].filter((n) => texts.has(n));
+    const nodes = [...new Set([start.node, end.node])].filter((n) => within.has(n));
     if (nodes.length === 0) return null;
     return JSON.stringify(
       nodes.map((n) =>
@@ -58,18 +64,19 @@ export function watchAnchors(fragment: Y.XmlFragment, texts: ReadonlySet<Y.XmlTe
     const was = ends && covered(ends);
     if (was) seen.push({ ends, was, changed });
   };
+  const gone: Array<{ words: string; mark: (once: Once) => void }> = [];
+  const inDocOnce = (words: string) => before.indexOf(words) === before.lastIndexOf(words);
   (doc.getMap('threads') as Y.Map<Y.Map<unknown>>).forEach((thread, id) => {
     const anchor = thread.get('anchor') as
       | (Ends & { kind: string; snippet?: { text?: string } })
       | undefined;
     if (anchor?.kind !== 'text-range') return;
-    see(anchor, () => {
-      const words = anchor.snippet?.text ?? '';
-      const once = before.indexOf(words) === before.lastIndexOf(words);
-      lost.set(doc, (lost.get(doc) ?? new Map()).set(id, once));
-    });
+    const words = anchor.snippet?.text ?? '';
+    const mark = (once: Once) => lost.set(doc, (lost.get(doc) ?? new Map()).set(id, once));
+    if (covered(anchor, replaced)) gone.push({ words, mark });
+    else see(anchor, () => mark(inDocOnce(words)));
   });
-  const before = seen.length > 0 ? walkProse(fragment).plainText : '';
+  const before = seen.length + gone.length > 0 ? walkProse(fragment).plainText : '';
   const own = doc.getMap('agent_anchors') as Y.Map<Y.Map<unknown>>;
   own.forEach((entry, id) => {
     const ends = { startRel: entry.get('startRel'), endRel: entry.get('endRel') } as Ends;
@@ -77,5 +84,6 @@ export function watchAnchors(fragment: Y.XmlFragment, texts: ReadonlySet<Y.XmlTe
   });
   return () => {
     for (const { ends, was, changed } of seen) if (covered(ends) !== was) changed();
+    for (const { words, mark } of gone) if (!inDocOnce(words)) mark(false);
   };
 }

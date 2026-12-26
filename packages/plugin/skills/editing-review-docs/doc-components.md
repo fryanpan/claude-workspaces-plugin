@@ -196,9 +196,11 @@ ends:
   longer in the doc`. If the tag is still in the file, a new drawing of it mounts.
 
 What somebody typed at the same moment, or offline, in words the file took out
-is lost, and the file's text stands. `undo()` drops a step that would put words
-back where somebody else has since put some in or taken some out, and undoes the
-one before it.
+is lost, and the file's text stands. The same holds for a deletion right beside
+words the file changed, when it would leave half a tag or run those words into
+others. `undo()` drops a step that would put words back where somebody else has
+since put some in or taken some out, or that would run their words into others,
+and undoes the one before it.
 
 `find_and_replace` and `rewrite_thread_region` with `suggest: true` are refused
 inside a component with `inside-component`. A pending suggestion would leave

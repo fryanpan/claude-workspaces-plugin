@@ -207,11 +207,12 @@ function moved(was: string, now: string, c: Comparison, hunks: readonly TextHunk
     for (const [i, end] of passagesOf(was, a)) {
       const [p, q] = [to.get(i), to.get(end - 1)];
       const [x, y] = [a.parts[i] as Part, a.parts[end - 1] as Part];
-      // It is the same passage while both its ends are, and are in one.
+      // It is the same passage while its words are, in one that is no longer.
+      const words = was.slice(x.from, y.end);
       const stayed =
-        p !== undefined && q !== undefined && next.some(([from, last]) => from <= p && q < last);
-      const want = stayed ? now.slice(b.parts[p]?.from, b.parts[q]?.end) : null;
-      if (read(x.from, y.end) === want) continue;
+        next.some(([from, last]) => from === p && last - 1 === q) &&
+        now.slice(b.parts[p as number]?.from, b.parts[q as number]?.end) === words;
+      if (read(x.from, y.end) === (stayed ? words : null)) continue;
       const left = a.parts.slice(i, end).filter((_, k) => to.has(i + k));
       if (left.length === 0) return null;
       out.push(...left.map((part) => part.from));

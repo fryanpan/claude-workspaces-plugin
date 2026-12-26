@@ -506,16 +506,21 @@ export function applyReadMarkdown(
     if (!keptNew.has(j)) inserts.set(j, blockAt(read, j));
   }
 
-  if (patches.length > 0) {
-    const anchors = watchAnchors(fragment, new Set(patches.map((p) => p.text)));
+  const keptOld = new Set(pairs.map(([i]) => i));
+  const isTag = (block: Y.XmlElement | Y.XmlText): block is Y.XmlElement =>
+    block instanceof Y.XmlElement && isMdxFlow(block);
+  const replaced = accepted.flatMap((block, i) => {
+    const text = !keptOld.has(i) && isTag(block) ? block.get(0) : null;
+    return text instanceof Y.XmlText ? [text] : [];
+  });
+  const anchors = watchAnchors(fragment, new Set(patches.map((p) => p.text)), new Set(replaced));
+  if (patches.length === 0) anchors();
+  else {
     run(() => {
       for (const patch of patches) patch.write();
       anchors();
     });
   }
-  const keptOld = new Set(pairs.map(([i]) => i));
-  const isTag = (block: Y.XmlElement | Y.XmlText) =>
-    block instanceof Y.XmlElement && isMdxFlow(block);
   const between = pairs.filter(
     ([i, j]) => isTag(accepted[i]!) && !(keptOld.has(i + 1) && keptNew.has(j + 1)),
   );

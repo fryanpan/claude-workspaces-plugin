@@ -158,6 +158,7 @@ export {
   plainTextOf,
 } from './prose-outline.ts';
 export type { OutlineEntry, OutlineKind, OutlineOptions } from './prose-outline.ts';
+export { reads as tagReads } from './prose-tag-parts.ts';
 export { applyBlockEdits, blocksAuthoredBy, releaseAuthorship } from './prose-batch.ts';
 export { splitLeadingListItems } from './prose-batch-write.ts';
 export type {

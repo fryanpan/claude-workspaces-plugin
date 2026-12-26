@@ -7,6 +7,7 @@
  * run into theirs, or half of a tag would go. So that step is dropped and the
  * one before it is undone.
  */
+import { tagReads } from '@claude-workspaces/core/prose';
 import * as Y from 'yjs';
 
 /** Typing with no pause this long is one undo step, as in the doc editor. */
@@ -44,8 +45,36 @@ function putBy(tr: Y.Transaction): Chars {
   return put;
 }
 
-const isSpace = (item: Y.Item, k: number) =>
-  item.content instanceof Y.ContentString && /\s/.test(item.content.str[k] ?? '');
+const charAt = (item: Y.Item, k: number) =>
+  item.content instanceof Y.ContentString ? (item.content.str[k] ?? '') : '';
+
+/** What a run that is more than words has in it. */
+const STRUCTURE = /[\n<>{}"|=]/;
+
+/** The text an undo leaves, as it is built up from left to right. */
+class After {
+  text = '';
+  /** What the undo takes out since the last character it leaves. */
+  private cut = '';
+  /** Whether somebody else put in the last character it leaves on this line,
+   *  spaces aside. */
+  private theirs = false;
+  /** Whether it takes a line, a tag or a string from beside words somebody else
+   *  put in, which then stand on the line of others. */
+  joins = false;
+
+  takes(ch: string): void {
+    this.cut += ch;
+  }
+
+  leaves(ch: string, theirs: boolean): void {
+    this.text += ch;
+    if (ch === '\n') [this.cut, this.theirs] = ['', false];
+    if (ch.trim() === '') return;
+    if (STRUCTURE.test(this.cut) && (theirs || this.theirs)) this.joins = true;
+    [this.cut, this.theirs] = ['', theirs];
+  }
+}
 
 export class SourceUndo {
   readonly manager: Y.UndoManager;
@@ -102,7 +131,8 @@ export class SourceUndo {
    * took out some of what it put in, put something in the middle of that, or
    * changed the place of what it would put back. There they took words out,
    * with nothing between that stays, or put some in, with no more than
-   * whitespace between.
+   * whitespace between on that line. Or the undo would run their words into
+   * others, or leave a tag that no longer reads as one.
    */
   private unplaced(step: Step): boolean {
     const since = this.theirs.slice(step.meta.get(this) as number | undefined);
@@ -112,16 +142,19 @@ export class SourceUndo {
     let [taken, back] = [false, false];
     // Whose the last words were: `goes` is what the undo takes out. `inside`
     // is what somebody else put after such words.
+    const after = new After();
     let last: 'inside' | 'theirs' | 'back' | 'goes' | 'other' = 'other';
     for (let item = this.text._start; item !== null; item = item.right) {
       const { client, clock } = item.id;
       for (let k = 0; k < item.length; k++) {
         const id = Y.createID(client, clock + k);
         const goes = Y.isDeleted(step.insertions, id);
+        const ch = charAt(item, k);
         if (item.deleted) {
           const theirs = Y.isDeleted(out, id);
           if (goes && theirs) return true;
           if (Y.isDeleted(step.deletions, id)) {
+            if (!goes) after.leaves(ch, false);
             if (last === 'theirs' || last === 'inside') return true;
             [back, last] = [true, 'back'];
           } else if (theirs) taken = true;
@@ -129,16 +162,19 @@ export class SourceUndo {
         } else if (goes) {
           if (last === 'inside') return true;
           last = 'goes';
+          after.takes(ch);
         } else {
           [taken, back] = [false, false];
-          if (isSpace(item, k)) continue;
           const theirs = Y.isDeleted(put, id);
+          after.leaves(ch, theirs);
+          if (ch === '\n' && (last === 'back' || last === 'theirs')) last = 'other';
+          if (ch.trim() === '') continue;
           if (theirs && last === 'back') return true;
           if (!theirs) last = 'other';
           else if (last !== 'inside') last = last === 'goes' ? 'inside' : 'theirs';
         }
       }
     }
-    return false;
+    return after.joins || (tagReads(this.text.toString()) && !tagReads(after.text));
   }
 }

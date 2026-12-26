@@ -32,13 +32,15 @@ export interface Piece {
 
 type Pair = readonly [number, number];
 
+const hasLetter = (words: string) => /\p{L}/u.test(words);
+
 /** The strings that are in `was` once and in `now` once. One with no letter, a
  *  number or a sign, says too little to be told by. */
 export function inBothOnce(was: readonly string[], now: readonly string[]): Set<string> {
   const once = (list: readonly string[]) => {
     const count = new Map<string, number>();
     for (const s of list) count.set(s, (count.get(s) ?? 0) + 1);
-    return new Set(list.filter((s) => count.get(s) === 1 && /\p{L}/u.test(s)));
+    return new Set(list.filter((s) => count.get(s) === 1 && hasLetter(s)));
   };
   const there = once(now);
   return new Set([...once(was)].filter((s) => there.has(s)));
@@ -102,9 +104,13 @@ function inOrder(pairs: Pair[]): Pair[] {
   return out.reverse();
 }
 
-/** Whether one piece became the other: they hold some of the same words. */
-const became = (a: Piece, b: Piece) =>
-  a.name !== null && a.name === b.name && a.words.some((w) => w !== '' && b.words.includes(w));
+/** Whether one piece became the other: they hold some of the same words, or of
+ *  the same numbers when they hold nothing else. */
+function became(a: Piece, b: Piece): boolean {
+  if (a.name === null || a.name !== b.name) return false;
+  const numbers = ![...a.words, ...b.words].some(hasLetter);
+  return a.words.some((w) => (numbers ? w !== '' : hasLetter(w)) && b.words.includes(w));
+}
 
 /** Pairs `[i, j]` in order on both sides. `once` is `inBothOnce` of the runs of
  *  words of the whole texts the pieces are from. */

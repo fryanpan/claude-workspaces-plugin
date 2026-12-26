@@ -134,10 +134,11 @@ const wordsIn = (s: string, parts: readonly Part[]): string[] =>
   parts.flatMap((p) => (p.leaf ? [s.slice(p.leaf.from, p.leaf.to)] : [...p.words]));
 
 /**
- * The passages of a stretch that are more than one part, as words with a tag
- * among them: each is a run of `parts`, from an index up to another. A person
- * may be typing in all of it. It ends at a blank line, at a line that starts
- * something of its own, and between two tags on lines of their own.
+ * The passages of a stretch that are not one run of words, as words with a tag
+ * among them, or a list item that is all one tag: each is a run of `parts`,
+ * from an index up to another. A person may be typing in all of it. It ends at
+ * a blank line, at a line that starts something of its own, and between two
+ * tags on lines of their own.
  */
 export function passagesOf(text: string, { as, parts }: Cut): Array<[number, number]> {
   if (as !== 'prose' && as !== 'comment') return [];
@@ -153,7 +154,8 @@ export function passagesOf(text: string, { as, parts }: Cut): Array<[number, num
       !/\n\s*\n/.test(space) &&
       !(space.includes('\n') && isWords(a) === isWords(b));
     if (one) continue;
-    if (i - from > 1 && parts.slice(from, i).some(isWords)) out.push([from, i]);
+    const item = parts[from - 1]?.name === 'mark' && !isWords(parts[from] as Part);
+    if (i - from > 1 ? parts.slice(from, i).some(isWords) : item) out.push([from, i]);
     from = i;
   }
   return out;
@@ -235,35 +237,64 @@ export function cutText(text: string, from = 0, to = text.length, as: Kind = 'pr
   return cut({ from, to, as });
 }
 
-/** The names of what holds the character at `at`, outermost first; null when
- *  that cannot be told. */
-export function holdersOf(text: string, at: number): string | null {
-  const names: string[] = [];
-  try {
-    let cut: Cut | undefined = cutText(text);
-    while (cut) {
-      const { as, parts }: Cut = cut;
-      const part = parts.find((p) => at >= p.from && at < p.to);
-      cut = part?.inside.find((k) => at >= k.from && at < k.to);
-      names.push(cut ? `${as} ${part?.name}` : as);
-    }
-  } catch (err) {
-    if (err instanceof TooLong) return null;
-    throw err;
+/** The parts of `cut` that hold the character at `at`, outermost first, each
+ *  with the stretch it is in. */
+export function partsAt(cut: Cut, at: number): Array<{ cut: Cut; index: number }> {
+  const out: Array<{ cut: Cut; index: number }> = [];
+  for (let k: Cut | undefined = cut; k; ) {
+    const index = k.parts.findIndex((p) => at >= p.from && at < p.to);
+    if (index < 0) break;
+    out.push({ cut: k, index });
+    k = k.parts[index]?.inside.find((c) => at >= c.from && at < c.to);
   }
-  return names.join(' ');
+  return out;
 }
 
-/** Whether `text` reads as one tag with every tag in it closed. */
+/** Whether the strings and commas of an expression are where they can be. */
+function strung(text: string, { from, parts }: Cut): boolean {
+  return parts.every((p) => {
+    if (p.name !== 'string') return !/[[({,]\s*,/.test(text.slice(p.from, p.end));
+    const before = text.slice(from, p.from).trimEnd().at(-1) ?? '';
+    return !/["'`})\]]/.test(before);
+  });
+}
+
+/** Whether an opening tag has an attribute more than once. */
+function repeats({ parts }: Cut): boolean {
+  const names = parts.map((p) => p.name).filter((name) => name?.startsWith('='));
+  return new Set(names).size < names.length;
+}
+
+/** Whether a tag in `text` has an attribute more than once. */
+export function repeatsAttribute(text: string): boolean {
+  const any = (cut: Cut): boolean =>
+    (cut.as === 'open' && repeats(cut)) || cut.parts.some((p) => p.inside.some(any));
+  try {
+    return any(cutText(text));
+  } catch {
+    return false;
+  }
+}
+
+/** Whether `text` reads as one tag with every tag in it closed, and with
+ *  attributes and lists that no half was taken out of. */
 export function reads(text: string): boolean {
-  const half = (cut: Cut): boolean =>
-    cut.parts.some((p) => {
+  // The scan of a tag counts opening and closing tags, whatever they are named.
+  const closed = ({ name = '', end, inside }: Part) =>
+    inside.length < 2 ||
+    text.slice(text.lastIndexOf('</', end - 1) + 2, end - 1).trim() === name.slice(1);
+  const whole = (cut: Cut): boolean =>
+    (cut.as !== 'open' || !(repeats(cut) || cut.parts.some((p) => p.name === 'words'))) &&
+    (cut.as !== 'code' || strung(text, cut)) &&
+    cut.parts.every((p) => {
       const loose = p.name === 'words' && cut.as === 'prose';
-      return loose ? /<[\w/>]/.test(text.slice(p.from, p.end)) : p.inside.some(half);
+      return loose
+        ? !/<[\w/>]/.test(text.slice(p.from, p.end))
+        : closed(p) && p.inside.every(whole);
     });
   try {
     const all = cutText(text);
-    return all.parts.filter((p) => p.name !== 'space').length === 1 && !half(all);
+    return all.parts.filter((p) => p.name !== 'space').length === 1 && whole(all);
   } catch {
     return false;
   }

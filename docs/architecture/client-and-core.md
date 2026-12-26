@@ -225,10 +225,12 @@ costs too much to compare or write, is replaced as before.
 Three things follow from writing into a text that stays. `prose-tag-comments.ts`
 marks each comment whose words changed under it, so that `autoReanchorDoc` finds
 the words again or reports the thread; words that were in the doc more than once
-are reported, since the ones left may be others. `prose-late-edit.ts` remembers, in memory,
-what each file change took out: an edit merged later that was made on those
-words has no place, so the tag is put back as the file has it. A component's undo
-drops a step whose place somebody else has changed since
+are reported, since the ones left may be others. `prose-late-edit.ts` remembers,
+in memory, what each file change took out and put in: an edit merged later that
+was made on words taken out has no place, and one that would leave half a tag or
+run the file's words into others is taken as one made without seeing the file,
+so the tag is put back as the file has it. A component's undo drops a step whose
+place somebody else has changed since, or that would leave half a tag
 (`mdx-component-undo.ts`). The server applies
 one file as several transactions (`applyReadMarkdown`), because the editor's
 sync matches one transaction's blocks from both ends and would redraw a tag that
