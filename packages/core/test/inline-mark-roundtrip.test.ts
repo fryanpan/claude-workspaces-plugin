@@ -385,7 +385,7 @@ describe('inline marks round-trip byte-identical AND parse to the meant shape', 
     expect(serializeOps([{ insert: ' x ', attributes: C }])).toBe('` x `\n');
   });
 
-  it('a close-then-reopen boundary never glues an ambiguous 4+ asterisk run (t-N8fCcpqZdJBp)', () => {
+  it('a close-then-reopen boundary never glues an ambiguous 4+ asterisk run', () => {
     // Bold emphasis meeting adjacent asterisk delimiters used to serialize as
     // literal ****/***** runs the parser could not read back, so the marks
     // died on the round trip. The reopened mark switches to its underscore
