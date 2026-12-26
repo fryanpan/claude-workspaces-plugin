@@ -339,7 +339,8 @@ export async function handleDocCreateListRoutes(
       sourceUrl,
       title: body?.title as string | undefined,
       setId: body?.setId as string | undefined,
-      webhookUrl: body?.webhookUrl as string | undefined,
+      // Dropped from a lead's bind, as from its mock upload: the owner's to set.
+      webhookUrl: rq.leadBoard ? undefined : (body?.webhookUrl as string | undefined),
       owner: body?.owner as string | undefined,
       workspaceId: body?.workspaceId as string | undefined,
       relPath: body?.relPath as string | undefined,

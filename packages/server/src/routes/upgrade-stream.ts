@@ -77,7 +77,7 @@ import {
   type SocketAccess,
   mayEditDocs,
 } from '../share/board-access.ts';
-import { visitorBoardFrame } from '../share/redact-board-events.ts';
+import { visitorFrame } from '../share/redact-board-events.ts';
 import type { UpgradeData } from '../socket-handlers.ts';
 import { channelForWatchKey, openAgentMuxStream } from '../sse-mux.ts';
 import { type SseBus, openSseStream } from '../sse.ts';
@@ -1017,7 +1017,7 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
         // of every board event (display names, projected tasks) — the SSE
         // feed is the second door next to the ws doc, and redacting one
         // transport but not the other is how the DocMeta leak shipped. It
-        // carries no lead-chat frame at all (`visitorBoardFrame`).
+        // carries no lead-chat frame at all (`visitorFrame`).
         // An agent's MCP child names itself here; a browser tab does not.
         // A visitor never counts as one — their stream is authorized by a
         // share, and letting a share-bearer claim an agentId would let an
@@ -1032,7 +1032,7 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
           sse,
           `ws~${workspaceId}`,
           visitorShareId ?? undefined,
-          visitor ? visitorBoardFrame : offBox(req) ? offBoxView : undefined,
+          visitor ? visitorFrame(visitor.workspaceId) : offBox(req) ? offBoxView : undefined,
           streamAgentId,
           sseLastEventId(req, url),
           visitorMemberKey ?? undefined,
@@ -1056,7 +1056,8 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
           sse,
           eventsDoc.docId,
           visitorShareId ?? undefined,
-          undefined,
+          // The same view the board stream takes above.
+          visitor ? visitorFrame(visitor.workspaceId) : offBox(req) ? offBoxView : undefined,
           undefined,
           sseLastEventId(req, url),
           visitorMemberKey ?? undefined,

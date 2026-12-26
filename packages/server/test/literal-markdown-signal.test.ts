@@ -62,12 +62,12 @@ describe('a write that leaves literal markdown in the doc reports a syncError', 
 
   it('says nothing while the doc is clean', () => {
     expect(rooms.literalMarkdownSyncError('d1')).toBeUndefined();
-    expect(withSyncError(rooms, 'd1', { ok: true })).toEqual({ ok: true });
+    expect(withSyncError(rooms, 'd1', { ok: true }, { visitor: null })).toEqual({ ok: true });
   });
 
   it('names the block, the syntax and the verb to use instead', () => {
     embedLiteral('### Sources\n\n');
-    const body = withSyncError(rooms, 'd1', { ok: true }) as {
+    const body = withSyncError(rooms, 'd1', { ok: true }, { visitor: null }) as {
       ok: boolean;
       syncError?: { message: string };
     };
@@ -76,6 +76,12 @@ describe('a write that leaves literal markdown in the doc reports a syncError', 
     expect(message).toContain('block 2');
     expect(message).toContain('### Sources');
     expect(message).toContain('insert_blocks_after_thread');
+  });
+
+  it('tells a board member who made the edit too', () => {
+    embedLiteral('### Sources\n\n');
+    const member = { visitor: { workspaceId: 'w-1' } };
+    expect(withSyncError(rooms, 'd1', { ok: true }, member)).toHaveProperty('syncError');
   });
 
   it('catches a list marker at the head of a line', () => {

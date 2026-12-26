@@ -16,9 +16,11 @@
  * (TaskActor) and `task` (a full Task) — and `voice.request` carries the
  * one field the §3.3 enumeration never granted: the utterance itself.
  */
+import type { DocMeta } from '@claude-workspaces/core';
 import { isReviewItemMeasurementEvent } from '../review-items/analytics.ts';
 import { projectTask } from '../task-projection.ts';
 import type { Task } from '../tasks.ts';
+import { visitorDocView } from './redact-meta.ts';
 
 /**
  * The prefixes this rewrites. It is the whole of what `events.jsonl` holds —
@@ -137,10 +139,44 @@ export function redactBoardEventForVisitor<T extends { event: string }>(payload:
 const VISITOR_DROPPED_EVENT = /^lead-chat\./;
 
 /**
- * A share visitor's copy of one board-stream frame: `undefined` drops it,
- * otherwise it is `redactBoardEventForVisitor`'s view.
+ * Doc events a visitor's stream carries under the `doc.` prefix: none today.
+ * `doc.sync_error` is about the file behind a doc, which is the board agent's
+ * to act on. A new `doc.*` event stays off visitor streams until named here.
  */
-export function visitorBoardFrame<T extends { event: string }>(payload: T): T | undefined {
-  if (VISITOR_DROPPED_EVENT.test(payload.event)) return undefined;
-  return redactBoardEventForVisitor(payload);
+const VISITOR_DOC_EVENTS: ReadonlySet<string> = new Set<string>();
+
+type FrameView = <T extends { event: string }>(payload: T) => T | undefined;
+
+/**
+ * The doc half of a visitor's frame, for a visitor to `workspaceId`: `doc` is
+ * the view the REST route answers with (`visitorDocView`), whatever the event,
+ * and a `doc.*` event not listed above is dropped with `undefined`.
+ */
+export function visitorDocFrame(workspaceId: string | undefined): FrameView {
+  return <T extends { event: string }>(payload: T): T | undefined => {
+    if (payload.event.startsWith('doc.') && !VISITOR_DOC_EVENTS.has(payload.event)) {
+      return undefined;
+    }
+    if (!('doc' in payload)) return payload;
+    const { doc, ...rest } = payload as T & { doc?: unknown };
+    return {
+      ...rest,
+      ...(typeof doc === 'object' && doc !== null
+        ? { doc: visitorDocView(doc as DocMeta, workspaceId) }
+        : {}),
+    } as unknown as T;
+  };
+}
+
+/**
+ * A visitor's copy of one frame, on a board's stream or a doc's: `undefined`
+ * drops it, otherwise it is `visitorDocFrame` then `redactBoardEventForVisitor`.
+ */
+export function visitorFrame(workspaceId: string | undefined): FrameView {
+  const docFrame = visitorDocFrame(workspaceId);
+  return (payload) => {
+    if (VISITOR_DROPPED_EVENT.test(payload.event)) return undefined;
+    const viewed = docFrame(payload);
+    return viewed && redactBoardEventForVisitor(viewed);
+  };
 }

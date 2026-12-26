@@ -93,6 +93,22 @@ export function redactMetaForVisitor(
   };
 }
 
+/**
+ * One doc's metadata as a visitor to `workspaceId` reads it: the allowlist
+ * above plus a review link under their own board. The REST replies and the
+ * event streams both answer with this.
+ */
+export function visitorDocView(
+  meta: DocMeta & { reviewUrl?: string },
+  workspaceId: string | undefined,
+): Record<string, unknown> {
+  const reviewUrl = relativeReviewUrl(meta.reviewUrl, workspaceId);
+  return {
+    ...redactMetaForVisitor(meta, { workspaceScoped: Boolean(workspaceId) }),
+    ...(reviewUrl !== undefined ? { reviewUrl } : {}),
+  };
+}
+
 /** `/workspaces/<id>/<kind>/<rest>` — the addressable-resource shape. */
 const WORKSPACE_RESOURCE = /^\/workspaces\/[^/]+\/(docs|mockups|attachments)\/(.+)$/;
 

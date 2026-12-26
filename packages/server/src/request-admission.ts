@@ -79,7 +79,7 @@ import {
 import type { AccessRole, RolesMode } from './share/board-access.ts';
 import { type BoardRole } from './share/board-role.ts';
 import { collabMemberKey } from './share/collab-member-key.ts';
-import { redactMetaForVisitor, relativeReviewUrl } from './share/redact-meta.ts';
+import { visitorDocView } from './share/redact-meta.ts';
 import { shareMemberKey } from './share/share-links.ts';
 import type { Shares } from './share/shares.ts';
 import type { SharingGate } from './share/sharing-gate.ts';
@@ -1229,16 +1229,7 @@ export function createRequestAdmission(ctx: RequestAdmissionContext): RequestAdm
     const metaFor = <T extends DocMeta>(meta: T): Record<string, unknown> => {
       const decorated = withReviewUrl(meta);
       if (!visitor) return decorated as unknown as Record<string, unknown>;
-      return {
-        ...redactMetaForVisitor(decorated, {
-          workspaceScoped: Boolean(visitor.workspaceId),
-        }),
-        // Same path, no host, and under the workspace THIS visitor was
-        // shared rather than whichever one holds the doc first.
-        ...(relativeReviewUrl(decorated.reviewUrl, visitor.workspaceId) !== undefined
-          ? { reviewUrl: relativeReviewUrl(decorated.reviewUrl, visitor.workspaceId) }
-          : {}),
-      };
+      return visitorDocView(decorated, visitor.workspaceId);
     };
 
     const roleFor = (workspaceId: string): BoardRole =>

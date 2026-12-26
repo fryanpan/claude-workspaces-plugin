@@ -189,6 +189,25 @@ describe('A. a walled lead saves its watches on its own board', () => {
     },
     30_000,
   );
+
+  it.skipIf(!CONTAINED)('a bind it makes sets no webhook', async () => {
+    const webhookUrl = 'https://riverbend.example/hook';
+    const bind = async (send: typeof tcp, name: string) => {
+      const sourceUrl = join(inside, `${name}.md`);
+      writeFileSync(sourceUrl, `# ${name}\n\nFirst line.\n`);
+      const res = await send(`/workspaces/${harborlight}/docs`, {
+        method: 'POST',
+        body: JSON.stringify({ docId: name, sourceUrl, webhookUrl }),
+      });
+      expect(res.status, await res.clone().text()).toBe(200);
+      const doc = h.docStore.get(((await res.json()) as { docId: string }).docId);
+      expect(doc).toBeDefined();
+      return doc?.webhookUrl;
+    };
+    // The control: the same bind from this machine's operator sets it.
+    expect(await bind(tcp, 'owner-hook')).toBe(webhookUrl);
+    expect(await bind((path, init) => on(harborlight, path, init), 'lead-hook')).toBeUndefined();
+  });
 });
 
 describe('B. an operator-minted board token reaches its own set only', () => {

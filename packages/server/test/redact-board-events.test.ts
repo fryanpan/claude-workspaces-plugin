@@ -14,7 +14,12 @@
  * register. The repo is public.
  */
 import { describe, expect, it } from 'bun:test';
-import { redactBoardEventForVisitor, visitorBoardFrame } from '../src/share/redact-board-events.ts';
+import {
+  redactBoardEventForVisitor,
+  visitorDocFrame,
+  visitorFrame,
+} from '../src/share/redact-board-events.ts';
+import { visitorDocView } from '../src/share/redact-meta.ts';
 import type { Task } from '../src/tasks.ts';
 
 const TASK: Task = {
@@ -212,12 +217,12 @@ describe('redactBoardEventForVisitor', () => {
   });
 });
 
-describe('visitorBoardFrame', () => {
+describe('visitorFrame', () => {
   it('drops a lead-chat frame and redacts every other one', () => {
     expect(
-      visitorBoardFrame({ event: 'lead-chat.changed', message: { text: 'hi' } }),
+      visitorFrame('w-1')({ event: 'lead-chat.changed', message: { text: 'hi' } }),
     ).toBeUndefined();
-    const out: unknown = visitorBoardFrame({
+    const out: unknown = visitorFrame('w-1')({
       event: 'task.created',
       actor: { id: 'known-alice', name: 'Alice', kind: 'known' },
     });
@@ -229,8 +234,54 @@ describe('the lead chat meeting on a visitor’s feed', () => {
   it('sends a share visitor none of the meeting or its lines', () => {
     for (const event of ['lead-chat.meeting', 'lead-chat.meeting-line']) {
       expect(
-        visitorBoardFrame({ event, workspaceId: 'w-1', line: { text: 'Lead, …' } }),
+        visitorFrame('w-1')({ event, workspaceId: 'w-1', line: { text: 'Lead, …' } }),
       ).toBeUndefined();
     }
+  });
+});
+
+describe('a doc on a visitor’s feed', () => {
+  const DOC = {
+    docId: 'd-1',
+    type: 'markdown' as const,
+    title: 'Saltmarsh plan',
+    createdAt: 1,
+    sourceUrl: '/srv/harborlight/plan.md',
+    workspaceRoot: '/srv/harborlight',
+    owner: 'agent-riverbend',
+    reviewUrl: 'http://harborlight.example:8787/workspaces/w-2/docs/d-1',
+  };
+
+  it('is the REST view on every event, named here or not', () => {
+    for (const event of ['thread.created', 'suggestion.created', 'saltmarsh.added-later']) {
+      const out = visitorFrame('w-1')({ event, docId: 'd-1', doc: DOC }) as { doc?: unknown };
+      expect(out.doc).toEqual(visitorDocView(DOC, 'w-1'));
+      expect(out.doc).toEqual({
+        docId: 'd-1',
+        type: 'markdown',
+        title: 'Saltmarsh plan',
+        createdAt: 1,
+        relPath: 'plan.md',
+        reviewUrl: '/workspaces/w-1/docs/d-1',
+      });
+    }
+  });
+
+  it('carries no doc.* event, known or new', () => {
+    for (const event of ['doc.sync_error', 'doc.added-later']) {
+      expect(visitorFrame('w-1')({ event, docId: 'd-1' })).toBeUndefined();
+      expect(visitorDocFrame('w-1')({ event, docId: 'd-1' })).toBeUndefined();
+    }
+  });
+
+  it('drops a doc that is not an object', () => {
+    const out: unknown = visitorFrame('w-1')({ event: 'thread.created', doc: '/srv/plan.md' });
+    expect(out).toEqual({ event: 'thread.created' });
+  });
+
+  it('leaves the frame it was given as it was', () => {
+    const frame = { event: 'thread.created', doc: DOC };
+    visitorFrame('w-1')(frame);
+    expect(frame.doc.sourceUrl).toBe('/srv/harborlight/plan.md');
   });
 });

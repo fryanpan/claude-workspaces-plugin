@@ -19,7 +19,7 @@ import {
 import { type MeetingKind, meetingFileName, recordMeetingFiling } from '../meeting-home.ts';
 import { restIs } from '../middleware/workspace-scope.ts';
 import { browserCannotBindBody, isBrowserRequest } from '../middleware/write-gate.ts';
-import { redactMetaForVisitor, relativeReviewUrl } from '../share/redact-meta.ts';
+import { visitorDocView } from '../share/redact-meta.ts';
 import { boundFiles } from '../slow-fs.ts';
 import {
   applyImport,
@@ -436,17 +436,10 @@ export async function handleWorkspaceContent(
      * A huddle's `sourceUrl` is the file it was just seeded into, under the
      * owner's data directory — an absolute path on the machine. The doc read
      * this reply stands in for (`GET /api/docs/<id>`) has run every visitor's
-     * metadata through `redactMetaForVisitor` since the first share; a route
+     * metadata through `visitorDocView` since the first share; a route
      * that mints a doc and answers with its raw meta is the second door.
      */
-    const meta = visitor
-      ? {
-          ...redactMetaForVisitor(decorated, { workspaceScoped: true }),
-          ...(relativeReviewUrl(decorated.reviewUrl, visitor.workspaceId) !== undefined
-            ? { reviewUrl: relativeReviewUrl(decorated.reviewUrl, visitor.workspaceId) }
-            : {}),
-        }
-      : decorated;
+    const meta = visitor ? visitorDocView(decorated, visitor.workspaceId) : decorated;
     const reviewUrl = (meta as { reviewUrl?: string }).reviewUrl;
     return j(200, {
       docId,
