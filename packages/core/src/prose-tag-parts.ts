@@ -171,7 +171,7 @@ export function cutText(text: string, from = 0, to = text.length, as: Kind = 'pr
   const cut = (span: Span & { as: Kind }): Cut => {
     reading(span.to - span.from);
     const parts: Part[] = [];
-    const add = (at: number, found: Found) => {
+    const add = (at: number, found: Found): number => {
       let next = found.end;
       while (next < span.to && isSpace(text[next])) next++;
       const inside = (found.inside ?? []).map(cut);
@@ -193,7 +193,7 @@ export function cutText(text: string, from = 0, to = text.length, as: Kind = 'pr
       });
       return next;
     };
-    const find = (k: number) => {
+    const find = (k: number): Found | null => {
       const found = foundAt(text, k, span.as, span.from, span.to);
       if (/[<{"'`]/.test(text[k] as string)) reading((found?.end ?? text.length) - k);
       return found;
@@ -208,7 +208,8 @@ export function cutText(text: string, from = 0, to = text.length, as: Kind = 'pr
     let fresh = true;
     while (k < span.to) {
       const mark: string | undefined = lines && fresh ? matchAt(MARK, text, k) : undefined;
-      const found = mark === undefined ? find(k) : { name: 'mark', end: k + mark.length };
+      const found: Found | null =
+        mark === undefined ? find(k) : { name: 'mark', end: k + mark.length };
       if (found) {
         const next = add(k, found);
         fresh = mark === undefined && text.slice(found.end, next).includes('\n');
