@@ -147,7 +147,7 @@ export function inlineMarksToDelta(
     // ~~strike~~
     if (r.startsWith('~~')) {
       const close = r.indexOf('~~', 2);
-      if (close > 2) {
+      if (close > 2 && !standsApart(r.slice(2, close))) {
         emitWith(r.slice(2, close), { strike: true });
         i += close + 2;
         continue;
@@ -167,7 +167,7 @@ export function inlineMarksToDelta(
     for (const m of ['**', '__'] as const) {
       if (r.startsWith(m)) {
         const close = findEmphasisClose(r, m);
-        if (close > m.length) {
+        if (close > m.length && !standsApart(r.slice(m.length, close))) {
           emitWith(r.slice(m.length, close), { bold: true });
           i += close + m.length;
           matched = true;
@@ -204,6 +204,11 @@ export function inlineMarksToDelta(
   flush();
   return out;
 }
+
+/** Whether two marks with a space on both inner sides are only characters, as
+ *  in `5 ** 4 ** 3`. One with a space on one side is still read as a mark:
+ *  `**word **` is not markdown either, but files hold it and showed bold. */
+const standsApart = (inner: string) => /^\s/.test(inner) && /\s$/.test(inner);
 
 /**
  * A board id: one lowercase letter, `-`, and the 12 base64url characters
