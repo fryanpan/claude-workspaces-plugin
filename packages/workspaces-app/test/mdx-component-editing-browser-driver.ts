@@ -337,11 +337,11 @@ async function main(): Promise<void> {
       file,
       read()
         .replace('The ferry log.', 'The new log.\n\nTwo boats now.')
-        .replace('<Story id="ferry">The ferry', '<Story id="ferry" pace={2}>The old ferry')
+        .replace('<Story id="ferry">', '<Story id="ferry" pace={2}>')
         .replace('Riverbend notes below.', 'Saltmarsh notes below.'),
     );
-    await until('the change in the open box', async () =>
-      (await inBox()).startsWith('The old ferry') ? true : null,
+    await until('the change in the tag', async () =>
+      alice.evaluate(`window.storySource.text().includes('pace={2}') || null`),
     ).catch((err) => step(String(err)));
     await until('the paragraph below', async () =>
       alice.evaluate(

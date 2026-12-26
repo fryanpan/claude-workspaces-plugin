@@ -4,10 +4,8 @@
  * in another step, another list item, or the middle of a tag.
  */
 import { describe, expect, it } from 'vitest';
-import * as Y from 'yjs';
-import { autoReanchorDoc } from '../src/prose-blocks.ts';
 import { applyReadMarkdown, readMarkdown, serializeFragmentToMarkdown } from '../src/prose.ts';
-import { MDX, disk, docOf, fileOf, hold, places, tagWith, tagsIn } from './component-disk.ts';
+import { MDX, disk, docOf, fileOf, hold, places, tagsIn } from './component-disk.ts';
 
 const A = 'Alice waits by the pier at noon.';
 const B = 'Bob rows home before the rain.';
@@ -27,6 +25,9 @@ const passages = (...words: string[]) => story(words.join('\n\n'));
 const strings = (...words: string[]) =>
   `<Card id="ferry" items={[${words.map((w) => `{ text: "${w}" }`).join(', ')}]} />`;
 
+const plainStrings = (...words: string[]) =>
+  `<Card id="ferry" items={[${words.map((w) => `"${w}"`).join(', ')}]} />`;
+
 /** What ranges on `held` cover once `from` has become `to`. */
 function heldAfter(from: string, to: string, held: string[]): Array<string | null> {
   const doc = docOf(from);
@@ -41,6 +42,7 @@ describe.each([
   ['a numbered list in a comment', note],
   ['a numbered list on the lines of a comment', shortNote],
   ['a bulleted list in a comment', bullets],
+  ['strings in a list', plainStrings],
   ['passages', passages],
   ['strings in an expression', strings],
 ])('%s', (_name, write) => {
@@ -56,10 +58,15 @@ describe.each([
   });
 
   it('with two that change places, no range takes the other’s words', () => {
-    const [a, b, c] = heldAfter(write(A, B, C), write(B, A, C), [A, B, C]);
-    expect([A, '']).toContain(a);
-    expect([B, '']).toContain(b);
-    expect(c).toBe(C);
+    for (const next of [
+      [B, A, C],
+      [C, A, B],
+      [C, B, A],
+    ]) {
+      heldAfter(write(A, B, C), write(...next), [A, B, C]).forEach((now, i) => {
+        expect([[A, B, C][i], '']).toContain(now);
+      });
+    }
   });
 });
 
@@ -135,41 +142,20 @@ it('a file with changes between a great many tags is written in a bounded number
   );
 });
 
-describe('a comment on words in a tag', () => {
-  /** What a thread made on `words` points at once the file has changed. */
-  function commented(from: string, to: string, words: string): string {
-    const doc = docOf(from);
-    const text = tagWith(doc, words).get(0) as Y.XmlText;
-    const at = text.toString().indexOf(words);
-    const rel = (k: number) =>
-      Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(text, k));
-    const thread = new Y.Map<unknown>();
-    doc.ydoc.getMap('threads').set('t', thread);
-    thread.set('anchor', {
-      kind: 'text-range',
-      startRel: rel(at),
-      endRel: rel(at + words.length),
-      snippet: { text: words },
-    });
-    disk(doc, to);
-    autoReanchorDoc(doc.ydoc);
-    const now = thread.get('anchor') as { startRel: Uint8Array; endRel: Uint8Array };
-    const [a, b] = [now.startRel, now.endRel].map((r) =>
-      Y.createAbsolutePositionFromRelativePosition(Y.decodeRelativePosition(r), doc.ydoc),
-    );
-    return a && b && a.type === b.type ? a.type.toString().slice(a.index, b.index) : '';
-  }
-
+describe('a tag that is too much work to compare', () => {
   it.each([
-    ['steps in another order', story(step(A), step(B), step(C)), story(step(C), step(B), step(A))],
-    ['a step put first', inline(A, B), inline(N, A, B)],
-    ['list items that change places', note(A, B), note(B, A)],
-  ])('goes with its words: %s', (_name, from, to) => {
-    expect(commented(from, to, A)).toBe(A);
-    expect(commented(from, to, B)).toBe(B);
-  });
-
-  it('is not put on other words when its own are gone', () => {
-    expect(commented(note(A, B), note(N, B), A)).toBe('');
+    ['changed in too many places', (n: number) => `Tide ${n}.`],
+    ['with too many tags in tags', (n: number) => `${'<b>'.repeat(200)}${n}${'</b>'.repeat(200)}`],
+  ])('is replaced whole: %s', (_name, words) => {
+    const lines = (k: number) =>
+      story(
+        'Riverbend tides',
+        '',
+        ...Array.from({ length: 1200 }, (_, i) => `- ${i % 2 ? words(i) : words(i * k)}`),
+      );
+    const doc = docOf(lines(1));
+    const was = tagsIn(doc);
+    disk(doc, lines(3));
+    expect(places(doc, was)).toEqual([-1]);
   });
 });

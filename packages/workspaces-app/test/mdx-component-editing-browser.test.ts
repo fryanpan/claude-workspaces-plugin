@@ -81,14 +81,13 @@ describe.skipIf(CHROME === null)('a component that edits its own tag, on two pag
   it(
     'stays open when the file changes on disk, in its own tag and around it',
     () => {
-      const words = UNDONE.replace('The ferry', 'The old ferry');
       const { file, ...page } = r.changed;
       expect(page).toEqual({
         draws: 0,
         sameBox: true,
         focused: true,
-        box: `${words}!`,
-        undone: words,
+        box: `${UNDONE}!`,
+        undone: UNDONE,
       });
       expect(file).toBe(`# Harborlight ferry
 
@@ -99,7 +98,7 @@ Two boats now.
 import Story from './parts/story.tsx'
 import Plain from './parts/plain.tsx'
 
-<Story id="ferry" pace={2}>${words}!</Story>
+<Story id="ferry" pace={2}>${UNDONE}!</Story>
 
 <Plain id="pier" />
 

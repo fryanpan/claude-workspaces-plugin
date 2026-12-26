@@ -46,13 +46,12 @@ describe('a tag whose source changed on disk keeps its element', () => {
     expect([pier(), mill()]).toEqual([PIER, MILL]);
   });
 
-  it('and a range the change is inside', () => {
+  it('and no range on the words that changed, only on those that did not', () => {
     const doc = docOf(TOUR);
-    const pier = hold(doc, PIER);
+    const [ferry, bicycles] = PIER.split('\n\n').map((w) => hold(doc, w));
     const mill = hold(doc, MILL);
     disk(doc, TOUR.replace('noon', 'dusk').replace('barley', 'rye and barley'));
-    expect(pier()).toBe(PIER.replace('noon', 'dusk'));
-    expect(mill()).toBe('Harborlight mill grinds rye and barley.');
+    expect([ferry?.(), bicycles?.(), mill()]).toEqual(['', 'It carries eleven bicycles.', '']);
   });
 
   it('while blocks above and below it are written, added and removed', () => {
@@ -75,18 +74,14 @@ describe('a tag whose source changed on disk keeps its element', () => {
     expect(tag.getAttribute('cwAuthor')).toBeUndefined();
   });
 
-  it('when its words are all new, if the id is the same', () => {
+  it.each([
+    ['its words changed, whatever its id', '<Story id="ferry">Riverbend has two mills.</Story>'],
+    ['its words are all new', '<Story id="ferry">Saltmarsh herons nest early.</Story>'],
+  ])('but not one that holds nothing else, when %s', (_name, next) => {
     const doc = docOf('<Story id="ferry">Riverbend has a mill.</Story>');
     const tag = tagWith(doc, 'mill');
-    disk(doc, '<Story id="ferry">Saltmarsh herons nest early.</Story>');
-    expect(places(doc, [tag])).toEqual([0]);
-  });
-
-  it('never cutting a two-part character', () => {
-    const doc = docOf('<Story id="ferry">a 😀 b</Story>');
-    const words = hold(doc, 'a 😀 b');
-    disk(doc, '<Story id="ferry">a 😁 b</Story>');
-    expect(words()).toBe('a 😁 b');
+    disk(doc, next);
+    expect(places(doc, [tag])).toEqual([-1]);
   });
 });
 
@@ -141,70 +136,60 @@ describe('a step added, taken out or moved inside the tag', () => {
 });
 
 describe('several tags of one component', () => {
-  const story = (words: string, id = '') => `<Story${id && ` id="${id}"`}>${words}</Story>`;
   const FERRY = 'The ferry leaves the pier at noon.';
   const HERON = 'Saltmarsh herons nest early.';
+  /** A story of a title, which stays, and words, which change. */
+  const story = (title: string, words: string, id = '') =>
+    `<Story${id && ` id="${id}"`}>\n${title}\n\n${words}\n</Story>`;
 
-  it('each keep their own element when both change', () => {
-    const doc = docOf(story(FERRY), story(MILL), story(HERON));
+  it('each keep their own element when all change', () => {
+    const doc = docOf(story('Ferry', FERRY), story('Mill', MILL), story('Heron', HERON));
     const was = tagsIn(doc);
-    disk(
-      doc,
-      story(FERRY.replace('noon', 'dusk')),
-      story(MILL.replace('barley', 'rye')),
-      story(HERON),
-    );
+    disk(doc, story('Ferry', 'At dusk.'), story('Mill', 'Rye.'), story('Heron', 'Late.'));
     expect(places(doc, was)).toEqual([0, 1, 2]);
   });
 
   it('keep it when one between them is taken out, and one is added', () => {
-    const doc = docOf(story(FERRY), story(MILL), story(HERON));
+    const doc = docOf(story('Ferry', FERRY), story('Mill', MILL), story('Heron', HERON));
     const was = tagsIn(doc);
-    disk(
-      doc,
-      story('Riverbend dock opens Sunday.'),
-      story(FERRY.replace('noon', 'dusk')),
-      story(HERON.replace('early', 'late')),
-    );
+    disk(doc, story('Dock', 'Open.'), story('Ferry', 'At dusk.'), story('Heron', 'Late.'));
     expect(places(doc, was)).toEqual([-1, 0, 2]);
   });
 
-  it('with one source: the one that changed is the one patched', () => {
-    const doc = docOf(story(FERRY), 'Between.', story(FERRY));
-    const apart = tagsIn(doc);
-    disk(doc, story(FERRY.replace('noon', 'dusk')), 'Between.', story(FERRY));
-    expect(places(doc, apart)).toEqual([0, 1]);
-    const side = docOf(story(FERRY), story(FERRY));
-    const beside = tagsIn(side);
-    disk(side, story(FERRY.replace('noon', 'dusk')), story(FERRY));
-    expect(places(side, beside)).toEqual([0, 1]);
+  it('go with their words when their ids are numbered again', () => {
+    const doc = docOf(story('Ferry', FERRY, '1'), story('Mill', MILL, '2'));
+    const was = tagsIn(doc);
+    const held = [hold(doc, FERRY), hold(doc, MILL)];
+    disk(doc, story('Dock', 'Open.', '1'), story('Ferry', FERRY, '2'), story('Mill', MILL, '3'));
+    expect(places(doc, was)).toEqual([-1, 0, 1]);
+    expect(held.map((h) => h())).toEqual([FERRY, MILL]);
   });
 
   it('that change places never take each other’s element', () => {
-    const doc = docOf(story(FERRY), story(MILL));
+    const doc = docOf(story('Ferry', FERRY), story('Mill', MILL));
     const held = [hold(doc, FERRY), hold(doc, MILL)];
-    disk(doc, story(MILL.replace('barley', 'rye')), story(FERRY.replace('noon', 'dusk')));
+    disk(doc, story('Mill', MILL, 'mill'), story('Ferry', FERRY, 'ferry'));
     const [ferry, mill] = held.map((h) => h());
-    expect([null, FERRY.replace('noon', 'dusk')]).toContain(ferry);
-    expect([null, MILL.replace('barley', 'rye')]).toContain(mill);
+    expect([null, FERRY]).toContain(ferry);
+    expect([null, MILL]).toContain(mill);
   });
 
-  it('never take one with another id, nor by an id whose words went elsewhere', () => {
-    const doc = docOf(story(FERRY, 'ferry'));
-    const was = tagsIn(doc);
-    disk(doc, story(FERRY, 'mill'));
-    expect(places(doc, was)).toEqual([-1]);
-    const swap = docOf(story(FERRY, 'ferry'), story(MILL, 'mill'));
-    const both = tagsIn(swap);
-    disk(swap, story(MILL, 'ferry'), story(FERRY, 'mill'));
-    expect(places(swap, both)).toEqual([-1, -1]);
+  it.each([
+    ['two had the title', ['Ferry', 'Ferry'], ['Ferry']],
+    ['two have it now', ['Ferry'], ['Ferry', 'Ferry']],
+    ['only a number is left of it', ['7'], ['7']],
+  ])('are replaced when it cannot be told which is which: %s', (_name, was, next) => {
+    const doc = docOf(...was.map((t, i) => story(t, `${FERRY} ${i}.`)));
+    const tags = tagsIn(doc);
+    disk(doc, ...next.map((t, i) => story(t, `${HERON} ${i}.`)));
+    expect(places(doc, tags)).toEqual(next.map(() => -1));
   });
 
-  it('are replaced when it cannot be told which one the new text is', () => {
-    const doc = docOf(story(`${FERRY} One.`), story(`${FERRY} Two.`));
+  it('are replaced when the words of one are now in two', () => {
+    const doc = docOf(story(FERRY, MILL));
     const was = tagsIn(doc);
-    disk(doc, story(`${FERRY} Three.`));
-    expect(places(doc, was)).toEqual([-1]);
+    disk(doc, story(FERRY, 'Rye.'), story('Oats.', MILL));
+    expect(places(doc, was)).toEqual([-1, -1]);
   });
 });
 

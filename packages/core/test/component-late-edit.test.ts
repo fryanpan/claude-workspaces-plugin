@@ -1,0 +1,126 @@
+/**
+ * An edit made on a page that had not seen the file change, merged after it.
+ * In words the file left alone it is kept; in words the file took out the tag
+ * reads as the file does, with nothing of the edit left loose in it.
+ */
+import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
+import { getProseFragment } from '../src/prose.ts';
+import { disk, docOf, tagsIn, textOf } from './component-disk.ts';
+
+const A = 'Alice waits by the pier at noon.';
+const B = 'Bob rows home before the rain.';
+const N = 'A gull calls over Saltmarsh.';
+const step = (words: string, attrs = '') => `<Step${attrs}>\n${words}\n</Step>`;
+const story = (...parts: string[]) => `<Story id="ferry">\n${parts.join('\n')}\n</Story>`;
+const TWO = story(step(A), step(B));
+
+type Edit = (text: Y.XmlText) => void;
+const type =
+  (words: string, insert: string): Edit =>
+  (text) =>
+    text.insert(text.toString().indexOf(words) + words.length, insert);
+const without =
+  (words: string): Edit =>
+  (text) =>
+    text.delete(text.toString().indexOf(words), words.length);
+
+/** The tag once `edit`, on a page still showing `was`, meets the file `next`
+ *  on the server; both sides have to agree. */
+function merged(was: string, next: string, edit: Edit, seen = false): string {
+  const server = docOf(was);
+  const ydoc = new Y.Doc();
+  const page = { ydoc, fragment: getProseFragment(ydoc) };
+  const sync = (from: Y.Doc, to: Y.Doc) => Y.applyUpdate(to, Y.encodeStateAsUpdate(from));
+  const make = () => edit(tagsIn(page)[0]?.get(0) as Y.XmlText);
+  sync(server.ydoc, ydoc);
+  if (!seen) make();
+  disk(server, next);
+  if (seen) {
+    sync(server.ydoc, ydoc);
+    make();
+  }
+  sync(ydoc, server.ydoc);
+  sync(server.ydoc, ydoc);
+  const [here, there] = [server, page].map((d) => tagsIn(d).map(textOf).join('\n\n'));
+  expect(there).toBe(here);
+  return here as string;
+}
+
+describe('an edit merged after the file changed the tag', () => {
+  it.each<[string, string, string, Edit, string]>([
+    [
+      'beside a step that changed',
+      TWO,
+      story(step(N), step(B)),
+      type(B, ' Oh.'),
+      story(step(N), step(`${B} Oh.`)),
+    ],
+    [
+      'beside a step taken out',
+      TWO,
+      story(step(B)),
+      type('Bob', 'by'),
+      story(step(B.replace('Bob', 'Bobby'))),
+    ],
+    [
+      'above a step put in',
+      TWO,
+      story(step(A), step(N), step(B)),
+      type(A, ' Oh.'),
+      story(step(`${A} Oh.`), step(N), step(B)),
+    ],
+  ])('is kept in words the file left alone: %s', (_name, was, next, edit, want) => {
+    expect(merged(was, next, edit)).toBe(want);
+  });
+
+  it.each<[string, string, Edit]>([
+    ['typed at the end of a step taken out', story(step(B)), type(A, ' Then she sings.')],
+    ['typed inside a step taken out', story(step(B)), type('waits', ' long')],
+    ['typed at the end of words replaced', story(step(N), step(B)), type(A, ' Then she sings.')],
+    ['typed at the start of words replaced', story(step(N), step(B)), type('<Step>\n', 'Look: ')],
+    [
+      'a step cut in two, then taken out',
+      story(step(B)),
+      type('Alice waits', '\n</Step>\n<Step>\n'),
+    ],
+    [
+      'a step deleted, its words changed',
+      story(step(A.replace('noon', 'dusk')), step(B)),
+      without(step(A)),
+    ],
+    [
+      'a step deleted, an attribute put on it',
+      story(step(A, ' at="pier"'), step(B)),
+      without(`${step(A)}\n`),
+    ],
+    ['two steps joined, one replaced', story(step(A), step(N)), without('\n</Step>\n<Step>\n')],
+  ])('leaves nothing loose in words it took out: %s', (_name, next, edit) => {
+    const now = merged(TWO, next, edit);
+    expect(now).toBe(next);
+  });
+
+  it.each<[string, string, Edit, string]>([
+    [
+      'before a step',
+      story(step(B)),
+      type('<Story id="ferry">\n', `${step(N)}\n`),
+      story(step(N), step(B)),
+    ],
+    [
+      'at the start of new words',
+      story(step(N), step(B)),
+      type('<Step>\n', 'Look: '),
+      story(step(`Look: ${N}`), step(B)),
+    ],
+    [
+      'at the end of new words',
+      story(step(N), step(B)),
+      type(N, ' Oh.'),
+      story(step(`${N} Oh.`), step(B)),
+    ],
+    ['of the new words whole', story(step(N), step(B)), without(N), story(step(''), step(B))],
+  ])('is kept when the page had seen the file: %s', (_name, next, edit, want) => {
+    expect(merged(TWO, next, edit, true)).toBe(want);
+  });
+});

@@ -94,13 +94,15 @@ describe('a file changed on disk while a component is edited', () => {
     expect([md(mine), md(theirs)]).toEqual([written(want), written(want)]);
   });
 
-  it('inside the open words: both are kept', async () => {
-    const { theirs, mySource } = await drawn(docOf(TAG), TAG);
+  it('inside the open words: the edit ends, and those words are not written over', async () => {
+    const { mine, theirs, mySource } = await drawn(docOf(TAG), TAG);
     const editor = openOn(mySource, MILL);
     type(editor, ' Oats', endOf(editor, 'barley'));
-    applyFile(theirs, docOf(TAG).replace(MILL, 'Harborlight mill always grinds barley Oats.'));
+    const next = docOf(TAG).replace(MILL, 'Harborlight mill always grinds barley Oats.');
+    applyFile(theirs, next);
+    expect([on('mine').length, editor.isDestroyed, editor.isEditable]).toEqual([1, false, false]);
     type(editor, ' too');
-    expect(shown(editor)).toEqual(['Harborlight mill always grinds barley Oats too.']);
+    expect(md(mine)).toBe(written(next));
   });
 
   it('is somebody else’s change, and no undo takes it back', async () => {
@@ -116,6 +118,33 @@ describe('a file changed on disk while a component is edited', () => {
     expect(mySource.text()).toBe(DUSK);
     mySource.redo();
     expect(mySource.text()).toBe(DUSK.replace('barley', 'old barley'));
+  });
+
+  it('undo of a deletion in words the file has replaced puts nothing back', async () => {
+    const { theirs, mySource } = await drawn(docOf(TAG), TAG);
+    const cut = (words: string) => {
+      const from = mySource.text().indexOf(words);
+      mySource.edit([{ from, to: from + words.length, insert: '' }]);
+    };
+    insertBefore(mySource, 'leaves', 'always ');
+    const typed = mySource.text();
+    cut(' grinds barley');
+    const next = typed.replace(MILL, 'Saltmarsh herons nest.');
+    applyFile(theirs, docOf(next));
+    mySource.undo();
+    // The older step is in words that stayed, so it is the one taken back.
+    expect(mySource.text()).toBe(next.replace('always ', ''));
+    mySource.redo();
+    expect(mySource.text()).toBe(next);
+  });
+
+  it('undo of a deletion in words the file left alone puts them back', async () => {
+    const { theirs, mySource } = await drawn(docOf(TAG), TAG);
+    const from = TAG.indexOf(' grinds barley');
+    mySource.edit([{ from, to: from + ' grinds barley'.length, insert: '' }]);
+    applyFile(theirs, docOf(mySource.text().replace('noon', 'dusk')));
+    mySource.undo();
+    expect(mySource.text()).toBe(DUSK);
   });
 
   it('in one go with a component put above, as a page that was offline gets it', async () => {
