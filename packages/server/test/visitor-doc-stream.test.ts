@@ -5,7 +5,8 @@
  *    live and replayed. The operator's stream of the same events is the
  *    control on each: it carries the whole doc and the file news.
  * B. A member's connected agent: the same two streams, its edit and content
- *    answers, and its MCP session's pushes. The board's lead is the control.
+ *    answers, and its MCP session's pushes, of a doc and of the board. The
+ *    board's lead is the control.
  *
  * Real servers, port 0, a temp data dir, invented names.
  */
@@ -311,28 +312,30 @@ describe('B. a member’s connected agent', () => {
     expect(theirs.content).not.toHaveProperty('syncError');
   });
 
+  const send: Send = (method, headers, body) =>
+    fetch(`${base}/workspaces/${board}/mcp`, {
+      method,
+      headers: { ...json, accept: 'application/json, text/event-stream', ...headers },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  /** An MCP session that watches one doc, or the board (`ws:<id>`). */
+  const session = async (token: string, name: string, docId: string): Promise<Feed> => {
+    const headers = { ...identityHeaders(name, '/'), ...bearer(token) };
+    const sid = await initialize(send, headers);
+    const feed = listen(await openStream(send, sid, headers));
+    open.push(feed);
+    const watched = await rpc(send, sid, headers, 'tools/call', {
+      name: 'watch_doc',
+      arguments: { workspaceId: board, docId },
+    });
+    expect(JSON.stringify(watched.body)).not.toContain('"isError":true');
+    return feed;
+  };
+
   it('hears comments over MCP, and the lead hears about the file too', async () => {
     const doc = await makeDoc('wind-chart');
-    const send: Send = (method, headers, body) =>
-      fetch(`${base}/workspaces/${board}/mcp`, {
-        method,
-        headers: { ...json, accept: 'application/json, text/event-stream', ...headers },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-    const session = async (token: string, name: string): Promise<Feed> => {
-      const headers = { ...identityHeaders(name, '/'), ...bearer(token) };
-      const sid = await initialize(send, headers);
-      const feed = listen(await openStream(send, sid, headers));
-      open.push(feed);
-      const watched = await rpc(send, sid, headers, 'tools/call', {
-        name: 'watch_doc',
-        arguments: { workspaceId: board, docId: doc.docId },
-      });
-      expect(JSON.stringify(watched.body)).not.toContain('"isError":true');
-      return feed;
-    };
-    const lead = await session(leadToken, LEAD);
-    const theirs = await session(member.token, member.name);
+    const lead = await session(leadToken, LEAD, doc.docId);
+    const theirs = await session(member.token, member.name, doc.docId);
     fileChangesUnderAnEdit(doc);
     await comment(doc.docId, 'The wind table changed');
     for (const feed of [lead, theirs]) {
@@ -342,5 +345,28 @@ describe('B. a member’s connected agent', () => {
     }
     expect(lead.channelTexts().join('\n')).toContain('[sync error]');
     expect(theirs.channelTexts().join('\n')).not.toContain('[sync error]');
+  }, 30_000);
+
+  it('hears the board’s work over MCP, and the lead hears spoken requests too', async () => {
+    const lead = await session(leadToken, LEAD, `ws:${board}`);
+    const theirs = await session(member.token, member.name, `ws:${board}`);
+    handle.tasks.recordVoiceRequest(board, {
+      transcript: 'Move the tide chart up',
+      route: 'agent',
+      ack: 'On it.',
+      actor: ALICE,
+    });
+    await post(`/workspaces/${board}/tasks`, {
+      author: ALICE,
+      title: 'Reader can read the current chart',
+    });
+    for (const feed of [lead, theirs]) {
+      await waitFor(
+        () => feed.channelTexts().join('\n').includes('Reader can read the current chart'),
+        { describe: 'the session to hear the new task' },
+      );
+    }
+    expect(lead.channelTexts().join('\n')).toContain('Move the tide chart up');
+    expect(theirs.channelTexts().join('\n')).not.toContain('voice.request');
   }, 30_000);
 });
