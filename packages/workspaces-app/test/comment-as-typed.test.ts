@@ -111,7 +111,7 @@ describe('typed into the box', () => {
     const { box: b, editor, dom } = box();
     type(
       editor,
-      'see [__init__.py](https://harborlight.example/b) and [x_](https://harborlight.example/c) ',
+      'see [__init__.py](https://harborlight.example/b) and [x_](https://harborlight.example/c) now',
     );
     b.setMarkdown(b.getMarkdown());
     const labels = (el: HTMLElement) => [...el.querySelectorAll('a')].map((a) => a.textContent);
