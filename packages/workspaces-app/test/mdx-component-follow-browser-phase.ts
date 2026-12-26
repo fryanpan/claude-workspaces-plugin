@@ -67,26 +67,24 @@ export async function followPhase(
       tab.evaluate(`window.stepsSource.text().includes(${JSON.stringify(words)}) || null`),
     );
   const openAt = async (tab: Cdp, at: number) => {
-    await tab.evaluate(`(() => {
-      window.heldFrames = [];
-      window.realFrame ??= window.requestAnimationFrame;
-      window.requestAnimationFrame = (f) => window.heldFrames.push(f);
-      return true;
-    })()`);
     await tapEdit(tab);
-    await until('the editor in the step', async () => tab.evaluate(`!!${EDITOR} || null`));
-    await tab.evaluate(`(() => {
-      window.stepsEditor = ${EDITOR};
-      window.stepsEditor.focus();
-      const words = document.createTreeWalker(window.stepsEditor, NodeFilter.SHOW_TEXT).nextNode();
-      getSelection().collapse(words, ${at});
-      window.requestAnimationFrame = window.realFrame;
-      for (const f of window.heldFrames) f(performance.now());
-      return true;
-    })()`);
-    await until('the caret in the step', async () =>
-      tab.evaluate(`getSelection().anchorOffset === ${at} || null`),
+    // The editor takes the focus a frame after it opens, and puts its own caret
+    // back then. A caret set before that is lost.
+    await until('the focus in the step', async () =>
+      tab.evaluate(`(!!${EDITOR} && document.activeElement === ${EDITOR}) || null`),
     );
+    await tab.evaluate('window.stepsEditor = document.activeElement; true');
+    let placed = false;
+    await until('the caret in the step', async () => {
+      if (placed && (await tab.evaluate(`getSelection().anchorOffset === ${at}`))) return true;
+      await tab.evaluate(`(() => {
+        const words = document.createTreeWalker(window.stepsEditor, NodeFilter.SHOW_TEXT).nextNode();
+        getSelection().collapse(words, ${at});
+        return true;
+      })()`);
+      placed = true;
+      return null;
+    });
   };
   const spot = async (tab: Cdp) =>
     (await tab.evaluate(`(() => ({
