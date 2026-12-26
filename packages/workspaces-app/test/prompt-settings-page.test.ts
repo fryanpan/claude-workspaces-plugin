@@ -228,6 +228,14 @@ describe('one prompt, open', () => {
     );
   });
 
+  it('shows the `<` of a prompt the box once saved as `&lt;`', async () => {
+    const { api } = stubApi({
+      detail: async () => ({ ...NOTES, value: 'Fill in &lt;topic&gt;.' }),
+    });
+    await mountPromptsPage(root, env('/settings/prompts/meeting-notes', api).pageEnv).render();
+    expect(root.querySelector('.ProseMirror')?.textContent).toBe('Fill in <topic>.');
+  });
+
   it('refuses an empty box instead of writing emptiness over the words', async () => {
     const { api, saves } = stubApi();
     const { pageEnv } = env('/settings/prompts/meeting-notes', api);

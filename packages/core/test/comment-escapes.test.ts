@@ -14,6 +14,10 @@ describe('comment escapes', () => {
     expect(read('a \\# b \\- c v1\\.2 x\\.')).toBe('a \\# b \\- c v1\\.2 x\\.');
   });
 
+  it('starts nothing after a long indent, so a long line stays cheap to read', () => {
+    expect(read(`${' '.repeat(60)}\\- a`)).toBe(`${' '.repeat(60)}\\- a`);
+  });
+
   it('leaves every other backslash, and all of inline code', () => {
     expect(read('\\$HOME C:\\dir `\\*`')).toBe('\\$HOME C:\\dir `\\*`');
   });

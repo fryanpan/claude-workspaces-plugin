@@ -75,11 +75,23 @@ export function createComposerEditor(opts: CreateComposerEditorOpts): ComposerEd
         return PmParser.fromSchema(schema).parseSlice(body, { preserveWhitespace: true, context });
       },
       // ProseMirror pastes a lone code block into a line of words as words.
-      handlePaste: (_view, _event, slice) => {
+      // One pasted into a list or a quote goes after it: inside, every line of
+      // the command would be stored with the item's indent.
+      handlePaste: (view, _event, slice) => {
         const block = shell;
         shell = null;
         if (!block || slice.content.firstChild !== block) return false;
-        return editor.commands.insertContent(block.toJSON());
+        const nested = view.state.selection.$from.depth > 1;
+        return editor
+          .chain()
+          .command(({ commands }) => !nested || commands.deleteSelection() || true)
+          .command(({ tr, commands }) =>
+            nested
+              ? commands.insertContentAt(tr.selection.$from.after(1), block.toJSON())
+              : commands.insertContent(block.toJSON()),
+          )
+          .scrollIntoView()
+          .run();
       },
     },
     onUpdate: () => opts.onUpdate(),

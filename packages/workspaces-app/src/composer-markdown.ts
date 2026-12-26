@@ -16,12 +16,14 @@ interface Out {
   write(text: string): void;
   text(text: string, escape: boolean): void;
   inAutolink?: boolean;
+  bare?: boolean;
 }
 
 const RUN = /\*+|_+|~+/g;
-/** What `typedText` looks at. A web address is one piece: no reader takes its
- *  `_` for a mark. */
-const TYPED = /https?:\/\/[\w.-]+[^\s()<>[\]`\\*~]*|[\\`]|\*+|_+|~+|[[\]]/g;
+/** What `typedText` looks at. A link typed as markdown is one piece, and stays
+ *  a link. So is a web address: no reader takes its `_` for a mark. */
+const TYPED =
+  /\[[^[\]\\*~`\n]+\]\((?:https?:\/\/|\/workspaces\/)[^\s()<>\\]+\)|https?:\/\/[\w.-]+[^\s()<>[\]`\\*~]*|[\\`]|\*+|_+|~+|[[\]]/g;
 const STYLES = ['bold', 'italic', 'strike'];
 const isStyled = (node: Node): boolean => node.marks.some((m) => STYLES.includes(m.type.name));
 
@@ -35,9 +37,17 @@ function couldMark(line: string, at: number, run: string): boolean {
 
 /** A link that is only its own address: stored, and read back, without marks. */
 function isBareLink(mark: Mark, parent: Node, index: number): boolean {
-  const { href } = mark.attrs;
-  if (parent.child(index).text !== href || !/^https?:\/\//.test(href)) return false;
+  if (parent.child(index).text !== mark.attrs.href) return false;
   return index + 1 >= parent.childCount || !mark.isInSet(parent.child(index + 1).marks);
+}
+
+/** Whether anything but line breaks follows: the breaks that end a paragraph
+ *  are not written. */
+function hasWordsAfter(parent: Node, index: number): boolean {
+  for (let i = index + 1; i < parent.childCount; i++) {
+    if (parent.child(i).type.name !== 'hardBreak') return true;
+  }
+  return false;
 }
 
 /** `line` with what would start a list, a heading, a quote or a rule escaped. */
@@ -69,14 +79,15 @@ export function typedText(node: Node, parent: Node, index: number): string {
     [...line.matchAll(RUN)].filter((m) => m[0][0] === c && couldMark(line, m.index, m[0])).length >
       1;
   const next = index + 1 < parent.childCount ? parent.child(index + 1).type.name : '';
+  const isLast = !hasWordsAfter(parent, index);
 
   const out = text.replace(TYPED, (run, at: number) => {
     const c = run[0];
-    if (c === 'h') return run;
+    if (c === 'h' || (c === '[' && run.length > 1)) return run;
     if (c === '`') return '\\`';
     if (c === '[' || c === ']') return labelled ? `\\${run}` : run;
     if (c === '\\') {
-      const ends = at === text.length - 1 && next !== 'hardBreak';
+      const ends = at === text.length - 1 ? isLast || next !== 'hardBreak' : text[at + 1] === '\n';
       return ends || isEscape(line, start + at) ? '\\\\' : run;
     }
     const marks =
@@ -97,19 +108,18 @@ export const WRITERS: Record<string, unknown> = {
     out.text(out.inAutolink ? (node.text ?? '') : typedText(node, parent, index), false),
   // Two spaces, not a backslash: invisible in raw text, and a code block's own
   // `\` at a line's end is left alone.
-  hardBreak: (out: Out, node: Node, parent: Node, index: number) => {
-    for (let i = index + 1; i < parent.childCount; i++) {
-      if (parent.child(i).type !== node.type) return out.write('  \n');
-    }
+  hardBreak: (out: Out, _node: Node, parent: Node, index: number) => {
+    if (hasWordsAfter(parent, index)) out.write('  \n');
   },
   link: {
     open: (out: Out, mark: Mark, parent: Node, index: number) => {
-      out.inAutolink = isBareLink(mark, parent, index);
-      return out.inAutolink ? '' : '[';
+      out.bare = isBareLink(mark, parent, index);
+      out.inAutolink = out.bare && /^https?:/.test(mark.attrs.href);
+      return out.bare ? '' : '[';
     },
     close: (out: Out, mark: Mark) => {
-      const bare = out.inAutolink;
-      out.inAutolink = false;
+      const { bare } = out;
+      out.bare = out.inAutolink = false;
       // Percent-encoded, since a comment's link ends at the first `)`.
       const href = String(mark.attrs.href).replace(
         /[\s()\\]/g,
@@ -146,8 +156,10 @@ export interface BoxParser {
     set(opts: { breaks: boolean }): void;
     normalizeLink(url: string): string;
     normalizeLinkText(url: string): string;
+    validateLink(url: string): boolean;
     linkify: {
       set(opts: { fuzzyLink: boolean; fuzzyEmail: boolean }): void;
+      add(schema: string, off: null): void;
       matchAtStart(text: string): unknown;
     };
     block: { ruler: { disable(rules: string[]): void } };
@@ -172,10 +184,14 @@ export function readAsTyped(parser: BoxParser): (pasted: string) => string {
   md.block.ruler.disable(['table', 'reference', 'lheading']);
   md.inline.ruler.disable(['entity', 'autolink', 'image']);
   md.linkify.set({ fuzzyLink: false, fuzzyEmail: false });
+  md.linkify.add('//', null); // `//note.md` is a code comment
   // An address ends at an escape, or at the end of struck words.
   const matchAtStart = md.linkify.matchAtStart.bind(md.linkify);
   md.linkify.matchAtStart = (text) => matchAtStart(text.split(/\\|~~/, 1)[0] as string);
   md.normalizeLink = md.normalizeLinkText = (url) => url;
+  // The address is no longer encoded first, so a scheme could hide in spaces.
+  const { validateLink } = md;
+  md.validateLink = (url) => !/[\s\p{Cc}]/u.test(url) && validateLink(url);
   md.inline.ruler.at('escape', (state, silent) => {
     const { src, pos } = state;
     const next = src[pos + 1];
@@ -201,10 +217,11 @@ export function readAsTyped(parser: BoxParser): (pasted: string) => string {
 }
 
 /** Whether pasted text is a shell command over several lines: a line that
- *  ends in ` \`, or a here-document. Read as markdown it would lose its
+ *  ends in ` \`, a here-document, or a `do … done` or `then … fi`. Read as markdown it would lose its
  *  indents, and its `#` lines would be headings. */
 export function isShellCommand(text: string): boolean {
   if (/^\s{0,3}(?:```|~~~)/m.test(text)) return false;
+  if (/(?:^|[\s;])(?:do|then)$/m.test(text) && /^\s*(?:done|fi)\b/m.test(text)) return true;
   const end = /<<-?\s*(['"]?)(\w+)\1/.exec(text)?.[2];
   const lines = text.split('\n').slice(1);
   return /\s\\\n/.test(text) || (end !== undefined && lines.some((l) => l.trim() === end));

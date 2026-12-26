@@ -44,9 +44,16 @@ function typed(text: string): string {
   return b.getMarkdown();
 }
 
+/** Cmd+V, as a browser reports it. */
+function paste(dom: HTMLElement, text: string): void {
+  const event = new Event('paste', { bubbles: true, cancelable: true });
+  const clipboardData = { getData: (kind: string) => (kind === 'text/plain' ? text : '') };
+  dom.dispatchEvent(Object.assign(event, { clipboardData }));
+}
+
 function pasted(text: string): string {
-  const { box: b, editor } = box();
-  editor.view.pasteText(text);
+  const { box: b, dom } = box();
+  paste(dom, text);
   return b.getMarkdown();
 }
 
@@ -89,6 +96,24 @@ describe('typed into the box', () => {
     expect(posted(typed(text)).querySelector(selector)?.textContent).toBe(words);
   });
 
+  it('a link typed as markdown is a link, and stored as typed', () => {
+    const text = 'see [tide_table](https://harborlight.example/a_b) now';
+    const stored = typed(text);
+    expect(stored).toBe(text);
+    const a = posted(stored).querySelector('a');
+    expect(a?.textContent).toBe('tide_table');
+    expect(a?.getAttribute('href')).toBe('https://harborlight.example/a_b');
+  });
+
+  it('a backslash before a line break is kept', () => {
+    const { box: b, editor } = box();
+    editor.commands.setContent({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'curl \\\n -x' }] }],
+    });
+    expect(posted(b.getMarkdown()).textContent).toContain('curl \\');
+  });
+
   it('stores an address as typed, and the page links it', () => {
     const url = 'https://harborlight.example/w--_xK3_-P';
     const stored = typed(`see ${url} now`);
@@ -114,12 +139,26 @@ describe('pasted into the box', () => {
   });
 
   it('a shell command pasted after words leaves the words alone', () => {
-    const { box: b, editor } = box();
+    const { box: b, editor, dom } = box();
     type(editor, 'Alice ran ');
-    editor.view.pasteText(COMMAND);
+    paste(dom, COMMAND);
     const el = posted(b.getMarkdown());
     expect(el.querySelector('p')?.textContent?.trim()).toBe('Alice ran');
     expect(el.querySelector('pre')?.textContent).toBe(COMMAND);
+  });
+
+  it('a shell command pasted into a list goes after it, unindented', () => {
+    const { box: b, editor, dom } = box();
+    type(editor, '- run this');
+    paste(dom, COMMAND);
+    const el = posted(b.getMarkdown());
+    expect(el.querySelector('li')?.textContent).toBe('run this');
+    expect(el.querySelector('pre')?.textContent).toBe(COMMAND);
+  });
+
+  it('a shell loop keeps its indents and its `#` line', () => {
+    const loop = 'for f in *; do\n  # one pier\n  echo "$f"\ndone';
+    expect(posted(pasted(loop)).querySelector('pre')?.textContent).toBe(loop);
   });
 
   it.each(['cat <<JSON', 'find . -name \\*.ts -o -name \\*.js', 'one\ntwo', '&lt;b&gt; <b>'])(
@@ -144,7 +183,6 @@ describe('a draft put back in the box', () => {
     '# x',
     '***',
     '_x_ and `y`',
-    '[a](https://harborlight.example/b)',
     'ends in \\',
   ])('`%s` gains nothing, however many times', (text) => {
     const { box: b, editor, dom } = box();
@@ -171,7 +209,7 @@ describe('a draft put back in the box', () => {
   it('never makes an element from what was typed', () => {
     const { box: b, dom } = box();
     b.setMarkdown(
-      '<script>alert(1)</script> <img src=x onerror=alert(1)> [x](javascript:alert(1))',
+      '<script>alert(1)</script> <img src=x onerror=alert(1)> [x](javascript:alert(1)) [y](java&#10;script:alert(1))',
     );
     expect(dom.querySelector('script, img:not(.ProseMirror-separator), a')).toBeNull();
   });
@@ -181,6 +219,9 @@ describe('a comment stored by the box of before', () => {
   const OLD = Date.UTC(2026, 10, 1);
 
   it('shows without the extra characters', () => {
+    expect(seen(posted('<https://harborlight.example/a_b>', OLD))).toBe(
+      'https://harborlight.example/a_b',
+    );
     expect(seen(posted('cat &lt;&lt;JSON to \\[::1\\] a\\_b\\_', OLD))).toBe(
       'cat <<JSON to [::1] a_b_',
     );

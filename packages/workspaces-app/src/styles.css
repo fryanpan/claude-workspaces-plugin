@@ -2058,13 +2058,11 @@ body.threads-resizing {
 }
 /* Rendered markdown inside a comment (renderCommentMarkdown). Tight margins
    so a comment still reads as a comment, not a document. */
-.thread .body p,
-.thread-view-body .comment .body p {
+.thread .body p {
   margin: 0 0 0.4em;
   white-space: pre-wrap;
 }
-.thread .body p:last-child,
-.thread-view-body .comment .body p:last-child {
+.thread .body p:last-child {
   margin-bottom: 0;
 }
 .thread .body ul.cm-list,

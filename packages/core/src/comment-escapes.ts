@@ -33,21 +33,33 @@ export function isEscape(text: string, at: number): boolean {
   const next = text[at + 1] ?? '';
   if (/[\\`*_~[\]!]/.test(next)) return true;
   if (!/[-+>#.)]/.test(next)) return false;
-  const before = text.slice(0, at).split('\n').at(-1) ?? '';
+  // Looks back a short way, so a long line of these costs no more than its
+  // length. A mark indented further than that starts nothing.
+  const before =
+    text
+      .slice(Math.max(0, at - 40), at)
+      .split('\n')
+      .at(-1) ?? '';
+  if (before.length === 40) return false;
   return /[.)]/.test(next) ? /^[\s>]*\d{1,9}$/.test(before) : /^[\s>]*$/.test(before);
 }
 
 /**
  * `text` with each escaped character outside inline code hidden. `entities`
- * also reads one `&lt;` or `&gt;` as its character, for a comment from the
- * box of before December 2026, which stored every `<` and `>` that way.
+ * also reads one `&lt;` or `&gt;` as its character, and `<https://…>` as the
+ * address, for a comment from the box of before December 2026, which stored
+ * every `<`, `>` and bare address that way.
  */
 export function hideEscapes(text: string, entities = false): string {
   const clean = text.replace(HIDDEN, '');
-  return clean.replace(/`[^`]+`|\\[\\`*_~[\]!\-+>#.)]|&[lg]t;/g, (m, at: number) => {
-    if (m[0] === '&') return entities ? hide(m === '&lt;' ? '<' : '>') : m;
-    return isEscape(clean, at) ? hide(m[1] as string) : m;
-  });
+  return clean.replace(
+    /`[^`]+`|<https?:\/\/[^\s<>]+>|\\[\\`*_~[\]!\-+>#.)]|&[lg]t;/g,
+    (m, at: number) => {
+      if (m[0] === '<') return entities ? m.slice(1, -1) : m;
+      if (m[0] === '&') return entities ? hide(m === '&lt;' ? '<' : '>') : m;
+      return isEscape(clean, at) ? hide(m[1] as string) : m;
+    },
+  );
 }
 
 /** Hidden characters as themselves: plain text, not HTML. */

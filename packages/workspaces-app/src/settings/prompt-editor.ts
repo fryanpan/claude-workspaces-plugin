@@ -157,7 +157,10 @@ export function mountPromptEditor(deps: PromptEditorDeps): PromptEditorHandle {
     refreshMarkdownComposer(box);
   }
 
-  function paint(detail: PromptDetail): void {
+  function paint(read: PromptDetail): void {
+    // The box saved every `<` and `>` as `&lt;` and `&gt;` until December 2026.
+    const typed = read.value.replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+    const detail = read.isDefault ? read : { ...read, value: typed };
     const first = painted === null || painted.editable !== detail.editable;
     if (first) host.innerHTML = editorMarkup(detail);
     painted = detail;
