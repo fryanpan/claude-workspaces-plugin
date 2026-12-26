@@ -29,7 +29,7 @@ import {
 useSourcePages();
 
 /** 60 docs a batch, 8 steps a doc. */
-const BATCHES = 2;
+const BATCHES = 40;
 const DOCS = 60;
 const STEPS = 8;
 

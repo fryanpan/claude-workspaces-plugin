@@ -43,10 +43,11 @@ export function markEditing(block: HTMLElement, on: EditedView | null): void {
 /**
  * Keeps ProseMirror from giving an edited view away unasked. For a block it
  * draws, it takes the view of an equal block up to five places on, and destroys
- * the views it passes. So a decoration goes on each changed or moved block above
- * the edited one that equals an old one from there down, and on the edited one
- * when it equals any other. No other block's view has the same decoration, so
- * none matches, and the edited view is asked before it changes.
+ * the views it passes. So a decoration goes on each block that could take the
+ * edited one's view or pass it: a changed or moved one above it that equals an
+ * old one from there down, one below that equals it as it was, and the edited
+ * one itself when it equals any other. No other block's view has the same
+ * decoration, so none matches, and the edited view is asked before it changes.
  *
  * Blocks above the first change take their own views. Typing in the component
  * changes nothing above it, so it marks nothing there.
@@ -64,11 +65,16 @@ export function keepEditedViews(editor: Editor): Plugin {
       const at = next.findIndex((n, i) => i >= head && edited.shows(n, editor));
       const pos = at < 0 ? undefined : edited.pos();
       const from = pos === undefined ? -1 : old.findIndex((n) => n === was.nodeAt(pos));
-      if (from < 0) continue;
+      const own = old[from];
+      if (!own) continue;
       for (let i = head; i <= at; i++) {
         const n = next[i];
         if (n && old.some((o, k) => (i === at ? k !== from : k >= from) && o.eq(n))) marked.add(n);
+        // A block of another kind takes a view over for the same words.
+        if (n && i < at && own.content.eq(n.content)) marked.add(n);
       }
+      // The view can go to a new block while its old place is still in the list.
+      for (const n of next.slice(at + 1)) if (n !== own && own.eq(n)) marked.add(n);
     }
   };
   return new Plugin({
