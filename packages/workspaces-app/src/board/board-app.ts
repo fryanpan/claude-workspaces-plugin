@@ -92,6 +92,7 @@ import { mountIslandProbe } from './island-probe.tsx';
 import { createLibraryPage } from './library-page.ts';
 import { applyCollabCore } from './presence-core-switch.ts';
 import { createRepaintGuard } from './repaint-guard.ts';
+import { createBannerPlace } from './review-banner-place.ts';
 
 /**
  * Everything the board's boot reaches outside its own module.
@@ -452,6 +453,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
     syncBoardUrl,
     setNav,
     hrefFor: panelHref,
+    bannerPlace: createBannerPlace(workspaceId, () => localStorage),
   });
 
   const { openReviewItem, openReviewThread, openTaskThread } = createBoardQueueOpeners({

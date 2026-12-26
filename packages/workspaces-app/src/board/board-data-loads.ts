@@ -101,6 +101,9 @@ export function createBoardLoads(deps: BoardLoadDeps): BoardLoads {
         `/workspaces/${encodeURIComponent(workspaceId)}/review-items`,
       ),
     );
+    // Answered or unreachable, the wait is over: the banner's held room goes
+    // if nothing fills it.
+    state.reviewItemsRead = true;
     // The task panel's review queue is handed down from this same list, so it
     // is stale until this repaint runs — which is why answering a card in the
     // panel repainted nothing at all before it was here.

@@ -1378,6 +1378,10 @@ html[data-lc-full] .board-nav-dock {
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--yellow) 8%, var(--bg));
 }
+/* The queue has not answered yet: its room, and nothing to read or press. */
+.board-decisions.is-held {
+  visibility: hidden;
+}
 .board-review-banner-text {
   font-size: 15px;
   font-weight: 600;

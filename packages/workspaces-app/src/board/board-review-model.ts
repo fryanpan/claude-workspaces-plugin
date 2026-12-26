@@ -1593,6 +1593,9 @@ export function askedMeta(item: ReviewItem, now: number): string {
   return askedMetaLine(who, asked, at, now);
 }
 
+/** The banner's words, which never vary: no count, by the note below. */
+export const REVIEW_WAITING = 'Something is waiting for your review';
+
 /**
  * The board's one line about the review queue. Null when nothing is waiting —
  * the banner only exists while items are open (approved design), so an empty
@@ -1606,5 +1609,5 @@ export function askedMeta(item: ReviewItem, now: number): string {
  */
 export function reviewBannerText(queue: ReviewQueue): string | null {
   if (queue.total === 0) return null;
-  return 'Something is waiting for your review';
+  return REVIEW_WAITING;
 }

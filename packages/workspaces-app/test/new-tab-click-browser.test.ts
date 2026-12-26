@@ -23,7 +23,11 @@ const result = (): NewTabRun => {
 describe.skipIf(CHROME === null)('in-app places follow the browser link conventions', () => {
   beforeAll(async () => {
     const runs = await sideBySide<NewTabRun>(DRIVER, [['1180'], ['430']], 230_000);
-    run = { surfaces: runs[0]?.surfaces ?? [], steps: runs.flatMap((r) => r.steps) };
+    run = {
+      surfaces: runs[0]?.surfaces ?? [],
+      steps: runs.flatMap((r) => r.steps),
+      rows: runs.flatMap((r) => r.rows),
+    };
   }, 240_000);
 
   it('opens the place in one new tab or window and leaves this page where it was', () => {
@@ -38,6 +42,13 @@ describe.skipIf(CHROME === null)('in-app places follow the browser link conventi
       // Shift opens a window of its own; Cmd/Ctrl and middle a tab in this one.
       expect(s.ownWindow, name).toEqual([s.kind === 'new-window']);
     }
+  }, 60_000);
+
+  it('keeps every row where it was when the review banner’s answer arrives', () => {
+    // A row that moved under the pointer handed the click to "Have a meeting".
+    const { rows } = result();
+    expect(rows.map((r) => r.width).sort()).toEqual([1180, 430].sort());
+    for (const r of rows) expect(r.after, String(r.width)).toBe(r.before);
   }, 60_000);
 
   it('a project file opened in a new tab arrives at its own doc page', () => {

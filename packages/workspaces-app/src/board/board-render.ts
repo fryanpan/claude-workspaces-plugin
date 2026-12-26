@@ -32,7 +32,7 @@ import {
   timeAgo,
   uptimeSummary,
 } from './board-presence-model.ts';
-import { type ReviewQueue, reviewBannerText } from './board-review-model.ts';
+import { REVIEW_WAITING, type ReviewQueue, reviewBannerText } from './board-review-model.ts';
 import { caretOffsetIn } from './inline-rename.ts';
 /**
  * Swap a title element for an input; Enter or blur commits a changed title,
@@ -567,9 +567,14 @@ export function renderReviewBanner(
   container: HTMLElement,
   queue: ReviewQueue,
   handlers: ReviewBannerHandlers,
+  held = false,
 ): void {
   container.replaceChildren();
-  const text = reviewBannerText(queue);
+  // Held (`review-banner-place.ts`): the same line and button, laid out and
+  // not shown, so the room is exactly the banner's at any width.
+  const waiting = reviewBannerText(queue);
+  const text = waiting ?? (held ? REVIEW_WAITING : null);
+  container.classList.toggle('is-held', waiting === null && held);
   if (!text) {
     container.classList.add('hidden');
     return;
