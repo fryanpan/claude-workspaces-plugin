@@ -216,14 +216,16 @@ async function meetAt(width: number, height: number, meet: Meet): Promise<Meetin
     step(`move to ${surface} at ${width}`);
     const before = ear.frames.length;
     const opensBefore = ear.opens;
-    const movedAt = Date.now();
     const landed = await go(page, url);
+    // From here the frames are the new page's: the one it left kept sending
+    // until the new document loaded, and on a slow machine those alone read
+    // as "back", so the next line was said into a session that had closed.
+    const arrived = ear.frames.length;
     // Resumed with no tap, or waiting for one.
     const state = await until(
       `the recording back on ${surface}`,
       async () => {
-        if (ear.frames.length > before + 20 && (ear.frames.at(-1) ?? 0) > movedAt)
-          return 'recording';
+        if (ear.frames.length > arrived + 20) return 'recording';
         const r = await read(page);
         return r.tap ? 'tap' : null;
       },
@@ -235,7 +237,7 @@ async function meetAt(width: number, height: number, meet: Meet): Promise<Meetin
       const r = await read(page);
       await tap(page, r.tap as Rect);
       await until(`audio again on ${surface} after the tap`, () =>
-        ear.frames.length > before + 20 ? true : null,
+        ear.frames.length > arrived + 20 ? true : null,
       );
     }
     const window = ear.frames.slice(Math.max(0, before - 1));
