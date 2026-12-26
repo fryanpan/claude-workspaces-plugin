@@ -191,8 +191,9 @@ async function presence(
 
   // The same arrival with the canvas's code held back. Mounting the canvas
   // holds the page's main thread, so whoever is here is drawn before it.
-  // Without the cache: this browser has the chunk from the visit above, and a
-  // cached one makes no request to hold.
+  // This browser has the chunk from the visit above, and answered by the
+  // service worker or the cache it makes no request to hold.
+  await tab.send('Network.setBypassServiceWorker', { bypass: true });
   await tab.send('Network.setCacheDisabled', { cacheDisabled: true });
   const canvas = await holdRequests(tab, '*/canvas-island-*');
   const again = navigate(tab, `${board.base}${B}/whiteboards/${whiteboard}`);
