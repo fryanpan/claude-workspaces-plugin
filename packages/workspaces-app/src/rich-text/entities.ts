@@ -9,6 +9,30 @@ export function startsEntity(text: string, at: number): boolean {
   return ENTITY.test(text);
 }
 
+/** The names HTML also reads with no semicolon, even with letters after them; a
+ *  JSX compiler and markdown do not. */
+const BARE_NAMES = `
+  AElig AMP Aacute Acirc Agrave Aring Atilde Auml COPY Ccedil ETH Eacute Ecirc Egrave Euml GT
+  Iacute Icirc Igrave Iuml LT Ntilde Oacute Ocirc Ograve Oslash Otilde Ouml QUOT REG THORN
+  Uacute Ucirc Ugrave Uuml Yacute aacute acirc acute aelig agrave amp aring atilde auml brvbar
+  ccedil cedil cent copy curren deg divide eacute ecirc egrave eth euml frac12 frac14 frac34
+  gt iacute icirc iexcl igrave iquest iuml laquo lt macr micro middot nbsp not ntilde oacute
+  ocirc ograve ordf ordm oslash otilde ouml para plusmn pound quot raquo reg sect shy sup1
+  sup2 sup3 szlig thorn times uacute ucirc ugrave uml uuml yacute yen yuml
+`;
+const BARE = new RegExp(
+  `&(?:#\\d|#[xX][0-9a-fA-F]|${BARE_NAMES.trim().split(/\s+/).join('|')})`,
+  'y',
+);
+
+/** Whether some reader of the source, the board's build or an HTML page, would
+ *  read the `&` at `at` as the start of an entity. One a person typed is then
+ *  stored as `&amp;`, which every reader shows as the `&` it is. */
+export function readsAsEntity(text: string, at: number): boolean {
+  BARE.lastIndex = at;
+  return BARE.test(text) || startsEntity(text, at);
+}
+
 const NAMED: Record<string, string> = {
   amp: '&',
   lt: '<',
