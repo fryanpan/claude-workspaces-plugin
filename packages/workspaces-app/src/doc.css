@@ -834,6 +834,23 @@ body.view-mode .format-bar {
 .format-bar.cw-rich-bar[hidden] {
   display: none;
 }
+/* In an element the component named: every editor's menu in one cell, whose
+   room stays when none is shown. */
+.cw-rich-bars {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.format-bar.cw-rich-bar.is-in-place {
+  grid-area: 1 / 1;
+  position: static;
+  max-width: none;
+  max-height: none;
+  box-shadow: none;
+}
+.format-bar.cw-rich-bar.is-in-place[hidden] {
+  display: flex;
+  visibility: hidden;
+}
 
 /* Table operations popover — anchored under the ▦ button, driven by
    @tiptap/extension-table commands. Fixed-positioned in <body> so it escapes

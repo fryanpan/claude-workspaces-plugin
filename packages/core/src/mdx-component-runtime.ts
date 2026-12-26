@@ -130,11 +130,13 @@ export interface ComponentSource {
   saved(): boolean;
   /** Put the doc editor on `range` inside `host`. Absent on a page that has
    *  no doc editor to offer. `inComment` says the range is inside an
-   *  MDX comment. */
+   *  MDX comment. `menuIn` is an element of the component's own for the
+   *  formatting menu, which is then laid out in it and keeps its room while
+   *  hidden; without it the menu is fixed above the text. */
   richText?(
     host: HTMLElement,
     range: SourceRange,
-    opts?: { placeholder?: string; inComment?: true },
+    opts?: { placeholder?: string; inComment?: true; menuIn?: HTMLElement },
   ): RichTextHandle;
 }
 
