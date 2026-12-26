@@ -142,6 +142,46 @@ describe('an edit merged after the file changed the tag', () => {
 
   const card = (attrs: string) => `<Card ${attrs}alt="Bob" />`;
   const list = (...words: string[]) => `<L items={[${words.map((w) => `"${w}"`).join(',')}]} />`;
+  const passages = (...words: string[]) => story(words.join('\n\n'));
+  const note = (...words: string[]) =>
+    story('{/*', ...words.map((w, i) => `${i + 1}. ${w}`), '*/}');
+  it.each<[string, string, string[], Edit]>([
+    [
+      'a string the file replaced',
+      list('Alice', 'Bob', 'Riverbend'),
+      [list('Alice', 'Saltmarsh', 'Riverbend')],
+      without(',"Bob"'),
+    ],
+    [
+      'an item the file numbered again',
+      note('Alice', 'Bob', 'Riverbend'),
+      [note('Saltmarsh', 'Alice', 'Bob', 'Riverbend')],
+      without('Bob\n3. '),
+    ],
+    [
+      'a passage the file reworded',
+      passages(A, B, 'End.'),
+      [passages(A, N, 'End.')],
+      without(`${B}\n\n`),
+    ],
+    [
+      'a step two files changed',
+      story(step(`${A}\n\n${B}`), step('End.')),
+      [
+        story(step(`${A}\n\n${N}\n\n${B}`), step('End.')),
+        story(step(`${N}\n\n${B}`), step('End.')),
+      ],
+      without(`${step(`${A}\n\n${B}`)}\n`),
+    ],
+  ])('leaves no part when it takes out %s', (_name, was, files, edit) => {
+    expect(merged(was, files, edit)).toBe(files.at(-1));
+  });
+
+  it('does not put an attribute on a tag that the file has put there too', () => {
+    const next = card('title="Bob" ');
+    expect(merged(card(''), [next], type('<Card ', 'title="Alice" '))).toBe(next);
+  });
+
   it.each<[string, string, string[], Edit, string]>([
     [
       'an attribute',
@@ -149,6 +189,13 @@ describe('an edit merged after the file changed the tag', () => {
       [card('title="Cat" '), card('')],
       type('<Card ', 'title="Dog" '),
       card('title="Dog" '),
+    ],
+    [
+      'a step',
+      TWO,
+      [story(step(N), step(B)), story(step(B))],
+      type('<Story id="ferry">\n', `${step('Look.')}\n`),
+      story(step('Look.'), step(B)),
     ],
     [
       'the last string of a list',

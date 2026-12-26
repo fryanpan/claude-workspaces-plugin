@@ -84,6 +84,7 @@ describe('a comment on words in a tag', () => {
   it.each([
     ['its step is taken out', story(step(B))],
     ['its words change', story(step('Alice waits.'), step(B))],
+    ['its step is taken out and the other changes', story(step(B.replace('rows', 'swims')))],
   ])('is not moved to the same word in another step: %s', (_name, next) => {
     const doc = docOf(story(step(A), step(B)));
     // In the doc twice: once in each step.
@@ -98,7 +99,7 @@ describe('a comment on words in a tag', () => {
   it('is not moved into another word, or once lost to words outside the tag', () => {
     const doc = docOf(story(step(A), step(B)));
     const on = comment(doc, 'noon');
-    disk(doc, story(step('Alice waits.'), step(`${B} This afternoon.`)));
+    disk(doc, story(step('Alice waits.'), step(B), step('This afternoon.')));
     sweep(doc);
     expect(on()).toBe('orphan');
     disk(doc, story(step('Alice waits.'), step(B)), 'Riverbend opens at noon.');

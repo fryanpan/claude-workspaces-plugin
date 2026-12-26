@@ -149,6 +149,18 @@ describe('a passage with a tag in it, held whole', () => {
       story('# Title\n<b>Bold</b> start of it.'),
       story('# Title\n## Sub\n<b>Bold</b> start of it.'),
     ],
+    [
+      'a list item that is all one tag, taken out',
+      '<b>Alice</b>',
+      story('- <b>Alice</b>\n- <b>Bob</b>'),
+      story('- <b>Bob</b>'),
+    ],
+    [
+      'a table row, taken out',
+      '| <b>Alice</b> | <i>yes</i> |',
+      story('| a | b |\n| --- | --- |\n| <b>Alice</b> | <i>yes</i> |\n| <b>Bob</b> | <i>no</i> |'),
+      story('| a | b |\n| --- | --- |\n| <b>Bob</b> | <i>no</i> |'),
+    ],
   ])('takes in nothing else: %s', (_name, words, from, to) => {
     const [now] = heldAfter(from, to, [words]);
     expect([words, '', null]).toContain(now);

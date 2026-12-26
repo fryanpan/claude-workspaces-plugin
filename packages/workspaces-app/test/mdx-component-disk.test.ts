@@ -173,6 +173,48 @@ describe('a file changed on disk while a component is edited', () => {
     expect(mySource.text()).toBe(next);
   });
 
+  const list = (...words: string[]) =>
+    `<Story items={[${words.map((w) => `"${w}"`).join(',')}]} />`;
+  it.each<[string, string, Array<[string, string]>, string, string]>([
+    ['a new passage', step(MILL), [[MILL, `${MILL}\n\nHerons nest`]], ' nest', ' in the reeds'],
+    ['the first string of a list', list(), [['[', '["Alice"']], '"Alice"', ',"Bob"'],
+    [
+      'a tag put around words',
+      step(MILL),
+      [
+        ['<Step>\n', '<Step>\n<b>'],
+        ['barley.', 'barley.</b>'],
+      ],
+      'mill',
+      '</b> and <b>',
+    ],
+  ])('undo of %s leaves no half where somebody typed in it', async (_n, was, puts, at, theirs) => {
+    const { mySource, ...pages } = await drawn(docOf(was.trim()), was.trim());
+    mySource.edit(
+      puts.map(([from, to]) => {
+        const end = mySource.text().indexOf(from) + from.length;
+        return { from: end, to: end, insert: to.slice(from.length) };
+      }),
+    );
+    const tag = prose.getProseFragment(pages.theirs).get(0) as Y.XmlElement;
+    const text = tag.get(0) as Y.XmlText;
+    text.insert(text.toString().indexOf(at) + at.length, theirs);
+    const next = mySource.text();
+    expect(next).toContain(theirs);
+    mySource.undo();
+    expect(mySource.text()).toBe(next);
+  });
+
+  it('undo puts words back when the file changed the next passage', async () => {
+    const was = `<Story id="ferry">\n${PIER}\n\n${MILL}\n</Story>`;
+    const { theirs, mySource } = await drawn(docOf(was), was);
+    const from = was.indexOf(' at noon.');
+    mySource.edit([{ from, to: from + ' at noon.'.length, insert: '' }]);
+    applyFile(theirs, docOf(mySource.text().replace(MILL, 'Herons nest.')));
+    mySource.undo();
+    expect(mySource.text()).toBe(was.replace(MILL, 'Herons nest.'));
+  });
+
   it('undo puts back what a person took out beside words that were there', async () => {
     const { theirs, mySource } = await drawn(docOf(TAG), TAG);
     insertBefore(mySource, 'leaves', 'always ');
