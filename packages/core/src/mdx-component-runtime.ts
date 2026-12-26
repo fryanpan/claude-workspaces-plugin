@@ -84,6 +84,13 @@ export interface SourceChange {
 /** What a source write returns. A refused write changed nothing. */
 export type SourceWrite = { ok: true } | { ok: false; error: string };
 
+/** The doc's file changed while the doc held an edit the file did not have,
+ *  and the doc kept the edit. */
+export interface FileConflict {
+  /** Whether the file's version was saved as a backup. */
+  backup: boolean;
+}
+
 /** What `richText` puts in its host. */
 export interface RichTextHandle {
   focus(): void;
@@ -128,6 +135,11 @@ export interface ComponentSource {
   readonly resume?: unknown;
   /** False while a change has not reached the server, and once the tag is gone. */
   saved(): boolean;
+  /** Called at each conflict with the doc's file while this page is open. The
+   *  page says so itself; this is for a component that covers the page or
+   *  keeps its own record. Not called where the person may not edit the doc.
+   *  Returns the unsubscribe. */
+  onFileConflict(fn: (conflict: FileConflict) => void): () => void;
   /** Put the doc editor on `range` inside `host`. Absent on a page that has
    *  no doc editor to offer. `inComment` says the range is inside an
    *  MDX comment. `menuIn` is an element of the component's own for the

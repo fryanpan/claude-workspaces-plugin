@@ -641,6 +641,9 @@ export interface FileBindingHost {
   noteTouched(docId: string, at: number): void;
   /** Fan an event out to the doc's sockets, SSE and webhooks. */
   broadcast(doc: LiveDoc, payload: WebhookPayload): void;
+  /** Tell the open pages of people who may edit `doc` that its file changed
+   *  and the doc's own words won. `backup`: the file's version was saved. */
+  tellFileConflict(doc: LiveDoc, backup: boolean): void;
   /**
    * A watched mockup's source file changed; `html` is what it now holds.
    *
@@ -2797,6 +2800,8 @@ export class FileBindings {
         gitHint,
       backupPath,
     );
+    // A doc suspended for a newer one on the same file writes nothing over it.
+    if (!binding.writeBackSuspended) this.p.tellFileConflict(doc, backupPath !== null);
     console.warn(
       `[doc-store] ${doc.docId}: disk↔doc conflict for ${binding.path}; kept live edits, reasserting to disk` +
         (backupPath ? ` (external version backed up to ${backupPath})` : '') +
@@ -3292,6 +3297,7 @@ export class FileBindings {
           : 'Backup of the external version FAILED — it survives only in your editor/git history.'),
       path,
     );
+    this.p.tellFileConflict(doc, path !== null);
   }
 
   /** A pool write of `binding`'s newest content landed: record it as saved. */

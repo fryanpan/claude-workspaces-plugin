@@ -97,6 +97,7 @@ function recorder(dataDir: string, doc: LiveDoc): Recorder {
       calls.push(`broadcast(${payload.event})`);
       broadcasts.push(payload);
     },
+    tellFileConflict: (_doc, backup) => calls.push(`tellFileConflict(${backup})`),
     onMockupChanged: (_doc, html) => {
       calls.push(`onMockupChanged(${html.length})`);
       mockupHtml.push(html);

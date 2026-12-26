@@ -114,6 +114,7 @@ import { findWorktreeRoot, resolveOriginRepoCheckout } from './doc-origin-repo.t
 import { DOC_STORE_TIMINGS } from './doc-store-timings.ts';
 import { EditSessionTracker, type SocketEditor } from './edit-sessions.ts';
 import { type TimeSlice, backgroundPasses, timeSlice } from './event-loop.ts';
+import { sendFileConflict } from './file-conflict-frame.ts';
 import {
   CONTENT_REVISION_ORIGIN,
   LiveDocFanout,
@@ -586,6 +587,7 @@ export class DocStore {
         this.lastTouchedAt.set(docId, at);
       },
       broadcast: (doc, payload) => this.fanout.broadcastToDoc(doc, payload),
+      tellFileConflict: (doc, backup) => sendFileConflict(doc.conns, backup),
       onMockupChanged: (doc, html) => this.recordMockupRound(doc, html),
       decorate: (meta) => this.cfg.decorateDocMeta?.(meta) ?? meta,
     };

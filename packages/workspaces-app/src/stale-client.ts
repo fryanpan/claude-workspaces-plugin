@@ -96,7 +96,8 @@ export function watchForStaleClient(opts: StaleWatchOptions): void {
  * is a no-op, so nothing can stack banners.
  */
 export function showStaleNotice(doc: Document, reload: () => void): void {
-  if (doc.querySelector('.stale-client')) return;
+  // The file-conflict notice borrows this bar's look (doc/file-conflict-notice.ts).
+  if (doc.querySelector('.stale-client:not(.file-conflict)')) return;
   const bar = doc.createElement('div');
   bar.className = 'stale-client';
   bar.setAttribute('role', 'status');

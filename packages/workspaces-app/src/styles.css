@@ -3289,6 +3289,13 @@ body.composer-open #editor > .ProseMirror ::selection {
   z-index: 1201;
   box-shadow: var(--shadow-lg);
 }
+/* The file-conflict notice (doc/file-conflict-notice.ts) is two sentences.
+   Shrink-to-fit at left:50% has half the window, so say how wide. */
+.stale-client.file-conflict {
+  width: max-content;
+  /* Up until dismissed, so a toast and its Undo show over it. */
+  z-index: 1199;
+}
 .stale-client__text {
   flex: 1 1 auto;
   min-width: 0;

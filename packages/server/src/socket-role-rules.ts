@@ -70,10 +70,11 @@ export const YJS_FRAME_RULES: Readonly<Record<string, RoleNeed>> = {
   awareness: 'view',
   // MSG_PROBE: a liveness ping, answered with itself.
   probe: 'view',
-  // MSG_RESET and MSG_ACCESS are sent by the server only. A client frame of
-  // either kind is not one `onMessage` handles, so it is dropped.
+  // MSG_RESET, MSG_ACCESS and MSG_FILE_CONFLICT are sent by the server only.
+  // A client frame of such a kind is not one `onMessage` handles, so it is dropped.
   reset: 'owner',
   access: 'owner',
+  'file-conflict': 'owner',
 };
 
 /** Which `YJS_FRAME_RULES` entries each `MSG_*` kind's frames are judged by. */
@@ -83,4 +84,5 @@ export const YJS_MSG_FRAMES: Readonly<Record<string, readonly string[]>> = {
   MSG_PROBE: ['probe'],
   MSG_RESET: ['reset'],
   MSG_ACCESS: ['access'],
+  MSG_FILE_CONFLICT: ['file-conflict'],
 };

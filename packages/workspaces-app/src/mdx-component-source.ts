@@ -30,6 +30,7 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import * as Y from 'yjs';
 import { docSaved } from './connection-state.ts';
+import { onFileConflict } from './file-conflict.ts';
 import { LiveRange, isGone, sourceText, successorOf } from './mdx-component-follow.ts';
 
 /** Typing with no pause this long is one undo step, as in the doc editor. */
@@ -174,6 +175,8 @@ interface Handed {
   ranges: Set<WeakRef<LiveRange>>;
   listeners: Set<Parameters<ComponentSource['on']>[0]>;
   editHandlers: Set<(on: boolean) => void>;
+  /** Ends each `onFileConflict` it asked for. */
+  conflictStops: Set<() => void>;
   /** Stop watching `text`. */
   stop: () => void;
 }
@@ -216,6 +219,7 @@ export class BlockSource {
       ranges: new Set(),
       listeners: new Set(),
       editHandlers: new Set(),
+      conflictStops: new Set(),
       stop: () => {},
     };
     this.watch(mine, text);
@@ -305,6 +309,15 @@ export class BlockSource {
       },
       resume,
       saved: () => !isGone(mine.text) && docSaved(ydoc),
+      onFileConflict(fn) {
+        if (block.handed !== mine) return () => {};
+        const stop = onFileConflict(ydoc, fn);
+        mine.conflictStops.add(stop);
+        return () => {
+          mine.conflictStops.delete(stop);
+          stop();
+        };
+      },
     };
   }
 
@@ -409,6 +422,7 @@ export class BlockSource {
     this.handed = null;
     handed.stop();
     handed.listeners.clear();
+    for (const stop of handed.conflictStops) stop();
     const showed = this.on || handed.editHandlers.size > 0;
     handed.editHandlers.clear();
     this.on = false;

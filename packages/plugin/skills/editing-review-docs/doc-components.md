@@ -148,6 +148,7 @@ export default function mount(el, props, state, source) {
 | `setEditing(on, resume?)` | While on, no rebuild replaces the component, and the button reads Done. When it goes off, the newest build mounts, and finds `resume` in `source.resume`. |
 | `richText(host, range, opts?)` | Puts the doc's editor on `range` inside `host`: the same markdown, shortcuts and formatting menu, live with other pages. It writes only what changed and escapes what is typed: `&lt;` typed as characters is stored as `&amp;lt;` and shows as typed on the board and on an HTML page. A quote block is refused, because the build refuses a bare `>`. `{ inComment: true }` is for one item of a numbered list inside `{/* … */}`. `{ menuIn: element }` puts the formatting menu in an element of yours, as below. Returns `{ focus(), destroy() }`. Absent where there is no doc editor, so check for it. |
 | `saved()` | False while a change may not have reached the server, and once the block is gone. |
+| `onFileConflict(fn)` | Calls `fn({ backup })` when the doc's file changed during an edit and the doc kept the edit. `backup` says whether the file's version was saved. The page shows its own notice, so use this only when your component covers the page or keeps its own record. Not called for a person who may not edit, or for a conflict before the page opened. Returns the unsubscribe. |
 
 Every `edit` changes the doc, and so the file. Each one rebuilds the component,
 so call `setEditing(true)` before the first and `setEditing(false)` when the
