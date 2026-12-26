@@ -12,7 +12,10 @@ direction is never refused, so a doc emptied in the editor empties its file;
 `clobber-backups/` (`<docId>-emptied-<ms>.md`) and logs the path, and the
 editor offers Undo for the same edit (`mass-delete-undo.ts`). A file change
 the doc did not write, landing on un-flushed edits, is a conflict: the file's
-version is backed up there too and the live doc is written over it. While one
+version is backed up there too and the live doc is written over it. The open
+pages of people who may edit the doc are told, by a frame on the doc's socket
+that carries only whether the backup was saved (`file-conflict-frame.ts`). A
+page opened later is not told. While one
 of our own writes is still on the thread pool, a flush does not read the file
 at all and re-arms instead, because the file then holds our bytes under an
 mtime not yet recorded, and reading it would back up our own write as an

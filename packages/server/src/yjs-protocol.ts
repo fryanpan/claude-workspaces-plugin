@@ -28,6 +28,7 @@ import { refuseSocketWrite } from './socket-write-gate.ts';
  *   2 = reset (server → client; this file, below)
  *   3 = probe (either way; `core/src/ws-probe.ts`)
  *   4 = access (server → client; this file, below)
+ *   5 = file conflict (server → client; `file-conflict-frame.ts`)
  */
 
 export const MSG_SYNC = 0;
@@ -42,10 +43,8 @@ export const MSG_AWARENESS = 1;
  *
  * A kind rather than a close code, because closing only makes the same tab
  * reconnect with the same dead doc. A client too old to know this kind
- * ignores it — `ws-client.ts` falls through on an unknown kind — and is
- * caught instead by the stale-build notice, which fires on the same reconnect
- * for the same reason: an old tab is by definition one that was open across
- * the deploy that shipped this.
+ * ignores it — `ws-client.ts` falls through on an unknown kind — and gets the
+ * stale-build notice on the same reconnect instead.
  */
 export const MSG_RESET = 2;
 
@@ -55,6 +54,7 @@ export const MSG_RESET = 2;
  * A client that does not know the kind ignores it (`ws-client.ts`).
  */
 export const MSG_ACCESS = 4;
+export { MSG_FILE_CONFLICT } from './file-conflict-frame.ts';
 
 /**
  * Per-connection state attached to the WebSocket. We track the set of

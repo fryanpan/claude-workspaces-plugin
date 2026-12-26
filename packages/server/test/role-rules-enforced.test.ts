@@ -122,6 +122,7 @@ describe('every route answers each role as its rule says', () => {
       probe: () => frame(3, () => {}),
       reset: () => frame(2, () => {}),
       access: () => frame(4, (enc) => encoding.writeVarString(enc, '{"role":"owner"}')),
+      'file-conflict': () => frame(5, (enc) => encoding.writeVarString(enc, '{"backup":true}')),
     };
     expect(Object.keys(sent).sort()).toEqual(Object.keys(YJS_FRAME_RULES).sort());
 
