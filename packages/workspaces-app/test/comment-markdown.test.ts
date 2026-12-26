@@ -382,3 +382,36 @@ describe('a link address is never read as emphasis', () => {
     expect(out).toContain('<em>see <a href="https://saltmarsh.example/tides"');
   });
 });
+
+describe('a backslash before a markdown character', () => {
+  it('shows the character and never starts a mark, a link or a block', () => {
+    const out = renderCommentMarkdown('\\*a\\* \\[x\\](y) \\`c\\` \\\\\n\\# h\n1\\. x\n\\- y');
+    expect(out).toBe('<p>*a* [x](y) `c` \\<br># h<br>1. x<br>- y</p>');
+  });
+  it('is itself in code, and before any other character', () => {
+    expect(renderCommentMarkdown('`a\\*b` \\$HOME \\.md')).toBe(
+      '<p><code>a\\*b</code> \\$HOME \\.md</p>',
+    );
+    expect(renderCommentMarkdown('```\ncurl \\\n  -x\n```')).toBe(
+      '<pre class="cm-code"><code>curl \\\n  -x</code></pre>',
+    );
+  });
+  it('is dropped from an address, bare or as a target', () => {
+    const out = renderCommentMarkdown(
+      'https://saltmarsh.example/\\_a [b](https://saltmarsh.example/\\_c)',
+    );
+    expect(out).toContain('href="https://saltmarsh.example/_a"');
+    expect(out).toContain('href="https://saltmarsh.example/_c"');
+  });
+  it('cannot be forged with the characters that stand in for it', () => {
+    const forged = Array.from({ length: 20 }, (_, i) => String.fromCharCode(0xe000 + i)).join('');
+    expect(renderCommentMarkdown(`a${forged.slice(0, 17)}b`)).toBe('<p>ab</p>');
+  });
+});
+
+describe('a mark with a space inside it', () => {
+  it('stays the characters written', () => {
+    const text = '5 ** 4 ** 3, x ~~ y ~~ z, *a * b, _c_d';
+    expect(renderCommentMarkdown(text)).toBe(`<p>${text}</p>`);
+  });
+});

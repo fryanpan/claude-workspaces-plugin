@@ -91,6 +91,32 @@ describe('a comment rendered from markdown', () => {
   });
 });
 
+describe('a comment written in the app’s box', () => {
+  it('shows an escaped character as itself, and never as a mark', () => {
+    const box = render('\\*a\\* \\[x\\](https://harborlight.example/y) a\\_b \\\\\n1\\. x\n\\- y');
+    expect(box.querySelector('em, a, li')).toBeNull();
+    expect(box.textContent).toBe('*a* [x](https://harborlight.example/y) a_b \\1. x- y');
+  });
+
+  it('keeps a backslash in code, and a shell command’s at a line’s end', () => {
+    const box = render('`a\\*b`\n```\ncurl \\\n  -x\n```');
+    expect(box.querySelector('p code')?.textContent).toBe('a\\*b');
+    expect(box.querySelector('pre code')?.textContent).toBe('curl \\\n  -x');
+  });
+
+  it('leaves a mark with a space inside it as characters', () => {
+    const text = '5 ** 4 ** 3 and 5 * 4 * 3 and *a * b';
+    const box = render(text);
+    expect(box.querySelector('strong, em')).toBeNull();
+    expect(box.textContent).toBe(text);
+  });
+
+  it('makes no element from escaped markup', () => {
+    const box = render('\\<img src=x onerror=alert(1)> \\[x\\](javascript:alert(1))');
+    expect(box.querySelector('img, a')).toBeNull();
+  });
+});
+
 /** A widget stand-in holding one thread with `comments`, and its shadow. */
 function widgetWith(comments: Array<{ text: string; pageEdits?: unknown }>): FeedbackWidgetEl {
   const ydoc = new Y.Doc();
