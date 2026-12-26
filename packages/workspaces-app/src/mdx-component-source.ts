@@ -304,7 +304,7 @@ export class BlockSource {
         this.opts.changed();
       },
       resume,
-      saved: () => docSaved(ydoc),
+      saved: () => !isGone(mine.text) && docSaved(ydoc),
     };
   }
 

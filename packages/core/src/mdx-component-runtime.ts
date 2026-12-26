@@ -126,7 +126,7 @@ export interface ComponentSource {
   setEditing(on: boolean, resume?: unknown): void;
   /** What the mount before this one gave `setEditing(false, …)`. */
   readonly resume?: unknown;
-  /** False while a change has not reached the server. */
+  /** False while a change has not reached the server, and once the tag is gone. */
   saved(): boolean;
   /** Put the doc editor on `range` inside `host`. Absent on a page that has
    *  no doc editor to offer. `inComment` says the range is inside an
