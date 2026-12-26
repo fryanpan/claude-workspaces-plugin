@@ -129,12 +129,35 @@ function foundAt(s: string, k: number, as: Kind, from: number, to: number): Foun
 
 const isSpace = (ch: string | undefined) => ch !== undefined && /\s/.test(ch);
 
-/** Every run of words in `parts`, however deep: a number or a sign alone says
- *  too little to tell one piece from another. */
+/** Every run of words in `parts`, however deep. */
 const wordsIn = (s: string, parts: readonly Part[]): string[] =>
-  parts
-    .flatMap((p) => (p.leaf ? [s.slice(p.leaf.from, p.leaf.to)] : [...p.words]))
-    .filter((words) => /\p{L}/u.test(words));
+  parts.flatMap((p) => (p.leaf ? [s.slice(p.leaf.from, p.leaf.to)] : [...p.words]));
+
+/**
+ * The passages of a stretch that are more than one part, as words with a tag
+ * among them: each is a run of `parts`, from an index up to another. A person
+ * may be typing in all of it. It ends at a blank line, at a line that starts
+ * something of its own, and between two tags on lines of their own.
+ */
+export function passagesOf(text: string, { as, parts }: Cut): Array<[number, number]> {
+  if (as !== 'prose' && as !== 'comment') return [];
+  const isWords = (p: Part) => p.name === 'words';
+  const out: Array<[number, number]> = [];
+  let from = 0;
+  for (let i = 1; i <= parts.length; i++) {
+    const [a, b] = [parts[i - 1] as Part, parts[i]];
+    const space = text.slice(a.end, a.to);
+    const one =
+      b !== undefined &&
+      ![a, b].some((p) => p.name === 'mark' || p.name === 'space') &&
+      !/\n\s*\n/.test(space) &&
+      !(space.includes('\n') && isWords(a) === isWords(b));
+    if (one) continue;
+    if (i - from > 1 && parts.slice(from, i).some(isWords)) out.push([from, i]);
+    from = i;
+  }
+  return out;
+}
 
 /** `text` between `from` and `to`, cut as `as` says and then further down. */
 export function cutText(text: string, from = 0, to = text.length, as: Kind = 'prose'): Cut {
@@ -210,6 +233,25 @@ export function cutText(text: string, from = 0, to = text.length, as: Kind = 'pr
     return { ...span, parts };
   };
   return cut({ from, to, as });
+}
+
+/** The names of what holds the character at `at`, outermost first; null when
+ *  that cannot be told. */
+export function holdersOf(text: string, at: number): string | null {
+  const names: string[] = [];
+  try {
+    let cut: Cut | undefined = cutText(text);
+    while (cut) {
+      const { as, parts }: Cut = cut;
+      const part = parts.find((p) => at >= p.from && at < p.to);
+      cut = part?.inside.find((k) => at >= k.from && at < k.to);
+      names.push(cut ? `${as} ${part?.name}` : as);
+    }
+  } catch (err) {
+    if (err instanceof TooLong) return null;
+    throw err;
+  }
+  return names.join(' ');
 }
 
 /** Whether `text` reads as one tag with every tag in it closed. */

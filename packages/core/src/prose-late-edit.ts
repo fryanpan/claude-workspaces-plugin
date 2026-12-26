@@ -13,7 +13,7 @@
  */
 import * as Y from 'yjs';
 import { BLOCK_IDENTITY_ATTRS } from './prose-identity.ts';
-import { reads } from './prose-tag-parts.ts';
+import { holdersOf, reads } from './prose-tag-parts.ts';
 
 /** Characters one client wrote, from `clock`. */
 interface Run {
@@ -79,6 +79,8 @@ export function writeFromFile(text: Y.XmlText, from: number, to: number, insert:
   if (to > from) {
     guard.out.push(...runsIn(text, from, to));
     text.delete(from, to - from);
+    // A change made on one that is gone again says nothing of what is there.
+    guard.places = guard.places.filter((p) => !holds(guard.out, p.put));
   }
   const at = (k: number) => {
     const [run] = k < 0 ? [] : runsIn(text, k, k + 1);
@@ -124,10 +126,11 @@ function watch(text: Y.XmlText, guard: Guard): void {
 /** Whether what `event` merged was made on words the file had taken out. */
 function isLate(text: Y.XmlText, guard: Guard, event: Y.YTextEvent, before: string): boolean {
   const gone = (id: Y.ID | null) => id !== null && Y.isDeleted(event.transaction.deleteSet, id);
-  // What was all around what the file put in is gone, and that is left.
-  const here = (id: Y.ID | null) =>
-    id !== null && !Y.getItem(event.transaction.doc.store, id).deleted;
-  if (guard.places.some((p) => gone(p.left) && gone(p.right) && here(p.put))) return true;
+  // What the file put in is left, and what was all around it is gone with the
+  // tag that held it.
+  if (guard.places.some((p) => gone(p.left) && gone(p.right) && stripped(text, event, before, p))) {
+    return true;
+  }
   for (const item of itemsOf(text)) {
     if (!event.adds(item) || item.deleted) continue;
     // Somebody who has seen the change types before a character that is there.
@@ -142,6 +145,24 @@ function isLate(text: Y.XmlText, guard: Guard, event: Y.YTextEvent, before: stri
   // the half the file wrote again, or took out.
   const edge = guard.places.some(({ left, right }) => gone(left) || gone(right));
   return edge && before.length - guard.text.length > 1 && reads(before) && !reads(guard.text);
+}
+
+/** Whether what the file put in at `place` is there still, but no longer in the
+ *  tags it was in. */
+function stripped(text: Y.XmlText, event: Y.YTextEvent, before: string, { put }: Place): boolean {
+  if (put === null) return false;
+  let [was, now] = [0, 0];
+  for (const item of itemsOf(text)) {
+    const at = put.client === item.id.client ? put.clock - item.id.clock : -1;
+    if (at >= 0 && at < item.length) {
+      if (item.deleted) return false;
+      return holdersOf(before, was + at) !== holdersOf(text.toString(), now + at);
+    }
+    if (!item.countable) continue;
+    if (!item.deleted) now += item.length;
+    if (!event.adds(item) && (!item.deleted || event.deletes(item))) was += item.length;
+  }
+  return false;
 }
 
 const same = (a: Y.ID | null, b: Y.ID | null) =>

@@ -27,9 +27,7 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import * as Y from 'yjs';
 import { docSaved } from './connection-state.ts';
-
-/** Typing with no pause this long is one undo step, as in the doc editor. */
-const TYPING_RUN_MS = 500;
+import { SourceUndo } from './mdx-component-undo.ts';
 
 const READ_ONLY = 'this page can only read the doc';
 const GONE = 'this component is no longer in the doc';
@@ -155,29 +153,6 @@ function lost(doc: Y.Doc, end: Y.RelativePosition): boolean {
   }
 }
 
-/** Whether something `entry` would put back in `text` stood beside words that
- *  `theirs`, a change by somebody else, took out: with those gone its place is
- *  too, and it would stand loose between the steps or on their new words. */
-function unplaced(text: Y.XmlText, entry: Restores, theirs: DeleteSet): boolean {
-  let beside = false;
-  // Whether the last deleted run held something `entry` would put back.
-  let back = false;
-  for (let item = text._start; item !== null; item = item.right) {
-    if (!item.deleted) {
-      if (beside && back) return true;
-      [beside, back] = [false, false];
-      continue;
-    }
-    const { client, clock } = item.id;
-    for (let k = 0; k < item.length; k++) {
-      const id = Y.createID(client, clock + k);
-      if (Y.isDeleted(entry.deletions, id)) back = true;
-      else if (Y.isDeleted(theirs, id)) beside = true;
-    }
-  }
-  return beside && back;
-}
-
 /** A range of `text` whose ends are held by the characters just outside it. */
 function liveRange(doc: Y.Doc, text: Y.XmlText, a: number, b: number): SourceRange {
   const start = Y.createRelativePositionFromTypeIndex(text, a, -1);
@@ -231,21 +206,6 @@ export interface BlockSourceOptions {
   changed: () => void;
 }
 
-type DeleteSet = ReturnType<typeof Y.createDeleteSet>;
-
-/** One step of an undo stack, as far as it is read here. */
-interface Restores {
-  deletions: DeleteSet;
-}
-
-interface Undoer {
-  text: Y.XmlText;
-  manager: Y.UndoManager;
-  /** What everybody else took out since the manager was made. */
-  theirs: DeleteSet;
-  stop: () => void;
-}
-
 /** What one mount holds. `used` is set the first time it reads or calls. */
 interface Handed {
   used: boolean;
@@ -258,7 +218,7 @@ interface Handed {
 
 export class BlockSource {
   private readonly origin = { by: 'component-source' };
-  private undoer: Undoer | null = null;
+  private undoer: SourceUndo | null = null;
   private handed: Handed | null = null;
   private resume: unknown;
   private on = false;
@@ -331,17 +291,7 @@ export class BlockSource {
     };
     const step = (verb: 'undo' | 'redo') => {
       if (refusal() !== null) return;
-      const undoer = this.undoFor(mine.text);
-      const steps: Restores[] = verb === 'undo' ? undoer.undoStack : undoer.redoStack;
-      const { theirs } = this.undoer as Undoer;
-      const lastUnplaced = () => {
-        const last = steps.at(-1);
-        return last !== undefined && unplaced(mine.text, last, theirs);
-      };
-      while (lastUnplaced()) steps.pop();
-      undoer[verb]();
-      // What is typed next is a step of its own.
-      undoer.stopCapturing();
+      this.undoFor(mine.text).step(verb);
     };
     return {
       get canWrite() {
@@ -395,7 +345,7 @@ export class BlockSource {
     if ('error' in plan) return { ok: false, error: plan.error };
     if (plan.length === 0) return { ok: true };
     // Made before the write, so the write is on its stack.
-    const undoer = this.undoFor(text);
+    const undoer = this.undoFor(text).manager;
     if (!typing) undoer.stopCapturing();
     this.opts.ydoc.transact(() => {
       // Last first, so the offsets of the ones before it still hold.
@@ -408,32 +358,12 @@ export class BlockSource {
     return { ok: true };
   }
 
-  private undoFor(text: Y.XmlText): Y.UndoManager {
+  private undoFor(text: Y.XmlText): SourceUndo {
     if (this.undoer?.text !== text) {
-      this.dropUndoer();
-      // How long a pause ends a run of typing; `write` cuts every other step.
-      const manager = new Y.UndoManager(text, {
-        trackedOrigins: new Set([this.origin]),
-        captureTimeout: TYPING_RUN_MS,
-      });
-      const undoer: Undoer = { text, manager, theirs: Y.createDeleteSet(), stop: () => {} };
-      const seen = (_e: Y.YTextEvent, tr: Y.Transaction) => {
-        if (tr.origin === this.origin || tr.origin === manager || tr.deleteSet.clients.size === 0) {
-          return;
-        }
-        undoer.theirs = Y.mergeDeleteSets([undoer.theirs, tr.deleteSet]);
-      };
-      text.observe(seen);
-      undoer.stop = () => text.unobserve(seen);
-      this.undoer = undoer;
+      this.undoer?.stop();
+      this.undoer = new SourceUndo(text, this.origin);
     }
-    return this.undoer.manager;
-  }
-
-  private dropUndoer(): void {
-    this.undoer?.stop();
-    this.undoer?.manager.destroy();
-    this.undoer = null;
+    return this.undoer;
   }
 
   /** Whether the editor made `node` from another block than the mount's. */
@@ -483,6 +413,7 @@ export class BlockSource {
 
   destroy(): void {
     this.close();
-    this.dropUndoer();
+    this.undoer?.stop();
+    this.undoer = null;
   }
 }

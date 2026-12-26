@@ -178,13 +178,15 @@ drawing, an open editor stays on its words, `source.on` hears the change as
 The board goes by words, never by an `id` or by position. Make a range on the
 words of one passage (a blank line ends it), one list item or table row, one
 attribute's value or one quoted string in an expression, or on everything
-between an element's two tags. A range that takes in the tags themselves can
-grow over a new neighbour. In these cases the edit ends:
+between an element's two tags. A range that takes in the tags themselves, or
+more than one passage, can grow over a new neighbour. In these cases the edit
+ends:
 
 - The passage being edited changed in the file, was taken out, or changed
   places with others. The component stays and the range's `gone` is true. `gone`
   can be true while the words are still in the tag, when the board could not
-  tell that they are the same ones: read `text()` and make a new range to go on.
+  tell that they are the same ones, as when a table row or a line right above
+  them is new: read `text()` and make a new range to go on.
   An open `richText` editor keeps its words on show, stops taking input and says
   under them that they are not saved.
 - The tag was taken out of the file, or changed with no passage, attribute or
@@ -194,8 +196,9 @@ grow over a new neighbour. In these cases the edit ends:
   longer in the doc`. If the tag is still in the file, a new drawing of it mounts.
 
 What somebody typed at the same moment, or offline, in words the file took out
-is lost, and the file's text stands. `undo()` skips a step that would put words
-back beside some that somebody else took out since.
+is lost, and the file's text stands. `undo()` drops a step that would put words
+back where somebody else has since put some in or taken some out, and undoes the
+one before it.
 
 `find_and_replace` and `rewrite_thread_region` with `suggest: true` are refused
 inside a component with `inside-component`. A pending suggestion would leave

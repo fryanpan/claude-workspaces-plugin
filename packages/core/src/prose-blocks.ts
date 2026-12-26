@@ -112,7 +112,12 @@ interface TextAnchor {
 interface OtherAnchor {
   kind: 'element' | 'orphan';
   original?: TextAnchor | OtherAnchor;
+  repeated?: boolean;
 }
+
+/** Whether `from` or `to` stands inside a word of `text`. */
+const cutsWord = (text: string, from: number, to: number) =>
+  [from, to].some((at) => /^[\p{L}\p{N}]{2}$/u.test(text.slice(Math.max(at - 1, 0), at + 1)));
 
 const inMdxFlow = (text: Y.XmlText | undefined) =>
   text?.parent instanceof Y.XmlElement &&
@@ -153,17 +158,20 @@ export function autoReanchorDoc(
     const anchor = original as TextAnchor;
     const start = resolveRelativePositionRaw(doc, anchor.startRel);
     // Of the orphans, only one this sweep made in a component's tag is looked
-    // for again: the file may bring its words back.
-    if (now?.kind === 'orphan' && !inMdxFlow(start?.node)) return;
+    // for again: the file may bring its words back there.
+    const again = now?.kind === 'orphan';
+    if (again && !inMdxFlow(start?.node)) return;
     checked++;
     const end = resolveRelativePositionRaw(doc, anchor.endRel);
-    const moved = now?.kind === 'orphan' || changed.has(id);
+    const moved = again || changed.has(id);
     if (start && end && !moved) return;
+    const repeated = again ? (now as OtherAnchor).repeated === true : changed.get(id) === false;
     const orphan = () => {
       stillOrphan++;
       // Its ends resolve, on words the comment is not about.
-      if (start && end) markThreadOrphan(doc, threadMap, opts.transactionOrigin);
+      if (start && end) markThreadOrphan(doc, threadMap, opts.transactionOrigin, repeated);
     };
+    if (repeated) return orphan();
     // `snippet` is required by the type but not by anything that has ever
     // written one — a hand-written anchor can omit it, and this sweep is
     // where the missing property is first read.
@@ -180,6 +188,8 @@ export function autoReanchorDoc(
       (s) => first + needle.length > s.docOffset && first + needle.length <= s.docOffset + s.length,
     );
     if (!startSeg || !endSeg) return orphan();
+    if (again && startSeg.node !== start?.node) return orphan();
+    if (moved && cutsWord(walk.plainText, first, first + needle.length)) return orphan();
     const startRel = Y.createRelativePositionFromTypeIndex(
       startSeg.node,
       first - startSeg.docOffset,
@@ -287,13 +297,19 @@ export function autoReanchorCodeDoc(
 
 /** Mark a thread orphaned in place, preserving its original anchor so it
  *  can be re-anchored later. No-op if already orphaned. */
-function markThreadOrphan(doc: Y.Doc, threadMap: Y.Map<unknown>, origin: unknown): void {
+function markThreadOrphan(
+  doc: Y.Doc,
+  threadMap: Y.Map<unknown>,
+  origin: unknown,
+  repeated = false,
+): void {
   const current = threadMap.get('anchor') as
     | { kind: 'text-range' | 'element' | 'orphan' }
     | undefined;
   if (!current || current.kind === 'orphan') return;
   doc.transact(() => {
-    threadMap.set('anchor', { kind: 'orphan', original: current, lastSeenAt: Date.now() });
+    const orphan = { kind: 'orphan', original: current, lastSeenAt: Date.now() };
+    threadMap.set('anchor', repeated ? { ...orphan, repeated } : orphan);
   }, origin ?? 'agent-reanchor');
 }
 

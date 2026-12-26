@@ -532,6 +532,9 @@ export interface OrphanAnchor {
   kind: 'orphan';
   original: TextRangeAnchor | ElementAnchor;
   lastSeenAt: number;
+  /** Its words were in the doc more than once, so the same words found later
+   *  may be the other ones: it is not anchored again by them. */
+  repeated?: boolean;
 }
 
 /**

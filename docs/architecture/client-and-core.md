@@ -217,15 +217,19 @@ changed are written, each taken out and put in whole (`prose-tag-parts.ts` says
 what the pieces are). A wrong match would put a person's next words in another
 step, so `prose-pair.ts` pairs only what is certain: pieces that did not change
 and are the only ones like it, and what holds words that are in the tag once
-before and once after. Ids, positions and likeness decide nothing. The patch
-then checks every range that could be held on a piece, and a tag that fails, or
-costs too much to compare, is replaced as before.
+before and once after. Among pieces with nothing to tell them apart, such as
+numbers and repeated words, all but one have to be unchanged and none put in or
+taken out. Ids, positions and likeness decide nothing. The patch then checks
+every range that could be held on a piece or a passage, and a tag that fails, or
+costs too much to compare or write, is replaced as before.
 Three things follow from writing into a text that stays. `prose-tag-comments.ts`
 marks each comment whose words changed under it, so that `autoReanchorDoc` finds
-the words again or reports the thread. `prose-late-edit.ts` remembers, in memory,
+the words again or reports the thread; words that were in the doc more than once
+are reported, since the ones left may be others. `prose-late-edit.ts` remembers, in memory,
 what each file change took out: an edit merged later that was made on those
 words has no place, so the tag is put back as the file has it. A component's undo
-skips a step whose place is gone (`mdx-component-source.ts`). The server applies
+drops a step whose place somebody else has changed since
+(`mdx-component-undo.ts`). The server applies
 one file as several transactions (`applyReadMarkdown`), because the editor's
 sync matches one transaction's blocks from both ends and would redraw a tag that
 has changes on both sides.

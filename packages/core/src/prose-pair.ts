@@ -7,7 +7,9 @@
  *
  * - one that did not change, and is the only one like it on both sides, unless
  *   it is the number of a list item;
- * - a run of pieces that did not change, between two that are paired;
+ * - pieces that did not change, between two that are paired, when every piece
+ *   there is still there but at most one, and nothing was put in;
+ * - that one, when it holds others and has some of its words still;
  * - one that holds others and changed, when words that are in the old text
  *   once and in the new text once went from it to one place, and nothing else
  *   there came from anywhere else.
@@ -22,7 +24,7 @@ export interface Piece {
   /** Only pieces of one name can be the same piece after a change. Null for
    *  one that never is. */
   name: string | null;
-  /** The runs of words in it, for a piece that holds others. */
+  /** The runs of words and numbers in it, for a piece that holds others. */
   words: readonly string[];
   /** Says nothing of what it stands beside, as the number of a list item. */
   weak?: boolean;
@@ -30,12 +32,13 @@ export interface Piece {
 
 type Pair = readonly [number, number];
 
-/** The strings that are in `was` once and in `now` once. */
+/** The strings that are in `was` once and in `now` once. One with no letter, a
+ *  number or a sign, says too little to be told by. */
 export function inBothOnce(was: readonly string[], now: readonly string[]): Set<string> {
   const once = (list: readonly string[]) => {
     const count = new Map<string, number>();
     for (const s of list) count.set(s, (count.get(s) ?? 0) + 1);
-    return new Set(list.filter((s) => count.get(s) === 1));
+    return new Set(list.filter((s) => count.get(s) === 1 && /\p{L}/u.test(s)));
   };
   const there = once(now);
   return new Set([...once(was)].filter((s) => there.has(s)));
@@ -99,6 +102,10 @@ function inOrder(pairs: Pair[]): Pair[] {
   return out.reverse();
 }
 
+/** Whether one piece became the other: they hold some of the same words. */
+const became = (a: Piece, b: Piece) =>
+  a.name !== null && a.name === b.name && a.words.some((w) => w !== '' && b.words.includes(w));
+
 /** Pairs `[i, j]` in order on both sides. `once` is `inBothOnce` of the runs of
  *  words of the whole texts the pieces are from. */
 export function pairPieces(
@@ -106,6 +113,7 @@ export function pairPieces(
   now: readonly Piece[],
   once: ReadonlySet<string>,
 ): Pair[] {
+  // A key starts with the name of its kind, so it always has a letter.
   const same = inBothOnce(
     was.map((p) => p.key),
     now.map((p) => p.key),
@@ -120,9 +128,13 @@ export function pairPieces(
   const out: Pair[] = [];
   let [i, j] = [0, 0];
   for (const [p, q] of [...pins, [was.length, now.length] as const]) {
-    const run = p - i;
-    const equal = run === q - j && was.slice(i, p).every((x, k) => x.key === now[j + k]?.key);
-    for (let k = 0; equal && k < run; k++) out.push([i + k, j + k]);
+    const between = was.slice(i, p).map((x, k) => [x, now[j + k]] as const);
+    const changed = between.filter(([x, y]) => x.key !== y?.key);
+    if (p - i === q - j && changed.length < 2) {
+      between.forEach(([x, y], k) => {
+        if (y && (x.key === y.key || became(x, y))) out.push([i + k, j + k]);
+      });
+    }
     if (p < was.length) out.push([p, q]);
     [i, j] = [p + 1, q + 1];
   }

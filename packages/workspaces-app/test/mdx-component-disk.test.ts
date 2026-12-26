@@ -161,6 +161,18 @@ describe('a file changed on disk while a component is edited', () => {
     expect(mySource.text()).toBe(next);
   });
 
+  it('undo of a step the file has since changed takes out no half of it', async () => {
+    const { theirs, mySource } = await drawn(docOf(TAG), TAG);
+    const at = TAG.indexOf('</Story>');
+    // As a component writes it that compares the old text with the new: the
+    // `<` of `</Story>` is the start of the new step.
+    mySource.edit([{ from: at + 1, to: at + 1, insert: `${step('Herons nest.').slice(1)}<` }]);
+    const next = mySource.text().replace('Herons', 'Gulls');
+    applyFile(theirs, docOf(next));
+    mySource.undo();
+    expect(mySource.text()).toBe(next);
+  });
+
   it('undo puts back what a person took out beside words that were there', async () => {
     const { theirs, mySource } = await drawn(docOf(TAG), TAG);
     insertBefore(mySource, 'leaves', 'always ');

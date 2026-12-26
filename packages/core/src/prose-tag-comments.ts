@@ -5,24 +5,29 @@
  * the file took out still resolves, to whatever stands there now. An anchor
  * whose words changed under it is marked here, and `autoReanchorDoc` then
  * finds its words again or reports the thread, as it does for an anchor in a
- * block that was replaced.
+ * block that was replaced. Words that were in the doc more than once cannot be
+ * found that way: what is left may be the other ones.
  */
 import * as Y from 'yjs';
-import { resolveRelativePositionRaw } from './prose-fragment.ts';
+import { resolveRelativePositionRaw, walkProse } from './prose-fragment.ts';
 
 interface Ends {
   startRel: Uint8Array;
   endRel: Uint8Array;
 }
 
+/** Whether the words of a thread were in the doc once, so that they are the
+ *  same words wherever they are now. */
+type Once = boolean;
+
 /** The threads of each doc whose words a file changed. */
-const lost = new WeakMap<Y.Doc, Set<string>>();
+const lost = new WeakMap<Y.Doc, Map<string, Once>>();
 
 /** The threads marked since the last call. */
-export function takeLostThreads(doc: Y.Doc): ReadonlySet<string> {
+export function takeLostThreads(doc: Y.Doc): ReadonlyMap<string, Once> {
   const ids = lost.get(doc);
   lost.delete(doc);
-  return ids ?? new Set();
+  return ids ?? new Map();
 }
 
 /** Look at every anchor in `texts`, which are about to change. The answer is
@@ -54,10 +59,17 @@ export function watchAnchors(fragment: Y.XmlFragment, texts: ReadonlySet<Y.XmlTe
     if (was) seen.push({ ends, was, changed });
   };
   (doc.getMap('threads') as Y.Map<Y.Map<unknown>>).forEach((thread, id) => {
-    const anchor = thread.get('anchor') as (Ends & { kind: string }) | undefined;
+    const anchor = thread.get('anchor') as
+      | (Ends & { kind: string; snippet?: { text?: string } })
+      | undefined;
     if (anchor?.kind !== 'text-range') return;
-    see(anchor, () => lost.set(doc, (lost.get(doc) ?? new Set()).add(id)));
+    see(anchor, () => {
+      const words = anchor.snippet?.text ?? '';
+      const once = before.indexOf(words) === before.lastIndexOf(words);
+      lost.set(doc, (lost.get(doc) ?? new Map()).set(id, once));
+    });
   });
+  const before = seen.length > 0 ? walkProse(fragment).plainText : '';
   const own = doc.getMap('agent_anchors') as Y.Map<Y.Map<unknown>>;
   own.forEach((entry, id) => {
     const ends = { startRel: entry.get('startRel'), endRel: entry.get('endRel') } as Ends;

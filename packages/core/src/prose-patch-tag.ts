@@ -16,7 +16,7 @@ import { BLOCK_AUTHOR_ATTR, BLOCK_IDENTITY_ATTRS } from './prose-identity.ts';
 import { writeFromFile } from './prose-late-edit.ts';
 import { MDX_FLOW_LANGUAGE } from './prose-mdx.ts';
 import { type Piece, inBothOnce, pairPieces } from './prose-pair.ts';
-import { type Cut, type Part, TooLong, cutText } from './prose-tag-parts.ts';
+import { type Cut, type Part, TooLong, cutText, passagesOf } from './prose-tag-parts.ts';
 
 /** `insert` in place of `from`..`to` of the old text. */
 export interface TextHunk {
@@ -29,8 +29,18 @@ export interface TextHunk {
 const LONGEST = 500_000;
 /** One that changed in more places is too: each is found by a walk. */
 const MOST_HUNKS = 500;
+/** And one whose walks would pass more runs of typing than this in all. */
+const MOST_PASSED = 3_000_000;
 /** How often a piece whose range would move may be given up for the rest. */
 const TRIES = 8;
+
+/** The old and new insides of a piece that stayed, with the index each old
+ *  part that stayed has in the new one. */
+interface Stretch {
+  a: Cut;
+  b: Cut;
+  to: ReadonlyMap<number, number>;
+}
 
 /** One tag's old and new text, compared with `lost` pieces given up. */
 class Comparison {
@@ -38,8 +48,7 @@ class Comparison {
   /** The pieces that stayed as they were, and those that went. */
   readonly kept: Part[] = [];
   readonly gone: Part[] = [];
-  /** Old and new insides of what holds other pieces and stayed. */
-  readonly opened: Array<[Cut, Cut]> = [];
+  readonly opened: Stretch[] = [];
 
   constructor(
     private readonly was: string,
@@ -50,14 +59,17 @@ class Comparison {
 
   /** The pieces of one stretch. */
   stretch(a: Cut, b: Cut): void {
-    this.opened.push([a, b]);
+    const pairs = pairPieces(a.parts, b.parts, this.once).filter(
+      ([p]) => !this.lost.has(a.parts[p]?.from as number),
+    );
+    this.opened.push({ a, b, to: new Map(pairs) });
+    const ends = new Set(passagesOf(this.was, a).map(([, end]) => end));
     let [i, j, from, start] = [0, 0, a.from, b.from];
-    const pairs = pairPieces(a.parts, b.parts, this.once);
     for (const [p, q] of [...pairs, [a.parts.length, b.parts.length] as const]) {
       const [x, y] = [a.parts[p], b.parts[q]];
-      if (x && this.lost.has(x.from)) continue;
       const insert = this.now.slice(start, y?.from ?? b.to);
-      if (p > i || q > j) this.whole(a.parts, i, p, { from, to: x?.from ?? a.to, insert });
+      const hunk = { from, to: x?.from ?? a.to, insert };
+      if (p > i || q > j) this.whole(a.parts, i, p, hunk, ends.has(p));
       if (!x || !y) break;
       this.part(x, y);
       [i, j, from, start] = [p + 1, q + 1, x.to, y.to];
@@ -66,8 +78,11 @@ class Comparison {
 
   /** Take pieces `i` to `p` out and put `hunk.insert` in. What is put right
    *  before a piece is inside a range on it, so where the whitespace allows
-   *  the same change is made one character earlier. */
-  private whole(parts: readonly Part[], i: number, p: number, hunk: TextHunk): void {
+   *  the same change is made one character earlier. The character that ends a
+   *  range on what is taken out, at the end of words or of a passage, has to go
+   *  with it: such a range is empty then, and what is typed late at its end can
+   *  be told from what is typed by somebody who saw the change. */
+  private whole(parts: readonly Part[], i: number, p: number, hunk: TextHunk, ends: boolean): void {
     this.gone.push(...parts.slice(i, p));
     const s = this.was;
     let { from, to, insert } = hunk;
@@ -76,8 +91,11 @@ class Comparison {
     const last = insert.at(-1);
     const alike = last !== undefined && /\s/.test(last) && (to === from || s[to - 1] === last);
     const [before, out] = [parts[i - 1], parts[p - 1]];
-    // The character that ends a range on words taken out has to go with them.
-    if (alike && (p === i || !out?.leaf || /\s\s$/.test(s.slice(from, to)))) {
+    const held = p > i && (ends || out?.leaf !== undefined);
+    if (held && !/\s/.test(s[to - 1] as string) && /[<{*]/.test(s[to] ?? '')) {
+      insert += s[to];
+      to++;
+    } else if (alike && (!held || /\s\s$/.test(s.slice(from, to)))) {
       const room = (before?.end ?? from) + (before?.leaf ? 1 : 0);
       if (from > room && s[from - 1] === last && (this.hunks.at(-1)?.to ?? 0) < from) {
         [from, to] = [from - 1, to - 1];
@@ -111,36 +129,41 @@ class Comparison {
   }
 }
 
+/** `hunks` with those that touch made one, as they would be in the text: what is
+ *  put in lands after everything that was taken out there. */
+const joined = (hunks: readonly TextHunk[]): TextHunk[] => {
+  const out: TextHunk[] = [];
+  for (const h of hunks) {
+    const last = out.at(-1);
+    if (last?.to === h.from) {
+      last.to = h.to;
+      last.insert += h.insert;
+    } else out.push({ ...h });
+  }
+  return out;
+};
+
 /** Where a range on `from`..`to` of the old text is in the new one, held as a
- *  component holds it; null when it is empty because its words went. */
+ *  component holds it, by the characters just outside; null when it is empty
+ *  because its words went. */
 function rangeAfter(
   hunks: readonly TextHunk[],
   from: number,
   to: number,
 ): { from: number; to: number } | null {
-  let shift = 0;
-  let start: number | undefined;
-  let end: number | undefined;
-  let [startLost, endLost] = [false, false];
-  for (const h of hunks) {
-    // Text put in where text went lands after it, so both ends that were in
-    // what went stand before what came.
-    if (start === undefined && h.to >= from) {
-      startLost = h.from < from;
-      start = (startLost ? h.from : from) + shift;
+  const holder = (k: number) => {
+    let shift = 0;
+    for (const h of hunks) {
+      if (h.from > k) break;
+      if (h.to > k) return { at: h.from + shift, lost: true };
+      shift += h.insert.length - (h.to - h.from);
     }
-    if (end === undefined && h.to > to) {
-      endLost = h.from <= to;
-      end = (endLost ? h.from : to) + shift;
-    }
-    if (h.from === h.to && h.from === to && end === undefined) {
-      end = to + shift + h.insert.length;
-    }
-    shift += h.insert.length - (h.to - h.from);
-  }
-  start ??= from + shift;
-  end ??= to + shift;
-  return end <= start && (startLost || endLost) ? null : { from: start, to: Math.max(start, end) };
+    return { at: k + shift, lost: false };
+  };
+  const [before, after] = [holder(from - 1), holder(to)];
+  const start = before.lost ? before.at : before.at + 1;
+  const end = after.at;
+  return end <= start && (before.lost || after.lost) ? null : { from: start, to: end };
 }
 
 /** `text` with `hunks` applied; they are in order and do not overlap. */
@@ -158,27 +181,43 @@ export function applyHunks(text: string, hunks: readonly TextHunk[]): string {
 const leavesOf = (parts: readonly Part[]): Part[] =>
   parts.flatMap((p) => (p.leaf ? [p] : p.inside.flatMap((c) => leavesOf(c.parts))));
 
-/** The pieces that stayed whose range would not cover just their words, or
- *  null when a range on what went, or on all of a tag's children, would cover
- *  words it was not made on. */
-function moved(was: string, now: string, c: Comparison): number[] | null {
+/** The pieces that stayed, whose range or the range of whose passage would not
+ *  cover just its words; null when a range on what went, or on all of a tag's
+ *  children, would cover words it was not made on. */
+function moved(was: string, now: string, c: Comparison, hunks: readonly TextHunk[]) {
   const read = (from: number, to: number) => {
-    const at = rangeAfter(c.hunks, from, to);
+    const at = rangeAfter(hunks, from, to);
     return at && now.slice(at.from, at.to);
   };
   for (const { leaf } of leavesOf(c.gone)) {
     if (leaf && leaf.to > leaf.from && read(leaf.from, leaf.to) !== null) return null;
   }
   for (const part of c.gone) {
-    for (const k of part.inside) if (k.to > k.from && read(k.from, k.to) !== null) return null;
+    for (const k of part.inside) {
+      if (k.as !== 'open' && k.to > k.from && read(k.from, k.to) !== null) return null;
+    }
   }
-  for (const [a, b] of c.opened) {
-    if (a.as === 'open' || a.to === a.from || a.from === 0) continue;
-    if (read(a.from, a.to) !== now.slice(b.from, b.to)) return null;
-  }
-  return c.kept
+  const out = c.kept
     .filter(({ leaf }) => leaf && read(leaf.from, leaf.to) !== was.slice(leaf.from, leaf.to))
     .map((p) => p.from);
+  for (const { a, b, to } of c.opened) {
+    if (a.as === 'open' || a.to === a.from) continue;
+    if (a.from > 0 && read(a.from, a.to) !== now.slice(b.from, b.to)) return null;
+    const next = passagesOf(now, b);
+    for (const [i, end] of passagesOf(was, a)) {
+      const [p, q] = [to.get(i), to.get(end - 1)];
+      const [x, y] = [a.parts[i] as Part, a.parts[end - 1] as Part];
+      // It is the same passage while both its ends are, and are in one.
+      const stayed =
+        p !== undefined && q !== undefined && next.some(([from, last]) => from <= p && q < last);
+      const want = stayed ? now.slice(b.parts[p]?.from, b.parts[q]?.end) : null;
+      if (read(x.from, y.end) === want) continue;
+      const left = a.parts.slice(i, end).filter((_, k) => to.has(i + k));
+      if (left.length === 0) return null;
+      out.push(...left.map((part) => part.from));
+    }
+  }
+  return out;
 }
 
 /** The hunks, in order, that turn the tag `was` into the tag `now`; null when
@@ -201,12 +240,13 @@ export function tagHunks(was: string, now: string): TextHunk[] | null {
   for (let n = 0; n < TRIES; n++) {
     const c = new Comparison(was, now, once, lost);
     c.stretch(a, b);
-    if (c.hunks.length > MOST_HUNKS) return null;
+    const hunks = joined(c.hunks);
+    if (hunks.length > MOST_HUNKS) return null;
     // Nothing in it is certain, so neither is the tag.
-    if (c.hunks[0]?.from === 0 || applyHunks(was, c.hunks) !== now) return null;
-    const bad = moved(was, now, c);
+    if (hunks[0]?.from === 0 || applyHunks(was, hunks) !== now) return null;
+    const bad = moved(was, now, c, hunks);
     if (bad === null) return null;
-    if (bad.length === 0) return c.hunks;
+    if (bad.length === 0) return hunks;
     for (const at of bad) lost.add(at);
   }
   return null;
@@ -245,6 +285,13 @@ export function blockPiece(block: Y.XmlElement | Y.XmlText, key: string): Piece 
   return { key, name: `${tag.name} ${JSON.stringify(attrs)}`, words: tag.words };
 }
 
+/** How many pieces Yjs holds `text` in, those deleted counted. */
+function runsOf(text: Y.XmlText): number {
+  let n = 0;
+  for (let item = text._start; item !== null; item = item.right) n++;
+  return n;
+}
+
 /** A write to one tag's text. */
 export interface TagPatch {
   text: Y.XmlText;
@@ -263,7 +310,7 @@ export function tagPatch(
   const before = text.toString();
   if (before.length !== text.length) return null;
   const hunks = tagHunks(before, next.toString());
-  if (!hunks) return null;
+  if (!hunks || hunks.length * runsOf(text) > MOST_PASSED) return null;
   const write = () => {
     // Last first, so the offsets of the ones before it still hold.
     for (const { from, to, insert } of [...hunks].reverse()) writeFromFile(text, from, to, insert);
