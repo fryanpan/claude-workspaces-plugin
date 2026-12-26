@@ -222,6 +222,29 @@ describe('the formatting menu', () => {
     expect(document.querySelectorAll('#format-bar')).toHaveLength(1);
   });
 
+  it('goes in the element a component names, one place for all its editors', () => {
+    document.body.innerHTML = PAGE_BAR;
+    const menuIn = document.body.appendChild(document.createElement('div'));
+    const [one, two] = [mountOn(TWO, TWO, { menuIn }), mountOn(TWO, TWO, { menuIn })];
+    const bars = [...menuIn.querySelectorAll<HTMLElement>('.cw-rich-bar')];
+    expect(bars.map((b) => b.hidden)).toEqual([true, true]);
+    expect(menuIn.childElementCount).toBe(1);
+    const focus = (e: typeof one.editor, on: 'focus' | 'blur') =>
+      e.emit(on, { editor: e, event: new FocusEvent(on), transaction: e.state.tr });
+    focus(two.editor, 'focus');
+    expect(bars.map((b) => b.hidden)).toEqual([true, false]);
+    two.editor.commands.setTextSelection(endOf(two.editor, 'Bob'));
+    bars[1]?.querySelector<HTMLElement>('[data-cmd="h2"]')?.click();
+    expect(two.source.text()).toContain('## Bob writes');
+    expect(one.source.text()).toBe(TWO);
+    focus(two.editor, 'blur');
+    expect(bars.map((b) => b.hidden)).toEqual([true, true]);
+    one.handle.destroy();
+    expect(menuIn.querySelectorAll('.cw-rich-bar')).toHaveLength(1);
+    two.handle.destroy();
+    expect(menuIn.childElementCount).toBe(0);
+  });
+
   it('shows the placeholder in an empty range', () => {
     const { host } = mountOn('<Stop>\n\n</Stop>', '\n\n', { placeholder: 'Write here' });
     expect(host.querySelector('p')?.getAttribute('data-placeholder')).toBe('Write here');

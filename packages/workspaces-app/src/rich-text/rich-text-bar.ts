@@ -2,6 +2,9 @@
  * The page's formatting menu over a rich text editor: a copy of the doc's own
  * bar, so there is one list of buttons, fixed above the editor being typed in
  * and gone when it is not. It covers what is there and moves nothing.
+ *
+ * A component may name an element for it instead. There it is laid out with the
+ * component's own content, and its room is kept while it is hidden.
  */
 import type { Editor } from '@tiptap/core';
 import { pickDocImages } from '../doc-image-upload.ts';
@@ -11,13 +14,28 @@ import { MountScope } from '../mount-scope.ts';
 const GAP = 6;
 const EDGE = 8;
 
-/** Add the menu for `editor`, with no quote button when `quotes` is false.
- *  Null on a page with no formatting bar. */
+const PLACE = 'cw-rich-bars';
+
+/** The one place in `menuIn` for the menus of every editor that names it, so
+ *  going from one editor to the next moves nothing either. */
+function placeIn(menuIn: HTMLElement): HTMLElement {
+  for (const el of menuIn.children) {
+    if (el instanceof HTMLElement && el.classList.contains(PLACE)) return el;
+  }
+  const place = document.createElement('div');
+  place.className = PLACE;
+  menuIn.appendChild(place);
+  return place;
+}
+
+/** Add the menu for `editor`, in `menuIn` when there is one, with no quote
+ *  button when `quotes` is false. Null on a page with no formatting bar. */
 export function richTextBar(
   editor: Editor,
   wrap: HTMLElement,
   imageDocId: string | undefined,
   quotes: boolean,
+  menuIn?: HTMLElement,
 ): { destroy(): void } | null {
   const page = document.getElementById('format-bar');
   if (!page) return null;
@@ -34,11 +52,16 @@ export function richTextBar(
   width?.remove();
   if (!quotes) bar.querySelector('[data-cmd="blockquote"]')?.remove();
   // A modal dialog hides everything outside it, so the menu goes inside.
-  const parent = wrap.closest<HTMLElement>('dialog') ?? document.body;
-  parent.appendChild(bar);
+  const parent = (menuIn ?? wrap).closest<HTMLElement>('dialog') ?? document.body;
+  const room = menuIn ? placeIn(menuIn) : null;
+  bar.classList.toggle('is-in-place', room !== null);
+  (room ?? parent).appendChild(bar);
 
   const scope = new MountScope();
-  scope.onCleanup(() => bar.remove());
+  scope.onCleanup(() => {
+    bar.remove();
+    if (room?.childElementCount === 0) room.remove();
+  });
   const closeMenu = wireFormatBar(
     {
       editor,
@@ -49,7 +72,7 @@ export function richTextBar(
   );
 
   const place = () => {
-    if (bar.hidden) return;
+    if (bar.hidden || room) return;
     const box = wrap.getBoundingClientRect();
     const seen = window.visualViewport;
     const pane = wrap.closest('#editor')?.getBoundingClientRect().top ?? 0;

@@ -122,7 +122,7 @@ describe('the author’s spelling', () => {
     const md = 'It&rsquo;s __so__ \\[x\\] a &';
     const { source, editor } = mountOn(md);
     type(editor, 'lt;', endOf(editor, 'a &'));
-    expect(source.text()).toBe(`${md}lt&#59;`);
+    expect(source.text()).toBe(`${md}amp;lt;`);
     expect(shown(mountOn(source.text()).editor)).toEqual(shown(editor));
   });
 

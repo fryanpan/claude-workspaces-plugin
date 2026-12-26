@@ -3,7 +3,7 @@
  * character in a spelling both a JSX compiler and a markdown reader take as
  * itself, and core's own marks in the author's.
  */
-import { startsEntity } from './entities.ts';
+import { readsAsEntity } from './entities.ts';
 import { type Chips, NBSP, SEP, type SourceMode, literalOf, plain } from './source-codec.ts';
 
 /** Markdown's own marks, wherever they stand on a line. */
@@ -79,7 +79,7 @@ export function spell(
     else if (/[a-z]/.test(lit) || how.opens?.has(p)) out += code(lit);
     else if (lit === '{' || lit === '}') out += code(lit);
     else if (lit === '&') {
-      out += startsEntity(plain(written.slice(p, p + 40), chips), 0) ? '&amp;' : '&';
+      out += readsAsEntity(plain(written.slice(p, p + 40), chips), 0) ? '&amp;' : '&';
     } else if (how.escape && needsEscape(written, p, lit)) out += lit === '|' ? '\\|' : code(lit);
     else out += lit;
   }
@@ -122,11 +122,11 @@ export function openers(written: string): Set<number> {
 
 function needsEscape(written: string, p: number, lit: string): boolean {
   if (MARKUP.test(lit)) return true;
-  // The last character of a link's address, or of an entity whose `&` is there.
-  if (lit === ')' || lit === ';') {
+  // The last character of a link's address.
+  if (lit === ')') {
     let before = '';
     for (const ch of written.slice(Math.max(0, p - 400), p)) before += literalOf(ch) ?? ch;
-    return (lit === ')' ? /\]\([^)\n\ue8ff]*$/ : /&#?\w{1,31}$/).test(before);
+    return /\]\([^)\n\ue8ff]*$/.test(before);
   }
   if (!LINE_MARKUP.test(lit) && lit !== '.') return false;
   const lead = leadTo(written, p);

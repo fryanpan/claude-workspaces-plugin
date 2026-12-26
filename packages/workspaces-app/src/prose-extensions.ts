@@ -5,7 +5,6 @@ import { Table } from '@tiptap/extension-table';
 import { TableCell } from '@tiptap/extension-table-cell';
 import { TableHeader } from '@tiptap/extension-table-header';
 import { TableRow } from '@tiptap/extension-table-row';
-import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from 'tiptap-markdown';
 import type * as Y from 'yjs';
 import { BlockIdentity } from './block-identity.ts';
@@ -18,6 +17,7 @@ import { FootnoteDecorations } from './doc/footnote-decorations.ts';
 import { RemoteEditsKeepScroll } from './doc/remote-edit-scroll.ts';
 import { isSchemelessHref } from './link-open.ts';
 import { ListBehavior } from './list-behavior.ts';
+import { ProseStarterKit } from './mark-input-rules.ts';
 import { MassDeleteUndo } from './mass-delete-undo.ts';
 import { MathInline } from './math-inline.ts';
 import { MermaidCodeBlock } from './mermaid-code-block.ts';
@@ -58,7 +58,7 @@ export interface ProseExtensionOpts {
 export function proseExtensions(opts: ProseExtensionOpts): AnyExtension[] {
   const { synced } = opts;
   return [
-    StarterKit.configure({
+    ProseStarterKit.configure({
       undoRedo: false, // Yjs owns undo/redo, or a component's source does
       codeBlock: false, // replaced by MermaidCodeBlock below
       link: {

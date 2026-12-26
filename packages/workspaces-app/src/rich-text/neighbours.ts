@@ -1,11 +1,12 @@
 /**
  * What stands beside an edit and must go along with it: a bare bracket, a mark
- * the edit leaves at the start of a line, and how the author writes the list
+ * the edit leaves at the start of a line, an `&` it makes an entity, and how the author writes the list
  * the edit adds to.
  */
 import { type Located, applyChanges } from './diff.ts';
+import { readsAsEntity } from './entities.ts';
 import type { ParsedSource, SourceBlock, WrittenBlock } from './source-blocks.ts';
-import { SEP, literalOf } from './source-codec.ts';
+import { type Chips, SEP, literal, literalOf, plain } from './source-codec.ts';
 import { openers } from './spell.ts';
 
 const isRaw = (ch: string | undefined) => /[<>{}]/.test(literalOf(ch ?? '') ?? '');
@@ -25,6 +26,37 @@ export function withRawNeighbours(change: Located, before: string, after: string
   return { from, to, at, insert };
 }
 
+/** Where the character at `p` of the new text stood in the old one, or null
+ *  for one that `edits` put in. */
+function cameFrom(p: number, edits: Located[]): number | null {
+  let shift = 0;
+  for (const e of edits) {
+    const end = e.at + e.insert.length;
+    if (p < e.at) break;
+    if (p < end) return null;
+    shift = e.to - end;
+  }
+  return p + shift;
+}
+
+/** Each `&` of the old text that `edits` make the start of an entity by
+ *  changing the letters after it. */
+export function newEntities(
+  before: string,
+  after: string,
+  edits: Located[],
+  chips: Chips,
+): number[] {
+  const amp = literal('&');
+  const reads = (s: string, p: number) => readsAsEntity(plain(s.slice(p, p + 40), chips), 0);
+  const out: number[] = [];
+  for (let p = after.indexOf(amp); p >= 0; p = after.indexOf(amp, p + 1)) {
+    const was = cameFrom(p, edits);
+    if (was !== null && reads(after, p) && !reads(before, was)) out.push(was);
+  }
+  return out;
+}
+
 /** The marks `edits` bring to where MDX reads one: their places in the new
  *  text, and for those that were already in the block, in the old one too.
  *  `breaks` says a space of the old text is a line break in the source. */
@@ -38,18 +70,10 @@ export function newOpeners(
   const now = new Set<number>();
   const kept: { was: number; now: number }[] = [];
   for (const p of openers(applyChanges(lines, edits))) {
-    let shift = 0;
-    let typed = false;
-    for (const e of edits) {
-      const end = e.at + e.insert.length;
-      if (p < e.at) break;
-      typed = p < end;
-      if (typed) break;
-      shift = e.to - end;
-    }
-    if (!typed && old.has(p + shift)) continue;
+    const was = cameFrom(p, edits);
+    if (was !== null && old.has(was)) continue;
     now.add(p);
-    if (!typed) kept.push({ was: p + shift, now: p });
+    if (was !== null) kept.push({ was, now: p });
   }
   return { now, kept };
 }
