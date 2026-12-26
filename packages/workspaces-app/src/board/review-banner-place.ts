@@ -8,13 +8,16 @@
  * landed on the button that had moved under it: a meeting started instead of
  * a goal opening. So the banner's room is kept from the first paint whenever
  * it is likely to be needed: this browser's last answer for this board, and
- * on a first visit, yes.
+ * on a first visit, yes. A visit that guessed yes and finds nothing waiting
+ * gives the room back, so its rows move up once; the next visit knows.
  */
 export interface BannerPlace {
-  /** Keep the room: the queue has not answered, and it had something last time. */
-  held(answered: boolean): boolean;
-  /** What the answered queue said, for the next visit. */
-  remember(answered: boolean, waiting: boolean): void;
+  /** Keep the room: the queue's read is not over, and it had something last
+   *  time. A read that failed is over too. */
+  held(readOver: boolean): boolean;
+  /** What the queue said, for the next visit. Never told of a failed read,
+   *  which says nothing about what is waiting. */
+  remember(waiting: boolean): void;
 }
 
 export function createBannerPlace(
@@ -29,10 +32,10 @@ export function createBannerPlace(
     last = storage().getItem(key);
   } catch {}
   return {
-    held: (answered) => !answered && last !== 'no',
-    remember: (answered, waiting) => {
+    held: (readOver) => !readOver && last !== 'no',
+    remember: (waiting) => {
       const now = waiting ? 'yes' : 'no';
-      if (!answered || now === last) return;
+      if (now === last) return;
       last = now;
       try {
         storage().setItem(key, now);

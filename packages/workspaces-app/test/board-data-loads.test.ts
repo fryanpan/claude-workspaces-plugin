@@ -50,12 +50,18 @@ afterEach(() => {
 });
 
 describe('createBoardLoads', () => {
-  it('says the queue has answered, whether or not the server was reached', async () => {
+  it('tells a queue that answered from one that could not be reached', async () => {
     const l = loads();
     expect(l.state.reviewItemsRead).toBeUndefined();
     serve(null, false);
     await l.loadReviewItems();
-    expect(l.state.reviewItemsRead).toBe(true);
+    expect(l.state.reviewItemsRead).toBe('unreachable');
+    serve({ items: [] });
+    await l.loadReviewItems();
+    expect(l.state.reviewItemsRead).toBe('answered');
+    serve(null, false);
+    await l.loadReviewItems();
+    expect(l.state.reviewItemsRead).toBe('answered');
   });
 
   it('reads an unstamped roster row as NOT listening', async () => {

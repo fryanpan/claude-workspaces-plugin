@@ -91,12 +91,13 @@ export interface LeadChatClient {
   ): Promise<SendResult>;
   /** Store a file under the board, ready for a send to carry its id. */
   uploadFile(file: File): Promise<UploadResult>;
-  /** One verb on the board's meeting (`start`, `recording`, `line`, `join`,
-   *  `end`); a meeting it answers with is applied before this resolves. */
   /** Read the page of messages before the oldest one held, when there is
    *  one and no read for it is already out. After a read that failed, only
    *  a call with `retry` asks again — a scroll, never a redraw. */
   loadOlder(opts?: { retry?: boolean }): Promise<void>;
+  /** One verb on the board's meeting (`start`, `recording`, `line`, `join`,
+   *  `end`). A meeting it answers with is applied before this resolves,
+   *  unless the stream sent the meeting whole since: that one stands. */
   meeting(
     action: string,
     author: { id: string; name: string; kind?: string },

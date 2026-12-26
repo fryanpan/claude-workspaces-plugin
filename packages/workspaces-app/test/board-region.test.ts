@@ -181,7 +181,11 @@ describe('createBoardRegion', () => {
 
 describe('the review banner’s place', () => {
   /** One visit: the board drawn before the queue answers, then after. */
-  function visit(storage: Pick<Storage, 'getItem' | 'setItem'>, waiting: boolean) {
+  function visit(
+    storage: Pick<Storage, 'getItem' | 'setItem'>,
+    waiting: boolean,
+    read: 'answered' | 'unreachable' = 'answered',
+  ) {
     let queue = reviewQueue([], [], 1);
     const r = region({
       currentQueue: () => queue,
@@ -195,7 +199,7 @@ describe('the review banner’s place', () => {
     const before = banner();
     const asked = task('t-2', { needs: 'decision' } as never);
     if (waiting) queue = reviewQueue([asked], [], 1);
-    r.state.reviewItemsRead = true;
+    r.state.reviewItemsRead = read;
     r.renderBoardRegion();
     return { before, after: banner() };
   }
@@ -219,6 +223,13 @@ describe('the review banner’s place', () => {
     const busy = store();
     visit(busy, true);
     expect(visit(busy, true)).toEqual({ before: 'held', after: 'shown' });
+  });
+
+  it('is given back when the queue cannot be read, and kept on the next visit', () => {
+    const s = store();
+    visit(s, true);
+    expect(visit(s, false, 'unreachable')).toEqual({ before: 'held', after: 'none' });
+    expect(visit(s, true)).toEqual({ before: 'held', after: 'shown' });
   });
 
   it('is kept as on a first visit where the browser blocks storage', () => {

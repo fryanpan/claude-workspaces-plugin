@@ -292,13 +292,12 @@ export function createBoardRegion(deps: BoardDeps): BoardRegion {
     // Home. Two surfaces both claiming to be the queue would drift the first
     // time only one of them learned something.
     const queue = currentQueue();
-    const answered = state.reviewItemsRead === true;
-    bannerPlace?.remember(answered, queue.total > 0);
+    if (state.reviewItemsRead === 'answered') bannerPlace?.remember(queue.total > 0);
     renderReviewBanner(
       el('board-decisions'),
       queue,
       { onGoHome: () => setNav('home') },
-      bannerPlace?.held(answered) ?? false,
+      bannerPlace?.held(state.reviewItemsRead !== undefined) ?? false,
     );
     renderWalkthrough();
   }

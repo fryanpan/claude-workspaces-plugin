@@ -96,14 +96,16 @@ export function createBoardLoads(deps: BoardLoadDeps): BoardLoads {
   };
 
   async function fetchReviewItems(): Promise<void> {
-    await refreshReviewItems(state, () =>
-      fetchJson<{ items: ReviewThreadItem[]; answered?: RecentAnswer[] }>(
+    await refreshReviewItems(state, async () => {
+      const res = await fetchJson<{ items: ReviewThreadItem[]; answered?: RecentAnswer[] }>(
         `/workspaces/${encodeURIComponent(workspaceId)}/review-items`,
-      ),
-    );
-    // Answered or unreachable, the wait is over: the banner's held room goes
-    // if nothing fills it.
-    state.reviewItemsRead = true;
+      );
+      // Either way the wait is over, and the banner's held room goes if
+      // nothing fills it. A later failure does not undo an answer.
+      if (res) state.reviewItemsRead = 'answered';
+      else state.reviewItemsRead ??= 'unreachable';
+      return res;
+    });
     // The task panel's review queue is handed down from this same list, so it
     // is stale until this repaint runs — which is why answering a card in the
     // panel repainted nothing at all before it was here.

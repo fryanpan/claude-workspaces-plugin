@@ -141,7 +141,16 @@ async function rowPlace(cdp: Cdp, url: string, width: number, row: string): Prom
   const queue = await holdRequests(cdp, '*/review-items');
   await navigate(cdp, url);
   await until('the queue asked for', () => (queue.waiting() > 0 ? true : null));
-  const before = await until('the goal row, before the queue', () => top('true'));
+  // Twice the same, with the queue still held: what else the board paints
+  // above its rows is in.
+  let last: number | null = null;
+  const before = await until('the goal row settled, before the queue', async () => {
+    const at = await top('true');
+    const settled = at !== null && at === last;
+    last = at;
+    if (!settled) await sleep(250);
+    return settled ? at : null;
+  });
   await queue.release();
   const banner = `(() => {
     const b = document.getElementById('board-decisions');
