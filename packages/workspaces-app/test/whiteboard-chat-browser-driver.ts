@@ -25,6 +25,8 @@ import {
   tap,
   until,
 } from './follow-browser-kit.ts';
+import { holdRequests } from './hold-request.ts';
+import { readTrace, tracePage } from './page-trace.ts';
 import { quickPauses } from './quick-pauses.ts';
 import {
   type Point,
@@ -47,15 +49,16 @@ import {
   VOICE_BUBBLES,
   leadPlace,
 } from './whiteboard-chat-browser-probes.ts';
-import type {
-  ArrivalCase,
-  CanvasRead,
-  ChatRead,
-  LinkCase,
-  LiveCase,
-  PageRead,
-  PresenceCase,
-  SizeRun,
+import {
+  type ArrivalCase,
+  type CanvasRead,
+  type ChatRead,
+  LIVE_MS,
+  type LinkCase,
+  type LiveCase,
+  type PageRead,
+  type PresenceCase,
+  type SizeRun,
 } from './whiteboard-chat-browser-reading.ts';
 import {
   WHITEBOARD_CHAT_PARTS,
@@ -140,6 +143,7 @@ async function presence(
     ws: board.ws,
     signIn: true,
   });
+  await tracePage(tab);
   await board.point({ docId: board.docId });
   await navigate(tab, `${board.base}${B}/docs/${board.docId}`);
   await until('the person on the doc', () =>
@@ -158,7 +162,11 @@ async function presence(
   );
   const arrivalMs = Date.now() - arrived;
   await moved;
-  await read(tab, READY);
+  // "A tab already here" is one whose canvas is up: the lead is drawn before
+  // that, and mounting it holds the page.
+  await until('the whiteboard ready', async () =>
+    (await read<boolean>(tab, READY)) ? true : null,
+  );
 
   await board.point({ docId: board.docId });
   await until('the lead away', async () =>
@@ -172,8 +180,35 @@ async function presence(
     10_000,
   );
   const liveMs = Date.now() - pointed;
+  const late =
+    Math.max(arrivalMs, liveMs) < LIVE_MS
+      ? {}
+      : {
+          late: [
+            `${arrived} the server heard the person`,
+            `${arrived + arrivalMs} the lead drawn on arrival`,
+            `${pointed} the lead pointed`,
+            `${pointed + liveMs} the lead drawn again`,
+            ...(await readTrace(tab)),
+          ].sort(),
+        };
+
+  // The same arrival with the canvas's code held back. Mounting the canvas
+  // holds the page's main thread, so whoever is here is drawn before it.
+  // This browser has the chunk from the visit above, and answered by the
+  // service worker or the cache it makes no request to hold.
+  await tab.send('Network.setBypassServiceWorker', { bypass: true });
+  await tab.send('Network.setCacheDisabled', { cacheDisabled: true });
+  const canvas = await holdRequests(tab, '*/canvas-island-*');
+  const again = navigate(tab, `${board.base}${B}/whiteboards/${whiteboard}`);
+  await until('the canvas asked for', () => (canvas.waiting() > 0 ? true : null));
+  const beforeCanvas = await until('the lead drawn before the canvas', async () =>
+    (await read<string | null>(tab, leadPlace)) === 'here' ? true : null,
+  ).catch(() => false);
+  await canvas.release();
+  await again;
   await closePerson(tab);
-  return { arrivalMs, liveMs };
+  return { arrivalMs, liveMs, beforeCanvas, ...late };
 }
 
 /** A question said on a whiteboard, and the answer reaching the open page. */

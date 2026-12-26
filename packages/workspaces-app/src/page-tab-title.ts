@@ -11,8 +11,8 @@
  * The page names its thing through `setPageTitle` whenever the name changes,
  * and the router names its board through `setPageWorkspace`. The workspace's
  * name stays current on its own: the board's stream announces a rename
- * (`workspace.renamed`), and a stream that dropped and came back reads the
- * name again, because a rename may have gone by while it was away.
+ * (`workspace.renamed`), and each time the stream opens the page reads the
+ * name again, because a rename may have gone by before it did.
  */
 import { openBoardStream } from './board-stream.ts';
 import { tabTitle } from './tab-title.ts';
@@ -51,6 +51,9 @@ export async function readWorkspaceName(workspaceId: string): Promise<string | n
 
 function watchName(workspaceId: string): Watch {
   const es = openBoardStream(workspaceId);
+  /** Counts the names heard and the reads sent, so a read's answer that a
+   *  rename, or a later read, has overtaken is dropped. */
+  let turn = 0;
   const rename = (name: string): void => {
     if (workspace?.workspaceId !== workspaceId || !name.trim()) return;
     workspace = { workspaceId, name };
@@ -60,21 +63,22 @@ function watchName(workspaceId: string): Watch {
     try {
       const e = JSON.parse((ev as MessageEvent).data) as { workspaceId?: string; name?: unknown };
       if ((e.workspaceId ?? workspaceId) === workspaceId && typeof e.name === 'string') {
+        turn++;
         rename(e.name);
       }
     } catch {}
   });
   es.addEventListener('library.changed', () => onLibrary?.());
-  let dropped = false;
-  es.addEventListener('error', () => {
-    dropped = true;
-  });
-  es.addEventListener('open', () => {
-    if (!dropped) return;
-    dropped = false;
-    void readWorkspaceName(workspaceId).then((n) => n && rename(n));
+  // On every open, the first too: the name this page has was read before the
+  // stream was up, and a rename in between was announced to nobody.
+  const reread = (): void => {
+    const mine = ++turn;
+    void readWorkspaceName(workspaceId).then((n) => n && mine === turn && rename(n));
     onLibrary?.();
-  });
+  };
+  es.addEventListener('open', reread);
+  // Another part of the page may have opened the shared stream already.
+  if (es.readyState === 1) reread();
   return { workspaceId, close: () => es.close() };
 }
 

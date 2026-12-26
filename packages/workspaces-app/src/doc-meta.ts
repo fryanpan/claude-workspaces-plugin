@@ -42,6 +42,7 @@ export async function readDocMetaOrNull(docId: string): Promise<DocMeta | null> 
         sourceUrl?: string;
         workspaceId?: string;
         relPath?: string;
+        title?: string;
         diffTarget?: string;
         huddle?: boolean;
         huddleKind?: HuddleKind;
@@ -63,6 +64,7 @@ export async function readDocMetaOrNull(docId: string): Promise<DocMeta | null> 
       workspaceId: data.meta?.workspaceId ?? '',
       relPath: data.meta?.relPath ?? '',
       diffTarget: data.meta?.diffTarget ?? '',
+      ...(data.meta?.title ? { title: data.meta.title } : {}),
       // A board with no id is no board: `/workspaces/undefined` is worse than
       // the index. A board with no NAME is still a board — `backLinkFor` falls
       // back to showing the id.

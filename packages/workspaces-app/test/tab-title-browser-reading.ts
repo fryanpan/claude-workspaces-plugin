@@ -31,6 +31,8 @@ export interface TitleRead {
   width: number;
   page: PageKind;
   title: string;
+  /** What the page saw, when its title never became the one it should. */
+  trace?: string[];
 }
 
 /** A page held open while the workspace and its own thing are renamed. */

@@ -21,7 +21,9 @@ import { mountDocStar } from '../doc-star.ts';
 import { ensureUserIdentity } from '../identity-prompt.ts';
 import { recordLibraryView } from '../library-view.ts';
 import { announceUser } from '../presence/announce-user.ts';
+import type { PagePresence } from '../presence/page-presence.ts';
 import type { CanvasHandle } from './canvas-island.ts';
+import { type PlaceWhenReady, placeWhenReady } from './place-when-ready.ts';
 import {
   commitLocal,
   inGesture,
@@ -95,6 +97,21 @@ async function boot(): Promise<void> {
   client.onStatus(showPresence);
   awareness.on('change', showPresence);
 
+  let canvas: CanvasHandle | null = null;
+  // The workspace's presence room: this person's pointer is their spot, and
+  // a followed spot on this board scrolls the view to it (presence/).
+  //
+  // Joined while the canvas is still loading. Mounting the canvas holds the
+  // page for over a second on a slow device, and joined just before that, the
+  // room's people were in hand and not drawn until it was over.
+  let room = null as PagePresence | null;
+  const place = placeWhenReady();
+  if (workspaceId) {
+    void joinRoom(workspaceId, docId, user, place).then((joined) => {
+      room = joined;
+    });
+  }
+
   const [{ mountCanvas }] = await Promise.all([
     import('./canvas-island.ts'),
     new Promise<void>((r) => client.onReady(r)),
@@ -104,7 +121,6 @@ async function boot(): Promise<void> {
   host.className = 'wb-canvas';
   stage.append(host);
 
-  let canvas: CanvasHandle | null = null;
   // How many elements the canvas shows, on the body for anyone reading the
   // page from outside it (the headless test does).
   const noteCount = () => {
@@ -149,10 +165,6 @@ async function boot(): Promise<void> {
     room?.moveTo({ surface: 'whiteboard', docId, x: Math.round(p.x), y: Math.round(p.y) });
   };
 
-  // The workspace's presence room: this person's pointer is their spot, and
-  // a followed spot on this board scrolls the view to it (presence/).
-  const room = workspaceId ? await joinRoom(workspaceId, docId, user, () => canvas) : null;
-
   canvas = await mountCanvas(host, {
     initial: allSceneElements(ydoc),
     onChange,
@@ -172,8 +184,9 @@ async function boot(): Promise<void> {
   showPresence();
   noteCount();
   body.dataset.whiteboardReady = '1';
-  // A follow that brought this tab here shows its spot now the canvas is up.
-  room?.follower.refresh();
+  // A follow, or an agent, that brought this tab here shows its spot now the
+  // canvas is up.
+  place.ready(canvas);
 }
 
 /** Join the board's presence room from this whiteboard. */
@@ -181,7 +194,7 @@ async function joinRoom(
   workspaceId: string,
   docId: string,
   user: { id: string; name: string; color: string },
-  canvas: () => CanvasHandle | null,
+  place: PlaceWhenReady,
 ) {
   const host = document.getElementById('doc-people');
   if (!host) return null;
@@ -198,7 +211,7 @@ async function joinRoom(
     address: () => location.pathname + location.search,
     go: (href) => location.assign(href),
     show: (spot) => {
-      if (spot.x !== undefined && spot.y !== undefined) canvas()?.centreOn(spot.x, spot.y);
+      if (spot.x !== undefined && spot.y !== undefined) place.show(spot.x, spot.y);
     },
     storage: sessionStorage,
     inputTarget: window,

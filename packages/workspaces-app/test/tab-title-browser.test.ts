@@ -40,7 +40,10 @@ describe.skipIf(CHROME === null)('browser tab titles', () => {
         reads.filter((r) => r.width === width).map((r) => [r.page, r.title]),
       );
       expect(Object.keys(got), String(width)).toEqual([...PAGE_KINDS]);
-      expect(got, String(width)).toEqual(EXPECTED);
+      const missed = reads.flatMap((r) =>
+        r.width === width && r.trace ? [`${r.page} read:`, ...r.trace] : [],
+      );
+      expect(got, [String(width), ...missed].join('\n')).toEqual(EXPECTED);
     }
   });
 
@@ -48,9 +51,10 @@ describe.skipIf(CHROME === null)('browser tab titles', () => {
     const { live } = result();
     expect(live.map((l) => l.page)).toEqual(['doc', 'mock', 'task']);
     for (const l of live) {
-      expect(l.afterWorkspace.startsWith(`${l.workspace} · `), l.page).toBe(true);
-      expect(l.afterName, l.page).toBe(`${l.workspace} · ${l.name} · Workspaces`);
-      expect(l.sameDocument, l.page).toBe(true);
+      const saw = JSON.stringify(l);
+      expect(l.afterWorkspace.startsWith(`${l.workspace} · `), saw).toBe(true);
+      expect(l.afterName, saw).toBe(`${l.workspace} · ${l.name} · Workspaces`);
+      expect(l.sameDocument, saw).toBe(true);
     }
   });
 });

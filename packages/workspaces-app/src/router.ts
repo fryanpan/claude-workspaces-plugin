@@ -7,6 +7,7 @@ import type { DocMeta, MountContext, MountFn } from './mount-context.ts';
 import { MountScope } from './mount-scope.ts';
 import { isPlainClick } from './new-tab-click.ts';
 import { setPageTitle, setPageWorkspace } from './page-tab-title.ts';
+import { docTabName } from './tab-title.ts';
 
 /**
  * The in-place file router. The review app is a single shell (sidebar +
@@ -126,8 +127,10 @@ async function swap(docId: string): Promise<void> {
   // link. After the token re-check, so a superseded navigation cannot repoint
   // the arrow at the doc that lost.
   applyBackLink(document, meta.backTo, returnItemFrom(location.search));
-  // The tab leads with the same board; the surface names the doc after it.
-  setPageTitle();
+  // The tab leads with the same board, then names the doc. The surface names
+  // it again from the synced meta, but only once its chunk has loaded, and on
+  // a slow device the tab had no doc name for seconds.
+  setPageTitle(docTabName(meta));
   setPageWorkspace(meta.backTo ?? null);
   // Same reasoning, same moment: the word is chrome the next doc must not
   // inherit, and a superseded navigation must not write it.
