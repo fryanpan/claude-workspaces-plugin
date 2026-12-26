@@ -48,6 +48,8 @@ const step = (what: string): void => {
 const browsers: Array<{ proc: ChildProcess; profile: string }> = [];
 /** The two tabs under way, whose records a failed run prints. */
 let tabs: Array<[string, Cdp]> = [];
+/** The engine sessions so far, which a failed run prints too. */
+let legs: object[] = [];
 /** A dump, written without becoming the step under way. */
 const dump = (text: string): void => {
   process.stderr.write(`[lead-chat-meeting-driver] ${text}\n`);
@@ -120,9 +122,25 @@ async function shot(cdp: Cdp, dir: string | undefined, name: string): Promise<vo
   writeFileSync(join(dir, `${name}.png`), Buffer.from(png.data, 'base64'));
 }
 
+/** One engine session: each page the recording moves to opens its own. */
+interface Leg {
+  opened: number;
+  frames: number;
+  last: number;
+  closed?: number;
+}
+
+interface Ear {
+  /** When each audio frame arrived, on any session. */
+  frames: number[];
+  legs: Leg[];
+  /** Makes the session opened last hear one settled line. */
+  say: ((text: string) => void) | null;
+}
+
 /** What one size of the run needs from the server `main` set up. */
 interface Meet {
-  ear: { frames: number[]; opens: number; say: ((text: string) => void) | null };
+  ear: Ear;
   at: (path: string) => string;
   doc: string;
   ws: string;
@@ -215,17 +233,17 @@ async function meetAt(width: number, height: number, meet: Meet): Promise<Meetin
   for (const [surface, url] of route) {
     step(`move to ${surface} at ${width}`);
     const before = ear.frames.length;
-    const opensBefore = ear.opens;
+    const legsBefore = ear.legs.length;
     const landed = await go(page, url);
-    // From here the frames are the new page's: the one it left kept sending
-    // until the new document loaded, and on a slow machine those alone read
-    // as "back", so the next line was said into a session that had closed.
-    const arrived = ear.frames.length;
+    // Only the new page's own session counts. The page it left can go on
+    // sending past the new document's load on a slow machine, and those frames
+    // read as "back", so the next line was said into the session it left.
+    const back = () => ear.legs.slice(legsBefore).reduce((n, l) => n + l.frames, 0) > 20;
     // Resumed with no tap, or waiting for one.
     const state = await until(
       `the recording back on ${surface}`,
       async () => {
-        if (ear.frames.length > arrived + 20) return 'recording';
+        if (back()) return 'recording';
         const r = await read(page);
         return r.tap ? 'tap' : null;
       },
@@ -236,9 +254,7 @@ async function meetAt(width: number, height: number, meet: Meet): Promise<Meetin
       tapped = true;
       const r = await read(page);
       await tap(page, r.tap as Rect);
-      await until(`audio again on ${surface} after the tap`, () =>
-        ear.frames.length > arrived + 20 ? true : null,
-      );
+      await until(`audio again on ${surface} after the tap`, () => (back() ? true : null));
     }
     const window = ear.frames.slice(Math.max(0, before - 1));
     let gap = 0;
@@ -261,7 +277,7 @@ async function meetAt(width: number, height: number, meet: Meet): Promise<Meetin
       gapMs: gap,
       burstFrames: burst,
       tapped,
-      engineReopened: ear.opens > opensBefore,
+      engineReopened: ear.legs.length > legsBefore,
       headShown: after.head !== null,
       notesKept: after.notes.includes(line),
       paneOpen: after.pane !== null,
@@ -349,22 +365,24 @@ async function main(): Promise<void> {
 
     // Every audio frame the engine is sent, by when it arrived; `say` makes
     // the open session hear one settled line.
-    const ear = {
-      frames: [] as number[],
-      opens: 0,
-      say: null as ((text: string) => void) | null,
-    };
+    const ear: Ear = { frames: [], legs: [], say: null };
+    legs = ear.legs;
     let turn = 0;
     const engine: TranscriptionEngine = {
       name: 'scripted',
       async open(o) {
-        ear.opens++;
+        const leg: Leg = { opened: Date.now(), frames: 0, last: 0 };
+        ear.legs.push(leg);
         ear.say = (text) => o.onTurn({ turn: turn++, text, final: true });
         return {
           send: () => {
-            ear.frames.push(Date.now());
+            leg.frames++;
+            leg.last = Date.now();
+            ear.frames.push(leg.last);
           },
-          close: async () => {},
+          close: async () => {
+            leg.closed = Date.now();
+          },
         };
       },
     };
@@ -439,6 +457,7 @@ async function main(): Promise<void> {
     process.stdout.write(`\n${JSON.stringify(run)}\n`);
   } catch (e) {
     await dumpRunning(dump);
+    dump(`engine sessions:\n${legs.map((l) => `  ${JSON.stringify(l)}`).join('\n')}`);
     for (const [name, cdp] of tabs) await dumpTrace(cdp, name);
     throw e;
   } finally {
