@@ -58,6 +58,22 @@ describe('watchSceneChanges', () => {
     stop();
   });
 
+  it('fires nothing while strokes keep landing, for longer than one window', async () => {
+    const { ydoc, calls, stop } = watched();
+    const strokes = Array.from({ length: 10 }, (_, i) => `k${i}`);
+    for (const id of strokes) {
+      putSceneElements(ydoc, [el(id)], SOCKET);
+      // timed: each stroke lands before the previous one's window closes. The
+      // pause and the window are timers in one process, the pause due first,
+      // so a slow machine delays both and never swaps them.
+      await pause(insideWhiteboardSettle());
+    }
+    expect(calls).toEqual([]);
+    await waitFor(() => calls.length > 0, { describe: 'the settled event' });
+    expect(calls).toEqual([{ actor: PERSON, changed: strokes }]);
+    stop();
+  });
+
   it('names the agent for its own write and times it apart from the person', async () => {
     const { ydoc, calls, stop } = watched();
     putSceneElements(ydoc, [el('pen')], SOCKET);
