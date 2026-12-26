@@ -12,7 +12,7 @@
  * Pure and total: unknown events pass through untouched, so this can sit in
  * every visitor stream's write path without a maintained event list. Only
  * board-shaped events (task.* / decision.* / review_item.* / workspace.* /
- * agent.* / triage.* / voice.*) are rewritten. Two fields carry ids — `actor`
+ * agent.* / triage.* / voice.* / dispatch.*) are rewritten. Two fields carry ids — `actor`
  * (TaskActor) and `task` (a full Task) — and `voice.request` carries the
  * one field the §3.3 enumeration never granted: the utterance itself.
  */
@@ -33,7 +33,7 @@ import { visitorDocView } from './redact-meta.ts';
  * were passing through untouched while `decision.*` beside them — the answer
  * to the very same ask — was reduced to name and kind.
  */
-const BOARD_EVENT = /^(task|decision|review_item|workspace|agent|triage|voice)\./;
+const BOARD_EVENT = /^(task|decision|review_item|workspace|agent|triage|voice|dispatch)\./;
 
 /**
  * Fields dropped outright from a visitor's copy of a `voice.*` event.
@@ -171,12 +171,53 @@ export function visitorDocFrame(workspaceId: string | undefined): FrameView {
 /**
  * A visitor's copy of one frame, on a board's stream or a doc's: `undefined`
  * drops it, otherwise it is `visitorDocFrame` then `redactBoardEventForVisitor`.
+ * `trustBoards` is read by an agent's session alone, so it stays off this one.
  */
 export function visitorFrame(workspaceId: string | undefined): FrameView {
   const docFrame = visitorDocFrame(workspaceId);
   return (payload) => {
     if (VISITOR_DROPPED_EVENT.test(payload.event)) return undefined;
     const viewed = docFrame(payload);
-    return viewed && redactBoardEventForVisitor(viewed);
+    if (viewed === undefined) return undefined;
+    const { trustBoards: _dropped, ...rest } = viewed as typeof payload & { trustBoards?: unknown };
+    return redactBoardEventForVisitor(rest as unknown as typeof payload);
+  };
+}
+
+/** The bare id fields a session compares with its own agent's id. */
+const OWN_ID_FIELDS = [...MEASUREMENT_PRIVATE_FIELDS, ...REVIEW_ITEM_PRIVATE_FIELDS] as const;
+
+/**
+ * One frame as a board agent's MCP session hears it, when the agent does not
+ * hold the board's lead seat: `visitorFrame`, plus what the session needs to
+ * work the board.
+ *
+ * - A `voice.*` event is heard by the agent it names in `to`, whole, and by
+ *   no other: a line with no words would still ask the session to act on it.
+ * - `actor`, `actorId` and `filedById` keep their id where it is the agent's
+ *   own. The session drops its own events, and hears what happened to an item
+ *   it filed, by that id (`packages/mcp/src/self-authored.ts`,
+ *   `review-item-line.ts`).
+ * - `trustBoards` keeps this board, which is how the session knows a member's
+ *   comment here is a member's (`packages/mcp/src/untrusted-quote.ts`).
+ */
+export function agentSessionFrame(workspaceId: string, agentId: string): FrameView {
+  const frame = visitorFrame(workspaceId);
+  const self = agentId.trim().toLowerCase();
+  const own = (id: unknown) => typeof id === 'string' && id.trim().toLowerCase() === self;
+  return <T extends { event: string }>(payload: T): T | undefined => {
+    const p = payload as T & Record<string, unknown>;
+    const voice = p.event.startsWith('voice.');
+    if (voice && !own(p.to)) return undefined;
+    const viewed = frame(payload);
+    if (viewed === undefined) return undefined;
+    const out: Record<string, unknown> = { ...viewed };
+    if (own((p.actor as { id?: unknown } | null | undefined)?.id)) out.actor = p.actor;
+    for (const key of OWN_ID_FIELDS) if (own(p[key])) out[key] = p[key];
+    if (voice) for (const key of VOICE_PRIVATE_FIELDS) if (key in p) out[key] = p[key];
+    if (Array.isArray(p.trustBoards)) {
+      out.trustBoards = p.trustBoards.filter((board) => board === workspaceId);
+    }
+    return out as unknown as T;
   };
 }

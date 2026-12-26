@@ -1,4 +1,4 @@
-/** What a hosted session's event stream carries about a doc (`session-view.ts`). */
+/** What a hosted session's event stream carries (`session-view.ts`). */
 import { describe, expect, it } from 'bun:test';
 import { sessionEventView } from '../src/connector/session-view.ts';
 
@@ -24,7 +24,7 @@ describe('sessionEventView', () => {
     expect(viewOf({ boardId: 'w-1' })).toBeUndefined();
   });
 
-  it('gives a board token the REST view of a doc, and keeps who acted', () => {
+  it('gives a board token the REST view of a doc', () => {
     const view = viewOf({ boardId: 'w-1', tokenId: 'plain' });
     expect(view?.(comment)).toEqual({
       event: 'thread.created',
@@ -45,5 +45,63 @@ describe('sessionEventView', () => {
   it('never counts a member’s connected agent as the lead', () => {
     const view = viewOf({ boardId: 'w-1', tokenId: 'connect', lead: () => AGENT });
     expect(view?.(fileNews)).toBeUndefined();
+  });
+});
+
+describe('a board event in a board token’s session', () => {
+  const hear = (frame: { event: string } & Record<string, unknown>) =>
+    viewOf({ boardId: 'w-1', tokenId: 'connect' })?.(frame);
+  const spoken = {
+    event: 'voice.request',
+    workspaceId: 'w-1',
+    transcript: 'Move the tide chart up',
+    ack: 'On it.',
+    context: { surface: 'board' },
+    meeting: { heard: 'We should move it' },
+    queueId: 'vq-1',
+    actor,
+  };
+
+  it('hears a spoken request addressed to its agent whole, and no other voice event', () => {
+    expect(hear({ ...spoken, to: AGENT })).toEqual({
+      ...spoken,
+      to: AGENT,
+      actor: { name: 'Alice', kind: 'known' },
+    });
+    expect(hear(spoken)).toBeUndefined();
+    expect(hear({ ...spoken, to: 'agent-other' })).toBeUndefined();
+    expect(hear({ event: 'voice.meeting_heard', lines: [] })).toBeUndefined();
+    expect(hear({ event: 'lead-chat.changed', message: { text: 'hi' } })).toBeUndefined();
+  });
+
+  it('knows its own acts and the items it filed, and names others by display name', () => {
+    const mine = { id: AGENT, name: 'Riverbend', kind: 'agent' };
+    const shown = { name: 'Alice', kind: 'known' };
+    for (const event of ['task.transitioned', 'dispatch.reported', 'review_item.revised']) {
+      expect(hear({ event, taskId: 't-1', actor: mine })?.actor).toEqual(mine);
+      expect(hear({ event, taskId: 't-1', actor })?.actor).toEqual(shown);
+    }
+    const withdrawn = { event: 'review_item.withdrawn', reviewItemId: 'ri-1', actor };
+    expect(hear({ ...withdrawn, filedById: AGENT })).toEqual({
+      ...withdrawn,
+      actor: shown,
+      filedById: AGENT,
+    });
+    expect(hear({ ...withdrawn, filedById: 'agent-other' })).not.toHaveProperty('filedById');
+  });
+
+  it('keeps an answer and an assignment whole apart from the ids', () => {
+    const answered = { event: 'decision.answered', taskId: 't-1', answer: 'Ship it', links: [] };
+    expect(hear({ ...answered, actor })).toEqual({
+      ...answered,
+      actor: { name: 'Alice', kind: 'known' },
+    });
+    const assigned = { event: 'task.assigned', taskId: 't-1', from: 'Bob', to: 'Riverbend' };
+    expect(hear(assigned)).toEqual(assigned);
+  });
+
+  it('reads the trust stamp for its own board', () => {
+    const stamped = { ...comment, commentTrust: 'member', trustBoards: ['w-1', 'w-2'] };
+    expect(hear(stamped)).toMatchObject({ commentTrust: 'member', trustBoards: ['w-1'] });
   });
 });
