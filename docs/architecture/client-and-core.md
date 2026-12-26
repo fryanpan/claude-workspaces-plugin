@@ -358,7 +358,11 @@ skill's `doc-components.md`). Six rules hold it together:
   It answers only when one answer is possible; a range without one is `gone`,
   and an edit without one ends. `mdx-edited-views.ts` keeps ProseMirror from
   giving the edited tag's view to another block, or making a second for it: a
-  view that moves loses the focus and caret inside it. The undo stack is not
+  view that moves loses the focus and caret inside it. ProseMirror picks a view
+  by comparing blocks nearby and does not ask, so blocks that read like the
+  edited one are marked not to match (`keepEditedViews`).
+  `mdx-component-disk-random.test.ts` is the proof of that part: run it with
+  more seeds when you change it. The undo stack is not
   carried over, since its steps are of the deleted text.
 - **A suggestion cannot sit inside a component.** A pending suggestion keeps
   old and new words in one text, and the component is built from that text.

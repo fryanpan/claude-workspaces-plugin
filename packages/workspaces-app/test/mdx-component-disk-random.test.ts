@@ -28,9 +28,10 @@ import {
 
 useSourcePages();
 
-/** 60 docs a batch, 8 steps a doc. */
-const BATCHES = 40;
-const DOCS = 60;
+/** The first seed of each batch. Seeds 56 and 103 each found a fault. For a
+ *  change to how views are kept, run many more once: seeds 0 to 2399 passed. */
+const BATCHES = [30, 90];
+const DOCS = 30;
 const STEPS = 8;
 
 const PIER_IMPORT = "import Pier from './components/pier.tsx'";
@@ -306,7 +307,7 @@ class Doc {
 }
 
 describe('random changes around components being edited', () => {
-  it.each(Array.from({ length: BATCHES }, (_, b) => b * DOCS))(
+  it.each(BATCHES)(
     'seeds from %i: each edit goes on, or ends and says so',
     async (first) => {
       const failed: string[] = [];

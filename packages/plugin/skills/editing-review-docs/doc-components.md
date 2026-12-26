@@ -186,9 +186,9 @@ edit goes on in the new tag:
 - `undo()` starts afresh: it cannot take back what was typed before the change.
 
 The edit ends instead when the tag was taken out or moved past another block,
-when it now names another component, or when the same change replaced, added or
-removed another tag of that component. The component's cleanup runs. By then
-every range's `gone` is true, `canWrite` and `saved()` are false, and `edit`
+when it now names another component, or when the tag changed and the same change
+to the file replaced, added or removed another tag of that component. The
+component's cleanup runs. By then every range's `gone` is true, `canWrite` and `saved()` are false, and `edit`
 returns `this component is no longer in the doc`. If the tag is still in the
 file, a new drawing of it mounts, with no `resume`: which tag the person was in
 is not certain.
