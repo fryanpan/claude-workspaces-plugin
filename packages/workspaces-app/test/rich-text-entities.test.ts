@@ -59,10 +59,10 @@ describe('an entity typed a letter at a time', () => {
   });
 
   it('in inline code is stored the same way', () => {
-    const { source, editor } = mountOn('Say `a` now');
-    type(editor, ' &lt;', endOf(editor, 'a'));
-    expect(source.text()).toBe('Say `a &amp;lt;` now');
-    expect(shown(mountOn(source.text()).editor)).toEqual(['Say a &lt; now']);
+    const { source, editor } = mountOn('Say `x` now');
+    type(editor, ' &lt;', endOf(editor, 'x'));
+    expect(source.text()).toBe('Say `x &amp;lt;` now');
+    expect(shown(mountOn(source.text()).editor)).toEqual(['Say x &lt; now']);
   });
 
   it('after an ampersand the author left bare', () => {

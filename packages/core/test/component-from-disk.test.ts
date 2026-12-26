@@ -6,70 +6,18 @@
  */
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
+import { applyMarkdownToFragment, serializeFragmentToMarkdown } from '../src/prose.ts';
 import {
-  applyMarkdownToFragment,
-  getProseFragment,
-  parseMarkdownBlocks,
-  serializeFragmentToMarkdown,
-} from '../src/prose.ts';
-
-const MDX = { mdx: true };
-const IMPORT = "import Story from './parts/story.tsx'\nimport Step from './parts/step.tsx'";
-
-interface Doc {
-  ydoc: Y.Doc;
-  fragment: Y.XmlFragment;
-}
-
-function docOf(...blocks: string[]): Doc {
-  const ydoc = new Y.Doc();
-  const fragment = getProseFragment(ydoc);
-  fragment.push(parseMarkdownBlocks(fileOf(...blocks), MDX));
-  return { ydoc, fragment };
-}
-
-const fileOf = (...blocks: string[]) => `${['# Riverbend', IMPORT, ...blocks].join('\n\n')}\n`;
-
-const textOf = (el: Y.XmlElement) => (el.get(0) as Y.XmlText).toString();
-const tagsIn = ({ fragment }: Doc) =>
-  fragment
-    .toArray()
-    .filter(
-      (b): b is Y.XmlElement =>
-        b instanceof Y.XmlElement && b.nodeName === 'codeBlock' && textOf(b).startsWith('<'),
-    );
-/** Where each tag now in the doc stood in `was`; -1 for a new element. */
-const places = (doc: Doc, was: Y.XmlElement[]) => tagsIn(doc).map((t) => was.indexOf(t));
-/** The one tag whose source holds `words`. */
-function tagWith(doc: Doc, words: string): Y.XmlElement {
-  const found = tagsIn(doc).filter((t) => textOf(t).includes(words));
-  expect(found).toHaveLength(1);
-  return found[0] as Y.XmlElement;
-}
-
-/** `words` of the tag that holds them, held as a component holds a range: by
- *  the characters just outside. Null once its place is gone. */
-function hold(doc: Doc, words: string, inTag = words): () => string | null {
-  const text = tagWith(doc, inTag).get(0) as Y.XmlText;
-  const from = text.toString().indexOf(words);
-  const start = Y.createRelativePositionFromTypeIndex(text, from, -1);
-  const end = Y.createRelativePositionFromTypeIndex(text, from + words.length, 0);
-  return () => {
-    if (text._item === null || text._item.deleted) return null;
-    const a = Y.createAbsolutePositionFromRelativePosition(start, doc.ydoc);
-    const b = Y.createAbsolutePositionFromRelativePosition(end, doc.ydoc);
-    if (!a || !b) return null;
-    return text.toString().slice(a.index, b.index);
-  };
-}
-
-/** Apply the file and check the doc is that file, whatever was kept. */
-function disk(doc: Doc, ...blocks: string[]): void {
-  applyMarkdownToFragment(doc.fragment, fileOf(...blocks), MDX);
-  expect(serializeFragmentToMarkdown(doc.fragment)).toBe(
-    serializeFragmentToMarkdown(docOf(...blocks).fragment),
-  );
-}
+  MDX,
+  disk,
+  docOf,
+  fileOf,
+  hold,
+  places,
+  tagWith,
+  tagsIn,
+  textOf,
+} from './component-disk.ts';
 
 const TOUR = `<Story id="ferry" pace={2}>
 <Step at="pier">
@@ -241,7 +189,7 @@ describe('several tags of one component', () => {
     expect([null, MILL.replace('barley', 'rye')]).toContain(mill);
   });
 
-  it('never take one with another id, however alike the words', () => {
+  it('never take one with another id, nor by an id whose words went elsewhere', () => {
     const doc = docOf(story(FERRY, 'ferry'));
     const was = tagsIn(doc);
     disk(doc, story(FERRY, 'mill'));
@@ -249,7 +197,7 @@ describe('several tags of one component', () => {
     const swap = docOf(story(FERRY, 'ferry'), story(MILL, 'mill'));
     const both = tagsIn(swap);
     disk(swap, story(MILL, 'ferry'), story(FERRY, 'mill'));
-    expect(places(swap, both)).toEqual([0, 1]);
+    expect(places(swap, both)).toEqual([-1, -1]);
   });
 
   it('are replaced when it cannot be told which one the new text is', () => {

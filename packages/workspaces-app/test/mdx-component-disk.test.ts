@@ -169,7 +169,7 @@ describe('what is gone from the file', () => {
     const status = host('mine').querySelector<HTMLElement>('.cw-rich-status');
     expect([status?.hidden, status?.textContent]).toEqual([
       false,
-      'This text is no longer in the doc, so what is typed here is not saved.',
+      'This text was moved or taken out of the doc, so what is typed here is not saved.',
     ]);
     type(editor, ' Oats', endOf(editor, 'barley'));
     expect(md(mine)).toBe(written(next));
