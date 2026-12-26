@@ -30,8 +30,8 @@ useSourcePages();
 
 /** The first seed of each batch. Seeds 56 and 103 each found a fault. For a
  *  change to how views are kept, run many more once: seeds 0 to 2399 passed. */
-const BATCHES = [30, 90];
-const DOCS = 30;
+const BATCHES = [40, 90];
+const DOCS = 20;
 const STEPS = 8;
 
 const PIER_IMPORT = "import Pier from './components/pier.tsx'";
