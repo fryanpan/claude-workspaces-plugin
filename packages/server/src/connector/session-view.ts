@@ -7,7 +7,8 @@
  * work the board (`agentSessionFrame`), unless its agent holds the board's
  * lead seat. The seat is asked per frame, because it can move while a stream
  * is open. A member's connected agent never counts as the lead, as at the
- * door (`middleware/board-agent-door.ts`).
+ * door (`middleware/board-agent-door.ts`): when the agent it names holds the
+ * seat, a `voice.*` event naming that agent is for the lead, and not for it.
  */
 import { agentSessionFrame } from '../share/redact-board-events.ts';
 
@@ -27,5 +28,9 @@ export function sessionEventView(
   if (boardId === undefined || tokenId === undefined) return undefined;
   const view = agentSessionFrame(boardId, agentId);
   const mayLead = !deps.isConnectGrant(tokenId);
-  return (payload) => (mayLead && deps.leadOf(boardId) === agentId ? payload : view(payload));
+  return (payload) => {
+    if (deps.leadOf(boardId) !== agentId) return view(payload);
+    if (mayLead) return payload;
+    return payload.event.startsWith('voice.') ? undefined : view(payload);
+  };
 }

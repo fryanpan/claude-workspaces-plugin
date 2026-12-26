@@ -70,8 +70,18 @@ describe('a board event in a board token’s session', () => {
     });
     expect(hear(spoken)).toBeUndefined();
     expect(hear({ ...spoken, to: 'agent-other' })).toBeUndefined();
+    expect(hear({ ...spoken, to: AGENT, leadChat: true })).toBeUndefined();
     expect(hear({ event: 'voice.meeting_heard', lines: [] })).toBeUndefined();
     expect(hear({ event: 'lead-chat.changed', message: { text: 'hi' } })).toBeUndefined();
+  });
+
+  it('leaves the lead’s voice events to the lead when its agent holds the seat', () => {
+    const toLead = { ...spoken, to: AGENT };
+    const seat = { boardId: 'w-1', lead: () => AGENT };
+    expect(viewOf({ ...seat, tokenId: 'plain' })?.(toLead)).toBe(toLead);
+    const connected = viewOf({ ...seat, tokenId: 'connect' });
+    expect(connected?.(toLead)).toBeUndefined();
+    expect(connected?.({ event: 'task.assigned', taskId: 't-1' })).toBeDefined();
   });
 
   it('knows its own acts and the items it filed, and names others by display name', () => {

@@ -194,12 +194,14 @@ const OWN_ID_FIELDS = [...MEASUREMENT_PRIVATE_FIELDS, ...REVIEW_ITEM_PRIVATE_FIE
  *
  * - A `voice.*` event is heard by the agent it names in `to`, whole, and by
  *   no other: a line with no words would still ask the session to act on it.
+ *   A lead chat message (`leadChat`) is for the seat, even when it was queued
+ *   for this agent while it held it.
  * - `actor`, `actorId` and `filedById` keep their id where it is the agent's
  *   own. The session drops its own events, and hears what happened to an item
  *   it filed, by that id (`packages/mcp/src/self-authored.ts`,
  *   `review-item-line.ts`).
- * - `trustBoards` keeps this board, which is how the session knows a member's
- *   comment here is a member's (`packages/mcp/src/untrusted-quote.ts`).
+ * - `trustBoards` keeps this board alone. The session reads it against the
+ *   boards it is attached to (`packages/mcp/src/untrusted-quote.ts`).
  */
 export function agentSessionFrame(workspaceId: string, agentId: string): FrameView {
   const frame = visitorFrame(workspaceId);
@@ -208,7 +210,7 @@ export function agentSessionFrame(workspaceId: string, agentId: string): FrameVi
   return <T extends { event: string }>(payload: T): T | undefined => {
     const p = payload as T & Record<string, unknown>;
     const voice = p.event.startsWith('voice.');
-    if (voice && !own(p.to)) return undefined;
+    if (voice && (!own(p.to) || p.leadChat === true)) return undefined;
     const viewed = frame(payload);
     if (viewed === undefined) return undefined;
     const out: Record<string, unknown> = { ...viewed };

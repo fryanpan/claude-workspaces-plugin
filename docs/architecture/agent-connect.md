@@ -61,8 +61,9 @@ in the board-agent door for connect grants only:
 - A connected agent is never a board's lead, even when the agent it names
   holds the lead seat: the door gives a connect grant no lead scope.
 - Its MCP session hears the board's tasks, comments, answers and dispatches.
-  A spoken request reaches it only when the request names it; the board's
-  lead hears the rest (`agentSessionFrame`, `share/redact-board-events.ts`).
+  A spoken request reaches it only when the request names it, and never when
+  its agent holds the lead seat; the board's lead hears the rest
+  (`agentSessionFrame`, `share/redact-board-events.ts`).
 - Its own writes pass at every level: renewing its key, its MCP session, its
   watches and its messages.
 - Sharing, changing roles, and another board are out of a board token's
