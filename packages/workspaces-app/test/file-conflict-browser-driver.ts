@@ -216,7 +216,7 @@ async function main(): Promise<void> {
       const movedUnder = Boolean(
         await cdp.evaluate(`(() => {
           const n = document.querySelector('${NOTICE}').getBoundingClientRect();
-          const under = [...document.querySelectorAll('#editor .ProseMirror p')].find((p) => {
+          const under = [...document.querySelectorAll('#editor .ProseMirror :is(h1, p)')].find((p) => {
             const r = p.getBoundingClientRect();
             return r.bottom > n.top && r.top < n.bottom;
           });
@@ -228,7 +228,7 @@ async function main(): Promise<void> {
       );
       const overLine = `(() => {
         const n = document.querySelector('${NOTICE}').getBoundingClientRect();
-        const l = getSelection().focusNode.parentElement.closest('p').getBoundingClientRect();
+        const l = getSelection().focusNode.parentElement.closest('h1, p').getBoundingClientRect();
         return n.top < l.bottom && l.top < n.bottom;
       })()`;
       const coversNextLine = await until('the notice off that line', async () =>
