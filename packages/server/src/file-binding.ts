@@ -2263,7 +2263,7 @@ export class FileBindings {
   /**
    * External file changed — read it, compare to what we think is
    * canonical, and apply the delta to the live doc if different.
-   * Applies in one transact origin='file-watch' so the doc→disk
+   * Applies under origin='file-watch' (`applyDisk`) so the doc→disk
    * observer knows not to re-flush (which would bounce back here).
    */
   private reconcileFromDisk(

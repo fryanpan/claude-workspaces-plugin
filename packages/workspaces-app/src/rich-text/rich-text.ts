@@ -69,7 +69,7 @@ export interface RichTextHandle {
  *  says composition ended. */
 const COMPOSITION_SETTLE_MS = 50;
 
-const GONE = 'This text is no longer in the doc, so what is typed here is not saved.';
+const GONE = 'This text was moved or taken out of the doc, so what is typed here is not saved.';
 
 /** Whether `changes` are what one key does: a character, which may be stored as
  *  an entity, put in or taken out. The key that completes an entity's name also

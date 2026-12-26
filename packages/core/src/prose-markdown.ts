@@ -406,6 +406,8 @@ export function applyMarkdownToFragment(
   return applyReadMarkdown(fragment, readMarkdown(markdown, opts));
 }
 
+const MOST_WRITES = 50;
+
 /**
  * `applyMarkdownToFragment`, for a caller that has already parsed the file.
  *
@@ -417,7 +419,8 @@ export function applyMarkdownToFragment(
  * `run` runs each write; a caller hands in its transaction. The writes come
  * apart at the tags that stay, because the editor's sync matches blocks from
  * both ends of one transaction and can redraw a tag that has changes on both
- * sides of it.
+ * sides of it. Each costs every page a pass over the doc, so past `MOST_WRITES`
+ * the rest go in one.
  */
 export function applyReadMarkdown(
   fragment: Y.XmlFragment,
@@ -510,7 +513,10 @@ export function applyReadMarkdown(
   const keptOld = new Set(pairs.map(([i]) => i));
   const isTag = (block: Y.XmlElement | Y.XmlText) =>
     block instanceof Y.XmlElement && isMdxFlow(block);
-  const cuts = [...pairs.filter(([i]) => isTag(accepted[i]!)), [n, m] as const];
+  const between = pairs.filter(
+    ([i, j]) => isTag(accepted[i]!) && !(keptOld.has(i + 1) && keptNew.has(j + 1)),
+  );
+  const cuts = [...between.slice(0, MOST_WRITES), [n, m] as const];
   let [i, j] = [0, 0];
   for (const [toOld, toNew] of cuts) {
     const gone = new Set(accepted.slice(i, toOld).filter((_, k) => !keptOld.has(i + k)));

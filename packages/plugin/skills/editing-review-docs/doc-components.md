@@ -173,14 +173,17 @@ A change to the `.mdx` file on disk (a `git pull`, another editor) does not end
 an edit. The tag keeps its drawing, `source.on` hears the change as
 `'elsewhere'`, and this page's undo does not take it back. An open editor stays
 on its words, whether the file changed above the tag, below it, elsewhere in it
-or in those words. Two things cannot be kept:
+or in those words. The pieces the board tells apart are elements, passages with
+a blank line between them, list items and table rows, attributes, and quoted
+strings in an expression, so make a range on one of those. Two things cannot be
+kept:
 
 - The tag was taken out of the file, or cannot be told from another one. The
   board compares ids first, so give a tag you edit a literal `id`; a tag with
-  no `id` is matched by its words. The component's cleanup runs, `canWrite` is
+  no `id`, or with a number for one, is matched by its words. The component's cleanup runs, `canWrite` is
   false and `edit` returns `this component is no longer in the doc`.
-- The passage being edited was taken out of the tag, or replaced with other
-  words. The component stays, the range's `gone` is true, and an open
+- The passage being edited was taken out of the tag, moved past others, or
+  replaced with other words. The component stays, the range's `gone` is true, and an open
   `richText` editor keeps its words on show, stops taking input and says under
   them that they are not saved.
 

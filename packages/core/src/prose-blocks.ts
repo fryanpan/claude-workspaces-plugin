@@ -30,7 +30,7 @@ import {
   walkProse,
 } from './prose-fragment.ts';
 import { parseMarkdownBlocks, textContent } from './prose-markdown.ts';
-import type { MarkdownParseOptions } from './prose-mdx.ts';
+import { MDX_FLOW_LANGUAGE, type MarkdownParseOptions } from './prose-mdx.ts';
 import { SUGGEST_DELETE_MARK, SUGGEST_INSERT_MARK } from './suggest.ts';
 
 /** Where insertBlocksAfterAnchor splices relative to the anchor's block. */
@@ -102,6 +102,10 @@ function tableOf(el: Y.XmlElement): Y.XmlElement | null {
   return null;
 }
 
+const inMdxFlow = (text: Y.XmlText | undefined) =>
+  text?.parent instanceof Y.XmlElement &&
+  text.parent.getAttribute('language') === MDX_FLOW_LANGUAGE;
+
 /**
  * Scan all text-range threads in a doc. For each thread whose anchor
  * no longer resolves (e.g. the user split the block, re-typed the
@@ -135,12 +139,13 @@ export function autoReanchorDoc(
       | undefined;
     if (!anchor || anchor.kind !== 'text-range') return;
     checked++;
-    if (
-      resolveRelativePositionRaw(doc, anchor.startRel) &&
-      resolveRelativePositionRaw(doc, anchor.endRel)
-    ) {
-      return;
-    }
+    const start = resolveRelativePositionRaw(doc, anchor.startRel);
+    const end = resolveRelativePositionRaw(doc, anchor.endRel);
+    // A component's tag keeps its text node when its file changes, so the ends
+    // of words that moved inside it still resolve, with nothing between them.
+    const emptied =
+      start?.node === end?.node && start?.offset === end?.offset && inMdxFlow(start?.node);
+    if (start && end && !emptied) return;
     // `snippet` is required by the type but not by anything that has ever
     // written one — a hand-written anchor can omit it, and this sweep is
     // where the missing property is first read.

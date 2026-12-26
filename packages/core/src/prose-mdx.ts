@@ -151,7 +151,7 @@ export function skipBraces(s: string, at: number): number | null {
 }
 
 /** Index just past the closing quote of the string opening at `at`. */
-function skipString(s: string, at: number): number | null {
+export function skipString(s: string, at: number): number | null {
   const q = s[at];
   let k = at + 1;
   while (k < s.length) {

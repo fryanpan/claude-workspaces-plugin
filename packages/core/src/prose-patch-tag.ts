@@ -5,16 +5,17 @@
  * Such a range is held by the characters just outside it, and what a person
  * types goes to where the range is. A diff of letters is free to match one
  * step's closing tag with the next step's and slide the range onto it. This
- * one compares the tag piece by piece instead: an element, an expression or a
- * paragraph is kept, edited inside, taken out or put in whole
- * (`prose-pair.ts`), and only inside a paired piece are words compared.
+ * one compares the tag piece by piece instead (`prose-tag-parts.ts`): an
+ * element, an attribute, a list item or a paragraph is kept, edited inside,
+ * taken out or put in whole (`prose-pair.ts`), and only inside a paired piece
+ * are words compared.
  */
 import * as Y from 'yjs';
 import { lcsKept } from './lcs.ts';
-import { componentTagIds } from './mdx-components.ts';
 import { BLOCK_AUTHOR_ATTR, BLOCK_IDENTITY_ATTRS } from './prose-identity.ts';
-import { MDX_FLOW_LANGUAGE, mdxInlineEnd, scanOpenTag } from './prose-mdx.ts';
+import { MDX_FLOW_LANGUAGE } from './prose-mdx.ts';
 import { type Piece, pairPieces } from './prose-pair.ts';
+import { type Part, type Stretch, elementAt, partsOf } from './prose-tag-parts.ts';
 
 /** `insert` in place of `from`..`to` of the old text. */
 export interface TextHunk {
@@ -26,91 +27,14 @@ export interface TextHunk {
 /** Past this many comparisons the tag is not patched. */
 const PIECE_CELLS = 1_000_000;
 
-/** A piece of a tag's children, with the whitespace after it. */
-interface Part extends Piece {
-  from: number;
-  to: number;
-  /** Where an element's children start and end. */
-  inside?: { from: number; to: number };
-}
-
-interface Stretch {
-  text: string;
-  from: number;
-  to: number;
-}
-
-/** A line that starts something of its own: a list item, a heading, a table
- *  row, a quote, or a `[mark]`. */
-const OWN_LINE = /^[ \t]*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|[|>[]|$)/;
-
-/** The literal `id` of the element whose opening tag is `open`. */
-const idOf = (open: string): string | undefined => componentTagIds(open)[0];
-
-const letters = (s: string) => s.replace(/[^\p{L}\p{N}]/gu, '').length;
-
-function elementAt(s: string, from: number, end: number): Omit<Part, 'to' | 'key' | 'weight'> {
-  const open = scanOpenTag(s, from);
-  const name = /^<([\w$.:-]*)/.exec(s.slice(from, end))?.[1] ?? '';
-  const text = s.slice(from, end);
-  const id = open ? idOf(s.slice(from, open.end)) : undefined;
-  const close = s.lastIndexOf('</', end - 1);
-  const holds = open && !open.selfClosing && close >= open.end;
-  return {
-    name: `<${name}`,
-    text,
-    from,
-    ...(id !== undefined ? { id } : {}),
-    ...(holds ? { inside: { from: open.end, to: close } } : {}),
-  };
-}
-
-function partsOf({ text: s, from, to }: Stretch): Part[] {
-  const out: Part[] = [];
-  const add = (part: Omit<Part, 'to' | 'key' | 'weight'>, end: number) => {
-    let next = end;
-    while (next < to && /\s/.test(s[next] as string)) next++;
-    const text = s.slice(part.from, end);
-    out.push({ ...part, text, key: `${part.name} ${text}`, weight: 1 + letters(text), to: next });
-    return next;
-  };
-  const tagAt = (k: number): number | null => {
-    if (s[k] !== '<' && s[k] !== '{') return null;
-    const end = mdxInlineEnd(s, k);
-    return end !== null && end <= to ? end : null;
-  };
-  let k = from;
-  while (k < to && /\s/.test(s[k] as string)) k++;
-  if (k > from) {
-    out.push({ name: 'space', text: '', key: 'space', weight: 0.5, from, to: k });
-  }
-  while (k < to) {
-    const end = tagAt(k);
-    if (end !== null) {
-      k = add(s[k] === '<' ? elementAt(s, k, end) : { name: '{', text: '', from: k }, end);
-      continue;
-    }
-    let stop = k + 1;
-    while (stop < to && tagAt(stop) === null) {
-      if (s[stop] === '\n') {
-        const nl = s.indexOf('\n', stop + 1);
-        if (OWN_LINE.test(s.slice(stop + 1, nl < 0 ? to : Math.min(nl, to)))) break;
-      }
-      stop++;
-    }
-    // The whitespace after the words is the part's own, but not its words.
-    while (/\s/.test(s[stop - 1] as string)) stop--;
-    k = add({ name: 'words', text: '', from: k }, stop);
-  }
-  return out;
-}
+type Span = Omit<Stretch, 'as'>;
 
 const TOKEN = /[\p{L}\p{N}_]+|[\s\S]/gu;
 
 /** What differs between two stretches that are one piece, in whole words and
  *  single other characters. */
-function wordHunks(a: Stretch, b: Stretch, out: TextHunk[]): void {
-  const read = (x: Stretch) => x.text.slice(x.from, x.to).match(TOKEN) ?? [];
+function wordHunks(a: Span, b: Span, out: TextHunk[]): void {
+  const read = (x: Span) => x.text.slice(x.from, x.to).match(TOKEN) ?? [];
   const [was, now] = [read(a), read(b)];
   let head = 0;
   while (head < was.length && head < now.length && was[head] === now[head]) head++;
@@ -134,42 +58,75 @@ function wordHunks(a: Stretch, b: Stretch, out: TextHunk[]): void {
   }
 }
 
-/** Compare the children of one element. False when there are too many. */
-function childHunks(a: Stretch, b: Stretch, out: TextHunk[]): boolean {
+/** Take the pieces from `i` on out and put `insert` in, so that a range on the
+ *  words before or after keeps only those words, and one on words taken out
+ *  keeps none. Text put right before a passage is inside a range on it, so
+ *  where there is whitespace enough on both sides the same change is made one
+ *  character earlier. */
+function wholeHunk(s: string, was: readonly Part[], i: number, hunk: TextHunk, out: TextHunk[]) {
+  let { from, to, insert } = hunk;
+  const last = insert === '' ? s[to - 1] : insert.at(-1);
+  const same = last !== undefined && /\s/.test(last) && (to === from || s[to - 1] === last);
+  // What stays after the words taken out must not be what ends a range on them.
+  if (same && (to === from || /\s\s$/.test(s.slice(from, to)))) {
+    const before = was[i - 1];
+    const room = !before ? from : before.name === 'words' ? before.end + 1 : before.end;
+    if (from > room && s[from - 1] === last && (out.at(-1)?.to ?? 0) < from) {
+      [from, to] = [from - 1, to - 1];
+      if (insert !== '') insert = last + insert.slice(0, -1);
+    } else if (insert !== '' && to > from) {
+      [to, insert] = [to - 1, insert.slice(0, -1)];
+    }
+  }
+  out.push({ from, to, insert });
+}
+
+/** Compare two stretches part by part. */
+function partsHunks(a: Stretch, b: Stretch, out: TextHunk[]): void {
   const [was, now] = [partsOf(a), partsOf(b)];
-  if (was.length * now.length > PIECE_CELLS) return false;
   let [i, j, from, start] = [0, 0, a.from, b.from];
-  for (const [p, q] of [...pairPieces(was, now, 0.5), [was.length, now.length] as const]) {
+  let pairs: Array<[number, number]>;
+  if (was.length * now.length <= PIECE_CELLS) pairs = pairPieces(was, now, 0.5);
+  else {
+    // Too many to compare: what is equal at both ends stays.
+    pairs = [];
+    const room = Math.min(was.length, now.length);
+    let head = 0;
+    while (head < room && was[head]?.key === now[head]?.key) pairs.push([head, head++]);
+    let tail = 0;
+    while (tail < room - head && was.at(-1 - tail)?.key === now.at(-1 - tail)?.key) tail++;
+    for (let k = tail; k > 0; k--) pairs.push([was.length - k, now.length - k]);
+  }
+  for (const [p, q] of [...pairs, [was.length, now.length] as const]) {
     const [x, y] = [was[p], now[q]];
     const to = x?.from ?? a.to;
     const insert = b.text.slice(start, y?.from ?? b.to);
     // Whole pieces: what went out and what came in.
-    if (p > i || q > j) out.push({ from, to, insert });
+    if (p > i || q > j) wholeHunk(a.text, was, i, { from, to, insert }, out);
     if (!x || !y) break;
-    if (!partHunks(a.text, x, b.text, y, out)) return false;
+    partHunks(a.text, x, b.text, y, out);
     [i, j, from, start] = [p + 1, q + 1, x.to, y.to];
   }
-  return true;
 }
 
 /** Compare two parts that are one piece. */
-function partHunks(was: string, x: Part, now: string, y: Part, out: TextHunk[]): boolean {
-  const words = (a: [number, number], b: [number, number]) =>
-    wordHunks({ text: was, from: a[0], to: a[1] }, { text: now, from: b[0], to: b[1] }, out);
-  if (x.key === y.key) {
-    const [a, b] = [x.from + x.text.length, y.from + y.text.length];
-    // A space part is all whitespace; any other's is what follows its words.
-    words([a, x.to], [b, y.to]);
-    return true;
+function partHunks(was: string, x: Part, now: string, y: Part, out: TextHunk[]): void {
+  const [xs, ys] = x.key === y.key ? [[], []] : [x.inside, y.inside];
+  let [i, j] = x.key === y.key ? [x.end, y.end] : [x.from, y.from];
+  const words = (to: number, end: number) =>
+    wordHunks({ text: was, from: i, to }, { text: now, from: j, to: end }, out);
+  for (const [k, a] of xs.entries()) {
+    const b = ys[k];
+    if (!b || ys.length !== xs.length) break;
+    words(a.from, b.from);
+    partsHunks({ text: was, ...a }, { text: now, ...b }, out);
+    [i, j] = [a.to, b.to];
   }
-  if (!x.inside || !y.inside) {
-    words([x.from, x.to], [y.from, y.to]);
-    return true;
-  }
-  words([x.from, x.inside.from], [y.from, y.inside.from]);
-  if (!childHunks({ text: was, ...x.inside }, { text: now, ...y.inside }, out)) return false;
-  words([x.inside.to, x.to], [y.inside.to, y.to]);
-  return true;
+  // The words and what follows them, apart: a blank line put after them is not
+  // theirs.
+  words(x.end, y.end);
+  [i, j] = [x.end, y.end];
+  words(x.to, y.to);
 }
 
 /** `text` with `hunks` applied; they are in order and do not overlap. */
@@ -186,7 +143,7 @@ export function applyHunks(text: string, hunks: readonly TextHunk[]): string {
 /** The hunks, in order, that turn the tag `was` into the tag `now`; null when
  *  it cannot be told what changed, so the tag has to be replaced. */
 export function tagHunks(was: string, now: string): TextHunk[] | null {
-  const [a, b] = [was, now].map((text) => partsOf({ text, from: 0, to: text.length }));
+  const [a, b] = [was, now].map((text) => partsOf({ text, from: 0, to: text.length, as: 'prose' }));
   const only = (parts: Part[] | undefined) => {
     const tags = parts?.filter((p) => p.name !== 'space') ?? [];
     return tags.length === 1 && tags[0]?.name?.startsWith('<') ? tags[0] : null;
@@ -194,9 +151,8 @@ export function tagHunks(was: string, now: string): TextHunk[] | null {
   const [x, y] = [only(a), only(b)];
   if (!x || !y || x.name !== y.name) return null;
   const out: TextHunk[] = [];
-  const lead = { text: now, from: 0, to: y.from };
-  wordHunks({ text: was, from: 0, to: x.from }, lead, out);
-  if (!partHunks(was, x, now, y, out)) return null;
+  wordHunks({ text: was, from: 0, to: x.from }, { text: now, from: 0, to: y.from }, out);
+  partHunks(was, x, now, y, out);
   // Whatever the comparison did, the result is the file's text or nothing.
   return applyHunks(was, out) === now ? out : null;
 }
@@ -221,13 +177,13 @@ export function blockPiece(block: Y.XmlElement | Y.XmlText, key: string): Piece 
   const at = text.indexOf('<');
   const attrs = { ...(block as Y.XmlElement).getAttributes() } as Record<string, unknown>;
   for (const name of BLOCK_IDENTITY_ATTRS) delete attrs[name];
-  const tag = /^<[\w$.:-]*/.exec(text.slice(at))?.[0];
-  const open = scanOpenTag(text, at);
-  const id = open ? idOf(text.slice(at, open.end)) : undefined;
+  // Its name, words and id are the ones it has as a part of a tag.
+  const { name, text: words, about, id } = elementAt(text, at, text.trimEnd().length);
   return {
     key,
-    name: `${tag} ${JSON.stringify(attrs)}`,
-    text,
+    name: `${name} ${JSON.stringify(attrs)}`,
+    text: words,
+    about,
     weight: 1,
     ...(id !== undefined ? { id } : {}),
   };
