@@ -162,7 +162,11 @@ async function presence(
   );
   const arrivalMs = Date.now() - arrived;
   await moved;
-  await read(tab, READY);
+  // "A tab already here" is one whose canvas is up: the lead is drawn before
+  // that, and mounting it holds the page.
+  await until('the whiteboard ready', async () =>
+    (await read<boolean>(tab, READY)) ? true : null,
+  );
 
   await board.point({ docId: board.docId });
   await until('the lead away', async () =>
