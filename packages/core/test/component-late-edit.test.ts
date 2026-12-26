@@ -25,9 +25,9 @@ const without =
   (text) =>
     text.delete(text.toString().indexOf(words), words.length);
 
-/** The tag once `edit`, on a page still showing `was`, meets the file `next`
- *  on the server; both sides have to agree. */
-function merged(was: string, next: string, edit: Edit, seen = false): string {
+/** The tag once `edit`, on a page still showing `was`, meets the file, read as
+ *  each of `files` in turn, on the server; both sides have to agree. */
+function merged(was: string, files: string[], edit: Edit, seen = false): string {
   const server = docOf(was);
   const ydoc = new Y.Doc();
   const page = { ydoc, fragment: getProseFragment(ydoc) };
@@ -35,7 +35,7 @@ function merged(was: string, next: string, edit: Edit, seen = false): string {
   const make = () => edit(tagsIn(page)[0]?.get(0) as Y.XmlText);
   sync(server.ydoc, ydoc);
   if (!seen) make();
-  disk(server, next);
+  for (const next of files) disk(server, next);
   if (seen) {
     sync(server.ydoc, ydoc);
     make();
@@ -71,7 +71,7 @@ describe('an edit merged after the file changed the tag', () => {
       story(step(`${A} Oh.`), step(N), step(B)),
     ],
   ])('is kept in words the file left alone: %s', (_name, was, next, edit, want) => {
-    expect(merged(was, next, edit)).toBe(want);
+    expect(merged(was, [next], edit)).toBe(want);
   });
 
   it.each<[string, string, Edit]>([
@@ -94,9 +94,14 @@ describe('an edit merged after the file changed the tag', () => {
       story(step(A, ' at="pier"'), step(B)),
       without(`${step(A)}\n`),
     ],
+    [
+      'a step deleted, the file having put a passage in it',
+      story(step(`${N}\n\n${A}`), step(B)),
+      without(step(A)),
+    ],
     ['two steps joined, one replaced', story(step(A), step(N)), without('\n</Step>\n<Step>\n')],
   ])('leaves nothing loose in words it took out: %s', (_name, next, edit) => {
-    const now = merged(TWO, next, edit);
+    const now = merged(TWO, [next], edit);
     expect(now).toBe(next);
   });
 
@@ -119,8 +124,46 @@ describe('an edit merged after the file changed the tag', () => {
       type(N, ' Oh.'),
       story(step(`${N} Oh.`), step(B)),
     ],
+    [
+      'of the steps on both sides of a new one',
+      story(step(A), step(N), step(B)),
+      (text) => {
+        text.doc?.transact(() => {
+          without(`${step(A)}\n`)(text);
+          without(`\n${step(B)}`)(text);
+        });
+      },
+      story(step(N)),
+    ],
     ['of the new words whole', story(step(N), step(B)), without(N), story(step(''), step(B))],
   ])('is kept when the page had seen the file: %s', (_name, next, edit, want) => {
-    expect(merged(TWO, next, edit, true)).toBe(want);
+    expect(merged(TWO, [next], edit, true)).toBe(want);
+  });
+
+  const card = (attrs: string) => `<Card ${attrs}alt="Bob" />`;
+  const list = (...words: string[]) => `<L items={[${words.map((w) => `"${w}"`).join(',')}]} />`;
+  it.each<[string, string, string[], Edit, string]>([
+    [
+      'an attribute',
+      card('title="Alice" '),
+      [card('title="Cat" '), card('')],
+      type('<Card ', 'title="Dog" '),
+      card('title="Dog" '),
+    ],
+    [
+      'the last string of a list',
+      list('Alice', 'Bob'),
+      [list('Alice', 'Cat'), list('Alice')],
+      type('"Alice"', ',"Dog"'),
+      list('Alice', 'Dog'),
+    ],
+  ])('is kept where the file changed and then took out %s', (_name, was, files, edit, want) => {
+    expect(merged(was, files, edit, true)).toBe(want);
+  });
+
+  it('at the end of words with no space after them leaves nothing loose', () => {
+    const was = story('<Step>Alice <b>x</b> Bob</Step>', step(B));
+    const next = story('<Step>Alice <b>x</b></Step>', step(B));
+    expect(merged(was, [next], type('</b> Bob', ' Oh.'))).toBe(next);
   });
 });

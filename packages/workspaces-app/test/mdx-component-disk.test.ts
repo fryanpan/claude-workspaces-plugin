@@ -147,6 +147,32 @@ describe('a file changed on disk while a component is edited', () => {
     expect(mySource.text()).toBe(DUSK);
   });
 
+  it.each([
+    ['words a person replaced', 'grinds barley', 'mills oats', 'mills oats', 'mills rye'],
+    ['words taken out', 'Harborlight mill ', '', '<Step>\ngrinds', '<Step>\nSaltmarsh grinds'],
+    ['a step taken out', step(MILL), '', step(PIER), step(PIER) + step('Herons nest.')],
+  ])('undo of %s puts nothing beside what the file has there', async (_n, out, put, from, to) => {
+    const { mySource, theirs } = await drawn(docOf(TAG), TAG);
+    const at = mySource.text().indexOf(out);
+    mySource.edit([{ from: at, to: at + out.length, insert: put }]);
+    const next = mySource.text().replace(from, to);
+    applyFile(theirs, docOf(next));
+    mySource.undo();
+    expect(mySource.text()).toBe(next);
+  });
+
+  it('undo puts back what a person took out beside words that were there', async () => {
+    const { theirs, mySource } = await drawn(docOf(TAG), TAG);
+    insertBefore(mySource, 'leaves', 'always ');
+    const typed = mySource.text();
+    const next = typed.replace(step(MILL), step('Saltmarsh herons nest.') + step(MILL));
+    applyFile(theirs, docOf(next));
+    const from = next.indexOf(step(MILL));
+    mySource.edit([{ from, to: from + step(MILL).length, insert: '' }]);
+    mySource.undo();
+    expect(mySource.text()).toBe(next);
+  });
+
   it('in one go with a component put above, as a page that was offline gets it', async () => {
     const { mine, theirs, mySource } = await drawn(docOf('Above.', TAG), TAG);
     const editor = openOn(mySource, MILL);

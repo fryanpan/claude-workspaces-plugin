@@ -64,7 +64,8 @@ describe.each([
       [C, B, A],
     ]) {
       heldAfter(write(A, B, C), write(...next), [A, B, C]).forEach((now, i) => {
-        expect([[A, B, C][i], '']).toContain(now);
+        // Null when the tag was replaced: nothing could be told of it.
+        expect([[A, B, C][i], '', null]).toContain(now);
       });
     }
   });
@@ -73,6 +74,90 @@ describe.each([
 it('a range on all of a step’s children stays on that step when it is numbered again', () => {
   const [a, b] = heldAfter(numbered(A, B), numbered(N, A, B), [`\n${A}\n`, `\n${B}\n`]);
   expect([a, b]).toEqual([`\n${A}\n`, `\n${B}\n`]);
+});
+
+describe('a change in one step', () => {
+  it.each([
+    ['a passage put last', step(B), step(`${B}\n\n${N}`)],
+    ['the one attribute of a tag', '<Card a="Bob" />', '<Card a="Cat" />'],
+    [
+      'an attribute beside a number',
+      '<Stat value="42" max="100" />',
+      '<Stat value="42" max="120" />',
+    ],
+    ['an image', step(`${B}\n\n<img src="a" />`), step(`${B}\n\n<img src="b" />`)],
+    ['the indent of a line', step(B), `<Step>\n  ${B}\n</Step>`],
+    ['words with no space before a tag', step('Bob<b>x</b>row'), step('Cat<b>x</b>row')],
+    ['words between two tags', step('Bob<br/>row<br/>home'), step('Bob<br/>ride<br/>home')],
+    ['a step that becomes a copy of the held one', step(B), step(A)],
+  ])('leaves a range in another step open: %s', (_name, from, to) => {
+    const wrap = (x: string) => story(step(A), x);
+    const doc = docOf(wrap(from));
+    const range = hold(doc, A);
+    disk(doc, wrap(to));
+    expect(range()).toBe(A);
+  });
+});
+
+describe('words that are there twice, or are only a number', () => {
+  it.each([
+    [
+      'the first of two equal steps',
+      story(step('Same'), step('Same'), step(A)),
+      story(step('Same'), step('Same'), step(B)),
+      'Same',
+    ],
+    [
+      'an attribute’s number, when the next one changes',
+      '<Stat value="42" max="100" />',
+      '<Stat value="42" max="120" />',
+      '42',
+    ],
+    [
+      'a step’s number, when it is numbered again',
+      story(step('42', ' id="1"'), step(A)),
+      story(step('42', ' id="2"'), step(A)),
+      '42',
+    ],
+  ])('stay held while all around them stays: %s', (_name, from, to, words) => {
+    expect(heldAfter(from, to, [words])).toEqual([words]);
+  });
+
+  it('are let go when it cannot be told which one went', () => {
+    const [now] = heldAfter(
+      story(step('Same'), step('Same'), step(A)),
+      story(step('Same'), step(B)),
+      ['Same'],
+    );
+    expect(['', null]).toContain(now);
+  });
+});
+
+describe('a passage with a tag in it, held whole', () => {
+  const WAITS = 'Alice <b>waits</b> here.';
+  it.each([
+    ['its lead words changed', WAITS, story(WAITS), story('Bob and <b>waits</b> here.')],
+    [
+      'another passage put in the middle of it',
+      WAITS,
+      story(WAITS),
+      story('Alice sings.\n\nBob and <b>waits</b> here.'),
+    ],
+    [
+      'a heading put before one that starts with a tag',
+      '<b>Bold</b> start of it.',
+      story('# Title\n<b>Bold</b> start of it.'),
+      story('# Title\n## Sub\n<b>Bold</b> start of it.'),
+    ],
+  ])('takes in nothing else: %s', (_name, words, from, to) => {
+    const [now] = heldAfter(from, to, [words]);
+    expect([words, '', null]).toContain(now);
+  });
+
+  it('stays held when the file changes another', () => {
+    const next = passages(WAITS, N);
+    expect(heldAfter(passages(WAITS, B), next, [WAITS])).toEqual([WAITS]);
+  });
 });
 
 describe('a tag that loses its children', () => {

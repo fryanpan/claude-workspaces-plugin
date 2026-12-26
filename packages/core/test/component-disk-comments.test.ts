@@ -20,8 +20,8 @@ const note = (...words: string[]) => story('{/*', ...words.map((w, i) => `${i + 
 
 type Doc = ReturnType<typeof docOf>;
 
-function endsOn(doc: Doc, words: string) {
-  const text = tagWith(doc, words).get(0) as Y.XmlText;
+function endsOn(doc: Doc, words: string, inTag = words) {
+  const text = tagWith(doc, inTag).get(0) as Y.XmlText;
   const at = text.toString().indexOf(words);
   const rel = (k: number) =>
     Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(text, k));
@@ -29,10 +29,14 @@ function endsOn(doc: Doc, words: string) {
 }
 
 /** A thread on `words`; reads the words it is on, or its kind once it has none. */
-function comment(doc: Doc, words: string): () => string {
+function comment(doc: Doc, words: string, inTag = words): () => string {
   const thread = new Y.Map<unknown>();
   doc.ydoc.getMap('threads').set('t', thread);
-  thread.set('anchor', { kind: 'text-range', ...endsOn(doc, words), snippet: { text: words } });
+  thread.set('anchor', {
+    kind: 'text-range',
+    ...endsOn(doc, words, inTag),
+    snippet: { text: words },
+  });
   return () => {
     const now = thread.get('anchor') as { kind: string; startRel: Uint8Array; endRel: Uint8Array };
     if (now.kind !== 'text-range') return now.kind;
@@ -74,6 +78,31 @@ describe('a comment on words in a tag', () => {
     const on = comment(doc, A);
     disk(doc, to);
     expect(sweep(doc)).toEqual({ checked: 1, reanchored: 0, stillOrphan: 1 });
+    expect(on()).toBe('orphan');
+  });
+
+  it.each([
+    ['its step is taken out', story(step(B))],
+    ['its words change', story(step('Alice waits.'), step(B))],
+  ])('is not moved to the same word in another step: %s', (_name, next) => {
+    const doc = docOf(story(step(A), step(B)));
+    // In the doc twice: once in each step.
+    const on = comment(doc, 'the', A);
+    disk(doc, next);
+    expect(sweep(doc)).toEqual({ checked: 1, reanchored: 0, stillOrphan: 1 });
+    // Nor by a later look, when the other one is the only one.
+    expect(sweep(doc)).toMatchObject({ reanchored: 0 });
+    expect(on()).toBe('orphan');
+  });
+
+  it('is not moved into another word, or once lost to words outside the tag', () => {
+    const doc = docOf(story(step(A), step(B)));
+    const on = comment(doc, 'noon');
+    disk(doc, story(step('Alice waits.'), step(`${B} This afternoon.`)));
+    sweep(doc);
+    expect(on()).toBe('orphan');
+    disk(doc, story(step('Alice waits.'), step(B)), 'Riverbend opens at noon.');
+    sweep(doc);
     expect(on()).toBe('orphan');
   });
 
