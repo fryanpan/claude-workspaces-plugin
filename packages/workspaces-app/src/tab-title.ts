@@ -51,9 +51,11 @@ export function tabName(label: string): string {
 }
 
 /**
- * A doc's tab name from its record, before its surface has mounted: the name
- * `renderDocLabel` (`review-chrome.ts`) gives it from the synced meta. A file
- * in a diff or a folder is named by its path, any other doc by its title.
+ * A doc's tab name from its record, before its surface has mounted. A file in
+ * a diff or a folder is named by its path, any other doc by its title.
+ * `renderDocLabel` (`review-chrome.ts`) names it again from the synced meta,
+ * the same but for a record that lacks what the meta has: a visitor's, which
+ * does not say the doc is a folder's file.
  */
 export function docTabName(meta: {
   docType: string;

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  */
 class FakeSource extends EventTarget {
   static all: FakeSource[] = [];
-  readyState = 1;
+  readyState = 0;
   closed = false;
   constructor(readonly url: string) {
     super();
@@ -19,6 +19,7 @@ class FakeSource extends EventTarget {
     this.readyState = 2;
   }
   fire(type: string, data?: unknown): void {
+    if (type === 'open') this.readyState = 1;
     this.dispatchEvent(
       new MessageEvent(type, data === undefined ? {} : { data: JSON.stringify(data) }),
     );
@@ -82,6 +83,36 @@ describe('a page on a board', () => {
     FakeSource.all[0]?.fire('open');
     await vi.waitFor(() => expect(document.title).toBe('Saltmarsh · Riverbend tides · Workspaces'));
     expect(heard).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the name again when another part of the page had the stream open', async () => {
+    const t = await load();
+    const { openBoardStream } = await import('../src/board-stream.ts');
+    openBoardStream('w-1');
+    FakeSource.all[0]?.fire('open');
+    names.push('Saltmarsh');
+    t.setPageWorkspace({ workspaceId: 'w-1', name: 'Harborlight' });
+    await vi.waitFor(() => expect(document.title).toBe('Saltmarsh · Workspaces'));
+    expect(FakeSource.all).toHaveLength(1);
+  });
+
+  it('keeps a rename heard while an older name is still being read', async () => {
+    const t = await load();
+    t.setPageWorkspace({ workspaceId: 'w-1', name: 'Harborlight' });
+    let answer = (_: Response): void => {};
+    const read = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    const body = vi.fn(async () => ({ workspace: { name: 'Harborlight' } }));
+    vi.stubGlobal('fetch', () => read);
+    const stream = FakeSource.all[0];
+    stream?.fire('open');
+    stream?.fire('workspace.renamed', { workspaceId: 'w-1', name: 'Saltmarsh' });
+    answer({ ok: true, json: body } as unknown as Response);
+    await vi.waitFor(() => expect(body).toHaveBeenCalled());
+    // Past the read's own promises, which are all settled by now.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.title).toBe('Saltmarsh · Workspaces');
   });
 
   it('reads the name again when a dropped stream comes back', async () => {

@@ -51,6 +51,9 @@ export async function readWorkspaceName(workspaceId: string): Promise<string | n
 
 function watchName(workspaceId: string): Watch {
   const es = openBoardStream(workspaceId);
+  /** Counts the names heard and the reads sent, so a read's answer that a
+   *  rename, or a later read, has overtaken is dropped. */
+  let turn = 0;
   const rename = (name: string): void => {
     if (workspace?.workspaceId !== workspaceId || !name.trim()) return;
     workspace = { workspaceId, name };
@@ -60,6 +63,7 @@ function watchName(workspaceId: string): Watch {
     try {
       const e = JSON.parse((ev as MessageEvent).data) as { workspaceId?: string; name?: unknown };
       if ((e.workspaceId ?? workspaceId) === workspaceId && typeof e.name === 'string') {
+        turn++;
         rename(e.name);
       }
     } catch {}
@@ -67,10 +71,14 @@ function watchName(workspaceId: string): Watch {
   es.addEventListener('library.changed', () => onLibrary?.());
   // On every open, the first too: the name this page has was read before the
   // stream was up, and a rename in between was announced to nobody.
-  es.addEventListener('open', () => {
-    void readWorkspaceName(workspaceId).then((n) => n && rename(n));
+  const reread = (): void => {
+    const mine = ++turn;
+    void readWorkspaceName(workspaceId).then((n) => n && mine === turn && rename(n));
     onLibrary?.();
-  });
+  };
+  es.addEventListener('open', reread);
+  // Another part of the page may have opened the shared stream already.
+  if (es.readyState === 1) reread();
   return { workspaceId, close: () => es.close() };
 }
 
