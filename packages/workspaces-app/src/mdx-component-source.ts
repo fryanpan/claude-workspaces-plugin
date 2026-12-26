@@ -143,6 +143,18 @@ function changesOf(event: Y.YTextEvent): SourceChange[] {
   return out;
 }
 
+/** Whether the character that holds `end` was deleted. One undo put back is
+ *  another item, which the old one names. */
+function lost(doc: Y.Doc, end: Y.RelativePosition): boolean {
+  if (!end.item) return false;
+  let id = end.item;
+  for (;;) {
+    const item = Y.getItem(doc.store, id);
+    if (!(item instanceof Y.Item) || !item.redone) return item.deleted;
+    id = Y.createID(item.redone.client, item.redone.clock + id.clock - item.id.clock);
+  }
+}
+
 /** A range of `text` whose ends are held by the characters just outside it. */
 function liveRange(doc: Y.Doc, text: Y.XmlText, a: number, b: number): SourceRange {
   const start = Y.createRelativePositionFromTypeIndex(text, a, -1);
@@ -164,6 +176,11 @@ function liveRange(doc: Y.Doc, text: Y.XmlText, a: number, b: number): SourceRan
     get to() {
       read();
       return to;
+    },
+    get gone() {
+      if (isGone(text)) return true;
+      read();
+      return from === to && (lost(doc, start) || lost(doc, end));
     },
     text() {
       read();
@@ -358,6 +375,14 @@ export class BlockSource {
       };
     }
     return this.undoer.manager;
+  }
+
+  /** Whether the editor made `node` from another block than the mount's. */
+  isOther(node: PMNode, made: ReadonlyMap<unknown, unknown>): boolean {
+    const mine = this.handed?.text.parent;
+    if (!mine || made.get(mine) === node) return false;
+    for (const [type, from] of made) if (from === node) return type !== mine;
+    return false;
   }
 
   /** Whether `type` is the text the mount was handed. */

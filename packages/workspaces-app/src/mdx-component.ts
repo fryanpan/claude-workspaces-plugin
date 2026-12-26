@@ -261,6 +261,18 @@ export class ComponentMount {
     return this.source.tookButton;
   }
 
+  /** Whether `node`, which the editor would show in this block's view, is
+   *  another block. Asked only while a person edits here: the sync writes a
+   *  change above and a change here as one, and the editor then hands each
+   *  view the next block of its kind. */
+  isOther(node: PMNode, editor: Editor): boolean {
+    const sync = ySyncPluginKey.getState(editor.state) as
+      | { binding?: { mapping?: ReadonlyMap<unknown, unknown> } }
+      | undefined;
+    const made = sync?.binding?.mapping;
+    return this.held && made !== undefined && this.source.isOther(node, made);
+  }
+
   /** Tell the component the block's Edit or Done was tapped. */
   tapEdit(): void {
     this.source.tap(!this.source.editing);

@@ -14,7 +14,8 @@
  * file because they are one grammar: a mark the parser learns and the
  * serializer does not emit is a doc that loses text on its next flush.
  *
- * Builds on `prose-fragment.ts`. Imports no sibling in the family.
+ * Builds on `prose-fragment.ts`; `prose-patch-tag.ts` holds how one MDX tag
+ * is edited in place.
  */
 import * as Y from 'yjs';
 import { frontMatterLines } from './doc-metadata.ts';
@@ -31,6 +32,8 @@ import {
   mathTextAt,
 } from './prose-math.ts';
 import { MDX_FLOW_LANGUAGE, type MarkdownParseOptions, mdxFlowEnd } from './prose-mdx.ts';
+import { pairPieces } from './prose-pair.ts';
+import { blockPiece, tagPatch } from './prose-patch-tag.ts';
 import { SUGGEST_INSERT_MARK } from './suggest.ts';
 
 /**
@@ -398,8 +401,24 @@ export function applyMarkdownToFragment(
   return applyReadMarkdown(fragment, readMarkdown(markdown, opts));
 }
 
-/** `applyMarkdownToFragment`, for a caller that has already parsed the file. */
-export function applyReadMarkdown(fragment: Y.XmlFragment, read: ReadableMarkdown): boolean {
+/**
+ * `applyMarkdownToFragment`, for a caller that has already parsed the file.
+ *
+ * An MDX tag whose source changed keeps its element where it can be told which
+ * tag it is, and only the words that differ are written (`prose-patch-tag.ts`):
+ * a component a person is editing in is drawn from that element, and what they
+ * type goes to a range of its text.
+ *
+ * `run` runs each write; a caller hands in its transaction. The writes come
+ * apart at the tags that stay, because the editor's sync matches blocks from
+ * both ends of one transaction and can redraw a tag that has changes on both
+ * sides of it.
+ */
+export function applyReadMarkdown(
+  fragment: Y.XmlFragment,
+  read: ReadableMarkdown,
+  run: (write: () => void) => void = (write) => write(),
+): boolean {
   const prev = fragment.toArray() as (Y.XmlElement | Y.XmlText)[];
   // serializeBlock returns null for a text-empty heading, an empty XmlText and
   // a src-less image. Those still have to be told apart, so the fallback key
@@ -432,7 +451,8 @@ export function applyReadMarkdown(fragment: Y.XmlFragment, read: ReadableMarkdow
     if (!suggestedPrev[i]) acceptedIdx.push(i);
   }
   const prevKeys = acceptedIdx.map((i) => key(prev[i]!, i));
-  const nextKeys = (read.fragment.toArray() as (Y.XmlElement | Y.XmlText)[]).map(key);
+  const next = read.fragment.toArray() as (Y.XmlElement | Y.XmlText)[];
+  const nextKeys = next.map(key);
 
   // Never wipe the doc to empty. Both call sites already guard on a zero-block
   // parse, but this is exported — make it safe by construction.
@@ -448,40 +468,88 @@ export function applyReadMarkdown(fragment: Y.XmlFragment, read: ReadableMarkdow
         'falling back to a destructive replace — thread anchors in this doc will orphan',
     );
     // Built before the delete, so a throw leaves the doc as it was.
-    const next = parseLines(read.lines, read.opts).blocks;
-    fragment.delete(0, fragment.length);
-    fragment.push(next);
+    const all = parseLines(read.lines, read.opts).blocks;
+    run(() => {
+      fragment.delete(0, fragment.length);
+      fragment.push(all);
+    });
     return true;
   }
 
-  // Longest common subsequence → which old blocks survive, and what each
-  // maps to in the new list.
-  const n = prevKeys.length;
-  const m = nextKeys.length;
-  const { keptA: keptOld, keptB: keptNew } = lcsKept(prevKeys, nextKeys);
-  if (keptOld.size === n && keptNew.size === m) return false;
+  // Which old blocks survive, and what each maps to in the new list.
+  const accepted = acceptedIdx.map((i) => prev[i]!);
+  const patches: Array<() => void> = [];
+  const pairs = pairBlocks(accepted, prevKeys, next, nextKeys).filter(([i, j]) => {
+    if (prevKeys[i] === nextKeys[j]) return true;
+    const patch = tagPatch(accepted[i]!, next[j]!);
+    if (patch) patches.push(patch);
+    return patch !== null;
+  });
+  const [n, m] = [accepted.length, next.length];
+  if (pairs.length === n && pairs.length === m && patches.length === 0) return false;
 
   // The blocks to insert are built again from their own lines: an integrated
   // Yjs type can't be re-parented into the live fragment. Built before the
-  // first deletion, so a throw leaves the doc as it was.
+  // first write, so a throw leaves the doc as it was.
+  const keptNew = new Set(pairs.map(([, j]) => j));
   const inserts = new Map<number, Y.XmlElement>();
   for (let j = 0; j < m; j++) {
     if (!keptNew.has(j)) inserts.set(j, blockAt(read, j));
   }
 
-  // Deletions first, right-to-left so earlier indices stay valid. `keptOld`
-  // indexes the ACCEPTED (non-suggested) blocks; map back through acceptedIdx
-  // so fully-suggested blocks are never deleted.
-  for (let a = n - 1; a >= 0; a--) {
-    if (!keptOld.has(a)) fragment.delete(acceptedIdx[a]!, 1);
+  if (patches.length > 0) {
+    run(() => {
+      for (const patch of patches) patch();
+    });
   }
-  // The fragment now holds the kept accepted blocks in order, interleaved
-  // with any surviving fully-suggested blocks. Insert new block j where the
-  // j-th accepted block sits (append past the end), counting suggested
-  // blocks as transparent — so a proposal stays attached to its preceding
-  // accepted neighbor.
-  for (const [j, block] of inserts) fragment.insert(acceptedInsertPos(fragment, j), [block]);
+  const keptOld = new Set(pairs.map(([i]) => i));
+  const isTag = (block: Y.XmlElement | Y.XmlText) =>
+    block instanceof Y.XmlElement && isMdxFlow(block);
+  const cuts = [...pairs.filter(([i]) => isTag(accepted[i]!)), [n, m] as const];
+  let [i, j] = [0, 0];
+  for (const [toOld, toNew] of cuts) {
+    const gone = new Set(accepted.slice(i, toOld).filter((_, k) => !keptOld.has(i + k)));
+    const added = [...inserts].filter(([k]) => k >= j && k < toNew);
+    [i, j] = [toOld + 1, toNew + 1];
+    if (gone.size === 0 && added.length === 0) continue;
+    run(() => {
+      // Deletions first, right-to-left so earlier indices stay valid; a
+      // fully-suggested block is in no list here, so it is never deleted.
+      const now = fragment.toArray() as (Y.XmlElement | Y.XmlText)[];
+      for (let k = now.length - 1; k >= 0; k--) if (gone.has(now[k]!)) fragment.delete(k, 1);
+      // Everything above new block k is in place, so it goes where the k-th
+      // accepted block sits (append past the end). Suggested blocks are not
+      // counted, so a proposal stays attached to its preceding accepted
+      // neighbor.
+      for (const [k, block] of added) fragment.insert(acceptedInsertPos(fragment, k), [block]);
+    });
+  }
   return true;
+}
+
+/** The old and new blocks that are the same one, in order: the longest run of
+ *  equal ones and, between them, the MDX tags that only changed. */
+function pairBlocks(
+  prev: (Y.XmlElement | Y.XmlText)[],
+  prevKeys: string[],
+  next: (Y.XmlElement | Y.XmlText)[],
+  nextKeys: string[],
+): Array<[number, number]> {
+  const changed = (blocks: (Y.XmlElement | Y.XmlText)[], keys: string[], others: string[]) => {
+    const there = new Set(others);
+    return blocks.some((b, i) => b instanceof Y.XmlElement && isMdxFlow(b) && !there.has(keys[i]!));
+  };
+  if (changed(prev, prevKeys, nextKeys) || changed(next, nextKeys, prevKeys)) {
+    return pairPieces(
+      prev.map((b, i) => blockPiece(b, prevKeys[i]!)),
+      next.map((b, j) => blockPiece(b, nextKeys[j]!)),
+      // All of them together count for less than one block that did not change.
+      1 / LCS_CELL_BUDGET,
+    );
+  }
+  const { keptA, keptB } = lcsKept(prevKeys, nextKeys);
+  const to = [...keptB];
+  return [...keptA].map((i, k) => [i, to[k]!]);
 }
 
 /** Index in `fragment` of the j-th accepted (non-fully-suggested) block, or

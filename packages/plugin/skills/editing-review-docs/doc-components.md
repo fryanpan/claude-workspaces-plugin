@@ -141,7 +141,7 @@ export default function mount(el, props, state, source) {
 | `canWrite` | False on a read-only page and once the block is gone. It can change, so read it each time. |
 | `text()` | The tag's exact source. |
 | `on(fn)` | Calls `fn(text, by, changes)` after each change. `by` is `'here'` for a change made through this component on this page, else `'elsewhere'`. `changes` is `[{ from, to, insert }]`, with offsets into the text before the change. Returns the unsubscribe. |
-| `range(from, to)` | A span that keeps its place as others type. Text inserted at either end is inside it. |
+| `range(from, to)` | A span that keeps its place as others type and as the file changes. Text inserted at either end is inside it. Its `gone` is true once the words it was made on, or the tag, were taken out of the doc; it is then empty, so do not write to it. |
 | `edit(changes, opts?)` | Applies `[{ from, to, insert }]`, all offsets into the current `text()`, as one undo step. For a call at each key pass `{ typing: true }`: keys less than half a second apart then undo together. Returns `{ ok: true }`, or `{ ok: false, error }` with nothing changed. |
 | `undo()`, `redo()` | Only this page's changes made through this component. |
 | `onEdit(fn)` | The block's Edit button calls `fn(true)`, and Done calls `fn(false)`, in place of opening the source. |
@@ -153,6 +153,21 @@ Every `edit` changes the doc, and so the file. Each one rebuilds the component,
 so call `setEditing(true)` before the first and `setEditing(false)` when the
 person is done. Save as the person types: a write from the cleanup is refused
 when the block was deleted. `edit` escapes nothing: text you insert must be valid MDX. `richText` escapes for you.
+
+A change to the `.mdx` file on disk (a `git pull`, another editor) does not end
+an edit. The tag keeps its drawing, `source.on` hears the change as
+`'elsewhere'`, and this page's undo does not take it back. An open editor stays
+on its words, whether the file changed above the tag, below it, elsewhere in it
+or in those words. Two things cannot be kept:
+
+- The tag was taken out of the file, or cannot be told from another one. The
+  board compares ids first, so give a tag you edit a literal `id`; a tag with
+  no `id` is matched by its words. The component's cleanup runs, `canWrite` is
+  false and `edit` returns `this component is no longer in the doc`.
+- The passage being edited was taken out of the tag, or replaced with other
+  words. The component stays, the range's `gone` is true, and an open
+  `richText` editor keeps its words on show, stops taking input and says under
+  them that they are not saved.
 
 `find_and_replace` and `rewrite_thread_region` with `suggest: true` are refused
 inside a component with `inside-component`. A pending suggestion would leave

@@ -209,6 +209,17 @@ flush had written one onto a single line, the doc and its file serialized
 alike, so the attach never re-read it. The attach now re-types each such
 paragraph in place into the block the grammar makes, with the same text, so
 the file does not change.
+`prose-pair.ts` and `prose-patch-tag.ts` keep a component being edited alive
+when its file changes on disk. The reparse replaced any block whose source
+changed, which took the component's element, its drawing and whatever a person
+was typing in it. `prose-pair.ts` now says which changed tag is which, by id
+and then by shared words, and pairs nothing it cannot tell apart, since a wrong
+pair would put a person's next words in another tag. `prose-patch-tag.ts` then
+writes only the difference into the tag's text, one element or passage at a
+time, so a range held in one step never slides onto the next. The server applies
+the result as several transactions (`applyReadMarkdown`), because the editor's
+sync matches one transaction's blocks from both ends and would redraw a tag that
+has changes on both sides.
 `prose-image-line.ts` is the same repair for images and does not move the
 picture. An agent's text edit could leave a standalone `![alt](src)` line as
 paragraph text, which serializes to the same line as an image node, so no

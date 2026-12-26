@@ -1161,9 +1161,7 @@ export class FileBindings {
             if (prior === undefined) {
               this.backupExternalVersion(docId, currentSerialized, 'live');
             }
-            doc.ydoc.transact(() => {
-              prose.applyMarkdownToFragment(fragment, md, parseOptsFor(abs));
-            }, 'file-watch');
+            this.applyDisk(doc, fragment, prose.readMarkdown(md, parseOptsFor(abs)));
             prose.normalizeHeadingLevels(doc.ydoc);
           }
         }
@@ -2235,12 +2233,10 @@ export class FileBindings {
       blockTexts(fragment.toArray() as Y.XmlElement[]),
       blockTexts(disk.fragment.toArray() as Y.XmlElement[]),
     );
-    doc.ydoc.transact(() => {
-      // Block-level diff, not delete-all + push: blocks the rewrite didn't
-      // touch keep their Y.XmlText identity, so their thread anchors keep
-      // resolving instead of every thread in the doc orphaning.
-      prose.applyReadMarkdown(fragment, disk);
-    }, 'file-watch');
+    // Block-level diff, not delete-all + push: blocks the rewrite didn't
+    // touch keep their Y.XmlText identity, so their thread anchors keep
+    // resolving instead of every thread in the doc orphaning.
+    this.applyDisk(doc, fragment, disk);
     // The diff above keys blocks by their serialized markdown, so a block
     // whose only defect is an ATTRIBUTE (a legacy string heading level, which
     // serializes to the same `## …`) is correctly seen as unchanged and kept.
@@ -2256,6 +2252,12 @@ export class FileBindings {
     if (delta.net === 0) binding.lastSyncError = undefined;
     if (worthKeeping(delta)) this.recordBlocksDropped(doc, binding, liveBefore, delta);
     return { ok: true };
+  }
+
+  /** Take the file's text into the doc, as somebody else's change: `run` of
+   *  `applyReadMarkdown` says why it is several transactions. */
+  private applyDisk(doc: LiveDoc, fragment: Y.XmlFragment, disk: prose.ReadableMarkdown): void {
+    prose.applyReadMarkdown(fragment, disk, (write) => doc.ydoc.transact(write, 'file-watch'));
   }
 
   /**
@@ -2420,9 +2422,7 @@ export class FileBindings {
     // FORWARD. A shortened copy is applied by the same arm as an edited one,
     // and the words it drops were only ever in the `.ydoc`.
     const delta = blockDelta(blockTexts(fragment.toArray() as Y.XmlElement[]), blockTexts(blocks));
-    doc.ydoc.transact(() => {
-      prose.applyReadMarkdown(fragment, disk);
-    }, 'file-watch');
+    this.applyDisk(doc, fragment, disk);
     const sidsAfter = new Set(suggestOps.scanSuggestions(fragment).keys());
     const droppedSids = [...sidsBefore].filter((sid) => !sidsAfter.has(sid));
     // Same as reparseFromDisk: a block whose only defect is a legacy string

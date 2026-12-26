@@ -327,6 +327,7 @@ export function mdxFlowNodeView(
     contentDOM: code,
     update(next) {
       if (!isMdxFlowNode(next)) return false;
+      if (next !== node && component?.isOther(next, editor)) return false;
       node = next;
       schedule();
       showComment();
