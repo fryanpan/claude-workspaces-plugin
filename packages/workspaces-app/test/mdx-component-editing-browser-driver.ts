@@ -35,7 +35,16 @@ import {
   resolveChromeBin,
 } from '../../../scripts/ui-shot-lib.ts';
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
-import { ALICE, BOB, DOC, PLAIN, STEPS, STORY, WORDS } from './mdx-component-editing-story.ts';
+import {
+  ALICE,
+  BOB,
+  DOC,
+  PLAIN,
+  STEPS,
+  STORY,
+  WATCH_BOX,
+  WORDS,
+} from './mdx-component-editing-story.ts';
 import { type FollowReading, followPhase } from './mdx-component-follow-browser-phase.ts';
 
 /** The corner buttons a reader can see. */
@@ -71,6 +80,8 @@ export interface EditingReading {
   alice: string;
   bob: string;
   disk: string;
+  /** What could have cost either page a key as both typed. */
+  lost: [string[], string[]];
   /** How often each page drew the component while both typed. */
   drawsWhileEditing: [number, number];
   /** The words on both pages once Alice undid everything Alice typed. */
@@ -291,6 +302,7 @@ async function main(): Promise<void> {
     await caret(alice, 0);
     await caret(bob, WORDS.length);
     step('type on both, a key each at a time');
+    for (const tab of [alice, bob]) await tab.evaluate(WATCH_BOX);
     for (let i = 0; i < Math.max(ALICE.length, BOB.length); i++) {
       await Promise.all([
         ALICE[i] ? alice.send('Input.insertText', { text: ALICE[i] }) : null,
@@ -306,7 +318,13 @@ async function main(): Promise<void> {
     const onDisk = () =>
       /<Story id="ferry">(.*)<\/Story>/.exec(readFileSync(file, 'utf8'))?.[1] ?? '';
     await until('the file', async () => (onDisk().length === long ? true : null)).catch(() => {});
-    const typed = { alice: await words(alice), bob: await words(bob), disk: onDisk() };
+    const lostOn = async (tab: Cdp) => (await tab.evaluate('window.storyLost')) as string[];
+    const typed = {
+      alice: await words(alice),
+      bob: await words(bob),
+      disk: onDisk(),
+      lost: [await lostOn(alice), await lostOn(bob)] as [string[], string[]],
+    };
     const drawsWhileEditing: [number, number] = [
       (await draws(alice)) - drew[0],
       (await draws(bob)) - drew[1],

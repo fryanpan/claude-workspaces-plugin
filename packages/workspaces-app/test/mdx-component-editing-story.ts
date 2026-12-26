@@ -28,7 +28,8 @@ export const STORY = `export default function mount(el, props, state, source) {
   words.textContent = read();
   let last = read();
   box.addEventListener('input', () => {
-    source.edit([{ ...span(), insert: box.value }]);
+    const out = source.edit([{ ...span(), insert: box.value }]);
+    if (!out.ok) page.storyLost?.push('refused: ' + out.error);
     last = box.value;
   });
   const stop = source.on((_text, by) => {
@@ -57,6 +58,28 @@ export const STORY = `export default function mount(el, props, state, source) {
   };
 }
 `;
+
+/** Run in a page: lists in `window.storyLost` whatever could cost the text box
+ *  a key from now on: its focus going, to what and by whose call, and a write
+ *  refused. */
+export const WATCH_BOX = `(() => {
+  const lost = (window.storyLost = []);
+  const name = (el) => (el ? el.tagName + '.' + el.className : 'nothing');
+  const calls = [];
+  for (const verb of ['focus', 'blur']) {
+    const was = HTMLElement.prototype[verb];
+    HTMLElement.prototype[verb] = function (...args) {
+      calls.push(verb + ' on ' + name(this) + (new Error().stack ?? '').split('\\n').slice(2, 6).join(''));
+      return was.apply(this, args);
+    };
+  }
+  document.addEventListener('focusout', (e) => {
+    if (!(e.target instanceof HTMLTextAreaElement)) return;
+    lost.push('focus to ' + name(e.relatedTarget) + ' after ' + (calls.at(-1) ?? 'no call'));
+  }, true);
+  window.addEventListener('blur', () => lost.push('the window lost focus'));
+  return true;
+})()`;
 
 /** Draws one line, and never asks for the Edit button. */
 export const PLAIN = `export default function mount(el) {

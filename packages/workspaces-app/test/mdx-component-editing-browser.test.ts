@@ -58,6 +58,7 @@ describe.skipIf(CHROME === null)('a component that edits its own tag, on two pag
   it(
     'keeps every key both pages typed at once, on both pages and in the file',
     () => {
+      expect(r.lost).toEqual([[], []]);
       expect([r.alice, r.bob, r.disk]).toEqual([TYPED, TYPED, TYPED]);
     },
     CASE_MS,
