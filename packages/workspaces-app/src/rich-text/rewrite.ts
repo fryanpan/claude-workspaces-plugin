@@ -12,7 +12,14 @@
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { alignBlocks } from './align.ts';
 import { type Change, applyChanges, changesBetween, matchRuns } from './diff.ts';
-import { itemNear, newOpeners, numbered, oneNumber, withRawNeighbours } from './neighbours.ts';
+import {
+  itemNear,
+  newEntities,
+  newOpeners,
+  numbered,
+  oneNumber,
+  withRawNeighbours,
+} from './neighbours.ts';
 import { fitsCell, shapeOf } from './shape.ts';
 import type { ParsedSource, SourceBlock, SourceGrammar, WrittenBlock } from './source-blocks.ts';
 import { SEP, type SourceMode } from './source-codec.ts';
@@ -367,14 +374,17 @@ function patched(
       spell(after, c.at, c.at + c.insert.length, grammar.chips, { ...how, item });
     return { from, to, insert };
   });
-  for (const mark of opens.kept) {
-    const from = at[mark.was] ?? stop;
+  const respell = (n: number, insert: string) => {
+    const from = at[n] ?? stop;
     // One the author escaped already, or that a change rewrites, needs nothing.
-    if (end[mark.was] !== from + 1) continue;
-    if (wide.some((c) => c.from <= mark.was && mark.was < c.to)) continue;
-    const insert = spell(after, mark.now, mark.now + 1, grammar.chips, how);
+    if (end[n] !== from + 1 || wide.some((c) => c.from <= n && n < c.to)) return;
     changes.push({ from, to: from + 1, insert });
+  };
+  for (const { was: n, now } of opens.kept) {
+    respell(n, spell(after, now, now + 1, grammar.chips, how));
   }
+  if (!comment)
+    for (const n of newEntities(before, after, edits, grammar.chips)) respell(n, '&amp;');
   const all = [...changes, ...escapedIn(bare, changes, was.source)].sort((x, y) => x.from - y.from);
   return applyChanges(
     was.source.slice(start, stop),

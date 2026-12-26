@@ -68,9 +68,12 @@ export interface RichTextHandle {
 const COMPOSITION_SETTLE_MS = 50;
 
 /** Whether `changes` are what one key does: a character, which may be stored as
- *  an entity, put in or taken out. */
-const isTyping = (changes: Change[]): boolean =>
-  changes.length === 1 && changes.every((c) => c.insert.length <= 8 && c.to - c.from <= 8);
+ *  an entity, put in or taken out. The key that completes an entity's name also
+ *  escapes the `&` before it. */
+const isTyping = (changes: Change[]): boolean => {
+  const keyed = changes.filter((c) => c.to > c.from || c.insert !== 'amp;');
+  return keyed.length === 1 && keyed.every((c) => c.insert.length <= 8 && c.to - c.from <= 8);
+};
 
 /** Words that turn a paragraph into another block as they are typed. */
 const STARTS_BLOCK = /^(?:(?:#{1,6}|[-+*>]|\d+\.|```\S*|~~~\S*|\$\$|___|\*\*\*)\s|---|—-)$/;

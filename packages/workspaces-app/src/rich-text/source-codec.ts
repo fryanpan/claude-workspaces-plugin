@@ -13,7 +13,7 @@ import {
   mathTextAt,
   mdxInlineEnd,
 } from '@claude-workspaces/core/prose';
-import { CODE_ESCAPE, entityChar, startsEntity } from './entities.ts';
+import { CODE_ESCAPE, entityChar, readsAsEntity, startsEntity } from './entities.ts';
 
 /** Text between tags, or one item of a numbered list in a `{/* … *\/}`. */
 export type SourceMode = 'text' | 'comment';
@@ -114,7 +114,7 @@ export function encodeCode(text: string, inCell = false): string {
       ch === '>' ||
       ch === '{' ||
       ch === '}' ||
-      (ch === '&' && startsEntity(text, i)) ||
+      (ch === '&' && readsAsEntity(text, i)) ||
       (inCell && ch === '|');
     out += special ? literal(ch) : ch;
   }
