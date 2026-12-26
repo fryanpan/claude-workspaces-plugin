@@ -67,9 +67,10 @@ export interface StateHook {
 export interface SourceRange {
   readonly from: number;
   readonly to: number;
-  /** True when the words it was made on, or the whole tag, were taken out of
-   *  the doc, here or in the file. The range is then empty, and a write to it
-   *  would land beside somebody else's words. */
+  /** True when the whole tag went, or a change, here or in the file, left no
+   *  certain place for the range. The words may still be in the tag. The range
+   *  is then empty, and a write to it would land beside somebody else's
+   *  words. */
   readonly gone: boolean;
   text(): string;
 }

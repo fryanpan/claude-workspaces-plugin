@@ -31,6 +31,7 @@ import {
 } from './prose-fragment.ts';
 import { parseMarkdownBlocks, textContent } from './prose-markdown.ts';
 import { MDX_FLOW_LANGUAGE, type MarkdownParseOptions } from './prose-mdx.ts';
+import { takeLostThreads } from './prose-tag-comments.ts';
 import { SUGGEST_DELETE_MARK, SUGGEST_INSERT_MARK } from './suggest.ts';
 
 /** Where insertBlocksAfterAnchor splices relative to the anchor's block. */
@@ -102,6 +103,17 @@ function tableOf(el: Y.XmlElement): Y.XmlElement | null {
   return null;
 }
 
+interface TextAnchor {
+  kind: 'text-range';
+  startRel: Uint8Array;
+  endRel: Uint8Array;
+  snippet: { text: string };
+}
+interface OtherAnchor {
+  kind: 'element' | 'orphan';
+  original?: TextAnchor | OtherAnchor;
+}
+
 const inMdxFlow = (text: Y.XmlText | undefined) =>
   text?.parent instanceof Y.XmlElement &&
   text.parent.getAttribute('language') === MDX_FLOW_LANGUAGE;
@@ -132,45 +144,42 @@ export function autoReanchorDoc(
   let reanchored = 0;
   let stillOrphan = 0;
 
-  threads.forEach((threadMap) => {
-    const anchor = threadMap.get('anchor') as
-      | { kind: 'text-range'; startRel: Uint8Array; endRel: Uint8Array; snippet: { text: string } }
-      | { kind: 'element' | 'orphan' }
-      | undefined;
-    if (!anchor || anchor.kind !== 'text-range') return;
-    checked++;
+  const changed = takeLostThreads(doc);
+
+  threads.forEach((threadMap, id) => {
+    const now = threadMap.get('anchor') as TextAnchor | OtherAnchor | undefined;
+    const original = now?.kind === 'orphan' ? now.original : now;
+    if (original?.kind !== 'text-range') return;
+    const anchor = original as TextAnchor;
     const start = resolveRelativePositionRaw(doc, anchor.startRel);
+    // Of the orphans, only one this sweep made in a component's tag is looked
+    // for again: the file may bring its words back.
+    if (now?.kind === 'orphan' && !inMdxFlow(start?.node)) return;
+    checked++;
     const end = resolveRelativePositionRaw(doc, anchor.endRel);
-    // A component's tag keeps its text node when its file changes, so the ends
-    // of words that moved inside it still resolve, with nothing between them.
-    const emptied =
-      start?.node === end?.node && start?.offset === end?.offset && inMdxFlow(start?.node);
-    if (start && end && !emptied) return;
+    const moved = now?.kind === 'orphan' || changed.has(id);
+    if (start && end && !moved) return;
+    const orphan = () => {
+      stillOrphan++;
+      // Its ends resolve, on words the comment is not about.
+      if (start && end) markThreadOrphan(doc, threadMap, opts.transactionOrigin);
+    };
     // `snippet` is required by the type but not by anything that has ever
     // written one — a hand-written anchor can omit it, and this sweep is
     // where the missing property is first read.
     const needle = anchor.snippet?.text;
-    if (!needle) {
-      stillOrphan++;
-      return;
-    }
+    if (!needle) return orphan();
     const walk = (walked ??= walkProse(fragment));
     const first = walk.plainText.indexOf(needle);
-    if (first < 0 || walk.plainText.indexOf(needle, first + 1) >= 0) {
-      // zero or multiple matches — don't guess
-      stillOrphan++;
-      return;
-    }
+    // zero or multiple matches — don't guess
+    if (first < 0 || walk.plainText.indexOf(needle, first + 1) >= 0) return orphan();
     const startSeg = walk.segments.find(
       (s) => first >= s.docOffset && first < s.docOffset + s.length,
     );
     const endSeg = walk.segments.find(
       (s) => first + needle.length > s.docOffset && first + needle.length <= s.docOffset + s.length,
     );
-    if (!startSeg || !endSeg) {
-      stillOrphan++;
-      return;
-    }
+    if (!startSeg || !endSeg) return orphan();
     const startRel = Y.createRelativePositionFromTypeIndex(
       startSeg.node,
       first - startSeg.docOffset,

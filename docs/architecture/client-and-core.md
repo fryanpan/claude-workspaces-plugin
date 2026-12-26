@@ -212,15 +212,21 @@ the file does not change.
 `prose-pair.ts` and `prose-patch-tag.ts` keep a component being edited alive
 when its file changes on disk. The reparse replaced any block whose source
 changed, which took the component's element, its drawing and whatever a person
-was typing in it. `prose-pair.ts` now says which changed tag is which, by id
-and then by shared words, and pairs nothing it cannot tell apart, since a wrong
-pair would put a person's next words in another tag. `prose-patch-tag.ts` then
-writes only the difference into the tag's text, one piece at a time, so a range
-held in one step does not slide onto the next. `prose-tag-parts.ts` says what the
-pieces are: elements, passages, list items, attributes and the strings in an
-expression. A comment on words that moved inside the tag finds them again
-through `autoReanchorDoc`. The server applies
-the result as several transactions (`applyReadMarkdown`), because the editor's
+was typing in it. Now a changed tag keeps its element and only the pieces that
+changed are written, each taken out and put in whole (`prose-tag-parts.ts` says
+what the pieces are). A wrong match would put a person's next words in another
+step, so `prose-pair.ts` pairs only what is certain: pieces that did not change
+and are the only ones like it, and what holds words that are in the tag once
+before and once after. Ids, positions and likeness decide nothing. The patch
+then checks every range that could be held on a piece, and a tag that fails, or
+costs too much to compare, is replaced as before.
+Three things follow from writing into a text that stays. `prose-tag-comments.ts`
+marks each comment whose words changed under it, so that `autoReanchorDoc` finds
+the words again or reports the thread. `prose-late-edit.ts` remembers, in memory,
+what each file change took out: an edit merged later that was made on those
+words has no place, so the tag is put back as the file has it. A component's undo
+skips a step whose place is gone (`mdx-component-source.ts`). The server applies
+one file as several transactions (`applyReadMarkdown`), because the editor's
 sync matches one transaction's blocks from both ends and would redraw a tag that
 has changes on both sides.
 `prose-image-line.ts` is the same repair for images and does not move the

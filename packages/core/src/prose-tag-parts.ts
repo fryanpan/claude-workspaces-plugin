@@ -2,13 +2,9 @@
  * An MDX tag's source cut into the pieces a person would name: the elements
  * and passages between its tags, the attributes on one, the items of a list in
  * a comment, the strings in an expression. `prose-patch-tag.ts` keeps each of
- * them, edits inside it, or takes it out whole.
- *
- * What is not cut is compared as one run of words, and there a range on some
- * of the words can slide onto others when they change places. So anything that
- * holds several people's words has to come apart here.
+ * them or takes it out whole, so what one person is typing in has to be a
+ * piece of its own here.
  */
-import { componentTagIds } from './mdx-components.ts';
 import { mdxInlineEnd, scanOpenTag, skipBraces, skipString } from './prose-mdx.ts';
 import type { Piece } from './prose-pair.ts';
 
@@ -16,14 +12,16 @@ import type { Piece } from './prose-pair.ts';
  *  an opening tag, or the inside of an expression. */
 type Kind = 'prose' | 'comment' | 'open' | 'code';
 
-export interface Stretch {
-  text: string;
+interface Span {
   from: number;
   to: number;
-  as: Kind;
 }
 
-type Inside = Omit<Stretch, 'text'>;
+/** A stretch of the text and the parts it is made of, in order, end to end. */
+export interface Cut extends Span {
+  as: Kind;
+  parts: Part[];
+}
 
 /** A piece, with the whitespace after it. */
 export interface Part extends Piece {
@@ -31,139 +29,200 @@ export interface Part extends Piece {
   /** Where the piece ends and the whitespace after it starts. */
   end: number;
   to: number;
-  /** The stretches of it that are cut again, in order. */
-  inside: Inside[];
+  /** The one run of words it is, when it is no more than that. */
+  leaf?: Span;
+  /** What it is made of, when it holds other pieces. */
+  inside: Cut[];
 }
 
-type Cut = Omit<Part, 'end' | 'to' | 'key' | 'weight' | 'inside'> & { inside?: Inside[] };
+interface Found {
+  name: string;
+  end: number;
+  leaf?: Span;
+  inside?: Array<Span & { as: Kind }>;
+}
+
+/** Tags inside tags are read once for each level, and a `<` with no end is
+ *  looked for to the end of the text; past this many characters read the tag
+ *  is not cut. */
+const MOST_READ = 10_000_000;
+
+/** Thrown for a tag that would take too long to cut. */
+export class TooLong extends Error {}
 
 /** A line that starts something of its own: a list item, a heading, a table
  *  row, a quote, or a `[mark]`. */
 const OWN_LINE = /^[ \t]*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|[|>[]|$)/;
-
+/** What such a line starts with, which is not its words: a list is numbered
+ *  again when an item is put in it. */
+const MARK = /(?:[-*+]|\d+[.)]|#{1,6})(?=\s)/y;
+const FRAME = /<[\w$.:-]*|\/?>/y;
 const ATTRIBUTE = /[A-Za-z_$][\w$:.-]*/y;
 
-const letters = (s: string) => s.replace(/[^\p{L}\p{N}]/gu, '').length;
+const matchAt = (re: RegExp, s: string, at: number): string | undefined => {
+  re.lastIndex = at;
+  return re.exec(s)?.[0];
+};
 
-/** The literal `id` on an opening tag. A bare number is where a piece stands
- *  in its list, and the next one put above it takes it over. */
-function idOf(open: string): string | undefined {
-  const id = componentTagIds(open)[0];
-  return id !== undefined && /^\d+$/.test(id) ? undefined : id;
-}
-
-/** The element at `from`, which ends at `end`. */
-export function elementAt(s: string, from: number, end: number): Cut {
+function elementAt(s: string, from: number, end: number): Found {
   const open = scanOpenTag(s, from);
-  const name = /^<[\w$.:-]*/.exec(s.slice(from, end))?.[0] ?? '<';
-  const about = s.slice(from, open?.end ?? end);
-  const id = open ? idOf(about) : undefined;
+  const name = matchAt(FRAME, s, from) ?? '<';
+  if (!open) return { name, end };
   const close = s.lastIndexOf('</', end - 1);
-  const holds = open && !open.selfClosing && close >= open.end;
-  return {
-    // One with children is never one without: what is on the tag is not where
-    // its words were.
-    name: holds ? name : `${name}/`,
-    text: holds ? s.slice(open.end, close) : '',
-    about,
-    from,
-    ...(id !== undefined ? { id } : {}),
-    inside: [
-      ...(open ? [{ from, to: open.end, as: 'open' as const }] : []),
-      ...(holds ? [{ from: open.end, to: close, as: 'prose' as const }] : []),
-    ],
-  };
+  const tag = { from, to: open.end, as: 'open' as const };
+  // One with children is never one without: a range on the words between its
+  // tags has no place in the other.
+  if (open.selfClosing || close < open.end) return { name: `${name}/`, end, inside: [tag] };
+  return { name, end, inside: [tag, { from: open.end, to: close, as: 'prose' }] };
 }
 
 /** What `{…}` between `from` and `end` holds. */
-function insideBraces(s: string, from: number, end: number): Inside {
-  const open = /^\{\s*\/\*/.exec(s.slice(from, end))?.[0].length;
-  const close = /\*\/\s*\}$/.exec(s.slice(from, end))?.index;
-  if (open !== undefined && close !== undefined && s.indexOf('*/', from + open) === from + close) {
+function insideBraces(s: string, from: number, end: number): Span & { as: Kind } {
+  const text = s.slice(from, end);
+  const open = /^\{\s*\/\*/.exec(text)?.[0].length;
+  const close = text.indexOf('*/', open);
+  if (open !== undefined && close >= open && /^\s*\}$/.test(text.slice(close + 2))) {
     return { from: from + open, to: from + close, as: 'comment' };
   }
   return { from: from + 1, to: end - 1, as: 'code' };
 }
 
-/** The `name=value` at `at` on an opening tag, and where it ends. */
-function attributeAt(s: string, at: number, to: number): [Cut, number] | null {
-  ATTRIBUTE.lastIndex = at;
-  const name = ATTRIBUTE.exec(s)?.[0];
+/** The `name=value` at `at` on an opening tag. */
+function attributeAt(s: string, at: number, to: number): Found | null {
+  const name = matchAt(ATTRIBUTE, s, at);
   if (name === undefined) return null;
-  const cut: Cut = { name: '=', id: name, text: '', from: at };
   const eq = /^\s*=\s*/.exec(s.slice(at + name.length, to))?.[0];
-  if (eq === undefined) return [cut, at + name.length];
+  if (eq === undefined) return { name: `=${name}`, end: at + name.length };
   const value = at + name.length + eq.length;
   if (!/["'{]/.test(s[value] ?? '')) return null;
-  const end = s[value] === '{' ? skipBraces(s, value) : skipString(s, value);
+  const braces = s[value] === '{';
+  const end = braces ? skipBraces(s, value) : skipString(s, value);
   if (end === null || end > to) return null;
-  if (s[value] === '{') cut.inside = [insideBraces(s, value, end)];
-  return [{ ...cut, text: s.slice(value, end) }, end];
+  if (braces) return { name: `=${name}`, end, inside: [insideBraces(s, value, end)] };
+  return { name: `=${name}`, end, leaf: { from: value + 1, to: end - 1 } };
 }
 
-/** The part of its own that starts at `k`, and where it ends, or null for
- *  text that belongs to the run around it. */
-function cutAt(s: string, k: number, { as, from, to }: Stretch): [Cut, number] | null {
-  if (as === 'comment') return null;
+/** The piece that starts at `k` whatever stands around it, or null for text
+ *  that belongs to the run it is in. */
+function foundAt(s: string, k: number, as: Kind, from: number, to: number): Found | null {
   const ch = s[k] as string;
-  if (as === 'open') {
-    if (ch !== '{')
-      return k > from && /[\s"'}]/.test(s[k - 1] as string) ? attributeAt(s, k, to) : null;
+  if (as === 'open' && ch !== '{') {
+    if (k === from || ch === '>' || (ch === '/' && s[k + 1] === '>')) {
+      const frame = matchAt(FRAME, s, k);
+      return frame === undefined ? null : { name: 'frame', end: k + frame.length };
+    }
+    return /[\s"'}]/.test(s[k - 1] as string) ? attributeAt(s, k, to) : null;
   }
+  if (as === 'comment') return null;
   if (as === 'code' && /["'`]/.test(ch)) {
     const end = skipString(s, k);
-    return end !== null && end <= to ? [{ name: ch, text: s.slice(k, end), from: k }, end] : null;
+    if (end === null || end > to) return null;
+    return { name: 'string', end, leaf: { from: k + 1, to: end - 1 } };
   }
   if (ch !== '<' && (ch !== '{' || as === 'code')) return null;
   const end = mdxInlineEnd(s, k);
   if (end === null || end > to) return null;
-  if (ch === '<') return [elementAt(s, k, end), end];
+  if (ch === '<') return elementAt(s, k, end);
   const inside = insideBraces(s, k, end);
-  return [{ name: `{${inside.as}`, text: s.slice(k, end), from: k, inside: [inside] }, end];
+  return { name: `{${inside.as}`, end, inside: [inside] };
 }
 
-export function partsOf(stretch: Stretch): Part[] {
-  const { text: s, from, to, as } = stretch;
-  const out: Part[] = [];
-  const add = (cut: Cut, end: number) => {
-    let next = end;
-    while (next < to && /\s/.test(s[next] as string)) next++;
-    const text = s.slice(cut.from, end);
-    const key = `${cut.name} ${text}`;
-    out.push({ inside: [], ...cut, key, weight: 1 + letters(text), end, to: next });
-    return next;
+const isSpace = (ch: string | undefined) => ch !== undefined && /\s/.test(ch);
+
+/** Every run of words in `parts`, however deep: a number or a sign alone says
+ *  too little to tell one piece from another. */
+const wordsIn = (s: string, parts: readonly Part[]): string[] =>
+  parts
+    .flatMap((p) => (p.leaf ? [s.slice(p.leaf.from, p.leaf.to)] : [...p.words]))
+    .filter((words) => /\p{L}/u.test(words));
+
+/** `text` between `from` and `to`, cut as `as` says and then further down. */
+export function cutText(text: string, from = 0, to = text.length, as: Kind = 'prose'): Cut {
+  let read = 0;
+  const reading = (size: number) => {
+    read += size;
+    if (read > MOST_READ) throw new TooLong();
   };
-  let k = from;
-  while (k < to && /\s/.test(s[k] as string)) k++;
-  if (k > from) {
-    out.push({
-      name: 'space',
-      text: '',
-      key: 'space',
-      weight: 0.5,
-      from,
-      end: from,
-      to: k,
-      inside: [],
-    });
-  }
-  while (k < to) {
-    const cut = cutAt(s, k, stretch);
-    if (cut) {
-      k = add(...cut);
-      continue;
+  const cut = (span: Span & { as: Kind }): Cut => {
+    reading(span.to - span.from);
+    const parts: Part[] = [];
+    const add = (at: number, found: Found) => {
+      let next = found.end;
+      while (next < span.to && isSpace(text[next])) next++;
+      const inside = (found.inside ?? []).map(cut);
+      // What is on a tag says which one it is only when nothing is in it.
+      const words = wordsIn(text, inside.at(-1)?.parts ?? []);
+      const { name, end, leaf } = found;
+      const key = `${name} ${text.slice(at, end)}`;
+      const weak = name === 'mark';
+      parts.push({
+        name,
+        key,
+        words,
+        weak,
+        from: at,
+        end,
+        to: next,
+        inside,
+        ...(leaf ? { leaf } : {}),
+      });
+      return next;
+    };
+    const find = (k: number) => {
+      const found = foundAt(text, k, span.as, span.from, span.to);
+      if (/[<{"'`]/.test(text[k] as string)) reading((found?.end ?? text.length) - k);
+      return found;
+    };
+    const lines = span.as === 'prose' || span.as === 'comment';
+    let k = span.from;
+    while (k < span.to && isSpace(text[k])) k++;
+    if (k > span.from) {
+      const space = { name: 'space', key: 'space', words: [], inside: [] };
+      parts.push({ ...space, from: span.from, end: span.from, to: k });
     }
-    let stop = k + 1;
-    while (stop < to && cutAt(s, stop, stretch) === null) {
-      if (s[stop] === '\n' && (as === 'prose' || as === 'comment')) {
-        const nl = s.indexOf('\n', stop + 1);
-        if (OWN_LINE.test(s.slice(stop + 1, nl < 0 ? to : Math.min(nl, to)))) break;
+    let fresh = true;
+    while (k < span.to) {
+      const mark = lines && fresh ? matchAt(MARK, text, k) : undefined;
+      const found = mark === undefined ? find(k) : { name: 'mark', end: k + mark.length };
+      if (found) {
+        const next = add(k, found);
+        fresh = mark === undefined && text.slice(found.end, next).includes('\n');
+        k = next;
+        continue;
       }
-      stop++;
+      let stop = k + 1;
+      while (stop < span.to && find(stop) === null) {
+        if (lines && text[stop] === '\n') {
+          const nl = text.indexOf('\n', stop + 1);
+          const line = text.slice(stop + 1, nl < 0 ? span.to : Math.min(nl, span.to));
+          if (OWN_LINE.test(line)) break;
+        }
+        stop++;
+      }
+      // The whitespace after the words is the part's own, but not its words.
+      while (isSpace(text[stop - 1])) stop--;
+      // What stands between the strings of an expression is not words.
+      const leaf = span.as === 'code' ? {} : { leaf: { from: k, to: stop } };
+      const next = add(k, { name: 'words', end: stop, ...leaf });
+      fresh = text.slice(stop, next).includes('\n');
+      k = next;
     }
-    // The whitespace after the words is the part's own, but not its words.
-    while (/\s/.test(s[stop - 1] as string)) stop--;
-    k = add({ name: 'words', text: s.slice(k, stop), from: k }, stop);
+    return { ...span, parts };
+  };
+  return cut({ from, to, as });
+}
+
+/** Whether `text` reads as one tag with every tag in it closed. */
+export function reads(text: string): boolean {
+  const half = (cut: Cut): boolean =>
+    cut.parts.some((p) => {
+      const loose = p.name === 'words' && cut.as === 'prose';
+      return loose ? /<[\w/>]/.test(text.slice(p.from, p.end)) : p.inside.some(half);
+    });
+  try {
+    const all = cutText(text);
+    return all.parts.filter((p) => p.name !== 'space').length === 1 && !half(all);
+  } catch {
+    return false;
   }
-  return out;
 }

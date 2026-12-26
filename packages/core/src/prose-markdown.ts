@@ -32,8 +32,9 @@ import {
   mathTextAt,
 } from './prose-math.ts';
 import { MDX_FLOW_LANGUAGE, type MarkdownParseOptions, mdxFlowEnd } from './prose-mdx.ts';
-import { pairPieces } from './prose-pair.ts';
-import { blockPiece, tagPatch } from './prose-patch-tag.ts';
+import { inBothOnce, pairPieces } from './prose-pair.ts';
+import { type TagPatch, blockPiece, tagPatch } from './prose-patch-tag.ts';
+import { watchAnchors } from './prose-tag-comments.ts';
 import { SUGGEST_INSERT_MARK } from './suggest.ts';
 
 /**
@@ -486,7 +487,7 @@ export function applyReadMarkdown(
 
   // Which old blocks survive, and what each maps to in the new list.
   const accepted = acceptedIdx.map((i) => prev[i]!);
-  const patches: Array<() => void> = [];
+  const patches: TagPatch[] = [];
   const pairs = pairBlocks(accepted, prevKeys, next, nextKeys).filter(([i, j]) => {
     if (prevKeys[i] === nextKeys[j]) return true;
     const patch = tagPatch(accepted[i]!, next[j]!);
@@ -506,8 +507,10 @@ export function applyReadMarkdown(
   }
 
   if (patches.length > 0) {
+    const anchors = watchAnchors(fragment, new Set(patches.map((p) => p.text)));
     run(() => {
-      for (const patch of patches) patch();
+      for (const patch of patches) patch.write();
+      anchors();
     });
   }
   const keptOld = new Set(pairs.map(([i]) => i));
@@ -546,21 +549,26 @@ function pairBlocks(
   next: (Y.XmlElement | Y.XmlText)[],
   nextKeys: string[],
 ): Array<[number, number]> {
-  const changed = (blocks: (Y.XmlElement | Y.XmlText)[], keys: string[], others: string[]) => {
-    const there = new Set(others);
-    return blocks.some((b, i) => b instanceof Y.XmlElement && isMdxFlow(b) && !there.has(keys[i]!));
-  };
-  if (changed(prev, prevKeys, nextKeys) || changed(next, nextKeys, prevKeys)) {
-    return pairPieces(
-      prev.map((b, i) => blockPiece(b, prevKeys[i]!)),
-      next.map((b, j) => blockPiece(b, nextKeys[j]!)),
-      // All of them together count for less than one block that did not change.
-      1 / LCS_CELL_BUDGET,
-    );
-  }
   const { keptA, keptB } = lcsKept(prevKeys, nextKeys);
   const to = [...keptB];
-  return [...keptA].map((i, k) => [i, to[k]!]);
+  const equal = [...keptA].map((i, k): [number, number] => [i, to[k]!]);
+  const isTag = (b: Y.XmlElement | Y.XmlText) => b instanceof Y.XmlElement && isMdxFlow(b);
+  const changed = (blocks: (Y.XmlElement | Y.XmlText)[], kept: Set<number>) =>
+    blocks.some((b, i) => !kept.has(i) && isTag(b));
+  if (!changed(prev, keptA) || !changed(next, keptB)) return equal;
+  const was = prev.map((b, i) => blockPiece(b, prevKeys[i]!));
+  const now = next.map((b, j) => blockPiece(b, nextKeys[j]!));
+  const words = (blocks: typeof was) => blocks.flatMap((b) => b.words);
+  const once = inBothOnce(words(was), words(now));
+  const out: Array<[number, number]> = [];
+  let [i, j] = [0, 0];
+  for (const [p, q] of [...equal, [was.length, now.length] as [number, number]]) {
+    const between = pairPieces(was.slice(i, p), now.slice(j, q), once);
+    out.push(...between.map(([a, b]): [number, number] => [i + a, j + b]));
+    if (p < was.length) out.push([p, q]);
+    [i, j] = [p + 1, q + 1];
+  }
+  return out;
 }
 
 /** Index in `fragment` of the j-th accepted (non-fully-suggested) block, or

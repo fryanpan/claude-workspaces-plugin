@@ -141,9 +141,9 @@ export default function mount(el, props, state, source) {
 | `canWrite` | False on a read-only page and once the block is gone. It can change, so read it each time. |
 | `text()` | The tag's exact source. |
 | `on(fn)` | Calls `fn(text, by, changes)` after each change. `by` is `'here'` for a change made through this component on this page, else `'elsewhere'`. `changes` is `[{ from, to, insert }]`, with offsets into the text before the change. Returns the unsubscribe. |
-| `range(from, to)` | A span that keeps its place as others type and as the file changes. Text inserted at either end is inside it. Its `gone` is true once the words it was made on, or the tag, were taken out of the doc; it is then empty, so do not write to it. |
+| `range(from, to)` | A span that keeps its place as others type and as the file changes. Text inserted at either end is inside it. Its `gone` is true once its place in the doc is gone or no longer certain; it is then empty, so do not write to it. |
 | `edit(changes, opts?)` | Applies `[{ from, to, insert }]`, all offsets into the current `text()`, as one undo step. For a call at each key pass `{ typing: true }`: keys less than half a second apart then undo together. Returns `{ ok: true }`, or `{ ok: false, error }` with nothing changed. |
-| `undo()`, `redo()` | Only this page's changes made through this component. |
+| `undo()`, `redo()` | Only this page's changes made through this component, less any whose place is gone. |
 | `onEdit(fn)` | The block's Edit button calls `fn(true)`, and Done calls `fn(false)`, in place of opening the source. |
 | `setEditing(on, resume?)` | While on, no rebuild replaces the component, and the button reads Done. When it goes off, the newest build mounts, and finds `resume` in `source.resume`. |
 | `richText(host, range, opts?)` | Puts the doc's editor on `range` inside `host`: the same markdown, shortcuts and formatting menu, live with other pages. It writes only what changed and escapes what is typed: `&lt;` typed as characters is stored as `&amp;lt;` and shows as typed on the board and on an HTML page. A quote block is refused, because the build refuses a bare `>`. `{ inComment: true }` is for one item of a numbered list inside `{/* … */}`. `{ menuIn: element }` puts the formatting menu in an element of yours, as below. Returns `{ focus(), destroy() }`. Absent where there is no doc editor, so check for it. |
@@ -169,23 +169,33 @@ onto more rows when it is narrow. It shows while the text has focus. Hidden, it
 keeps its room, so nothing moves as focus comes and goes. Editors that name the
 same element share one place in it. `destroy()` takes the menu out.
 
-A change to the `.mdx` file on disk (a `git pull`, another editor) does not end
-an edit. The tag keeps its drawing, `source.on` hears the change as
-`'elsewhere'`, and this page's undo does not take it back. An open editor stays
-on its words, whether the file changed above the tag, below it, elsewhere in it
-or in those words. The pieces the board tells apart are elements, passages with
-a blank line between them, list items and table rows, attributes, and quoted
-strings in an expression, so make a range on one of those. Two things cannot be
-kept:
+A change to the `.mdx` file on disk (a `git pull`, another editor) ends an
+edit only where the board cannot be certain of its place. With the change above
+the tag, below it, in another step or in another attribute, the tag keeps its
+drawing, an open editor stays on its words, `source.on` hears the change as
+`'elsewhere'`, and this page's undo does not take it back.
 
-- The tag was taken out of the file, or cannot be told from another one. The
-  board compares ids first, so give a tag you edit a literal `id`; a tag with
-  no `id`, or with a number for one, is matched by its words. The component's cleanup runs, `canWrite` is
-  false and `edit` returns `this component is no longer in the doc`.
-- The passage being edited was taken out of the tag, moved past others, or
-  replaced with other words. The component stays, the range's `gone` is true, and an open
-  `richText` editor keeps its words on show, stops taking input and says under
-  them that they are not saved.
+The board goes by words, never by an `id` or by position. Make a range on the
+words of one passage (a blank line ends it), one list item or table row, one
+attribute's value or one quoted string in an expression, or on everything
+between an element's two tags. A range that takes in the tags themselves can
+grow over a new neighbour. In these cases the edit ends:
+
+- The passage being edited changed in the file, was taken out, or changed
+  places with others. The component stays and the range's `gone` is true. `gone`
+  can be true while the words are still in the tag, when the board could not
+  tell that they are the same ones: read `text()` and make a new range to go on.
+  An open `richText` editor keeps its words on show, stops taking input and says
+  under them that they are not saved.
+- The tag was taken out of the file, or changed with no passage, attribute or
+  string of words left that is in it once before and once after. A tag that holds
+  a single passage is a new one when that passage changes. The component's
+  cleanup runs, `canWrite` is false, and `edit` returns `this component is no
+  longer in the doc`. If the tag is still in the file, a new drawing of it mounts.
+
+What somebody typed at the same moment, or offline, in words the file took out
+is lost, and the file's text stands. `undo()` skips a step that would put words
+back beside some that somebody else took out since.
 
 `find_and_replace` and `rewrite_thread_region` with `suggest: true` are refused
 inside a component with `inside-component`. A pending suggestion would leave

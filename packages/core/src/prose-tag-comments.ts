@@ -1,0 +1,69 @@
+/**
+ * Comments on words in an MDX tag that a file changes.
+ *
+ * `prose-patch-tag.ts` writes into the tag's own text, so an anchor on words
+ * the file took out still resolves, to whatever stands there now. An anchor
+ * whose words changed under it is marked here, and `autoReanchorDoc` then
+ * finds its words again or reports the thread, as it does for an anchor in a
+ * block that was replaced.
+ */
+import * as Y from 'yjs';
+import { resolveRelativePositionRaw } from './prose-fragment.ts';
+
+interface Ends {
+  startRel: Uint8Array;
+  endRel: Uint8Array;
+}
+
+/** The threads of each doc whose words a file changed. */
+const lost = new WeakMap<Y.Doc, Set<string>>();
+
+/** The threads marked since the last call. */
+export function takeLostThreads(doc: Y.Doc): ReadonlySet<string> {
+  const ids = lost.get(doc);
+  lost.delete(doc);
+  return ids ?? new Set();
+}
+
+/** Look at every anchor in `texts`, which are about to change. The answer is
+ *  called once they have: it marks each thread whose words are not the ones it
+ *  was on, and drops each such anchor an agent made for itself, which has no
+ *  words to be found by. */
+export function watchAnchors(fragment: Y.XmlFragment, texts: ReadonlySet<Y.XmlText>): () => void {
+  const doc = fragment.doc;
+  if (!doc) return () => {};
+  /** What `ends` cover in each of `texts`, or null for one in none of them. */
+  const covered = (ends: Ends): string | null => {
+    const [start, end] = [ends.startRel, ends.endRel].map((rel) =>
+      rel instanceof Uint8Array ? resolveRelativePositionRaw(doc, rel) : null,
+    );
+    if (!start || !end) return null;
+    const nodes = [...new Set([start.node, end.node])].filter((n) => texts.has(n));
+    if (nodes.length === 0) return null;
+    return JSON.stringify(
+      nodes.map((n) =>
+        n
+          .toString()
+          .slice(n === start.node ? start.offset : 0, n === end.node ? end.offset : undefined),
+      ),
+    );
+  };
+  const seen: Array<{ ends: Ends; was: string; changed: () => void }> = [];
+  const see = (ends: Ends | undefined, changed: () => void) => {
+    const was = ends && covered(ends);
+    if (was) seen.push({ ends, was, changed });
+  };
+  (doc.getMap('threads') as Y.Map<Y.Map<unknown>>).forEach((thread, id) => {
+    const anchor = thread.get('anchor') as (Ends & { kind: string }) | undefined;
+    if (anchor?.kind !== 'text-range') return;
+    see(anchor, () => lost.set(doc, (lost.get(doc) ?? new Set()).add(id)));
+  });
+  const own = doc.getMap('agent_anchors') as Y.Map<Y.Map<unknown>>;
+  own.forEach((entry, id) => {
+    const ends = { startRel: entry.get('startRel'), endRel: entry.get('endRel') } as Ends;
+    see(ends, () => own.delete(id));
+  });
+  return () => {
+    for (const { ends, was, changed } of seen) if (covered(ends) !== was) changed();
+  };
+}
