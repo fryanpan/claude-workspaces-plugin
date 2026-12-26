@@ -172,11 +172,6 @@ describe('pasted into the box', () => {
     expect(el.querySelector('pre')?.textContent).toBe(COMMAND);
   });
 
-  it('a shell loop keeps its indents and its `#` line', () => {
-    const loop = 'for f in *; do\n  # one pier\n  echo "$f"\ndone';
-    expect(posted(pasted(loop)).querySelector('pre')?.textContent).toBe(loop);
-  });
-
   it.each(['cat <<JSON', 'find . -name \\*.ts -o -name \\*.js', 'one\ntwo', '&lt;b&gt; <b>'])(
     '`%s` shows the same characters',
     (text) => {

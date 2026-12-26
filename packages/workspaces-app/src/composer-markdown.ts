@@ -228,11 +228,10 @@ export function readAsTyped(parser: BoxParser): (pasted: string) => string {
 }
 
 /** Whether pasted text is a shell command over several lines: a line that
- *  ends in ` \`, a here-document, or a `do … done` or `then … fi`. Read as markdown it would lose its
+ *  ends in ` \`, or a here-document. Read as markdown it would lose its
  *  indents, and its `#` lines would be headings. */
 export function isShellCommand(text: string): boolean {
   if (/^\s{0,3}(?:```|~~~)/m.test(text)) return false;
-  if (/(?:^|[\s;])(?:do|then)$/m.test(text) && /^\s*(?:done|fi)\b/m.test(text)) return true;
   const end = /<<-?\s*(['"]?)(\w+)\1/.exec(text)?.[2];
   const lines = text.split('\n').slice(1);
   return /\s\\\n/.test(text) || (end !== undefined && lines.some((l) => l.trim() === end));
