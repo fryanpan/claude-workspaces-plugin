@@ -25,6 +25,7 @@ import {
   tap,
   until,
 } from './follow-browser-kit.ts';
+import { holdRequests } from './hold-request.ts';
 import { readTrace, tracePage } from './page-trace.ts';
 import { quickPauses } from './quick-pauses.ts';
 import {
@@ -187,8 +188,19 @@ async function presence(
             ...(await readTrace(tab)),
           ].sort(),
         };
+
+  // The same arrival with the canvas's code held back. Mounting the canvas
+  // holds the page's main thread, so whoever is here is drawn before it.
+  const canvas = await holdRequests(tab, '*/canvas-island-*');
+  const again = navigate(tab, `${board.base}${B}/whiteboards/${whiteboard}`);
+  await until('the canvas asked for', () => (canvas.waiting() > 0 ? true : null));
+  const beforeCanvas = await until('the lead drawn before the canvas', async () =>
+    (await read<string | null>(tab, leadPlace)) === 'here' ? true : null,
+  ).catch(() => false);
+  await canvas.release();
+  await again;
   await closePerson(tab);
-  return { arrivalMs, liveMs, ...late };
+  return { arrivalMs, liveMs, beforeCanvas, ...late };
 }
 
 /** A question said on a whiteboard, and the answer reaching the open page. */

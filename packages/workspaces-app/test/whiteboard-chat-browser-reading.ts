@@ -39,6 +39,8 @@ export interface PresenceCase {
   liveMs: number;
   /** What the page saw, when either took longer than `LIVE_MS`. */
   late?: string[];
+  /** With the canvas's code held back: whether the lead was drawn anyway. */
+  beforeCanvas: boolean;
 }
 export type ArrivalCase = PresenceCase | { error: string };
 

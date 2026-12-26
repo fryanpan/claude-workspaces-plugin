@@ -101,6 +101,12 @@ const CASES: Record<WhiteboardChatPart, PartCases> = {
         expect(moved.liveMs, saw).toBeLessThan(LIVE_MS);
       }, 60_000);
 
+      it('shows who is here before the canvas has loaded', () => {
+        const moved = size(width).presence;
+        if ('error' in moved) throw new Error(moved.error);
+        expect(moved.beforeCanvas).toBe(true);
+      }, 60_000);
+
       it('says where a question was asked, and shows the answer with no reload', () => {
         const { whiteboard, workspaceId } = result();
         expect(size(width).live).toEqual({

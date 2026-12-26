@@ -21,6 +21,7 @@ import { mountDocStar } from '../doc-star.ts';
 import { ensureUserIdentity } from '../identity-prompt.ts';
 import { recordLibraryView } from '../library-view.ts';
 import { announceUser } from '../presence/announce-user.ts';
+import type { PagePresence } from '../presence/page-presence.ts';
 import type { CanvasHandle } from './canvas-island.ts';
 import {
   commitLocal,
@@ -95,6 +96,21 @@ async function boot(): Promise<void> {
   client.onStatus(showPresence);
   awareness.on('change', showPresence);
 
+  let canvas: CanvasHandle | null = null;
+  // The workspace's presence room: this person's pointer is their spot, and
+  // a followed spot on this board scrolls the view to it (presence/).
+  //
+  // Joined while the canvas is still loading. Mounting the canvas holds the
+  // page for over a second on a slow device, and joined just before that, the
+  // room's people were in hand and not drawn until it was over.
+  let room = null as PagePresence | null;
+  if (workspaceId) {
+    void joinRoom(workspaceId, docId, user, () => canvas).then((joined) => {
+      room = joined;
+      if (canvas) room?.follower.refresh();
+    });
+  }
+
   const [{ mountCanvas }] = await Promise.all([
     import('./canvas-island.ts'),
     new Promise<void>((r) => client.onReady(r)),
@@ -104,7 +120,6 @@ async function boot(): Promise<void> {
   host.className = 'wb-canvas';
   stage.append(host);
 
-  let canvas: CanvasHandle | null = null;
   // How many elements the canvas shows, on the body for anyone reading the
   // page from outside it (the headless test does).
   const noteCount = () => {
@@ -148,10 +163,6 @@ async function boot(): Promise<void> {
     awareness.setLocalStateField('pointer', { x: Math.round(p.x), y: Math.round(p.y) });
     room?.moveTo({ surface: 'whiteboard', docId, x: Math.round(p.x), y: Math.round(p.y) });
   };
-
-  // The workspace's presence room: this person's pointer is their spot, and
-  // a followed spot on this board scrolls the view to it (presence/).
-  const room = workspaceId ? await joinRoom(workspaceId, docId, user, () => canvas) : null;
 
   canvas = await mountCanvas(host, {
     initial: allSceneElements(ydoc),
