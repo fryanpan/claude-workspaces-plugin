@@ -37,6 +37,14 @@ const L = (href: string) => ({ link: { href } });
 
 const CASES: Array<{ name: string; md: string; ops: Op[] }> = [
   {
+    name: 'marks with a space inside both of them are the characters',
+    md: '5 ** 4 ** 3, a __ b __ c and x ~~ y ~~ z, then **bold**',
+    ops: [
+      ['5 ** 4 ** 3, a __ b __ c and x ~~ y ~~ z, then ', undefined],
+      ['bold', B],
+    ],
+  },
+  {
     // Positive control: a bold run wrapping a nested span with NO adjacent
     // text always round-tripped — it is here so a serializer that emits
     // nothing at all cannot pass this file.
@@ -377,7 +385,7 @@ describe('inline marks round-trip byte-identical AND parse to the meant shape', 
     expect(serializeOps([{ insert: ' x ', attributes: C }])).toBe('` x `\n');
   });
 
-  it('a close-then-reopen boundary never glues an ambiguous 4+ asterisk run (t-N8fCcpqZdJBp)', () => {
+  it('a close-then-reopen boundary never glues an ambiguous 4+ asterisk run', () => {
     // Bold emphasis meeting adjacent asterisk delimiters used to serialize as
     // literal ****/***** runs the parser could not read back, so the marks
     // died on the round trip. The reopened mark switches to its underscore
