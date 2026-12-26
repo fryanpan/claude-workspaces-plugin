@@ -51,9 +51,10 @@ describe.skipIf(CHROME === null)('browser tab titles', () => {
     const { live } = result();
     expect(live.map((l) => l.page)).toEqual(['doc', 'mock', 'task']);
     for (const l of live) {
-      expect(l.afterWorkspace.startsWith(`${l.workspace} · `), l.page).toBe(true);
-      expect(l.afterName, l.page).toBe(`${l.workspace} · ${l.name} · Workspaces`);
-      expect(l.sameDocument, l.page).toBe(true);
+      const saw = JSON.stringify(l);
+      expect(l.afterWorkspace.startsWith(`${l.workspace} · `), saw).toBe(true);
+      expect(l.afterName, saw).toBe(`${l.workspace} · ${l.name} · Workspaces`);
+      expect(l.sameDocument, saw).toBe(true);
     }
   });
 });
