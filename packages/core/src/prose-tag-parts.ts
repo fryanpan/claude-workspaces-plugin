@@ -207,7 +207,7 @@ export function cutText(text: string, from = 0, to = text.length, as: Kind = 'pr
     }
     let fresh = true;
     while (k < span.to) {
-      const mark = lines && fresh ? matchAt(MARK, text, k) : undefined;
+      const mark: string | undefined = lines && fresh ? matchAt(MARK, text, k) : undefined;
       const found = mark === undefined ? find(k) : { name: 'mark', end: k + mark.length };
       if (found) {
         const next = add(k, found);
@@ -280,9 +280,9 @@ export function repeatsAttribute(text: string): boolean {
  *  attributes and lists that no half was taken out of. */
 export function reads(text: string): boolean {
   // The scan of a tag counts opening and closing tags, whatever they are named.
-  const closed = ({ name = '', end, inside }: Part) =>
+  const closed = ({ name, end, inside }: Part) =>
     inside.length < 2 ||
-    text.slice(text.lastIndexOf('</', end - 1) + 2, end - 1).trim() === name.slice(1);
+    text.slice(text.lastIndexOf('</', end - 1) + 2, end - 1).trim() === name?.slice(1);
   const whole = (cut: Cut): boolean =>
     (cut.as !== 'open' || !(repeats(cut) || cut.parts.some((p) => p.name === 'words'))) &&
     (cut.as !== 'code' || strung(text, cut)) &&

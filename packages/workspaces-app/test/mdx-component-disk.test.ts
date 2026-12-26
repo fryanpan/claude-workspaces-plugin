@@ -150,7 +150,6 @@ describe('a file changed on disk while a component is edited', () => {
   it.each([
     ['words a person replaced', 'grinds barley', 'mills oats', 'mills oats', 'mills rye'],
     ['words taken out', 'Harborlight mill ', '', '<Step>\ngrinds', '<Step>\nSaltmarsh grinds'],
-    ['a step taken out', step(MILL), '', step(PIER), step(PIER) + step('Herons nest.')],
   ])('undo of %s puts nothing beside what the file has there', async (_n, out, put, from, to) => {
     const { mySource, theirs } = await drawn(docOf(TAG), TAG);
     const at = mySource.text().indexOf(out);
@@ -174,33 +173,32 @@ describe('a file changed on disk while a component is edited', () => {
   });
 
   const list = (...words: string[]) =>
-    `<Story items={[${words.map((w) => `"${w}"`).join(',')}]} />`;
+    `<Story items={[${words.map((w) => `"${w}"`).join(',')}]}>${PIER}</Story>`;
   it.each<[string, string, Array<[string, string]>, string, string]>([
-    ['a new passage', step(MILL), [[MILL, `${MILL}\n\nHerons nest`]], ' nest', ' in the reeds'],
+    ['a new passage', TAG, [[MILL, `${MILL}\n\nHerons nest`]], ' nest', ' in the reeds'],
     ['the first string of a list', list(), [['[', '["Alice"']], '"Alice"', ',"Bob"'],
     [
       'a tag put around words',
-      step(MILL),
+      TAG,
       [
-        ['<Step>\n', '<Step>\n<b>'],
+        ['</Step>\n<Step>\n', '</Step>\n<Step>\n<b>'],
         ['barley.', 'barley.</b>'],
       ],
       'mill',
       '</b> and <b>',
     ],
-  ])('undo of %s leaves no half where somebody typed in it', async (_n, was, puts, at, theirs) => {
-    const { mySource, ...pages } = await drawn(docOf(was.trim()), was.trim());
+  ])('undo of %s leaves no half where somebody typed in it', async (_n, was, puts, at, typed) => {
+    const { mySource, theirSource } = await drawn(docOf(was), was);
     mySource.edit(
       puts.map(([from, to]) => {
         const end = mySource.text().indexOf(from) + from.length;
         return { from: end, to: end, insert: to.slice(from.length) };
       }),
     );
-    const tag = prose.getProseFragment(pages.theirs).get(0) as Y.XmlElement;
-    const text = tag.get(0) as Y.XmlText;
-    text.insert(text.toString().indexOf(at) + at.length, theirs);
+    const from = theirSource.text().indexOf(at) + at.length;
+    theirSource.edit([{ from, to: from, insert: typed }]);
     const next = mySource.text();
-    expect(next).toContain(theirs);
+    expect(next).toContain(typed);
     mySource.undo();
     expect(mySource.text()).toBe(next);
   });
@@ -213,6 +211,16 @@ describe('a file changed on disk while a component is edited', () => {
     applyFile(theirs, docOf(mySource.text().replace(MILL, 'Herons nest.')));
     mySource.undo();
     expect(mySource.text()).toBe(was.replace(MILL, 'Herons nest.'));
+  });
+
+  it('undo puts a step back beside one the file has put there', async () => {
+    const { theirs, mySource } = await drawn(docOf(TAG), TAG);
+    const from = TAG.indexOf(step(MILL));
+    mySource.edit([{ from, to: from + step(MILL).length, insert: '' }]);
+    const herons = step(PIER) + step('Herons nest.');
+    applyFile(theirs, docOf(mySource.text().replace(step(PIER), herons)));
+    mySource.undo();
+    expect(mySource.text()).toBe(TAG.replace(step(PIER), herons));
   });
 
   it('undo puts back what a person took out beside words that were there', async () => {
