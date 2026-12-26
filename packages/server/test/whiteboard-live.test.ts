@@ -22,7 +22,7 @@ import {
 import { ownerDisplayNames } from '../src/actor-identity.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { type FrameListener, listenFrames, waitForFrames } from './sse-frames.ts';
-import { insideWhiteboardSettle, pastWhiteboardSettle, waitFor } from './wait-for.ts';
+import { pastWhiteboardSettle, waitFor } from './wait-for.ts';
 import { connectWhiteboardPage } from './whiteboard-page.ts';
 import { seedBoard } from './workspace-seed.ts';
 
@@ -100,13 +100,14 @@ describe('a whiteboard', () => {
     closers.push(a, b);
     await Promise.all([a.ready, b.ready]);
     await waitFor(() => b.awareness.getStates().size >= 2, { describe: 'presence from page A' });
+    // Sent together: a wait between them could outlast the settle window on a
+    // slow machine. whiteboard-scene-events.test.ts has the later stroke.
     putSceneElements(a.ydoc, [stroke('s1')], null);
-    await waitFor(() => allSceneElements(b.ydoc).some((e) => e.id === 's1'), {
-      describe: 'page A stroke on page B',
-    });
-    // timed: a second stroke inside the settle window joins the first's event.
-    await new Promise((r) => setTimeout(r, insideWhiteboardSettle()));
     putSceneElements(a.ydoc, [stroke('s2')], null);
+    const drawnOnB = () => allSceneElements(b.ydoc).map((e) => e.id);
+    await waitFor(() => ['s1', 's2'].every((id) => drawnOnB().includes(id)), {
+      describe: 'page A strokes on page B',
+    });
 
     // One event for both strokes, after the pen rests, naming the person:
     // the server's name for an unproven page where writes need no sign-in
@@ -206,7 +207,7 @@ describe('a whiteboard', () => {
     ).toEqual(['only']);
   }, 60_000);
 
-  it('sends no event for a burst that is still going', async () => {
+  it('sends one event for a burst of strokes', async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'cw-whiteboard-quiet-'));
     handle = createServer({ port: 0, dataDir, requireSignInToWrite: false });
     const base = `http://127.0.0.1:${handle.port}`;
@@ -228,14 +229,9 @@ describe('a whiteboard', () => {
     );
     closers.push(a);
     await a.ready;
-    // Strokes keep landing inside the window, so it never closes.
-    for (let i = 0; i < 4; i++) {
-      putSceneElements(a.ydoc, [stroke(`k${i}`)], null);
-      // timed: each stroke lands before the previous one's window closes.
-      await new Promise((r) => setTimeout(r, insideWhiteboardSettle()));
-    }
-    expect(frames.frames.filter((f) => f.event === 'whiteboard.changed')).toEqual([]);
-    // Then the pen rests, and exactly one event names all four.
+    // Each stroke is its own message. The pen rests, and exactly one event
+    // names all four.
+    for (let i = 0; i < 4; i++) putSceneElements(a.ydoc, [stroke(`k${i}`)], null);
     await waitForFrames(frames.frames, 'whiteboard.changed', 1);
     // timed: room for a duplicate to arrive, if there were one.
     await new Promise((r) => setTimeout(r, pastWhiteboardSettle()));

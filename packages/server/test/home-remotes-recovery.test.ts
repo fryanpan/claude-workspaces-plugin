@@ -69,7 +69,10 @@ describe('Home’s link to a board on another server recovers by itself', () => 
     answer = () => feed();
     logged = [];
     errors = spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
-      logged.push(args.join(' '));
+      const line = args.join(' ');
+      // Another test file's late line can land here. Any line that names the
+      // secret still counts, whoever wrote it.
+      if (line.startsWith('[home-remotes]') || line.includes(SECRET)) logged.push(line);
     });
     const config = parseHomeRemotesConfig(
       JSON.stringify({
