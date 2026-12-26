@@ -256,9 +256,11 @@ describe('what is gone from the file', () => {
     ['put in another place', ['Above.', 'Below.', DUSK]],
     ['made another component', ['Above.', DUSK.replaceAll('Story', 'Pier'), 'Below.']],
   ])('a component %s: its cleanup runs, and it is told why', async (_name, next) => {
-    let cleaned = 0;
+    // What the component can read as its cleanup runs, where it decides
+    // whether the words it holds are safe.
+    const cleaned: unknown[] = [];
     hooks.onMount = (m) => () => {
-      if (m.page === 'mine') cleaned++;
+      if (m.page === 'mine') cleaned.push([range.gone, m.source?.canWrite, m.source?.saved()]);
     };
     const { mine, theirs, mySource } = await drawn(docOf('Above.', TAG, 'Below.'), TAG);
     const at = TAG.indexOf(MILL);
@@ -266,7 +268,7 @@ describe('what is gone from the file', () => {
     mySource.setEditing(true);
     applyFile(theirs, docOf(...next));
     await drain();
-    expect([cleaned, mySource.canWrite, range.gone]).toEqual([1, false, true]);
+    expect(cleaned).toEqual([[true, false, false]]);
     expect(mySource.edit([{ from: 0, to: 0, insert: 'x' }])).toEqual(GONE);
     expect(md(mine)).toBe(written(docOf(...next)));
     expect(document.body.classList.contains('component-editing')).toBe(false);
