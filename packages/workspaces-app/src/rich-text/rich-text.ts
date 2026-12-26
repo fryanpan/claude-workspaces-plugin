@@ -294,6 +294,7 @@ class RichTextSession {
       );
       this.pull();
     });
+    if (range.gone) this.pull();
   }
 
   stop(): void {
@@ -329,7 +330,10 @@ class RichTextSession {
 
   /** Write what a person just changed. */
   private push(): void {
-    if (this.range.gone) return;
+    if (this.range.gone) {
+      this.pull();
+      return;
+    }
     const next = this.grammar.blocksOf(this.editor.state.doc);
     if (sameBlocks(next, this.seen.blocks)) return;
     const around = surroundings(this.source, this.range);

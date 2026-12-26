@@ -369,6 +369,7 @@ export function mdxFlowNodeView(
       schedule();
       showComment();
     },
+    pos: () => (typeof getPos === 'function' ? getPos() : undefined),
   };
   return self;
 }

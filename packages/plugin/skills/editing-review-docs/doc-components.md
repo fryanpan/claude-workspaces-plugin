@@ -176,8 +176,9 @@ edit goes on in the new tag:
 - The component stays mounted. `source.on` hears one change, `'elsewhere'`.
 - A range keeps its place when its words are unchanged and either everything
   before it or everything after it in the tag is too, or its words are in the
-  tag once before and once after. Otherwise its `gone` is true. Take a new range
-  from `text()` to go on.
+  tag once before and once after. Otherwise its `gone` is true. Take a
+  new range from `text()` to go on. If the file doubled the words right beside
+  themselves and changed something else too, the range can be on either copy.
 - `richText` keeps its focus and caret. When its range is gone it keeps the
   words on show, stops taking input, and says under them that they are not
   saved. Keys typed just before the change reached the page end this way too
