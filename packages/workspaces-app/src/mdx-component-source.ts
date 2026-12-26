@@ -286,8 +286,9 @@ export class BlockSource {
     };
     /** Why `mine` may not write now, or null. */
     const refusal = (): string | null => {
+      // No drawing took over from one whose tag went, so it was not replaced.
+      if (isGone(use()) && (block.handed ?? mine) === mine) return GONE;
       if (block.handed !== mine) return REPLACED;
-      if (isGone(use())) return GONE;
       return this.opts.canWrite() ? null : READ_ONLY;
     };
     const step = (verb: 'undo' | 'redo') => {
