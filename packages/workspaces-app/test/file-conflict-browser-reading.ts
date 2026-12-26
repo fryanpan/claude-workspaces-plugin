@@ -11,6 +11,10 @@ export interface ConflictReading {
   still: { before: TypingSpot; after: TypingSpot };
   /** Whether the notice lies over the line being typed. */
   coversLine: boolean;
+  /** The same after the caret goes to a line under the notice, and whether
+   *  that line was found. */
+  coversNextLine: boolean;
+  movedUnder: boolean;
   /** Whether all of the notice is inside the window. */
   inWindow: boolean;
   /** Keys typed with the notice up went in where the caret was. */

@@ -6,6 +6,7 @@ import { docSocketUrl } from '../doc-path.ts';
 import type { ChromeSelection } from '../doc/anchor-body.ts';
 import { el } from '../doc/chrome-dom.ts';
 import { wireThreadRangeClicks } from '../doc/chrome-panels.ts';
+import { mountFileConflictNotice } from '../doc/file-conflict-notice.ts';
 import { openThreadId } from '../doc/open-thread.ts';
 import type { MountContext } from '../mount-context.ts';
 import type { MountScope } from '../mount-scope.ts';
@@ -432,6 +433,7 @@ export async function openCompanionDoc(
   }
   const client = early ?? connect(docSocketUrl(location, opened.docId, 'markdown'));
   ctx.scope.onCleanup(() => client.close());
+  mountFileConflictNotice(client);
   return { docId: opened.docId, client, sourceUrl: opened.meta?.sourceUrl ?? '' };
 }
 

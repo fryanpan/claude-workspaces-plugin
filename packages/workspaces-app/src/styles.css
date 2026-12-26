@@ -3293,6 +3293,8 @@ body.composer-open #editor > .ProseMirror ::selection {
    Shrink-to-fit at left:50% has half the window, so say how wide. */
 .stale-client.file-conflict {
   width: max-content;
+  /* Up until dismissed, so a toast and its Undo show over it. */
+  z-index: 1199;
 }
 .stale-client__text {
   flex: 1 1 auto;

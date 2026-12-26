@@ -21,6 +21,7 @@ import {
   startEarlyRedline,
   startRedlineRequests,
 } from '../src/redline/redline-requests.ts';
+import { fakeDocClient, notices } from './file-conflict-client.ts';
 
 const ID = 'harborlight-0a1b2c3-live:docs~adr~0001-testing.md';
 const member = {
@@ -107,7 +108,8 @@ describe('the redline starts from the address', () => {
   });
 
   it('mounts the companion on the socket that was opened early', async () => {
-    const socket = fakeSocket();
+    const { client: socket, connect, conflict } = fakeDocClient();
+    const close = vi.spyOn(socket, 'close');
     const cleanups: (() => void)[] = [];
     const ctx = {
       ...member,
@@ -116,8 +118,14 @@ describe('the redline starts from the address', () => {
     const opened = { docId: 'harborlight-0a1b2c3-live:edit:docs~adr~0001-testing' };
     const companion = await openCompanionDoc(ctx, Promise.resolve(opened), Promise.resolve(socket));
     expect(companion?.client).toBe(socket);
+    // The companion is the doc the file is bound to, so its page is the one
+    // told that the file changed during an edit.
+    connect();
+    conflict();
+    expect(notices()).toHaveLength(1);
     for (const fn of cleanups) fn();
-    expect(socket.close).toHaveBeenCalled(); // and it closes with the page
+    expect(close).toHaveBeenCalled(); // and it closes with the page
+    expect(notices()).toHaveLength(0);
   });
 
   it('closes the early socket when the reader left before it was used', async () => {

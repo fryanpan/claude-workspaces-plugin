@@ -24,7 +24,6 @@ import {
 import { fallbackDocMeta, readDocMetaOrNull } from './doc-meta.ts';
 import { docIdFromPathOrNull } from './doc-path.ts';
 import { mountFileConflictNotice } from './doc/file-conflict-notice.ts';
-import { trackFileConflicts } from './file-conflict.ts';
 import type { DocMeta } from './mount-context.ts';
 import { WRITE_ACCESS_LOOKUP_MS, readSessionBody } from './signin/write-gate.ts';
 
@@ -137,8 +136,7 @@ export function cachedDocs(o: CachedDocsOptions): CachedDocs {
     tracker.onChange((access) => {
       if (typingAllowed(access)) remounted.delete(docId);
     });
-    trackFileConflicts(client);
-    mountFileConflictNotice(client.ydoc);
+    mountFileConflictNotice(client);
   };
   const dropRefused = (docId: string): void => {
     if (remounted.has(docId)) return;

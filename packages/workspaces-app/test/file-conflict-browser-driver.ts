@@ -183,19 +183,16 @@ async function main(): Promise<void> {
         const at = getSelection().focusNode;
         const line = (at instanceof Element ? at : at.parentElement).closest('p');
         const l = line.getBoundingClientRect();
-        const x = bar.querySelector('button').getBoundingClientRect();
         return {
           words: [...bar.childNodes].filter((c) => c.nodeName !== 'BUTTON')
             .map((c) => c.textContent).join(''),
           coversLine: n.top < l.bottom && l.top < n.bottom,
           inWindow: n.left >= 0 && n.top >= 0 && n.right <= innerWidth && n.bottom <= innerHeight,
-          x: { x: x.left + x.width / 2, y: x.top + x.height / 2 },
         };
       })()`)) as {
         words: string;
         coversLine: boolean;
         inWindow: boolean;
-        x: { x: number; y: number };
       };
       if (shots) {
         const png = (await cdp.send('Page.captureScreenshot', { format: 'png' })) as {
@@ -214,10 +211,49 @@ async function main(): Promise<void> {
         );
       await type(`-on-${tag}`);
       const typedOn = await has(`x-on-${tag}`);
+
+      // Put the caret on a line that lies under the notice, then back.
+      const movedUnder = Boolean(
+        await cdp.evaluate(`(() => {
+          const n = document.querySelector('${NOTICE}').getBoundingClientRect();
+          const under = [...document.querySelectorAll('#editor .ProseMirror p')].find((p) => {
+            const r = p.getBoundingClientRect();
+            return r.bottom > n.top && r.top < n.bottom;
+          });
+          const s = getSelection();
+          window.__back = [s.focusNode, s.focusOffset];
+          if (under) s.collapse(under.firstChild, 1);
+          return !!under;
+        })()`),
+      );
+      const overLine = `(() => {
+        const n = document.querySelector('${NOTICE}').getBoundingClientRect();
+        const l = getSelection().focusNode.parentElement.closest('p').getBoundingClientRect();
+        return n.top < l.bottom && l.top < n.bottom;
+      })()`;
+      const coversNextLine = await until('the notice off that line', async () =>
+        (await cdp.evaluate(overLine)) ? null : 'clear',
+      ).then(
+        () => false,
+        () => true,
+      );
+      await cdp.evaluate('getSelection().collapse(...window.__back)');
+      // Where its button is, once the page has heard of the caret's move.
+      const x = await until('the notice to stay put', async () => {
+        const at = () =>
+          cdp.evaluate(`(() => {
+            const r = document.querySelector('${NOTICE} button').getBoundingClientRect();
+            return [r.left + r.width / 2, r.top + r.height / 2];
+          })()`) as Promise<[number, number]>;
+        const first = await at();
+        await sleep(100);
+        const next = await at();
+        return first[1] === next[1] ? { x: next[0], y: next[1] } : null;
+      });
       for (const kind of ['mousePressed', 'mouseReleased']) {
         await cdp.send('Input.dispatchMouseEvent', {
           type: kind,
-          ...seen.x,
+          ...x,
           button: 'left',
           clickCount: 1,
         });
@@ -236,6 +272,8 @@ async function main(): Promise<void> {
         before: upBefore,
         still: { before, after },
         coversLine: seen.coversLine,
+        coversNextLine,
+        movedUnder,
         inWindow: seen.inWindow,
         typedOn,
         dismissed,

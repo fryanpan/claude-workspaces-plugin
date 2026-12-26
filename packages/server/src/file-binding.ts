@@ -2800,7 +2800,8 @@ export class FileBindings {
         gitHint,
       backupPath,
     );
-    this.p.tellFileConflict(doc, backupPath !== null);
+    // A doc suspended for a newer one on the same file writes nothing over it.
+    if (!binding.writeBackSuspended) this.p.tellFileConflict(doc, backupPath !== null);
     console.warn(
       `[doc-store] ${doc.docId}: disk↔doc conflict for ${binding.path}; kept live edits, reasserting to disk` +
         (backupPath ? ` (external version backed up to ${backupPath})` : '') +

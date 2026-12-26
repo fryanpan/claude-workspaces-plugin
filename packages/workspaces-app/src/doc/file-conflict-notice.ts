@@ -2,14 +2,14 @@
  * The doc page's notice that the doc's file changed during an edit and the
  * doc kept the edit. The same bar as "New version available"
  * (`stale-client.ts`): fixed over the page, so the text being typed does not
- * move, and up until it is dismissed.
+ * move, clear of the caret's line, and up until it is dismissed.
  *
  * It says "an edit", not "your edit": every open page is told, and the edit
  * may be another person's or an agent's.
  */
+import type { FeedbackClient } from '@claude-workspaces/core';
 import type { FileConflict } from '@claude-workspaces/core/mdx-component-runtime';
-import type * as Y from 'yjs';
-import { onFileConflict } from '../file-conflict.ts';
+import { onFileConflict, trackFileConflicts } from '../file-conflict.ts';
 
 const KEPT = 'This doc’s file changed during an edit, and the doc kept the edit.';
 const WITH_BACKUP =
@@ -17,32 +17,44 @@ const WITH_BACKUP =
 const NO_BACKUP =
   'The file’s version could not be saved as a backup; look for it in git or where it was written.';
 
-/** The space kept between the notice and the top of the text, in px. */
+/** The space kept between the notice and the words above or below it, in px. */
 const GAP = 8;
 
-/** The bottom of the line being typed, or null when nothing has the caret. */
-function caretBottom(): number | null {
+/** The line the caret is on, or null when nothing has the caret. */
+function caretLine(): DOMRect | null {
   const field = document.activeElement;
   if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
-    return field.getBoundingClientRect().bottom;
+    return field.getBoundingClientRect();
   const picked = document.getSelection();
-  if (!picked?.rangeCount) return null;
-  const caret = picked.getRangeAt(0).getClientRects()[0];
-  if (caret) return caret.bottom;
+  const at = picked?.focusNode;
+  if (!at) return null;
+  const caret = document.createRange();
+  caret.setStart(at, picked.focusOffset);
   // An empty line has no caret box of its own.
-  const at = picked.focusNode;
-  const line = at instanceof Element ? at : at?.parentElement;
-  return line ? line.getBoundingClientRect().bottom : null;
+  const line = at instanceof Element ? at : at.parentElement;
+  return caret.getClientRects()[0] ?? line?.getBoundingClientRect() ?? null;
 }
 
-/** Move the bar to the top of the text when the caret is at or near it. */
+/** Move the bar to the other end of the page when the caret's line is under
+ *  it, unless it would be under it there too. */
 function clearOfCaret(bar: HTMLElement): void {
-  const caret = caretBottom();
-  const box = bar.getBoundingClientRect();
-  if (caret === null || caret < box.top - box.height) return;
+  const line = caretLine();
+  if (!line) return;
+  const covers = () => {
+    const box = bar.getBoundingClientRect();
+    return line.bottom > box.top - GAP && line.top < box.bottom + GAP;
+  };
+  const put = (top: string) => {
+    bar.style.top = top;
+    bar.style.bottom = top && 'auto';
+  };
+  if (!covers()) return;
+  const was = bar.style.top;
+  // A phone's keyboard can push the top of the page out of view.
+  const seen = window.visualViewport?.offsetTop ?? 0;
   const text = document.getElementById('editor')?.getBoundingClientRect().top ?? 0;
-  bar.style.top = `${Math.max(0, text) + GAP}px`;
-  bar.style.bottom = 'auto';
+  put(was ? '' : `${Math.max(seen, text) + GAP}px`);
+  if (covers()) put(was);
 }
 
 function show({ backup }: FileConflict): HTMLElement {
@@ -66,16 +78,21 @@ function show({ backup }: FileConflict): HTMLElement {
   return bar;
 }
 
-/** Show the notice at each conflict on `ydoc`'s file, one at a time, until
- *  the page leaves the doc. */
-export function mountFileConflictNotice(ydoc: Y.Doc): void {
+/** Show the notice at each conflict on the file of `client`'s doc, one at a
+ *  time, until the page leaves the doc. */
+export function mountFileConflictNotice(client: FeedbackClient): void {
   let bar: HTMLElement | null = null;
-  const off = onFileConflict(ydoc, (conflict) => {
+  const follow = () => {
+    if (bar?.isConnected) clearOfCaret(bar);
+  };
+  document.addEventListener('selectionchange', follow);
+  trackFileConflicts(client);
+  onFileConflict(client.ydoc, (conflict) => {
     bar?.remove();
     bar = show(conflict);
   });
-  ydoc.once('destroy', () => {
-    off();
+  client.ydoc.once('destroy', () => {
+    document.removeEventListener('selectionchange', follow);
     bar?.remove();
   });
 }

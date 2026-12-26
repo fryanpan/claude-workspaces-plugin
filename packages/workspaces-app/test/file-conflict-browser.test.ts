@@ -71,6 +71,18 @@ describe.skipIf(CHROME === null)('a doc whose file changes while a person types'
   );
 
   it(
+    'moves off a line the caret goes to under it',
+    () => {
+      for (const r of readings) {
+        const at = `${r.width} ${r.caretIn}`;
+        expect(r.movedUnder, at).toBe(true);
+        expect(r.coversNextLine, at).toBe(false);
+      }
+    },
+    CASE_MS,
+  );
+
+  it(
     'goes away when dismissed, and typing goes on',
     () => {
       for (const r of readings) {

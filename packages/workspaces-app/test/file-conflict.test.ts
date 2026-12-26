@@ -3,13 +3,12 @@
  * Where the notice sits, and that nothing moves, needs a browser:
  * `file-conflict-browser.test.ts`.
  */
-import type { ConnectionStatus, FeedbackClient } from '@claude-workspaces/core';
-import * as encoding from 'lib0/encoding';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as Y from 'yjs';
+import type * as Y from 'yjs';
 import { mountFileConflictNotice } from '../src/doc/file-conflict-notice.ts';
 import { onFileConflict, trackFileConflicts } from '../src/file-conflict.ts';
 import { showStaleNotice } from '../src/stale-client.ts';
+import { fakeDocClient, notices } from './file-conflict-client.ts';
 import {
   TAG,
   drawn,
@@ -21,36 +20,21 @@ import {
   useSourcePages,
 } from './mdx-component-source-pages.ts';
 
-/** A doc's client whose socket the test opens and feeds by hand. */
-function tracked(ydoc = new Y.Doc()) {
-  let ws = new EventTarget();
-  let status: (s: ConnectionStatus) => void = () => {};
-  trackFileConflicts({
-    ydoc,
-    get ws() {
-      return ws;
-    },
-    onStatus(cb: (s: ConnectionStatus) => void) {
-      status = cb;
-      cb('connecting');
-    },
-  } as unknown as FeedbackClient);
-  const connect = () => {
-    ws = new EventTarget();
-    status('open');
-  };
-  connect();
-  const receive = (kind: number, body: string) => {
-    const enc = encoding.createEncoder();
-    encoding.writeVarUint(enc, kind);
-    encoding.writeVarString(enc, body);
-    const data = encoding.toUint8Array(enc).slice().buffer;
-    ws.dispatchEvent(new MessageEvent('message', { data }));
-  };
-  return { ydoc, connect, receive, conflict: () => receive(5, '{"backup":true}') };
+/** A client that is followed, with its socket open. */
+function tracked(ydoc?: Y.Doc) {
+  const page = fakeDocClient(ydoc);
+  trackFileConflicts(page.client);
+  page.connect();
+  return page;
 }
 
-const notices = () => [...document.querySelectorAll<HTMLElement>('.file-conflict')];
+/** A page with the notice mounted, and its socket open. */
+function noticed() {
+  const page = fakeDocClient();
+  mountFileConflictNotice(page.client);
+  page.connect();
+  return page;
+}
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -90,8 +74,7 @@ describe('the conflict frame', () => {
 
 describe('the notice', () => {
   it('shows one at a time, says what happened to the file’s version, and is dismissed', () => {
-    const page = tracked();
-    mountFileConflictNotice(page.ydoc);
+    const page = noticed();
     expect(notices()).toHaveLength(0);
     page.conflict();
     page.conflict();
@@ -107,16 +90,14 @@ describe('the notice', () => {
   });
 
   it('goes when the page leaves the doc', () => {
-    const page = tracked();
-    mountFileConflictNotice(page.ydoc);
+    const page = noticed();
     page.conflict();
-    page.ydoc.destroy();
+    page.client.close();
     expect(notices()).toHaveLength(0);
   });
 
   it('does not keep “New version available” from showing', () => {
-    const page = tracked();
-    mountFileConflictNotice(page.ydoc);
+    const page = noticed();
     page.conflict();
     showStaleNotice(document, () => {});
     showStaleNotice(document, () => {});

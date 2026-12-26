@@ -15,7 +15,8 @@ import { mayEditDocs } from './share/board-access.ts';
  *  saved before the doc was written over it. */
 export const MSG_FILE_CONFLICT = 5;
 
-/** Whether this socket is the open page of a person who may edit the doc. */
+/** Whether this socket is the open page of a person who may edit the doc, by
+ *  their level: a commenter hears nothing on a report-only board either. */
 function hearsConflicts({ data }: FeedbackWs): boolean {
   if (data.readOnly || data.presenceOnly || data.agent || !data.access) return false;
   return mayEditDocs(data.access.role);
