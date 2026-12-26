@@ -61,7 +61,7 @@ export type RichTextMaker = (
   host: HTMLElement,
   source: ComponentSource,
   range: SourceRange,
-  opts?: { placeholder?: string; inComment?: true },
+  opts?: { placeholder?: string; inComment?: true; menuIn?: HTMLElement },
 ) => RichTextHandle;
 
 export interface ComponentLive {

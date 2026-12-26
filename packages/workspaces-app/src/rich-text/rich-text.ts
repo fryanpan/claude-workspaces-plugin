@@ -53,6 +53,9 @@ export interface RichTextOptions {
   /** The range is one item of a numbered list inside a comment: Enter adds
    *  an indented line to the item, and only `*\/` is escaped. */
   inComment?: true;
+  /** Where the formatting menu goes, laid out in place; else it is fixed
+   *  above the text. */
+  menuIn?: HTMLElement;
 }
 
 export interface RichTextHandle {
@@ -146,7 +149,7 @@ export function createRichText(
   }
   host.appendChild(wrap);
   const live = session;
-  const bar = richTextBar(editor, wrap, imageDocId, inComment);
+  const bar = richTextBar(editor, wrap, imageDocId, inComment, opts.menuIn);
   const unwire = [
     wireLinkClicks(editor.view.dom, undefined),
     keepSelectAllInside(editor, host.ownerDocument),

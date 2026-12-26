@@ -146,13 +146,28 @@ export default function mount(el, props, state, source) {
 | `undo()`, `redo()` | Only this page's changes made through this component. |
 | `onEdit(fn)` | The block's Edit button calls `fn(true)`, and Done calls `fn(false)`, in place of opening the source. |
 | `setEditing(on, resume?)` | While on, no rebuild replaces the component, and the button reads Done. When it goes off, the newest build mounts, and finds `resume` in `source.resume`. |
-| `richText(host, range, opts?)` | Puts the doc's editor on `range` inside `host`: the same markdown, shortcuts and formatting menu, live with other pages. It writes only what changed and escapes what is typed. A quote block is refused, because the build refuses a bare `>`. `{ inComment: true }` is for one item of a numbered list inside `{/* … */}`. Returns `{ focus(), destroy() }`. Absent where there is no doc editor, so check for it. |
+| `richText(host, range, opts?)` | Puts the doc's editor on `range` inside `host`: the same markdown, shortcuts and formatting menu, live with other pages. It writes only what changed and escapes what is typed. A quote block is refused, because the build refuses a bare `>`. `{ inComment: true }` is for one item of a numbered list inside `{/* … */}`. `{ menuIn: element }` puts the formatting menu in an element of yours, as below. Returns `{ focus(), destroy() }`. Absent where there is no doc editor, so check for it. |
 | `saved()` | False while a change may not have reached the server. |
 
 Every `edit` changes the doc, and so the file. Each one rebuilds the component,
 so call `setEditing(true)` before the first and `setEditing(false)` when the
 person is done. Save as the person types: a write from the cleanup is refused
 when the block was deleted. `edit` escapes nothing: text you insert must be valid MDX. `richText` escapes for you.
+
+`richText` shows its formatting menu fixed above the text being typed in, over
+whatever is there. To give it a place of its own, make an element, put it in
+your component and pass it as `menuIn`:
+
+```ts
+const menu = document.createElement('div');
+el.append(menu, host);
+source.richText(host, range, { menuIn: menu });
+```
+
+The menu is then laid out in that element, as wide as the element, and wraps
+onto more rows when it is narrow. It shows while the text has focus. Hidden, it
+keeps its room, so nothing moves as focus comes and goes. Editors that name the
+same element share one place in it. `destroy()` takes the menu out.
 
 `find_and_replace` and `rewrite_thread_region` with `suggest: true` are refused
 inside a component with `inside-component`. A pending suggestion would leave
