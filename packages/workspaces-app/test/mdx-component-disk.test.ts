@@ -1,0 +1,318 @@
+/**
+ * A file changed on disk while a person edits in a component. The server
+ * replaces the tag's block whole, in one transaction. The page carries the open
+ * edit to the tag that came in its place when there is no doubt which that is,
+ * and otherwise says that the edit ended or that the words are not saved.
+ */
+import { prose } from '@claude-workspaces/core';
+import type { ComponentSource } from '@claude-workspaces/core/mdx-component-runtime';
+import type { Editor } from '@tiptap/core';
+import { describe, expect, it } from 'vitest';
+import type * as Y from 'yjs';
+import {
+  type Mounted,
+  docOf,
+  drain,
+  drawn,
+  file,
+  hooks,
+  insertBefore,
+  md,
+  on,
+  replace,
+  settle,
+  useSourcePages,
+} from './mdx-component-source-pages.ts';
+import { endOf, shown, type } from './rich-text-harness.ts';
+
+useSourcePages();
+
+const PIER = 'The ferry leaves the pier at noon.';
+const MILL = 'Harborlight mill grinds barley.';
+const step = (words: string) => `<Step>\n${words}\n</Step>\n`;
+const TAG = `<Story id="ferry">\n${step(PIER)}${step(MILL)}</Story>`;
+const DUSK = TAG.replace('noon', 'dusk');
+const NOT_SAVED =
+  'This text was changed, moved or taken out of the doc, so what is typed here is not saved.';
+const GONE = { ok: false, error: 'this component is no longer in the doc' };
+
+/** The server reads `markdown` off disk into its doc (`file-binding.ts`). */
+function applyFile(ydoc: Y.Doc, markdown: string): void {
+  const read = prose.readMarkdown(markdown, { mdx: true });
+  ydoc.transact(() => prose.applyReadMarkdown(prose.getProseFragment(ydoc), read), 'file-watch');
+}
+
+/** What the doc writes for `markdown`. */
+const written = (markdown: string) => prose.normalizeMarkdown(markdown, { mdx: true });
+const host = (name: string) => on(name).at(-1)?.host as HTMLElement;
+const status = (name: string) => {
+  const el = host(name).querySelector<HTMLElement>('.cw-rich-status');
+  return el?.hidden ? '' : el?.textContent;
+};
+
+/** The doc's editor on `words` of the tag, in the page's component. */
+function openOn(source: ComponentSource, words: string, name = 'mine'): Editor {
+  const at = source.text().indexOf(words);
+  source.setEditing(true);
+  source.richText?.(host(name), source.range(at, at + words.length));
+  const dom = host(name).querySelector('.ProseMirror') as HTMLElement & { editor: Editor };
+  return dom.editor;
+}
+
+describe('a file changed on disk while a component is edited', () => {
+  const many = Array.from({ length: 8 }, (_, i) => `Riverbend line ${i}.`);
+  const herons = step('Saltmarsh herons nest.');
+  const ABOVE = TAG.replace(step(MILL), herons + step(MILL));
+  const BELOW = TAG.replace(step(MILL), step(MILL) + herons);
+  const OARS = '<Pier id="oars">Oars.</Pier>';
+
+  it.each<[string, string[], string[]]>([
+    ['in a step above', [TAG], [DUSK]],
+    ['putting a step right above', [TAG], [ABOVE]],
+    ['putting a step right below', [TAG], [BELOW]],
+    ['in the steps above and below at once', [TAG], [BELOW.replace('noon', 'dusk')]],
+    ['above and below the tag', ['Above.', TAG, 'Below.'], ['New.', TAG, 'Below.', 'Last.']],
+    ['in all of them', ['Above.', TAG, 'Below.'], ['New.', 'Above it.', DUSK, 'Last.']],
+    ['taking out many blocks above', [...many, TAG, 'Below.'], [DUSK, 'Below it.']],
+    ['putting many above', [TAG], [...many, DUSK]],
+    ['putting another component above', ['Above.', TAG], ['Above.', OARS, DUSK]],
+    ['putting another component below', [TAG, 'Below.'], [DUSK, OARS, 'Below it.']],
+    ['taking out a component above', [OARS, 'Above.', TAG], ['Above, now.', DUSK]],
+    ['turning a component above to words', [OARS, TAG], ['Oars.', DUSK]],
+  ])('%s: the edit stays open, and the next key is saved', async (_name, was, next) => {
+    const cleaned: string[] = [];
+    hooks.onMount = (m: Mounted) => () => cleaned.push(m.page);
+    const { mine, theirs, mySource } = await drawn(docOf(...was), TAG);
+    const editor = openOn(mySource, MILL);
+    const { dom } = editor.view;
+    type(editor, ' Oats', endOf(editor, 'barley'));
+    const drew = on('mine').length;
+    const typed = (s: string) => s.replace('barley', 'barley Oats');
+    // The drawing's place in the page is never let go, which would lose focus.
+    const cut: Node[] = [];
+    const watch = new MutationObserver((all) => {
+      for (const m of all) cut.push(...m.removedNodes);
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    applyFile(theirs, typed(docOf(...next)));
+    file(mine, mySource.text(), 'b');
+    await drain();
+    watch.disconnect();
+    expect(cut.some((n) => n.contains(dom))).toBe(false);
+    expect([on('mine').length, cleaned.includes('mine')]).toEqual([drew, false]);
+    expect([dom.isConnected, editor.isDestroyed, editor.isEditable]).toEqual([true, false, true]);
+    type(editor, ' too');
+    expect(shown(editor)).toEqual(['Harborlight mill grinds barley Oats too.']);
+    const want = written(docOf(...next).replace('barley', 'barley Oats too'));
+    expect([md(mine), md(theirs)]).toEqual([want, want]);
+  });
+
+  it('twice, each time the edit goes on', async () => {
+    const { mine, theirs, mySource } = await drawn(docOf(TAG), TAG);
+    const editor = openOn(mySource, MILL);
+    applyFile(theirs, docOf(DUSK));
+    type(editor, ' Oats', endOf(editor, 'barley'));
+    applyFile(theirs, md(theirs).replace('dusk', 'dawn'));
+    type(editor, ' too');
+    expect(md(mine)).toBe(
+      written(docOf(TAG.replace('noon', 'dawn').replace('barley', 'barley Oats too'))),
+    );
+  });
+
+  it('is told once, as somebody else’s, with the smallest change', async () => {
+    const { theirs, mySource } = await drawn(docOf(TAG), TAG);
+    mySource.setEditing(true);
+    const at = TAG.indexOf(MILL);
+    const range = mySource.range(at, at + MILL.length);
+    const heard: unknown[] = [];
+    mySource.on((text, by, changes) => heard.push([text, by, changes, range.text()]));
+    applyFile(theirs, docOf(DUSK));
+    const from = TAG.indexOf('noon');
+    expect(heard).toEqual([[DUSK, 'elsewhere', [{ from, to: from + 4, insert: 'dusk' }], MILL]]);
+  });
+
+  it('is not taken back by undo, which holds only what was typed since', async () => {
+    const { theirs, mySource } = await drawn(docOf(TAG), TAG);
+    mySource.setEditing(true);
+    insertBefore(mySource, 'barley', 'old ');
+    applyFile(theirs, docOf(mySource.text().replace('noon', 'dusk')));
+    const after = mySource.text();
+    mySource.undo();
+    expect(mySource.text()).toBe(after);
+    insertBefore(mySource, 'barley', 'ripe ');
+    mySource.undo();
+    mySource.undo();
+    expect(mySource.text()).toBe(after);
+    mySource.redo();
+    expect(mySource.text()).toBe(after.replace('barley', 'ripe barley'));
+  });
+
+  it('two people in the component both stay in, and both are saved', async () => {
+    const { mine, theirs, mySource, theirSource } = await drawn(docOf('Above.', TAG), TAG);
+    const alice = openOn(mySource, MILL);
+    const bob = openOn(theirSource, PIER, 'theirs');
+    const next = TAG.replace('<Story id="ferry">', '<Story id="ferry" pace={2}>');
+    applyFile(theirs, docOf('Above it.', next));
+    await drain();
+    type(alice, ' Oats', endOf(alice, 'barley'));
+    type(bob, ' sharp', endOf(bob, 'noon'));
+    const want = next.replace('barley', 'barley Oats').replace('noon', 'noon sharp');
+    expect([on('mine').length, on('theirs').length]).toEqual([1, 1]);
+    expect([md(mine), md(theirs)]).toEqual([
+      written(docOf('Above it.', want)),
+      written(docOf('Above it.', want)),
+    ]);
+  });
+
+  it('the newest build draws once the edit is done', async () => {
+    const { mine, theirs, mySource } = await drawn(docOf(TAG), TAG);
+    mySource.setEditing(true);
+    applyFile(theirs, docOf(DUSK));
+    file(mine, DUSK, 'b');
+    await drain();
+    expect(on('mine').map((m) => m.hash)).toEqual(['a']);
+    mySource.setEditing(false);
+    await settle(() => on('mine').length === 2);
+    expect(on('mine').map((m) => m.hash)).toEqual(['a', 'b']);
+    expect(on('mine').at(-1)?.source?.text()).toBe(DUSK);
+  });
+});
+
+describe('two equal tags in one doc', () => {
+  const TWICE = docOf(TAG, 'Saltmarsh notes.', TAG);
+  const both = async () => {
+    const pages = await drawn(TWICE, TAG);
+    await settle(() => on('mine').length === 2);
+    const [first, second] = on('mine').sort((x, y) =>
+      x.host.compareDocumentPosition(y.host) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+    );
+    return {
+      ...pages,
+      first: first?.source as ComponentSource,
+      second: second?.source as ComponentSource,
+    };
+  };
+
+  it.each(['first', 'second'] as const)(
+    'the edit in one goes on when the file changes the %s',
+    async (which) => {
+      const pages = await both();
+      const { mine, theirs, first, second } = pages;
+      const tags: Record<'first' | 'second', string> = { first: TAG, second: TAG };
+      tags[which] = DUSK;
+      first.setEditing(true);
+      second.setEditing(true);
+      applyFile(theirs, docOf(tags.first, 'Saltmarsh notes.', tags.second));
+      await drain();
+      expect([first.text(), second.text()]).toEqual([tags.first, tags.second]);
+      insertBefore(first, 'barley', 'old ');
+      insertBefore(second, 'barley', 'ripe ');
+      expect(md(mine)).toBe(
+        written(
+          docOf(
+            tags.first.replace('barley', 'old barley'),
+            'Saltmarsh notes.',
+            tags.second.replace('barley', 'ripe barley'),
+          ),
+        ),
+      );
+    },
+  );
+
+  it('the edit ends when the file changes both, and writes in neither', async () => {
+    const { mine, theirs, first } = await both();
+    first.setEditing(true);
+    const next = docOf(DUSK, 'Saltmarsh notes.', TAG.replace('noon', 'dawn'));
+    applyFile(theirs, next);
+    await drain();
+    expect([first.canWrite, first.edit([{ from: 0, to: 0, insert: 'x' }])]).toEqual([false, GONE]);
+    expect(md(mine)).toBe(written(next));
+  });
+});
+
+describe('what is gone from the file', () => {
+  it.each<[string, string[]]>([
+    ['taken out', ['Above.', 'Below.']],
+    ['put in another place', ['Above.', 'Below.', DUSK]],
+    ['made another component', ['Above.', DUSK.replaceAll('Story', 'Pier'), 'Below.']],
+  ])('a component %s: its cleanup runs, and it is told why', async (_name, next) => {
+    let cleaned = 0;
+    hooks.onMount = (m) => () => {
+      if (m.page === 'mine') cleaned++;
+    };
+    const { mine, theirs, mySource } = await drawn(docOf('Above.', TAG, 'Below.'), TAG);
+    const at = TAG.indexOf(MILL);
+    const range = mySource.range(at, at + MILL.length);
+    mySource.setEditing(true);
+    applyFile(theirs, docOf(...next));
+    await drain();
+    expect([cleaned, mySource.canWrite, range.gone]).toEqual([1, false, true]);
+    expect(mySource.edit([{ from: 0, to: 0, insert: 'x' }])).toEqual(GONE);
+    expect(md(mine)).toBe(written(docOf(...next)));
+    expect(document.body.classList.contains('component-editing')).toBe(false);
+  });
+
+  it.each<[string, string]>([
+    ['changed', TAG.replace('grinds', 'always grinds')],
+    ['added to', TAG.replace('barley.', 'barley. And rye.')],
+    ['taken out', TAG.replace(step(MILL), step('Saltmarsh herons nest.'))],
+    ['made two of, with one right above', TAG.replace(step(MILL), step(MILL) + step(MILL))],
+  ])('the open words, %s: they stay on show as not saved', async (_name, next) => {
+    const { mine, theirs, mySource } = await drawn(docOf(TAG), TAG);
+    const at = TAG.indexOf(MILL);
+    const range = mySource.range(at, at + MILL.length);
+    const other = mySource.range(TAG.indexOf(PIER), TAG.indexOf(PIER) + PIER.length);
+    expect(range.gone).toBe(false);
+    const editor = openOn(mySource, MILL);
+    applyFile(theirs, docOf(next));
+    await drain();
+    expect([range.gone, range.text(), other.gone, other.text()]).toEqual([true, '', false, PIER]);
+    expect([on('mine').length, editor.isDestroyed, editor.isEditable]).toEqual([1, false, false]);
+    expect([shown(editor), status('mine')]).toEqual([[MILL], NOT_SAVED]);
+    type(editor, ' Oats', endOf(editor, 'barley'));
+    expect(md(mine)).toBe(written(docOf(next)));
+    // The rest of the component is still there to edit.
+    expect(insertBefore(mySource, 'noon', 'high ')).toEqual({ ok: true });
+  });
+
+  it('words a person deleted are not: the next key still lands', async () => {
+    const { mine, mySource } = await drawn(docOf(TAG), TAG);
+    const at = TAG.indexOf(MILL);
+    const range = mySource.range(at, at + MILL.length);
+    replace(mySource, MILL, '');
+    expect(range.gone).toBe(false);
+    mySource.edit([{ from: range.from, to: range.to, insert: 'Oars.' }]);
+    expect(range.text()).toBe('Oars.');
+    expect(md(mine)).toContain(step('Oars.'));
+  });
+});
+
+describe('keys typed as the file changes', () => {
+  it('are shown as not saved when the server had read the file before them', async () => {
+    const { mine, theirs, cut, join, mySource } = await drawn(docOf(TAG), TAG);
+    const editor = openOn(mySource, MILL);
+    cut();
+    type(editor, ' Oats', endOf(editor, 'barley'));
+    applyFile(theirs, docOf(DUSK));
+    join();
+    await drain();
+    expect(md(mine)).toBe(written(docOf(DUSK)));
+    expect(md(theirs)).toBe(md(mine));
+    expect([shown(editor), status('mine')]).toEqual([
+      ['Harborlight mill grinds barley Oats.'],
+      NOT_SAVED,
+    ]);
+    expect([editor.isDestroyed, editor.isEditable]).toEqual([false, false]);
+  });
+
+  it('are saved in the words a person opens after that', async () => {
+    const { mine, theirs, mySource } = await drawn(docOf(TAG), TAG);
+    openOn(mySource, MILL);
+    applyFile(theirs, docOf(TAG.replace('grinds', 'mills')));
+    mySource.setEditing(false);
+    host('mine').replaceChildren();
+    const editor = openOn(mySource, PIER);
+    type(editor, ' sharp', endOf(editor, 'noon'));
+    expect(md(mine)).toContain('at noon sharp.');
+  });
+});

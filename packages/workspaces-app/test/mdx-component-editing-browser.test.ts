@@ -2,7 +2,8 @@
  * A component that edits its own tag, on two real doc pages at once: every
  * key typed on both is kept, on the pages and in the file, no build replaces
  * the component meanwhile, one page's undo leaves the other's words, and the
- * corner buttons step aside at 430 wide and stay at 1180x820.
+ * corner buttons step aside at 430 wide and stay at 1180x820. A file changed
+ * on disk leaves an open edit open, and a tag taken out of the file ends it.
  */
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -20,6 +21,8 @@ const CASE_MS = 60_000;
 
 const TYPED = 'Alice says: The ferry runs hourly. Bob agrees.';
 const UNDONE = 'The ferry runs hourly. Bob agrees.';
+const NOT_SAVED =
+  'This text was changed, moved or taken out of the doc, so what is typed here is not saved.';
 
 let r: EditingReading;
 
@@ -73,6 +76,98 @@ describe.skipIf(CHROME === null)('a component that edits its own tag, on two pag
     'takes back only what its own page typed',
     () => {
       expect([r.aliceUndone, r.bobAfterUndo]).toEqual([UNDONE, UNDONE]);
+    },
+    CASE_MS,
+  );
+
+  it(
+    'stays open when the file changes on disk, in its own tag and around it',
+    () => {
+      const { file, ...page } = r.changed;
+      expect(page).toEqual({
+        draws: 0,
+        sameBox: true,
+        focused: true,
+        box: `${UNDONE}!`,
+        undone: UNDONE,
+      });
+      expect(file).toBe(`# Harborlight ferry
+
+The new log.
+
+Two boats now.
+
+import Story from './parts/story.tsx'
+import Plain from './parts/plain.tsx'
+import Steps from './parts/steps.tsx'
+
+<Story id="ferry" pace={2}>${UNDONE}!</Story>
+
+<Plain id="pier" />
+
+<Steps id="mill">
+<p>The pier opens at noon.</p>
+<p>The mill grinds barley.</p>
+<p>Herons nest on the roof.</p>
+</Steps>
+
+Saltmarsh notes below.
+`);
+    },
+    CASE_MS,
+  );
+
+  it(
+    'keeps the doc’s editor, its focus and its caret when other steps change on disk',
+    () => {
+      const { around } = r.follow;
+      const both = 'The mill old grinds barley daily.';
+      expect(around).toEqual({
+        alice: { same: true, focused: true, caret: 'The mill'.length },
+        bob: { same: true, focused: true, caret: 'The mill grinds barley'.length },
+        draws: [0, 0],
+        saved: both,
+        shown: [both, both],
+      });
+    },
+    CASE_MS,
+  );
+
+  it(
+    'loses no key typed as the file changes without saying so',
+    () => {
+      const { file, shown, status, keys } = r.follow.racing;
+      expect(keys).toBeGreaterThan(5);
+      expect(status === '' ? file : status).toBe(status === '' ? shown : NOT_SAVED);
+    },
+    CASE_MS,
+  );
+
+  it(
+    'keeps the words of a step the file changed on show, as not saved',
+    () => {
+      expect(r.follow.changed).toEqual({
+        shown: 'as they were',
+        status: NOT_SAVED,
+        editable: false,
+        saved: 'the file’s',
+      });
+    },
+    CASE_MS,
+  );
+
+  it(
+    'closes when its tag is taken out of the file, and is told why it may not write',
+    () => {
+      const { file, ...page } = r.gone;
+      expect(page).toEqual({
+        cleanups: 1,
+        boxes: 0,
+        canWrite: false,
+        edit: { ok: false, error: 'this component is no longer in the doc' },
+      });
+      expect(file).not.toContain('<Story');
+      expect(file).toContain('<Plain id="pier" />');
     },
     CASE_MS,
   );
