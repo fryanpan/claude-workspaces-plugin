@@ -141,13 +141,13 @@ export default function mount(el, props, state, source) {
 | `canWrite` | False on a read-only page and once the block is gone. It can change, so read it each time. |
 | `text()` | The tag's exact source. |
 | `on(fn)` | Calls `fn(text, by, changes)` after each change. `by` is `'here'` for a change made through this component on this page, else `'elsewhere'`. `changes` is `[{ from, to, insert }]`, with offsets into the text before the change. Returns the unsubscribe. |
-| `range(from, to)` | A span that keeps its place as others type. Text inserted at either end is inside it. |
+| `range(from, to)` | A span that keeps its place as others type. Text inserted at either end is inside it. Its `gone` is true once the tag is gone, or a change to the file left no certain place for the span. It is then empty: do not write to it. |
 | `edit(changes, opts?)` | Applies `[{ from, to, insert }]`, all offsets into the current `text()`, as one undo step. For a call at each key pass `{ typing: true }`: keys less than half a second apart then undo together. Returns `{ ok: true }`, or `{ ok: false, error }` with nothing changed. |
-| `undo()`, `redo()` | Only this page's changes made through this component. |
+| `undo()`, `redo()` | Only this page's changes made through this component, since the tag last changed in the file. |
 | `onEdit(fn)` | The block's Edit button calls `fn(true)`, and Done calls `fn(false)`, in place of opening the source. |
 | `setEditing(on, resume?)` | While on, no rebuild replaces the component, and the button reads Done. When it goes off, the newest build mounts, and finds `resume` in `source.resume`. |
 | `richText(host, range, opts?)` | Puts the doc's editor on `range` inside `host`: the same markdown, shortcuts and formatting menu, live with other pages. It writes only what changed and escapes what is typed: `&lt;` typed as characters is stored as `&amp;lt;` and shows as typed on the board and on an HTML page. A quote block is refused, because the build refuses a bare `>`. `{ inComment: true }` is for one item of a numbered list inside `{/* … */}`. `{ menuIn: element }` puts the formatting menu in an element of yours, as below. Returns `{ focus(), destroy() }`. Absent where there is no doc editor, so check for it. |
-| `saved()` | False while a change may not have reached the server. |
+| `saved()` | False while a change may not have reached the server, and once the block is gone. |
 
 Every `edit` changes the doc, and so the file. Each one rebuilds the component,
 so call `setEditing(true)` before the first and `setEditing(false)` when the
@@ -168,6 +168,30 @@ The menu is then laid out in that element, as wide as the element, and wraps
 onto more rows when it is narrow. It shows while the text has focus. Hidden, it
 keeps its room, so nothing moves as focus comes and goes. Editors that name the
 same element share one place in it. `destroy()` takes the menu out.
+
+A change to the `.mdx` file on disk (a `git pull`, another editor) replaces the
+whole tag. If a person is editing in the component (`setEditing(true)`), the
+edit goes on in the new tag:
+
+- The component stays mounted. `source.on` hears one change, `'elsewhere'`.
+- A range keeps its place when its words are unchanged and either everything
+  before it or everything after it in the tag is too, or its words are in the
+  tag once before and once after. Otherwise its `gone` is true. Take a
+  new range from `text()` to go on. If the file doubled the words right beside
+  themselves and changed something else too, the range can be on either copy.
+- `richText` keeps its focus and caret. When its range is gone it keeps the
+  words on show, stops taking input, and says under them that they are not
+  saved. Keys typed just before the change reached the page end this way too
+  when the file did not have them yet.
+- `undo()` starts afresh: it cannot take back what was typed before the change.
+
+The edit ends instead when the tag was taken out or moved past another block,
+when it now names another component, or when the tag changed and the same change
+to the file replaced, added or removed another tag of that component. The
+component's cleanup runs. By then every range's `gone` is true, `canWrite` and
+`saved()` are false, and `edit` returns `this component is no longer in the
+doc`. If the tag is still in the file, a new drawing of it mounts, with no
+`resume`: which tag the person was in is not certain.
 
 `find_and_replace` and `rewrite_thread_region` with `suggest: true` are refused
 inside a component with `inside-component`. A pending suggestion would leave

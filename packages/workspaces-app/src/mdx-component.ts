@@ -40,7 +40,9 @@ import {
  *
  * The tag's outermost component is handed the tag's source to read and write
  * (`mdx-component-source.ts`). While it says a person is editing in it, no
- * build mounts; the newest one mounts when it says they have stopped.
+ * build mounts; the newest one mounts when it says they have stopped. A change
+ * to the doc's file then replaces the tag's block, and the drawing goes on in
+ * the new one (`mdx-component-follow.ts`).
  */
 import { MDX_FLOW_LANGUAGE } from '@claude-workspaces/core/prose';
 import type { Editor } from '@tiptap/core';
@@ -194,6 +196,14 @@ export interface ComponentPlace {
   onEditing: () => void;
 }
 
+/** The nodes the editor made, by the blocks of the synced doc they show. */
+function nodesMade(editor: Editor): ReadonlyMap<unknown, unknown> | undefined {
+  const sync = ySyncPluginKey.getState(editor.state) as
+    | { binding?: { mapping?: ReadonlyMap<unknown, unknown> } }
+    | undefined;
+  return sync?.binding?.mapping;
+}
+
 /** One tag's live drawing: a host the component draws into, and a status
  *  line for a build that is pending or failed. */
 export class ComponentMount {
@@ -236,6 +246,7 @@ export class ComponentMount {
     });
     // The editor has redrawn the change by the time a microtask runs.
     const onBlocks = (tr: Y.Transaction) => {
+      this.source.tell();
       // A block's own text counts too: the sync can swap two blocks of one
       // kind by writing each one's words into the other.
       for (const [type, keys] of tr.changed)
@@ -244,9 +255,12 @@ export class ComponentMount {
           return;
         }
     };
+    const onChanged = (tr: Y.Transaction) => this.source.follow(tr);
+    live.ydoc.on('beforeObserverCalls', onChanged);
     live.ydoc.on('afterTransaction', onBlocks);
     this.stopObserve = () => {
       map.unobserve(onChange);
+      live.ydoc.off('beforeObserverCalls', onChanged);
       live.ydoc.off('afterTransaction', onBlocks);
     };
   }
@@ -254,6 +268,19 @@ export class ComponentMount {
   /** A person is editing in the component, so nothing may replace it. */
   get held(): boolean {
     return this.source.editing;
+  }
+
+  /** Whether the editor made `node` from the block being edited here. */
+  edits(node: PMNode, editor: Editor): boolean {
+    const block = this.source.editedBlock;
+    return block !== null && nodesMade(editor)?.get(block) === node;
+  }
+
+  /** Whether somebody edits here and the editor made `node` from another block
+   *  of the synced doc. */
+  editsOther(node: PMNode, editor: Editor): boolean {
+    if (this.source.editedBlock === null || this.edits(node, editor)) return false;
+    return [...(nodesMade(editor)?.values() ?? [])].includes(node);
   }
 
   /** The component runs the block's Edit button. */

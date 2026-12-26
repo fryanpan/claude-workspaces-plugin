@@ -13,6 +13,7 @@ import {
   componentKeyOf,
   componentLiveOf,
 } from './mdx-component.ts';
+import { type EditedView, editedViewOf, markEditing } from './mdx-edited-views.ts';
 import { type MdxSummary, renderMdxSummary, summarizeMdx } from './mdx-preview.ts';
 import type { MapStateFor } from './mdx-street-map.ts';
 
@@ -91,24 +92,21 @@ function drawInto(
   return { failed: view.querySelector('.plot-spec-error')?.textContent ?? undefined, release };
 }
 
-/** Blocks whose component a person is editing in, on this page. */
-const editingBlocks = new Set<HTMLElement>();
-
-/** Say on `body` whether any component is being edited: the corner buttons
- *  step aside for it on a narrow page (doc.css). A class, since a `:has()` on
- *  `body` is checked again on every key typed. */
-function markEditing(block: HTMLElement, on: boolean): void {
-  if (on) editingBlocks.add(block);
-  else editingBlocks.delete(block);
-  document.body.classList.toggle('component-editing', editingBlocks.size > 0);
-}
-
 export function mdxFlowNodeView(
   initial: PMNode,
   editor: Editor,
-  getPos: NodeViewRendererProps['getPos'],
+  givenPos: NodeViewRendererProps['getPos'],
 ): NodeView {
+  // A tag being edited keeps its view, and with it the focus and the caret.
+  const edited = editedViewOf(initial, editor);
+  if (edited) {
+    edited.take(initial, givenPos);
+    return edited.view;
+  }
   let node = initial;
+  let getPos = givenPos;
+  /** How many calls of `destroy` are for a block this view no longer shows. */
+  let taken = 0;
   const wrapper = document.createElement('div');
   wrapper.className = 'mdx-block';
 
@@ -238,7 +236,7 @@ export function mdxFlowNodeView(
   const componentEditing = () => {
     const held = component?.held === true;
     wrapper.classList.toggle('is-component-editing', held);
-    markEditing(wrapper, held);
+    markEditing(wrapper, held ? asEdited : null);
     labelEdit();
     // The text may have changed under the held drawing.
     if (!held) render();
@@ -322,11 +320,15 @@ export function mdxFlowNodeView(
     });
   showComment();
 
-  return {
+  const self: NodeView = {
     dom: wrapper,
     contentDOM: code,
     update(next) {
       if (!isMdxFlowNode(next)) return false;
+      // With blocks changed on both sides ProseMirror offers a view the next
+      // block of its kind. An edited component's view shows only its own tag.
+      const holder = editedViewOf(next, editor);
+      if (holder ? holder.view !== self : component?.editsOther(next, editor)) return false;
       node = next;
       schedule();
       showComment();
@@ -347,13 +349,29 @@ export function mdxFlowNodeView(
       return view.contains(target) || edit.contains(target);
     },
     destroy() {
+      if (taken > 0) {
+        taken--;
+        return;
+      }
       if (pending) clearTimeout(pending);
       resized?.disconnect();
       release();
       component?.destroy();
-      markEditing(wrapper, false);
+      markEditing(wrapper, null);
     },
   };
+  const asEdited: EditedView = {
+    view: self,
+    shows: (next, on) => on === editor && component?.edits(next, on) === true,
+    take(next, at) {
+      [node, getPos] = [next, at];
+      taken++;
+      schedule();
+      showComment();
+    },
+    pos: () => (typeof getPos === 'function' ? getPos() : undefined),
+  };
+  return self;
 }
 
 /** How a range meets the `mdx-flow` blocks it reaches: the ones it takes

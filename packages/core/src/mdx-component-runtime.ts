@@ -67,6 +67,10 @@ export interface StateHook {
 export interface SourceRange {
   readonly from: number;
   readonly to: number;
+  /** True once the tag is gone, or a change to the doc's file left no certain
+   *  place for the range. It is then empty, and must not be written to: the
+   *  words now there are somebody else's. */
+  readonly gone: boolean;
   text(): string;
 }
 
@@ -122,7 +126,7 @@ export interface ComponentSource {
   setEditing(on: boolean, resume?: unknown): void;
   /** What the mount before this one gave `setEditing(false, …)`. */
   readonly resume?: unknown;
-  /** False while a change has not reached the server. */
+  /** False while a change has not reached the server, and once the tag is gone. */
   saved(): boolean;
   /** Put the doc editor on `range` inside `host`. Absent on a page that has
    *  no doc editor to offer. `inComment` says the range is inside an

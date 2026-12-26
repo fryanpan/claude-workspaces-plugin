@@ -247,6 +247,11 @@ async function main(): Promise<void> {
       await until(on ? 'the editor' : 'the editor to close', async () =>
         tab.evaluate(`(!!${EDITOR} === ${on}) || null`),
       );
+      if (!on) return;
+      // It takes the focus a frame later, which would undo a blur made before.
+      await until('the focus in the editor', async () =>
+        tab.evaluate(`document.activeElement === ${EDITOR} || null`),
+      );
     };
     /** Put the caret after `words` in the component's editor. */
     const caret = (tab: Cdp, words: string, back = 0) =>

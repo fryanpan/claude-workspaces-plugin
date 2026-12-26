@@ -6,9 +6,11 @@
  * The component takes over the block's Edit button and opens a text box over
  * its words. Two pages open it and type into it turn by turn, key by key; the
  * driver reads what each page and the file on disk end with, how often each
- * page drew the component, and what one page's undo leaves. Then it reads the
- * pencil and microphone in the page's corner before, during and after an
- * edit, at 1180x820 and at 430 wide.
+ * page drew the component, and what one page's undo leaves. The file is then
+ * changed on disk under an open box and under the doc's own editor
+ * (`mdx-component-follow-browser-phase.ts`), and last the tag is taken out of
+ * it. It reads the pencil and microphone in the page's corner before, during
+ * and after an edit, at 1180x820 and at 430 wide.
  *
  * No request leaves the machine; the server's esm.sh fetch answers nothing.
  * Spawned by `mdx-component-editing-browser.test.ts`, which reads the JSON it
@@ -33,6 +35,17 @@ import {
   resolveChromeBin,
 } from '../../../scripts/ui-shot-lib.ts';
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
+import {
+  ALICE,
+  BOB,
+  DOC,
+  PLAIN,
+  STEPS,
+  STORY,
+  WATCH_BOX,
+  WORDS,
+} from './mdx-component-editing-story.ts';
+import { type FollowReading, followPhase } from './mdx-component-follow-browser-phase.ts';
 
 /** The corner buttons a reader can see. */
 export interface CornerReading {
@@ -67,6 +80,8 @@ export interface EditingReading {
   alice: string;
   bob: string;
   disk: string;
+  /** What could have cost either page a key as both typed. */
+  lost: [string[], string[]];
   /** How often each page drew the component while both typed. */
   drawsWhileEditing: [number, number];
   /** The words on both pages once Alice undid everything Alice typed. */
@@ -74,6 +89,28 @@ export interface EditingReading {
   bobAfterUndo: string;
   /** The words built into the component that mounted on Alice's page after Done. */
   drawnAfterDone: string;
+  /** The file changed on disk, in the tag and around it, under Alice's box. */
+  changed: {
+    draws: number;
+    /** The box is the one that was open, still shown and still typed into. */
+    sameBox: boolean;
+    focused: boolean;
+    /** The box's words once Alice typed one more key, then the whole file. */
+    box: string;
+    file: string;
+    /** The words after Alice's undo. */
+    undone: string;
+  };
+  /** The tag taken out of the file while Alice's box is open. */
+  gone: {
+    cleanups: number;
+    boxes: number;
+    canWrite: boolean;
+    edit: unknown;
+    file: string;
+  };
+  /** The file changed under the doc's own editor. */
+  follow: FollowReading;
   widths: WidthReading[];
 }
 
@@ -90,82 +127,6 @@ async function until<T>(what: string, read: () => Promise<T | null>, ms = 40_000
   }
   throw new Error(`never happened: ${what}`);
 }
-
-const WORDS = 'The ferry runs hourly.';
-const ALICE = 'Alice says: ';
-const BOB = ' Bob agrees.';
-
-/** Draws the words between its tags, and edits them in a text box. */
-const STORY = `export default function mount(el, props, state, source) {
-  const page = window;
-  page.storyDraws = (page.storyDraws ?? 0) + 1;
-  page.storySource = source;
-  page.storyBuilt = props.children.map((n) => n.textContent).join('');
-  const words = document.createElement('p');
-  words.className = 'story-words';
-  const box = document.createElement('textarea');
-  box.className = 'story-box';
-  box.hidden = true;
-  el.append(words, box);
-  const span = () => {
-    const text = source.text();
-    return { from: text.indexOf('>') + 1, to: text.lastIndexOf('<') };
-  };
-  const read = () => source.text().slice(span().from, span().to);
-  words.textContent = read();
-  let last = read();
-  box.addEventListener('input', () => {
-    source.edit([{ ...span(), insert: box.value }]);
-    last = box.value;
-  });
-  const stop = source.on((_text, by) => {
-    const next = read();
-    words.textContent = next;
-    if (by === 'here' && next === box.value) return;
-    let same = 0;
-    while (same < last.length && last[same] === next[same]) same++;
-    const moved = box.selectionStart > same ? next.length - last.length : 0;
-    const caret = box.selectionStart + moved;
-    box.value = next;
-    last = next;
-    box.setSelectionRange(caret, caret);
-  });
-  source.onEdit((on) => {
-    box.hidden = !on;
-    if (on) {
-      box.value = last = read();
-      box.focus();
-    }
-    source.setEditing(on);
-  });
-  return stop;
-}
-`;
-
-/** Draws one line, and never asks for the Edit button. */
-const PLAIN = `export default function mount(el) {
-  const line = document.createElement('p');
-  line.className = 'plain-words';
-  line.textContent = 'Pier notes';
-  el.append(line);
-}
-`;
-
-const PLAIN_TAG = '<Plain id="pier" />';
-
-const DOC = `# Harborlight ferry
-
-The ferry log.
-
-import Story from './parts/story.tsx'
-import Plain from './parts/plain.tsx'
-
-<Story id="ferry">${WORDS}</Story>
-
-${PLAIN_TAG}
-
-Riverbend notes below.
-`;
 
 const BLOCK = `document.querySelector('#editor .mdx-block.has-component')`;
 
@@ -209,6 +170,7 @@ async function main(): Promise<void> {
     writeFileSync(join(repo, 'parts', 'component.json'), '{}');
     writeFileSync(join(repo, 'parts', 'story.tsx'), STORY);
     writeFileSync(join(repo, 'parts', 'plain.tsx'), PLAIN);
+    writeFileSync(join(repo, 'parts', 'steps.tsx'), STEPS);
     const file = join(repo, 'ferry.mdx');
     writeFileSync(file, DOC);
     handle = createServer({
@@ -321,6 +283,11 @@ async function main(): Promise<void> {
     const tapPlain = () => alice.evaluate(`${plainBlock}.querySelector('.mdx-edit').click(); true`);
     const plainBefore = await readPlain();
     await tapPlain();
+    // The doc's editor takes the focus a frame later. Left to a slow page, that
+    // comes after the next step's box has it, and takes that box's keys.
+    await until('the focus in the source', async () =>
+      alice.evaluate(`document.activeElement?.matches('#editor .ProseMirror') || null`),
+    );
     const plainOpen = await readPlain();
     await tapPlain();
     const plain: EditingReading['plain'] = [plainBefore, plainOpen, await readPlain()];
@@ -340,6 +307,7 @@ async function main(): Promise<void> {
     await caret(alice, 0);
     await caret(bob, WORDS.length);
     step('type on both, a key each at a time');
+    for (const tab of [alice, bob]) await tab.evaluate(WATCH_BOX);
     for (let i = 0; i < Math.max(ALICE.length, BOB.length); i++) {
       await Promise.all([
         ALICE[i] ? alice.send('Input.insertText', { text: ALICE[i] }) : null,
@@ -355,7 +323,13 @@ async function main(): Promise<void> {
     const onDisk = () =>
       /<Story id="ferry">(.*)<\/Story>/.exec(readFileSync(file, 'utf8'))?.[1] ?? '';
     await until('the file', async () => (onDisk().length === long ? true : null)).catch(() => {});
-    const typed = { alice: await words(alice), bob: await words(bob), disk: onDisk() };
+    const lostOn = async (tab: Cdp) => (await tab.evaluate('window.storyLost')) as string[];
+    const typed = {
+      alice: await words(alice),
+      bob: await words(bob),
+      disk: onDisk(),
+      lost: [await lostOn(alice), await lostOn(bob)] as [string[], string[]],
+    };
     const drawsWhileEditing: [number, number] = [
       (await draws(alice)) - drew[0],
       (await draws(bob)) - drew[1],
@@ -377,6 +351,57 @@ async function main(): Promise<void> {
       (await alice.evaluate(`window.storyBuilt.length === ${left} || null`)) ? true : null,
     ).catch(() => {});
     const drawnAfterDone = String(await alice.evaluate('window.storyBuilt'));
+
+    step('the file changes on disk under Alice’s open box');
+    const read = () => readFileSync(file, 'utf8');
+    const inBox = async () =>
+      String(await alice.evaluate(`document.querySelector('.story-box')?.value`));
+    await until('the undo in the file', async () => (onDisk().length === left ? true : null));
+    await tapEdit(alice);
+    await caret(alice, left);
+    await alice.evaluate(`window.openBox = document.querySelector('.story-box'); true`);
+    const drewOpen = await draws(alice);
+    writeFileSync(
+      file,
+      read()
+        .replace('The ferry log.', 'The new log.\n\nTwo boats now.')
+        .replace('<Story id="ferry">', '<Story id="ferry" pace={2}>')
+        .replace('Riverbend notes below.', 'Saltmarsh notes below.'),
+    );
+    await until('the change in the tag', async () =>
+      alice.evaluate(`window.storySource.text().includes('pace={2}') || null`),
+    ).catch((err) => step(String(err)));
+    await until('the paragraph below', async () =>
+      alice.evaluate(
+        `document.querySelector('#editor .ProseMirror').textContent.includes('Saltmarsh notes') || null`,
+      ),
+    ).catch((err) => step(String(err)));
+    const box = (await alice.evaluate(`(() => {
+      const now = document.querySelector('.story-box');
+      return {
+        sameBox: now === window.openBox && now.isConnected && !now.hidden,
+        focused: document.activeElement === now,
+      };
+    })()`)) as { sameBox: boolean; focused: boolean };
+    await alice.send('Input.insertText', { text: '!' });
+    await until('the next key in the file', async () =>
+      read().includes('agrees.!</Story>') ? true : null,
+    ).catch((err) => step(String(err)));
+    const changed: EditingReading['changed'] = {
+      draws: (await draws(alice)) - drewOpen,
+      ...box,
+      box: await inBox(),
+      file: read(),
+      undone: '',
+    };
+    await alice.evaluate('window.storySource.undo(); true');
+    changed.undone = await words(alice);
+    await tapEdit(alice);
+
+    await until('Alice’s undo in the file', async () =>
+      read().includes('agrees.</Story>') ? true : null,
+    );
+    const follow = await followPhase({ alice, bob, file }, until, step);
 
     const corner = async (tab: Cdp) =>
       (await tab.evaluate(CORNER)) as { pencil: Spot | null; mic: Spot | null };
@@ -410,6 +435,22 @@ async function main(): Promise<void> {
         tapDuring,
       });
     }
+
+    step('the tag is taken out of the file under Alice’s open box');
+    await tapEdit(alice);
+    await until('Alice’s undo in the file', async () =>
+      read().includes('agrees.</Story>') ? true : null,
+    ).catch((err) => step(String(err)));
+    writeFileSync(file, read().replace(/<Story [^\n]*<\/Story>\n\n/, ''));
+    await until('the component to go', async () =>
+      alice.evaluate(`!document.querySelector('.story-box') || null`),
+    ).catch((err) => step(String(err)));
+    const gone = (await alice.evaluate(`({
+      cleanups: window.storyCleanups ?? 0,
+      boxes: document.querySelectorAll('.story-box').length,
+      canWrite: window.storySource.canWrite,
+      edit: window.storySource.edit([{ from: 0, to: 0, insert: 'x' }]),
+    })`)) as Omit<EditingReading['gone'], 'file'>;
     alice.close();
     bob.close();
     const reading: EditingReading = {
@@ -420,6 +461,9 @@ async function main(): Promise<void> {
       aliceUndone,
       bobAfterUndo,
       drawnAfterDone,
+      changed,
+      gone: { ...gone, file: read() },
+      follow,
       widths,
     };
     process.stdout.write(`\n${JSON.stringify(reading)}\n`);

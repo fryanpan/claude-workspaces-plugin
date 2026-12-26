@@ -5,6 +5,7 @@ import CodeBlock from '@tiptap/extension-code-block';
 import { TextSelection } from '@tiptap/pm/state';
 import { CHOICE_LANGUAGE, choiceNodeView } from './choice-block.ts';
 import { renderTex } from './math-katex.ts';
+import { keepEditedViews } from './mdx-edited-views.ts';
 import { MDX_FLOW_LANGUAGE, mdxFlowNodeView, mdxReadOnly } from './mdx-flow-block.ts';
 
 /**
@@ -73,7 +74,7 @@ function escapeHtml(s: string): string {
 
 export const MermaidCodeBlock = CodeBlock.extend({
   addProseMirrorPlugins() {
-    return [...(this.parent?.() ?? []), mdxReadOnly()];
+    return [...(this.parent?.() ?? []), mdxReadOnly(), keepEditedViews(this.editor)];
   },
   addInputRules() {
     // `$$` and a space on an empty line opens a display equation with the
