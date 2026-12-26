@@ -228,6 +228,12 @@ describe('visitorFrame', () => {
     });
     expect(out).toEqual({ event: 'task.created', actor: { name: 'Alice', kind: 'known' } });
   });
+
+  it('carries a comment without the boards its trust stamp was decided for', () => {
+    const frame = { event: 'thread.created', docId: 'd-1', commentTrust: 'member' };
+    const out: unknown = visitorFrame('w-1')({ ...frame, trustBoards: ['w-1', 'w-2'] });
+    expect(out).toEqual(frame);
+  });
 });
 
 describe('the lead chat meeting on a visitor’s feed', () => {
