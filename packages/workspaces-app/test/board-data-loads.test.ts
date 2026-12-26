@@ -50,6 +50,20 @@ afterEach(() => {
 });
 
 describe('createBoardLoads', () => {
+  it('tells a queue that answered from one that could not be reached', async () => {
+    const l = loads();
+    expect(l.state.reviewItemsRead).toBeUndefined();
+    serve(null, false);
+    await l.loadReviewItems();
+    expect(l.state.reviewItemsRead).toBe('unreachable');
+    serve({ items: [] });
+    await l.loadReviewItems();
+    expect(l.state.reviewItemsRead).toBe('answered');
+    serve(null, false);
+    await l.loadReviewItems();
+    expect(l.state.reviewItemsRead).toBe('answered');
+  });
+
   it('reads an unstamped roster row as NOT listening', async () => {
     // A server too old to stamp the field cannot say whether anybody is on
     // the wire, and "cannot say" must not become a presence circle — the

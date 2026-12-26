@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardActions } from '../src/board/board-actions.ts';
 import { boardData } from '../src/board/board-island.tsx';
 import { createBoardRegion } from '../src/board/board-region.ts';
+import { reviewQueue } from '../src/board/board-review-model.ts';
+import { createBannerPlace } from '../src/board/review-banner-place.ts';
 import { boardState, mountShell, task } from './support/board-region-harness.ts';
 
 /**
@@ -174,5 +176,71 @@ describe('createBoardRegion', () => {
       expect(r.el(id).classList.contains('board-hidden-by-view')).toBe(false);
     }
     expect(r.el('board-activity').classList.contains('hidden')).toBe(true);
+  });
+});
+
+describe('the review banner’s place', () => {
+  /** One visit: the board drawn before the queue answers, then after. */
+  function visit(
+    storage: Pick<Storage, 'getItem' | 'setItem'>,
+    waiting: boolean,
+    read: 'answered' | 'unreachable' = 'answered',
+  ) {
+    let queue = reviewQueue([], [], 1);
+    const r = region({
+      currentQueue: () => queue,
+      bannerPlace: createBannerPlace('w-1', () => storage),
+    });
+    const banner = () => {
+      const c = r.el('board-decisions').classList;
+      return c.contains('hidden') ? 'none' : c.contains('is-held') ? 'held' : 'shown';
+    };
+    r.renderBoardRegion();
+    const before = banner();
+    const asked = task('t-2', { needs: 'decision' } as never);
+    if (waiting) queue = reviewQueue([asked], [], 1);
+    r.state.reviewItemsRead = read;
+    r.renderBoardRegion();
+    return { before, after: banner() };
+  }
+  const store = () => {
+    const kept = new Map<string, string>();
+    return {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => void kept.set(k, v),
+    };
+  };
+
+  it('is kept until the queue answers, and given back when nothing is waiting', () => {
+    expect(visit(store(), true)).toEqual({ before: 'held', after: 'shown' });
+    expect(visit(store(), false)).toEqual({ before: 'held', after: 'none' });
+  });
+
+  it('is kept on the next visit only if something was waiting on this one', () => {
+    const quiet = store();
+    visit(quiet, false);
+    expect(visit(quiet, false)).toEqual({ before: 'none', after: 'none' });
+    const busy = store();
+    visit(busy, true);
+    expect(visit(busy, true)).toEqual({ before: 'held', after: 'shown' });
+  });
+
+  it('is given back when the queue cannot be read, and kept on the next visit', () => {
+    const s = store();
+    visit(s, true);
+    expect(visit(s, false, 'unreachable')).toEqual({ before: 'held', after: 'none' });
+    expect(visit(s, true)).toEqual({ before: 'held', after: 'shown' });
+  });
+
+  it('is kept as on a first visit where the browser blocks storage', () => {
+    const blocked = {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('blocked');
+      },
+    };
+    expect(visit(blocked, true)).toEqual({ before: 'held', after: 'shown' });
   });
 });

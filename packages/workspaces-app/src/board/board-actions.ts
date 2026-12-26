@@ -156,6 +156,9 @@ export interface BoardState {
    * not be a second one. Decisions are derived from `tasks` here.
    */
   reviewItems: ReviewThreadItem[];
+  /** How the `review-items` reads have gone, absent until the first is over.
+   *  Only `answered` makes an empty queue a fact. */
+  reviewItemsRead?: 'answered' | 'unreachable';
   /** Ticket items answered in the last day — Home's way back to an answer
    *  given by mistake. Rides the same read as `reviewItems`. */
   recentAnswers?: RecentAnswer[];

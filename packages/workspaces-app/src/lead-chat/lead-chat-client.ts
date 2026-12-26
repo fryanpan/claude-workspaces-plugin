@@ -91,12 +91,13 @@ export interface LeadChatClient {
   ): Promise<SendResult>;
   /** Store a file under the board, ready for a send to carry its id. */
   uploadFile(file: File): Promise<UploadResult>;
-  /** One verb on the board's meeting (`start`, `recording`, `line`, `join`,
-   *  `end`); a meeting it answers with is applied before this resolves. */
   /** Read the page of messages before the oldest one held, when there is
    *  one and no read for it is already out. After a read that failed, only
    *  a call with `retry` asks again — a scroll, never a redraw. */
   loadOlder(opts?: { retry?: boolean }): Promise<void>;
+  /** One verb on the board's meeting (`start`, `recording`, `line`, `join`,
+   *  `end`). A meeting it answers with is applied before this resolves,
+   *  unless the stream sent the meeting whole since: that one stands. */
   meeting(
     action: string,
     author: { id: string; name: string; kind?: string },
@@ -144,14 +145,37 @@ export function createLeadChatClient(opts: LeadChatClientOpts): LeadChatClient {
       }, opts.retryMs ?? 10_000);
     }
   };
+  /** Requests whose answer holds the meeting: the reads, and the posts of
+   *  `meeting()`, counted together so an answer can be told from what the
+   *  stream said after it was asked for. */
   let readsSent = 0;
   let readsOut = 0;
+  const answered = (): void => {
+    if (--readsOut > 0) return;
+    heard.clear();
+    heardLines.length = 0;
+  };
   let newestApplied = 0;
   /** Messages heard while a read is out, each with the last read sent before
    *  it: that read's answer may predate the change. */
   const heard = new Map<string, { message: LeadChatMessage; afterRead: number }>();
   /** Meeting lines heard while a read is out, for the same reason. */
   const heardLines: Array<{ meeting: string; line: LeadChatMeetingLine; afterRead: number }> = [];
+  /** The last request sent before the stream last sent the meeting whole. */
+  let meetingTold = 0;
+  /** The meeting, given an answer to request `sent`. The stream is in order
+   *  and the answer comes beside it, so a meeting the stream sent whole after
+   *  the request went out stands, and a line heard since is put back. */
+  const meetingFrom = (answer: LeadChatMeeting | null, sent: number): LeadChatMeeting | null => {
+    if (meetingTold >= sent) return state.meeting;
+    let meeting = answer;
+    for (const { meeting: id, line, afterRead } of heardLines) {
+      if (afterRead >= sent && meeting?.id === id) {
+        meeting = { ...meeting, lines: upsertMeetingLine(meeting.lines, line) };
+      }
+    }
+    return meeting;
+  };
   const apply = (m: LeadChatMessage): void => {
     if (readsOut > 0) heard.set(m.id, { message: m, afterRead: readsSent });
     state = { ...state, messages: upsertLeadChatMessage(state.messages, m) };
@@ -207,19 +231,13 @@ export function createLeadChatClient(opts: LeadChatClientOpts): LeadChatClient {
       }
       // Pages already read back stay, and so does what the oldest of them
       // said about anything before it.
-      let meeting = read.meeting ?? null;
-      for (const { meeting: id, line, afterRead } of heardLines) {
-        if (afterRead >= sent && meeting?.id === id) {
-          meeting = { ...meeting, lines: upsertMeetingLine(meeting.lines, line) };
-        }
-      }
       const first = read.messages[0];
       const held = messages[0];
       const keepsOlder = !!first && !!held && compareLeadChatEntries(held, first) < 0;
       state = {
         ...read,
         messages,
-        meeting,
+        meeting: meetingFrom(read.meeting ?? null, sent),
         loaded: true,
         more: keepsOlder ? state.more : read.more === true,
         loadingOlder: state.loadingOlder,
@@ -229,10 +247,7 @@ export function createLeadChatClient(opts: LeadChatClientOpts): LeadChatClient {
       // Offline: the timer, or the next reconnect, reads again.
       failed();
     } finally {
-      if (--readsOut === 0) {
-        heard.clear();
-        heardLines.length = 0;
-      }
+      answered();
     }
   };
 
@@ -256,6 +271,7 @@ export function createLeadChatClient(opts: LeadChatClientOpts): LeadChatClient {
     try {
       const frame = JSON.parse((ev as MessageEvent).data) as LeadChatMeetingFrame;
       if (frame.workspaceId !== opts.workspaceId) return;
+      meetingTold = readsSent;
       state = { ...state, meeting: frame.meeting };
       changed();
     } catch {
@@ -394,6 +410,8 @@ export function createLeadChatClient(opts: LeadChatClientOpts): LeadChatClient {
       }
     },
     async meeting(action, author, body) {
+      const sent = ++readsSent;
+      readsOut++;
       try {
         const res = await doFetch(`${base}/lead-chat/meeting`, {
           method: 'POST',
@@ -409,7 +427,7 @@ export function createLeadChatClient(opts: LeadChatClientOpts): LeadChatClient {
         };
         if (!res.ok) return { ok: false, error: got.error ?? `HTTP ${res.status}` };
         if (action === 'end') state = { ...state, meeting: null };
-        else if (got.meeting) state = { ...state, meeting: got.meeting };
+        else if (got.meeting) state = { ...state, meeting: meetingFrom(got.meeting, sent) };
         if (action === 'end' || got.meeting) changed();
         return {
           ok: true,
@@ -419,6 +437,8 @@ export function createLeadChatClient(opts: LeadChatClientOpts): LeadChatClient {
         };
       } catch {
         return { ok: false, error: 'offline' };
+      } finally {
+        answered();
       }
     },
     close: () => {

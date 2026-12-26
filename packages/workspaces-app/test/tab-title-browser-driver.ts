@@ -34,6 +34,7 @@ import {
 } from '../../../scripts/ui-shot-lib.ts';
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
 import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
+import { readTrace, tracePage } from './page-trace.ts';
 import {
   EXPECTED,
   type LiveRename,
@@ -219,6 +220,7 @@ async function main(): Promise<void> {
       await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
         source: `try { localStorage.setItem('feedback-user-name', 'Alice'); } catch {}`,
       });
+      await tracePage(cdp);
       const open = async (path: string): Promise<void> => {
         const loaded = cdp.once('Page.loadEventFired');
         await cdp.send('Page.navigate', { url: `${base}${path}` });
@@ -230,7 +232,8 @@ async function main(): Promise<void> {
         // A page names itself in steps (the shell, then the client), so wait
         // for the title it should end on; a miss reads whatever it got to.
         const title = await titleWhen(cdp, (t) => t === EXPECTED[page]);
-        reads.push({ width, page, title });
+        const missed = title !== EXPECTED[page];
+        reads.push({ width, page, title, ...(missed ? { trace: await readTrace(cdp) } : {}) });
         step(`  ${JSON.stringify(title)}`);
       }
 

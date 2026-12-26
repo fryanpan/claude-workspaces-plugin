@@ -7,7 +7,7 @@ import { boardTabTitle } from '../src/board/board-presence-model.ts';
 import { MountScope } from '../src/mount-scope.ts';
 import { type ChromeOpts, mountReviewChrome } from '../src/review-chrome.ts';
 import type { ReviewSurface } from '../src/review-surface.ts';
-import { SITE_NAME, tabName, tabTitle } from '../src/tab-title.ts';
+import { SITE_NAME, docTabName, tabName, tabTitle } from '../src/tab-title.ts';
 
 /**
  * Every tab opened the same word first. A reader with a board, three review
@@ -35,6 +35,23 @@ describe('tabTitle', () => {
     expect(tabTitle('search-revamp', 'Home')).toBe('search-revamp · Home · Workspaces');
     // The empty middle must not leave a stray separator behind.
     expect(tabTitle('search-revamp', '')).toBe('search-revamp · Workspaces');
+  });
+});
+
+describe('docTabName', () => {
+  const doc = { docType: 'markdown', sourceUrl: '', relPath: '', workspaceId: '' };
+
+  it('names a doc by its title, and by its file when it has none', () => {
+    const sourceUrl = '/srv/docs/tides.md';
+    expect(docTabName({ ...doc, sourceUrl, title: 'Riverbend tides' })).toBe('Riverbend tides');
+    expect(docTabName({ ...doc, sourceUrl })).toBe('tides.md');
+    expect(docTabName(doc)).toBe('');
+  });
+
+  it('names a file of a diff or a folder by its path, whatever its title', () => {
+    const file = { ...doc, workspaceId: 'review-1', relPath: 'src/ferry.ts', title: 'Ferry' };
+    expect(docTabName({ ...file, docType: 'diff' })).toBe('src/ferry.ts');
+    expect(docTabName({ ...file, sourceUrl: '/srv/repo/src/ferry.ts' })).toBe('ferry.ts');
   });
 });
 

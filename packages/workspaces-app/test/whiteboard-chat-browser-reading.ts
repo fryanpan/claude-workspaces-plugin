@@ -29,11 +29,18 @@ export interface ChatRead {
   voiceBubbles: number;
 }
 
+/** The product's bar for a change reaching an open page, in ms. */
+export const LIVE_MS = 1000;
+
 export interface PresenceCase {
   /** The server hearing the person arrive, to the lead's chip on their page. */
   arrivalMs: number;
   /** The lead's point, to the chip changing on an open whiteboard. */
   liveMs: number;
+  /** What the page saw, when either took longer than `LIVE_MS`. */
+  late?: string[];
+  /** With the canvas's code held back: whether the lead was drawn anyway. */
+  beforeCanvas: boolean;
 }
 export type ArrivalCase = PresenceCase | { error: string };
 

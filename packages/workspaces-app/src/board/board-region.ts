@@ -43,6 +43,7 @@ import {
   renderReviewBanner,
 } from './board-render.ts';
 import type { ReviewQueue } from './board-review-model.ts';
+import type { BannerPlace } from './review-banner-place.ts';
 import type { DetailTab } from './task-detail-island.tsx';
 
 /** Everything the board pane needs from `bootBoard`, and nothing else. */
@@ -72,6 +73,9 @@ export interface BoardDeps {
   /** The address of a task or goal panel, for a click that opens it in a new
    *  tab (`new-tab-click.ts`). Absent, those clicks open in place too. */
   hrefFor?(at: { task?: string; goal?: string; tab?: 'activity'; archived?: boolean }): string;
+  /** Keeps the review banner's room until the queue answers. Absent, it is
+   *  drawn only once the queue has something. */
+  bannerPlace?: BannerPlace;
 }
 
 /** What `bootBoard` keeps: the four renders and the openers around them. */
@@ -101,6 +105,7 @@ export function createBoardRegion(deps: BoardDeps): BoardRegion {
     syncBoardUrl,
     setNav,
     hrefFor,
+    bannerPlace,
   } = deps;
   // Destructured into the names the board's own lines already used, so a
   // handler here reads exactly as it did inside `main()`'s closure.
@@ -286,9 +291,14 @@ export function createBoardRegion(deps: BoardDeps): BoardRegion {
     // The board's read of the queue is one line now — the full list lives on
     // Home. Two surfaces both claiming to be the queue would drift the first
     // time only one of them learned something.
-    renderReviewBanner(el('board-decisions'), currentQueue(), {
-      onGoHome: () => setNav('home'),
-    });
+    const queue = currentQueue();
+    if (state.reviewItemsRead === 'answered') bannerPlace?.remember(queue.total > 0);
+    renderReviewBanner(
+      el('board-decisions'),
+      queue,
+      { onGoHome: () => setNav('home') },
+      bannerPlace?.held(state.reviewItemsRead !== undefined) ?? false,
+    );
     renderWalkthrough();
   }
 

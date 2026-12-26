@@ -28,6 +28,8 @@ import {
   shutdown,
   until,
 } from './follow-browser-kit.ts';
+import { holdRequests } from './hold-request.ts';
+import { readTrace, tracePage } from './page-trace.ts';
 
 export type ClickKind = 'new-tab' | 'new-window' | 'middle' | 'plain';
 
@@ -49,11 +51,23 @@ export interface ClickStep {
   /** For a surface whose address does its work on arrival: where the opened
    *  tab ended up once it settled. */
   landed?: string;
+  /** What the page saw, and every page the browser held, when a click that
+   *  should have opened a tab opened none. */
+  lost?: string[];
+}
+
+/** Where the goal row's title sat before the review queue answered, and once
+ *  the banner that answer fills was on screen. */
+export interface RowPlace {
+  width: number;
+  before: number;
+  after: number;
 }
 
 export interface NewTabRun {
   surfaces: string[];
   steps: ClickStep[];
+  rows: RowPlace[];
 }
 
 const step = (what: string): void => phase('new-tab-driver', what);
@@ -116,6 +130,35 @@ const centreOf = (selector: string) => `(() => {
 
 const attrOf = (selector: string, attr: string) =>
   `document.querySelector(${JSON.stringify(selector)})?.getAttribute(${JSON.stringify(attr)}) ?? ''`;
+
+/** The board drawn while the review queue's answer is held, then with it. */
+async function rowPlace(cdp: Cdp, url: string, width: number, row: string): Promise<RowPlace> {
+  const top = async (ready: string) =>
+    (await cdp.evaluate(`(() => {
+      const row = document.querySelector(${JSON.stringify(row)});
+      return row && ${ready} ? row.getBoundingClientRect().top : null;
+    })()`)) as number | null;
+  const queue = await holdRequests(cdp, '*/review-items');
+  await navigate(cdp, url);
+  await until('the queue asked for', () => (queue.waiting() > 0 ? true : null));
+  // Twice the same, with the queue still held: what else the board paints
+  // above its rows is in.
+  let last: number | null = null;
+  const before = await until('the goal row settled, before the queue', async () => {
+    const at = await top('true');
+    const settled = at !== null && at === last;
+    last = at;
+    if (!settled) await sleep(250);
+    return settled ? at : null;
+  });
+  await queue.release();
+  const banner = `(() => {
+    const b = document.getElementById('board-decisions');
+    return b.getBoundingClientRect().height > 0 && getComputedStyle(b).visibility === 'visible';
+  })()`;
+  const after = await until('the banner the queue fills', () => top(banner));
+  return { width, before, after };
+}
 
 async function click(cdp: Cdp, at: { x: number; y: number }, kind: ClickKind): Promise<void> {
   const button = kind === 'middle' ? 'middle' : 'left';
@@ -231,6 +274,7 @@ async function main(): Promise<void> {
     },
   ];
   const steps: ClickStep[] = [];
+  const rows: RowPlace[] = [];
   try {
     for (const [width, height] of SIZES.filter(([w]) => w === WIDTH)) {
       step(`walking at ${width}`);
@@ -239,6 +283,7 @@ async function main(): Promise<void> {
         name: 'Alice',
         ws,
       });
+      await tracePage(cdp);
       const port = debugPortOf(cdp);
       if (port === undefined) throw new Error('no debugging port for the person');
       // The browser's own endpoint says which window each target is in.
@@ -251,6 +296,9 @@ async function main(): Promise<void> {
           .windowId;
       const self = (await cdp.send('Target.getTargetInfo')) as { targetInfo: { targetId: string } };
       const home = await windowOf(self.targetInfo.targetId);
+      step(`${width} the rows while the queue is on its way`);
+      const goalTitle = `.board-goal-row[data-href$="goal=${board.goalId}"] .board-goal-title-text`;
+      rows.push(await rowPlace(cdp, `${base}${B}`, width, goalTitle));
       for (const s of surfaces) {
         for (const kind of s.kinds) {
           step(`${width} ${s.name} ${kind}`);
@@ -279,6 +327,7 @@ async function main(): Promise<void> {
             opened: string[] | null,
             ownWindow: boolean[] = [],
             landed?: string,
+            lost?: string[],
           ): void => {
             const one = {
               width,
@@ -290,7 +339,7 @@ async function main(): Promise<void> {
               opened,
               ownWindow,
             };
-            steps.push(landed === undefined ? one : { ...one, landed });
+            steps.push({ ...one, ...(landed ? { landed } : {}), ...(lost ? { lost } : {}) });
             process.stderr.write(`  ${JSON.stringify({ ...one, landed })}\n`);
           };
           if (!at) {
@@ -302,6 +351,7 @@ async function main(): Promise<void> {
           let opened: string[] = [];
           const ownWindow: boolean[] = [];
           let landed: string | undefined;
+          let lost: string[] | undefined;
           if (kind === 'plain') {
             // The page moves in place; wait for the address to name the place.
             await until(
@@ -321,6 +371,13 @@ async function main(): Promise<void> {
               5_000,
             ).catch(() => [] as Target[]);
             opened = added.map((t) => pathOf(t.url));
+            if (opened.length === 0) {
+              lost = [
+                `clicked ${at.x},${at.y}`,
+                ...(await readTrace(cdp)),
+                ...(await pages(port)).map((t) => `page ${had.has(t.id) ? 'old' : 'NEW'} ${t.url}`),
+              ];
+            }
             for (const t of added) ownWindow.push((await windowOf(t.id)) !== home);
             const first = added[0];
             if (s.landsOn && first) {
@@ -339,13 +396,13 @@ async function main(): Promise<void> {
             }
             for (const t of added) await fetch(`http://127.0.0.1:${port}/json/close/${t.id}`);
           }
-          record((await cdp.evaluate(ADDRESS)) as string, opened, ownWindow, landed);
+          record((await cdp.evaluate(ADDRESS)) as string, opened, ownWindow, landed, lost);
         }
       }
       browser.close();
       await closePerson(cdp);
     }
-    const run: NewTabRun = { surfaces: surfaces.map((s) => s.name), steps };
+    const run: NewTabRun = { surfaces: surfaces.map((s) => s.name), steps, rows };
     process.stdout.write(`\n${JSON.stringify(run)}\n`);
   } finally {
     board.lead.close();
