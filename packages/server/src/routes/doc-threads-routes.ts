@@ -1018,7 +1018,7 @@ export async function handleDocThreadRoutes(
       const res = docStore.docEdits.guardScopedEdit(docId, scopedEditGuard(body, authorFor), () =>
         docStore.docEdits.rewriteThreadRegion(docId, threadId, replacement, { parseInlineMarks }),
       );
-      return res.ok ? j(200, withSyncError(docStore, docId, res)) : j(409, res);
+      return res.ok ? j(200, withSyncError(docStore, docId, res, rq)) : j(409, res);
     }
     if (threadRest === '/insert_after' && req.method === 'POST') {
       const body = sent<ThreadInsertAfterBody>(await safeJson(req));
@@ -1034,7 +1034,7 @@ export async function handleDocThreadRoutes(
       const res = docStore.docEdits.guardScopedEdit(docId, scopedEditGuard(body, authorFor), () =>
         docStore.docEdits.insertAfterThread(docId, threadId, text),
       );
-      return res.ok ? j(200, withSyncError(docStore, docId, res)) : j(409, res);
+      return res.ok ? j(200, withSyncError(docStore, docId, res, rq)) : j(409, res);
     }
     if (threadRest === '/insert_blocks_after' && req.method === 'POST') {
       const body = sent<ThreadInsertBlocksAfterBody>(await safeJson(req));
@@ -1046,7 +1046,7 @@ export async function handleDocThreadRoutes(
       const res = docStore.docEdits.guardScopedEdit(docId, scopedEditGuard(body, authorFor), () =>
         docStore.docEdits.insertBlocksAfterThread(docId, threadId, markdown, { placement }),
       );
-      return res.ok ? j(200, withSyncError(docStore, docId, res)) : j(409, res);
+      return res.ok ? j(200, withSyncError(docStore, docId, res, rq)) : j(409, res);
     }
   }
   if (rest === 'threads' && req.method === 'POST') {

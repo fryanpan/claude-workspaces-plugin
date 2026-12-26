@@ -210,7 +210,7 @@ export async function handleDocEditRoutes(
       return res.ok ? j(200, { ok: true }) : j(409, res);
     }
     const res = docStore.docEdits.setDocContent(docId, markdown);
-    return res.ok ? j(200, withSyncError(docStore, docId, res)) : j(409, res);
+    return res.ok ? j(200, withSyncError(docStore, docId, res, rq)) : j(409, res);
   }
   if (rest === 'reparse_from_disk' && req.method === 'POST') {
     const res = docStore.bindings.reparseFromDisk(docId);
@@ -243,7 +243,7 @@ export async function handleDocEditRoutes(
       const res = docStore.docEdits.guardScopedEdit(docId, scopedEditGuard(body, authorFor), () =>
         docStore.docEdits.editAtAgentAnchor(docId, anchorId, { kind, text }),
       );
-      return res.ok ? j(200, withSyncError(docStore, docId, res)) : j(409, res);
+      return res.ok ? j(200, withSyncError(docStore, docId, res, rq)) : j(409, res);
     }
     if (anchorRest === '/insert_blocks' && req.method === 'POST') {
       const body = sent<InsertBlocksAtAnchorBody>(await safeJson(req));
@@ -256,7 +256,7 @@ export async function handleDocEditRoutes(
       const res = docStore.docEdits.guardScopedEdit(docId, scopedEditGuard(body, authorFor), () =>
         docStore.docEdits.insertBlocksAtAnchor(docId, anchorId, markdown, { placement }),
       );
-      return res.ok ? j(200, withSyncError(docStore, docId, res)) : j(409, res);
+      return res.ok ? j(200, withSyncError(docStore, docId, res, rq)) : j(409, res);
     }
     if (anchorRest === '' && req.method === 'DELETE') {
       const removed = docStore.docEdits.deleteAgentAnchor(docId, anchorId);
@@ -310,7 +310,7 @@ export async function handleDocEditRoutes(
     // Piggy-back any pending sync trouble on the response: agents act
     // on edit results, not on get_doc, so this is where a conflict
     // actually gets seen.
-    return res.ok ? j(200, withSyncError(docStore, docId, res)) : j(409, res);
+    return res.ok ? j(200, withSyncError(docStore, docId, res, rq)) : j(409, res);
   }
   // A batch of BLOCK-ADDRESSED edits, applied in one transaction. The rest of
   // this family addresses the doc by text; this one takes the opaque ids
@@ -336,7 +336,7 @@ export async function handleDocEditRoutes(
       ...(visitor ? {} : { directAuthors: [NOTES_AUTHOR_ID] }),
     });
     if (!res.ok) return j(res.error === 'not-found' ? 404 : 409, res);
-    return j(200, withSyncError(docStore, docId, res));
+    return j(200, withSyncError(docStore, docId, res, rq));
   }
   // Suggested edits (redline-suggestions phase 2, commit 3): list/
   // accept/reject/resolve-all over the doc's pending proposals. See
@@ -355,7 +355,7 @@ export async function handleDocEditRoutes(
     // `authorId` picks whose proposals; `actor` is who decides them.
     const actor = verdictActor(authorFor(body?.author));
     const res = await docStore.resolveAllSuggestions(docId, { action, authorId, actor });
-    return res.ok ? j(200, withSyncError(docStore, docId, res)) : j(404, res);
+    return res.ok ? j(200, withSyncError(docStore, docId, res, rq)) : j(404, res);
   }
   const suggestionMatch = rest.match(/^suggestions\/([^/]+)\/(accept|reject)$/);
   if (suggestionMatch && req.method === 'POST') {
@@ -368,7 +368,7 @@ export async function handleDocEditRoutes(
       action === 'accept'
         ? docStore.docSuggests.acceptSuggestion(docId, sid, actor)
         : docStore.docSuggests.rejectSuggestion(docId, sid, actor);
-    return res.ok ? j(200, withSyncError(docStore, docId, res)) : j(404, res);
+    return res.ok ? j(200, withSyncError(docStore, docId, res, rq)) : j(404, res);
   }
   if (rest === 'delete_block_at_anchor' && req.method === 'POST') {
     const body = sent<DeleteBlockAtAnchorBody>(await safeJson(req));

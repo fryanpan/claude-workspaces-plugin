@@ -29,6 +29,7 @@ import type { DocStore, LiveDoc } from '../doc-store.ts';
 import type { IdentityRecord } from '../identities.ts';
 import type { createLeadPresenceMonitor } from '../lead-presence.ts';
 import type { ShareTarget } from '../middleware/host-guard.ts';
+import { isOutsider } from '../middleware/lead-scope.ts';
 import type { WorkspaceScope } from '../middleware/workspace-scope.ts';
 import type { LinkedDockItem } from '../mockup-linked-items.ts';
 import type { ReadyWorkNudger } from '../ready-nudge.ts';
@@ -49,13 +50,38 @@ import type { Sent } from './route-contract.ts';
 
 export type { ThreadReviewGate };
 
+type FileStateCaller = Pick<DocRouteRequest, 'visitor' | 'leadBoard' | 'scope'>;
+
+/** Whether an answer tells this caller how the file behind a doc is doing
+ *  (`syncError`, `sourceParked`): the owner's agents and the board's own lead. */
+function readsFileState(rq: FileStateCaller): boolean {
+  return !isOutsider(rq.visitor, rq.leadBoard, rq.scope?.workspaceId);
+}
+
+/** A doc's content as this caller reads it. */
+export function contentView(
+  doc: NonNullable<ReturnType<DocStore['getDoc']>>,
+  rq: FileStateCaller,
+): object {
+  if (readsFileState(rq)) return doc;
+  const { syncError: _syncError, sourceParked: _sourceParked, ...content } = doc;
+  return content;
+}
+
 /** Attach the doc's pending syncError (if any) to a successful edit-tool
  *  response. Agents read edit results, not get_doc — so this is the surface
  *  where a disk↔doc conflict actually reaches whoever can fix it. Used by
  *  both `doc-threads-routes.ts` and `doc-edit-routes.ts`, which is why it
- *  stays here rather than moving with either. */
-export function withSyncError(docStore: DocStore, docId: string, body: object): object {
-  const syncError = docStore.getSyncError(docId);
+ *  stays here rather than moving with either. The file half follows
+ *  `readsFileState`; any other caller gets only the integrity note, which is
+ *  about the text they wrote. */
+export function withSyncError(
+  docStore: DocStore,
+  docId: string,
+  body: object,
+  rq: FileStateCaller,
+): object {
+  const syncError = readsFileState(rq) ? docStore.getSyncError(docId) : undefined;
   // The write just landed: ask whether it left markdown syntax sitting in the
   // doc as literal characters. This is the only signal for that family of
   // corruption — the verb returns ok and the file on disk serializes back

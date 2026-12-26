@@ -75,6 +75,7 @@ import { type CommentTrustFor, createCommentTrust } from './comment-trust.ts';
 import { boardTokenLease } from './connector/board-token-lease.ts';
 import { createConnectorHost } from './connector/host.ts';
 import { hostedSessionFactory } from './connector/session-factory.ts';
+import { type SessionViewDeps, sessionEventView } from './connector/session-view.ts';
 import { loadConnectorSnapshot, saveConnectorSnapshot } from './connector/snapshot.ts';
 import { createCrossReview } from './cross-review.ts';
 import { FileDirectMessageStore } from './direct-messages.ts';
@@ -2199,11 +2200,16 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
    *  agent token, by token id: what that hosted session's REST calls carry
    *  (routes/mcp-connector.ts). Memory only, like the held tokens. */
   const presentedBoardTokens = tracked('server.presentedBoardTokens', new Map<string, string>());
+  const sessionViewDeps: SessionViewDeps = {
+    isConnectGrant: (tokenId) =>
+      agentGrantTokens.list().some((r) => r.id === tokenId && r.source === 'connect'),
+    leadOf: (boardId) => taskStore.getWorkspace(boardId)?.leadAgentId,
+  };
   const connectorHost = createConnectorHost({
     createSession: hostedSessionFactory({
       baseUrl: () => `http://127.0.0.1:${server.port}`,
       // A session opened on a board's socket reads only that board's keys.
-      openAgentEvents: (agentId, lastEventId, boardId) =>
+      openAgentEvents: (agentId, lastEventId, boardId, tokenId) =>
         openAgentMuxStream({
           bus: sse,
           agentId,
@@ -2216,6 +2222,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
           cursors: parseMuxCursor(lastEventId ?? undefined),
           onWatchSetChanged: (cb) => agentWatches.onChange(agentId, cb),
           onBoardJoined: (workspaceId) => parkedComments.offer(workspaceId, agentId),
+          transform: sessionEventView(sessionViewDeps, { agentId, boardId, tokenId }),
         }),
       // Hosted sessions mint in-process: their REST calls come from this
       // process, which the loopback mint refuses (auth/agent-caller.ts). The

@@ -50,12 +50,14 @@ type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 /**
  * Opens one agent's multiplexed event stream in this process: every key it
- * watches, or with `boardId` only the keys on that board.
+ * watches, or with `boardId` only the keys on that board. `tokenId` is the
+ * board agent token the session was opened with (`session-view.ts`).
  */
 export type OpenAgentEvents = (
   agentId: string,
   lastEventId: string | null,
   boardId?: string,
+  tokenId?: string,
 ) => Response;
 
 /** A board agent token held for one hosted session (`board-token-lease.ts`). */
@@ -199,7 +201,7 @@ export function hostedSessionFactory(
       ...common(spec),
       fetch: boardScopedFetch(restFetch, deps.baseUrl, lease),
       eventsFetch: inProcessEventsFetch((agentId, lastEventId) =>
-        deps.openAgentEvents(agentId, lastEventId, boardId),
+        deps.openAgentEvents(agentId, lastEventId, boardId, tokenId),
       ),
       // The agent's own token is never minted for it: the board token is
       // what every call carries.

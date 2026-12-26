@@ -22,6 +22,7 @@ import { taskIdOfBodyDoc } from '../task-projection.ts';
 import { clipToWordBoundary } from '../task-title.ts';
 import { type Task, taskChip } from '../tasks.ts';
 import type { DocResourceRouteRequest, DocRoutesContext } from './docs-routes-context.ts';
+import { contentView } from './docs-routes-context.ts';
 
 /** Ceiling on the outline read's `?recent=`: past any real meeting's tail,
  *  short of an unbounded walk a hostile value could ask for. */
@@ -361,13 +362,12 @@ export async function handleDocResourceCore(
   if (rest === 'content' && req.method === 'GET') {
     const doc = docStore.getDoc(docId);
     if (!doc) return j(404, { error: 'doc not found' });
-    // `reader` marks this caller's copy of the doc as current-as-of-
-    // now, which is what lets the stale-write guard below judge their
-    // next whole-doc rewrite by order instead of the blunt time
-    // window. Sent by get_doc since 0.1.113; older bundles omit it.
+    // `reader` marks this caller's copy of the doc as current-as-of-now, which is what lets the
+    // stale-write guard below judge their next whole-doc rewrite by order instead of the blunt
+    // time window. Sent by get_doc since 0.1.113; older bundles omit it.
     const reader = url.searchParams.get('reader');
     if (reader) docStore.noteAgentRead(docId, reader);
-    return j(200, doc);
+    return j(200, contentView(doc, rq));
   }
   // The doc as an agent ADDRESSES it: every block with its opaque id, so an
   // edit names a block instead of quoting text a person may have moved since.
