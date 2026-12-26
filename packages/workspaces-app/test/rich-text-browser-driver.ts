@@ -31,6 +31,7 @@ import {
   resolveChromeBin,
 } from '../../../scripts/ui-shot-lib.ts';
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
+import { type ConflictMenuReading, conflictOverMenu } from './file-conflict-menu-browser-phase.ts';
 
 export interface BarReading {
   viewport: number;
@@ -73,6 +74,8 @@ export interface RichTextReading {
   left: number;
   bars: BarReading[];
   inPlace: InPlaceReading[];
+  /** The doc's file changes while the menu is at the foot of the page. */
+  conflicts: ConflictMenuReading[];
 }
 
 const step = (what: string): void => {
@@ -382,6 +385,9 @@ async function main(): Promise<void> {
     }
 
     const inPlace: InPlaceReading[] = [];
+    const conflicts: ConflictMenuReading[] = [];
+    const { bindings } = handle.docStore;
+    const unsaved = () => bindings.hasPendingWrite(String(made.docId));
     for (const [w, h] of [
       [1180, 820],
       [430, 932],
@@ -431,6 +437,8 @@ async function main(): Promise<void> {
         whole: during.whole,
         wraps: during.wraps,
       });
+      step(`the file changes at ${w}`);
+      conflicts.push(await conflictOverMenu(alice, w, file, unsaved, until));
       await tapEdit(alice, false);
     }
     alice.close();
@@ -446,6 +454,7 @@ async function main(): Promise<void> {
       left,
       bars,
       inPlace,
+      conflicts,
     };
     process.stdout.write(`\n${JSON.stringify(reading)}\n`);
   } finally {

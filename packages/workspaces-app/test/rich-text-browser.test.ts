@@ -111,4 +111,22 @@ describe.skipIf(CHROME === null)('the doc editor inside a component, on two page
     },
     CASE_MS,
   );
+
+  it(
+    'keeps the file-change notice off the menu and the line being typed',
+    () => {
+      const good = {
+        boldTappable: true,
+        coversMenu: false,
+        wouldCoverMenu: true,
+        coversLine: false,
+        inWindow: true,
+      };
+      expect(r.conflicts).toEqual([
+        { viewport: 1180, ...good },
+        { viewport: 430, ...good },
+      ]);
+    },
+    CASE_MS,
+  );
 });
