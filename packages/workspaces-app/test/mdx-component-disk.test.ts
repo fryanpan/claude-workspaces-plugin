@@ -6,9 +6,10 @@
  */
 import { prose } from '@claude-workspaces/core';
 import type { ComponentSource } from '@claude-workspaces/core/mdx-component-runtime';
+import { componentBuildsMap, componentInputs } from '@claude-workspaces/core/mdx-components';
 import type { Editor } from '@tiptap/core';
 import { describe, expect, it } from 'vitest';
-import type * as Y from 'yjs';
+import * as Y from 'yjs';
 import {
   type Mounted,
   docOf,
@@ -21,6 +22,7 @@ import {
   on,
   replace,
   settle,
+  twoPages,
   useSourcePages,
 } from './mdx-component-source-pages.ts';
 import { endOf, shown, type } from './rich-text-harness.ts';
@@ -78,7 +80,7 @@ describe('a file changed on disk while a component is edited', () => {
     ['putting another component above', ['Above.', TAG], ['Above.', OARS, DUSK]],
     ['putting another component below', [TAG, 'Below.'], [DUSK, OARS, 'Below it.']],
     ['taking out a component above', [OARS, 'Above.', TAG], ['Above, now.', DUSK]],
-    ['moving a block from below above', ['Above.', TAG, 'Below.'], ['Below.', 'Above.', DUSK]],
+    ['moving a block from below above', ['Above.', TAG, 'Below.'], ['Below.', 'Above.', TAG]],
     [
       'putting a heading above that is below too',
       ['Above.', TAG, '## Notes', 'End.'],
@@ -181,6 +183,98 @@ describe('a file changed on disk while a component is edited', () => {
     await settle(() => on('mine').length === 2);
     expect(on('mine').map((m) => m.hash)).toEqual(['a', 'b']);
     expect(on('mine').at(-1)?.source?.text()).toBe(DUSK);
+  });
+});
+
+describe('two components in one doc', () => {
+  const PIER_IMPORT = "import Pier from './components/pier.tsx'";
+  const OARS = '<Pier id="oars">\nOars by noon.\n</Pier>';
+  const RULE = '---';
+  const PHOTO = '![Harborlight](/harborlight.png)';
+
+  /** Two pages on `blocks`, and the page's own mount of each component. */
+  const both = async (...blocks: string[]) => {
+    const pages = twoPages(docOf(PIER_IMPORT, ...blocks));
+    const inputs = componentInputs(docOf(PIER_IMPORT, OARS, TAG).trim().split('\n\n').slice(1));
+    expect(inputs).toHaveLength(2);
+    for (const { key } of inputs)
+      componentBuildsMap(pages.mine).set(key, { hash: 'a'.repeat(32), at: Date.now() });
+    await settle(() => on('mine').length === 2 && on('theirs').length === 2);
+    const of = (tag: string) => on('mine').find((m) => m.source?.text() === tag) as Mounted;
+    return { ...pages, pier: of(OARS), story: of(TAG) };
+  };
+
+  it('both edits go on when one change of the file replaces both', async () => {
+    const pages = await both('Above.', OARS, 'Between.', TAG, '## Notes', 'End.');
+    const { mine, theirs, pier, story } = pages;
+    const [one, two] = [pier.source, story.source] as [ComponentSource, ComponentSource];
+    one.setEditing(true);
+    two.setEditing(true);
+    const LATE = OARS.replace('noon', 'dusk');
+    const onDisk = (oars: string, tag: string) =>
+      docOf(PIER_IMPORT, '## Notes', 'Above.', oars, 'Between, now.', tag, '## Notes', 'The end.');
+    applyFile(theirs, onDisk(LATE, DUSK));
+    await drain();
+    expect([on('mine').length, pier.host.isConnected, story.host.isConnected]).toEqual([
+      2,
+      true,
+      true,
+    ]);
+    insertBefore(one, 'Oars', 'New ');
+    insertBefore(two, 'barley', 'old ');
+    expect(md(mine)).toBe(
+      written(onDisk(LATE.replace('Oars', 'New Oars'), DUSK.replace('barley', 'old barley'))),
+    );
+  });
+
+  it('typing in one leaves every other block’s drawing alone, also after a file change', async () => {
+    const around = [OARS, PHOTO, RULE, 'Above.', TAG, RULE, PHOTO];
+    const { mine, theirs, a, story } = await both(...around, 'Below.');
+    const source = story.source as ComponentSource;
+    const { dom } = a.editor.view;
+    const own = story.host.closest('.mdx-block') as HTMLElement;
+    source.setEditing(true);
+    /** The decorations ProseMirror last drew each other block with: a new list
+     *  when it was asked to draw the block again. */
+    const drawnWith = () =>
+      [...dom.children]
+        .filter((el) => el !== own)
+        .map(
+          (el) => (el as unknown as { pmViewDesc: { outerDeco: unknown } }).pmViewDesc.outerDeco,
+        );
+    const typeKeys = async () => {
+      // Empty paragraphs on both sides, which markdown cannot hold.
+      const blocks = prose.getProseFragment(mine);
+      const at = blocks.toArray().findIndex((b) => b.toString().includes('ferry'));
+      blocks.insert(at + 1, [new Y.XmlElement('paragraph')]);
+      blocks.insert(at, [new Y.XmlElement('paragraph')]);
+      await drain();
+      const was = drawnWith();
+      const touched: Node[] = [];
+      const watch = new MutationObserver((all) => {
+        for (const m of all) if (!own.contains(m.target)) touched.push(m.target);
+      });
+      watch.observe(dom, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        characterData: true,
+      });
+      for (const key of 'oats ') expect(insertBefore(source, 'barley', key)).toEqual({ ok: true });
+      await drain();
+      watch.disconnect();
+      expect(touched).toEqual([]);
+      const now = drawnWith();
+      expect(now.length).toBe(was.length);
+      expect(now.every((list, i) => list === was[i])).toBe(true);
+    };
+    await typeKeys();
+    applyFile(theirs, docOf(PIER_IMPORT, OARS, RULE, 'New.', source.text(), PHOTO, RULE, 'Last.'));
+    await drain();
+    expect(source.canWrite).toBe(true);
+    await typeKeys();
+    expect(source.text()).toContain('oats oats barley');
+    expect(on('mine')).toHaveLength(2);
   });
 });
 
