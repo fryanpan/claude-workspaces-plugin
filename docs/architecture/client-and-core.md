@@ -333,7 +333,7 @@ can anchor where the doc has no text. None of them changes the picture.
 `mdx-component-source.ts` lets a tag's component read and write the tag's own
 source, as a fourth mount argument (the interface is `ComponentSource` in
 `mdx-component-runtime.ts`; how to use it is in the `editing-review-docs`
-skill's `doc-components.md`). Five rules hold it together:
+skill's `doc-components.md`). Six rules hold it together:
 
 - **Only the outermost component gets it.** JSX builds children before
   parents, so the runtime cannot tell a nested component. The build marks the
@@ -351,6 +351,15 @@ skill's `doc-components.md`). Five rules hold it together:
 - **Nothing remounts while a component says it is being edited.** The view
   keeps the drawing whatever the text says, a build that was already loading
   is dropped, and the newest build mounts when editing ends.
+- **An open edit goes on when the doc's file changes.** The server replaces a
+  changed tag's block whole, so the text a component holds is deleted and
+  another comes. `mdx-component-follow.ts` finds the block that came in its
+  place, in the transaction that brought it, and places each live range again.
+  It answers only when one answer is possible; a range without one is `gone`,
+  and an edit without one ends. `mdx-edited-views.ts` keeps ProseMirror from
+  giving the edited tag's view to another block, or making a second for it: a
+  view that moves loses the focus and caret inside it. The undo stack is not
+  carried over, since its steps are of the deleted text.
 - **A suggestion cannot sit inside a component.** A pending suggestion keeps
   old and new words in one text, and the component is built from that text.
   `suggest-ops.ts` refuses one with `inside-component`, and the page's

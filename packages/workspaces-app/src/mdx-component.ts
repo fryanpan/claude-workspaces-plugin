@@ -40,7 +40,9 @@ import {
  *
  * The tag's outermost component is handed the tag's source to read and write
  * (`mdx-component-source.ts`). While it says a person is editing in it, no
- * build mounts; the newest one mounts when it says they have stopped.
+ * build mounts; the newest one mounts when it says they have stopped. A change
+ * to the doc's file then replaces the tag's block, and the drawing goes on in
+ * the new one (`mdx-component-follow.ts`).
  */
 import { MDX_FLOW_LANGUAGE } from '@claude-workspaces/core/prose';
 import type { Editor } from '@tiptap/core';
@@ -236,6 +238,7 @@ export class ComponentMount {
     });
     // The editor has redrawn the change by the time a microtask runs.
     const onBlocks = (tr: Y.Transaction) => {
+      this.source.tell();
       // A block's own text counts too: the sync can swap two blocks of one
       // kind by writing each one's words into the other.
       for (const [type, keys] of tr.changed)
@@ -244,9 +247,12 @@ export class ComponentMount {
           return;
         }
     };
+    const onChanged = (tr: Y.Transaction) => this.source.follow(tr);
+    live.ydoc.on('beforeObserverCalls', onChanged);
     live.ydoc.on('afterTransaction', onBlocks);
     this.stopObserve = () => {
       map.unobserve(onChange);
+      live.ydoc.off('beforeObserverCalls', onChanged);
       live.ydoc.off('afterTransaction', onBlocks);
     };
   }
@@ -254,6 +260,21 @@ export class ComponentMount {
   /** A person is editing in the component, so nothing may replace it. */
   get held(): boolean {
     return this.source.editing;
+  }
+
+  /** Whether the editor made `node` from the block being edited here: false
+   *  when it made it from another, null when nobody is editing or it did not
+   *  come from the synced doc. */
+  edits(node: PMNode, editor: Editor): boolean | null {
+    const block = this.source.editedBlock;
+    const sync = ySyncPluginKey.getState(editor.state) as
+      | { binding?: { mapping?: ReadonlyMap<unknown, unknown> } }
+      | undefined;
+    const made = sync?.binding?.mapping;
+    if (block === null || !made) return null;
+    if (made.get(block) === node) return true;
+    for (const from of made.values()) if (from === node) return false;
+    return null;
   }
 
   /** The component runs the block's Edit button. */

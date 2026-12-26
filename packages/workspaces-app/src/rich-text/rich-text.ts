@@ -32,6 +32,8 @@ import { tidy } from './tidy.ts';
 export interface RichTextRange {
   readonly from: number;
   readonly to: number;
+  /** Its place in the source is no longer known, so there is nowhere to write. */
+  readonly gone?: boolean;
   text(): string;
 }
 
@@ -66,6 +68,9 @@ export interface RichTextHandle {
 /** ProseMirror reads the last composed letters shortly after the browser
  *  says composition ended. */
 const COMPOSITION_SETTLE_MS = 50;
+
+const GONE =
+  'This text was changed, moved or taken out of the doc, so what is typed here is not saved.';
 
 /** Whether `changes` are what one key does: a character, which may be stored as
  *  an entity, put in or taken out. The key that completes an entity's name also
@@ -257,7 +262,7 @@ class RichTextSession {
   private writing = false;
   /** A change arrived while letters were being composed. */
   private held = false;
-  /** The range holds something the editor cannot show. */
+  /** The range is gone, or holds something the editor cannot show. */
   private unreadable = false;
   private readonly status = document.createElement('div');
   private readonly unsubscribe: () => void;
@@ -318,12 +323,13 @@ class RichTextSession {
   settle(): void {
     if (!this.held || this.editor.isDestroyed || this.editor.view.composing) return;
     this.held = false;
-    this.show();
+    if (!this.range.gone) this.show();
     this.pull();
   }
 
   /** Write what a person just changed. */
   private push(): void {
+    if (this.range.gone) return;
     const next = this.grammar.blocksOf(this.editor.state.doc);
     if (sameBlocks(next, this.seen.blocks)) return;
     const around = surroundings(this.source, this.range);
@@ -372,6 +378,14 @@ class RichTextSession {
 
   /** Bring the editor to the range's text as it is now. */
   private pull(): void {
+    if (this.range.gone) {
+      // The words stay on show, so what was being written can be copied out.
+      this.news = [];
+      this.unreadable = true;
+      this.editor.setEditable(false, false);
+      this.say(GONE);
+      return;
+    }
     const now = this.range.text();
     if (now === this.seen.source) {
       this.news = [];

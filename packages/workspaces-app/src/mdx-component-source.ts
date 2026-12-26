@@ -11,6 +11,10 @@
  * each mount a `ComponentSource` of its own. The undo stack is the block's,
  * so it outlasts a remount; listeners are the mount's and end with it.
  *
+ * A change to the doc's file replaces the block. While a person edits, the
+ * mount's source goes on in the block that came in its place, when one did
+ * (`mdx-component-follow.ts`); the undo stack does not.
+ *
  * Undo here covers only edits made through this object. The doc editor's
  * undo tracks only what was typed in the editor, so neither can undo the
  * other's changes, or another person's.
@@ -18,7 +22,6 @@
 import type {
   ComponentSource,
   SourceChange,
-  SourceRange,
   SourceWrite,
 } from '@claude-workspaces/core/mdx-component-runtime';
 import { MDX_FLOW_LANGUAGE } from '@claude-workspaces/core/prose';
@@ -27,6 +30,7 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import * as Y from 'yjs';
 import { docSaved } from './connection-state.ts';
+import { LiveRange, isGone, sourceText, successorOf } from './mdx-component-follow.ts';
 
 /** Typing with no pause this long is one undo step, as in the doc editor. */
 const TYPING_RUN_MS = 500;
@@ -34,15 +38,6 @@ const TYPING_RUN_MS = 500;
 const READ_ONLY = 'this page can only read the doc';
 const GONE = 'this component is no longer in the doc';
 const REPLACED = 'this drawing of the component was replaced by a newer one';
-
-/** The text a Y.XmlText holds, without the tags `toString` writes for marks. */
-export function sourceText(text: Y.XmlText): string {
-  let s = '';
-  for (const op of text.toDelta() as Array<{ insert?: unknown }>) {
-    if (typeof op.insert === 'string') s += op.insert;
-  }
-  return s;
-}
 
 /** Whether `node` has the `synced` children the synced doc holds. The editor
  *  shows an empty paragraph after a doc that ends in a code block, which StarterKit
@@ -78,8 +73,6 @@ export function blockTextAt(editor: Editor, pos: number | undefined): Y.XmlText 
   if (inside.length !== 1 || !(text instanceof Y.XmlText)) return null;
   return sourceText(text) === node.textContent ? text : null;
 }
-
-const isGone = (text: Y.XmlText) => text._item === null || text._item.deleted;
 
 /** Whether `at` falls between the two halves of one character. */
 const splitsPair = (s: string, at: number) =>
@@ -143,35 +136,6 @@ function changesOf(event: Y.YTextEvent): SourceChange[] {
   return out;
 }
 
-/** A range of `text` whose ends are held by the characters just outside it. */
-function liveRange(doc: Y.Doc, text: Y.XmlText, a: number, b: number): SourceRange {
-  const start = Y.createRelativePositionFromTypeIndex(text, a, -1);
-  const end = Y.createRelativePositionFromTypeIndex(text, b, 0);
-  let from = a;
-  let to = b;
-  const read = () => {
-    const s = Y.createAbsolutePositionFromRelativePosition(start, doc);
-    const e = Y.createAbsolutePositionFromRelativePosition(end, doc);
-    if (s?.type !== text || e?.type !== text) return;
-    from = s.index;
-    to = Math.max(s.index, e.index);
-  };
-  return {
-    get from() {
-      read();
-      return from;
-    },
-    get to() {
-      read();
-      return to;
-    },
-    text() {
-      read();
-      return sourceText(text).slice(from, to);
-    },
-  };
-}
-
 function callAll<A extends unknown[]>(fns: Iterable<(...args: A) => void>, ...args: A): void {
   for (const fn of [...fns]) {
     try {
@@ -179,6 +143,15 @@ function callAll<A extends unknown[]>(fns: Iterable<(...args: A) => void>, ...ar
     } catch (err) {
       console.error('[component] a source listener threw', err);
     }
+  }
+}
+
+/** Call `fn` on each range `mine` still keeps. */
+function eachRange(mine: Handed, fn: (range: LiveRange) => void): void {
+  for (const ref of mine.ranges) {
+    const range = ref.deref();
+    if (range) fn(range);
+    else mine.ranges.delete(ref);
   }
 }
 
@@ -195,6 +168,10 @@ export interface BlockSourceOptions {
 interface Handed {
   used: boolean;
   text: Y.XmlText;
+  /** What `text` held after its last change. */
+  shown: string;
+  /** The ranges it asked for, as long as it keeps them. */
+  ranges: Set<WeakRef<LiveRange>>;
   listeners: Set<Parameters<ComponentSource['on']>[0]>;
   editHandlers: Set<(on: boolean) => void>;
   /** Stop watching `text`. */
@@ -207,6 +184,8 @@ export class BlockSource {
   private handed: Handed | null = null;
   private resume: unknown;
   private on = false;
+  /** The change of a file the listeners have yet to hear of. */
+  private news: SourceChange[] = [];
 
   constructor(private readonly opts: BlockSourceOptions) {}
 
@@ -233,6 +212,8 @@ export class BlockSource {
     const mine: Handed = {
       used: false,
       text,
+      shown: '',
+      ranges: new Set(),
       listeners: new Set(),
       editHandlers: new Set(),
       stop: () => {},
@@ -247,11 +228,12 @@ export class BlockSource {
   private watch(mine: Handed, text: Y.XmlText): void {
     mine.stop();
     mine.text = text;
-    let shown = sourceText(text);
+    mine.shown = sourceText(text);
     const seen = (e: Y.YTextEvent, tr: Y.Transaction) => {
+      eachRange(mine, (r) => r.read());
       const next = sourceText(text);
-      if (next === shown) return;
-      shown = next;
+      if (next === mine.shown) return;
+      mine.shown = next;
       const { origin } = tr;
       const here = origin === this.origin || (!!origin && origin === this.undoer?.manager);
       callAll(mine.listeners, next, here ? 'here' : 'elsewhere', changesOf(e));
@@ -269,8 +251,8 @@ export class BlockSource {
     };
     /** Why `mine` may not write now, or null. */
     const refusal = (): string | null => {
-      if (block.handed !== mine) return REPLACED;
       if (isGone(use())) return GONE;
+      if (block.handed !== mine) return REPLACED;
       return this.opts.canWrite() ? null : READ_ONLY;
     };
     const step = (verb: 'undo' | 'redo') => {
@@ -293,7 +275,9 @@ export class BlockSource {
       range(from, to) {
         const size = sourceText(use()).length;
         const at = (n: number) => Math.min(size, Math.max(0, Math.trunc(n) || 0));
-        return liveRange(ydoc, mine.text, at(from), Math.max(at(from), at(to)));
+        const range = new LiveRange(ydoc, mine.text, at(from), Math.max(at(from), at(to)));
+        mine.ranges.add(new WeakRef(range));
+        return range;
       },
       edit: (changes, opts) => {
         const why = refusal();
@@ -358,6 +342,40 @@ export class BlockSource {
       };
     }
     return this.undoer.manager;
+  }
+
+  /** The block being edited, or null. */
+  get editedBlock(): unknown {
+    const text = this.on ? this.handed?.text : undefined;
+    return text && !isGone(text) ? text.parent : null;
+  }
+
+  /**
+   * When `tr` replaced the block being edited, go on in the one that came in
+   * its place. Called before the editor hears of `tr`, so that it can tell
+   * which block the drawing now stands for; the listeners hear in `tell`.
+   */
+  follow(tr: Y.Transaction): void {
+    const { handed } = this;
+    if (!handed || !this.on || !isGone(handed.text)) return;
+    const next = successorOf(tr, handed.text);
+    if (!next) return;
+    const was = handed.shown;
+    this.watch(handed, next);
+    const now = handed.shown;
+    eachRange(handed, (r) => r.follow(was, next, now));
+    // Its steps are of the block that went.
+    this.undoer?.manager.destroy();
+    this.undoer = null;
+    const plan = planChanges(was, [{ from: 0, to: was.length, insert: now }]);
+    this.news = 'error' in plan ? [] : plan;
+  }
+
+  /** Tell the listeners what `follow` found, once the editor shows it. */
+  tell(): void {
+    const { handed, news } = this;
+    this.news = [];
+    if (handed && news.length > 0) callAll(handed.listeners, handed.shown, 'elsewhere', news);
   }
 
   /** Whether `type` is the text the mount was handed. */
