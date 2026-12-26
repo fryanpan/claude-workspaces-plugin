@@ -6,6 +6,7 @@ import {
   receiptState,
 } from '@claude-workspaces/core';
 import { sendKeyListener } from '@claude-workspaces/core/send-key';
+import { renderCommentMarkdown } from '../comment-markdown.ts';
 import { commentHead } from '../comment-view.ts';
 /**
  * The two places a person writes on an attachment: the comment composer
@@ -393,7 +394,8 @@ export function wireReviewComposer(opts: ComposerOptions): ComposerHandle {
       });
       const bodyEl = document.createElement('div');
       bodyEl.className = 'body';
-      bodyEl.textContent = c.text;
+      // Untrusted: the renderer escapes first and adds only known tags.
+      bodyEl.innerHTML = renderCommentMarkdown(c.text, { writtenAt: c.ts });
       row.append(a, bodyEl);
       threadViewBody.appendChild(row);
     }

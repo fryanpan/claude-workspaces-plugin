@@ -12,9 +12,15 @@
  */
 import { Editor } from '@tiptap/core';
 import Placeholder from '@tiptap/extension-placeholder';
+import { Fragment, type Node, DOMParser as PmParser, Slice } from '@tiptap/pm/model';
 import { Selection } from '@tiptap/pm/state';
-import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from 'tiptap-markdown';
+import {
+  type BoxParser,
+  ComposerStarterKit,
+  isShellCommand,
+  readAsTyped,
+} from './composer-markdown.ts';
 import type {
   ComposerEditor,
   ComposerFocusOpts,
@@ -24,10 +30,11 @@ import type {
 import { keepSelectAllInside } from './select-all-inside.ts';
 
 export function createComposerEditor(opts: CreateComposerEditorOpts): ComposerEditor {
+  let shell: Node | null = null;
   const editor = new Editor({
     element: opts.parent,
     extensions: [
-      StarterKit.configure({
+      ComposerStarterKit.configure({
         // Undo/redo is ON here, unlike the document surfaces — no Yjs history
         // plugin owns it in a composer, and a box with no undo is a box that
         // loses a paragraph to one stray Cmd+A.
@@ -43,13 +50,43 @@ export function createComposerEditor(opts: CreateComposerEditorOpts): ComposerEd
         html: false,
         tightLists: true,
         linkify: true,
-        breaks: false,
-        transformPastedText: true,
+        breaks: true,
+        transformPastedText: false, // `clipboardTextParser` below
       }),
     ],
+    // Pasted text is read as markdown once, below. A second look at it for
+    // marks took the stars from a command's `*.ts foo*`.
+    enablePasteRules: ['link'],
+    editorProps: {
+      clipboardTextParser: (pasted, context, plain) => {
+        const { schema } = context.doc.type;
+        const text = pasted.replace(/\r\n?/g, '\n');
+        // Nothing here falls through to ProseMirror's own reading.
+        if (plain) return null as unknown as Slice;
+        if (isShellCommand(text)) {
+          shell =
+            schema.nodes.codeBlock?.create(null, schema.text(text.replace(/\n+$/, ''))) ?? null;
+          return new Slice(Fragment.from(shell), 0, 0);
+        }
+        const { body } = new DOMParser().parseFromString(
+          `<body>${readPasted(text)}</body>`,
+          'text/html',
+        );
+        return PmParser.fromSchema(schema).parseSlice(body, { preserveWhitespace: true, context });
+      },
+      // ProseMirror pastes a lone code block into a line of words as words.
+      handlePaste: (_view, _event, slice) => {
+        const block = shell;
+        shell = null;
+        if (!block || slice.content.firstChild !== block) return false;
+        return editor.commands.insertContent(block.toJSON());
+      },
+    },
     onUpdate: () => opts.onUpdate(),
   });
 
+  const { parser } = (editor.storage as unknown as { markdown: { parser: BoxParser } }).markdown;
+  const readPasted = readAsTyped(parser);
   const unwireSelectAll = keepSelectAllInside(editor, opts.parent.ownerDocument);
 
   const clamp = (pos: number) => Math.max(0, Math.min(pos, editor.state.doc.content.size));
@@ -63,16 +100,11 @@ export function createComposerEditor(opts: CreateComposerEditorOpts): ComposerEd
       const md =
         store?.getMarkdown() ??
         editor.state.doc.textBetween(0, editor.state.doc.content.size, '\n');
-      // tiptap-markdown spells a hard break backslash-newline, and comment
-      // surfaces showed the backslash literally. Respell it as the two-space
-      // break: invisible in raw text, and it round-trips through a draft
-      // restore where a bare newline would soften back into a space.
       // A space typed last is the reader mid-sentence, and the serializer
       // trims it. Keep it: a rebuilt card seeds its new editor from this
       // value, and without the space the next word ran on ("firstand").
       const tail = endsInParagraph() ? trailingSpaces(editor.state.doc.textContent) : '';
-      const out = md.replace(/\\\n/g, '  \n');
-      return tail && !out.endsWith(tail) ? out.replace(/[ ]*$/, tail) : out;
+      return tail && !md.endsWith(tail) ? md.replace(/[ ]*$/, tail) : md;
     },
     setMarkdown(md: string) {
       // `emitUpdate: false` is load-bearing rather than an optimisation. A

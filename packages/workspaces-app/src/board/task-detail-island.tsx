@@ -242,7 +242,9 @@ function ThreadAnsweredNote(props: {
         <span
           class="board-answer-words"
           // biome-ignore lint/security/noDangerouslySetInnerHtml: renderCommentMarkdownInline escapes first and re-adds only known-safe tags.
-          dangerouslySetInnerHTML={{ __html: renderCommentMarkdownInline(answered.text ?? '') }}
+          dangerouslySetInnerHTML={{
+            __html: renderCommentMarkdownInline(answered.text ?? '', { writtenAt: answered.at }),
+          }}
         />
         {'”'}
       </p>

@@ -212,6 +212,13 @@ text is parsed as markup. Like `widget-ask.ts`, it ships in `mic.js` and
 comment alone, because `edit/edit-diff-view.ts` finds those by their exact
 words.
 
+**A comment's text is what was typed.** The box (`composer-markdown.ts`)
+escapes a character only where a renderer would take it for formatting, and
+core's `comment-escapes.ts` is the one list of those escapes, for the box and
+for both renderers. The box of before stored every `<` and `>` as `&lt;` and
+`&gt;`. `comment-markdown.ts` reads those back only in a comment stamped before
+`TYPED_TEXT_SINCE`; the widget's renderer has no stamp and shows them.
+
 **A pin follows an element whose words change a little each round.** The
 resolver in core's `anchor/element.ts` takes the element of the anchor's tag
 that says most of its words, over half of them, and none when two are equally

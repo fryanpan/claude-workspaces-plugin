@@ -27,6 +27,7 @@
     "./app-voice": "./src/app-voice.ts",
     "./app-state": "./src/app-state.ts",
     "./asset-manifest": "./src/asset-manifest.ts",
+    "./comment-escapes": "./src/comment-escapes.ts",
     "./comment-receipt": "./src/comment-receipt.ts",
     "./counted-routes": "./src/counted-routes.ts",
     "./discovery-file": "./src/discovery-file.ts",

@@ -23,8 +23,17 @@
  * passes `bareLinks: false`. A relative target (`../plan.md`) goes to the
  * board's open route (`relativeTargetHref`), and a redactor's `[url]` marker
  * as a target leaves the label as text.
+ *
+ * A backslash before a markdown character shows that character and is never a
+ * mark, outside code (`core/comment-escapes.ts`).
  */
 import { type WorkspaceLink, parseWorkspaceLink } from '@claude-workspaces/core';
+import {
+  HIDDEN,
+  HIDDEN_ANGLES,
+  hideEscapes,
+  showEscapes,
+} from '@claude-workspaces/core/comment-escapes';
 import { currentPageHref, isAppPageHref, relativeTargetHref } from './link-open.ts';
 import { withLinkStatus } from './link-status-html.ts';
 import {
@@ -67,7 +76,21 @@ export interface CommentMarkdownOpts {
   bareLinks?: boolean;
   /** A task link's status as the board row's ring, not the pill (lead chat). */
   statusMarks?: boolean;
+  /** When the comment was posted. The box stored `<` as `&lt;` until
+   *  `TYPED_TEXT_SINCE`; an older comment's are drawn as the `<` typed. */
+  writtenAt?: number;
 }
+
+/** 27 December 2026 UTC, when the box began storing `<` and `>` as typed. */
+const TYPED_TEXT_SINCE = Date.UTC(2026, 11, 27);
+
+/** Comment text ready for `inline`: its escapes hidden, then HTML-escaped. */
+function prepared(raw: string, opts: CommentMarkdownOpts): string {
+  return escapeHtml(hideEscapes(raw, (opts.writtenAt ?? TYPED_TEXT_SINCE) < TYPED_TEXT_SINCE));
+}
+
+/** The address a piece of prepared text spells. */
+const plainUrl = (s: string): string => showEscapes(s.replace(/&amp;/g, '&'));
 
 /** The id a board link names: the task, goal, doc, mock or review. */
 function linkIdOf(link: WorkspaceLink): string {
@@ -93,7 +116,7 @@ function linkIdOf(link: WorkspaceLink): string {
  */
 function isAddressLabel(label: string, url: string, link: WorkspaceLink): boolean {
   if (label.includes('<')) return false;
-  const text = label.replace(/&amp;/g, '&').trim();
+  const text = plainUrl(label).trim();
   if (text === url || text === linkIdOf(link)) return true;
   try {
     const base = typeof window !== 'undefined' ? window.location.href : 'http://localhost/';
@@ -112,7 +135,7 @@ function currentPathname(): string {
   return typeof window !== 'undefined' ? window.location.pathname : '';
 }
 
-/** Inline marks on an ALREADY-escaped string. Order matters: code first so
+/** Inline marks on a `prepared` string. Order matters: code first so
  *  its contents aren't re-marked, links last so labels can carry marks. */
 function inline(escaped: string, opts: CommentMarkdownOpts = {}): string {
   let out = escaped.replace(HOLD_MARKS, '');
@@ -129,15 +152,16 @@ function inline(escaped: string, opts: CommentMarkdownOpts = {}): string {
     const url = m.replace(/[*_~]+$/, '');
     return hold(url) + m.slice(url.length);
   });
-  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+  // Words stand right inside both ends of a mark, so `5 ** 4 ** 3` has none.
+  out = out.replace(/\*\*(?!\s)([^*]*[^*\s])\*\*/g, '<strong>$1</strong>');
+  out = out.replace(/~~(?!\s)([^~]*[^~\s])~~/g, '<del>$1</del>');
   // single *italic* / _italic_ — the ** case is already consumed above.
-  out = out.replace(/(^|[^*])\*([^*\s][^*]*?)\*/g, '$1<em>$2</em>');
-  out = out.replace(/(^|[^_\w])_([^_\s][^_]*?)_/g, '$1<em>$2</em>');
+  out = out.replace(/(^|[^*])\*(?!\s)([^*]*[^*\s])\*/g, '$1<em>$2</em>');
+  out = out.replace(/(^|[^_\w])_(?!\s)([^_]*[^_\s])_(?!\w)/g, '$1<em>$2</em>');
   out = out.replace(HELD, (_m, n: string) => held[Number(n)] ?? '');
   out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (m, label: string, rawUrl: string) => {
-    // The URL text was HTML-escaped; unescape &amp; for parsing, then re-escape.
-    const url = rawUrl.replace(/&amp;/g, '&');
+    // The URL text was HTML-escaped; unescape it for parsing, then re-escape.
+    const url = plainUrl(rawUrl);
     const newTab = 'target="_blank" rel="noopener noreferrer"';
     // A page of this app opens in this tab; anything else in a new one.
     const tabFor = (to: string): string =>
@@ -172,7 +196,8 @@ function inline(escaped: string, opts: CommentMarkdownOpts = {}): string {
     return `<a ${attrs}>${withLinkStatus(text, url, opts.statusMarks === true)}</a>`;
   });
   out = linkifyWorkspaceUrls(out, opts);
-  return out;
+  // Last, so no pass above took one for a mark; escaped, since it may be `<`.
+  return out.replace(HIDDEN, (ch) => escapeHtml(showEscapes(ch)));
 }
 
 /**
@@ -185,7 +210,10 @@ function inline(escaped: string, opts: CommentMarkdownOpts = {}): string {
  * bought a candidate that was rejected one call later — and left the deleted
  * spellings looking live to the next reader.
  */
-const BARE_URL = /(?:https?:\/\/[^\s()]+|(?<=^|[\s(])\/workspaces\/[^\s()]+)/g;
+const BARE_URL = new RegExp(
+  String.raw`(?:https?:\/\/[^\s()${HIDDEN_ANGLES}]+|(?<=^|[\s(])\/workspaces\/[^\s()${HIDDEN_ANGLES}]+)`,
+  'g',
+);
 
 /** The markers around a set-aside address: two private-use characters, which
  *  are stripped from the input first so a comment cannot forge one. */
@@ -194,10 +222,12 @@ const HOLD_CLOSE = String.fromCharCode(0xe001);
 const HOLD_MARKS = new RegExp(`[${HOLD_OPEN}${HOLD_CLOSE}]`, 'g');
 const HELD = new RegExp(`${HOLD_OPEN}(\\d+)${HOLD_CLOSE}`, 'g');
 
+const ENDS = HOLD_OPEN + HOLD_CLOSE + HIDDEN_ANGLES;
+
 /** The same candidate as `BARE_URL`, found before the marks run, so it stops
  *  at a tag (`</code>`) and at a set-aside address's own markers. */
 const ADDRESS = new RegExp(
-  String.raw`(?:https?:\/\/[^\s()<${HOLD_OPEN}${HOLD_CLOSE}]+|(?<=^|[\s(])\/workspaces\/[^\s()<${HOLD_OPEN}${HOLD_CLOSE}]+)`,
+  String.raw`(?:https?:\/\/[^\s()<${ENDS}]+|(?<=^|[\s(])\/workspaces\/[^\s()<${ENDS}]+)`,
   'g',
 );
 
@@ -259,7 +289,7 @@ function linkifyWorkspaceUrls(html: string, opts: CommentMarkdownOpts): string {
       const trimmed = trimUrlTail(m);
       const tail = m.slice(trimmed.length);
       // The segment is escaped text; the URL itself needs `&` back to parse.
-      const url = trimmed.replace(/&amp;/g, '&');
+      const url = plainUrl(trimmed);
       if (!isSameOriginWorkspaceUrl(url) || !parseWorkspaceLink(url)) {
         const href = bareLinks && /^https?:\/\//.test(url) ? safeHref(url) : null;
         if (!href) return m;
@@ -287,19 +317,24 @@ function linkifyWorkspaceUrls(html: string, opts: CommentMarkdownOpts): string {
  * renderer: the input is untrusted, and the output only ever ADDS the fixed
  * set of known-safe tags.
  */
-export function renderCommentMarkdownInline(text: string): string {
-  return inline(escapeHtml(absorbHardBreaks(text).replace(/\s+/g, ' ').trim()));
+export function renderCommentMarkdownInline(text: string, opts: CommentMarkdownOpts = {}): string {
+  return inline(prepared(proseLines(text).join('\n'), opts).replace(/\s+/g, ' ').trim());
 }
 
 /**
  * Backslash-newline is markdown's own spelling of a hard line break, and it
  * is what tiptap-markdown's serializer emits — so stored comments carry it,
  * and rendered literally it reads as "line\" plus a lone "\" line. Absorb it
- * as the break it means: a plain newline, which this renderer already turns
- * into <br> (and a doubled one into a paragraph split).
+ * as the break it means: the line's end, which this renderer already turns
+ * into <br> (and a doubled one into a paragraph split). Never in a code block,
+ * where it is a shell command's own continuation.
  */
-function absorbHardBreaks(text: string): string {
-  return text.replace(/\\\r?\n/g, '\n');
+function proseLines(text: string): string[] {
+  let fenced = false;
+  return text.split(/\r?\n/).map((line, i, all) => {
+    if (FENCE_LINE.test(line)) fenced = !fenced;
+    return fenced || i === all.length - 1 ? line : line.replace(/\\$/, '');
+  });
 }
 
 /** A fence line: three backticks or tildes, an optional info string. The
@@ -343,7 +378,7 @@ function renderTable(rows: string[], opts: CommentMarkdownOpts): string {
     const cells = tableCells(line);
     let out = '';
     for (let c = 0; c < cols; c++) {
-      out += `<${tag}>${inline(escapeHtml(cells[c] ?? ''), opts)}</${tag}>`;
+      out += `<${tag}>${inline(prepared(cells[c] ?? '', opts), opts)}</${tag}>`;
     }
     return `<tr>${out}</tr>`;
   };
@@ -354,7 +389,7 @@ function renderTable(rows: string[], opts: CommentMarkdownOpts): string {
 }
 
 export function renderCommentMarkdown(text: string, opts: CommentMarkdownOpts = {}): string {
-  const lines = absorbHardBreaks(text).replace(/\r\n/g, '\n').split('\n');
+  const lines = proseLines(text);
   const html: string[] = [];
   let list: 'ul' | 'ol' | null = null;
   let para: string[] = [];
@@ -415,14 +450,16 @@ export function renderCommentMarkdown(text: string, opts: CommentMarkdownOpts = 
       html.push(renderTable(rows, opts));
       continue;
     }
-    const head = line.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/);
+    const head = line.match(/^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/);
     const bullet = line.match(/^\s*[-*]\s+(.*)$/);
     const numbered = bullet ? null : line.match(/^\s*(\d{1,9})[.)]\s+(.*)$/);
     if (head) {
       flushPara();
       closeList();
       const level = Math.min(6, (head[1] ?? '#').length + 2);
-      html.push(`<h${level} class="cm-h">${inline(escapeHtml(head[2] ?? ''), opts)}</h${level}>`);
+      html.push(
+        `<h${level} class="cm-h">${inline(prepared(head[2] ?? '', opts), opts)}</h${level}>`,
+      );
     } else if (bullet || numbered) {
       flushPara();
       const tag = bullet ? 'ul' : 'ol';
@@ -435,13 +472,15 @@ export function renderCommentMarkdown(text: string, opts: CommentMarkdownOpts = 
         html.push(`<${tag} class="cm-list"${start}>`);
         list = tag;
       }
-      html.push(`<li>${inline(escapeHtml((bullet ? bullet[1] : numbered?.[2]) ?? ''), opts)}</li>`);
+      html.push(
+        `<li>${inline(prepared((bullet ? bullet[1] : numbered?.[2]) ?? '', opts), opts)}</li>`,
+      );
     } else if (line.trim() === '') {
       flushPara();
       closeList();
     } else {
       closeList();
-      para.push(inline(escapeHtml(line), opts));
+      para.push(inline(prepared(line, opts), opts));
     }
   }
   closeFence();
