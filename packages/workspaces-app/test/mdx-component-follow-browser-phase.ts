@@ -67,6 +67,12 @@ export async function followPhase(
       tab.evaluate(`window.stepsSource.text().includes(${JSON.stringify(words)}) || null`),
     );
   const openAt = async (tab: Cdp, at: number) => {
+    await tab.evaluate(`(() => {
+      window.heldFrames = [];
+      window.realFrame ??= window.requestAnimationFrame;
+      window.requestAnimationFrame = (f) => window.heldFrames.push(f);
+      return true;
+    })()`);
     await tapEdit(tab);
     await until('the editor in the step', async () => tab.evaluate(`!!${EDITOR} || null`));
     await tab.evaluate(`(() => {
@@ -74,6 +80,8 @@ export async function followPhase(
       window.stepsEditor.focus();
       const words = document.createTreeWalker(window.stepsEditor, NodeFilter.SHOW_TEXT).nextNode();
       getSelection().collapse(words, ${at});
+      window.requestAnimationFrame = window.realFrame;
+      for (const f of window.heldFrames) f(performance.now());
       return true;
     })()`);
     await until('the caret in the step', async () =>
