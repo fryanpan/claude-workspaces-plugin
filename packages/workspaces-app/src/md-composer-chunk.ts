@@ -31,7 +31,7 @@ import { keepSelectAllInside } from './select-all-inside.ts';
 
 export function createComposerEditor(opts: CreateComposerEditorOpts): ComposerEditor {
   let shell: Node | null = null;
-  const editor = new Editor({
+  const editor: Editor = new Editor({
     element: opts.parent,
     extensions: [
       ComposerStarterKit.configure({
@@ -77,7 +77,7 @@ export function createComposerEditor(opts: CreateComposerEditorOpts): ComposerEd
       // ProseMirror pastes a lone code block into a line of words as words.
       // One pasted into a list or a quote goes after it: inside, every line of
       // the command would be stored with the item's indent.
-      handlePaste: (view, _event, slice) => {
+      handlePaste: (view, _event, slice): boolean => {
         const block = shell;
         shell = null;
         if (!block || slice.content.firstChild !== block) return false;

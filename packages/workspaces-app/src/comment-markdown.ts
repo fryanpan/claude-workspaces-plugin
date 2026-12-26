@@ -31,6 +31,7 @@ import { type WorkspaceLink, parseWorkspaceLink } from '@claude-workspaces/core'
 import {
   HIDDEN,
   HIDDEN_ANGLES,
+  TYPED_TEXT_SINCE,
   hideEscapes,
   showEscapes,
 } from '@claude-workspaces/core/comment-escapes';
@@ -81,16 +82,19 @@ export interface CommentMarkdownOpts {
   writtenAt?: number;
 }
 
-/** 27 December 2026 UTC, when the box began storing `<` and `>` as typed. */
-const TYPED_TEXT_SINCE = Date.UTC(2026, 11, 27);
-
 /** Comment text ready for `inline`: its escapes hidden, then HTML-escaped. */
 function prepared(raw: string, opts: CommentMarkdownOpts): string {
   return escapeHtml(hideEscapes(raw, (opts.writtenAt ?? TYPED_TEXT_SINCE) < TYPED_TEXT_SINCE));
 }
 
 /** The address a piece of prepared text spells. */
-const plainUrl = (s: string): string => showEscapes(s.replace(/&amp;/g, '&'));
+const plainUrl = (s: string): string =>
+  showEscapes(
+    s
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, '&'),
+  );
 
 /** The id a board link names: the task, goal, doc, mock or review. */
 function linkIdOf(link: WorkspaceLink): string {

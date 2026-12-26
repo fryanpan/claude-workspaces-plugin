@@ -403,6 +403,10 @@ describe('a backslash before a markdown character', () => {
     expect(out).toContain('href="https://saltmarsh.example/_a"');
     expect(out).toContain('href="https://saltmarsh.example/_c"');
   });
+  it('keeps a quote mark in an address', () => {
+    const out = renderCommentMarkdown("https://saltmarsh.example/Alice's_a");
+    expect(out).toContain('href="https://saltmarsh.example/Alice&#39;s_a"');
+  });
   it('cannot be forged with the characters that stand in for it', () => {
     const forged = Array.from({ length: 20 }, (_, i) => String.fromCharCode(0xe000 + i)).join('');
     expect(renderCommentMarkdown(`a${forged.slice(0, 17)}b`)).toBe('<p>ab</p>');

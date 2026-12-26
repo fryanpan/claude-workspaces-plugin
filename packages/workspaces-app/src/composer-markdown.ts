@@ -37,7 +37,10 @@ function couldMark(line: string, at: number, run: string): boolean {
 
 /** A link that is only its own address: stored, and read back, without marks. */
 function isBareLink(mark: Mark, parent: Node, index: number): boolean {
-  if (parent.child(index).text !== mark.attrs.href) return false;
+  const { href } = mark.attrs;
+  // Any other address (`../plan.md`) is only a link when written as one.
+  if (parent.child(index).text !== href || !/^(?:https?:|ftp:|\/workspaces\/)/.test(href))
+    return false;
   return index + 1 >= parent.childCount || !mark.isInSet(parent.child(index + 1).marks);
 }
 
@@ -83,7 +86,15 @@ export function typedText(node: Node, parent: Node, index: number): string {
 
   const out = text.replace(TYPED, (run, at: number) => {
     const c = run[0];
-    if (c === 'h' || (c === '[' && run.length > 1)) return run;
+    if (c === 'h') return run;
+    if (c === '[' && run.length > 1) {
+      // Only the label's `_` could be read as a mark; the address is held.
+      const end = run.indexOf('](');
+      const label = run.slice(0, end).replace(/_+/g, (u, i: number) => {
+        return couldMark(line, start + at + i, u) ? u.replace(/_/g, '\\_') : u;
+      });
+      return label + run.slice(end);
+    }
     if (c === '`') return '\\`';
     if (c === '[' || c === ']') return labelled ? `\\${run}` : run;
     if (c === '\\') {

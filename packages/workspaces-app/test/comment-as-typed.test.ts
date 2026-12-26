@@ -35,7 +35,9 @@ function posted(stored: string, writtenAt?: number): HTMLElement {
 /** The characters a reader sees, a line break as a newline. */
 function seen(el: HTMLElement): string {
   for (const br of el.querySelectorAll('br')) br.replaceWith('\n');
-  return [...el.children].map((c) => c.textContent).join('\n\n');
+  // The two spaces that write a line break are not drawn.
+  const text = [...el.children].map((c) => c.textContent).join('\n\n');
+  return text.replace(/ {2}\n/g, '\n');
 }
 
 function typed(text: string): string {
@@ -103,6 +105,20 @@ describe('typed into the box', () => {
     const a = posted(stored).querySelector('a');
     expect(a?.textContent).toBe('tide_table');
     expect(a?.getAttribute('href')).toBe('https://harborlight.example/a_b');
+  });
+
+  it('a `_` in the label of a link typed as markdown stays a `_`', () => {
+    const { box: b, editor, dom } = box();
+    type(
+      editor,
+      'see [__init__.py](https://harborlight.example/b) and [x_](https://harborlight.example/c) ',
+    );
+    b.setMarkdown(b.getMarkdown());
+    const labels = (el: HTMLElement) => [...el.querySelectorAll('a')].map((a) => a.textContent);
+    expect(labels(dom)).toEqual(['__init__.py', 'x_']);
+    const page = posted(b.getMarkdown());
+    expect(labels(page)).toEqual(['__init__.py', 'x_']);
+    expect(page.querySelector('em, strong')).toBeNull();
   });
 
   it('a backslash before a line break is kept', () => {
@@ -198,6 +214,12 @@ describe('a draft put back in the box', () => {
     expect(seen(posted(stored))).toBe(text);
   });
 
+  it('keeps a link whose label is its own relative address', () => {
+    const { box: b } = box();
+    b.setMarkdown('[../notes/plan.md](../notes/plan.md)');
+    expect(b.getMarkdown()).toBe('[../notes/plan.md](../notes/plan.md)');
+  });
+
   it('keeps its formatting', () => {
     const { box: b } = box();
     const stored =
@@ -224,6 +246,14 @@ describe('a comment stored by the box of before', () => {
     );
     expect(seen(posted('cat &lt;&lt;JSON to \\[::1\\] a\\_b\\_', OLD))).toBe(
       'cat <<JSON to [::1] a_b_',
+    );
+  });
+
+  it('links an address whose `_` was escaped inside its angle marks', () => {
+    const el = posted('see <https://harborlight.example/w--\\_xK3\\_-P>', OLD);
+    expect(el.textContent).toBe('see https://harborlight.example/w--_xK3_-P');
+    expect(el.querySelector('a')?.getAttribute('href')).toBe(
+      'https://harborlight.example/w--_xK3_-P',
     );
   });
 

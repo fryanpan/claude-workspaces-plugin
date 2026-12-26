@@ -3181,7 +3181,7 @@ describe('the panel’s review queue', () => {
             detail: 'Blocks the rework.',
             answeredAt: NOW - 3_600_000,
             answeredBy: 'Jordan',
-            answerText: 'Keep it **above** the fold',
+            answerText: 'Keep it **above** the fold &lt;here>',
             ...over,
           },
         },
@@ -3208,7 +3208,8 @@ describe('the panel’s review queue', () => {
       // rendered markdown-inline.
       const rec = card?.querySelector('.board-detail-answered') as HTMLElement;
       expect(rec.textContent).toContain('Answered by you');
-      expect(rec.textContent).toContain('Keep it above the fold');
+      // Stored by the box that wrote `<` as `&lt;`.
+      expect(rec.textContent).toContain('Keep it above the fold <here>');
       expect(rec.querySelector('strong')?.textContent).toBe('above');
       // No composer and no options on a settled item — the record replaces them.
       expect(card?.querySelector('.board-decide-form')).toBeNull();

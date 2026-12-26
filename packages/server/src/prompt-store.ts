@@ -119,6 +119,8 @@ export interface PromptStore {
   read(id: PromptId): string;
   /** The words plus whether they are the shipped ones. */
   view(id: PromptId): PromptView;
+  /** When the override in force was saved; undefined for the default. */
+  savedAt(id: PromptId): number | undefined;
   /** The ids somebody has written their own words for. */
   editedIds(): Set<string>;
   /** Save. `null` restores the default, keeping the old words in `previous`. */
@@ -319,6 +321,10 @@ export function createPromptStore(opts: { dataDir: string }): PromptStore {
         isDefault: override === null,
         ...(override !== null && file.prompts[id]?.beforeMarkdown ? { beforeMarkdown: true } : {}),
       };
+    },
+    savedAt(id: PromptId): number | undefined {
+      const file = current();
+      return overrideOf(file, id) === null ? undefined : file.prompts[id]?.updatedAt;
     },
     editedIds(): Set<string> {
       const file = current();

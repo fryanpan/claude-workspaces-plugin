@@ -109,7 +109,7 @@ describe('a comment from the box that stored `<` as `&lt;`', () => {
   it('is drawn as typed on the doc card, first comment and reply', () => {
     const words = (over: Partial<Comment>) => {
       const el = card(thread([comment(over), comment({ ...over, author: agent })]));
-      return [...el.querySelectorAll('p')].map((p) => p.textContent);
+      return [...el.querySelectorAll('p')].map((p) => p.textContent).filter(Boolean);
     };
     expect(words(old)).toEqual(['cat <<JSON', 'cat <<JSON']);
     expect(words(since)).toEqual([old.text, old.text]);

@@ -664,7 +664,7 @@ describe('thread card — a thread that carries a review item IS the review item
     const t = makeThread({
       comments: [
         declaredComment(
-          asked({ answeredAt: ts, answeredBy: 'Alice', answerText: 'Order is *fine*.' }),
+          asked({ answeredAt: ts, answeredBy: 'Alice', answerText: 'Order is *fine* &lt;now>.' }),
         ),
         comment(alice, 'Order is fine.'),
       ],
@@ -689,6 +689,8 @@ describe('thread card — a thread that carries a review item IS the review item
     // outcome buried mid-way through it.
     expect(text(record.querySelector('.thread-decision-label'))).toBe('Answer');
     expect(record.querySelector('.thread-answer-words em')?.textContent).toBe('fine');
+    // Stored by the box that wrote `<` as `&lt;`.
+    expect(text(record.querySelector('.thread-answer-words'))).toBe('Order is fine <now>.');
     expect(text(record.querySelector('.thread-answered-meta'))).toMatch(
       /^Answered by you \d+ \w+ ago$/,
     );

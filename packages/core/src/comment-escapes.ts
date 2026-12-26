@@ -26,6 +26,10 @@ const hide = (ch: string): string => String.fromCharCode(FIRST + HIDEABLE.indexO
 /** `<` and `>` as `hideEscapes` leaves them: a bare URL ends at either. */
 export const HIDDEN_ANGLES = hide('<') + hide('>');
 
+/** 27 December 2026 UTC: text the box saved before this has `&lt;` where `<`
+ *  was typed. Chosen as the day after the expected deploy, not measured. */
+export const TYPED_TEXT_SINCE = Date.UTC(2026, 11, 27);
+
 /** Whether the backslash at `at` makes the next character a plain one. Some
  *  only count where they would start a heading, a list or a quote. */
 export function isEscape(text: string, at: number): boolean {
@@ -51,15 +55,15 @@ export function isEscape(text: string, at: number): boolean {
  * every `<`, `>` and bare address that way.
  */
 export function hideEscapes(text: string, entities = false): string {
-  const clean = text.replace(HIDDEN, '');
-  return clean.replace(
-    /`[^`]+`|<https?:\/\/[^\s<>]+>|\\[\\`*_~[\]!\-+>#.)]|&[lg]t;/g,
-    (m, at: number) => {
-      if (m[0] === '<') return entities ? m.slice(1, -1) : m;
-      if (m[0] === '&') return entities ? hide(m === '&lt;' ? '<' : '>') : m;
-      return isEscape(clean, at) ? hide(m[1] as string) : m;
-    },
-  );
+  let clean = text.replace(HIDDEN, '');
+  // The angle marks go first: the address inside them was escaped too.
+  if (entities) {
+    clean = clean.replace(/`[^`]+`|<(https?:\/\/[^\s<>]+)>/g, (m, url?: string) => url ?? m);
+  }
+  return clean.replace(/`[^`]+`|\\[\\`*_~[\]!\-+>#.)]|&[lg]t;/g, (m, at: number) => {
+    if (m[0] === '&') return entities ? hide(m === '&lt;' ? '<' : '>') : m;
+    return isEscape(clean, at) ? hide(m[1] as string) : m;
+  });
 }
 
 /** Hidden characters as themselves: plain text, not HTML. */
