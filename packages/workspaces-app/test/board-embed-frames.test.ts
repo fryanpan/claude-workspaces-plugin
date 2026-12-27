@@ -181,6 +181,21 @@ describe('board embed frames', () => {
     editor.destroy();
   });
 
+  it('takes focus out of the doc when it is tapped', async () => {
+    const { editor, el } = await mount(DOC);
+    const surface = editor.view.dom;
+    const wrap = frames(el)[0]?.parentElement as HTMLElement;
+    surface.focus();
+    expect(document.activeElement).toBe(surface);
+    const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    wrap.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
+    wrap.click();
+    expect(wrap.classList.contains('is-active')).toBe(true);
+    expect(document.activeElement).not.toBe(surface);
+    editor.destroy();
+  });
+
   it('reads the mapping only once a directive line exists', async () => {
     let reads = 0;
     const el = document.createElement('div');
