@@ -52,7 +52,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
  *
  * Click to activate: a frame starts inert under a "Tap to interact" hint so
  * the doc scrolls past it; a tap activates it, and a tap outside it or Escape
- * puts it back.
+ * puts it back. The tap never scrolls the doc.
  */
 
 const key = new PluginKey<DecorationSet>('board-embed-frames');
@@ -115,7 +115,17 @@ function frameEl(
   hint.className = 'board-embed-hint';
   hint.textContent = 'Tap to interact';
   wrap.append(frame, hint);
-  wrap.addEventListener('click', () => setActive(wrap, true));
+  // The frame sits inside the editable doc, so by default a press on it
+  // gives the doc focus with its caret at the top. The keyboard then opens
+  // and the page scrolls to that caret (edit-viewport.ts).
+  wrap.addEventListener('mousedown', (ev) => ev.preventDefault());
+  wrap.addEventListener('click', () => {
+    setActive(wrap, true);
+    // A doc that already held focus lets go, so its keyboard does not stay
+    // over the frame.
+    const surface = wrap.closest<HTMLElement>('.ProseMirror');
+    if (surface && document.activeElement === surface) surface.blur();
+  });
   return wrap;
 }
 
