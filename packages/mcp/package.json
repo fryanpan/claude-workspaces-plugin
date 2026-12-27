@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
-    "hono": "4.13.18"
+    "hono": "4.13.26"
   },
   "devDependencies": {
     "@claude-workspaces/core": "workspace:*"

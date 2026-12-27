@@ -12,7 +12,7 @@
     "better-auth": "1.7.22",
     "esbuild": "0.25.12",
     "fractional-indexing": "3.2.0",
-    "hono": "4.13.18",
+    "hono": "4.13.26",
     "jose": "^5.9.6",
     "lib0": "^0.2.117",
     "y-protocols": "^1.0.7",
