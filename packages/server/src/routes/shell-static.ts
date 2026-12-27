@@ -43,6 +43,7 @@ import type { BrowserSentryConfig, PageType } from '../browser-sentry.ts';
 import { injectSentryHead, sentryHeadTags } from '../browser-sentry.ts';
 import type { DocStore } from '../doc-store.ts';
 import { type FrameHost, ownWindowHeaders } from '../frame-host.ts';
+import { timeHomeBuild } from '../home-build-timing.ts';
 import type { LandingReview } from '../landing-review.ts';
 import { type LandingWorkspaceInput, buildLandingModel } from '../landing.ts';
 import type { ShareTarget } from '../middleware/host-guard.ts';
@@ -502,17 +503,25 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
 
   /** `/` — the landing page. Async only for the review bar's loads.
    *  `feedback` is false for a visitor, as on the board (`renderBoardShell`). */
-  const serveLanding = async (ownerProven: boolean, feedback: boolean): Promise<Response> => {
+  const serveLanding = async (
+    req: Request,
+    ownerProven: boolean,
+    feedback: boolean,
+  ): Promise<Response> => {
+    const partDone = timeHomeBuild(req);
     const review = await landingReview();
+    partDone('queue');
     // Bryan's messages, for Bryan's own session only: never for an agent
     // reading `/` from this machine, which proves nobody.
     const inbox = ownerProven && landingInbox ? landingInbox(review.rankOf) : '';
+    partDone('messages');
     const local = collectLandingWorkspaces(docStore, taskStore);
     const model = buildLandingModel(
       feedback && landingBoards ? landingBoards(local) : local,
       collectLandingProjects(docStore),
       Date.now(),
     );
+    partDone('boards');
     // The landing banner's join files its doc under the default board
     // (the join POST carries no workspaceId from `/`), so the offer
     // names that destination on its face.
@@ -522,7 +531,7 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
     // directives at all, as it was, a browser picks its own freshness
     // lifetime and can show a queue that has since been worked.
     const assets = readAppAssetManifest(markdownAppDist);
-    return new Response(
+    const page = new Response(
       renderLanding(
         model,
         browserSentry,
@@ -540,6 +549,8 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
       ),
       { headers: HTML_SHELL_HEADERS },
     );
+    partDone('html');
+    return page;
   };
 
   const serveShellRoutes = ({
@@ -799,7 +810,7 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
     }
 
     // --- Landing ---
-    if (pathname === '/') return serveLanding(ownerProven, !visitor);
+    if (pathname === '/') return serveLanding(req, ownerProven, !visitor);
 
     // --- One project's artifacts, on demand ---
     // The landing page deliberately does not carry these. Work here is

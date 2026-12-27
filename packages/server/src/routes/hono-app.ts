@@ -34,6 +34,7 @@ import { appWaitSuffix, readAppBody } from '../app-upstream-timing.ts';
 import { mayMintAppVoice as mayMintAppVoiceFor } from '../app-voice/gate.ts';
 import { maybeCompress, maybeNotModified } from '../compress.ts';
 import { setRequestAuthor } from '../event-origin.ts';
+import { homeBuildSuffix } from '../home-build-timing.ts';
 import type { HonoRouterEnv } from '../hono-env.ts';
 import { refusedWriteLine } from '../middleware/refused-write-log.ts';
 import { malformedPathSegment } from '../path-params.ts';
@@ -129,7 +130,7 @@ export function createHonoApp(
       // the line is for a grep over durations, not a record of who asked.
       console.error(
         `[timing] ${req.method} ${pathname} ${Math.round(elapsedMs)}ms ` +
-          `status=${response.status} bytes=${response.headers.get('content-length') ?? '?'}${appWaitSuffix(req)}`,
+          `status=${response.status} bytes=${response.headers.get('content-length') ?? '?'}${appWaitSuffix(req)}${homeBuildSuffix(req, startedAt)}`,
       );
     }
     return response;
