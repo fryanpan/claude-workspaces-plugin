@@ -15,6 +15,11 @@
  * code under test writes), the comment margin when it shows, and every
  * comment balloon.
  *
+ * A second doc, long enough to scroll, has one embed far below its top. Each
+ * reading there scrolls to the embed, taps it once, and says where the doc
+ * then sits. Those tabs act out an on-screen keyboard, which headless
+ * Chromium has none of: when the doc takes focus the visual viewport shrinks.
+ *
  * Spawned by `doc-wide-embed-browser.test.ts`, which reads the JSON it prints.
  *
  * audit: no-text — every value returned comes from the running page.
@@ -72,6 +77,24 @@ export interface WideEmbedReading {
    *  column without changing the size of anything observed. */
   tabletSwitched: WideEmbedViewport;
   phone: WideEmbedViewport;
+  taps: {
+    mouseMiddle: TapReading;
+    mouseHint: TapReading;
+    touchMiddle: TapReading;
+    touchHint: TapReading;
+  };
+  /** The control: a tap on a paragraph, which is meant to focus the doc. */
+  proseTap: TapReading;
+}
+
+export interface TapReading {
+  /** The doc's scroll position before the tap and once it settled after. */
+  before: number;
+  after: number;
+  /** The embed answers to the pointer. */
+  active: boolean;
+  /** The doc's own editing surface holds focus. */
+  docFocused: boolean;
 }
 
 const step = (what: string): void => {
@@ -101,6 +124,16 @@ Between the two.
 ::html{src="map/index.html"}
 
 Closing words.
+`;
+
+const FILLER = Array.from({ length: 40 }, (_, i) => `Alice counted cars on block ${i + 1}.`);
+const LONG_DOC = `# Riverbend counts
+
+${FILLER.join('\n\n')}
+
+::html{src="map/index.html"}
+
+${FILLER.join('\n\n')}
 `;
 
 /** The text the comment is on: part of the wide line itself. */
@@ -209,6 +242,104 @@ async function readAt(
   }
 }
 
+/** While the doc holds focus, the visual viewport is 300px short. */
+const KEYBOARD = `(() => {
+  const vv = window.visualViewport;
+  let up = false;
+  Object.defineProperty(vv, 'height', { get: () => innerHeight - (up ? 300 : 0) });
+  const show = (next) => {
+    if (next === up) return;
+    up = next;
+    vv.dispatchEvent(new Event('resize'));
+  };
+  document.addEventListener('focusin', (e) => show(e.target.isContentEditable === true));
+  document.addEventListener('focusout', () => show(false));
+})()`;
+
+type TapTarget = 'middle' | 'hint' | 'prose';
+
+/** One tap on the long doc's embed (or the paragraph after it), in a fresh tab. */
+async function tapAt(
+  port: number,
+  url: string,
+  width: number,
+  height: number,
+  target: TapTarget,
+): Promise<TapReading> {
+  const made = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' });
+  const tab = await Cdp.connect(
+    ((await made.json()) as { webSocketDebuggerUrl: string }).webSocketDebuggerUrl,
+  );
+  const touch = width <= 1100;
+  try {
+    await tab.send('Page.enable');
+    await tab.send('Runtime.enable');
+    await tab.send('Emulation.setDeviceMetricsOverride', {
+      width,
+      height,
+      deviceScaleFactor: 1,
+      mobile: touch,
+    });
+    if (touch) await tab.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await tab.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `try { localStorage.setItem('feedback-user-name', 'Alice'); } catch {}\n${KEYBOARD}`,
+    });
+    await tab.send('Page.navigate', { url });
+    // Scrolled so the target is mid-screen, and the same spot twice running.
+    let last = '';
+    const spot = await until(`the ${target} at ${width}x${height}`, async () => {
+      const at = (await tab.evaluate(`(() => {
+        const ed = document.querySelector('#editor');
+        const pm = document.querySelector('#editor > .ProseMirror');
+        const wrap = pm?.querySelector('.board-embed');
+        if (!ed || !pm?.isContentEditable || !wrap) return null;
+        const el = ${JSON.stringify(target)} === 'hint' ? wrap.querySelector('.board-embed-hint')
+          : ${JSON.stringify(target)} === 'prose' ? wrap.nextElementSibling : wrap;
+        const mid = (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; };
+        const off = mid(el) - innerHeight / 2;
+        if (Math.abs(off) > 2) ed.scrollTop += off;
+        const r = el.getBoundingClientRect();
+        const x = ${JSON.stringify(target)} === 'prose' ? r.left + 20 : r.left + r.width / 2;
+        return { x, y: r.top + r.height / 2, scroll: ed.scrollTop };
+      })()`)) as { x: number; y: number; scroll: number } | null;
+      if (!at) return null;
+      const now = JSON.stringify(at);
+      const settled = now === last;
+      last = now;
+      if (!settled) await sleep(300);
+      return settled ? at : null;
+    });
+    if (touch) {
+      await tab.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: spot.x, y: spot.y }],
+      });
+      await tab.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else {
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await tab.send('Input.dispatchMouseEvent', {
+          type,
+          x: spot.x,
+          y: spot.y,
+          button: 'left',
+          clickCount: 1,
+        });
+      }
+    }
+    // Past the page's own 500ms wait for a keyboard, after which it scrolls
+    // to the caret (edit-viewport.ts).
+    await sleep(1_000);
+    const end = (await tab.evaluate(`(() => ({
+      after: document.querySelector('#editor').scrollTop,
+      active: document.querySelector('.board-embed').classList.contains('is-active'),
+      docFocused: document.activeElement === document.querySelector('#editor > .ProseMirror'),
+    }))()`)) as Omit<TapReading, 'before'>;
+    return { before: spot.scroll, ...end };
+  } finally {
+    tab.close();
+  }
+}
+
 async function main(): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'doc-wide-embed-'));
   let handle: ServerHandle | undefined;
@@ -226,6 +357,7 @@ async function main(): Promise<void> {
     // The files route serves only what git lists, so the doc sits in a work tree.
     spawnSync('git', ['init', '-q'], { cwd: docDir });
     writeFileSync(join(docDir, 'traffic.md'), DOC);
+    writeFileSync(join(docDir, 'counts.md'), LONG_DOC);
     writeFileSync(join(docDir, 'map', 'index.html'), PAGE);
     handle = createServer({
       port: 0,
@@ -257,6 +389,12 @@ async function main(): Promise<void> {
       ).docId,
     );
     const url = `${base}/workspaces/${ws}/docs/${docId}`;
+    const longDoc = await post(`/workspaces/${ws}/docs`, {
+      docId: 'counts',
+      type: 'markdown',
+      sourceUrl: join(docDir, 'counts.md'),
+    });
+    const longUrl = `${base}/workspaces/${ws}/docs/${String(longDoc.docId)}`;
     // A comment on the wide line's own text, anchored as the editor anchors one.
     await fetch(url);
     const ydoc = await until(
@@ -310,7 +448,23 @@ async function main(): Promise<void> {
     const laptop = await readAt(b.port, url, 1920, 1080);
     step('read at 430x932');
     const phone = await readAt(b.port, url, 430, 932);
-    const reading: WideEmbedReading = { tablet, tabletReading, laptop, tabletSwitched, phone };
+    step('tap the embed in the long doc');
+    const taps = {
+      mouseMiddle: await tapAt(b.port, longUrl, 1180, 820, 'middle'),
+      mouseHint: await tapAt(b.port, longUrl, 1180, 820, 'hint'),
+      touchMiddle: await tapAt(b.port, longUrl, 430, 932, 'middle'),
+      touchHint: await tapAt(b.port, longUrl, 430, 932, 'hint'),
+    };
+    const proseTap = await tapAt(b.port, longUrl, 430, 932, 'prose');
+    const reading: WideEmbedReading = {
+      tablet,
+      tabletReading,
+      laptop,
+      tabletSwitched,
+      phone,
+      taps,
+      proseTap,
+    };
     process.stdout.write(`\n${JSON.stringify(reading)}\n`);
   } finally {
     if (browser) await stopBrowser(browser.proc, browser.profile);

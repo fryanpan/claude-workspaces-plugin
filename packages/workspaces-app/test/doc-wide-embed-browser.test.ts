@@ -5,6 +5,9 @@
  * real doc page in a real browser against a real server, at 1180x820 (as it
  * opens, in reading-width mode, and after the editor's layout class changes
  * with no resize), 1920x1080 and 430 wide.
+ *
+ * A tap on an embed far down a doc makes it answer to the pointer and leaves
+ * the doc where it was, with an on-screen keyboard ready to open.
  */
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -16,7 +19,7 @@ import type { Box, WideEmbedReading, WideEmbedViewport } from './doc-wide-embed-
  *  The gate, and why it defaults off, is `scripts/browser-tests.ts`. */
 const CHROME = chromeForSuite();
 
-/** A doc bundle build, one launch and five tabs. */
+/** A doc bundle build, one launch and ten tabs. */
 const SUITE_MS = 200_000;
 const SPAWN_MS = 180_000;
 const CASE_MS = 60_000;
@@ -109,6 +112,22 @@ describe.skipIf(CHROME === null)('a wide embed spans the doc area', () => {
       expect(v.wideFrame.right).toBeLessThanOrEqual(430);
       expect(v.scrollWidth).toBeLessThanOrEqual(430);
       expectSameBox(v.wide, v.area);
+    },
+    CASE_MS,
+  );
+
+  it(
+    'a tap on an embed activates it and leaves the doc where it was',
+    () => {
+      // The control: this page can take focus from a tap, and does on prose.
+      expect(r.proseTap.docFocused, JSON.stringify(r.proseTap)).toBe(true);
+      for (const [name, tap] of Object.entries(r.taps)) {
+        const seen = `${name} ${JSON.stringify(tap)}`;
+        expect(tap.before, seen).toBeGreaterThan(400);
+        expect(tap.active, seen).toBe(true);
+        expect(tap.after, seen).toBe(tap.before);
+        expect(tap.docFocused, seen).toBe(false);
+      }
     },
     CASE_MS,
   );
