@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import * as Y from 'yjs';
 import { DiskHistoryStore, HistoryLog } from '../src/doc-history/log.ts';
 import { versionAt } from '../src/doc-history/replay.ts';
-import { type Page, appendParagraph, openPage, proseText } from './collab-core-page.ts';
+import { type Page, openPage, proseText } from './collab-core-page.ts';
 
 const [NEW, OLD, WORK] = process.argv.slice(2) as [string, string, string];
 type Side = 'NEW' | 'OLD';
@@ -22,6 +22,19 @@ const BOB = { id: 'known-bob', name: 'Bob', kind: 'known', color: '#d7632e' };
 /** The production windows, ms (doc-store-timings.ts, board-timings.ts). */
 const WINDOW = { state: 200, tasks: 200, file: 800 };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+let block = 0;
+/** One paragraph with a block id, as the editor writes it. A block with none
+ *  is given one when a server next loads the doc, on either version. */
+function appendParagraph(ydoc: Y.Doc, words: string): void {
+  ydoc.transact(() => {
+    const p = new Y.XmlElement('paragraph');
+    const t = new Y.XmlText();
+    p.insert(0, [t]);
+    p.setAttribute('cwId', `rb${++block}-0`);
+    t.insert(0, words);
+    ydoc.getXmlFragment('prose').push([p]);
+  });
+}
 let bad = 0;
 const check = (ok: boolean, what: string) => {
   if (!ok) bad++;
@@ -149,14 +162,17 @@ const move = (s: Srv, i: { ws: string }, task: string, to: string) =>
   });
 
 async function engine(s: Srv, ws: string): Promise<void> {
-  const r = await call(s, 'GET', `/workspaces/${ws}?format=json`);
-  const text = JSON.stringify(r);
-  const has = /"collabCore"/.test(text);
+  // The switch's route is the difference a client can see: gone on NEW.
+  const res = await fetch(`${s.base}/workspaces/${ws}/collab-core`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  });
+  const text = (await res.text()).slice(0, 160);
   check(
-    has === (s.side === 'OLD'),
-    `${s.side} is the ${s.side} code (switch in its answer: ${has})`,
+    (res.status === 404) === (s.side === 'NEW'),
+    `${s.side} answers the switch route ${res.status} ${text}`,
   );
-  if (has) console.log(`    old server says: ${text.match(/"collabCore":\{[^}]*\}/)?.[0]}`);
 }
 
 async function populate(s: Srv, tag: string): Promise<Ids> {
@@ -455,8 +471,9 @@ async function killed(from: Side, to: Side, ms: number): Promise<void> {
     () => proseText(b.ydoc).includes(w) && proseText(d.ydoc).includes(w),
   );
   at.docs = Date.now();
-  // The whole view, read inside the wait, where the wait is long enough.
-  const full = ms >= 1500 ? await live(s, i) : null;
+  // The whole view, read late in the longest wait, once every window is past.
+  if (ms >= 3000) await wait(2000);
+  const full = ms >= 3000 ? await live(s, i) : null;
   await wait(Math.max(0, ms - (Date.now() - at.docs)));
   const now = Date.now();
   const recs = disk(dataDir, i);
@@ -486,6 +503,9 @@ async function killed(from: Side, to: Side, ms: number): Promise<void> {
     'bound file': readFileSync(i.file, 'utf8').includes(w),
     history: String(later[`${i.bound} | history end text`]).includes(w),
   };
+  const recsAfter = HistoryLog.open(new DiskHistoryStore(dataDir), i.bound).records();
+  const kept = recsAfter.some((r) => proseText(versionAt(recsAfter, r.seq)).includes(w));
+  console.log(`    some version in the history after the start holds the line: ${kept}`);
   console.log(`    kill came ${age.docs}ms after the doc edits, ${age.tasks}ms after the task`);
   console.log(`    on disk at the kill: ${JSON.stringify(onDisk)}`);
   console.log(`    ${to} after the start: ${JSON.stringify(seen)}`);
@@ -527,7 +547,7 @@ async function killed(from: Side, to: Side, ms: number): Promise<void> {
 let threw = false;
 try {
   await clean();
-  for (const ms of [0, 500, 2000]) {
+  for (const ms of [0, 500, 3000]) {
     await killed('NEW', 'OLD', ms);
     // The same arm with no version change, to say what a kill costs by itself.
     await killed('OLD', 'OLD', ms);
