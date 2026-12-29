@@ -14,7 +14,11 @@
  */
 import { parseWorkspaceLink } from '@claude-workspaces/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type BoardActionDeps, createBoardActions } from '../src/board/board-actions.ts';
+import {
+  type BoardActionDeps,
+  CURRENT_WAIT_MS,
+  createBoardActions,
+} from '../src/board/board-actions.ts';
 import type { BoardTask } from '../src/board/board-model.ts';
 
 const NOW = 1_700_000_000_000;
@@ -147,6 +151,36 @@ describe("a write that sends a whole value back, pressed on the device's old cop
     arrive();
     await pressed;
     expect(sent.map((s) => s.body.after)).toEqual([['t-b', 't-c']]);
+  });
+
+  it('takes two blockers off when both were pressed before the rows came', async () => {
+    const { state, verbs, arrive } = held();
+    const old = task({ after: ['t-a', 't-b'] });
+    const press = (taskId: string) =>
+      verbs.removeRelatedLink(old, { kind: 'blocker', taskId } as Parameters<
+        typeof verbs.removeRelatedLink
+      >[1]);
+    const both = [press('t-a'), press('t-b')];
+    state.tasks.set('t-me', task({ after: ['t-a', 't-b', 't-c'] }));
+    arrive();
+    await Promise.all(both);
+    // The route replaces the list, so the last one is what stays.
+    expect(sent.at(-1)?.body.after).toEqual(['t-c']);
+  });
+
+  it('says it failed, and sends nothing, when the current rows never come', async () => {
+    vi.useFakeTimers();
+    try {
+      const { verbs, arrive } = held();
+      const pressed = verbs.setGoalDue('g-board', 'Open the old pier', NOW);
+      await vi.advanceTimersByTimeAsync(CURRENT_WAIT_MS);
+      await pressed;
+      arrive();
+      expect(sent).toHaveLength(0);
+      expect(toastText()).toBe('Setting the due date failed');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps a goal's new name when its due date is set", async () => {

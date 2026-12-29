@@ -200,6 +200,8 @@ export function createBoardDeepLinks(deps: BoardDeepLinkDeps): BoardDeepLinks {
       maybeAutoWalk(true);
       if (!pendingWalk) return;
       pendingWalk = false;
+      // A reader who went elsewhere on the board meanwhile stays there.
+      if (state.pane !== 'home') return;
       const next = walkNextUrl(handoff.chain);
       if (next) location.href = next;
     };

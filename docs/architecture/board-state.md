@@ -50,7 +50,8 @@ is drawn once this load's session has named the reader it was kept for and the
 board's record was answered; security.md says who may see it. Nothing waits
 for it. While it is up, a link to a decision and the deadlines on every link
 wait for the server's rows, and so do the two writes that send back a whole
-value read off the row (taking a blocker off, a goal's due date).
+value read off the row (taking a blocker off, a goal's due date), which say
+they failed if the rows are not in within 10 s.
 The copy is written 5 s after the server's state, then at most every 5
 minutes, and when the page is hidden, only if the board changed. Five boards
 are kept, counted apart from docs.

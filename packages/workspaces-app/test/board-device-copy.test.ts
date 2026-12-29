@@ -284,6 +284,28 @@ describe('a board with a copy on this device', () => {
     expect(walk?.classList.contains('hidden')).toBe(false);
   });
 
+  it('opens a linked comment thread at once, since that came from the server', async () => {
+    server.on(`/workspaces/${WS}/review-items`, {
+      items: [
+        {
+          kind: 'doc-thread',
+          docId: 'd-1',
+          threadId: 'th-1',
+          title: 'The tide table',
+          ask: 'Spring or neap?',
+          askedBy: 'Bob',
+          since: NOW,
+          band: 'declared',
+        },
+      ],
+    });
+    await open(memoryStore(copyOf(OLD())).store, {
+      url: `https://board.test/workspaces/${WS}/home?item=doc-thread%3Ad-1%3Ath-1`,
+    });
+    const walk = document.getElementById('board-walkthrough');
+    expect(walk?.classList.contains('hidden')).toBe(false);
+  });
+
   it('does not call a linked decision gone while only the copy is up', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const later = board([
