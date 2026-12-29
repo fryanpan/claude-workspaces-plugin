@@ -270,6 +270,63 @@ describe('a copy that is in before the socket opens', () => {
   });
 });
 
+describe("when the server's whole state is in", () => {
+  const step2 = (doc: Y.Doc) => frame((e) => syncProtocol.writeSyncStep2(e, doc));
+
+  it('is said once by the early copy, and not again by the sync after it', async () => {
+    const server = board('Survey the pilings');
+    const p = page();
+    let told = 0;
+    p.seed.onServerState(() => {
+      told += 1;
+      expect(p.titles()).toEqual(['Survey the pilings']);
+    });
+    // True already for what watches the doc change.
+    const during: boolean[] = [];
+    p.client.ydoc.on('update', () => during.push(p.seed.serverStateIn()));
+    expect(p.seed.serverStateIn()).toBe(false);
+    p.arrive(bytesOf(server));
+    await p.seeded;
+    expect(during).toEqual([true]);
+    socket().open();
+    socket().deliver(step2(server));
+    await ticks(1);
+    expect(told).toBe(1);
+  });
+
+  it('is not said by a broadcast, and is by the socket sync', async () => {
+    const p = page();
+    let told = 0;
+    p.seed.onServerState(() => {
+      told += 1;
+    });
+    socket().open();
+    p.arrive(null);
+    await p.seeded;
+    const change = Y.encodeStateAsUpdate(board('Mend the net'));
+    socket().deliver(frame((e) => syncProtocol.writeUpdate(e, change)));
+    await ticks(1);
+    // Control: the broadcast did reach the doc.
+    expect(p.titles()).toEqual(['Mend the net']);
+    expect([told, p.seed.serverStateIn()]).toEqual([0, false]);
+    socket().deliver(step2(new Y.Doc()));
+    await ticks(1);
+    expect([told, p.seed.serverStateIn()]).toEqual([1, true]);
+    // Asked after the fact, it answers at once.
+    p.seed.onServerState(() => {
+      told += 1;
+    });
+    expect(told).toBe(2);
+  });
+
+  it('is not said by bytes that are no doc', async () => {
+    const p = page();
+    p.arrive(new Uint8Array([9, 9, 9, 9]).buffer);
+    await p.seeded;
+    expect(p.seed.serverStateIn()).toBe(false);
+  });
+});
+
 it('a page that asked for no copy does not wait', async () => {
   const seed = boardSeed(null);
   const client = connect('ws://board.test/y', undefined, seed.acceptSync);

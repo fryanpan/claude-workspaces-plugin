@@ -58,6 +58,19 @@ describe('the slowest load per page type', () => {
     expect(read.pages.mock).toMatchObject({ loads: 0, slowestMs: null });
   });
 
+  it("reads a board drawn from the device by when the server's list was in", () => {
+    const log = freshLog();
+    const drawn = { page: 'board', msToBoot: 100, earlyCopy: 'device', msToDeviceCopy: 300 };
+    log.record('w-1', { ...drawn, msToContent: 6_200, snapshot: 'slow' }, T0);
+    log.record('w-1', { ...drawn, snapshot: 'failed' }, T0 + 1);
+    expect(log.slowestByPage(T0 + 10).pages.board).toMatchObject({
+      loads: 2,
+      neverArrived: 1,
+      overBudget: 2,
+      slowestMs: 6_200,
+    });
+  });
+
   it('counts a load from a hidden page, and keeps it out of the budget and the slowest', () => {
     const log = freshLog();
     log.record(null, { page: 'home', msToBoot: 90, msToContent: 600 }, T0);

@@ -66,6 +66,8 @@ const step = (what: string): void => {
 const PROBE = (row: string): string => `(() => {
   if (window.top !== window) return;
   try { localStorage.setItem('feedback-user-name', 'Alice'); } catch {}
+  // No copy kept on the device, so a warm load too draws from the early copy.
+  Object.defineProperty(window, 'indexedDB', { value: undefined });
   const seen = window.__cwCopy = { tasks: null, open: null, sync: null, bytes: null };
   new MutationObserver(() => {
     if (seen.tasks === null && document.querySelector(${JSON.stringify(row)})) {

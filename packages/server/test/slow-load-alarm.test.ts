@@ -201,3 +201,19 @@ it("a slow board's alarm says what became of its early copy", () => {
   a.consider('w-saltmarsh', said, T0);
   expect(raised[1]?.extra.earlyCopy).toBe('stalled');
 });
+
+it('old rows from the device do not hide a load whose current list came late', () => {
+  const { it: a, raised } = alarm();
+  const drawn = { page: 'board', msToBoot: 200, earlyCopy: 'device', msToDeviceCopy: 350 };
+  a.consider('w-harbor', { ...drawn, msToContent: 6_200, snapshot: 'stalled' }, T0);
+  expect(raised[0]?.extra).toMatchObject({
+    earlyCopy: 'device',
+    snapshot: 'stalled',
+    msToDeviceCopy: '350',
+  });
+  // The server's list never came, though the old rows were up.
+  expect(slowLoadVerdict({ ...drawn, snapshot: 'failed' })?.reason).toBe('never-arrived');
+  // Control: an on-time one raises nothing.
+  a.consider('w-saltmarsh', { ...drawn, msToContent: 900, snapshot: 'used' }, T0);
+  expect(raised).toHaveLength(1);
+});
