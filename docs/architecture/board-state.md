@@ -93,7 +93,7 @@ before the doc is handed over. That pass writes under its own origin
 opened the board changed nothing. When a change is what loads the doc, the pass
 leaves that change's own rows for it to write, so its author keeps the credit.
 So a GET of a board that left memory can write: a save of the board's `.ydoc`
-and, on the collab core, a history record, when something moved meanwhile. It
+and a history record, when something moved meanwhile. It
 moves no clock a person or agent reads. Home and the idle check read task and
 thread times, and the stall check counts only authoring origins
 (`lastContentChangeFor`); only the board doc's own `lastActivityAt`, the

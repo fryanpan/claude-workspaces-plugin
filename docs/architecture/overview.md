@@ -183,7 +183,7 @@ One line per subsystem. When you add a top-level module, add it to the diagram o
 - [doc-metadata.md](doc-metadata.md) — the front-matter schema a folder declares for its docs.
 - [mockups-and-apps.md](mockups-and-apps.md) — mockups and their rounds, the sandboxed frame, whiteboards, presence, dev servers.
 - [comments.md](comments.md) — comments on docs, mocks and apps, and review items answered where their comment lives.
-- [collaboration-core.md](collaboration-core.md) — the collaboration core, the app kit, the Worker host, and boards on the core.
+- [collaboration-core.md](collaboration-core.md) — the collaboration core, the app kit, the Worker host, and how every doc and board socket syncs through the core.
 - [client-and-core.md](client-and-core.md) — module placement in `workspaces-app` and `core`.
 
 **Board, agents and keep-moving**

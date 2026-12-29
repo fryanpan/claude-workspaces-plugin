@@ -201,7 +201,7 @@ narrowed 2026-11-04): a person is one spot, the place they are; an agent is
 only where it directs its followers, never where it is working. The room is
 the board doc's own awareness, `ws:<id>`. The board page holds it with its full
 socket; a doc page and a whiteboard page join it with `?presence=1`, a socket
-that `yjs-protocol.ts` syncs against an empty doc, so awareness flows both ways
+that the server syncs against an empty doc, so awareness flows both ways
 and none of the board's megabyte does. Each page announces `user` and its
 person's `spot` (core's `workspace-presence.ts`), but the server sets the
 name: `presence-identity.ts` decides at the upgrade who the socket is (the
