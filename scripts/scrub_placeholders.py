@@ -26,8 +26,8 @@ that name never a leak and Haiku still blocks on it: on 29 Dec it refused a
 push over a first name on an unchanged, long-public line. A placeholder has no
 private life and a maintainer does, so every line of the reply has to fit, and
 a row may say only that it is a name and what kind of text it sits in. What
-this cannot see is a fact Haiku left out of its reply, or another person known
-by exactly the maintainer's name.
+this cannot see is a fact Haiku left out of its reply, another person known by
+exactly the maintainer's name, or a person it swept as `not-a-person`.
 
 Anything the reply does not prove keeps the block. A malformed sweep, an
 empty LEAKS list, a row about an email, or any other name marked `keep` all
@@ -59,11 +59,12 @@ _QUOTED = re.compile(r"'([^']+)'|\"([^\"]+)\"|`([^`]+)`|“([^”]+)”|‘([^�
 # so any word not here blocks. `personal` is allowed before `name` alone.
 _ABOUT_A_NAME = frozenset(
     "a an added and appears as author code comment committer doc docs documentation example "
-    "field first fixture full given human id in is kind known last line maintainer name named "
+    "first fixture full given human id in is kind known last line maintainer name named "
     "names of on payload person prose quoted real sample sentence string test text the used "
     "value".split())
-# A file, or a file and its line.
-_WHERE = re.compile(r"[\w./-]+(?:\.\w+|:\d+)$")
+# A file in the repository, or one and its line: never an absolute path, whose
+# folders may name a person, nor a bare number.
+_WHERE = re.compile(r"(?=.*[A-Za-z])[\w.-][\w./-]*(?:\.[A-Za-z]\w*|:\d+)$")
 _PLAIN = re.compile(r"[\w\s'\"`“”‘’{}():;,.-]*$")
 
 
@@ -128,14 +129,15 @@ def _only_says_a_name(text: str, whole: "re.Pattern[str]", names: Iterable[str])
     """`text` holds nothing but allowed names and `_ABOUT_A_NAME`'s words."""
     lowered = {n.lower() for n in names}
     left = re.sub(r"\b[Pp]ersonal (?=names?\b)", "", whole.sub(" ", text))
-    words = re.findall(r"\w+", re.sub(r"['’]s\b", "", left))
-    # Only the row's first word may be capitalised: "Field" after a first name
-    # is a surname, not the word "field".
-    first = re.match(r"\w+", text)
+    left = re.sub(r"['’]s\b", "", left)
+    # Only the row's first word may be capitalised: "Real" after a first name
+    # is a surname, not the word "real".
+    if not whole.match(text):
+        left = re.sub(r"^\s*[A-Z]\w*", lambda m: m.group(0).lower()
+                      if m.group(0).strip().lower() in _ABOUT_A_NAME else m.group(0), left)
     return bool(_PLAIN.match(text)) and all(
         w in _ABOUT_A_NAME or w in lowered or w in scrub_names.PLACEHOLDER_SPELLINGS
-        or (first is not None and w == first.group(0) and w.lower() in _ABOUT_A_NAME)
-        for w in words)
+        for w in re.findall(r"\w+", left))
 
 
 def _only_maintainers_named(reply: str, maintainers: Iterable[str]) -> bool:
@@ -159,11 +161,12 @@ def _only_maintainers_named(reply: str, maintainers: Iterable[str]) -> bool:
             return False
         name, where = parts[0].strip("`'\"* "), parts[1].strip()
         verdict = parts[2].strip().strip("`*").lower()
-        if verdict not in _VERDICTS or (verdict == "maintainer" and name not in names):
+        sanctioned = name in names or _only_placeholders(name)
+        if verdict not in _VERDICTS or not (
+                _WHERE.match(where) or _only_says_a_name(where, whole, names)):
             return False
-        if verdict == "keep" and not (
-                (name in names or _only_placeholders(name))
-                and (_WHERE.match(where) or _only_says_a_name(where, whole, names))):
+        # Something swept as nobody still may not say a thing about somebody.
+        if whole.search(name) if verdict == "not-a-person" else not sanctioned:
             return False
     for row in leaks:
         parts = _SPLIT.split(row[2:], maxsplit=1) if row.startswith("- ") else []

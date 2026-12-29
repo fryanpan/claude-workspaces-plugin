@@ -208,8 +208,22 @@ def check_maintainer_verdicts(t: ModuleType, first: str, surname: str) -> None:
             [(given, "keep")], [f"Name '{given}' in a surgery note"]), who, False),
         ("a row not about a name blocks", _reply(
             [(given, "keep")], [f"{given} in a quoted sentence"]), who, False),
-        ("their surname-to-be, an allowed word capitalised, blocks", _reply(
-            [(given, "keep")], [f"Personal name {given} Field in prose"]), who, False),
+        ("an allowed word as a surname blocks", _reply(
+            [(given, "keep")], [f"Personal name {given} Real in prose"]), who, False),
+        ("the row's first word again as a surname blocks", _reply(
+            [(given, "keep")], [f"Real name '{given} Real' in prose"]), who, False),
+        ("a treatment swept as nobody blocks", _reply(
+            [(given, "keep"), (f"{given}'s treatment", "not-a-person")], [named]), who, False),
+        ("somebody else swept as a placeholder blocks", _reply(
+            [(given, "keep"), (f"{first}by", "placeholder")], [named]), who, False),
+        ("a thing swept as nobody passes", _reply(
+            [(given, "keep"), ("Typescript", "not-a-person")], [named]), who, True),
+        ("a mark outside plain text blocks", _reply(
+            [(given, "keep")], [f"Personal name '{given}' in prose \U0001f3e5"]), who, False),
+        ("a name joined to another blocks", _reply(
+            [(given, "keep")], [f"Personal name {given}-{given} in prose"]), who, False),
+        ("a row over nobody named blocks", _reply(
+            [(given, "keep")], ["Personal name in prose"]), who, False),
         ("personal text about them blocks", _reply(
             [(given, "keep")], [f"Quoted personal text on '{given}', full name"]), who, False),
         ("somebody else swept as the maintainer blocks", _reply(
@@ -235,8 +249,11 @@ def check_maintainer_verdicts(t: ModuleType, first: str, surname: str) -> None:
         ("a starred row", f"{good}\n* notes.md:2 — a treatment"),
         ("a sentence before the sweep", f"This is about a treatment.\n{good}"),
         ("words before the row's dash", good.replace("notes.md:1 — ", "notes.md:1 a treatment — ")),
-        ("words in the sweep's middle", good.replace("— notes.md —", "— a treatment —")
-         .replace("— notes.md:1 —", "— a treatment —")),
+        ("words in the sweep's middle", good.replace("— notes.md —", "— a treatment —")),
+        ("words in a row swept as the maintainer",
+         good.replace("— notes.md — keep", "— a treatment — maintainer")),
+        ("a home folder as the file", good.replace("notes.md:1 —", f"/Users/{handle}/notes.md:1 —")),
+        ("a number as the file", good.replace("— notes.md —", "— 555.0100 —")),
     ):
         t.expect(f"maintainer verdict: {label} blocks",
                  0 if text != good and not scrub_placeholders.only_placeholders(text, who) else 1,
