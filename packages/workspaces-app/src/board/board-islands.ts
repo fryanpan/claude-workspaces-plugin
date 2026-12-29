@@ -25,12 +25,12 @@ import { OPENED_ELSEWHERE } from '../new-tab-click.ts';
  */
 import { type BoardState, showToast } from './board-actions.ts';
 import type { BoardTask } from './board-model.ts';
+import { type WaStrip, mountBoardPresence, stripToast } from './board-presence-strip.ts';
 import type { ReviewItem } from './board-review-model.ts';
 import { type ForYouRow, forYouAsItem, forYouRowKey, markForYouSeen } from './for-you-rows.ts';
 import { mountGoalDetailIsland } from './goal-detail-island.tsx';
 import { mountHomeActivityIsland } from './home-activity-island.tsx';
 import { mountHomeReviewIsland } from './home-review-island.tsx';
-import { mountBoardPresence, stripToast } from './presence-core-switch.ts';
 import { mountDriftIsland } from './presence-island.tsx';
 import type { RecentAnswer } from './recent-answers.ts';
 import { type DetailTab, mountTaskDetailIsland } from './task-detail-island.tsx';
@@ -65,6 +65,8 @@ export interface BoardIslandDeps {
   follow(key: string | null): void;
   /** Go where a chip's participant is, once. */
   jumpTo(key: string): void;
+  /** Loads the Web Awesome strip (`board-presence-strip.ts`). */
+  loadPresenceStrip?: (() => Promise<WaStrip>) | undefined;
   /** Re-read the review queue, For you rows included. */
   reloadReviewItems?(): Promise<void>;
   /** Where a Home row's tap goes, as an address, for a click that opens it
@@ -184,18 +186,21 @@ export function mountBoardIslands(deps: BoardIslandDeps): void {
   // top-right deck and the list it opens, and the drift notices in the
   // settings panel. Same contract, and mounted once for the same reason — the
   // strip repaints on every awareness update and a 30s tick, and a rebuilt
-  // row would drop the long-press running on it. On a board the collab core serves the
-  // circles are Web Awesome avatars instead (`presence-core-switch.ts`); the
-  // handlers and the data are the same either way.
-  mountBoardPresence(el('board-people'), {
-    onTap: (chip) => jumpTo(chip.key),
-    onLongPress: (chip) => {
-      const next = state.followedKey === chip.key ? null : chip.key;
-      follow(next);
-      // Starting a follow raises the follow bar, which stays; only the stop
-      // needs a word, because the bar it ends goes with it.
-      if (!next) stripToast('Stopped following', showToast);
+  // row would drop the long-press running on it. The
+  // circles become Web Awesome avatars once those load (`board-presence-strip.ts`).
+  mountBoardPresence(
+    el('board-people'),
+    {
+      onTap: (chip) => jumpTo(chip.key),
+      onLongPress: (chip) => {
+        const next = state.followedKey === chip.key ? null : chip.key;
+        follow(next);
+        // Starting a follow raises the follow bar, which stays; only the stop
+        // needs a word, because the bar it ends goes with it.
+        if (!next) stripToast('Stopped following', showToast);
+      },
     },
-  });
+    deps.loadPresenceStrip,
+  );
   mountDriftIsland(el('board-drift'));
 }

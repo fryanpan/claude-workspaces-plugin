@@ -73,7 +73,7 @@ const READ_DECK = `(() => [...document.querySelectorAll('.board-presence-deck [d
       key: c.dataset.key,
       kind: c.classList.contains('board-presence-agent') ? 'agent' : 'person',
       fill: s.backgroundColor,
-      // On the Web Awesome face (a board on the collab core) the letters are
+      // On the Web Awesome face (the board's strip) the letters are
       // drawn in the avatar's shadow root: its \`initials\` is a property,
       // not a reflected attribute, and innerText does not reach a shadow.
       letters: (face === c

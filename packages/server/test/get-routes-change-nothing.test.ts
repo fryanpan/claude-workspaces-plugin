@@ -46,7 +46,7 @@ const NOT_STATE: ReadonlyArray<readonly [RegExp, string]> = [
   ],
   [
     /^_history\/[^/]+:[^/]+\.yhist$/,
-    "The same first open on a board on the collab core (the core-mode run, M8). Making the doc from its file is the first change the doc history sees, so it writes the log's base: the state just read from disk, which the `.ydoc` above also holds. Decided rather than suppressed, because a later edit would have to write that same base before its own record (`catchUp`, `doc-history/recorder.ts`). Only the colon ids: a GET that adds history to any other doc still fails here.",
+    "The same first open. Making the doc from its file is the first change the doc history sees, so it writes the log's base: the state just read from disk, which the `.ydoc` above also holds. Decided rather than suppressed, because a later edit would have to write that same base before its own record (`catchUp`, `doc-history/recorder.ts`). Only the colon ids: a GET that adds history to any other doc still fails here.",
   ],
 ];
 

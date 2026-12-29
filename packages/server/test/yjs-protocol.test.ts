@@ -2,7 +2,7 @@
  * The y-websocket framing, driven directly.
  *
  * Everything here runs against a real `Y.Doc` and a real `Awareness` with fake
- * sockets, because the properties worth holding are about what arrives on the
+ * sockets, over the real collab core, because the properties worth holding are about what arrives on the
  * wire and what lands in the doc — not about how the server is wired to Bun.
  *
  * Three of them have each been a live defect: a broadcast that skipped the
@@ -19,7 +19,20 @@ import * as awarenessProtocol from 'y-protocols/awareness';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import type { FeedbackWs, LiveDoc } from '../src/doc-store.ts';
-import { MSG_AWARENESS, MSG_SYNC, onClose, onMessage, onOpen } from '../src/yjs-protocol.ts';
+import {
+  MSG_AWARENESS,
+  MSG_SYNC,
+  onClose as closeOn,
+  onMessage as messageOn,
+  onOpen as openOn,
+} from '../src/yjs-protocol.ts';
+import { coreOf } from './live-core.ts';
+
+/** The three handlers, each over the core that serves the doc. */
+const onOpen = (r: LiveDoc, ws: FeedbackWs) => openOn(r, ws, coreOf(r));
+const onMessage = (r: LiveDoc, ws: FeedbackWs, data: Uint8Array) =>
+  messageOn(r, ws, data, coreOf(r));
+const onClose = (r: LiveDoc, ws: FeedbackWs) => closeOn(ws, coreOf(r));
 
 /** Everything created in a test, torn down after it. Awareness starts a 3s
  *  interval in its constructor, so leaking one keeps the runner alive. */
@@ -47,16 +60,22 @@ function doc(): LiveDoc {
 }
 
 /** A socket that records every frame it was handed. */
-function socket(opts: { readOnly?: boolean; failSend?: boolean } = {}) {
+function socket(opts: { readOnly?: boolean; presenceOnly?: boolean; failSend?: boolean } = {}) {
   const sent: Uint8Array[] = [];
+  const closed: number[] = [];
   const ws = {
-    data: { docId: 'd-1', readOnly: opts.readOnly === true },
+    data: {
+      docId: 'd-1',
+      readOnly: opts.readOnly === true,
+      presenceOnly: opts.presenceOnly === true,
+    },
     sendBinary: (payload: Uint8Array) => {
       if (opts.failSend) throw new Error('socket closed');
       sent.push(payload.slice());
     },
+    close: (code: number) => closed.push(code),
   } as unknown as FeedbackWs;
-  return { ws, sent };
+  return { ws, sent, closed };
 }
 
 /**
@@ -200,9 +219,8 @@ describe('onMessage — sync', () => {
     const dead = socket({ failSend: true });
     const c = socket();
     onOpen(r, a.ws);
-    // `dead` throws on its step-1 open too; the doc still holds it.
+    // `dead` throws on its first presence frame; the room still holds it.
     expect(() => onOpen(r, dead.ws)).toThrow();
-    r.conns.add(dead.ws);
     onOpen(r, c.ws);
     const before = c.sent.length;
     onMessage(r, a.ws, updateFrame('hello'));
@@ -252,6 +270,58 @@ describe('onMessage — a read-only socket may read and may not write', () => {
   });
 });
 
+describe('a presence-only socket', () => {
+  it('is answered with an empty doc, whatever the board doc holds', () => {
+    const r = doc();
+    r.ydoc.getText('t').insert(0, 'server side');
+    const s = socket({ presenceOnly: true });
+    onOpen(r, s.ws);
+    onMessage(r, s.ws, step1Frame());
+    r.ydoc.getText('t').insert(0, 'more ');
+    const syncs = s.sent.filter((f) => kindOf(f) === MSG_SYNC);
+    expect(syncs.map(syncStepOf)).toEqual([
+      syncProtocol.messageYjsSyncStep1,
+      syncProtocol.messageYjsSyncStep2,
+    ]);
+    const mirror = new Y.Doc();
+    for (const frame of syncs) {
+      const dec = decoding.createDecoder(frame);
+      decoding.readVarUint(dec);
+      syncProtocol.readSyncMessage(dec, encoding.createEncoder(), mirror, null);
+    }
+    expect(Y.encodeStateAsUpdate(mirror)).toEqual(Y.encodeStateAsUpdate(new Y.Doc()));
+    mirror.destroy();
+  });
+
+  it('writes to neither the board doc nor another presence-only socket', () => {
+    const r = doc();
+    const a = socket({ presenceOnly: true });
+    const b = socket({ presenceOnly: true });
+    onOpen(r, a.ws);
+    onOpen(r, b.ws);
+    const before = b.sent.length;
+    onMessage(r, a.ws, updateFrame('vandalism'));
+    expect(r.ydoc.getText('t').toString()).toBe('');
+    expect(b.sent.length).toBe(before);
+    onMessage(r, b.ws, step1Frame());
+    const empty = Y.encodeStateAsUpdate(new Y.Doc());
+    expect([...(b.sent.at(-1) ?? [])].slice(-empty.length)).toEqual([...empty]);
+  });
+});
+
+describe('a socket the core refuses', () => {
+  it('is closed at once, sent nothing and kept in no list', () => {
+    const r = doc();
+    const s = socket();
+    const refusing = { open: () => false, receive: () => {}, close: () => {} };
+    openOn(r, s.ws, refusing);
+    expect(s.closed).toEqual([1011]);
+    expect(s.sent).toEqual([]);
+    expect(r.conns.has(s.ws)).toBe(false);
+    expect(() => closeOn(s.ws, refusing)).not.toThrow();
+  });
+});
+
 describe('onMessage — awareness', () => {
   it('applies a peer’s presence into the doc, under the name the server set', () => {
     const r = doc();
@@ -291,7 +361,7 @@ describe('onClose', () => {
     onMessage(r, b.ws, awarenessFrame(222, 'Bo'));
     expect(peers(r)).toEqual([111, 222]);
 
-    onClose(a.ws);
+    onClose(r, a.ws);
     expect(peers(r)).toEqual([222]);
     expect(r.conns.has(a.ws)).toBe(false);
     expect(r.conns.has(b.ws)).toBe(true);
@@ -299,7 +369,7 @@ describe('onClose', () => {
 
   it('is safe on a socket that never opened', () => {
     const stray = socket();
-    expect(() => onClose(stray.ws)).not.toThrow();
+    expect(() => onClose(doc(), stray.ws)).not.toThrow();
   });
 });
 
@@ -354,12 +424,46 @@ describe('an agent socket while a comment is held', () => {
     expect(r.conns.has(agent.ws)).toBe(false);
   });
 
+  it('syncs like any page while none is held', () => {
+    const r = doc();
+    r.ydoc.getText('t').insert(0, 'server side');
+    const agent = agentSocket();
+    onOpen(r, agent.ws);
+    onMessage(r, agent.ws, step1());
+    const mirror = new Y.Doc();
+    for (const frame of agent.sent.filter((f) => kindOf(f) === MSG_SYNC)) {
+      const dec = decoding.createDecoder(frame);
+      decoding.readVarUint(dec);
+      syncProtocol.readSyncMessage(dec, encoding.createEncoder(), mirror, null);
+    }
+    expect(mirror.getText('t').toString()).toBe('server side');
+    mirror.destroy();
+    onMessage(r, agent.ws, updateFrame('from the agent '));
+    expect(r.ydoc.getText('t').toString()).toContain('from the agent');
+    expect(agent.closed).toEqual([]);
+  });
+
+  it('is hung up when a comment is held, and is not sent it', () => {
+    const r = doc();
+    const agent = agentSocket();
+    const person = socket();
+    onOpen(r, agent.ws);
+    onOpen(r, person.ws);
+    const before = { agent: agent.sent.length, person: person.sent.length };
+    r.ydoc.getMap(YKey.heldThreads).set('th-1', 'Riverbend asks for a bigger map');
+    expect(agent.closed).toEqual([4403]);
+    expect(agent.sent.length).toBe(before.agent);
+    // CONTROL: the same change reaches a person's socket.
+    expect(person.sent.length).toBe(before.person + 1);
+    expect(person.closed).toEqual([]);
+  });
+
   it('is hung up instead of answered when it asks to sync while one is held', () => {
     const r = doc();
     const agent = agentSocket();
     onOpen(r, agent.ws);
     expect(agent.closed).toEqual([]);
-    // Held by a change the broadcaster skips for this socket (its own origin).
+    // Held by a change the room does not send this socket (its own origin).
     r.ydoc.transact(() => r.ydoc.getMap(YKey.heldThreads).set('th-1', 'held'), agent.ws);
     const before = agent.sent.length;
     onMessage(r, agent.ws, step1());

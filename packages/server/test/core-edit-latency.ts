@@ -1,6 +1,5 @@
 /**
- * The edit-latency measurement for a board on the collab core (M8 cutover
- * trial, bar 2): one page appends a paragraph to a doc, and the time until a
+ * The edit-latency measurement (M8 cutover trial, bar 2): one page appends a paragraph to a doc, and the time until a
  * second page holds it is read off clocks recorded AT the two events, not off
  * how long a test took.
  *

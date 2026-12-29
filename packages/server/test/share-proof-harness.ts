@@ -77,8 +77,6 @@ export async function startShareProofServer(
   opts: {
     legacyMint?: boolean;
     leadPane?: LeadPaneDeps;
-    collabCore?: boolean;
-    collabCoreDefault?: boolean;
     /** The broker's seams, so no test reaches Google or the Keychain. */
     broker?: Pick<ServerOptions, 'brokerTransport' | 'brokerSignin'>;
     /** The process check the token mint asks, so a test can act as an agent. */
@@ -113,8 +111,6 @@ export async function startShareProofServer(
     ownerEmail: OWNER_EMAIL,
     share: { config: ACCESS_SHARE_CONFIG, cfApi: mockCfApi() },
     ...(opts.leadPane ? { leadPane: opts.leadPane } : {}),
-    ...(opts.collabCore !== undefined ? { collabCore: opts.collabCore } : {}),
-    ...(opts.collabCoreDefault !== undefined ? { collabCoreDefault: opts.collabCoreDefault } : {}),
     ...(opts.broker ?? {}),
     ...(opts.ownerCalendar ? { ownerCalendar: opts.ownerCalendar } : {}),
     ...(opts.identifyAgentCaller ? { identifyAgentCaller: opts.identifyAgentCaller } : {}),

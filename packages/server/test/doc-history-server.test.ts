@@ -1,14 +1,13 @@
 /**
- * Doc history on a real server, for a board switched onto the collab core
- * (D1 step 12, done-when lines 1 and 3, and the switch's promise that turning
- * it off loses nothing).
+ * Doc history on a real server (D1 step 12, done-when lines 1 and 3), and
+ * which docs it is kept for: the ones that sit on a board.
  *
  * Real servers on port 0 over temp data folders, real doc sockets signed in
  * the way a browser signs in, and the REST edit route an agent's MCP tool
  * calls. Every wait polls for the record it needs.
  */
 import { afterEach, describe, expect, it } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as encoding from 'lib0/encoding';
@@ -32,15 +31,10 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function boot(dataDir: string, opts: { collabCore: boolean; requireSignInToWrite: boolean }) {
+function boot(dataDir: string, opts: { requireSignInToWrite: boolean }) {
   const handle = createServer({ port: 0, dataDir, emailCodeSignIn: true, ...opts });
   handles.push(handle);
   return { handle, base: `http://127.0.0.1:${handle.port}` };
-}
-
-async function stop(handle: ServerHandle): Promise<void> {
-  handles.splice(handles.indexOf(handle), 1);
-  await handle.stop();
 }
 
 const freshDir = (): string => {
@@ -91,15 +85,7 @@ function page(base: string, ws: string, docId: string, name: string, cookie?: st
   return p;
 }
 
-async function board(base: string, name: string, on: boolean): Promise<string> {
-  const ws = await seedBoard(base, { name });
-  // Switching on from loopback needs the owner's own proof
-  // (`owner-proof-widenings.test.ts`); the route is not under test here.
-  const handle = handles.find((h) => base.endsWith(`:${h.port}`));
-  if (!handle) throw new Error(`no server at ${base}`);
-  handle.collabCore.switch.set(ws, on);
-  return ws;
-}
+const board = (base: string, name: string): Promise<string> => seedBoard(base, { name });
 
 const updates = (h: ServerHandle, docId: string) =>
   h.docHistory.versions(docId).filter((v) => v.kind !== 'base');
@@ -128,14 +114,12 @@ async function recorded(h: ServerHandle, docId: string, words: string): Promise<
 describe('done-when 1: every saved change records who made it, from the serverâ€™s identity', () => {
   it('records the signed-in person, not the name the page announces', async () => {
     const dataDir = freshDir();
-    const { handle, base } = boot(dataDir, { collabCore: true, requireSignInToWrite: true });
-    const ws = await board(base, 'Harborlight', true);
+    const { handle, base } = boot(dataDir, { requireSignInToWrite: true });
+    const ws = await board(base, 'Harborlight');
     const docId = await addDoc(base, dataDir, ws, 'harborlight-notes');
     const cookie = await signIn(base, 'alice@example.com');
     const alice = page(base, ws, docId, 'Bob', cookie);
     await alice.ready;
-    // Positive control: this socket took the core path.
-    expect(handle.collabCore.path.openRooms()).toEqual([docId]);
 
     appendParagraph(alice.ydoc, 'Riverbend tide tables');
     const [rec] = await waitFor(
@@ -152,8 +136,8 @@ describe('done-when 1: every saved change records who made it, from the serverâ€
 
   it('records a page that proved nobody as an unnamed person, never its announced name', async () => {
     const dataDir = freshDir();
-    const { handle, base } = boot(dataDir, { collabCore: true, requireSignInToWrite: false });
-    const ws = await board(base, 'Harborlight', true);
+    const { handle, base } = boot(dataDir, { requireSignInToWrite: false });
+    const ws = await board(base, 'Harborlight');
     const docId = await addDoc(base, dataDir, ws, 'harborlight-notes');
     const p = page(base, ws, docId, 'Bob');
     await p.ready;
@@ -170,8 +154,8 @@ describe('done-when 1: every saved change records who made it, from the serverâ€
 
   it('records an agentâ€™s edit as the agent its board token proved, not a name in the body', async () => {
     const dataDir = freshDir();
-    const { handle, base } = boot(dataDir, { collabCore: true, requireSignInToWrite: true });
-    const ws = await board(base, 'Harborlight', true);
+    const { handle, base } = boot(dataDir, { requireSignInToWrite: true });
+    const ws = await board(base, 'Harborlight');
     const docId = await addDoc(base, dataDir, ws, 'harborlight-notes');
     const { token } = handle.boardTokens.mintHeld('agent-riverbend', ws);
     const r = await post(
@@ -196,23 +180,19 @@ describe('done-when 1: every saved change records who made it, from the serverâ€
     expect(rec?.author.name).not.toBe('Alice');
   }, 30_000);
 
-  it('records nothing for a board on the current code', async () => {
+  it('records a doc on a board, and nothing for a doc on no board', async () => {
     const dataDir = freshDir();
-    const { handle, base } = boot(dataDir, { collabCore: true, requireSignInToWrite: false });
-    const on = await board(base, 'Harborlight', true);
-    const off = await board(base, 'Riverbend', false);
-    const onDoc = await addDoc(base, dataDir, on, 'harborlight-notes');
-    const offDoc = await addDoc(base, dataDir, off, 'riverbend-notes');
-    const a = page(base, on, onDoc, 'Alice');
-    const b = page(base, off, offDoc, 'Alice');
-    await Promise.all([a.ready, b.ready]);
-    appendParagraph(a.ydoc, 'Harborlight edit');
-    appendParagraph(b.ydoc, 'Riverbend edit');
-    // Positive control: the switched-on board's edit is recorded.
-    await waitFor(() => updates(handle, onDoc).length > 0, { describe: 'the on boardâ€™s record' });
-    await waitFor(() => proseText(handle.docStore.peek(offDoc)!.ydoc).includes('Riverbend edit'), {
-      describe: 'the off boardâ€™s edit on the server',
-    });
+    const { handle, base } = boot(dataDir, { requireSignInToWrite: false });
+    const ws = await board(base, 'Harborlight');
+    const onDoc = await addDoc(base, dataDir, ws, 'harborlight-notes');
+    const offDoc = 'riverbend-notes';
+    const { ydoc } = handle.docStore.getOrCreate(offDoc, { type: 'markdown', title: offDoc });
+    appendParagraph(ydoc, 'Riverbend edit');
+    const p = page(base, ws, onDoc, 'Alice');
+    await p.ready;
+    appendParagraph(p.ydoc, 'Harborlight edit');
+    // Positive control: the edit of the doc on a board is recorded.
+    await waitFor(() => updates(handle, onDoc).length > 0, { describe: 'the board docâ€™s record' });
     expect(handle.docHistory.versions(offDoc)).toEqual([]);
     expect(existsSync(join(historyDir(dataDir), `${offDoc}.yhist`))).toBe(false);
   }, 30_000);
@@ -221,8 +201,8 @@ describe('done-when 1: every saved change records who made it, from the serverâ€
 describe('done-when 3: a restore is a recorded change, and the version it replaced still reads', () => {
   it('restores over a live page, writes the file, and keeps the replaced version', async () => {
     const dataDir = freshDir();
-    const { handle, base } = boot(dataDir, { collabCore: true, requireSignInToWrite: false });
-    const ws = await board(base, 'Harborlight', true);
+    const { handle, base } = boot(dataDir, { requireSignInToWrite: false });
+    const ws = await board(base, 'Harborlight');
     const docId = await addDoc(base, dataDir, ws, 'harborlight-notes');
     const p = page(base, ws, docId, 'Alice');
     await p.ready;
@@ -257,8 +237,8 @@ describe('done-when 3: a restore is a recorded change, and the version it replac
 describe('done-when 3 and 4 on a board: a restore leaves the rows the task store owns', () => {
   it('restores the board docâ€™s own state and keeps every task the store holds', async () => {
     const dataDir = freshDir();
-    const { handle, base } = boot(dataDir, { collabCore: true, requireSignInToWrite: false });
-    const ws = await board(base, 'Harborlight', true);
+    const { handle, base } = boot(dataDir, { requireSignInToWrite: false });
+    const ws = await board(base, 'Harborlight');
     const boardDoc = `ws:${ws}`;
     const p = openPage(`${base.replace('http', 'ws')}/workspaces/${ws}/y`, base);
     pages.push(p);
@@ -295,60 +275,14 @@ describe('done-when 3 and 4 on a board: a restore leaves the rows the task store
   }, 30_000);
 });
 
-describe('switching off loses nothing', () => {
-  it('serves every recorded edit from the .ydoc with the core off, and history comes back on', async () => {
-    const dataDir = freshDir();
-    const first = boot(dataDir, { collabCore: true, requireSignInToWrite: false });
-    const ws = await board(first.base, 'Harborlight', true);
-    const docId = await addDoc(first.base, dataDir, ws, 'harborlight-notes');
-    const p = page(first.base, ws, docId, 'Alice');
-    await p.ready;
-    appendParagraph(p.ydoc, 'Kept through the switch');
-    await recorded(first.handle, docId, 'Kept through the switch');
-    p.close();
-    await stop(first.handle);
-
-    const off = boot(dataDir, { collabCore: false, requireSignInToWrite: false });
-    const kept = off.handle.docHistory.versions(docId).length;
-    expect(kept).toBeGreaterThan(0);
-    const q = page(off.base, ws, docId, 'Alice');
-    await q.ready;
-    expect(proseText(q.ydoc)).toContain('Kept through the switch');
-    appendParagraph(q.ydoc, 'Typed while off');
-    await waitForFile(join(dataDir, 'harborlight-notes.md'), (t) => t.includes('Typed while off'));
-    // Nothing recorded while off.
-    expect(off.handle.docHistory.versions(docId).length).toBe(kept);
-    q.close();
-    await stop(off.handle);
-
-    const back = boot(dataDir, { collabCore: true, requireSignInToWrite: false });
-    const r = page(back.base, ws, docId, 'Alice');
-    await r.ready;
-    appendParagraph(r.ydoc, 'Typed on again');
-    // A base for the edit made while off, then the new edit on top of it.
-    await waitFor(() => back.handle.docHistory.versions(docId).length >= kept + 2, {
-      describe: 'a base and the new record',
-    });
-    const kinds = back.handle.docHistory
-      .versions(docId)
-      .slice(kept)
-      .map((v) => v.kind);
-    expect(kinds[0]).toBe('base');
-    const now = back.handle.docHistory.read(docId, { seq: Number.MAX_SAFE_INTEGER });
-    expect(now.doc.getXmlFragment('prose').toString()).toContain('Typed while off');
-    now.doc.destroy();
-    expect(readFileSync(join(dataDir, 'harborlight-notes.md'), 'utf8')).toContain('Kept');
-  }, 60_000);
-});
-
 describe('a delete that destroys a doc takes its history with it', () => {
   it('a forced board delete leaves no history file for the board doc', async () => {
     const dataDir = freshDir();
-    const handle = createServer({ port: 0, dataDir, collabCoreDefault: true });
+    const handle = createServer({ port: 0, dataDir });
     handles.push(handle);
     const base = `http://127.0.0.1:${handle.port}`;
     const ws = await seedBoard(base, { name: 'Harborlight' });
-    // A task filed projects onto the board doc: a change the core records.
+    // A task filed projects onto the board doc: a change that is recorded.
     const filed = await post(base, `/workspaces/${ws}/tasks`, {
       title: 'Saltmarsh survey',
       author: { id: 'agent-bob', name: 'Bob', kind: 'agent' },
@@ -365,7 +299,7 @@ describe('a delete that destroys a doc takes its history with it', () => {
 
   it('archiving a doc keeps its history (soft delete)', async () => {
     const dataDir = freshDir();
-    const handle = createServer({ port: 0, dataDir, collabCoreDefault: true });
+    const handle = createServer({ port: 0, dataDir });
     handles.push(handle);
     const base = `http://127.0.0.1:${handle.port}`;
     const ws = await seedBoard(base, { name: 'Harborlight' });

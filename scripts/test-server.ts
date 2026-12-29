@@ -23,8 +23,6 @@
  *   bun run test:server board doc            only files matching a substring
  *   bun run test:server --coverage --coverage-dir .coverage/server
  *   bun run test:server --shard 2/3          this third of the files only
- *   bun run test:server --core               every test board on the collab core
- *                                            (scripts/server-core-mode.ts)
  *   bun run test:server --chunk-timeout 120  kill a chunk still running after 120s
  *
  * THE CHUNK DEADLINE. A chunk still running after `--chunk-timeout` seconds
@@ -62,19 +60,16 @@
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
   writeFileSync,
   writeSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type ModuleGraph, diskTree, moduleGraph } from './module-graph.ts';
 import { killGroup, runWithDeadline } from './run-with-deadline.ts';
-import { CORE_MODE_ENV, boardlessFiles, coreModeFiles } from './server-core-mode.ts';
 import { loadServerDurations, packLists, serverShard, serverWeight } from './server-durations.ts';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -298,7 +293,6 @@ async function main(): Promise<void> {
   const coverage = argv.includes('--coverage');
   const coverageDir = flagValue(argv, '--coverage-dir');
   const bail = argv.includes('--bail');
-  const core = argv.includes('--core');
   const timeoutFlag = flagValue(argv, '--chunk-timeout') ?? process.env.CW_TEST_CHUNK_TIMEOUT;
   // Capped at a day: past ~24.8 days setTimeout overflows and fires at once.
   const chunkTimeoutS =
@@ -311,17 +305,6 @@ async function main(): Promise<void> {
   let files = interleave(all);
   if (filters.length > 0) files = files.filter((f) => filters.some((s) => f.includes(s)));
   const graph = moduleGraph(diskTree(REPO_ROOT));
-  const boardless = boardlessFiles(graph, all);
-  if (core) {
-    files = coreModeFiles(files, boardless);
-    console.log('CORE MODE: every test board on the collab core (CW_COLLAB_CORE_DEFAULT=on).');
-    console.log(
-      `  left out: ${boardless.length} file(s) that cannot reach createServer, where the switch is read`,
-    );
-    console.log('');
-  } else if (process.env.CW_COLLAB_CORE_DEFAULT === 'off') {
-    console.log('OLD PATH: test boards off the collab core (CW_COLLAB_CORE_DEFAULT=off).\n');
-  }
   if (shard) {
     const [i, n] = shard.split('/').map(Number);
     if (!i || !n || i < 1 || i > n) {
@@ -348,11 +331,6 @@ async function main(): Promise<void> {
   console.log(`${SUITE_DIR} — ${label}${shard ? ` (shard ${shard})` : ''}\n`);
 
   const plan = planChunks(files, jobs, serverWeight(durations), pipeFiles(graph, all));
-  // The check behind core mode's left-out files: this run has them all, and
-  // one that starts a server here fails (unit.preload.ts, CW_TEST_NO_BOARD).
-  const checkDir = core ? null : mkdtempSync(join(tmpdir(), 'test-server-'));
-  const noBoard = checkDir ? join(checkDir, 'no-board.json') : null;
-  if (noBoard) writeFileSync(noBoard, JSON.stringify(boardless));
   let next = 0;
   let failed = false;
   const results: ChunkResult[] = [];
@@ -382,7 +360,6 @@ async function main(): Promise<void> {
       if (chunk === undefined) return;
       const dir = chunkDirs[index] ?? null;
       const args = ['test'];
-      if (noBoard) args.push('--preload', './packages/server/test/unit.preload.ts');
       if (coverage) {
         args.push('--coverage', '--coverage-reporter=lcov');
         if (dir) args.push(`--coverage-dir=${dir}`);
@@ -390,9 +367,7 @@ async function main(): Promise<void> {
       const started = Date.now();
       const run = await runWithDeadline(['bun', ...args, ...chunk], {
         cwd: REPO_ROOT,
-        env: core
-          ? { ...process.env, ...CORE_MODE_ENV }
-          : { ...process.env, CW_TEST_NO_BOARD: noBoard ?? '' },
+        env: process.env,
         deadlineMs: chunkTimeoutS * 1000,
         onSpawn: (child, partial) => running.set(chunk, { pid: child.pid, partial }),
       });
@@ -423,9 +398,6 @@ async function main(): Promise<void> {
   const ms = Date.now() - started;
 
   const bad = results.filter((r) => r.exitCode !== 0);
-  const reached =
-    noBoard && existsSync(`${noBoard}.log`) ? readFileSync(`${noBoard}.log`, 'utf8') : '';
-  if (checkDir) rmSync(checkDir, { recursive: true, force: true });
 
   if (covRoot) {
     const merged = mergeLcov(chunkDirs, covRoot);
@@ -448,12 +420,6 @@ async function main(): Promise<void> {
   console.log(
     `${SUITE_DIR}: ${files.length} file(s), ${plan.length} chunk(s), ${jobs} process(es), ${(ms / 1000).toFixed(1)}s`,
   );
-  if (reached !== '') {
-    console.log('❌ these started a server, and the core-mode run leaves them out because');
-    console.log('   scripts/server-core-mode.ts found no way for them to:');
-    for (const f of new Set(reached.split('\n').filter(Boolean))) console.log(`   ${f}`);
-    if (bad.length === 0) process.exit(1);
-  }
   if (bad.length === 0) {
     console.log('✅ server suite passed.');
     process.exit(0);

@@ -10,8 +10,7 @@
  *     headless Chromium — its socket (stored state) and its editor (screen) —
  *     on the named doc (`server/test/core-edit-latency.ts`), five times.
  *
- * Throwaway everything: a port-0 server over a temp data folder with
- * `collabCoreDefault`, so the board is on the core without a switch call.
+ * Throwaway everything: a port-0 server over a temp data folder.
  *
  * Clocks: the edit is stamped in this process and the page's two moments in
  * the page, both as epoch milliseconds at sub-millisecond grain
@@ -165,7 +164,6 @@ async function main(): Promise<void> {
       widgetDistDir: widgetDist,
       markdownAppDistDir: appDist,
       requireSignInToWrite: false,
-      collabCoreDefault: true,
     });
     const base = `http://127.0.0.1:${handle.port}`;
     const author = { id: 'agent-harborlight', name: 'Harborlight notes', kind: 'agent' };
@@ -231,7 +229,7 @@ async function main(): Promise<void> {
           )) as boolean | null,
       ),
     );
-    const coreRoomsWhileAlone = handle.collabCore.path.openRooms();
+    const coreRoomsWhileAlone = handle.collabCore.openRooms();
     const raw = openPage(socketUrl, base);
     pages.push(raw);
     await raw.ready;
@@ -250,7 +248,7 @@ async function main(): Promise<void> {
       'the doc page showing the whole doc',
       async () => (await cdp.evaluate('window.__cwReady ?? null')) as boolean | null,
     );
-    const coreRoomsWithDocPage = handle.collabCore.path.openRooms();
+    const coreRoomsWithDocPage = handle.collabCore.openRooms();
     const edits: EditSeen[] = [];
     for (let i = 1; i <= RUNS; i++) {
       const words = `Riverbend ferry run ${i} leaves on the hour.`;

@@ -53,8 +53,8 @@ import {
 import { type BoardState, showToast } from './board-actions.ts';
 import { discussionIsBusy } from './board-discussion-render.ts';
 import { ACTIVITY_REFRESH_EVENTS } from './board-presence-model.ts';
+import { stripToast } from './board-presence-strip.ts';
 import { startHomeClock } from './home-clock.ts';
-import { listenCollabCore, rereadCollabCore, stripToast } from './presence-core-switch.ts';
 
 /** The row shape `loadDiscussion` accepts — a task or a goal, both of which
  *  keep their comments in a body doc, so the id is always resolvable. */
@@ -403,8 +403,6 @@ export function wireBoardLive(deps: BoardLiveDeps): {
     agentConnectChanged();
     membersChanged();
   });
-  // The owner switched the collab core for this board: redraw the strip.
-  listenCollabCore(es);
 
   // A task going done takes its discussion out of the queue, and so does an
   // item taken back: a reader's Mark read, or a run's output item whose files
@@ -466,8 +464,6 @@ export function wireBoardLive(deps: BoardLiveDeps): {
       libraryChanged();
       membersChanged();
       agentConnectChanged();
-      // A flip of the collab core sent while the stream was down.
-      void rereadCollabCore(workspaceId);
     },
   });
   // Its own line, under the reconnect banner rather than sharing it: that one

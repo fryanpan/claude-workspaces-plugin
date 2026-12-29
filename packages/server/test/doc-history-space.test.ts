@@ -384,8 +384,6 @@ describe('recording on a volume with a limit', () => {
     const handle = createServer({
       port: 0,
       dataDir,
-      collabCore: true,
-      collabCoreDefault: true,
       requireSignInToWrite: false,
     });
     try {

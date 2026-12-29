@@ -1,17 +1,17 @@
 #!/usr/bin/env bun
 /**
- * The board's presence strip, today's and the Web Awesome one, in headless
- * Chromium against a real server and the real bundles, at 1180x820 and
- * 430x932.
+ * The board's presence strip, the plain one and the Web Awesome one that takes
+ * its place, in headless Chromium against a real server and the real bundles,
+ * at 1180x820 and 430x932.
  *
- * Alice has the board open; Bob and the board's lead are on it too. The
- * driver reads her strip's deck on the current code, follows Bob by holding his
- * row in the list the deck opens, then switches the board onto the collab core
- * with her page still open and reads the strip again once it has swapped, with
- * the stop toast from that side too. Then it switches the board back.
- * Each reading is every circle's box and the computed fill, border, ring and
- * shape of whatever paints it, so the test can say the two strips look the
- * same rather than only that both rendered.
+ * Alice opens the board with the Web Awesome chunk held back; Bob and the
+ * board's lead are on it too. The driver reads her plain strip's deck, follows
+ * Bob by holding his row in the list the deck opens, then lets the chunk
+ * through with her page still open and reads the strip again once it has
+ * swapped, with the stop toast from that side too. Each reading is every
+ * circle's box and the computed fill, border, ring and shape of whatever
+ * paints it, so the test can say the two strips look the same rather than only
+ * that both rendered.
  *
  * `WA_STRIP_SHOTS=<dir>` also saves a screenshot of each strip at each size.
  *
@@ -32,13 +32,14 @@ import {
   shutdown,
   until,
 } from './follow-browser-kit.ts';
+import { holdRequests } from './hold-request.ts';
 
 export interface Circle {
   /** The participant the circle draws (`p-<id>` / `a-<agentId>`). */
   key: string;
   /** On the reader's page (28px) or elsewhere in the workspace (20px). */
   here: boolean;
-  face: 'classic' | 'wa';
+  face: 'plain' | 'wa';
   following: boolean;
   /** The button's box, rounded to whole pixels. */
   box: { x: number; y: number; w: number; h: number };
@@ -58,7 +59,7 @@ export interface Circle {
 /** The follow toast as a reader sees it, off whichever element paints it. */
 export interface Toast {
   text: string;
-  face: 'classic' | 'wa';
+  face: 'plain' | 'wa';
   box: { x: number; y: number; w: number; h: number };
   background: string;
   color: string;
@@ -67,7 +68,7 @@ export interface Toast {
   padding: string;
   font: string;
   /** Whether the board's own toast is showing as well. */
-  classicShown: boolean;
+  boardToastShown: boolean;
   /** The feedback widget's "≡" chip (`.fab-list`) when it is shown, and
    *  which of the two the browser paints at the overlap's centre. */
   chip: { x: number; y: number; w: number; h: number } | null;
@@ -80,7 +81,7 @@ export interface Toast {
 
 export interface Reading {
   width: number;
-  phase: 'classic' | 'wa' | 'wa-unthemed' | 'classic-again';
+  phase: 'plain' | 'wa' | 'wa-unthemed';
   circles: Circle[];
   themeLinked: boolean;
   toast: Toast | null;
@@ -110,7 +111,7 @@ const READ_STRIP = `(() => {
     return {
       key: b.getAttribute('data-key') ?? '',
       here: b.classList.contains('board-presence-here'),
-      face: avatar ? 'wa' : 'classic',
+      face: avatar ? 'wa' : 'plain',
       following: b.classList.contains('board-following'),
       box: { x: round(r.x), y: round(r.y), w: round(r.width), h: round(r.height) },
       paint: {
@@ -125,12 +126,12 @@ const READ_STRIP = `(() => {
 /** The toast showing now, if any: the board's own, or the Web Awesome one. */
 const READ_TOAST = `(() => {
   const round = (n) => Math.round(n);
-  const classic = document.getElementById('board-toast');
-  const classicShown = !!classic && !classic.classList.contains('hidden');
+  const own = document.getElementById('board-toast');
+  const boardToastShown = !!own && !own.classList.contains('hidden');
   const item = document.querySelector('wa-toast.board-wa-toast wa-toast-item');
   const frame = item?.shadowRoot?.querySelector('[part="toast-item"]');
   const content = item?.shadowRoot?.querySelector('[part="content"]');
-  const painter = frame ?? (classicShown ? classic : null);
+  const painter = frame ?? (boardToastShown ? own : null);
   if (!painter) return null;
   const r = painter.getBoundingClientRect();
   const s = getComputedStyle(painter);
@@ -156,25 +157,22 @@ const READ_TOAST = `(() => {
       const top = host(e);
       onTop = !top ? 'other'
         : list.contains(e) ? 'chip'
-        : top.closest('wa-toast.board-wa-toast') || (classic && classic.contains(top)) ? 'toast'
+        : top.closest('wa-toast.board-wa-toast') || (own && own.contains(top)) ? 'toast'
         : 'other';
     }
   }
   return {
-    text: (item ?? classic).textContent.trim(),
-    face: frame ? 'wa' : 'classic',
+    text: (item ?? own).textContent.trim(),
+    face: frame ? 'wa' : 'plain',
     box: { x: round(r.x), y: round(r.y), w: round(r.width), h: round(r.height) },
     background: s.backgroundColor, color: inner.color, radius: s.borderTopLeftRadius,
-    shadow: s.boxShadow, padding: inner.padding, font: inner.font, classicShown,
+    shadow: s.boxShadow, padding: inner.padding, font: inner.font, boardToastShown,
     chip: c && { x: round(c.x), y: round(c.y), w: round(c.width), h: round(c.height) },
     onTop,
   };
 })()`;
 
-const FACE = (face: 'classic' | 'wa') =>
-  face === 'wa'
-    ? `!!document.querySelector('#board-people .board-presence-wa wa-avatar')`
-    : `!!document.querySelector('#board-people .board-presence-circle')`;
+const WA_DRAWN = `!!document.querySelector('#board-people .board-presence-wa wa-avatar')`;
 
 /** Where the shade around a toast is sampled, each a side of its box and a
  *  distance outside it in px: below its middle, beside its middle, and below
@@ -373,9 +371,8 @@ type Board = Awaited<ReturnType<typeof bootBoard>>;
  * `main`'s loop over sizes. Bun 1.3.10's optimising JIT (DFG) can keep
  * reading the FIRST pass's page inside a closure made in the second pass of
  * that loop, so the `until` callbacks at 430 evaluated in the 1180 browser,
- * already closed, and the run gave up at its 150s deadline ("switch on at
- * 430", CI run 43812632969 on main). A scope a call creates is a new scope
- * each call. The same cause and fix as `lead-chat-meeting-browser-driver.ts`.
+ * already closed, and the run gave up at its 150s deadline (CI run
+ * 43812632969 on main). A scope a call creates is a new scope each call. The same cause and fix as `lead-chat-meeting-browser-driver.ts`.
  */
 async function stripAt(
   board: Board,
@@ -383,9 +380,8 @@ async function stripAt(
   height: number,
   shots: string | undefined,
 ): Promise<{ readings: Reading[]; bobKey: string; under: WaStripRun['underSlide'][number] }> {
-  const { base, ws, post } = board;
+  const { base, ws } = board;
   const readings: Reading[] = [];
-  await post(`/workspaces/${ws}/collab-core`, { on: false });
   step(`people at ${width}`);
   const alice = await openPerson(width, height, {
     anonId: `alice-${width}`,
@@ -401,6 +397,7 @@ async function stripAt(
   });
   const bobKey = `p-${personIdOf(`bob-${width}`)}`;
   await navigate(bob, `${base}/workspaces/${ws}`);
+  const waChunk = await holdRequests(alice, '*/presence-island-wa-*');
   await navigate(alice, `${base}/workspaces/${ws}`);
   const bobHere = `!!document.querySelector('#board-people .board-presence-deck [data-key="${bobKey}"]')`;
   await until('Bob in the strip', async () => ((await alice.evaluate(bobHere)) ? true : null));
@@ -413,8 +410,8 @@ async function stripAt(
   // Following raises no toast (the bar says it); stopping does. So read
   // the deck while following, then stop and read the toast.
   await longPress(alice, bobKey);
-  const classicCircles = (await alice.evaluate(READ_STRIP)) as Circle[];
-  await shoot(alice, shots, `strip-classic-${width}`);
+  const plainCircles = (await alice.evaluate(READ_STRIP)) as Circle[];
+  await shoot(alice, shots, `strip-plain-${width}`);
   await longPress(alice, bobKey, false);
   await until('the board toast', async () =>
     (await alice.evaluate(
@@ -423,18 +420,18 @@ async function stripAt(
       ? true
       : null,
   );
-  readings.push(await read(alice, width, 'classic', classicCircles));
+  readings.push(await read(alice, width, 'plain', plainCircles));
 
-  step(`switch on at ${width}`);
-  // Switching on from loopback needs the owner's own proof
-  // (`owner-proof-widenings.test.ts`), and the route is not under test
-  // here: set the switch, which tells the open pages itself.
-  board.server.collabCore.switch.set(ws, true);
+  step(`the Web Awesome strip at ${width}`);
+  // The page asked for the chunk and has been waiting for it: a rename of the
+  // file, which the hold would miss, fails here.
+  await until('the held chunk', async () => (waChunk.waiting() > 0 ? true : null));
+  await waChunk.release();
   await until('the Web Awesome strip', async () =>
-    (await alice.evaluate(FACE('wa'))) ? true : null,
+    (await alice.evaluate(WA_DRAWN)) ? true : null,
   );
   // Follow Bob and stop, so the stop toast shows from the Web Awesome
-  // side. First let the classic phase's toast time out, so a board toast
+  // side. First let the plain phase's toast time out, so a board toast
   // showing below is one these presses raised.
   await until('the board toast gone', async () =>
     (await alice.evaluate(`document.getElementById('board-toast')?.classList.contains('hidden')`))
@@ -461,12 +458,6 @@ async function stripAt(
   readings.push(await read(alice, width, 'wa-unthemed'));
   await alice.evaluate(`document.querySelector('link[data-wa-theme]').disabled = false`);
 
-  step(`switch off at ${width}`);
-  await post(`/workspaces/${ws}/collab-core`, { on: false });
-  await until('today’s strip again', async () =>
-    (await alice.evaluate(FACE('classic'))) ? true : null,
-  );
-  readings.push(await read(alice, width, 'classic-again'));
   await closePerson(alice);
   await closePerson(bob);
   return { readings, bobKey, under };
@@ -475,7 +466,7 @@ async function stripAt(
 async function main(): Promise<void> {
   deadline('wa-strip-driver', 150_000);
   const shots = process.env.WA_STRIP_SHOTS;
-  const board = await bootBoard('wa-strip', { collabCore: true });
+  const board = await bootBoard('wa-strip');
   const readings: Reading[] = [];
   const bobKeys: Record<number, string> = {};
   const underSlide: WaStripRun['underSlide'] = {};

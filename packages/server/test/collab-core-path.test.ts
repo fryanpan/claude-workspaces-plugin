@@ -1,7 +1,7 @@
 /**
  * The Workspaces side of the collab core (`collab-core-path.ts`): one core
- * room host over the doc store's live docs, serving the sync frames of the
- * sockets a switched-on board opened.
+ * room host over the doc store's live docs, serving every socket's sync
+ * frames.
  *
  * Driven with fake sockets so the frames, the origin and the room's lifetime
  * can be read directly. The full server path, two real sockets on a board, is
@@ -12,7 +12,7 @@ import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
-import { CollabCorePath, roomIdOf } from '../src/collab-core-path.ts';
+import { CollabCorePath, PRESENCE_ONLY_ROOM, roomIdOf } from '../src/collab-core-path.ts';
 import { CollabRooms } from '../src/collab-rooms.ts';
 import type { FeedbackWs, LiveDoc } from '../src/doc-store.ts';
 
@@ -22,7 +22,7 @@ function fakeWs(docId: string, data: Record<string, unknown> = {}) {
   const sent: Uint8Array[] = [];
   const closed: number[] = [];
   const ws = {
-    data: { docId, core: true, ...data },
+    data: { docId, ...data },
     sendBinary: (b: Uint8Array) => {
       sent.push(b);
       return b.length;
@@ -127,6 +127,55 @@ describe('CollabCorePath', () => {
     docs.d = new Y.Doc();
     path.receive(ws, step1(new Y.Doc()));
     expect(closed).toEqual([1012]);
+  });
+
+  it('syncs a socket opened after a replacement with the new doc, though the old room is still open', () => {
+    const docs: Record<string, Y.Doc> = { d: new Y.Doc() };
+    docs.d?.getText('body').insert(0, 'Saltmarsh');
+    const path = new CollabCorePath({ getDoc: store(docs), rooms: new CollabRooms() });
+    const before = fakeWs('d');
+    path.open(before.ws, liveOf('d', docs.d as Y.Doc));
+    const rebuilt = new Y.Doc();
+    rebuilt.getText('body').insert(0, 'Riverbend');
+    docs.d = rebuilt;
+    const after = fakeWs('d');
+    expect(path.open(after.ws, liveOf('d', rebuilt))).toBe(true);
+    const page = new Y.Doc();
+    path.receive(after.ws, step1(page));
+    applyAll(after.sent, page);
+    expect(page.getText('body').toString()).toBe('Riverbend');
+    expect(after.closed).toEqual([]);
+  });
+
+  it.each(['ws:Harborlight', 'review:notes~plan.md', 'x'.repeat(200), 'é'])(
+    'refuses no socket for its doc’s id: %s',
+    (docId) => {
+      const live = new Y.Doc();
+      const path = new CollabCorePath({
+        getDoc: store({ [docId]: live }),
+        rooms: new CollabRooms(),
+      });
+      const { ws, sent } = fakeWs(docId);
+      expect(path.open(ws, liveOf(docId, live))).toBe(true);
+      expect(sent.length).toBe(1);
+      expect(path.openRooms()).toEqual([docId]);
+    },
+  );
+
+  it('keeps every presence-only socket in one room, and never sends one away', () => {
+    const board = new Y.Doc();
+    // No doc in the store: a presence-only room does not depend on one.
+    const path = new CollabCorePath({ getDoc: store({}), rooms: new CollabRooms() });
+    const a = fakeWs('ws:harborlight', { presenceOnly: true });
+    const b = fakeWs('ws:riverbend', { presenceOnly: true });
+    path.open(a.ws, liveOf('ws:harborlight', board));
+    path.open(b.ws, liveOf('ws:riverbend', new Y.Doc()));
+    expect(path.openRooms()).toEqual([PRESENCE_ONLY_ROOM]);
+    path.receive(a.ws, step1(new Y.Doc()));
+    expect(a.closed).toEqual([]);
+    path.close(a.ws);
+    path.close(b.ws);
+    expect(path.openRooms()).toEqual([]);
   });
 
   it('puts an alias and its doc in one room, keyed by the store’s id', () => {

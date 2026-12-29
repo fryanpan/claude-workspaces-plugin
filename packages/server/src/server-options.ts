@@ -154,19 +154,6 @@ export interface ServerOptions {
    */
   requireSignInToWrite?: boolean;
   /**
-   * Fixes the collab core's server-wide setting (`collab-core-switch.ts`). A
-   * board whose own switch is on takes the core's path only while that is on.
-   * Unset reads `CW_COLLAB_CORE`; unset there too, the owner's runtime switch
-   * decides, which starts on.
-   */
-  collabCore?: boolean;
-  /**
-   * Whether every board, and the server-wide setting, start on
-   * (`collab-core-switch.ts`). Unset reads `CW_COLLAB_CORE_DEFAULT`; unset
-   * there too, they do. A fixed `collabCore: false` still wins.
-   */
-  collabCoreDefault?: boolean;
-  /**
    * How a component build reaches esm.sh (`component-cdn.ts`). Tests hand in
    * a fake so no build leaves the machine; absent, the real host.
    */

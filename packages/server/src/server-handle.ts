@@ -10,7 +10,6 @@ import type { AgentWatches } from './agent-watches.ts';
 import type { AppStateRole } from './app-state/token.ts';
 import type { ChatAudit } from './chat-audit.ts';
 import type { CollabCorePath } from './collab-core-path.ts';
-import type { CollabCoreSwitch } from './collab-core-switch.ts';
 import type { CollabRooms } from './collab-rooms.ts';
 import type { ConnectorHost } from './connector/host.ts';
 import type { DispatchRegistry } from './dispatch-registry.ts';
@@ -88,10 +87,10 @@ export interface ServerHandle {
   shareLinks: ShareLinks;
   /** The core room hosts every revoke rechecks (`collab-rooms.ts`). */
   collabRooms: CollabRooms;
-  /** Which boards the collab core serves, and its room host over the doc
-   *  store's docs. Exposed so a test can read which path a socket took. */
-  collabCore: { switch: CollabCoreSwitch; path: CollabCorePath };
-  /** History for the docs of boards on the core (`doc-history/recorder.ts`).
+  /** The collab core over the doc store's docs, which syncs every doc and
+   *  board socket. Exposed so a test can read the rooms it holds open. */
+  collabCore: CollabCorePath;
+  /** History for the docs that sit on a board (`doc-history/recorder.ts`).
    *  Exposed so a test can read and restore versions; no route serves it. */
   docHistory: DocHistory;
   /** Hang up every websocket and SSE stream whose share is no longer live,

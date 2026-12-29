@@ -3,8 +3,7 @@
  *
  * Append-only files per doc under `<dataDir>/_history/`, beside the `.ydoc`
  * and never instead of it. The `.ydoc` stays the doc's state and the only
- * thing the current code reads, so a server with history off, or a board
- * switched back off, reads every doc exactly as before.
+ * thing a doc is loaded from, so a doc with no history reads the same.
  *
  * The log is cut into segments: `<docId>.yhist`, then `<docId>.yhist.1`, `.2`
  * and so on, read in that order. Only the newest is ever appended to or read

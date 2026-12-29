@@ -84,7 +84,7 @@ describe('closure and dependents', () => {
 describe('on the real tree', () => {
   it('finds core from a server test through server.ts', () => {
     const g = moduleGraph(diskTree(REPO_ROOT));
-    const seen = g.closure('packages/server/test/collab-core-mode.test.ts');
+    const seen = g.closure('packages/server/test/collab-core-board.test.ts');
     expect(seen).toContain('packages/server/src/server.ts');
     expect(seen).toContain('packages/core/src/index.ts');
   });

@@ -10,7 +10,6 @@ import {
  * Lifted verbatim out of `createServer`'s request closure; the handlers
  * read their collaborators off `WorkspaceRoutesContext` instead of the scope.
  */
-import { collabCoreView } from '../collab-core-switch.ts';
 import { restIs } from '../middleware/workspace-scope.ts';
 import { browserCannotBindBody, isBrowserRequest } from '../middleware/write-gate.ts';
 import {
@@ -43,7 +42,6 @@ export async function handleWorkspaceCreateRead(
     fileUnderBoardWorkspace,
     attachmentPrivacy,
     externalBaseUrl,
-    collabCoreSwitch,
   } = ctx;
   /**
    * The page a review opens on: its meatiest member, or — when it has no
@@ -439,11 +437,10 @@ export async function handleWorkspaceCreateRead(
     };
     return j(200, {
       ...read,
-      // Whether this board's sockets take the collab core (`active`): its
-      // own setting AND the server-wide one. The board page reads it to pick
-      // which presence strip to draw and to paint the owner's switch;
-      // `collab-core.changed` says when it moves.
-      collabCore: collabCoreView(collabCoreSwitch, workspaceId),
+      // Constant, for a page opened before the switch was removed: it reads
+      // `active` again after a stream gap, and draws the plainer presence
+      // strip if the field is gone. No current client reads it.
+      collabCore: { active: true, on: true, serverWide: true, fixed: null },
     });
   }
   return undefined;

@@ -38,7 +38,7 @@ describe('which sockets a conflict reaches', () => {
   it('reaches only the pages of people who may edit', () => {
     const sockets = {
       owner: socket(access('owner')),
-      editor: socket({ ...access('edit'), core: true }),
+      editor: socket(access('edit')),
       commenter: socket(access('comment')),
       viewer: socket(access('view')),
       readOnly: socket({ ...access('owner'), readOnly: true }),

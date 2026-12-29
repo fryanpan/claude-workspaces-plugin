@@ -16,14 +16,12 @@
  *                                                an `@domain` takes edit, comment or view
  *   DELETE /workspaces/<id>/members/<email>      end their access    (owner)
  *   POST   /workspaces/<id>/roles-mode           report-only or enforce (owner)
- *   POST   /workspaces/<id>/collab-core          the collab core on or off, for this
- *                                                board and server-wide (owner)
  *
  * A change that lets somebody do more needs the owner's own proof, because
  * `requireOwner` passes every agent on this machine: a promotion to Owner
- * files an access card, and view to comment, either to edit, enforce to report-only
- * and collab-core off to on are refused with `owner-proof-required`. A
- * narrowing applies at once.
+ * files an access card, and view to comment, either to edit, and enforce to
+ * report-only are refused with `owner-proof-required`. A narrowing applies at
+ * once.
  *
  * The READ is a member's, deliberately: everything in a workspace is available
  * to everyone in it (`.claude/rules/workspace-board.md`), and a Regular User
@@ -46,7 +44,6 @@
  * a promoted guest can do here locks the operator out of their own board.
  */
 import { normalizeEmail } from '@claude-workspaces/core';
-import { collabCoreView } from '../collab-core-switch.ts';
 import { matchRest } from '../middleware/workspace-scope.ts';
 import { proposalReply, proposingAgent } from '../share/access-proposals.ts';
 import { accessPeople } from '../share/access-view.ts';
@@ -64,8 +61,7 @@ export async function handleWorkspaceMembers(
   ctx: WorkspaceRoutesContext,
   rq: WorkspaceRouteRequest,
 ): Promise<Response | undefined> {
-  const { shareLinks, accessProposals, docStore, sse, collabRooms, collabCoreSwitch, j, safeJson } =
-    ctx;
+  const { shareLinks, accessProposals, docStore, sse, collabRooms, j, safeJson } = ctx;
   const { req, scope, accessEmail, roleFor, requireOwner, visitor } = rq;
   if (!scope) return undefined;
   const { workspaceId } = scope;
@@ -247,59 +243,6 @@ export async function handleWorkspaceMembers(
     shareLinks.setRolesMode(workspaceId, mode);
     console.error(`[roles] board ${workspaceId} roles mode set to ${mode}`);
     return j(200, { ok: true, workspaceId, rolesMode: mode });
-  }
-
-  // ── Serve this board's sockets with the collab core, or not ───────────
-  //
-  // Two settings (`collab-core-switch.ts`): the board's own (`on`) and the
-  // server-wide one (`serverWide`), and a board takes the core only while
-  // both are on. Both start on. The board page's switch sends both in one
-  // request, so moving a board is one tap, and it moves no other board. Read at connect, so a page takes
-  // the new path at its next reconnect. A server-wide setting the
-  // environment fixed (`CW_COLLAB_CORE`) is refused with 409.
-  if (scope.rest === 'collab-core' && req.method === 'POST') {
-    const denied = refuseVisitor();
-    if (denied) return denied;
-    const body = await safeJson(req);
-    const on = typeof body?.on === 'boolean' ? body.on : undefined;
-    const serverWide = typeof body?.serverWide === 'boolean' ? body.serverWide : undefined;
-    const bad = (k: string) => body?.[k] !== undefined && typeof body[k] !== 'boolean';
-    if ((on === undefined && serverWide === undefined) || bad('on') || bad('serverWide')) {
-      return j(400, { error: 'on must be true or false' });
-    }
-    const fixed = collabCoreSwitch.fixed;
-    if (serverWide !== undefined && fixed !== undefined && serverWide !== fixed) {
-      return j(409, {
-        error: 'fixed-by-environment',
-        message: `CW_COLLAB_CORE fixes the collab core ${fixed ? 'on' : 'off'} on this server.`,
-      });
-    }
-    // On hands writes to different code to judge: the owner's own call.
-    const widens =
-      (on === true && !collabCoreSwitch.boardOn(workspaceId)) ||
-      (serverWide === true && !collabCoreSwitch.serverWide);
-    if (widens) {
-      const unproven = refuseUnproven('turns the collab core on');
-      if (unproven) return unproven;
-    }
-    try {
-      if (on && serverWide) {
-        collabCoreSwitch.bringOn(workspaceId);
-      } else {
-        if (serverWide !== undefined) collabCoreSwitch.setServerWide(serverWide);
-        if (on !== undefined) collabCoreSwitch.set(workspaceId, on);
-      }
-    } catch (err) {
-      console.error(`[collab-core] could not switch board ${workspaceId}:`, err);
-      return j(500, { error: 'could not save the setting' });
-    }
-    const said = [
-      on === undefined ? null : `board ${workspaceId} ${on ? 'on' : 'off'}`,
-      serverWide === undefined ? null : `server-wide ${serverWide ? 'on' : 'off'}`,
-    ].filter(Boolean);
-    console.error(`[collab-core] switched ${said.join(', ')}`);
-    // The switch tells the board's open pages itself (`server.ts`).
-    return j(200, { ok: true, workspaceId, ...collabCoreView(collabCoreSwitch, workspaceId) });
   }
 
   // ── End one person's access ───────────────────────────────────────────

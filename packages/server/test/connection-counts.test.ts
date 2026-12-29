@@ -8,6 +8,7 @@ import {
 } from '../src/connection-counts.ts';
 import { MemoryLog } from '../src/memory-log.ts';
 import { createSocketHandlers } from '../src/socket-handlers.ts';
+import { coreOver } from './live-core.ts';
 
 describe('SocketTally', () => {
   it('counts what is open by kind and forgets a kind with none left', () => {
@@ -31,6 +32,7 @@ describe('SocketTally', () => {
       spokenRelay: none,
       appVoiceRelay: none,
       appStateRelay: none,
+      core: coreOver(() => undefined),
     });
     type Ws = Parameters<NonNullable<typeof handlers.open>>[0];
     const socket = (kind?: string) =>
@@ -64,6 +66,7 @@ describe('sound heard by the socket handlers', () => {
       spokenRelay: relay as never,
       appVoiceRelay: none,
       appStateRelay: none,
+      core: coreOver(() => undefined),
     });
     const ws = { data: { docId: '', kind: 'spoken' } } as unknown as Parameters<
       NonNullable<typeof handlers.open>

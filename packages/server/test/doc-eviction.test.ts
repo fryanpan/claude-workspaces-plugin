@@ -31,6 +31,7 @@ import { DocStore } from '../src/doc-store.ts';
 import { createSocketHandlers } from '../src/socket-handlers.ts';
 import { SseBus } from '../src/sse.ts';
 import { createWebhookDispatcher } from '../src/webhooks.ts';
+import { coreOver } from './live-core.ts';
 import { waitFor } from './wait-for.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -175,6 +176,7 @@ describe('evicting an idle doc', () => {
       spokenRelay: {} as never,
       appVoiceRelay: {} as never,
       appStateRelay: {} as never,
+      core: coreOver((id) => docStore.peek(id)),
     });
     const ws = {
       data: { docId, kind: 'yjs' },

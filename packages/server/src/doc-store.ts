@@ -237,16 +237,9 @@ export type WsCtx = {
    */
   access?: SocketAccess;
   /**
-   * The collab core serves this socket's sync frames (`collab-core-path.ts`),
-   * because its board was switched on when it connected
-   * (`collab-core-switch.ts`). Absent: the current code. Set on doc and board
-   * room sockets only, never a presence-only one.
-   */
-  core?: boolean;
-  /**
    * An agent's board token opened this socket. It is refused while the doc
    * holds a comment for an editor, and hung up when one is held, so no held
-   * comment reaches an agent (`yjs-protocol.ts`).
+   * comment reaches an agent (`hangUpHeldAgent`, `collab-core-path.ts`).
    */
   agent?: boolean;
 };

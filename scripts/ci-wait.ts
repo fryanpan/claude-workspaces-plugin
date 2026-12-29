@@ -38,8 +38,6 @@ export const EXPECTED_JOBS: Record<string, number | null> = {
   client: 3,
   'client-browser': 10,
   server: 5,
-  'server-core': 4,
-  'client-browser-core': 10,
 };
 
 /** This job's own name, which is in GitHub's answer and is still running. */
