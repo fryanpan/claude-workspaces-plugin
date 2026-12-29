@@ -6,8 +6,9 @@
  * `first-content-browser-driver.ts` loads both in headless Chromium against a
  * real server, through a relay with a 150 ms round trip; these cases assert
  * on what it read. No case asserts a duration: each one is an order between
- * two events of one load, or a page that shows its content with a part of the
- * path taken away. The table of times and trips goes to the log.
+ * two events of one load. The table of times and trips goes to the log.
+ * A page with a part of the path taken away is
+ * `first-content-held-browser.test.ts`.
  */
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -50,7 +51,7 @@ const firstBack = (load: PageLoad): Trip =>
 
 describe.skipIf(CHROME === null)('first content on a phone link', () => {
   beforeAll(() => {
-    const r = spawnSync('bun', [DRIVER], { encoding: 'utf8', timeout: SPAWN_MS });
+    const r = spawnSync('bun', [DRIVER, 'loads'], { encoding: 'utf8', timeout: SPAWN_MS });
     expect(r.status, r.stderr).toBe(0);
     run = JSON.parse(r.stdout.trim().split('\n').pop() ?? '') as FirstContentRun;
     console.log(`first content, ${run.runs} runs of each\n${firstContentTable(run)}`);
@@ -105,28 +106,10 @@ describe.skipIf(CHROME === null)('first content on a phone link', () => {
     }
   });
 
-  it('a board shows its tasks though its socket never opens', () => {
-    expect(result().boardWithoutSocket.contentMs).not.toBeNull();
-  });
-
   it('a mock asks for its frame before any other answer is back', () => {
     const first = mocks().filter(
       (load) => load.frameAskedMs !== null && load.frameAskedMs < firstBack(load).end,
     );
     expect(first.length).toBeGreaterThan(mocks().length / 2);
-  });
-
-  it("a mock's first script reads its real width while the host page's styles are still out", () => {
-    const { mockBeforeStyles } = result();
-    for (const load of mockBeforeStyles) {
-      expect(load.contentMs).not.toBeNull();
-      expect(load.trips.filter((t) => t.name.endsWith('.css'))).toHaveLength(0);
-    }
-    // Chrome hands a frame in a process of its own its size a moment after the
-    // frame commits, and now and then a script is sooner: 7 first visits in
-    // 82, and 6 in 82 before the frame was asked for this early. So one zero
-    // says nothing. Without the host's own layout, 10 loads of 10 read zero.
-    const real = mockBeforeStyles.filter((l) => l.mockWidth === l.windowWidth);
-    expect(real.length).toBeGreaterThan(mockBeforeStyles.length / 2);
   });
 });

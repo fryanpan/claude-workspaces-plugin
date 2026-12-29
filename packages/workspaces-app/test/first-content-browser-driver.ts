@@ -15,8 +15,11 @@
  * trip here, and there is no TLS. A real link charges both, once per new
  * connection, so a socket opened late costs more there than this shows.
  *
- * `FIRST_CONTENT_RUNS=<n>` sets the runs per page. Spawned by
- * `first-content-browser.test.ts`, which reads the JSON it prints.
+ * One process plays one part, its only argument: `loads` is the loads above,
+ * and `held` is a board whose socket never opens and a mock whose host page's
+ * stylesheets never arrive. `FIRST_CONTENT_RUNS=<n>` sets the runs per page of
+ * `loads`. Spawned by `first-content-browser.test.ts` and
+ * `first-content-held-browser.test.ts`, which read the JSON it prints.
  */
 import { type ChildProcess, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -38,7 +41,7 @@ import {
 } from '../../../scripts/ui-shot-lib.ts';
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
 import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
-import type { FirstContentRun, PageLoad } from './first-content-reading.ts';
+import type { FirstContentRun, HeldContentRun, PageLoad } from './first-content-reading.ts';
 import { PHONE_5G, startRelay } from './throttle-relay.ts';
 
 const RUNS = Number(process.env.FIRST_CONTENT_RUNS ?? 2);
@@ -215,7 +218,7 @@ async function visit(
   }
 }
 
-async function main(): Promise<void> {
+async function main(part: 'loads' | 'held'): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'first-content-'));
   let handle: ServerHandle | undefined;
   let relay: Awaited<ReturnType<typeof startRelay>> | undefined;
@@ -283,6 +286,20 @@ async function main(): Promise<void> {
     const far = `http://127.0.0.1:${relay.port}`;
     const row = `[data-task-id="${taskId}"]`;
     const boardPath = `/workspaces/${ws}`;
+    const print = (run: FirstContentRun | HeldContentRun) =>
+      process.stdout.write(`\n${JSON.stringify(run)}\n`);
+    if (part === 'held') {
+      step('a board whose socket never opens');
+      const [boardWithoutSocket] = await visit(`${far}${boardPath}`, row, 1, { sockets: false });
+      if (!boardWithoutSocket) throw new Error('no reading of the board without a socket');
+
+      step('a mock whose host page is still waiting for its stylesheets');
+      const mockBeforeStyles = await visit(`${far}${boardPath}/mockups/${mock}`, row, HELD_LOADS, {
+        holdStyles: true,
+      });
+      print({ boardWithoutSocket, mockBeforeStyles });
+      return;
+    }
     const loads: FirstContentRun['loads'] = {
       'board cold': [],
       'board warm': [],
@@ -298,26 +315,14 @@ async function main(): Promise<void> {
       if (mockCold) loads['mock cold'].push(mockCold);
       if (mockWarm) loads['mock warm'].push(mockWarm);
     }
-    step('a board whose socket never opens');
-    const [boardWithoutSocket] = await visit(`${far}${boardPath}`, row, 1, { sockets: false });
-    if (!boardWithoutSocket) throw new Error('no reading of the board without a socket');
-
-    step('a mock whose host page is still waiting for its stylesheets');
-    const mockBeforeStyles = await visit(`${far}${boardPath}/mockups/${mock}`, row, HELD_LOADS, {
-      holdStyles: true,
-    });
-
-    const run: FirstContentRun = {
+    print({
       roundTripMs: PHONE_5G.roundTripMs,
       runs: RUNS,
       boardEntry: `/app/${entry}`,
       boardChunks: chunks.map((c) => `/app/${c}`),
       boardPath,
       loads,
-      boardWithoutSocket,
-      mockBeforeStyles,
-    };
-    process.stdout.write(`\n${JSON.stringify(run)}\n`);
+    });
   } finally {
     if (browser) await stopBrowser(browser.proc, browser.profile);
     await relay?.close();
@@ -331,5 +336,7 @@ setTimeout(() => {
   const b = browser;
   void (b ? stopBrowser(b.proc, b.profile) : Promise.resolve()).finally(() => process.exit(3));
 }, 220_000).unref();
-await main();
+const part = process.argv[2];
+if (part !== 'loads' && part !== 'held') throw new Error(`no such part: ${part}`);
+await main(part);
 process.exit(0);

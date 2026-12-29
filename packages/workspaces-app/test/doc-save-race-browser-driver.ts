@@ -31,7 +31,7 @@
  * identity left in the copy, the appended edits included.
  *
  * Plays ONE part, named as its only argument (`bun <driver> tries`). Spawned
- * by `doc-save-race-{tries,identity}-browser.test.ts` through
+ * by `doc-save-race-{tries,more,identity}-browser.test.ts` through
  * `doc-save-race-cases.ts`, which read the JSON it prints.
  */
 import { type ChildProcess, spawnSync } from 'node:child_process';

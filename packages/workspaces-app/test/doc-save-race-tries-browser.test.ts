@@ -1,5 +1,5 @@
 /**
- * Three tries of the offline save race: each reload lands inside the copy's
+ * Two tries of the offline save race: each reload lands inside the copy's
  * save window, and the words survive it and reach the file exactly once.
  * The cases, and why this is its own file, are `doc-save-race-cases.ts`.
  */

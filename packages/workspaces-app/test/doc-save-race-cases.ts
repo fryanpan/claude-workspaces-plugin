@@ -5,8 +5,7 @@
  * Chromium against a real server and the real doc bundle, for one part;
  * these cases assert on the JSON it prints.
  *
- * One test file per part (`doc-save-race-tries-browser.test.ts`,
- * `doc-save-race-identity-browser.test.ts`), not one file for all of it: the
+ * One test file per part (`doc-save-race-<part>-browser.test.ts`), not one file for all of it: the
  * whole run took 69-78s on CI and set the slowest browser shard's time by
  * itself. The five tries are divided between the parts
  * (`doc-save-race-parts.ts`), and each part asserts every one of its own

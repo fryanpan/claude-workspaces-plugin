@@ -203,6 +203,22 @@ name: CI
 # run is 20 jobs (1 gates-build + 3 + 10 + 5 + ci). The passes above name them
 # where they were measured. The shard counts are as they were.
 #
+# THE ELEVENTH PASS, 2026-12-29. The freed jobs go to the shards that are
+# left: 34 jobs (1 gates-build + 4 + 20 + 8 + ci). From the first browser
+# shard's start to the last one's end took 80s at the median of the last 12
+# main runs with both engines, and 92-100s in the three runs at 20 jobs. In
+# the first four attempts at 34 (run 52609959545) it took 52-62s.
+#
+# More shards alone would not have done it. A browser shard spends about 20s
+# before its tests, so a file over ~30s sets the time by itself at any count.
+# Four such files (33-49s) became parts, and both duration tables were
+# refreshed, because the heaviest file had a stale light weight and started
+# last. The time a runner is late to arrive (up to 15s) is in the span and is
+# not ours to remove.
+#
+# The limit of 40 jobs is the account's. One run of 34 fits; of two at once,
+# most of the second waits for the first.
+#
 # WHAT DID NOT CHANGE. Every gate that ran before runs now — `bun run
 # verify:parity` is the enforcement, and it reads EVERY job in this file
 # (except the ones scripts/verify.ts documents as non-gating), so a gate
@@ -214,7 +230,7 @@ on:
   pull_request:
 
 # A new push to a pull request cancels that pull request's run still going:
-# its verdict is for a commit nobody will merge, and its 20 jobs hold runners
+# its verdict is for a commit nobody will merge, and its 34 jobs hold runners
 # the account's other runs are queued behind (6 of 13 green main runs on 7-8
 # Dec waited 64-210s for a runner). The group is the PR's ref, so one PR
 # never cancels another's run. A push to main is grouped by its own run id,
@@ -370,7 +386,7 @@ jobs:
   # transform, setup, import and a happy-dom environment, about 200s per
   # 270-file shard, so three unit shards ran 67-103s of vitest (run
   # 43611626411). Five, then six (the seventh pass above), brought them to the
-  # browser shards' time; three since the eighth pass.
+  # browser shards' time; three since the eighth pass, four since the eleventh.
   client:
     runs-on: ubuntu-latest
     permissions:
@@ -381,7 +397,7 @@ jobs:
       fail-fast: false
       matrix:
         # Change this and EXPECTED_JOBS in scripts/ci-wait.ts together.
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -418,7 +434,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        # Change this and EXPECTED_JOBS in scripts/ci-wait.ts together.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     steps:
       # First, and in the background: the install and the bundle build run while
       # this does. Why: cause 4 of the seventh pass at the top of this file.
@@ -503,7 +520,7 @@ jobs:
           path: ${{ runner.temp }}/browser-shots
           if-no-files-found: ignore
 
-  # The server suite, in five runners, each across processes.
+  # The server suite, in eight runners, each across processes.
   #
   # The opposite shape to the client suite: 61 seconds of CPU inside 175 of
   # wall clock, because most of it is waiting on debounce timers, fs.watch and
@@ -526,7 +543,8 @@ jobs:
   # shard was the path. Once the browser shards were split further (25 Nov),
   # `server` at 103-112s was the path, so it became three shards: 376
   # weighted seconds each on the refreshed table, against 564 at two. It is
-  # five since the eighth pass at the top of this file, which says why.
+  # five since the eighth pass at the top of this file and eight since the
+  # eleventh, which say why.
   server:
     runs-on: ubuntu-latest
     permissions:
@@ -535,7 +553,7 @@ jobs:
       fail-fast: false
       matrix:
         # Change this and EXPECTED_JOBS in scripts/ci-wait.ts together.
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
