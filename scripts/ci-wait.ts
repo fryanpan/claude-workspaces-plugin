@@ -35,9 +35,9 @@
 /** Every job `ci` waits for, and its number of shards (null: not a matrix). */
 export const EXPECTED_JOBS: Record<string, number | null> = {
   'gates-build': null,
-  client: 3,
-  'client-browser': 10,
-  server: 5,
+  client: 4,
+  'client-browser': 20,
+  server: 8,
 };
 
 /** This job's own name, which is in GitHub's answer and is still running. */
