@@ -180,7 +180,7 @@ async function populate(s: Srv, tag: string): Promise<Ids> {
   ).docId;
   const i: Ids = { ws, bound, file, taskA, taskB, body: `task:${taskA}`, sketch, thread: '' };
   await call(s, 'POST', `/workspaces/${ws}/docs/${encodeURIComponent(sketch)}/whiteboard`, {
-    shapes: [{ kind: 'rectangle', id: 'pier', x: 10, y: 10, w: 80, h: 40 }],
+    shapes: [{ kind: 'box', id: 'pier', x: 10, y: 10, w: 80, h: 40 }],
     author: ALICE,
   });
   // Two pages on each prose doc, editing in turn, so both sockets merge.
