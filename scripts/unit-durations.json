@@ -1385,6 +1385,7 @@
     "packages/server/test/coach-routes.test.ts": "git",
     "packages/server/test/collab-core-board.test.ts": "git",
     "packages/server/test/collab-core-edit-latency.test.ts": "git",
+    "packages/server/test/collab-core-leftovers.test.ts": "git",
     "packages/server/test/collab-host.test.ts": "git",
     "packages/server/test/comment-durability.test.ts": "git",
     "packages/server/test/comment-log.test.ts": "git",

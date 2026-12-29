@@ -139,6 +139,38 @@ describe('two pages of one board', () => {
     });
   });
 
+  it('shows a comment and who is here to the other page, and to one that reconnects', async () => {
+    const dataDir = freshDir();
+    const { base } = boot(dataDir);
+    const ws = await seedBoard(base, { name: 'Harborlight' });
+    const docId = await addDoc(base, dataDir, ws, 'harborlight-notes');
+    const a = page(base, docPath(ws, docId));
+    const b = page(base, docPath(ws, docId));
+    await Promise.all([a.ready, b.ready]);
+
+    const r = await post(base, `/workspaces/${ws}/docs/${docId}/threads`, {
+      author: { id: 'known-alice', name: 'Alice', kind: 'known', color: '#2e7dd7' },
+      text: 'Which year is this?',
+      anchor: { kind: 'subject' },
+    });
+    expect(r.status).toBe(200);
+    const threadId = ((await r.json()) as { thread: { id: string } }).thread.id;
+    // The server stamps `user` with the socket's own person, so a page says
+    // which seat it is in a field of its own.
+    a.awareness.setLocalStateField('seat', 'Alice');
+    const sees = async (p: Page) => {
+      await waitFor(() => p.ydoc.getMap('threads').has(threadId), { describe: 'the comment' });
+      await waitFor(() => [...p.awareness.getStates().values()].some((s) => s.seat === 'Alice'), {
+        describe: 'Alice present',
+      });
+    };
+    await sees(b);
+    b.close();
+    const again = page(base, docPath(ws, docId));
+    await again.ready;
+    await sees(again);
+  });
+
   it('sends a page sync step 1, then its role, then the doc it asked for', async () => {
     const dataDir = freshDir();
     const { base } = boot(dataDir);

@@ -740,7 +740,7 @@ describe('a restore that could not reach the server fails loudly, then recovers'
    * bun, so the pin goes in through `BUN_OPTIONS=--preload`, not a code
    * change. It used to go in through `NODE_OPTIONS=--require`, which bun
    * ignores: the draw was never pinned after the child moved off node, and a
-   * small one let the "immediate" call retry (server-core (2), 7 Dec).
+   * small one let the "immediate" call retry (a CI server shard, 7 Dec).
    */
   let jitterPin: string;
   /** The child's `BUN_OPTIONS`, with the pin preloaded. */
