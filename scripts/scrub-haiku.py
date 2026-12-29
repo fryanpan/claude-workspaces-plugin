@@ -998,10 +998,11 @@ def _scan_piece(diff_content: str, scan_range: str = "stdin") -> "int | Unavaila
     if over is not None:
         return over
 
+    maintainers = scrub_git.maintainer_names()
     body = json.dumps({
         "model": MODEL,
         "max_tokens": MAX_OUTPUT_TOKENS,
-        "system": system_prompt(scrub_git.maintainer_names()),
+        "system": system_prompt(maintainers),
         "messages": [{
             "role": "user",
             "content": f"Scan this diff for leaks:\n\n```diff\n{diff_content}\n```",
@@ -1065,9 +1066,9 @@ def _scan_piece(diff_content: str, scan_range: str = "stdin") -> "int | Unavaila
         )
     if verdict == "clean":
         return 0
-    if verdict == "findings" and scrub_placeholders.only_placeholders(text):
-        print("[scrub-haiku] Haiku blocked only on sanctioned placeholder names "
-              f"({', '.join(scrub_names.PLACEHOLDER_NAMES)}); passing.", file=sys.stderr)
+    if verdict == "findings" and scrub_placeholders.only_placeholders(text, maintainers):
+        print("[scrub-haiku] Haiku blocked only on names that are never a leak here "
+              f"({', '.join([*scrub_names.PLACEHOLDER_NAMES, *sorted(maintainers)])}); passing.", file=sys.stderr)
         return 0
     if verdict == "findings":
         print("[scrub-haiku] Haiku flagged leaks:", file=sys.stderr)
