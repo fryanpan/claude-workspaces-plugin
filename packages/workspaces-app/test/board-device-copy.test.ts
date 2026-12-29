@@ -6,165 +6,32 @@
  * in memory. The board's data stays held until a case hands it over, so what
  * is on screen before that can only have come from the copy.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { bootBoard } from '../src/board/board-app.ts';
-import { WALK_HANDOFF_DEADLINE_MS } from '../src/board/board-deep-links.ts';
 import type { EarlyReads } from '../src/board/board-early-reads.ts';
 import { CACHE_WHO_KEY, type CachedDoc, type DocCacheStore } from '../src/doc-cache.ts';
 import {
-  type FakeLocation,
-  type FakeServer,
-  type FakeSockets,
-  fakeHistory,
-  fakeLocation,
-  fakeSockets,
-  fakeStorage,
-  installFakeBeacon,
-  installFakeEventSource,
-  installFakeServer,
-  settle,
-} from './boot-harness.ts';
+  ALICE,
+  BOB,
+  NOW,
+  OLD,
+  RECORD,
+  WS,
+  answerAlice,
+  board,
+  copyOf,
+  memoryStore,
+  open,
+  reports,
+  row,
+  server,
+  shown,
+  stateOf,
+} from './board-device-copy-harness.ts';
+import { settle } from './boot-harness.ts';
 
-const server: FakeServer = installFakeServer();
-installFakeEventSource();
-installFakeBeacon();
-
-const WS = 'w-harbor';
-const KEY = `ws:${WS}`;
-const NOW = 1_700_000_000_000;
-const GOALS = [{ id: 'g-1', title: 'Open the Saltmarsh pier' }];
-const RECORD = { workspace: { id: WS, name: 'Harborlight', goals: GOALS, createdAt: NOW } };
-const ALICE = {
-  authenticated: true,
-  canWrite: true,
-  user: { id: 'u-alice', name: 'Alice' },
-};
-const BOB = { authenticated: true, canWrite: true, user: { id: 'u-bob', name: 'Bob' } };
-
-const row = (id: string, title: string, over: object = {}) => ({
-  id,
-  title,
-  status: 'todo',
-  assignee: 'Kiln',
-  goal: 'g-1',
-  order: 1,
-  after: [],
-  links: [],
-  transitions: [],
-  bodyDocId: `task:${id}`,
-  createdAt: NOW,
-  updatedAt: NOW,
-  ...over,
-});
-
-/** A board doc of its own build: no two share a client id. */
-function board(rows: ReturnType<typeof row>[], goals: object[] = GOALS): Y.Doc {
-  const doc = new Y.Doc();
-  doc.transact(() => {
-    const ws = doc.getMap('workspace');
-    ws.set('id', WS);
-    ws.set('name', 'Harborlight');
-    ws.set('createdAt', NOW);
-    ws.set('goals', goals);
-    for (const r of rows) doc.getMap('tasks').set(r.id, r);
-  });
-  return doc;
-}
-const stateOf = (doc: Y.Doc): Uint8Array => Y.encodeStateAsUpdate(doc);
-
-const OLD = () =>
-  board([
-    row('t-1', 'Survey the pilings'),
-    row('t-2', 'Paint the ferry'),
-    row('t-3', 'Order new rope'),
-  ]);
-
-const copyOf = (doc: Y.Doc, who = 'user:u-alice'): CachedDoc => ({
-  who,
-  state: stateOf(doc),
-  serverStateVector: Y.encodeStateVector(doc),
-  meta: { docType: 'code', sourceUrl: '', workspaceId: '', relPath: '', diffTarget: '' },
-  savedAt: NOW,
-});
-
-function memoryStore(kept?: CachedDoc) {
-  const map = new Map<string, CachedDoc>(kept ? [[KEY, kept]] : []);
-  const store: DocCacheStore = {
-    get: async (id) => map.get(id) ?? null,
-    put: async (id, doc) => void map.set(id, doc),
-    append: () => {},
-    flush: () => {},
-    delete: async (id) => void map.delete(id),
-    clear: async () => map.clear(),
-  };
-  return { map, store };
-}
-
-interface Opened {
-  sockets: FakeSockets;
-  location: FakeLocation;
-  storage: ReturnType<typeof fakeStorage>;
-  window: EventTarget;
-}
-
-async function open(
-  store: DocCacheStore,
-  opts: {
-    who?: string;
-    early?: EarlyReads | null;
-    url?: string;
-    turn?: () => Promise<unknown>;
-  } = {},
-): Promise<Opened> {
-  document.body.innerHTML = '<div id="board-root"></div>';
-  const page: Opened = {
-    sockets: fakeSockets(),
-    location: fakeLocation(opts.url ?? `https://board.test/workspaces/${WS}/tasks`),
-    storage: fakeStorage({
-      'feedback-user-name': 'Alice',
-      [CACHE_WHO_KEY]: opts.who ?? 'user:u-alice',
-    }),
-    window: new EventTarget(),
-  };
-  await bootBoard({
-    document,
-    location: page.location,
-    history: fakeHistory(),
-    localStorage: page.storage,
-    window: page.window,
-    connect: page.sockets.connect,
-    early: opts.early ?? null,
-    copies: store,
-  });
-  await (opts.turn ?? settle)();
-  return page;
-}
-
-const shown = (): string => document.getElementById('board')?.textContent ?? '';
-type Report = Record<string, unknown>;
-const reports = (): Report[] =>
-  server.calls.filter((c) => c.url.includes('/load-reports')).map((c) => c.body as Report);
-
-beforeEach(() => {
-  server.reset();
-  server.on('/api/auth/session', ALICE);
-  server.on(`/workspaces/${WS}`, RECORD);
-  server.on(`/workspaces/${WS}/agents`, { agents: [] });
-  server.on(`/workspaces/${WS}/review-items`, { items: [] });
-  server.on(`/workspaces/${WS}/settings`, {});
-  server.on(`/workspaces/${WS}/events`, { events: [] });
-  server.on(`/workspaces/${WS}/home`, {
-    workspaceId: WS,
-    lastReadAt: 0,
-    since: NOW,
-    instructions: '',
-    brief: { markdown: '', generatedAt: NOW, source: 'deterministic' },
-    generating: false,
-  });
-});
+beforeEach(() => answerAlice());
 afterEach(() => {
-  vi.useRealTimers();
   document.body.innerHTML = '';
 });
 
@@ -199,19 +66,26 @@ describe('a board with a copy on this device', () => {
     expect(location.reloads.count).toBe(0);
   });
 
-  it('ends on the page a load with no copy ends on', async () => {
+  it('ends on the page a load with no copy ends on, header and open task included', async () => {
+    const url = `https://board.test/workspaces/${WS}/tasks?task=t-1`;
     const now = stateOf(board([row('t-1', 'Survey the ferry steps'), row('t-5', 'Mend the net')]));
-    const without = await open(memoryStore().store);
+    const page = () => document.getElementById('board-root')?.innerHTML;
+    const panel = () => document.getElementById('board-detail')?.textContent ?? '';
+    const without = await open(memoryStore().store, { url });
     without.sockets.first().syncWith(now);
     await settle();
-    const plain = document.getElementById('board')?.innerHTML;
-    const old = board([row('t-3', 'Order new rope')], [{ id: 'g-1', title: 'Close the old pier' }]);
-    const withCopy = await open(memoryStore(copyOf(old)).store);
-    expect(shown()).toContain('Order new rope');
+    expect(panel()).toContain('Survey the ferry steps');
+    const plain = page();
+    const old = board(
+      [row('t-1', 'Survey the pilings', { status: 'in-progress', assignee: 'Bob' })],
+      [{ id: 'g-1', title: 'Close the old pier' }],
+    );
+    const withCopy = await open(memoryStore(copyOf(old)).store, { url });
+    expect(panel()).toContain('Survey the pilings');
     expect(shown()).toContain('Close the old pier');
     withCopy.sockets.first().syncWith(now);
     await settle();
-    expect(document.getElementById('board')?.innerHTML).toBe(plain);
+    expect(page()).toBe(plain);
   });
 
   it('empties when the server says the board is empty', async () => {
@@ -268,63 +142,6 @@ describe('a board with a copy on this device', () => {
     expect(shown()).not.toContain('Order new rope');
     expect(reports()).toHaveLength(1);
     expect(reports()[0]).toMatchObject({ earlyCopy: 'device', snapshot: 'used' });
-  });
-
-  it('opens the item a link names once the server has it, not from the copy', async () => {
-    const asked = board([
-      row('t-1', 'Which pier first?', { needs: 'decision', assignee: 'human' }),
-    ]);
-    const { sockets } = await open(memoryStore(copyOf(asked)).store, {
-      url: `https://board.test/workspaces/${WS}/home?item=decision%3At-1`,
-    });
-    const walk = document.getElementById('board-walkthrough');
-    expect(walk?.classList.contains('hidden')).toBe(true);
-    sockets.first().syncWith(stateOf(asked));
-    await settle();
-    expect(walk?.classList.contains('hidden')).toBe(false);
-  });
-
-  it('opens a linked comment thread at once, since that came from the server', async () => {
-    server.on(`/workspaces/${WS}/review-items`, {
-      items: [
-        {
-          kind: 'doc-thread',
-          docId: 'd-1',
-          threadId: 'th-1',
-          title: 'The tide table',
-          ask: 'Spring or neap?',
-          askedBy: 'Bob',
-          since: NOW,
-          band: 'declared',
-        },
-      ],
-    });
-    await open(memoryStore(copyOf(OLD())).store, {
-      url: `https://board.test/workspaces/${WS}/home?item=doc-thread%3Ad-1%3Ath-1`,
-    });
-    const walk = document.getElementById('board-walkthrough');
-    expect(walk?.classList.contains('hidden')).toBe(false);
-  });
-
-  it('does not call a linked decision gone while only the copy is up', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const later = board([
-      row('t-1', 'Which pier first?', { needs: 'decision', assignee: 'human' }),
-    ]);
-    // settle() waits on a real timer, so this case turns the fake one instead.
-    const running = open(memoryStore(copyOf(OLD())).store, {
-      url: `https://board.test/workspaces/${WS}/home?item=decision%3At-1`,
-      turn: () => vi.advanceTimersByTimeAsync(10),
-    });
-    const { sockets } = await running;
-    const walk = document.getElementById('board-walkthrough');
-    const toast = document.getElementById('board-toast');
-    await vi.advanceTimersByTimeAsync(WALK_HANDOFF_DEADLINE_MS + 1);
-    expect(toast?.classList.contains('hidden')).toBe(true);
-    sockets.first().syncWith(stateOf(later));
-    await vi.advanceTimersByTimeAsync(10);
-    expect(walk?.classList.contains('hidden')).toBe(false);
-    expect(toast?.classList.contains('hidden')).toBe(true);
   });
 });
 
