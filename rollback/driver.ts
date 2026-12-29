@@ -25,12 +25,12 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let block = 0;
 /** One paragraph with a block id, as the editor writes it. A block with none
  *  is given one when a server next loads the doc, on either version. */
-function appendParagraph(ydoc: Y.Doc, words: string): void {
+function appendParagraph(ydoc: Y.Doc, words: string, id = true): void {
   ydoc.transact(() => {
     const p = new Y.XmlElement('paragraph');
     const t = new Y.XmlText();
     p.insert(0, [t]);
-    p.setAttribute('cwId', `rb${++block}-0`);
+    if (id) p.setAttribute('cwId', `rb${++block}-0`);
     t.insert(0, words);
     ydoc.getXmlFragment('prose').push([p]);
   });
@@ -162,6 +162,11 @@ const move = (s: Srv, i: { ws: string }, task: string, to: string) =>
   });
 
 async function engine(s: Srv, ws: string): Promise<void> {
+  const has = existsSync(join(ROOT[s.side], 'packages/server/src/collab-core-switch.ts'));
+  check(
+    has === (s.side === 'OLD'),
+    `${s.side} runs from a checkout ${has ? 'with' : 'without'} collab-core-switch.ts`,
+  );
   // The switch's route is the difference a client can see: gone on NEW.
   const res = await fetch(`${s.base}/workspaces/${ws}/collab-core`, {
     method: 'POST',
@@ -440,6 +445,112 @@ async function clean(): Promise<void> {
   await stop(s);
 }
 
+interface Block {
+  id: string | null;
+  text: string;
+}
+const ID = / cwId="([^"]*)"/g;
+/** Every element of a doc's prose in order: its id, and itself without ids. */
+function blocks(y: Y.Doc): Block[] {
+  const out: Block[] = [];
+  const walk = (n: unknown) => {
+    if (!(n instanceof Y.XmlElement)) return;
+    out.push({ id: n.getAttribute('cwId') ?? null, text: n.toString().replace(ID, '') });
+    for (const c of n.toArray()) walk(c);
+  };
+  for (const c of y.getXmlFragment('prose').toArray()) walk(c);
+  return out;
+}
+/** Blocks with no id: what a start adds, NEW after NEW against OLD after NEW. */
+async function ids(): Promise<void> {
+  say('5b. Block ids: NEW then NEW (no version change), against NEW then OLD');
+  const dataDir = join(WORK, 'data-ids');
+  mkdirSync(dataDir, { recursive: true });
+  let s = await start('NEW', dataDir);
+  const i = await populate(s, 'ids');
+  const docs = [i.bound, i.body];
+  for (const d of docs) {
+    const a = await page(s, docY(i, d));
+    const b = await page(s, docY(i, d));
+    appendParagraph(a.ydoc, 'Saltmarsh, a block with no id.', false);
+    appendParagraph(a.ydoc, 'Saltmarsh, a block with an id.');
+    await until('the other page', () => proseText(b.ydoc).includes('a block with an id'));
+    a.close();
+    b.close();
+  }
+  await settled('NEW', i);
+  const before = { ...(await live(s, i)), ...disk(dataDir, i) };
+  await stop(s);
+  const was = Object.fromEntries(docs.map((d) => [d, blocks(stateOf(dataDir, d))]));
+  const got: Record<string, Record<string, Block[]>> = {};
+  const shots: Record<string, Shot> = {};
+  // Each on its own copy, so neither start sees the other's work.
+  for (const side of ['NEW', 'OLD'] as const) {
+    const copy = join(WORK, `data-ids-${side}`);
+    cpSync(dataDir, copy, { recursive: true });
+    s = await start(side, copy);
+    await engine(s, i.ws);
+    const first = await live(s, i);
+    await settled(side, i);
+    shots[side] = { ...first, ...disk(copy, i) };
+    got[side] = {};
+    for (const d of docs) {
+      const p = await page(s, docY(i, d));
+      got[side]![d] = blocks(p.ydoc);
+      p.close();
+    }
+    await stop(s);
+  }
+  for (const d of docs) {
+    const w = was[d]!;
+    const [n, o] = [got.NEW![d]!, got.OLD![d]!];
+    const lacked = w.flatMap((b, k) => (b.id === null ? [k] : []));
+    const had = w.flatMap((b, k) => (b.id === null ? [] : [k]));
+    console.log(
+      `    ${d}: ${w.length} blocks, ${lacked.length} without an id, ${had.length} with one`,
+    );
+    for (const k of lacked)
+      console.log(
+        `      block ${k} ${w[k]!.text.slice(0, 60)}: none, then NEW ${n[k]?.id}, OLD ${o[k]?.id}`,
+      );
+    check(lacked.length > 0 && had.length > 0, 'the doc has blocks of both kinds');
+    for (const [side, g] of [
+      ['NEW', n],
+      ['OLD', o],
+    ] as const) {
+      check(
+        stable(g.map((b) => b.text)) === stable(w.map((b) => b.text)),
+        `after ${side}, the same blocks and text, ids ignored`,
+      );
+      check(
+        had.every((k) => g[k]?.id === w[k]!.id),
+        `after ${side}, every block that had an id keeps it`,
+      );
+    }
+    check(
+      stable(lacked.filter((k) => n[k]?.id)) === stable(lacked.filter((k) => o[k]?.id)),
+      `NEW and OLD give ids to the same blocks (${lacked.filter((k) => n[k]?.id).length} of ${lacked.length})`,
+    );
+    check(
+      lacked.some((k) => n[k]?.id),
+      'NEW after NEW adds ids too, so the version change is not the cause',
+    );
+    check(
+      lacked.every((k) => n[k]?.id === o[k]?.id),
+      'and the ids are the same ones',
+    );
+  }
+  const bare = (x: Shot): Shot =>
+    Object.fromEntries(
+      Object.entries(x).map(([k, v]) => [k, typeof v === 'string' ? v.replace(ID, '') : v]),
+    );
+  for (const side of ['NEW', 'OLD']) {
+    console.log(`  NEW then ${side}, ids ignored:`);
+    const f = differ(bare(before), bare(shots[side]!));
+    check(f.length === 0, `NEW then ${side}: ${f.length} differences with ids ignored`);
+  }
+}
+
 const table: string[] = [];
 async function killed(from: Side, to: Side, ms: number): Promise<void> {
   const tag = `kill-${from}-${to}-${ms}`;
@@ -547,6 +658,7 @@ async function killed(from: Side, to: Side, ms: number): Promise<void> {
 let threw = false;
 try {
   await clean();
+  await ids();
   for (const ms of [0, 500, 3000]) {
     await killed('NEW', 'OLD', ms);
     // The same arm with no version change, to say what a kill costs by itself.
