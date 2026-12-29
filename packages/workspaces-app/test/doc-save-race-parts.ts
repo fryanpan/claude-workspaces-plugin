@@ -6,7 +6,7 @@
  * Each try is its own race: cut, type, reload, back online, count the words
  * in the file. So the five tries are divided between the parts, and each
  * part's test asserts that every one of ITS tries landed inside the save
- * window. Both parts cut the network once more after the last try, which
+ * window. Every part cuts the network once more after the last try, which
  * `probesOffline` counts; only `identity` checks that a session answering as
  * somebody else clears the copy.
  *
@@ -21,8 +21,9 @@
 export const DOC_SAVE_RACE_TOTAL_TRIES = 5;
 
 export const DOC_SAVE_RACE_PARTS = {
-  tries: { tries: 3, identity: false },
-  identity: { tries: 2, identity: true },
+  tries: { tries: 2, identity: false },
+  more: { tries: 2, identity: false },
+  identity: { tries: 1, identity: true },
 } as const satisfies Record<string, { tries: number; identity: boolean }>;
 
 export type DocSaveRacePart = keyof typeof DOC_SAVE_RACE_PARTS;

@@ -33,6 +33,7 @@ export interface PageLoad {
 export type Page = 'board' | 'mock';
 export type Cache = 'cold' | 'warm';
 
+/** What the driver's `loads` part prints. */
 export interface FirstContentRun {
   roundTripMs: number;
   runs: number;
@@ -42,6 +43,10 @@ export interface FirstContentRun {
   /** The board's address, for telling its own reads apart. */
   boardPath: string;
   loads: Record<`${Page} ${Cache}`, PageLoad[]>;
+}
+
+/** What its `held` part prints. */
+export interface HeldContentRun {
   /** A board opened in a browser whose sockets never open. */
   boardWithoutSocket: PageLoad;
   /** Loads of a mock whose host page is never answered for its stylesheets. */
@@ -79,6 +84,19 @@ export function median(values: number[]): number {
   return s.length % 2 ? (s[mid] ?? Number.NaN) : ((s[mid - 1] ?? 0) + (s[mid] ?? 0)) / 2;
 }
 
+/** The width each load's mock read first, and its window's. */
+const widths = (loads: PageLoad[]): string =>
+  loads.map((l) => `${l.mockWidth}/${l.windowWidth}`).join(' ');
+
+/** The lines a CI log carries for the `held` part. */
+export function heldContentLines(run: HeldContentRun): string {
+  const without = run.boardWithoutSocket.contentMs;
+  return [
+    `Board with no socket: ${without === null ? 'never shown' : `${Math.round(without)} ms`}`,
+    `Width the mock's first script read / its window, styles held: ${widths(run.mockBeforeStyles)}`,
+  ].join('\n');
+}
+
 /** The table a CI log carries, one row per page and cache state. */
 export function firstContentTable(run: FirstContentRun): string {
   const rows = Object.entries(run.loads).map(([name, loads]) => {
@@ -91,21 +109,17 @@ export function firstContentTable(run: FirstContentRun): string {
       `${median(chains.map((c) => c.length))} | ${longest.join(' > ')} |`
     );
   });
-  const without = run.boardWithoutSocket.contentMs;
   const frame = (loads: PageLoad[]) => {
     const trips = loads.flatMap((l) => l.trips.filter((t) => t.name === 'frame'));
     return `${Math.round(median(trips.map((t) => t.asked)))} / ${Math.round(median(trips.map((t) => t.end)))}`;
   };
-  const widths = (loads: PageLoad[]) =>
-    loads.map((l) => `${l.mockWidth}/${l.windowWidth}`).join(' ');
   return [
     '| load | shown | median ms | range ms | trips in series | longest series |',
     '|---|---|---|---|---|---|',
     ...rows,
-    `Board with no socket: ${without === null ? 'never shown' : `${Math.round(without)} ms`}`,
     `The mock's frame, median ms asked for / started: cold ${frame(run.loads['mock cold'])}; ` +
       `warm ${frame(run.loads['mock warm'])}`,
     `Width the mock's first script read / its window: cold ${widths(run.loads['mock cold'])}; ` +
-      `warm ${widths(run.loads['mock warm'])}; styles held ${widths(run.mockBeforeStyles)}`,
+      `warm ${widths(run.loads['mock warm'])}`,
   ].join('\n');
 }

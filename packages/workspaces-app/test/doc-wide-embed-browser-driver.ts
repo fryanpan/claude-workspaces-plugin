@@ -20,7 +20,11 @@
  * then sits. Those tabs act out an on-screen keyboard, which headless
  * Chromium has none of: when the doc takes focus the visual viewport shrinks.
  *
- * Spawned by `doc-wide-embed-browser.test.ts`, which reads the JSON it prints.
+ * One process plays one part, its only argument: `boxes` opens the first
+ * doc, `taps` the second. Each has its own test file, which reads the JSON it
+ * prints: `doc-wide-embed-browser.test.ts` and
+ * `doc-wide-embed-taps-browser.test.ts`. Both in one run took 45-50s on CI
+ * and set the slowest browser shard's time by themselves.
  *
  * audit: no-text — every value returned comes from the running page.
  */
@@ -67,6 +71,7 @@ export interface WideEmbedViewport {
   scrollWidth: number;
 }
 
+/** What the `boxes` part prints. */
 export interface WideEmbedReading {
   tablet: WideEmbedViewport;
   tabletReading: WideEmbedViewport;
@@ -77,6 +82,10 @@ export interface WideEmbedReading {
    *  column without changing the size of anything observed. */
   tabletSwitched: WideEmbedViewport;
   phone: WideEmbedViewport;
+}
+
+/** What the `taps` part prints. */
+export interface EmbedTapReading {
   taps: {
     mouseMiddle: TapReading;
     mouseHint: TapReading;
@@ -340,7 +349,42 @@ async function tapAt(
   }
 }
 
-async function main(): Promise<void> {
+/** The `boxes` part: the two-embed doc at every size. */
+async function readBoxes(port: number, url: string): Promise<WideEmbedReading> {
+  step('read at 1180x820');
+  const tablet = await readAt(port, url, 1180, 820);
+  step('read at 1180x820, reading width');
+  const tabletReading = await readAt(port, url, 1180, 820, true);
+  step('read at 1180x820, reading width, margin layout class removed');
+  const tabletSwitched = await readAt(
+    port,
+    url,
+    1180,
+    820,
+    true,
+    `document.querySelector('#editor').classList.remove('redline-layout')`,
+  );
+  step('read at 1920x1080');
+  const laptop = await readAt(port, url, 1920, 1080);
+  step('read at 430x932');
+  const phone = await readAt(port, url, 430, 932);
+  return { tablet, tabletReading, laptop, tabletSwitched, phone };
+}
+
+/** The `taps` part: the long doc's embed, and the paragraph after it. */
+async function readTaps(port: number, longUrl: string): Promise<EmbedTapReading> {
+  step('tap the embed in the long doc');
+  const taps = {
+    mouseMiddle: await tapAt(port, longUrl, 1180, 820, 'middle'),
+    mouseHint: await tapAt(port, longUrl, 1180, 820, 'hint'),
+    touchMiddle: await tapAt(port, longUrl, 430, 932, 'middle'),
+    touchHint: await tapAt(port, longUrl, 430, 932, 'hint'),
+  };
+  const proseTap = await tapAt(port, longUrl, 430, 932, 'prose');
+  return { taps, proseTap };
+}
+
+async function main(part: 'boxes' | 'taps'): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'doc-wide-embed-'));
   let handle: ServerHandle | undefined;
   try {
@@ -431,40 +475,8 @@ async function main(): Promise<void> {
         browser = started;
       },
     );
-    step('read at 1180x820');
-    const tablet = await readAt(b.port, url, 1180, 820);
-    step('read at 1180x820, reading width');
-    const tabletReading = await readAt(b.port, url, 1180, 820, true);
-    step('read at 1180x820, reading width, margin layout class removed');
-    const tabletSwitched = await readAt(
-      b.port,
-      url,
-      1180,
-      820,
-      true,
-      `document.querySelector('#editor').classList.remove('redline-layout')`,
-    );
-    step('read at 1920x1080');
-    const laptop = await readAt(b.port, url, 1920, 1080);
-    step('read at 430x932');
-    const phone = await readAt(b.port, url, 430, 932);
-    step('tap the embed in the long doc');
-    const taps = {
-      mouseMiddle: await tapAt(b.port, longUrl, 1180, 820, 'middle'),
-      mouseHint: await tapAt(b.port, longUrl, 1180, 820, 'hint'),
-      touchMiddle: await tapAt(b.port, longUrl, 430, 932, 'middle'),
-      touchHint: await tapAt(b.port, longUrl, 430, 932, 'hint'),
-    };
-    const proseTap = await tapAt(b.port, longUrl, 430, 932, 'prose');
-    const reading: WideEmbedReading = {
-      tablet,
-      tabletReading,
-      laptop,
-      tabletSwitched,
-      phone,
-      taps,
-      proseTap,
-    };
+    const reading =
+      part === 'boxes' ? await readBoxes(b.port, url) : await readTaps(b.port, longUrl);
     process.stdout.write(`\n${JSON.stringify(reading)}\n`);
   } finally {
     if (browser) await stopBrowser(browser.proc, browser.profile);
@@ -478,5 +490,7 @@ setTimeout(() => {
   const b = browser;
   void (b ? stopBrowser(b.proc, b.profile) : Promise.resolve()).finally(() => process.exit(3));
 }, 170_000).unref();
-await main();
+const part = process.argv[2];
+if (part !== 'boxes' && part !== 'taps') throw new Error(`no such part: ${part}`);
+await main(part);
 process.exit(0);
