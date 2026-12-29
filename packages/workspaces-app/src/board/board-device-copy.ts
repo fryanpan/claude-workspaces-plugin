@@ -48,7 +48,8 @@ export interface BoardDeviceCopyDeps {
   session: Promise<unknown>;
   /** This load's board record; null when it was not answered with one. */
   record: Promise<{ workspace: Pick<BoardWorkspaceInfo, 'retiredAt'> } | null>;
-  /** Ask for the record again and pass its status to `heard`. */
+  /** Ask for the record again and pass its status to `heard`. Null when it was
+   *  not answered with one; never rejects. */
   ask: () => Promise<unknown>;
   seed: Pick<BoardSeed, 'serverStateIn' | 'onServerState'>;
   client: Pick<FeedbackClient, 'ydoc' | 'onStatus'>;
@@ -163,15 +164,20 @@ export function boardDeviceCopy(deps: BoardDeviceCopyDeps): BoardDeviceCopy {
     // board, which the handshake does not say. The record's status does.
     let opened = false;
     let asking = false;
+    /** The board answered since the socket was last open: it is the socket
+     *  that cannot connect, and asking on every try would tell no more. */
+    let answered = false;
     client.onStatus((s) => {
       if (s !== 'closed') {
         opened = s === 'open';
+        if (opened) answered = false;
         return;
       }
-      if (opened || asking || refused) return;
+      if (opened || asking || answered || refused) return;
       asking = true;
-      void deps.ask().finally(() => {
+      void deps.ask().then((record) => {
         asking = false;
+        answered = record !== null;
       });
     });
   }

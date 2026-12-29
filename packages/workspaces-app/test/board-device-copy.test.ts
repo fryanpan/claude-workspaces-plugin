@@ -6,9 +6,10 @@
  * in memory. The board's data stays held until a case hands it over, so what
  * is on screen before that can only have come from the copy.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { bootBoard } from '../src/board/board-app.ts';
+import { WALK_HANDOFF_DEADLINE_MS } from '../src/board/board-deep-links.ts';
 import type { EarlyReads } from '../src/board/board-early-reads.ts';
 import { CACHE_WHO_KEY, type CachedDoc, type DocCacheStore } from '../src/doc-cache.ts';
 import {
@@ -58,14 +59,14 @@ const row = (id: string, title: string, over: object = {}) => ({
 });
 
 /** A board doc of its own build: no two share a client id. */
-function board(rows: ReturnType<typeof row>[]): Y.Doc {
+function board(rows: ReturnType<typeof row>[], goals: object[] = GOALS): Y.Doc {
   const doc = new Y.Doc();
   doc.transact(() => {
     const ws = doc.getMap('workspace');
     ws.set('id', WS);
     ws.set('name', 'Harborlight');
     ws.set('createdAt', NOW);
-    ws.set('goals', GOALS);
+    ws.set('goals', goals);
     for (const r of rows) doc.getMap('tasks').set(r.id, r);
   });
   return doc;
@@ -109,7 +110,12 @@ interface Opened {
 
 async function open(
   store: DocCacheStore,
-  opts: { who?: string; early?: EarlyReads | null; url?: string } = {},
+  opts: {
+    who?: string;
+    early?: EarlyReads | null;
+    url?: string;
+    turn?: () => Promise<unknown>;
+  } = {},
 ): Promise<Opened> {
   document.body.innerHTML = '<div id="board-root"></div>';
   const page: Opened = {
@@ -131,7 +137,7 @@ async function open(
     early: opts.early ?? null,
     copies: store,
   });
-  await settle();
+  await (opts.turn ?? settle)();
   return page;
 }
 
@@ -147,8 +153,18 @@ beforeEach(() => {
   server.on(`/workspaces/${WS}/agents`, { agents: [] });
   server.on(`/workspaces/${WS}/review-items`, { items: [] });
   server.on(`/workspaces/${WS}/settings`, {});
+  server.on(`/workspaces/${WS}/events`, { events: [] });
+  server.on(`/workspaces/${WS}/home`, {
+    workspaceId: WS,
+    lastReadAt: 0,
+    since: NOW,
+    instructions: '',
+    brief: { markdown: '', generatedAt: NOW, source: 'deterministic' },
+    generating: false,
+  });
 });
 afterEach(() => {
+  vi.useRealTimers();
   document.body.innerHTML = '';
 });
 
@@ -189,8 +205,10 @@ describe('a board with a copy on this device', () => {
     without.sockets.first().syncWith(now);
     await settle();
     const plain = document.getElementById('board')?.innerHTML;
-    const withCopy = await open(memoryStore(copyOf(OLD())).store);
+    const old = board([row('t-3', 'Order new rope')], [{ id: 'g-1', title: 'Close the old pier' }]);
+    const withCopy = await open(memoryStore(copyOf(old)).store);
     expect(shown()).toContain('Order new rope');
+    expect(shown()).toContain('Close the old pier');
     withCopy.sockets.first().syncWith(now);
     await settle();
     expect(document.getElementById('board')?.innerHTML).toBe(plain);
@@ -218,6 +236,19 @@ describe('a board with a copy on this device', () => {
     await settle();
     expect(shown()).toContain('Mend the net');
     expect(shown()).not.toContain('Survey the pilings');
+  });
+
+  it('is not reported loaded by a change that beats the copy and the whole state', async () => {
+    const { sockets } = await open(memoryStore().store);
+    const lone = new Y.Doc();
+    lone.getMap('tasks').set('t-9', row('t-9', 'Mend the net'));
+    sockets.first().broadcast(stateOf(lone));
+    await settle();
+    expect(shown()).toContain('Mend the net');
+    expect(reports()).toEqual([]);
+    sockets.first().syncWith(stateOf(OLD()));
+    await settle();
+    expect(reports()).toHaveLength(1);
   });
 
   it('is replaced by the early copy too, when that is what comes first', async () => {
@@ -251,6 +282,27 @@ describe('a board with a copy on this device', () => {
     sockets.first().syncWith(stateOf(asked));
     await settle();
     expect(walk?.classList.contains('hidden')).toBe(false);
+  });
+
+  it('does not call a linked decision gone while only the copy is up', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const later = board([
+      row('t-1', 'Which pier first?', { needs: 'decision', assignee: 'human' }),
+    ]);
+    // settle() waits on a real timer, so this case turns the fake one instead.
+    const running = open(memoryStore(copyOf(OLD())).store, {
+      url: `https://board.test/workspaces/${WS}/home?item=decision%3At-1`,
+      turn: () => vi.advanceTimersByTimeAsync(10),
+    });
+    const { sockets } = await running;
+    const walk = document.getElementById('board-walkthrough');
+    const toast = document.getElementById('board-toast');
+    await vi.advanceTimersByTimeAsync(WALK_HANDOFF_DEADLINE_MS + 1);
+    expect(toast?.classList.contains('hidden')).toBe(true);
+    sockets.first().syncWith(stateOf(later));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(walk?.classList.contains('hidden')).toBe(false);
+    expect(toast?.classList.contains('hidden')).toBe(true);
   });
 });
 
@@ -333,6 +385,22 @@ describe('who a copy is shown to', () => {
     await settle();
     expect(shown()).not.toContain('Survey the pilings');
     expect(map.size).toBe(0);
+  });
+
+  it('asks after a socket that cannot connect once, not on every try', async () => {
+    const { sockets } = await open(memoryStore(copyOf(OLD())).store);
+    const asked = () => server.calls.filter((c) => c.url.includes('?format=json')).length;
+    const before = asked();
+    for (let i = 0; i < 4; i++) {
+      sockets.first().moveTo('connecting');
+      sockets.first().moveTo('closed');
+      await settle();
+    }
+    expect(asked()).toBe(before + 1);
+    // Opened and lost since: worth asking again.
+    for (const s of ['open', 'closed', 'connecting', 'closed'] as const) sockets.first().moveTo(s);
+    await settle();
+    expect(asked()).toBe(before + 2);
   });
 
   it('stays up when the socket was only cut', async () => {

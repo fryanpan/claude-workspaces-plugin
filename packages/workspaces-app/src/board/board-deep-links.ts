@@ -76,6 +76,12 @@ export interface BoardDeepLinkDeps {
   renderDetail(): void;
   /** The three pending claims `bootBoard` holds beside the address bar. */
   boot: BootClaims;
+  /** Whether the rows are the server's, rather than from the copy this device
+   *  keeps (`board-device-copy.ts`). Absent reads as yes. */
+  rowsCurrent?: () => boolean;
+  /** Run this once they are. A deadline that ran out on a copy would judge a
+   *  claim by rows that are about to change. */
+  whenCurrent?: (cb: () => void) => void;
 }
 
 /** What `bootBoard` keeps. */
@@ -100,11 +106,16 @@ export function createBoardDeepLinks(deps: BoardDeepLinkDeps): BoardDeepLinks {
     syncBoardUrl,
     renderDetail,
     boot,
+    rowsCurrent = () => true,
+    whenCurrent = (cb) => cb(),
   } = deps;
 
   const maybeOpenBootItem = (): void => {
     const pendingBootItem = boot.item();
     if (!pendingBootItem) return;
+    // A decision is drawn from the board's rows, so one answered since the
+    // copy was kept would open here. The other kinds come over REST.
+    if (pendingBootItem.startsWith('decision:') && !rowsCurrent()) return;
     const q = currentQueue();
     const idx = q.items.findIndex((i) => i.key === pendingBootItem);
     const item = q.items[idx];
@@ -113,7 +124,7 @@ export function createBoardDeepLinks(deps: BoardDeepLinkDeps): BoardDeepLinks {
     openInQueue(item, idx);
   };
   if (bootLoc.task || bootLoc.goal || bootLoc.item) {
-    setTimeout(() => {
+    const giveUp = (): void => {
       const missedItem = boot.item();
       if (missedItem) {
         boot.clearItem();
@@ -151,7 +162,8 @@ export function createBoardDeepLinks(deps: BoardDeepLinkDeps): BoardDeepLinks {
         showToast('Nothing on this board matches that link — it may be outdated.');
         renderDetail();
       }
-    }, WALK_HANDOFF_DEADLINE_MS);
+    };
+    setTimeout(() => whenCurrent(giveUp), WALK_HANDOFF_DEADLINE_MS);
   }
 
   // Deep link from the landing page's review chip / "Review all" bar:
@@ -181,7 +193,7 @@ export function createBoardDeepLinks(deps: BoardDeepLinkDeps): BoardDeepLinks {
     // Still nothing by now and the sync has had its chance: the board is
     // genuinely clear (someone answered since the landing page rendered).
     // Hop to the next board holding items, or stand down on Home.
-    setTimeout(() => {
+    const giveUp = (): void => {
       if (!pendingWalk) return;
       // Whatever has landed by now is the queue: open on it. Only a board
       // with nothing in hand is clear enough to hop.
@@ -190,7 +202,8 @@ export function createBoardDeepLinks(deps: BoardDeepLinkDeps): BoardDeepLinks {
       pendingWalk = false;
       const next = walkNextUrl(handoff.chain);
       if (next) location.href = next;
-    }, WALK_HANDOFF_DEADLINE_MS);
+    };
+    setTimeout(() => whenCurrent(giveUp), WALK_HANDOFF_DEADLINE_MS);
   }
   const chainWalkDrain = (): void => {
     // The sitting for THIS board is over; hand the reader to the next board

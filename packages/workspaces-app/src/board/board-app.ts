@@ -284,6 +284,17 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
     page: window,
     onChange: () => copyChanged(),
   });
+  // What must not be decided on a copy's rows waits here until it is gone.
+  const onceCurrent: (() => void)[] = [];
+  const rowsCurrent = (): boolean => deviceCopy.rows() === null;
+  const whenCurrent = (cb: () => void): void => {
+    if (rowsCurrent()) cb();
+    else onceCurrent.push(cb);
+  };
+  const nowCurrent = (): void => {
+    if (!rowsCurrent()) return;
+    for (const cb of onceCurrent.splice(0)) cb();
+  };
 
   // Same order as the doc surface: the write answer decides whether the name
   // prompt is worth showing. See signin/write-gate.ts.
@@ -344,8 +355,10 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // that must follow it — `board-projection.ts`. The header paints once from
   // the REST read, whether or not the socket above has synced; the maps
   // arrive through a thunk so the projection reads whatever it holds by then.
-  /** Whether the last read took its rows from this device's copy. */
+  /** Whether the last read took its rows from this device's copy, and whether
+   *  the page still shows something one drew. */
   let fromCopy = false;
+  let copyOnScreen = false;
   const { readProjection, syncHeader, syncTabTitle } = createBoardProjection({
     state,
     workspaceId,
@@ -438,6 +451,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
     renderLead: () => renderLead(),
     focusTitle: (taskId) => setFocusTitle(taskId),
     location,
+    whenCurrent,
   });
   const { newTask, startHuddle, archiveTask } = actions;
 
@@ -1059,6 +1073,8 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // so "not here yet" and "not here" are only distinguishable by a deadline.
   const { deepLinkTick, chainWalkDrain: drainToNextBoard } = createBoardDeepLinks({
     state,
+    rowsCurrent,
+    whenCurrent,
     bootLoc,
     location,
     currentQueue,
@@ -1077,11 +1093,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
       },
     },
   });
-  // A claim in the address is settled on the server's queue, not on a copy's:
-  // an item answered since would open here and vanish at the sync.
-  autoWalkTick = () => {
-    if (deviceCopy.rows() === null) deepLinkTick();
-  };
+  autoWalkTick = deepLinkTick;
   chainWalkDrain = drainToNextBoard;
 
   // The board itself — bands and rows. Same island contract as the ones in
@@ -1103,24 +1115,32 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // REST-backed regions.
   const draw = (): void => {
     // Until the doc brings the board's own fields, the name comes from the
-    // record and the goals from wherever the rows do.
+    // record and the goals from wherever the rows do, with any goal added
+    // since: a link to one stays open.
     if (initial && !wsMap.has('id')) {
       const { workspace } = initial;
-      state.info = { ...workspace, goals: deviceCopy.goals() ?? workspace.goals };
+      const kept = deviceCopy.goals();
+      const added = workspace.goals?.filter((g) => !kept?.some((k) => k.id === g.id));
+      state.info = { ...workspace, goals: kept ? [...kept, ...(added ?? [])] : workspace.goals };
     }
     readProjection();
     renderAll();
+    copyOnScreen = fromCopy;
     if (fromCopy) msToDeviceCopy ??= Math.round(performance.now());
   };
   draw();
   msToBoot = Math.round(performance.now());
-  copyChanged = () => repaintGuard.schedule(draw);
+  copyChanged = () => {
+    repaintGuard.schedule(draw);
+    nowCurrent();
+  };
   // The ydoc's initial sync is the phase boundary, not the first tasksMap
   // mutation: an empty workspace's sync changes no task and would otherwise
   // report boot-only after the fallback, and any later peer edit would be
-  // mistaken for the initial load (codex review on PR 384). onReady fires
-  // once, after sync-step-2 lands — empty doc included — and at once when it
-  // already has.
+  // mistaken for the initial load (codex review on PR 384). onServerState
+  // fires once, after the whole state lands — empty doc included — and at once
+  // when it already has. The client's onReady would not do: a broadcast ahead
+  // of the state fires it, with one row on screen.
   //
   // Registered here, after the first paint, because the socket now opens
   // before the preamble's awaits and its sync often lands during them. The
@@ -1143,16 +1163,15 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
     autoWalkTick?.();
   };
   const serverShown = (): void => {
-    // The observers have drawn it by now, unless the board is empty and its
-    // state moved nothing: the copy's rows still have to go.
-    if (fromCopy) repaintGuard.schedule(draw);
+    // The observers have drawn the rows by now, unless the board is empty and
+    // its state moved nothing. Anything else the copy drew goes with them.
+    if (copyOnScreen) {
+      readProjection();
+      repaintGuard.schedule(draw);
+    }
     projected();
+    nowCurrent();
   };
-  // Ready can come from a broadcast, ahead of the whole state. Rows from the
-  // copy stay up until that is in, and the load is not reported before it.
-  client.onReady(() => {
-    if (deviceCopy.rows() === null) serverShown();
-  });
   seed.onServerState(serverShown);
   // Fallback: a load whose ydoc never syncs is the slowest kind and must
   // still get recorded — report boot-only after 15s rather than never.
@@ -1165,7 +1184,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // so the SSE refresh calls it safely.
   void loadReviewItems().then(() => {
     walkSources.reviewItems = true;
-    autoWalkTick?.();
+    deepLinkTick();
   });
   // A deep link straight to /home needs its payload without a nav tap.
   if (state.pane === 'home') void loadHome();

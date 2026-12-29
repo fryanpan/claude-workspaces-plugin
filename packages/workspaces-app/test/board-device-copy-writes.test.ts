@@ -43,7 +43,7 @@ function page(session: unknown = ALICE) {
     storage,
     session: Promise.resolve(session),
     record: Promise.resolve({ workspace: {} }),
-    ask: async () => {},
+    ask: async () => null,
     seed: {
       serverStateIn: () => whole,
       onServerState: (cb) => {

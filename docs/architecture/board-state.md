@@ -48,13 +48,15 @@ sync is the page a load without a copy shows. The full doc is still fetched on
 every load; asking only for what the copy lacks would mean joining the two. It
 is drawn once this load's session has named the reader it was kept for and the
 board's record was answered; security.md says who may see it. Nothing waits
-for it. While it is up, a link to a review item waits for the server's rows.
+for it. While it is up, a link to a decision and the deadlines on every link
+wait for the server's rows, and so do the two writes that send back a whole
+value read off the row (taking a blocker off, a goal's due date).
 The copy is written 5 s after the server's state, then at most every 5
 minutes, and when the page is hidden, only if the board changed. Five boards
 are kept, counted apart from docs.
 **The board's three load numbers.** `msToContent` (and its old name
-`msToFirstProjection`) is when the server's current list was on screen, with
-or without a device copy, and is what the alarm and the slowest-load read
+`msToFirstProjection`) is when the server's whole current list was on screen,
+with or without a device copy, and is what the alarm and the slowest-load read
 judge. `msToDeviceCopy` is when the old rows from the device were on screen,
 sent only when they were. Such a load says `earlyCopy: 'device'`, and what
 became of the early update goes as `snapshot`, in the words `earlyCopy` uses

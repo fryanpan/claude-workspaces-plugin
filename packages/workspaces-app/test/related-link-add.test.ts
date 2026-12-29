@@ -42,7 +42,7 @@ type Sent = { path: string; body: Record<string, unknown> };
 let sent: Sent[];
 let reply: { status: number; body: Record<string, unknown> };
 
-function actions() {
+function actions(over: Partial<BoardActionDeps> = {}) {
   const deps = {
     workspaceId: WS,
     author: { id: 'u-1', name: 'Wren', kind: 'known', color: '#68a' },
@@ -52,6 +52,7 @@ function actions() {
     renderLead: vi.fn(),
     focusTitle: vi.fn(),
     location: { assign: vi.fn() },
+    ...over,
   } as BoardActionDeps;
   return createBoardActions(deps);
 }
@@ -110,6 +111,53 @@ describe('what the add box writes', () => {
     await actions().addRelatedLink(task(), `/workspaces/${WS}?task=t-me`);
     expect(sent).toHaveLength(0);
     expect(toastText()).toContain('cannot wait on itself');
+  });
+});
+
+describe("a write that sends a whole value back, pressed on the device's old copy", () => {
+  /** The board's rows turn current when the case says so. */
+  function held() {
+    const waiting: (() => void)[] = [];
+    const state = {
+      tasks: new Map([['t-me', task({ after: ['t-a', 't-b'] })]]),
+      info: { goals: [{ id: 'g-board', title: 'Open the old pier' }] },
+    };
+    return {
+      state,
+      verbs: actions({
+        state: state as unknown as BoardActionDeps['state'],
+        whenCurrent: (cb) => waiting.push(cb),
+      }),
+      arrive: () => {
+        for (const cb of waiting.splice(0)) cb();
+      },
+    };
+  }
+
+  it('takes one blocker off the list as it is now, not as it was', async () => {
+    const { state, verbs, arrive } = held();
+    const old = task({ after: ['t-a', 't-b'] });
+    const pressed = verbs.removeRelatedLink(old, {
+      kind: 'blocker',
+      taskId: 't-a',
+    } as Parameters<typeof verbs.removeRelatedLink>[1]);
+    await Promise.resolve();
+    expect(sent).toHaveLength(0);
+    state.tasks.set('t-me', task({ after: ['t-a', 't-b', 't-c'] }));
+    arrive();
+    await pressed;
+    expect(sent.map((s) => s.body.after)).toEqual([['t-b', 't-c']]);
+  });
+
+  it("keeps a goal's new name when its due date is set", async () => {
+    const { state, verbs, arrive } = held();
+    const pressed = verbs.setGoalDue('g-board', 'Open the old pier', NOW);
+    await Promise.resolve();
+    expect(sent).toHaveLength(0);
+    state.info.goals = [{ id: 'g-board', title: 'Open the Saltmarsh pier' }];
+    arrive();
+    await pressed;
+    expect(sent[0]?.body).toMatchObject({ title: 'Open the Saltmarsh pier', dueAt: NOW });
   });
 });
 

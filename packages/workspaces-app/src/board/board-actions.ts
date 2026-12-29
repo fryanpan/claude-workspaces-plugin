@@ -306,6 +306,9 @@ export interface BoardActionDeps {
   /** The address bar the boot was handed. `startHuddle` leaves the board
    *  through it, so a test can read where the press sent the browser. */
   location: Pick<BootLocation, 'assign'>;
+  /** Run this once the rows are the server's, rather than from the copy this
+   *  device keeps (`board-device-copy.ts`). Absent runs it at once. */
+  whenCurrent?: (cb: () => void) => void;
 }
 
 /**
@@ -316,6 +319,10 @@ export interface BoardActionDeps {
 export function createBoardActions(deps: BoardActionDeps) {
   const { workspaceId, author, state, renderAll, renderDetail, renderLead, focusTitle, location } =
     deps;
+  /** For a write that sends back a whole value it read off the board: from a
+   *  copy that may be days old, it would undo what changed since. */
+  const current = (): Promise<void> =>
+    new Promise((resolve) => (deps.whenCurrent ? deps.whenCurrent(resolve) : resolve()));
 
   /**
    * Put the controls back to what the SERVER says, after a write it refused.
@@ -555,10 +562,12 @@ export function createBoardActions(deps: BoardActionDeps) {
    */
   async function removeRelatedLink(task: BoardTask, entry: RelatedEntry): Promise<void> {
     if (entry.kind === 'blocker') {
+      await current();
+      const now = state.tasks.get(task.id) ?? task;
       const res = await send(api(`tasks/${encodeURIComponent(task.id)}/after`), 'POST', {
-        after: task.after.filter((id) => id !== entry.taskId),
-        ...(task.afterEnforce !== undefined
-          ? { afterEnforce: task.afterEnforce.filter((id) => id !== entry.taskId) }
+        after: now.after.filter((id) => id !== entry.taskId),
+        ...(now.afterEnforce !== undefined
+          ? { afterEnforce: now.afterEnforce.filter((id) => id !== entry.taskId) }
           : {}),
         author,
       });
@@ -761,9 +770,11 @@ export function createBoardActions(deps: BoardActionDeps) {
    * clears, the same contract `setTaskDue` uses.
    */
   async function setGoalDue(sectionId: string, title: string, dueAt: number | null): Promise<void> {
+    await current();
+    const now = state.info?.goals.find((g) => g.id === sectionId);
     const res = await send(`/workspaces/${encodeURIComponent(workspaceId)}/goals/rename`, 'POST', {
       goal: sectionId,
-      title,
+      title: now?.title ?? title,
       dueAt,
       author,
     });

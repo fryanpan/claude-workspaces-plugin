@@ -207,6 +207,7 @@ async function main(): Promise<void> {
       const raw = await evaluate<string>(`new Promise((r) => {
         const o = indexedDB.open('cw-doc-cache');
         o.onsuccess = () => {
+          if (!o.result.objectStoreNames.contains('docs')) return r('null');
           const g = o.result.transaction('docs').objectStore('docs').get(${JSON.stringify(`ws:${ws}`)});
           g.onsuccess = () => {
             const c = g.result;
@@ -240,8 +241,16 @@ async function main(): Promise<void> {
     /** Let the board's data through, and read the page either side of it. */
     const releaseAndRead = async (last: string): Promise<Visit> => {
       const docs = await documents();
-      const saw = await evaluate<string[]>('window.__cwHeld.saw');
-      await evaluate('window.__cwHeld.release()');
+      // The board's record is in and two frames have passed: a copy that was
+      // going to show has shown.
+      await until('the record', async () =>
+        (await evaluate(`performance.getEntriesByType('resource')
+          .some((r) => r.name.includes('?format=json') && r.responseEnd > 0)`))
+          ? true
+          : null,
+      );
+      await evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+      const saw = await evaluate<string[]>('(window.__cwHeld.release(), window.__cwHeld.saw)');
       const after = await showing(last);
       return { saw, after, reloads: (await documents()) - docs };
     };

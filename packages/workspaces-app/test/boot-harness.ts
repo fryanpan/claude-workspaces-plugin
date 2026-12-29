@@ -198,6 +198,10 @@ function makeClient(url: string, acceptSync?: AcceptSync): FakeClient {
   let ready = false;
   let status: ConnectionStatus = 'connecting';
   let closed = false;
+  const nowReady = (): void => {
+    ready = true;
+    for (const cb of readyCbs.splice(0)) cb();
+  };
   const client: FakeClient = {
     url,
     ydoc,
@@ -230,19 +234,20 @@ function makeClient(url: string, acceptSync?: AcceptSync): FakeClient {
       cb(status);
     },
     sync(): void {
-      ready = true;
-      for (const cb of readyCbs.splice(0)) cb();
+      // The socket's whole-state frame, which the boot tells from a broadcast.
+      acceptSync?.(new Uint8Array([MSG_SYNC, SYNC_STEP_2]));
+      nowReady();
     },
     syncWith(state: Uint8Array): void {
       if (acceptSync?.(new Uint8Array([MSG_SYNC, SYNC_STEP_2])) === false) return;
       Y.applyUpdate(ydoc, state, client.ws);
-      client.sync();
+      nowReady();
     },
     broadcast(update: Uint8Array): void {
       if (acceptSync?.(new Uint8Array([MSG_SYNC, SYNC_UPDATE])) === false) return;
       Y.applyUpdate(ydoc, update, client.ws);
       // The real client calls itself ready on this too.
-      client.sync();
+      nowReady();
     },
     moveTo(next: ConnectionStatus): void {
       status = next;
