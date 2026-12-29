@@ -1,0 +1,57 @@
+name: One engine rollback (temporary, never merged)
+on:
+  push:
+    branches: [measure/one-engine-rollback]
+permissions:
+  contents: read
+env:
+  NEW_SHA: d4a381b1688b68f785dbb958afec80f74b146c52
+  OLD_SHA: a6f1f0885ac87cbf5972582342e75471a7224354
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.3.10 }
+      - name: Both checkouts
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/new" "$NEW_SHA"
+          git worktree add --detach "$RUNNER_TEMP/old" "$OLD_SHA"
+          (cd "$RUNNER_TEMP/new" && bun install --frozen-lockfile)
+          (cd "$RUNNER_TEMP/old" && bun install --frozen-lockfile)
+          cp rollback/driver.ts "$RUNNER_TEMP/new/packages/server/test/rollback-driver.ts"
+      - name: New, old and new again on one data folder
+        run: |
+          mkdir -p "$RUNNER_TEMP/work"
+          cd "$RUNNER_TEMP/new"
+          bun packages/server/test/rollback-driver.ts "$RUNNER_TEMP/new" "$RUNNER_TEMP/old" "$RUNNER_TEMP/work"
+  revert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: The revert of the squash gives main's tree
+        run: |
+          git config user.name rollback-test
+          git config user.email rollback-test@users.noreply.github.com
+          git config core.hooksPath /dev/null
+          git switch --detach "$OLD_SHA"
+          before=$(git rev-parse HEAD^{tree})
+          git merge --squash "$NEW_SHA"
+          git commit -qm 'The change, squashed'
+          squashed=$(git rev-parse HEAD^{tree})
+          new=$(git rev-parse "$NEW_SHA^{tree}")
+          git show --stat --format=%s HEAD | tail -1
+          git revert --no-edit HEAD
+          after=$(git rev-parse HEAD^{tree})
+          echo "main before: $before"
+          echo "squashed:    $squashed"
+          echo "PR head:     $new"
+          echo "reverted:    $after"
+          test "$squashed" = "$new"
+          test "$squashed" != "$before"
+          test "$after" = "$before"
