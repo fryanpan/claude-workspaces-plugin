@@ -305,7 +305,7 @@ describe('a presence-only socket', () => {
     expect(b.sent.length).toBe(before);
     onMessage(r, b.ws, step1Frame());
     const empty = Y.encodeStateAsUpdate(new Y.Doc());
-    expect(b.sent.at(-1)?.slice(-empty.length)).toEqual(empty);
+    expect([...(b.sent.at(-1) ?? [])].slice(-empty.length)).toEqual([...empty]);
   });
 });
 
