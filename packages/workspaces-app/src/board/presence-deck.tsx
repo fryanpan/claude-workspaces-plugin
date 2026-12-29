@@ -35,8 +35,8 @@ export const LONG_PRESS_MS = 550;
 
 /**
  * How a circle draws. The classic face paints a span itself; the Web Awesome
- * face (`presence-island-wa.tsx`) puts a `<wa-avatar>` inside it and is
- * loaded only on a board the collab core serves.
+ * face (`presence-island-wa.tsx`) puts a `<wa-avatar>` inside it, and only the
+ * board loads it.
  */
 export interface PresenceFace {
   /** The class every circle carries. */

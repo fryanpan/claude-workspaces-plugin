@@ -8,10 +8,10 @@
  *   3. site tokens: type, radius, surfaces
  *   4. the compact setting, under [data-density='compact']
  *
- * Built to /app/wa-theme.css and linked by `presence-island-wa.tsx` only on a
- * board the collab core serves, so a board on the current code loads none of
- * it. The base theme sits in its own cascade layer, so every unlayered rule
- * in board.css and styles.css still wins over it.
+ * Built to /app/wa-theme.css and linked by `presence-island-wa.tsx` on the
+ * board page alone, when the strip mounts. The base theme sits in its own
+ * cascade layer, so every unlayered rule in board.css and styles.css still
+ * wins over it.
  */
 @import "@awesome.me/webawesome/dist/styles/themes/default.css";
 

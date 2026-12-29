@@ -35,5 +35,6 @@ void bootBoard({
   window,
   connect,
   loadWidget: () => import('./board-feedback-mic.ts').then((m) => m.mountFeedbackWidget(document)),
+  loadPresenceStrip: () => import('./presence-island-wa.tsx'),
   early: takeEarlyReads(window),
 });

@@ -149,8 +149,8 @@ const boxOf = (selector: string) => `(() => {
 })()`;
 const DECK_BOX = boxOf('.board-presence-deck');
 
-/** The lead's circle in the deck: its fill and its initials. On a board on
- *  the collab core the circle is a \`<wa-avatar>\` inside the button, painted
+/** The lead's circle in the deck: its fill and its initials. On the
+ *  board the circle is a \`<wa-avatar>\` inside the button, painted
  *  on the avatar and lettered in its shadow root, so read what is drawn. */
 const LEAD_FACE = `(() => {
   const c = document.querySelector('.board-presence-deck .board-presence-agent');

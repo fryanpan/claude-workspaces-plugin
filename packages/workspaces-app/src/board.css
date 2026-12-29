@@ -1033,7 +1033,7 @@ body.board-body {
     right: 126px;
   }
 }
-/* The Web Awesome strip, on a board the collab core serves
+/* The Web Awesome strip
    (`presence-island-wa.tsx`). The same 28px circles as `.board-presence-circle`
    in styles.css, drawn by a `<wa-avatar>` inside a bare button: the button
    keeps the press, the focus and the 36px hit area, and the avatar carries

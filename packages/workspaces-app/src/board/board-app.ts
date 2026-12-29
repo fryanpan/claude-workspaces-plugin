@@ -62,6 +62,7 @@ import {
   isTaskArchived,
 } from './board-model.ts';
 import { type BoardNav, paneForNav, voiceBoardContext } from './board-presence-model.ts';
+import type { WaStrip } from './board-presence-strip.ts';
 import { createBoardProjection, initialBoardState } from './board-projection.ts';
 import { mountBoardPromptsPane } from './board-prompts-pane.ts';
 import { createBoardQueueOpeners, reviewItemHref } from './board-queue-open.ts';
@@ -90,7 +91,6 @@ import {
 import { createBoardWalkthrough } from './board-walkthrough.ts';
 import { mountIslandProbe } from './island-probe.tsx';
 import { createLibraryPage } from './library-page.ts';
-import { applyCollabCore } from './presence-core-switch.ts';
 import { createRepaintGuard } from './repaint-guard.ts';
 import { createBannerPlace } from './review-banner-place.ts';
 
@@ -117,6 +117,9 @@ export interface BoardBootEnv {
    * A test that renders no widget leaves it out.
    */
   loadWidget?: () => Promise<unknown>;
+  /** Loads the Web Awesome presence strip, a chunk of its own. A boot without
+   *  it keeps the plain strip. */
+  loadPresenceStrip?: () => Promise<WaStrip>;
   /** What the page asked for before this bundle arrived (`board-early-reads.ts`). */
   early?: EarlyReads | null;
 }
@@ -250,7 +253,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // board page — one address, HTML by default — so a read without it would
   // hand this fetch the shell that is currently running it.
   const initialRead = earlyOr(env.early?.record, () =>
-    fetchJson<{ workspace: BoardWorkspaceInfo; collabCore?: unknown }>(
+    fetchJson<{ workspace: BoardWorkspaceInfo }>(
       `/workspaces/${encodeURIComponent(workspaceId)}?format=json`,
     ),
   );
@@ -301,8 +304,6 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
 
   const initial = await initialRead;
   if (initial) state.info = initial.workspace;
-  // Which presence strip to draw; the live wiring keeps it current.
-  applyCollabCore(initial);
   buildShell(document, root, state.info?.name ?? workspaceId, workspaceId);
   // Now that there is a header to sit under. See signin/write-gate.ts.
   if (!writeAccess.canWrite) showSignInBar();
@@ -355,6 +356,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
     replyOnActivity: (taskId, threadId, text) => replyOnActivity(taskId, threadId, text),
     follow: (key) => live.follower.follow(key),
     jumpTo: (key) => live.follower.jump(key),
+    loadPresenceStrip: env.loadPresenceStrip,
     reloadReviewItems: () => loadReviewItems(),
     hrefs: {
       review: (item) =>

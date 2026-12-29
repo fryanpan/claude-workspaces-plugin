@@ -4,9 +4,8 @@
  * and the real bundles; these cases assert on its JSON.
  *
  * What a fake DOM cannot say: that the avatars paint the same 28px circles
- * in the same places as today's strip, with the same ring on the person
- * being followed, the same stop-following toast, and that switching the board swaps the strip on a page
- * that is already open.
+ * in the same places as the plain strip they replace, with the same ring on
+ * the person being followed and the same stop-following toast.
  */
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -53,19 +52,19 @@ describe.skipIf(CHROME === null)('the presence strip on Web Awesome, in a browse
       expect(run?.underSlide[width]?.row).toBe(run?.bobKeys[width]);
     }, 60_000);
 
-    it(`draws the same people, boxes, fills and follow ring as today's at ${width}`, () => {
-      const classic = reading(width, 'classic');
+    it(`draws the same people, boxes, fills and follow ring as the plain strip's at ${width}`, () => {
+      const plain = reading(width, 'plain');
       const wa = reading(width, 'wa');
       // A control: Bob and the lead (the reader is never drawn), with Bob
       // followed — so two equal readings are not two empty strips agreeing.
-      expect(classic.circles.length).toBeGreaterThanOrEqual(2);
-      expect(classic.circles.filter((c) => c.following).map((c) => c.key)).toEqual([
+      expect(plain.circles.length).toBeGreaterThanOrEqual(2);
+      expect(plain.circles.filter((c) => c.following).map((c) => c.key)).toEqual([
         run?.bobKeys[width],
       ]);
-      expect(classic.circles.every((c) => c.face === 'classic')).toBe(true);
+      expect(plain.circles.every((c) => c.face === 'plain')).toBe(true);
       expect(wa.circles.every((c) => c.face === 'wa')).toBe(true);
       expect(wa.themeLinked).toBe(true);
-      expect(wa.circles.map(look)).toEqual(classic.circles.map(look));
+      expect(wa.circles.map(look)).toEqual(plain.circles.map(look));
       // On the reader's page 28px; elsewhere in the workspace 20px. Bob is
       // on the board with Alice, so at least one of each size is a control.
       expect(wa.circles.some((c) => c.here)).toBe(true);
@@ -78,19 +77,19 @@ describe.skipIf(CHROME === null)('the presence strip on Web Awesome, in a browse
     it(`draws the same circles before the Web Awesome theme has loaded, at ${width}`, () => {
       const unthemed = reading(width, 'wa-unthemed');
       expect(unthemed.circles.every((c) => c.face === 'wa')).toBe(true);
-      expect(unthemed.circles.map(look)).toEqual(reading(width, 'classic').circles.map(look));
+      expect(unthemed.circles.map(look)).toEqual(reading(width, 'plain').circles.map(look));
     }, 60_000);
 
-    it(`shows the stop-following toast from Web Awesome, looking like today's, at ${width}`, () => {
-      const classic = reading(width, 'classic').toast;
+    it(`shows the stop-following toast from Web Awesome, looking like the plain strip's, at ${width}`, () => {
+      const plain = reading(width, 'plain').toast;
       const wa = reading(width, 'wa').toast;
-      expect(classic?.face).toBe('classic');
-      expect(classic?.text).toBe('Stopped following');
+      expect(plain?.face).toBe('plain');
+      expect(plain?.text).toBe('Stopped following');
       expect(wa?.face).toBe('wa');
-      expect(wa?.classicShown, 'one toast, not two').toBe(false);
+      expect(wa?.boardToastShown, 'one toast, not two').toBe(false);
       const {
         face: _a,
-        classicShown: _b,
+        boardToastShown: _b,
         chip: _c,
         onTop: _d,
         shade: _e,
@@ -98,34 +97,35 @@ describe.skipIf(CHROME === null)('the presence strip on Web Awesome, in a browse
       } = wa ?? ({} as Toast);
       const {
         face: _f,
-        classicShown: _g,
+        boardToastShown: _g,
         chip: _h,
         onTop: _i,
         shade: _j,
-        ...classicLook
-      } = classic ?? ({} as Toast);
-      expect(waLook).toEqual(classicLook);
+        ...plainLook
+      } = plain ?? ({} as Toast);
+      expect(waLook).toEqual(plainLook);
     }, 60_000);
 
-    it(`paints the Web Awesome toast's shadow as today's toast paints its own at ${width}`, () => {
-      const classic = reading(width, 'classic').toast?.shade ?? [];
+    it(`paints the Web Awesome toast's shadow as the plain strip's toast paints its own at ${width}`, () => {
+      const plain = reading(width, 'plain').toast?.shade ?? [];
       const wa = reading(width, 'wa').toast?.shade ?? [];
-      // CONTROL: the points were read, and today's toast does cast a shadow
+      // CONTROL: the points were read, and the plain strip's toast does cast a shadow
       // there, so two equal readings are not two blank pages agreeing.
-      expect(classic.length).toBeGreaterThanOrEqual(8);
-      expect(wa.map((p) => p.at)).toEqual(classic.map((p) => p.at));
-      expect(Math.min(...classic.map((p) => p.lum)), "a shadow under today's toast").toBeLessThan(
-        245,
-      );
+      expect(plain.length).toBeGreaterThanOrEqual(8);
+      expect(wa.map((p) => p.at)).toEqual(plain.map((p) => p.at));
+      expect(
+        Math.min(...plain.map((p) => p.lum)),
+        "a shadow under the plain strip's toast",
+      ).toBeLessThan(245);
       // Within a few levels at every point: the same page behind both, the
       // same shadow over it. A shadow cut off at the toast's width reads far
       // apart beside it and below its corners.
-      for (const [i, p] of classic.entries()) {
+      for (const [i, p] of plain.entries()) {
         expect(Math.abs((wa[i]?.lum ?? -99) - p.lum), p.at).toBeLessThanOrEqual(6);
       }
     }, 60_000);
 
-    for (const phase of ['classic', 'wa'] as const) {
+    for (const phase of ['plain', 'wa'] as const) {
       it(`keeps the ${phase === 'wa' ? 'Web Awesome' : "board's own"} toast off the widget's "≡" chip at ${width}`, () => {
         const toast = reading(width, phase).toast;
         // CONTROL: the chip is on the page, and the toast is the stop-following toast.
@@ -142,11 +142,5 @@ describe.skipIf(CHROME === null)('the presence strip on Web Awesome, in a browse
         expect(toast?.onTop).toBeNull();
       }, 60_000);
     }
-
-    it(`swaps back to today's strip on the open page at ${width}`, () => {
-      const again = reading(width, 'classic-again');
-      expect(again.circles.every((c) => c.face === 'classic')).toBe(true);
-      expect(again.circles.map(look)).toEqual(reading(width, 'classic').circles.map(look));
-    }, 60_000);
   }
 });
