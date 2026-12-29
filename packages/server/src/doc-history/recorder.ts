@@ -1,11 +1,11 @@
 /**
- * History for the docs of boards on the collab core (D1 step 12): every saved
+ * History for the docs that sit on a board (D1 step 12): every saved
  * change recorded with who made it, a doc readable as it was after any
  * record, and a past version restorable as a change of its own.
  *
  * Attached to every live doc the store wires (`DocStore`'s `onDocWired`), and
- * silent for a doc outside `inScope`, so a board on the current code records
- * nothing and pays one function call per transaction.
+ * silent for a doc outside `inScope`, so a doc on no board records nothing
+ * and pays one function call per transaction.
  *
  * The author comes from the server, never from the page:
  *
@@ -51,7 +51,7 @@ export const REPLAY_LIMIT = 2000;
 
 export interface DocHistoryOptions {
   store: HistoryStore;
-  /** Whether this doc's changes are recorded now: its board is on the core. */
+  /** Whether this doc's changes are recorded now: it sits on a board. */
   inScope: (doc: LiveDoc) => boolean;
   now?: () => number;
   /** Whether there is no room to record in (`space.ts`). Edits, saves and
@@ -59,7 +59,7 @@ export interface DocHistoryOptions {
   paused?: () => boolean;
   /** How long one doc's `inScope` answer is reused, in ms. Asking costs a
    *  walk of the board membership, and the answer is asked on every change.
-   *  Default 1000; a switch flip reaches a doc within it. */
+   *  Default 1000; a doc filed on a board is recorded within it. */
   scopeTtlMs?: number;
   /** More roots a restore leaves alone in this doc: the ones another store
    *  owns and reasserts, such as a board doc's projected tasks. */
@@ -93,7 +93,7 @@ export class DocHistory {
   /** Doc instances whose log is known to end at the doc's state. */
   private readonly inStep = new WeakSet<LiveDoc>();
   private readonly attached = new WeakSet<LiveDoc>();
-  private scopes = new WeakMap<LiveDoc, { until: number; on: boolean }>();
+  private readonly scopes = new WeakMap<LiveDoc, { until: number; on: boolean }>();
   /** Set for the length of a restore's transaction. */
   private restoring: { author: HistoryAuthor; restoredTo: number; seq: number | null } | null =
     null;
@@ -139,8 +139,8 @@ export class DocHistory {
   /**
    * Put the version after record `seq` back into `doc`, as one change
    * recorded under `author`. Returns the restore's own seq, or null when it
-   * changed nothing or recording is paused for room. Throws when the doc's
-   * board keeps no history.
+   * changed nothing or recording is paused for room. Throws when the doc
+   * keeps no history.
    */
   restore(
     doc: LiveDoc,
@@ -166,11 +166,6 @@ export class DocHistory {
       past.destroy();
     }
     return { seq: restoring.seq, ...result, skipped };
-  }
-
-  /** Forget every cached scope answer: a board's switch just changed. */
-  scopeChanged(): void {
-    this.scopes = new WeakMap();
   }
 
   /**

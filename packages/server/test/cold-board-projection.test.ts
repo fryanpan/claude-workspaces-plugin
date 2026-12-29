@@ -58,7 +58,7 @@ describe('a board that left memory', () => {
 
   beforeAll(() => {
     dataDir = mkdtempSync(join(tmpdir(), 'cold-board-'));
-    h = createServer({ port: 0, dataDir, emailCodeSignIn: true, collabCoreDefault: true });
+    h = createServer({ port: 0, dataDir, emailCodeSignIn: true });
     base = `http://127.0.0.1:${h.port}`;
   });
 

@@ -24,7 +24,8 @@ import * as Y from 'yjs';
 import { compactBoardState } from '../src/board-doc-compaction.ts';
 import { clientStateIsDead, peekSyncFrame } from '../src/board-sync-gate.ts';
 import type { FeedbackWs, LiveDoc } from '../src/doc-store.ts';
-import { MSG_RESET, MSG_SYNC, onMessage } from '../src/yjs-protocol.ts';
+import { MSG_RESET, MSG_SYNC, onMessage, onOpen } from '../src/yjs-protocol.ts';
+import { coreOf } from './live-core.ts';
 
 const opened: Array<{ destroy: () => void }> = [];
 afterEach(() => {
@@ -104,11 +105,13 @@ function kindsOf(frames: Uint8Array[]): number[] {
   return frames.map((f) => decoding.readVarUint(decoding.createDecoder(f)));
 }
 
-/** The whole reconnect, as one call: the tab's step 1 then its step 2. */
+/** The whole reconnect, as one call: the socket opens, then the tab's step 1
+ *  and its step 2. */
 function reconnect(doc: LiveDoc, client: Y.Doc): { sent: Uint8Array[] } {
   const { ws, sent } = socket(doc.docId);
-  onMessage(doc, ws, step1(client));
-  onMessage(doc, ws, step2(client, doc.ydoc));
+  onOpen(doc, ws, coreOf(doc));
+  onMessage(doc, ws, step1(client), coreOf(doc));
+  onMessage(doc, ws, step2(client, doc.ydoc), coreOf(doc));
   return { sent };
 }
 
@@ -145,7 +148,8 @@ describe('a client whose state predates the rebuild', () => {
     expect(kindsOf(sent)).toContain(MSG_RESET);
     // Still answered: the tab gets current content while it reloads, rather
     // than a socket that goes quiet and trips its own sync watchdog.
-    expect(kindsOf(sent)).toContain(MSG_SYNC);
+    // One sync frame asks for its state at connect; the second is the answer.
+    expect(kindsOf(sent).filter((k) => k === MSG_SYNC)).toHaveLength(2);
     // And the 5 MB stayed where it was.
     expect(clientIdsOf(doc.ydoc)).toEqual(before);
   });
@@ -194,7 +198,8 @@ describe('a client whose state predates the rebuild', () => {
     const fresh = new Y.Doc();
     opened.push({ destroy: () => fresh.destroy() });
     const { ws, sent } = socket(doc.docId);
-    onMessage(doc, ws, step1(fresh));
+    onOpen(doc, ws, coreOf(doc));
+    onMessage(doc, ws, step1(fresh), coreOf(doc));
     expect(kindsOf(sent)).not.toContain(MSG_RESET);
   });
 });

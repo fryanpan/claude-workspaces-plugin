@@ -1,12 +1,10 @@
-import { YKey } from '@claude-workspaces/core';
 import { MSG_PROBE } from '@claude-workspaces/core/ws-probe';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import * as awarenessProtocol from 'y-protocols/awareness';
-import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { clientStateIsDead, peekSyncFrame } from './board-sync-gate.ts';
-import type { CoreSync } from './collab-core-path.ts';
+import { type CoreSync, hangUpHeldAgent } from './collab-core-path.ts';
 import type { FeedbackWs, LiveDoc } from './doc-store.ts';
 import {
   type AwarenessEntry,
@@ -21,7 +19,9 @@ import { captureServerError } from './sentry.ts';
 import { refuseSocketWrite } from './socket-write-gate.ts';
 
 /**
- * Minimal y-websocket protocol implementation for Bun's native WebSocket.
+ * The y-websocket framing for Bun's native WebSocket. The collab core syncs
+ * the doc (`collab-core-path.ts`); this file reads each frame's kind, holds
+ * the gates that run before the core, and serves every other kind itself.
  * Framing: messages are Uint8Array with a leading varuint indicating kind.
  *   0 = sync  (see y-protocols/sync)
  *   1 = awareness (see y-protocols/awareness)
@@ -191,45 +191,14 @@ function forgetRemoved(doc: LiveDoc, removed: number[]): void {
 }
 
 /**
- * One broadcaster per doc (not per connection). When the doc's Y.Doc
- * or Awareness emits an update, send it to every connection *except*
- * the origin connection. Registering N handlers with per-ws closures
- * (the previous approach) skipped the wrong peer on the broadcast loop —
- * updates originating from peer B never reached peer A.
+ * One presence broadcaster per doc (not per connection): each awareness
+ * change goes to every connection except the one it came from. The doc's own
+ * changes reach a socket from its core room (`collab-core-path.ts`).
  */
 const docBroadcasters = new WeakMap<LiveDoc, () => void>();
 
 function ensureBroadcaster(doc: LiveDoc): void {
   if (docBroadcasters.has(doc)) return;
-  const held = doc.ydoc.getMap(YKey.heldThreads);
-  const onUpdate = (
-    update: Uint8Array,
-    origin: unknown,
-    _d: unknown,
-    tr: { changedParentTypes: Map<unknown, unknown> },
-  ) => {
-    // A held comment reaches no agent: its socket is hung up instead. The
-    // origin socket is skipped, so an agent's own write to the root keeps it
-    // open, but it sent that, and its next frame hangs it up (`hangUpHeldAgent`).
-    const holds = tr.changedParentTypes.has(held) && held.size > 0;
-    const enc = encoding.createEncoder();
-    encoding.writeVarUint(enc, MSG_SYNC);
-    syncProtocol.writeUpdate(enc, update);
-    const payload = encoding.toUint8Array(enc);
-    for (const peer of doc.conns) {
-      // A core socket hears the doc's changes from its room (`collab-core-path.ts`).
-      if (peer === origin || peer.data.presenceOnly || peer.data.core) continue;
-      if (holds && peer.data.agent) {
-        peer.close(4403, 'held comments');
-        continue;
-      }
-      try {
-        peer.sendBinary(payload, true);
-      } catch (e) {
-        console.error('[ws] doc send failed', e);
-      }
-    }
-  };
   const onAwareness = (
     { added, updated, removed }: { added: number[]; updated: number[]; removed: number[] },
     origin: unknown,
@@ -249,48 +218,26 @@ function ensureBroadcaster(doc: LiveDoc): void {
       }
     }
   };
-  doc.ydoc.on('update', onUpdate);
   doc.awareness.on('update', onAwareness);
   // Keep the handlers alive for the life of the server; docs are long-lived.
-  docBroadcasters.set(doc, () => {
-    doc.ydoc.off('update', onUpdate);
-    doc.awareness.off('update', onAwareness);
-  });
+  docBroadcasters.set(doc, () => doc.awareness.off('update', onAwareness));
 }
 
-/** Hang up an agent's socket while the doc holds a comment for an editor:
- *  checked on open and on each frame, so no sync reply reaches it then. */
-function hangUpHeldAgent(doc: LiveDoc, ws: FeedbackWs): boolean {
-  if (!ws.data.agent || doc.ydoc.getMap(YKey.heldThreads).size === 0) return false;
-  ws.close(4403, 'held comments');
-  return true;
-}
+/** What a socket the core refused is closed with. The page reconnects on it,
+ *  as on any close (`ws-client.ts`), so it is never left open and unsynced. */
+const SYNC_REFUSED = 1011;
 
-/**
- * `core` is the collab core's sync for sockets stamped `core`
- * (`collab-core-path.ts`): it sends their sync step 1 and answers their sync
- * frames. A core socket whose doc the core cannot open falls back to the
- * current code for its life.
- */
-export function onOpen(doc: LiveDoc, ws: FeedbackWs, core?: CoreSync): void {
+export function onOpen(doc: LiveDoc, ws: FeedbackWs, core: CoreSync): void {
   // Catches a comment held between the upgrade's check and this open.
   if (hangUpHeldAgent(doc, ws)) return;
   ensureBroadcaster(doc);
+  // Sends sync step 1: the client is asked for updates it has that we don't.
+  if (!core.open(ws, doc)) {
+    ws.close(SYNC_REFUSED, 'sync refused');
+    return;
+  }
   doc.conns.add(ws);
   openSockets.set(ws, doc);
-
-  if (ws.data.core && !core?.open(ws, doc)) ws.data.core = false;
-
-  // sync step 1 — ask the client for updates it has that we don't. A
-  // presence-only socket is asked about an empty doc, so it never offers us
-  // anything and is never told how far the board doc has got.
-  // A core socket was sent the core's, above.
-  if (!ws.data.core) {
-    const enc = encoding.createEncoder();
-    encoding.writeVarUint(enc, MSG_SYNC);
-    syncProtocol.writeSyncStep1(enc, ws.data.presenceOnly ? EMPTY_DOC : doc.ydoc);
-    ws.sendBinary(encoding.toUint8Array(enc), true);
-  }
 
   // The person's role on this board, before anything else they could act on.
   if (ws.data.access) {
@@ -327,23 +274,6 @@ export function onOpen(doc: LiveDoc, ws: FeedbackWs, core?: CoreSync): void {
     doc.conns.delete(ws);
     openSockets.delete(ws);
   };
-}
-
-/** The doc a presence-only socket is synced against: always empty. */
-const EMPTY_DOC = new Y.Doc();
-
-/**
- * A presence-only socket's sync frame (`WsCtx.presenceOnly`). Its step 1 is
- * answered with an empty doc's step 2, so the client counts itself synced
- * and holds nothing; its step 2 and updates are dropped. Nothing it says
- * can reach the board doc, and nothing of the board doc reaches it.
- */
-function answerPresenceOnly(ws: FeedbackWs, dec: decoding.Decoder): void {
-  if (decoding.readVarUint(dec) !== syncProtocol.messageYjsSyncStep1) return;
-  const enc = encoding.createEncoder();
-  encoding.writeVarUint(enc, MSG_SYNC);
-  syncProtocol.writeSyncStep2(enc, EMPTY_DOC);
-  ws.sendBinary(encoding.toUint8Array(enc), true);
 }
 
 /**
@@ -386,7 +316,7 @@ function sendReset(ws: FeedbackWs): void {
   }
 }
 
-export function onMessage(doc: LiveDoc, ws: FeedbackWs, data: Uint8Array, core?: CoreSync): void {
+export function onMessage(doc: LiveDoc, ws: FeedbackWs, data: Uint8Array, core: CoreSync): void {
   if (hangUpHeldAgent(doc, ws)) return;
   try {
     const dec = decoding.createDecoder(data);
@@ -394,14 +324,19 @@ export function onMessage(doc: LiveDoc, ws: FeedbackWs, data: Uint8Array, core?:
     const enc = encoding.createEncoder();
     switch (kind) {
       case MSG_SYNC: {
-        if (ws.data.presenceOnly) {
-          answerPresenceOnly(ws, dec);
-          return;
-        }
-        if (refuseDeadState(doc, ws, data)) return;
-        if (ws.data.core && core) {
-          // The same write gate as below, then the core: it answers a read,
-          // drops a read-only socket's writes, and applies the rest.
+        // A presence-only socket syncs an empty doc as a viewer
+        // (`collab-core-path.ts`), so neither gate has anything to judge.
+        if (!ws.data.presenceOnly) {
+          if (refuseDeadState(doc, ws, data)) return;
+          // The role gate (`socket-write-gate.ts`): a write the socket's role
+          // does not allow is dropped under enforce and logged under
+          // report-only. A dropped frame leaves the client holding items the
+          // doc never took, so it is told to drop its state rather than
+          // diverge in silence. The board reloads on it; a page that does not
+          // handle the kind ignores it, as for a rebuilt doc.
+          //
+          // A read-only socket is not judged here: the core answers its step
+          // 1, which is the read, and drops everything else it sends.
           if (
             !ws.data.readOnly &&
             refuseSocketWrite(ws, doc.docId, doc.ydoc, ws.data.access, data)
@@ -409,47 +344,8 @@ export function onMessage(doc: LiveDoc, ws: FeedbackWs, data: Uint8Array, core?:
             sendReset(ws);
             return;
           }
-          core.receive(ws, data);
-          return;
         }
-        encoding.writeVarUint(enc, MSG_SYNC);
-        if (ws.data.readOnly) {
-          // A socket that may read and may not write (`WsCtx.readOnly`).
-          //
-          // Step 1 is the READ — the client asking what it is missing, which
-          // we answer with step 2 and the whole doc. Step 2 and update are
-          // the client TELLING US something, and those are dropped: they are
-          // the only two frames `readSyncMessage` would have applied to the
-          // ydoc, so decoding the sub-kind here and answering only step 1 is
-          // exactly "reading unchanged, writing refused" with nothing else
-          // altered.
-          //
-          // Dropped in silence on the wire, and loudly in the UI: the client
-          // has already asked `/api/auth/session` whether it may write and
-          // has stayed in view mode with a sign-in bar if not, so nothing
-          // legitimate reaches this branch. What does reach it is a client
-          // that ignored the answer, and it gets what it should — no write.
-          const step = decoding.readVarUint(dec);
-          if (step === syncProtocol.messageYjsSyncStep1) {
-            syncProtocol.readSyncStep1(dec, enc, doc.ydoc);
-          }
-        } else {
-          // The role gate (`socket-write-gate.ts`): a write the socket's role
-          // does not allow is dropped under enforce and logged under
-          // report-only.
-          // A dropped frame leaves the client holding items the doc never
-          // took, so it is told to drop its state rather than diverge in
-          // silence. The board reloads on it; a page that does not handle
-          // the kind ignores it, as for a rebuilt doc.
-          if (refuseSocketWrite(ws, doc.docId, doc.ydoc, ws.data.access, data)) {
-            sendReset(ws);
-            return;
-          }
-          syncProtocol.readSyncMessage(dec, enc, doc.ydoc, ws);
-        }
-        if (encoding.length(enc) > 1) {
-          ws.sendBinary(encoding.toUint8Array(enc), true);
-        }
+        core.receive(ws, data);
         return;
       }
       case MSG_AWARENESS: {
@@ -494,7 +390,7 @@ export function onMessage(doc: LiveDoc, ws: FeedbackWs, data: Uint8Array, core?:
   }
 }
 
-export function onClose(ws: FeedbackWs, core?: CoreSync): void {
+export function onClose(ws: FeedbackWs, core: CoreSync): void {
   state(ws).cleanup?.();
-  if (ws.data.core) core?.close(ws);
+  core.close(ws);
 }

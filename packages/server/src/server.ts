@@ -10,7 +10,6 @@ import {
   parseThreadReviewItemId,
 } from '@claude-workspaces/core';
 import { REVIEW_QUEUE_RANKED_EVENT } from '@claude-workspaces/core/review-blocks';
-import { COLLAB_CORE_CHANGED } from '@claude-workspaces/core/workspace-presence';
 import { createAccessDeps } from './access-deps.ts';
 import { releaseActivityLock } from './activity-lock.ts';
 import {
@@ -63,12 +62,6 @@ import { ChatAudit } from './chat-audit.ts';
 import { planBoardReading } from './coach/week-plan.ts';
 import { wireCoach } from './coach/wiring.ts';
 import { CollabCorePath } from './collab-core-path.ts';
-import {
-  CollabCoreSwitch,
-  collabCoreView,
-  parseCollabCoreDefault,
-  parseCollabCoreEnv,
-} from './collab-core-switch.ts';
 import { CollabRooms } from './collab-rooms.ts';
 import { type CommentHoldFor, createCommentHold, createHeldAnnouncer } from './comment-hold.ts';
 import { type CommentTrustFor, createCommentTrust } from './comment-trust.ts';
@@ -535,8 +528,8 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   // either one ahead of a reader.
   let projectLoadedDoc: ((doc: LiveDoc) => void) | null = null;
   // Built before the store so it attaches to every doc the store wires. Which
-  // docs it records is late-bound: the core switch and the board membership
-  // are built further down. Until then it records nothing.
+  // docs it records is late-bound: the board membership is built further
+  // down. Until then it records nothing.
   let historyScope: ((doc: LiveDoc) => boolean) | null = null;
   const historySpace = new HistorySpace({ dataDir, store: new DiskHistoryStore(dataDir) });
   historySpace.start();
@@ -1456,40 +1449,15 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   const removeLeadBindGuard = boundFiles.guards.add(boardSocketRoots);
   /** The core room hosts every revoke rechecks (collab-rooms.ts). */
   const collabRooms = new CollabRooms();
-  /** Which boards' sockets the collab core serves, and the core's room host
-   *  over the doc store's live docs (D1 step 5). */
-  const collabCoreSwitch = new CollabCoreSwitch({
-    dataDir,
-    // Set, the environment fixes the server-wide setting; unset, the owner's
-    // runtime switch in the data folder decides (`collab-core-switch.ts`).
-    fixed: opts.collabCore ?? parseCollabCoreEnv(process.env.CW_COLLAB_CORE),
-    defaultOn: opts.collabCoreDefault ?? parseCollabCoreDefault(process.env.CW_COLLAB_CORE_DEFAULT),
-    knownBoards: () => taskStore.listWorkspaces().map((w) => w.id),
-  });
+  /** The collab core over the doc store's live docs, which syncs every doc
+   *  and board socket. */
   const collabCorePath = new CollabCorePath({
     getDoc: (id) => docStore.peek(id),
     rooms: collabRooms,
   });
-  // History rides the board's core switch: a board doc by its own id, any
-  // other doc by the boards it sits on.
-  historyScope = (doc) => {
-    if (!collabCoreSwitch.serverWide || !collabCoreSwitch.anyBoardOn()) return false;
-    if (doc.docId.startsWith('ws:')) return collabCoreSwitch.usesCore(doc.docId.slice(3));
-    for (const ws of boardsForDoc(doc.docId)) if (collabCoreSwitch.usesCore(ws)) return true;
-    return false;
-  };
-  collabCoreSwitch.onChange(() => docHistory.scopeChanged());
-  // The board's open pages pick their presence strip from this, so they hear
-  // a switch at once, whoever made it. Pages only: no agent acts on which
-  // strip a page draws, and each frame costs a session a turn.
-  collabCoreSwitch.onChange((workspaceId) => {
-    const frame = {
-      event: COLLAB_CORE_CHANGED,
-      workspaceId,
-      ...collabCoreView(collabCoreSwitch, workspaceId),
-    };
-    sse.broadcastTransient(`ws~${workspaceId}`, frame, { skipAgentStreams: true });
-  });
+  // History is kept for a board or review room's own doc, and for every doc
+  // that sits on a board.
+  historyScope = (doc) => doc.docId.startsWith('ws:') || boardsForDoc(doc.docId).size > 0;
   /** The threads those tokens opened, which the org relay checks a sender by. */
   const threadOpenerProofs = new ThreadOpenerProofs(threadOpenerProofsPath(dataDir));
 
@@ -1787,7 +1755,6 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     fileUnderBoardWorkspace,
     boardAccessOf,
     rolesModeOf: (workspaceId) => shareLinks.rolesModeOf(workspaceId),
-    usesCollabCore: (workspaceId) => collabCoreSwitch.usesCore(workspaceId),
     workspacesOfMember,
     j,
     requestAddress,
@@ -2695,7 +2662,6 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
       safeJson,
     },
     collabRooms,
-    collabCoreSwitch,
     agentSpots,
     personPresence,
     leadBindRoot: (boardId, folderPath) => boardSocketRoots.rootFor(boardId, folderPath),
@@ -3174,7 +3140,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
     shareLinks,
     collabRooms,
     sweepDeadShares,
-    collabCore: { switch: collabCoreSwitch, path: collabCorePath },
+    collabCore: collabCorePath,
     docHistory,
     appVoice: { mint: mintAppVoice },
     appState: { mint: mintAppState },

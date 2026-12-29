@@ -1,7 +1,6 @@
 /**
- * A page on a board or doc socket, for the collab core switch tests: it syncs,
- * applies what the server sends, sends on its own edits, and keeps the kind
- * of every frame it was sent so two paths' wire traffic can be compared.
+ * A page on a board or doc socket: it syncs, applies what the server sends,
+ * sends on its own edits, and keeps the kind of every frame it was sent.
  */
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';

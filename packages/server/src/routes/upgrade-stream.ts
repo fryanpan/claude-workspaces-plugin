@@ -144,9 +144,6 @@ export interface UpgradeStreamContext {
   boardAccessOf: (workspaceId: string, email: string | null, isVisitor: boolean) => AccessRole;
   /** Whether a board's narrow roles are enforced, read per frame. */
   rolesModeOf: (workspaceId: string) => RolesMode;
-  /** Whether a socket opened now on this board takes the collab core's
-   *  path (`collab-core-switch.ts`). Read once, at the upgrade. */
-  usesCollabCore?: (workspaceId: string) => boolean;
   /**
    * Which boards hold this member — THE SAME function
    * `middleware/workspace-scope.ts` runs for every REST route, injected here
@@ -310,7 +307,6 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
     fileUnderBoardWorkspace,
     boardAccessOf,
     rolesModeOf,
-    usesCollabCore = () => false,
     workspacesOfMember,
     j,
     requestAddress,
@@ -770,8 +766,6 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
             ...(visitorMemberKey ? { shareMember: visitorMemberKey } : {}),
             ...(roomReadOnly ? { readOnly: true } : {}),
             ...(presenceOnly ? { presenceOnly: true } : {}),
-            // A presence-only socket syncs no content, so it has no sync to move.
-            ...(!presenceOnly && usesCollabCore(boardRoom.workspaceId) ? { core: true } : {}),
             access: socketAccess(boardRoom.workspaceId),
             presenceUser: presenceUser(roomReadOnly),
             ...(socketOwnerProven()
@@ -854,8 +848,8 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
         // socket — a markdown doc's text arrives over it and nowhere else
         // — so refusing the upgrade would gate reading, which this gate
         // must never do. The socket opens, sync step 1 hands over the
-        // whole doc, and `onMessage` drops anything that would change it
-        // (see yjs-protocol.ts). Decided once here, at the handshake, and
+        // whole doc, and the core drops anything that would change it
+        // (see collab-core-path.ts). Decided once here, at the handshake, and
         // then carried for the life of the connection: the same shape the
         // share authorization uses two lines up.
         // A door widget offers its token as the socket's one subprotocol, and
@@ -868,7 +862,7 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
         // An agent's socket syncs the whole CRDT, `heldThreads` included, and
         // a commenter's words reach no agent until an editor releases them
         // (`comment-hold.ts`). So it is refused while any are held, and
-        // `yjs-protocol.ts` hangs it up the moment one is.
+        // `hangUpHeldAgent` hangs it up the moment one is.
         if (boardAgent && docStore.docThreads.heldCount(docId) > 0) {
           return j(403, {
             error: 'held_comments_pending',
@@ -884,9 +878,7 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
             ...(readOnly ? { readOnly: true } : {}),
             ...(widgetDoorGrant ? { widgetDoorGrant } : {}),
             ...(editor ? { editor } : {}),
-            // An agent's socket stays on this path, where held comments are
-            // kept from it (`yjs-protocol.ts`), never on the collab core.
-            ...(boardAgent ? { agent: true } : usesCollabCore(workspaceId) ? { core: true } : {}),
+            ...(boardAgent ? { agent: true } : {}),
             access: socketAccess(workspaceId),
             presenceUser: presenceUser(readOnly),
           },

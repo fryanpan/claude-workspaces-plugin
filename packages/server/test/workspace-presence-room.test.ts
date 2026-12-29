@@ -13,12 +13,6 @@
  * moved nothing" is read as the NEXT point arriving at exactly one more than
  * the last, rather than as a silence.
  *
- * Every case runs twice: with the collab core switched off, the presence
- * and follow path every board had before the core (M10's "the old path still
- * works with its switch off"), and with it on for the board. Which path served
- * the board's socket is read from the core's own open rooms, so the off run
- * cannot pass on the core and the on run cannot pass without it.
- *
  * Real server, real `/y` sockets, port 0, a temp data dir, invented names.
  */
 import { afterEach, describe, expect, it } from 'bun:test';
@@ -36,6 +30,7 @@ import * as encoding from 'lib0/encoding';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
+import { PRESENCE_ONLY_ROOM } from '../src/collab-core-path.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { waitFor } from './wait-for.ts';
 import { seedBoard } from './workspace-seed.ts';
@@ -85,7 +80,17 @@ function joinRoom(url: string, origin: string) {
     if (encoding.length(enc) > 1) ws.send(encoding.toUint8Array(enc));
     if (type === syncProtocol.messageYjsSyncStep2) synced();
   });
-  return { ydoc, awareness, ready, close: () => ws.close() };
+  /** Make an edit and send it, as a page that ignores its socket's limits. */
+  const write = (edit: (doc: Y.Doc) => void) => {
+    const draft = new Y.Doc();
+    edit(draft);
+    const enc = encoding.createEncoder();
+    encoding.writeVarUint(enc, MSG_SYNC);
+    syncProtocol.writeUpdate(enc, Y.encodeStateAsUpdate(draft));
+    draft.destroy();
+    ws.send(encoding.toUint8Array(enc));
+  };
+  return { ydoc, awareness, ready, write, close: () => ws.close() };
 }
 
 /** The stream an agent's MCP child holds for its session; an agent without
@@ -116,10 +121,7 @@ function agentSpot(page: ReturnType<typeof joinRoom>, agentId: string): AgentSpo
   return undefined;
 }
 
-describe.each([
-  ['off', false],
-  ['on', true],
-] as const)('the workspace presence room, collab core switched %s', (_label, core) => {
+describe('the workspace presence room', () => {
   let handle: ServerHandle | null = null;
   let dataDir = '';
   const closers: Array<{ close: () => void }> = [];
@@ -133,13 +135,9 @@ describe.each([
 
   async function boot() {
     dataDir = mkdtempSync(join(tmpdir(), 'cw-presence-room-'));
-    // Fixed by the option, as `CW_COLLAB_CORE` fixes it: off means no board
-    // can be switched on at runtime.
-    handle = createServer({ port: 0, dataDir, requireSignInToWrite: false, collabCore: core });
+    handle = createServer({ port: 0, dataDir, requireSignInToWrite: false });
     const base = `http://127.0.0.1:${handle.port}`;
     const ws = await seedBoard(base);
-    if (core) handle.collabCore.switch.set(ws, true);
-    expect(handle.collabCore.switch.usesCore(ws)).toBe(core);
     const post = (path: string, body: unknown) =>
       fetch(`${base}${path}`, {
         method: 'POST',
@@ -167,8 +165,8 @@ describe.each([
     const docPage = joinRoom(room(true), base);
     closers.push(board, docPage);
     await Promise.all([board.ready, docPage.ready]);
-    // The board's socket took the path the switch names.
-    expect(handle?.collabCore.path.openRooms().includes(`ws:${ws}`)).toBe(core);
+    // The doc page is in a room of its own, over an empty doc.
+    expect(handle?.collabCore.openRooms().sort()).toEqual([PRESENCE_ONLY_ROOM, `ws:${ws}`].sort());
 
     docPage.awareness.setLocalState({
       user: { id: PERSON.id, name: PERSON.name, color: PERSON.color },
@@ -195,6 +193,32 @@ describe.each([
     // The board page hears the doc page; the doc page heard the board page's
     // join too. Its ydoc is exactly an empty doc.
     expect(Y.encodeStateAsUpdate(docPage.ydoc)).toEqual(Y.encodeStateAsUpdate(new Y.Doc()));
+
+    // What the doc page writes on that socket reaches nobody: not the board
+    // doc, and not another page on the same kind of socket. The spot sent
+    // after it, on the same socket, says the server had read the write.
+    const other = joinRoom(room(true), base);
+    closers.push(other);
+    await other.ready;
+    docPage.write((doc) => doc.getMap('tasks').set('t-forged', { title: 'Forged' }));
+    docPage.awareness.setLocalStateField(PERSON_SPOT_FIELD, {
+      surface: 'doc',
+      docId: 'harbour',
+      blockId: 'b-pier',
+    });
+    for (const page of [board, other]) {
+      await waitFor(
+        () =>
+          others(page).some(
+            (s) => (s[PERSON_SPOT_FIELD] as { blockId?: string } | undefined)?.blockId === 'b-pier',
+          ),
+        { describe: "the doc page's next spot" },
+      );
+    }
+    const live = handle?.docStore.peek(`ws:${ws}`)?.ydoc;
+    expect(live?.getMap('tasks').has('t-forged')).toBe(false);
+    expect(board.ydoc.getMap('tasks').has('t-forged')).toBe(false);
+    expect(Y.encodeStateAsUpdate(other.ydoc)).toEqual(Y.encodeStateAsUpdate(new Y.Doc()));
   });
 
   it("an agent's point_at and whiteboard point move it; its comment and its edit draw nothing", async () => {

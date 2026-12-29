@@ -1,5 +1,5 @@
 /**
- * An edit on a board on the collab core reaches a second page's stored state
+ * An edit on a doc page reaches a second page's stored state
  * within 1s (M8 cutover trial, bar 2, the socket half).
  *
  * Real server on port 0 over a temp data folder, two raw pages on the doc's
@@ -29,14 +29,13 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-describe('an edit on a board on the core', () => {
+describe('an edit on a doc page', () => {
   it('reaches a second page’s stored state within 1s on the Harborlight tide table', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'collab-core-latency-'));
     dirs.push(dataDir);
     const handle = createServer({
       port: 0,
       dataDir,
-      collabCoreDefault: true,
       requireSignInToWrite: false,
     });
     handles.push(handle);
@@ -59,8 +58,8 @@ describe('an edit on a board on the core', () => {
     await Promise.all([one.ready, two.ready]);
     // Both pages hold the whole doc, so the edit lands on the named size.
     expect(proseText(two.ydoc)).toContain('Week 200');
-    // And both are served by the core, not the current code.
-    expect(handle.collabCore.path.openRooms()).toEqual([docId]);
+    // And both share the doc's one room.
+    expect(handle.collabCore.openRooms()).toEqual([docId]);
 
     const runs = [];
     for (let i = 1; i <= 5; i++) {

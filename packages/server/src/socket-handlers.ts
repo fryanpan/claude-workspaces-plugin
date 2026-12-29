@@ -68,8 +68,8 @@ export interface SocketHandlersContext {
   appVoiceRelay: AppVoiceRelay;
   /** Every open app state socket, by doc (`app-state/relay.ts`). */
   appStateRelay: AppStateRelay;
-  /** The collab core's sync, for sockets stamped `core` (`collab-core-path.ts`). */
-  core?: CoreSync;
+  /** The collab core, which syncs every doc and board socket (`collab-core-path.ts`). */
+  core: CoreSync;
   /** A board room opened: where its agents last pointed (`agent-spots.ts`). */
   onBoardRoomOpen?: (workspaceId: string, awareness: Awareness) => void;
   /** Called once, when this process's first doc or board editing socket
@@ -133,8 +133,6 @@ export type UpgradeData = {
   editor?: SocketEditor;
   /** The person's access on the board (`share/board-access.ts`). */
   access?: SocketAccess;
-  /** The collab core serves this socket's sync (`collab-core-switch.ts`). */
-  core?: boolean;
   /** An agent's board token opened this socket: it never hears held comments. */
   agent?: boolean;
   /** Who peers see this socket's presence as (`presence-identity.ts`). */

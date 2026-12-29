@@ -56,7 +56,7 @@ function connectDoc(url: string): { ws: WebSocket; ydoc: Y.Doc; ready: Promise<v
     // socket joins the doc's broadcast at connect, so a change the server
     // makes before it answers our step 1 (a write-back's re-read, say)
     // arrives first as a plain update holding none of the table. Counting
-    // that as ready failed in CI's core-mode run (run 44712670059).
+    // that as ready failed in CI (run 44712670059).
     if (!synced && type === syncProtocol.messageYjsSyncStep2) {
       synced = true;
       resolveReady?.();

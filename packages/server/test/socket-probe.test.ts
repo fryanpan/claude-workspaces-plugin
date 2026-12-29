@@ -8,6 +8,7 @@ import { MSG_PROBE } from '@claude-workspaces/core/ws-probe';
 import * as Y from 'yjs';
 import type { FeedbackWs, LiveDoc } from '../src/doc-store.ts';
 import { onMessage } from '../src/yjs-protocol.ts';
+import { coreOf } from './live-core.ts';
 
 function ask(data: Partial<FeedbackWs['data']>) {
   const ydoc = new Y.Doc();
@@ -18,7 +19,8 @@ function ask(data: Partial<FeedbackWs['data']>) {
     data,
     sendBinary: (frame: Uint8Array) => sent.push(frame),
   } as unknown as FeedbackWs;
-  onMessage({ docId: 'd-berths', ydoc } as unknown as LiveDoc, ws, new Uint8Array([MSG_PROBE]));
+  const doc = { docId: 'd-berths', ydoc } as unknown as LiveDoc;
+  onMessage(doc, ws, new Uint8Array([MSG_PROBE]), coreOf(doc));
   return { sent, unchanged: Buffer.compare(before, Y.encodeStateAsUpdate(ydoc)) === 0 };
 }
 

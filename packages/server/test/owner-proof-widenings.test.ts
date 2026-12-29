@@ -3,10 +3,9 @@
  * widens it again from the board's own page.
  *
  * `requireOwner` passes every loopback caller, and every agent on this
- * machine is one. So the three changes that let somebody do more — a member
- * from comment or view to edit, the board from enforce back to report-only,
- * and the collab core from off to on — need the owner's own proof
- * (`share/owner-proof.ts`). Each is driven here from loopback with no proof
+ * machine is one. So the two changes that let somebody do more — a member
+ * from comment or view to edit, and the board from enforce back to
+ * report-only — need the owner's own proof (`share/owner-proof.ts`). Each is driven here from loopback with no proof
  * and must change nothing; the same request from the owner's browser is the
  * positive control. A narrowing from loopback still applies at once.
  *
@@ -24,9 +23,7 @@ describe('a widening needs the owner’s own proof; a narrowing does not', () =>
   const accessOf = (email: string) => s.handle.shareLinks.accessRoleOf(s.board, email);
 
   beforeAll(async () => {
-    // The board starts off even in core mode (CW_COLLAB_CORE_DEFAULT): the
-    // collab-core cases below test turning it on.
-    s = await startShareProofServer('Harborlight', { collabCore: true, collabCoreDefault: false });
+    s = await startShareProofServer('Harborlight');
     s.handle.shareLinks.addToAudience(s.board, ['@harborlight.example'], 'Alice');
     expect(await s.join(COMMENTER)).toBe(302);
     expect(await s.join(VIEWER)).toBe(302);
@@ -72,14 +69,7 @@ describe('a widening needs the owner’s own proof; a narrowing does not', () =>
     expect(s.handle.shareLinks.rolesModeOf(s.board)).toBe('enforce');
   });
 
-  it('refuses the collab core off to on from loopback, and leaves it off', async () => {
-    expect(s.handle.collabCore.switch.boardOn(s.board)).toBe(false);
-    const r = await s.local(`${s.scope}/collab-core`, post({ on: true }));
-    expect(r.status).toBe(403);
-    expect(s.handle.collabCore.switch.boardOn(s.board)).toBe(false);
-  });
-
-  it('applies all three from the owner’s own page (the positive control)', async () => {
+  it('applies both from the owner’s own page (the positive control)', async () => {
     const role = await s.owner(rolePath(COMMENTER), post({ role: 'edit' }));
     expect(role.status, await role.clone().text()).toBe(200);
     expect(accessOf(COMMENTER)).toBe('edit');
@@ -87,15 +77,5 @@ describe('a widening needs the owner’s own proof; a narrowing does not', () =>
     const mode = await s.owner(`${s.scope}/roles-mode`, post({ mode: 'report-only' }));
     expect(mode.status).toBe(200);
     expect(s.handle.shareLinks.rolesModeOf(s.board)).toBe('report-only');
-
-    const core = await s.owner(`${s.scope}/collab-core`, post({ on: true }));
-    expect(core.status).toBe(200);
-    expect(s.handle.collabCore.switch.boardOn(s.board)).toBe(true);
-  });
-
-  it('switches the collab core off from loopback at once', async () => {
-    const r = await s.local(`${s.scope}/collab-core`, post({ on: false }));
-    expect(r.status).toBe(200);
-    expect(s.handle.collabCore.switch.boardOn(s.board)).toBe(false);
   });
 });
