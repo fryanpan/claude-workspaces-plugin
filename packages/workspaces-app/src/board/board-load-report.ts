@@ -11,6 +11,12 @@
  * (`page-load-report.ts`); it keeps its own name too, so the board's log
  * still reads by phase.
  *
+ * **A load drawn from this device's copy** (`board-device-copy.ts`) keeps both
+ * meanings: `msToContent` is still when the server's current list was on
+ * screen, so old rows never make a load read as fast. When the old rows were
+ * on screen is its own number, `msToDeviceCopy`, and `earlyCopy` says
+ * `device`. What became of the server's early copy then goes as `snapshot`.
+ *
  * `bootBoard` keeps the two stamps and the sent-once guard, because WHEN each
  * phase ends is a fact about the boot sequence. What is here is what a report
  * contains.
@@ -29,16 +35,23 @@ export interface LoadReportInput {
   msToFirstProjection: number | null;
   /** What became of the copy of the board doc the page asked for early. */
   earlyCopy: EarlyCopy;
+  /** ms to the rows kept on this device, or null when none were drawn. */
+  msToDeviceCopy: number | null;
 }
 
 /** POST the board's report. */
 export function postLoadReport(input: LoadReportInput): void {
-  const { workspaceId, msToBoot, msToFirstProjection, earlyCopy } = input;
+  const { workspaceId, msToBoot, msToFirstProjection, earlyCopy, msToDeviceCopy } = input;
   postPageLoadReport({
     page: 'board',
     workspaceId,
     msToBoot,
     msToContent: msToFirstProjection,
-    fields: { earlyCopy, ...(msToFirstProjection !== null ? { msToFirstProjection } : {}) },
+    fields: {
+      ...(msToDeviceCopy === null
+        ? { earlyCopy }
+        : { earlyCopy: 'device', snapshot: earlyCopy, msToDeviceCopy }),
+      ...(msToFirstProjection !== null ? { msToFirstProjection } : {}),
+    },
   });
 }

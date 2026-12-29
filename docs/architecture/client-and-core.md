@@ -15,7 +15,9 @@ lost to a reload on a slowed CPU),
 and the full copy written 800ms later drops the edits it covers, so a reload
 loses at most the keystroke in flight. A database that does not answer its
 open within 4s reads as no copy, so the doc mounts from the server; one that
-opens later still takes the page's writes. `doc-cache-boot.ts` is
+opens later still takes the page's writes. A board's copy is a row in the
+same store (`board/board-device-copy.ts`; [board-state](board-state.md)).
+`doc-cache-boot.ts` is
 the controller tier between the router's two hooks and that store: with a
 copy, the doc's meta comes from it and the socket's doc is seeded from it
 before the socket opens; core's `connect` takes an `acceptServerState` option

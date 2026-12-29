@@ -283,6 +283,9 @@ export function showToast(
  *  reason no confirm dialog is asked for. */
 export const ARCHIVE_UNDO_MS = 10_000;
 
+/** How long a press on the device's old copy waits for the current rows. */
+export const CURRENT_WAIT_MS = 10_000;
+
 /**
  * What the verbs below reach outside themselves for — one object, named, so a
  * reader can see a write's whole blast radius without reading its body.
@@ -306,6 +309,9 @@ export interface BoardActionDeps {
   /** The address bar the boot was handed. `startHuddle` leaves the board
    *  through it, so a test can read where the press sent the browser. */
   location: Pick<BootLocation, 'assign'>;
+  /** Run this once the rows are the server's, rather than from the copy this
+   *  device keeps (`board-device-copy.ts`). Absent runs it at once. */
+  whenCurrent?: (cb: () => void) => void;
 }
 
 /**
@@ -316,6 +322,21 @@ export interface BoardActionDeps {
 export function createBoardActions(deps: BoardActionDeps) {
   const { workspaceId, author, state, renderAll, renderDetail, renderLead, focusTitle, location } =
     deps;
+  /** For a write that sends back a whole value it read off the board: from a
+   *  copy that may be days old, it would undo what changed since. False when
+   *  the current rows did not come in time: the write is not sent. */
+  const current = (): Promise<boolean> =>
+    new Promise((resolve) => {
+      if (!deps.whenCurrent) return resolve(true);
+      const late = setTimeout(() => resolve(false), CURRENT_WAIT_MS);
+      deps.whenCurrent(() => {
+        clearTimeout(late);
+        resolve(true);
+      });
+    });
+  /** Blockers being taken off, by task: a second one pressed before the first
+   *  is written must not put it back. */
+  const leaving = new Map<string, Set<string>>();
 
   /**
    * Put the controls back to what the SERVER says, after a write it refused.
@@ -555,14 +576,23 @@ export function createBoardActions(deps: BoardActionDeps) {
    */
   async function removeRelatedLink(task: BoardTask, entry: RelatedEntry): Promise<void> {
     if (entry.kind === 'blocker') {
+      const gone = leaving.get(task.id) ?? new Set<string>();
+      leaving.set(task.id, gone.add(entry.taskId));
+      if (!(await current())) {
+        gone.delete(entry.taskId);
+        showToast('Removing the blocking ticket failed');
+        return;
+      }
+      const now = state.tasks.get(task.id) ?? task;
       const res = await send(api(`tasks/${encodeURIComponent(task.id)}/after`), 'POST', {
-        after: task.after.filter((id) => id !== entry.taskId),
-        ...(task.afterEnforce !== undefined
-          ? { afterEnforce: task.afterEnforce.filter((id) => id !== entry.taskId) }
+        after: now.after.filter((id) => !gone.has(id)),
+        ...(now.afterEnforce !== undefined
+          ? { afterEnforce: now.afterEnforce.filter((id) => !gone.has(id)) }
           : {}),
         author,
       });
       if (!res.ok) showToast('Removing the blocking ticket failed');
+      gone.delete(entry.taskId);
       return;
     }
     const ref =
@@ -761,9 +791,14 @@ export function createBoardActions(deps: BoardActionDeps) {
    * clears, the same contract `setTaskDue` uses.
    */
   async function setGoalDue(sectionId: string, title: string, dueAt: number | null): Promise<void> {
+    if (!(await current())) {
+      showToast(dueAt === null ? 'Clearing the due date failed' : 'Setting the due date failed');
+      return;
+    }
+    const now = state.info?.goals.find((g) => g.id === sectionId);
     const res = await send(`/workspaces/${encodeURIComponent(workspaceId)}/goals/rename`, 'POST', {
       goal: sectionId,
-      title,
+      title: now?.title ?? title,
       dueAt,
       author,
     });

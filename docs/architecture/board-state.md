@@ -38,6 +38,30 @@ at once if the read fails, after 5 ticks of 100 ms with no byte of it, or after
 board's load report says which happened, as `earlyCopy`.
 The snapshot is answered at the end of the socket route's own checks, so
 nobody gets one who would be refused the socket.
+**A board opened before on this device shows its rows from a copy kept there**
+until the server's are in (`board/board-device-copy.ts`). The copy is never
+joined to the socket's doc: it is opened in a doc of its own that only the
+drawing code reads, and dropped once the server's whole state is in, by the
+early update or the socket's sync step 2. So the server never judges a copy, a
+board rebuilt since cannot reload the page over one, and the page after the
+sync is the page a load without a copy shows. The full doc is still fetched on
+every load; asking only for what the copy lacks would mean joining the two. It
+is drawn once this load's session has named the reader it was kept for and the
+board's record was answered; security.md says who may see it. Nothing waits
+for it. While it is up, a link to a decision and the deadlines on every link
+wait for the server's rows, and so do the two writes that send back a whole
+value read off the row (taking a blocker off, a goal's due date), which say
+they failed if the rows are not in within 10 s.
+The copy is written 5 s after the server's state, then at most every 5
+minutes, and when the page is hidden, only if the board changed. Five boards
+are kept, counted apart from docs.
+**The board's three load numbers.** `msToContent` (and its old name
+`msToFirstProjection`) is when the server's whole current list was on screen,
+with or without a device copy, and is what the alarm and the slowest-load read
+judge. `msToDeviceCopy` is when the old rows from the device were on screen,
+sent only when they were. Such a load says `earlyCopy: 'device'`, and what
+became of the early update goes as `snapshot`, in the words `earlyCopy` uses
+otherwise.
 **Every page reports its own load, and a slow one raises.** The board, Home,
 the review page, a doc, a mock, a diff and a folder each post one report per
 page load naming the page type and the ms to its main content

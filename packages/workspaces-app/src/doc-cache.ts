@@ -71,6 +71,13 @@ const UPDATES_DB_NAME = 'cw-doc-cache-updates';
 const UPDATES = 'updates';
 /** A reader opens a few dozen docs; past this the oldest copies go. */
 export const MAX_CACHED_DOCS = 60;
+/** Boards are counted apart from docs: one can be 2 MB. */
+export const MAX_KEPT_BOARDS = 5;
+
+/** The key a board's copy is kept under (`board/board-device-copy.ts`). It is
+ *  the board doc's own id, and no doc a reader opens has one like it. */
+export const boardCopyKey = (workspaceId: string): string => `ws:${workspaceId}`;
+const isBoardCopy = (key: IDBValidKey): boolean => typeof key === 'string' && key.startsWith('ws:');
 
 /** Every appended key of one doc, whoever wrote it. */
 const docRange = (docId: string): IDBKeyRange => IDBKeyRange.bound([docId], [docId, []]);
@@ -151,11 +158,16 @@ export function openDocCacheStore(
     updates.run('readwrite', (s) => s.delete(docRange(docId)));
   const prune = async (): Promise<void> => {
     const n = await run('readonly', (s) => s.count());
-    if (n === null || n <= MAX_CACHED_DOCS) return;
-    const oldest = await run('readonly', (s) =>
-      s.index('savedAt').getAllKeys(null, n - MAX_CACHED_DOCS),
-    );
-    for (const key of oldest ?? []) {
+    if (n === null || n <= MAX_KEPT_BOARDS) return;
+    // Oldest first, and each kind held to its own cap.
+    const keys = (await run('readonly', (s) => s.index('savedAt').getAllKeys())) ?? [];
+    const boards = keys.filter(isBoardCopy);
+    const docs = keys.filter((k) => !isBoardCopy(k));
+    const over = [
+      ...docs.slice(0, Math.max(0, docs.length - MAX_CACHED_DOCS)),
+      ...boards.slice(0, Math.max(0, boards.length - MAX_KEPT_BOARDS)),
+    ];
+    for (const key of over) {
       await run('readwrite', (s) => s.delete(key));
       if (typeof key === 'string') await dropAppended(key);
     }
@@ -188,9 +200,11 @@ export function openDocCacheStore(
     async put(docId, doc) {
       const covered = known.get(docId) ?? [];
       known.delete(docId);
-      const wrote = unread.has(docId)
-        ? await docs.replace(docId, (old) => keepUnread(old as CachedDoc | undefined, doc))
-        : await run('readwrite', (s) => s.put(doc, docId));
+      // A board's copy holds no edits of the reader's, so nothing is merged.
+      const wrote =
+        unread.has(docId) && !isBoardCopy(docId)
+          ? await docs.replace(docId, (old) => keepUnread(old as CachedDoc | undefined, doc))
+          : await run('readwrite', (s) => s.put(doc, docId));
       if (wrote === null) {
         // Not written: the edits are still the only record of themselves.
         remember(docId, covered);
@@ -250,7 +264,7 @@ interface WhoStorage {
 }
 
 /** The last identity recorded, or null when there is none to read. */
-function recordedWho(storage: WhoStorage): string | null {
+export function recordedWho(storage: WhoStorage): string | null {
   try {
     return storage.getItem(CACHE_WHO_KEY);
   } catch {

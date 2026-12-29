@@ -124,7 +124,7 @@ describe('board load reports', () => {
     });
 
     it('takes what became of the early copy as one of its own words, and keeps it', async () => {
-      for (const word of ['used', 'none', 'failed', 'stalled', 'slow', 'waiting']) {
+      for (const word of ['used', 'none', 'failed', 'stalled', 'slow', 'device', 'waiting']) {
         expect((await post({ msToBoot: 1, earlyCopy: word })).status, word).toBe(200);
       }
       const got = await fetch(`${base}/workspaces/${wsId}/load-reports`);
@@ -132,6 +132,23 @@ describe('board load reports', () => {
       expect(reports[0]?.earlyCopy).toBe('waiting');
       for (const bad of ['Harborlight', '', true, 1, null]) {
         expect((await post({ msToBoot: 1, earlyCopy: bad })).status, String(bad)).toBe(400);
+      }
+    });
+
+    it("takes a load drawn from the device's copy, each number in its own field", async () => {
+      const load = {
+        msToBoot: 1,
+        msToContent: 900,
+        earlyCopy: 'device',
+        snapshot: 'used',
+        msToDeviceCopy: 300,
+      };
+      expect((await post(load)).status).toBe(200);
+      for (const bad of ['device', 'Harborlight', 1, null]) {
+        expect((await post({ ...load, snapshot: bad })).status, String(bad)).toBe(400);
+      }
+      for (const bad of [-1, 1.5, '300', null, 3_600_001]) {
+        expect((await post({ ...load, msToDeviceCopy: bad })).status, String(bad)).toBe(400);
       }
     });
 

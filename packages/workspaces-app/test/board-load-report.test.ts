@@ -30,6 +30,7 @@ describe('postLoadReport', () => {
       msToBoot: 120,
       msToFirstProjection: 900,
       earlyCopy: 'used',
+      msToDeviceCopy: null,
     });
     expect(f.calls).toHaveLength(1);
     expect(f.calls[0]?.url).toBe('/workspaces/w%201/load-reports');
@@ -47,9 +48,28 @@ describe('postLoadReport', () => {
       msToBoot: 120,
       msToFirstProjection: null,
       earlyCopy: 'used',
+      msToDeviceCopy: null,
     });
     expect(f.calls[0]?.body.msToBoot).toBe(120);
     expect('msToFirstProjection' in (f.calls[0]?.body ?? {})).toBe(false);
+  });
+
+  it('keeps the old rows from the device apart from the time to the content', () => {
+    const f = captureFetch();
+    const load = { workspaceId: 'w-1', msToBoot: 120, earlyCopy: 'stalled' as const };
+    postLoadReport({ ...load, msToFirstProjection: 6_200, msToDeviceCopy: 400 });
+    expect(f.calls[0]?.body).toMatchObject({
+      msToContent: 6_200,
+      msToDeviceCopy: 400,
+      earlyCopy: 'device',
+      snapshot: 'stalled',
+    });
+    // Old rows up and the server's never in: still a load with no content.
+    postLoadReport({ ...load, msToFirstProjection: null, msToDeviceCopy: 400 });
+    expect(f.calls[1]?.body).not.toHaveProperty('msToContent');
+    postLoadReport({ ...load, msToFirstProjection: 6_200, msToDeviceCopy: null });
+    expect(f.calls[2]?.body.earlyCopy).toBe('stalled');
+    expect(f.calls[2]?.body).not.toHaveProperty('snapshot');
   });
 
   it('includes what the network moved, so "big" and "far" are distinguishable', () => {
@@ -58,7 +78,13 @@ describe('postLoadReport', () => {
       { transferSize: 100, decodedBodySize: 400 },
       { transferSize: 25, decodedBodySize: 60 },
     ] as never);
-    postLoadReport({ workspaceId: 'w-1', msToBoot: 1, msToFirstProjection: 2, earlyCopy: 'used' });
+    postLoadReport({
+      workspaceId: 'w-1',
+      msToBoot: 1,
+      msToFirstProjection: 2,
+      earlyCopy: 'used',
+      msToDeviceCopy: null,
+    });
     expect(f.calls[0]?.body.resourceCount).toBe(2);
     expect(f.calls[0]?.body.transferBytes).toBe(125);
     expect(f.calls[0]?.body.decodedBytes).toBe(460);
@@ -72,6 +98,7 @@ describe('postLoadReport', () => {
         msToBoot: 1,
         msToFirstProjection: 2,
         earlyCopy: 'used',
+        msToDeviceCopy: null,
       }),
     ).not.toThrow();
   });

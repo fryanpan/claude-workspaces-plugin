@@ -11,7 +11,7 @@
  * boot asked for and hands back what a server would have. The behaviour under
  * test is the boot's own.
  */
-import type { ConnectionStatus, FeedbackClient } from '@claude-workspaces/core';
+import type { AcceptSync, ConnectionStatus, FeedbackClient } from '@claude-workspaces/core';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import type { BootHistory, BootLocation, BootStorage } from '../src/boot-env.ts';
@@ -172,6 +172,11 @@ export interface FakeClient extends FeedbackClient {
   readonly url: string;
   /** Deliver the initial sync — what `onReady` waits for. */
   sync(): void;
+  /** Deliver the server's whole state as the socket does: the frame is offered
+   *  to the boot's `acceptSync`, applied, then `onReady` fires. */
+  syncWith(state: Uint8Array): void;
+  /** A change the server sends everyone, applied as it comes. */
+  broadcast(update: Uint8Array): void;
   /** Move the connection, firing every `onStatus` subscriber. */
   moveTo(next: ConnectionStatus): void;
   /** Deliver the server's "your state is dead" message to this client. */
@@ -179,7 +184,12 @@ export interface FakeClient extends FeedbackClient {
   readonly closed: boolean;
 }
 
-function makeClient(url: string): FakeClient {
+/** The first two bytes of a frame, from y-protocols. */
+const MSG_SYNC = 0;
+const SYNC_STEP_2 = 1;
+const SYNC_UPDATE = 2;
+
+function makeClient(url: string, acceptSync?: AcceptSync): FakeClient {
   const ydoc = new Y.Doc();
   const awareness = new Awareness(ydoc);
   const readyCbs: (() => void)[] = [];
@@ -188,6 +198,10 @@ function makeClient(url: string): FakeClient {
   let ready = false;
   let status: ConnectionStatus = 'connecting';
   let closed = false;
+  const nowReady = (): void => {
+    ready = true;
+    for (const cb of readyCbs.splice(0)) cb();
+  };
   const client: FakeClient = {
     url,
     ydoc,
@@ -220,8 +234,20 @@ function makeClient(url: string): FakeClient {
       cb(status);
     },
     sync(): void {
-      ready = true;
-      for (const cb of readyCbs.splice(0)) cb();
+      // The socket's whole-state frame, which the boot tells from a broadcast.
+      acceptSync?.(new Uint8Array([MSG_SYNC, SYNC_STEP_2]));
+      nowReady();
+    },
+    syncWith(state: Uint8Array): void {
+      if (acceptSync?.(new Uint8Array([MSG_SYNC, SYNC_STEP_2])) === false) return;
+      Y.applyUpdate(ydoc, state, client.ws);
+      nowReady();
+    },
+    broadcast(update: Uint8Array): void {
+      if (acceptSync?.(new Uint8Array([MSG_SYNC, SYNC_UPDATE])) === false) return;
+      Y.applyUpdate(ydoc, update, client.ws);
+      // The real client calls itself ready on this too.
+      nowReady();
     },
     moveTo(next: ConnectionStatus): void {
       status = next;
@@ -236,7 +262,7 @@ function makeClient(url: string): FakeClient {
 
 export interface FakeSockets {
   /** Pass this as the boot's `connect`. */
-  connect: (url: string) => FakeClient;
+  connect: (url: string, protocol?: unknown, acceptSync?: AcceptSync) => FakeClient;
   /** Every client opened, in the order the boot opened them. */
   readonly opened: FakeClient[];
   /** The first client, which is the board doc / the document doc. */
@@ -246,9 +272,9 @@ export interface FakeSockets {
 export function fakeSockets(): FakeSockets {
   const opened: FakeClient[] = [];
   return {
-    connect(url: string): FakeClient {
+    connect(url: string, _protocol?: unknown, acceptSync?: AcceptSync): FakeClient {
       timeline.push(`socket ${url}`);
-      const client = makeClient(url);
+      const client = makeClient(url, acceptSync);
       opened.push(client);
       return client;
     },

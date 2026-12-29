@@ -23,9 +23,12 @@
  * `src/board/` today, and both would be the same bug.
  */
 import { connect } from '@claude-workspaces/core';
-import { browserStorage } from '../boot-env.ts';
+import { browserIndexedDB, browserStorage } from '../boot-env.ts';
+import { openDocCacheStore } from '../doc-cache.ts';
 import { bootBoard } from './board-app.ts';
 import { takeEarlyReads } from './board-early-reads.ts';
+
+const idb = browserIndexedDB();
 
 void bootBoard({
   document,
@@ -37,4 +40,5 @@ void bootBoard({
   loadWidget: () => import('./board-feedback-mic.ts').then((m) => m.mountFeedbackWidget(document)),
   loadPresenceStrip: () => import('./presence-island-wa.tsx'),
   early: takeEarlyReads(window),
+  copies: idb ? openDocCacheStore(idb) : null,
 });
