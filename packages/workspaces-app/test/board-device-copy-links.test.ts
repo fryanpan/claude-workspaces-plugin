@@ -95,13 +95,13 @@ describe('a link opened on the copy', () => {
       url: `https://board.test/workspaces/${WS}/tasks?goal=g-2`,
       turn: () => vi.advanceTimersByTimeAsync(10),
     });
-    const panel = () => document.getElementById('board-detail')?.textContent ?? '';
+    const panel = () => document.getElementById('board-goal-detail')?.textContent ?? '';
     // Control: the page is on the copy.
     expect(document.getElementById('board')?.textContent).toContain('Survey the pilings');
-    expect(hidden('board-detail')).toBe(false);
+    expect(hidden('board-goal-detail')).toBe(false);
     expect(panel()).toContain('Hang the Riverbend sign');
     await vi.advanceTimersByTimeAsync(WALK_HANDOFF_DEADLINE_MS + 1);
-    expect(hidden('board-detail')).toBe(false);
+    expect(hidden('board-goal-detail')).toBe(false);
     sockets.first().syncWith(stateOf(board([row('t-1', 'Survey the pilings')], goals)));
     await vi.advanceTimersByTimeAsync(10);
     expect(panel()).toContain('Hang the Riverbend sign');

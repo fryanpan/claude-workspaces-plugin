@@ -173,6 +173,9 @@ export function createBoardDeepLinks(deps: BoardDeepLinkDeps): BoardDeepLinks {
   // closed, so the flag burns on first use.
   const handoff = walkHandoff(location.search);
   let pendingWalk = handoff.walk && state.pane === 'home';
+  /** A reader who left Home or opened something during the wait stays there. */
+  const movedOn = (): boolean =>
+    state.pane !== 'home' || state.detailTaskId !== null || state.detailGoalId !== null;
   const maybeAutoWalk = (deadlinePassed = false): void => {
     if (!pendingWalk) return;
     // Neither half landing alone burns the flag: on a cold connection the
@@ -183,6 +186,7 @@ export function createBoardDeepLinks(deps: BoardDeepLinkDeps): BoardDeepLinks {
     // back in; only the deadline below stops waiting.
     if (!walkHandoffReady(currentQueue(), walkSources, deadlinePassed)) return;
     pendingWalk = false;
+    if (movedOn()) return;
     startWalkthrough();
   };
   const deepLinkTick = (): void => {
@@ -200,8 +204,7 @@ export function createBoardDeepLinks(deps: BoardDeepLinkDeps): BoardDeepLinks {
       maybeAutoWalk(true);
       if (!pendingWalk) return;
       pendingWalk = false;
-      // A reader who went elsewhere on the board meanwhile stays there.
-      if (state.pane !== 'home') return;
+      if (movedOn()) return;
       const next = walkNextUrl(handoff.chain);
       if (next) location.href = next;
     };
