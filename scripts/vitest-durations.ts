@@ -4,18 +4,15 @@
  *
  *   bun run scripts/vitest-durations.ts <run-id> [<run-id> ...]
  *
- * Reads every `client (N)`, `client-browser (N)` and `client-browser-core (N)`
- * job's log with `gh` (read only), takes the per-file time vitest prints for
- * each file, and writes the table `scripts/vitest-shard.ts` balances shards
- * with: `seconds` from the first two, `coreSeconds` from the third, because
- * the core mode's times are its own. A file no longer in the tree is left out.
- * Given
- * several runs, each file's row is its median across them: one run's times
- * carry that run's neighbours and that runner's speed, and a browser file
- * varied by up to a third between runs of the same commit. Refuses a run
- * whose client jobs did not all succeed: a failed or cancelled shard's files
- * would be missing or short, and the next split would be balanced on the
- * wrong numbers.
+ * Reads every `client (N)` and `client-browser (N)` job's log with `gh` (read
+ * only), takes the per-file time vitest prints for each file, and writes the
+ * table `scripts/vitest-shard.ts` balances shards with. A file no longer in
+ * the tree is left out. Given several runs, each file's row is its median
+ * across them: one run's times carry that run's neighbours and that runner's
+ * speed, and a browser file varied by up to a third between runs of the same
+ * commit. Refuses a run whose client jobs did not all succeed: a failed or
+ * cancelled shard's files would be missing or short, and the next split would
+ * be balanced on the wrong numbers.
  *
  * When to run it: when the client shards' durations in a CI run have drifted
  * apart again. A stale table never drops a test; it only makes the split
@@ -108,10 +105,9 @@ function gh(args: string[]): string {
   return execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 }
 
-/** Which of the table's two columns a job's times belong to, or null for neither. */
-export function columnOf(jobName: string): 'seconds' | 'coreSeconds' | null {
-  if (jobName.startsWith('client-browser-core')) return 'coreSeconds';
-  return jobName.startsWith('client') ? 'seconds' : null;
+/** Whether a job is a shard of the client suite, whose log has the times. */
+export function isClientJob(jobName: string): boolean {
+  return /^client(?:-browser)? \(/.test(jobName);
 }
 
 /** The rows whose file `exists`, so a renamed or split file leaves no row behind. */
@@ -124,16 +120,11 @@ export function keepExisting(
   );
 }
 
-interface RunTimes {
-  seconds: Record<string, number>;
-  coreSeconds: Record<string, number>;
-}
-
-function readRun(run: string): RunTimes {
+function readRun(run: string): Record<string, number> {
   const jobs = JSON.parse(
     gh(['api', `repos/{owner}/{repo}/actions/runs/${run}/jobs?per_page=100`, '--jq', '.jobs']),
   ) as { id: number; name: string; conclusion: string | null }[];
-  const client = jobs.filter((j) => columnOf(j.name) !== null);
+  const client = jobs.filter((j) => isClientJob(j.name));
   const bad = client.filter((j) => j.conclusion !== 'success');
   if (client.length === 0 || bad.length > 0) {
     console.error(
@@ -141,14 +132,12 @@ function readRun(run: string): RunTimes {
     );
     process.exit(1);
   }
-  const times: RunTimes = { seconds: {}, coreSeconds: {} };
+  const seconds: Record<string, number> = {};
   for (const job of client) {
-    const column = columnOf(job.name);
-    if (column === null) continue;
     const log = gh(['run', 'view', '--job', String(job.id), '--log']);
-    Object.assign(times[column], parseDurations(log));
+    Object.assign(seconds, parseDurations(log));
   }
-  return times;
+  return seconds;
 }
 
 function main(): void {
@@ -159,15 +148,13 @@ function main(): void {
   }
   const root = join(import.meta.dirname, '..');
   const inTree = (path: string) => existsSync(join(root, path));
-  const read = runs.map(readRun);
-  const seconds = keepExisting(mergeRuns(read.map((r) => r.seconds)), inTree);
-  const core = keepExisting(mergeRuns(read.map((r) => r.coreSeconds)), inTree);
+  const seconds = keepExisting(mergeRuns(runs.map(readRun)), inTree);
   const table = buildTable(seconds, (key) =>
     callsBrowserGate(join(root, key.slice(key.indexOf(':') + 1))),
   );
   writeFileSync(
     DURATIONS_FILE,
-    `${JSON.stringify({ source: { runs: runs.map(Number) }, ...table, coreSeconds: sortKeys(core) }, null, 2)}\n`,
+    `${JSON.stringify({ source: { runs: runs.map(Number) }, ...table }, null, 2)}\n`,
   );
   console.log(
     `wrote ${Object.keys(table.seconds).length} file(s) from ${runs.length} run(s); ` +

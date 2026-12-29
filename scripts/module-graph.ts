@@ -1,10 +1,9 @@
 /**
  * Which modules each module of this repository can load, read from their text.
  *
- * `scripts/test-tiers.ts` (which test may join the fast lane),
- * `scripts/test-unit.ts --changed` (which tests a diff can affect) and
- * `scripts/server-core-mode.ts` (which tests can reach `createServer`) all ask
- * this one question, and all three are wrong in the dangerous direction when
+ * `scripts/test-tiers.ts` (which test may join the fast lane) and
+ * `scripts/test-unit.ts --changed` (which tests a diff can affect) both ask
+ * this one question, and both are wrong in the dangerous direction when
  * an edge is MISSED. So an edge is any relative path in the text that names a
  * module, wherever it stands: an import, a dynamic import, `new URL('./x.ts',
  * …)`, a script path handed to a child process. An edge too many runs a test

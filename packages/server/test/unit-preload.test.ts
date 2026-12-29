@@ -1,6 +1,6 @@
 /**
- * The traps of `unit.preload.ts`, each sprung by a child `bun test` on a probe
- * that does the forbidden thing, and each with the run that must not spring it.
+ * The trap of `unit.preload.ts`, sprung by a child `bun test` on a probe that
+ * starts a program, and the run that must not spring it.
  */
 import { afterAll, describe, expect, it } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -90,23 +90,5 @@ describe('the program trap', () => {
     const run = await runProbe(BOOTS, { CW_UNIT_STARTS_LOG: log });
     expect(run.code, run.output).toBe(0);
     expect(read(log)).toBe('');
-  }, 30_000);
-});
-
-describe('the server trap', () => {
-  it('fails a file said to reach no server when it starts one', async () => {
-    const list = join(dir, 'listed.json');
-    writeFileSync(list, JSON.stringify([BOOTS]));
-    const run = await runProbe(BOOTS, { CW_TEST_NO_BOARD: list });
-    expect(run.code, run.output).toBe(1);
-    expect(read(`${list}.log`)).toBe(`${BOOTS}\n`);
-  }, 30_000);
-
-  it('lets every other file start one — the control', async () => {
-    const list = join(dir, 'unlisted.json');
-    writeFileSync(list, JSON.stringify([STARTS]));
-    const run = await runProbe(BOOTS, { CW_TEST_NO_BOARD: list });
-    expect(run.code, run.output).toBe(0);
-    expect(read(`${list}.log`)).toBe('');
   }, 30_000);
 });

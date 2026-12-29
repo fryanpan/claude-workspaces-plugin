@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildTable,
-  columnOf,
+  isClientJob,
   keepExisting,
   median,
   mergeRuns,
@@ -63,12 +63,12 @@ describe('buildTable', () => {
   });
 });
 
-describe('columnOf', () => {
-  it('keeps the core-mode jobs out of the usual times, and other jobs out of both', () => {
-    expect(columnOf('client (3)')).toBe('seconds');
-    expect(columnOf('client-browser (3)')).toBe('seconds');
-    expect(columnOf('client-browser-core (3)')).toBe('coreSeconds');
-    expect(columnOf('server (3)')).toBeNull();
+describe('isClientJob', () => {
+  it('takes both kinds of client shard and no other job', () => {
+    expect(isClientJob('client (3)')).toBe(true);
+    expect(isClientJob('client-browser (3)')).toBe(true);
+    expect(isClientJob('server (3)')).toBe(false);
+    expect(isClientJob('ci')).toBe(false);
   });
 });
 

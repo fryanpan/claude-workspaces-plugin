@@ -7,7 +7,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   type Durations,
   PER_FILE_SECONDS,
@@ -92,30 +92,27 @@ describe('shuffledAfterLong', () => {
 });
 
 describe('loadDurations', () => {
-  const load = (table: unknown, core: boolean) => {
+  const load = (table: unknown) => {
     const dir = mkdtempSync(join(tmpdir(), 'vitest-shard-'));
     const path = join(dir, 'table.json');
     writeFileSync(path, JSON.stringify(table));
     try {
-      return loadDurations(core, path).seconds;
+      return loadDurations(path);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   };
-  const table = {
-    unmeasured: { browser: 10, other: 0.1 },
-    seconds: { 'dom:typing': 4, 'dom:same': 9 },
-    coreSeconds: { 'dom:typing': 25 },
-  };
 
-  it('gives a file its core-mode time only when asked for the core mode', () => {
-    expect(load(table, true)).toEqual({ 'dom:typing': 25, 'dom:same': 9 });
-    expect(load(table, false)).toEqual({ 'dom:typing': 4, 'dom:same': 9 });
+  it('reads the times and the defaults from the table', () => {
+    const table = { unmeasured: { browser: 7, other: 0.3 }, seconds: { 'dom:typing': 4 } };
+    expect(load(table)).toEqual(table);
   });
 
-  it('reads a table with no core-mode times', () => {
-    const { coreSeconds: _, ...plain } = table;
-    expect(load(plain, true)).toEqual(plain.seconds);
+  it('gives every file its default when the table has no times', () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(load({ unmeasured: { browser: 7, other: 0.3 } }).seconds).toEqual({});
+    expect(warned).toHaveBeenCalledTimes(1);
+    warned.mockRestore();
   });
 });
 

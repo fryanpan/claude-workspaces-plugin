@@ -1,5 +1,6 @@
 /**
- * Two traps on a `bun test` run, each off until the runner names a log for it.
+ * What a `bun test` run of the fast lane loads first: one trap and one clock,
+ * each off until the runner names a file for it.
  *
  * `CW_UNIT_STARTS_LOG` — the fast lane (`scripts/test-unit.ts`). Starting a
  * program throws, and a line naming the test file and the program goes to the
@@ -8,12 +9,6 @@
  * installed" and carries on, so a test could pass having tested the fallback.
  * The runner fails on any line in the log. `CW_UNIT_STARTS=record` logs and
  * lets the program run, which is how the runner's `--record` learns them.
- *
- * `CW_TEST_NO_BOARD` — the ordinary server run. It names a JSON list of the
- * files `scripts/server-core-mode.ts` leaves out of the core-mode run because
- * they cannot reach `createServer`. If one of them starts a server after all,
- * the core run is missing a test it should have, so `Bun.serve` throws there
- * and the line goes to `<that path>.log`.
  *
  * `CW_UNIT_TIMES` — each file's wall and CPU time, its imports included,
  * written when the process ends, with the most memory the process held at the
@@ -24,7 +19,7 @@
  * or `Bun.spawnSync`: `node:child_process` is built on them in Bun.
  */
 import { afterAll, afterEach } from 'bun:test';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 
 const REPO = resolve(import.meta.dir, '../../..');
@@ -53,7 +48,7 @@ function callers(): string {
 
 /** Make `Bun[name]` run `before`, which may throw, ahead of every call. */
 function intercept(
-  name: 'spawn' | 'spawnSync' | '$' | 'serve',
+  name: 'spawn' | 'spawnSync' | '$',
   before: (args: readonly unknown[]) => void,
 ): void {
   const bun = Bun as unknown as Record<string, (...args: unknown[]) => unknown>;
@@ -80,20 +75,6 @@ if (startsLog) {
     );
   };
   for (const name of ['spawn', 'spawnSync', '$'] as const) intercept(name, onStart);
-}
-
-const noBoard = process.env.CW_TEST_NO_BOARD;
-if (noBoard) {
-  const files = new Set(JSON.parse(readFileSync(noBoard, 'utf8')) as string[]);
-  intercept('serve', () => {
-    const file = runningFile();
-    if (!files.has(file)) return;
-    if (!(new Error().stack ?? '').includes('/packages/server/src/server.ts')) return;
-    appendFileSync(`${noBoard}.log`, `${file}\n`);
-    throw new Error(
-      `${file} started a server, and scripts/server-core-mode.ts leaves it out of the core-mode run because nothing it loads can.`,
-    );
-  });
 }
 
 const times = process.env.CW_UNIT_TIMES;

@@ -102,7 +102,7 @@ export class DurationSequencer extends BaseSequencer {
     key: (s: TestSpecification) => string;
     weight: (s: TestSpecification) => number;
   } {
-    this.durations ??= loadDurations(process.env.CW_COLLAB_CORE_DEFAULT !== 'off');
+    this.durations ??= loadDurations();
     const durations = this.durations;
     const root = this.ctx.config.root;
     const key = (s: TestSpecification) => specKey(s.project.name, root, s.moduleId);
