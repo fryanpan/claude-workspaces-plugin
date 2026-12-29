@@ -838,7 +838,6 @@
     "packages/server/test/project-machine-bucket-snapshots.test.ts": 0.03,
     "packages/server/test/project-machine-deploy.test.ts": 0.02,
     "packages/server/test/project-machine-fly-target.test.ts": 0.01,
-    "packages/server/test/project-machine-ggca.test.ts": 0.04,
     "packages/server/test/project-machine-lead-egress-nft.test.ts": 0.01,
     "packages/server/test/project-machine-lead-idle.test.ts": 0.01,
     "packages/server/test/project-machine-lead-proxy.test.ts": 0.8,
