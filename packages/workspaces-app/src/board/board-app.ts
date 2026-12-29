@@ -22,6 +22,7 @@ import type { BootHistory, BootLocation, BootStorage, BootWindow } from '../boot
 import { mountCoachCard } from '../coach-card.ts';
 import { renderConnectionBanner, watchConnection } from '../connection-state.ts';
 import { browserDeviceEnv, syncDeviceContext } from '../device-context.ts';
+import type { DocCacheStore } from '../doc-cache.ts';
 import { boardSocketUrl, docSocketUrl } from '../doc-path.ts';
 import { ensureUserIdentity, sessionAnswerOf } from '../identity-prompt.ts';
 import { wireKeyboardInset } from '../keyboard-inset.ts';
@@ -47,6 +48,7 @@ import { createBoardChromeRegion } from './board-chrome-region.ts';
 import { createBoardLoads } from './board-data-loads.ts';
 import { createBoardDeepLinks } from './board-deep-links.ts';
 import { createBoardDetailPanel } from './board-detail-panel.ts';
+import { boardDeviceCopy } from './board-device-copy.ts';
 import { createBoardDiscussion } from './board-discussion.ts';
 import { type EarlyReads, boardSeed, earlyOr } from './board-early-reads.ts';
 import { createBoardHomeRegion } from './board-home-region.ts';
@@ -122,6 +124,9 @@ export interface BoardBootEnv {
   loadPresenceStrip?: () => Promise<WaStrip>;
   /** What the page asked for before this bundle arrived (`board-early-reads.ts`). */
   early?: EarlyReads | null;
+  /** This browser's kept copies (`board-device-copy.ts`). A boot without a
+   *  store keeps no copy and shows none. */
+  copies?: DocCacheStore | null;
 }
 
 // The deadline every boot claim is decided by now lives with the claims
@@ -233,10 +238,11 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // comes back with no state, which the server never refuses, or with the
   // snapshot this load fetched from that same doc. The snapshot is `no-store`
   // for this reason too: a kept one could be refused again on every reload.
+  // The copy this device keeps never enters this doc (`board-device-copy.ts`).
   client.onReset(() => location.reload());
   client.onReady(loadWidgetOnce);
   // The board doc as the page already asked for it; the socket waits for it.
-  const seeded = seed.into(client);
+  void seed.into(client);
   const tasksMap = client.ydoc.getMap('tasks');
   const wsMap = client.ydoc.getMap('workspace');
 
@@ -252,11 +258,32 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // `?format=json` is what asks for the RECORD. This path also serves the
   // board page — one address, HTML by default — so a read without it would
   // hand this fetch the shell that is currently running it.
-  const initialRead = earlyOr(env.early?.record, () =>
-    fetchJson<{ workspace: BoardWorkspaceInfo }>(
-      `/workspaces/${encodeURIComponent(workspaceId)}?format=json`,
-    ),
-  );
+  const readRecord = async (): Promise<{ workspace: BoardWorkspaceInfo } | null> => {
+    try {
+      const res = await fetch(`/workspaces/${encodeURIComponent(workspaceId)}?format=json`);
+      deviceCopy.heard(res.status);
+      return res.ok ? await res.json() : null;
+    } catch {
+      return null;
+    }
+  };
+  const initialRead = earlyOr(env.early?.record, readRecord);
+
+  // The rows kept on this device, drawn until the server's are in. Nothing
+  // below waits for them.
+  let copyChanged = (): void => {};
+  const deviceCopy = boardDeviceCopy({
+    workspaceId,
+    store: env.copies ?? null,
+    storage: localStorage,
+    session,
+    record: initialRead,
+    ask: readRecord,
+    seed,
+    client,
+    page: window,
+    onChange: () => copyChanged(),
+  });
 
   // Same order as the doc surface: the write answer decides whether the name
   // prompt is worth showing. See signin/write-gate.ts.
@@ -317,11 +344,17 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // that must follow it — `board-projection.ts`. The header paints once from
   // the REST read, whether or not the socket above has synced; the maps
   // arrive through a thunk so the projection reads whatever it holds by then.
+  /** Whether the last read took its rows from this device's copy. */
+  let fromCopy = false;
   const { readProjection, syncHeader, syncTabTitle } = createBoardProjection({
     state,
     workspaceId,
     document,
-    maps: () => ({ tasks: tasksMap, ws: wsMap }),
+    maps: () => {
+      const kept = deviceCopy.rows();
+      fromCopy = kept !== null;
+      return { tasks: kept ?? tasksMap, ws: wsMap };
+    },
   });
   // The REST read above already knows whether this board is retired, and the
   // board doc's first sync can be a second away on a cold connection. Paint
@@ -810,6 +843,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // phases are in or at the fallback deadline if the ydoc never syncs.
   let msToBoot = 0;
   let msToFirstProjection: number | null = null;
+  let msToDeviceCopy: number | null = null;
   let loadReportSent = false;
   const sendLoadReport = (): void => {
     if (loadReportSent) return;
@@ -819,6 +853,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
       msToBoot,
       msToFirstProjection,
       earlyCopy: seed.outcome(),
+      msToDeviceCopy,
     });
   };
   // ── Wiring ──────────────────────────────────────────────────────────────
@@ -1042,7 +1077,11 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
       },
     },
   });
-  autoWalkTick = deepLinkTick;
+  // A claim in the address is settled on the server's queue, not on a copy's:
+  // an item answered since would open here and vanish at the sync.
+  autoWalkTick = () => {
+    if (deviceCopy.rows() === null) deepLinkTick();
+  };
   chainWalkDrain = drainToNextBoard;
 
   // The board itself — bands and rows. Same island contract as the ones in
@@ -1062,9 +1101,20 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
 
   // First paint from REST (the ydoc syncs in behind it), then the
   // REST-backed regions.
-  readProjection();
-  renderAll();
+  const draw = (): void => {
+    // Until the doc brings the board's own fields, the name comes from the
+    // record and the goals from wherever the rows do.
+    if (initial && !wsMap.has('id')) {
+      const { workspace } = initial;
+      state.info = { ...workspace, goals: deviceCopy.goals() ?? workspace.goals };
+    }
+    readProjection();
+    renderAll();
+    if (fromCopy) msToDeviceCopy ??= Math.round(performance.now());
+  };
+  draw();
   msToBoot = Math.round(performance.now());
+  copyChanged = () => repaintGuard.schedule(draw);
   // The ydoc's initial sync is the phase boundary, not the first tasksMap
   // mutation: an empty workspace's sync changes no task and would otherwise
   // report boot-only after the fallback, and any later peer edit would be
@@ -1092,10 +1142,18 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
     walkSources.projection = true;
     autoWalkTick?.();
   };
-  client.onReady(projected);
-  void seeded.then((landed) => {
-    if (landed) projected();
+  const serverShown = (): void => {
+    // The observers have drawn it by now, unless the board is empty and its
+    // state moved nothing: the copy's rows still have to go.
+    if (fromCopy) repaintGuard.schedule(draw);
+    projected();
+  };
+  // Ready can come from a broadcast, ahead of the whole state. Rows from the
+  // copy stay up until that is in, and the load is not reported before it.
+  client.onReady(() => {
+    if (deviceCopy.rows() === null) serverShown();
   });
+  seed.onServerState(serverShown);
   // Fallback: a load whose ydoc never syncs is the slowest kind and must
   // still get recorded — report boot-only after 15s rather than never.
   setTimeout(sendLoadReport, 15_000);
@@ -1107,7 +1165,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // so the SSE refresh calls it safely.
   void loadReviewItems().then(() => {
     walkSources.reviewItems = true;
-    deepLinkTick();
+    autoWalkTick?.();
   });
   // A deep link straight to /home needs its payload without a nav tap.
   if (state.pane === 'home') void loadHome();

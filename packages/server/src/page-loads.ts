@@ -24,6 +24,7 @@ import {
   PAGE_LOAD_BUDGET_MS,
   PAGE_TYPES,
   type PageType,
+  SNAPSHOT_WORDS,
   contentReading,
   pageTypeOf,
 } from './slow-load-alarm.ts';
@@ -77,9 +78,15 @@ export function loadReportRefusal(body: unknown): string | null {
   if (pageTypeOf((body as LoadReportReading).page) === null) {
     return `page must be one of ${PAGE_TYPES.join(', ')}`;
   }
-  const { earlyCopy } = body as LoadReportReading;
+  const { earlyCopy, snapshot, msToDeviceCopy } = body as LoadReportReading;
   if (earlyCopy !== undefined && !(EARLY_COPY_WORDS as readonly unknown[]).includes(earlyCopy)) {
     return `earlyCopy must be one of ${EARLY_COPY_WORDS.join(', ')}`;
+  }
+  if (snapshot !== undefined && !(SNAPSHOT_WORDS as readonly unknown[]).includes(snapshot)) {
+    return `snapshot must be one of ${SNAPSHOT_WORDS.join(', ')}`;
+  }
+  if (msToDeviceCopy !== undefined && !wholeMs(msToDeviceCopy)) {
+    return `msToDeviceCopy must be whole ms from 0 to ${NAV_SPLIT_MAX_MS}`;
   }
   return navigationSplitRefusal(body as Record<string, unknown>);
 }
@@ -96,6 +103,8 @@ export function loadReportRefusal(body: unknown): string | null {
  * `nextHopProtocol` is a short ALPN token such as `h2` or `http/1.1`.
  */
 const NAV_SPLIT_MAX_MS = 60 * 60 * 1000;
+const wholeMs = (v: unknown): boolean =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= NAV_SPLIT_MAX_MS;
 // `+` for an older Chromium's `http/2+quic/46`.
 const NEXT_HOP_PROTOCOL = /^[a-z0-9][a-z0-9.+/-]{0,31}$/i;
 
@@ -103,7 +112,7 @@ function navigationSplitRefusal(body: Record<string, unknown>): string | null {
   for (const key of NAV_SPLIT_MS_FIELDS) {
     const v = body[key];
     if (v === undefined || v === null) continue;
-    if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > NAV_SPLIT_MAX_MS) {
+    if (!wholeMs(v)) {
       return `${key} must be null or whole ms from 0 to ${NAV_SPLIT_MAX_MS}`;
     }
   }

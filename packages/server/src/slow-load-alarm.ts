@@ -113,11 +113,19 @@ export interface LoadReportReading {
   msToFrameLoad?: unknown;
   /** A board's: what became of its early copy (`EARLY_COPY_WORDS`). */
   earlyCopy?: unknown;
+  /** A board drawn first from the reader's own device: when those rows were
+   *  on screen, and what became of the server's early copy. Never judged:
+   *  `msToContent` is still the server's current list. */
+  msToDeviceCopy?: unknown;
+  snapshot?: unknown;
 }
 
-/** What a board may say became of the copy of its doc the page's HTML asked
- *  for (`EarlyCopy` in the app's `board-early-reads.ts`). */
-export const EARLY_COPY_WORDS = ['used', 'none', 'failed', 'stalled', 'slow', 'waiting'] as const;
+/** What may become of the copy of a board's doc the page's HTML asked for
+ *  (`EarlyCopy` in the app's `board-early-reads.ts`). */
+export const SNAPSHOT_WORDS = ['used', 'none', 'failed', 'stalled', 'slow', 'waiting'] as const;
+/** What a board's report says as `earlyCopy`: one of those, or `device` for
+ *  a load that first drew the copy kept on the reader's device. */
+export const EARLY_COPY_WORDS = [...SNAPSHOT_WORDS, 'device'] as const;
 
 /**
  * The navigation split's ms fields, as the app's `navigationSplit` sends them:
@@ -328,6 +336,8 @@ export class SlowLoadAlarm {
       ...navigationExtra(report),
       ...frameExtra(report),
       ...(typeof report.earlyCopy === 'string' ? { earlyCopy: report.earlyCopy } : {}),
+      ...(typeof report.snapshot === 'string' ? { snapshot: report.snapshot } : {}),
+      ...(finite(report.msToDeviceCopy) ? { msToDeviceCopy: String(report.msToDeviceCopy) } : {}),
     });
     return verdict;
   }

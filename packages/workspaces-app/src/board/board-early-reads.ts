@@ -74,6 +74,8 @@ export const MAX_TICKS = 20;
 const MSG_SYNC = 0;
 const isSyncStep1 = (frame: Uint8Array): boolean =>
   frame[0] === MSG_SYNC && frame[1] === syncProtocol.messageYjsSyncStep1;
+const isSyncStep2 = (frame: Uint8Array): boolean =>
+  frame[0] === MSG_SYNC && frame[1] === syncProtocol.messageYjsSyncStep2;
 
 /** The board doc's early copy, and the socket's wait for it. */
 export interface BoardSeed {
@@ -82,15 +84,43 @@ export interface BoardSeed {
   /** Start the wait. True once the copy is in the doc, false if it never will be. */
   into(client: Pick<FeedbackClient, 'ydoc' | 'ws' | 'onStatus'>): Promise<boolean>;
   outcome(): EarlyCopy;
+  /** Whether the doc holds the server's whole state, from the early copy or
+   *  the socket's sync. True from just before it is put in, so what watches
+   *  the doc change already reads it so. A broadcast is not the whole state. */
+  serverStateIn(): boolean;
+  /** Called once the whole state is in the doc; at once if it already is. */
+  onServerState(cb: () => void): void;
 }
 
 export function boardSeed(early: EarlyReads | null | undefined): BoardSeed {
   let outcome: EarlyCopy = early ? 'waiting' : 'none';
+  let whole = false;
+  let told = false;
+  let tell: (() => void)[] = [];
+  const announce = (): void => {
+    if (told || !whole) return;
+    told = true;
+    for (const cb of tell) cb();
+    tell = [];
+  };
   return {
     // Only step 1 is let through while the copy is awaited. The page has asked
     // for nothing yet, so any other frame is a broadcast.
-    acceptSync: (frame) => outcome !== 'waiting' || isSyncStep1(frame),
+    acceptSync(frame) {
+      if (outcome === 'waiting') return isSyncStep1(frame);
+      if (!whole && isSyncStep2(frame)) {
+        whole = true;
+        // The client applies the frame in this same task.
+        queueMicrotask(announce);
+      }
+      return true;
+    },
     outcome: () => outcome,
+    serverStateIn: () => whole,
+    onServerState(cb) {
+      if (told) cb();
+      else tell.push(cb);
+    },
     async into(client) {
       if (!early) return false;
       let letGo = (): void => {};
@@ -130,10 +160,13 @@ export function boardSeed(early: EarlyReads | null | undefined): BoardSeed {
       try {
         // The socket as the origin: this is the server's own state, so the
         // client must not send it back (`docUpdate` in core's `ws-client.ts`).
+        whole = true;
         Y.applyUpdate(client.ydoc, new Uint8Array(bytes), client.ws);
         settle('used');
+        announce();
         return true;
       } catch {
+        whole = told;
         settle('failed');
         return false;
       }
