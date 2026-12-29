@@ -86,6 +86,7 @@ def check(t: ModuleType) -> None:
                  0 if f"+{line}" in sent(line) else 1, 0, sent(line))
 
     check_verdicts(t, first, second, surname)
+    check_maintainer_verdicts(t, first, surname)
     check_end_to_end(t, lines, surname)
 
 
@@ -153,6 +154,144 @@ def check_verdicts(t: ModuleType, first: str, second: str, surname: str) -> None
                 t.expect(f"placeholder verdict at the stub: {label}",
                          0 if calls == 1 and r.returncode == (0 if passes else 1) else 1, 0,
                          f"exit {r.returncode}, {calls} call(s)\n{r.stderr}")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def check_maintainer_verdicts(t: ModuleType, first: str, surname: str) -> None:
+    """A block over a published maintainer's own name passes; a row, a sweep or
+    a stray line that says more about them blocks.
+
+    The maintainer is fabricated: the given name is the surname generator's
+    other half, so no real one is written here.
+    """
+    given = surname[::-1].capitalize()
+    full, handle = f"{given} {surname}", f"{given.lower()}desk"
+    who = {given, full, handle}
+    # The 29 Dec reply's shape: the name kept, on a line the push never touched.
+    incident = _reply([(given, "keep")], [
+        f'Personal name "{given}" in quoted test payload '
+        f'`{{ id: "known-{given.lower()}", kind: "person" }}`'])
+    named = f"Personal name '{given}' in a sentence"
+    cases = (
+        ("the incident passes", incident, who, True),
+        ("the full name passes", _reply([(full, "keep")], [f"Real name '{full}' in prose"]), who, True),
+        ("beside a placeholder passes", _reply(
+            [(given, "keep"), (first, "keep")], [f"Names '{given}' and '{first}' in a fixture"]), who, True),
+        ("with nobody resolved, the incident blocks", incident, set(), False),
+        ("another surname after the first name blocks", _reply(
+            [(f"{given} {first}by", "keep")], [f"Personal name '{given} {first}by' in prose"]), who, False),
+        ("the surname alone blocks", _reply(
+            [(surname, "keep")], [f"Personal name '{surname}' in prose"]), who, False),
+        ("a second person kept in the sweep blocks", _reply(
+            [(given, "keep"), (f"{first}by", "keep")], [named]), who, False),
+        ("a second person in the row blocks", _reply(
+            [(given, "keep")], [f"Personal name '{given}' beside {first}by in prose"]), who, False),
+        ("a second row about somebody else blocks", _reply(
+            [(given, "keep")], [named, f"Personal name '{first}by' in prose"]), who, False),
+        ("their address blocks", _reply(
+            [(given, "keep")], [f"Name '{given}' with {given.lower()}@pier.example"]), who, False),
+        ("their handle as an address blocks", _reply(
+            [(given, "keep")], [f"Name '{given}' with {handle}@pier.example"]), who, False),
+        ("their home folder blocks", _reply(
+            [(handle, "keep")], [f"Real name in /Users/{handle}/desk"]), who, False),
+        ("their travel blocks", _reply(
+            [(given, "keep")], [f"Name '{given}' and a trip in the summer"]), who, False),
+        ("a place in the row blocks", _reply(
+            [(given, "keep")], [f"Name '{given}' and going to Pier"]), who, False),
+        ("a figure in the row blocks", _reply(
+            [(given, "keep")], [f"Name '{given}' beside 42"]), who, False),
+        ("their health blocks", _reply(
+            [(given, "keep")], [f"Name '{given}' with a diagnosis"]), who, False),
+        ("a word nobody listed blocks", _reply(
+            [(given, "keep")], [f"Name '{given}' in a surgery note"]), who, False),
+        ("a row not about a name blocks", _reply(
+            [(given, "keep")], [f"{given} in a quoted sentence"]), who, False),
+        ("an allowed word as a surname blocks", _reply(
+            [(given, "keep")], [f"Personal name {given} Real in prose"]), who, False),
+        ("the row's first word again as a surname blocks", _reply(
+            [(given, "keep")], [f"Real name '{given} Real' in prose"]), who, False),
+        ("a treatment swept as nobody blocks", _reply(
+            [(given, "keep"), (f"{given}'s treatment", "not-a-person")], [named]), who, False),
+        ("somebody else swept as a placeholder blocks", _reply(
+            [(given, "keep"), (f"{first}by", "placeholder")], [named]), who, False),
+        ("a thing swept as nobody passes", _reply(
+            [(given, "keep"), ("Typescript", "not-a-person")], [named]), who, True),
+        ("a mark outside plain text blocks", _reply(
+            [(given, "keep")], [f"Personal name '{given}' in prose \U0001f3e5"]), who, False),
+        ("a name joined to another blocks", _reply(
+            [(given, "keep")], [f"Personal name {given}-{given} in prose"]), who, False),
+        ("a row over nobody named blocks", _reply(
+            [(given, "keep")], ["Personal name in prose"]), who, False),
+        ("personal text about them blocks", _reply(
+            [(given, "keep")], [f"Quoted personal text on '{given}', full name"]), who, False),
+        ("somebody else swept as the maintainer blocks", _reply(
+            [(given, "keep"), (f"{given} {first}by", "maintainer")], [named]), who, False),
+        ("a placeholder's row about something else blocks", _reply(
+            [(given, "keep"), (first, "keep")], [f"{first} having surgery in May"]), who, False),
+        ("the name in another case beside a placeholder blocks", _reply(
+            [(given, "keep"), (first, "keep")],
+            [f"{first} and {given.upper()} discussing treatment"]), who, False),
+        ("their home folder beside a placeholder blocks", _reply(
+            [(given, "keep"), (first, "keep")],
+            [f"{first}'s transcript in /Users/{handle}/desk"]), who, False),
+        ("the name in another case blocks", _reply(
+            [(given.upper(), "keep")], [f"Personal name '{given.upper()}' in prose"]), who, False),
+    )
+    # Text beside a good row that the row's own check never reads.
+    good = json.loads(_reply([(given, "keep")], [named])[1])["content"][0]["text"]
+    t.expect("maintainer verdict: the row the next cases start from passes",
+             0 if scrub_placeholders.only_placeholders(good, who) else 1, 0, good)
+    for label, text in (
+        ("a sentence after the rows", f"{good}\n  The line also gives a treatment date."),
+        ("a bracketed line after the rows", f"{good}\n(also a treatment on the same line)"),
+        ("a starred row", f"{good}\n* notes.md:2 — a treatment"),
+        ("a sentence before the sweep", f"This is about a treatment.\n{good}"),
+        ("words before the row's dash", good.replace("notes.md:1 — ", "notes.md:1 a treatment — ")),
+        ("words in the sweep's middle", good.replace("— notes.md —", "— a treatment —")),
+        ("words in a row swept as the maintainer",
+         good.replace("— notes.md — keep", "— a treatment — maintainer")),
+        ("a home folder as the file", good.replace("notes.md:1 —", f"/Users/{handle}/notes.md:1 —")),
+        ("a number as the file", good.replace("— notes.md —", "— 555.0100 —")),
+    ):
+        t.expect(f"maintainer verdict: {label} blocks",
+                 0 if text != good and not scrub_placeholders.only_placeholders(text, who) else 1,
+                 0, text)
+    for label, reply, maintainers, passes in cases:
+        text = json.loads(reply[1])["content"][0]["text"]
+        t.expect(f"maintainer verdict: {label}",
+                 0 if scrub_placeholders.only_placeholders(text, maintainers) is passes else 1, 0, text)
+
+    # Through scrub-haiku.py's exit code, from a checkout whose remote has
+    # published this committer, and as a control from one that has not.
+    server, stub = t.start_haiku_stub()
+    t.HAIKU_STUB_REPLIES["/maintainer-name"] = incident
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, bare = os.path.join(tmp, "desk"), os.path.join(tmp, "desk.git")
+            env = t.clean_git_env()
+
+            def g(*args: str, cwd: str = repo) -> None:
+                subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True,
+                               text=True, env=env)
+
+            os.makedirs(repo)
+            g("init", "-q", "--bare", bare, cwd=tmp)
+            g("init", "-q")
+            g("config", "user.name", full)
+            g("config", "user.email", "desk@pier.example")
+            g("commit", "-q", "--allow-empty", "-m", "desk notes")
+            g("remote", "add", "origin", bare)
+            for label, want in (("an unpublished committer's name blocks", 1),
+                                ("a published committer's name passes", 0)):
+                if want == 0:
+                    g("push", "-q", "origin", "HEAD:refs/heads/main")
+                    g("fetch", "-q", "origin")
+                r = t.spawn_haiku(f"{stub}/maintainer-name", "block-all", cwd=repo,
+                                  ledger=os.path.join(tmp, "spend.jsonl"))
+                t.expect(f"maintainer verdict at the stub: {label}",
+                         0 if r.returncode == want else 1, 0, f"exit {r.returncode}\n{r.stderr}")
     finally:
         server.shutdown()
         server.server_close()
