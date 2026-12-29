@@ -9,6 +9,7 @@
  * window. Every part cuts the network once more after the last try, which
  * `probesOffline` counts; only `identity` checks that a session answering as
  * somebody else clears the copy.
+ * No single run plays more than two tries in a row; one used to play three.
  *
  * A module of its own so `doc-save-race-parts.test.ts` can read it without
  * running the driver, whose top level starts a run. Each part has a test file,

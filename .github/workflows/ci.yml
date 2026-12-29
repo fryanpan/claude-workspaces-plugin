@@ -203,6 +203,22 @@ name: CI
 # run is 20 jobs (1 gates-build + 3 + 10 + 5 + ci). The passes above name them
 # where they were measured. The shard counts are as they were.
 #
+# THE ELEVENTH PASS, 2026-12-29. The freed jobs go to the shards that are
+# left: 34 jobs (1 gates-build + 4 + 20 + 8 + ci). From the first browser
+# shard's start to the last one's end took 80s at the median of the last 12
+# main runs with both engines, and 92-100s in the three runs at 20 jobs. In
+# the first four attempts at 34 (run 52609959545) it took 52-62s.
+#
+# More shards alone would not have done it. A browser shard spends about 20s
+# before its tests, so a file over ~30s sets the time by itself at any count.
+# Four such files (33-49s) became parts, and both duration tables were
+# refreshed, because the heaviest file had a stale light weight and started
+# last. The time a runner is late to arrive (up to 15s) is in the span and is
+# not ours to remove.
+#
+# The limit of 40 jobs is the account's. One run of 34 fits; of two at once,
+# most of the second waits for the first.
+#
 # WHAT DID NOT CHANGE. Every gate that ran before runs now — `bun run
 # verify:parity` is the enforcement, and it reads EVERY job in this file
 # (except the ones scripts/verify.ts documents as non-gating), so a gate
