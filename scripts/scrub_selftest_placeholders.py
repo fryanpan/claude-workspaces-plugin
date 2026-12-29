@@ -160,7 +160,8 @@ def check_verdicts(t: ModuleType, first: str, second: str, surname: str) -> None
 
 
 def check_maintainer_verdicts(t: ModuleType, first: str, surname: str) -> None:
-    """A block over a published maintainer's own name passes, and nothing wider.
+    """A block over a published maintainer's own name passes; a row, a sweep or
+    a stray line that says more about them blocks.
 
     The maintainer is fabricated: the given name is the surname generator's
     other half, so no real one is written here.
@@ -206,10 +207,40 @@ def check_maintainer_verdicts(t: ModuleType, first: str, surname: str) -> None:
         ("a word nobody listed blocks", _reply(
             [(given, "keep")], [f"Name '{given}' in a surgery note"]), who, False),
         ("a row not about a name blocks", _reply(
-            [(given, "keep")], [f"Something {given} said to a neighbour"]), who, False),
+            [(given, "keep")], [f"{given} in a quoted sentence"]), who, False),
+        ("their surname-to-be, an allowed word capitalised, blocks", _reply(
+            [(given, "keep")], [f"Personal name {given} Field in prose"]), who, False),
+        ("personal text about them blocks", _reply(
+            [(given, "keep")], [f"Quoted personal text on '{given}', full name"]), who, False),
+        ("somebody else swept as the maintainer blocks", _reply(
+            [(given, "keep"), (f"{given} {first}by", "maintainer")], [named]), who, False),
+        ("a placeholder's row about something else blocks", _reply(
+            [(given, "keep"), (first, "keep")], [f"{first} having surgery in May"]), who, False),
+        ("the name in another case beside a placeholder blocks", _reply(
+            [(given, "keep"), (first, "keep")],
+            [f"{first} and {given.upper()} discussing treatment"]), who, False),
+        ("their home folder beside a placeholder blocks", _reply(
+            [(given, "keep"), (first, "keep")],
+            [f"{first}'s transcript in /Users/{handle}/desk"]), who, False),
         ("the name in another case blocks", _reply(
             [(given.upper(), "keep")], [f"Personal name '{given.upper()}' in prose"]), who, False),
     )
+    # Text beside a good row that the row's own check never reads.
+    good = json.loads(_reply([(given, "keep")], [named])[1])["content"][0]["text"]
+    t.expect("maintainer verdict: the row the next cases start from passes",
+             0 if scrub_placeholders.only_placeholders(good, who) else 1, 0, good)
+    for label, text in (
+        ("a sentence after the rows", f"{good}\n  The line also gives a treatment date."),
+        ("a bracketed line after the rows", f"{good}\n(also a treatment on the same line)"),
+        ("a starred row", f"{good}\n* notes.md:2 — a treatment"),
+        ("a sentence before the sweep", f"This is about a treatment.\n{good}"),
+        ("words before the row's dash", good.replace("notes.md:1 — ", "notes.md:1 a treatment — ")),
+        ("words in the sweep's middle", good.replace("— notes.md —", "— a treatment —")
+         .replace("— notes.md:1 —", "— a treatment —")),
+    ):
+        t.expect(f"maintainer verdict: {label} blocks",
+                 0 if text != good and not scrub_placeholders.only_placeholders(text, who) else 1,
+                 0, text)
     for label, reply, maintainers, passes in cases:
         text = json.loads(reply[1])["content"][0]["text"]
         t.expect(f"maintainer verdict: {label}",

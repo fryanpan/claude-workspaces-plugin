@@ -20,12 +20,14 @@ about those names and nothing else:
   name no mailbox exists under (`alice@harborlight.example`). The 16 Dec
   block was Haiku quoting that address in its row.
 
-A maintainer's own published name (`scrub_git.maintainer_names`) counts the same
-way, because the prompt already calls it never a leak and Haiku still blocks on
-it: on 29 Dec it refused a push over a maintainer's first name on an unchanged
-line that has long been public. A placeholder has no private life and a
-maintainer does, so a row naming one must also say it is about a name, in the
-few words `_ABOUT_A_NAME` lists and no others.
+A maintainer's name (`scrub_git.maintainer_names`, the committer once published)
+gets a second, stricter reading, `_only_maintainers_named`. The prompt calls
+that name never a leak and Haiku still blocks on it: on 29 Dec it refused a
+push over a first name on an unchanged, long-public line. A placeholder has no
+private life and a maintainer does, so every line of the reply has to fit, and
+a row may say only that it is a name and what kind of text it sits in. What
+this cannot see is a fact Haiku left out of its reply, or another person known
+by exactly the maintainer's name.
 
 Anything the reply does not prove keeps the block. A malformed sweep, an
 empty LEAKS list, a row about an email, or any other name marked `keep` all
@@ -51,16 +53,18 @@ _NOT_A_NAME = re.compile(
 )
 _QUOTED = re.compile(r"'([^']+)'|\"([^\"]+)\"|`([^`]+)`|“([^”]+)”|‘([^’]+)’")
 
-# The only words a row naming a maintainer may use besides the name: what says
-# that it is a name and what kind of text it sits in. A list of words for a
-# private life would always miss one, so any word not here blocks.
+
+# The only words a row over a maintainer's name may use besides the name and
+# the placeholders. A list of words for a private life would always miss one,
+# so any word not here blocks. `personal` is allowed before `name` alone.
 _ABOUT_A_NAME = frozenset(
-    "a an and appears as author code comment committer data doc docs documentation example "
+    "a an added and appears as author code comment committer doc docs documentation example "
     "field first fixture full given human id in is kind known last line maintainer name named "
-    "names of on payload person personal prose quoted real sample sentence string test text "
-    "the used value".split())
-# Stands in for a maintainer's name while the reply is read.
-_STAND_IN = scrub_names.PLACEHOLDER_NAMES[0]
+    "names of on payload person prose quoted real sample sentence string test text the used "
+    "value".split())
+# A file, or a file and its line.
+_WHERE = re.compile(r"[\w./-]+(?:\.\w+|:\d+)$")
+_PLAIN = re.compile(r"[\w\s'\"`“”‘’{}():;,.-]*$")
 
 
 def _section(text: str, head: str) -> Optional[List[str]]:
@@ -120,48 +124,78 @@ def _fixture_address(address: str) -> bool:
     return all(label in names for label in labels[:-1]) and local in names
 
 
-def _maintainer_pattern(maintainers: Iterable[str]) -> Optional[re.Pattern]:
-    """Each name whole and as written, longest first; never part of an
-    address, a path, a domain or a longer word."""
-    names = sorted({n.strip() for n in maintainers if n.strip()}, key=len, reverse=True)
-    if not names:
-        return None
-    return re.compile(r"(?<![\w.@/~+-])(?:" + "|".join(map(re.escape, names))
-                      + r")(?![\w@/+-]|\.\w)")
+def _only_says_a_name(text: str, whole: "re.Pattern[str]", names: Iterable[str]) -> bool:
+    """`text` holds nothing but allowed names and `_ABOUT_A_NAME`'s words."""
+    lowered = {n.lower() for n in names}
+    left = re.sub(r"\b[Pp]ersonal (?=names?\b)", "", whole.sub(" ", text))
+    words = re.findall(r"\w+", re.sub(r"['’]s\b", "", left))
+    # Only the row's first word may be capitalised: "Field" after a first name
+    # is a surname, not the word "field".
+    first = re.match(r"\w+", text)
+    return bool(_PLAIN.match(text)) and all(
+        w in _ABOUT_A_NAME or w in lowered or w in scrub_names.PLACEHOLDER_SPELLINGS
+        or (first is not None and w == first.group(0) and w.lower() in _ABOUT_A_NAME)
+        for w in words)
 
 
-def _only_about_the_name(said: str, maintainers: Iterable[str]) -> bool:
-    """A row naming a maintainer says so and says nothing else about them.
-    `said` has the stand-in where the name was; an id may hold it in lower case."""
-    allowed = _ABOUT_A_NAME | {_STAND_IN.lower()} | {n.strip().lower() for n in maintainers}
-    words = re.findall(r"\w+", re.sub(r"['’]s\b", "", said))
-    return (any(w.lower() in ("name", "names") for w in words)
-            and all(w.lower() in allowed or w in scrub_names.PLACEHOLDER_SPELLINGS for w in words))
+def _only_maintainers_named(reply: str, maintainers: Iterable[str]) -> bool:
+    """True when every line of the reply is about nothing but a maintainer's
+    name, beside placeholders or alone. One line that does not fit blocks."""
+    names = {n.strip() for n in maintainers if n.strip()}
+    lines = [line.strip() for line in reply.split("\n") if line.strip()]
+    if not names or "VERDICT: LEAKS_FOUND" not in lines or lines[0] != "NAMES:":
+        return False
+    cut = lines.index("VERDICT: LEAKS_FOUND")
+    sweep, leaks = lines[1:cut], lines[cut + 2:]
+    if not sweep or not leaks or lines[cut + 1] != "LEAKS:":
+        return False
+    # Whole and as written: never part of an address, a path or a longer word.
+    whole = re.compile(r"(?<![\w.@/~+-])(?:"
+                       + "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+                       + r")(?![\w@/+-]|\.\w)")
+    for row in sweep:
+        parts = _SPLIT.split(row[2:]) if row.startswith("- ") else []
+        if len(parts) != 3:
+            return False
+        name, where = parts[0].strip("`'\"* "), parts[1].strip()
+        verdict = parts[2].strip().strip("`*").lower()
+        if verdict not in _VERDICTS or (verdict == "maintainer" and name not in names):
+            return False
+        if verdict == "keep" and not (
+                (name in names or _only_placeholders(name))
+                and (_WHERE.match(where) or _only_says_a_name(where, whole, names))):
+            return False
+    for row in leaks:
+        parts = _SPLIT.split(row[2:], maxsplit=1) if row.startswith("- ") else []
+        if len(parts) != 2 or not _WHERE.match(parts[0]):
+            return False
+        said = parts[1].strip()
+        if (not (whole.search(said) or _names_a_placeholder(said))
+                or not re.search(r"\bnames?\b", said, re.IGNORECASE)
+                or not _only_says_a_name(said, whole, names)):
+            return False
+    return True
 
 
 def only_placeholders(reply: str, maintainers: Iterable[str] = ()) -> bool:
-    """True when a LEAKS_FOUND reply blocks over sanctioned placeholders, or
-    the names of this repository's published maintainers, alone."""
-    names = list(maintainers)
-    pattern = _maintainer_pattern(names)
+    """True when a LEAKS_FOUND reply blocks over sanctioned placeholders alone,
+    or over the names in `maintainers` under the stricter reading."""
+    return _placeholders_alone(reply) or _only_maintainers_named(reply, maintainers)
 
-    def stand_in(text: str) -> str:
-        return pattern.sub(_STAND_IN, text) if pattern else text
 
+def _placeholders_alone(reply: str) -> bool:
+    """True when a LEAKS_FOUND reply blocks over sanctioned placeholders alone."""
     sweep = _sweep(reply)
     leaks = _section(reply, "LEAKS")
     if not sweep or not leaks:
         return False
     kept = [name for name, verdict in sweep if verdict == "keep"]
-    if not kept or not all(_only_placeholders(stand_in(name)) for name in kept):
+    if not kept or not all(_only_placeholders(name) for name in kept):
         return False
     for row in leaks:
         # "<file>:<line> — <description>": the path may say "project" or
         # "repo" without the finding being about one, so only the words judge.
-        written = _SPLIT.split(row, maxsplit=1)[-1].strip()
-        said = stand_in(written)
-        if said != written and not _only_about_the_name(said, names):
-            return False
+        said = _SPLIT.split(row, maxsplit=1)[-1]
         # `_marks` lower-cases what it finds, so a fixture address is taken
         # out of the row as written, before it is read for marks.
         # The match must start the address: `_EMAIL` reads ASCII only, so in
