@@ -16,21 +16,27 @@ const DRIVER = join(import.meta.dirname, 'kept-shell-browser-driver.ts');
 const SUITE_MS = 200_000;
 const SPAWN_MS = 190_000;
 
-let run: KeptShellRun | null = null;
-const result = (): KeptShellRun => {
-  if (!run) throw new Error('the driver printed nothing');
-  return run;
-};
+let run: Partial<KeptShellRun> = {};
+let steps = '';
+/** One step's findings; a driver that stopped before it says where. */
+function found<K extends keyof KeptShellRun>(key: K): KeptShellRun[K] {
+  const value = run[key];
+  if (value === undefined) throw new Error(`the driver stopped before "${key}":\n${steps}`);
+  return value;
+}
 
 describe.skipIf(CHROME === null)('a page opened before on this device', () => {
   beforeAll(() => {
     const r = spawnSync('bun', [DRIVER], { encoding: 'utf8', timeout: SPAWN_MS });
-    expect(r.status, r.stderr).toBe(0);
-    run = JSON.parse(r.stdout.trim().split('\n').pop() ?? '') as KeptShellRun;
+    steps = r.stderr
+      .split('\n')
+      .filter((l) => l.startsWith('[kept-shell'))
+      .join('\n');
+    run = JSON.parse(r.stdout.trim().split('\n').pop() || '{}') as Partial<KeptShellRun>;
   }, SUITE_MS);
 
   it("shows the doc's text before the server has answered for the page", () => {
-    const { held } = result();
+    const held = found('held');
     expect(held.text).toContain('The tide table for Harborlight.');
     // Not the worker giving up on a slow server: it never asked for the page
     // on the reader's behalf, only checked beside it.
@@ -39,8 +45,7 @@ describe.skipIf(CHROME === null)('a page opened before on this device', () => {
   });
 
   it('a refused reader ends on what the server said, after one check and one load', () => {
-    const { refused, readmitted } = result();
-    expect(refused).toEqual([
+    expect(found('refused')).toEqual([
       {
         answer: 'a sign-in redirect',
         landed: 'Riverbend sign-in',
@@ -55,11 +60,11 @@ describe.skipIf(CHROME === null)('a page opened before on this device', () => {
         asks: 1,
       }),
     ]);
-    expect(readmitted).toContain('The tide table for Harborlight.');
+    expect(found('readmitted')).toContain('The tide table for Harborlight.');
   });
 
   it('a new build is picked up with no notice when nobody has touched the page', () => {
-    const { deployed } = result();
+    const deployed = found('deployed');
     expect(deployed.entries).toHaveLength(2);
     expect(deployed.entries[1]).not.toBe(deployed.entries[0]);
     expect(deployed.notice).toBe(false);
@@ -67,7 +72,7 @@ describe.skipIf(CHROME === null)('a page opened before on this device', () => {
   });
 
   it('a new build waits for the reader when they have typed, and keeps the words', () => {
-    const { typed } = result();
+    const typed = found('typed');
     expect(typed.pages).toBe(1);
     expect(typed.text).toContain('Alice checked it at noon.');
     expect(typed.entries).toHaveLength(2);
@@ -76,11 +81,11 @@ describe.skipIf(CHROME === null)('a page opened before on this device', () => {
   });
 
   it("a board starts from the one kept board page, with its own tasks and no other board's", () => {
-    const { board, reported } = result();
+    const board = found('board');
     expect(board.shown).toContain('Paint the ferry');
     expect(board.shown).not.toContain('Survey the pilings');
     expect(board.navigations).toBe(0);
     expect(board.title).toContain('Riverbend');
-    expect(reported).toBe(true);
+    expect(found('reported')).toBe(true);
   });
 });

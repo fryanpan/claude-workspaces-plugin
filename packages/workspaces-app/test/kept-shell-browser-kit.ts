@@ -28,7 +28,7 @@ import {
 } from '../../../scripts/ui-shot-lib.ts';
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
 import { buildWidget } from '../../widget/test/frame-driver-kit.ts';
-import { type GateRule, type PageGate, startPageGate } from './page-gate.ts';
+import { type GateRule, type PageGate, htmlAnswer, startPageGate } from './page-gate.ts';
 
 export async function until<T>(
   what: string,
@@ -191,9 +191,9 @@ export async function startRig(o: {
       }, say);
     },
     async park() {
-      gate.use();
+      gate.use((r) => (r.path === '/riverbend/parked' ? htmlAnswer('200 OK', 'Parked') : null));
       const loaded = cdp.once('Page.loadEventFired');
-      await cdp.send('Page.navigate', { url: `${base}/app/BUILD_INFO.txt` });
+      await cdp.send('Page.navigate', { url: `${base}/riverbend/parked` });
       await loaded;
     },
   };

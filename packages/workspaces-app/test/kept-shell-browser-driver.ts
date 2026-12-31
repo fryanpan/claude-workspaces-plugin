@@ -41,7 +41,10 @@ const rig = await startRig({
   probe: PROBE,
 });
 
-async function main(): Promise<KeptShellRun> {
+/** What each step found, so a step that fails leaves the ones before it. */
+const run: Partial<KeptShellRun> = {};
+
+async function main(): Promise<void> {
   const { gate, evaluate } = rig;
   const { ws, docId, docPath } = await seedDoc(
     rig,
@@ -97,7 +100,7 @@ async function main(): Promise<KeptShellRun> {
   await until('the held request', () =>
     gate.seen.some((r) => isPage(docPath, r.path)) ? 1 : null,
   );
-  const held = { text: await shows(NEEDLE), ...counts(docPath) };
+  run.held = { text: await shows(NEEDLE), ...counts(docPath) };
   releaseDoc();
 
   const refusals: [string, string, GateRule][] = [
@@ -120,6 +123,7 @@ async function main(): Promise<KeptShellRun> {
     ],
   ];
   const refused: KeptShellRun['refused'] = [];
+  run.refused = refused;
   for (const [answer, words, rule] of refusals) {
     step(`open it when the server answers with ${answer}`);
     gate.use(rule);
@@ -137,7 +141,7 @@ async function main(): Promise<KeptShellRun> {
   }
   gate.use();
   await rig.open(docPath);
-  const readmitted = await shows(NEEDLE);
+  run.readmitted = await shows(NEEDLE);
   await until('the doc page kept', () => keptWhole(rig, 'doc', docId));
 
   step('deploy a later build, then open the doc and touch nothing');
@@ -151,7 +155,7 @@ async function main(): Promise<KeptShellRun> {
     return last && last !== firstEntry ? last : null;
   });
   const text = await shows(NEEDLE);
-  const deployed = { entries: await entries(), notice: await noticed(), text };
+  run.deployed = { entries: await entries(), notice: await noticed(), text };
   await until('the later page kept', () => keptWhole(rig, 'doc', docId));
 
   step('deploy again, and type before the server answers');
@@ -189,7 +193,7 @@ async function main(): Promise<KeptShellRun> {
   await until('the page after Reload', async () =>
     (await entries()).length > pages ? true : null,
   );
-  const typed = {
+  run.typed = {
     pages,
     text: typedText,
     textAfterReload: await shows(TYPED.trim()),
@@ -225,13 +229,13 @@ async function main(): Promise<KeptShellRun> {
   const releaseBoard = hold(otherPath);
   await rig.open(otherPath);
   const shown = await boardShows('Paint the ferry', 15_000).catch(() => null);
-  const board = {
+  run.board = {
     shown,
     ...counts(otherPath),
     title: await evaluate<string>('document.title'),
   };
   releaseBoard();
-  const reported = await until(
+  run.reported = await until(
     'the load report',
     async () => {
       const res = await fetch(`${rig.base}/workspaces/${other.workspace.id}/load-reports`);
@@ -240,12 +244,13 @@ async function main(): Promise<KeptShellRun> {
     },
     10_000,
   ).catch(() => false);
-  return { held, refused, readmitted, deployed, typed, board, reported };
 }
 
-try {
-  process.stdout.write(`\n${JSON.stringify(await main())}\n`);
-} finally {
-  await rig.close();
-}
-process.exit(0);
+let failed = false;
+await main().catch((e: unknown) => {
+  failed = true;
+  step(String(e));
+});
+process.stdout.write(`\n${JSON.stringify(run)}\n`);
+await rig.close();
+process.exit(failed ? 1 : 0);
