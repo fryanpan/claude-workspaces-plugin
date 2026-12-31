@@ -83,12 +83,13 @@ async function main(): Promise<KeptShellTiming> {
   };
 
   const arm = async (path: string, rule: () => GateRule): Promise<Loads> => {
-    const out: Loads = { ms: [], sessionMs: [] };
+    const out: Loads = { ms: [], sessionMs: [], first: [] };
     for (let i = 0; i < LOADS; i++) {
       process.stderr.write(`[kept-shell-timing] ${path} load ${i + 1}\n`);
       await rig.open(path, rule());
       out.ms.push(await textAt());
       out.sessionMs.push(await rig.evaluate<number>('window.__cwSessionAt'));
+      out.first = rig.gate.seen.slice(0, 14).map((r) => `${r.at} ${r.path.split('?')[0]}`);
       rig.gate.use();
     }
     return out;

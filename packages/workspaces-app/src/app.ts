@@ -14,6 +14,7 @@ import { wireDocSwitcher } from './doc/doc-switcher.ts';
 import { openThreadId } from './doc/open-thread.ts';
 import { paintProse } from './doc/prose-paint.ts';
 import { ensureUserIdentity, sessionAnswerOf } from './identity-prompt.ts';
+import { partOfPage } from './kept-shell.ts';
 import { wireKeyboardInset } from './keyboard-inset.ts';
 import { libraryIdOf, recordLibraryView } from './library-view.ts';
 import type { MountContext } from './mount-context.ts';
@@ -287,16 +288,16 @@ async function mountSurface(ctx: MountContext): Promise<void> {
     // Sent before the chunk is fetched, so the two downloads overlap; for a
     // live member they left with the page's first requests.
     const requests = redlineRequestsFor(ctx);
-    const { mountRedline } = await import('./redline/redline-app.ts');
+    const { mountRedline } = await partOfPage(import('./redline/redline-app.ts'));
     return mountRedline(ctx, requests);
   }
   dropEarlyRedline();
   if (ctx.docType === 'code') {
-    const { isMediaDoc, mountMedia } = await import('./media/media-app.ts');
+    const { isMediaDoc, mountMedia } = await partOfPage(import('./media/media-app.ts'));
     if (isMediaDoc(ctx)) return mountMedia(ctx);
   }
   if (ctx.docType === 'code' || ctx.docType === 'diff') {
-    const { mountCode } = await import('./code/code-app.ts');
+    const { mountCode } = await partOfPage(import('./code/code-app.ts'));
     return mountCode(ctx);
   }
   return mountMarkdownAfterPaint(ctx);
@@ -328,7 +329,7 @@ async function mountMarkdownAfterPaint(ctx: MountContext): Promise<void> {
   });
   if (scope.disposed) return;
   editorLoading = true;
-  const { mountMarkdown } = await loadMarkdownMount();
+  const { mountMarkdown } = await partOfPage(loadMarkdownMount());
   if (scope.disposed) return;
   return mountMarkdown(ctx);
 }

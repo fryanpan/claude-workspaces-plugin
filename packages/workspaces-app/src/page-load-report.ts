@@ -14,7 +14,9 @@
  * they compare across pages and across loads. `msToBoot` is when the page's
  * own script started; `msToContent` is the content, and is ABSENT, never zero,
  * when it had not arrived by the deadline — that load is the one most worth
- * recording.
+ * recording. A page started from the kept copy that then loads again, for a
+ * new build or a refusal (`kept-shell.ts`), is two loads: each reports from
+ * its own start, and neither says how long the two took together.
  *
  * Where it posts: a page on a board posts to that board's
  * `/workspaces/<ws>/load-reports`, which a share member of the board may

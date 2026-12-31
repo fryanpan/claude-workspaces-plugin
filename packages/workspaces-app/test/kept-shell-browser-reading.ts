@@ -32,6 +32,9 @@ export interface KeptShellRun {
     entries: string[];
     textAfterReload: string;
   };
+  /** The first code file opened here, just after a deploy, by a reader who
+   *  clicks before the server answers. No build's code view was kept. */
+  code: { text: string; navigations: number };
   /** A board never opened here, while the server holds back its HTML. */
   board: { shown: string | null; navigations: number; title: string };
   /** A load report from that board, saying it started from the kept page. */

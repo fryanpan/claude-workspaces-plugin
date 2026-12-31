@@ -38,7 +38,8 @@ export const MOVE_WITHIN_MS = 10_000;
 /** How soon after moving to a new build a page may move again. Two servers
  *  behind one name, mid-deploy, would otherwise send it back and forth. */
 export const MOVE_AGAIN_MS = 60_000;
-const MOVED_AT = 'cw.keptPage.movedAt';
+/** Per kind, because each kind has a copy of its own to move on from. */
+const movedAt = (kind: ShellKind): string => `cw.keptPage.movedAt.${kind}`;
 
 const startOf = (win: object): KeptPageStart | null =>
   (win as { [KEPT_PAGE_GLOBAL]?: KeptPageStart })[KEPT_PAGE_GLOBAL] ?? null;
@@ -60,6 +61,37 @@ async function askServerNext(caches: CacheStorage): Promise<boolean> {
   } catch {
     // Storage may be full, and a delete still works then.
     return caches.delete(SHELL_CACHE).catch(() => false);
+  }
+}
+
+/**
+ * This page has used up something a reload would not bring back, such as the
+ * file an address asked it to open. From here a new build is the reader's to
+ * take, as if they had touched the page.
+ */
+export function holdKeptPage(win: object = globalThis): void {
+  const start = startOf(win);
+  if (start) start.touched = true;
+}
+
+/**
+ * A part of the page loaded when it is needed. A kept page is an old build
+ * after a deploy, and a part this device never loaded is gone from the server
+ * by then: the page loads again from the server, which names parts it has.
+ * Only when the server has answered this page. Without that the reload would
+ * come back from the copy, miss the same part, and go round.
+ */
+export async function partOfPage<T>(
+  part: Promise<T>,
+  reload: () => Promise<void> = reloadFromServer,
+  win: object = globalThis,
+): Promise<T> {
+  try {
+    return await part;
+  } catch (err) {
+    const res = await startOf(win)?.answer.catch(() => null);
+    if (res && res.status < 500) await reload();
+    throw err;
   }
 }
 
@@ -154,8 +186,8 @@ async function keepAnswer(
 function mayMove(o: KeptPageEnv): boolean {
   if (o.age() > MOVE_WITHIN_MS) return false;
   try {
-    if (o.now() - Number(o.tab.getItem(MOVED_AT) ?? 0) < MOVE_AGAIN_MS) return false;
-    o.tab.setItem(MOVED_AT, String(o.now()));
+    if (o.now() - Number(o.tab.getItem(movedAt(o.kind)) ?? 0) < MOVE_AGAIN_MS) return false;
+    o.tab.setItem(movedAt(o.kind), String(o.now()));
     return true;
   } catch {
     return false;

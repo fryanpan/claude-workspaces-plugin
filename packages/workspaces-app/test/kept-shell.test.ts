@@ -5,7 +5,13 @@
  */
 import { appFilesIn, entryIn, keptPageScript } from '@claude-workspaces/core/kept-shell';
 import { describe, expect, it } from 'vitest';
-import { type KeptPageEnv, MOVE_WITHIN_MS, followServer } from '../src/kept-shell.ts';
+import {
+  type KeptPageEnv,
+  MOVE_WITHIN_MS,
+  followServer,
+  holdKeptPage,
+  partOfPage,
+} from '../src/kept-shell.ts';
 
 const OLD = '/app/app-11111111.js';
 const NEW = '/app/app-22222222.js';
@@ -190,6 +196,25 @@ describe('followServer', () => {
     expect(r.did).toEqual(['reload', 'notice']);
   });
 
+  it('a board that moved does not stop a doc in the same tab from moving', async () => {
+    const r = rig(answer(page(NEW), { kind: 'board' }), { kind: 'board' });
+    expect(await r.go()).toBe('leaving');
+    const doc = await followServer({
+      ...r.env,
+      kind: 'doc',
+      win: { __cwKept: { answer: Promise.resolve(answer(page(NEW))), touched: false } },
+    });
+    expect(doc).toBe('leaving');
+    expect(r.did).toEqual(['reload', 'reload']);
+  });
+
+  it('a page that used up a one-time arrival is not reloaded from under it', async () => {
+    const r = rig(answer(page(NEW)));
+    holdKeptPage(r.env.win);
+    expect(await r.go()).toBe('newer');
+    expect(r.did).toEqual(['notice']);
+  });
+
   it('a new build with a file that will not come leaves the old copy whole', async () => {
     const r = rig(answer(page(NEW, NEW_CSS)));
     await (await r.env.caches.open('cw-shell-v2')).put(SHELL, new Response(page(OLD)));
@@ -197,6 +222,43 @@ describe('followServer', () => {
     expect(await r.go()).toBe('newer');
     expect(r.did).toEqual(['notice']);
     expect(r.kept().get(SHELL)).toBe(page(OLD));
+  });
+});
+
+describe('partOfPage', () => {
+  const gone = () => Promise.reject(new TypeError('Failed to fetch the module'));
+  async function run(win: object, part: Promise<string>) {
+    let reloads = 0;
+    const got = await partOfPage(
+      part,
+      async () => {
+        reloads++;
+      },
+      win,
+    ).catch(() => 'failed');
+    return { got, reloads };
+  }
+  const kept = (res: Response | null) => ({
+    __cwKept: { answer: Promise.resolve(res), touched: true },
+  });
+
+  it('hands over a part that loads', async () => {
+    const win = kept(answer(page(NEW)));
+    expect(await run(win, Promise.resolve('code'))).toEqual({ got: 'code', reloads: 0 });
+  });
+
+  it('loads a kept page again from the server when a part of it is gone', async () => {
+    expect(await run(kept(answer(page(NEW))), gone())).toEqual({ got: 'failed', reloads: 1 });
+  });
+
+  it('does not go round while the server gives no answer', async () => {
+    for (const res of [null, answer('bad gateway', { status: 502, kind: null })]) {
+      expect(await run(kept(res), gone())).toEqual({ got: 'failed', reloads: 0 });
+    }
+  });
+
+  it("leaves a page the server sent as it is: it is the server's own build", async () => {
+    expect(await run({}, gone())).toEqual({ got: 'failed', reloads: 0 });
   });
 });
 

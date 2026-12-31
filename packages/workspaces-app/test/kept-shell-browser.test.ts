@@ -80,6 +80,12 @@ describe.skipIf(CHROME === null)('a page opened before on this device', () => {
     expect(typed.textAfterReload).toContain('Alice checked it at noon.');
   });
 
+  it('a code file whose view this device never had loads from the server after a deploy', () => {
+    const code = found('code');
+    expect(code.text).toContain('Riverbend tide gauge');
+    expect(code.navigations).toBe(1);
+  });
+
   it("a board starts from the one kept board page, with its own tasks and no other board's", () => {
     const board = found('board');
     expect(board.shown).toContain('Paint the ferry');

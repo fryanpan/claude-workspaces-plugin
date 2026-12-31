@@ -6,6 +6,8 @@
  *
  * Spawned by `kept-shell-browser.test.ts`, which reads the JSON it prints.
  */
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { keptWhole, seedDoc, startRig, until } from './kept-shell-browser-kit.ts';
 import type { KeptShellRun } from './kept-shell-browser-reading.ts';
 import { type GateRule, htmlAnswer } from './page-gate.ts';
@@ -199,6 +201,32 @@ async function main(): Promise<void> {
     textAfterReload: await shows(TYPED.trim()),
     entries: await entries(),
   };
+
+  step('deploy again, then open a code file for the first time and click');
+  gate.use();
+  await until('the page after Reload kept', () => keptWhole(rig, 'doc', docId));
+  const file = join(rig.dir, 'gauge.ts');
+  writeFileSync(file, `export const gauge = 'Riverbend tide gauge';\n`);
+  await rig.post(`/workspaces/${ws}/docs`, {
+    docId: 'riverbend-gauge',
+    type: 'code',
+    sourceUrl: file,
+  });
+  const codePath = `/workspaces/${ws}/docs/riverbend-gauge`;
+  await rig.park();
+  await rig.deploy('later');
+  const releaseCode = hold(codePath);
+  await rig.open(codePath);
+  await until('the held code page', () => (counts(codePath).asks > 0 ? true : null));
+  const middle = { x: 500, y: 500, button: 'left', clickCount: 1 };
+  await rig.cdp.send('Input.dispatchMouseEvent', { ...middle, type: 'mousePressed' });
+  await rig.cdp.send('Input.dispatchMouseEvent', { ...middle, type: 'mouseReleased' });
+  releaseCode();
+  const code = await until('the code file', async () => {
+    const t = await evaluate<string>(`document.getElementById('editor')?.textContent ?? ''`);
+    return t.includes('Riverbend tide gauge') ? t : null;
+  });
+  run.code = { text: code, navigations: counts(codePath).navigations };
 
   step('open a board, then another while the server holds its HTML');
   gate.use();

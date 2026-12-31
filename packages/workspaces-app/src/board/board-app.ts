@@ -25,6 +25,7 @@ import { browserDeviceEnv, syncDeviceContext } from '../device-context.ts';
 import type { DocCacheStore } from '../doc-cache.ts';
 import { boardSocketUrl, docSocketUrl } from '../doc-path.ts';
 import { ensureUserIdentity, sessionAnswerOf } from '../identity-prompt.ts';
+import { holdKeptPage } from '../kept-shell.ts';
 import { wireKeyboardInset } from '../keyboard-inset.ts';
 import { type LeadChatMount, mountLeadChat } from '../lead-chat/lead-chat-mount.ts';
 import { installNewTabClicks, openWithWindow } from '../new-tab-click.ts';
@@ -650,6 +651,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
       const url = new URL(location.href);
       const wanted = url.searchParams.get('open');
       if (wanted === null) return null;
+      holdKeptPage();
       url.searchParams.delete('open');
       history.replaceState(history.state, '', url.pathname + url.search + url.hash);
       return wanted;

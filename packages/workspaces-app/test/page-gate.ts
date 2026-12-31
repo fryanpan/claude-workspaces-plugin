@@ -14,6 +14,8 @@ export interface GateRequest {
   path: string;
   /** The browser was opening the page itself, rather than a script asking. */
   navigation: boolean;
+  /** When it reached the gate, ms since the last `use`. */
+  at: number;
 }
 
 /** What to do with a request: null passes it on; a string is the whole HTTP
@@ -48,6 +50,7 @@ export async function startPageGate(target: () => number): Promise<PageGate> {
   const sockets = new Set<Socket>();
   let rule: GateRule = () => null;
   const seen: GateRequest[] = [];
+  let since = performance.now();
   const server: Server = createServer((client) => {
     const upstream = connect(target(), '127.0.0.1');
     sockets.add(client);
@@ -61,7 +64,11 @@ export async function startPageGate(target: () => number): Promise<PageGate> {
       const text = chunk.toString('latin1');
       const head = REQUEST.exec(text);
       const req: GateRequest | null = head?.[2]
-        ? { path: head[2], navigation: /\r\nsec-fetch-mode: navigate\r\n/i.test(text) }
+        ? {
+            path: head[2],
+            navigation: /\r\nsec-fetch-mode: navigate\r\n/i.test(text),
+            at: Math.round(performance.now() - since),
+          }
         : null;
       if (req) seen.push(req);
       queue = queue.then(async () => {
@@ -96,6 +103,7 @@ export async function startPageGate(target: () => number): Promise<PageGate> {
     seen,
     use(next) {
       seen.length = 0;
+      since = performance.now();
       rule = next ?? (() => null);
     },
     close: () =>

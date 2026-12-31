@@ -30,7 +30,9 @@ holds no doc content and answers no API read.
 
 A doc or board opened again starts from that HTML at once, when every file it
 names is kept too. The build names the editor's chunks in the doc page
-(`cw-keep` links), so a kept doc can be typed in after a deploy. Otherwise the network answers first, and the kept page only
+(`cw-keep` links), so a kept markdown doc can be typed in after a deploy. A diff, code or
+media page whose part was never loaded here loads again from the server, and
+a board's task editor shows its own note until the reader reloads. Otherwise the network answers first, and the kept page only
 if the network does not. The kept page asks the server for itself beside that,
 and `kept-shell.ts` does what the answer says: a refusal, or any other page,
 loads again from the server; a new build is fetched whole and moved to at
