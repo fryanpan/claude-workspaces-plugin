@@ -82,6 +82,7 @@ async function main(): Promise<KeptShellTiming> {
   const arm = async (path: string, rule: () => GateRule): Promise<number[]> => {
     const out: number[] = [];
     for (let i = 0; i < LOADS; i++) {
+      process.stderr.write(`[kept-shell-timing] ${path} load ${i + 1}\n`);
       await rig.open(path, rule());
       out.push(await textAt());
       rig.gate.use();

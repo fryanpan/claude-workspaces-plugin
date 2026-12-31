@@ -148,6 +148,7 @@ export async function startRig(o: {
   await cdp.send('Page.enable');
   await cdp.send('Runtime.enable');
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: o.probe });
+  const evaluate = <T>(expression: string) => cdp.evaluate(expression) as Promise<T>;
   return {
     dir,
     base,
@@ -167,12 +168,27 @@ export async function startRig(o: {
       if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
       return (await res.json()) as Record<string, unknown>;
     },
-    evaluate: <T>(expression: string) => cdp.evaluate(expression) as Promise<T>,
+    evaluate,
     async open(path, rule) {
+      // Chrome drops a navigation asked for before the blank page has loaded.
+      const loaded = cdp.once('Page.loadEventFired');
       await cdp.send('Page.navigate', { url: 'about:blank' });
+      await loaded;
+      await until('the blank page', () =>
+        evaluate<true | null>(
+          `location.href === 'about:blank' && document.readyState === 'complete' ? true : null`,
+        ),
+      );
       if (rule) gate.use(rule);
       // Answered only once the page's HTML is, which a held page never is.
-      void cdp.send('Page.navigate', { url: `${base}${path}` }).catch(() => {});
+      // Said aloud, not thrown: a page the test leaves early is aborted.
+      const say = (why: unknown): void => {
+        process.stderr.write(`[${o.name}] opening ${path}: ${String(why)}\n`);
+      };
+      cdp.send('Page.navigate', { url: `${base}${path}` }).then((r) => {
+        const { errorText } = r as { errorText?: string };
+        if (errorText) say(errorText);
+      }, say);
     },
     async park() {
       gate.use();
