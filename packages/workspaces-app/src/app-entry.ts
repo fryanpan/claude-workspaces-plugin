@@ -14,6 +14,7 @@
 import { connect } from '@claude-workspaces/core';
 import { bootApp } from './app.ts';
 import { browserIndexedDB, browserStorage } from './boot-env.ts';
+import { takeEarlySession } from './doc-cache-boot.ts';
 
 void bootApp({
   document,
@@ -22,4 +23,5 @@ void bootApp({
   window,
   connect,
   indexedDB: browserIndexedDB(),
+  earlySession: takeEarlySession(window),
 });

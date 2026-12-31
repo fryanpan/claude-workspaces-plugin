@@ -69,6 +69,7 @@
     "./goal-summary": "./src/goal-summary.ts",
     "./goal-effort": "./src/goal-effort.ts",
     "./identity": "./src/identity.ts",
+    "./kept-shell": "./src/kept-shell.ts",
     "./image-versions": "./src/image-versions.ts",
     "./mdx-components": "./src/mdx-components.ts",
     "./mdx-component-runtime": "./src/mdx-component-runtime.ts",

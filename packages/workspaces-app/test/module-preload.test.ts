@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   injectModulePreloads,
+  nameChunks,
   staticChunkClosure,
   staticImports,
 } from '../scripts/module-preload.ts';
@@ -51,5 +52,34 @@ describe('injectModulePreloads', () => {
   it('leaves the shell alone when there is nothing to preload', () => {
     const html = '<html><head></head></html>';
     expect(injectModulePreloads(html, [])).toBe(html);
+  });
+});
+
+describe('nameChunks', () => {
+  const files: Record<string, string> = {
+    'app.js':
+      'import"./shared-11111111.js";const e=()=>import("./markdown-mount-22222222.js"),d=()=>import("./mermaid-33333333.js");',
+    'shared-11111111.js': '',
+    'markdown-mount-22222222.js': 'import"./shared-11111111.js";import"./editor-44444444.js";',
+    'editor-44444444.js': '',
+    'mermaid-33333333.js': '',
+  };
+  const read = (n: string) => files[n] ?? null;
+  const html = '<html><head></head><body></body></html>';
+
+  it('names the editor and what it imports for the worker, without preloading them', () => {
+    const out = nameChunks(html, 'app.js', ['markdown-mount'], read);
+    expect(
+      [...out.matchAll(/rel="([\w-]+)" href="\/app\/([\w.-]+)"/g)].map((m) => [m[1], m[2]]),
+    ).toEqual([
+      ['modulepreload', 'shared-11111111.js'],
+      ['cw-keep', 'markdown-mount-22222222.js'],
+      ['cw-keep', 'editor-44444444.js'],
+    ]);
+    expect(out.indexOf('editor-44444444.js')).toBeLessThan(out.indexOf('</head>'));
+  });
+
+  it('fails the build when the editor has no chunk of its own', () => {
+    expect(() => nameChunks(html, 'app.js', ['renamed-mount'], read)).toThrow('renamed-mount');
   });
 });

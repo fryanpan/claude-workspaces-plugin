@@ -15,7 +15,7 @@ import { openPropsCss } from '../src/tokens-manifest.ts';
 import { buildWaTheme } from './build-wa-theme.ts';
 import { buildWhiteboard, copyWhiteboardAssets } from './build-whiteboard.ts';
 import { docCss } from './doc-css.ts';
-import { injectModulePreloads, staticChunkClosure } from './module-preload.ts';
+import { nameChunks } from './module-preload.ts';
 import { buildShared } from './shared-test-bundle.ts';
 import { stripCssComments } from './strip-css-comments.ts';
 
@@ -444,12 +444,10 @@ async function emit(buildId: string): Promise<boolean> {
   // time from the same manifest.
   const readDist = (name: string) =>
     existsSync(join(dist, name)) ? readFileSync(join(dist, name), 'utf8') : null;
+  const shell = rewriteAssetRefs(readFileSync(join(pkgRoot, 'index.html'), 'utf8'), assets);
   writeFileSync(
     join(dist, 'index.html'),
-    injectModulePreloads(
-      rewriteAssetRefs(readFileSync(join(pkgRoot, 'index.html'), 'utf8'), assets),
-      staticChunkClosure('app.js', readDist),
-    ),
+    nameChunks(shell, 'app.js', ['markdown-mount'], readDist),
   );
 
   if (!existsSync(join(dist, 'app.js'))) {

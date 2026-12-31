@@ -4,8 +4,8 @@ How the browser client and the shared core library are layered, and where each o
 
 > Moved out of [overview.md](overview.md) on 2026-11-24, when the overview was cut to a map. "The diagram" and "the picture" below mean the package diagram there.
 
-Four top-level modules keep a doc page readable with no network, and none of
-them changes a layer. `doc-cache.ts` is a store adapter: the browser's
+Five top-level modules start a page from what this device kept, with or
+without a network, and none of them changes a layer. `doc-cache.ts` is a store adapter: the browser's
 IndexedDB copy of each opened markdown doc, written only once a server sync
 has given it a state vector to check against, tagged with the session's
 identity and cleared when another identity answers. Each edit made on the
@@ -24,9 +24,24 @@ before the socket opens; core's `connect` takes an `acceptServerState` option
 so a copy the server's history no longer covers is refused, not merged.
 `offline-worker.ts` registers the same root-scoped `/sw.js` push enrolment
 uses and tells it what the page loaded, and `sw-offline.ts` is the worker's
-offline half, bundled into `sw.js`: a network-first doc shell with a kept
-fallback, and the `/app/` bundles. The worker holds no doc content and answers
-no API read.
+kept half, bundled into `sw.js`: the HTML of a doc page and of a board page,
+one copy of each for every doc and board, and the `/app/` bundles. The worker
+holds no doc content and answers no API read.
+
+A doc or board opened again starts from that HTML at once, when every file it
+names is kept too. The build names the editor's chunks in the doc page
+(`cw-keep` links), so a kept markdown doc can be typed in after a deploy. A diff, code or
+media page whose part was never loaded here loads again from the server, and
+a board's task editor shows its own note until the reader reloads. Otherwise the network answers first, and the kept page only
+if the network does not. The kept page asks the server for itself beside that,
+and `kept-shell.ts` does what the answer says: a refusal, or any other page,
+loads again from the server; a new build is fetched whole and moved to at
+once if nobody has touched the page and it has been up under ten seconds, and
+otherwise announced by the "New version available" notice; no answer leaves
+the page up. `stale-client.ts` holds its own notice back while that is
+undecided. So the first open after a deploy runs the old files until the
+answer arrives. The words the server, the worker and the page share are
+core's `kept-shell.ts`.
 
 `workspaces-app` layers the same way — entries, controllers, views, models,
 transport — and its models are DOM-free, which is what lets `board/board-model.ts`,

@@ -14,10 +14,11 @@ import { wireDocSwitcher } from './doc/doc-switcher.ts';
 import { openThreadId } from './doc/open-thread.ts';
 import { paintProse } from './doc/prose-paint.ts';
 import { ensureUserIdentity, sessionAnswerOf } from './identity-prompt.ts';
+import { partOfPage } from './kept-shell.ts';
 import { wireKeyboardInset } from './keyboard-inset.ts';
 import { libraryIdOf, recordLibraryView } from './library-view.ts';
 import type { MountContext } from './mount-context.ts';
-import { registerOfflineWorker } from './offline-worker.ts';
+import { startOffline } from './offline-worker.ts';
 import { pageOwnTitle, pageWorkspaceName } from './page-tab-title.ts';
 import {
   dropEarlyRedline,
@@ -47,8 +48,10 @@ export interface AppBootEnv {
   connect: DocBootConnect;
   /** For the docs' local copies; a test that passes none boots as before. */
   indexedDB?: IDBFactory;
-  /** The offline service worker's registration (offline-worker.ts). */
+  /** The kept page and its service worker (offline-worker.ts). */
   registerWorker?: () => void;
+  /** The session as the page's head already asked for it (index.html). */
+  earlySession?: Promise<unknown> | null;
 }
 
 /**
@@ -74,7 +77,7 @@ export async function bootApp(env: AppBootEnv): Promise<() => void> {
   installWriteGateNotice();
   wireKeyboardInset();
   wireDocSwitcher(document, window);
-  (env.registerWorker ?? registerOfflineWorker)();
+  (env.registerWorker ?? (() => startOffline('doc')))();
   const asParam = new URL(location.href).searchParams.get('as');
   // The session, the first doc's meta and its local copy, all at once.
   const { session, docs } = startDocBoot({
@@ -83,6 +86,7 @@ export async function bootApp(env: AppBootEnv): Promise<() => void> {
     storage: localStorage,
     connect,
     page: window,
+    earlySession: env.earlySession ?? null,
     onCopyRefused: remountCurrent,
   });
   // A live markdown diff's address says what it is, so its companion, its
@@ -284,16 +288,16 @@ async function mountSurface(ctx: MountContext): Promise<void> {
     // Sent before the chunk is fetched, so the two downloads overlap; for a
     // live member they left with the page's first requests.
     const requests = redlineRequestsFor(ctx);
-    const { mountRedline } = await import('./redline/redline-app.ts');
+    const { mountRedline } = await partOfPage(import('./redline/redline-app.ts'));
     return mountRedline(ctx, requests);
   }
   dropEarlyRedline();
   if (ctx.docType === 'code') {
-    const { isMediaDoc, mountMedia } = await import('./media/media-app.ts');
+    const { isMediaDoc, mountMedia } = await partOfPage(import('./media/media-app.ts'));
     if (isMediaDoc(ctx)) return mountMedia(ctx);
   }
   if (ctx.docType === 'code' || ctx.docType === 'diff') {
-    const { mountCode } = await import('./code/code-app.ts');
+    const { mountCode } = await partOfPage(import('./code/code-app.ts'));
     return mountCode(ctx);
   }
   return mountMarkdownAfterPaint(ctx);
@@ -325,7 +329,7 @@ async function mountMarkdownAfterPaint(ctx: MountContext): Promise<void> {
   });
   if (scope.disposed) return;
   editorLoading = true;
-  const { mountMarkdown } = await loadMarkdownMount();
+  const { mountMarkdown } = await partOfPage(loadMarkdownMount());
   if (scope.disposed) return;
   return mountMarkdown(ctx);
 }

@@ -99,7 +99,8 @@ export function loadReportRefusal(body: unknown): string | null {
  * absent, null (nothing was measured — a reused connection, no TLS), or a
  * whole number of ms from 0 to an hour; `connReused` is a boolean or null
  * (not known — withheld stamps, or a service worker answered) and
- * `viaServiceWorker` a boolean;
+ * `viaServiceWorker` a boolean, as is `keptShell` (the page's HTML came from
+ * the copy kept on the device);
  * `nextHopProtocol` is a short ALPN token such as `h2` or `http/1.1`.
  */
 const NAV_SPLIT_MAX_MS = 60 * 60 * 1000;
@@ -116,7 +117,7 @@ function navigationSplitRefusal(body: Record<string, unknown>): string | null {
       return `${key} must be null or whole ms from 0 to ${NAV_SPLIT_MAX_MS}`;
     }
   }
-  for (const key of ['connReused', 'viaServiceWorker'] as const) {
+  for (const key of ['connReused', 'viaServiceWorker', 'keptShell'] as const) {
     const v = body[key];
     if (v !== undefined && v !== null && typeof v !== 'boolean') {
       return `${key} must be a boolean or null`;

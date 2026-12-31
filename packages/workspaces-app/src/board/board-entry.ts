@@ -25,6 +25,7 @@
 import { connect } from '@claude-workspaces/core';
 import { browserIndexedDB, browserStorage } from '../boot-env.ts';
 import { openDocCacheStore } from '../doc-cache.ts';
+import { startOffline } from '../offline-worker.ts';
 import { bootBoard } from './board-app.ts';
 import { takeEarlyReads } from './board-early-reads.ts';
 
@@ -41,4 +42,5 @@ void bootBoard({
   loadPresenceStrip: () => import('./presence-island-wa.tsx'),
   early: takeEarlyReads(window),
   copies: idb ? openDocCacheStore(idb) : null,
+  startOffline: () => startOffline('board'),
 });

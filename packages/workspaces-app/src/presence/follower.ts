@@ -1,3 +1,10 @@
+import {
+  DIRECTIVE_FIELD,
+  type PresenceSpot,
+  parseDirective,
+  parseSpot,
+  samePage,
+} from '@claude-workspaces/core/workspace-presence';
 /**
  * Following someone: when their spot moves, this view goes there — scrolled
  * to it on the same page, opened at it on another page of the workspace.
@@ -13,13 +20,7 @@
  * a tap anywhere but the presence chips. Moving the view for them is only
  * welcome while they are watching.
  */
-import {
-  DIRECTIVE_FIELD,
-  type PresenceSpot,
-  parseDirective,
-  parseSpot,
-  samePage,
-} from '@claude-workspaces/core/workspace-presence';
+import { holdKeptPage } from '../kept-shell.ts';
 import {
   type RoomStates,
   isBoardPagePath,
@@ -200,6 +201,7 @@ export function createFollower(deps: FollowerDeps): Follower {
   const arrived = readDirected(deps.storage, directedSlot);
   if (arrived) {
     deps.storage.removeItem(directedSlot);
+    holdKeptPage();
     if (arrived.arriving === deps.address()) deps.show(arrived.spot);
   }
 

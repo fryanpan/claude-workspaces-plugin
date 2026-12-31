@@ -38,6 +38,12 @@ import { attachmentIdOf } from '@claude-workspaces/core';
 import type { DocType } from '@claude-workspaces/core';
 import type { AppVoiceSeed } from '@claude-workspaces/core/app-voice';
 import { assetHref } from '@claude-workspaces/core/asset-manifest';
+import {
+  BOARD_ID_SLOT,
+  SHELL_COPY_PARAM,
+  SHELL_COPY_VALUE,
+  SHELL_HEADER,
+} from '@claude-workspaces/core/kept-shell';
 import { withAppVoiceSeed } from '../app-voice/seed.ts';
 import type { BrowserSentryConfig, PageType } from '../browser-sentry.ts';
 import { injectSentryHead, sentryHeadTags } from '../browser-sentry.ts';
@@ -268,7 +274,10 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
     // own HTML gets the widget. Unconfigured, `injectSentryHead` is skipped
     // and the built bytes go out as they are. The bundle URLs inside are
     // already content-addressed — the BUILD wrote them that way.
-    return serveShellHtml(join(markdownAppDist, 'index.html'), 'doc');
+    const shell = serveShellHtml(join(markdownAppDist, 'index.html'), 'doc');
+    // The same for every doc and every reader, so a device may keep it.
+    shell?.headers.set(SHELL_HEADER, 'doc');
+    return shell;
   };
 
   /**
@@ -642,8 +651,12 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
         });
       }
       const assets = readAppAssetManifest(markdownAppDist);
+      // The copy a device keeps for every board: this page with a slot where
+      // the id goes and no name. A visitor's page is theirs, so not for them.
+      const copy = !visitor && url.searchParams.get(SHELL_COPY_PARAM) === SHELL_COPY_VALUE;
+      const named = copy ? { id: BOARD_ID_SLOT, name: '' } : workspace;
       return new Response(
-        renderBoardShell(workspace.id, workspace.name, {
+        renderBoardShell(named.id, named.name, {
           feedback: !visitor,
           // A visitor's shell leaves out the owner's chrome. Where their
           // door lists their boards at `/`, it keeps the arrow back to that
@@ -654,7 +667,7 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
           assets,
           preloadChunks: entryModulePreloads(markdownAppDist, assets, 'board.js'),
         }),
-        { headers: HTML_SHELL_HEADERS },
+        { headers: { ...HTML_SHELL_HEADERS, ...(copy ? { [SHELL_HEADER]: 'board' } : {}) } },
       );
     }
 

@@ -1,7 +1,8 @@
 /**
  * The service worker. Two jobs: the two halves of a push notification (show
  * one when the server sends it, land the reader on the right thing when they
- * tap it), and keeping a doc page loadable with no network (sw-offline.ts).
+ * tap it), and starting doc and board pages from the copy kept on the device,
+ * with or without a network (sw-offline.ts).
  *
  * Push is why it exists: a notification has to arrive when no tab is open.
  * The in-page Notification API can only fire while the site is on screen,
@@ -112,8 +113,8 @@ function readPayload(data: PushEventLike['data']): PushPayload {
 worker.addEventListener('install', (event) => {
   // Take over immediately rather than waiting for every tab to close. The
   // usual reason to wait is a cached shell that must not be mixed with the
-  // new worker's bundles; here the shell is network first and every bundle a
-  // shell names is content-addressed, so an open tab keeps running what it
+  // new worker's bundles; here a kept page is served only with the very files
+  // it names, all content-addressed, so an open tab keeps running what it
   // loaded either way. Waiting would leave a just-enabled push subscription
   // handled by a worker that does not know about it yet.
   (event as ExtendableEventLike).waitUntil(worker.skipWaiting());

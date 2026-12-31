@@ -101,6 +101,11 @@ const CT: Record<string, string> = {
  *
  * The cost is the shell itself on every navigation: about 1 KB gzipped, and
  * the assets it names still cache forever because they are content-addressed.
+ *
+ * The doc's and the board's are also kept by the app's service worker, which
+ * these headers do not govern: it answers from its copy at once and asks for
+ * the page beside it, which is that later request in which to notice
+ * (core's `kept-shell.ts`).
  */
 export const HTML_SHELL_HEADERS: Record<string, string> = {
   'content-type': 'text/html; charset=utf-8',
@@ -399,7 +404,7 @@ export function renderBoardShell(
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
-    <title>${safeName} · Workspaces</title>
+    <title>${safeName ? `${safeName} · ` : ''}Workspaces</title>
     <!-- Two shells, two copies. Kept in step with packages/workspaces-app/index.html
          on purpose: an install started from the board and one started from
          an attachment have to produce the same web app, and on iOS the Home

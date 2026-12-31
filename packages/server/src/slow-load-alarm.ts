@@ -103,6 +103,8 @@ export interface LoadReportReading {
   msServerShell?: unknown;
   connReused?: unknown;
   viaServiceWorker?: unknown;
+  /** The page's HTML came from the copy kept on the reader's device. */
+  keptShell?: unknown;
   nextHopProtocol?: unknown;
   /** A mock's frame (`reportMockLoad` in the widget's `mock-host.ts`): its
    *  first script ran, the widget's began and ended, and everything in it had
@@ -151,6 +153,7 @@ const NAV_TIMING_FIELDS = [
   ...NAV_SPLIT_MS_FIELDS,
   'connReused',
   'viaServiceWorker',
+  'keptShell',
   'nextHopProtocol',
 ] as const satisfies readonly (keyof LoadReportReading)[];
 

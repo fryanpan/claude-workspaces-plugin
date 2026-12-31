@@ -1,7 +1,7 @@
 /**
  * The service worker's offline half (sw-offline.ts), driven with an in-memory
  * CacheStorage and a fetch the test controls: what is answered from a cache,
- * and that the doc shell still comes from the network whenever it answers.
+ * and when a page's HTML comes from the network instead.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -56,6 +56,17 @@ function basic(body: string, status = 200): Response {
   return res;
 }
 
+/** The server's answer for a page every reader is served the same of. */
+function pageOf(kind: 'doc' | 'board', html: string): Response {
+  const res = basic(html);
+  res.headers.set('x-cw-shell', kind);
+  return res;
+}
+
+/** A page's HTML that names these files. */
+const htmlNaming = (files: string[], body = ''): string =>
+  `<html><head>${files.map((f) => `<script type="module" src="${f}"></script>`).join('')}</head><body>${body}</body></html>`;
+
 function deps(
   caches: CacheStorage,
   fetch: OfflineDeps['fetch'],
@@ -79,10 +90,15 @@ const never: OfflineDeps['fetch'] = () => new Promise(() => {});
 describe('offlineRoute', () => {
   const route = (path: string, mode = 'no-cors') =>
     offlineRoute(new URL(path, ORIGIN), mode, ORIGIN);
-  it('answers doc page navigations, and only those', () => {
+  it('answers doc and board page navigations, and only those', () => {
     expect(route('/workspaces/w-1/docs/d-1', 'navigate')).toBe('shell');
     expect(route('/workspaces/w-1/docs/d-1?mobile=1', 'navigate')).toBeNull();
-    expect(route('/workspaces/w-1', 'navigate')).toBeNull();
+    expect(route('/workspaces/w-1/docs/d-1?format=json', 'navigate')).toBeNull();
+    expect(route('/workspaces/w-1', 'navigate')).toBe('shell');
+    expect(route('/workspaces/w-1/tasks?task=t-1', 'navigate')).toBe('shell');
+    expect(route('/workspaces/w-1?format=json', 'navigate')).toBeNull();
+    expect(route('/workspaces/w-1/mockups/d-1', 'navigate')).toBeNull();
+    expect(route('/workspaces/w-1/whiteboards/d-1', 'navigate')).toBeNull();
     expect(route('/', 'navigate')).toBeNull();
   });
   it('splits /app/ files into hashed and not', () => {
@@ -106,13 +122,13 @@ describe('answerShell', () => {
 
   it('serves the network shell when the network answers, and keeps it', async () => {
     const caches = memoryCaches();
-    const d = deps(caches, async () => basic('<html>current</html>'));
+    const d = deps(caches, async () => pageOf('doc', '<html>current</html>'));
     expect(await (await answerShell(nav(), d)).text()).toBe('<html>current</html>');
     await d.settle();
     expect(caches.dump(SHELL_CACHE)).toEqual([`${ORIGIN}${SHELL_KEY}`]);
   });
 
-  it('serves the network shell over a kept one, so a deploy reaches the page', async () => {
+  it('serves the network shell over a kept one whose files are not known kept', async () => {
     const caches = memoryCaches();
     await (await caches.open(SHELL_CACHE)).put(SHELL_KEY, basic('<html>old</html>'));
     const d = deps(caches, async () => basic('<html>new</html>'));
@@ -140,6 +156,92 @@ describe('answerShell', () => {
     expect(await (await answerShell(nav(), bad)).text()).toBe('<html>kept</html>');
     const gone = deps(caches, async () => basic('not found', 404));
     expect((await answerShell(nav(), gone)).status).toBe(404);
+  });
+
+  it('a kept page whose every file is kept answers before the network does', async () => {
+    const caches = memoryCaches();
+    const file = '/app/app-12345678.js';
+    await (await caches.open(SHELL_CACHE)).put(
+      SHELL_KEY,
+      pageOf('doc', htmlNaming([file], 'kept')),
+    );
+    await (await caches.open(ASSET_CACHE)).put(file, basic('js'));
+    let asked = 0;
+    const d = deps(caches, () => {
+      asked++;
+      return never('');
+    });
+    const html = await (await answerShell(nav(), d)).text();
+    expect(html).toContain('kept');
+    expect(asked).toBe(0);
+    // The page itself asks the server, from the first script it runs.
+    expect(html.indexOf('fetch(')).toBeLessThan(html.indexOf(file));
+  });
+
+  it('a kept page with one file missing is not started from', async () => {
+    const caches = memoryCaches();
+    await (await caches.open(SHELL_CACHE)).put(
+      SHELL_KEY,
+      pageOf('doc', htmlNaming(['/app/app-12345678.js', '/app/chunk-abcdefgh.js'], 'kept')),
+    );
+    await (await caches.open(ASSET_CACHE)).put('/app/app-12345678.js', basic('js'));
+    const d = deps(caches, async () => pageOf('doc', '<html>current</html>'));
+    expect(await (await answerShell(nav(), d)).text()).toBe('<html>current</html>');
+  });
+
+  it("a board starts from the kept board page with its own id, never from a doc's", async () => {
+    const caches = memoryCaches();
+    const file = '/app/board-12345678.js';
+    const shells = await caches.open(SHELL_CACHE);
+    await (await caches.open(ASSET_CACHE)).put(file, basic('js'));
+    await shells.put(SHELL_KEY, pageOf('doc', htmlNaming([file], 'a doc')));
+    const board = new Request(`${ORIGIN}/workspaces/w-saltmarsh/tasks`);
+    const online = deps(caches, async () => basic('<html>its own page</html>'));
+    expect(await (await answerShell(board, online)).text()).toBe('<html>its own page</html>');
+    // The page that names the board is never what is kept.
+    await online.settle();
+    expect(caches.dump(SHELL_CACHE)).toEqual([`${ORIGIN}${SHELL_KEY}`]);
+
+    await shells.put(
+      '/__cw/board-shell',
+      pageOf('board', htmlNaming([file], '<div data-workspace-id="__cw_board__"></div>')),
+    );
+    const html = await (await answerShell(board, deps(caches, never))).text();
+    expect(html).toContain('data-workspace-id="w-saltmarsh"');
+    expect(html).not.toContain('__cw_board__');
+    expect(html).not.toContain('a doc');
+  });
+
+  it('a page told to ask the server does, once, however slow it is', async () => {
+    const caches = memoryCaches();
+    const file = '/app/app-12345678.js';
+    const shells = await caches.open(SHELL_CACHE);
+    await shells.put(SHELL_KEY, pageOf('doc', htmlNaming([file], 'kept')));
+    await (await caches.open(ASSET_CACHE)).put(file, basic('js'));
+    await shells.put('/__cw/ask-server', new Response(''));
+    let answer = (_: Response): void => {};
+    const slow = deps(
+      caches,
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      1,
+    );
+    const got = answerShell(nav(), slow);
+    // Past the point where any other load would have had the kept page.
+    await new Promise((r) => setTimeout(r, 30));
+    answer(basic('not on this board', 403));
+    expect((await got).status).toBe(403);
+    expect(await (await answerShell(nav(), deps(caches, never))).text()).toContain('kept');
+  });
+
+  it('keeps no 200 that is not the page: a sign-in page, a JSON body', async () => {
+    const caches = memoryCaches();
+    const d = deps(caches, async () => basic('{"doc":1}'));
+    await answerShell(nav(), d);
+    await d.settle();
+    expect(caches.dump(SHELL_CACHE)).toEqual([]);
   });
 
   it('offline with nothing kept: the network failure stands', async () => {
@@ -189,8 +291,11 @@ describe('keepPage', () => {
     const caches = memoryCaches();
     const fetched: string[] = [];
     const d = deps(caches, async (r) => {
-      fetched.push(typeof r === 'string' ? r : r.url);
-      return basic('x');
+      const url = typeof r === 'string' ? r : r.url;
+      fetched.push(url);
+      return url.includes('/docs/')
+        ? pageOf('doc', htmlNaming(['/app/a-12345678.js', '/app/late-12345678.js']))
+        : basic('x');
     });
     await keepPage(
       {
@@ -201,18 +306,42 @@ describe('keepPage', () => {
       ORIGIN,
       d,
     );
-    expect(caches.dump(ASSET_CACHE)).toEqual([`${ORIGIN}/app/a-12345678.js`]);
+    // The page's own list, and what its HTML names beyond it.
+    expect(caches.dump(ASSET_CACHE)).toEqual([
+      `${ORIGIN}/app/a-12345678.js`,
+      `${ORIGIN}/app/late-12345678.js`,
+    ]);
     expect(caches.dump(SHELL_CACHE)).toEqual([`${ORIGIN}${SHELL_KEY}`]);
     expect(fetched).not.toContain(`${ORIGIN}/api/auth/session`);
   });
 
-  it('keeps no shell for a page that is not a doc page', async () => {
+  it('for a board, asks for and keeps the copy that names no board', async () => {
     const caches = memoryCaches();
-    await keepPage(
-      { type: 'keep-page', shell: '/workspaces/w-1', assets: [] },
-      ORIGIN,
-      deps(caches, async () => basic('x')),
-    );
+    const fetched: string[] = [];
+    const d = deps(caches, async (r) => {
+      fetched.push(String(r));
+      return pageOf('board', htmlNaming(['/app/board-12345678.js']));
+    });
+    const page = { type: 'keep-page' as const, shell: '/workspaces/w-1/tasks' };
+    await keepPage({ ...page, assets: [] }, ORIGIN, d);
+    expect(fetched[0]).toBe(`${ORIGIN}/workspaces/w-1/tasks?shell=copy`);
+    expect(caches.dump(SHELL_CACHE)).toEqual([`${ORIGIN}/__cw/board-shell`]);
+
+    // Kept whole, and what this page runs: nothing to ask for.
+    fetched.length = 0;
+    await keepPage({ ...page, assets: ['/app/board-12345678.js'] }, ORIGIN, d);
+    expect(fetched).toEqual([]);
+    // A page running another build has the copy replaced.
+    await keepPage({ ...page, assets: ['/app/board-87654321.js'] }, ORIGIN, d);
+    expect(fetched).toContain(`${ORIGIN}/workspaces/w-1/tasks?shell=copy`);
+  });
+
+  it('keeps no shell for Home, a mock, or an answer that is not the page', async () => {
+    const caches = memoryCaches();
+    const d = deps(caches, async () => basic('x'));
+    for (const shell of ['/', '/workspaces/w-1/mockups/d-1', '/workspaces/w-1/docs/d-1']) {
+      await keepPage({ type: 'keep-page', shell, assets: [] }, ORIGIN, d);
+    }
     expect(caches.dump(SHELL_CACHE)).toEqual([]);
   });
 
