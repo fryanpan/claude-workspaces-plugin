@@ -46,7 +46,17 @@ export interface DocBootOptions {
   storage: { getItem(k: string): string | null; setItem(k: string, v: string): void };
   connect: DocBootConnect;
   page?: PageEvents;
+  /** The session as the page's head asked for it, or null for none. */
+  earlySession?: Promise<unknown> | null;
   onCopyRefused: () => void;
+}
+
+/** The session read the page's head started (index.html), once. */
+export function takeEarlySession(win: object): Promise<unknown> | null {
+  const w = win as { __cwSession?: Promise<unknown> | undefined };
+  const early = w.__cwSession ?? null;
+  w.__cwSession = undefined;
+  return early;
 }
 
 /**
@@ -65,8 +75,12 @@ export function startDocBoot(o: DocBootOptions): {
   docs: CachedDocs;
 } {
   const store = o.indexedDB ? openDocCacheStore(o.indexedDB) : null;
+  // A read that failed is asked again, as the boot always asked.
+  const asked = o.earlySession
+    ? o.earlySession.then((body) => body ?? readSessionBody(), readSessionBody)
+    : readSessionBody();
   const session = Promise.race([
-    readSessionBody(),
+    asked,
     new Promise<null>((resolve) => setTimeout(() => resolve(null), WRITE_ACCESS_LOOKUP_MS)),
   ]);
   const who = session.then((body) => settleCacheIdentity(cacheIdentity(body), o.storage, store));

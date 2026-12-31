@@ -1,6 +1,6 @@
 /**
- * Install the service worker from the doc page, so the next load of this page
- * works with no network (sw-offline.ts says what it keeps).
+ * Install the service worker from a doc or board page, so the next load of a
+ * page like it starts from this device (sw-offline.ts says what it keeps).
  *
  * The same `/sw.js` at the same root scope push enrolment registers
  * (push-client.ts), so the two are one registration. The server serves
@@ -14,6 +14,16 @@
  * is active the page names them, and the worker keeps them — most come
  * straight out of the HTTP cache.
  */
+import type { ShellKind } from '@claude-workspaces/core/kept-shell';
+import { followKeptPage } from './kept-shell.ts';
+import { announceNewBuild } from './stale-client.ts';
+
+/** Both halves, first thing at boot: do what the server says of a page that
+ *  started from the kept copy, and keep this one for next time. */
+export function startOffline(kind: ShellKind): void {
+  followKeptPage(kind, announceNewBuild);
+  registerOfflineWorker();
+}
 
 interface WorkerNavigator {
   serviceWorker?: {

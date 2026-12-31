@@ -43,6 +43,7 @@
  *   request wait far above the shell time is the path between — the tunnel
  *   and the edge — not the server.
  */
+import { startedFromKeptPage } from './kept-shell.ts';
 import { asBackgroundWrite } from './signin/write-gate.ts';
 
 export type PageType =
@@ -309,6 +310,7 @@ function navigationFields(): Record<string, number | string | boolean | null> {
     msToResponseStart: Math.round(nav.responseStart),
     msToResponseEnd: Math.round(nav.responseEnd),
     navType: nav.type,
+    ...(startedFromKeptPage() ? { keptShell: true } : {}),
     ...navigationSplit(nav),
   };
 }
@@ -355,10 +357,11 @@ export const SHELL_TIMING_METRIC = 'shell';
  *   `workerStart`). The doc pages' worker answers their navigation itself
  *   (`sw-offline.ts`), and the browser then sets every connection stamp to
  *   `fetchStart` — which would read as a reused connection that never was. So
- *   `connReused` and the three spans are null, and `msRequestWait` covers the
- *   worker's own fetch, or its fall back to the kept shell after
- *   `SHELL_TIMEOUT_MS`; a kept shell also carries the `Server-Timing` of the
- *   load that cached it, so `msServerShell` is not this load's then.
+ *   `connReused` and the three spans are null, and `msRequestWait` covers
+ *   whatever the worker did: its own fetch, reading the kept page, or
+ *   `SHELL_TIMEOUT_MS` and then the kept page. `keptShell: true` on the report
+ *   says the page came from the kept copy; no server built it, so
+ *   `msServerShell` is null then.
  * - **No TLS** (`secureConnectionStart` is 0, as on plain http): `msTls` null.
  *
  * `msConnect` includes the TLS handshake, as the browser measures it;

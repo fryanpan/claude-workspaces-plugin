@@ -17,7 +17,7 @@ import { ensureUserIdentity, sessionAnswerOf } from './identity-prompt.ts';
 import { wireKeyboardInset } from './keyboard-inset.ts';
 import { libraryIdOf, recordLibraryView } from './library-view.ts';
 import type { MountContext } from './mount-context.ts';
-import { registerOfflineWorker } from './offline-worker.ts';
+import { startOffline } from './offline-worker.ts';
 import { pageOwnTitle, pageWorkspaceName } from './page-tab-title.ts';
 import {
   dropEarlyRedline,
@@ -47,8 +47,10 @@ export interface AppBootEnv {
   connect: DocBootConnect;
   /** For the docs' local copies; a test that passes none boots as before. */
   indexedDB?: IDBFactory;
-  /** The offline service worker's registration (offline-worker.ts). */
+  /** The kept page and its service worker (offline-worker.ts). */
   registerWorker?: () => void;
+  /** The session as the page's head already asked for it (index.html). */
+  earlySession?: Promise<unknown> | null;
 }
 
 /**
@@ -74,7 +76,7 @@ export async function bootApp(env: AppBootEnv): Promise<() => void> {
   installWriteGateNotice();
   wireKeyboardInset();
   wireDocSwitcher(document, window);
-  (env.registerWorker ?? registerOfflineWorker)();
+  (env.registerWorker ?? (() => startOffline('doc')))();
   const asParam = new URL(location.href).searchParams.get('as');
   // The session, the first doc's meta and its local copy, all at once.
   const { session, docs } = startDocBoot({
@@ -83,6 +85,7 @@ export async function bootApp(env: AppBootEnv): Promise<() => void> {
     storage: localStorage,
     connect,
     page: window,
+    earlySession: env.earlySession ?? null,
     onCopyRefused: remountCurrent,
   });
   // A live markdown diff's address says what it is, so its companion, its

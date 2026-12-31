@@ -127,6 +127,8 @@ export interface BoardBootEnv {
   /** This browser's kept copies (`board-device-copy.ts`). A boot without a
    *  store keeps no copy and shows none. */
   copies?: DocCacheStore | null;
+  /** The kept board page and its service worker (`offline-worker.ts`). */
+  startOffline?: () => void;
 }
 
 // The deadline every boot claim is decided by now lives with the claims
@@ -151,6 +153,7 @@ export const FEEDBACK_WIDGET_DEADLINE_MS = 4000;
  */
 export async function bootBoard(env: BoardBootEnv): Promise<void> {
   const { document, location, history, localStorage, window, connect } = env;
+  env.startOffline?.();
   // The feedback launcher comes up once the task list is in, or at a deadline
   // armed here, before any await: it arrived independently of the board when
   // it was a script tag, so a board boot that fails later must not take it
@@ -240,7 +243,13 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // for this reason too: a kept one could be refused again on every reload.
   // The copy this device keeps never enters this doc (`board-device-copy.ts`).
   client.onReset(() => location.reload());
-  client.onReady(loadWidgetOnce);
+  client.onReady(() => {
+    // The kept page names no board, so its widget learns which from the record.
+    const host = document.querySelector('claude-feedback-widget[view=""]');
+    const name = client.ydoc.getMap('workspace').get('name');
+    if (host && typeof name === 'string') host.setAttribute('view', name);
+    loadWidgetOnce();
+  });
   // The board doc as the page already asked for it; the socket waits for it.
   void seed.into(client);
   const tasksMap = client.ydoc.getMap('tasks');

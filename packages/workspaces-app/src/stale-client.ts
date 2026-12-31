@@ -13,6 +13,7 @@
  * speaks up if the answer differs from the build it is running.
  */
 import type { ConnectionStatus } from '@claude-workspaces/core';
+import { keptPageLeaving, reloadFromServer } from './kept-shell.ts';
 
 /**
  * Stamped into the bundle at build time (see packages/workspaces-app/scripts/
@@ -132,6 +133,13 @@ export function showStaleNotice(doc: Document, reload: () => void): void {
  * second doc. `announced` keeps that from turning into repeat probing.
  */
 let announced = false;
+
+/** Show the notice, whose Reload brings the server's build. */
+export function announceNewBuild(): void {
+  announced = true;
+  showStaleNotice(document, () => void reloadFromServer());
+}
+
 export function installStaleClientNotice(client: {
   onStatus: (cb: (s: ConnectionStatus) => void) => void;
 }): void {
@@ -144,9 +152,13 @@ export function installStaleClientNotice(client: {
       if (!res.ok) throw new Error(`BUILD_INFO ${res.status}`);
       return await res.text();
     },
+    // The first open after a deploy starts from the kept page and moves to the
+    // new build by itself; nothing to announce on a page already going.
     onStale: () => {
       announced = true;
-      showStaleNotice(document, () => window.location.reload());
+      void keptPageLeaving().then((leaving) => {
+        if (!leaving) announceNewBuild();
+      });
     },
   });
 }
