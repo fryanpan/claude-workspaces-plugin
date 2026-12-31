@@ -296,5 +296,19 @@ describe('the navigation split', () => {
       msServerShell: 4,
       connReused: false,
     });
+    expect(calls[0]?.body).not.toHaveProperty('keptShell');
+  });
+
+  it('says when the page started from the copy on the device', () => {
+    vi.stubGlobal('__cwKept', { answer: Promise.resolve(null), touched: false });
+    vi.spyOn(performance, 'getEntriesByType').mockImplementation((type: string) =>
+      type === 'navigation'
+        ? ([{ ...fresh, responseEnd: 3_440, type: 'navigate' }] as unknown as PerformanceEntryList)
+        : [],
+    );
+    startPageLoadReport({ page: 'doc', workspaceId: 'w-1' }).contentShown();
+    vi.advanceTimersByTime(20);
+    vi.unstubAllGlobals();
+    expect(calls[0]?.body).toMatchObject({ keptShell: true });
   });
 });

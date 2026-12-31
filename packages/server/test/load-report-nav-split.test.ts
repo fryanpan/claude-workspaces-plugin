@@ -156,6 +156,7 @@ describe('the navigation split reaches the board log and the alarm', () => {
     const viaWorker = {
       ...FRESH,
       viaServiceWorker: true,
+      keptShell: true,
       connReused: null,
       msDns: null,
       msConnect: null,
@@ -165,9 +166,14 @@ describe('the navigation split reaches the board log and the alarm', () => {
     expect(
       await postToBoard({ page: 'doc', msToBoot: 3_900, msToContent: SLOW, ...viaWorker }),
     ).toBe(200);
-    expect(rows()[0]).toMatchObject({ viaServiceWorker: true, connReused: null });
+    expect(rows()[0]).toMatchObject({
+      viaServiceWorker: true,
+      keptShell: true,
+      connReused: null,
+    });
     expect(raised[0]?.extra).toMatchObject({
       viaServiceWorker: 'true',
+      keptShell: 'true',
       connReused: 'none',
       nextHopProtocol: 'http/2+quic/46',
     });
@@ -198,6 +204,7 @@ describe('a hostile split is refused before it is written or raised', () => {
     ['an ms as a string', { msConnect: '140' }],
     ['connReused as a string', { connReused: 'yes' }],
     ['viaServiceWorker as a number', { viaServiceWorker: 1 }],
+    ['keptShell as a word', { keptShell: 'yes' }],
     ['a protocol with spaces', { nextHopProtocol: 'h2 <script>' }],
     ['an empty protocol', { nextHopProtocol: '' }],
     ['a protocol as a number', { nextHopProtocol: 2 }],

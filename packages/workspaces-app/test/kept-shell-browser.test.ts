@@ -1,0 +1,86 @@
+/**
+ * A page opened before on this device starts from the copy kept on it, and
+ * still ends where the server says. `kept-shell-browser-driver.ts` does it in
+ * headless Chromium against a real server; these cases read the JSON it
+ * prints.
+ */
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { chromeForSuite } from '../../../scripts/browser-tests.ts';
+import type { KeptShellRun } from './kept-shell-browser-reading.ts';
+
+const CHROME = chromeForSuite();
+const DRIVER = join(import.meta.dirname, 'kept-shell-browser-driver.ts');
+/** Two bundle builds, one launch, three server boots, a dozen page loads. */
+const SUITE_MS = 200_000;
+const SPAWN_MS = 190_000;
+
+let run: KeptShellRun | null = null;
+const result = (): KeptShellRun => {
+  if (!run) throw new Error('the driver printed nothing');
+  return run;
+};
+
+describe.skipIf(CHROME === null)('a page opened before on this device', () => {
+  beforeAll(() => {
+    const r = spawnSync('bun', [DRIVER], { encoding: 'utf8', timeout: SPAWN_MS });
+    expect(r.status, r.stderr).toBe(0);
+    run = JSON.parse(r.stdout.trim().split('\n').pop() ?? '') as KeptShellRun;
+  }, SUITE_MS);
+
+  it("shows the doc's text before the server has answered for the page", () => {
+    const { held } = result();
+    expect(held.text).toContain('The tide table for Harborlight.');
+    // Not the worker giving up on a slow server: it never asked for the page
+    // on the reader's behalf, only checked beside it.
+    expect(held.navigations).toBe(0);
+    expect(held.asks).toBe(1);
+  });
+
+  it('a refused reader ends on what the server said, after one check and one load', () => {
+    const { refused, readmitted } = result();
+    expect(refused).toEqual([
+      {
+        answer: 'a sign-in redirect',
+        landed: 'Riverbend sign-in',
+        path: '/riverbend/sign-in',
+        navigations: 1,
+        asks: 1,
+      },
+      expect.objectContaining({
+        answer: 'a 403',
+        landed: 'Not on this board',
+        navigations: 1,
+        asks: 1,
+      }),
+    ]);
+    expect(readmitted).toContain('The tide table for Harborlight.');
+  });
+
+  it('a new build is picked up with no notice when nobody has touched the page', () => {
+    const { deployed } = result();
+    expect(deployed.entries).toHaveLength(2);
+    expect(deployed.entries[1]).not.toBe(deployed.entries[0]);
+    expect(deployed.notice).toBe(false);
+    expect(deployed.text).toContain('The tide table for Harborlight.');
+  });
+
+  it('a new build waits for the reader when they have typed, and keeps the words', () => {
+    const { typed } = result();
+    expect(typed.pages).toBe(1);
+    expect(typed.text).toContain('Alice checked it at noon.');
+    expect(typed.entries).toHaveLength(2);
+    expect(typed.entries[1]).not.toBe(typed.entries[0]);
+    expect(typed.textAfterReload).toContain('Alice checked it at noon.');
+  });
+
+  it("a board starts from the one kept board page, with its own tasks and no other board's", () => {
+    const { board, reported } = result();
+    expect(board.shown).toContain('Paint the ferry');
+    expect(board.shown).not.toContain('Survey the pilings');
+    expect(board.navigations).toBe(0);
+    expect(board.title).toContain('Riverbend');
+    expect(reported).toBe(true);
+  });
+});
