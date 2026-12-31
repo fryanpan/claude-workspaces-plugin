@@ -16,7 +16,7 @@
  */
 import { sleep } from '../../../scripts/headless-chrome.ts';
 import { keptWhole, seedDoc, startRig, until } from './kept-shell-browser-kit.ts';
-import type { KeptShellTiming, TimedArm } from './kept-shell-timing-reading.ts';
+import type { KeptShellTiming, Loads, TimedArm } from './kept-shell-timing-reading.ts';
 import type { GateRule } from './page-gate.ts';
 import { PHONE_5G, startRelay } from './throttle-relay.ts';
 
@@ -39,6 +39,9 @@ const PROBE = `(() => {
     const text = (document.getElementById('editor')?.textContent ?? '') +
       (document.getElementById('board')?.textContent ?? '');
     if (!text.includes(${JSON.stringify(NEEDLE)}) && !text.includes(${JSON.stringify(TASK)})) return;
+    const session = performance.getEntriesByType('resource')
+      .find((e) => e.name.endsWith('/api/auth/session'));
+    window.__cwSessionAt = Math.round(session?.responseEnd ?? -1);
     window.__cwTextAt = Math.round(performance.now());
     observer.disconnect();
   });
@@ -79,12 +82,13 @@ async function main(): Promise<KeptShellTiming> {
     };
   };
 
-  const arm = async (path: string, rule: () => GateRule): Promise<number[]> => {
-    const out: number[] = [];
+  const arm = async (path: string, rule: () => GateRule): Promise<Loads> => {
+    const out: Loads = { ms: [], sessionMs: [] };
     for (let i = 0; i < LOADS; i++) {
       process.stderr.write(`[kept-shell-timing] ${path} load ${i + 1}\n`);
       await rig.open(path, rule());
-      out.push(await textAt());
+      out.ms.push(await textAt());
+      out.sessionMs.push(await rig.evaluate<number>('window.__cwSessionAt'));
       rig.gate.use();
     }
     return out;
@@ -101,7 +105,7 @@ async function main(): Promise<KeptShellTiming> {
     () => null,
   );
   const boardWake = await arm(boardPath, slowToWake);
-  const named = (what: string, ms: number[]): TimedArm => ({ what, ms });
+  const named = (what: string, loads: Loads): TimedArm => ({ what, ...loads });
   return {
     waitMs: WAIT_MS,
     arms: [

@@ -18,11 +18,11 @@ describe.skipIf(CHROME === null)('a kept page on a slow phone link', () => {
     const r = spawnSync('bun', [DRIVER], { encoding: 'utf8', timeout: 190_000 });
     expect(r.status, r.stderr).toBe(0);
     const run = JSON.parse(r.stdout.trim().split('\n').pop() ?? '') as KeptShellTiming;
-    for (const { what, ms } of run.arms) {
-      const sorted = [...ms].sort((a, b) => a - b);
+    const median = (ms: number[]) => [...ms].sort((a, b) => a - b)[Math.floor(ms.length / 2)];
+    for (const { what, ms, sessionMs } of run.arms) {
       console.log(
-        `[kept-shell-timing] ${what}: median ${sorted[Math.floor(ms.length / 2)]} ms, ` +
-          `n=${ms.length}, all ${ms.join(' ')}`,
+        `[kept-shell-timing] ${what}: median ${median(ms)} ms, n=${ms.length}, ` +
+          `all ${ms.join(' ')}; session answered ${sessionMs.join(' ')}`,
       );
     }
     expect(run.arms.map((a) => a.ms.length)).toEqual([5, 5, 5]);

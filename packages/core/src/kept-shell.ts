@@ -56,7 +56,8 @@ export function keptPageAt(url: URL): KeptPageAddress | null {
   return boardId ? { kind: 'board', boardId } : null;
 }
 
-/** Where a page's own HTML names an `/app/` file. */
+/** The `/app/` files a page's HTML names: what it loads, and what the build
+ *  says it needs later (`cw-keep` links, the doc page's editor). */
 export function appFilesIn(html: string): string[] {
   return [...html.matchAll(/(?:src|href)="(\/app\/[^"?#]+)"/g)].map((m) => m[1] as string);
 }
