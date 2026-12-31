@@ -227,15 +227,12 @@ describe('followServer', () => {
 
 describe('partOfPage', () => {
   const gone = () => Promise.reject(new TypeError('Failed to fetch the module'));
-  async function run(win: object, part: Promise<string>) {
+  async function run(win: object, part: Promise<string>, caches = rig(null).env.caches) {
     let reloads = 0;
-    const got = await partOfPage(
-      part,
-      async () => {
-        reloads++;
-      },
-      win,
-    ).catch(() => 'failed');
+    const reload = () => {
+      reloads++;
+    };
+    const got = await partOfPage(part, { win, caches, reload }).catch(() => 'failed');
     return { got, reloads };
   }
   const kept = (res: Response | null) => ({
@@ -255,6 +252,13 @@ describe('partOfPage', () => {
     for (const res of [null, answer('bad gateway', { status: 502, kind: null })]) {
       expect(await run(kept(res), gone())).toEqual({ got: 'failed', reloads: 0 });
     }
+  });
+
+  it('does not go round when the worker cannot be told to stand aside', async () => {
+    const refuses = () => Promise.reject(new Error('storage is broken'));
+    const caches = { open: refuses, delete: refuses } as unknown as CacheStorage;
+    const win = kept(answer(page(NEW)));
+    expect(await run(win, gone(), caches)).toEqual({ got: 'failed', reloads: 0 });
   });
 
   it("leaves a page the server sent as it is: it is the server's own build", async () => {

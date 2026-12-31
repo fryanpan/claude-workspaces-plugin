@@ -78,19 +78,23 @@ export function holdKeptPage(win: object = globalThis): void {
  * A part of the page loaded when it is needed. A kept page is an old build
  * after a deploy, and a part this device never loaded is gone from the server
  * by then: the page loads again from the server, which names parts it has.
- * Only when the server has answered this page. Without that the reload would
- * come back from the copy, miss the same part, and go round.
+ * Only when the server has answered this page and the worker has been told to
+ * stand aside. Without both the reload would come back from the copy, miss
+ * the same part, and go round.
  */
 export async function partOfPage<T>(
   part: Promise<T>,
-  reload: () => Promise<void> = reloadFromServer,
-  win: object = globalThis,
+  env: Pick<KeptPageEnv, 'win' | 'caches' | 'reload'> = {
+    win: globalThis,
+    caches: globalThis.caches,
+    reload: () => window.location.reload(),
+  },
 ): Promise<T> {
   try {
     return await part;
   } catch (err) {
-    const res = await startOf(win)?.answer.catch(() => null);
-    if (res && res.status < 500) await reload();
+    const res = await startOf(env.win)?.answer.catch(() => null);
+    if (res && res.status < 500 && (await askServerNext(env.caches))) env.reload();
     throw err;
   }
 }
