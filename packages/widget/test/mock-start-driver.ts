@@ -151,7 +151,10 @@ async function holdAt(marker: string, port: number) {
       );
     });
     let last = '';
+    let total = 0;
+    const cut0 = (a: number, f: number) => Math.max(0, a - f);
     server.on('data', (b) => {
+      total += b.length;
       const from = last.length;
       const text = last + b.toString('latin1');
       const at = held ? -1 : text.indexOf(marker);
@@ -161,6 +164,7 @@ async function holdAt(marker: string, port: number) {
         return;
       }
       held = true;
+      process.stderr.write(`held: cut ${cut0(at, from)} of ${b.length}, sent before ${total}\n`);
       const cut = Math.max(0, at - from);
       client.write(b.subarray(0, cut));
       server.pause();
@@ -250,6 +254,12 @@ async function main(): Promise<void> {
       () => true,
       () => false,
     );
+    process.stderr.write(`controls ${controls} sessions ${JSON.stringify(sessions)}\n`);
+    process.stderr.write(`${JSON.stringify(await cdp.send('Target.getTargets', {}).catch(String))}\n`);
+    for (const id of sessions) {
+      process.stderr.write(`${JSON.stringify(await Promise.race([cdp.send('Runtime.evaluate', { returnByValue: true, expression: `({ s: document.readyState, n: document.documentElement?.outerHTML.length, t: !!document.getElementById('title'), b: document.body?.children.length, h: location.href, w: !!document.querySelector('claude-feedback-widget')?.shadowRoot })` }, id).catch(String), new Promise((r) => setTimeout(() => r('hung'), 3000))]))}\n`);
+    }
+    process.stderr.write(`${JSON.stringify(await cdp.evaluate(`({ s: document.readyState, f: document.querySelector('iframe')?.src })`).catch(String))}\n`);
     let posted: Reading['held']['posted'] = null;
     if (controls) {
       step('comment while the picture is held');
