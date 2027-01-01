@@ -60,15 +60,15 @@ describe("a mock's frame on a hostname of its own", () => {
     // One that never started proves nothing.
     expect(open().frame.src).toBe(`${TICKET}#map`);
     first.started();
-    now = 10 * HOUR;
+    now = 5 * HOUR;
     expect(open().frame.src).toBe(`${PLAIN}#map`);
   });
 
-  it('asks with a ticket again before the cookie ends, and a start without one adds no time', () => {
+  it('asks with a ticket again while the cookie has hours left, and a start without one adds no time', () => {
     open().started();
-    now = 10 * HOUR;
+    now = 5 * HOUR;
     open().started();
-    now = 11 * HOUR + 1;
+    now = 6 * HOUR + 1;
     expect(open().frame.src).toBe(`${TICKET}#map`);
   });
 

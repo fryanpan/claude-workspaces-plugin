@@ -126,7 +126,7 @@ export function installBridge(window: Window & typeof globalThis, nestToken?: st
     here.origin;
   delete seed[BOARD_ORIGIN];
 
-  // --- The load report's stamps (`reportMockLoad` in `mock-host.ts`) ---
+  // --- The load report's stamps (`mock-host-report.ts`) ---
   // Words only: the host reads its own clock when each arrives. Ready is the
   // document parsed, before the mock's images and async scripts finish.
   const post = (msg: Record<string, unknown>, transfer: Transferable[] = []): void => {

@@ -324,12 +324,10 @@ export function createFrameHost(opts: FrameHostOptions): FrameHost {
         .map((v) => checkFrameCookie(keys.cookie, v, frameHost, ws))
         .flatMap((c) => (c.ok ? [c] : []));
       // An app door shares the board's one cookie, and its ticket may have
-      // granted more, or named somebody else.
+      // granted more, or named a member. Its app state is no mock's.
       const grant = MOCK_FRAME_PATH.test(pathname) ? search.get(FRAME_GRANT_PARAM) : null;
       if (grant !== null) {
-        const same = held.some(
-          (c) => !c.member && !c.appState && grant === (c.appVoice ? 'voice' : 'read'),
-        );
+        const same = held.some((c) => !c.member && grant === (c.appVoice ? 'voice' : 'read'));
         if (!same) return { kind: 'bad_ticket' };
         return { kind: 'held', appVoice: grant === 'voice', members: [] };
       }

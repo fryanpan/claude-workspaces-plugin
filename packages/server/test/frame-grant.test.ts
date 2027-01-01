@@ -144,7 +144,8 @@ describe("a mock's frame asked for without its ticket", () => {
     expect(await answers(await fromDoor({ voice: true }))).toEqual([200, 404]);
     expect(await answers(await fromDoor({}))).toEqual([404, 200]);
     expect(await answers(await fromDoor({ member: 'bob@saltmarsh.example' }))).toEqual([404, 404]);
-    expect(await answers(await fromDoor({ voice: true, state }))).toEqual([404, 404]);
+    // The owner's own app door, whose cookie also names them to the app.
+    expect(await answers(await fromDoor({ voice: true, state }))).toEqual([200, 404]);
     expect(await answers('')).toEqual([404, 404]);
   });
 

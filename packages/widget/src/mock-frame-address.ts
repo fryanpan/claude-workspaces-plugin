@@ -28,8 +28,9 @@
 
 import { keepFrameOrigin } from '@claude-workspaces/core/mock-tap';
 
-/** An hour less than the cookie's own twelve. */
-const HELD_MS = 11 * 60 * 60_000;
+/** Half the cookie's own twelve hours, so a frame opened on it can still be
+ *  reloaded in place for at least the other half. */
+const HELD_MS = 6 * 60 * 60_000;
 /** A ticket in an address lives two minutes, less a margin. */
 const TICKET_MS = 100_000;
 /** How long after the frame's load a word it said before may still be on its way:
