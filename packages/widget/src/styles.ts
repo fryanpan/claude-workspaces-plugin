@@ -161,7 +161,7 @@ export const widgetStyles = `
 .auth-signout:hover { color: #1b1f23; }
 .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
 /* Pill buttons share one block; only coloring differs below. */
-.primary, .cancel, .resolve, .reopen, .auth-signin, .picker-cancel {
+.primary, .cancel, .resolve, .reopen, .auth-signin, .picker-banner .picker-cancel {
   background: #fff;
   border: 1px solid #d1d5da;
   border-radius: 6px;

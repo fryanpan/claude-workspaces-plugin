@@ -407,7 +407,7 @@ export function showComposer(
   // the page holds still while you type.
   ta.focus({ preventScroll: true });
   ta.setSelectionRange(carried.length, carried.length);
-  ta.addEventListener('input', () => saveDraft(el, true, composer));
+  ta.addEventListener('input', () => ta.readOnly || saveDraft(el, true, composer));
   if (carried) saveDraft(el, true);
   // The one exception to holding still: an element the panel would sit on
   // top of cannot be "still on screen", so the page moves by the least that
