@@ -1,7 +1,8 @@
 /**
- * The mock page's load report stops its content clock when the mock document
- * is parsed, not when the mock's own images and scripts from other servers
- * finish. The frame's `load` is still reported, as `msToFrameLoad`. The real
+ * The mock page's load report stops its content clock when the mock can be
+ * read and commented on, which the frame says as `usable`. When the whole
+ * document was parsed is beside it as `msToFrameParsed`, and when the mock's
+ * own images and scripts from other servers finished as `msToFrameLoad`. The real
  * browser walk, with a slow image on another server, is
  * `mock-load-report-browser.test.ts`.
  */
@@ -16,6 +17,7 @@ function rig() {
   const loads: Array<() => void> = [];
   const frame = {
     contentWindow: frameWindow,
+    dataset: {},
     addEventListener: (type: string, fn: () => void) => {
       if (type === 'load') loads.push(fn);
     },
@@ -69,7 +71,25 @@ describe('the mock load report', () => {
       msToBoot: 0,
       msToFrameStart: 40,
       msToContent: 52,
+      msToFrameParsed: 52,
       msToFrameLoad: 3051,
+    });
+  });
+
+  it('stamps content when the frame can be used, and the rest of the page beside it', () => {
+    const r = rig();
+    r.at(900);
+    r.say('usable');
+    r.at(2_600);
+    r.say('frame-ready');
+    r.at(2_700);
+    r.load();
+    expect(r.posted[0]).toEqual({
+      page: 'mock',
+      msToBoot: 0,
+      msToContent: 900,
+      msToFrameParsed: 2_600,
+      msToFrameLoad: 2_700,
     });
   });
 
@@ -104,7 +124,12 @@ describe('the mock load report', () => {
     r.at(60);
     r.say('frame-ready');
     vi.advanceTimersByTime(15_000);
-    expect(r.posted[0]).toEqual({ page: 'mock', msToBoot: 0, msToContent: 60 });
+    expect(r.posted[0]).toEqual({
+      page: 'mock',
+      msToBoot: 0,
+      msToContent: 60,
+      msToFrameParsed: 60,
+    });
   });
 
   it('ignores words from any window but the frame, and words after it reported', () => {
