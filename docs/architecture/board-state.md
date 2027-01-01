@@ -28,7 +28,7 @@ starts three reads at once: who is signed in, the board's record, and the
 `ws:` doc as one Yjs update (`GET /workspaces/<ws>/y?snapshot=1`). The shell
 also names every static chunk of `board.js` as a `modulepreload`, as Home's
 does. `board/board-early-reads.ts` hands the first two to the code that used
-to start them, and applies the update to the socket's doc, so the rows paint
+to start them, and `early-copy.ts` applies the update to the socket's doc, so the rows paint
 without waiting for the upgrade and the sync that follows it. **A socket that
 opens while the update is still arriving waits for it**: the page holds back
 its first sync frame until the update is in, so the doc is sent once, and the

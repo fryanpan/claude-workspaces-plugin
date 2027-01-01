@@ -4,12 +4,15 @@
  *
  * With a copy, the meta comes from it and the socket's doc is seeded from it,
  * so the editor mounts without waiting on the network; the meta is re-read in
- * the background and stored for next time. Without one, both hooks do what
- * they did before. Markdown docs only: the code and diff surfaces are not
- * cached.
+ * the background and stored for next time. Without one, a markdown doc is
+ * seeded from the bytes the page asked for over HTTP (doc-early-read.ts), so
+ * its words wait for no socket; the socket opens as it would have, and brings
+ * the doc itself when those bytes are late, refused or broken. Markdown docs
+ * only: the code and diff surfaces are not cached.
  */
 import type { AcceptSync, FeedbackClient } from '@claude-workspaces/core';
 import * as decoding from 'lib0/decoding';
+import * as Y from 'yjs';
 import { trackDocAccess, typingAllowed } from './doc-access.ts';
 import {
   type CachedDoc,
@@ -19,11 +22,14 @@ import {
   openDocCacheStore,
   persistDoc,
   seedFromCopy,
+  serverLostHistory,
   settleCacheIdentity,
 } from './doc-cache.ts';
+import { type EarlyDoc, readDocBytes } from './doc-early-read.ts';
 import { fallbackDocMeta, readDocMetaOrNull } from './doc-meta.ts';
 import { docIdFromPathOrNull } from './doc-path.ts';
 import { mountFileConflictNotice } from './doc/file-conflict-notice.ts';
+import { type EarlyBytes, type EarlySeed, earlySeed } from './early-copy.ts';
 import type { DocMeta } from './mount-context.ts';
 import { WRITE_ACCESS_LOOKUP_MS, readSessionBody } from './signin/write-gate.ts';
 
@@ -48,6 +54,8 @@ export interface DocBootOptions {
   page?: PageEvents;
   /** The session as the page's head asked for it, or null for none. */
   earlySession?: Promise<unknown> | null;
+  /** The first doc's record and bytes, asked for the same way. */
+  earlyDoc?: EarlyDoc | null;
   onCopyRefused: () => void;
 }
 
@@ -85,7 +93,8 @@ export function startDocBoot(o: DocBootOptions): {
   ]);
   const who = session.then((body) => settleCacheIdentity(cacheIdentity(body), o.storage, store));
   const firstDocId = docIdFromPathOrNull(o.pathname);
-  let firstMeta = firstDocId ? readDocMetaOrNull(firstDocId) : null;
+  let firstMeta = firstDocId ? readDocMetaOrNull(firstDocId, o.earlyDoc?.meta) : null;
+  let firstBytes = o.earlyDoc?.bytes ?? null;
   const docs = cachedDocs({
     store,
     who,
@@ -94,6 +103,12 @@ export function startDocBoot(o: DocBootOptions): {
       firstMeta = null;
       return early ?? readDocMetaOrNull(docId);
     },
+    bytesInHand: (docId) => {
+      const early = docId === firstDocId ? firstBytes : null;
+      firstBytes = null;
+      return early;
+    },
+    readBytes: readDocBytes,
     fallbackMeta: fallbackDocMeta,
     connect: o.connect,
     ...(o.page ? { page: o.page } : {}),
@@ -108,6 +123,10 @@ export interface CachedDocsOptions {
   who: Promise<string>;
   /** Null when the server could not be read. */
   readMeta: (docId: string) => Promise<DocMeta | null>;
+  /** The bytes the page's head asked for, if they are this doc's. Once. */
+  bytesInHand?: (docId: string) => EarlyBytes | null;
+  /** Ask for a doc's bytes now. */
+  readBytes?: (docId: string) => EarlyBytes;
   /** What the router mounts when there is neither a copy nor an answer. */
   fallbackMeta: () => DocMeta;
   connect: DocBootConnect;
@@ -124,12 +143,27 @@ export interface CachedDocsOptions {
 export interface CachedDocs {
   fetchMeta(docId: string): Promise<DocMeta>;
   connect(docId: string, docType: string, url: string): FeedbackClient;
+  /** How the first doc's words were come by, for the page's load report. */
+  loadFacts(): Record<string, number | string>;
+}
+
+/**
+ * How long the socket waits for bytes that keep coming, in 100 ms ticks. Past
+ * it core hangs up a socket that has not synced (`SYNC_TIMEOUT_MS`, 25 s).
+ */
+const MAX_BYTES_TICKS = 200;
+
+interface Found {
+  copy: CachedDoc | null;
+  meta: DocMeta | null;
+  who: string;
+  bytes: EarlyBytes | null;
 }
 
 export function cachedDocs(o: CachedDocsOptions): CachedDocs {
   const { store } = o;
   /** What `fetchMeta` found, waiting for the `connect` that follows it. */
-  const pending = new Map<string, { copy: CachedDoc | null; meta: DocMeta | null; who: string }>();
+  const pending = new Map<string, Found>();
   const live = new Map<string, DocPersistence>();
   /** Docs whose copy the server's history refused: not seeded again this page,
    *  even before the store's delete lands. */
@@ -161,40 +195,90 @@ export function cachedDocs(o: CachedDocsOptions): CachedDocs {
     else if (store) void store.delete(docId);
     o.onCopyRefused();
   };
+  /** The first doc's steps, each ms from navigation start, and its words. */
+  const steps: Record<string, number> = {};
+  const step = (name: string): void => {
+    if (!firstDone) steps[name] ??= Math.round(performance.now());
+  };
+  let firstDone = false;
+  let firstCopy: (() => string) | null = null;
+
+  /**
+   * The HTTP bytes, held to the rule a kept copy is: a server that no longer
+   * holds all they hold has rebuilt the doc, and the two must not mix.
+   */
+  const seedOf = (
+    bytes: EarlyBytes,
+    page: () => { client: FeedbackClient; kept: DocPersistence | null; server: Uint8Array | null },
+  ): EarlySeed =>
+    earlySeed(bytes, {
+      dropIfSilent: true,
+      maxTicks: MAX_BYTES_TICKS,
+      put(update) {
+        const { client, kept, server } = page();
+        const holds = Y.encodeStateVectorFromUpdate(update);
+        if (server && serverLostHistory(holds, server)) return false;
+        // The socket as the origin: the server's own state is not sent back.
+        Y.applyUpdate(client.ydoc, update, client.ws);
+        // The vector a server that opens its sync later is judged against.
+        if (!server) kept?.acceptServerState(holds);
+        return true;
+      },
+    });
 
   return {
+    loadFacts: () => ({ ...steps, ...(firstCopy ? { earlyCopy: firstCopy() } : {}) }),
+
     async fetchMeta(docId) {
       const who = await o.who;
+      step('msToIdentity');
       const found = store ? await store.get(docId) : null;
+      step('msToDeviceRead');
       const copy =
         found && found.who === who && found.meta.docType === 'markdown' && !refused.has(docId)
           ? found
           : null;
       const fresh = o.readMeta(docId);
+      const inHand = o.bytesInHand?.(docId) ?? null;
       if (copy) {
-        pending.set(docId, { copy, meta: copy.meta, who });
+        inHand?.stop?.();
+        pending.set(docId, { copy, meta: copy.meta, who, bytes: null });
         void fresh.then((meta) => {
           if (meta) live.get(docId)?.setMeta(meta);
         });
         return copy.meta;
       }
       const meta = await fresh;
-      pending.set(docId, { copy: null, meta, who });
+      step('msToMeta');
+      // A doc the server's history refused starts from the socket alone.
+      const wanted = store !== null && meta?.docType === 'markdown' && !refused.has(docId);
+      const bytes = wanted ? (inHand ?? o.readBytes?.(docId) ?? null) : null;
+      if (!bytes) inHand?.stop?.();
+      pending.set(docId, { copy: null, meta, who, bytes });
       return meta ?? o.fallbackMeta();
     },
 
     connect(docId, docType, url) {
       const found = pending.get(docId);
       pending.delete(docId);
+      const first = !firstDone;
+      firstDone = true;
       if (!store || !found || docType !== 'markdown' || !found.meta) {
         const client = o.connect(url);
         track(client, docId);
         return client;
       }
       let persistence: DocPersistence | null = null;
+      let server: Uint8Array | null = null;
+      const { bytes } = found;
+      const seed = bytes ? seedOf(bytes, () => ({ client, kept: persistence, server })) : null;
+      if (first) firstCopy = () => (found.copy ? 'device' : (seed?.outcome() ?? 'none'));
       const client = o.connect(url, undefined, (frame) => {
         const sv = serverStateVectorOf(frame);
-        if (!sv || !persistence || persistence.acceptServerState(sv)) return true;
+        if (sv) server = sv;
+        if (!sv || !persistence || persistence.acceptServerState(sv)) {
+          return seed ? seed.acceptSync(frame) : true;
+        }
         refused.add(docId);
         o.onCopyRefused();
         return false;
@@ -215,7 +299,11 @@ export function cachedDocs(o: CachedDocsOptions): CachedDocs {
       client.ydoc.once('destroy', () => {
         if (live.get(docId) === mine) live.delete(docId);
       });
-      return found.copy ? readyFromCopy(client) : client;
+      if (found.copy) return readyFromCopy(client);
+      if (!seed) return client;
+      client.ydoc.once('destroy', () => bytes?.stop?.());
+      void seed.into(client);
+      return readyFromSeed(client, seed);
     },
   };
 }
@@ -249,5 +337,24 @@ export function serverStateVectorOf(frame: Uint8Array): Uint8Array | null {
 function readyFromCopy(client: FeedbackClient): FeedbackClient {
   return Object.create(client, {
     onReady: { value: (cb: () => void) => cb() },
+  }) as FeedbackClient;
+}
+
+/** The client, with `onReady` answered once the doc's content is in, from the
+ *  HTTP bytes or the socket, whichever is first. */
+function readyFromSeed(client: FeedbackClient, seed: EarlySeed): FeedbackClient {
+  return Object.create(client, {
+    onReady: {
+      value: (cb: () => void) => {
+        let told = false;
+        const once = (): void => {
+          if (told) return;
+          told = true;
+          cb();
+        };
+        seed.onServerState(once);
+        client.onReady(once);
+      },
+    },
   }) as FeedbackClient;
 }

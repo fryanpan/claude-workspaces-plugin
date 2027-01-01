@@ -1,6 +1,7 @@
 import type { User } from '@claude-workspaces/core';
 import type { BootLocation, BootStorage, BootWindow } from './boot-env.ts';
 import { type DocBootConnect, startDocBoot } from './doc-cache-boot.ts';
+import type { EarlyDoc } from './doc-early-read.ts';
 import {
   currentWorkspaceId,
   docIdFromPathOrNull,
@@ -52,6 +53,8 @@ export interface AppBootEnv {
   registerWorker?: () => void;
   /** The session as the page's head already asked for it (index.html). */
   earlySession?: Promise<unknown> | null;
+  /** The first doc's record and bytes, asked for the same way. */
+  earlyDoc?: EarlyDoc | null;
 }
 
 /**
@@ -87,6 +90,7 @@ export async function bootApp(env: AppBootEnv): Promise<() => void> {
     connect,
     page: window,
     earlySession: env.earlySession ?? null,
+    earlyDoc: env.earlyDoc ?? null,
     onCopyRefused: remountCurrent,
   });
   // A live markdown diff's address says what it is, so its companion, its
@@ -121,7 +125,7 @@ export async function bootApp(env: AppBootEnv): Promise<() => void> {
   // The redline's editable File view mounts the editor straight away: its
   // lens is already on screen, so there is no text to paint first.
   registerMarkdownMount(async (ctx) => (await loadMarkdownMount()).mountMarkdown(ctx));
-  const reportLoad = startDocLoadReport(workspaceIdFromPath(location.pathname));
+  const reportLoad = startDocLoadReport(workspaceIdFromPath(location.pathname), docs.loadFacts);
   // The chat with the board's lead, once per page rather than per doc: an open
   // chat stays open as the reader moves between the board's docs. Its own
   // chunk, after the boot, because it is never the page's content.

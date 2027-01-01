@@ -27,16 +27,20 @@ export function fallbackDocMeta(): DocMeta {
 }
 
 /** `fetchDocMeta` that says when it could not read: null, where the other
- *  answers the fallback. A cached copy's meta must not be replaced by a guess. */
-export async function readDocMetaOrNull(docId: string): Promise<DocMeta | null> {
+ *  answers the fallback. A cached copy's meta must not be replaced by a guess.
+ *  `early` is the record as the page's head asked for it, if it did. */
+export async function readDocMetaOrNull(
+  docId: string,
+  early?: Promise<unknown>,
+): Promise<DocMeta | null> {
   try {
     const url = docJsonUrl(docId);
     // An older read's record that no mount took (a superseded navigation, a
     // code doc) must not stand in for this one if this read fails.
     takeDocRecord(url);
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const data = (await res.json()) as {
+    const body = (await early) ?? (await askRecord(url));
+    if (!body) return null;
+    const data = body as {
       meta?: {
         type?: string;
         sourceUrl?: string;
@@ -81,4 +85,9 @@ export async function readDocMetaOrNull(docId: string): Promise<DocMeta | null> 
   } catch {
     return null;
   }
+}
+
+async function askRecord(url: string): Promise<unknown> {
+  const res = await fetch(url);
+  return res.ok ? res.json() : null;
 }

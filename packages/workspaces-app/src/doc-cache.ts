@@ -27,6 +27,7 @@
  */
 import * as Y from 'yjs';
 import { openOne, withinStoreWait } from './doc-cache-db.ts';
+import { keptDocs } from './doc-early-read.ts';
 import type { DocMeta } from './mount-context.ts';
 
 export interface CachedDoc {
@@ -169,7 +170,9 @@ export function openDocCacheStore(
     ];
     for (const key of over) {
       await run('readwrite', (s) => s.delete(key));
-      if (typeof key === 'string') await dropAppended(key);
+      if (typeof key !== 'string') continue;
+      keptDocs.drop(key);
+      await dropAppended(key);
     }
   };
   return {
@@ -183,6 +186,7 @@ export function openDocCacheStore(
       );
       if (rec === null) unread.add(docId);
       if (!rec) return null;
+      if (!isBoardCopy(docId)) keptDocs.add(docId);
       remember(
         docId,
         edits.map((e) => e.key),
@@ -210,6 +214,7 @@ export function openDocCacheStore(
         remember(docId, covered);
         return;
       }
+      if (!isBoardCopy(docId)) keptDocs.add(docId);
       await prune();
       const last = covered.pop();
       if (last === undefined) return;
@@ -230,11 +235,13 @@ export function openDocCacheStore(
     },
     async delete(docId) {
       known.delete(docId);
+      keptDocs.drop(docId);
       await run('readwrite', (s) => s.delete(docId));
       await dropAppended(docId);
     },
     async clear(still = () => true) {
       known.clear();
+      if (still()) keptDocs.clear();
       // Both now, so a late open runs each before what this page writes next.
       await Promise.all([
         run('readwrite', (s) => (still() ? s.clear() : (s.count() as IDBRequest))),
