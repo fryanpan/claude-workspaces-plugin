@@ -78,12 +78,13 @@ export interface Reading {
   >;
 }
 
+/** The heading stands below the mode's banner, which would take its taps. */
 const mockPage = `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Harborlight Ferries</title>
 <style>
  body{margin:0;padding:24px;font:16px/1.5 system-ui,sans-serif;color:#1d1d1b}
- h1{margin:0 0 260px;font-size:22px}
+ h1{margin:70px 0 260px;font-size:22px}
 </style></head>
 <body><h1 id="title">Harborlight Ferries</h1><p id="lede">Riverbend opens at nine.</p></body></html>`;
 
