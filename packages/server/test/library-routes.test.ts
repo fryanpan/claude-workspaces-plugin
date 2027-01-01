@@ -113,7 +113,7 @@ describe('library routes', () => {
   it('makes no doc for a file while another copy of it is on a held drive', async () => {
     const side = `${repo}-side`;
     git(repo, 'worktree', 'add', '-q', side, '-b', 'side');
-    const held = spyOn(heldDrives, 'held').mockImplementation((p) => p.includes('-side'));
+    const held = spyOn(heldDrives, 'held').mockImplementation((p) => p.startsWith(side));
     try {
       expect((await open('docs/tide-gauge.md')).status).toBe(503);
     } finally {
