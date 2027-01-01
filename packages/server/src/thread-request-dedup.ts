@@ -1,7 +1,7 @@
 /**
- * De-dupes a repeat `POST /api/docs/:id/threads` that carries the same
- * client-generated `requestId` as one this server already turned into a
- * thread, within a short window.
+ * De-dupes a repeat comment — a new thread, or a reply on one — that carries
+ * the same client-generated `requestId` as one this server already stored,
+ * within a window.
  *
  * This is the belt to the composer's suspenders (`review-chrome.ts`
  * `submitComposer`'s in-flight guard). The client guard stops the request
@@ -33,10 +33,10 @@
  * review — see `identityKey` below) are checked again on a repeat: a caller
  * that reuses an id for a genuinely different comment gets a fresh thread,
  * not a collision with someone else's. Deliberately NOT persisted — a
- * requestId is only ever replayed within the few seconds of one submit
- * attempt's own retries, never across a restart.
+ * repeat comes from one submit attempt's own retries, so a restart between
+ * the two can still store both.
  *
- * `identityKey` is caller-built (see `server.ts`'s POST /threads handler) and
+ * `identityKey` is caller-built (see `routes/doc-threads-routes.ts`) and
  * MUST fold in every field a repeat could plausibly change on purpose: not
  * just the anchor, but the declared `review` payload and the author too.
  * Codex review caught these one at a time — an earlier version keyed on
@@ -73,11 +73,23 @@
  */
 import { trackedNested } from './held-sizes.ts';
 
-/** How long a COMPLETED create is remembered, timed from completion. Wide
- *  enough to outlast a realistic client-side timeout-then-retry — this repo
- *  doesn't auto-retry today, but the whole point of a server-side guard is
- *  to survive a client bug or a future one, not just today's client. */
-const DEFAULT_TTL_MS = 30_000;
+/** How long a COMPLETED create is remembered, timed from completion. The
+ *  widget sends again after seven seconds of silence, and a send the network
+ *  held has reached the server more than a minute after it was typed. */
+const DEFAULT_TTL_MS = 10 * 60_000;
+
+/** Completed creates kept at once; the oldest goes first. */
+const DEFAULT_MAX_SETTLED = 1_000;
+
+/** Ids are a client's own and are kept as map keys, so their length is bounded. */
+const MAX_REQUEST_ID = 200;
+
+/** A body's `requestId`: undefined when it sent none, false when it is too
+ *  long to keep. */
+export function requestIdFrom(value: unknown): string | undefined | false {
+  if (typeof value !== 'string') return undefined;
+  return value.length <= MAX_REQUEST_ID && value;
+}
 
 interface Entry<T> {
   text: string;
@@ -99,10 +111,11 @@ export class ThreadRequestDedup<T> {
   constructor(
     private readonly ttlMs = DEFAULT_TTL_MS,
     private readonly now: () => number = Date.now,
+    private readonly maxSettled = DEFAULT_MAX_SETTLED,
   ) {}
 
   private key(docId: string, requestId: string): string {
-    return `${docId} ${requestId}`;
+    return JSON.stringify([docId, requestId]);
   }
 
   private prune(now: number): void {
@@ -112,6 +125,21 @@ export class ThreadRequestDedup<T> {
       );
       if (kept.length === 0) this.seen.delete(k);
       else if (kept.length !== entries.length) this.seen.set(k, kept);
+    }
+  }
+
+  /** Drop the oldest completed entries past the cap. One still in flight is
+   *  never dropped: a repeat of it would store a second comment. */
+  private bound(): void {
+    const settled = [...this.seen].flatMap(([key, entries]) =>
+      entries.flatMap((entry) =>
+        entry.settledAt === undefined ? [] : [{ key, entry, at: entry.settledAt }],
+      ),
+    );
+    if (settled.length <= this.maxSettled) return;
+    settled.sort((a, b) => a.at - b.at);
+    for (const { key, entry } of settled.slice(0, settled.length - this.maxSettled)) {
+      this.forget(key, entry);
     }
   }
 
@@ -193,6 +221,7 @@ export class ThreadRequestDedup<T> {
         // could plausibly have reached the client, not from when the
         // original request started.
         entry.settledAt = this.now();
+        this.bound();
       }
       return { value, deduped: false };
     } catch (err) {

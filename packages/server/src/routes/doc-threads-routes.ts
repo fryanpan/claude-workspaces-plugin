@@ -57,6 +57,7 @@ import { MAX_ESTIMATE_MINUTES } from '../slow-comments.ts';
 import { isCategoryAuthor } from '../task-owner.ts';
 import { taskIdOfBodyDoc } from '../task-row.ts';
 import type { OpenerProofKind } from '../thread-opener-proofs.ts';
+import { requestIdFrom } from '../thread-request-dedup.ts';
 import type {
   ThreadAnswerBody,
   ThreadAuthorBody,
@@ -409,11 +410,23 @@ export async function handleDocThreadRoutes(
       const user = authorFor(body?.author);
       const text = body?.text as string | undefined;
       if (!user || !text) return j(400, { error: 'author + text required' });
+      const requestId = requestIdFrom(body?.requestId);
+      if (requestId === false) return j(400, { error: 'requestId is too long' });
       if (isCategoryAuthor(user)) return refuseCategoryAuthor();
       const declared = withGoal(reviewFromBody(body?.review, text));
       if (!declared.ok) return j(400, { error: declared.error });
       const addressed = addressedOpt(body, declared.review);
       if ('refusal' in addressed) return addressed.refusal;
+      // Who said what, on which thread: a repeat is the same reply only when
+      // all of it matches, so an id is no way to read another person's result.
+      const identityKey = JSON.stringify({
+        replyTo: threadId,
+        authorId: user.id,
+        review: declared.review ?? null,
+        to: addressed.opt.addressedTo?.map((a) => a.id) ?? null,
+      });
+      // A repeat folds nothing: the first send may have answered the ask.
+      const repeat = threadRequestDedup.lookup(docId, requestId, text, identityKey) !== undefined;
       // A person's plain reply IS the answer to the ask it lands on.
       //
       // Three surfaces render an Answer composer and post at
@@ -429,7 +442,7 @@ export async function handleDocThreadRoutes(
       // and what counts as an answer are decided in one place. A
       // reply that DECLARES its own ask is skipped: that is a new
       // question, not an answer to the old one.
-      const priorThread = declared.review ? null : docStore.getThread(docId, threadId);
+      const priorThread = declared.review || repeat ? null : docStore.getThread(docId, threadId);
       const pending = priorThread ? pendingDeclaration(priorThread) : null;
       // A reply from a person this request did not prove posts as the
       // comment it is and answers nothing (`review-items/answer-proof.ts`).
@@ -441,7 +454,6 @@ export async function handleDocThreadRoutes(
         !docStore.docThreads.holdsAuthor(docId, user)
           ? answerFromReply(pending.review, text)
           : null;
-      let t: Thread | null = null;
       if (pending && folded) {
         // A plain reply that FOLDS INTO AN ANSWER is an answer, and an
         // owner-only ask takes the same gate here as at `/answer`. Refused
@@ -450,93 +462,108 @@ export async function handleDocThreadRoutes(
         // owner's machine acts on.
         const denied = ownerOnlyDenial(threadId, pending.id);
         if (denied) return denied;
-        // An item asking several things, answered on some: recorded as a
-        // partial answer, and the item stays open — see `threadOpenParts`.
-        const foldedOpen = await threadOpenParts(
-          answerCoverage,
-          docStore,
-          { docId, threadId, commentId: pending.id },
-          text,
-          folded.optionId,
-        );
-        // The whole answer path, exactly as the explicit route uses
-        // it — the stamps, the displaced-answer history, the reply,
-        // the events. A second writer here is how the two spellings
-        // of "answered" would drift.
-        const res = await docStore.answerReviewItem(
-          docId,
-          threadId,
-          pending.id,
-          user,
-          text,
-          folded.optionId,
-          // Conditional on the item STILL being pending, re-checked
-          // inside the same synchronous stretch as the stamp. The read
-          // above is a claim about a moment already past; an
-          // unconditional write here would let a reply folded on that
-          // stale claim displace an answer somebody had meanwhile
-          // given, and displace it into history where nobody looks.
-          {
-            generate: !visitor,
-            onlyIfUnanswered: true,
-            ...viaOpt,
-            ...(foldedOpen.length > 0 ? { openParts: foldedOpen } : {}),
-          },
-        );
-        if (res.ok) {
-          t = res.thread;
-          // Same nudge the explicit answer fires: an answer on a
-          // COMMENT moves no task row, so `decision.answered` never
-          // fires for it and the lead would otherwise not hear that
-          // the thing it was blocked on came back.
-          const foldedHome = resolveWorkspaceForDoc(docId);
-          if (foldedHome) {
-            readyNudger.reviewAnswered({
-              workspaceId: foldedHome,
-              actorId: user.id,
+      }
+      let replyGate: ThreadReviewGate | undefined;
+      // The write and everything it sets off, once for however many sends of
+      // this reply arrive.
+      const write = async (): Promise<Thread | null> => {
+        let t: Thread | null = null;
+        if (pending && folded) {
+          // An item asking several things, answered on some: recorded as a
+          // partial answer, and the item stays open — see `threadOpenParts`.
+          const foldedOpen = await threadOpenParts(
+            answerCoverage,
+            docStore,
+            { docId, threadId, commentId: pending.id },
+            text,
+            folded.optionId,
+          );
+          // The whole answer path, exactly as the explicit route uses
+          // it — the stamps, the displaced-answer history, the reply,
+          // the events. A second writer here is how the two spellings
+          // of "answered" would drift.
+          const res = await docStore.answerReviewItem(
+            docId,
+            threadId,
+            pending.id,
+            user,
+            text,
+            folded.optionId,
+            // Conditional on the item STILL being pending, re-checked
+            // inside the same synchronous stretch as the stamp. The read
+            // above is a claim about a moment already past; an
+            // unconditional write here would let a reply folded on that
+            // stale claim displace an answer somebody had meanwhile
+            // given, and displace it into history where nobody looks.
+            {
+              generate: !visitor,
+              onlyIfUnanswered: true,
+              ...viaOpt,
               ...(foldedOpen.length > 0 ? { openParts: foldedOpen } : {}),
-            });
-            // MEASUREMENT: the ids-only twin of the `viewed` row this reader's
-            // browser wrote when the item came on screen. Emitted here for
-            // the same reason the nudge above is — an answer on a comment
-            // moves no task row, so nothing else in the server records that
-            // this item was answered at all.
-            const foldedBoard = measurementBoard() ?? foldedHome;
-            taskStore.emit(
-              reviewItemAnsweredEvent({
-                workspaceId: foldedBoard,
-                reviewItemId: threadReviewItemId(docId, threadId, pending.id),
-                ...(rowOfDoc !== null ? { taskId: rowOfDoc } : {}),
+            },
+          );
+          if (res.ok) {
+            t = res.thread;
+            // Same nudge the explicit answer fires: an answer on a
+            // COMMENT moves no task row, so `decision.answered` never
+            // fires for it and the lead would otherwise not hear that
+            // the thing it was blocked on came back.
+            const foldedHome = resolveWorkspaceForDoc(docId);
+            if (foldedHome) {
+              readyNudger.reviewAnswered({
+                workspaceId: foldedHome,
                 actorId: user.id,
-                isOwner: roleFor(foldedBoard) === 'owner',
-                ts: Date.now(),
-              }),
-            );
+                ...(foldedOpen.length > 0 ? { openParts: foldedOpen } : {}),
+              });
+              // MEASUREMENT: the ids-only twin of the `viewed` row this reader's
+              // browser wrote when the item came on screen. Emitted here for
+              // the same reason the nudge above is — an answer on a comment
+              // moves no task row, so nothing else in the server records that
+              // this item was answered at all.
+              const foldedBoard = measurementBoard() ?? foldedHome;
+              taskStore.emit(
+                reviewItemAnsweredEvent({
+                  workspaceId: foldedBoard,
+                  reviewItemId: threadReviewItemId(docId, threadId, pending.id),
+                  ...(rowOfDoc !== null ? { taskId: rowOfDoc } : {}),
+                  actorId: user.id,
+                  isOwner: roleFor(foldedBoard) === 'owner',
+                  ts: Date.now(),
+                }),
+              );
+            }
           }
+          // A refusal here is the loser of that race, never a reason to
+          // drop the words: fall through and post the reply as the
+          // ordinary comment it always was.
         }
-        // A refusal here is the loser of that race, never a reason to
-        // drop the words: fall through and post the reply as the
-        // ordinary comment it always was.
-      }
-      if (!t) {
-        t = await docStore.postComment(docId, threadId, user, text, undefined, {
-          // A share visitor must not be able to spend the API key.
-          generate: !visitor,
-          ...viaOpt,
-          ...addressed.opt,
-          ...(declared.review ? { review: declared.review } : {}),
-        });
-        recordReply(t, text);
-      }
-      // The quality gate, on the same terms the ticket form gets: the
-      // reply that DECLARES an ask is judged before anything says the
-      // reader can see it. This is the path `.claude/rules` tells the
-      // whole fleet to file asks on, so leaving it ungated meant the
-      // gate covered the road nobody drives.
-      const replyGate =
-        t && declared.review
-          ? await gateThreadDeclaration(docId, t, declared.review, user)
-          : undefined;
+        if (!t) {
+          t = await docStore.postComment(docId, threadId, user, text, undefined, {
+            // A share visitor must not be able to spend the API key.
+            generate: !visitor,
+            ...viaOpt,
+            ...addressed.opt,
+            ...(declared.review ? { review: declared.review } : {}),
+          });
+          recordReply(t, text);
+        }
+        // The quality gate, on the same terms the ticket form gets: the
+        // reply that DECLARES an ask is judged before anything says the
+        // reader can see it. This is the path `.claude/rules` tells the
+        // whole fleet to file asks on, so leaving it ungated meant the
+        // gate covered the road nobody drives.
+        if (t && declared.review) {
+          replyGate = await gateThreadDeclaration(docId, t, declared.review, user);
+        }
+        return t;
+      };
+      const { value: t } = await threadRequestDedup.dedupe(
+        docId,
+        requestId,
+        text,
+        identityKey,
+        write,
+      );
       const handoff = threadUrl(docId, Boolean(visitor));
       const replied = t ? (docStore.getThread(docId, t.id) ?? t) : null;
       return replied
@@ -547,7 +574,8 @@ export async function handleDocThreadRoutes(
             ...(declaredItemId(docId, replied) !== undefined
               ? { reviewItemId: declaredItemId(docId, replied) }
               : {}),
-            ...heldFields(replyGate),
+            // A repeat never ran the gate: its hold is read off the stored reply.
+            ...heldFields(replyGate ?? recordedThreadHold(docId, replied, declared.review)),
           })
         : j(404, { error: 'thread not found' });
     }
@@ -1077,7 +1105,8 @@ export async function handleDocThreadRoutes(
     // live) so both the dedup escape hatch below and the normal
     // return can build the SAME response shape — a retry must get
     // its reviewAdvice back too, not just its thread.
-    const requestId = typeof body?.requestId === 'string' ? body.requestId : undefined;
+    const requestId = requestIdFrom(body?.requestId);
+    if (requestId === false) return j(400, { error: 'requestId is too long' });
     const voice = voiceFromBody(body?.voice, docId);
     if (voice === false) return j(400, { error: 'voice must be { clip, raw } for this doc' });
     const declared = withGoal(reviewFromBody(body?.review, text));
