@@ -18,13 +18,15 @@ jobs:
         with: { path: rig }
       - uses: actions/checkout@v4
         with: { path: base, ref: main }
+      - uses: actions/checkout@v4
+        with: { path: fix, ref: measure/mock-frame-fix }
       - uses: oven-sh/setup-bun@v2
         with: { bun-version: 1.3.10 }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Build
         run: |
-          for r in base; do
+          for r in base fix; do
             (cd $r && bun install --frozen-lockfile && bun run build:widget && bun run build:workspaces-app) || exit 1
           done
       - name: Names and certificates
@@ -61,7 +63,7 @@ jobs:
             "${CHROMEWEBDRIVER:-/usr/local/share/chromedriver-linux64}/chromedriver" --port=4455 & 
           else safaridriver -p 4455 & fi
           sleep 3
-          node rig/measure/run.mjs ${{ matrix.browser }} "$LINKS" "main=$PWD/base" | tee out.md
+          node rig/measure/run.mjs ${{ matrix.browser }} "$LINKS" "main=$PWD/base,fix=$PWD/fix" | tee out.md
           cat out.md >> $GITHUB_STEP_SUMMARY
       - if: always()
         uses: actions/upload-artifact@v4

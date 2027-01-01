@@ -59,7 +59,7 @@ const until = async (what, read, ms = 30_000) => {
 const INFO = `
   const nav = performance.getEntriesByType('navigation')[0];
   const pick = (e) => e && Object.fromEntries(['name','initiatorType','startTime','redirectStart','redirectEnd','fetchStart','domainLookupStart','domainLookupEnd','connectStart','secureConnectionStart','connectEnd','requestStart','responseStart','responseEnd','duration','transferSize','nextHopProtocol'].map((k) => [k, typeof e[k] === 'number' ? Math.round(e[k]) : e[k]]));
-  return { origin: Math.round(performance.timeOrigin), tap: Number(localStorage.getItem('measure-tap')), nav: pick(nav), res: performance.getEntriesByType('resource').map(pick), href: location.href, frame: document.querySelector('iframe')?.src ?? null };`;
+  return { origin: Math.round(performance.timeOrigin), tap: Number(localStorage.getItem('measure-tap')), keys: Object.keys(localStorage), held: Object.keys(localStorage).filter((k) => /cw-(frame-held|mock)/.test(k)).map((k) => k + '=' + localStorage.getItem(k)), nav: pick(nav), res: performance.getEntriesByType('resource').map(pick), href: location.href, frame: document.querySelector('iframe')?.src ?? null };`;
 const LINK = `
   const a = document.createElement('a');
   a.href = arguments[0]; a.id = 'measure-link'; a.textContent = 'Open the mock';
@@ -155,12 +155,14 @@ const cols = {
   'clock starts': (r) => r.info.origin - r.info.tap,
   'host boot': (r) => r.info.origin - r.info.tap + r.report?.msToBoot,
   'frame TLS done': (r) => r.log.find((e) => e.kind === 'tls' && e.host === FRAME)?.at - r.info.tap,
+  'host page request': (r) => r.log.find((e) => e.kind === 'req' && /mockups/.test(e.url) && !/cw-frame=1/.test(e.url))?.from - r.info.tap,
   'ticket request': (r) => r.log.find((e) => e.status === 303)?.from - r.info.tap,
   'frame HTML request': (r) => r.log.find((e) => e.kind === 'req' && /cw-frame=1/.test(e.url) && e.status !== 303)?.from - r.info.tap,
   'frame start': (r) => r.info.origin - r.info.tap + r.report?.msToFrameStart,
   'widget end': (r) => r.info.origin - r.info.tap + r.report?.msToWidgetEnd,
   content: (r) => r.info.origin - r.info.tap + r.report?.msToContent,
   'whole page parsed': (r) => r.info.origin - r.info.tap + (r.report?.msToFrameParsed ?? r.report?.msToContent),
+  'hidden, as reported': (r) => r.report?.msBeforeClock,
   'reported content': (r) => r.report?.msToContent,
 };
 console.log(`### ${browser}, ms from the tap, medians\n\n| link | frame | mock | open | arm | n | ${Object.keys(cols).join(' | ')} |\n|${'---|'.repeat(6 + Object.keys(cols).length)}`);
