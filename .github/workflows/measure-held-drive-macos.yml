@@ -1,0 +1,55 @@
+# Temporary. Runs only on the branch measure/held-drive-macos, which is never merged.
+name: measure held drive on macOS
+on:
+  push:
+    branches: [measure/held-drive-macos]
+permissions:
+  contents: read
+jobs:
+  files:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+      - run: bun install --frozen-lockfile
+      - run: sw_vers; uname -m; bun --version; mount | head; diskutil info / | grep -i "personality\|file system" || true
+      - name: Test each file
+        shell: bash
+        run: |
+          bad=0
+          for f in real-path tree-fs held-drives held-drive git-hardening doc-image-versions; do
+            echo "=== $f"
+            bun test packages/server/test/$f.test.ts --reporter=junit --reporter-outfile="$RUNNER_TEMP/$f.xml"
+            code=$?
+            echo "=== $f exit $code"; [ $code = 0 ] || bad=1
+            grep -m1 "<testsuites" "$RUNNER_TEMP/$f.xml"
+            grep -B1 "<skipped" "$RUNNER_TEMP/$f.xml" | grep "<testcase" || echo "no skipped case"
+          done
+          exit $bad
+      - name: The same files, each case named
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          for f in real-path tree-fs held-drives held-drive git-hardening doc-image-versions; do
+            echo "=== $f"; grep -o '<testcase name="[^"]*"' "$RUNNER_TEMP/$f.xml" | cut -c1-200
+          done
+  # The image fix taken out: the two new cases must fail.
+  without-the-fix:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+      - run: bun install --frozen-lockfile
+      - shell: bash
+        run: |
+          git checkout 9b37dd81bee95204cfa20d0cfe4a203febf0513d -- packages/server/src/doc-image-versions.ts
+          bun test packages/server/test/held-drive.test.ts packages/server/test/doc-image-versions.test.ts
+          code=$?; echo "exit without the fix: $code"; [ $code != 0 ]
