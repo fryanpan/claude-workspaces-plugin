@@ -9,8 +9,9 @@
  * types and posts a comment. Then the picture is let through, and the driver
  * reads the page, the load report the page filed, and the mock's next round.
  *
- * The mock's own script copies the picture's element while the page is still
- * arriving, the way a page that draws its cards from one template does.
+ * The mock has a script of its own, of a kind that cannot tell a stand-in
+ * from its picture. Another mock of the same size waits for the page to be
+ * parsed before it draws, and the driver reads what its page calls content.
  *
  * Spawned by `mock-start.test.ts`, which reads the JSON it prints.
  */
@@ -55,8 +56,6 @@ export interface Picture {
 
 export interface Seen {
   picture: Picture | null;
-  /** The copy the mock's own script made while the page was arriving. */
-  copy: Picture | null;
   /** Where the line under the picture stands on the page. */
   below: number | null;
 }
@@ -76,6 +75,8 @@ export interface Reading {
   leftover: string[];
   nextRound: Seen;
   report: Record<string, unknown>;
+  /** The mock that draws itself once it is parsed. */
+  drawn: { report: Record<string, unknown>; heading: string | null };
 }
 
 /** Well over what the server starts moving pictures at. */
@@ -120,10 +121,14 @@ const mockPage = (round: number, picture: string) => `<!doctype html><html><head
 <style>body{margin:0;padding-top:120px;font:16px system-ui} .tall{height:3000px} img{display:block}</style></head>
 <body><h1 id="title">Riverbend ferries</h1><p id="round">Round ${round}</p><div class="tall"></div>
 <img id="picture" alt="The pier" src="${picture}"><p id="below">The pier at noon.</p>
-<div id="copies"></div>
-<script>
-document.getElementById('copies').innerHTML =
-  document.getElementById('picture').outerHTML.replace('id="picture"', 'id="copy"');
+<p id="tide"></p>
+<script>document.getElementById('tide').innerHTML = '<b>High at noon</b>';</script></body></html>`;
+
+const drawnPage = (picture: string) => `<!doctype html><html><head><title>Saltmarsh</title></head>
+<body><div id="rows"></div><img alt="The marsh" src="${picture}"><script>
+addEventListener('DOMContentLoaded', () => {
+  document.getElementById('rows').innerHTML = '<h1 id="title">Saltmarsh tides</h1>';
+});
 </script></body></html>`;
 
 const seenOf = (picture: string) => `(() => {
@@ -132,7 +137,7 @@ const seenOf = (picture: string) => `(() => {
     return e && { whole: e.getAttribute('src') === ${JSON.stringify(picture)}, width: e.naturalWidth, height: e.naturalHeight };
   };
   const b = document.getElementById('below');
-  return { picture: one('picture'), copy: one('copy'), below: b ? Math.round(b.getBoundingClientRect().top + scrollY) : null };
+  return { picture: one('picture'), below: b ? Math.round(b.getBoundingClientRect().top + scrollY) : null };
 })()`;
 
 /** Relays to `port`, and holds the first answer that holds `marker` there
@@ -284,7 +289,7 @@ async function main(): Promise<void> {
         const s = (await frame.eval(
           `document.getElementById('round')?.textContent === 'Round ${round}' && document.readyState === 'complete' ? ${seenOf(picture)} : null`,
         )) as Seen | null;
-        return s?.picture?.width === WIDTH && s.copy?.width === WIDTH ? s : null;
+        return s?.picture?.width === WIDTH ? s : null;
       });
     const after = await settle(first, 1);
     const leftover = (await frame.eval(
@@ -295,14 +300,36 @@ async function main(): Promise<void> {
     writeFileSync(file, mockPage(2, second));
     const nextRound = await settle(second, 2);
 
-    const report = await poll('the mock filed its load report', async () => {
-      const res = await fetch(`${api}/workspaces/${ws}/load-reports`);
-      const { reports } = (await res.json()) as { reports: Array<Record<string, unknown>> };
-      return reports.find((r) => r.page === 'mock') ?? null;
-    });
+    const reportOf = (n: number) =>
+      poll(`load report ${n} was filed`, async () => {
+        const res = await fetch(`${api}/workspaces/${ws}/load-reports`);
+        const { reports } = (await res.json()) as { reports: Array<Record<string, unknown>> };
+        const ours = reports.filter((r) => r.page === 'mock');
+        return ours.length === n ? ours : null;
+      });
+    const [report = {}] = await reportOf(1);
+
+    step('open the mock that draws itself');
+    const marsh = join(dir, 'marsh.html');
+    writeFileSync(marsh, drawnPage(first));
+    const drawnId = String(
+      (await post(`/workspaces/${ws}/docs`, { docId: 'marsh', type: 'mockup', sourceUrl: marsh }))
+        .docId,
+    );
+    await post(`/workspaces/${ws}/docs:attach`, { docId: drawnId });
+    await navigate(cdp, `${api}/workspaces/${ws}/mockups/${drawnId}`);
+    await ready(frame);
+    const heading = (await frame.eval(`document.getElementById('title')?.textContent`)) as
+      | string
+      | null;
+    const both = await reportOf(2);
+    const drawn = {
+      heading,
+      report: both.find((r) => JSON.stringify(r) !== JSON.stringify(report)) ?? {},
+    };
     cdp.close();
     process.stdout.write(
-      `\n${JSON.stringify({ held, after, leftover, nextRound, report } satisfies Reading)}\n`,
+      `\n${JSON.stringify({ held, after, leftover, nextRound, report, drawn } satisfies Reading)}\n`,
     );
   } finally {
     if (browser) await stopBrowser(browser.proc, browser.profile);

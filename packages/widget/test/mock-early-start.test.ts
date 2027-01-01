@@ -1,8 +1,8 @@
 /**
  * What the live script does for a mock whose pictures are still arriving: the
  * comment controls and a half-typed comment are back before the page is
- * parsed, and the page is called usable only when nothing of the mock's own is
- * still to draw it. The same page in a real browser is `mock-start.test.ts`.
+ * parsed. A mock sent whole starts when it is parsed, as it always did, so
+ * one that draws itself then is not called usable first. The same page in a real browser is `mock-start.test.ts`.
  */
 import { createAnchor } from '@claude-workspaces/core/anchor/element';
 import { pictureStub } from '@claude-workspaces/core/mock-picture-stub';
@@ -73,15 +73,17 @@ describe('a mock whose pictures are still on the way', () => {
     expect(field?.value).toBe(WORDS);
   });
 
-  it('is usable at once, unless a script of its own waits for the page to be parsed', async () => {
+  it('has its controls and says it is usable before it is parsed, which a mock sent whole does not', async () => {
     await arriving('<h1>Harborlight hours</h1>');
-    expect(said).toContain('usable');
-    parsed();
-    said.length = 0;
-    await arriving(
-      `<div id="rows"></div><script type="text/plain">addEventListener('DOMContentLoaded', draw)</script>`,
-    );
     expect(said).not.toContain('usable');
+    expect(document.querySelector('style[data-cw-page-list]')).toBeNull();
+    parsed();
+    expect(document.querySelector('style[data-cw-page-list]')).not.toBeNull();
+    expect(said).not.toContain('usable');
+    document.head.innerHTML = '';
+    await arriving(MARKUP);
+    expect(document.querySelector('style[data-cw-page-list]')).not.toBeNull();
+    (window as unknown as { cwPicture(n: number, src: string): void }).cwPicture(0, '/pier.png');
     parsed();
     expect(said).toContain('usable');
   });

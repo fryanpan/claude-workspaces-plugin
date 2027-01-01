@@ -45,18 +45,19 @@ describe("a mock's pictures as they arrive", () => {
     expect(src('ferry')).toBe(REAL[1]);
   });
 
-  it("fills a copy the mock's script adds later, and one it points at a place", async () => {
-    arriving(`${img('pier', 0)}<img id="own" src="/own.png">`);
+  it('fills one that was off the page when its picture came, once it is back', async () => {
+    arriving(`<div id="tab">${img('pier', 0)}</div>${img('ferry', 1)}`);
+    const tab = document.getElementById('tab') as HTMLElement;
+    tab.innerHTML = '';
+    const card = document.createElement('div');
+    card.innerHTML = img('later', 0);
     arrived(0, REAL[0] ?? '');
     parsed();
-    const card = document.createElement('div');
-    card.innerHTML = img('copy', 0);
-    document.body.append(card);
-    document.getElementById('own')?.setAttribute('src', pictureStub(0, 400, 300));
-    await vi.waitFor(() => expect([src('copy'), src('own')]).toEqual([REAL[0], REAL[0]]));
+    tab.append(card);
+    await vi.waitFor(() => expect(src('later')).toBe(REAL[0]));
   });
 
-  it("keeps a picture the mock's script changed in the meantime", () => {
+  it('keeps a picture that was changed in the meantime', () => {
     arriving(img('pier', 0));
     document.getElementById('pier')?.setAttribute('src', '/night.png');
     arrived(0, REAL[0] ?? '');

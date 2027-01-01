@@ -48,15 +48,13 @@ describe.skipIf(CHROME === null)('a large mock on a slow link', () => {
     expect(reading.held.seen?.below).toBe(reading.after.below);
   });
 
-  it("ends as the mock's file has it, a copy its own script made included", () => {
+  it("ends as the mock's file has it", () => {
     expect(reading.after.picture).toEqual(PICTURE);
-    expect(reading.after.copy).toEqual(PICTURE);
     expect(reading.leftover).toEqual([]);
   });
 
   it('shows the next round whole', () => {
     expect(reading.nextRound.picture).toEqual(PICTURE);
-    expect(reading.nextRound.copy).toEqual(PICTURE);
   });
 
   it('reports when it could be commented on, and when all of it was in', () => {
@@ -64,5 +62,12 @@ describe.skipIf(CHROME === null)('a large mock on a slow link', () => {
     expect(typeof msToContent).toBe('number');
     expect(typeof msToFrameParsed).toBe('number');
     expect(msToContent as number).toBeLessThan(msToFrameParsed as number);
+  });
+
+  it('does not call a mock that draws itself once parsed content before it has', () => {
+    expect(reading.drawn.heading).toBe('Saltmarsh tides');
+    const { msToContent, msToFrameParsed } = reading.drawn.report;
+    expect(typeof msToContent).toBe('number');
+    expect(msToContent).toBe(msToFrameParsed);
   });
 });

@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { PICTURE_ARRIVED, stubbedPicture } from '@claude-workspaces/core/mock-picture-stub';
-import { injectPictures, takePictures } from '../src/mockup-pictures.ts';
+import { takePictures } from '../src/mockup-pictures.ts';
 
 const BODY = Buffer.alloc(90 * 1024, 7);
 const be16 = (n: number) => [n >> 8, n & 255];
@@ -65,20 +65,18 @@ describe("a mock's large inline pictures", () => {
     expect(late.html).not.toContain(src);
     expect(late.html).toContain('width=%27400%27 height=%27300%27');
     expect(late.html).toContain('<img alt="a > b" src="');
-    const sent = injectPictures(late.html, late.tail);
+    const sent = late.html + late.tail;
     expect(sent.indexOf(src)).toBeGreaterThan(sent.indexOf('<p>Noon.</p>'));
     expect(putBack(sent)).toBe(html);
   });
 
   it('sends a picture used twice once, and the rest in page order', () => {
-    const html = page(
-      `<img src="${png}"><svg><image href="${gif}"/></svg><img src="${png}"><img src="${jpeg}">`,
-    );
+    const html = page(`<img src="${png}"><img src="${gif}"><img src="${png}"><img src="${jpeg}">`);
     const late = takePictures(html);
     expect(late.tail.split(png)).toHaveLength(2);
     expect(late.tail.indexOf(png)).toBeLessThan(late.tail.indexOf(gif));
     expect(late.tail.indexOf(gif)).toBeLessThan(late.tail.indexOf(jpeg));
-    expect(putBack(injectPictures(late.html, late.tail))).toBe(html);
+    expect(putBack(late.html + late.tail)).toBe(html);
   });
 
   it.each([
@@ -97,22 +95,75 @@ describe("a mock's large inline pictures", () => {
     expect(takePictures(html)).toEqual({ html, tail: '' });
   });
 
-  it('leaves a mock whose pictures are small, or that sets a policy, or whose script draws one', () => {
-    const small = inline('gif', ['GIF89a', le16(400), le16(300)], Buffer.alloc(8 * 1024));
-    const policy = `<meta http-equiv="Content-Security-Policy" content="script-src 'self'">`;
-    const live = `<img src="${png}"><script src="/widget/mockup-live.js"></script>`;
+  it.each([
+    ['an SVG image', `<svg><image href="${png}"/></svg>`],
+    ['a picture in noscript', `<noscript><img src="${png}"></noscript>`],
+    ['one in a text field', `<select><textarea><img src="${png}"></textarea></select>`],
+    ['a page that ends in a comment', `<img src="${png}"><!-- the rest`],
+    ['a page that ends in a script', `<img src="${png}"><script>draw()`],
+    ['a page that ends in a tag', `<img src="${png}"><a title="`],
+    ['a picture beside a template of pictures', `<img src="${png}"><template><img></template>`],
+    ['the live script', `<img src="${png}"><script src="/widget/mockup-live.js"></script>`],
+    [
+      'a policy',
+      `<meta http-equiv="Content-Security-Policy" content="script-src 'self'"><img src="${png}">`,
+    ],
+    ['a rule on the address', `<style>[src^="data:"]{border:0}</style><img src="${png}">`],
+    [
+      'pictures that are small together',
+      `<img src="${inline('gif', ['GIF89a', le16(400), le16(300)], Buffer.alloc(8 * 1024))}">`,
+    ],
+  ])('leaves %s alone too', (_what, body) => {
+    const html = `<!doctype html><body>${body}`;
+    expect(takePictures(html)).toEqual({ html, tail: '' });
+  });
+
+  it.each([
+    ['reads an address', 'list.push(card.src)'],
+    ['reads markup', 'const was = card.outerHTML'],
+    ['adds to markup', "card.innerHTML += '<p>Pier</p>'"],
+    ['copies an element', 'row.append(card.cloneNode(true))'],
+    ['reads every attribute', 'for (const a of card.attributes) show(a)'],
+    ['reads an attribute by name', 'show(card.getAttribute(name))'],
+    ['waits for a picture', 'card.onload = show'],
+    ['asks whether a picture is in', 'if (card.complete) show()'],
+    ['takes the pixels', 'ctx.drawImage(card, 0, 0)'],
+    ['watches the page', 'new MutationObserver(show).observe(document, opts)'],
+    ['draws once the page is parsed', "document.addEventListener('DOMContentLoaded', draw)"],
+    ['draws once the page is loaded', 'addEventListener("load", draw)'],
+    ['asks how far the page is', "if (document.readyState === 'loading') wait()"],
+    ['brings more script', "document.body.append(document.createElement('script'))"],
+    ['runs text', 'eval(text)'],
+  ])('leaves a mock whose script %s alone', (_what, js) => {
     for (const html of [
-      page(`<img src="${small}">`),
-      page(`<img src="${png}">`, policy),
-      page(live),
-      page(`<img id="p" src="${png}"><script>p.onload = () => c.drawImage(p, 0, 0)</script>`),
+      page(`<img src="${png}"><script>${js}</script>`),
+      page(`<img src="${png}"><button onclick="${js.replaceAll('"', '&quot;')}">Pier</button>`),
     ]) {
       expect(takePictures(html)).toEqual({ html, tail: '' });
     }
   });
 
-  it('puts the pictures at the end of a page with no body tag', () => {
-    const late = takePictures(`<h1>Ferries</h1><img src="${png}">`);
-    expect(injectPictures(late.html, late.tail).endsWith(late.tail)).toBe(true);
+  it.each([
+    ['from a file', '<script src="cards.js"></script>'],
+    ['deferred', '<script defer src="cards.js"></script>'],
+    ['a module', '<script type="module">draw()</script>'],
+    ['on a picture', '<img onload="draw()">'],
+    ['in a page inside it', '<iframe srcdoc="<script>parent.draw()</script>"></iframe>'],
+  ])('leaves a mock with a script %s alone', (_what, markup) => {
+    const html = page(`<img src="${png}">${markup}`);
+    expect(takePictures(html)).toEqual({ html, tail: '' });
+  });
+
+  it('still moves the pictures of a mock whose scripts can tell nothing', () => {
+    const html = page(
+      `<img src="${png}"><p id="tide"></p>` +
+        "<script>tide.innerHTML = '<b>Noon</b>'; tide.classList.remove('wait')</script>" +
+        '<script type="application/json">{"src":"load"}</script>' +
+        '<script src="/widget.iife.js"></script>' +
+        '<button onclick="tide.hidden = true">Hide</button>',
+    );
+    const late = takePictures(html);
+    expect(late.tail).toContain(png);
+    expect(putBack(late.html + late.tail)).toBe(html);
   });
 });
