@@ -291,14 +291,17 @@ describe('a server with the frame hostname configured', () => {
     return { res, cookie: (res.headers.get('set-cookie') ?? '').split(';')[0] ?? '' };
   };
   const FRAME = () => `/workspaces/${ws}/mockups/${mock}?cw-frame=1`;
+  const REDEEMED = () =>
+    new RegExp(`^/workspaces/${ws}/mockups/${mock}\\?v=1&cw-frame=1&cw-fg=(voice|read)$`);
 
   it("points the board's frame at the frame hostname, with a ticket for this board", async () => {
     const host = await fetch(`${base}/workspaces/${ws}/mockups/${mock}?v=1`, { headers: BOARD() });
     const html = await host.text();
     expect(host.status).toBe(200);
     expect(html).toContain(
-      `data-src="${frameOrigin}/workspaces/${ws}/mockups/${mock}?v=1&amp;cw-frame=1&amp;cw-ft=`,
+      `data-src="${frameOrigin}/workspaces/${ws}/mockups/${mock}?v=1&amp;cw-frame=1&amp;cw-fg=`,
     );
+    expect(html).toContain('&amp;cw-ft=');
     expect(html).toContain(`sandbox="${FRAME_HOST_SANDBOX}"`);
   });
 
@@ -314,7 +317,7 @@ describe('a server with the frame hostname configured', () => {
   it('trades the ticket for a partitioned cookie and drops it from the address', async () => {
     const { res } = await redeem();
     expect(res.status).toBe(303);
-    expect(res.headers.get('location')).toBe(`/workspaces/${ws}/mockups/${mock}?v=1&cw-frame=1`);
+    expect(res.headers.get('location')).toMatch(REDEEMED());
     const set = res.headers.get('set-cookie') ?? '';
     expect(set.startsWith(`__Host-cw_frame-${ws}=`)).toBe(true);
     for (const attr of ['Path=/;', 'HttpOnly', 'Secure', 'SameSite=None', 'Partitioned']) {
@@ -390,7 +393,7 @@ describe('a server with the frame hostname configured', () => {
     expect(encoded).toContain('cw%2Dft=');
     const res = await onFrames(`${src.pathname}${encoded}`, { 'sec-fetch-dest': 'iframe' });
     expect(res.status).toBe(303);
-    expect(res.headers.get('location')).toBe(`/workspaces/${ws}/mockups/${mock}?v=1&cw-frame=1`);
+    expect(res.headers.get('location')).toMatch(REDEEMED());
   });
 
   it('refuses the host page, the API, the board and a write on the frame hostname', async () => {

@@ -83,6 +83,13 @@ const APP_STATE_FIELD = 'a';
 /** The query parameter the host page writes the ticket into. */
 export const FRAME_TICKET_PARAM = 'cw-ft';
 /**
+ * The query parameter that says what a mock's host page would grant its frame:
+ * `voice` or `read`. Such a request is answered only by a cookie that grants
+ * exactly that (`frame-host.ts`), so a page may ask without its ticket and
+ * never get more, or less, than the ticket would have given.
+ */
+export const FRAME_GRANT_PARAM = 'cw-fg';
+/**
  * The cookie the frame hostname sets in exchange for a ticket, one name per
  * board (`frameCookieName`). `__Host-` because every project's frame hostname
  * sits under one frame domain, so a mock on one could otherwise set a

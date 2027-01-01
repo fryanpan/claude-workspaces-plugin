@@ -77,6 +77,11 @@
  * is on no board hostname and gets the opaque frame too. A member's Access
  * token with no ticket opens nothing here.
  *
+ * A mock's host page may ask for its frame without the ticket, saying what
+ * the ticket would have granted (`FRAME_GRANT_PARAM`). Only a cookie that
+ * grants exactly that answers; anything else is refused, and the page asks
+ * again with its ticket.
+ *
  * ── A frame that left its door ──
  *
  * A router with no base path needs its own address to read `/insights`, so its
@@ -98,6 +103,7 @@ import { createHash } from 'node:crypto';
 import { normalizeEmail } from '@claude-workspaces/core';
 import { MOCK_FRAME_PARAM } from '@claude-workspaces/core/page-thread-link';
 import {
+  FRAME_GRANT_PARAM,
   FRAME_TICKET_PARAM,
   type FrameAppState,
   type FrameKeys,
@@ -134,7 +140,8 @@ export interface FrameTarget {
 export type FrameProof =
   /** A ticket in a frame's address, good: set the cookie and drop it from the address. */
   | { kind: 'redeem'; response: Response }
-  /** A ticket in the address that opens nothing here. */
+  /** A ticket in the address that opens nothing here, or a grant no cookie
+   *  matches: refused, whatever else the request carries. */
   | { kind: 'bad_ticket' }
   /** The widget's public scripts, which anyone may read. */
   | { kind: 'public' }
@@ -313,13 +320,24 @@ export function createFrameHost(opts: FrameHostOptions): FrameHost {
       }
       // A page's script may plant a cookie beside the real one, but cannot
       // sign one, so any cookie that verifies speaks for its host page.
+      const held = frameCookiesOf(req.headers.get('cookie'), ws)
+        .map((v) => checkFrameCookie(keys.cookie, v, frameHost, ws))
+        .flatMap((c) => (c.ok ? [c] : []));
+      // An app door shares the board's one cookie, and its ticket may have
+      // granted more, or named somebody else.
+      const grant = MOCK_FRAME_PATH.test(pathname) ? search.get(FRAME_GRANT_PARAM) : null;
+      if (grant !== null) {
+        const same = held.some(
+          (c) => !c.member && !c.appState && grant === (c.appVoice ? 'voice' : 'read'),
+        );
+        if (!same) return { kind: 'bad_ticket' };
+        return { kind: 'held', appVoice: grant === 'voice', members: [] };
+      }
       let operator = false;
       let appVoice = false;
       let appState: FrameAppState | undefined;
       const members: string[] = [];
-      for (const v of frameCookiesOf(req.headers.get('cookie'), ws)) {
-        const c = checkFrameCookie(keys.cookie, v, frameHost, ws);
-        if (!c.ok) continue;
+      for (const c of held) {
         if (c.member === undefined) operator = true;
         else members.push(c.member);
         appVoice ||= c.appVoice;
