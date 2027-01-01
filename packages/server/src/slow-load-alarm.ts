@@ -106,13 +106,20 @@ export interface LoadReportReading {
   /** The page's HTML came from the copy kept on the reader's device. */
   keptShell?: unknown;
   nextHopProtocol?: unknown;
-  /** A mock's frame (`reportMockLoad` in the widget's `mock-host.ts`): its
-   *  first script ran, the widget's began and ended, and everything in it had
-   *  loaded. Never judged; `frameExtra` splits the time by whose it was. */
+  /** A mock's frame (`reportMockLoad` in the widget's `mock-host-report.ts`):
+   *  its first script ran, the widget's began and ended, the whole page was
+   *  parsed (a large mock's last pictures included), and everything in it had
+   *  loaded. Never judged; `frameExtra` splits the time by whose it was. A
+   *  mock's `msToContent` is when it can be read and commented on, which for
+   *  a large mock is before `msToFrameParsed`. */
   msToFrameStart?: unknown;
   msToWidgetStart?: unknown;
   msToWidgetEnd?: unknown;
+  msToFrameParsed?: unknown;
   msToFrameLoad?: unknown;
+  /** The ms from the tap on a mock's link to the start of its page's clock,
+   *  which every other stamp of the report leaves out. Never judged. */
+  msBeforeClock?: unknown;
   /** A board's: what became of its early copy (`EARLY_COPY_WORDS`). */
   earlyCopy?: unknown;
   /** A board drawn first from the reader's own device: when those rows were
@@ -247,17 +254,19 @@ export function slowLoadVerdict(report: LoadReportReading): SlowLoadVerdict | nu
 
 /** A mock's frame stamps, in the order they happen. */
 const FRAME_FIELDS = [
+  'msBeforeClock',
   'msToFrameStart',
   'msToWidgetStart',
   'msToWidgetEnd',
+  'msToFrameParsed',
   'msToFrameLoad',
 ] as const satisfies readonly (keyof LoadReportReading)[];
 
 /**
  * Where a mock's time went once its frame had arrived, as Sentry extra
  * strings: the stamps, and from them the widget's own share (`msWidget`) and
- * the mock's (`msMockOwn`, its stylesheets and scripts that hold the page
- * up). The two add up to the time from the frame's start to its content, and
+ * the rest (`msMockOwn`: the mock's markup arriving, and its stylesheets and
+ * scripts that hold the page up). The two add up to the time from the frame's start to its content, and
  * are left out when a stamp they need never came.
  */
 export function frameExtra(report: LoadReportReading): Record<string, string> {

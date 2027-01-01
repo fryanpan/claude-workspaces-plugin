@@ -61,7 +61,7 @@ import {
   readMockupCapture,
   readMockupHtml,
 } from '../mockup-capture.ts';
-import { injectFrameScripts } from '../mockup-frame-scripts.ts';
+import { injectFrameScripts, readAsset } from '../mockup-frame-scripts.ts';
 import {
   MOCK_FRAME_CSP,
   MOCK_HOST_HEADERS,
@@ -72,6 +72,7 @@ import {
 } from '../mockup-frame.ts';
 import { injectLinkedItems, linkedTaskItems } from '../mockup-linked-items.ts';
 import { injectMockupLive, parseVersionParam } from '../mockup-live.ts';
+import { injectPictures, takePictures } from '../mockup-pictures.ts';
 import { listMockupVersions, readMockupVersion, recordMockupVersion } from '../mockup-versions.ts';
 import { injectWidget } from '../mockup-widget.ts';
 import { decodePathParam } from '../path-params.ts';
@@ -451,6 +452,7 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
         styleHrefs: ['styles.css', 'tokens.css'].map((n) => assetHref(assets, n)),
         presenceHref: assetHref(assets, 'presence.js'),
         frame,
+        ticketKind: mayMintAppVoice ? 'voice' : 'read',
         widgetDist,
         headTags: sentryHeadTags(browserSentry, 'mockup', assets),
       });
@@ -465,13 +467,23 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
         },
       });
     }
-    const withItems = injectLinkedItems(html, linked);
-    const withWidget = injectMockupLive(injectWidget(withItems, doc.meta.docId, workspaceId), {
-      docId: doc.meta.docId,
-      workspaceId,
-      version: shownVersion,
-      versions,
-    });
+    // A frame being opened gets a large mock's pictures after our scripts. A
+    // round fetched to be swapped in comes whole, and so does a page with no
+    // live script to put them back.
+    const late =
+      req.headers.get('sec-fetch-dest') === 'iframe' && readAsset(widgetDist, 'mockup-live.js')
+        ? takePictures(html)
+        : { html, tail: '' };
+    const withItems = injectLinkedItems(late.html, linked);
+    const withWidget = injectPictures(
+      injectMockupLive(injectWidget(withItems, doc.meta.docId, workspaceId), {
+        docId: doc.meta.docId,
+        workspaceId,
+        version: shownVersion,
+        versions,
+      }),
+      late.tail,
+    );
     // A mock that loads the app voice client gets its token here, written
     // into the bytes the etag below is hashed from.
     const withVoice = withAppVoiceSeed(withWidget, () =>

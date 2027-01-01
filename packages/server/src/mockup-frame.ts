@@ -283,6 +283,9 @@ export function renderMockHost(args: {
    * Unset, the frame is the opaque same-host one.
    */
   frame?: { origin: string; ticket: string } | null;
+  /** What the ticket grants, in one word, for a page that may ask for its
+   *  frame without one (`widget/src/mock-frame-address.ts`). */
+  ticketKind?: string;
   /** The widget's build, for the host's script. Without it the page names
    *  the script by its address. */
   widgetDist?: string | null;
@@ -302,6 +305,11 @@ export function renderMockHost(args: {
     ? `${args.frame.origin}${args.url.pathname}${frameSrcFor(args.url)}` +
       `&${FRAME_TICKET_PARAM}=${encodeURIComponent(args.frame.ticket)}`
     : frameSrcFor(args.url);
+  const plain =
+    args.frame && args.ticketKind
+      ? ` data-plain-src="${escapeAttr(`${args.frame.origin}${args.url.pathname}${frameSrcFor(args.url)}`)}"` +
+        ` data-ticket-kind="${escapeAttr(args.ticketKind)}"`
+      : '';
   const page = (href: string | undefined, mark: string, extra = ''): string =>
     href
       ? `<script type="module" src="${escapeAttr(href)}" ${mark}` +
@@ -335,7 +343,7 @@ export function renderMockHost(args: {
     boardLink.anchor +
     BAR(title) +
     `<iframe data-cw-mock-frame sandbox="${sandbox}" allow="microphone; geolocation"` +
-    ` title="${escapeAttr(title || 'Mock')}" data-src="${escapeAttr(src)}"></iframe>` +
+    ` title="${escapeAttr(title || 'Mock')}" data-src="${escapeAttr(src)}"${plain}></iframe>` +
     coach +
     leadChat +
     presence +

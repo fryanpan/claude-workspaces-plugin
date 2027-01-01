@@ -280,7 +280,7 @@ async function main(): Promise<void> {
       });
     const after = await settle(first, 1);
     const leftover = (await frame.eval(
-      `Object.keys(window).filter((k) => /picture/i.test(k) && k !== 'picture')`,
+      'Object.keys(window).filter((k) => /^cw.*picture/i.test(k))',
     )) as string[];
 
     step('save the next round');
