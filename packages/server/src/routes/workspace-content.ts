@@ -8,6 +8,7 @@ import { attachmentIdOf } from '@claude-workspaces/core';
  * read their collaborators off `WorkspaceRoutesContext` instead of the scope.
  */
 import { docKeyForPath } from '../doc-key.ts';
+import { DriveHeldError, heldDrives } from '../held-drives.ts';
 import {
   huddleAlias,
   huddleFilePath,
@@ -178,6 +179,7 @@ export async function handleWorkspaceContent(
     // server, not just this request (see slow-fs.ts). A tracker import is
     // rare and manual; wedging the event loop on it is not less bad for
     // being rare.
+    heldDrives.refuse(path);
     const read = await boundFiles.read(path, { keep: false });
     if (read.status !== 'ok' || !read.exists) {
       return j(404, { error: 'file not found', path });
@@ -246,7 +248,13 @@ export async function handleWorkspaceContent(
         console.error(`[import-tasks] could not stamp ${path}:`, err);
       }
     } else writeFileSync(path, stamped);
-    if (bound) docStore.bindings.reparseFromDisk(bound.docId);
+    try {
+      if (bound) docStore.bindings.reparseFromDisk(bound.docId);
+    } catch (err) {
+      // The tasks are made, so the answer must say so. The doc reads the
+      // stamped file itself once its drive answers.
+      if (!(err instanceof DriveHeldError)) throw err;
+    }
     // Task/goal events already refreshed the projection; this covers a
     // mapping with zero new goals and zero tasks (nothing emitted).
     taskProjection.ensureWorkspace(workspaceId);
@@ -319,6 +327,9 @@ export async function handleWorkspaceContent(
         return j(404, { error: 'task-not-found' });
       }
     }
+    // Before the doc is minted: its file may belong on a drive that is held.
+    const filesAt = meetingHomeFor(workspaceId)?.abs;
+    if (filesAt !== undefined) heldDrives.refuse(filesAt);
     const startedAt = Date.now();
     // Minted, never re-used: `createForCaller` answers an existing doc
     // for a name that already resolves, and a huddle is always new.

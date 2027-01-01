@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, relative, resolve as resolvePath, sep } from 'node:path';
 import { shortHash } from './bind-meta.ts';
@@ -7,8 +7,11 @@ import {
   findWorktreeRoot,
   gitCommonDir,
   listRepoWorktrees,
+  refuseUnreadGitDir,
 } from './doc-origin-repo.ts';
 import { gitBarred, readLine } from './git-hardening.ts';
+import { heldDrives } from './held-drives.ts';
+import { realpathSync } from './real-path.ts';
 
 /**
  * A document's identity: the REPO it belongs to plus its path from the repo
@@ -138,9 +141,17 @@ const CONFIG_MAX = 256 * 1024;
 
 export function readOriginUrl(commonDir: string): string | null {
   // A walled lead's repository: its config is the lead's to write.
-  if (gitBarred(commonDir)) return null;
-  const text = readLine(join(commonDir, 'config'), /^([\s\S]*)$/, CONFIG_MAX);
-  if (text === null) return null;
+  if (gitBarred(commonDir)) {
+    // Barred for as long as the drive is held is not an answer to keep.
+    heldDrives.refuse(commonDir);
+    return null;
+  }
+  const config = join(commonDir, 'config');
+  const text = readLine(config, /^([\s\S]*)$/, CONFIG_MAX);
+  if (text === null) {
+    if (existsSync(config)) heldDrives.refuse(config);
+    return null;
+  }
   let inOrigin = false;
   for (const rawLine of text.split('\n')) {
     const line = rawLine.trim();
@@ -216,7 +227,12 @@ export function repoIdentityAt(pathInRepo: string): RepoIdentity | null {
   const worktreeRoot = findWorktreeRoot(pathInRepo);
   if (!worktreeRoot) return null;
   const commonDir = gitCommonDir(worktreeRoot);
-  if (!commonDir) return null;
+  if (!commonDir) {
+    // "Not read" is not "no repository": an identity settled on that
+    // would be written down and kept.
+    refuseUnreadGitDir(worktreeRoot);
+    return null;
+  }
   const mainRoot = canonicalRepoRoot(worktreeRoot);
   if (!mainRoot) return null;
   const remoteUrl = readOriginUrl(commonDir) ?? undefined;

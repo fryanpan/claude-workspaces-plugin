@@ -56,6 +56,7 @@ import { type DocKeyParts, docKeyForPath } from './doc-key.ts';
 import { placementEscapesRoot } from './doc-origin-repo.ts';
 import type { DocStore } from './doc-store.ts';
 import { stampOf, statStampSync } from './file-stamp.ts';
+import { heldDrives } from './held-drives.ts';
 import { boundFiles } from './slow-fs.ts';
 
 export type RelocateMode = 'move' | 'repoint';
@@ -218,6 +219,7 @@ export async function relocateDocFile(
     docStore.boundPathOf(docId) ??
     (mode === 'repoint' ? docStore.recordedPathOf(docId) : undefined);
   if (!old) return refuse('not-bound', 'This doc is not bound to a file.');
+  heldDrives.refuse(old);
 
   // The root the file is in now: a walled lead's registered root, or the git
   // checkout that holds the file. A relative path is read from it.
@@ -238,6 +240,7 @@ export async function relocateDocFile(
       'path must be a .md, .mdx or .markdown file: absolute, or relative to the repository root.',
     );
   }
+  heldDrives.refuse(target);
   if (target === old) return refuse('same-path', 'The doc is already bound to this path.');
   const dest = destinationOf(target, contained !== null);
   if (!dest.ok) return dest.refusal;
@@ -323,6 +326,7 @@ export async function relocateDocFile(
           return refuse('target-exists', 'A file is already at the new path. Nothing was moved.');
         }
         try {
+          heldDrives.refuse(target);
           // Under a walled root, only the contained calls: an exclusive create,
           // so a link at the name or on the way makes nothing.
           if (contained) {

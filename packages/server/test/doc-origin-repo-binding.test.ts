@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import {
   existsSync,
@@ -15,9 +15,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createThread, prose } from '@claude-workspaces/core';
 import { DocStore } from '../src/doc-store.ts';
+import { heldDrives } from '../src/held-drives.ts';
 import { SseBus } from '../src/sse.ts';
 import { createWebhookDispatcher } from '../src/webhooks.ts';
-import { pastExternalRead, waitFor, waitForFile } from './wait-for.ts';
+import { pastExternalRead, pastWriteBack, waitFor, waitForFile } from './wait-for.ts';
 
 /**
  * Doc origin repos through the real binding machinery: a pinned doc's file is "the
@@ -158,6 +159,44 @@ describe('doc origin repos through the binding', () => {
     // The old checkout — now on somebody's feature branch — is untouched.
     expect(readFileSync(join(wt, REL), 'utf8')).toBe(before);
     expect(docStore.docOriginRepoStatus('d1')?.boundPath).toBe(join(wt2, REL));
+  });
+
+  it('an edit made while the drive is held reaches the file when it answers', async () => {
+    docStore.setDocOriginRepo('d1', { repoRoot: main, branch: 'plans', relPath: REL });
+    docStore.flush();
+    const before = readFileSync(join(wt, REL), 'utf8');
+    const held = spyOn(heldDrives, 'held').mockImplementation((p) => !p.startsWith(dataDir));
+    try {
+      setProse(docStore, 'd1', '# Triage\n\nheld pass\n');
+      // timed: the write-back window passes, so the write was due and refused.
+      await sleep(pastWriteBack());
+      expect(readFileSync(join(wt, REL), 'utf8')).toBe(before);
+      // Nothing is known about the home, so nothing is said against it.
+      expect(docStore.getSyncError('d1')).toBeUndefined();
+    } finally {
+      held.mockRestore();
+    }
+    await waitForFileText(join(wt, REL), 'held pass');
+  });
+
+  it('an outside edit made while the home cannot be checked is read when it can', async () => {
+    docStore.setDocOriginRepo('d1', { repoRoot: main, branch: 'plans', relPath: REL });
+    docStore.flush();
+    // The file's own drive answers; git's record of its branch is on the other.
+    const held = spyOn(heldDrives, 'held').mockImplementation(
+      (p) => p === main || p.startsWith(`${main}/`),
+    );
+    try {
+      writeFileSync(join(wt, REL), '# Triage\n\nedited outside\n');
+      // timed: the poll sees the change and its read debounce passes.
+      await sleep(pastExternalRead());
+      expect(docText(docStore, 'd1')).not.toContain('edited outside');
+    } finally {
+      held.mockRestore();
+    }
+    await waitFor(() => docText(docStore, 'd1').includes('edited outside'), {
+      describe: 'the outside edit reaches the doc',
+    });
   });
 
   it('no checkout on the branch parks writes, says why, and resumes when one appears', async () => {

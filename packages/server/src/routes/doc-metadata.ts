@@ -12,6 +12,7 @@ import {
   frontMatterOf,
   setDocMetadata,
 } from '../doc-metadata.ts';
+import { heldDrives } from '../held-drives.ts';
 import { isOutsider } from '../middleware/lead-scope.ts';
 import { boundFiles } from '../slow-fs.ts';
 import type { DocMetadataBody } from './doc-file-contract.ts';
@@ -62,20 +63,25 @@ export async function handleDocMetadataRoute(
   // A doc whose file stopped answering is parked, not bound; the search
   // would stat that file's folder on the main thread, so it is skipped.
   const quarantined = path !== undefined && boundFiles.quarantined(path);
+  // Its path is not known while the drive of its repository is held.
+  const home = doc.meta.docHome?.repoRoot;
+  const homeHeld = !path && home !== undefined && heldDrives.held(home);
   const lookup =
     path && !quarantined
       ? findMetadataSchema(path, boundFiles.guards, doc.meta.workspaceRoot)
       : ({ found: false } as const);
   const schema: MetadataSchema | null = lookup.found && 'schema' in lookup ? lookup.schema : null;
-  const schemaReason: SchemaReason | undefined = !path
-    ? 'not-file-bound'
-    : quarantined
-      ? 'file-not-answering'
-      : !lookup.found
-        ? 'no-file'
-        : 'reason' in lookup
-          ? lookup.reason
-          : undefined;
+  const schemaReason: SchemaReason | undefined = homeHeld
+    ? 'file-not-answering'
+    : !path
+      ? 'not-file-bound'
+      : quarantined
+        ? 'file-not-answering'
+        : !lookup.found
+          ? 'no-file'
+          : 'reason' in lookup
+            ? lookup.reason
+            : undefined;
 
   if (req.method === 'PUT') {
     if (!schema) {

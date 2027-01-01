@@ -1,9 +1,11 @@
 import { type Anchor, type DocMeta, type DocType, attachmentIdOf } from '@claude-workspaces/core';
 import { classifyActor } from '../actor-identity.ts';
+import { refuseHeldCopies } from '../doc-copies.ts';
 import { createConflictWith } from '../doc-create-conflict.ts';
 import { RESERVED_DOC_PREFIXES, isReservedDocId } from '../doc-ids.ts';
 import { compactDocRow, matchesDocFilters, pageDocs, parseListDocsQuery } from '../doc-listing.ts';
 import { normalizeDocOriginRepo, resolveOriginRepoCheckout } from '../doc-origin-repo.ts';
+import { heldDrives } from '../held-drives.ts';
 import { filedFolder } from '../library-folders.ts';
 /**
  * The doc, thread and bind REST block, in the order it is matched.
@@ -223,6 +225,7 @@ export async function handleDocCreateListRoutes(
           relPath: `${notes.dir}/${fileName}`,
         });
         if (!norm.ok) return j(400, { error: 'bad_notes_home', hint: norm.error });
+        heldDrives.refuse(norm.home.repoRoot);
         const placed = resolveOriginRepoCheckout(norm.home);
         if (!placed.placed) {
           return j(409, {
@@ -241,6 +244,9 @@ export async function handleDocCreateListRoutes(
         sourceUrl = placed.absPath;
       }
     }
+    // A bind reads the file and settles which project it is in, so it waits
+    // for a drive that answers.
+    if (typeof sourceUrl === 'string') heldDrives.refuse(sourceUrl);
     // Every markdown doc is file-backed. POST /workspaces/:workspaceId/docs is the sole
     // creation path for markdown — sourceUrl is required, and the
     // server attaches the file (loads content + sets up bidirectional
@@ -333,6 +339,9 @@ export async function handleDocCreateListRoutes(
             ? `"${docId}" is already a ${existing.meta.type ?? 'doc'}, and a create cannot change a doc's type. Pick a name that is not in use.`
             : `"${docId}" is already bound to another file, and a create cannot repoint it. If the file moved, call move_doc_file with mode "repoint"; otherwise edit the file it serves from, or pick a name that is not in use.`,
       });
+    }
+    if ((type === 'markdown' || type === 'code') && sourceUrl) {
+      refuseHeldCopies(docStore.repos, sourceUrl);
     }
     const created = docStore.createForCaller(docId, {
       type,

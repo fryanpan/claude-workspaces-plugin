@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { User } from '@claude-workspaces/core';
+import { refuseHeldCopies } from '../doc-copies.ts';
 import { makeDocKey, parseDocKey } from '../doc-key.ts';
+import { heldDrives } from '../held-drives.ts';
 import { liveFolders } from '../library-folders.ts';
 import { starsFor } from '../library-stars.ts';
 import { personKeyOf, viewsFor } from '../library-views.ts';
@@ -183,6 +185,8 @@ async function openFile(
     fileHere(held);
     return opened(held);
   }
+  heldDrives.refuse(abs);
+  refuseHeldCopies(docStore.repos, abs);
   // A fresh random name, never a readable one: `createForCaller` REPOINTS a
   // doc its name already resolves to, so a name like the file's could land
   // this bind on some unrelated doc that happened to be called that.

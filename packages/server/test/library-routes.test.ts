@@ -8,7 +8,7 @@
  *
  * All fixtures synthetic.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import {
   mkdirSync,
@@ -23,6 +23,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { burstLabel, fileEntries } from '../../workspaces-app/src/board/library-model.ts';
+import { heldDrives } from '../src/held-drives.ts';
 import { type LibraryPayload, createMarkdownLister } from '../src/library.ts';
 import type { ShareTarget } from '../src/middleware/host-guard.ts';
 import { MountStore } from '../src/mount-store.ts';
@@ -107,6 +108,45 @@ describe('library routes', () => {
     expect(byName.get('handbook.md')?.href).toMatch(/^\/workspaces\/[^/]+\/docs\//);
     expect(byName.get('tide-gauge.md')?.open).toBe('docs/tide-gauge.md');
     expect(lib.files.some((f) => f.name.includes('hidden'))).toBe(false);
+  });
+
+  it('never answers a list with the project left out while its drive is held', async () => {
+    const held = spyOn(heldDrives, 'held').mockImplementation((p) =>
+      p.startsWith(realpathSync(repo)),
+    );
+    try {
+      // Nothing was listed before the hold, so there is no list to give.
+      let clock = 0;
+      const lister = createMarkdownLister(() => clock);
+      await expect(lister.ready?.(realpathSync(repo))).rejects.toThrow('not answering');
+      expect(() => lister(realpathSync(repo))).toThrow('not answering');
+      held.mockImplementation(() => false);
+      const before = await lister.ready?.(realpathSync(repo));
+      expect(before?.some((f) => f.relPath === 'docs/tide-gauge.md')).toBe(true);
+      held.mockImplementation(() => true);
+      clock += 60_000; // Past its time, it is still the list there is.
+      expect(lister(realpathSync(repo))).toEqual(before ?? []);
+    } finally {
+      held.mockRestore();
+    }
+  });
+
+  it('makes no doc for a file while another copy of it is on a held drive', async () => {
+    const side = `${realpathSync(repo)}-side`;
+    git(repo, 'worktree', 'add', '-q', side, '-b', 'side');
+    const held = spyOn(heldDrives, 'held').mockImplementation((p) => p.startsWith(side));
+    try {
+      expect((await open('docs/tide-gauge.md')).status).toBe(503);
+    } finally {
+      held.mockRestore();
+    }
+    // Still offered as a file, and it opens with its words.
+    const row = (await items()).files.find((f) => f.name === 'tide-gauge.md');
+    expect(row?.open).toBe('docs/tide-gauge.md');
+    const res = await open('docs/tide-gauge.md');
+    expect(res.status).toBe(200);
+    const { docId } = (await res.json()) as { docId: string };
+    expect(handle.docStore.boundPathOf(docId)).toContain('docs/tide-gauge.md');
   });
 
   /**

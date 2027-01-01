@@ -70,6 +70,7 @@ import { serverGit } from './git-binary.ts';
 import { containedGit, isSafeGitName } from './git-contained.ts';
 import { diffFilesAsync } from './git-diff.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv, noRepositoryAbove } from './git-hardening.ts';
+import { DriveHeldError, heldDrives } from './held-drives.ts';
 import { tracked } from './held-sizes.ts';
 import { type Contained, type TreeListed, walkTree } from './tree-fs.ts';
 
@@ -217,6 +218,7 @@ export const pollWatch = timerWatch(POLL_MS);
 
 /** Recursive directory watch; null filename means "something, unknown". */
 const fsDirectoryWatch: WatchFn = (root, onEvent) => {
+  heldDrives.refuse(root);
   const w = fsWatch(root, { recursive: true }, (_type, name) => {
     onEvent(typeof name === 'string' ? name.split('\\').join('/') : null);
   });
@@ -327,6 +329,7 @@ async function inDeadline(listed: Promise<Set<string> | null>): Promise<Set<stri
 
 /** The repo's listing, else the walk, either inside a deadline. */
 export function folderListing(root: string): Promise<Set<string> | null> {
+  if (heldDrives.held(root)) return Promise.resolve(null);
   return inDeadline((async () => (await gitListing(root)) ?? (await walkListing(root)))());
 }
 
@@ -414,6 +417,8 @@ export function createFolderWatches(
       if (news && !w.closed) await host.refresh(setId);
     } catch (err) {
       console.error('[folder-watch] pass failed:', err);
+      // What was listed was not shown, so the next pass refreshes again.
+      if (err instanceof DriveHeldError) w.listed = null;
     } finally {
       w.running = false;
     }
@@ -459,9 +464,10 @@ export function createFolderWatches(
     };
     try {
       w.handle = watchFn(source.root, (rel) => onEvent(setId, w, rel));
-    } catch {
-      // The root is gone or unreadable; the page keeps its focus re-read.
-      noFolder.add(setId);
+    } catch (err) {
+      // The root is gone or unreadable; the page keeps its focus re-read. On
+      // a held drive the next page to open it tries again.
+      if (!(err instanceof DriveHeldError)) noFolder.add(setId);
       return;
     }
     watches.set(setId, w);

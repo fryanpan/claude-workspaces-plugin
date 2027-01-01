@@ -11,6 +11,7 @@
  *   statically, with `import()` or with `require()`;
  * - uses `Bun.file`, `Bun.write`, `Bun.spawn` or `Bun.spawnSync`;
  * - imports `@claude-workspaces/core/safe-file` (or `./safe-file` in core);
+ * - imports `./real-path.ts`, the server's `realpathSync`;
  * - calls one of the checked helpers (`readChecked`, `readLine`, …), which
  *   reach a file without the module importing `fs`.
  *
@@ -71,6 +72,7 @@ export function reachOf(file: string, src: string): Reach {
     if (s === '@claude-workspaces/core/safe-file' || /\/safe-file(\.ts)?$/.test(s)) {
       reasons.add('imports safe-file');
     }
+    if (/\/real-path(\.ts)?$/.test(s)) reasons.add('imports real-path');
   };
   const visit = (n: ts.Node): void => {
     if (

@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { extname, join } from 'node:path';
 import type { PathGuards } from './bound-path-guard.ts';
+import { DriveHeldError } from './held-drives.ts';
 import { boundFiles } from './slow-fs.ts';
 
 /** The largest mock source served live. A page is HTML a person reviews;
@@ -127,6 +128,7 @@ function checkInRoot(path: string, guards: PathGuards): MockupSourceCheck {
   try {
     if (!guards.statSync(path).isFile()) return { ok: false, reason: 'not a regular file' };
   } catch (err) {
+    if (err instanceof DriveHeldError) throw err;
     const code = (err as NodeJS.ErrnoException).code;
     if (code === 'ENOENT') return { ok: false, reason: 'no such file' };
     return { ok: false, reason: 'refused path' };

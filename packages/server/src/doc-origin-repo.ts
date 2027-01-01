@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import {
   basename,
   dirname,
@@ -11,6 +11,8 @@ import {
 import type { DocOriginRepo } from '@claude-workspaces/core';
 import { rootView } from './bound-root-view.ts';
 import { gitBarred, readLine } from './git-hardening.ts';
+import { heldDrives } from './held-drives.ts';
+import { realpathSync } from './real-path.ts';
 
 /**
  * A doc's ORIGIN REPO: the repo+branch+path where its on-disk copy belongs.
@@ -71,13 +73,26 @@ export function gitCommonDir(worktreeRoot: string): string | null {
   const commondirFile = join(gd, 'commondir');
   try {
     if (existsSync(commondirFile)) {
-      const raw = (readLine(commondirFile, /^(.*)$/s) ?? '').trim();
+      const text = readLine(commondirFile, /^(.*)$/s);
+      // Unread, as it is while its drive is held, it would name this
+      // worktree's own folder as the repository.
+      if (text === null) return null;
+      const raw = text.trim();
       common = isAbsolute(raw) ? raw : resolvePath(gd, raw);
     }
     return realpathSync(common);
   } catch {
     return null;
   }
+}
+
+/** For a caller told there is no common dir at `worktreeRoot`, and about to act
+ *  on it: throws `DriveHeldError` when that is only because the worktree, or
+ *  the git folder its `.git` file names, is on a held drive. */
+export function refuseUnreadGitDir(worktreeRoot: string): void {
+  heldDrives.refuse(worktreeRoot);
+  const named = readLine(join(worktreeRoot, '.git'), /^gitdir:\s*(.+?)\s*$/m);
+  if (named) heldDrives.refuse(resolvePath(worktreeRoot, named));
 }
 
 /**
@@ -182,7 +197,7 @@ export function listRepoWorktrees(common: string): Array<{ root: string; branch:
   const wtDir = join(common, 'worktrees');
   let entries: string[] = [];
   try {
-    entries = existsSync(wtDir) ? readdirSync(wtDir) : [];
+    entries = existsSync(wtDir) && !heldDrives.held(wtDir) ? readdirSync(wtDir) : [];
   } catch {
     entries = [];
   }
@@ -193,6 +208,13 @@ export function listRepoWorktrees(common: string): Array<{ root: string; branch:
       // `gitdir` names the worktree's own `.git` FILE; its dirname is the root.
       const root = dirname(raw);
       if (!existsSync(root)) continue;
+      // Its own pointer back cannot be read now. Leaving it out would say
+      // its copies are gone, so git's record of it is taken as it stands.
+      if (heldDrives.held(root)) {
+        if (rootView()?.covers(root)) continue;
+        out.push({ root, branch: branchOfGitDir(gd) });
+        continue;
+      }
       const back = gitDirOf(root);
       if (!back || realpathSync(back) !== realpathSync(gd)) continue;
       out.push({ root, branch: branchOfGitDir(gd) });

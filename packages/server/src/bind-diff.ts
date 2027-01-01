@@ -41,6 +41,7 @@ import {
   showFileAsync,
   textLooksBinary,
 } from './git-diff.ts';
+import { heldDrives } from './held-drives.ts';
 import { boundFiles } from './slow-fs.ts';
 
 export interface BindDiffOpts {
@@ -348,18 +349,19 @@ export async function bindDiff(host: BindHost, opts: BindDiffOpts): Promise<Bind
     let text = '';
     if (entry.status !== 'deleted') {
       if (target) {
-        text = (await showFileAsync(root, target, entry.relPath)) ?? '';
+        const shown = await showFileAsync(root, target, entry.relPath);
+        if (shown === null) heldDrives.refuse(root); // not an empty file
+        text = shown ?? '';
       } else {
         // Working-tree content comes off the thread pool, under a deadline.
-        // This loop runs once per changed file in a repository the caller
-        // named, so a single file in a cloud-sync folder that has stopped
-        // answering used to park the whole server here — one bind, N chances
-        // to do it. A file that will not answer is skipped like an unreadable
+        // This loop runs once per changed file, so a single one that had
+        // stopped answering used to park the whole server here. A file that will not answer is skipped like an unreadable
         // one and the review is built from the rest; `keep: false` because
         // these bytes are this loop's, not a later hydrate's.
         const abs = join(root, entry.relPath);
         const read = await boundFiles.read(abs, { keep: false });
         if (read.status !== 'ok' || !read.exists) {
+          heldDrives.refuse(abs); // skipped, it would leave the review
           skipped.push({ path: entry.relPath, reason: 'read-failed' });
           continue;
         }

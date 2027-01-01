@@ -26,15 +26,19 @@
  */
 import {
   constants,
+  type BigIntStats,
   closeSync,
   fstatSync,
   lstatSync,
   openSync,
   readSync,
-  realpathSync,
+  statSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { rootView } from './bound-root-view.ts';
+import { heldDrives } from './held-drives.ts';
+import { tracked } from './held-sizes.ts';
+import { realpathSync } from './real-path.ts';
 import { boundFiles } from './slow-fs.ts';
 
 export const HARDENED_GIT_ARGS: readonly string[] = [
@@ -83,8 +87,10 @@ export function gitBarred(path: string): boolean {
  * folders it reads, resolved (the `.git` folder, or the one a `.git` link
  * or `gitdir:` file names, and that folder's `commondir`). Null outside
  * one; `'refused'` for a `.git` that is neither a folder, a link to one,
- * nor a readable `gitdir:` file. A pointer under a lead's project is not
- * followed further: the repository is barred by it already.
+ * nor a readable `gitdir:` file, or whose pointers cannot be read while
+ * their drive is held: unread, they could name a lead's project. A pointer
+ * under a lead's project is not followed further: the repository is barred
+ * by it already.
  */
 export function repoOf(start: string): { top: string; gitDirs: string[] } | null | 'refused' {
   let dir = realOr(resolve(start));
@@ -106,6 +112,9 @@ export function repoOf(start: string): { top: string; gitDirs: string[] } | null
       if (!isDir(gitDir)) return 'refused';
       if (boundFiles.guards.covers(gitDir)) return { top: dir, gitDirs: [gitDir] };
       const common = readLine(join(gitDir, 'commondir'), /^(.+?)\s*$/m);
+      if (common === null && heldDrives.held(gitDir) && !absent(join(gitDir, 'commondir'))) {
+        return 'refused';
+      }
       return {
         top: dir,
         gitDirs: common ? [gitDir, realOr(resolve(gitDir, common))] : [gitDir],
@@ -153,23 +162,52 @@ function absent(path: string): boolean {
 /** The most of a pointer file `readLine` reads by default; git writes one line. */
 const POINTER_MAX = 4_096;
 
+/**
+ * The pointer files read before, by size limit and path, each with the stamp
+ * it was read under. Every git question reads a few of them, so an unchanged
+ * one is not opened again: that is cheaper, and a `stat` still answers while
+ * the drive is held (`held-drives.ts`), where an open does not.
+ */
+const pointers = tracked(
+  'git-hardening.pointers',
+  new Map<string, { stamp: string; text: string }>(),
+);
+const POINTERS_MAX = 2_000;
+/** A file changed this recently may change again under the same stamp, where
+ *  the disk keeps coarse times, so it is not kept. */
+const SETTLED_MS = 2_000;
+
+const stampOf = (st: BigIntStats) => `${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+
 /** A match in a small regular file, read without blocking: a pipe or a
- *  device at the path would otherwise hold the main thread. */
+ *  device at the path would otherwise hold the main thread. Null too when
+ *  the file is unread and its drive is held. */
 export function readLine(path: string, re: RegExp, max = POINTER_MAX): string | null {
   // It follows a link, so a path a guard covers is not read at all: a
   // pointer there is the lead's, and `repoOf` counts the repo as barred.
   if (rootView()?.covers(path)) return null;
+  const match = (text: string) => re.exec(text)?.[1] ?? null;
+  const key = `${max}:${path}`;
+  const kept = pointers.get(key);
   let fd: number;
   try {
+    if (kept && kept.stamp === stampOf(statSync(path, { bigint: true }))) return match(kept.text);
+    heldDrives.refuse(path);
     fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
   } catch {
     return null;
   }
   try {
-    if (!fstatSync(fd).isFile()) return null;
+    const st = fstatSync(fd, { bigint: true });
+    if (!st.isFile()) return null;
     const buf = Buffer.alloc(max);
     const n = readSync(fd, buf, 0, max, 0);
-    return re.exec(buf.subarray(0, n).toString('utf8'))?.[1] ?? null;
+    const text = buf.subarray(0, n).toString('utf8');
+    if (Date.now() - Number(st.ctimeMs) > SETTLED_MS) {
+      if (pointers.size >= POINTERS_MAX) pointers.clear();
+      pointers.set(key, { stamp: stampOf(st), text });
+    }
+    return match(text);
   } catch {
     return null;
   } finally {

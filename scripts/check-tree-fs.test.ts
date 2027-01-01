@@ -38,6 +38,9 @@ describe('reachOf', () => {
     ]);
     expect(reachOf('a.ts', 'Bun.spawn(["git"]);').reasons).toEqual(['uses Bun.spawn']);
     expect(reachOf('a.ts', 'const x = readLine(p, /x/);').reasons).toEqual(['calls readLine']);
+    expect(reachOf('a.ts', "import { realpathSync } from '../real-path.ts';").reasons).toEqual([
+      'imports real-path',
+    ]);
     expect(
       reachOf('a.ts', "import { replaceFile } from '@claude-workspaces/core/safe-file';").reasons,
     ).toEqual(['imports safe-file']);

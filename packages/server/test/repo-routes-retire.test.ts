@@ -9,7 +9,7 @@
  *
  * Fixtures are synthetic.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import {
   mkdirSync,
@@ -22,6 +22,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { docKeyForPath } from '../src/doc-key.ts';
+import { heldDrives } from '../src/held-drives.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { pastWriteBack, waitFor } from './wait-for.ts';
 
@@ -142,6 +144,51 @@ describe('/api/repos', () => {
       const live = await send(`/api/repos/live-copy?docId=${docId}`);
       expect(live.status).toBe(200);
       expect(((await live.json()) as { live: string }).live).toBe(join(main, rel));
+    });
+
+    it('answers 503 and keeps the checkout while the drive of any checkout is held', async () => {
+      await register(main);
+      await register(wt);
+      const docId = await bindDoc('plan', join(wt, rel));
+      const retire = () =>
+        send('/api/repos/checkouts', { method: 'DELETE', body: JSON.stringify({ path: wt }) });
+      for (const root of [main, wt]) {
+        const held = spyOn(heldDrives, 'held').mockImplementation((p) => p.startsWith(root));
+        try {
+          expect((await retire()).status).toBe(503);
+          expect((await send(`/api/repos/live-copy?docId=${docId}`)).status).toBe(503);
+        } finally {
+          held.mockRestore();
+        }
+      }
+      const gone = await retire();
+      expect(gone.status).toBe(200);
+      expect(((await gone.json()) as { noCopyLeft: string[] }).noCopyLeft).toEqual([]);
+    });
+
+    it('makes no doc for a file while another copy of it is on a held drive', async () => {
+      const ws = await seedBoard();
+      const create = (root = main) =>
+        send(`/workspaces/${ws}/docs`, {
+          method: 'POST',
+          body: JSON.stringify({ docId: 'plan', type: 'markdown', sourceUrl: join(root, rel) }),
+        });
+      for (const [away, from] of [
+        [wt, main],
+        [main, wt],
+      ] as const) {
+        const held = spyOn(heldDrives, 'held').mockImplementation((p) => p.startsWith(away));
+        try {
+          expect((await create(from)).status).toBe(503);
+        } finally {
+          held.mockRestore();
+        }
+      }
+      const key = docKeyForPath(join(main, rel))?.docKey ?? '';
+      expect(key).not.toBe('');
+      expect(handle?.docStore.repos.docIdFor(key)).toBeUndefined();
+      expect((await create()).status).toBe(200);
+      expect(handle?.docStore.repos.docIdFor(key)).toBeDefined();
     });
 
     it('moves the docs bound inside it onto another copy before it goes', async () => {

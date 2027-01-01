@@ -1,3 +1,4 @@
+import { refuseHeldCheckouts } from '../doc-copies.ts';
 import type { DocStore } from '../doc-store.ts';
 import { type ShareTarget, isLoopbackAddress } from '../middleware/host-guard.ts';
 import { browserCannotOperateBody, isBrowserRequest } from '../middleware/write-gate.ts';
@@ -158,6 +159,9 @@ export async function handleRepoRoutes(
     // done for a caller who gets a 404 and never learns it happened.
     const known = docStore.repos.checkoutRecordFor(path);
     if (!known) return j(404, { error: 'not-registered', path });
+    // Nor start on it while another checkout's drive cannot be read: the docs
+    // are moved to the copies there.
+    refuseHeldCheckouts(docStore.repos, known.repoKey);
     const flushed = docStore.flushBoundWrites([known.root]);
     const retarget = docStore.retargetCheckout(known.root);
     const res = docStore.repos.unregisterCheckout(known.root);

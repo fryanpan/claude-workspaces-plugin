@@ -31,7 +31,7 @@
  * file holds paths, no secret, and is written mode 600.
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { lstatSync, readlinkSync, realpathSync, statSync } from 'node:fs';
+import { lstatSync, readlinkSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import {
@@ -41,6 +41,7 @@ import {
   transcriptSlug,
 } from '@claude-workspaces/core/lead-wall';
 import { shortHash } from './bind-meta.ts';
+import { realpathSync } from './real-path.ts';
 import { type Contained, pinRoot } from './tree-fs.ts';
 
 /** More than any lead's project list; a bound on what one PUT may write. */
@@ -75,11 +76,8 @@ export function defaultLeadShadows(): LeadShadows {
   // remembered, so the poll's per-file checks pay no extra syscalls.
   const seen = new Map<string, string>();
   const realpath = (p: string): string => {
-    let real = seen.get(p);
-    if (real === undefined) {
-      real = realpathSync.native(p);
-      seen.set(p, real);
-    }
+    const real = seen.get(p) ?? realpathSync(p);
+    seen.set(p, real);
     return real;
   };
   return { home: homedir(), uid: process.getuid?.() ?? -1, realpath };
@@ -144,7 +142,7 @@ export class BoardSocketRoots {
 
   constructor(
     private readonly path: string,
-    private readonly realpath: (p: string) => string = realpathSync.native,
+    private readonly realpath: (p: string) => string = realpathSync,
     private readonly now: () => number = Date.now,
     private readonly shadows: LeadShadows = defaultLeadShadows(),
   ) {}

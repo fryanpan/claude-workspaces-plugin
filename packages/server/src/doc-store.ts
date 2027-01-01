@@ -60,6 +60,7 @@ import {
   FileBindings,
   type PrereadFile,
 } from './file-binding.ts';
+import { DriveHeldError, heldDrives } from './held-drives.ts';
 import { sizesLine, tracked, trackedNested } from './held-sizes.ts';
 import { UncollectedDocs, type UncollectedKind, kindOfDoc } from './uncollected-docs.ts';
 import { registerDocSizes } from './ydoc-sizes.ts';
@@ -1718,7 +1719,12 @@ export class DocStore {
       const path = park.retryPath;
       if (!path || this.deferredBinds.has(docId)) continue;
       if (boundFiles.quarantined(path) || boundFiles.busy()) continue;
-      this.rehydrateUntouched(docId);
+      try {
+        this.rehydrateUntouched(docId);
+      } catch (err) {
+        // Another drive the doc needs is held: this one waits, the rest do not.
+        if (!(err instanceof DriveHeldError)) throw err;
+      }
     }
     if (![...this.parkedSources.values()].some((p) => p.retryPath)) this.disarmParkRetry();
   }
@@ -1847,6 +1853,13 @@ export class DocStore {
     // .ydoc, no binding, the pin persists for the next resolve.
     const home = doc.meta.docHome;
     if (home && !isBoardOwnedDoc(docId) && contentKind(doc.meta.type) === 'prose') {
+      if (heldDrives.held(home.repoRoot)) {
+        const reason =
+          'the drive this doc is pinned on is not answering; content is served from the ' +
+          '.ydoc and writes are parked until it does';
+        this.parkSource(docId, reason, { note: reason, retryPath: home.repoRoot });
+        return false;
+      }
       const placement = resolveOriginRepoCheckout(home);
       if (!placement.placed) {
         console.warn(
@@ -2202,6 +2215,7 @@ export class DocStore {
     const meta = this.docs.get(target)?.meta ?? this.catalog.entry(target)?.meta;
     if (!meta) return undefined;
     if (meta.docHome && contentKind(meta.type) === 'prose') {
+      if (heldDrives.held(meta.docHome.repoRoot)) return undefined;
       const placement = resolveOriginRepoCheckout(meta.docHome);
       return placement.placed ? placement.absPath : undefined;
     }

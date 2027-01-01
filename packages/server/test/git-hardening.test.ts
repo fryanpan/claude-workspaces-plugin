@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -304,5 +305,17 @@ describe('repositories git itself would read', () => {
     }
     // With no project registered nothing is barred.
     expect(gitBarred(leadRoot)).toBe(false);
+  });
+});
+
+describe('readLine', () => {
+  test('reads a pointer file again once it changes', () => {
+    const file = join(dir, 'HEAD');
+    writeFileSync(file, 'ref: refs/heads/one\n');
+    expect(readLine(file, /^(.*)$/m)).toBe('ref: refs/heads/one');
+    writeFileSync(file, 'ref: refs/heads/two\n');
+    expect(readLine(file, /^(.*)$/m)).toBe('ref: refs/heads/two');
+    rmSync(file);
+    expect(readLine(file, /^(.*)$/m)).toBeNull();
   });
 });

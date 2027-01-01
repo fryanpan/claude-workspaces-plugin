@@ -1,5 +1,5 @@
 import { execFile, spawnSync } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+
 import { basename, dirname } from 'node:path';
 import { serverGit } from './git-binary.ts';
 import { containedGit } from './git-contained.ts';
@@ -10,6 +10,8 @@ import {
   noRepositoryAbove,
   repoOf,
 } from './git-hardening.ts';
+import { heldDrives } from './held-drives.ts';
+import { realpathSync } from './real-path.ts';
 import { gitWait, syncWaits } from './sync-waits.ts';
 
 /**
@@ -100,7 +102,7 @@ function git(
   const left = remainingMs();
   // Budget already spent — don't start another subprocess just to abandon it.
   if (left <= 0) return { ok: false, stdout: '' };
-  if (gitBarred(cwd)) return { ok: false, stdout: '' };
+  if (heldDrives.held(cwd) || gitBarred(cwd)) return { ok: false, stdout: '' };
   const env = hardenedGitEnv();
   try {
     const res = syncWaits.time(gitWait(args, 'provenance'), () =>

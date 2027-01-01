@@ -41,6 +41,7 @@ import { type CdnFetch, CdnStore } from './component-cdn.ts';
 import { DOC_STORE_TIMINGS } from './doc-store-timings.ts';
 import type { LiveDoc } from './doc-store.ts';
 import { gitBarred } from './git-hardening.ts';
+import { heldDrives } from './held-drives.ts';
 import { tracked, trackedNested } from './held-sizes.ts';
 import { boundFiles } from './slow-fs.ts';
 
@@ -200,6 +201,8 @@ export class DocComponentBuilds {
       }, COMPONENT_BUILD_ORIGIN);
     }
     for (const input of inputs) {
+      // A build now would record every file as missing. A later sweep builds.
+      if (heldDrives.held(md)) return;
       const prev = state.get(input.key);
       const recorded = componentBuildOf(map, input.key);
       if (prev && recorded && !(await this.changed(prev.seen))) continue;
@@ -214,6 +217,8 @@ export class DocComponentBuilds {
         workTree: this.walled(md) ? null : await this.workTreeOf(md),
         ...(grants ? { granted: (p: string) => grants.covers(p) } : {}),
       });
+      // Built while the drive stopped, it may lack files that are there.
+      if (heldDrives.held(md)) return;
       // Stamped before the build where the paths were known, so a save
       // landing mid-build still differs on the next sweep.
       const fresh = await this.stamp(outcome.watch.filter((p) => !seen.has(p)));
@@ -232,11 +237,13 @@ export class DocComponentBuilds {
   private workTreeOf(md: string): Promise<string | null> {
     const dir = join(md, '..');
     // Asked every time: a lead's root can be registered after the first build.
-    if (gitBarred(dir)) return Promise.resolve(null);
+    if (gitBarred(dir) || heldDrives.held(dir)) return Promise.resolve(null);
     let p = this.workTrees.get(dir);
     if (!p) {
       p = gitWorkTree(dir);
       this.workTrees.set(dir, p);
+      // Git can fail because the drive has just stopped, so no is not kept.
+      void p.then((top) => top ?? this.workTrees.delete(dir));
     }
     return p;
   }

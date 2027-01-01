@@ -34,6 +34,8 @@ export interface BootBinOpts {
   env?: Record<string, string>;
   /** Every child is pushed here, so an `afterAll` can kill what is left. */
   children?: ChildProcess[];
+  /** A module the child loads before the server. */
+  preload?: string;
 }
 
 export async function bootBin(opts: BootBinOpts): Promise<BootedBin> {
@@ -41,6 +43,7 @@ export async function bootBin(opts: BootBinOpts): Promise<BootedBin> {
     'bun',
     [
       'run',
+      ...(opts.preload ? [`--preload=${opts.preload}`] : []),
       join(repoRoot, 'packages', 'server', 'src', 'bin.ts'),
       '--port',
       '0',

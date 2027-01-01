@@ -37,6 +37,7 @@ import {
   runOutputPaths,
 } from '@claude-workspaces/core/schedule-output';
 import type { Task } from '@claude-workspaces/core/task-wire';
+import { DriveHeldError } from './held-drives.ts';
 import { taskDeepLink } from './home-brief.ts';
 import type { AddReviewItemResult, WithdrawReviewItemResult } from './review-items/types.ts';
 import { lastInstanceOf } from './task-run-record.ts';
@@ -64,7 +65,8 @@ export interface RunOutputSource {
    * The project's markdown files as the board's Library lists them, with
    * their mtimes — the ones it offers to open and the ones a doc of the board
    * already holds, since a run may rewrite a file somebody opened. `null`
-   * when the board has no project this server can list.
+   * when the board has no project this server can list. Throws
+   * `DriveHeldError` while the project's drive is not answering.
    */
   files(workspaceId: string): readonly { relPath: string; at?: number }[] | null;
 }
@@ -159,11 +161,19 @@ export function observeRunOutput(
     // A writer may flush just after reporting done; look once that has passed.
     if (now < last.closedAt + OUTPUT_SLACK_MS) return save();
 
+    let files: ReturnType<RunOutputSource['files']>;
+    try {
+      files = source.files(ws);
+    } catch (err) {
+      // The project's drive is not answering. The success stays unlooked at,
+      // so a later tick lists the files.
+      if (err instanceof DriveHeldError) return save();
+      throw err;
+    }
     const previous = state.output;
     const carriedItem = previous?.item;
     state.output = { forSuccessAt: successAt, ...(carriedItem ? { item: carriedItem } : {}) };
     changed = true;
-    const files = source.files(ws);
     if (files === null) {
       report(`[scheduler] ${rule.id} declares output but its board has no project to list`);
       return save();

@@ -13,7 +13,8 @@
  *   write after it goes through `tree-fs` (section G).
  * - `never-covered`: acts only inside a mount or the meetings home, which a
  *   covered folder never is (section F).
- * - `watch-only`: an `fs.watch` that reads no file (section H).
+ * - `watch-only`: an `fs.watch`, or an open of a folder, that reads no file
+ *   (section H).
  * - `data-dir`: the server's own data folder.
  * - `owner-checkout`: the owner's own checkouts, prod's or the plugin
  *   cache, never a lead's folder.
@@ -142,6 +143,9 @@ export const TREE_FS_TABLE: Readonly<Record<string, TreeFsLabel>> = {
   // a path a doc or a lead supplies.
   'packages/server/src/google-maps-key.ts': 'owner-checkout',
   'packages/server/src/google-oauth.ts': 'not-in-inventory',
+  // Opens and closes one folder of a drive to learn whether the drive
+  // answers. It reads nothing in it, and only a folder can be opened.
+  'packages/server/src/held-drives.ts': 'watch-only',
   'packages/server/src/home-brief.ts': 'not-in-inventory',
   'packages/server/src/home-remote-tokens.ts': 'data-dir',
   'packages/server/src/home-remotes-config.ts': 'not-in-inventory',
@@ -201,6 +205,7 @@ export const TREE_FS_TABLE: Readonly<Record<string, TreeFsLabel>> = {
   'packages/server/src/push-store.ts': 'not-in-inventory',
   'packages/server/src/reading-time-backfill.ts': 'not-in-inventory',
   'packages/server/src/ready-nudge.ts': 'not-in-inventory',
+  'packages/server/src/real-path.ts': 'spelling-only',
   'packages/server/src/recall-calendar.ts': 'not-in-inventory',
   'packages/server/src/repo-registry-file.ts': 'not-in-inventory',
   'packages/server/src/review-answer-ledger.ts': 'not-in-inventory',

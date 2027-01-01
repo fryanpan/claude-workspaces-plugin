@@ -230,3 +230,43 @@ for a long-lived collection whose dropped entries are large.
 `doc-*.ts` glob draws it. It decides whether a create naming an existing doc
 would repoint that doc to another file or type, which `POST
 /workspaces/<ws>/docs` then refuses with 409 `doc_exists`.
+
+## A drive that stops answering
+
+While macOS shows any program's "may read the external drive" prompt, an
+`open` on that drive does not return until somebody answers it. A synchronous
+one stops every board. `held-drives.ts` opens one folder of each drive in use
+(every drive but the one the data dir is on) once a second on the thread pool.
+A drive that has not answered in one second is held until that same open
+returns. If the data dir's own disk is late as well, the machine is slow, and
+the drive gets up to half a second more. A disk that takes longer than that to wake
+counts as held until it does.
+
+- **Requests wait for a verdict at the door.** `routes/hono-app.ts` asks a
+  drive that has not answered in the last 100 ms, so a request waits 1.5
+  seconds at most at the start of a hold, and nothing during it.
+- **A held file is a quarantined file.** `slow-fs.ts` answers as it does for a
+  file that stopped answering: the doc keeps its `.ydoc` content, writes are
+  parked, and both resume when the drive answers. What a save does is the same.
+- **Listings and pointers are kept.** A folder listing, the Library's listing
+  and git's pointer files (`git-hardening.ts` `readLine`) answer from what was
+  read before. `stat` is taken not to be held.
+- **Anything that would settle a fact is refused with 503
+  `drive-not-answering`**: binding a file, mounting a folder, moving a file,
+  storing an image, choosing the live copy, retiring a checkout, reparsing a
+  doc. So is a list with no earlier one to answer from: a mounted folder's, the
+  Library's, a diff review's refresh. A file is never left out. An unread
+  pointer never counts as "not in a repository". While one checkout of a
+  repository is held this covers the files of all of them, because the live
+  copy may be the one that cannot be read.
+- **A mock shows its stored copy**, or 503 when it has none.
+
+Paths are resolved with `real-path.ts`, because `realpathSync` opens what it
+resolves on macOS. Containment is judged by its answer, so it must be the one
+Bun's version gives. `real-path.test.ts` compares the two over generated paths;
+run it on a Mac when Bun is upgraded, because CI's Linux runners cannot.
+
+Not covered: a hold that starts between the last answer and a synchronous open
+(up to 100 ms for a request, up to two seconds for a timer), a drive's first
+use, and what runs at startup and shutdown. The file poll is covered from the
+first moment: its opens, a walled lead's root included, are on the thread pool.

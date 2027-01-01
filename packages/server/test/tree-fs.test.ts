@@ -35,8 +35,10 @@ import {
   mkdirTreeSync,
   openFileSync,
   pinRoot,
+  readTree,
   setTempNameForTest,
   setTreeSeamForTest,
+  statTree,
   treeFsMode,
   writeTree,
   writeTreeSync,
@@ -159,11 +161,14 @@ describe.skipIf(process.platform !== 'darwin')('tree-fs (macOS)', () => {
       );
     });
 
-    it('refuses a root that is no longer the folder registered', () => {
+    it('refuses a root that is no longer the folder registered', async () => {
+      expect((await readTree(at('docs/plain.md'), 100)) !== 'too-large').toBe(true);
       renameSync(root, `${root}-old`);
       mkdirSync(join(root, 'docs'), { recursive: true });
       writeFileSync(join(root, 'docs', 'plain.md'), '# impostor\n');
       refused(() => readText(at('docs/plain.md')));
+      await expect(readTree(at('docs/plain.md'), 100)).rejects.toThrow(GuardRefused);
+      await expect(statTree(at('docs/plain.md'))).rejects.toThrow(GuardRefused);
       pinRoot(root);
       expect(readText(at('docs/plain.md'))).toBe('# impostor\n');
     });

@@ -1,11 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as Y from 'yjs';
 import { DocStore } from '../src/doc-store.ts';
+import * as gitDiff from '../src/git-diff.ts';
 import { diffFiles, isSafeRef, resolveCommit, showFile } from '../src/git-diff.ts';
+import { DriveHeldError, heldDrives } from '../src/held-drives.ts';
 import { SseBus } from '../src/sse.ts';
 import { createWebhookDispatcher } from '../src/webhooks.ts';
 import { seedBoard } from './workspace-seed.ts';
@@ -148,6 +150,25 @@ describe('DocStore.bindDiff', () => {
     });
     expect(badRef.ok).toBe(false);
     if (!badRef.ok) expect(badRef.error).toBe('bad-ref');
+  });
+
+  it('makes no review of empty files when the drive stops after the files are listed', async () => {
+    let stopped = false;
+    const held = spyOn(heldDrives, 'held').mockImplementation(() => stopped);
+    const show = spyOn(gitDiff, 'showFileAsync').mockImplementation(async () => {
+      stopped = true;
+      return null;
+    });
+    const ask = { repoPath: fixture.repo, base: fixture.base, target: fixture.target };
+    try {
+      await expect(docStore.bindDiff(ask)).rejects.toThrow(DriveHeldError);
+    } finally {
+      held.mockRestore();
+      show.mockRestore();
+    }
+    expect(docStore.list()).toEqual([]);
+    // The same request makes the review once the drive answers.
+    expect((await docStore.bindDiff(ask)).ok).toBe(true);
   });
 
   it('creates one diff doc per changed text file, seeded with target content', async () => {

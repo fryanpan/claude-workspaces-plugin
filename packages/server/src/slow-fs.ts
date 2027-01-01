@@ -40,6 +40,7 @@ import { GuardRefused, PathGuards, isEnoent, redactBoundPath } from './bound-pat
 import { setRootView } from './bound-root-view.ts';
 import { DOC_STORE_TIMINGS } from './doc-store-timings.ts';
 import { type FileStamp, type OnStamp, stampOf } from './file-stamp.ts';
+import { heldDrives } from './held-drives.ts';
 
 export { redactBoundPath };
 
@@ -171,12 +172,10 @@ class BoundFileReader {
     { at: number; result: Extract<BoundReadResult, { status: 'ok' }> }
   >();
 
-  /**
-   * Is this path currently known-stalled? Synchronous callers that still do a
-   * blocking read consult this first, so once ANY path has proved itself
-   * hostile the blocking callers stop touching it too.
-   */
+  /** Is this path known-stalled, or its whole drive held (`held-drives.ts`)?
+   *  Synchronous callers that still do a blocking read consult this first. */
   quarantined(path: string): boolean {
+    if (heldDrives.held(path)) return true;
     const until = this.stalledUntil.get(path);
     if (until === undefined) return false;
     if (Date.now() < until) return true;
@@ -488,7 +487,8 @@ class BoundFileReader {
         counted = true;
         this.leaked++;
       }
-      this.markStalled(path, `no answer in ${waitMs}ms`);
+      // A held drive speaks for its files, and lets them go when it answers.
+      if (!heldDrives.held(path)) this.markStalled(path, `no answer in ${waitMs}ms`);
     }
     return outcome;
   }

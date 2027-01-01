@@ -14,8 +14,9 @@
  * is the second half: resolve what the path ACTUALLY points at and require
  * that to be under the resolved root.
  */
-import { realpathSync } from 'node:fs';
+
 import { sep } from 'node:path';
+import { realpathSync } from './real-path.ts';
 
 /**
  * True when `abs` resolves to something inside `root`.

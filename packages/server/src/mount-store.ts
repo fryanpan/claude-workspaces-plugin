@@ -251,17 +251,17 @@ export class MountStore {
    * Bring the registry level with the disk for one project, and answer what
    * is mounted.
    *
-   * Rate-limited by `RECONCILE_TTL_MS`, following `fs-scan`'s listing cache
-   * and for the same reason: the walk is the expensive part of every read,
-   * and a hammering caller must not be able to turn one request into one walk.
+   * Rate-limited by `RECONCILE_TTL_MS`: the walk is the expensive part of
+   * every read, and a caller must not turn each request into one.
    * `force` is for the paths that have just changed the answer themselves — a
-   * fresh mount, and a serve that found its file missing.
-   */
+   * fresh mount, and a serve that found its file missing. */
   reconcile(repoKey: string, force = false): MountListing {
     const scan =
       (force ? undefined : this.scans.fresh(repoKey)) ??
-      this.scans.walkSync(repoKey, () =>
-        reconcileProject(this.registry, repoKey, this.dirsOf(repoKey), this.maxFilesPerMount),
+      this.scans.walkSync(
+        repoKey,
+        () => reconcileProject(this.registry, repoKey, this.dirsOf(repoKey), this.maxFilesPerMount),
+        force,
       );
     return this.listingOf(repoKey, scan);
   }

@@ -4,6 +4,7 @@
  * that count their calls and resolve when the test says so.
  */
 import { describe, expect, it } from 'bun:test';
+import { DriveHeldError } from '../src/held-drives.ts';
 import type { ScanResult } from '../src/mount-reconcile.ts';
 import { MountScanCache, RECONCILE_TTL_MS } from '../src/mount-scan-cache.ts';
 
@@ -116,6 +117,42 @@ describe('MountScanCache', () => {
     ).rejects.toThrow('EACCES');
     const again = await cache.ready('saltmarsh', async () => scan('gauge.txt'));
     expect(again.present.has('gauge.txt')).toBe(true);
+  });
+
+  it('answers the last walk while the drive is held, and refuses with none', () => {
+    let clock = 0;
+    const cache = new MountScanCache(() => clock);
+    const held = () => {
+      throw new DriveHeldError();
+    };
+    expect(() => cache.walkSync('saltmarsh', held)).toThrow(DriveHeldError);
+    cache.walkSync('saltmarsh', () => scan('old.txt'));
+    clock += RECONCILE_TTL_MS;
+    expect(cache.walkSync('saltmarsh', held).present.has('old.txt')).toBe(true);
+    // And it is fresh again, so the reads after it start no walk.
+    expect(cache.fresh('saltmarsh')?.present.has('old.txt')).toBe(true);
+    // Not for a caller that has just found the last walk out of date.
+    expect(() => cache.walkSync('saltmarsh', held, true)).toThrow(DriveHeldError);
+    // Any other failure is still the caller's to see.
+    expect(() =>
+      cache.walkSync('saltmarsh', () => {
+        throw new Error('EIO');
+      }),
+    ).toThrow('EIO');
+  });
+
+  it('lets a first walk land when a walk in a turn was refused beside it', async () => {
+    const cache = new MountScanCache(() => 0);
+    const w = heldWalk();
+    const read = cache.ready('riverbend', w.walk);
+    expect(() =>
+      cache.walkSync('riverbend', () => {
+        throw new DriveHeldError();
+      }),
+    ).toThrow(DriveHeldError);
+    expect(w.current()).toBe(true);
+    w.finish(scan('tide.txt'));
+    expect((await read).present.has('tide.txt')).toBe(true);
   });
 
   it('a failed rewalk keeps answering the last walk', async () => {

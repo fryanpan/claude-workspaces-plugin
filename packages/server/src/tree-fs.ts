@@ -119,15 +119,36 @@ function rootDev(root: string): number {
     throw new GuardRefused(root, 'its root does not open without a link');
   }
   try {
-    const st = fstatSync(fd);
-    const pin = pins.get(root);
-    if (!pin) pins.set(root, { dev: st.dev, ino: st.ino });
-    else if (pin.dev !== st.dev || pin.ino !== st.ino)
-      throw new GuardRefused(root, 'its root is not the folder that was registered');
-    return st.dev;
+    return pinnedDev(root, fd);
   } finally {
     closeSync(fd);
   }
+}
+
+/** `rootDev` with the open on the thread pool. */
+async function rootDevAsync(root: string): Promise<number> {
+  let fh: FileHandle;
+  try {
+    fh = await open(root, DIR_OPEN);
+  } catch {
+    throw new GuardRefused(root, 'its root does not open without a link');
+  }
+  try {
+    return pinnedDev(root, fh.fd);
+  } finally {
+    await fh.close();
+  }
+}
+
+/** The device of the open root `fd`, or a refusal when it is not the pinned
+ *  folder. */
+function pinnedDev(root: string, fd: number): number {
+  const st = fstatSync(fd);
+  const pin = pins.get(root);
+  if (!pin) pins.set(root, { dev: st.dev, ino: st.ino });
+  else if (pin.dev !== st.dev || pin.ino !== st.ino)
+    throw new GuardRefused(root, 'its root is not the folder that was registered');
+  return st.dev;
 }
 
 /** `openSync` with the kernel's refusal of a link (ELOOP) as a guard's. */
@@ -205,10 +226,10 @@ export function openFileSync(c: Contained): { fd: number; st: BigIntStats } {
   return closingOnThrow(fd, () => ({ fd, st: judge(fd, c, dev, 'file') }));
 }
 
-/** `openFileSync` with the open itself on the thread pool, for a caller
- *  that races it against a deadline (`slow-fs.ts`). */
+/** `openFileSync` with both opens, the root's and the file's, on the thread
+ *  pool, for a caller that races it against a deadline (`slow-fs.ts`). */
 export async function openFile(c: Contained): Promise<{ fh: FileHandle; st: BigIntStats }> {
-  const dev = rootDev(c.root);
+  const dev = await rootDevAsync(c.root);
   if (namesOf(c).length === 0) throw new GuardRefused(c.abs, 'a root is not a file');
   refuseDataless(c);
   const fh = await openNoLinkAsync(c.abs, FILE_OPEN);

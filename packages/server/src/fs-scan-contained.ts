@@ -19,6 +19,7 @@
 import { type Dirent, type Stats, lstatSync, readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { GuardRefused } from './guard-refused.ts';
+import { heldDrives } from './held-drives.ts';
 import { tracked } from './held-sizes.ts';
 import { boundFiles } from './slow-fs.ts';
 import { type Contained, type TreeListed, walkTree } from './tree-fs.ts';
@@ -222,6 +223,7 @@ function* walkPlain<R extends string>(
   out: string[],
 ): Walk<void> {
   let entries: Dirent[];
+  heldDrives.refuse(dir);
   try {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch {

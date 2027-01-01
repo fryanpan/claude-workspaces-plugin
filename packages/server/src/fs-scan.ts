@@ -13,6 +13,7 @@ import {
 import { serverGit } from './git-binary.ts';
 import { containedGit, isSafeGitName } from './git-contained.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv, noRepositoryAbove } from './git-hardening.ts';
+import { heldDrives } from './held-drives.ts';
 import { tracked } from './held-sizes.ts';
 import { syncWaits } from './sync-waits.ts';
 
@@ -171,9 +172,10 @@ function listFolder(root: string, skipped: SkippedFile[] | null): string[] {
  * that walk gives the event loop a turn between slices. Anywhere else git
  * lists, as `listFolder` does.
  */
-function listFolderFree(root: string, skipped: SkippedFile[] | null): Promise<string[]> {
+async function listFolderFree(root: string, skipped: SkippedFile[] | null): Promise<string[]> {
+  heldDrives.refuse(root);
   if (gitBarred(root)) return readdirRecursiveAsync(root, skipped);
-  return Promise.resolve(listFolder(root, skipped));
+  return listFolder(root, skipped);
 }
 
 /** `scanFolder`, with the event loop free during a walk (`listFolderFree`). */
@@ -195,9 +197,12 @@ export async function scanFolderPathsFree(
 
 /**
  * `listFolder`, throwing `GitListingFailed` where it would list nothing, so
- * the listing cache can keep the answer it had (`fs-listing.ts`).
+ * the listing cache can keep the answer it had (`fs-listing.ts`). On a held
+ * drive both throw `DriveHeldError`: an empty listing would read as a folder
+ * whose files are gone.
  */
 export function listFolderOrThrow(root: string, skipped: SkippedFile[] | null): string[] {
+  heldDrives.refuse(root);
   const barred = gitBarred(root);
   const res = gitLsFiles(root, LISTING_ARGS);
   // A walled root's walk below says nothing about its background rescan,
@@ -353,6 +358,7 @@ export async function scanFolderPathsAsync(
   root: string,
   include: readonly string[] = [],
 ): Promise<string[]> {
+  heldDrives.refuse(root);
   const barred = gitBarred(root);
   const contained = barred ? containedGit(root, ['ls-files', '-z', ...LISTING_ARGS]) : null;
   const rels = contained

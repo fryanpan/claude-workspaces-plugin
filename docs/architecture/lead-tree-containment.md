@@ -190,6 +190,7 @@ root are refused before anything is made.
 |---|---|---|---|
 | `dispatch-registry.ts` `fs.watch(worktreePath, {recursive})` (85), `existsSync` (230, 311) | notices a dispatch worktree changing | FSEvents on the path; no content read; follows a link at the top | unchanged. The watch reads no file, so a link there tells the server only when something outside changed. A lead's own worktrees are under its roots, so refusing covered paths would break the lead's dispatches |
 | the bound-file poll | notices a file edit | `slow-fs` stat → `tree-fs` | unchanged |
+| `held-drives.ts` | asks whether a drive answers, by opening one folder on it once a second | `open` with `O_DIRECTORY` and `O_NONBLOCK`, then close; reads nothing | unchanged |
 
 ### I. Git spawns
 

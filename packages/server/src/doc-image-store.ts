@@ -4,12 +4,12 @@ import {
   closeSync,
   mkdirSync,
   openSync,
-  realpathSync,
   statSync,
   unlinkSync,
   writeSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { realpathSync } from './real-path.ts';
 
 /**
  * Where a pasted, dropped or picked image is kept: `images/` beside the

@@ -19,7 +19,6 @@ import {
   fstatSync,
   openSync,
   readFileSync,
-  realpathSync,
   renameSync,
   unlinkSync,
   writeSync,
@@ -29,6 +28,7 @@ import { basename, dirname, join } from 'node:path';
 import { rootView } from './bound-root-view.ts';
 import { type OnStamp, stampOf } from './file-stamp.ts';
 import { GuardRefused } from './guard-refused.ts';
+import { realpathSync } from './real-path.ts';
 import { treeFsMode } from './tree-fs.ts';
 
 /**

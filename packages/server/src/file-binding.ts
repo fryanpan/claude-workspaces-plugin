@@ -34,8 +34,10 @@ import {
 import * as Y from 'yjs';
 import { isBoardOwnedDoc } from './doc-ids.ts';
 import {
+  type OriginRepoPlacement,
   canonicalRepoRoot,
   normalizeDocOriginRepo,
+  refuseUnreadGitDir,
   resolveOriginRepoCheckout,
   verifyPathInOriginRepo,
 } from './doc-origin-repo.ts';
@@ -47,6 +49,7 @@ import { patchFlatText } from './flat-text-patch.ts';
 import { showFile } from './git-diff.ts';
 import { gitBarred, repoOf } from './git-hardening.ts';
 import { gitConflictHint, gitTracking } from './git-provenance.ts';
+import { DriveHeldError, heldDrives } from './held-drives.ts';
 import { heldSizes, sumOf, tracked, trackedNested } from './held-sizes.ts';
 import { bornForRecord } from './library-lister.ts';
 import { isWithinRoot } from './safe-path.ts';
@@ -1451,15 +1454,18 @@ export class FileBindings {
     // declared from a linked worktree must survive that worktree's removal.
     const canonRoot = canonicalRepoRoot(norm.home.repoRoot);
     if (canonRoot === null) {
+      refuseUnreadGitDir(norm.home.repoRoot);
       return {
         ok: false,
         error: 'invalid-home',
         detail: `${norm.home.repoRoot} is not a git checkout`,
       };
     }
+    heldDrives.refuse(canonRoot);
     const home: DocOriginRepo = { ...norm.home, repoRoot: canonRoot };
-    doc.meta.docHome = home;
     const placement = resolveOriginRepoCheckout(home);
+    if (placement.placed) heldDrives.refuse(placement.absPath);
+    doc.meta.docHome = home;
     if (placement.placed) {
       const binding = this.bindings.get(doc.docId);
       // Already bound to an EXISTING copy of the home: nothing to move. A
@@ -1501,6 +1507,8 @@ export class FileBindings {
     const doc = this.p.doc(docId);
     const home = doc?.meta.docHome;
     if (!doc || !home) return undefined;
+    // Unread, the repository would be reported as gone.
+    heldDrives.refuse(home.repoRoot);
     const placement = resolveOriginRepoCheckout(home);
     const boundPath = this.bindings.get(doc.docId)?.path;
     return {
@@ -1684,7 +1692,7 @@ export class FileBindings {
     if (!opts.force && now - (this.homeRebindAttemptAt.get(doc.docId) ?? 0) < 1000) return;
     this.homeRebindAttemptAt.set(doc.docId, now);
     const placement = resolveOriginRepoCheckout(home);
-    if (!placement.placed) return;
+    if (!placement.placed || heldDrives.held(placement.absPath)) return;
     // Persist BEFORE attaching so the .ydoc the attach's at-rest arbitration
     // reads (diskNewerThanState) holds the current state, not the pre-edit
     // one. When the trigger is an edit to the text that arbitration is not
@@ -1712,17 +1720,18 @@ export class FileBindings {
    *              old binding it was handed.
    * 'parked'     the home resolves nowhere; nothing was read or written,
    *              and a syncError names why and how to resume.
+   * 'held'       the drive is not answering, so nothing can be said about
+   *              the home. Treated as a quarantined path is.
    */
-  private originRepoGuard(doc: LiveDoc, binding: FileBinding): 'ok' | 'retargeted' | 'parked' {
+  private originRepoGuard(
+    doc: LiveDoc,
+    binding: FileBinding,
+  ): 'ok' | 'retargeted' | 'parked' | 'held' {
     const home = doc.meta.docHome;
     if (!home) return 'ok';
-    if (verifyPathInOriginRepo(binding.path, home) === 'ok') return 'ok';
-    const placement = resolveOriginRepoCheckout(home);
+    const placement = this.homeOf(binding, home);
+    if (placement === 'ok' || placement === 'held') return placement;
     if (placement.placed) {
-      // Resolution landing on the very path the verify refused (a nested
-      // repo under relPath can split the two): writing there is what the
-      // home declares, so treat it as placed rather than retarget-looping.
-      if (placement.absPath === binding.path) return 'ok';
       this.retargetHomeBinding(doc, placement.absPath);
       const next = this.bindings.get(doc.docId);
       // Re-arm a flush on the NEW binding: its no-op pass is what clears the
@@ -1748,6 +1757,28 @@ export class FileBindings {
       this.recordSyncError(doc, binding, message);
     }
     return 'parked';
+  }
+
+  /** Whether `binding` is at the doc's home; where the home is if not; or
+   *  'held' when that cannot be read now. Changes nothing. */
+  private homeOf(binding: FileBinding, home: DocOriginRepo): 'ok' | 'held' | OriginRepoPlacement {
+    if (heldDrives.held(binding.path)) return 'held';
+    if (verifyPathInOriginRepo(binding.path, home) === 'ok') return 'ok';
+    if (heldDrives.held(home.repoRoot)) return 'held';
+    const placement = resolveOriginRepoCheckout(home);
+    // Resolution landing on the very path the verify refused (a nested
+    // repo under relPath can split the two): writing there is what the
+    // home declares, so treat it as placed rather than retarget-looping.
+    if (!placement.placed) return placement;
+    if (placement.absPath === binding.path) return 'ok';
+    return heldDrives.held(placement.absPath) ? 'held' : placement;
+  }
+
+  /** Whether a change to the file must wait to be read: recorded as seen and
+   *  then turned away by `originRepoGuard`, it would never be read. */
+  private homeHeld(doc: LiveDoc, binding: FileBinding): boolean {
+    const home = doc.meta.docHome;
+    return home !== undefined && this.homeOf(binding, home) === 'held';
   }
 
   /**
@@ -1966,8 +1997,9 @@ export class FileBindings {
       void boundFiles.read(binding.path, { quiet }).then((res) => {
         this.pollReads.delete(read);
         if (this.stopped || this.bindings.get(docId) !== binding) return;
-        if (res.status !== 'ok') {
-          // The read was refused or never answered. Forget that we spotted
+        if (res.status !== 'ok' || this.homeHeld(doc, binding)) {
+          // The read was refused or never answered, or the doc's home cannot
+          // be checked while its drive is held. Forget that we spotted
           // this mtime so the next sweep tries again: committing it here
           // would make the change look already-handled and lose the external
           // edit for as long as nobody touched the file a second time.
@@ -2179,6 +2211,7 @@ export class FileBindings {
       const { workspaceRoot, diffTarget, relPath, diffStatus } = doc.meta;
       if (!workspaceRoot || !diffTarget || !relPath) return { ok: false, error: 'no-binding' };
       if (diffStatus === 'deleted') return { ok: true };
+      heldDrives.refuse(workspaceRoot);
       const text = showFile(workspaceRoot, diffTarget, relPath);
       if (text === null) return { ok: false, error: 'missing' };
       const content = doc.ydoc.getText('content');
@@ -2193,11 +2226,18 @@ export class FileBindings {
     // with reparse documented as one of its two recovery verbs.
     if (doc.meta.docHome && !isBoardOwnedDoc(doc.docId) && contentKind(doc.meta.type) === 'prose') {
       const bound = this.bindings.get(docId);
+      heldDrives.refuse(doc.meta.docHome.repoRoot);
       if (!bound) this.maybeRebindHome(doc, { force: true });
-      else if (this.originRepoGuard(doc, bound) === 'parked')
-        return { ok: false, error: 'missing' };
+      else {
+        const home = this.originRepoGuard(doc, bound);
+        if (home === 'held') throw new DriveHeldError();
+        if (home === 'parked') return { ok: false, error: 'missing' };
+      }
     }
     const binding = this.bindings.get(docId);
+    // A doc opened while its drive is held is parked, so it has no binding.
+    const path = binding?.path ?? doc.meta.sourceUrl;
+    if (path?.startsWith('/')) heldDrives.refuse(path);
     if (!binding) return { ok: false, error: 'no-binding' };
     // A path that has already refused to answer is not force-readable either
     // — this read is synchronous and would park the whole server (slow-fs).
@@ -2512,7 +2552,14 @@ export class FileBindings {
       // current". A retarget already carried this flush's content out (the
       // export) or re-armed one on the new binding; parked means the bytes
       // stay in the live doc.
-      if (this.originRepoGuard(doc, binding) !== 'ok') return;
+      const home = this.originRepoGuard(doc, binding);
+      if (home === 'held' && !binding.writeBackSuspended) {
+        // Owed, and carried out when the path answers, as a pool write
+        // turned away by a quarantined path is.
+        this.failedWrites.add(doc.docId);
+        binding.retryWhenAnswering = true;
+      }
+      if (home !== 'ok') return;
       // And the suspension again, because `flush()` calls this directly: a
       // shutdown must not carry out the write the scheduler refused.
       if (binding.writeBackSuspended) return;
@@ -3444,7 +3491,7 @@ export class FileBindings {
     const binding = doc ? this.bindings.get(doc.docId) : undefined;
     if (!doc || !binding) return 'no-binding';
     this.touchDoc(doc.docId);
-    if (boundFiles.quarantined(binding.path)) return 'missing';
+    if (boundFiles.quarantined(binding.path) || this.homeHeld(doc, binding)) return 'missing';
     if (!boundFiles.guards.exists(binding.path)) return 'missing';
     // Advance the poll baseline the same way the poll itself would, so this
     // manual reconcile doesn't get replayed on the next tick.

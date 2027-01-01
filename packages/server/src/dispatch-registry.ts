@@ -64,6 +64,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, watch, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { resolveCommit } from './git-diff.ts';
+import { heldDrives } from './held-drives.ts';
 import { tracked } from './held-sizes.ts';
 
 const FILENAME = 'dispatches.json';
@@ -88,6 +89,7 @@ export type WatchFactory = (
 ) => { close: () => void };
 
 const fsWatchFactory: WatchFactory = (path, onEvent, onError) => {
+  heldDrives.refuse(path);
   const watcher = watch(path, { recursive: true }, onEvent);
   watcher.on('error', onError);
   // A registry full of worktree watchers must not keep the process alive.

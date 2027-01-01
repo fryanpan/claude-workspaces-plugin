@@ -2,9 +2,11 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { checkoutsOfRepo, docKeyForPath } from './doc-key.ts';
 import { checkoutBranch } from './doc-origin-repo.ts';
 import { serverGit } from './git-binary.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
+import { heldDrives } from './held-drives.ts';
 import type { RepoRegistry } from './repo-registry.ts';
 import { boundFiles } from './slow-fs.ts';
 import { syncWaits } from './sync-waits.ts';
@@ -90,6 +92,7 @@ function hashOf(path: string): string | null {
   try {
     // Under a walled lead's root, read as every bound file is there.
     const guards = boundFiles.guards;
+    heldDrives.refuse(path);
     const bytes = guards.covers(path) ? guards.readSync(path) : readFileSync(path);
     return createHash('sha256').update(bytes).digest('hex');
   } catch {
@@ -121,7 +124,7 @@ function isUncommitted(
 ): boolean | undefined {
   const left = remainingMs();
   if (left <= 0) return undefined;
-  if (gitBarred(root)) return undefined;
+  if (heldDrives.held(root) || gitBarred(root)) return undefined;
   const env = hardenedGitEnv();
   try {
     const res = syncWaits.time('git status (doc copies)', () =>
@@ -165,6 +168,30 @@ export interface SurveyOpts {
   exclude?: string[];
 }
 
+/** Throws `DriveHeldError` unless every checkout of the repo can be read now.
+ *  The main one is always asked: git's list of the others is read from it. */
+export function refuseHeldCheckouts(
+  registry: RepoRegistry,
+  repoKey: string,
+  excluded: ReadonlySet<string> = new Set(),
+): void {
+  const main = registry.repoInfo(repoKey)?.mainRoot;
+  if (main !== undefined) heldDrives.refuse(main);
+  for (const root of registry.checkoutsFor(repoKey)) {
+    if (!excluded.has(root)) heldDrives.refuse(root);
+  }
+}
+
+/** `refuseHeldCheckouts` for the repository the file `abs` is in, known to the
+ *  registry or not. Asked before a doc is made for the file: a survey refused
+ *  after that would leave an empty doc holding the file's place. */
+export function refuseHeldCopies(registry: RepoRegistry, abs: string): void {
+  const key = docKeyForPath(abs);
+  if (!key) return;
+  refuseHeldCheckouts(registry, key.repoKey);
+  for (const root of checkoutsOfRepo(key.identity)) heldDrives.refuse(root);
+}
+
 /**
  * Look at every checkout of the repo and describe the copies of one file.
  *
@@ -185,6 +212,9 @@ export function surveyCopies(
 
   const copies: CopySighting[] = [];
   const excluded = new Set(opts.exclude ?? []);
+  // A copy on a held drive would be reported as gone or as different, and the
+  // callers record the answer. So the whole survey is refused.
+  refuseHeldCheckouts(registry, repoKey, excluded);
   for (const root of registry.checkoutsFor(repoKey)) {
     if (excluded.has(root)) continue;
     const path = join(root, relPath);
