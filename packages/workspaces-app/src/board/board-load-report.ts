@@ -21,8 +21,8 @@
  * phase ends is a fact about the boot sequence. What is here is what a report
  * contains.
  */
+import type { EarlyCopy } from '../early-copy.ts';
 import { postPageLoadReport } from '../page-load-report.ts';
-import type { EarlyCopy } from './board-early-reads.ts';
 
 /** The one report, as `bootBoard` has it at send time. */
 export interface LoadReportInput {

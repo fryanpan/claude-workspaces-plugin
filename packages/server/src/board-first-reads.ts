@@ -19,6 +19,10 @@
  * seeds its doc with them, so the socket that opens later is sent only what
  * changed since. A socket cannot be opened this early by the shell instead:
  * its handshake and sync are two trips after the connection's own.
+ *
+ * A doc's page does the same for its own doc
+ * (`GET /workspaces/<ws>/docs/<docId>/y?snapshot=1`), from a script in its
+ * own HTML (`workspaces-app/index.html`), and is answered from here too.
  */
 import * as Y from 'yjs';
 
@@ -32,7 +36,7 @@ export const SNAPSHOT_PARAM = 'snapshot';
  * The type the bytes go out under. Its own name, because `compress.ts` gzips
  * by type and the general binary type also covers bytes that do not shrink.
  */
-export const BOARD_SNAPSHOT_TYPE = 'application/x-yjs-update';
+export const SNAPSHOT_TYPE = 'application/x-yjs-update';
 
 /**
  * The inline script for the shell's head. It belongs ahead of the stylesheet
@@ -61,8 +65,14 @@ export function boardFirstReads(workspaceId: string): string {
   );
 }
 
-/** Whether this request asks for the board doc's bytes and not for a socket. */
-export function isBoardSnapshot(req: Request, url: URL): boolean {
+const SNAPSHOT_HEADERS = {
+  'cache-control': 'private, no-store',
+  'x-content-type-options': 'nosniff',
+  'cross-origin-resource-policy': 'same-origin',
+};
+
+/** Whether this request asks for a Yjs doc's bytes and not for its socket. */
+export function isSnapshotRead(req: Request, url: URL): boolean {
   return (
     req.method === 'GET' &&
     !req.headers.has('upgrade') &&
@@ -71,16 +81,16 @@ export function isBoardSnapshot(req: Request, url: URL): boolean {
 }
 
 /**
- * The board doc's whole state for one reader's page. Stored by nobody: a
- * later reader of a shared cache may not be on this board.
+ * A Yjs doc's whole state for one reader's page. Stored by nobody: a later
+ * reader of a shared cache may not be on this board.
  */
-export function boardSnapshotResponse(ydoc: Y.Doc): Response {
+export function snapshotResponse(ydoc: Y.Doc): Response {
   return new Response(new Uint8Array(Y.encodeStateAsUpdate(ydoc)), {
-    headers: {
-      'content-type': BOARD_SNAPSHOT_TYPE,
-      'cache-control': 'private, no-store',
-      'x-content-type-options': 'nosniff',
-      'cross-origin-resource-policy': 'same-origin',
-    },
+    headers: { 'content-type': SNAPSHOT_TYPE, ...SNAPSHOT_HEADERS },
   });
+}
+
+/** The answer for a doc whose page does not start from its bytes. */
+export function noSnapshot(): Response {
+  return new Response(null, { status: 204, headers: SNAPSHOT_HEADERS });
 }

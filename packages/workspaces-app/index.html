@@ -11,12 +11,43 @@
          The chrome replaces it with the doc's own name as soon as the label
          resolves (review-chrome.ts → tab-title.ts). -->
     <title>Workspaces</title>
-    <!-- Who is reading, asked before the bundle arrives: a doc kept on this
-         device is not drawn until this answers (doc-cache-boot.ts takes it). -->
+    <!-- Who is reading, asked before the bundle arrives: no doc is drawn
+         until this answers (doc-cache-boot.ts takes it). Beside it, the doc
+         the address names: its record, and its bytes unless this device says
+         it holds a copy (doc-early-read.ts takes both). Nothing here is
+         about one doc: every reader's page and the kept page carry it. -->
     <script>
-      window.__cwSession = fetch('/api/auth/session')
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null);
+      ((w) => {
+        const json = (r) => (r.ok ? r.json() : null);
+        const ask = (url, take, signal) =>
+          fetch(url, { signal })
+            .then(take)
+            .catch(() => null);
+        w.__cwSession = ask('/api/auth/session', json);
+        const doc = /^\/workspaces\/[^/]+\/docs\/([^/]+)$/.exec(location.pathname);
+        if (!doc) return;
+        const early = { meta: ask(`${doc[0]}?format=json`, json), bytes: null };
+        w.__cwDoc = early;
+        try {
+          const kept = JSON.parse(localStorage.getItem('cw.docCache.kept') || '[]');
+          if (kept.includes(decodeURIComponent(doc[1]))) return;
+        } catch {}
+        const stop = new AbortController();
+        const bytes = { got: 0, stop: () => stop.abort() };
+        const read = async (r) => {
+          if (r.status !== 200 || !r.body) return null;
+          const parts = [];
+          const from = r.body.getReader();
+          for (;;) {
+            const { done, value } = await from.read();
+            if (done) return new Blob(parts).arrayBuffer();
+            parts.push(value);
+            bytes.got += value.length;
+          }
+        };
+        bytes.doc = ask(`${doc[0]}/y?snapshot=1`, read, stop.signal);
+        early.bytes = bytes;
+      })(window);
     </script>
     <!-- Makes "Add to Home Screen" install a web app rather than a bookmark.
          On iOS that is what unlocks Web Push at all: a plain Safari tab has

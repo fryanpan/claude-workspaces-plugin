@@ -12,14 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { clientStateIsDead } from '../../server/src/board-sync-gate.ts';
-import {
-  type BoardSeed,
-  type EarlyReads,
-  MAX_TICKS,
-  QUIET_TICKS,
-  TICK_MS,
-  boardSeed,
-} from '../src/board/board-early-reads.ts';
+import type { EarlyReads } from '../src/board/board-early-reads.ts';
+import { type EarlySeed, MAX_TICKS, QUIET_TICKS, TICK_MS, earlySeed } from '../src/early-copy.ts';
 
 class DrivableSocket extends EventTarget {
   static readonly CONNECTING = 0;
@@ -75,7 +69,7 @@ function frame(write: (enc: encoding.Encoder) => void): Uint8Array {
 }
 
 interface Page {
-  seed: BoardSeed;
+  seed: EarlySeed;
   early: EarlyReads & { got: number };
   client: ReturnType<typeof connect>;
   seeded: Promise<boolean>;
@@ -101,7 +95,7 @@ function page(): Page {
       stops += 1;
     },
   };
-  const seed = boardSeed(early);
+  const seed = earlySeed(early);
   const client = connect('ws://board.test/y', undefined, seed.acceptSync);
   const made: Page = {
     seed,
@@ -328,7 +322,7 @@ describe("when the server's whole state is in", () => {
 });
 
 it('a page that asked for no copy does not wait', async () => {
-  const seed = boardSeed(null);
+  const seed = earlySeed(null);
   const client = connect('ws://board.test/y', undefined, seed.acceptSync);
   expect(await seed.into(client)).toBe(false);
   socket().open();

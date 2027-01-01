@@ -25,6 +25,7 @@ import {
   PAGE_TYPES,
   type PageType,
   SNAPSHOT_WORDS,
+  STEP_FIELDS,
   contentReading,
   pageTypeOf,
 } from './slow-load-alarm.ts';
@@ -78,15 +79,18 @@ export function loadReportRefusal(body: unknown): string | null {
   if (pageTypeOf((body as LoadReportReading).page) === null) {
     return `page must be one of ${PAGE_TYPES.join(', ')}`;
   }
-  const { earlyCopy, snapshot, msToDeviceCopy } = body as LoadReportReading;
+  const { earlyCopy, snapshot } = body as LoadReportReading;
   if (earlyCopy !== undefined && !(EARLY_COPY_WORDS as readonly unknown[]).includes(earlyCopy)) {
     return `earlyCopy must be one of ${EARLY_COPY_WORDS.join(', ')}`;
   }
   if (snapshot !== undefined && !(SNAPSHOT_WORDS as readonly unknown[]).includes(snapshot)) {
     return `snapshot must be one of ${SNAPSHOT_WORDS.join(', ')}`;
   }
-  if (msToDeviceCopy !== undefined && !wholeMs(msToDeviceCopy)) {
-    return `msToDeviceCopy must be whole ms from 0 to ${NAV_SPLIT_MAX_MS}`;
+  for (const key of STEP_FIELDS) {
+    const v = (body as LoadReportReading)[key];
+    if (v !== undefined && !wholeMs(v)) {
+      return `${key} must be whole ms from 0 to ${NAV_SPLIT_MAX_MS}`;
+    }
   }
   return navigationSplitRefusal(body as Record<string, unknown>);
 }

@@ -120,19 +120,32 @@ export interface LoadReportReading {
   /** The ms from the tap on a mock's link to the start of its page's clock,
    *  which every other stamp of the report leaves out. Never judged. */
   msBeforeClock?: unknown;
-  /** A board's: what became of its early copy (`EARLY_COPY_WORDS`). */
+  /** A board's or a doc's: what became of its early copy (`EARLY_COPY_WORDS`). */
   earlyCopy?: unknown;
   /** A board drawn first from the reader's own device: when those rows were
    *  on screen, and what became of the server's early copy. Never judged:
    *  `msToContent` is still the server's current list. */
   msToDeviceCopy?: unknown;
   snapshot?: unknown;
+  /** A doc's steps before its words (`loadFacts` in the app's
+   *  `doc-cache-boot.ts`). Never judged. */
+  msToIdentity?: unknown;
+  msToDeviceRead?: unknown;
+  msToMeta?: unknown;
 }
 
-/** What may become of the copy of a board's doc the page's HTML asked for
- *  (`EarlyCopy` in the app's `board-early-reads.ts`). */
-export const SNAPSHOT_WORDS = ['used', 'none', 'failed', 'stalled', 'slow', 'waiting'] as const;
-/** What a board's report says as `earlyCopy`: one of those, or `device` for
+/** What may become of the copy of a doc the page's HTML asked for
+ *  (`EarlyCopy` in the app's `early-copy.ts`). */
+export const SNAPSHOT_WORDS = [
+  'used',
+  'none',
+  'failed',
+  'stalled',
+  'slow',
+  'late',
+  'waiting',
+] as const;
+/** What a report says as `earlyCopy`: one of those, or `device` for
  *  a load that first drew the copy kept on the reader's device. */
 export const EARLY_COPY_WORDS = [...SNAPSHOT_WORDS, 'device'] as const;
 
@@ -252,6 +265,19 @@ export function slowLoadVerdict(report: LoadReportReading): SlowLoadVerdict | nu
   return { page, reason: 'over-budget', msToContent, budgetMs: PAGE_LOAD_BUDGET_MS };
 }
 
+/** A page's own steps before its content, each whole ms or absent. */
+export const STEP_FIELDS = [
+  'msToDeviceCopy',
+  'msToIdentity',
+  'msToDeviceRead',
+  'msToMeta',
+] as const satisfies readonly (keyof LoadReportReading)[];
+
+function stepsExtra(report: LoadReportReading): Record<string, string> {
+  const sent = STEP_FIELDS.filter((key) => finite(report[key]));
+  return Object.fromEntries(sent.map((key) => [key, String(report[key])]));
+}
+
 /** A mock's frame stamps, in the order they happen. */
 const FRAME_FIELDS = [
   'msBeforeClock',
@@ -349,7 +375,7 @@ export class SlowLoadAlarm {
       ...frameExtra(report),
       ...(typeof report.earlyCopy === 'string' ? { earlyCopy: report.earlyCopy } : {}),
       ...(typeof report.snapshot === 'string' ? { snapshot: report.snapshot } : {}),
-      ...(finite(report.msToDeviceCopy) ? { msToDeviceCopy: String(report.msToDeviceCopy) } : {}),
+      ...stepsExtra(report),
     });
     return verdict;
   }

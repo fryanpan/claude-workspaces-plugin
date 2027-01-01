@@ -206,6 +206,17 @@ it("a slow board's alarm says what became of its early copy", () => {
   expect(raised[1]?.extra.earlyCopy).toBe('stalled');
 });
 
+it("a slow doc's alarm says how far each step before its words had got", () => {
+  const { it: a, raised } = alarm();
+  const steps = { msToIdentity: 1_200, msToDeviceRead: 1_210, msToMeta: 1_700 };
+  a.consider('w-harbor', { page: 'doc', msToBoot: 900, msToContent: 5_400, ...steps }, T0);
+  expect(raised[0]?.extra).toMatchObject({
+    msToIdentity: '1200',
+    msToDeviceRead: '1210',
+    msToMeta: '1700',
+  });
+});
+
 it('old rows from the device do not hide a load whose current list came late', () => {
   const { it: a, raised } = alarm();
   const drawn = { page: 'board', msToBoot: 200, earlyCopy: 'device', msToDeviceCopy: 350 };

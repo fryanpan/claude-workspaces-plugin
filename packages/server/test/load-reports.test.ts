@@ -124,7 +124,16 @@ describe('board load reports', () => {
     });
 
     it('takes what became of the early copy as one of its own words, and keeps it', async () => {
-      for (const word of ['used', 'none', 'failed', 'stalled', 'slow', 'device', 'waiting']) {
+      for (const word of [
+        'used',
+        'none',
+        'failed',
+        'stalled',
+        'slow',
+        'late',
+        'device',
+        'waiting',
+      ]) {
         expect((await post({ msToBoot: 1, earlyCopy: word })).status, word).toBe(200);
       }
       const got = await fetch(`${base}/workspaces/${wsId}/load-reports`);
@@ -147,8 +156,12 @@ describe('board load reports', () => {
       for (const bad of ['device', 'Harborlight', 1, null]) {
         expect((await post({ ...load, snapshot: bad })).status, String(bad)).toBe(400);
       }
-      for (const bad of [-1, 1.5, '300', null, 3_600_001]) {
-        expect((await post({ ...load, msToDeviceCopy: bad })).status, String(bad)).toBe(400);
+      for (const field of ['msToDeviceCopy', 'msToIdentity', 'msToDeviceRead', 'msToMeta']) {
+        expect((await post({ ...load, [field]: 300 })).status, field).toBe(200);
+        for (const bad of [-1, 1.5, '300', null, 3_600_001]) {
+          const { status } = await post({ ...load, [field]: bad });
+          expect(status, `${field} ${String(bad)}`).toBe(400);
+        }
       }
     });
 
