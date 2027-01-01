@@ -31,6 +31,7 @@ const img = (id: string, n: number) => `<img id="${id}" src="${pictureStub(n, 40
 
 describe("a mock's pictures as they arrive", () => {
   afterEach(() => {
+    height = 300;
     parsed();
     vi.restoreAllMocks();
     document.body.innerHTML = '';
@@ -84,6 +85,21 @@ describe("a mock's pictures as they arrive", () => {
     expect(done).not.toHaveBeenCalled();
     arrived(0, REAL[0] ?? '');
     expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for a lazy one on the first screen that has no size yet, and not for one below', () => {
+    height = 0;
+    vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(false);
+    const lazy = (id: string, n: number) => img(id, n).replace('<img', '<img loading="lazy"');
+    const waits = vi.fn();
+    arriving(lazy('top', 0), { top: 100 }).onFirstScreen(waits);
+    expect(waits).not.toHaveBeenCalled();
+    arrived(0, REAL[0] ?? '');
+    expect(waits).toHaveBeenCalledTimes(1);
+    parsed();
+    const goes = vi.fn();
+    arriving(lazy('below', 1), { below: 5_000 }).onFirstScreen(goes);
+    expect(goes).toHaveBeenCalledTimes(1);
   });
 
   it('says so at once when nothing is missing there, and at the latest when parsed', () => {

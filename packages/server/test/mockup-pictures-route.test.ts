@@ -26,8 +26,8 @@ describe("where a mock's pictures are in the page", () => {
   let handles: ServerHandle[] = [];
   let file: string;
 
-  const serve = async (live: boolean) => {
-    const at = join(dir, live ? 'built' : 'unbuilt');
+  const serve = async (live: boolean, name = live ? 'built' : 'unbuilt') => {
+    const at = join(dir, name);
     const widget = join(at, 'widget');
     mkdirSync(widget, { recursive: true });
     writeFileSync(join(widget, 'widget.iife.js'), 'window.controls=1;');
@@ -93,6 +93,25 @@ describe("where a mock's pictures are in the page", () => {
     // Two pages at one address, so a cache must not answer one with the other.
     expect(swapped.etag).not.toBe((await built('iframe')).etag);
     expect((await unbuilt('iframe')).html).toContain(whole);
+  });
+
+  it.each([
+    ['names the live script in its text', '<p>It is in mockup-live.js</p></body></html>'],
+    ['ends its body in a comment', '</body></html><!-- </body> -->'],
+    [
+      'holds a page in an attribute, with no body of its own',
+      '<iframe srcdoc="<html><body>Pier</body></html>"></iframe>',
+    ],
+    ['leaves a box open', '<div id="rows"><p>Noon.</p></body></html>'],
+  ])('is where the mock has it in one that %s', async (what, rest) => {
+    const was = file;
+    file = join(dir, `${what.replaceAll(' ', '-')}.html`);
+    writeFileSync(file, `<!doctype html><html><body><img alt="The pier" src="${PICTURE}">${rest}`);
+    const open = await serve(true, what.replaceAll(' ', '-'));
+    file = was;
+    const { html } = await open('iframe');
+    expect(html).toContain(`<img alt="The pier" src="${PICTURE}">`);
+    expect(html.split(PICTURE)).toHaveLength(2);
   });
 
   it("leaves the mock's file as it was", async () => {

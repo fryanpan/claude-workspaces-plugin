@@ -97,6 +97,16 @@ describe('the mock load report', () => {
     });
   });
 
+  it('never calls a page usable later than it was parsed', () => {
+    const r = rig();
+    r.at(700);
+    r.say('frame-ready');
+    r.at(740);
+    r.say('usable');
+    r.load();
+    expect(r.posted[0]).toMatchObject({ msToContent: 700, msToFrameParsed: 700 });
+  });
+
   it('stamps either side of our widget, so the rest of the wait is the mock’s', () => {
     const r = rig();
     r.at(40);

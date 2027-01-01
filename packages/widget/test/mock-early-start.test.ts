@@ -81,11 +81,14 @@ describe('a mock whose pictures are still on the way', () => {
     expect(document.querySelector('style[data-cw-page-list]')).not.toBeNull();
     expect(said).not.toContain('usable');
     document.head.innerHTML = '';
-    await arriving(MARKUP);
+    // A number of its own: this page looks for it for as long as it is open.
+    await arriving(`<h1>Harborlight hours</h1><img src="${pictureStub(7, 400, 300)}">`);
     expect(document.querySelector('style[data-cw-page-list]')).not.toBeNull();
-    (window as unknown as { cwPicture(n: number, src: string): void }).cwPicture(0, '/pier.png');
+    (window as unknown as { cwPicture(n: number, src: string): void }).cwPicture(7, '/pier.png');
     parsed();
-    expect(said).toContain('usable');
+    // Not before the page has been painted once more, for a mock that draws then.
+    expect(said).not.toContain('usable');
+    await vi.waitFor(() => expect(said).toContain('usable'));
   });
 
   it("keeps the comment list's page styles through the next round", async () => {
