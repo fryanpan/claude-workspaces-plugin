@@ -24,6 +24,7 @@ import { renderConnectionBanner, watchConnection } from '../connection-state.ts'
 import { browserDeviceEnv, syncDeviceContext } from '../device-context.ts';
 import type { DocCacheStore } from '../doc-cache.ts';
 import { boardSocketUrl, docSocketUrl } from '../doc-path.ts';
+import { earlySeed } from '../early-copy.ts';
 import { ensureUserIdentity, sessionAnswerOf } from '../identity-prompt.ts';
 import { holdKeptPage } from '../kept-shell.ts';
 import { wireKeyboardInset } from '../keyboard-inset.ts';
@@ -51,7 +52,7 @@ import { createBoardDeepLinks } from './board-deep-links.ts';
 import { createBoardDetailPanel } from './board-detail-panel.ts';
 import { boardDeviceCopy } from './board-device-copy.ts';
 import { createBoardDiscussion } from './board-discussion.ts';
-import { type EarlyReads, boardSeed, earlyOr } from './board-early-reads.ts';
+import { type EarlyReads, earlyOr } from './board-early-reads.ts';
 import { createBoardHomeRegion } from './board-home-region.ts';
 import { mountBoardIsland } from './board-island.tsx';
 import { mountBoardIslands } from './board-islands.ts';
@@ -230,7 +231,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   // write (`routes/upgrade-stream.ts`). The first sync can therefore
   // land before the observers below are wired; the boot's own
   // `readProjection()` before first paint is what picks it up.
-  const seed = boardSeed(env.early);
+  const seed = earlySeed(env.early);
   const client = connect(boardSocketUrl(location, workspaceId), undefined, seed.acceptSync);
   installStaleClientNotice(client);
   // The server rebuilt this board doc while this tab was away, so what the tab
