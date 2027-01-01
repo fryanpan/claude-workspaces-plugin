@@ -37,7 +37,7 @@ describe.skipIf(CHROME === null)('a large mock on a slow link', () => {
 
   it('takes a comment while its picture is still on the way', () => {
     // The control: the page was still arriving when the comment was posted.
-    expect(reading.held.parsed).toBe(false);
+    expect(reading.held.state).toBe('loading');
     expect(reading.held.controls).toBe(true);
     expect(reading.held.posted?.text).toBe('Saltmarsh ferry should be first');
     expect(reading.held.posted?.on).toContain('Riverbend ferries');

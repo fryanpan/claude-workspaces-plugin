@@ -310,7 +310,7 @@ describe('a server with the frame hostname configured', () => {
     const at = new URL(plain);
     const ask = (headers: Record<string, string>) =>
       onFrames(`${at.pathname}${at.search}`, { 'sec-fetch-dest': 'iframe', ...headers });
-    expect((await ask({})).status).toBe(404);
+    expect((await ask({})).status).toBe(403);
     const { cookie } = await redeem();
     const held = await ask({ cookie });
     expect(held.status).toBe(200);

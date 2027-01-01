@@ -67,7 +67,8 @@ export interface Reading {
     controls: boolean;
     /** The comment posted then, on the heading it was typed on. */
     posted: { text: string; on: string | null } | null;
-    parsed: boolean;
+    /** The frame's `document.readyState` after that. */
+    state: string | null;
     seen: Seen | null;
   };
   after: Seen;
@@ -264,7 +265,7 @@ async function main(): Promise<void> {
     const held: Reading['held'] = {
       controls,
       posted,
-      parsed: (await frame.eval(`document.readyState !== 'loading'`)) === true,
+      state: (await frame.eval('document.readyState')) as string | null,
       seen: (await frame.eval(seenOf(first))) as Seen | null,
     };
 
