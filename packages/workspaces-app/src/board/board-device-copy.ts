@@ -28,7 +28,7 @@ import {
   recordedWho,
   settleCacheIdentity,
 } from '../doc-cache.ts';
-import type { BoardSeed } from './board-early-reads.ts';
+import type { EarlySeed } from '../early-copy.ts';
 import type { BoardGoal, BoardWorkspaceInfo } from './board-model.ts';
 
 /** From the server's state to the first write, clear of the load itself. */
@@ -51,7 +51,7 @@ export interface BoardDeviceCopyDeps {
   /** Ask for the record again and pass its status to `heard`. Null when it was
    *  not answered with one; never rejects. */
   ask: () => Promise<unknown>;
-  seed: Pick<BoardSeed, 'serverStateIn' | 'onServerState'>;
+  seed: Pick<EarlySeed, 'serverStateIn' | 'onServerState'>;
   client: Pick<FeedbackClient, 'ydoc' | 'onStatus'>;
   /** Where the page says it is being hidden. */
   page: BootWindow;

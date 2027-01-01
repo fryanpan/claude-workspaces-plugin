@@ -141,6 +141,8 @@ export function startPageLoadReport(opts: {
   page: PageType;
   workspaceId: string | null;
   deadlineMs?: number;
+  /** Page-specific values, asked for as the report goes. */
+  fields?: () => Record<string, number | string>;
   /** The page's hidden clock; tests hand in their own. */
   hidden?: HiddenClock;
 }): PageLoadClock {
@@ -158,6 +160,7 @@ export function startPageLoadReport(opts: {
         workspaceId: opts.workspaceId,
         msToBoot,
         msToContent,
+        ...(opts.fields ? { fields: opts.fields() } : {}),
       },
       hidden,
     );

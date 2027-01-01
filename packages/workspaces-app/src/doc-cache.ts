@@ -27,6 +27,7 @@
  */
 import * as Y from 'yjs';
 import { openOne, withinStoreWait } from './doc-cache-db.ts';
+import { keptDocs } from './doc-early-read.ts';
 import type { DocMeta } from './mount-context.ts';
 
 export interface CachedDoc {
@@ -169,7 +170,9 @@ export function openDocCacheStore(
     ];
     for (const key of over) {
       await run('readwrite', (s) => s.delete(key));
-      if (typeof key === 'string') await dropAppended(key);
+      if (typeof key !== 'string') continue;
+      keptDocs.drop(key);
+      await dropAppended(key);
     }
   };
   return {
@@ -183,6 +186,7 @@ export function openDocCacheStore(
       );
       if (rec === null) unread.add(docId);
       if (!rec) return null;
+      if (!isBoardCopy(docId)) keptDocs.add(docId);
       remember(
         docId,
         edits.map((e) => e.key),
@@ -210,6 +214,7 @@ export function openDocCacheStore(
         remember(docId, covered);
         return;
       }
+      if (!isBoardCopy(docId)) keptDocs.add(docId);
       await prune();
       const last = covered.pop();
       if (last === undefined) return;
@@ -230,11 +235,13 @@ export function openDocCacheStore(
     },
     async delete(docId) {
       known.delete(docId);
+      keptDocs.drop(docId);
       await run('readwrite', (s) => s.delete(docId));
       await dropAppended(docId);
     },
     async clear(still = () => true) {
       known.clear();
+      if (still()) keptDocs.clear();
       // Both now, so a late open runs each before what this page writes next.
       await Promise.all([
         run('readwrite', (s) => (still() ? s.clear() : (s.count() as IDBRequest))),
@@ -353,6 +360,10 @@ export interface PersistOptions {
   store: DocCacheStore;
   /** The copy this doc was seeded from, if any. */
   seededFrom: CachedDoc | null;
+  /** Whether a doc seeded from no copy holds the server's whole state yet. Until
+   *  it does no copy is written: the next open would paint a part of the doc,
+   *  or none of it, and ask for nothing more. Left out, it always does. */
+  whole?: () => boolean;
   /** Page-hide and visibility events, so a closing tab writes its last edits. */
   page?: PageEvents;
   delayMs?: number;
@@ -386,11 +397,12 @@ export function persistDoc(o: PersistOptions): DocPersistence {
   let refused = false;
   /** Whether a full copy exists for appended edits to land on. */
   let written = o.seededFrom !== null;
+  const whole = (): boolean => o.seededFrom !== null || (o.whole?.() ?? true);
 
   const write = (): void => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
-    if (confirmed === null || refused) return;
+    if (confirmed === null || refused || !whole()) return;
     written = true;
     void store.put(docId, {
       who,
@@ -415,7 +427,7 @@ export function persistDoc(o: PersistOptions): DocPersistence {
   // used to lose it on a slow device, where the write on page hide did not
   // land first. What the server sent is on the server, so it waits.
   const onUpdate = (update: Uint8Array, _origin: unknown, _doc: Y.Doc, tr: Y.Transaction): void => {
-    if (tr.local && confirmed !== null && !refused) {
+    if (tr.local && confirmed !== null && !refused && whole()) {
       if (!written) {
         write();
         return;

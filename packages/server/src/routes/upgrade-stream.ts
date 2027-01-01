@@ -57,8 +57,8 @@ import { appStateBelowEdit, appStateViewerRole, refuseAppState } from '../app-st
 import type { AppStateTokenCheck } from '../app-state/token.ts';
 import { refuseAppVoice } from '../app-voice/gate.ts';
 import { authorizeAgentCaller } from '../auth/agent-token.ts';
-import { boardSnapshotResponse, isBoardSnapshot } from '../board-first-reads.ts';
-import type { DocStore } from '../doc-store.ts';
+import { isSnapshotRead, noSnapshot, snapshotResponse } from '../board-first-reads.ts';
+import type { DocStore, LiveDoc } from '../doc-store.ts';
 import type { SocketEditor } from '../edit-sessions.ts';
 import { currentEventOrigin } from '../event-origin.ts';
 import type { IdentityRecord } from '../identities.ts';
@@ -343,6 +343,7 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
   const docSocket = (
     pathname: string,
     verb: string,
+    find: (id: string) => LiveDoc | undefined = (id) => docStore.get(id),
   ): { docId: string; workspaceId: string } | { refusal: Response } | undefined => {
     const match = pathname.match(new RegExp(`^/workspaces/([^/]+)/docs/([^/]+)/${verb}$`));
     if (!match) return undefined;
@@ -351,7 +352,7 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
     if (!isValidDocId(addressed)) return { refusal: j(400, { error: 'bad docId' }) };
     // The canonical id, because `ws.data.docId` is re-resolved on every frame
     // and a socket opened by alias would otherwise sync a doc of its own.
-    const docId = docStore.get(addressed)?.docId ?? addressed;
+    const docId = find(addressed)?.docId ?? addressed;
     // A doc that EXISTS and is held by a different board is refused here.
     //
     // A doc that exists nowhere is NOT — it is handed on, and each caller
@@ -361,7 +362,7 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
     // addresses a doc before it exists unreachable, and it would leak
     // nothing to close: an id no store knows tells a caller only what they
     // already typed.
-    const known = docStore.get(docId) !== undefined;
+    const known = find(docId) !== undefined;
     if (known && !workspacesOfMember('docs', docId).includes(workspaceId)) {
       return { refusal: j(404, { error: 'not-found' }) };
     }
@@ -726,6 +727,10 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
       // socket as a verb under it, and `shareScopeAllows` judges its first
       // segment exactly as it judges every other board path.
       const boardRoom = matchWorkspaceRoute(pathname, 'y');
+      // Who may have a doc's bytes over HTTP (`?snapshot=1`) as well as over
+      // its socket: a person's page, and no agent or token.
+      const personsPage =
+        !boardAgent && leadBoard === null && !widgetTokenProved && widgetDoorGrant === null;
       if (boardRoom) {
         if (!isAllowedBrowserOrigin(req.headers.get('origin'), policyFor(req))) {
           return j(403, { error: 'origin_not_allowed' });
@@ -744,15 +749,10 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
         // `?snapshot=1`: the board page asking for the doc before its socket
         // (`board-first-reads.ts`). It is for a person's page, so a token or
         // an agent's grant, which only the socket's own rules cover, gets none.
-        if (isBoardSnapshot(req, url)) {
-          const byAgent = boardAgent || leadBoard !== null;
-          if (byAgent || widgetTokenProved || widgetDoorGrant !== null) {
-            return j(403, { error: 'socket_only' });
-          }
+        if (isSnapshotRead(req, url)) {
+          if (!personsPage) return j(403, { error: 'socket_only' });
           const board = docStore.get(`ws:${boardRoom.workspaceId}`);
-          return board
-            ? boardSnapshotResponse(board.ydoc)
-            : j(404, { error: 'workspace not found' });
+          return board ? snapshotResponse(board.ydoc) : j(404, { error: 'workspace not found' });
         }
         const roomReadOnly = requireSignInToWrite && provedNobody();
         // `?presence=1`: a doc or whiteboard page joining the room to say
@@ -781,7 +781,11 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
 
       // --- WebSocket upgrade: a DOC's live editing socket ---
       // `/workspaces/<ws>/docs/<docId>/y`, which was `/y/<docId>`.
-      const live = docSocket(pathname, 'y');
+      // `?snapshot=1` is that doc's bytes over HTTP, for its page to paint from
+      // before the socket (`board-first-reads.ts`). Looked up with the read
+      // that binds no file: the socket that follows binds it as ever.
+      const snapshot = isSnapshotRead(req, url);
+      const live = docSocket(pathname, 'y', snapshot ? (id) => docStore.getForRead(id) : undefined);
       if (live) {
         if ('refusal' in live) return live.refusal;
         // CORS does not apply to websockets — the browser opens the socket and
@@ -793,6 +797,12 @@ export function createUpgradeStream(ctx: UpgradeStreamContext): UpgradeStream {
           return j(403, { error: 'origin_not_allowed' });
         }
         const { docId, workspaceId } = live;
+        if (snapshot) {
+          if (!personsPage) return j(403, { error: 'socket_only' });
+          const doc = docStore.getForRead(docId);
+          if (!doc) return j(404, { error: 'doc not found' });
+          return doc.meta.type === 'markdown' ? snapshotResponse(doc.ydoc) : noSnapshot();
+        }
         const type = url.searchParams.get('type') as DocType | null;
         const sourceUrl = url.searchParams.get('sourceUrl') ?? undefined;
         // Mockup docs auto-create on WS — the widget connects first with a

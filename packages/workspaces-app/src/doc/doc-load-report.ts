@@ -47,13 +47,18 @@ export interface DocLoadReport {
 /**
  * Start the report for a page on `boardId`. A page on no board sends nothing:
  * every doc address is under its board, so that is not a page this bundle
- * serves.
+ * serves. `facts` is how the first doc's words were come by (`loadFacts` in
+ * `doc-cache-boot.ts`).
  */
-export function startDocLoadReport(boardId: string | null): DocLoadReport {
+export function startDocLoadReport(
+  boardId: string | null,
+  facts?: () => Record<string, number | string>,
+): DocLoadReport {
   if (!boardId) return { mounted: () => {}, navigated: () => {} };
   let pending: ReturnType<typeof startPageLoadReport> | null = startPageLoadReport({
     page: 'doc',
     workspaceId: boardId,
+    ...(facts ? { fields: facts } : {}),
   });
   let onDiff = false;
   let fileSwitch: FileSwitchClock | null = null;

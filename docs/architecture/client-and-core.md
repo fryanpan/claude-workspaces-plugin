@@ -4,8 +4,9 @@ How the browser client and the shared core library are layered, and where each o
 
 > Moved out of [overview.md](overview.md) on 2026-11-24, when the overview was cut to a map. "The diagram" and "the picture" below mean the package diagram there.
 
-Five top-level modules start a page from what this device kept, with or
-without a network, and none of them changes a layer. `doc-cache.ts` is a store adapter: the browser's
+Seven top-level modules start a page before its socket opens: five from what
+this device kept, with or without a network, and two from bytes read over
+plain HTTP. None of them changes a layer. `doc-cache.ts` is a store adapter: the browser's
 IndexedDB copy of each opened markdown doc, written only once a server sync
 has given it a state vector to check against, tagged with the session's
 identity and cleared when another identity answers. Each edit made on the
@@ -20,8 +21,32 @@ same store (`board/board-device-copy.ts`; [board-state](board-state.md)).
 `doc-cache-boot.ts` is
 the controller tier between the router's two hooks and that store: with a
 copy, the doc's meta comes from it and the socket's doc is seeded from it
-before the socket opens; core's `connect` takes an `acceptServerState` option
+before the socket opens; core's `connect` takes an `acceptSync` option
 so a copy the server's history no longer covers is refused, not merged.
+
+With no copy, a markdown doc is seeded from its Yjs bytes read over HTTP
+(`GET /workspaces/<ws>/docs/<id>/y?snapshot=1`), so a first open does not wait
+for a new connection, its handshake and the sync. The page's head asks for the
+bytes and the doc's record as it is parsed, and `doc-early-read.ts` takes
+both; a doc opened from inside the page asks once its record says it is
+markdown. `early-copy.ts`, shared with the board, puts the bytes in. Nothing
+is drawn before the session has settled whose page it is, the same as for a
+copy. The rules for bytes that do not come in time:
+
+- None has arrived when the socket opens: they are dropped, and the socket
+  brings the doc as it did before (`late` in the load report).
+- Some have: the socket waits, so the doc is not sent twice. It stops waiting
+  after half a second without a byte (`stalled`), or after 20 s (`slow`).
+- The server's first sync does not cover them: the doc was rebuilt in between.
+  Bytes already in go the way a refused copy goes, and the remount asks for
+  none; bytes not yet in are left out (`failed`).
+
+A doc with a copy on this device asks for no bytes, since it paints from the
+copy and they would only take the link from its other requests. The head
+cannot open IndexedDB without creating an empty database, so the store also
+keeps the ids of its docs in localStorage (`cw.docCache.kept`), cleared with
+the copies.
+
 `offline-worker.ts` registers the same root-scoped `/sw.js` push enrolment
 uses and tells it what the page loaded, and `sw-offline.ts` is the worker's
 kept half, bundled into `sw.js`: the HTML of a doc page and of a board page,
