@@ -22,7 +22,7 @@
  * `/workspaces/<ws>/load-reports`, which a share member of the board may
  * reach; Home and the review page are on no board and post to
  * `/api/load-reports`. The mock's host page reports from the widget bundle,
- * which cannot import this module, with the same shape (`mock-host.ts`).
+ * which cannot import this module, with the same shape (`mock-host-report.ts`).
  *
  * Two kinds of number ride along so a slow report names where its time went
  * rather than only how much there was:

@@ -276,11 +276,11 @@ describe('a server with the frame hostname configured', () => {
     rmSync(dataDir, { recursive: true, force: true });
   });
 
-  const hostHtml = async () =>
-    (await fetch(`${base}/workspaces/${ws}/mockups/${mock}?v=1`, { headers: BOARD() })).text();
   /** A host page's frame address, as the board hands it to the reader. */
   const frameSrc = async (): Promise<URL> => {
-    const html = await hostHtml();
+    const html = await (
+      await fetch(`${base}/workspaces/${ws}/mockups/${mock}?v=1`, { headers: BOARD() })
+    ).text();
     const src = /data-src="([^"]+)"/.exec(html)?.[1]?.replace(/&amp;/g, '&') ?? '';
     return new URL(src);
   };
@@ -291,31 +291,18 @@ describe('a server with the frame hostname configured', () => {
     return { res, cookie: (res.headers.get('set-cookie') ?? '').split(';')[0] ?? '' };
   };
   const FRAME = () => `/workspaces/${ws}/mockups/${mock}?cw-frame=1`;
+  const REDEEMED = () =>
+    new RegExp(`^/workspaces/${ws}/mockups/${mock}\\?v=1&cw-frame=1&cw-fg=(voice|read)$`);
 
   it("points the board's frame at the frame hostname, with a ticket for this board", async () => {
     const host = await fetch(`${base}/workspaces/${ws}/mockups/${mock}?v=1`, { headers: BOARD() });
     const html = await host.text();
     expect(host.status).toBe(200);
     expect(html).toContain(
-      `data-src="${frameOrigin}/workspaces/${ws}/mockups/${mock}?v=1&amp;cw-frame=1&amp;cw-ft=`,
+      `data-src="${frameOrigin}/workspaces/${ws}/mockups/${mock}?v=1&amp;cw-frame=1&amp;cw-fg=`,
     );
+    expect(html).toContain('&amp;cw-ft=');
     expect(html).toContain(`sandbox="${FRAME_HOST_SANDBOX}"`);
-  });
-
-  it('hands the page the same address without a ticket, which the cookie alone opens', async () => {
-    const html = await hostHtml();
-    const plain = /data-plain-src="([^"]+)"/.exec(html)?.[1]?.replace(/&amp;/g, '&') ?? '';
-    expect(plain).toBe(`${frameOrigin}/workspaces/${ws}/mockups/${mock}?v=1&cw-frame=1`);
-    expect(/data-ticket-kind="([^"]+)"/.exec(html)?.[1]).toMatch(/^(voice|read)$/);
-    const at = new URL(plain);
-    const ask = (headers: Record<string, string>) =>
-      onFrames(`${at.pathname}${at.search}`, { 'sec-fetch-dest': 'iframe', ...headers });
-    expect((await ask({})).status).toBe(403);
-    const { cookie } = await redeem();
-    const held = await ask({ cookie });
-    expect(held.status).toBe(200);
-    const etag = held.headers.get('etag') ?? '';
-    expect((await ask({ cookie, 'if-none-match': etag })).status).toBe(304);
   });
 
   it('keeps the opaque same-host frame on a hostname that is not a board hostname', async () => {
@@ -325,13 +312,12 @@ describe('a server with the frame hostname configured', () => {
     const html = await host.text();
     expect(html).toContain('data-src="?cw-frame=1"');
     expect(html).not.toContain('allow-same-origin');
-    expect(html).not.toContain('data-plain-src');
   });
 
   it('trades the ticket for a partitioned cookie and drops it from the address', async () => {
     const { res } = await redeem();
     expect(res.status).toBe(303);
-    expect(res.headers.get('location')).toBe(`/workspaces/${ws}/mockups/${mock}?v=1&cw-frame=1`);
+    expect(res.headers.get('location')).toMatch(REDEEMED());
     const set = res.headers.get('set-cookie') ?? '';
     expect(set.startsWith(`__Host-cw_frame-${ws}=`)).toBe(true);
     for (const attr of ['Path=/;', 'HttpOnly', 'Secure', 'SameSite=None', 'Partitioned']) {
@@ -407,7 +393,7 @@ describe('a server with the frame hostname configured', () => {
     expect(encoded).toContain('cw%2Dft=');
     const res = await onFrames(`${src.pathname}${encoded}`, { 'sec-fetch-dest': 'iframe' });
     expect(res.status).toBe(303);
-    expect(res.headers.get('location')).toBe(`/workspaces/${ws}/mockups/${mock}?v=1&cw-frame=1`);
+    expect(res.headers.get('location')).toMatch(REDEEMED());
   });
 
   it('refuses the host page, the API, the board and a write on the frame hostname', async () => {

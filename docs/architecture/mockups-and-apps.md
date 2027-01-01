@@ -107,27 +107,9 @@ and `msToFrameLoad`. A slow-load alarm for a mock adds `msWidget` (between the
 two stamps) and `msMockOwn` (the rest of the time from the frame's start to its
 content: the mock's markup, scripts and styles).
 
-**A large mock's inline pictures come after the comment controls.** When a
-frame opens a mock, `mockup-pictures.ts` (server) takes each large base64
-picture out of its tag, leaves an empty picture of the same size, and sends the
-bytes after our scripts in the same response. `mock-pictures.ts` (widget, built
-into `mockup-live.js`) puts each one back as it arrives; the two share
-`core/mock-picture-stub.ts`. By `DOMContentLoaded` the page is the one in the
-file. A mock's own script that runs before that sees the stand-in's address
-in `src` and a second `load` event, and an address it read then and put
-anywhere but an `<img>` or `<image>` of the page (a `new Image()`, a CSS
-background) stays empty. A mock with an inline script that takes a picture's
-pixels (`drawImage`) is sent as its file has it, and so is a round fetched to
-be swapped in. So the comment controls mount as soon as our scripts run, and a
-half-typed comment comes back with them, while rounds still start at
-`DOMContentLoaded`.
-
-**What the mock's load report calls content** (`mock-host-report.ts`): the
-markup is in, the comment controls are up, and the inline pictures on the first
-screen are back. A mock with an inline script that waits for
-`DOMContentLoaded` or `load` may draw itself there, so its content is stamped
-once it is parsed. It is not the whole mock; `msToFrameParsed` is, pictures
-included, and is what `msToContent` meant until 1 January 2027. `msBeforeClock`
+**What the mock's load report says** (`mock-host-report.ts`). `msToContent` is
+when the mock's page is parsed, inline pictures included; `msToFrameParsed` is
+the same moment under a name that says what it measures. `msBeforeClock`
 is the time from the tap to the start of the page's clock, which none of the
 other stamps hold. Safari starts the clock of a page with a window of its own
 late, so on the frame hostname about 350 ms went unreported.
@@ -158,9 +140,13 @@ the cookie are two signed formats, so a cookie cannot be redeemed for another
 one, and the cookie ends twelve hours after its ticket was minted. A mock's
 host page that saw a frame start with a ticket asks for the next one on that
 board at its plain address (`mock-frame-address.ts`, widget), which saves the
-redirect and lets an unchanged mock answer 304. It only chooses which address
-to ask for first: the frame hostname checks the cookie as before, and a refused
-frame is asked for again with the ticket. An app door always takes the ticket.
+redirect and lets an unchanged mock answer 304. That address says what the
+page's ticket would grant (`cw-fg`, voice or read), and the frame hostname
+answers it only to a cookie granting exactly that, so a cookie an app door
+left never serves a mock's page that grants something else. A refused frame is
+asked for again with the ticket. `mock-bridge.ts` takes `cw-fg` off the address
+before the mock's scripts run; only the page's navigation timing entry still
+names it. An app door always takes the ticket.
 A share or collaboration visitor's page keeps the opaque frame. Request admission checks
 the frame hostname before any other kind, and answers there only a mock's
 frame, an app door's paths and the widget's public scripts, each only as the

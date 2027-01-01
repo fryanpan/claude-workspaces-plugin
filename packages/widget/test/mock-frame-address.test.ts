@@ -1,7 +1,7 @@
 /**
  * Which address a mock's frame is asked for, and what follows when the one
  * without a ticket is refused. What the frame hostname answers to each is
- * `server/test/frame-host.test.ts`; the two in a real browser are in
+ * `server/test/frame-grant.test.ts`; the two in a real browser are in
  * `frame-host.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,7 +9,8 @@ import { frameOriginKept } from '../../core/src/mock-tap.ts';
 import { UNPROVEN, heldKey, openFrame } from '../src/mock-frame-address.ts';
 
 const HOUR = 60 * 60_000;
-const PLAIN = 'https://harborlight.frames.test/workspaces/w-harbor/mockups/tides?cw-frame=1';
+const PLAIN =
+  'https://harborlight.frames.test/workspaces/w-harbor/mockups/tides?cw-frame=1&cw-fg=read';
 const TICKET = `${PLAIN}&cw-ft=ticket`;
 
 describe("a mock's frame on a hostname of its own", () => {
@@ -59,15 +60,15 @@ describe("a mock's frame on a hostname of its own", () => {
     // One that never started proves nothing.
     expect(open().frame.src).toBe(`${TICKET}#map`);
     first.started();
-    now = 10 * HOUR;
+    now = 5 * HOUR;
     expect(open().frame.src).toBe(`${PLAIN}#map`);
   });
 
-  it('asks with a ticket again before the cookie ends, and a start without one adds no time', () => {
+  it('asks with a ticket again while the cookie has hours left, and a start without one adds no time', () => {
     open().started();
-    now = 10 * HOUR;
+    now = 5 * HOUR;
     open().started();
-    now = 11 * HOUR + 1;
+    now = 6 * HOUR + 1;
     expect(open().frame.src).toBe(`${TICKET}#map`);
   });
 

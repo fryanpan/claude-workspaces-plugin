@@ -12,10 +12,11 @@
  *
  * This page cannot see that cookie, so it notes here, per board, that a frame
  * opened with a ticket did start, and for which kind of ticket. The next
- * mock's frame is asked for without one. The note opens nothing: the frame
- * hostname judges the cookie on every request as it always has. When the
- * cookie has gone, the frame loads the refusal, says no `frame-start`, and is
- * asked for again with this page's ticket.
+ * mock's frame is asked for without one. The note opens nothing: the plain
+ * address says what this page's ticket would grant, and the frame hostname
+ * answers it only to a cookie that grants exactly that (`frame-host.ts`). When
+ * the cookie has gone or grants something else, the frame loads the refusal,
+ * says no `frame-start`, and is asked for again with this page's ticket.
  *
  * The server writes the plain address (`data-plain-src`) and the ticket's kind
  * (`data-ticket-kind`) only for a mock on that hostname (`mockup-frame.ts`).
@@ -27,8 +28,9 @@
 
 import { keepFrameOrigin } from '@claude-workspaces/core/mock-tap';
 
-/** An hour less than the cookie's own twelve. */
-const HELD_MS = 11 * 60 * 60_000;
+/** Half the cookie's own twelve hours, so a frame opened on it can still be
+ *  reloaded in place for at least the other half. */
+const HELD_MS = 6 * 60 * 60_000;
 /** A ticket in an address lives two minutes, less a margin. */
 const TICKET_MS = 100_000;
 /** How long after the frame's load a word it said before may still be on its way:
