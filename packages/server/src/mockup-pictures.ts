@@ -13,13 +13,13 @@
  *
  * ── What a mock's own script can notice ──
  *
- * Only a script that runs while the page is still arriving. By
- * `DOMContentLoaded` every picture is back. Before it, such a script reads the
- * stand-in's address in `src`, and `drawImage` draws an empty picture; the
- * size (`naturalWidth`) is right. The picture's `load` event fires for the
- * stand-in and again for the real one. A picture the script copied into the
- * page is filled (`widget/src/mock-pictures.ts`); one it keeps outside the
- * page, such as `new Image()`, is not.
+ * By `DOMContentLoaded` every picture is back. A script that runs before it
+ * reads the stand-in's address in `src`; the size (`naturalWidth`) is right.
+ * The picture's `load` event fires for the stand-in and again for the real
+ * one. An `<img>` or `<image>` the script copied into the page is filled
+ * (`widget/src/mock-pictures.ts`). An address it read then and put anywhere
+ * else stays the stand-in's, which draws nothing: a `new Image()` kept off the
+ * page, a CSS background, a link, a shadow root.
  *
  * ── What is left where it was ──
  *
@@ -27,7 +27,9 @@
  * Exif data, which may turn it; anything that is not base64 in an `<img src>`
  * or an SVG `<image href>`, so a stylesheet's pictures and those a script
  * builds; every picture of a mock with a content policy of its own, which
- * could stop the scripts that put them back; and all of them when they come to
+ * could stop the scripts that put them back, or with an inline script that
+ * takes a picture's pixels (`drawImage` and its like), which would take the
+ * stand-in's; and all of them when they come to
  * less than `WORTH_IT` together.
  */
 import { PICTURE_ARRIVED, pictureStub } from '@claude-workspaces/core/mock-picture-stub';
@@ -37,15 +39,22 @@ const PICTURE_MIN = 2 * 1024;
 /** Below this, all of them together arrive in under 60 ms at 9 Mbps. */
 const WORTH_IT = 64 * 1024;
 
-/** A span whose tags are text or inert, whole, or one picture's tag. Whichever
- *  opens first owns the text up to its close. */
+/** A span whose tags are text or inert, whole, or one tag with its quoted
+ *  values, so a tag written inside either is never taken for one. */
 const SPAN =
-  /<!--[\s\S]*?(?:-->|$)|<(script|style|template|textarea|title|noscript|xmp|iframe)(?=[\s/>])[\s\S]*?(?:<\/\1\s*>|$)|<(img|image)(?=[\s/])(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+  /<!--[\s\S]*?(?:-->|$)|<(script|style|template|textarea|title|noscript|xmp|iframe)(?=[\s/>])[\s\S]*?(?:<\/\1\s*>|$)|<([a-z][^\s/>]*)(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+/** The tags that draw a picture, and where each keeps its address. */
+const ADDRESSES: Record<string, string[] | undefined> = {
+  img: ['src'],
+  image: ['href', 'xlink:href'],
+};
 const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
 const INLINE = /^\s*data:image\/(?:png|jpe?g|gif|webp);base64,([A-Za-z0-9+/=\s]+)$/i;
 const OWN_POLICY = /<meta\b[^>]*content-security-policy/i;
 /** A mock that carries the live script itself places it where it likes. */
 const OWN_LIVE = /mockup-live\.js/i;
+/** A script that takes a picture's pixels, which it may do once. */
+const TAKES_PIXELS = /drawImage|createImageBitmap|createPattern|texImage2D|\.decode\(/;
 
 const BODY_CLOSE = /<\/body\s*>(?![\s\S]*<\/body\s*>)/i;
 
@@ -59,12 +68,12 @@ export interface LatePictures {
 /** `html` with its large inline pictures taken out, or as it came. */
 export function takePictures(html: string): LatePictures {
   const asIs = { html, tail: '' };
-  if (OWN_POLICY.test(html) || OWN_LIVE.test(html)) return asIs;
+  if (OWN_POLICY.test(html) || OWN_LIVE.test(html) || TAKES_PIXELS.test(html)) return asIs;
   const numbers = new Map<string, number>();
   let moved = 0;
   const out = html.replace(SPAN, (span: string, _raw: unknown, tag: string | undefined) => {
-    if (tag === undefined) return span;
-    const at = addressIn(span, tag.toLowerCase() === 'img' ? ['src'] : ['href', 'xlink:href']);
+    const names = ADDRESSES[tag?.toLowerCase() ?? ''];
+    const at = names && addressIn(span, names);
     if (!at || at.value.length < PICTURE_MIN) return span;
     const size = pictureSize(at.value);
     if (!size) return span;

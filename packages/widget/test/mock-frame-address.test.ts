@@ -78,6 +78,12 @@ describe("a mock's frame on a hostname of its own", () => {
     expect(open().frame.src).toBe(`${TICKET}#map`);
   });
 
+  it("asks with a ticket after an app's frame took one, which replaced the cookie", () => {
+    open().started();
+    open({}).started();
+    expect(open().frame.src).toBe(`${TICKET}#map`);
+  });
+
   it('always asks with a ticket when the server wrote no plain address', () => {
     open({}).started();
     expect(open({}).frame.src).toBe(`${TICKET}#map`);

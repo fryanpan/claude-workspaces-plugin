@@ -78,13 +78,18 @@ export interface Reading {
   report: Record<string, unknown>;
 }
 
+/** Well over what the server starts moving pictures at. */
+const LARGE = 200 * 1024;
+
 /** A picture that does not compress, as a screenshot hardly does. */
 function png(seed: number): string {
   const rows = Buffer.alloc(HEIGHT * (WIDTH * 3 + 1));
   let x = seed;
   for (let i = 0; i < rows.length; i++) {
-    x = (x * 1103515245 + 12345) & 0x7fffffff;
-    rows[i] = i % (WIDTH * 3 + 1) === 0 ? 0 : x >>> 16;
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    rows[i] = i % (WIDTH * 3 + 1) === 0 ? 0 : x & 0xff;
   }
   const chunk = (name: string, data: Buffer): Buffer => {
     const body = Buffer.concat([Buffer.from(name, 'latin1'), data]);
@@ -104,13 +109,15 @@ function png(seed: number): string {
     chunk('IDAT', deflateSync(rows)),
     chunk('IEND', Buffer.alloc(0)),
   ]);
+  if (bytes.length < LARGE) throw new Error(`the picture is only ${bytes.length} bytes`);
   return `data:image/png;base64,${bytes.toString('base64')}`;
 }
 
-/** `id="title"` is what `frameSurface` looks for to find the mock's frame. */
+/** `id="title"` is what `frameSurface` looks for to find the mock's frame. It
+ *  stands below the comment mode's banner. */
 const mockPage = (round: number, picture: string) => `<!doctype html><html><head>
 <meta charset="utf-8"><title>Riverbend ferries</title>
-<style>body{margin:0;font:16px system-ui} .tall{height:3000px} img{display:block}</style></head>
+<style>body{margin:0;padding-top:120px;font:16px system-ui} .tall{height:3000px} img{display:block}</style></head>
 <body><h1 id="title">Riverbend ferries</h1><p id="round">Round ${round}</p><div class="tall"></div>
 <img id="picture" alt="The pier" src="${picture}"><p id="below">The pier at noon.</p>
 <div id="copies"></div>

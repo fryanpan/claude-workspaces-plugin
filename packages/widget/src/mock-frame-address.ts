@@ -20,7 +20,9 @@
  * The server writes the plain address (`data-plain-src`) and the ticket's kind
  * (`data-ticket-kind`) only for a mock on that hostname (`mockup-frame.ts`).
  * An app's frame always takes the ticket, because it goes on loading its own
- * files with the cookie for as long as it is open.
+ * files with the cookie for as long as it is open. Every ticket replaces the
+ * board's one cookie, so the note goes each time one is used and comes back
+ * only when a mock's frame has started with it.
  */
 
 import { keepFrameOrigin } from '@claude-workspaces/core/mock-tap';
@@ -103,7 +105,10 @@ export function openFrame(
       { once: true },
     );
     frame.src = `${plain}${hash}`;
-  } else frame.src = withTicket;
+  } else {
+    note(null);
+    frame.src = withTicket;
+  }
   return {
     started() {
       if (start) return;

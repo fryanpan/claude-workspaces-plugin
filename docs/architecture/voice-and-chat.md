@@ -448,7 +448,7 @@ scripts.
 come back when the page reloads under the reader. `draft-store.ts`, a
 top-level module of the widget package, keys both in `sessionStorage` by doc
 and page; the composer (`widget-picker.ts`, in the budgeted bundle) writes on
-every keystroke, `widget-restore.ts` reopens it at load, and `edit/edit-mode.ts` does the same
+every keystroke, `widget-restore.ts` reopens it at load (sooner in a large mock), and `edit/edit-mode.ts` does the same
 for edits, the pencil loading `edit.js` when a draft waits. Inside a mock's or
 an app's sandboxed frame there is no browser storage, so `mock-bridge.ts`
 sends draft keys to the host page, which files them under its own doc in its

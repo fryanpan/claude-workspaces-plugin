@@ -58,7 +58,6 @@ import type { FeedbackWidgetEl } from './widget.ts';
  */
 
 const narrow = (): boolean => matchMedia('(max-width: 1100px)').matches;
-
 export function mountPageList(el: FeedbackWidgetEl): void {
   if (el.listHook || !el.shadow) return;
   const shadow = el.shadow;
@@ -68,6 +67,7 @@ export function mountPageList(el: FeedbackWidgetEl): void {
   if (!document.querySelector('style[data-cw-page-list]')) {
     const page = document.createElement('style');
     page.setAttribute('data-cw-page-list', '');
+    page.setAttribute(IGNORE_ATTR, '');
     page.textContent = PAGE_CSS;
     document.head.append(page);
   }
