@@ -98,6 +98,23 @@ const heldCalls = (kind: 'sync' | 'async') =>
     .split('\n')
     .filter((l) => l.startsWith(`${kind} `));
 
+/** What must answer while the drive does not, each with its status. */
+const statuses = async () => {
+  const got: [name: string, status: number][] = [];
+  for (const [name, path] of [
+    ['health', '/api/deploy'],
+    ['metrics', '/api/metrics'],
+    ['Home', '/'],
+    ['board', `/workspaces/${ws}`],
+    ['board data', `/workspaces/${ws}?format=json`],
+    ['another doc', `/workspaces/${ws}/docs/other?format=json`],
+  ] as const) {
+    got.push([name, (await ask(path)).status]);
+  }
+  return got;
+};
+let usual: Awaited<ReturnType<typeof statuses>> = [];
+
 beforeAll(async () => {
   for (const d of [control, mounted, join(drive, 'scratch')]) mkdirSync(d, { recursive: true });
   const home = join(drive, 'home', '.claude');
@@ -137,6 +154,7 @@ beforeAll(async () => {
   expect(fileId).not.toBe('');
   // The mock is opened once, so a stored copy of it exists.
   expect((await ask(`/workspaces/${ws}/mockups/home?cw-frame=1`)).status).toBe(200);
+  usual = await statuses();
   await stopBin(booted.child);
 }, 120_000);
 
@@ -152,20 +170,6 @@ describe('the external drive holds every open', () => {
     // A fresh server, so that nothing on the drive has been read yet.
     await boot();
     const notes = `/workspaces/${ws}/docs/notes`;
-    const mustAnswer: [name: string, path: string][] = [
-      ['health', '/api/deploy'],
-      ['metrics', '/api/metrics'],
-      ['Home', '/'],
-      ['board', `/workspaces/${ws}`],
-      ['board data', `/workspaces/${ws}?format=json`],
-      ['another doc', `/workspaces/${ws}/docs/other?format=json`],
-    ];
-    const statuses = async () => {
-      const got: [string, number][] = [];
-      for (const [name, path] of mustAnswer) got.push([name, (await ask(path)).status]);
-      return got;
-    };
-
     const events: string[] = [];
     holdOn();
     // The server asks the drive once a second. From the first ask that is not
@@ -229,8 +233,11 @@ describe('the external drive holds every open', () => {
       'the mock showed its stored copy',
       'let go',
     ]);
-    expect(during.filter(([, s]) => s >= 500)).toEqual([]);
-    expect(later).toEqual(during);
+    // Health is 501 in a test: this server has nothing to deploy with. The
+    // answer still reads the drive, for who holds the discovery file.
+    expect(usual.map(([, status]) => status)).toEqual([501, 200, 200, 200, 200, 200]);
+    expect(during).toEqual(usual);
+    expect(later).toEqual(usual);
 
     // Recovery: the same addresses, now with what is on the drive.
     await waitFor(
