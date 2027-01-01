@@ -508,6 +508,7 @@ jobs:
           CW_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage --disable-features=BackForwardCache
           CW_BROWSER_TESTS: '1'
           CW_VITEST_KIND: browser
+          CW_DOC_OPEN_TIMING: '1'
           CW_TEST_APP_BUNDLE: ${{ runner.temp }}/cw-test-app
           # A driver that takes screenshots writes them here.
           CW_BROWSER_SHOTS: ${{ runner.temp }}/browser-shots
