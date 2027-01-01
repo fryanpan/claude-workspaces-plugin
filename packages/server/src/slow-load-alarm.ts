@@ -108,8 +108,10 @@ export interface LoadReportReading {
   nextHopProtocol?: unknown;
   /** A mock's frame (`reportMockLoad` in the widget's `mock-host-report.ts`):
    *  its first script ran, the widget's began and ended, the whole page was
-   *  parsed, and everything in it had
-   *  loaded. Never judged; `frameExtra` splits the time by whose it was. */
+   *  parsed (a large mock's last pictures included), and everything in it had
+   *  loaded. Never judged; `frameExtra` splits the time by whose it was. A
+   *  mock's `msToContent` is when it can be read and commented on, which for
+   *  a large mock may be before `msToFrameParsed`. */
   msToFrameStart?: unknown;
   msToWidgetStart?: unknown;
   msToWidgetEnd?: unknown;

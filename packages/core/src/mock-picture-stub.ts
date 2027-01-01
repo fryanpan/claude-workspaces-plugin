@@ -5,8 +5,7 @@
  * comment controls (`server/src/mockup-pictures.ts`), and the page puts each
  * one back where it was (`widget/src/mock-pictures.ts`). In between, the
  * picture's address is this: an empty image of the same size, so nothing on
- * the page moves when the real one lands, naming which picture it is, so a
- * copy the mock's own script makes of the markup is filled as well.
+ * the page moves when the real one lands, naming which picture it is.
  */
 
 const OPEN = 'data:image/svg+xml,%3C!--cw-picture-';

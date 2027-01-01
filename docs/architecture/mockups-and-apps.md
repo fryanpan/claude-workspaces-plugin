@@ -107,9 +107,27 @@ and `msToFrameLoad`. A slow-load alarm for a mock adds `msWidget` (between the
 two stamps) and `msMockOwn` (the rest of the time from the frame's start to its
 content: the mock's markup, scripts and styles).
 
-**What the mock's load report says** (`mock-host-report.ts`). `msToContent` is
-when the mock's page is parsed, inline pictures included; `msToFrameParsed` is
-the same moment under a name that says what it measures. `msBeforeClock`
+**A large mock's inline pictures come after the comment controls.** When a
+frame opens a mock, `mockup-pictures.ts` (server) takes each large base64
+picture out of its `<img>` tag, leaves an empty picture of the same size, and
+sends the bytes after our scripts in the same response. `mock-pictures.ts`
+(widget, built into `mockup-live.js`) puts each one back as it arrives; the two
+share `core/mock-picture-stub.ts`. By `DOMContentLoaded` the page is the one in
+the file. The comment controls then mount as soon as our scripts run, and a
+half-typed comment comes back with them, while rounds still start at
+`DOMContentLoaded`. Only a mock whose own scripts cannot tell is sent this way:
+each is written in the page, runs as it is parsed, and uses nothing that reads
+a picture's address, copies its element, waits for its load or waits for the
+page. Every other mock is sent, and starts, as its file has it, and so is a
+round fetched to be swapped in.
+
+**What the mock's load report calls content** (`mock-host-report.ts`). For a
+mock whose pictures come late, `msToContent` is when it can be read and
+commented on: the markup is in, the comment controls are up, and the inline
+pictures on the first screen are back. For any other it is when the page is
+parsed, as it always was. `msToFrameParsed` is when the whole page is parsed,
+late pictures included, and is what `msToContent` meant for every mock before
+January 2027. `msBeforeClock`
 is the time from the tap to the start of the page's clock, which none of the
 other stamps hold. Safari starts the clock of a page with a window of its own
 late, so on the frame hostname about 350 ms went unreported.

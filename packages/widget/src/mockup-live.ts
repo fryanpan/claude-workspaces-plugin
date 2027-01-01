@@ -411,17 +411,6 @@ export function startMockupLive(cfg: Config): void {
   });
 }
 
-/** Whether a script of the mock's own is still to run before the page is
- *  parsed, or waits for that: it may be what draws the page, so the reader may
- *  have nothing yet. */
-function drawsLater(doc: Document): boolean {
-  return [...doc.querySelectorAll(`script:not([${WIDGET_OWN_ATTR}])`)].some((s) =>
-    s.matches('[defer][src],[type=module]')
-      ? !s.hasAttribute('async')
-      : /DOMContentLoaded|onload|['"`]load['"`]/.test(s.textContent ?? ''),
-  );
-}
-
 // Auto-start from the tag the server wrote. `document.currentScript` is still
 // the loading tag at top-level evaluation, which is the only moment it is.
 const script = document.currentScript as HTMLScriptElement | null;
@@ -456,30 +445,24 @@ if (parsed) {
       mountHeld(widget);
     }
   };
-  const usable = (): void => window.parent.postMessage({ cw: 'usable' }, '*');
   const find = () => document.querySelector('claude-feedback-widget') as FeedbackWidgetEl | null;
-  const atParsed = (run: () => void): void =>
-    document.addEventListener('DOMContentLoaded', run, { once: true });
-  if (document.readyState !== 'loading') {
+  const start = (): void => {
     startMockupLive(parsed);
     mount(find());
-    usable();
+  };
+  const widget = find();
+  if (document.readyState !== 'loading') start();
+  else if (!pictures.late || !widget?.shadow) {
+    document.addEventListener('DOMContentLoaded', start, { once: true });
   } else {
-    // The mock's markup is all here, and its pictures may not be, so the
-    // controls do not wait for the rest of the page. Rounds do: a swap
-    // cannot start while the parser is still adding to the body.
-    const widget = find();
-    const early = !!widget?.shadow;
-    if (early) mount(widget);
-    atParsed(() => {
-      startMockupLive(parsed);
-      if (!early) mount(find());
-    });
-    if (early && !drawsLater(document)) {
-      // Words typed before a reload come back now, before the reader can
-      // start others: load is after the last of the pictures.
-      if (pictures.late) window.dispatchEvent(new Event(DRAFTS_ARRIVED));
-      pictures.onFirstScreen(usable);
-    } else atParsed(usable);
+    // The mock's markup is all here and its pictures are not, so the controls
+    // do not wait for the rest of the page. Rounds do: a swap cannot start
+    // while the parser is still adding to the body.
+    mount(widget);
+    document.addEventListener('DOMContentLoaded', () => startMockupLive(parsed), { once: true });
+    // Words typed before a reload come back now, before the reader can start
+    // others: load is after the last of the pictures.
+    window.dispatchEvent(new Event(DRAFTS_ARRIVED));
+    pictures.onFirstScreen(() => window.parent.postMessage({ cw: 'usable' }, '*'));
   }
 }

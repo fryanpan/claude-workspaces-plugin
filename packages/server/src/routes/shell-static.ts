@@ -72,7 +72,7 @@ import {
 } from '../mockup-frame.ts';
 import { injectLinkedItems, linkedTaskItems } from '../mockup-linked-items.ts';
 import { injectMockupLive, parseVersionParam } from '../mockup-live.ts';
-import { injectPictures, takePictures } from '../mockup-pictures.ts';
+import { takePictures } from '../mockup-pictures.ts';
 import { listMockupVersions, readMockupVersion, recordMockupVersion } from '../mockup-versions.ts';
 import { injectWidget } from '../mockup-widget.ts';
 import { decodePathParam } from '../path-params.ts';
@@ -475,15 +475,13 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
         ? takePictures(html)
         : { html, tail: '' };
     const withItems = injectLinkedItems(late.html, linked);
-    const withWidget = injectPictures(
-      injectMockupLive(injectWidget(withItems, doc.meta.docId, workspaceId), {
-        docId: doc.meta.docId,
-        workspaceId,
-        version: shownVersion,
-        versions,
-      }),
-      late.tail,
-    );
+    const withLive = injectMockupLive(injectWidget(withItems, doc.meta.docId, workspaceId), {
+      docId: doc.meta.docId,
+      workspaceId,
+      version: shownVersion,
+      versions,
+    });
+    const withWidget = `${withLive}${late.tail}`;
     // A mock that loads the app voice client gets its token here, written
     // into the bytes the etag below is hashed from.
     const withVoice = withAppVoiceSeed(withWidget, () =>

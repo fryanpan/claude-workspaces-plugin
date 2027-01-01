@@ -11,26 +11,28 @@
  * response, in page order. No new request is made, so nothing new has to be
  * allowed, and the mock's file is not changed.
  *
- * ── What a mock's own script can notice ──
+ * ── Which mocks ──
  *
- * By `DOMContentLoaded` every picture is back. A script that runs before it
- * reads the stand-in's address in `src`; the size (`naturalWidth`) is right.
- * The picture's `load` event fires for the stand-in and again for the real
- * one. An `<img>` or `<image>` the script copied into the page is filled
- * (`widget/src/mock-pictures.ts`). An address it read then and put anywhere
- * else stays the stand-in's, which draws nothing: a `new Image()` kept off the
- * page, a CSS background, a link, a shadow root.
+ * By `DOMContentLoaded` the page is the one in the file. Before it, a script
+ * could read a stand-in's address, copy its element, or hear its `load`. So a
+ * mock is sent as its file has it unless every script in it is one that runs
+ * as it is parsed, is written in the page, and uses nothing on the `SEES`
+ * list. That leaves out any script from a file, `defer` or `async`, any
+ * module, and any that waits for the page to be parsed or loaded, which may
+ * be what draws it. The list is read as text, so it refuses more than it has
+ * to. It cannot see a property name a script builds as it runs
+ * (`el['s' + 'rc']`).
  *
- * ── What is left where it was ──
+ * Also as written: a mock with a content policy of its own, which could stop
+ * the scripts that put the pictures back; one with a picture in a template;
+ * one whose markup ends inside a comment, a script or a tag; and one the
+ * parser gives up on.
  *
- * A picture whose size cannot be read from its first bytes, or that carries
- * Exif data, which may turn it; anything that is not base64 in an `<img src>`
- * or an SVG `<image href>`, so a stylesheet's pictures and those a script
- * builds; every picture of a mock with a content policy of its own, which
- * could stop the scripts that put them back, or with an inline script that
- * takes a picture's pixels (`drawImage` and its like), which would take the
- * stand-in's; and all of them when they come to
- * less than `WORTH_IT` together.
+ * ── Which pictures ──
+ *
+ * The `<img src>` tags Bun's HTML parser finds, with base64 in them and a size
+ * that can be read from the first bytes. Not one with Exif data, which may
+ * turn it. None at all when they come to less than `WORTH_IT` together.
  */
 import { PICTURE_ARRIVED, pictureStub } from '@claude-workspaces/core/mock-picture-stub';
 
@@ -39,53 +41,119 @@ const PICTURE_MIN = 2 * 1024;
 /** Below this, all of them together arrive in under 60 ms at 9 Mbps. */
 const WORTH_IT = 64 * 1024;
 
-/** A span whose tags are text or inert, whole, or one tag with its quoted
- *  values, so a tag written inside either is never taken for one. */
-const SPAN =
-  /<!--[\s\S]*?(?:-->|$)|<(script|style|template|textarea|title|noscript|xmp|iframe)(?=[\s/>])[\s\S]*?(?:<\/\1\s*>|$)|<([a-z][^\s/>]*)(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
-/** The tags that draw a picture, and where each keeps its address. */
-const ADDRESSES: Record<string, string[] | undefined> = {
-  img: ['src'],
-  image: ['href', 'xlink:href'],
-};
-const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
-const INLINE = /^\s*data:image\/(?:png|jpe?g|gif|webp);base64,([A-Za-z0-9+/=\s]+)$/i;
-const OWN_POLICY = /<meta\b[^>]*content-security-policy/i;
+const INLINE = /^\s*data:image\/(?:png|jpe?g|gif|webp);base64,([A-Za-z0-9+/= \n\t]+)$/i;
 /** A mock that carries the live script itself places it where it likes. */
 const OWN_LIVE = /mockup-live\.js/i;
-/** A script that takes a picture's pixels, which it may do once. */
-const TAKES_PIXELS = /drawImage|createImageBitmap|createPattern|texImage2D|\.decode\(/;
+/** The board's own scripts, which a mock's file may name. */
+const OUR_SCRIPT = /^\/(?:widget\/[\w.-]+|widget(?:\.iife|\.esm)?)\.js$/;
+const JAVASCRIPT = /^\s*(?:$|(?:text|application)\/(?:x-)?(?:java|ecma)script)/i;
 
-const BODY_CLOSE = /<\/body\s*>(?![\s\S]*<\/body\s*>)/i;
+/** What a script has to use to tell a stand-in from its picture, or to wait
+ *  for a moment that comes at another time. */
+const SEES = new RegExp(
+  [
+    /\b(?:src|srcset|currentSrc|complete|decode|naturalWidth|naturalHeight|images|attributes)\b/,
+    /drawImage|createImageBitmap|createPattern|tex(?:Sub)?Image2D/,
+    // Writing it is fine, and is how most mocks draw.
+    /(?:inner|outer)HTML(?!\s*=(?!=))/,
+    /getHTML|XMLSerializer|MutationObserver|PerformanceObserver|getEntries/,
+    /cloneNode|cloneContents|extractContents|importNode|adoptNode|attachShadow/,
+    /getAttribute(?:NS|Names|Node)?\s*\((?!\s*['"])/,
+    // More script, which is not here to be read.
+    /\b(?:eval|import|script)\b|\bFunction\s*\(|\bdocument\s*\.\s*(?:write|open)/i,
+    /DOMContentLoaded|ready_?state|\bonload\b|\bonerror\b|'load'|"load"|`load`/i,
+  ]
+    .map((r) => r.source)
+    .join('|'),
+  'i',
+);
+/** A style rule that picks a picture by its address. */
+const STYLED_BY_ADDRESS = /\[\s*src\b/i;
 
 export interface LatePictures {
   /** The mock's markup with the stand-ins in it. */
   html: string;
-  /** The scripts that put the pictures back, for `injectPictures`. */
+  /** The scripts that put the pictures back, to go last in the page. */
   tail: string;
 }
 
 /** `html` with its large inline pictures taken out, or as it came. */
 export function takePictures(html: string): LatePictures {
   const asIs = { html, tail: '' };
-  if (OWN_POLICY.test(html) || OWN_LIVE.test(html) || TAKES_PIXELS.test(html)) return asIs;
+  if (html.length < WORTH_IT || !/;base64,/i.test(html) || OWN_LIVE.test(html)) return asIs;
   const numbers = new Map<string, number>();
   let moved = 0;
-  const out = html.replace(SPAN, (span: string, _raw: unknown, tag: string | undefined) => {
-    const names = ADDRESSES[tag?.toLowerCase() ?? ''];
-    const at = names && addressIn(span, names);
-    if (!at || at.value.length < PICTURE_MIN) return span;
-    const size = pictureSize(at.value);
-    if (!size) return span;
-    let n = numbers.get(at.value);
-    if (n === undefined) {
-      n = numbers.size;
-      numbers.set(at.value, n);
-    }
-    moved += at.value.length;
-    return `${span.slice(0, at.from)}"${pictureStub(n, size.width, size.height)}"${span.slice(at.to)}`;
-  });
-  if (moved < WORTH_IT) return asIs;
+  let leave = false;
+  let ended = false;
+  let text = '';
+  const leaveIf = (yes: boolean): void => {
+    leave ||= yes;
+  };
+  const whole = (test: (all: string) => boolean) => (chunk: HTMLRewriterTypes.Text) => {
+    text += chunk.text;
+    if (!chunk.lastInTextNode) return;
+    leaveIf(test(text));
+    text = '';
+  };
+  let runs = false;
+  let out: string;
+  try {
+    out = new HTMLRewriter()
+      .on('*', {
+        element(el) {
+          for (const [name, value] of el.attributes) {
+            if (name === 'srcdoc') leaveIf(/script|\son/i.test(value));
+            else if (/^on/i.test(name) || /^\s*javascript:/i.test(value.slice(0, 100))) {
+              const js = value.replace(/&(?:quot|apos);/g, "'");
+              leaveIf(js.includes('&#') || SEES.test(`${name} ${js}`));
+            }
+          }
+        },
+      })
+      .on('meta[http-equiv]', {
+        element(el) {
+          leaveIf(/content-security-policy/i.test(el.getAttribute('http-equiv') ?? ''));
+        },
+      })
+      .on('script', {
+        element(el) {
+          const src = el.getAttribute('src');
+          const type = el.getAttribute('type') ?? '';
+          runs = src === null && JAVASCRIPT.test(type);
+          leaveIf(src !== null ? !OUR_SCRIPT.test(src) : /^\s*module\s*$/i.test(type));
+        },
+        text: whole((all) => runs && SEES.test(all)),
+      })
+      .on('style', { text: whole((all) => STYLED_BY_ADDRESS.test(all)) })
+      .on('template img', {
+        element() {
+          leave = true;
+        },
+      })
+      .on('img', {
+        element(el) {
+          const src = el.getAttribute('src');
+          if (!src || src.length < PICTURE_MIN) return;
+          const size = pictureSize(src);
+          if (!size) return;
+          const n = numbers.get(src) ?? numbers.size;
+          numbers.set(src, n);
+          moved += src.length;
+          el.setAttribute('src', pictureStub(n, size.width, size.height));
+        },
+      })
+      // Put at the end to see that what follows the markup is read as markup.
+      .on('cw-end', {
+        element(el) {
+          ended = true;
+          el.remove();
+        },
+      })
+      .transform(`${html}<cw-end></cw-end>`);
+  } catch {
+    return asIs;
+  }
+  if (leave || !ended || moved < WORTH_IT) return asIs;
   const tail = [...numbers]
     .map(
       ([src, n]) =>
@@ -93,29 +161,6 @@ export function takePictures(html: string): LatePictures {
     )
     .join('');
   return { html: out, tail };
-}
-
-/** `html` with the pictures' scripts last in its body. */
-export function injectPictures(html: string, tail: string): string {
-  if (tail === '') return html;
-  return BODY_CLOSE.test(html)
-    ? html.replace(BODY_CLOSE, (close) => `${tail}${close}`)
-    : `${html}${tail}`;
-}
-
-/** The first of `names` on the tag, and where its value sits, quotes included. */
-function addressIn(
-  tag: string,
-  names: string[],
-): { value: string; from: number; to: number } | null {
-  for (const m of tag.matchAll(ATTR)) {
-    if (!names.includes(m[1]?.toLowerCase() ?? '')) continue;
-    const value = m[2] ?? m[3] ?? m[4];
-    if (value === undefined) return null;
-    const to = m.index + m[0].length;
-    return { value, from: to - value.length - (m[4] === undefined ? 2 : 0), to };
-  }
-  return null;
 }
 
 interface Size {

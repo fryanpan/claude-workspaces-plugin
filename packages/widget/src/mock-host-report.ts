@@ -11,16 +11,16 @@ const LOAD_DEADLINE_MS = 15_000;
  * bundle cannot import the app; the server judges it like every other page's
  * (`slow-load-alarm.ts`).
  *
- * `msToContent` is when the reader can read the mock and comment on it: its
- * markup is in, the comment controls are up, and every inline picture on the
- * first screen is back in its place. It is NOT when the whole mock is in. In
- * a large mock the pictures further down arrive after it
- * (`server/src/mockup-pictures.ts`), and `msToFrameParsed` says when they
- * had. Until 1 January 2027 `msToContent` was that later stamp, so for a
- * large mock compare an older report's content with `msToFrameParsed`.
+ * `msToContent` is when the reader can read the mock and comment on it. For
+ * most mocks that is when the whole page is parsed. For one whose pictures
+ * are sent last (`server/src/mockup-pictures.ts`) it is earlier: the markup is
+ * in, the comment controls are up, and every inline picture on the first
+ * screen is back in its place. It is NOT when the whole mock is in: that is
+ * `msToFrameParsed`, and is what `msToContent` meant for every mock before
+ * January 2027, so compare an older report's content with that.
  *
- * The frame tells of both: the live script says `usable` (`mockup-live.ts`),
- * and the bridge, the frame's first script, says `frame-ready` at the
+ * The frame tells of both: the live script of a mock with late pictures says
+ * `usable` (`mockup-live.ts`), and the bridge, the frame's first script, says `frame-ready` at the
  * document's DOMContentLoaded (`mock-bridge.ts`). Neither waits for the
  * mock's own images from other servers, fonts, map tiles and async scripts,
  * which come from servers we do not run. The frame's `load` does, and is sent
