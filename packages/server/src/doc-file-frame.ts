@@ -65,14 +65,16 @@
  * `Cross-Origin-Resource-Policy: same-origin`, which an opaque frame's
  * request is not; so those do not load. Write them in or relay them.
  */
-import { realpathSync } from 'node:fs';
+
 import type { BigIntStats } from 'node:fs';
 import { extname, join, sep } from 'node:path';
 import { SPEECH_WATCH_SCRIPT } from '@claude-workspaces/core/page-speech';
 import { GuardRefused, readBytesChecked } from './bound-path-guard.ts';
 import { isGitListed } from './doc-file-listing.ts';
 import { resolveInside } from './doc-image-store.ts';
+import { heldDrives } from './held-drives.ts';
 import { MOCK_FRAME_SANDBOX } from './mockup-frame.ts';
+import { realpathSync } from './real-path.ts';
 import { realPathUnder } from './safe-path.ts';
 import { boundFiles } from './slow-fs.ts';
 
@@ -156,6 +158,7 @@ export async function readDocFile(
   if (contained) return contained;
   const abs = resolveInside(root, segments.slice(folder.length));
   if (!abs) return { ok: false, status: 404 };
+  heldDrives.refuse(abs);
   const rel = realPathUnder(root, abs);
   if (rel === null || rel === '' || hidden(rel.split('/'))) return { ok: false, status: 404 };
   // Asked again of where a link LANDS: `data.json -> notes.txt` is not JSON.

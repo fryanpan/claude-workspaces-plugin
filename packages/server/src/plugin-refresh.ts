@@ -32,6 +32,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { readRenamedEnv } from '@claude-workspaces/core/env-names';
+import { heldDrives } from './held-drives.ts';
 import { compareSemver } from './plugin-release.ts';
 
 /** The one plugin this server knows the released version of. */
@@ -84,6 +85,7 @@ export function readInstalledPluginVersion(
   ref: string = PLUGIN_REF,
 ): string | null {
   try {
+    heldDrives.refuse(file);
     const raw = JSON.parse(readFileSync(file, 'utf8')) as {
       plugins?: Record<string, unknown>;
     };

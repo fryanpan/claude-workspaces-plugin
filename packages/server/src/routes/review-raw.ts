@@ -1,5 +1,6 @@
 import { mediaTypeOf } from '@claude-workspaces/core';
 import type { DocStore } from '../doc-store.ts';
+import { heldDrives } from '../held-drives.ts';
 import { boundFiles } from '../slow-fs.ts';
 
 /**
@@ -68,6 +69,7 @@ export async function serveReviewRaw(
       headers: { ...headers, 'content-range': `bytes */${size}` },
     });
   }
+  heldDrives.refuse(res.abs);
   const guarded = await guardedBytes(res.abs, range, size);
   if (guarded === 'too-large') {
     return j(413, { error: 'ask for a byte range: this file is too large to serve whole' });

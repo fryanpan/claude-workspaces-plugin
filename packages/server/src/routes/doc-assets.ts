@@ -18,6 +18,7 @@ import {
   storeImageBeside,
   storeImageInTree,
 } from '../doc-image-store.ts';
+import { heldDrives } from '../held-drives.ts';
 import { fileSandboxHeaders } from '../mockup-frame.ts';
 import { boundFiles } from '../slow-fs.ts';
 import type { DocResourceRouteRequest, DocRoutesContext } from './docs-routes-context.ts';
@@ -114,6 +115,7 @@ export async function handleDocAssetsRoute(
   const contained = boundFiles.guards.containedOf(asked) !== null;
   const abs = contained ? asked : resolveInside(root, namesUnder(root, asked));
   if (!abs) return missing();
+  heldDrives.refuse(abs);
   // Asked again of where a link LANDS: `chart.png -> notes.txt` is a text file.
   if (IMAGE_TYPES[extname(abs).toLowerCase()] !== type) {
     return j(415, { error: 'only images are served beside a doc' });
@@ -206,6 +208,7 @@ async function uploadImage(ctx: DocRoutesContext, rq: DocResourceRouteRequest): 
   } catch {
     return j(409, { error: 'cannot store beside this doc: outside' });
   }
+  heldDrives.refuse(md);
   const out = boundFiles.guards.containedOf(md)
     ? storeImageInTree(md, bytes, ext, imageStem(name), boundFiles.guards)
     : storeImageBeside(md, bytes, ext, imageStem(name), undefined, lands);

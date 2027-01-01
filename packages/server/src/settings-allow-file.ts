@@ -38,7 +38,7 @@
  * file and only `bin.ts` calls it; every other caller, tests included, passes
  * a path it chose.
  */
-import { chmodSync, copyFileSync, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -47,6 +47,8 @@ import {
   discardTemp,
   writeTempBeside,
 } from '@claude-workspaces/core/safe-file';
+import { heldDrives } from './held-drives.ts';
+import { realpathSync } from './real-path.ts';
 
 /** Where the owner's user settings live: `$CLAUDE_CONFIG_DIR/settings.json`,
  *  else `~/.claude/settings.json`. Called from `bin.ts` alone. */
@@ -94,6 +96,7 @@ function target(path: string): string {
 function readBytes(path: string): { ok: true; bytes: string | null } | { ok: false } {
   if (!existsSync(path)) return { ok: true, bytes: null };
   try {
+    heldDrives.refuse(path);
     return { ok: true, bytes: readFileSync(path, 'utf8') };
   } catch {
     return { ok: false };

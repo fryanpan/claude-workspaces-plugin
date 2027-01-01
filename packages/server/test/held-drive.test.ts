@@ -168,6 +168,12 @@ describe('the external drive holds every open', () => {
 
     const events: string[] = [];
     holdOn();
+    // The server asks the drive once a second. From the first ask that is not
+    // answered, a request waits at the door. A synchronous open in the moment
+    // before it still stops the server, which is the part left over.
+    await waitFor(() => heldCalls('async').length > 0, {
+      describe: 'the server to ask the drive',
+    });
     const valve = setTimeout(() => {
       events.push('let go');
       letGo();

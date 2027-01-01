@@ -1,4 +1,5 @@
 import { basename, extname } from 'node:path';
+import { heldDrives } from '../held-drives.ts';
 import { fileSandboxHeaders } from '../mockup-frame.ts';
 import { isOnBox } from './mount-routes-context.ts';
 import type { MountRouteRequest, MountRoutesContext } from './mount-routes-context.ts';
@@ -117,6 +118,7 @@ export function serveMountedFile(
   }
   // Streamed, never read whole: the response must not be bounded by memory
   // when the file is one of the multi-gigabyte ones a mount exists to hold.
+  heldDrives.refuse(found.abs);
   return new Response(Bun.file(found.abs), { headers });
 }
 

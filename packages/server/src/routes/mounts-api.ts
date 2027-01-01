@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Hono, type MiddlewareHandler } from 'hono';
+import { heldDrives } from '../held-drives.ts';
 import {
   MEETING_RETENTIONS,
   applyMeetingGitignore,
@@ -349,6 +350,7 @@ export function mountsApi(ctx: MountRoutesContext) {
               400,
             );
           }
+          heldDrives.refuse(path);
           const at = mounts.locate(path);
           if (!at) return c.json({ error: 'not-a-repo', path }, 400);
           const current = mounts.meetingsOf(at.repoKey);

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readDiscovery } from '@claude-workspaces/core/discovery-file';
+import { discoveryDir } from '@claude-workspaces/core/machine-paths';
 import { parseImportBoards } from '../../../infra/project-machine/board-import-store.ts';
 import { startTestGoogle, testSignInOptions } from './auth/test-signin.ts';
 import { MISSING_DATA_DIR, dataDirFromArgs } from './data-dir.ts';
@@ -11,6 +12,7 @@ import { confirmDeployBoot, deployLogPath } from './deploy-log.ts';
 import { shutdownExitCode } from './deploy-restart.ts';
 import { resolveServerGit } from './git-binary.ts';
 import { resolveGoogleMapsKey } from './google-maps-key.ts';
+import { heldDrives } from './held-drives.ts';
 import { homeRemotesFromEnv } from './home-remotes.ts';
 import { cacheDiscoveryReads } from './liveness.ts';
 import { installLogSquelch } from './log-squelch.ts';
@@ -390,7 +392,11 @@ while (!handle) {
       // test that fell through to this would be reading whichever server the
       // developer's own `~/.claude` happens to name. Cached because
       // `GET /api/deploy` is the route the supervisor probes every 30s.
-      discoveryEntry: cacheDiscoveryReads(() => readDiscovery(homedir())),
+      // Refused on a held drive, so the last reading answers.
+      discoveryEntry: cacheDiscoveryReads(() => {
+        heldDrives.refuse(discoveryDir(homedir()));
+        return readDiscovery(homedir());
+      }),
       // The one construction of the secret writer, and the reason the option
       // has no default. macOS only: the store IS the login Keychain, so on
       // any other platform there is nowhere to put a value and the door

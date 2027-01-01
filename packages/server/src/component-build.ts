@@ -48,7 +48,7 @@
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { type BigIntStats, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { type BigIntStats, existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -62,6 +62,8 @@ import * as esbuild from 'esbuild';
 import { type CdnStore, cdnImportRefusal, resolveCdnImport } from './component-cdn.ts';
 import { serverGit } from './git-binary.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
+import { heldDrives } from './held-drives.ts';
+import { realpathSync } from './real-path.ts';
 import type { Contained } from './tree-fs.ts';
 
 /** The most a built bundle may weigh. */
@@ -133,10 +135,9 @@ export type BuildOutcome =
   | { ok: true; code: string; hash: string; watch: string[] }
   | { ok: false; error: string; watch: string[] };
 
-/** The git work tree `dir` is in, as a real path, or null. Null too where
- *  no git may run (`gitBarred`). */
+/** The git work tree `dir` is in, as a real path; null where no git may run. */
 export function gitWorkTree(dir: string): Promise<string | null> {
-  if (gitBarred(dir)) return Promise.resolve(null);
+  if (heldDrives.held(dir) || gitBarred(dir)) return Promise.resolve(null);
   return new Promise((done) => {
     const args = hardenedGitArgs(['-C', dir, 'rev-parse', '--show-toplevel']);
     const child = spawn(serverGit(), args, {
@@ -160,10 +161,9 @@ export function gitWorkTree(dir: string): Promise<string | null> {
   });
 }
 
-/** Whether git ignores `rel` in `workTree`. A tracked file is never ignored.
- *  Where no git may run, every file counts as ignored. */
+/** Whether git ignores `rel` in `workTree`: never a tracked file, and any where no git may run. */
 function gitIgnores(workTree: string, rel: string): Promise<boolean> {
-  if (gitBarred(workTree)) return Promise.resolve(true);
+  if (heldDrives.held(workTree) || gitBarred(workTree)) return Promise.resolve(true);
   return new Promise((done) => {
     const args = hardenedGitArgs(['-C', workTree, 'check-ignore', '-q', '--', rel]);
     const child = spawn(serverGit(), args, { stdio: 'ignore', env: hardenedGitEnv() });
