@@ -86,6 +86,15 @@ export function gitCommonDir(worktreeRoot: string): string | null {
   }
 }
 
+/** For a caller told there is no common dir at `worktreeRoot`, and about to act
+ *  on it: throws `DriveHeldError` when that is only because the worktree, or
+ *  the git folder its `.git` file names, is on a held drive. */
+export function refuseUnreadGitDir(worktreeRoot: string): void {
+  heldDrives.refuse(worktreeRoot);
+  const named = readLine(join(worktreeRoot, '.git'), /^gitdir:\s*(.+?)\s*$/m);
+  if (named) heldDrives.refuse(resolvePath(worktreeRoot, named));
+}
+
 /**
  * The durable spelling of a repoRoot: the MAIN checkout's root. An origin repo (or
  * notes home) declared from a linked worktree would otherwise die with that

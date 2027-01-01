@@ -168,16 +168,21 @@ describe('/api/repos', () => {
 
     it('makes no doc for a file while another copy of it is on a held drive', async () => {
       const ws = await seedBoard();
-      const create = () =>
+      const create = (root = main) =>
         send(`/workspaces/${ws}/docs`, {
           method: 'POST',
-          body: JSON.stringify({ docId: 'plan', type: 'markdown', sourceUrl: join(main, rel) }),
+          body: JSON.stringify({ docId: 'plan', type: 'markdown', sourceUrl: join(root, rel) }),
         });
-      const held = spyOn(heldDrives, 'held').mockImplementation((p) => p.startsWith(wt));
-      try {
-        expect((await create()).status).toBe(503);
-      } finally {
-        held.mockRestore();
+      for (const [away, from] of [
+        [wt, main],
+        [main, wt],
+      ] as const) {
+        const held = spyOn(heldDrives, 'held').mockImplementation((p) => p.startsWith(away));
+        try {
+          expect((await create(from)).status).toBe(503);
+        } finally {
+          held.mockRestore();
+        }
       }
       const key = docKeyForPath(join(main, rel))?.docKey ?? '';
       expect(key).not.toBe('');

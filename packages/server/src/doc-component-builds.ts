@@ -217,6 +217,8 @@ export class DocComponentBuilds {
         workTree: this.walled(md) ? null : await this.workTreeOf(md),
         ...(grants ? { granted: (p: string) => grants.covers(p) } : {}),
       });
+      // Built while the drive stopped, it may lack files that are there.
+      if (heldDrives.held(md)) return;
       // Stamped before the build where the paths were known, so a save
       // landing mid-build still differs on the next sweep.
       const fresh = await this.stamp(outcome.watch.filter((p) => !seen.has(p)));

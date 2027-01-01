@@ -7,6 +7,7 @@ import {
   findWorktreeRoot,
   gitCommonDir,
   listRepoWorktrees,
+  refuseUnreadGitDir,
 } from './doc-origin-repo.ts';
 import { gitBarred, readLine } from './git-hardening.ts';
 import { heldDrives } from './held-drives.ts';
@@ -229,7 +230,7 @@ export function repoIdentityAt(pathInRepo: string): RepoIdentity | null {
   if (!commonDir) {
     // "Not read" is not "no repository": an identity settled on that
     // would be written down and kept.
-    heldDrives.refuse(worktreeRoot);
+    refuseUnreadGitDir(worktreeRoot);
     return null;
   }
   const mainRoot = canonicalRepoRoot(worktreeRoot);

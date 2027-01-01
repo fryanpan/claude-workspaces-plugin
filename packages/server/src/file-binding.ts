@@ -37,6 +37,7 @@ import {
   type OriginRepoPlacement,
   canonicalRepoRoot,
   normalizeDocOriginRepo,
+  refuseUnreadGitDir,
   resolveOriginRepoCheckout,
   verifyPathInOriginRepo,
 } from './doc-origin-repo.ts';
@@ -1447,13 +1448,13 @@ export class FileBindings {
     }
     const norm = normalizeDocOriginRepo(input);
     if (!norm.ok) return { ok: false, error: 'invalid-home', detail: norm.error };
-    heldDrives.refuse(norm.home.repoRoot);
     // The repo must at least exist as a repo — a typo'd repoRoot pinned
     // as-is would park the doc forever with a message blaming the branch.
     // Store the MAIN checkout's root, not the caller's spelling: a home
     // declared from a linked worktree must survive that worktree's removal.
     const canonRoot = canonicalRepoRoot(norm.home.repoRoot);
     if (canonRoot === null) {
+      refuseUnreadGitDir(norm.home.repoRoot);
       return {
         ok: false,
         error: 'invalid-home',
