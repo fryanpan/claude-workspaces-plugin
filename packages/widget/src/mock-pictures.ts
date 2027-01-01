@@ -49,7 +49,7 @@ export function fillPictures(window: Window & typeof globalThis): LatePictures {
     if (missing) return;
     missing = new Set();
     for (const [n, els] of waiting) {
-      for (const el of els) if (onScreen(el.getBoundingClientRect(), window)) missing.add(n);
+      for (const el of els) if (onScreen(el, window)) missing.add(n);
     }
     if (missing.size === 0) tell();
   };
@@ -105,13 +105,10 @@ export function fillPictures(window: Window & typeof globalThis): LatePictures {
   };
 }
 
-function onScreen(r: DOMRect, window: Window): boolean {
-  return (
-    r.width > 0 &&
-    r.height > 0 &&
-    r.bottom > 0 &&
-    r.right > 0 &&
-    r.top < window.innerHeight &&
-    r.left < window.innerWidth
-  );
+function onScreen(el: HTMLImageElement, window: Window): boolean {
+  const r = el.getBoundingClientRect();
+  if (r.top >= window.innerHeight || r.left >= window.innerWidth) return false;
+  // A lazy one may have no size until it is asked for, so its place counts.
+  if (el.loading === 'lazy' && !el.complete && r.height === 0) return r.bottom >= 0;
+  return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0;
 }

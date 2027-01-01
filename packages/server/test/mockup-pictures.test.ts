@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { PICTURE_ARRIVED, stubbedPicture } from '@claude-workspaces/core/mock-picture-stub';
-import { takePictures } from '../src/mockup-pictures.ts';
+import { picturesLast } from '../src/mockup-pictures.ts';
 
 const BODY = Buffer.alloc(90 * 1024, 7);
 const be16 = (n: number) => [n >> 8, n & 255];
@@ -33,8 +33,15 @@ const webp = inline('webp', [
 ]);
 const turned = inline('jpeg', [[0xff, 0xd8, 0xff, 0xe1], be16(16), 'Exif\0\0', ...SOF]);
 
-const page = (body: string, head = '') =>
-  `<!doctype html><html><head>${head}</head><body>${body}</body></html>`;
+/** Our live script, as the route has written it into the page by then. */
+const LIVE = '<script data-feedback-widget data-cw-live>window.src = 1</script>';
+const turnedLate = inline(
+  'png',
+  [[0x89], 'PNG\r\n\x1a\n', be32(13), 'IHDR', be32(400), be32(300)],
+  Buffer.concat([BODY, Buffer.from('eXIf', 'latin1')]),
+);
+const page = (body: string) =>
+  `<!doctype html><html><head></head><body>${body}${LIVE}</body></html>`;
 
 /** The page a browser ends with: each picture's script run, then gone. */
 function putBack(html: string): string {
@@ -61,22 +68,21 @@ describe("a mock's large inline pictures", () => {
     ['webp', webp],
   ])('moves a %s and holds its place at its own size', (_kind, src) => {
     const html = page(`<img alt="a > b" src="${src}" width=40><p>Noon.</p>`);
-    const late = takePictures(html);
-    expect(late.html).not.toContain(src);
-    expect(late.html).toContain('width=%27400%27 height=%27300%27');
-    expect(late.html).toContain('<img alt="a > b" src="');
-    const sent = late.html + late.tail;
-    expect(sent.indexOf(src)).toBeGreaterThan(sent.indexOf('<p>Noon.</p>'));
+    const sent = picturesLast(html);
+    expect(sent.split(src)).toHaveLength(2);
+    expect(sent.indexOf(src)).toBeGreaterThan(sent.indexOf(LIVE));
+    expect(sent).toContain('width=%27400%27 height=%27300%27');
+    expect(sent).toContain('<img alt="a > b" src="');
     expect(putBack(sent)).toBe(html);
   });
 
   it('sends a picture used twice once, and the rest in page order', () => {
     const html = page(`<img src="${png}"><img src="${gif}"><img src="${png}"><img src="${jpeg}">`);
-    const late = takePictures(html);
-    expect(late.tail.split(png)).toHaveLength(2);
-    expect(late.tail.indexOf(png)).toBeLessThan(late.tail.indexOf(gif));
-    expect(late.tail.indexOf(gif)).toBeLessThan(late.tail.indexOf(jpeg));
-    expect(putBack(late.html + late.tail)).toBe(html);
+    const sent = picturesLast(html);
+    expect(sent.split(png)).toHaveLength(2);
+    expect(sent.indexOf(png)).toBeLessThan(sent.indexOf(gif));
+    expect(sent.indexOf(gif)).toBeLessThan(sent.indexOf(jpeg));
+    expect(putBack(sent)).toBe(html);
   });
 
   it.each([
@@ -92,7 +98,7 @@ describe("a mock's large inline pictures", () => {
     ['an address', '<img src="/pier.png">'],
   ])('leaves %s alone', (_what, body) => {
     const html = page(body);
-    expect(takePictures(html)).toEqual({ html, tail: '' });
+    expect(picturesLast(html)).toBe(html);
   });
 
   it.each([
@@ -103,7 +109,11 @@ describe("a mock's large inline pictures", () => {
     ['a page that ends in a script', `<img src="${png}"><script>draw()`],
     ['a page that ends in a tag', `<img src="${png}"><a title="`],
     ['a picture beside a template of pictures', `<img src="${png}"><template><img></template>`],
-    ['the live script', `<img src="${png}"><script src="/widget/mockup-live.js"></script>`],
+    [
+      'a live script that is not in the page yet',
+      `<img src="${png}"><script src="/w.js"></script>`,
+    ],
+    ['a PNG turned after its picture', `<img src="${turnedLate}">`],
     [
       'a policy',
       `<meta http-equiv="Content-Security-Policy" content="script-src 'self'"><img src="${png}">`,
@@ -114,8 +124,8 @@ describe("a mock's large inline pictures", () => {
       `<img src="${inline('gif', ['GIF89a', le16(400), le16(300)], Buffer.alloc(8 * 1024))}">`,
     ],
   ])('leaves %s alone too', (_what, body) => {
-    const html = `<!doctype html><body>${body}`;
-    expect(takePictures(html)).toEqual({ html, tail: '' });
+    const html = `<!doctype html><body>${LIVE}${body}`;
+    expect(picturesLast(html)).toBe(html);
   });
 
   it.each([
@@ -132,6 +142,9 @@ describe("a mock's large inline pictures", () => {
     ['draws once the page is parsed', "document.addEventListener('DOMContentLoaded', draw)"],
     ['draws once the page is loaded', 'addEventListener("load", draw)'],
     ['asks how far the page is', "if (document.readyState === 'loading') wait()"],
+    ['waits for the fonts', 'document.fonts.ready.then(draw)'],
+    ['draws once the page is shown', "addEventListener('pageshow', draw)"],
+    ['empties the body', 'document.body.replaceChildren(screen)'],
     ['brings more script', "document.body.append(document.createElement('script'))"],
     ['runs text', 'eval(text)'],
   ])('leaves a mock whose script %s alone', (_what, js) => {
@@ -139,7 +152,7 @@ describe("a mock's large inline pictures", () => {
       page(`<img src="${png}"><script>${js}</script>`),
       page(`<img src="${png}"><button onclick="${js.replaceAll('"', '&quot;')}">Pier</button>`),
     ]) {
-      expect(takePictures(html)).toEqual({ html, tail: '' });
+      expect(picturesLast(html)).toBe(html);
     }
   });
 
@@ -151,7 +164,17 @@ describe("a mock's large inline pictures", () => {
     ['in a page inside it', '<iframe srcdoc="<script>parent.draw()</script>"></iframe>'],
   ])('leaves a mock with a script %s alone', (_what, markup) => {
     const html = page(`<img src="${png}">${markup}`);
-    expect(takePictures(html)).toEqual({ html, tail: '' });
+    expect(picturesLast(html)).toBe(html);
+  });
+
+  it('leaves a page where our live script is missing, or is not one of its scripts', () => {
+    for (const rest of ['', `<!-- ${LIVE} -->`, `<textarea>${LIVE}</textarea>`, `<div>${LIVE}`]) {
+      const html = `<!doctype html><body><img src="${png}">${rest}`;
+      expect(picturesLast(html)).toBe(html);
+    }
+    // CONTROL: the same page with the script where the route puts it.
+    const good = `<!doctype html><body><img src="${png}"><div></div>${LIVE}`;
+    expect(picturesLast(good)).not.toBe(good);
   });
 
   it('still moves the pictures of a mock whose scripts can tell nothing', () => {
@@ -159,11 +182,11 @@ describe("a mock's large inline pictures", () => {
       `<img src="${png}"><p id="tide"></p>` +
         "<script>tide.innerHTML = '<b>Noon</b>'; tide.classList.remove('wait')</script>" +
         '<script type="application/json">{"src":"load"}</script>' +
-        '<script src="/widget.iife.js"></script>' +
+        '<script data-feedback-widget>el.outerHTML</script>' +
         '<button onclick="tide.hidden = true">Hide</button>',
     );
-    const late = takePictures(html);
-    expect(late.tail).toContain(png);
-    expect(putBack(late.html + late.tail)).toBe(html);
+    const sent = picturesLast(html);
+    expect(sent.indexOf(png)).toBeGreaterThan(sent.indexOf(LIVE));
+    expect(putBack(sent)).toBe(html);
   });
 });

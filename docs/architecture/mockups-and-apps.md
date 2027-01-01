@@ -118,13 +118,16 @@ half-typed comment comes back with them, while rounds still start at
 `DOMContentLoaded`. Only a mock whose own scripts cannot tell is sent this way:
 each is written in the page, runs as it is parsed, and uses nothing that reads
 a picture's address, copies its element, waits for its load or waits for the
-page. Every other mock is sent, and starts, as its file has it, and so is a
-round fetched to be swapped in.
+page. Every other mock is sent, and starts, as its file has it. So is a round
+fetched to be swapped in, and a mock opened over plain http from another
+machine, whose browser does not say that it asks for a frame.
 
 **What the mock's load report calls content** (`mock-host-report.ts`). For a
 mock whose pictures come late, `msToContent` is when it can be read and
-commented on: the markup is in, the comment controls are up, and the inline
-pictures on the first screen are back. For any other it is when the page is
+commented on: the markup is in, the comment controls are up, the inline
+pictures on the first screen are back, and the page has been painted since. A
+mock that draws later still, from a fetch or a long timer, is not waited for.
+For any other it is when the page is
 parsed, as it always was. `msToFrameParsed` is when the whole page is parsed,
 late pictures included, and is what `msToContent` meant for every mock before
 January 2027. `msBeforeClock`

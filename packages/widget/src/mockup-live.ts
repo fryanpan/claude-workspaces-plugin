@@ -458,11 +458,14 @@ if (parsed) {
     // The mock's markup is all here and its pictures are not, so the controls
     // do not wait for the rest of the page. Rounds do: a swap cannot start
     // while the parser is still adding to the body.
-    mount(widget);
     document.addEventListener('DOMContentLoaded', () => startMockupLive(parsed), { once: true });
+    mount(widget);
     // Words typed before a reload come back now, before the reader can start
     // others: load is after the last of the pictures.
     window.dispatchEvent(new Event(DRAFTS_ARRIVED));
-    pictures.onFirstScreen(() => window.parent.postMessage({ cw: 'usable' }, '*'));
+    // Once the page has been painted again, for a mock that draws itself in a
+    // timer or a frame of its own.
+    const painted = (say: () => void) => requestAnimationFrame(() => requestAnimationFrame(say));
+    pictures.onFirstScreen(() => painted(() => window.parent.postMessage({ cw: 'usable' }, '*')));
   }
 }

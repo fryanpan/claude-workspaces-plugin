@@ -15,7 +15,9 @@ const LOAD_DEADLINE_MS = 15_000;
  * most mocks that is when the whole page is parsed. For one whose pictures
  * are sent last (`server/src/mockup-pictures.ts`) it is earlier: the markup is
  * in, the comment controls are up, and every inline picture on the first
- * screen is back in its place. It is NOT when the whole mock is in: that is
+ * screen is back in its place, and the page has been painted since. A mock
+ * that draws later still, from an answer or a long timer, is not waited for,
+ * as it never was. It is NOT when the whole mock is in: that is
  * `msToFrameParsed`, and is what `msToContent` meant for every mock before
  * January 2027, so compare an older report's content with that.
  *
@@ -65,7 +67,7 @@ export function reportMockLoad(
     if (sent) return;
     sent = true;
     clearTimeout(deadline);
-    const content = usable ?? ready ?? loaded;
+    const content = ready === null ? (usable ?? loaded) : Math.min(usable ?? ready, ready);
     post(`/workspaces/${encodeURIComponent(workspaceId)}/load-reports`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

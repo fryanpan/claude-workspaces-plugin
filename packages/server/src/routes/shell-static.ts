@@ -61,7 +61,7 @@ import {
   readMockupCapture,
   readMockupHtml,
 } from '../mockup-capture.ts';
-import { injectFrameScripts, readAsset } from '../mockup-frame-scripts.ts';
+import { injectFrameScripts } from '../mockup-frame-scripts.ts';
 import {
   MOCK_FRAME_CSP,
   MOCK_HOST_HEADERS,
@@ -72,7 +72,7 @@ import {
 } from '../mockup-frame.ts';
 import { injectLinkedItems, linkedTaskItems } from '../mockup-linked-items.ts';
 import { injectMockupLive, parseVersionParam } from '../mockup-live.ts';
-import { takePictures } from '../mockup-pictures.ts';
+import { WEARS_OUR_MARK, picturesLast } from '../mockup-pictures.ts';
 import { listMockupVersions, readMockupVersion, recordMockupVersion } from '../mockup-versions.ts';
 import { injectWidget } from '../mockup-widget.ts';
 import { decodePathParam } from '../path-params.ts';
@@ -467,27 +467,22 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
         },
       });
     }
-    // A frame being opened gets a large mock's pictures after our scripts. A
-    // round fetched to be swapped in comes whole, and so does a page with no
-    // live script to put them back.
-    const late =
-      req.headers.get('sec-fetch-dest') === 'iframe' && readAsset(widgetDist, 'mockup-live.js')
-        ? takePictures(html)
-        : { html, tail: '' };
-    const withItems = injectLinkedItems(late.html, linked);
-    const withLive = injectMockupLive(injectWidget(withItems, doc.meta.docId, workspaceId), {
+    const withItems = injectLinkedItems(html, linked);
+    const withWidget = injectMockupLive(injectWidget(withItems, doc.meta.docId, workspaceId), {
       docId: doc.meta.docId,
       workspaceId,
       version: shownVersion,
       versions,
     });
-    const withWidget = `${withLive}${late.tail}`;
     // A mock that loads the app voice client gets its token here, written
     // into the bytes the etag below is hashed from.
     const withVoice = withAppVoiceSeed(withWidget, () =>
       mayMintAppVoice ? appVoiceSeed(workspaceId, doc.meta.docId) : null,
     );
-    const body = injectFrameScripts(withVoice, url, widgetDist, markdownAppDist);
+    const whole = injectFrameScripts(withVoice, url, widgetDist, markdownAppDist);
+    // Only for a frame being opened: a round fetched to be swapped in comes whole.
+    const opened = req.headers.get('sec-fetch-dest') === 'iframe';
+    const body = opened && !WEARS_OUR_MARK.test(html) ? picturesLast(whole) : whole;
     return new Response(body, {
       headers: {
         'content-type': 'text/html; charset=utf-8',

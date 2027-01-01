@@ -21,12 +21,13 @@
  * module, and any that waits for the page to be parsed or loaded, which may
  * be what draws it. The list is read as text, so it refuses more than it has
  * to. It cannot see a property name a script builds as it runs
- * (`el['s' + 'rc']`).
+ * (`el['s' + 'rc']`), or a rule on the address in a stylesheet from elsewhere.
  *
  * Also as written: a mock with a content policy of its own, which could stop
  * the scripts that put the pictures back; one with a picture in a template;
- * one whose markup ends inside a comment, a script or a tag; and one the
- * parser gives up on.
+ * one the parser gives up on; and one where it does not meet our live script
+ * as a script of the page, in no box left open, with markup after it. This is
+ * why it reads the page as it will be sent, with our own scripts in it.
  *
  * ── Which pictures ──
  *
@@ -42,11 +43,10 @@ const PICTURE_MIN = 2 * 1024;
 const WORTH_IT = 64 * 1024;
 
 const INLINE = /^\s*data:image\/(?:png|jpe?g|gif|webp);base64,([A-Za-z0-9+/= \n\t]+)$/i;
-/** A mock that carries the live script itself places it where it likes. */
-const OWN_LIVE = /mockup-live\.js/i;
-/** The board's own scripts, which a mock's file may name. */
-const OUR_SCRIPT = /^\/(?:widget\/[\w.-]+|widget(?:\.iife|\.esm)?)\.js$/;
-const JAVASCRIPT = /^\s*(?:$|(?:text|application)\/(?:x-)?(?:java|ecma)script)/i;
+const JAVASCRIPT = /^\s*(?:$|(?:text|application)\/(?:x-)?(?:java|ecma|j|live)script)/i;
+
+/** In a mock's own file, a script we would take for ours and not read. */
+export const WEARS_OUR_MARK = /data-feedback-widget|data-cw-live/i;
 
 /** What a script has to use to tell a stand-in from its picture, or to wait
  *  for a moment that comes at another time. */
@@ -61,6 +61,9 @@ const SEES = new RegExp(
     /getAttribute(?:NS|Names|Node)?\s*\((?!\s*['"])/,
     // More script, which is not here to be read.
     /\b(?:eval|import|script)\b|\bFunction\s*\(|\bdocument\s*\.\s*(?:write|open)/i,
+    /\bpageshow\b|\bfonts\b|\.timing\b/,
+    // With the body emptied, a picture still arriving would not be put back.
+    /replaceChildren|\bbody\s*\.\s*(?:innerHTML|textContent|innerText)/,
     /DOMContentLoaded|ready_?state|\bonload\b|\bonerror\b|'load'|"load"|`load`/i,
   ]
     .map((r) => r.source)
@@ -70,32 +73,32 @@ const SEES = new RegExp(
 /** A style rule that picks a picture by its address. */
 const STYLED_BY_ADDRESS = /\[\s*src\b/i;
 
-export interface LatePictures {
-  /** The mock's markup with the stand-ins in it. */
-  html: string;
-  /** The scripts that put the pictures back, to go last in the page. */
-  tail: string;
-}
+/** The live script, and the same left inside a box of the mock's. */
+const LIVE = 'script[data-cw-live]';
+const LIVE_IN_BOX = ['div', 'main', 'section', 'article'].map((t) => `${t} ${LIVE}`).join(',');
 
-/** `html` with its large inline pictures taken out, or as it came. */
-export function takePictures(html: string): LatePictures {
-  const asIs = { html, tail: '' };
-  if (html.length < WORTH_IT || !/;base64,/i.test(html) || OWN_LIVE.test(html)) return asIs;
+/** A frame's page, as it is about to be sent, with the mock's large inline
+ *  pictures last in it, or as it came. */
+export function picturesLast(html: string): string {
+  if (html.length < WORTH_IT || !/;base64,/i.test(html)) return html;
   const numbers = new Map<string, number>();
   let moved = 0;
   let leave = false;
+  let live = false;
   let ended = false;
-  let text = '';
   const leaveIf = (yes: boolean): void => {
     leave ||= yes;
   };
+  let text = '';
   const whole = (test: (all: string) => boolean) => (chunk: HTMLRewriterTypes.Text) => {
     text += chunk.text;
     if (!chunk.lastInTextNode) return;
     leaveIf(test(text));
     text = '';
   };
+  /** Whether the script being read is one of the mock's that runs. */
   let runs = false;
+  const itsText = whole((all) => SEES.test(all));
   let out: string;
   try {
     out = new HTMLRewriter()
@@ -117,12 +120,22 @@ export function takePictures(html: string): LatePictures {
       })
       .on('script', {
         element(el) {
-          const src = el.getAttribute('src');
+          const ours = el.hasAttribute('data-feedback-widget');
           const type = el.getAttribute('type') ?? '';
-          runs = src === null && JAVASCRIPT.test(type);
-          leaveIf(src !== null ? !OUR_SCRIPT.test(src) : /^\s*module\s*$/i.test(type));
+          const away = ['src', 'href', 'xlink:href'].some((name) => el.hasAttribute(name));
+          runs = !ours && !away && JAVASCRIPT.test(type);
+          // Ours has its bytes in it by now, unless there is no build.
+          leaveIf(away || (!ours && /^\s*module\s*$/i.test(type)));
+          live ||= ours && !away && type === '' && el.hasAttribute('data-cw-live');
         },
-        text: whole((all) => runs && SEES.test(all)),
+        text(chunk) {
+          if (runs) itsText(chunk);
+        },
+      })
+      .on(LIVE_IN_BOX, {
+        element() {
+          leave = true;
+        },
       })
       .on('style', { text: whole((all) => STYLED_BY_ADDRESS.test(all)) })
       .on('template img', {
@@ -142,7 +155,7 @@ export function takePictures(html: string): LatePictures {
           el.setAttribute('src', pictureStub(n, size.width, size.height));
         },
       })
-      // Put at the end to see that what follows the markup is read as markup.
+      // Put at the end to see that what follows the page is read as markup.
       .on('cw-end', {
         element(el) {
           ended = true;
@@ -151,16 +164,13 @@ export function takePictures(html: string): LatePictures {
       })
       .transform(`${html}<cw-end></cw-end>`);
   } catch {
-    return asIs;
+    return html;
   }
-  if (leave || !ended || moved < WORTH_IT) return asIs;
-  const tail = [...numbers]
-    .map(
-      ([src, n]) =>
-        `<script data-feedback-widget>${PICTURE_ARRIVED}(${n},${JSON.stringify(src)})</script>`,
-    )
-    .join('');
-  return { html: out, tail };
+  if (leave || !live || !ended || moved < WORTH_IT) return html;
+  for (const [src, n] of numbers) {
+    out += `<script data-feedback-widget>${PICTURE_ARRIVED}(${n},${JSON.stringify(src)})</script>`;
+  }
+  return out;
 }
 
 interface Size {
@@ -168,7 +178,7 @@ interface Size {
   height: number;
 }
 
-/** How much of a picture is decoded to find its size. */
+/** How much of most pictures is decoded to find the size. */
 const HEAD_CHARS = 64 * 1024;
 
 /** An inline picture's own size in pixels, or null when it is not one this
@@ -176,7 +186,9 @@ const HEAD_CHARS = 64 * 1024;
 function pictureSize(src: string): Size | null {
   const base64 = INLINE.exec(src)?.[1];
   if (!base64) return null;
-  const b = Buffer.from(base64.slice(0, HEAD_CHARS), 'base64');
+  // Whole for a PNG, which may say it is turned after its picture.
+  const head = /^\s*data:image\/png/i.test(src) ? base64 : base64.slice(0, HEAD_CHARS);
+  const b = Buffer.from(head, 'base64');
   const size = b.length < 30 ? null : (png(b) ?? gif(b) ?? webp(b) ?? jpeg(b));
   return size && size.width > 0 && size.height > 0 ? size : null;
 }

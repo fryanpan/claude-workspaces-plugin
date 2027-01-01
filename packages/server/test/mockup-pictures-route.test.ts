@@ -102,6 +102,10 @@ describe("where a mock's pictures are in the page", () => {
       'holds a page in an attribute, with no body of its own',
       '<iframe srcdoc="<html><body>Pier</body></html>"></iframe>',
     ],
+    [
+      'has a script with our mark on it',
+      '<script data-feedback-widget>show(document.images[0].src)</script></body></html>',
+    ],
     ['leaves a box open', '<div id="rows"><p>Noon.</p></body></html>'],
   ])('is where the mock has it in one that %s', async (what, rest) => {
     const was = file;
