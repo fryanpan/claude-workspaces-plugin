@@ -7,7 +7,9 @@
  * `mock-load-report-browser.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { reportMockLoad, whenParsed } from '../src/mock-host.ts';
+import { UNPROVEN } from '../src/mock-frame-address.ts';
+import { reportMockLoad } from '../src/mock-host-report.ts';
+import { whenParsed } from '../src/mock-host.ts';
 
 type Listener = (ev: MessageEvent) => void;
 
@@ -15,9 +17,10 @@ function rig() {
   let t = 0;
   const frameWindow = {} as Window;
   const loads: Array<() => void> = [];
+  const dataset: DOMStringMap = {};
   const frame = {
     contentWindow: frameWindow,
-    dataset: {},
+    dataset,
     addEventListener: (type: string, fn: () => void) => {
       if (type === 'load') loads.push(fn);
     },
@@ -49,6 +52,7 @@ function rig() {
     },
     posted,
     post,
+    dataset,
   };
 }
 
@@ -130,6 +134,39 @@ describe('the mock load report', () => {
       msToContent: 60,
       msToFrameParsed: 60,
     });
+  });
+
+  it('reports the time before its clock started beside the rest, when a tap says', () => {
+    const posted: Array<Record<string, unknown>> = [];
+    const frame = { dataset: {}, addEventListener: () => {} } as unknown as HTMLIFrameElement;
+    const post = async (_path: string, init: RequestInit) => {
+      posted.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+      return new Response('{}');
+    };
+    reportMockLoad(
+      frame,
+      'w-harbor',
+      post,
+      undefined,
+      () => 20,
+      () => 350,
+    );
+    vi.advanceTimersByTime(15_000);
+    expect(posted[0]).toEqual({ page: 'mock', msToBoot: 20, msBeforeClock: 350 });
+  });
+
+  it('does not take the refusal of a frame asked for without a ticket for its load', () => {
+    const r = rig();
+    r.dataset[UNPROVEN] = '';
+    r.at(300);
+    r.load();
+    expect(r.post).not.toHaveBeenCalled();
+    delete r.dataset[UNPROVEN];
+    r.at(700);
+    r.say('frame-ready');
+    r.at(800);
+    r.load();
+    expect(r.posted[0]).toMatchObject({ msToContent: 700, msToFrameLoad: 800 });
   });
 
   it('ignores words from any window but the frame, and words after it reported', () => {

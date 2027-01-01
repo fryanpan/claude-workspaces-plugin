@@ -40,8 +40,10 @@
  *    reconnects and syncs what it missed.
  */
 import { backInDoor } from './mock-door.ts';
+import { openFrame } from './mock-frame-address.ts';
 import { type WatchedSocket, isProbeAnswer, watchSocket } from './mock-host-liveness.ts';
 import { createHostMic, tapConfirmed } from './mock-host-mic.ts';
+import { reportMockLoad } from './mock-host-report.ts';
 import { tellFrameView } from './mock-host-view.ts';
 import {
   type RelayScope,
@@ -82,8 +84,9 @@ export interface HostEnv {
   placeholder: HTMLIFrameElement | null;
   location: { host: string; protocol: string; hash?: string; pathname?: string };
   storage: () => Pick<Storage, 'getItem'>;
-  /** Where the seen record is written: the page's own `localStorage`. */
-  keep?: () => Pick<Storage, 'setItem' | 'removeItem'>;
+  /** Where the seen record is written, and what the last frame left: the
+   *  page's own `localStorage`. */
+  keep?: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
   /** The Comments button in the bar above the frame, when the page drew one. */
   bar?: HTMLElement | null;
   /** Where the frame's drafts are kept: the page's own `sessionStorage`. */
@@ -129,9 +132,7 @@ export function hostMock(env: HostEnv): void {
   // one by name.
   seed['cw:board-origin'] = `${location.protocol}//${location.host}`;
   frame.name = `cw-mock:${JSON.stringify(seed)}`;
-  // The server wrote the page's query into the src; the fragment never
-  // reaches a server, so it is added here, where the page can read it.
-  frame.src = `${placeholder.dataset.src ?? '?cw-frame=1'}${location.hash ?? ''}`;
+  const held = openFrame(frame, scope.workspaceId, location.hash ?? '', () => env.keep?.());
   placeholder.replaceWith(frame);
   // Laid out now, not when the stylesheets are in: a mock reads its size at once.
   frame.getBoundingClientRect();
@@ -213,6 +214,7 @@ export function hostMock(env: HostEnv): void {
       to?: unknown;
     };
     const port = ev.ports[0];
+    if (m?.cw === 'frame-start') return held.started();
     if (m?.cw === 'draft') return keepDraft(m.k, m.v);
     if (m?.cw === 'seen') return keepSeen(m.k, m.v);
     if (m?.cw === 'comments-state') return barState(m as { open?: unknown; fresh?: unknown });
@@ -361,90 +363,6 @@ export function hostMock(env: HostEnv): void {
       };
     }
   });
-}
-
-/** How long the frame may take to load before the report says it never did:
- *  the app's `PAGE_LOAD_DEADLINE_MS`, so "never arrived" means the same. */
-const LOAD_DEADLINE_MS = 15_000;
-
-/**
- * The mock page's load report: one per page load. The shape is the app's
- * (`page-load-report.ts` in workspaces-app), written out here because this
- * bundle cannot import the app; the server judges it like every other page's
- * (`slow-load-alarm.ts`).
- *
- * Its content stamp is the mock document's DOMContentLoaded, which the bridge
- * (`mock-bridge.ts`, the frame's first script) announces as `frame-ready`.
- * That covers our whole path — this page, the frame's HTML with the widget
- * inlined into it, and the widget running — and stops before the mock's own
- * images, fonts, map tiles and async scripts, which are the mock author's
- * and come from servers we do not run. The frame's `load` event, which waits
- * for all of those, used to be the stamp: measured on staging, a mock whose
- * two images took 3s from another server reported 3,051ms against 52ms to
- * DOMContentLoaded. It is still sent, as `msToFrameLoad`, so the extra time
- * stays in the board's log. `msToFrameStart` is when the bridge first ran:
- * the frame's HTML had begun to arrive. `msToWidgetStart` and `msToWidgetEnd`
- * are either side of the comment widget's script (the server writes the two
- * words around it, `mockup-frame-scripts.ts`), so a gap from the frame's
- * start to the content stamp splits: between those two is our widget, and the
- * rest is the mock's own stylesheets and scripts.
- *
- * Every stamp is this page's clock read when the word arrives; the frame
- * sends no numbers. A frame that never says `frame-ready` (no bridge) is
- * stamped at its `load`, as before.
- */
-export function reportMockLoad(
-  frame: HTMLIFrameElement | null,
-  workspaceId: string,
-  post: (path: string, init: RequestInit) => Promise<Response>,
-  listen: (fn: (ev: MessageEvent) => void) => void = () => {},
-  now: () => number = () => performance.now(),
-): void {
-  if (!frame || !workspaceId) return;
-  const msToBoot = Math.round(now());
-  let frameStart: number | null = null;
-  let widgetStart: number | null = null;
-  let widgetEnd: number | null = null;
-  let ready: number | null = null;
-  let loaded: number | null = null;
-  let sent = false;
-  const send = (): void => {
-    if (sent) return;
-    sent = true;
-    clearTimeout(deadline);
-    const content = ready ?? loaded;
-    post(`/workspaces/${encodeURIComponent(workspaceId)}/load-reports`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({
-        page: 'mock',
-        msToBoot,
-        ...(content === null ? {} : { msToContent: content }),
-        ...(frameStart === null ? {} : { msToFrameStart: frameStart }),
-        ...(widgetStart === null ? {} : { msToWidgetStart: widgetStart }),
-        ...(widgetEnd === null ? {} : { msToWidgetEnd: widgetEnd }),
-        ...(loaded === null ? {} : { msToFrameLoad: loaded }),
-      }),
-    }).catch(() => {});
-  };
-  const deadline = setTimeout(send, LOAD_DEADLINE_MS);
-  listen((ev) => {
-    if (sent || ev.source !== frame.contentWindow) return;
-    const cw = (ev.data as { cw?: unknown } | null)?.cw;
-    if (cw === 'frame-start' && frameStart === null) frameStart = Math.round(now());
-    if (cw === 'widget-start' && widgetStart === null) widgetStart = Math.round(now());
-    if (cw === 'widget-end' && widgetEnd === null) widgetEnd = Math.round(now());
-    if (cw === 'frame-ready' && ready === null) ready = Math.round(now());
-  });
-  frame.addEventListener(
-    'load',
-    () => {
-      loaded = Math.round(now());
-      send();
-    },
-    { once: true },
-  );
 }
 
 /** Runs `run` once the page holds `selector`: now, or as the parser adds it.

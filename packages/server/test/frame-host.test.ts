@@ -276,11 +276,11 @@ describe('a server with the frame hostname configured', () => {
     rmSync(dataDir, { recursive: true, force: true });
   });
 
+  const hostHtml = async () =>
+    (await fetch(`${base}/workspaces/${ws}/mockups/${mock}?v=1`, { headers: BOARD() })).text();
   /** A host page's frame address, as the board hands it to the reader. */
   const frameSrc = async (): Promise<URL> => {
-    const html = await (
-      await fetch(`${base}/workspaces/${ws}/mockups/${mock}?v=1`, { headers: BOARD() })
-    ).text();
+    const html = await hostHtml();
     const src = /data-src="([^"]+)"/.exec(html)?.[1]?.replace(/&amp;/g, '&') ?? '';
     return new URL(src);
   };
@@ -302,6 +302,22 @@ describe('a server with the frame hostname configured', () => {
     expect(html).toContain(`sandbox="${FRAME_HOST_SANDBOX}"`);
   });
 
+  it('hands the page the same address without a ticket, which the cookie alone opens', async () => {
+    const html = await hostHtml();
+    const plain = /data-plain-src="([^"]+)"/.exec(html)?.[1]?.replace(/&amp;/g, '&') ?? '';
+    expect(plain).toBe(`${frameOrigin}/workspaces/${ws}/mockups/${mock}?v=1&cw-frame=1`);
+    expect(/data-ticket-kind="([^"]+)"/.exec(html)?.[1]).toMatch(/^(voice|read)$/);
+    const at = new URL(plain);
+    const ask = (headers: Record<string, string>) =>
+      onFrames(`${at.pathname}${at.search}`, { 'sec-fetch-dest': 'iframe', ...headers });
+    expect((await ask({})).status).toBe(404);
+    const { cookie } = await redeem();
+    const held = await ask({ cookie });
+    expect(held.status).toBe(200);
+    const etag = held.headers.get('etag') ?? '';
+    expect((await ask({ cookie, 'if-none-match': etag })).status).toBe(304);
+  });
+
   it('keeps the opaque same-host frame on a hostname that is not a board hostname', async () => {
     const host = await fetch(`${base}/workspaces/${ws}/mockups/${mock}`, {
       headers: { host: `localhost:${handle.port}` },
@@ -309,6 +325,7 @@ describe('a server with the frame hostname configured', () => {
     const html = await host.text();
     expect(html).toContain('data-src="?cw-frame=1"');
     expect(html).not.toContain('allow-same-origin');
+    expect(html).not.toContain('data-plain-src');
   });
 
   it('trades the ticket for a partitioned cookie and drops it from the address', async () => {

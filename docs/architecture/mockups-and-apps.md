@@ -104,8 +104,28 @@ stylesheets are still on their way. `mockup-frame-scripts.ts` writes the scripts
 stamp before the widget's script and one at its end. The mock's load report
 carries them as `msToWidgetStart` and `msToWidgetEnd`, beside `msToFrameStart`
 and `msToFrameLoad`. A slow-load alarm for a mock adds `msWidget` (between the
-two stamps) and `msMockOwn` (the rest of the time after the frame started: the
-mock's own scripts, styles and images).
+two stamps) and `msMockOwn` (the rest of the time from the frame's start to its
+content: the mock's markup, scripts and styles).
+
+**A large mock's inline pictures come after the comment controls.** When a
+frame opens a mock, `mockup-pictures.ts` (server) takes each large base64
+picture out of its tag, leaves an empty picture of the same size, and sends the
+bytes after our scripts in the same response. `mock-pictures.ts` (widget, built
+into `mockup-live.js`) puts each one back as it arrives; the two share
+`core/mock-picture-stub.ts`. By `DOMContentLoaded` the page is the one in the
+file. A mock's own script sees a difference only before that: the stand-in's
+address in `src`, an empty picture from `drawImage`, and a second `load` event.
+A copy it keeps outside the page (`new Image()`) is not filled. A round fetched
+to be swapped in comes whole. So the comment controls mount as soon as our
+scripts run, while rounds still start at `DOMContentLoaded`.
+
+**What the mock's load report calls content** (`mock-host-report.ts`): the
+markup is in, the comment controls are up, and the inline pictures on the first
+screen are back. It is not the whole mock; `msToFrameParsed` is, pictures
+included, and is what `msToContent` meant until 1 January 2027. `msBeforeClock`
+is the time from the tap to the start of the page's clock, which none of the
+other stamps hold. Safari starts the clock of a page with a window of its own
+late, so on the frame hostname about 350 ms went unreported.
 
 **The frame may ask for the microphone and the viewer's location.** Its
 `allow` attribute is `microphone; geolocation`, so a map app's "my location"
@@ -130,8 +150,13 @@ cookies. The host page writes a frame ticket into the frame's address
 (`frame-ticket.ts`), which the frame hostname trades for a partitioned cookie,
 because Safari sends a frame on another site no Access cookie. The ticket and
 the cookie are two signed formats, so a cookie cannot be redeemed for another
-one, and the cookie ends twelve hours after its ticket was minted. A share or
-collaboration visitor's page keeps the opaque frame. Request admission checks
+one, and the cookie ends twelve hours after its ticket was minted. A mock's
+host page that saw a frame start with a ticket asks for the next one on that
+board at its plain address (`mock-frame-address.ts`, widget), which saves the
+redirect and lets an unchanged mock answer 304. It only chooses which address
+to ask for first: the frame hostname checks the cookie as before, and a refused
+frame is asked for again with the ticket. An app door always takes the ticket.
+A share or collaboration visitor's page keeps the opaque frame. Request admission checks
 the frame hostname before any other kind, and answers there only a mock's
 frame, an app door's paths and the widget's public scripts, each only as the
 fetch type it is loaded as, and an app's files only to a page on the same

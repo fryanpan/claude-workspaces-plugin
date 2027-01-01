@@ -69,6 +69,14 @@ describe.skipIf(CHROME === null)('attachments on the frame-only hostname', () =>
     expect(reading.frame?.search).toBe('?cw-frame=1');
   });
 
+  it('opens again without a ticket, and with one when its cookie has gone', () => {
+    expect(new URL(reading.again.held.src).search).toBe('?cw-frame=1');
+    expect(reading.again.held.reported).toBe(true);
+    // Asked for the same way first, refused, and then let in by its ticket.
+    expect(new URL(reading.again.lost.src).search).toBe('?cw-frame=1');
+    expect(reading.again.lost.reported).toBe(true);
+  });
+
   it("CONTROL: a page on the board's own domain sets a cookie the board receives", () => {
     expect(reading.boardAfter).toContain(`${CONTROL_PLANT}=1`);
   });

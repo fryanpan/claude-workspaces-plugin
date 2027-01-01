@@ -28,6 +28,7 @@ import { ensureUserIdentity, sessionAnswerOf } from '../identity-prompt.ts';
 import { holdKeptPage } from '../kept-shell.ts';
 import { wireKeyboardInset } from '../keyboard-inset.ts';
 import { type LeadChatMount, mountLeadChat } from '../lead-chat/lead-chat-mount.ts';
+import { readyForMocks } from '../mock-ahead.ts';
 import { installNewTabClicks, openWithWindow } from '../new-tab-click.ts';
 import { createPromptsApi } from '../settings/prompts-api.ts';
 import {
@@ -940,6 +941,7 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   }
   // Cmd/Ctrl, Shift and middle clicks on every `data-href` row, button and
   // nav item open that address in a new tab instead of moving this page.
+  readyForMocks(document);
   installNewTabClicks(document, openWithWindow(document.defaultView ?? globalThis));
   // Rail collapse — the rail's own behaviour, so it lives beside the markup
   // it toggles (`board-shell.ts`). Persisted, so the choice survives reloads.

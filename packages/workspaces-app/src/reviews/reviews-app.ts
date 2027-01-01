@@ -31,6 +31,7 @@ import { mountWalkthroughIsland, walkthroughData } from '../board/walkthrough-is
 import { browserStorage } from '../boot-env.ts';
 import { mountCoachCard } from '../coach-card.ts';
 import { ensureUserIdentity, sessionAnswerOf } from '../identity-prompt.ts';
+import { readyForMocks } from '../mock-ahead.ts';
 import { installNewTabClicks, openWithWindow } from '../new-tab-click.ts';
 import { startPageLoadReport } from '../page-load-report.ts';
 import { keepFollowingHere } from '../presence/carried-follow.ts';
@@ -224,6 +225,7 @@ async function boot(): Promise<void> {
   if (rail) {
     rail.innerHTML = navRailItemsHtml() + NAV_COLLAPSE_HTML + navDockHtml();
     wireNavCollapse(document, localStorage);
+    readyForMocks(document);
     installNewTabClicks(document, openWithWindow(window));
     for (const btn of rail.querySelectorAll<HTMLButtonElement>('.board-nav-item[data-nav]')) {
       btn.addEventListener('click', () => {
