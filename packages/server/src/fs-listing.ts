@@ -7,6 +7,7 @@ import {
   scanFolderPathsOrThrow,
 } from './fs-scan.ts';
 import { gitBarred } from './git-hardening.ts';
+import { DriveHeldError } from './held-drives.ts';
 import { heldSizes, sumOf, tracked } from './held-sizes.ts';
 import { realPathUnder } from './safe-path.ts';
 
@@ -384,6 +385,7 @@ function refreshListing(
   try {
     paths = scanFolderPathsOrThrow(root, include);
   } catch (err) {
+    if (err instanceof DriveHeldError && keep) return keep;
     if (!(err instanceof GitListingFailed)) throw err;
     console.error(`[fs-listing] ${err.message}`);
     return keep ?? storeListing(key, { at: now, paths: new Set() });

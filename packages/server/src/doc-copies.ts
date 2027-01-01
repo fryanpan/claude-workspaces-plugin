@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { checkoutBranch } from './doc-origin-repo.ts';
 import { serverGit } from './git-binary.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
+import { heldDrives } from './held-drives.ts';
 import type { RepoRegistry } from './repo-registry.ts';
 import { boundFiles } from './slow-fs.ts';
 import { syncWaits } from './sync-waits.ts';
@@ -90,6 +91,7 @@ function hashOf(path: string): string | null {
   try {
     // Under a walled lead's root, read as every bound file is there.
     const guards = boundFiles.guards;
+    heldDrives.refuse(path);
     const bytes = guards.covers(path) ? guards.readSync(path) : readFileSync(path);
     return createHash('sha256').update(bytes).digest('hex');
   } catch {
@@ -121,7 +123,7 @@ function isUncommitted(
 ): boolean | undefined {
   const left = remainingMs();
   if (left <= 0) return undefined;
-  if (gitBarred(root)) return undefined;
+  if (heldDrives.held(root) || gitBarred(root)) return undefined;
   const env = hardenedGitEnv();
   try {
     const res = syncWaits.time('git status (doc copies)', () =>

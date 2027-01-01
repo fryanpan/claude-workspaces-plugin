@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import {
   basename,
   dirname,
@@ -11,6 +11,8 @@ import {
 import type { DocOriginRepo } from '@claude-workspaces/core';
 import { rootView } from './bound-root-view.ts';
 import { gitBarred, readLine } from './git-hardening.ts';
+import { heldDrives } from './held-drives.ts';
+import { realpathSync } from './real-path.ts';
 
 /**
  * A doc's ORIGIN REPO: the repo+branch+path where its on-disk copy belongs.
@@ -71,7 +73,11 @@ export function gitCommonDir(worktreeRoot: string): string | null {
   const commondirFile = join(gd, 'commondir');
   try {
     if (existsSync(commondirFile)) {
-      const raw = (readLine(commondirFile, /^(.*)$/s) ?? '').trim();
+      const text = readLine(commondirFile, /^(.*)$/s);
+      // Unread, as it is while its drive is held, it would name this
+      // worktree's own folder as the repository.
+      if (text === null) return null;
+      const raw = text.trim();
       common = isAbsolute(raw) ? raw : resolvePath(gd, raw);
     }
     return realpathSync(common);
@@ -182,7 +188,7 @@ export function listRepoWorktrees(common: string): Array<{ root: string; branch:
   const wtDir = join(common, 'worktrees');
   let entries: string[] = [];
   try {
-    entries = existsSync(wtDir) ? readdirSync(wtDir) : [];
+    entries = existsSync(wtDir) && !heldDrives.held(wtDir) ? readdirSync(wtDir) : [];
   } catch {
     entries = [];
   }

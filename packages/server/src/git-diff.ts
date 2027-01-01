@@ -3,6 +3,7 @@ import type { DiffFileStatus } from '@claude-workspaces/core';
 import { serverGit } from './git-binary.ts';
 import { containedGit, isSafeGitName } from './git-contained.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv, noRepositoryAbove } from './git-hardening.ts';
+import { heldDrives } from './held-drives.ts';
 import { gitWait, syncWaits } from './sync-waits.ts';
 
 /**
@@ -39,10 +40,13 @@ const NO_REPOSITORY: GitResult = { ok: false, stdout: '', stderr: 'fatal: not a 
 const needsNoGit = (repo: string, args: string[]): boolean =>
   args[0] !== 'diff' && noRepositoryAbove(repo);
 
+const NOT_ANSWERING: GitResult = { ok: false, stdout: '', stderr: 'the drive is not answering' };
+
 /** A git read: yields each argv (without `-C <repo>`), receives its result. */
 type GitSteps<T> = Generator<string[], T, GitResult>;
 
 function gitSync(repo: string, args: string[]): GitResult {
+  if (heldDrives.held(repo)) return NOT_ANSWERING;
   if (gitBarred(repo)) return BARRED;
   if (needsNoGit(repo, args)) return NO_REPOSITORY;
   const res = syncWaits.time(gitWait(args, 'diff review'), () =>
@@ -68,6 +72,7 @@ function gitSync(repo: string, args: string[]): GitResult {
 const GIT_ASYNC_TIMEOUT_MS = 30_000;
 
 function gitAsync(repo: string, args: string[]): Promise<GitResult> {
+  if (heldDrives.held(repo)) return Promise.resolve(NOT_ANSWERING);
   // In a walled lead's repository, git runs contained or not at all.
   if (gitBarred(repo)) return containedGit(repo, args) ?? Promise.resolve(BARRED);
   if (needsNoGit(repo, args)) return Promise.resolve(NO_REPOSITORY);

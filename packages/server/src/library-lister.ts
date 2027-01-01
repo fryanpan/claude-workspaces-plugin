@@ -2,6 +2,7 @@ import type { Stats } from 'node:fs';
 import { join } from 'node:path';
 import { mapSliced } from './fs-scan-contained.ts';
 import { GitListingFailed, scanFolderPaths, scanFolderPathsAsync } from './fs-scan.ts';
+import { DriveHeldError, heldDrives } from './held-drives.ts';
 import { heldSizes, sumOf, tracked } from './held-sizes.ts';
 import { boundFiles } from './slow-fs.ts';
 
@@ -132,12 +133,19 @@ export function createMarkdownLister(now: () => number = Date.now): MarkdownList
   const list = (root: string): readonly ProjectFile[] => {
     const hit = cache.get(root);
     if (hit && now() - hit.at < SCAN_TTL_MS) return hit.files;
+    if (heldDrives.held(root)) return hit?.files ?? [];
     const started = now();
     return store(root, started, statAll(root, scanFolderPaths(root)));
   };
   const ready = async (root: string): Promise<readonly ProjectFile[]> => {
     const hit = cache.get(root);
-    if (!hit) return build(root);
+    if (!hit) {
+      return build(root).catch((err: unknown) => {
+        // Not kept, so the first read after the drive answers lists it.
+        if (err instanceof DriveHeldError) return [];
+        throw err;
+      });
+    }
     if (now() - hit.at >= SCAN_TTL_MS) {
       build(root).catch((err: unknown) =>
         console.error('[library] background listing failed', err),

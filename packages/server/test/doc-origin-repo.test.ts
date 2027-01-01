@@ -72,6 +72,13 @@ describe('doc-origin-repo git plumbing readers', () => {
     expect(a).toBe(b as string);
   });
 
+  it('gitCommonDir is null, not the worktree folder, when commondir cannot be read', () => {
+    const pointer = join(main, '.git', 'worktrees', 'wt-feature', 'commondir');
+    rmSync(pointer);
+    mkdirSync(pointer);
+    expect(gitCommonDir(wt)).toBeNull();
+  });
+
   it('canonicalRepoRoot names the main checkout from ANY worktree of the repo', () => {
     // A home stored with a linked worktree's path dies with that worktree —
     // the resolvers start at the stored path. The canonical spelling is the

@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { DocMeta } from '@claude-workspaces/core';
 import type { ActorKind } from './actor-identity.ts';
@@ -14,7 +14,9 @@ import {
   readLine,
   repoOf,
 } from './git-hardening.ts';
+import { heldDrives } from './held-drives.ts';
 import { tracked } from './held-sizes.ts';
+import { realpathSync } from './real-path.ts';
 import { syncWaits } from './sync-waits.ts';
 
 /**
@@ -230,7 +232,8 @@ function workTreeTop(dir: string): string | null {
 function gitRepoFor(dir: string): EventDocRepo | null {
   if (repoCache.has(dir)) return repoCache.get(dir) ?? null;
   let result: EventDocRepo | null = null;
-  if (gitBarred(dir)) return null;
+  // Asked again next time: not knowing just now is not worth keeping.
+  if (heldDrives.held(dir) || gitBarred(dir)) return null;
   // Most docs' files are in no repository: that answer starts no process.
   if (noRepositoryAbove(dir)) {
     repoCache.set(dir, null);

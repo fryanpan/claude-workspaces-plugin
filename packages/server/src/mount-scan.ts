@@ -16,6 +16,7 @@ import { closeSync, openSync, readSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { type Walk, runSync } from './fs-scan-contained.ts';
 import { isSecretShapedName } from './fs-scan.ts';
+import { heldDrives } from './held-drives.ts';
 
 /** One file in a mount, as the walk found it. */
 export interface ScannedFile {
@@ -106,6 +107,7 @@ interface WalkState {
 function* walk(root: string, dir: string, st: WalkState): Walk<boolean> {
   let entries: import('node:fs').Dirent[];
   try {
+    heldDrives.refuse(dir);
     entries = readdirSync(dir, { withFileTypes: true });
   } catch {
     // A mount that crosses a permission boundary still lists what it can —
@@ -217,6 +219,7 @@ const SAMPLE_BYTES = 64 * 1024;
 export function sampleHash(abs: string, size: number): string | null {
   let fd: number;
   try {
+    heldDrives.refuse(abs);
     fd = openSync(abs, 'r');
   } catch {
     return null;
