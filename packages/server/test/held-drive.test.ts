@@ -213,7 +213,8 @@ describe('the external drive holds every open', () => {
     const later = await statuses();
     events.push('answered with the drive known to be held');
 
-    // The mock still shows its stored copy.
+    // The doc still has its words, and the mock shows its stored copy.
+    expect(await (await ask(`${notes}/content`)).text()).toContain('first version');
     const shown = await ask(`/workspaces/${ws}/mockups/home?cw-frame=1`);
     expect(await shown.text()).toContain('round one');
     events.push('the mock showed its stored copy');
@@ -248,7 +249,7 @@ describe('the external drive holds every open', () => {
       { timeout: 30_000, interval: 50, describe: 'the mock to show the file again' },
     );
     await waitFor(
-      async () => (await (await ask(`${notes}?format=json`)).text()).includes('second version'),
+      async () => (await (await ask(`${notes}/content`)).text()).includes('second version'),
       { timeout: 30_000, interval: 50, describe: 'the bound doc to read its file again' },
     );
     await waitFor(async () => (await ask(`/mounts/${fileId}/raw`)).status === 200, {
