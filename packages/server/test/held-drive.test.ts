@@ -312,6 +312,8 @@ describe('the external drive holds every open', () => {
     const events: string[] = [];
     const valve = setTimeout(() => {
       events.push('let go');
+      console.error('MEASURE child exit code:', booted.child.exitCode);
+      console.error('MEASURE last output:', said.slice(-1500));
       console.error('the server was stuck on:', heldCalls('sync'), heldCalls('async'));
       letGo();
     }, VALVE_MS);
