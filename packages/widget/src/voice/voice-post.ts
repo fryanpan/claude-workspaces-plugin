@@ -36,10 +36,10 @@ const enc = encodeURIComponent;
  */
 export function threadPoster(
   base: () => string,
-  send: (url: string, body: unknown) => Promise<Response>,
+  send: (url: string, body: object) => Promise<Response>,
   author: () => unknown,
 ): VoicePoster {
-  const post = (path: string, body: () => unknown): Promise<Response> =>
+  const post = (path: string, body: () => object): Promise<Response> =>
     send(`${base()}${path}`, body());
   return {
     async create(anchor, text, voice) {
@@ -84,12 +84,7 @@ export function widgetPoster(el: FeedbackWidgetEl): VoicePoster {
   return threadPoster(
     () =>
       `${httpBase(el)}/workspaces/${enc(el.opts.workspaceId)}/docs/${enc(el.opts.docId)}/threads`,
-    (url, body) =>
-      authedPost(el, url, () => ({
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      })),
+    (url, body) => authedPost(el, url, body),
     () => el.user,
   );
 }

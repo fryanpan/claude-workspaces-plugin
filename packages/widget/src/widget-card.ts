@@ -28,11 +28,16 @@ export const cardTarget = new WeakMap<Element, HTMLElement>();
 /** The anchor each composer will post with. */
 export const cardAnchor = new WeakMap<Element, ElementAnchor>();
 
+/** The composer being written in. One that has been sent is not it: until it
+ *  lands it stays with its own element, whatever is tapped next. */
+export const openComposer = (el: FeedbackWidgetEl): HTMLElement | null =>
+  el.shadow.querySelector('.composer:not([data-sent])');
+
 /** Words typed and not posted, by the element they are about, kept when the
  *  mode closes over them. */
 export const drafts = new WeakMap<HTMLElement, string>();
 export function keepDraft(el: FeedbackWidgetEl): void {
-  const c = el.shadow.querySelector('.composer');
+  const c = openComposer(el);
   const t = c && cardTarget.get(c);
   const v = c?.querySelector('textarea')?.value;
   if (t && v) {
@@ -49,11 +54,11 @@ export interface CommentDraft {
   o: boolean;
 }
 
-/** Write the open composer's draft as it is typed, or forget it when the
- *  field is empty. Nothing is written while it posts (`postingDraft`). */
-export function saveDraft(el: FeedbackWidgetEl, open: boolean): void {
-  const c = el.shadow.querySelector('.composer');
-  const a = c && !c.hasAttribute('data-posting') && cardAnchor.get(c);
+/** Write a composer's draft as it is typed, or forget it when the field is
+ *  empty. One on its way holds no draft, so a reload mid-post cannot bring the
+ *  comment back to be posted twice; a post that fails writes it again. */
+export function saveDraft(el: FeedbackWidgetEl, open: boolean, c = openComposer(el)): void {
+  const a = c && cardAnchor.get(c);
   const t = c?.querySelector('textarea')?.value;
   if (a) writeDraft(draftKey('comment', el.opts.docId), t ? { t, a, o: open } : null);
 }
@@ -61,14 +66,6 @@ export function saveDraft(el: FeedbackWidgetEl, open: boolean): void {
 /** Sent or cancelled: nothing comes back on the next load. */
 export function dropDraft(el: FeedbackWidgetEl): void {
   writeDraft(draftKey('comment', el.opts.docId), null);
-}
-
-/** A post on its way holds no draft, so a reload mid-post cannot bring the
- *  comment back to be posted twice; a post that fails writes it again. */
-export function postingDraft(el: FeedbackWidgetEl, composer: HTMLElement, on: boolean): void {
-  composer.toggleAttribute('data-posting', on);
-  if (on) dropDraft(el);
-  else saveDraft(el, true);
 }
 
 /**
@@ -105,7 +102,12 @@ const REST_Y = 72;
 
 export function placeCards(w: FeedbackWidgetEl): void {
   const lead = w.shadow.querySelector('.leader') as HTMLElement | null;
-  if (!lead) return;
+  const cards = [
+    ...w.shadow.querySelectorAll<HTMLElement>('.composer:not(.quick)'),
+    ...w.shadow.querySelectorAll<HTMLElement>('.saved'),
+  ];
+  // Out of the mode, a comment that was not sent still has its card.
+  if (!lead && !cards[0]) return;
   // The part of the page actually on screen: above an iPad's keyboard, and
   // inside a pinch-zoom, on both axes, in a mock's frame too. The window's
   // size knows about none of them.
@@ -117,7 +119,7 @@ export function placeCards(w: FeedbackWidgetEl): void {
   let bot = screenBot;
   // The mode's own buttons in the card's column — Done, the FAB's X, the list,
   // the mic — stay uncovered: the card's room ends where they start.
-  for (const o of w.shadow.querySelectorAll('.fab, .fab-list, .fab-mic, .picker-banner')) {
+  for (const o of w.shadow.querySelectorAll('.fab, .fab-list, .fab-mic, .picker-banner, .quick')) {
     const b = o.getBoundingClientRect();
     if (b.width && b.right > x && b.left < x + CARD_W) {
       if (b.top > (top + bot) / 2) bot = Math.min(bot, b.top - 8);
@@ -131,10 +133,6 @@ export function placeCards(w: FeedbackWidgetEl): void {
   // screen, and UP from the bottom half: a stack pushed down there ran off the
   // bottom and was clamped back onto the card it had stepped past.
   const taken: Array<[number, number]> = [];
-  const cards = [
-    ...w.shadow.querySelectorAll<HTMLElement>('.composer:not(.quick)'),
-    ...w.shadow.querySelectorAll<HTMLElement>('.saved'),
-  ];
   for (const c of cards) {
     const h = c.offsetHeight;
     const t = cardTarget.get(c);
@@ -181,7 +179,7 @@ export function placeCards(w: FeedbackWidgetEl): void {
     lines += `<polyline points="${ex},${ey} ${cx},${cy}"/><circle cx="${ex}" cy="${ey}" r="2.5"/>`;
   }
   // Rewritten only when a point moved: this runs every frame.
-  if (lead.dataset.p !== lines) {
+  if (lead && lead.dataset.p !== lines) {
     lead.dataset.p = lines;
     lead.innerHTML = `<svg>${lines}</svg>`;
   }

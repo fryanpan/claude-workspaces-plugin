@@ -11,8 +11,8 @@ import {
   dropDraft,
   isPhoneFace,
   keepDraft,
+  openComposer,
   placeCards,
-  postingDraft,
   saveDraft,
 } from './widget-card.ts';
 import type { FeedbackWidgetEl } from './widget.ts';
@@ -103,7 +103,7 @@ export function enterFeedbackMode(el: FeedbackWidgetEl): void {
     // A composer means its element is chosen. Repainting the hover would take
     // the outline off the element the comment is being written about, which
     // is the one the reader is looking at.
-    if (el.shadow.querySelector('.composer')) return;
+    if (openComposer(el)) return;
     const t = hitTest(ev);
     el.hoverEl = t;
     if (t) setHighlight(el, t);
@@ -141,7 +141,7 @@ export function enterFeedbackMode(el: FeedbackWidgetEl): void {
     if (ev.key !== 'Escape') return;
     // First Escape backs out of the comment being written; the next one
     // exits the mode. Matches every modal-inside-a-mode convention.
-    const composer = el.shadow.querySelector('.composer');
+    const composer = openComposer(el);
     if (composer) {
       keepDraft(el);
       closeComposer(el, composer);
@@ -158,8 +158,8 @@ export function enterFeedbackMode(el: FeedbackWidgetEl): void {
   // face, carrying the draft and the element it is about.
   const onResize = () => {
     if (isPhoneFace() === phone) return;
-    const c = el.shadow.querySelector('.composer');
-    const t = c ? cardTarget.get(c) : undefined;
+    const c = openComposer(el);
+    const t = c && cardTarget.get(c);
     exitFeedbackMode(el);
     enterFeedbackMode(el);
     if (t) {
@@ -189,7 +189,8 @@ export function enterFeedbackMode(el: FeedbackWidgetEl): void {
     // the mode's to discard, though: they wait for that element to be opened
     // again (Cancel is the one way to drop them).
     keepDraft(el);
-    for (const n of el.shadow.querySelectorAll('.composer, .saved, .leader, .picker-banner')) {
+    clearComposers(el);
+    for (const n of el.shadow.querySelectorAll('.saved, .leader, .picker-banner')) {
       n.remove();
     }
     fab?.setAttribute('aria-pressed', 'false');
@@ -341,6 +342,16 @@ function openComposerForElement(
   showComposer(widget, anchor, el);
 }
 
+/** Take the composers off the page for the next one, or for Done. One on its
+ *  way finishes off the page, and comes back if it fails; one that was not
+ *  sent stays as a card, at its own element. */
+function clearComposers(el: FeedbackWidgetEl): void {
+  for (const c of el.shadow.querySelectorAll<HTMLElement>('.composer')) {
+    c.classList.remove('quick');
+    if (c.dataset.sent !== 'no') c.remove();
+  }
+}
+
 /** How long a post's tick stays up — the saved card, or the panel's. */
 const SAVED_MS = 4000;
 
@@ -359,7 +370,6 @@ export function showComposer(
   anchor: ElementAnchor,
   target: HTMLElement,
 ): void {
-  const existing = el.shadow.querySelector('.composer') as HTMLElement | null;
   // The draft moves with you. Tapping an element while a draft is open
   // RE-ANCHORS what you were writing rather than throwing it away and
   // starting again — the composer is replaced, the sentence is not.
@@ -368,10 +378,9 @@ export function showComposer(
   // than carried over the top of them.
   const own = drafts.get(target);
   if (own) keepDraft(el);
-  const carried =
-    own || (existing?.querySelector('textarea') as HTMLTextAreaElement | null)?.value || '';
+  const carried = own || openComposer(el)?.querySelector('textarea')?.value || '';
   drafts.delete(target);
-  existing?.remove();
+  clearComposers(el);
   const quick = isPhoneFace();
   const composer = document.createElement('div');
   composer.className = quick ? 'composer quick' : 'composer';
@@ -381,7 +390,7 @@ export function showComposer(
   // (or a test) takes from the line is the anchor's own words.
   const head = `<b>${escape((target.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 120) || anchor.snippet.text)}</b>`;
   composer.innerHTML =
-    (quick ? '' : `<div class="composer-snippet">${head}</div>`) +
+    `<div class="composer-snippet">${head}</div>` +
     `<textarea placeholder="Comment on this element…" rows="${quick ? 1 : 3}"></textarea>` +
     '<div class="composer-actions">' +
     '<button class="cancel">Cancel</button>' +
@@ -398,7 +407,7 @@ export function showComposer(
   // the page holds still while you type.
   ta.focus({ preventScroll: true });
   ta.setSelectionRange(carried.length, carried.length);
-  ta.addEventListener('input', () => saveDraft(el, true));
+  ta.addEventListener('input', () => saveDraft(el, true, composer));
   if (carried) saveDraft(el, true);
   // The one exception to holding still: an element the panel would sit on
   // top of cannot be "still on screen", so the page moves by the least that
@@ -423,44 +432,38 @@ export function showComposer(
   const submit = composer.querySelector('.submit') as HTMLButtonElement;
   // Say it before the first attempt when the widget already knows.
   if (el.signInToWrite && !el.authToken) composerSignIn(el, composer, submit);
-  // One post at a time. Disabling the button stops a second CLICK and nothing
-  // else: the textarea's Enter handler is still live, and a key held down
-  // auto-repeats, so a slow connection could post the same comment several
-  // times over. The flag is what both doors read.
-  let inFlight = false;
+  // One post at a time. Enter is still live with the button disabled, and a
+  // key held down repeats, so both doors read the button. The field holds
+  // still too: words typed now would go with the card when the comment lands.
   const post = async (): Promise<void> => {
     const text = ta.value.trim();
-    if (inFlight || !text || !el.user) return;
-    inFlight = true;
-    postingDraft(el, composer, true);
+    if (submit.disabled || !text || !el.user) return;
+    composer.dataset.sent = '';
+    dropDraft(el);
     // A silent await reads as a dead button — say the click landed.
-    submit.disabled = true;
+    ta.readOnly = submit.disabled = true;
     submit.textContent = 'Posting…';
     // A rejected fetch (server unreachable) is a failed post like any
     // other — without the catch it would strand the button at "Posting…".
-    let posted = false;
-    try {
-      posted = await el.postNewThread(anchor, text);
-    } catch {}
-    inFlight = false;
+    const posted = await el.postNewThread(anchor, text).catch(() => false);
+    const shown = composer.isConnected;
     if (!posted) {
-      postingDraft(el, composer, false);
-      // Kept on failure, with the text still in it.
-      submit.disabled = false;
+      // Kept on failure, with the text still in it, and back on the page if
+      // the reader had gone on to another element.
+      composer.dataset.sent = 'no';
+      ta.readOnly = submit.disabled = false;
       submit.textContent = 'Post';
+      if (!shown) el.shadow.appendChild(composer);
+      saveDraft(el, true, composer);
       if (el.signInToWrite && !el.authToken) composerSignIn(el, composer, submit);
-      else composerNote(composer, 'Couldn’t post — try again.');
+      else composerNote(composer, 'Not sent — post again.');
+      placeCards(el);
       return;
     }
-    // Posted, so nothing is waiting any more: a copy kept when the mode closed
-    // mid-post would otherwise come back to be posted twice.
-    drafts.delete(target);
-    clearHighlight(el);
-    el.hoverEl = null;
+    if (shown) closeComposer(el, composer);
     if (quick) {
       // The panel goes back to its prompt with a tick, so the next element
       // can be tapped without re-entering anything.
-      composer.remove();
       const tick = el.shadow.querySelector('.picker-banner .tick') as HTMLElement | null;
       if (tick) {
         tick.hidden = false;
@@ -468,13 +471,14 @@ export function showComposer(
           tick.hidden = true;
         }, SAVED_MS);
       }
-    } else {
+    } else if (shown) {
       // The card you typed in BECOMES the saved comment, where it stood,
       // with its line and a tick — "did that land" is asked about this card,
       // so the answer is on it. It is only a moment: the pin carries the
       // thread after that.
       composer.className = 'saved';
       composer.innerHTML = `<div class="saved-on"><span class="tick">Saved</span>${head}</div><div class="saved-text">${escape(text)}</div>`;
+      el.shadow.appendChild(composer);
       setTimeout(() => composer.remove(), SAVED_MS);
     }
     // Commenting is a MODE: posting leaves you in it, so several comments in
@@ -486,9 +490,10 @@ export function showComposer(
 }
 
 /** Dismissing the composer — cancelled, escaped or posted — takes the
- *  element's outline with it: nothing on the page is selected any more. */
+ *  element's outline with it, unless the reader has gone on to another. */
 function closeComposer(el: FeedbackWidgetEl, composer: Element): void {
   composer.remove();
+  if (cardTarget.get(composer) !== el.hoverEl) return;
   clearHighlight(el);
   el.hoverEl = null;
 }

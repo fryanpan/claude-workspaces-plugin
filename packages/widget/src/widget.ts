@@ -581,26 +581,17 @@ export class FeedbackWidgetEl extends HTMLElement {
    *  Discarding it on a refusal would lose the very thing the sign-in prompt
    *  is asking the person to come back and finish. */
   async postNewThread(anchor: Anchor, text: string): Promise<boolean> {
-    const res = await authedPost(this, `${httpBase(this)}${this.docPath()}/threads`, () => ({
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ author: this.user, text, anchor }),
-    }));
-    return res.ok;
+    return this.postTo('', { text, anchor });
+  }
+
+  /** POST to this doc's threads, or with `path` to one of them. */
+  private async postTo(path: string, body?: object): Promise<boolean> {
+    return (await authedPost(this, `${httpBase(this)}${this.docPath()}/threads${path}`, body)).ok;
   }
 
   /** `false` when the server refused it — see `postNewThread`. */
   async postReply(threadId: string, text: string): Promise<boolean> {
-    const res = await authedPost(
-      this,
-      `${httpBase(this)}${this.docPath()}/threads/${encodeURIComponent(threadId)}/comments`,
-      () => ({
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ author: this.user, text }),
-      }),
-    );
-    return res.ok;
+    return this.postTo(`/${encodeURIComponent(threadId)}/comments`, { text });
   }
 
   /**
@@ -618,30 +609,12 @@ export class FeedbackWidgetEl extends HTMLElement {
     text: string,
     optionId?: string,
   ): Promise<boolean> {
-    const res = await authedPost(
-      this,
-      `${httpBase(this)}${this.docPath()}/threads/${encodeURIComponent(threadId)}/answer`,
-      () => ({
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          author: this.user,
-          text,
-          commentId,
-          ...(optionId !== undefined ? { optionId } : {}),
-        }),
-      }),
-    );
-    return res.ok;
+    return this.postTo(`/${encodeURIComponent(threadId)}/answer`, { text, commentId, optionId });
   }
 
   async setStatus(threadId: string, status: 'open' | 'resolved'): Promise<void> {
     const action = status === 'resolved' ? 'resolve' : 'reopen';
-    await authedPost(
-      this,
-      `${httpBase(this)}${this.docPath()}/threads/${encodeURIComponent(threadId)}/${action}`,
-      () => ({ method: 'POST' }),
-    );
+    await this.postTo(`/${encodeURIComponent(threadId)}/${action}`);
   }
 
   // --- Light-DOM styles (pins, overlay) ---

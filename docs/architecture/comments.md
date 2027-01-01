@@ -29,6 +29,16 @@ cross-board review (`cross-walk-model.ts`), the last two through
 thread's anchor context, because the client has no anchors to read it from.
 A page outside the doc falls back to the doc itself.
 
+**A comment that is slow to send is stored once, where it was typed.** The
+widget gives each new thread and reply a `requestId`, and sends again under the
+same one after seven seconds without an answer, or at once when the network
+drops the request: three sends in all (`untilAnswered` in `widget-auth.ts`).
+The server stores one comment per doc, author, route, words and id, and answers a repeat
+with the stored one (`thread-request-dedup.ts`: in memory, ten minutes, a
+thousand finished sends, lost on a restart). A refusal is not sent again. A
+composer that has been sent belongs to its element: a tap elsewhere opens an
+empty one, and a send that fails comes back as a card marked "Not sent".
+
 **A review item raised on a mockup is answerable on the mockup.** The ask used
 to live only on the ticket, so a reader opened the mock, looked at it, and
 then left for the Home queue to say what they thought. `widget-dock.ts` — a

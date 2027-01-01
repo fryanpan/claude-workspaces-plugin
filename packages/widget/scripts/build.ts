@@ -124,22 +124,35 @@ const threadReaderCuts: BunPlugin = {
 };
 
 /**
- * Yjs warns on the console when a second copy of it loads in the same page.
- * The check guards `instanceof` across copies, and the widget's copy never
- * shares a Y object with anything else on the host page, so on a host that
- * runs Yjs itself (or a page with a widget in a frame of its own) the warning
- * is always a false alarm in somebody else's console. Dropping its 120-byte
- * message pays for the widget's socket falling back from a refused token
- * (`core/src/ws-client.ts`). Throws rather than ship if the line moves.
+ * Console lines of Yjs's that say nothing true or useful on a host page, and
+ * cost the budget their text:
+ *
+ * - A second copy of Yjs in the page. The check guards `instanceof` across
+ *   copies, and the widget's copy never shares a Y object with anything else
+ *   on the host page, so it is always a false alarm in somebody else's console.
+ * - A sub-document integrated twice. The widget makes no sub-documents.
+ * - A client id changed because another client had it. Yjs has already changed
+ *   it by the next statement; there is nothing for a host page to do.
+ * - A handler removed that was not there. Removing it did nothing.
+ *
+ * Throws rather than ship if a line moves.
  */
-const yjsDuplicateWarning: BunPlugin = {
-  name: 'widget-yjs-duplicate-warning',
+const YJS_NOTICES = [
+  /console\.error\('Yjs was already imported\.[^']*'\);/,
+  /console\.error\('This document was already integrated as a sub-document\.[^']*'\);/,
+  /console\.error\('\[yjs\] Tried to remove event handler[^\n]*'\);/,
+  /logging\.print\([^;]*'Changed the client-id because[^']*'\);/,
+];
+const yjsNotices: BunPlugin = {
+  name: 'widget-yjs-notices',
   setup(build) {
     build.onLoad({ filter: /[/\\]yjs[/\\]dist[/\\]yjs\.mjs$/ }, (args) => {
-      const src = readFileSync(args.path, 'utf8');
-      const contents = src.replace(/console\.error\('Yjs was already imported\.[^']*'\);/, '');
-      if (contents === src) {
-        throw new Error(`widget-yjs-duplicate-warning: the warning is gone from ${args.path}`);
+      let contents = readFileSync(args.path, 'utf8');
+      for (const notice of YJS_NOTICES) {
+        if (!notice.test(contents)) {
+          throw new Error(`widget-yjs-notices: ${notice} is gone from ${args.path}`);
+        }
+        contents = contents.replace(notice, '');
       }
       return { contents, loader: 'js' };
     });
@@ -157,7 +170,7 @@ async function build(format: 'esm' | 'iife', name: string, entry: string) {
     format: format === 'iife' ? 'iife' : 'esm',
     minify: true,
     sourcemap: 'external',
-    plugins: [guestShims, cssMinify, threadReaderCuts, yjsDuplicateWarning],
+    plugins: [guestShims, cssMinify, threadReaderCuts, yjsNotices],
     naming: {
       entry: name,
     },

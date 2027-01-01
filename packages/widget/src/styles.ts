@@ -148,17 +148,6 @@ export const widgetStyles = `
   background: #fafbfc;
 }
 .panel-actions .me { font-size: 12px; display: flex; align-items: center; gap: 6px; color: #6e7781; margin-left: auto; }
-.auth-signin {
-  background: #fff;
-  border: 1px solid #d1d5da;
-  border-radius: 6px;
-  padding: 6px 12px;
-  font-size: 12px;
-  cursor: pointer;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-}
 .auth-signin:hover { border-color: #2e7dd7; color: #2e7dd7; }
 .auth-signout {
   background: none;
@@ -172,7 +161,7 @@ export const widgetStyles = `
 .auth-signout:hover { color: #1b1f23; }
 .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
 /* Pill buttons share one block; only coloring differs below. */
-.primary, .cancel, .resolve, .reopen {
+.primary, .cancel, .resolve, .reopen, .auth-signin, .picker-cancel {
   background: #fff;
   border: 1px solid #d1d5da;
   border-radius: 6px;
@@ -356,17 +345,9 @@ export const widgetStyles = `
 .picker-banner .picker-cancel {
   background: transparent;
   color: #fff;
-  border: 1px solid rgba(255,255,255,0.3);
-  border-radius: 6px;
+  border-color: rgba(255,255,255,0.3);
   padding: 3px 10px;
-  font-size: 12px;
-  cursor: pointer;
-  min-width: 44px;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
+  flex: none;
 }
 /* The phone face — the banner and the composer are both a compact panel along
    the bottom, above the dock — not a sheet, not a scrim, so the page behind
@@ -414,6 +395,8 @@ export const widgetStyles = `
   resize: none;
 }
 .quick .composer-err { grid-column: 1 / -1; }
+/* The outline on the element says what the panel is on. */
+.quick .composer-snippet { display: none; }
 
 
 /* 16px for the reason .composer textarea gives: smaller, and iOS zooms the

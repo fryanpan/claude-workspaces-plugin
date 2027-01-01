@@ -46,6 +46,8 @@ describe('writing a spoken comment through the thread routes', () => {
       text: 'hi',
       anchor: ANCHOR,
       voice: VOICE,
+      // Sent again under one id when nothing answers, as a typed comment is.
+      requestId: expect.any(String),
     });
     expect(calls[0]?.auth, 'signed like a typed comment').toBe('Bearer tok');
   });
@@ -111,6 +113,6 @@ describe('writing a spoken comment through the thread routes', () => {
     expect(
       calls.map((c) => c.url.replace('http://host:8787/workspaces/w%201/docs/d-1', '')),
     ).toEqual(['/threads/t9/reanchor', '/threads/t9/resolve', '/threads/t9/reopen']);
-    expect(calls[0]?.body).toEqual({ anchor: ANCHOR });
+    expect(calls[0]?.body).toMatchObject({ anchor: ANCHOR });
   });
 });

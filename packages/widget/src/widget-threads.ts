@@ -374,6 +374,8 @@ export function showThreadPopover(el: FeedbackWidgetEl, t: Thread, cx: number, c
     // as a reply never sent. The note stands until the reply goes.
     if (await el.postReply(t.id, text).catch(() => false)) return pop.remove();
     ta.value = text;
+    // Closed or redrawn while it was on its way: the words come back with it.
+    if (!pop.isConnected) el.shadow.appendChild(pop);
     const note = composerNote(pop, 'Not sent — tap Reply to retry.');
     // Whatever they type next is not what failed, so the note goes with it.
     ta.oninput = () => note.remove();
@@ -381,12 +383,8 @@ export function showThreadPopover(el: FeedbackWidgetEl, t: Thread, cx: number, c
   pop.querySelector('.submit')?.addEventListener('click', send);
   // The rule the new-comment box keeps: Enter sends, Shift+Enter is a line.
   submitOnEnter(ta, send);
-  pop.querySelector('.resolve')?.addEventListener('click', async () => {
-    await el.setStatus(t.id, 'resolved');
-    pop.remove();
-  });
-  pop.querySelector('.reopen')?.addEventListener('click', async () => {
-    await el.setStatus(t.id, 'open');
+  pop.querySelector('.resolve,.reopen')?.addEventListener('click', async () => {
+    await el.setStatus(t.id, status === 'open' ? 'resolved' : 'open');
     pop.remove();
   });
 }
