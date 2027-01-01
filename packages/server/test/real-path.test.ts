@@ -109,6 +109,20 @@ describe('realpathSync', () => {
     }
   });
 
+  // The same file by the names macOS gives it under its data volume, which a
+  // containment check would otherwise take for a file somewhere else.
+  it.skipIf(process.platform !== 'darwin')('gives one name to a file with two', () => {
+    const data = '/System/Volumes/Data';
+    const real = bunRealpathSync(dir);
+    for (const path of [join(real, 'Folder'), join(real, 'link'), '/Users', '/private/tmp']) {
+      for (const long of [`${data}${path}`, `${data.toLowerCase()}${path}`]) {
+        expect(answerOf(realpathSync, long)).toBe(answerOf((p) => bunRealpathSync(p), long));
+      }
+    }
+    expect(realpathSync(`${data}/Users`)).toBe('/Users');
+    expect(codeOf(() => realpathSync(`/.nofollow${real}`))).toBe('EACCES');
+  });
+
   // An open of a pipe nobody writes to does not return, so an answer for one
   // shows that it was not opened to wait.
   it.skipIf(process.platform !== 'darwin')('answers for a pipe with no writer', () => {

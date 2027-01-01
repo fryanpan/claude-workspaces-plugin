@@ -9,7 +9,7 @@
  *
  * libc's own `realpath` follows the links by name and opens nothing. Alone it
  * does not give Bun's answer for every path, and callers decide by the answer
- * whether a path is inside a folder, so three things are added here:
+ * whether a path is inside a folder, so more is done here:
  *
  * - Bun takes `..` out of the path as text before it follows any link. libc
  *   takes it after. The path is given to libc with that already done.
@@ -18,6 +18,9 @@
  * - A file or folder whose mode gives this user no right to read is refused.
  *   So are a socket and a device. One refused by an access list alone is not:
  *   that is the one difference known, and its bytes still cannot be read.
+ * - `/Users`, `/Volumes` and others can also be reached under
+ *   `/System/Volumes/Data`. Bun answers with the short name and libc with the
+ *   one it was given, so the long one is shortened (`usualName`).
  *
  * `real-path.test.ts` compares the two over 20,000 generated paths.
  *
@@ -34,6 +37,20 @@ type Resolve = (path: string) => string | null;
 
 /** `PATH_MAX` on macOS is 1024; libc writes no more than that. */
 const PATH_BYTES = 4_096;
+
+const DATA_VOLUME = '/System/Volumes/Data';
+
+/** `real` without the data volume's own folder in front, when that is the same
+ *  file. Null for the system's other ways in (`/.nofollow/`, `/.resolve/`):
+ *  they name a file by a path no folder's path is the start of. */
+function usualName(real: string): string | null {
+  if (real.startsWith('/.')) return null;
+  if (!real.startsWith(`${DATA_VOLUME}/`)) return real;
+  const short = real.slice(DATA_VOLUME.length);
+  const at = statSync(short, { throwIfNoEntry: false });
+  const long = statSync(real);
+  return at && at.dev === long.dev && at.ino === long.ino ? short : real;
+}
 
 let loaded: Resolve | null | undefined;
 
@@ -54,7 +71,7 @@ function load(): Resolve | null {
       if (symbols.realpath$DARWIN_EXTSN(Buffer.from(`${path}\0`, 'utf8'), ptr(out)) === null) {
         return null;
       }
-      return decoder.decode(out.subarray(0, out.indexOf(0)));
+      return usualName(decoder.decode(out.subarray(0, out.indexOf(0))));
     };
   } catch (err) {
     console.error('[real-path] libc could not be loaded; resolving a path opens it:', err);
