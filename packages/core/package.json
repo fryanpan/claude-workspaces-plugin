@@ -38,6 +38,8 @@
     "./env-names": "./src/env-names.ts",
     "./machine-paths": "./src/machine-paths.ts",
     "./model-cost": "./src/model-cost.ts",
+    "./mock-picture-stub": "./src/mock-picture-stub.ts",
+    "./mock-tap": "./src/mock-tap.ts",
     "./mock-swap-noise": "./src/mock-swap-noise.ts",
     "./page-edits": "./src/page-edits.ts",
     "./page-speech": "./src/page-speech.ts",

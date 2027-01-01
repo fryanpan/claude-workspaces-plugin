@@ -29,6 +29,7 @@
 
 import { mountEditLoader } from './edit/edit-button.ts';
 import { keepPageLifted } from './mock-page-lift.ts';
+import { fillPictures } from './mock-pictures.ts';
 import { insertScript } from './mockup-live-scripts.ts';
 import { announceRoundArrived, collectRoundState, insertRound } from './mockup-live-state.ts';
 import { mountVoiceLoader } from './voice/voice-loader.ts';
@@ -349,6 +350,9 @@ export function applyUpdateFrame(
   return { versions: next, reload: pinned === null };
 }
 
+const onOlder = ({ version, versions }: Config): boolean =>
+  version !== null && version !== versions[versions.length - 1];
+
 /**
  * Wire a served mockup up to its own stream. Exported so a test can drive the
  * whole loop — frame in, round fetched, page swapped, control redrawn —
@@ -368,10 +372,7 @@ export function startMockupLive(cfg: Config): void {
   let pinned: number | null = null;
   // An earlier round says older words than the anchors hold, so a pin found
   // on one is not reported (`widget-anchor-refresh.ts`).
-  const holdOnOlder = (): void =>
-    pauseAnchorRefresh(
-      state.version !== null && state.version !== state.versions[state.versions.length - 1],
-    );
+  const holdOnOlder = (): void => pauseAnchorRefresh(onOlder(state));
   holdOnOlder();
 
   const load = (v: number | null): void => {
@@ -409,6 +410,14 @@ export function startMockupLive(cfg: Config): void {
   });
 }
 
+/** Whether a script of the mock's own is still to run before the page is
+ *  parsed: it may be what draws the page, so the reader has nothing yet. */
+function drawsLater(doc: Document): boolean {
+  return [...doc.querySelectorAll('script[defer][src],script[type=module]')].some(
+    (s) => !s.hasAttribute(WIDGET_OWN_ATTR) && !s.hasAttribute('async'),
+  );
+}
+
 // Auto-start from the tag the server wrote. `document.currentScript` is still
 // the loading tag at top-level evaluation, which is the only moment it is.
 const script = document.currentScript as HTMLScriptElement | null;
@@ -424,13 +433,15 @@ if (parsed) {
   ).href;
   const editSrc = new URL(script?.src ? 'edit.js' : '/widget/edit.js', script?.src || location.href)
     .href;
-  const start = (): void => {
-    startMockupLive(parsed);
+  const pictures = fillPictures(window);
+  /** The comment controls. */
+  const mount = (widget: FeedbackWidgetEl | null): void => {
+    // Before the list below, which reports pins (`startMockupLive`).
+    pauseAnchorRefresh(onOlder(parsed));
     mountVoiceLoader(document, voiceSrc);
     // The pencil above the mic; edit mode is fetched beside voice.js.
     mountEditLoader(document, editSrc);
     // A thread's review item, answerable in its popover.
-    const widget = document.querySelector('claude-feedback-widget') as FeedbackWidgetEl | null;
     if (widget?.shadow) {
       mountAsks(widget);
       // Each comment's markdown, drawn rendered.
@@ -441,9 +452,26 @@ if (parsed) {
       mountHeld(widget);
     }
   };
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', start, { once: true });
+  const usable = (): void => window.parent.postMessage({ cw: 'usable' }, '*');
+  const find = () => document.querySelector('claude-feedback-widget') as FeedbackWidgetEl | null;
+  const atParsed = (run: () => void): void =>
+    document.addEventListener('DOMContentLoaded', run, { once: true });
+  if (document.readyState !== 'loading') {
+    startMockupLive(parsed);
+    mount(find());
+    usable();
   } else {
-    start();
+    // The mock's markup is all here, and its pictures may not be, so the
+    // controls do not wait for the rest of the page. Rounds do: a swap
+    // cannot start while the parser is still adding to the body.
+    const widget = find();
+    const early = !!widget?.shadow;
+    if (early) mount(widget);
+    atParsed(() => {
+      startMockupLive(parsed);
+      if (!early) mount(find());
+    });
+    if (early && !drawsLater(document)) pictures.onFirstScreen(usable);
+    else atParsed(usable);
   }
 }
