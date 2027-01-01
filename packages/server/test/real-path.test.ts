@@ -15,8 +15,18 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { realpathSync } from '../src/real-path.ts';
+import { makeFifo } from './fifo.ts';
+import { buildLinkTree, pathCases } from './harness/path-cases.ts';
 
 let dir = '';
+/** The path, or the code it was refused with. */
+const answerOf = (real: (path: string) => string, path: string): string => {
+  try {
+    return real(path);
+  } catch (err) {
+    return `refused ${(err as NodeJS.ErrnoException).code}`;
+  }
+};
 const codeOf = (fn: () => unknown): string | undefined => {
   try {
     fn();
@@ -73,12 +83,36 @@ describe('realpathSync', () => {
     }
   });
 
-  // A file nobody may read cannot be opened, so an answer for it shows that
-  // nothing was. Bun's own version answers EACCES here on macOS.
-  it.skipIf(process.platform !== 'darwin')('opens nothing on macOS', () => {
-    const real = bunRealpathSync(dir);
-    expect(codeOf(() => bunRealpathSync(join(dir, 'locked.md')))).toBe('EACCES');
-    expect(realpathSync(join(dir, 'locked.md'))).toBe(join(real, 'locked.md'));
-    expect(realpathSync(join(dir, 'locked'))).toBe(join(real, 'locked'));
+  // Links in every part of the path, chains, loops, `..` after a link, a
+  // missing name, letter case and both Unicode forms. On Linux the two are the
+  // same call; the comparison says something only on a Mac.
+  it('gives the answer Bun gives for every generated path', () => {
+    const tree = join(dir, 'tree');
+    mkdirSync(tree);
+    buildLinkTree(tree);
+    try {
+      const differ: string[] = [];
+      let resolved = 0;
+      const cases = pathCases(tree);
+      for (const path of cases) {
+        const ours = answerOf(realpathSync, path);
+        const bun = answerOf((p) => bunRealpathSync(p), path);
+        if (!bun.startsWith('refused')) resolved++;
+        if (ours !== bun) differ.push(`${path}: ${ours}, not ${bun}`);
+      }
+      expect(differ).toEqual([]);
+      // Both kinds of answer were compared.
+      expect(resolved).toBeGreaterThan(500);
+      expect(cases.length - resolved).toBeGreaterThan(500);
+    } finally {
+      chmodSync(join(tree, 'unlisted'), 0o700);
+    }
+  });
+
+  // An open of a pipe nobody writes to does not return, so an answer for one
+  // shows that it was not opened to wait.
+  it.skipIf(process.platform !== 'darwin')('answers for a pipe with no writer', () => {
+    makeFifo(join(dir, 'pipe'));
+    expect(realpathSync(join(dir, 'link', '..', 'pipe'))).toBe(join(bunRealpathSync(dir), 'pipe'));
   });
 });

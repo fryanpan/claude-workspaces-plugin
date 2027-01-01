@@ -7,16 +7,27 @@
  * Measured on Bun 1.3.10: `realpathSync` answers EACCES for a file nobody
  * may read, while `stat` answers normally.
  *
- * libc's own `realpath` follows the links by name and opens nothing. It gave
- * the same answer as Bun's for every path tried, letter case included. The
- * one difference is a file this user may not read: it has an answer here.
+ * libc's own `realpath` follows the links by name and opens nothing. Alone it
+ * does not give Bun's answer for every path, and callers decide by the answer
+ * whether a path is inside a folder, so three things are added here:
+ *
+ * - Bun takes `..` out of the path as text before it follows any link. libc
+ *   takes it after. The path is given to libc with that already done.
+ * - `stat` is asked too, so a path the system will not follow (too many links,
+ *   or a slash after a file's name) is refused as Bun refuses it.
+ * - A file or folder whose mode gives this user no right to read is refused.
+ *   So are a socket and a device. One refused by an access list alone is not:
+ *   that is the one difference known, and its bytes still cannot be read.
+ *
+ * `real-path.test.ts` compares the two over 20,000 generated paths.
  *
  * Elsewhere, and where the library will not load, this is `realpathSync`.
  * `/dev/fd/<n>` is answered by Bun's version too: only an open can say where
  * a descriptor points, and that file is open already.
  */
 import type * as BunFfi from 'bun:ffi';
-import { realpathSync as openingRealpathSync, statSync } from 'node:fs';
+import { type Stats, realpathSync as openingRealpathSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 /** The path resolved, or null when libc says it cannot be. */
 type Resolve = (path: string) => string | null;
@@ -51,6 +62,17 @@ function load(): Resolve | null {
   }
 }
 
+/** Whether its mode lets this user open it to read. Never a socket or a
+ *  device: Bun's version cannot open most of those, and so refuses them. */
+function mayRead(st: Stats): boolean {
+  if (st.isSocket() || st.isCharacterDevice()) return false;
+  const uid = process.geteuid?.();
+  if (uid === 0) return true;
+  if (st.uid === uid) return (st.mode & 0o400) !== 0;
+  const mine = st.gid === process.getegid?.() || process.getgroups?.().includes(st.gid);
+  return (st.mode & (mine ? 0o040 : 0o004)) !== 0;
+}
+
 /** `fs.realpathSync`, opening nothing on macOS. Throws with the same codes. */
 export function realpathSync(path: string): string {
   if (loaded === undefined) loaded = load();
@@ -59,10 +81,12 @@ export function realpathSync(path: string): string {
     // this file's calls from the others by it.
     return openingRealpathSync.native(path);
   }
-  const real = loaded(path);
+  const plain = resolve(path);
+  // Throws with the reason (ENOENT, ENOTDIR, ELOOP, EACCES). `resolve` drops a
+  // last slash, which says the name is a folder's.
+  const st = statSync(path.endsWith('/') && plain !== '/' ? `${plain}/` : plain);
+  const real = mayRead(st) ? loaded(plain) : null;
   if (real !== null) return real;
-  // Names the reason (ENOENT, ENOTDIR, ELOOP, EACCES) by throwing it.
-  statSync(path);
   throw Object.assign(new Error(`EACCES: permission denied, realpath '${path}'`), {
     code: 'EACCES',
   });
