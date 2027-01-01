@@ -176,6 +176,7 @@ describe('the external drive holds every open', () => {
     });
     const valve = setTimeout(() => {
       events.push('let go');
+      console.error('the server was stuck on:', heldCalls('sync'), heldCalls('async'));
       letGo();
     }, VALVE_MS);
 
@@ -219,6 +220,8 @@ describe('the external drive holds every open', () => {
     events.push('let go');
     letGo();
 
+    // Nothing on the main thread asked the drive for anything.
+    expect(heldCalls('sync')).toEqual([]);
     expect(events).toEqual([
       'answered while the drive was being asked',
       'the drive’s own addresses answered',
@@ -226,8 +229,6 @@ describe('the external drive holds every open', () => {
       'the mock showed its stored copy',
       'let go',
     ]);
-    // Nothing on the main thread asked the drive for anything.
-    expect(heldCalls('sync')).toEqual([]);
     expect(during.filter(([, s]) => s >= 500)).toEqual([]);
     expect(later).toEqual(during);
 
