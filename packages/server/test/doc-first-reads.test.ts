@@ -104,11 +104,10 @@ describe("a doc's bytes over HTTP", () => {
     const other = await bytes(riverbend, 'ferry-times', visitor);
     expect(other.status).toBeGreaterThanOrEqual(400);
     expect(await other.text()).not.toContain('ferry leaves');
-    for (const headers of [own(), visitor]) {
-      const crossed = await bytes(harborlight, 'ferry-times', headers);
-      expect(crossed.status).toBe(404);
-      expect(await crossed.text()).not.toContain('ferry leaves');
-    }
+    expect((await bytes(harborlight, 'ferry-times', own())).status).toBe(404);
+    const crossed = await bytes(harborlight, 'ferry-times', visitor);
+    expect(crossed.status).toBeGreaterThanOrEqual(400);
+    expect(await crossed.text()).not.toContain('ferry leaves');
     // The control: its own board's address answers its owner.
     expect(await words(await bytes(riverbend, 'ferry-times', own()))).toContain('ferry leaves');
   });

@@ -83,7 +83,8 @@ async function main(): Promise<void> {
 
   step('opened again');
   await until('the doc kept', () => keptWhole(rig, 'doc', first.docId));
-  await rig.open(first.docPath);
+  // A rule, so the gate counts from here.
+  await rig.open(first.docPath, () => null);
   await shows('High water at noon.');
   await until('its socket', () => gate.seen.find((r) => isSocket(r.path)) ?? null);
   run.again = { bytesAsked: gate.seen.filter((r) => isBytes(r.path)).length };
