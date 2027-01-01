@@ -1,5 +1,5 @@
 import { tapBefore } from '@claude-workspaces/core/mock-tap';
-import { UNPROVEN } from './mock-frame-address.ts';
+import { UNPROVEN, WORD_MS } from './mock-frame-address.ts';
 
 /** How long the frame may take to load before the report says it never did:
  *  the app's `PAGE_LOAD_DEADLINE_MS`, so "never arrived" means the same. */
@@ -92,11 +92,15 @@ export function reportMockLoad(
     if (cw === 'widget-end' && widgetEnd === null) widgetEnd = Math.round(now());
     if (cw === 'usable' && usable === null) usable = Math.round(now());
     if (cw === 'frame-ready' && ready === null) ready = Math.round(now());
+    if (ready !== null && loaded !== null) send();
   });
   frame.addEventListener('load', () => {
     // The refusal of a frame that will be asked for again with its ticket.
     if (frame.dataset[UNPROVEN] !== undefined) return;
     loaded ??= Math.round(now());
-    send();
+    // The frame's last word comes from its own process and its load does not,
+    // so the load can arrive first: in Chrome it did for every large mock.
+    if (ready !== null) send();
+    else setTimeout(send, WORD_MS);
   });
 }

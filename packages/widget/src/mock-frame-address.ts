@@ -29,9 +29,9 @@ import { keepFrameOrigin } from '@claude-workspaces/core/mock-tap';
 const HELD_MS = 11 * 60 * 60_000;
 /** A ticket in an address lives two minutes, less a margin. */
 const TICKET_MS = 100_000;
-/** How long after the frame's load its `frame-start` may still be on its way:
+/** How long after the frame's load a word it said before may still be on its way:
  *  the two can come from different processes. */
-const WORD_MS = 200;
+export const WORD_MS = 200;
 
 type Keep = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 

@@ -116,10 +116,25 @@ describe('the mock load report', () => {
     });
   });
 
+  it("waits for the frame's word that it was parsed when its load came first", () => {
+    const r = rig();
+    r.at(900);
+    r.say('usable');
+    r.at(2_600);
+    r.load();
+    r.say('frame-ready');
+    expect(r.posted[0]).toMatchObject({
+      msToContent: 900,
+      msToFrameParsed: 2_600,
+      msToFrameLoad: 2_600,
+    });
+  });
+
   it('falls back to the frame load when no bridge said the frame was ready', () => {
     const r = rig();
     r.at(70);
     r.load();
+    vi.runAllTimers();
     expect(r.posted[0]).toEqual({ page: 'mock', msToBoot: 0, msToContent: 70, msToFrameLoad: 70 });
   });
 
@@ -175,6 +190,7 @@ describe('the mock load report', () => {
     r.say('frame-ready', {});
     r.at(90);
     r.load();
+    vi.runAllTimers();
     r.at(95);
     r.say('frame-ready');
     r.load();

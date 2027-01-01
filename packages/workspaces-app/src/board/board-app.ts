@@ -156,6 +156,8 @@ export const FEEDBACK_WIDGET_DEADLINE_MS = 4000;
 export async function bootBoard(env: BoardBootEnv): Promise<void> {
   const { document, location, history, localStorage, window, connect } = env;
   env.startOffline?.();
+  // Before any await: a mock's link can be followed before the board is up.
+  readyForMocks(document);
   // The feedback launcher comes up once the task list is in, or at a deadline
   // armed here, before any await: it arrived independently of the board when
   // it was a script tag, so a board boot that fails later must not take it
@@ -941,7 +943,6 @@ export async function bootBoard(env: BoardBootEnv): Promise<void> {
   }
   // Cmd/Ctrl, Shift and middle clicks on every `data-href` row, button and
   // nav item open that address in a new tab instead of moving this page.
-  readyForMocks(document);
   installNewTabClicks(document, openWithWindow(document.defaultView ?? globalThis));
   // Rail collapse — the rail's own behaviour, so it lives beside the markup
   // it toggles (`board-shell.ts`). Persisted, so the choice survives reloads.
