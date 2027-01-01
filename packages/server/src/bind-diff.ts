@@ -41,6 +41,7 @@ import {
   showFileAsync,
   textLooksBinary,
 } from './git-diff.ts';
+import { heldDrives } from './held-drives.ts';
 import { boundFiles } from './slow-fs.ts';
 
 export interface BindDiffOpts {
@@ -360,6 +361,7 @@ export async function bindDiff(host: BindHost, opts: BindDiffOpts): Promise<Bind
         const abs = join(root, entry.relPath);
         const read = await boundFiles.read(abs, { keep: false });
         if (read.status !== 'ok' || !read.exists) {
+          heldDrives.refuse(abs); // skipped, it would leave the review
           skipped.push({ path: entry.relPath, reason: 'read-failed' });
           continue;
         }

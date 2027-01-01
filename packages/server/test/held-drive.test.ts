@@ -48,6 +48,8 @@ const boundDoc = join(project, 'docs', 'notes.md');
 /** Not on the drive. */
 const otherDoc = join(scratch, 'other.md');
 const mock = join(drive, 'scratch', 'home.html');
+/** A mock that is not HTML has no stored copy. */
+const picture = join(drive, 'scratch', 'map.svg');
 
 let booted: BootedBin;
 let said = '';
@@ -133,6 +135,7 @@ beforeAll(async () => {
   writeFileSync(join(project, DOC_METADATA_SCHEMA_PATH), '{"fields":[]}');
   writeFileSync(join(mounted, 'report.txt'), 'Saltmarsh report');
   writeFileSync(mock, '<!doctype html><title>Home</title><p>round one</p>');
+  writeFileSync(picture, '<svg xmlns="http://www.w3.org/2000/svg"/>');
   execFileSync('git', ['init', '-q', '-b', 'main', project]);
   git('remote', 'add', 'origin', 'https://github.example/user/harborlight.git');
   git('add', '.');
@@ -144,6 +147,7 @@ beforeAll(async () => {
   for (const doc of [
     { docId: 'notes', type: 'markdown', sourceUrl: boundDoc },
     { docId: 'home', type: 'mockup', sourceUrl: mock },
+    { docId: 'map', type: 'mockup', sourceUrl: picture },
     { docId: 'other', type: 'markdown', sourceUrl: otherDoc },
   ]) {
     expect((await post(`/workspaces/${ws}/docs`, doc)).status).toBe(200);
@@ -154,6 +158,7 @@ beforeAll(async () => {
   expect(fileId).not.toBe('');
   // The mock is opened once, so a stored copy of it exists.
   expect((await ask(`/workspaces/${ws}/mockups/home?cw-frame=1`)).status).toBe(200);
+  expect((await ask(`/workspaces/${ws}/mockups/map?cw-frame=1`)).status).toBe(200);
   usual = await statuses();
   await stopBin(booted.child);
 }, 120_000);
@@ -209,7 +214,14 @@ describe('the external drive holds every open', () => {
     // main thread: it is refused now, not waited for.
     await post('/api/mounts', { path: join(project, 'docs') });
     await post(`/workspaces/${ws}/docs`, { docId: 'late', type: 'mockup', sourceUrl: mock });
-    await post(`/workspaces/${ws}/docs/notes/reparse_from_disk`, {});
+    // Each says that the file cannot be had now, never that it is gone.
+    const unavailable = [
+      await post(`/workspaces/${ws}/docs/notes/reparse_from_disk`, {}),
+      await ask(`/workspaces/${ws}/mockups/map?cw-frame=1`),
+      await ask(`/api/mounts/files?path=${encodeURIComponent(mounted)}`),
+      await ask(`/mounts/${fileId}/raw`),
+    ];
+    expect(unavailable.map((r) => r.status)).toEqual([503, 503, 503, 503]);
     const later = await statuses();
     events.push('answered with the drive known to be held');
 
@@ -252,6 +264,8 @@ describe('the external drive holds every open', () => {
       async () => (await (await ask(`${notes}/content`)).text()).includes('second version'),
       { timeout: 30_000, interval: 50, describe: 'the bound doc to read its file again' },
     );
+    const again = await ask(`/api/mounts/files?path=${encodeURIComponent(mounted)}`);
+    expect(((await again.json()) as { files: unknown[] }).files).toHaveLength(1);
     await waitFor(async () => (await ask(`/mounts/${fileId}/raw`)).status === 200, {
       timeout: 30_000,
       interval: 50,

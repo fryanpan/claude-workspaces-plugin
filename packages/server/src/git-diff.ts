@@ -267,12 +267,12 @@ function* diffFilesSteps(base: string, target: string | null): GitSteps<DiffFile
   // them as additions so a brand-new file the agent just wrote is reviewable.
   if (!target) {
     const untracked = yield ['ls-files', '--others', '--exclude-standard', '-z'];
-    if (untracked.ok) {
-      const known = new Set(files.map((f) => f.relPath));
-      for (const path of untracked.stdout.split('\0')) {
-        if (path && !known.has(path)) {
-          files.push({ relPath: path, status: 'added', binary: false });
-        }
+    // Without them files would leave the review.
+    if (!untracked.ok) return { ok: false, error: untracked.stderr || 'git ls-files failed' };
+    const known = new Set(files.map((f) => f.relPath));
+    for (const path of untracked.stdout.split('\0')) {
+      if (path && !known.has(path)) {
+        files.push({ relPath: path, status: 'added', binary: false });
       }
     }
   }

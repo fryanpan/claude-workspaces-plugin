@@ -5,10 +5,11 @@
  * what moved. So the fixtures here are plain directories — no git, no repo
  * registry — and the assertions are about the table afterwards.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DriveHeldError, heldDrives } from '../src/held-drives.ts';
 import {
   type MountedDir,
   reconcileProject,
@@ -94,6 +95,27 @@ describe('reconcileProject', () => {
     }
     // The address never left the file it was minted for.
     expect(idAt('docs/mocks/locked/inner.png')).toBe(inner);
+  });
+
+  it('answers nothing and changes no record while a drive is held', () => {
+    run();
+    const key = makeFileKey(REPO, 'docs/mocks/home.png');
+    const before = { ...registry.entryFor(key) };
+    writeFileSync(join(mocks, 'home.png'), 'round-two-is-longer');
+    // The folder is listed and then the drive stops, so the file is not read.
+    const held = spyOn(heldDrives, 'held').mockImplementation((p) => p.endsWith('home.png'));
+    try {
+      expect(() => run()).toThrow(DriveHeldError);
+      expect({ ...registry.entryFor(key) }).toEqual(before);
+      held.mockImplementation((p) => p.startsWith(mocks));
+      expect(() => run()).toThrow(DriveHeldError);
+    } finally {
+      held.mockRestore();
+    }
+    // Afterwards the new bytes are recorded under the same address.
+    run();
+    expect(registry.entryFor(key)?.hash).not.toBe(before.hash);
+    expect(registry.entryFor(key)?.fileId).toBe(before.fileId as string);
   });
 
   it('lists a file reachable through two overlapping mounts once', () => {

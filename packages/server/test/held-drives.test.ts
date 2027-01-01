@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { DriveHeldError, FRESH_MS, HeldDrives, realDeps } from '../src/held-drives.ts';
 import { isDataless } from '../src/slow-fs.ts';
 import { makeFifo } from './fifo.ts';
+import { waitFor } from './wait-for.ts';
 
 const HOME = 1;
 const AWAY = 2;
@@ -20,6 +21,7 @@ function build() {
   const gone = new Set<string>();
   const asked: { path: string; answer: (err?: unknown) => void }[] = [];
   const stats: string[] = [];
+  const home = { asked: 0, answers: true };
   const drives = new HeldDrives({
     device: (path) => {
       stats.push(path);
@@ -27,13 +29,18 @@ function build() {
       return /^\/(away|data\/link)(\/|$)/.test(path) ? AWAY : HOME;
     },
     real: (path) => path.replace('/data/link', '/away/project/linked'),
-    ask: (path) =>
-      new Promise((resolve, reject) => {
+    ask: (path) => {
+      if (path === '/data') {
+        home.asked++;
+        return home.answers ? Promise.resolve() : new Promise(() => {});
+      }
+      return new Promise((resolve, reject) => {
         asked.push({ path, answer: (err) => (err ? reject(err) : resolve()) });
-      }),
+      });
+    },
     now: () => clock,
   });
-  return { drives, asked, gone, stats, tick: (ms: number) => (clock += ms) };
+  return { drives, asked, gone, stats, home, tick: (ms: number) => (clock += ms) };
 }
 
 let open: HeldDrives | undefined;
@@ -58,6 +65,28 @@ describe('HeldDrives', () => {
     // Held, it is not waited for again and not asked again.
     expect(drives.settled()).toBeNull();
     expect(asked.length).toBe(1);
+  });
+
+  it('does not hold a drive that answers while the machine is late with its own disk', async () => {
+    const { drives, asked, home } = started();
+    home.answers = false;
+    drives.held('/away/a.md');
+    const verdict = drives.settled();
+    await waitFor(() => home.asked === 1, { describe: 'the data dir to be asked' });
+    // Late, and not held: nothing on this machine is answering in time.
+    expect(drives.held('/away/a.md')).toBe(false);
+    asked[0]?.answer();
+    await verdict;
+    expect(drives.held('/away/a.md')).toBe(false);
+  });
+
+  it('holds a drive in the end when its own disk stays late too', async () => {
+    const { drives, home } = started();
+    home.answers = false;
+    drives.held('/away/a.md');
+    await drives.settled();
+    expect(home.asked).toBe(1);
+    expect(drives.held('/away/a.md')).toBe(true);
   });
 
   it('lets the drive go when the same open returns', async () => {

@@ -7,7 +7,7 @@ import {
   scanFolderPathsOrThrow,
 } from './fs-scan.ts';
 import { gitBarred } from './git-hardening.ts';
-import { DriveHeldError } from './held-drives.ts';
+import { DriveHeldError, heldDrives } from './held-drives.ts';
 import { heldSizes, sumOf, tracked } from './held-sizes.ts';
 import { realPathUnder } from './safe-path.ts';
 
@@ -388,6 +388,8 @@ function refreshListing(
     if (err instanceof DriveHeldError && keep) return keep;
     if (!(err instanceof GitListingFailed)) throw err;
     console.error(`[fs-listing] ${err.message}`);
+    // Git stopped because its drive did not answer: not an empty folder.
+    if (!keep) heldDrives.refuse(root);
     return keep ?? storeListing(key, { at: now, paths: new Set() });
   }
   return storeListing(key, { at: now, paths: new Set(paths) });

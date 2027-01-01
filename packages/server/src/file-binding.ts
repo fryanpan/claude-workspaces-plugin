@@ -49,7 +49,7 @@ import { patchFlatText } from './flat-text-patch.ts';
 import { showFile } from './git-diff.ts';
 import { gitBarred, repoOf } from './git-hardening.ts';
 import { gitConflictHint, gitTracking } from './git-provenance.ts';
-import { heldDrives } from './held-drives.ts';
+import { DriveHeldError, heldDrives } from './held-drives.ts';
 import { heldSizes, sumOf, tracked, trackedNested } from './held-sizes.ts';
 import { bornForRecord } from './library-lister.ts';
 import { isWithinRoot } from './safe-path.ts';
@@ -1507,6 +1507,8 @@ export class FileBindings {
     const doc = this.p.doc(docId);
     const home = doc?.meta.docHome;
     if (!doc || !home) return undefined;
+    // Unread, the repository would be reported as gone.
+    heldDrives.refuse(home.repoRoot);
     const placement = resolveOriginRepoCheckout(home);
     const boundPath = this.bindings.get(doc.docId)?.path;
     return {
@@ -2209,6 +2211,7 @@ export class FileBindings {
       const { workspaceRoot, diffTarget, relPath, diffStatus } = doc.meta;
       if (!workspaceRoot || !diffTarget || !relPath) return { ok: false, error: 'no-binding' };
       if (diffStatus === 'deleted') return { ok: true };
+      heldDrives.refuse(workspaceRoot);
       const text = showFile(workspaceRoot, diffTarget, relPath);
       if (text === null) return { ok: false, error: 'missing' };
       const content = doc.ydoc.getText('content');
@@ -2223,11 +2226,18 @@ export class FileBindings {
     // with reparse documented as one of its two recovery verbs.
     if (doc.meta.docHome && !isBoardOwnedDoc(doc.docId) && contentKind(doc.meta.type) === 'prose') {
       const bound = this.bindings.get(docId);
+      heldDrives.refuse(doc.meta.docHome.repoRoot);
       if (!bound) this.maybeRebindHome(doc, { force: true });
-      else if (['parked', 'held'].includes(this.originRepoGuard(doc, bound)))
-        return { ok: false, error: 'missing' };
+      else {
+        const home = this.originRepoGuard(doc, bound);
+        if (home === 'held') throw new DriveHeldError();
+        if (home === 'parked') return { ok: false, error: 'missing' };
+      }
     }
     const binding = this.bindings.get(docId);
+    // A doc opened while its drive is held is parked, so it has no binding.
+    const path = binding?.path ?? doc.meta.sourceUrl;
+    if (path?.startsWith('/')) heldDrives.refuse(path);
     if (!binding) return { ok: false, error: 'no-binding' };
     // A path that has already refused to answer is not force-readable either
     // — this read is synchronous and would park the whole server (slow-fs).

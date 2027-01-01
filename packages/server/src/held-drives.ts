@@ -14,6 +14,12 @@
  * is never a second open waiting on a drive, so a hold costs this module one
  * pool thread however long it lasts.
  *
+ * A busy machine makes an open late too. So before a late drive is called
+ * held, the data dir's folder is opened, behind it in the same pool. If that
+ * one is late as well the machine is slow, and the drive is given until it
+ * returns, or `SLOW_MS` at most: a pool full of waiting opens looks the same,
+ * and only the verdict keeps the main thread from joining them.
+ *
  * Three ways to use it:
  *
  * - `held(path)` before a synchronous call that opens something. True means
@@ -40,6 +46,8 @@ import { realpathSync } from './real-path.ts';
 
 /** How long a drive may take to open one folder before it counts as held. */
 export const HOLD_AFTER_MS = 1_000;
+/** How much longer a drive has while the data dir's own disk is late too. */
+export const SLOW_MS = 500;
 /** How often a drive in use is asked. */
 const ASK_EVERY_MS = 1_000;
 /** How old an answer a request may act on without asking again. */
@@ -104,6 +112,8 @@ export const realDeps: HeldDrivesDeps = {
 
 export class HeldDrives {
   private home: number | null = null;
+  private homeAt = '';
+  private homeAsk: Promise<void> | null = null;
   private readonly drives = tracked('held-drives.drives', new Map<number, Drive>());
   private readonly places = tracked(
     'held-drives.places',
@@ -121,6 +131,7 @@ export class HeldDrives {
     this.reset();
     try {
       this.home = this.deps.device(dataDir);
+      this.homeAt = dataDir;
     } catch {
       this.home = null;
     }
@@ -138,7 +149,7 @@ export class HeldDrives {
   }
 
   /** A verdict on every drive in use no older than `FRESH_MS`, or null when
-   *  there is nothing to wait for. Waits `HOLD_AFTER_MS` at most. */
+   *  there is nothing to wait for. Waits `HOLD_AFTER_MS + SLOW_MS` at most. */
   settled(): Promise<unknown> | null {
     const waits: Promise<void>[] = [];
     for (const drive of this.drives.values()) {
@@ -230,11 +241,28 @@ export class HeldDrives {
     this.beat.unref?.();
   }
 
+  /** Settles when the data dir's folder has been opened, or after `SLOW_MS`. */
+  private homeAnswers(): Promise<void> {
+    this.homeAsk ??= new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.homeAsk = null;
+        resolve();
+      };
+      const timer = setTimeout(done, SLOW_MS);
+      timer.unref?.();
+      this.deps.ask(this.homeAt).then(done, done);
+    });
+    return this.homeAsk;
+  }
+
   private ask(drive: Drive): Promise<void> {
     if (drive.verdict) return drive.verdict;
     drive.verdict = new Promise<void>((resolve) => {
       let answered = false;
-      const late = () => {
+      const late = async () => {
+        if (answered) return;
+        await this.homeAnswers();
         if (answered) return;
         drive.held = true;
         console.error(

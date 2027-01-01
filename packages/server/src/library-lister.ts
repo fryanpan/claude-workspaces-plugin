@@ -121,6 +121,8 @@ export function createMarkdownLister(now: () => number = Date.now): MarkdownList
         // Fail closed, as the synchronous scan does: a repo git could not
         // list shows nothing rather than a walk past its ignore rules.
         if (!(err instanceof GitListingFailed)) throw err;
+        // Git was stopped because its drive did not answer.
+        heldDrives.refuse(root);
         console.error(`[library] ${err.message}`);
         return [];
       })
@@ -133,18 +135,18 @@ export function createMarkdownLister(now: () => number = Date.now): MarkdownList
   const list = (root: string): readonly ProjectFile[] => {
     const hit = cache.get(root);
     if (hit && now() - hit.at < SCAN_TTL_MS) return hit.files;
-    if (heldDrives.held(root)) return hit?.files ?? [];
+    // The last list, or a refusal: an empty one would say there are no files.
+    if (heldDrives.held(root)) {
+      if (hit) return hit.files;
+      throw new DriveHeldError();
+    }
     const started = now();
     return store(root, started, statAll(root, scanFolderPaths(root)));
   };
   const ready = async (root: string): Promise<readonly ProjectFile[]> => {
     const hit = cache.get(root);
     if (!hit) {
-      return build(root).catch((err: unknown) => {
-        // Not kept, so the first read after the drive answers lists it.
-        if (err instanceof DriveHeldError) return [];
-        throw err;
-      });
+      return build(root);
     }
     if (now() - hit.at >= SCAN_TTL_MS) {
       build(root).catch((err: unknown) =>
@@ -165,7 +167,8 @@ function statOne(root: string, relPath: string): ProjectFile | null {
   try {
     // Guarded: a plain stat follows a link out of a walled lead's project.
     st = boundFiles.guards.statSync(join(root, relPath));
-  } catch {
+  } catch (err) {
+    if (err instanceof DriveHeldError) throw err;
     return null;
   }
   return st.isFile() ? { relPath, mtimeMs: st.mtimeMs } : null;

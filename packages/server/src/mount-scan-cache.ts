@@ -15,6 +15,7 @@
  *     project never walked since the server started waits, and its walk
  *     yields the loop between slices.
  */
+import { DriveHeldError } from './held-drives.ts';
 import { heldSizes, sumOf, tracked } from './held-sizes.ts';
 import type { ScanResult } from './mount-reconcile.ts';
 
@@ -60,13 +61,21 @@ export class MountScanCache {
     return this.last.get(repoKey);
   }
 
-  /** Walk in this turn and keep the answer. */
+  /** Walk in this turn and keep the answer. While the project's drive is held
+   *  that is the last walk's, and with none the caller is refused: a list with
+   *  files left out would read as files deleted. */
   walkSync(repoKey: string, walk: () => ScanResult): ScanResult {
     this.bump(repoKey);
     this.walkedAt.set(repoKey, this.now());
-    const scan = walk();
-    this.last.set(repoKey, scan);
-    return scan;
+    try {
+      const scan = walk();
+      this.last.set(repoKey, scan);
+      return scan;
+    } catch (err) {
+      const last = this.last.get(repoKey);
+      if (!last || !(err instanceof DriveHeldError)) throw err;
+      return last;
+    }
   }
 
   /** The scan a page read answers with, walking behind it when stale. */

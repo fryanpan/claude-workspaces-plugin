@@ -16,7 +16,7 @@
  * clock cannot hold that still. The files are still real, read by the real
  * lister. Fixtures are invented; the repo is public.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,6 +28,7 @@ import {
   isReviewItemOpen,
   reviewWithdrawn,
 } from '@claude-workspaces/core';
+import { heldDrives } from '../src/held-drives.ts';
 import { createMarkdownLister } from '../src/library.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import {
@@ -427,6 +428,24 @@ describe('the run-output pass on a real store', () => {
     const open = openOn(store.listReviewItems(ruleId));
     expect(open).toHaveLength(1);
     expect(open[0]?.review.detail).not.toContain('Not opened yet');
+  });
+
+  it('looks at a run again once the drive its files are on answers', () => {
+    let now = MON + DAY + MIN;
+    const { workspaceId, ruleId, scheduler } = schedulerFor(() => now);
+    scheduler.tick();
+    runAt(workspaceId, ruleId, MON + DAY, ['roundups/ferry-0303.md']);
+    now = MON + DAY + 30 * MIN;
+    const held = spyOn(heldDrives, 'held').mockImplementation(() => true);
+    try {
+      scheduler.tick();
+    } finally {
+      held.mockRestore();
+    }
+    expect(store.listReviewItems(ruleId)).toHaveLength(0);
+    now += MIN;
+    scheduler.tick();
+    expect(openOn(store.listReviewItems(ruleId))).toHaveLength(1);
   });
 
   it('tries a run again on the next tick when the store refused its item', () => {

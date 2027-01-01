@@ -49,6 +49,7 @@ import type { BrowserSentryConfig, PageType } from '../browser-sentry.ts';
 import { injectSentryHead, sentryHeadTags } from '../browser-sentry.ts';
 import type { DocStore } from '../doc-store.ts';
 import { type FrameHost, ownWindowHeaders } from '../frame-host.ts';
+import { heldDrives } from '../held-drives.ts';
 import { timeHomeBuild } from '../home-build-timing.ts';
 import type { LandingReview } from '../landing-review.ts';
 import { type LandingWorkspaceInput, buildLandingModel } from '../landing.ts';
@@ -362,6 +363,8 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
       // Read as an HTML mock is: refused where the lead writes, checked
       // where a guard covers the path, and never blocking on a FIFO.
       const resp = serveStatic(source, undefined, (p) => readMockupBytes(p));
+      // Its drive not answering is a 503, not a mock that is gone.
+      if (!resp) heldDrives.refuse(source);
       return resp ? withHeaders(resp, fileSandboxHeaders(source)) : notFound();
     }
     // An explicit round. `?v=` is a query on the mockup's own address rather
@@ -389,6 +392,7 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
     // told has been shown the wrong thing under a 200.
     if (askedVersion !== null && pinned === null) return notFound();
     const html = pinned ?? live ?? readMockupCapture(dataDir, doc.docId);
+    if (html === null && source !== undefined) heldDrives.refuse(source);
     if (html === null) return notFound();
     // Sentry tags ride out with the widget embed, for the same reason and by
     // the same route: a mockup is somebody's own file, and neither the review

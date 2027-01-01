@@ -110,6 +110,25 @@ describe('library routes', () => {
     expect(lib.files.some((f) => f.name.includes('hidden'))).toBe(false);
   });
 
+  it('never answers a list with the project left out while its drive is held', async () => {
+    const held = spyOn(heldDrives, 'held').mockImplementation((p) =>
+      p.startsWith(realpathSync(repo)),
+    );
+    try {
+      // Nothing was listed before the hold, so there is no list to give.
+      const lister = createMarkdownLister();
+      await expect(lister.ready?.(realpathSync(repo))).rejects.toThrow('not answering');
+      expect(() => lister(realpathSync(repo))).toThrow('not answering');
+      held.mockImplementation(() => false);
+      const before = await lister.ready?.(realpathSync(repo));
+      expect(before?.some((f) => f.relPath === 'docs/tide-gauge.md')).toBe(true);
+      held.mockImplementation(() => true);
+      expect(await lister.ready?.(realpathSync(repo))).toEqual(before);
+    } finally {
+      held.mockRestore();
+    }
+  });
+
   it('makes no doc for a file while another copy of it is on a held drive', async () => {
     const side = `${realpathSync(repo)}-side`;
     git(repo, 'worktree', 'add', '-q', side, '-b', 'side');

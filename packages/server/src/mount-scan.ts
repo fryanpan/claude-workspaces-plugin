@@ -16,7 +16,7 @@ import { closeSync, openSync, readSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { type Walk, runSync } from './fs-scan-contained.ts';
 import { isSecretShapedName } from './fs-scan.ts';
-import { heldDrives } from './held-drives.ts';
+import { DriveHeldError, heldDrives } from './held-drives.ts';
 
 /** One file in a mount, as the walk found it. */
 export interface ScannedFile {
@@ -109,7 +109,9 @@ function* walk(root: string, dir: string, st: WalkState): Walk<boolean> {
   try {
     heldDrives.refuse(dir);
     entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
+  } catch (err) {
+    // The whole drive has stopped, so nothing can be said of any file here.
+    if (err instanceof DriveHeldError) throw err;
     // A mount that crosses a permission boundary still lists what it can —
     // but it says that it did. Silently returning "nothing here" would make
     // every recorded file under this directory look DELETED to the reconcile,
@@ -214,12 +216,13 @@ const SAMPLE_BYTES = 64 * 1024;
  * hashed, so the set is bounded by what changed rather than by what exists.
  *
  * Returns null for a file that cannot be read; a file with no fingerprint
- * never matches anything, which is the closed answer.
+ * never matches anything, which is the closed answer. Throws `DriveHeldError`
+ * while the file's drive is held, so no record is changed for want of one.
  */
 export function sampleHash(abs: string, size: number): string | null {
+  heldDrives.refuse(abs);
   let fd: number;
   try {
-    heldDrives.refuse(abs);
     fd = openSync(abs, 'r');
   } catch {
     return null;
