@@ -18,7 +18,7 @@ import {
   openSync,
   readFileSync,
 } from 'node:fs';
-import { realpathSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
@@ -36,7 +36,9 @@ import {
 } from './bound-path-checked.ts';
 import { type OnStamp, stampOf } from './file-stamp.ts';
 import { GuardRefused } from './guard-refused.ts';
+import { heldDrives } from './held-drives.ts';
 import { tracked } from './held-sizes.ts';
+import { realpathSync } from './real-path.ts';
 import { syncWaits } from './sync-waits.ts';
 import { createTree, existsTree } from './tree-fs-create.ts';
 import {
@@ -87,6 +89,13 @@ export interface PathGuard {
    *  the contained calls (`tree-fs.ts`); null for a covered path no root
    *  holds. */
   containedOf?(path: string): Contained | null;
+}
+
+/** `syncWaits.time` for a call that opens something: refused, with
+ *  `DriveHeldError`, when the drive would not answer it. */
+function opening<T>(label: 'bound file read' | 'bound file write', path: string, run: () => T): T {
+  heldDrives.refuse(path);
+  return syncWaits.time(label, run);
 }
 
 /**
@@ -151,6 +160,8 @@ export class PathGuards {
     return syncWaits.time('bound file check', () => {
       const c = this.containedOf(path);
       if (!c) return existsSync(path);
+      // Under a root this opens; true leaves the refusal to the read after it.
+      if (heldDrives.held(path)) return true;
       try {
         return existsTree(c);
       } catch (err) {
@@ -181,6 +192,7 @@ export class PathGuards {
     return syncWaits.time('bound file check', () => {
       if (!this.allows(path)) throw new GuardRefused(path);
       if (!this.covers(path)) return statSync(path, { bigint: true });
+      heldDrives.refuse(path);
       const c = this.tree(path);
       if (c) {
         const { fd, st } = openFileSync(c);
@@ -264,6 +276,7 @@ export class PathGuards {
     return syncWaits.time('bound file check', () => {
       if (!this.allows(path)) throw new GuardRefused(path);
       if (!this.covers(path)) return statSync(path);
+      heldDrives.refuse(path);
       const c = this.tree(path);
       if (c) return statTreeSync(c);
       const fd = openCheckedSync(path, (real) => this.landsAll(path, real));
@@ -285,7 +298,7 @@ export class PathGuards {
 
   /** `readBoundedSync`, as bytes. */
   readBoundedBytesSync(path: string, max: number): Uint8Array<ArrayBuffer> | 'too-large' {
-    return syncWaits.time('bound file read', () => {
+    return opening('bound file read', path, () => {
       if (!this.allows(path)) throw new GuardRefused(path);
       const c = this.containedOf(path);
       if (c) return readTreeSync(c, max);
@@ -306,7 +319,7 @@ export class PathGuards {
   /** `read` on the calling thread; throws `GuardRefused` where a guard
    *  refuses the path. */
   readSync(path: string): string {
-    return syncWaits.time('bound file read', () => {
+    return opening('bound file read', path, () => {
       if (!this.allows(path)) throw new GuardRefused(path);
       const c = this.containedOf(path);
       if (c) {
@@ -326,7 +339,7 @@ export class PathGuards {
    * are made as `mkdirSync` makes them.
    */
   mkdirSync(dir: string): void {
-    syncWaits.time('bound file write', () => {
+    opening('bound file write', dir, () => {
       if (!this.covers(dir)) {
         mkdirSync(dir, { recursive: true });
         return;
@@ -372,7 +385,7 @@ export class PathGuards {
    * holds, which has no contained create.
    */
   createNewSync(path: string, bytes: Uint8Array): BigIntStats {
-    return syncWaits.time('bound file write', () => {
+    return opening('bound file write', path, () => {
       if (!this.allows(path)) throw new GuardRefused(path);
       const c = this.containedOf(path);
       if (!c) throw new GuardRefused(path, 'no root holds it');
@@ -383,7 +396,7 @@ export class PathGuards {
   /** `write` on the calling thread, through `lane`'s own temp file. Returns
    *  the stat of the bytes written, taken before the rename. */
   writeSync(path: string, text: string, lane: 'flush' | 'export'): BigIntStats {
-    return syncWaits.time('bound file write', () => {
+    return opening('bound file write', path, () => {
       if (!this.allows(path)) throw new GuardRefused(path);
       const c = this.containedOf(path);
       if (c) return writeTreeSync(c, Buffer.from(text, 'utf8'), lane);

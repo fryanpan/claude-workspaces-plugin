@@ -34,6 +34,7 @@ import { appWaitSuffix, readAppBody } from '../app-upstream-timing.ts';
 import { mayMintAppVoice as mayMintAppVoiceFor } from '../app-voice/gate.ts';
 import { maybeCompress, maybeNotModified } from '../compress.ts';
 import { setRequestAuthor } from '../event-origin.ts';
+import { DriveHeldError, heldDrives } from '../held-drives.ts';
 import { homeBuildSuffix } from '../home-build-timing.ts';
 import type { HonoRouterEnv } from '../hono-env.ts';
 import { refusedWriteLine } from '../middleware/refused-write-log.ts';
@@ -79,6 +80,11 @@ export function createHonoApp(
         ),
       );
     }
+    // What this request goes on to do may open a file on the main thread, and
+    // a drive that holds its opens would stop every board. One open on the
+    // thread pool finds that out first; with one drive there is none to ask.
+    const drives = heldDrives.settled();
+    if (drives) await drives;
     // A docId-addressed request may HYDRATE that doc, and hydration reads
     // the doc's bound file. That read used to run on the main thread, where
     // a cloud-sync folder that had stopped answering parked the whole
@@ -101,6 +107,7 @@ export function createHonoApp(
     try {
       routed = await withRouteSpan(req, pathname, () => route(req));
     } catch (err) {
+      if (err instanceof DriveHeldError) return applyCors(req, err.getResponse());
       captureServerError(err, { route: routePatternForSpan(pathname), method: req.method });
       throw err;
     }

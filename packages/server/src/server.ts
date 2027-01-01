@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
   type Thread,
@@ -89,6 +90,7 @@ import { personProofOf, refuseStaleSignIn } from './fresh-signin.ts';
 import { ProxyLink } from './git-push/proxy-link.ts';
 import { GithubHub, githubHubPath } from './github-hub.ts';
 import { moveTasksForMergedPr } from './github-merge-tasks.ts';
+import { heldDrives } from './held-drives.ts';
 import { tracked } from './held-sizes.ts';
 import { HomeFeedFollowers } from './home-feed-followers.ts';
 import { homeFeedOf } from './home-feed.ts';
@@ -331,6 +333,7 @@ export function createServer(opts: ServerOptions = {}): ServerHandle {
   // `bun test` run and by nothing else; see `ServerOptions.hostname`.
   const hostname = opts.hostname ?? process.env.CW_TEST_BIND_HOST;
   const dataDir = opts.dataDir ?? join(process.cwd(), 'data');
+  heldDrives.useHome(dataDir, [join(homedir(), '.claude')]);
   // The words every prompt on this server runs on. `bin.ts` hands its own
   // store down so one instance serves the routes, the notes composer and the
   // classifiers; a server spun up without one builds its own, because reading
