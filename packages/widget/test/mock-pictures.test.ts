@@ -12,13 +12,16 @@ type Arrived = (n: number, src: string) => void;
 const arrived: Arrived = (n, src) =>
   (window as unknown as { cwPicture: Arrived }).cwPicture(n, src);
 
+/** How tall the page's pictures stand. */
+let height = 300;
+
 /** A page still being parsed, holding `html`, with each `top` as its place. */
 function arriving(html: string, tops: Record<string, number> = {}) {
   vi.spyOn(document, 'readyState', 'get').mockReturnValue('loading');
   document.body.innerHTML = html;
   for (const el of document.querySelectorAll('img')) {
     const top = tops[el.id] ?? 0;
-    el.getBoundingClientRect = () => new DOMRect(0, top, 400, 300);
+    el.getBoundingClientRect = () => new DOMRect(0, top, height && 400, height);
   }
   return fillPictures(window);
 }
@@ -69,16 +72,14 @@ describe("a mock's pictures as they arrive", () => {
   });
 
   it('does not call the first screen whole before a stand-in with no size yet has one', () => {
-    let height = 0;
+    height = 0;
     vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockImplementation(() => height > 0);
     const done = vi.fn();
     const late = arriving(img('top', 0));
-    const top = document.getElementById('top') as HTMLElement;
-    top.getBoundingClientRect = () => new DOMRect(0, 0, height && 400, height);
     late.onFirstScreen(done);
     expect(done).not.toHaveBeenCalled();
     height = 300;
-    top.dispatchEvent(new Event('load'));
+    document.getElementById('top')?.dispatchEvent(new Event('load'));
     expect(done).not.toHaveBeenCalled();
     arrived(0, REAL[0] ?? '');
     expect(done).toHaveBeenCalledTimes(1);
