@@ -1,10 +1,11 @@
 /**
  * A link to one thread (`?thread=`), opened at its pin in a mock's or app's
- * frame. Part of `mock-bridge.ts`, and imported only by it.
+ * frame. Part of `mock-bridge.ts`; `mockup-live.ts` takes only the event's name.
  *
  * The widget pins a thread only where the address equals the one it was
  * made on, so `thread` has to leave the address once the widget has read it
- * (it opens a review item's dock with it), at DOMContentLoaded. A review
+ * (it opens a review item's dock with it): at DOMContentLoaded, or just before
+ * the comment controls of a mock whose pictures are still arriving. A review
  * item is the dock's to open; any other thread is opened at its pin.
  *
  * The comment list opens the thread on that tap, and it loads on its own,
@@ -28,7 +29,10 @@ export function openLinkedThread(window: Window & typeof globalThis): void {
       pin.dispatchEvent(new MouseEvent('click', { bubbles: true, ...at }));
       pin.removeEventListener('click', unheard);
     };
+    let settled = false;
     const settle = (): void => {
+      if (settled) return;
+      settled = true;
       const rest = here.search
         .replace(/^\?/, '')
         .split('&')
@@ -54,6 +58,10 @@ export function openLinkedThread(window: Window & typeof globalThis): void {
     };
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', settle, { once: true });
+      window.addEventListener(EARLY_START, settle, { once: true });
     } else settle();
   }
 }
+
+/** Said on the window before the controls start on a page still arriving. */
+export const EARLY_START = 'cw-early-start';

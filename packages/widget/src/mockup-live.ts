@@ -31,6 +31,7 @@ import { DRAFTS_ARRIVED } from './draft-store.ts';
 import { mountEditLoader } from './edit/edit-button.ts';
 import { keepPageLifted } from './mock-page-lift.ts';
 import { fillPictures } from './mock-pictures.ts';
+import { EARLY_START } from './mock-thread-link.ts';
 import { insertScript } from './mockup-live-scripts.ts';
 import { announceRoundArrived, collectRoundState, insertRound } from './mockup-live-state.ts';
 import { mountVoiceLoader } from './voice/voice-loader.ts';
@@ -459,6 +460,8 @@ if (parsed) {
     // do not wait for the rest of the page. Rounds do: a swap cannot start
     // while the parser is still adding to the body.
     document.addEventListener('DOMContentLoaded', () => startMockupLive(parsed), { once: true });
+    // A comment and a draft are kept by the page's address, so it is settled first.
+    window.dispatchEvent(new Event(EARLY_START));
     mount(widget);
     // Words typed before a reload come back now, before the reader can start
     // others: load is after the last of the pictures.

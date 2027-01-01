@@ -24,7 +24,7 @@
  * (`el['s' + 'rc']`), or a rule on the address in a stylesheet from elsewhere.
  *
  * Also as written: a mock with a content policy of its own, which could stop
- * the scripts that put the pictures back; one with a picture in a template;
+ * the scripts that put the pictures back; one with a template;
  * one the parser gives up on; and one where it does not meet our live script
  * as a script of the page, in no box left open, with markup after it. This is
  * why it reads the page as it will be sent, with our own scripts in it.
@@ -60,22 +60,28 @@ const SEES = new RegExp(
     /cloneNode|cloneContents|extractContents|importNode|adoptNode|attachShadow/,
     /getAttribute(?:NS|Names|Node)?\s*\((?!\s*['"])/,
     // More script, which is not here to be read.
-    /\b(?:eval|import|script)\b|\bFunction\s*\(|\bdocument\s*\.\s*(?:write|open)/i,
-    /\bpageshow\b|\bfonts\b|\.timing\b/,
+    /\b(?:eval|import|script)\b|\bdocument\s*\.\s*(?:write|open)/i,
+    /pageshow|requestIdleCallback|\bfonts\b|\.timing\b/,
     // With the body emptied, a picture still arriving would not be put back.
-    /replaceChildren|\bbody\s*\.\s*(?:innerHTML|textContent|innerText)/,
+    /replaceChildren|\b(?:body|documentElement)\s*\.\s*(?:innerHTML|textContent|innerText)/,
+    /=\s*document\s*\.\s*(?:body|documentElement)\b(?!\s*\.)/,
     /DOMContentLoaded|ready_?state|\bonload\b|\bonerror\b|'load'|"load"|`load`/i,
   ]
     .map((r) => r.source)
     .join('|'),
   'i',
 );
+/** Text made into a script. Not `function (`, so its case counts. */
+const MAKES_SCRIPT = /\bFunction\s*\(/;
+const canTell = (js: string): boolean => SEES.test(js) || MAKES_SCRIPT.test(js);
 /** A style rule that picks a picture by its address. */
 const STYLED_BY_ADDRESS = /\[\s*src\b/i;
 
-/** The live script, and the same left inside a box of the mock's. */
-const LIVE = 'script[data-cw-live]';
-const LIVE_IN_BOX = ['div', 'main', 'section', 'article'].map((t) => `${t} ${LIVE}`).join(',');
+/** Markup that has our scripts, or the pictures after them, inside a box the
+ *  mock left open. A mock could empty the box before they have run. */
+const IN_A_BOX = ['script[data-cw-live]', 'cw-end']
+  .map((ours) => `:not(html):not(body) > ${ours}`)
+  .join(',');
 
 /** A frame's page, as it is about to be sent, with the mock's large inline
  *  pictures last in it, or as it came. */
@@ -98,7 +104,7 @@ export function picturesLast(html: string): string {
   };
   /** Whether the script being read is one of the mock's that runs. */
   let runs = false;
-  const itsText = whole((all) => SEES.test(all));
+  const itsText = whole(canTell);
   let out: string;
   try {
     out = new HTMLRewriter()
@@ -108,7 +114,7 @@ export function picturesLast(html: string): string {
             if (name === 'srcdoc') leaveIf(/script|\son/i.test(value));
             else if (/^on/i.test(name) || /^\s*javascript:/i.test(value.slice(0, 100))) {
               const js = value.replace(/&(?:quot|apos);/g, "'");
-              leaveIf(js.includes('&#') || SEES.test(`${name} ${js}`));
+              leaveIf(js.includes('&#') || canTell(`${name} ${js}`));
             }
           }
         },
@@ -132,13 +138,15 @@ export function picturesLast(html: string): string {
           if (runs) itsText(chunk);
         },
       })
-      .on(LIVE_IN_BOX, {
+      .on(IN_A_BOX, {
         element() {
           leave = true;
         },
       })
       .on('style', { text: whole((all) => STYLED_BY_ADDRESS.test(all)) })
-      .on('template img', {
+      // The parser may end one where a browser does not, and what is in one is
+      // not in the page.
+      .on('template', {
         element() {
           leave = true;
         },
