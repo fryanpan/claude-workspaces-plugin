@@ -4,8 +4,12 @@
  * server on a held drive is `held-drive.test.ts`.
  */
 import { afterEach, describe, expect, it } from 'bun:test';
-import { DriveHeldError, FRESH_MS, HeldDrives } from '../src/held-drives.ts';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DriveHeldError, FRESH_MS, HeldDrives, realDeps } from '../src/held-drives.ts';
 import { isDataless } from '../src/slow-fs.ts';
+import { makeFifo } from './fifo.ts';
 
 const HOME = 1;
 const AWAY = 2;
@@ -20,8 +24,9 @@ function build() {
     device: (path) => {
       stats.push(path);
       if (gone.has(path)) throw Object.assign(new Error('gone'), { code: 'ENOENT' });
-      return path === '/away' || path.startsWith('/away/') ? AWAY : HOME;
+      return /^\/(away|data\/link)(\/|$)/.test(path) ? AWAY : HOME;
     },
+    real: (path) => path.replace('/data/link', '/away/project/linked'),
     ask: (path) =>
       new Promise((resolve, reject) => {
         asked.push({ path, answer: (err) => (err ? reject(err) : resolve()) });
@@ -126,6 +131,16 @@ describe('HeldDrives', () => {
     expect(drives.settled()).toBeNull();
   });
 
+  it('asks a folder on the other drive for a link to it, and for its top folder', () => {
+    const linked = started();
+    linked.drives.held('/data/link');
+    expect(linked.asked.map((a) => a.path)).toEqual(['/away/project']);
+    linked.drives.reset();
+    const top = started();
+    top.drives.held('/away');
+    expect(top.asked.map((a) => a.path)).toEqual(['/away']);
+  });
+
   it('asks the drives it is told of at the start', () => {
     const { drives, asked } = build();
     open = drives;
@@ -147,5 +162,19 @@ describe('DriveHeldError', () => {
     const res = err.getResponse();
     expect(res.status).toBe(503);
     expect(((await res.json()) as { error: string }).error).toBe('drive-not-answering');
+  });
+});
+
+describe('the real ask', () => {
+  it('takes a pipe in the place of the folder for an answer', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cw-held-drives-'));
+    const pipe = join(dir, 'pipe');
+    makeFifo(pipe);
+    try {
+      await expect(realDeps.ask(pipe)).rejects.toThrow();
+      await realDeps.ask(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

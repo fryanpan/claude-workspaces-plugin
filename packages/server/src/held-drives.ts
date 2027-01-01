@@ -32,10 +32,11 @@
  * A machine with one drive has nothing to ask: no timer is started and every
  * answer is "not held".
  */
-import { statSync } from 'node:fs';
+import { constants, statSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { tracked } from './held-sizes.ts';
+import { realpathSync } from './real-path.ts';
 
 /** How long a drive may take to open one folder before it counts as held. */
 export const HOLD_AFTER_MS = 1_000;
@@ -80,15 +81,22 @@ interface Drive {
 export interface HeldDrivesDeps {
   /** The device a path is on; throws when nothing is there. */
   device(path: string): number;
+  /** Where a path really is, opening nothing. */
+  real(path: string): string;
   /** Open and close a folder, off the main thread. */
   ask(path: string): Promise<void>;
   now(): number;
 }
 
-const realDeps: HeldDrivesDeps = {
+/** Only a folder, and without waiting: a pipe put in the folder's place must
+ *  not read as a drive that has stopped. */
+const ASK = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NONBLOCK;
+
+export const realDeps: HeldDrivesDeps = {
   device: (path) => statSync(path).dev,
+  real: realpathSync,
   ask: async (path) => {
-    const fh = await open(path, 'r');
+    const fh = await open(path, ASK);
     await fh.close();
   },
   now: Date.now,
@@ -176,21 +184,28 @@ export class HeldDrives {
       const known = this.drives.get(device);
       if (known) return known;
       const drive: Drive = {
-        at: at === path ? dirname(at) : at,
+        at: this.folderOn(device, at === path ? dirname(at) : at, at),
         answeredAt: Number.NEGATIVE_INFINITY,
         held: false,
         verdict: null,
       };
-      // A link on the home drive to a file on another: its folder is not there.
-      try {
-        if (this.deps.device(drive.at) !== device) drive.at = at;
-      } catch {
-        drive.at = at;
-      }
       this.drives.set(device, drive);
       this.ask(drive);
       this.startAsking();
       return drive;
+    }
+  }
+
+  /** `folder` when it is on `device`. It is not for a link to another drive
+   *  or for a drive's own top folder: then, one found from where `path`
+   *  really is. */
+  private folderOn(device: number, folder: string, path: string): string {
+    try {
+      if (this.deps.device(folder) === device) return folder;
+      const real = this.deps.real(path);
+      return this.deps.device(dirname(real)) === device ? dirname(real) : real;
+    } catch {
+      return path;
     }
   }
 
