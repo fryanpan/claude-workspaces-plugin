@@ -21,7 +21,7 @@ function build() {
   const gone = new Set<string>();
   const asked: { path: string; answer: (err?: unknown) => void }[] = [];
   const stats: string[] = [];
-  const home = { asked: 0, answers: true };
+  const home = { asked: 0, answers: true, answer: () => {} };
   const drives = new HeldDrives({
     device: (path) => {
       stats.push(path);
@@ -32,7 +32,10 @@ function build() {
     ask: (path) => {
       if (path === '/data') {
         home.asked++;
-        return home.answers ? Promise.resolve() : new Promise(() => {});
+        if (home.answers) return Promise.resolve();
+        return new Promise((resolve) => {
+          home.answer = resolve;
+        });
       }
       return new Promise((resolve, reject) => {
         asked.push({ path, answer: (err) => (err ? reject(err) : resolve()) });
@@ -74,6 +77,10 @@ describe('HeldDrives', () => {
     const verdict = drives.settled();
     await waitFor(() => home.asked === 1, { describe: 'the data dir to be asked' });
     // Late, and not held: nothing on this machine is answering in time.
+    expect(drives.held('/away/a.md')).toBe(false);
+    // The two were late together, and its own disk is the quicker one.
+    home.answer();
+    await Bun.sleep(0);
     expect(drives.held('/away/a.md')).toBe(false);
     asked[0]?.answer();
     await verdict;

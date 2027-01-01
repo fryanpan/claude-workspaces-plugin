@@ -116,14 +116,16 @@ describe('library routes', () => {
     );
     try {
       // Nothing was listed before the hold, so there is no list to give.
-      const lister = createMarkdownLister();
+      let clock = 0;
+      const lister = createMarkdownLister(() => clock);
       await expect(lister.ready?.(realpathSync(repo))).rejects.toThrow('not answering');
       expect(() => lister(realpathSync(repo))).toThrow('not answering');
       held.mockImplementation(() => false);
       const before = await lister.ready?.(realpathSync(repo));
       expect(before?.some((f) => f.relPath === 'docs/tide-gauge.md')).toBe(true);
       held.mockImplementation(() => true);
-      expect(await lister.ready?.(realpathSync(repo))).toEqual(before);
+      clock += 60_000; // Past its time, it is still the list there is.
+      expect(lister(realpathSync(repo))).toEqual(before ?? []);
     } finally {
       held.mockRestore();
     }

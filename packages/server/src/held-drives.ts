@@ -16,8 +16,8 @@
  *
  * A busy machine makes an open late too. So before a late drive is called
  * held, the data dir's folder is opened, behind it in the same pool. If that
- * one is late as well the machine is slow, and the drive is given until it
- * returns, or `SLOW_MS` at most: a pool full of waiting opens looks the same,
+ * one is late as well the machine is slow, and the drive is given until just
+ * after it returns, or `SLOW_MS` at most: a pool full of waiting opens looks the same,
  * and only the verdict keeps the main thread from joining them.
  *
  * Three ways to use it:
@@ -48,6 +48,8 @@ import { realpathSync } from './real-path.ts';
 export const HOLD_AFTER_MS = 1_000;
 /** How much longer a drive has while the data dir's own disk is late too. */
 export const SLOW_MS = 500;
+/** How long after that disk answers a late drive is called held. */
+const AFTER_HOME_MS = 100;
 /** How often a drive in use is asked. */
 const ASK_EVERY_MS = 1_000;
 /** How old an answer a request may act on without asking again. */
@@ -241,19 +243,21 @@ export class HeldDrives {
     this.beat.unref?.();
   }
 
-  /** Settles when the data dir's folder has been opened, or after `SLOW_MS`. */
-  private homeAnswers(): Promise<void> {
-    this.homeAsk ??= new Promise<void>((resolve) => {
-      const done = () => {
-        clearTimeout(timer);
+  /** How long a late drive is still waited for. The data dir's folder is
+   *  opened, and once that returns the drive has `AFTER_HOME_MS` more, since
+   *  two opens begun together need not end together. `SLOW_MS` at most. */
+  private async lastChance(): Promise<void> {
+    this.homeAsk ??= this.deps
+      .ask(this.homeAt)
+      .catch(() => {})
+      .finally(() => {
         this.homeAsk = null;
-        resolve();
-      };
-      const timer = setTimeout(done, SLOW_MS);
-      timer.unref?.();
-      this.deps.ask(this.homeAt).then(done, done);
-    });
-    return this.homeAsk;
+      });
+    const wait = (ms: number) =>
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, ms).unref?.();
+      });
+    await Promise.race([this.homeAsk.then(() => wait(AFTER_HOME_MS)), wait(SLOW_MS)]);
   }
 
   private ask(drive: Drive): Promise<void> {
@@ -262,7 +266,7 @@ export class HeldDrives {
       let answered = false;
       const late = async () => {
         if (answered) return;
-        await this.homeAnswers();
+        await this.lastChance();
         if (answered) return;
         drive.held = true;
         console.error(

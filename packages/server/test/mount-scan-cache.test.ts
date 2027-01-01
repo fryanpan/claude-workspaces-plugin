@@ -129,12 +129,28 @@ describe('MountScanCache', () => {
     cache.walkSync('saltmarsh', () => scan('old.txt'));
     clock += RECONCILE_TTL_MS;
     expect(cache.walkSync('saltmarsh', held).present.has('old.txt')).toBe(true);
+    // Not for a caller that has just found the last walk out of date.
+    expect(() => cache.walkSync('saltmarsh', held, true)).toThrow(DriveHeldError);
     // Any other failure is still the caller's to see.
     expect(() =>
       cache.walkSync('saltmarsh', () => {
         throw new Error('EIO');
       }),
     ).toThrow('EIO');
+  });
+
+  it('lets a first walk land when a walk in a turn was refused beside it', async () => {
+    const cache = new MountScanCache(() => 0);
+    const w = heldWalk();
+    const read = cache.ready('riverbend', w.walk);
+    expect(() =>
+      cache.walkSync('riverbend', () => {
+        throw new DriveHeldError();
+      }),
+    ).toThrow(DriveHeldError);
+    expect(w.current()).toBe(true);
+    w.finish(scan('tide.txt'));
+    expect((await read).present.has('tide.txt')).toBe(true);
   });
 
   it('a failed rewalk keeps answering the last walk', async () => {

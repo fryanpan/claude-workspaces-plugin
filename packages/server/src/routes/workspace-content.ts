@@ -8,7 +8,7 @@ import { attachmentIdOf } from '@claude-workspaces/core';
  * read their collaborators off `WorkspaceRoutesContext` instead of the scope.
  */
 import { docKeyForPath } from '../doc-key.ts';
-import { heldDrives } from '../held-drives.ts';
+import { DriveHeldError, heldDrives } from '../held-drives.ts';
 import {
   huddleAlias,
   huddleFilePath,
@@ -248,7 +248,13 @@ export async function handleWorkspaceContent(
         console.error(`[import-tasks] could not stamp ${path}:`, err);
       }
     } else writeFileSync(path, stamped);
-    if (bound) docStore.bindings.reparseFromDisk(bound.docId);
+    try {
+      if (bound) docStore.bindings.reparseFromDisk(bound.docId);
+    } catch (err) {
+      // The tasks are made, so the answer must say so. The doc reads the
+      // stamped file itself once its drive answers.
+      if (!(err instanceof DriveHeldError)) throw err;
+    }
     // Task/goal events already refreshed the projection; this covers a
     // mapping with zero new goals and zero tasks (nothing emitted).
     taskProjection.ensureWorkspace(workspaceId);

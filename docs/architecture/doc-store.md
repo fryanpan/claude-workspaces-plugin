@@ -239,7 +239,7 @@ one stops every board. `held-drives.ts` opens one folder of each drive in use
 (every drive but the one the data dir is on) once a second on the thread pool.
 A drive that has not answered in one second is held until that same open
 returns. If the data dir's own disk is late as well, the machine is slow, and
-the drive gets half a second more. A disk that takes longer than that to wake
+the drive gets up to half a second more. A disk that takes longer than that to wake
 counts as held until it does.
 
 - **Requests wait for a verdict at the door.** `routes/hono-app.ts` asks a

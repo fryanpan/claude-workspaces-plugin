@@ -417,6 +417,8 @@ export function createFolderWatches(
       if (news && !w.closed) await host.refresh(setId);
     } catch (err) {
       console.error('[folder-watch] pass failed:', err);
+      // What was listed was not shown, so the next pass refreshes again.
+      if (err instanceof DriveHeldError) w.listed = null;
     } finally {
       w.running = false;
     }

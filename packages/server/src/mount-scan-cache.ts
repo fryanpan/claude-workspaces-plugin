@@ -63,17 +63,20 @@ export class MountScanCache {
 
   /** Walk in this turn and keep the answer. While the project's drive is held
    *  that is the last walk's, and with none the caller is refused: a list with
-   *  files left out would read as files deleted. */
-  walkSync(repoKey: string, walk: () => ScanResult): ScanResult {
-    this.bump(repoKey);
-    this.walkedAt.set(repoKey, this.now());
+   *  files left out would read as files deleted. `force` is refused always:
+   *  that caller has just seen the last walk to be out of date. */
+  walkSync(repoKey: string, walk: () => ScanResult, force = false): ScanResult {
     try {
+      const at = this.now();
       const scan = walk();
+      // Not before: a refused walk must not stop a sliced one from landing.
+      this.bump(repoKey);
+      this.walkedAt.set(repoKey, at);
       this.last.set(repoKey, scan);
       return scan;
     } catch (err) {
       const last = this.last.get(repoKey);
-      if (!last || !(err instanceof DriveHeldError)) throw err;
+      if (force || !last || !(err instanceof DriveHeldError)) throw err;
       return last;
     }
   }
