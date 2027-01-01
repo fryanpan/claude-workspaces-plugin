@@ -37,7 +37,7 @@ import { PICTURE_ARRIVED, pictureStub } from '@claude-workspaces/core/mock-pictu
 /** A smaller picture costs more to move than it holds up. */
 const PICTURE_MIN = 2 * 1024;
 /** Below this, all of them together arrive in under 60 ms at 9 Mbps. */
-const WORTH_IT = 64 * 1024;
+const WORTH_IT = Number.POSITIVE_INFINITY;
 
 /** A span whose tags are text or inert, whole, or one tag with its quoted
  *  values, so a tag written inside either is never taken for one. */
