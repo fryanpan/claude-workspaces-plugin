@@ -13,7 +13,7 @@ const OPEN = 'data:image/svg+xml,%3C!--cw-picture-';
 
 /** The address that holds picture `n`'s place, `width` by `height`. */
 export function pictureStub(n: number, width: number, height: number): string {
-  return `${OPEN}${n}--%3E%3Csvg xmlns='http://www.w3.org/2000/svg' width='${width}' height='${height}'/%3E`;
+  return `${OPEN}${n}--%3E%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27${width}%27 height=%27${height}%27/%3E`;
 }
 
 /** Which picture an address holds the place of, or null for any other. */
