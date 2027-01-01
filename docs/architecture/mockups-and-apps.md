@@ -104,8 +104,15 @@ stylesheets are still on their way. `mockup-frame-scripts.ts` writes the scripts
 stamp before the widget's script and one at its end. The mock's load report
 carries them as `msToWidgetStart` and `msToWidgetEnd`, beside `msToFrameStart`
 and `msToFrameLoad`. A slow-load alarm for a mock adds `msWidget` (between the
-two stamps) and `msMockOwn` (the rest of the time after the frame started: the
-mock's own scripts, styles and images).
+two stamps) and `msMockOwn` (the rest of the time from the frame's start to its
+content: the mock's markup, scripts and styles).
+
+**What the mock's load report says** (`mock-host-report.ts`). `msToContent` is
+when the mock's page is parsed, inline pictures included; `msToFrameParsed` is
+the same moment under a name that says what it measures. `msBeforeClock`
+is the time from the tap to the start of the page's clock, which none of the
+other stamps hold. Safari starts the clock of a page with a window of its own
+late, so on the frame hostname about 350 ms went unreported.
 
 **The frame may ask for the microphone and the viewer's location.** Its
 `allow` attribute is `microphone; geolocation`, so a map app's "my location"
@@ -130,8 +137,17 @@ cookies. The host page writes a frame ticket into the frame's address
 (`frame-ticket.ts`), which the frame hostname trades for a partitioned cookie,
 because Safari sends a frame on another site no Access cookie. The ticket and
 the cookie are two signed formats, so a cookie cannot be redeemed for another
-one, and the cookie ends twelve hours after its ticket was minted. A share or
-collaboration visitor's page keeps the opaque frame. Request admission checks
+one, and the cookie ends twelve hours after its ticket was minted. A mock's
+host page that saw a frame start with a ticket asks for the next one on that
+board at its plain address (`mock-frame-address.ts`, widget), which saves the
+redirect and lets an unchanged mock answer 304. That address says what the
+page's ticket would grant (`cw-fg`, voice or read), and the frame hostname
+answers it only to a cookie granting exactly that, so a cookie an app door
+left never serves a mock's page that grants something else. A refused frame is
+asked for again with the ticket. `mock-bridge.ts` takes `cw-fg` off the address
+before the mock's scripts run; only the page's navigation timing entry still
+names it. An app door always takes the ticket.
+A share or collaboration visitor's page keeps the opaque frame. Request admission checks
 the frame hostname before any other kind, and answers there only a mock's
 frame, an app door's paths and the widget's public scripts, each only as the
 fetch type it is loaded as, and an app's files only to a page on the same

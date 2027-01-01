@@ -121,6 +121,9 @@ vitest's `node` project runs their tests.
   reader's screen (`mock-host-view.ts`), and the widget inside places its
   controls within it (`widget-screen.ts`): a phone keyboard or a pinch resizes
   only the top-level visual viewport, which the frame cannot read.
+- `mock-host-report.ts` is the host page's load report, and
+  `mock-frame-address.ts` chooses the address its frame is asked for
+  ([mockups-and-apps.md](mockups-and-apps.md)).
 - `mock-panel-link.ts` is the frame's end of the link that lets a member's
   host page list a mock's threads in its right panel, and
   `widget-host-list.ts` keeps the frame's own comment view shut while it

@@ -93,6 +93,10 @@ export interface FrameHostReading {
   boardAfter: string;
   /** What Riverbend's frame got asking for Harborlight's door script. */
   riverbend: { loaded: boolean | null; upstreamHits: number };
+  /** The mock opened again, with the cookie the first open got, and after the
+   *  browser lost it: the address the frame was first asked for, whether the
+   *  mock in it then reported, and whether its page had to use a ticket. */
+  again: Record<'held' | 'lost', { src: string; reported: boolean; ticket: boolean }>;
   door: {
     origin: string | null;
     /** The app's own script, as many times as the dev server served it. */
@@ -334,6 +338,26 @@ async function main(): Promise<void> {
     const said = report?.comments[0]?.text;
     const frameSight = said ? (JSON.parse(said.slice('sight:'.length)) as Sight) : null;
 
+    // The page writes the note anew only when a frame started with a ticket.
+    const note = async () =>
+      (await cdp.evaluate(`localStorage.getItem('cw-frame-held:${ws}')`)) as string | null;
+    const openAgain = async () => {
+      const noted = await note();
+      const were = h.docStore.listThreads(spy).length;
+      await navigate(cdp, `${base}/workspaces/${ws}/mockups/${spy}`);
+      const src = (await cdp.evaluate(`document.querySelector('iframe').src`)) as string;
+      const reported = await poll(
+        'the mock opened again reported',
+        () => h.docStore.listThreads(spy).length > were || null,
+        300,
+      ).catch(() => false);
+      return { src, reported, ticket: (await note()) !== noted };
+    };
+    step('open the mock again, then once more without its cookie');
+    const againHeld = await openAgain();
+    await cdp.send('Network.clearBrowserCookies');
+    const againLost = await openAgain();
+
     step('open the staging door');
     await navigate(cdp, `${base}${prefix}`);
     await ready(frame);
@@ -367,6 +391,7 @@ async function main(): Promise<void> {
       board: boardSight,
       frame: frameSight,
       boardAfter,
+      again: { held: againHeld, lost: againLost },
       riverbend: { loaded: riverbendLoaded, upstreamHits: doorJsHits - doorHits },
       door: {
         origin: doorOrigin,

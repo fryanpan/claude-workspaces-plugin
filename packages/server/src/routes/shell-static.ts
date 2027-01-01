@@ -451,6 +451,7 @@ export function createShellStatic(ctx: ShellStaticContext): ShellStatic {
         styleHrefs: ['styles.css', 'tokens.css'].map((n) => assetHref(assets, n)),
         presenceHref: assetHref(assets, 'presence.js'),
         frame,
+        ticketKind: mayMintAppVoice ? 'voice' : 'read',
         widgetDist,
         headTags: sentryHeadTags(browserSentry, 'mockup', assets),
       });

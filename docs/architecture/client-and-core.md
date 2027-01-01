@@ -199,6 +199,12 @@ are separate bundles that share nothing but the page, so the flag's name and
 the "is this a declaration collision" test have to have one definition — and
 the narrowness is the point, since a collision nothing recovers still files.
 
+`mock-tap.ts` is there for the same reason: it is what a page with links to
+mocks and a mock's host page leave for each other in the board's
+`localStorage`, the tap's time and the frame's origin. `mock-ahead.ts` in
+`workspaces-app` is the linking page's half: it connects to that origin when a
+pointer reaches a mock's link.
+
 `meeting-streams.ts` belongs to core's wire-types tier beside `meeting.ts`, and
 is there for the usual core reason: a two-stream meeting's group names and
 namespaced speaker labels are rendered by the browser, written by the server

@@ -60,12 +60,17 @@ import { extname } from 'node:path';
 import type { WriteVia } from '@claude-workspaces/core';
 import { MOCK_FRAME_PARAM } from '@claude-workspaces/core/page-thread-link';
 import { NAV_BAR_H, NAV_RAIL_W, hostNav } from './board-host-nav.ts';
-import { FRAME_TICKET_PARAM } from './frame-ticket.ts';
+import { FRAME_GRANT_PARAM, FRAME_TICKET_PARAM } from './frame-ticket.ts';
 import { escapeAttr, inlineSafe, readAsset } from './mockup-frame-scripts.ts';
 import { NESTED_PARAM } from './nested-frame-token.ts';
 
 /** The parameters that are the board's, and never the page's. */
-const FRAME_PARAMS = new Set([MOCK_FRAME_PARAM, FRAME_TICKET_PARAM, NESTED_PARAM]);
+const FRAME_PARAMS = new Set([
+  MOCK_FRAME_PARAM,
+  FRAME_TICKET_PARAM,
+  FRAME_GRANT_PARAM,
+  NESTED_PARAM,
+]);
 
 /** The query parameter that asks for the mock itself rather than its host. */
 export { MOCK_FRAME_PARAM };
@@ -283,6 +288,9 @@ export function renderMockHost(args: {
    * Unset, the frame is the opaque same-host one.
    */
   frame?: { origin: string; ticket: string } | null;
+  /** What the ticket grants, in one word, for a page that may ask for its
+   *  frame without one (`widget/src/mock-frame-address.ts`). */
+  ticketKind?: 'voice' | 'read';
   /** The widget's build, for the host's script. Without it the page names
    *  the script by its address. */
   widgetDist?: string | null;
@@ -298,10 +306,16 @@ export function renderMockHost(args: {
       );
   const items = JSON.stringify(args.items.map((i) => [i.taskId, i.reviewItemId]));
   const sandbox = args.frame ? FRAME_HOST_SANDBOX : MOCK_FRAME_SANDBOX;
+  // Both addresses say what the page would grant, so that the ticket's
+  // redirect ends at the other one and the browser keeps one copy.
+  const kind = args.frame ? args.ticketKind : undefined;
+  const bare =
+    `${args.frame?.origin ?? ''}${args.frame ? args.url.pathname : ''}${frameSrcFor(args.url)}` +
+    (kind ? `&${FRAME_GRANT_PARAM}=${kind}` : '');
   const src = args.frame
-    ? `${args.frame.origin}${args.url.pathname}${frameSrcFor(args.url)}` +
-      `&${FRAME_TICKET_PARAM}=${encodeURIComponent(args.frame.ticket)}`
-    : frameSrcFor(args.url);
+    ? `${bare}&${FRAME_TICKET_PARAM}=${encodeURIComponent(args.frame.ticket)}`
+    : bare;
+  const plain = kind ? ` data-plain-src="${escapeAttr(bare)}" data-ticket-kind="${kind}"` : '';
   const page = (href: string | undefined, mark: string, extra = ''): string =>
     href
       ? `<script type="module" src="${escapeAttr(href)}" ${mark}` +
@@ -335,7 +349,7 @@ export function renderMockHost(args: {
     boardLink.anchor +
     BAR(title) +
     `<iframe data-cw-mock-frame sandbox="${sandbox}" allow="microphone; geolocation"` +
-    ` title="${escapeAttr(title || 'Mock')}" data-src="${escapeAttr(src)}"></iframe>` +
+    ` title="${escapeAttr(title || 'Mock')}" data-src="${escapeAttr(src)}"${plain}></iframe>` +
     coach +
     leadChat +
     presence +

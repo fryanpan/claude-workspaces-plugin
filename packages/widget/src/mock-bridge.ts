@@ -88,9 +88,15 @@ export function installBridge(window: Window & typeof globalThis, nestToken?: st
     if (here.searchParams.get('cw-frame') === '1') {
       here.searchParams.delete('cw-frame');
       here.searchParams.delete('cw-nest');
+      here.searchParams.delete('cw-fg');
       location.replace(here.href);
     }
     return;
+  }
+  // Said to the server, and no part of the page's own address (`frame-host.ts`).
+  const own = location.search.replace(/&cw-fg=[^&]*/, '');
+  if (own !== location.search) {
+    window.history.replaceState(window.history.state, '', location.pathname + own + location.hash);
   }
   const nest: Nest | null = nestOf(window, nestToken);
   // A page of the app inside another: the page around it is the one the
@@ -120,7 +126,7 @@ export function installBridge(window: Window & typeof globalThis, nestToken?: st
     here.origin;
   delete seed[BOARD_ORIGIN];
 
-  // --- The load report's stamps (`reportMockLoad` in `mock-host.ts`) ---
+  // --- The load report's stamps (`mock-host-report.ts`) ---
   // Words only: the host reads its own clock when each arrives. Ready is the
   // document parsed, before the mock's images and async scripts finish.
   const post = (msg: Record<string, unknown>, transfer: Transferable[] = []): void => {

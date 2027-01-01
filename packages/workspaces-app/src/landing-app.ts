@@ -25,6 +25,7 @@ import { startInbox } from './landing-inbox.ts';
 import { startLandingLive } from './landing-live.ts';
 import { startRemoteItems } from './landing-remote-item.ts';
 import './meeting-banner.ts';
+import { readyForMocks } from './mock-ahead.ts';
 import { startPageLoadReport } from './page-load-report.ts';
 import { keepFollowingHere } from './presence/carried-follow.ts';
 import { wireStandaloneViewportHeal } from './standalone-viewport.ts';
@@ -33,6 +34,7 @@ import { wireStandaloneViewportHeal } from './standalone-viewport.ts';
 // runs; the report's content stamp is the next frame. One report per load.
 startPageLoadReport({ page: 'home', workspaceId: null }).contentShown();
 
+readyForMocks(document);
 wireStandaloneViewportHeal();
 startInbox();
 startLandingLive();
