@@ -1,0 +1,68 @@
+name: tmp mock start
+on:
+  push:
+    branches: [measure/mock-frame-start]
+jobs:
+  measure:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, browser: chrome }
+          - { os: macos-latest, browser: safari }
+          - { os: macos-latest, browser: ios }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: rig }
+      - uses: actions/checkout@v4
+        with: { path: base, ref: main }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.3.10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Build
+        run: |
+          for r in base; do
+            (cd $r && bun install --frozen-lockfile && bun run build:widget && bun run build:workspaces-app) || exit 1
+          done
+      - name: Names and certificates
+        run: |
+          mkdir -p certs && cd certs
+          openssl req -x509 -newkey rsa:2048 -nodes -days 30 -keyout ca.key -out ca.crt -subj "/CN=Harborlight test CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign"
+          for n in harborlight.board.test harborlight.frames.test riverbend.opaque.test; do
+            openssl req -newkey rsa:2048 -nodes -keyout $n.key -out $n.csr -subj "/CN=$n"
+            printf "subjectAltName=DNS:$n\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n" > $n.ext
+            openssl x509 -req -in $n.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -out $n.crt -extfile $n.ext
+            echo "127.0.0.1 $n" | sudo tee -a /etc/hosts
+          done
+      - name: Safari
+        if: matrix.browser != 'chrome'
+        run: |
+          sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain certs/ca.crt
+          sudo safaridriver --enable
+      - name: Simulator
+        if: matrix.browser == 'ios'
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];c=[(k,x) for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')];print(sorted(c,key=lambda p:p[0])[-1][1]['udid'])")
+          echo "IOS_UDID=$UDID" >> $GITHUB_ENV
+          xcrun simctl boot $UDID
+          xcrun simctl bootstatus $UDID -b
+          xcrun simctl keychain $UDID add-root-cert certs/ca.crt
+          xcrun simctl list devices booted
+      - name: Measure
+        env:
+          CERTS: ${{ github.workspace }}/certs
+          SESSIONS: 3
+          LINKS: '9:150'
+        run: |
+          if [ ${{ matrix.browser }} = chrome ]; then
+            "${CHROMEWEBDRIVER:-/usr/local/share/chromedriver-linux64}/chromedriver" --port=4455 & 
+          else safaridriver -p 4455 & fi
+          sleep 3
+          node rig/measure/run.mjs ${{ matrix.browser }} "$LINKS" "main=$PWD/base" | tee out.md
+          cat out.md >> $GITHUB_STEP_SUMMARY
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'mock-start-${{ matrix.browser }}', path: measure-*.json, if-no-files-found: ignore }
