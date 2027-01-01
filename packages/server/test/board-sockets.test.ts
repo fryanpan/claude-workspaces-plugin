@@ -157,6 +157,16 @@ describe('A. a board socket is held to its board', () => {
     const doc = `/workspaces/${harborlight}/y?snapshot=1`;
     expect((await on(harborlight, doc)).status).toBe(403);
     expect((await tcp(doc)).status).toBe(200);
+    // Nor a doc's, by the same rule.
+    h.docStore.getOrCreate('tide-table', { type: 'markdown' });
+    const attached = await tcp(`/workspaces/${harborlight}/docs:attach`, {
+      method: 'POST',
+      body: JSON.stringify({ docId: 'tide-table' }),
+    });
+    expect(attached.status, await attached.clone().text()).toBe(200);
+    const own = `/workspaces/${harborlight}/docs/tide-table/y?snapshot=1`;
+    expect((await on(harborlight, own)).status).toBe(403);
+    expect((await tcp(own)).status).toBe(200);
     const mint = await on(
       harborlight,
       '/api/board-tokens',

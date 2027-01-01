@@ -12,11 +12,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as Y from 'yjs';
-import {
-  EARLY_READS_GLOBAL,
-  boardFirstReads,
-  boardSnapshotResponse,
-} from '../src/board-first-reads.ts';
+import { EARLY_READS_GLOBAL, boardFirstReads, snapshotResponse } from '../src/board-first-reads.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import {
   ACCESS_BASE_HOSTNAME,
@@ -203,14 +199,14 @@ describe('the board doc over HTTP', () => {
   });
 });
 
-describe('boardSnapshotResponse', () => {
+describe('snapshotResponse', () => {
   it('holds the whole doc, what was deleted from it included', async () => {
     const doc = new Y.Doc();
     doc.getMap('tasks').set('t-1', 'kept');
     doc.getMap('tasks').set('t-2', 'gone');
     doc.getMap('tasks').delete('t-2');
     const copy = new Y.Doc();
-    Y.applyUpdate(copy, new Uint8Array(await boardSnapshotResponse(doc).arrayBuffer()));
+    Y.applyUpdate(copy, new Uint8Array(await snapshotResponse(doc).arrayBuffer()));
     expect(copy.getMap('tasks').toJSON()).toEqual({ 't-1': 'kept' });
   });
 });
