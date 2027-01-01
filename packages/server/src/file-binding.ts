@@ -47,6 +47,7 @@ import { patchFlatText } from './flat-text-patch.ts';
 import { showFile } from './git-diff.ts';
 import { gitBarred, repoOf } from './git-hardening.ts';
 import { gitConflictHint, gitTracking } from './git-provenance.ts';
+import { heldDrives } from './held-drives.ts';
 import { heldSizes, sumOf, tracked, trackedNested } from './held-sizes.ts';
 import { bornForRecord } from './library-lister.ts';
 import { isWithinRoot } from './safe-path.ts';
@@ -1712,10 +1713,16 @@ export class FileBindings {
    *              old binding it was handed.
    * 'parked'     the home resolves nowhere; nothing was read or written,
    *              and a syncError names why and how to resume.
+   * 'held'       the drive is not answering, so nothing can be said about
+   *              the home. Treated as a quarantined path is.
    */
-  private originRepoGuard(doc: LiveDoc, binding: FileBinding): 'ok' | 'retargeted' | 'parked' {
+  private originRepoGuard(
+    doc: LiveDoc,
+    binding: FileBinding,
+  ): 'ok' | 'retargeted' | 'parked' | 'held' {
     const home = doc.meta.docHome;
     if (!home) return 'ok';
+    if (heldDrives.held(binding.path) || heldDrives.held(home.repoRoot)) return 'held';
     if (verifyPathInOriginRepo(binding.path, home) === 'ok') return 'ok';
     const placement = resolveOriginRepoCheckout(home);
     if (placement.placed) {
@@ -2194,7 +2201,7 @@ export class FileBindings {
     if (doc.meta.docHome && !isBoardOwnedDoc(doc.docId) && contentKind(doc.meta.type) === 'prose') {
       const bound = this.bindings.get(docId);
       if (!bound) this.maybeRebindHome(doc, { force: true });
-      else if (this.originRepoGuard(doc, bound) === 'parked')
+      else if (['parked', 'held'].includes(this.originRepoGuard(doc, bound)))
         return { ok: false, error: 'missing' };
     }
     const binding = this.bindings.get(docId);
@@ -2512,7 +2519,14 @@ export class FileBindings {
       // current". A retarget already carried this flush's content out (the
       // export) or re-armed one on the new binding; parked means the bytes
       // stay in the live doc.
-      if (this.originRepoGuard(doc, binding) !== 'ok') return;
+      const home = this.originRepoGuard(doc, binding);
+      if (home === 'held' && !binding.writeBackSuspended) {
+        // Owed, and carried out when the path answers, as a pool write
+        // turned away by a quarantined path is.
+        this.failedWrites.add(doc.docId);
+        binding.retryWhenAnswering = true;
+      }
+      if (home !== 'ok') return;
       // And the suspension again, because `flush()` calls this directly: a
       // shutdown must not carry out the write the scheduler refused.
       if (binding.writeBackSuspended) return;

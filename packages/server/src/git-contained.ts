@@ -25,6 +25,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { heldDrives } from './held-drives.ts';
 import { boundFiles } from './slow-fs.ts';
 import { kindTree } from './tree-fs-create.ts';
 import type { Contained } from './tree-fs.ts';
@@ -362,6 +363,7 @@ export function containedGit(
     return Promise.resolve(cannotTell('a path guard refused this folder'));
   }
   if (!c) return null;
+  if (heldDrives.held(cwd)) return Promise.resolve(cannotTell('its drive is not answering'));
   if (!ALLOWED.has(args[0] ?? '')) return Promise.resolve(cannotTell('not a contained subcommand'));
   return runContained(c, args);
 }

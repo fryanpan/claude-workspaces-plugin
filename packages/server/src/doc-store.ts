@@ -60,7 +60,7 @@ import {
   FileBindings,
   type PrereadFile,
 } from './file-binding.ts';
-import { heldDrives } from './held-drives.ts';
+import { DriveHeldError, heldDrives } from './held-drives.ts';
 import { sizesLine, tracked, trackedNested } from './held-sizes.ts';
 import { UncollectedDocs, type UncollectedKind, kindOfDoc } from './uncollected-docs.ts';
 import { registerDocSizes } from './ydoc-sizes.ts';
@@ -1719,7 +1719,12 @@ export class DocStore {
       const path = park.retryPath;
       if (!path || this.deferredBinds.has(docId)) continue;
       if (boundFiles.quarantined(path) || boundFiles.busy()) continue;
-      this.rehydrateUntouched(docId);
+      try {
+        this.rehydrateUntouched(docId);
+      } catch (err) {
+        // Another drive the doc needs is held: this one waits, the rest do not.
+        if (!(err instanceof DriveHeldError)) throw err;
+      }
     }
     if (![...this.parkedSources.values()].some((p) => p.retryPath)) this.disarmParkRetry();
   }

@@ -251,7 +251,8 @@ returns.
   read before. `stat` is taken not to be held.
 - **Anything that would settle a fact is refused with 503
   `drive-not-answering`**: binding a file, mounting a folder, moving a file,
-  storing an image. An unread pointer never counts as "not in a repository".
+  storing an image, choosing the live copy, retiring a checkout. An unread
+  pointer never counts as "not in a repository".
 - **A mock shows its stored copy.**
 
 Paths are resolved with `real-path.ts`, because `realpathSync` opens what it
@@ -259,4 +260,5 @@ resolves on macOS.
 
 Not covered: a hold that starts between the last answer and a synchronous open
 (up to 100 ms for a request, up to two seconds for a timer), a drive's first
-use, and what runs at startup and shutdown.
+use, and what runs at startup and shutdown. The file poll is covered from the
+first moment: its opens, a walled lead's root included, are on the thread pool.

@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DocStore } from '../src/doc-store.ts';
+import { DriveHeldError, heldDrives } from '../src/held-drives.ts';
 import { SseBus } from '../src/sse.ts';
 import { createWebhookDispatcher } from '../src/webhooks.ts';
 
@@ -86,6 +87,24 @@ describe('DocStore.resolveLiveCopy', () => {
     expect(store.get(docId)?.meta.liveCheckout).toBe(wt);
     expect(res.retargeted).toBe(true);
     expect(store.boundPathOf(docId)).toBe(join(wt, rel));
+  });
+
+  it('refuses, and records nothing, while a copy is on a held drive', () => {
+    writeFileSync(join(wt, rel), '# Plan\n\nedited on the branch\n');
+    setMtime(join(main, rel), T0);
+    setMtime(join(wt, rel), T0 + 600);
+    const held = spyOn(heldDrives, 'held').mockImplementation((p) => p.startsWith(wt));
+    try {
+      expect(() => store.resolveLiveCopy(docId)).toThrow(DriveHeldError);
+      expect(() => store.retargetCheckout(main)).toThrow(DriveHeldError);
+    } finally {
+      held.mockRestore();
+    }
+    const meta = store.get(docId)?.meta;
+    expect(meta?.liveCheckout).toBeUndefined();
+    expect(meta?.driftCheckouts).toBeUndefined();
+    expect(meta?.bindingLostAt).toBeUndefined();
+    expect(store.boundPathOf(docId)).toBe(join(main, rel));
   });
 
   it('CONTROL: leaves the binding alone when the bound copy is the newest', () => {

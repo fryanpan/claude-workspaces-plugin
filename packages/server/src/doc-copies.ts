@@ -187,8 +187,11 @@ export function surveyCopies(
 
   const copies: CopySighting[] = [];
   const excluded = new Set(opts.exclude ?? []);
-  for (const root of registry.checkoutsFor(repoKey)) {
-    if (excluded.has(root)) continue;
+  const roots = registry.checkoutsFor(repoKey).filter((root) => !excluded.has(root));
+  // A copy on a held drive would be reported as gone or as different, and the
+  // callers record the answer. So the whole survey is refused.
+  for (const root of roots) heldDrives.refuse(root);
+  for (const root of roots) {
     const path = join(root, relPath);
     const mtimeMs = mtimeOf(path);
     if (mtimeMs === 0) continue; // no copy here
