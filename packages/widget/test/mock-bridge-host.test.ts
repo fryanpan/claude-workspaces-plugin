@@ -73,10 +73,19 @@ describe('the frame is made by the host', () => {
     expect(withHash.frame?.getAttribute('src')).toBe('?v=2&cw-frame=1#map');
   });
 
+  it("takes what the board said to the server off the page's address, and nothing else", () => {
+    const search = '?day=sun%20tide&cw-frame=1';
+    const { w } = build({
+      frameOrigin: 'https://frames.test',
+      frameSearch: `${search}&cw-fg=read#a&cw-fg=b`,
+    });
+    expect(w.location.href).toBe(`https://frames.test${MOCK}${search}#a&cw-fg=b`);
+  });
+
   it('sends a direct visit to the frame address to the host page', () => {
     const replace = vi.fn();
     const top = {
-      location: Object.assign(new URL(`${BOARD}${MOCK}?v=1&cw-frame=1`), { replace }),
+      location: Object.assign(new URL(`${BOARD}${MOCK}?v=1&cw-frame=1&cw-fg=read`), { replace }),
       document,
     } as Record<string, unknown>;
     top.parent = top;

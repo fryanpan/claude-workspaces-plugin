@@ -23,6 +23,7 @@
  * inside the number. A redline finishes after its mount, so it hands over
  * `ctx.contentDrawn` and the stamp waits for that too.
  */
+import { readyForMocks } from '../mock-ahead.ts';
 import type { MountContext } from '../mount-context.ts';
 import {
   type FileSwitchClock,
@@ -48,12 +49,14 @@ export interface DocLoadReport {
  * Start the report for a page on `boardId`. A page on no board sends nothing:
  * every doc address is under its board, so that is not a page this bundle
  * serves. `facts` is how the first doc's words were come by (`loadFacts` in
- * `doc-cache-boot.ts`).
+ * `doc-cache-boot.ts`). Starts `mock-ahead.ts` too: this is the page's one start
+ * that is not `app.ts`.
  */
 export function startDocLoadReport(
   boardId: string | null,
   facts?: () => Record<string, number | string>,
 ): DocLoadReport {
+  readyForMocks(document);
   if (!boardId) return { mounted: () => {}, navigated: () => {} };
   let pending: ReturnType<typeof startPageLoadReport> | null = startPageLoadReport({
     page: 'doc',

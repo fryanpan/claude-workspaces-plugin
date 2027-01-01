@@ -169,7 +169,9 @@ describe('a slow mock says whose time it was', () => {
     msToWidgetStart: 7_900,
     msToWidgetEnd: 8_050,
     msToContent: 8_141,
-    msToFrameLoad: 8_300,
+    msToFrameParsed: 8_141,
+    msToFrameLoad: 10_300,
+    msBeforeClock: 350,
   };
 
   it('splits the wait after the frame started into the mock and the widget', () => {
@@ -179,6 +181,8 @@ describe('a slow mock says whose time it was', () => {
       msToFrameStart: '1460',
       msToWidgetStart: '7900',
       msToWidgetEnd: '8050',
+      msToFrameParsed: '8141',
+      msBeforeClock: '350',
       msWidget: '150',
       msMockOwn: '6531',
     });

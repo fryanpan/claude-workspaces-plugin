@@ -104,6 +104,8 @@ export function build(
     /** The frame is on the frame-only hostname, with real storage of its own. */
     frameOrigin?: string;
     frameStorage?: Storage;
+    /** The query the frame was asked for with. */
+    frameSearch?: string;
     /** The host page's own path, which names the app door it holds. */
     pagePath?: string;
     /** A reload: `window.name` was spent, and the browser names the parent. */
@@ -171,10 +173,22 @@ export function build(
   };
   const win = {
     name: opts.reloaded ? '' : (frame?.name ?? ''),
-    location: Object.assign(new URL(`${opts.frameOrigin ?? BOARD}${MOCK}?cw-frame=1`), {
-      replace,
-      ...(opts.reloaded?.ancestorOrigins ? { ancestorOrigins: opts.reloaded.ancestorOrigins } : {}),
-    }),
+    location: Object.assign(
+      new URL(`${opts.frameOrigin ?? BOARD}${MOCK}${opts.frameSearch ?? '?cw-frame=1'}`),
+      {
+        replace,
+        ...(opts.reloaded?.ancestorOrigins
+          ? { ancestorOrigins: opts.reloaded.ancestorOrigins }
+          : {}),
+      },
+    ),
+    history: {
+      state: null,
+      replaceState: (_state: unknown, _title: string, to: string) => {
+        const at = win.location as URL;
+        at.href = new URL(to, at.href).href;
+      },
+    },
     document: opts.reloaded
       ? new Proxy(document, {
           get: (t, k) => {

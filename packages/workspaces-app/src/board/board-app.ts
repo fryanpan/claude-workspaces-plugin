@@ -29,6 +29,7 @@ import { ensureUserIdentity, sessionAnswerOf } from '../identity-prompt.ts';
 import { holdKeptPage } from '../kept-shell.ts';
 import { wireKeyboardInset } from '../keyboard-inset.ts';
 import { type LeadChatMount, mountLeadChat } from '../lead-chat/lead-chat-mount.ts';
+import { readyForMocks } from '../mock-ahead.ts';
 import { installNewTabClicks, openWithWindow } from '../new-tab-click.ts';
 import { createPromptsApi } from '../settings/prompts-api.ts';
 import {
@@ -156,6 +157,8 @@ export const FEEDBACK_WIDGET_DEADLINE_MS = 4000;
 export async function bootBoard(env: BoardBootEnv): Promise<void> {
   const { document, location, history, localStorage, window, connect } = env;
   env.startOffline?.();
+  // Before any await: a mock's link can be followed before the board is up.
+  readyForMocks(document);
   // The feedback launcher comes up once the task list is in, or at a deadline
   // armed here, before any await: it arrived independently of the board when
   // it was a script tag, so a board boot that fails later must not take it
