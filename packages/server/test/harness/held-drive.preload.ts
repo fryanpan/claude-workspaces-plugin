@@ -13,7 +13,8 @@
  * do report the folder as its own device, because a mounted drive is one.
  * `realpath` is held, because macOS opens what it resolves; the server's own
  * `real-path.ts` is let through, as the version it uses on a Mac opens
- * nothing (`real-path.test.ts` checks that).
+ * nothing (`real-path.test.ts` checks that). It is known by `.native`, which
+ * only it calls.
  *
  * The hold is on while `<control>/on` exists. Each held call is a line in
  * `<control>/log`: `sync` or `async`, the function, and the path.
@@ -77,12 +78,12 @@ if (root && control) {
       return was(...args);
     };
   }
-  const realpathSync = real.realpathSync as Fn;
+  const realpathSync = real.realpathSync as Fn & { native: Fn };
   const resolving = (...args: unknown[]) => {
-    if (!new Error().stack?.includes('real-path.ts')) holdSync('realpathSync', args[0]);
+    holdSync('realpathSync', args[0]);
     return realpathSync(...args);
   };
-  fs.realpathSync = Object.assign(resolving, { native: resolving });
+  fs.realpathSync = Object.assign(resolving, { native: realpathSync.native });
 
   for (const name of [
     'readFile',
