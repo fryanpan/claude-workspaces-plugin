@@ -202,6 +202,7 @@ export function listRepoWorktrees(common: string): Array<{ root: string; branch:
       // Its own pointer back cannot be read now. Leaving it out would say
       // its copies are gone, so git's record of it is taken as it stands.
       if (heldDrives.held(root)) {
+        if (rootView()?.covers(root)) continue;
         out.push({ root, branch: branchOfGitDir(gd) });
         continue;
       }

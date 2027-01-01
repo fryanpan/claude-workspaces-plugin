@@ -240,6 +240,8 @@ export class DocComponentBuilds {
     if (!p) {
       p = gitWorkTree(dir);
       this.workTrees.set(dir, p);
+      // Git can fail because the drive has just stopped, so no is not kept.
+      void p.then((top) => top ?? this.workTrees.delete(dir));
     }
     return p;
   }

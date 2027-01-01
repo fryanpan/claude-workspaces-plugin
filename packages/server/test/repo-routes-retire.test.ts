@@ -22,6 +22,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { docKeyForPath } from '../src/doc-key.ts';
 import { heldDrives } from '../src/held-drives.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { pastWriteBack, waitFor } from './wait-for.ts';
@@ -145,22 +146,44 @@ describe('/api/repos', () => {
       expect(((await live.json()) as { live: string }).live).toBe(join(main, rel));
     });
 
-    it('answers 503 and keeps the checkout while the drive of another is held', async () => {
+    it('answers 503 and keeps the checkout while the drive of any checkout is held', async () => {
       await register(main);
       await register(wt);
       const docId = await bindDoc('plan', join(wt, rel));
       const retire = () =>
         send('/api/repos/checkouts', { method: 'DELETE', body: JSON.stringify({ path: wt }) });
-      const held = spyOn(heldDrives, 'held').mockImplementation((p) => p.startsWith(main));
-      try {
-        expect((await retire()).status).toBe(503);
-        expect((await send(`/api/repos/live-copy?docId=${docId}`)).status).toBe(503);
-      } finally {
-        held.mockRestore();
+      for (const root of [main, wt]) {
+        const held = spyOn(heldDrives, 'held').mockImplementation((p) => p.startsWith(root));
+        try {
+          expect((await retire()).status).toBe(503);
+          expect((await send(`/api/repos/live-copy?docId=${docId}`)).status).toBe(503);
+        } finally {
+          held.mockRestore();
+        }
       }
       const gone = await retire();
       expect(gone.status).toBe(200);
       expect(((await gone.json()) as { noCopyLeft: string[] }).noCopyLeft).toEqual([]);
+    });
+
+    it('makes no doc for a file while another copy of it is on a held drive', async () => {
+      const ws = await seedBoard();
+      const create = () =>
+        send(`/workspaces/${ws}/docs`, {
+          method: 'POST',
+          body: JSON.stringify({ docId: 'plan', type: 'markdown', sourceUrl: join(main, rel) }),
+        });
+      const held = spyOn(heldDrives, 'held').mockImplementation((p) => p.startsWith(wt));
+      try {
+        expect((await create()).status).toBe(503);
+      } finally {
+        held.mockRestore();
+      }
+      const key = docKeyForPath(join(main, rel))?.docKey ?? '';
+      expect(key).not.toBe('');
+      expect(handle?.docStore.repos.docIdFor(key)).toBeUndefined();
+      expect((await create()).status).toBe(200);
+      expect(handle?.docStore.repos.docIdFor(key)).toBeDefined();
     });
 
     it('moves the docs bound inside it onto another copy before it goes', async () => {

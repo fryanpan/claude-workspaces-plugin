@@ -252,7 +252,9 @@ returns.
 - **Anything that would settle a fact is refused with 503
   `drive-not-answering`**: binding a file, mounting a folder, moving a file,
   storing an image, choosing the live copy, retiring a checkout. An unread
-  pointer never counts as "not in a repository".
+  pointer never counts as "not in a repository". While one checkout of a
+  repository is held this covers the files of all of them, because the live
+  copy may be the one that cannot be read.
 - **A mock shows its stored copy.**
 
 Paths are resolved with `real-path.ts`, because `realpathSync` opens what it

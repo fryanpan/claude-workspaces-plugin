@@ -1,5 +1,6 @@
 import { type Anchor, type DocMeta, type DocType, attachmentIdOf } from '@claude-workspaces/core';
 import { classifyActor } from '../actor-identity.ts';
+import { refuseHeldCopies } from '../doc-copies.ts';
 import { createConflictWith } from '../doc-create-conflict.ts';
 import { RESERVED_DOC_PREFIXES, isReservedDocId } from '../doc-ids.ts';
 import { compactDocRow, matchesDocFilters, pageDocs, parseListDocsQuery } from '../doc-listing.ts';
@@ -338,6 +339,9 @@ export async function handleDocCreateListRoutes(
             ? `"${docId}" is already a ${existing.meta.type ?? 'doc'}, and a create cannot change a doc's type. Pick a name that is not in use.`
             : `"${docId}" is already bound to another file, and a create cannot repoint it. If the file moved, call move_doc_file with mode "repoint"; otherwise edit the file it serves from, or pick a name that is not in use.`,
       });
+    }
+    if ((type === 'markdown' || type === 'code') && sourceUrl) {
+      refuseHeldCopies(docStore.repos, sourceUrl);
     }
     const created = docStore.createForCaller(docId, {
       type,

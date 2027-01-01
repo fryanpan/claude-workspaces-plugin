@@ -34,6 +34,7 @@ import {
 import * as Y from 'yjs';
 import { isBoardOwnedDoc } from './doc-ids.ts';
 import {
+  type OriginRepoPlacement,
   canonicalRepoRoot,
   normalizeDocOriginRepo,
   resolveOriginRepoCheckout,
@@ -1459,6 +1460,7 @@ export class FileBindings {
         detail: `${norm.home.repoRoot} is not a git checkout`,
       };
     }
+    heldDrives.refuse(canonRoot);
     const home: DocOriginRepo = { ...norm.home, repoRoot: canonRoot };
     const placement = resolveOriginRepoCheckout(home);
     if (placement.placed) heldDrives.refuse(placement.absPath);
@@ -1724,15 +1726,9 @@ export class FileBindings {
   ): 'ok' | 'retargeted' | 'parked' | 'held' {
     const home = doc.meta.docHome;
     if (!home) return 'ok';
-    if (heldDrives.held(binding.path) || heldDrives.held(home.repoRoot)) return 'held';
-    if (verifyPathInOriginRepo(binding.path, home) === 'ok') return 'ok';
-    const placement = resolveOriginRepoCheckout(home);
+    const placement = this.homeOf(binding, home);
+    if (placement === 'ok' || placement === 'held') return placement;
     if (placement.placed) {
-      // Resolution landing on the very path the verify refused (a nested
-      // repo under relPath can split the two): writing there is what the
-      // home declares, so treat it as placed rather than retarget-looping.
-      if (placement.absPath === binding.path) return 'ok';
-      if (heldDrives.held(placement.absPath)) return 'held';
       this.retargetHomeBinding(doc, placement.absPath);
       const next = this.bindings.get(doc.docId);
       // Re-arm a flush on the NEW binding: its no-op pass is what clears the
@@ -1758,6 +1754,28 @@ export class FileBindings {
       this.recordSyncError(doc, binding, message);
     }
     return 'parked';
+  }
+
+  /** Whether `binding` is at the doc's home; where the home is if not; or
+   *  'held' when that cannot be read now. Changes nothing. */
+  private homeOf(binding: FileBinding, home: DocOriginRepo): 'ok' | 'held' | OriginRepoPlacement {
+    if (heldDrives.held(binding.path)) return 'held';
+    if (verifyPathInOriginRepo(binding.path, home) === 'ok') return 'ok';
+    if (heldDrives.held(home.repoRoot)) return 'held';
+    const placement = resolveOriginRepoCheckout(home);
+    // Resolution landing on the very path the verify refused (a nested
+    // repo under relPath can split the two): writing there is what the
+    // home declares, so treat it as placed rather than retarget-looping.
+    if (!placement.placed) return placement;
+    if (placement.absPath === binding.path) return 'ok';
+    return heldDrives.held(placement.absPath) ? 'held' : placement;
+  }
+
+  /** Whether a change to the file must wait to be read: recorded as seen and
+   *  then turned away by `originRepoGuard`, it would never be read. */
+  private homeHeld(doc: LiveDoc, binding: FileBinding): boolean {
+    const home = doc.meta.docHome;
+    return home !== undefined && this.homeOf(binding, home) === 'held';
   }
 
   /**
@@ -1976,8 +1994,9 @@ export class FileBindings {
       void boundFiles.read(binding.path, { quiet }).then((res) => {
         this.pollReads.delete(read);
         if (this.stopped || this.bindings.get(docId) !== binding) return;
-        if (res.status !== 'ok') {
-          // The read was refused or never answered. Forget that we spotted
+        if (res.status !== 'ok' || this.homeHeld(doc, binding)) {
+          // The read was refused or never answered, or the doc's home cannot
+          // be checked while its drive is held. Forget that we spotted
           // this mtime so the next sweep tries again: committing it here
           // would make the change look already-handled and lose the external
           // edit for as long as nobody touched the file a second time.
@@ -3461,7 +3480,7 @@ export class FileBindings {
     const binding = doc ? this.bindings.get(doc.docId) : undefined;
     if (!doc || !binding) return 'no-binding';
     this.touchDoc(doc.docId);
-    if (boundFiles.quarantined(binding.path)) return 'missing';
+    if (boundFiles.quarantined(binding.path) || this.homeHeld(doc, binding)) return 'missing';
     if (!boundFiles.guards.exists(binding.path)) return 'missing';
     // Advance the poll baseline the same way the poll itself would, so this
     // manual reconcile doesn't get replayed on the next tick.

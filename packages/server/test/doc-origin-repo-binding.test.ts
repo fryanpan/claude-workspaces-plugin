@@ -179,6 +179,26 @@ describe('doc origin repos through the binding', () => {
     await waitForFileText(join(wt, REL), 'held pass');
   });
 
+  it('an outside edit made while the home cannot be checked is read when it can', async () => {
+    docStore.setDocOriginRepo('d1', { repoRoot: main, branch: 'plans', relPath: REL });
+    docStore.flush();
+    // The file's own drive answers; git's record of its branch is on the other.
+    const held = spyOn(heldDrives, 'held').mockImplementation(
+      (p) => p === main || p.startsWith(`${main}/`),
+    );
+    try {
+      writeFileSync(join(wt, REL), '# Triage\n\nedited outside\n');
+      // timed: the poll sees the change and its read debounce passes.
+      await sleep(pastExternalRead());
+      expect(docText(docStore, 'd1')).not.toContain('edited outside');
+    } finally {
+      held.mockRestore();
+    }
+    await waitFor(() => docText(docStore, 'd1').includes('edited outside'), {
+      describe: 'the outside edit reaches the doc',
+    });
+  });
+
   it('no checkout on the branch parks writes, says why, and resumes when one appears', async () => {
     docStore.setDocOriginRepo('d1', { repoRoot: main, branch: 'plans', relPath: REL });
     // Drain the export's own write-back instead of outwaiting it: flush() is

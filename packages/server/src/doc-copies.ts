@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { checkoutsOfRepo, docKeyForPath } from './doc-key.ts';
 import { checkoutBranch } from './doc-origin-repo.ts';
 import { serverGit } from './git-binary.ts';
 import { gitBarred, hardenedGitArgs, hardenedGitEnv } from './git-hardening.ts';
@@ -179,6 +180,16 @@ export function refuseHeldCheckouts(
   for (const root of registry.checkoutsFor(repoKey)) {
     if (!excluded.has(root)) heldDrives.refuse(root);
   }
+}
+
+/** `refuseHeldCheckouts` for the repository the file `abs` is in, known to the
+ *  registry or not. Asked before a doc is made for the file: a survey refused
+ *  after that would leave an empty doc holding the file's place. */
+export function refuseHeldCopies(registry: RepoRegistry, abs: string): void {
+  const key = docKeyForPath(abs);
+  if (!key) return;
+  refuseHeldCheckouts(registry, key.repoKey);
+  for (const root of checkoutsOfRepo(key.identity)) heldDrives.refuse(root);
 }
 
 /**
