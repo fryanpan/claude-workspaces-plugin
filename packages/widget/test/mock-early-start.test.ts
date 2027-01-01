@@ -8,6 +8,7 @@ import { createAnchor } from '@claude-workspaces/core/anchor/element';
 import { pictureStub } from '@claude-workspaces/core/mock-picture-stub';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { draftKey, writeDraft } from '../src/draft-store.ts';
+import { openLinkedThread } from '../src/mock-thread-link.ts';
 
 const DOC = 'd-riverbend';
 const WORDS = 'Harborlight hours are wrong';
@@ -41,6 +42,7 @@ describe('a mock whose pictures are still on the way', () => {
     Reflect.deleteProperty(document, 'currentScript');
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    history.replaceState(null, '', '/');
     document.head.innerHTML = '';
     document.body.innerHTML = '';
   });
@@ -71,6 +73,17 @@ describe('a mock whose pictures are still on the way', () => {
     expect(before).toBeNull();
     const field = root.querySelector('.composer textarea') as HTMLTextAreaElement | null;
     expect(field?.value).toBe(WORDS);
+  });
+
+  it("has the mock's own address before a comment can be made from a link to a thread", async () => {
+    history.replaceState(null, '', '/?thread=t-riverbend&step=2');
+    vi.spyOn(document, 'readyState', 'get').mockReturnValue('loading');
+    openLinkedThread(window);
+    expect(location.search).toBe('?thread=t-riverbend&step=2');
+    await arriving(MARKUP);
+    expect(location.search).toBe('?step=2');
+    parsed();
+    expect(location.search).toBe('?step=2');
   });
 
   it('has its controls and says it is usable before it is parsed, which a mock sent whole does not', async () => {

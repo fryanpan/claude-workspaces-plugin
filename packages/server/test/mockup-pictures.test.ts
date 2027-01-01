@@ -108,6 +108,7 @@ describe("a mock's large inline pictures", () => {
     ['a page that ends in a comment', `<img src="${png}"><!-- the rest`],
     ['a page that ends in a script', `<img src="${png}"><script>draw()`],
     ['a page that ends in a tag', `<img src="${png}"><a title="`],
+    ['a template left open', `<img src="${png}"><template id="row"><li>Pier</li>${LIVE}`],
     ['a picture beside a template of pictures', `<img src="${png}"><template><img></template>`],
     [
       'a live script that is not in the page yet',
@@ -144,7 +145,12 @@ describe("a mock's large inline pictures", () => {
     ['asks how far the page is', "if (document.readyState === 'loading') wait()"],
     ['waits for the fonts', 'document.fonts.ready.then(draw)'],
     ['draws once the page is shown', "addEventListener('pageshow', draw)"],
+    ['draws when the page is shown, by name', 'window.onpageshow = draw'],
+    ['draws when there is time', 'requestIdleCallback(draw)'],
     ['empties the body', 'document.body.replaceChildren(screen)'],
+    ['empties the body by another name', "const b = document.body; b.innerHTML = ''"],
+    ['empties the page', "document.documentElement.innerHTML = ''"],
+    ['makes a function of text', 'new Function(text)()'],
     ['brings more script', "document.body.append(document.createElement('script'))"],
     ['runs text', 'eval(text)'],
   ])('leaves a mock whose script %s alone', (_what, js) => {
@@ -168,7 +174,14 @@ describe("a mock's large inline pictures", () => {
   });
 
   it('leaves a page where our live script is missing, or is not one of its scripts', () => {
-    for (const rest of ['', `<!-- ${LIVE} -->`, `<textarea>${LIVE}</textarea>`, `<div>${LIVE}`]) {
+    for (const rest of [
+      '',
+      `<!-- ${LIVE} -->`,
+      `<textarea>${LIVE}</textarea>`,
+      `<div>${LIVE}`,
+      `<ul><li>Pier</li>${LIVE}`,
+      `${LIVE}</body><div>`,
+    ]) {
       const html = `<!doctype html><body><img src="${png}">${rest}`;
       expect(picturesLast(html)).toBe(html);
     }
@@ -181,6 +194,7 @@ describe("a mock's large inline pictures", () => {
     const html = page(
       `<img src="${png}"><p id="tide"></p>` +
         "<script>tide.innerHTML = '<b>Noon</b>'; tide.classList.remove('wait')</script>" +
+        '<script>(function () { tide.hidden = false })()</script>' +
         '<script type="application/json">{"src":"load"}</script>' +
         '<script data-feedback-widget>el.outerHTML</script>' +
         '<button onclick="tide.hidden = true">Hide</button>',
