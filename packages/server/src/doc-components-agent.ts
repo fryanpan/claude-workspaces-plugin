@@ -1,4 +1,4 @@
-import { realpathSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { dirname, isAbsolute, resolve, sep } from 'node:path';
 /**
  * What an agent reads and does to the components of a bound `.mdx` doc
@@ -43,6 +43,7 @@ import { isMdxPath } from '@claude-workspaces/core/prose';
 import { type BuildGuards, declaringManifest, gitWorkTree } from './component-build.ts';
 import type { BlockEditsAuthor, BlockEditsResult } from './doc-outline-ops.ts';
 import type { LiveDoc } from './doc-store.ts';
+import { realpathSync } from './real-path.ts';
 
 /** Where every component runs, and why: the reader's answer to "is it framed?". */
 export const RUNS_IN_PAGE =

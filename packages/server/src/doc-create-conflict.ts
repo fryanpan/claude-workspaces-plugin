@@ -1,6 +1,6 @@
-import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { docKeyForPath } from './doc-key.ts';
+import { realpathSync } from './real-path.ts';
 
 /**
  * Whether a create naming an existing doc would take that doc over (finding
