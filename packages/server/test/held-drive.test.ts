@@ -26,11 +26,13 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { prose } from '@claude-workspaces/core';
 import { DOC_METADATA_SCHEMA_PATH } from '../../core/src/doc-metadata-schema.ts';
 import { type BootedBin, bootBin, stopBin } from './boot-bin.ts';
 import { makeFifo, releaseFifo } from './fifo.ts';
 import { HELD_DRIVE_CONTROL, HELD_DRIVE_ROOT } from './harness/held-drive.preload.ts';
-import { waitFor } from './wait-for.ts';
+import { waitFor, waitForFile } from './wait-for.ts';
+import { type YPage, openYPage } from './y-page.ts';
 
 const PRELOAD = join(import.meta.dir, 'harness', 'held-drive.preload.ts');
 /** Lets go of a server that is stuck, long after one that is not has answered. */
@@ -45,6 +47,8 @@ const children: ChildProcess[] = [];
 const project = join(drive, 'harborlight');
 const mounted = join(project, 'docs', 'mocks');
 const boundDoc = join(project, 'docs', 'notes.md');
+/** Opened for the first time during a hold. */
+const planDoc = join(project, 'docs', 'plan.md');
 /** Not on the drive. */
 const otherDoc = join(scratch, 'other.md');
 const mock = join(drive, 'scratch', 'home.html');
@@ -133,6 +137,7 @@ beforeAll(async () => {
   writeFileSync(boundDoc, '---\nstatus: draft\n---\n\n# Notes\n\nThe first version.\n');
   mkdirSync(join(project, '.workspaces'));
   writeFileSync(join(project, DOC_METADATA_SCHEMA_PATH), '{"fields":[]}');
+  writeFileSync(planDoc, '# Plan\n\nThe first plan.\n');
   writeFileSync(join(mounted, 'report.txt'), 'Saltmarsh report');
   writeFileSync(mock, '<!doctype html><title>Home</title><p>round one</p>');
   writeFileSync(picture, '<svg xmlns="http://www.w3.org/2000/svg"/>');
@@ -146,6 +151,7 @@ beforeAll(async () => {
   ws = ((await made.json()) as { workspace: { id: string } }).workspace.id;
   for (const doc of [
     { docId: 'notes', type: 'markdown', sourceUrl: boundDoc },
+    { docId: 'plan', type: 'markdown', sourceUrl: planDoc },
     { docId: 'home', type: 'mockup', sourceUrl: mock },
     { docId: 'map', type: 'mockup', sourceUrl: picture },
     { docId: 'other', type: 'markdown', sourceUrl: otherDoc },
@@ -271,6 +277,78 @@ describe('the external drive holds every open', () => {
       interval: 50,
       describe: 'the mounted file to be served again',
     });
+    await stopBin(booted.child);
+  }, 180_000);
+
+  it('opens and takes edits over a doc’s socket, and saves them when it ends', async () => {
+    clearInterval(releasing);
+    releasing = undefined;
+    rmSync(join(control, 'log'), { force: true });
+    await boot();
+    const pages: YPage[] = [];
+    const openPage = async (docId: string) => {
+      const page = openYPage(`ws://127.0.0.1:${booted.port}/workspaces/${ws}/docs/${docId}/y`);
+      pages.push(page);
+      await page.synced();
+      return page;
+    };
+    const type = (page: YPage, words: string) =>
+      prose.getProseFragment(page.ydoc).push(prose.parseMarkdownBlocks(`${words}\n`));
+    const words = (page: YPage) =>
+      prose.serializeFragmentToMarkdown(prose.getProseFragment(page.ydoc));
+
+    const notes = await openPage('notes');
+    const other = await openPage('other');
+    type(notes, 'Alice before the hold.');
+    // In the file, so the doc is bound to it.
+    await waitForFile(boundDoc, (t) => t.includes('Alice before the hold.'), { timeout: 30_000 });
+
+    const from = said.length;
+    holdOn();
+    await waitFor(() => said.slice(from).includes('[held-drives] holding'), {
+      timeout: 30_000,
+      describe: 'the server to say that the drive is held',
+    });
+    const events: string[] = [];
+    const valve = setTimeout(() => {
+      events.push('let go');
+      console.error('the server was stuck on:', heldCalls('sync'), heldCalls('async'));
+      letGo();
+    }, VALVE_MS);
+    // The repository's settings change, so what the server remembers of them
+    // is out of date and which project the doc is in cannot be read.
+    git('config', 'harborlight.note', 'changed');
+
+    const second = await openPage('notes');
+    const plan = await openPage('plan');
+    expect(words(second)).toContain('Alice before the hold.');
+    expect(words(plan)).toContain('The first plan.');
+    type(second, 'Bob during the hold.');
+    type(plan, 'Alice during the hold.');
+    await second.synced();
+    await plan.synced();
+    await waitFor(() => words(notes).includes('Bob during the hold.'), {
+      describe: 'the edit to reach the page already open',
+    });
+    // A doc on the other disk is edited last and still saved, so the two
+    // edits above have had their turn to be written too.
+    type(other, 'Bob on the other disk.');
+    await waitForFile(otherDoc, (t) => t.includes('Bob on the other disk.'), { timeout: 30_000 });
+    expect(readFileSync(boundDoc, 'utf8')).not.toContain('during the hold');
+    expect(readFileSync(planDoc, 'utf8')).not.toContain('during the hold');
+    expect((await ask(`/workspaces/${ws}?format=json`)).status).toBe(200);
+    expect(booted.child.exitCode).toBeNull();
+    expect(heldCalls('sync')).toEqual([]);
+    clearTimeout(valve);
+    events.push('edited and answered');
+    letGo();
+    expect(events).toEqual(['edited and answered']);
+
+    await waitForFile(boundDoc, (t) => t.includes('Bob during the hold.'), { timeout: 30_000 });
+    await waitForFile(planDoc, (t) => t.includes('Alice during the hold.'), { timeout: 30_000 });
+    expect(readFileSync(boundDoc, 'utf8')).toContain('second version');
+    expect(readFileSync(planDoc, 'utf8')).toContain('The first plan.');
+    for (const page of pages) page.close();
     await stopBin(booted.child);
   }, 180_000);
 });

@@ -11,6 +11,7 @@ import * as Y from 'yjs';
 import { DocImageVersions } from '../src/doc-image-versions.ts';
 import type { LiveDoc } from '../src/doc-store.ts';
 import { statStampSync } from '../src/file-stamp.ts';
+import { DriveHeldError } from '../src/held-drives.ts';
 import { type ServerHandle, createServer } from '../src/server.ts';
 import { tinyPng } from './tiny-png.ts';
 import { waitFor } from './wait-for.ts';
@@ -211,6 +212,36 @@ describe('DocImageVersions.refresh', () => {
     const fragment = prose.getProseFragment(doc.ydoc);
     fragment.delete(0, fragment.length);
     fragment.push(prose.parseMarkdownBlocks('No image now.\n'));
+    await versions.refresh(doc);
+    expect(imageVersionsMap(doc.ydoc).size).toBe(0);
+  });
+
+  it('keeps what is recorded, and throws nothing, while the drive is held', async () => {
+    const dir = join(root, 'saltmarsh-held');
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'a.png'), tinyPng(20));
+    const doc = docNaming('![a](a.png)\n');
+    let held = false;
+    const versions = new DocImageVersions({
+      openDocs: () => [doc],
+      boundPathOf: () => join(dir, 'doc.md'),
+      climbRootOf: () => {
+        if (held) throw new DriveHeldError();
+        return undefined;
+      },
+    });
+    await versions.refresh(doc);
+    const before = imageVersionOf(imageVersionsMap(doc.ydoc), 'a.png');
+    expect(before).toBeDefined();
+    held = true;
+    // A socket open and a timer call this and wait for nothing, so a
+    // rejection here would end the server.
+    await versions.refresh(doc);
+    expect(imageVersionOf(imageVersionsMap(doc.ydoc), 'a.png')).toBe(before as number);
+
+    // Nor is the doc left marked as being looked at.
+    held = false;
+    rmSync(join(dir, 'a.png'));
     await versions.refresh(doc);
     expect(imageVersionsMap(doc.ydoc).size).toBe(0);
   });

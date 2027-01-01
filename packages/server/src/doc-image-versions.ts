@@ -30,6 +30,7 @@ import {
 } from './doc-image-store.ts';
 import { DOC_STORE_TIMINGS } from './doc-store-timings.ts';
 import type { LiveDoc } from './doc-store.ts';
+import { DriveHeldError } from './held-drives.ts';
 import { tracked } from './held-sizes.ts';
 import { boundFiles } from './slow-fs.ts';
 
@@ -154,6 +155,10 @@ export class DocImageVersions {
         for (const [key, v] of sets) map.set(key, v);
         for (const key of drops) map.delete(key);
       }, IMAGE_VERSION_ORIGIN);
+    } catch (err) {
+      // No caller waits for this, so a throw would end the server. What is
+      // recorded stays, and a later sweep looks again.
+      if (!(err instanceof DriveHeldError)) throw err;
     } finally {
       this.inFlight.delete(doc.docId);
     }
