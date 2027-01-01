@@ -68,6 +68,22 @@ describe("a mock's pictures as they arrive", () => {
     expect(done).toHaveBeenCalledTimes(1);
   });
 
+  it('does not call the first screen whole before a stand-in with no size yet has one', () => {
+    let height = 0;
+    vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockImplementation(() => height > 0);
+    const done = vi.fn();
+    const late = arriving(img('top', 0));
+    const top = document.getElementById('top') as HTMLElement;
+    top.getBoundingClientRect = () => new DOMRect(0, 0, height && 400, height);
+    late.onFirstScreen(done);
+    expect(done).not.toHaveBeenCalled();
+    height = 300;
+    top.dispatchEvent(new Event('load'));
+    expect(done).not.toHaveBeenCalled();
+    arrived(0, REAL[0] ?? '');
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
   it('says so at once when nothing is missing there, and at the latest when parsed', () => {
     const none = vi.fn();
     arriving(img('below', 0), { below: 5_000 }).onFirstScreen(none);

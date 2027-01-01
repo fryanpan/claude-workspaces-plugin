@@ -63,7 +63,7 @@ describe("a mock's large inline pictures", () => {
     const html = page(`<img alt="a > b" src="${src}" width=40><p>Noon.</p>`);
     const late = takePictures(html);
     expect(late.html).not.toContain(src);
-    expect(late.html).toContain("width='400' height='300'");
+    expect(late.html).toContain('width=%27400%27 height=%27300%27');
     expect(late.html).toContain('<img alt="a > b" src="');
     const sent = injectPictures(late.html, late.tail);
     expect(sent.indexOf(src)).toBeGreaterThan(sent.indexOf('<p>Noon.</p>'));
@@ -84,6 +84,8 @@ describe("a mock's large inline pictures", () => {
   it.each([
     ['text in a script', `<script>const card = '<img src="${png}">';</script>`],
     ['a template', `<template><img src="${png}"></template>`],
+    ['a tag quoted in an attribute', `<div data-card='<img src="${png}">'>Pier</div>`],
+    ['one in a handler', `<button onclick="show('<img src=${png}>')">Pier</button>`],
     ['a comment', `<!-- <img src="${png}"> -->`],
     ['a stylesheet', `<style>h1{background:url(${png})}</style>`],
     ['a data-src a script reads', `<img data-src="${png}">`],
@@ -95,7 +97,7 @@ describe("a mock's large inline pictures", () => {
     expect(takePictures(html)).toEqual({ html, tail: '' });
   });
 
-  it('leaves a mock whose pictures are small, or that sets a policy or the live script itself', () => {
+  it('leaves a mock whose pictures are small, or that sets a policy, or whose script draws one', () => {
     const small = inline('gif', ['GIF89a', le16(400), le16(300)], Buffer.alloc(8 * 1024));
     const policy = `<meta http-equiv="Content-Security-Policy" content="script-src 'self'">`;
     const live = `<img src="${png}"><script src="/widget/mockup-live.js"></script>`;
@@ -103,6 +105,7 @@ describe("a mock's large inline pictures", () => {
       page(`<img src="${small}">`),
       page(`<img src="${png}">`, policy),
       page(live),
+      page(`<img id="p" src="${png}"><script>p.onload = () => c.drawImage(p, 0, 0)</script>`),
     ]) {
       expect(takePictures(html)).toEqual({ html, tail: '' });
     }

@@ -184,6 +184,19 @@ describe('the mock load report', () => {
     expect(r.posted[0]).toMatchObject({ msToContent: 700, msToFrameLoad: 800 });
   });
 
+  it('takes the load of a frame asked for without a ticket whose first word came after it', () => {
+    const r = rig();
+    r.dataset[UNPROVEN] = '';
+    r.at(300);
+    r.load();
+    delete r.dataset[UNPROVEN];
+    r.at(310);
+    r.say('frame-start');
+    r.say('frame-ready');
+    vi.runAllTimers();
+    expect(r.posted[0]).toMatchObject({ msToContent: 310, msToFrameLoad: 300 });
+  });
+
   it('ignores words from any window but the frame, and words after it reported', () => {
     const r = rig();
     r.at(5);

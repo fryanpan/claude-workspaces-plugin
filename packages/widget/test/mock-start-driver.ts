@@ -113,10 +113,11 @@ function png(seed: number): string {
   return `data:image/png;base64,${bytes.toString('base64')}`;
 }
 
-/** `id="title"` is what `frameSurface` looks for to find the mock's frame. */
+/** `id="title"` is what `frameSurface` looks for to find the mock's frame. It
+ *  stands below the comment mode's banner. */
 const mockPage = (round: number, picture: string) => `<!doctype html><html><head>
 <meta charset="utf-8"><title>Riverbend ferries</title>
-<style>body{margin:0;font:16px system-ui} .tall{height:3000px} img{display:block}</style></head>
+<style>body{margin:0;padding-top:120px;font:16px system-ui} .tall{height:3000px} img{display:block}</style></head>
 <body><h1 id="title">Riverbend ferries</h1><p id="round">Round ${round}</p><div class="tall"></div>
 <img id="picture" alt="The pier" src="${picture}"><p id="below">The pier at noon.</p>
 <div id="copies"></div>
