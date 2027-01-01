@@ -78,13 +78,18 @@ export interface Reading {
   report: Record<string, unknown>;
 }
 
+/** Well over what the server starts moving pictures at. */
+const LARGE = 200 * 1024;
+
 /** A picture that does not compress, as a screenshot hardly does. */
 function png(seed: number): string {
   const rows = Buffer.alloc(HEIGHT * (WIDTH * 3 + 1));
   let x = seed;
   for (let i = 0; i < rows.length; i++) {
-    x = (x * 1103515245 + 12345) & 0x7fffffff;
-    rows[i] = i % (WIDTH * 3 + 1) === 0 ? 0 : x >>> 16;
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    rows[i] = i % (WIDTH * 3 + 1) === 0 ? 0 : x & 0xff;
   }
   const chunk = (name: string, data: Buffer): Buffer => {
     const body = Buffer.concat([Buffer.from(name, 'latin1'), data]);
@@ -104,6 +109,7 @@ function png(seed: number): string {
     chunk('IDAT', deflateSync(rows)),
     chunk('IEND', Buffer.alloc(0)),
   ]);
+  if (bytes.length < LARGE) throw new Error(`the picture is only ${bytes.length} bytes`);
   return `data:image/png;base64,${bytes.toString('base64')}`;
 }
 
