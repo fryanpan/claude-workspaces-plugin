@@ -21,7 +21,7 @@ same store (`board/board-device-copy.ts`; [board-state](board-state.md)).
 `doc-cache-boot.ts` is
 the controller tier between the router's two hooks and that store: with a
 copy, the doc's meta comes from it and the socket's doc is seeded from it
-before the socket opens; core's `connect` takes an `acceptServerState` option
+before the socket opens; core's `connect` takes an `acceptSync` option
 so a copy the server's history no longer covers is refused, not merged.
 
 With no copy, a markdown doc is seeded from its Yjs bytes read over HTTP

@@ -67,6 +67,8 @@ export interface EarlySeed {
   serverStateIn(): boolean;
   /** Called once the whole state is in the doc; at once if it already is. */
   onServerState(cb: () => void): void;
+  /** The page has left this doc: nothing more goes in, and nobody is told. */
+  drop(): void;
 }
 
 export interface EarlySeedOptions {
@@ -88,9 +90,10 @@ export function earlySeed(
   let outcome: EarlyCopy = early ? 'waiting' : 'none';
   let whole = false;
   let told = false;
+  let dropped = false;
   let tell: (() => void)[] = [];
   const announce = (): void => {
-    if (told || !whole) return;
+    if (told || !whole || dropped) return;
     told = true;
     for (const cb of tell) cb();
     tell = [];
@@ -113,6 +116,11 @@ export function earlySeed(
       if (told) cb();
       else tell.push(cb);
     },
+    drop() {
+      dropped = true;
+      tell = [];
+      early?.stop?.();
+    },
     async into(client) {
       if (!early) return false;
       let letGo = (): void => {};
@@ -127,7 +135,7 @@ export function earlySeed(
       });
       const wait = (ticks: number, quiet: number, had: number): void => {
         setTimeout(() => {
-          if (outcome !== 'waiting') return;
+          if (outcome !== 'waiting' || dropped) return;
           const got = early.got ?? 0;
           const still = got === had ? quiet + 1 : 0;
           if (still < QUIET_TICKS && ticks < maxTicks) return wait(ticks + 1, still, got);
@@ -138,7 +146,7 @@ export function earlySeed(
       };
       // The client says it is open just before it sends its first frame.
       client.onStatus((s) => {
-        if (s !== 'open' || outcome !== 'waiting') return;
+        if (s !== 'open' || outcome !== 'waiting' || dropped) return;
         if (o.dropIfSilent && !early.got) {
           settle('late');
           early.stop?.();
@@ -150,7 +158,7 @@ export function earlySeed(
         ticking = true;
       });
       const bytes = await Promise.race([early.doc.catch(() => null), gaveUp]);
-      if (outcome !== 'waiting') return false;
+      if (outcome !== 'waiting' || dropped) return false;
       if (!bytes) {
         settle('failed');
         return false;
@@ -163,13 +171,13 @@ export function earlySeed(
         if (!o.put) Y.applyUpdate(client.ydoc, update, client.ws);
         else if (!o.put(update)) throw new Error('not this doc');
         settle('used');
-        announce();
-        return true;
       } catch {
         whole = told;
         settle('failed');
         return false;
       }
+      announce();
+      return true;
     },
   };
 }

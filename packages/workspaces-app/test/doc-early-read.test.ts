@@ -13,6 +13,7 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { type CachedDocsOptions, cachedDocs } from '../src/doc-cache-boot.ts';
 import type { CachedDoc, DocCacheStore } from '../src/doc-cache.ts';
+import { keptDocs } from '../src/doc-early-read.ts';
 import type { EarlyBytes } from '../src/early-copy.ts';
 import type { DocMeta } from '../src/mount-context.ts';
 
@@ -58,11 +59,14 @@ const bytesOf = (doc: Y.Doc): ArrayBuffer => new Uint8Array(Y.encodeStateAsUpdat
 
 /** The server opens the sync, and answers everything the page has sent. */
 function serve(socket: DrivableSocket, server: Y.Doc): void {
+  greet(socket, server);
+  answer(socket, server);
+}
+function greet(socket: DrivableSocket, server: Y.Doc): void {
   const hello = encoding.createEncoder();
   encoding.writeVarUint(hello, 0);
   syncProtocol.writeSyncStep1(hello, server);
   socket.deliver(encoding.toUint8Array(hello));
-  answer(socket, server);
 }
 function answer(socket: DrivableSocket, server: Y.Doc): void {
   for (const frame of socket.sent.splice(0)) {
@@ -318,5 +322,120 @@ describe('which docs ask', () => {
     expect(DrivableSocket.all).toHaveLength(0);
     answer('user:known-alice');
     expect((await mounted).text()).toBe('High water at noon.');
+  });
+});
+
+describe('a reader who leaves while the doc is still coming', () => {
+  /** A router's boot whose records the test answers by hand. */
+  function slowRecords(readBytes: (docId: string) => EarlyBytes) {
+    const answers = new Map<string, () => void>();
+    const docs = cachedDocs({
+      store: storeWith().store,
+      who: Promise.resolve('anon'),
+      readMeta: (docId) => new Promise((resolve) => answers.set(docId, () => resolve(META))),
+      readBytes,
+      fallbackMeta: () => META,
+      connect,
+      onCopyRefused: () => {},
+    });
+    return { docs, answer: (docId: string) => answers.get(docId)?.() };
+  }
+
+  it('starts no read for a doc left before its record came', async () => {
+    const readBytes = vi.fn((_docId: string) => inHand(serverDoc('High water at noon.')));
+    const { docs, answer: record } = slowRecords(readBytes);
+    const left = docs.fetchMeta('d-tide');
+    const next = docs.fetchMeta('d-ferry');
+    await settled();
+    record('d-tide');
+    await left;
+    record('d-ferry');
+    await next;
+    expect(readBytes.mock.calls).toEqual([['d-ferry']]);
+  });
+
+  it('stops a read no mount took', async () => {
+    const { read } = bytesOnTheWay();
+    const { docs, answer: record } = slowRecords(() => read);
+    const left = docs.fetchMeta('d-tide');
+    await settled();
+    record('d-tide');
+    await left;
+    expect(read.stop).not.toHaveBeenCalled();
+    void docs.fetchMeta('d-ferry');
+    expect(read.stop).toHaveBeenCalled();
+  });
+
+  it('keeps no copy of a doc whose words had not come, so the next open asks again', async () => {
+    const server = serverDoc('High water at noon.');
+    const { read } = bytesOnTheWay();
+    read.got = 10;
+    const { store, kept } = storeWith();
+    const m = await mount({ store, bytesInHand: () => read });
+    m.socket.open();
+    greet(m.socket, server);
+    m.client.close();
+    m.client.ydoc.destroy();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(kept.size).toBe(0);
+  });
+
+  it('keeps the copy once the words are in', async () => {
+    const server = serverDoc('High water at noon.');
+    const { read, arrive } = bytesOnTheWay();
+    read.got = 10;
+    const { store, kept } = storeWith();
+    const m = await mount({ store, bytesInHand: () => read });
+    m.socket.open();
+    greet(m.socket, server);
+    arrive(bytesOf(server));
+    await settled();
+    answer(m.socket, server);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(m.docs.loadFacts()).toMatchObject({ earlyCopy: 'used' });
+    const copy = new Y.Doc();
+    Y.applyUpdate(copy, kept.get('d-tide')?.state ?? new Uint8Array([0, 0]));
+    expect(textOf(copy)).toBe('High water at noon.');
+  });
+
+  it('puts nothing in a doc that is closed, and tells nobody', async () => {
+    let arrive: (b: ArrayBuffer) => void = () => {};
+    // Every byte had come, so stopping the read changes nothing.
+    const read: EarlyBytes = { doc: new Promise((r) => (arrive = r)), got: 10, stop: () => {} };
+    const { store, kept } = storeWith();
+    const m = await mount({ store, bytesInHand: () => read });
+    m.client.close();
+    m.client.ydoc.destroy();
+    arrive(bytesOf(serverDoc('High water at noon.')));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(m.text()).toBe('');
+    expect(m.ready).not.toHaveBeenCalled();
+    expect(kept.size).toBe(0);
+  });
+});
+
+describe('the list of docs kept on this device', () => {
+  const ids = (): string[] => JSON.parse(localStorage.getItem('cw.docCache.kept') ?? '[]');
+  beforeEach(() => localStorage.clear());
+
+  it('holds each doc once, the last kept at the end, and lets one go', () => {
+    for (const id of ['tide', 'ferry', 'tide']) keptDocs.add(id);
+    expect(ids()).toEqual(['ferry', 'tide']);
+    keptDocs.drop('ferry');
+    expect(ids()).toEqual(['tide']);
+    keptDocs.clear();
+    expect(ids()).toEqual([]);
+  });
+
+  it('forgets the oldest past sixty', () => {
+    for (let i = 0; i < 62; i++) keptDocs.add(`d-${i}`);
+    expect(ids()).toHaveLength(60);
+    expect(ids()[0]).toBe('d-2');
+  });
+
+  it('starts over from a value it cannot use', () => {
+    localStorage.setItem('cw.docCache.kept', '{"tide":1}');
+    keptDocs.add('ferry');
+    expect(ids()).toEqual(['ferry']);
   });
 });

@@ -360,6 +360,10 @@ export interface PersistOptions {
   store: DocCacheStore;
   /** The copy this doc was seeded from, if any. */
   seededFrom: CachedDoc | null;
+  /** Whether a doc seeded from no copy holds the server's whole state yet. Until
+   *  it does no copy is written: the next open would paint a part of the doc,
+   *  or none of it, and ask for nothing more. Left out, it always does. */
+  whole?: () => boolean;
   /** Page-hide and visibility events, so a closing tab writes its last edits. */
   page?: PageEvents;
   delayMs?: number;
@@ -393,11 +397,12 @@ export function persistDoc(o: PersistOptions): DocPersistence {
   let refused = false;
   /** Whether a full copy exists for appended edits to land on. */
   let written = o.seededFrom !== null;
+  const whole = (): boolean => o.seededFrom !== null || (o.whole?.() ?? true);
 
   const write = (): void => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
-    if (confirmed === null || refused) return;
+    if (confirmed === null || refused || !whole()) return;
     written = true;
     void store.put(docId, {
       who,
@@ -422,7 +427,7 @@ export function persistDoc(o: PersistOptions): DocPersistence {
   // used to lose it on a slow device, where the write on page hide did not
   // land first. What the server sent is on the server, so it waits.
   const onUpdate = (update: Uint8Array, _origin: unknown, _doc: Y.Doc, tr: Y.Transaction): void => {
-    if (tr.local && confirmed !== null && !refused) {
+    if (tr.local && confirmed !== null && !refused && whole()) {
       if (!written) {
         write();
         return;

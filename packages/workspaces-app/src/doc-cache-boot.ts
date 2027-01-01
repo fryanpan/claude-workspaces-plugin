@@ -208,7 +208,7 @@ export function cachedDocs(o: CachedDocsOptions): CachedDocs {
    * holds all they hold has rebuilt the doc, and the two must not mix.
    */
   const seedOf = (
-    bytes: EarlyBytes,
+    bytes: EarlyBytes | null,
     page: () => { client: FeedbackClient; kept: DocPersistence | null; server: Uint8Array | null },
   ): EarlySeed =>
     earlySeed(bytes, {
@@ -226,10 +226,20 @@ export function cachedDocs(o: CachedDocsOptions): CachedDocs {
       },
     });
 
+  /** Counts the docs asked for, so a read that answers after the reader has
+   *  moved on starts no download for the doc they left. */
+  let turns = 0;
+
   return {
     loadFacts: () => ({ ...steps, ...(firstCopy ? { earlyCopy: firstCopy() } : {}) }),
 
     async fetchMeta(docId) {
+      turns += 1;
+      const turn = turns;
+      for (const left of pending.values()) {
+        left.bytes?.stop?.();
+        left.bytes = null;
+      }
       const who = await o.who;
       step('msToIdentity');
       const found = store ? await store.get(docId) : null;
@@ -251,7 +261,8 @@ export function cachedDocs(o: CachedDocsOptions): CachedDocs {
       const meta = await fresh;
       step('msToMeta');
       // A doc the server's history refused starts from the socket alone.
-      const wanted = store !== null && meta?.docType === 'markdown' && !refused.has(docId);
+      const wanted =
+        turn === turns && store !== null && meta?.docType === 'markdown' && !refused.has(docId);
       const bytes = wanted ? (inHand ?? o.readBytes?.(docId) ?? null) : null;
       if (!bytes) inHand?.stop?.();
       pending.set(docId, { copy: null, meta, who, bytes });
@@ -271,13 +282,13 @@ export function cachedDocs(o: CachedDocsOptions): CachedDocs {
       let persistence: DocPersistence | null = null;
       let server: Uint8Array | null = null;
       const { bytes } = found;
-      const seed = bytes ? seedOf(bytes, () => ({ client, kept: persistence, server })) : null;
-      if (first) firstCopy = () => (found.copy ? 'device' : (seed?.outcome() ?? 'none'));
+      const seed = seedOf(bytes, () => ({ client, kept: persistence, server }));
+      if (first) firstCopy = () => (found.copy ? 'device' : seed.outcome());
       const client = o.connect(url, undefined, (frame) => {
         const sv = serverStateVectorOf(frame);
         if (sv) server = sv;
         if (!sv || !persistence || persistence.acceptServerState(sv)) {
-          return seed ? seed.acceptSync(frame) : true;
+          return seed.acceptSync(frame);
         }
         refused.add(docId);
         o.onCopyRefused();
@@ -292,6 +303,7 @@ export function cachedDocs(o: CachedDocsOptions): CachedDocs {
         meta: found.meta,
         store,
         seededFrom: found.copy,
+        whole: seed.serverStateIn,
         ...(o.page ? { page: o.page } : {}),
       });
       const mine = persistence;
@@ -300,8 +312,8 @@ export function cachedDocs(o: CachedDocsOptions): CachedDocs {
         if (live.get(docId) === mine) live.delete(docId);
       });
       if (found.copy) return readyFromCopy(client);
-      if (!seed) return client;
-      client.ydoc.once('destroy', () => bytes?.stop?.());
+      if (!bytes) return client;
+      client.ydoc.once('destroy', seed.drop);
       void seed.into(client);
       return readyFromSeed(client, seed);
     },

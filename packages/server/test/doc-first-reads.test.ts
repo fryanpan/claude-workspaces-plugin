@@ -100,6 +100,18 @@ describe("a doc's bytes over HTTP", () => {
     }
   });
 
+  it('answers a member who may only comment or only read, whose page shows the same words', async () => {
+    const email = 'reviewer@partner.example';
+    expect(handle.shareLinks.roleOf(harborlight, email)).toBe('member');
+    for (const access of ['comment', 'view'] as const) {
+      expect(handle.shareLinks.setMemberRole(harborlight, email, 'member', access)).toBe(true);
+      const res = await bytes(harborlight, 'tide-table', visitor);
+      expect(res.status).toBe(200);
+      expect(await words(res)).toContain('High water reaches the wall at noon.');
+    }
+    handle.shareLinks.setMemberRole(harborlight, email, 'member');
+  });
+
   it('answers a doc only under its own board, and only to who may open it there', async () => {
     const other = await bytes(riverbend, 'ferry-times', visitor);
     expect(other.status).toBeGreaterThanOrEqual(400);
