@@ -1,0 +1,247 @@
+/**
+ * The server while macOS holds every `open` on the external drive.
+ *
+ * On 17 and 18 December the Mac showed a "may read the external drive"
+ * prompt. Until somebody answered it, the server's only JavaScript thread sat
+ * in `openat`, and no board answered. Here the real `bin.ts` runs in a child
+ * process whose opens under one folder wait on a pipe nobody writes to
+ * (`harness/held-drive.preload.ts`). That folder holds the server's home
+ * folder, a bound doc, a mounted folder and a mock.
+ *
+ * The evidence is order, not time: every answer must arrive before the hold
+ * is let go. A timer lets go late, so a server that is stuck gives a failing
+ * test rather than one that never ends.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { type ChildProcess, execFileSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DOC_METADATA_SCHEMA_PATH } from '../../core/src/doc-metadata-schema.ts';
+import { type BootedBin, bootBin, stopBin } from './boot-bin.ts';
+import { makeFifo, releaseFifo } from './fifo.ts';
+import { HELD_DRIVE_CONTROL, HELD_DRIVE_ROOT } from './harness/held-drive.preload.ts';
+import { waitFor } from './wait-for.ts';
+
+const PRELOAD = join(import.meta.dir, 'harness', 'held-drive.preload.ts');
+/** Lets go of a server that is stuck, long after one that is not has answered. */
+const VALVE_MS = 40_000;
+
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'cw-held-drive-')));
+const drive = join(scratch, 'drive');
+const control = join(scratch, 'control');
+const gate = join(control, 'gate');
+const children: ChildProcess[] = [];
+
+const project = join(drive, 'harborlight');
+const mounted = join(project, 'docs', 'mocks');
+const boundDoc = join(project, 'docs', 'notes.md');
+/** Not on the drive. */
+const otherDoc = join(scratch, 'other.md');
+const mock = join(drive, 'scratch', 'home.html');
+
+let booted: BootedBin;
+let said = '';
+let ws = '';
+let fileId = '';
+
+const git = (...args: string[]) =>
+  execFileSync('git', ['-C', project, ...args], {
+    env: {
+      ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))),
+      GIT_AUTHOR_NAME: 'Alice',
+      GIT_AUTHOR_EMAIL: 'alice@example.invalid',
+      GIT_COMMITTER_NAME: 'Alice',
+      GIT_COMMITTER_EMAIL: 'alice@example.invalid',
+    },
+  });
+
+const boot = async () => {
+  booted = await bootBin({
+    dataDir: join(scratch, 'data'),
+    children,
+    preload: PRELOAD,
+    env: { HOME: join(drive, 'home'), [HELD_DRIVE_ROOT]: drive, [HELD_DRIVE_CONTROL]: control },
+  });
+  booted.child.stderr?.on('data', (b: Buffer) => {
+    said += b.toString();
+  });
+};
+
+const ask = (path: string, init: RequestInit = {}) =>
+  fetch(`${booted.base}${path}`, {
+    ...init,
+    headers: { host: `localhost:${booted.port}`, 'content-type': 'application/json' },
+  });
+const post = (path: string, body: unknown) =>
+  ask(path, { method: 'POST', body: JSON.stringify(body) });
+
+const holdOn = () => writeFileSync(join(control, 'on'), '');
+let releasing: ReturnType<typeof setInterval> | undefined;
+/** End the hold, and keep answering the pipe for any call that read the flag
+ *  just before it went. */
+const letGo = () => {
+  if (existsSync(join(control, 'on'))) unlinkSync(join(control, 'on'));
+  releasing ??= setInterval(() => releaseFifo(gate), 20);
+};
+const heldCalls = (kind: 'sync' | 'async') =>
+  (existsSync(join(control, 'log')) ? readFileSync(join(control, 'log'), 'utf8') : '')
+    .split('\n')
+    .filter((l) => l.startsWith(`${kind} `));
+
+beforeAll(async () => {
+  for (const d of [control, mounted, join(drive, 'scratch')]) mkdirSync(d, { recursive: true });
+  const home = join(drive, 'home', '.claude');
+  mkdirSync(join(home, 'claude-workspaces'), { recursive: true });
+  mkdirSync(join(home, 'plugins'), { recursive: true });
+  writeFileSync(join(home, 'plugins', 'installed_plugins.json'), '{"plugins":{}}');
+  writeFileSync(
+    join(home, 'claude-workspaces', 'server.json'),
+    JSON.stringify({ port: 1, pid: process.pid }),
+  );
+  writeFileSync(otherDoc, '# Other\n\nRiverbend.\n');
+  makeFifo(gate);
+
+  writeFileSync(boundDoc, '---\nstatus: draft\n---\n\n# Notes\n\nThe first version.\n');
+  mkdirSync(join(project, '.workspaces'));
+  writeFileSync(join(project, DOC_METADATA_SCHEMA_PATH), '{"fields":[]}');
+  writeFileSync(join(mounted, 'report.txt'), 'Saltmarsh report');
+  writeFileSync(mock, '<!doctype html><title>Home</title><p>round one</p>');
+  execFileSync('git', ['init', '-q', '-b', 'main', project]);
+  git('remote', 'add', 'origin', 'https://github.example/user/harborlight.git');
+  git('add', '.');
+  git('commit', '-q', '-m', 'init');
+
+  await boot();
+  const made = await post('/workspaces', { name: 'Harborlight' });
+  ws = ((await made.json()) as { workspace: { id: string } }).workspace.id;
+  for (const doc of [
+    { docId: 'notes', type: 'markdown', sourceUrl: boundDoc },
+    { docId: 'home', type: 'mockup', sourceUrl: mock },
+    { docId: 'other', type: 'markdown', sourceUrl: otherDoc },
+  ]) {
+    expect((await post(`/workspaces/${ws}/docs`, doc)).status).toBe(200);
+  }
+  expect((await post('/api/mounts', { path: mounted })).status).toBe(200);
+  const files = await ask(`/api/mounts/files?path=${encodeURIComponent(mounted)}`);
+  fileId = ((await files.json()) as { files: { fileId: string }[] }).files[0]?.fileId ?? '';
+  expect(fileId).not.toBe('');
+  // The mock is opened once, so a stored copy of it exists.
+  expect((await ask(`/workspaces/${ws}/mockups/home?cw-frame=1`)).status).toBe(200);
+  await stopBin(booted.child);
+}, 120_000);
+
+afterAll(async () => {
+  letGo();
+  for (const c of children) if (c.exitCode === null) c.kill('SIGKILL');
+  clearInterval(releasing);
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+describe('the external drive holds every open', () => {
+  it('leaves the rest of the server answering, and recovers when it ends', async () => {
+    // A fresh server, so that nothing on the drive has been read yet.
+    await boot();
+    const notes = `/workspaces/${ws}/docs/notes`;
+    const mustAnswer: [name: string, path: string][] = [
+      ['health', '/api/deploy'],
+      ['metrics', '/api/metrics'],
+      ['Home', '/'],
+      ['board', `/workspaces/${ws}`],
+      ['board data', `/workspaces/${ws}?format=json`],
+      ['another doc', `/workspaces/${ws}/docs/other?format=json`],
+    ];
+    const statuses = async () => {
+      const got: [string, number][] = [];
+      for (const [name, path] of mustAnswer) got.push([name, (await ask(path)).status]);
+      return got;
+    };
+
+    const events: string[] = [];
+    holdOn();
+    const valve = setTimeout(() => {
+      events.push('let go');
+      letGo();
+    }, VALVE_MS);
+
+    // What a person and an agent ask for from the drive itself.
+    const onTheDrive = [
+      `/workspaces/${ws}/mockups/home?cw-frame=1`,
+      notes,
+      `${notes}?format=json`,
+      `${notes}/metadata`,
+      `/mounts/${fileId}`,
+      `/mounts/${fileId}/raw`,
+      `/api/mounts/files?path=${encodeURIComponent(mounted)}`,
+    ];
+    const first = onTheDrive.map((path) => ask(path).then((r) => r.status));
+    const during = await statuses();
+    events.push('answered while the drive was being asked');
+
+    await waitFor(() => said.includes('[held-drives] holding'), {
+      timeout: 30_000,
+      describe: 'the server to say that the drive is held',
+    });
+    await Promise.all(first);
+    events.push('the drive’s own addresses answered');
+
+    // Work that reads the drive in ways too rare to have been moved off the
+    // main thread: it is refused now, not waited for.
+    await post('/api/mounts', { path: join(project, 'docs') });
+    await post(`/workspaces/${ws}/docs`, { docId: 'late', type: 'mockup', sourceUrl: mock });
+    await post(`/workspaces/${ws}/docs/notes/reparse_from_disk`, {});
+    const later = await statuses();
+    events.push('answered with the drive known to be held');
+
+    // The mock still shows its stored copy.
+    const shown = await ask(`/workspaces/${ws}/mockups/home?cw-frame=1`);
+    expect(await shown.text()).toContain('round one');
+    events.push('the mock showed its stored copy');
+
+    clearTimeout(valve);
+    writeFileSync(mock, '<!doctype html><title>Home</title><p>round two</p>');
+    writeFileSync(boundDoc, '---\nstatus: draft\n---\n\n# Notes\n\nThe second version.\n');
+    events.push('let go');
+    letGo();
+
+    expect(events).toEqual([
+      'answered while the drive was being asked',
+      'the drive’s own addresses answered',
+      'answered with the drive known to be held',
+      'the mock showed its stored copy',
+      'let go',
+    ]);
+    // Nothing on the main thread asked the drive for anything.
+    expect(heldCalls('sync')).toEqual([]);
+    expect(during.filter(([, s]) => s >= 500)).toEqual([]);
+    expect(later).toEqual(during);
+
+    // Recovery: the same addresses, now with what is on the drive.
+    await waitFor(
+      async () =>
+        (await (await ask(`/workspaces/${ws}/mockups/home?cw-frame=1`)).text()).includes(
+          'round two',
+        ),
+      { timeout: 30_000, interval: 50, describe: 'the mock to show the file again' },
+    );
+    await waitFor(
+      async () => (await (await ask(`${notes}?format=json`)).text()).includes('second version'),
+      { timeout: 30_000, interval: 50, describe: 'the bound doc to read its file again' },
+    );
+    await waitFor(async () => (await ask(`/mounts/${fileId}/raw`)).status === 200, {
+      timeout: 30_000,
+      interval: 50,
+      describe: 'the mounted file to be served again',
+    });
+    await stopBin(booted.child);
+  }, 180_000);
+});
