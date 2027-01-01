@@ -129,6 +129,8 @@ describe('MountScanCache', () => {
     cache.walkSync('saltmarsh', () => scan('old.txt'));
     clock += RECONCILE_TTL_MS;
     expect(cache.walkSync('saltmarsh', held).present.has('old.txt')).toBe(true);
+    // And it is fresh again, so the reads after it start no walk.
+    expect(cache.fresh('saltmarsh')?.present.has('old.txt')).toBe(true);
     // Not for a caller that has just found the last walk out of date.
     expect(() => cache.walkSync('saltmarsh', held, true)).toThrow(DriveHeldError);
     // Any other failure is still the caller's to see.

@@ -17,8 +17,8 @@
  * A busy machine makes an open late too. So before a late drive is called
  * held, the data dir's folder is opened, behind it in the same pool. If that
  * one is late as well the machine is slow, and the drive is given until just
- * after it returns, or `SLOW_MS` at most: a pool full of waiting opens looks the same,
- * and only the verdict keeps the main thread from joining them.
+ * after it returns, or `SLOW_MS` at most: a pool full of waiting opens looks
+ * the same, and only the verdict keeps the main thread from joining them.
  *
  * Three ways to use it:
  *
@@ -267,6 +267,8 @@ export class HeldDrives {
       const late = async () => {
         if (answered) return;
         await this.lastChance();
+        // Again a turn of the loop, for an answer waiting behind that timer.
+        await new Promise((resolve) => setImmediate(resolve));
         if (answered) return;
         drive.held = true;
         console.error(

@@ -119,6 +119,9 @@ describe('realpathSync', () => {
         expect(answerOf(realpathSync, long)).toBe(answerOf((p) => bunRealpathSync(p), long));
       }
     }
+    for (const path of ['/home', `${data}/home`, '/etc/hosts', `${data}/private/etc/hosts`]) {
+      expect(answerOf(realpathSync, path)).toBe(answerOf((p) => bunRealpathSync(p), path));
+    }
     expect(realpathSync(`${data}/Users`)).toBe('/Users');
     expect(codeOf(() => realpathSync(`/.nofollow${real}`))).toBe('EACCES');
   });

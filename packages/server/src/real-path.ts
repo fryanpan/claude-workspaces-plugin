@@ -22,7 +22,7 @@
  *   `/System/Volumes/Data`. Bun answers with the short name and libc with the
  *   one it was given, so the long one is shortened (`usualName`).
  *
- * `real-path.test.ts` compares the two over 20,000 generated paths.
+ * `real-path.test.ts` compares the two over some 20,000 generated paths.
  *
  * Elsewhere, and where the library will not load, this is `realpathSync`.
  * `/dev/fd/<n>` is answered by Bun's version too: only an open can say where
@@ -41,15 +41,17 @@ const PATH_BYTES = 4_096;
 const DATA_VOLUME = '/System/Volumes/Data';
 
 /** `real` without the data volume's own folder in front, when that is the same
- *  file. Null for the system's other ways in (`/.nofollow/`, `/.resolve/`):
- *  they name a file by a path no folder's path is the start of. */
-function usualName(real: string): string | null {
+ *  file and no link is followed to reach it: a link there (`/home`) is not a
+ *  second name, and Bun answers where it leads. Null for the system's other
+ *  ways in (`/.nofollow/`, `/.resolve/`), which Bun does resolve: such a path
+ *  is refused. */
+function usualName(real: string, byName: Resolve): string | null {
   if (real.startsWith('/.')) return null;
   if (!real.startsWith(`${DATA_VOLUME}/`)) return real;
   const short = real.slice(DATA_VOLUME.length);
   const at = statSync(short, { throwIfNoEntry: false });
   const long = statSync(real);
-  return at && at.dev === long.dev && at.ino === long.ino ? short : real;
+  return at && at.dev === long.dev && at.ino === long.ino && byName(short) === short ? short : real;
 }
 
 let loaded: Resolve | null | undefined;
@@ -67,11 +69,15 @@ function load(): Resolve | null {
     });
     const out = new Uint8Array(PATH_BYTES);
     const decoder = new TextDecoder();
-    return (path) => {
+    const byName: Resolve = (path) => {
       if (symbols.realpath$DARWIN_EXTSN(Buffer.from(`${path}\0`, 'utf8'), ptr(out)) === null) {
         return null;
       }
-      return usualName(decoder.decode(out.subarray(0, out.indexOf(0))));
+      return decoder.decode(out.subarray(0, out.indexOf(0)));
+    };
+    return (path) => {
+      const real = byName(path);
+      return real === null ? null : usualName(real, byName);
     };
   } catch (err) {
     console.error('[real-path] libc could not be loaded; resolving a path opens it:', err);
