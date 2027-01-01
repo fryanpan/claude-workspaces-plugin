@@ -1446,6 +1446,7 @@ export class FileBindings {
     }
     const norm = normalizeDocOriginRepo(input);
     if (!norm.ok) return { ok: false, error: 'invalid-home', detail: norm.error };
+    heldDrives.refuse(norm.home.repoRoot);
     // The repo must at least exist as a repo — a typo'd repoRoot pinned
     // as-is would park the doc forever with a message blaming the branch.
     // Store the MAIN checkout's root, not the caller's spelling: a home
@@ -1459,8 +1460,9 @@ export class FileBindings {
       };
     }
     const home: DocOriginRepo = { ...norm.home, repoRoot: canonRoot };
-    doc.meta.docHome = home;
     const placement = resolveOriginRepoCheckout(home);
+    if (placement.placed) heldDrives.refuse(placement.absPath);
+    doc.meta.docHome = home;
     if (placement.placed) {
       const binding = this.bindings.get(doc.docId);
       // Already bound to an EXISTING copy of the home: nothing to move. A
@@ -1685,7 +1687,7 @@ export class FileBindings {
     if (!opts.force && now - (this.homeRebindAttemptAt.get(doc.docId) ?? 0) < 1000) return;
     this.homeRebindAttemptAt.set(doc.docId, now);
     const placement = resolveOriginRepoCheckout(home);
-    if (!placement.placed) return;
+    if (!placement.placed || heldDrives.held(placement.absPath)) return;
     // Persist BEFORE attaching so the .ydoc the attach's at-rest arbitration
     // reads (diskNewerThanState) holds the current state, not the pre-edit
     // one. When the trigger is an edit to the text that arbitration is not
@@ -1730,6 +1732,7 @@ export class FileBindings {
       // repo under relPath can split the two): writing there is what the
       // home declares, so treat it as placed rather than retarget-looping.
       if (placement.absPath === binding.path) return 'ok';
+      if (heldDrives.held(placement.absPath)) return 'held';
       this.retargetHomeBinding(doc, placement.absPath);
       const next = this.bindings.get(doc.docId);
       // Re-arm a flush on the NEW binding: its no-op pass is what clears the

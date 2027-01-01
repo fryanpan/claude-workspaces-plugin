@@ -199,6 +199,12 @@ export function listRepoWorktrees(common: string): Array<{ root: string; branch:
       // `gitdir` names the worktree's own `.git` FILE; its dirname is the root.
       const root = dirname(raw);
       if (!existsSync(root)) continue;
+      // Its own pointer back cannot be read now. Leaving it out would say
+      // its copies are gone, so git's record of it is taken as it stands.
+      if (heldDrives.held(root)) {
+        out.push({ root, branch: branchOfGitDir(gd) });
+        continue;
+      }
       const back = gitDirOf(root);
       if (!back || realpathSync(back) !== realpathSync(gd)) continue;
       out.push({ root, branch: branchOfGitDir(gd) });

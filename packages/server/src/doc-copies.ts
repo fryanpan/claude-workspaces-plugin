@@ -167,6 +167,20 @@ export interface SurveyOpts {
   exclude?: string[];
 }
 
+/** Throws `DriveHeldError` unless every checkout of the repo can be read now.
+ *  The main one is always asked: git's list of the others is read from it. */
+export function refuseHeldCheckouts(
+  registry: RepoRegistry,
+  repoKey: string,
+  excluded: ReadonlySet<string> = new Set(),
+): void {
+  const main = registry.repoInfo(repoKey)?.mainRoot;
+  if (main !== undefined) heldDrives.refuse(main);
+  for (const root of registry.checkoutsFor(repoKey)) {
+    if (!excluded.has(root)) heldDrives.refuse(root);
+  }
+}
+
 /**
  * Look at every checkout of the repo and describe the copies of one file.
  *
@@ -187,11 +201,11 @@ export function surveyCopies(
 
   const copies: CopySighting[] = [];
   const excluded = new Set(opts.exclude ?? []);
-  const roots = registry.checkoutsFor(repoKey).filter((root) => !excluded.has(root));
   // A copy on a held drive would be reported as gone or as different, and the
   // callers record the answer. So the whole survey is refused.
-  for (const root of roots) heldDrives.refuse(root);
-  for (const root of roots) {
+  refuseHeldCheckouts(registry, repoKey, excluded);
+  for (const root of registry.checkoutsFor(repoKey)) {
+    if (excluded.has(root)) continue;
     const path = join(root, relPath);
     const mtimeMs = mtimeOf(path);
     if (mtimeMs === 0) continue; // no copy here
