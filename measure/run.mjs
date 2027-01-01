@@ -103,15 +103,13 @@ for (const link of links.split(',')) {
           await sleep(2500);
           if (!keep) await control(`/drop?host=${FRAME}`);
           await sleep(300);
-          const seen = (await (await fetch(`http://127.0.0.1:${made.port}/workspaces/${made.ws}/load-reports`)).json()).reports.filter((r) => r.page === 'mock').length;
           await run(LINK, [`/workspaces/${made.ws}/mockups/${doc}`])(s);
           await control('/clear');
           const el = Object.values(await wd('POST', `/session/${s}/element`, { using: 'css selector', value: '#measure-link' }))[0];
           await wd('POST', `/session/${s}/element/${el}/click`);
           const report = await until('report', async () => {
-            const { reports } = await (await fetch(`http://127.0.0.1:${made.port}/workspaces/${made.ws}/load-reports`)).json();
-            const m = reports.filter((r) => r.page === 'mock');
-            return m.length > seen ? m[0] : null;
+            const e = (await control('/log')).filter((x) => x.kind === 'report').map((x) => JSON.parse(x.body)).find((r) => r.page === 'mock');
+            return e ?? null;
           });
           await sleep(1200);
           const info = await run(INFO)(s).catch((e) => ({ error: e.message }));

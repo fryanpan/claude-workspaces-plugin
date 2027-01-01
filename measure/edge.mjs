@@ -95,6 +95,13 @@ const edge = createSecureServer(
     );
     onward.on('error', () => res.destroy());
     res.on('close', () => onward.destroy());
+    if (req.url.endsWith('/load-reports')) {
+      let body = '';
+      req.on('data', (b) => {
+        body += b;
+      });
+      req.on('end', () => note({ kind: 'report', body }));
+    }
     req.pipe(onward);
   },
 );
