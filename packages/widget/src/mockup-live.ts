@@ -27,6 +27,7 @@
  * with a round on it.
  */
 
+import { DRAFTS_ARRIVED } from './draft-store.ts';
 import { mountEditLoader } from './edit/edit-button.ts';
 import { keepPageLifted } from './mock-page-lift.ts';
 import { fillPictures } from './mock-pictures.ts';
@@ -124,8 +125,8 @@ function isOurs(node: Node): boolean {
 /**
  * True for a head node that belongs to the mock rather than to the server.
  *
- * Not the widget's pin stylesheet, which it puts in the head before this
- * script starts. Claimed as round one's, the first swap took it away, and
+ * Not the widget's pin stylesheet, nor its comment list's or edit mode's,
+ * which are in the head before this script starts. Claimed as round one's, the first swap took it away, and
  * every pin after that was an unstyled box with no drop, so a comment left
  * after a round showed no pin at all.
  */
@@ -411,10 +412,13 @@ export function startMockupLive(cfg: Config): void {
 }
 
 /** Whether a script of the mock's own is still to run before the page is
- *  parsed: it may be what draws the page, so the reader has nothing yet. */
+ *  parsed, or waits for that: it may be what draws the page, so the reader may
+ *  have nothing yet. */
 function drawsLater(doc: Document): boolean {
-  return [...doc.querySelectorAll('script[defer][src],script[type=module]')].some(
-    (s) => !s.hasAttribute(WIDGET_OWN_ATTR) && !s.hasAttribute('async'),
+  return [...doc.querySelectorAll(`script:not([${WIDGET_OWN_ATTR}])`)].some((s) =>
+    s.matches('[defer][src],[type=module]')
+      ? !s.hasAttribute('async')
+      : /DOMContentLoaded|onload|['"`]load['"`]/.test(s.textContent ?? ''),
   );
 }
 
@@ -471,7 +475,11 @@ if (parsed) {
       startMockupLive(parsed);
       if (!early) mount(find());
     });
-    if (early && !drawsLater(document)) pictures.onFirstScreen(usable);
-    else atParsed(usable);
+    if (early && !drawsLater(document)) {
+      // Words typed before a reload come back now, before the reader can
+      // start others: load is after the last of the pictures.
+      if (pictures.late) window.dispatchEvent(new Event(DRAFTS_ARRIVED));
+      pictures.onFirstScreen(usable);
+    } else atParsed(usable);
   }
 }

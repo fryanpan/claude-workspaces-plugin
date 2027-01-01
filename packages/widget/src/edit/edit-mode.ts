@@ -1,5 +1,6 @@
 import { contextMatches, hasContext } from '@claude-workspaces/core/anchor/context';
 import { resolve } from '@claude-workspaces/core/anchor/element';
+import { PICTURE_ARRIVED } from '@claude-workspaces/core/mock-picture-stub';
 import { type PageEdit, pageEditsText } from '@claude-workspaces/core/page-edits';
 import { mdPlain } from '@claude-workspaces/core/page-edits-text';
 import { DRAFTS_ARRIVED, draftKey, readDraft, writeDraft } from '../draft-store.ts';
@@ -31,9 +32,7 @@ import { EditDrafts, editableTarget, markFor, normText, sentEdits } from './edit
 const IGNORE_ATTR = 'data-feedback-widget';
 /** The widget's phone face starts here (`widget-card.ts`, PHONE_MAX). */
 const PHONE_MAX = 1100;
-
 const enc = encodeURIComponent;
-
 function esc(s: string): string {
   return s.replace(
     /[&<>"']/g,
@@ -70,6 +69,7 @@ export function mountEditMode(widget: FeedbackWidgetEl, button: HTMLButtonElemen
   if (!document.querySelector('style[data-cfw-edit]')) {
     const page = document.createElement('style');
     page.setAttribute('data-cfw-edit', '');
+    page.setAttribute(IGNORE_ATTR, '');
     page.textContent = EDIT_PAGE_CSS;
     document.head.append(page);
   }
@@ -491,8 +491,8 @@ export function mountEditMode(widget: FeedbackWidgetEl, button: HTMLButtonElemen
     ev.returnValue = '';
   });
   schedule();
-  // Put back at load, as the comment is, once the page's content is there.
-  if (document.readyState === 'complete') restore();
+  // Put back at load, or while a large mock's pictures are still to come.
+  if (document.readyState === 'complete' || PICTURE_ARRIVED in window) restore();
   else window.addEventListener('load', restore, { once: true });
   window.addEventListener(DRAFTS_ARRIVED, restore);
 

@@ -20,6 +20,8 @@ export interface LatePictures {
   /** Calls `done` once every picture on the first screen has been put back:
    *  at once when none is missing, and at the latest when the page is parsed. */
   onFirstScreen(done: () => void): void;
+  /** Whether any picture is still to come. */
+  late: boolean;
 }
 
 /** The attribute of `el` that holds a stand-in, and whose. */
@@ -52,15 +54,38 @@ export function fillPictures(window: Window & typeof globalThis): LatePictures {
   };
   lookAll();
 
-  const missing = new Set<number>();
-  for (const [n, els] of waiting) {
-    for (const el of els) if (onScreen(el.getBoundingClientRect(), window)) missing.add(n);
-  }
+  /** The first screen's missing pictures, or null until every stand-in has its
+   *  size: before that, one the mock gives no size stands at nothing. */
+  let missing: Set<number> | null = null;
   const told: Array<() => void> = [];
   const tell = (): void => {
-    missing.clear();
+    missing = new Set();
     for (const done of told.splice(0)) done();
   };
+  const measure = (): void => {
+    if (missing) return;
+    missing = new Set();
+    for (const [n, els] of waiting) {
+      for (const el of els) if (onScreen(el.getBoundingClientRect(), window)) missing.add(n);
+    }
+    if (missing.size === 0) tell();
+  };
+  const unsized = new Set(
+    [...waiting.values()]
+      .flatMap((els) => [...els])
+      .filter(
+        (el) => el instanceof window.HTMLImageElement && !el.complete && el.loading !== 'lazy',
+      ),
+  );
+  for (const el of unsized) {
+    const sized = (): void => {
+      if (unsized.delete(el) && unsized.size === 0) measure();
+    };
+    el.addEventListener('load', sized, { once: true });
+    el.addEventListener('error', sized, { once: true });
+  }
+  const late = waiting.size > 0;
+  if (unsized.size === 0) measure();
   const watch = (): void => {
     // Anything the page added since the look above, then whatever it adds.
     lookAll();
@@ -83,7 +108,7 @@ export function fillPictures(window: Window & typeof globalThis): LatePictures {
     const els = waiting.get(n) ?? [];
     waiting.delete(n);
     for (const el of els) look(el);
-    if (missing.delete(n) && missing.size === 0) tell();
+    if (missing?.delete(n) && missing.size === 0) tell();
   };
   // Every picture's script has run by then.
   const parsed = (): void => {
@@ -95,9 +120,10 @@ export function fillPictures(window: Window & typeof globalThis): LatePictures {
   } else parsed();
   return {
     onFirstScreen(done) {
-      if (missing.size === 0) done();
+      if (missing?.size === 0) done();
       else told.push(done);
     },
+    late,
   };
 }
 

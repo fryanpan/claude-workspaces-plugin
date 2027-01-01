@@ -7,7 +7,9 @@
  * So it is made when a finger or a pointer reaches a mock's link. The mock's
  * page leaves the hostname's origin here when it opens
  * (`widget/src/mock-frame-address.ts`); before the first mock nothing is made
- * early.
+ * early. Safari uses the connection for the frame, which then starts about 350
+ * ms sooner on a 150 ms round trip. Chrome keeps a cross-site frame's
+ * connections apart from a page's own, so there it is of no use.
  *
  * And it notes when the link was followed, because the mock's page cannot see
  * the time before its own clock starts (`core/mock-tap.ts`).

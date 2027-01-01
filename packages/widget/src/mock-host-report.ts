@@ -95,12 +95,20 @@ export function reportMockLoad(
     if (ready !== null && loaded !== null) send();
   });
   frame.addEventListener('load', () => {
-    // The refusal of a frame that will be asked for again with its ticket.
-    if (frame.dataset[UNPROVEN] !== undefined) return;
-    loaded ??= Math.round(now());
+    const at = Math.round(now());
+    // Perhaps the refusal of a frame that will be asked for again with its
+    // ticket, and perhaps a good one whose first word is on its way.
+    if (frame.dataset[UNPROVEN] !== undefined) {
+      setTimeout(() => frameStart !== null && arrived(at), WORD_MS);
+      return;
+    }
+    arrived(at);
+  });
+  const arrived = (at: number): void => {
+    loaded ??= at;
     // The frame's last word comes from its own process and its load does not,
     // so the load can arrive first: in Chrome it did for every large mock.
     if (ready !== null) send();
     else setTimeout(send, WORD_MS);
-  });
+  };
 }
