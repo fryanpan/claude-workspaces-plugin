@@ -97,15 +97,19 @@ for (const link of links.split(',')) {
           }
         }
         if (!s) throw new Error('no session');
-        const open = async (doc, what, size, keep) => {
+        const open = async (doc, what, size, keep, forget) => {
           await wd('POST', `/session/${s}/url`, { url: `https://${host}/workspaces/${made.ws}` });
           await until('board', () => run('return document.readyState === "complete" && !!document.body')(s));
           await sleep(2500);
           if (!keep) await control(`/drop?host=${FRAME}`);
           await sleep(300);
+          if (forget) await run("for (const k of Object.keys(localStorage)) if (k.startsWith('cw-frame-held')) localStorage.removeItem(k); return true;")(s);
           await run(LINK, [`/workspaces/${made.ws}/mockups/${doc}`])(s);
           await control('/clear');
           const el = Object.values(await wd('POST', `/session/${s}/element`, { using: 'css selector', value: '#measure-link' }))[0];
+          // A finger is down for about 90 ms before its click.
+          await run("const a = document.getElementById('measure-link'); for (const t of ['pointerover', 'pointerdown']) a.dispatchEvent(new PointerEvent(t, { bubbles: true })); return true;")(s);
+          await sleep(90);
           await wd('POST', `/session/${s}/element/${el}/click`);
           const report = await until('report', async () => {
             const e = (await control('/log')).filter((x) => x.kind === 'report').map((x) => JSON.parse(x.body)).find((r) => r.page === 'mock');
@@ -119,10 +123,10 @@ for (const link of links.split(',')) {
         };
         try {
           await open(made.small[0], 'assets cold', 'small', false);
-          await open(made.small[1], 'first', 'small', false);
+          await open(made.small[1], 'first, no cookie', 'small', false, true);
           await open(made.small[2], 'first', 'small', false);
           await open(made.small[2], 'repeat', 'small', true);
-          await open(made.large[0], 'first', 'large', false);
+          await open(made.large[0], 'first, no cookie', 'large', false, true);
           await open(made.large[1], 'first', 'large', false);
           await open(made.large[1], 'repeat', 'large', true);
         } catch (e) {
