@@ -55,7 +55,10 @@ function load(): Resolve | null {
 export function realpathSync(path: string): string {
   if (loaded === undefined) loaded = load();
   if (!loaded || path.startsWith('/dev/fd/') || path.includes('\0')) {
-    return openingRealpathSync(path);
+    // Kept in a name: a call in return position leaves no stack frame, and
+    // `test/harness/held-drive.preload.ts` finds this file by its frame.
+    const answer = openingRealpathSync(path);
+    return answer;
   }
   const real = loaded(path);
   if (real !== null) return real;
