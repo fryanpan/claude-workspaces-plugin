@@ -61,8 +61,14 @@ async function until<T>(what: string, read: () => Promise<T | null>, ms = 40_000
 /** Installed before the page's own scripts. */
 const PROBE = `(() => {
   if (window.top !== window || location.protocol === 'about:') return;
-  const kept = localStorage;
-  kept.setItem('feedback-user-name', 'Alice');
+  // In cookies, because a sign-out clears the page's storage.
+  const kept = {
+    getItem: (k) => document.cookie.split('; ').find((c) => c.startsWith(k + '='))?.slice(k.length + 1) || null,
+    setItem: (k, v) => { document.cookie = k + '=' + v + '; Path=/'; },
+    removeItem: (k) => { document.cookie = k + '=; Max-Age=0; Path=/'; },
+  };
+  window.__cwNotes = kept;
+  localStorage.setItem('feedback-user-name', 'Alice');
   kept.setItem('cw-test-documents', String(Number(kept.getItem('cw-test-documents') ?? 0) + 1));
   const titles = ${JSON.stringify(TITLES)};
   const w = window.__cwHeld = { held: kept.getItem('cw-test-hold') === '1', saw: [], waiting: [] };
@@ -201,7 +207,7 @@ async function main(): Promise<void> {
     const board = `${base}/workspaces/${ws}/tasks`;
     const shown = () => evaluate<string[]>('window.__cwHeld.shown()');
     const documents = async () =>
-      Number(await evaluate(`localStorage.getItem('cw-test-documents')`));
+      Number(await evaluate(`window.__cwNotes.getItem('cw-test-documents')`));
     /** The copy of this board on the device: whose, and when it was written. */
     const kept = async (): Promise<{ who: string; savedAt: number } | null> => {
       const raw = await evaluate<string>(`new Promise((r) => {
@@ -226,8 +232,8 @@ async function main(): Promise<void> {
     /** Settings for the next document, from a page of the same origin. */
     const next = (who: string | null, hold: boolean) =>
       evaluate(`(() => {
-        ${who === null ? '' : `localStorage.setItem('cw-test-who', ${JSON.stringify(who)});`}
-        localStorage.setItem('cw-test-hold', ${hold ? "'1'" : "'0'"});
+        ${who === null ? '' : `window.__cwNotes.setItem('cw-test-who', ${JSON.stringify(who)});`}
+        window.__cwNotes.setItem('cw-test-hold', ${hold ? "'1'" : "'0'"});
       })()`);
     const settledAs = (who: string) =>
       until(`the page to know it is ${who}`, async () =>

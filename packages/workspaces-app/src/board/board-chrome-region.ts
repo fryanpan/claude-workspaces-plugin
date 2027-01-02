@@ -22,6 +22,8 @@
  */
 import type { FeedbackClient, User } from '@claude-workspaces/core';
 import { PERSON_SPOT_FIELD, parseSpot } from '@claude-workspaces/core/workspace-presence';
+import { startAccount } from '../account/account-element.ts';
+import { hasUnsent } from '../account/sign-out.ts';
 import type { BootLocation } from '../boot-env.ts';
 import { placeChips, spotLabel } from '../presence/presence-places.ts';
 import { type AgentConnectBar, mountAgentConnectBar } from './agent-connect-bar.ts';
@@ -35,7 +37,7 @@ import {
   presenceChips,
   unfiledAskNotice,
 } from './board-presence-model.ts';
-import { defaultSigninHref, wireMeMenu } from './me-menu.ts';
+import { accountMenu, defaultSigninHref } from './me-menu.ts';
 import { driftData, presenceData } from './presence-island.tsx';
 
 /** Everything the chrome needs from `bootBoard`, and nothing else. */
@@ -53,7 +55,7 @@ export interface BoardChromeDeps {
    *  sign-in link's `next`, and reloads through it after a sign-out or a
    *  rename — this module is inside the boot, so it takes the injected one
    *  rather than reaching past it for the global. */
-  location: Pick<BootLocation, 'pathname' | 'search' | 'reload'>;
+  location: Pick<BootLocation, 'pathname' | 'search' | 'reload' | 'assign'>;
   /** The board, for the Connect your agent bar's reads. */
   workspaceId: string;
 }
@@ -177,17 +179,21 @@ export function createBoardChromeRegion(deps: BoardChromeDeps): BoardChromeRegio
   }
   // The chip's menu — sign in / sign out. Wired once (buildShell above was
   // the last write of this subtree); renderMe only repaints the chip face.
-  wireMeMenu({
+  const account = accountMenu({
     button: el('board-me'),
     menu: el('board-me-menu'),
     localName: user.name,
     signinHref: defaultSigninHref(location.pathname, location.search),
     // A reload after either, so no surface is left rendering the old session
     // or the old name.
-    onSignedOut: () => location.reload(),
+    onSignedOut: (next) => (next === null ? location.reload() : location.assign(next)),
+    unsent: hasUnsent,
     onRenamed: () => location.reload(),
     agent: agentConnect,
   });
+  // The board's "Use a different account" line leaves the same way, and its
+  // settings page has the shared chip.
+  startAccount((o) => account.leave(o));
 
   /** Settings is a page over the board, not a popover on its header: showing
    *  it hides nothing, so the board behind it keeps rendering and comes back

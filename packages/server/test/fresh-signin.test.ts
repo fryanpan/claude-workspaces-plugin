@@ -21,7 +21,7 @@ import {
   refuseStaleSignIn,
 } from '../src/fresh-signin.ts';
 import type { IdentityRecord } from '../src/identities.ts';
-import { sameOriginPath } from '../src/routes/auth-share.ts';
+import { sameOriginPath } from '../src/routes/same-origin-path.ts';
 import type { Shares } from '../src/share/shares.ts';
 
 const NOW = 1_800_000_000_000;

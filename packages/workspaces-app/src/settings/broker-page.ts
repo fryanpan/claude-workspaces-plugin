@@ -133,7 +133,7 @@ export function mountBrokerPage(root: HTMLElement, deps: BrokerPageDeps): Broker
       '<div class="settings-shell access-shell">' +
       '<div class="settings-page">' +
       `<header class="settings-topbar"><a class="settings-back" href="/">${BACK}Workspaces</a>` +
-      '<h1>Agents on your Google account</h1></header>' +
+      '<h1>Agents on your Google account</h1><cw-account></cw-account></header>' +
       '<div class="settings-body-row">' +
       '<nav class="settings-subnav" aria-label="Sections">' +
       '<a href="#broker-google">Google account</a><a href="#broker-verbs">What agents may do</a>' +

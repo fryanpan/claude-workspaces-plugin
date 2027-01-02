@@ -673,7 +673,7 @@ export function renderHomeBrief(
       'Edit these instructions and they will be used on this summary and future summaries.';
     const ta = document.createElement('textarea');
     ta.className = 'board-home-recipe-text';
-    ta.value = payload.instructions;
+    ta.defaultValue = payload.instructions;
     ta.rows = 6;
     const buttons = document.createElement('div');
     buttons.className = 'board-home-recipe-buttons';

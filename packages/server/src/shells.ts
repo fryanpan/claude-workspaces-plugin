@@ -34,6 +34,7 @@ import {
   parseAssetManifest,
   staticChunkClosure,
 } from '@claude-workspaces/core/asset-manifest';
+import { accountScript, accountSlot } from './account-slot.ts';
 import { boardFirstReads } from './board-first-reads.ts';
 import { type BrowserSentryConfig, sentryHeadTags } from './browser-sentry.ts';
 import { BOARD_FEEDBACK_DOC_ID } from './doc-ids.ts';
@@ -514,6 +515,7 @@ export function renderSettingsShell(
          Open Props remap. -->
     <link rel="stylesheet" href="${settingsCss}" />
     <link rel="stylesheet" href="${tokensCss}" />
+    ${accountScript(assets)}
   </head>
   <body class="settings-body">
     <div id="settings-root"></div>
@@ -548,6 +550,7 @@ export function renderAccessShell(
     <link rel="stylesheet" href="${assetHref(assets, 'styles.css')}" />
     <link rel="stylesheet" href="${assetHref(assets, 'settings.css')}" />
     <link rel="stylesheet" href="${assetHref(assets, 'tokens.css')}" />
+    ${accountScript(assets)}
   </head>
   <body class="settings-body access-body">
     <div id="settings-root"></div>
@@ -580,12 +583,14 @@ export function renderReviewsShell(
     <link rel="stylesheet" href="${assetHref(assets, 'board.css')}" />
     <link rel="stylesheet" href="${assetHref(assets, 'styles.css')}" />
     <link rel="stylesheet" href="${assetHref(assets, 'tokens.css')}" />
+    ${accountScript(assets)}
   </head>
   <body class="board-body reviews-body">
     <div id="board-root">
       <header class="board-topbar" data-top-bar>
         <a class="back-link" href="/" title="All workspaces" aria-label="All workspaces">←</a>
         <span class="board-ws-name"><span class="board-ws-name-text" id="board-ws-name-text">Workspaces</span></span>
+        <div class="board-cluster">${accountSlot()}</div>
       </header>
       <div class="board-main board-main--home" id="board-main">
         <nav id="board-nav" class="board-nav" aria-label="Workspace pages"></nav>
@@ -620,12 +625,13 @@ export function renderVoiceShell(
     <link rel="stylesheet" href="${assetHref(assets, 'board.css')}" />
     <link rel="stylesheet" href="${assetHref(assets, 'styles.css')}" />
     <link rel="stylesheet" href="${assetHref(assets, 'tokens.css')}" />
+    ${accountScript(assets)}
   </head>
   <body class="board-body voice-body">
     <header class="board-topbar" data-top-bar>
       <a class="back-link" href="/" title="All workspaces" aria-label="All workspaces">←</a>
       <span class="board-ws-name"><span class="board-ws-name-text">Voice</span></span>
-      <span id="voice-connect-slot" class="voice-connect-slot"></span>
+      <div class="board-cluster"><span id="voice-connect-slot" class="voice-connect-slot"></span>${accountSlot()}</div>
     </header>
     <main class="voice-main">
       <p id="voice-line" class="voice-line" aria-live="polite">Loading your agents…</p>
@@ -1131,7 +1137,8 @@ h1{font-size:20px;margin:0 0 2px}
 /* The title row: the page name, and the owner's link to who has access at
    the far end. Padded to a 36px tap target (design-mobile.md). */
 .top{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
-.top-link{font-size:13px;display:inline-block;padding:9px 0;flex-shrink:0}
+.top-link{font-size:13px;display:inline-block;padding:9px 0;flex-shrink:0;margin-left:auto}
+.top cw-account{align-self:center}
 h2{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--home-fg-soft);margin:26px 0 8px;display:flex;flex-wrap:wrap;align-items:baseline;gap:8px}
 .count{font-size:11px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--home-fg-faint)}
 .summary{color:var(--home-fg-muted);font-size:12px;margin:0 0 4px}
@@ -1202,6 +1209,7 @@ function landingShell(
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="theme-color" content="#2e7dd7">${sentryMeta}${preloadLinks}
+${accountScript(assets)}
 <style id="landing-css">${LANDING_CSS}${LANDING_REVIEW_CSS}${LANDING_REMOTE_CSS}${pageCss}</style>
 ${body}
 <footer>POST /workspaces/&lt;ws&gt;/docs · /widget.iife.js · /demos/mockup</footer>`;
@@ -1358,7 +1366,7 @@ export function renderLanding(
     'Workspaces',
     `<header class="top"><h1>Workspaces</h1>${
       owner ? '<a class="top-link" href="/access">Who has access</a>' : ''
-    }</header>
+    }${accountSlot()}</header>
 <meeting-banner pushed workspace-name="${escape(notesWorkspaceName)}"></meeting-banner>
 <script type="module" src="${assetHref(assets, 'landing.js')}"></script>${
       feedbackWorkspaceId
@@ -1399,7 +1407,7 @@ export function renderProjectPage(
   return landingShell(
     `${projectLabel(owner)} · Workspaces`,
     `<a class="back" href="/">← all workspaces</a>
-<h1>${escape(projectLabel(owner))}</h1>
+<header class="top"><h1>${escape(projectLabel(owner))}</h1>${accountSlot()}</header>
 <div class="summary">${escape(owner)}</div>
 <div class="summary">${artifacts.length} artifact${artifacts.length === 1 ? '' : 's'} · ${open} open thread${open === 1 ? '' : 's'}</div>
 ${body}`,

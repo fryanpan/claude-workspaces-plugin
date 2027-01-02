@@ -153,7 +153,12 @@ export function mountPromptEditor(deps: PromptEditorDeps): PromptEditorHandle {
    *  typed leaves the caret where it is. */
   function fill(id: string, words: string): void {
     const box = host.querySelector(`#${id}`) as HTMLTextAreaElement | null;
-    if (!box || box.value === words) return;
+    if (!box) return;
+    const same = box.value === words;
+    // Saved words, not unsent ones (account/unsent.ts). Set first: it is the
+    // value too, in a box nobody has typed in.
+    box.defaultValue = words;
+    if (same) return;
     box.value = words;
     refreshMarkdownComposer(box);
   }

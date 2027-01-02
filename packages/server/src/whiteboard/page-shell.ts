@@ -11,6 +11,7 @@
  * order the other shells use.
  */
 import { type AssetManifest, assetHref } from '@claude-workspaces/core/asset-manifest';
+import { accountScript, accountSlot } from '../account-slot.ts';
 import { NAV_BAR_H, NAV_RAIL_W, hostNav } from '../board-host-nav.ts';
 import { type BrowserSentryConfig, sentryHeadTags } from '../browser-sentry.ts';
 import { escape } from '../shells.ts';
@@ -58,7 +59,8 @@ export function renderWhiteboardShell(
     <link rel="stylesheet" href="${assetHref(assets, 'styles.css')}" />
     <link rel="stylesheet" href="/app/whiteboard/excalidraw.css" />
     <link rel="stylesheet" href="${assetHref(assets, 'whiteboard.css')}" />
-    <link rel="stylesheet" href="${assetHref(assets, 'tokens.css')}" />${nav.head}
+    <link rel="stylesheet" href="${assetHref(assets, 'tokens.css')}" />
+    ${accountScript(assets)}${nav.head}
   </head>
   <body class="whiteboard-body" data-workspace-id="${escape(input.workspaceId)}" data-doc-id="${escape(input.docId)}" data-lc-page-min="${pageMin}">
     <header id="topbar" data-top-bar>
@@ -69,6 +71,7 @@ export function renderWhiteboardShell(
       <div class="toolbar">
         <div id="doc-people" class="hidden"></div>
         <span class="wb-presence" id="wb-presence" aria-live="polite">Connecting…</span>
+        ${accountSlot()}
       </div>
     </header>
     <main class="wb-stage" id="wb-stage"><div class="wb-loading" id="wb-loading">Loading the canvas…</div></main>${nav.body}

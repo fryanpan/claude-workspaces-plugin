@@ -475,6 +475,7 @@ async function serveApp(
         leadChatHref: assetHref(assets, 'lead-chat.js'),
         styleHrefs: [assetHref(assets, 'styles.css'), assetHref(assets, 'tokens.css')],
         presenceHref: assetHref(assets, 'presence.js'),
+        accountHref: assetHref(assets, 'account.js'),
         frame,
         widgetDist: ctx.widgetDist,
         headTags: sentryHeadTags(ctx.browserSentry, 'mockup', assets),

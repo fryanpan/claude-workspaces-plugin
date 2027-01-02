@@ -52,6 +52,8 @@ const OWNER_POST: MethodRules = { POST: 'owner' };
 export const ROUTE_ROLE_RULES: Readonly<Record<string, MethodRules>> = {
   // ── The signed-in person themselves ──
   '/api/auth/session': READ,
+  // Ends the caller's own session and nobody else's.
+  '/api/auth/logout': { POST: 'view' },
   // Names the person's own lead agent; reaches nobody else.
   '/api/auth/profile': { POST: 'view' },
   // A person's private conversation with their own lead agent: an agent reads it.

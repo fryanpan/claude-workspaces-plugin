@@ -154,7 +154,12 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
     ['trusted-local', '/api/auth/start', 'POST'],
     ['trusted-local', '/api/auth/verify', 'POST'],
     ['share-scope', '/api/auth/session', 'GET'],
-    ['trusted-local', '/api/auth/logout', 'POST'],
+    [
+      'share-scope',
+      '/api/auth/logout',
+      'POST',
+      'Ends only the caller’s own session on this device (`routes/sign-out.ts`).',
+    ],
     ['trusted-local', '/api/auth/reauth', 'GET'],
     [
       'share-scope',

@@ -26,6 +26,8 @@
  * media query — there is nothing here that could reflow into two columns.
  */
 import { escapeHtml } from '@claude-workspaces/core';
+import { accountScript, accountSlot } from '../account-slot.ts';
+import { ACCESS_LOGOUT_PATH } from '../member-home.ts';
 
 export function renderShareLinkUnavailable(): string {
   return sharePage(
@@ -47,10 +49,20 @@ export function renderShareLinkOutsideAudience(email: string): string {
     'Not shared with this address',
     'This link was shared with a different address',
     `You are signed in as ${escapeHtml(email)}. Sign in with the address it was shared with, or ask whoever shared it to add yours.`,
+    { chip: `<div class="me">${accountSlot()}</div>`, out: SWITCH },
   );
 }
 
-function sharePage(title: string, heading: string, body: string): string {
+/** Back to this same link after the sign-in, which then opens it. */
+const SWITCH = `<p class="out"><a href="${ACCESS_LOGOUT_PATH}" data-account-signout data-stay>Use a different account</a></p>
+${accountScript()}`;
+
+function sharePage(
+  title: string,
+  heading: string,
+  body: string,
+  account: { chip: string; out: string } = { chip: '', out: '' },
+): string {
   return `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title} · Workspaces</title>
@@ -61,10 +73,12 @@ margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center
 main{max-width:26rem}
 h1{font-size:1.375rem;line-height:1.25;margin:0 0 .625rem;font-weight:600}
 p{color:#5b5b60;margin:0;overflow-wrap:anywhere}
+.out{margin-top:.5rem}.out a{display:inline-flex;align-items:center;min-height:44px;color:inherit}
+.me{position:fixed;top:12px;right:16px}
 @media(prefers-color-scheme:dark){body{background:#131316;color:#ececf0}p{color:#a0a0a8}}
 </style>
-<main>
+${account.chip}<main>
 <h1>${heading}</h1>
-<p>${body}</p>
+<p>${body}</p>${account.out}
 </main></html>`;
 }

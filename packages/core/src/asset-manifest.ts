@@ -43,6 +43,7 @@ export const SHELL_ASSETS = [
   'board.js',
   'landing.js',
   'coach.js',
+  'account.js',
   'whiteboard.js',
   'signin.js',
   'settings.js',

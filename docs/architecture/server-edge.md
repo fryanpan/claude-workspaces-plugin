@@ -66,6 +66,15 @@ both. `auth/owner-signin-record.ts` keeps `better-auth` acting as `both`
 until the owner has signed in once, so switching cannot lock the owner out.
 The rules are in [security.md](security.md).
 
+**Signing out is one route that answers with the next address.**
+`routes/sign-out.ts` ends the caller's own session and says where the page
+goes, since only the server knows which sign-in proved the request;
+`routes/same-origin-path.ts` keeps any address a request names on this
+origin. Every page reaches it through one menu, `workspaces-app/src/board/me-menu.ts`:
+the board's own chip, the rows in a doc's More menu, or the `<cw-account>`
+chip whose place and script `account-slot.ts` writes into the pages this
+server renders.
+
 **A destructive action asks for a recent sign-in, decided in one place on
 each side.** `core/src/counted-routes.ts` is the one list of the counted
 methods and paths; `server/src/fresh-signin.ts` reads it, decides the

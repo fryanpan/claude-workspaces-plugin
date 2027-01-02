@@ -22,9 +22,9 @@ const CANONICAL = 'd-1';
 
 function markup(): void {
   document.body.innerHTML = `
-    <button id="doc-more" hidden>⋯</button>
+    <button id="doc-more">⋯</button>
     <div id="more-menu" class="more-menu hidden" aria-hidden="true">
-      <button id="menu-archive">Archive this doc</button>
+      <button id="menu-archive" hidden>Archive this doc</button>
     </div>
     <div id="archived-bar" hidden><button id="archived-undo">Put it back</button></div>`;
 }
@@ -110,26 +110,23 @@ afterEach(() => {
 describe('the Archive control', () => {
   it('is offered to a reader who can write', () => {
     mount();
-    expect(el('doc-more').hidden).toBe(false);
+    expect(el('menu-archive').hidden).toBe(false);
   });
 
   it('is not offered to a reader who cannot write', () => {
     mount({ canWrite: false });
-    expect(el('doc-more').hidden).toBe(true);
+    expect(el('menu-archive').hidden).toBe(true);
   });
 
   it('is not offered on a member of a review, which is archived with its review', () => {
     mount({ meta: { docId: CANONICAL, setId: 'set-1' } });
-    expect(el('doc-more').hidden).toBe(true);
+    expect(el('menu-archive').hidden).toBe(true);
   });
 
-  it('opens and closes the menu', () => {
-    mount();
-    el('doc-more').click();
-    expect(el('more-menu').classList.contains('hidden')).toBe(false);
-    expect(el('doc-more').getAttribute('aria-expanded')).toBe('true');
-    document.body.click();
-    expect(el('more-menu').classList.contains('hidden')).toBe(true);
+  it('goes with the doc, so the next one does not offer it', () => {
+    const { scope } = mount();
+    scope.dispose();
+    expect(el('menu-archive').hidden).toBe(true);
   });
 });
 

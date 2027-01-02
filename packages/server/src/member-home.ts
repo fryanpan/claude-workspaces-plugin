@@ -18,6 +18,7 @@
  * id tells nobody which ids are real — the property the JSON refusals already
  * held, kept by rendering from the email alone.
  */
+import { accountScript, accountSlot } from './account-slot.ts';
 import { LANDING_REVIEW_CSS, agoText } from './landing-review.ts';
 import type { BoardRole } from './share/board-role.ts';
 import { HTML_SHELL_HEADERS, LANDING_CSS, escape } from './shells.ts';
@@ -27,6 +28,10 @@ import { type BoardWorkspace, isRetired } from './tasks.ts';
  * Where "Use a different account" goes. Cloudflare answers this path at the
  * edge on every Access-fronted hostname and ends the Access session, so the
  * next visit asks which address to sign in with. It never reaches this server.
+ *
+ * The links to it here carry `data-account-signout`, so the account chip's
+ * script takes them over and clears this device first; without the script
+ * they still sign the person out.
  */
 export const ACCESS_LOGOUT_PATH = '/cdn-cgi/access/logout';
 
@@ -97,13 +102,19 @@ const MEMBER_CSS = `
 function page(title: string, body: string): string {
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)}</title>
 <meta name="theme-color" content="#2e7dd7">
+${accountScript()}
 <style>${LANDING_CSS}${LANDING_REVIEW_CSS}${MEMBER_CSS}</style>
-<h1>Workspaces</h1>
+<header class="top"><h1>Workspaces</h1>${accountSlot()}</header>
 ${body}`;
 }
 
-function whoLine(email: string): string {
-  return `<div class="who"><span>Signed in as <b>${escape(email)}</b></span><a href="${ACCESS_LOGOUT_PATH}">Use a different account</a></div>`;
+/** `stay` comes back to this page after the sign-in, for the page that refused
+ *  the address; otherwise it is the list. */
+const otherAccount = (stay: boolean, cls = ''): string =>
+  `<a${cls} href="${ACCESS_LOGOUT_PATH}" data-account-signout${stay ? ' data-stay' : ''}>Use a different account</a>`;
+
+function whoLine(email: string, stay = false): string {
+  return `<div class="who"><span>Signed in as <b>${escape(email)}</b></span>${otherAccount(stay)}</div>`;
 }
 
 function renderRow(row: MemberBoardRow, now: number): string {
@@ -129,7 +140,7 @@ export function renderMemberHome(
       `${whoLine(email)}
 <div class="notice"><h2>Nothing is shared with this address yet</h2>
 <p>When someone shares a workspace with ${escape(email)}, it shows up here. If you were invited at a different address, sign in with that one.</p>
-<div class="actions"><a class="primary" href="${ACCESS_LOGOUT_PATH}">Use a different account</a></div></div>`,
+<div class="actions">${otherAccount(false, ' class="primary"')}</div></div>`,
     );
   }
   return page(
@@ -148,7 +159,7 @@ export function renderMemberHome(
  * list, where the link would lead to this page again.
  */
 export function renderNotAMember(email: string | null, listHref: string | null): string {
-  const who = email ? whoLine(email) : '';
+  const who = email ? whoLine(email, true) : '';
   const address = email ? `${escape(email)} can’t open this link.` : 'This link doesn’t open here.';
   const ask = email
     ? ` Ask whoever sent you the link to share it with ${escape(email)}.`
@@ -161,7 +172,7 @@ export function renderNotAMember(email: string | null, listHref: string | null):
     `${who}
 <div class="notice"><h2>You don’t have access to this workspace</h2>
 <p>${address} It may have been shared with a different address, or the owner hasn’t shared it yet.${ask}</p>
-<div class="actions">${list}<a href="${ACCESS_LOGOUT_PATH}">Use a different account</a></div></div>`,
+<div class="actions">${list}${otherAccount(true)}</div></div>`,
   );
 }
 

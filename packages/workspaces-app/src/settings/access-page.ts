@@ -192,7 +192,7 @@ export function mountAccessPage(root: HTMLElement, deps: AccessPageDeps): Access
     root.innerHTML =
       '<div class="settings-shell access-shell">' +
       '<div class="settings-page">' +
-      `<header class="settings-topbar">${back}<h1>Who has access</h1></header>` +
+      `<header class="settings-topbar">${back}<h1>Who has access</h1><cw-account></cw-account></header>` +
       '<div class="settings-body-row">' +
       '<nav class="settings-subnav" aria-label="Boards" id="acc-subnav"></nav>' +
       '<div class="settings-main"><div class="settings-main-inner" id="settings-main">' +

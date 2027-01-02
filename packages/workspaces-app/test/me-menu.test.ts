@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type MeSession, defaultSigninHref, wireMeMenu } from '../src/board/me-menu.ts';
+import {
+  type AccountMenu,
+  type MeSession,
+  accountMenu,
+  defaultSigninHref,
+  wireMeMenu,
+} from '../src/board/me-menu.ts';
 
 let button: HTMLButtonElement;
 let menu: HTMLElement;
@@ -235,5 +241,142 @@ describe('a deployment with no sign-in page', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(menu.querySelector('a')?.getAttribute('href')).toBe('/signin?next=%2Fworkspaces%2Fw-1');
+  });
+});
+
+describe('signing out', () => {
+  const ALICE: MeSession = {
+    authenticated: true,
+    user: { name: 'Alice' },
+    email: 'alice@harborlight.example',
+  };
+  const item = () => menu.querySelector<HTMLButtonElement>('.board-me-signout');
+  const shown = async () => vi.waitFor(() => expect(item()).not.toBeNull());
+
+  it('offers one way out, under the name and address it ends', async () => {
+    wire(ALICE);
+    button.click();
+    await shown();
+    expect(item()?.textContent).toBe('Sign out or switch account');
+    expect(menu.textContent).toContain('alice@harborlight.example');
+  });
+
+  it('goes where the server says', async () => {
+    const onSignedOut = vi.fn();
+    const next = '/cdn-cgi/access/logout?returnTo=x';
+    wire(ALICE, { signOut: async () => ({ ok: true, next }), onSignedOut });
+    button.click();
+    await shown();
+    item()?.click();
+    await vi.waitFor(() => expect(onSignedOut).toHaveBeenCalledWith(next));
+  });
+
+  it('a failed sign-out says so, stays put, and can be tried again', async () => {
+    const onSignedOut = vi.fn();
+    const signOut = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: null })
+      .mockResolvedValueOnce({ ok: true, next: null });
+    wire(ALICE, { signOut, onSignedOut });
+    button.click();
+    await shown();
+    item()?.click();
+    await vi.waitFor(() =>
+      expect(menu.querySelector('[role=alert]')?.textContent).toContain('Couldn’t sign out'),
+    );
+    expect(onSignedOut).not.toHaveBeenCalled();
+    expect(menu.classList.contains('hidden')).toBe(false);
+    item()?.click();
+    await vi.waitFor(() => expect(onSignedOut).toHaveBeenCalledWith(null));
+  });
+
+  it('asks before unsent words are lost, and Cancel signs nobody out', async () => {
+    const signOut = vi.fn(async () => ({ ok: true, next: null }));
+    wire(ALICE, { signOut, unsent: async () => true });
+    button.click();
+    await shown();
+    item()?.click();
+    await vi.waitFor(() => expect(menu.textContent).toContain('not sent'));
+    menu.querySelector<HTMLButtonElement>('.board-me-leave-cancel')?.click();
+    await shown();
+    expect(signOut).not.toHaveBeenCalled();
+
+    item()?.click();
+    await vi.waitFor(() => expect(menu.querySelector('.board-me-leave-go')).not.toBeNull());
+    menu.querySelector<HTMLButtonElement>('.board-me-leave-go')?.click();
+    await vi.waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+  });
+
+  it('closing the menu on the question is a no, and the next try asks again', async () => {
+    const signOut = vi.fn(async () => ({ ok: true, next: null }));
+    wire(ALICE, { signOut, unsent: async () => true });
+    button.click();
+    await shown();
+    item()?.click();
+    await vi.waitFor(() => expect(menu.querySelector('.board-me-leave-go')).not.toBeNull());
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(menu.classList.contains('hidden')).toBe(true);
+    button.click();
+    await shown();
+    item()?.click();
+    await vi.waitFor(() => expect(menu.querySelector('.board-me-leave-go')).not.toBeNull());
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it('put away while it looks for unsent words, it works again when opened', async () => {
+    const signOut = vi.fn(async () => ({ ok: true, next: null }));
+    let found: (v: boolean) => void = () => {};
+    const unsent = () => new Promise<boolean>((ok) => void (found = ok));
+    wire(ALICE, { signOut, unsent });
+    button.click();
+    await shown();
+    item()?.click();
+    button.click();
+    button.click();
+    found(true);
+    await shown();
+    expect(menu.querySelector('.board-me-leave-go')).toBeNull();
+    item()?.click();
+    found(true);
+    await vi.waitFor(() => expect(menu.querySelector('.board-me-leave-go')).not.toBeNull());
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  describe('asked by a link elsewhere on the page', () => {
+    let account: AccountMenu;
+    const link = (signOut: () => Promise<unknown>, unsent = false) => {
+      account = accountMenu({
+        button,
+        menu,
+        localName: 'Alice',
+        fetchSession: async () => ALICE,
+        signinHref: '/signin',
+        onSignedOut: () => {},
+        onRenamed: () => {},
+        signOut,
+        unsent: async () => unsent,
+      });
+      dispose = account.dispose;
+    };
+
+    it('passes on whether to come back here, without opening the menu', async () => {
+      const signOut = vi.fn(async () => ({ ok: true, next: null }));
+      link(signOut);
+      expect(await account.leave({ stay: true })).toBe(true);
+      expect(signOut).toHaveBeenCalledWith({ stay: true });
+      expect(menu.classList.contains('hidden')).toBe(true);
+    });
+
+    it('hands a refusal back to the link', async () => {
+      link(async () => ({ ok: false, status: 403 }));
+      expect(await account.leave({ stay: false })).toBe(false);
+    });
+
+    it('opens the menu to say that it failed', async () => {
+      link(async () => ({ ok: false, status: 503 }));
+      expect(await account.leave({ stay: false })).toBe(true);
+      expect(menu.classList.contains('hidden')).toBe(false);
+      expect(menu.querySelector('[role=alert]')).not.toBeNull();
+    });
   });
 });

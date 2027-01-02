@@ -59,6 +59,7 @@
 import { extname } from 'node:path';
 import type { WriteVia } from '@claude-workspaces/core';
 import { MOCK_FRAME_PARAM } from '@claude-workspaces/core/page-thread-link';
+import { accountSlot, accountTag } from './account-slot.ts';
 import { NAV_BAR_H, NAV_RAIL_W, hostNav } from './board-host-nav.ts';
 import { FRAME_GRANT_PARAM, FRAME_TICKET_PARAM } from './frame-ticket.ts';
 import { escapeAttr, inlineSafe, readAsset } from './mockup-frame-scripts.ts';
@@ -242,7 +243,8 @@ const BAR = (title: string): string =>
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"' +
   ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
   '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>' +
-  '<span>Comments</span><span class="cw-new" data-cw-new hidden></span></button></div>';
+  '<span>Comments</span><span class="cw-new" data-cw-new hidden></span></button>' +
+  `${accountSlot()}</div>`;
 
 /** The bar above the frame (`BAR`), which the rail sits beside. */
 const BAR_H = 44;
@@ -280,6 +282,8 @@ export function renderMockHost(args: {
   styleHrefs?: string[];
   /** The presence room's script (`presence-page.ts`), on a visitor's page only. */
   presenceHref?: string;
+  /** The account chip's script (`account-slot.ts`), on every page. */
+  accountHref?: string;
   /**
    * The frame-only hostname (`frame-host.ts`), when this page frames its
    * attachment there: the frame's address is the same path on that origin
@@ -353,6 +357,7 @@ export function renderMockHost(args: {
     coach +
     leadChat +
     presence +
+    (args.accountHref ? accountTag(args.accountHref) : '') +
     '</body></html>'
   );
 }

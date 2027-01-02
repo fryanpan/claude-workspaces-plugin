@@ -1400,7 +1400,7 @@
   "POST /api/agents/:agentId/watches": "200 application/json {added,agentId,removed,watches} | by agent-identity.ts:handleAgentIdentityRoutes",
   "POST /api/attachments": "404 application/json error=not found {error,hint,path} | by wrong-prefix.ts:handleWrongPrefix",
   "POST /api/attachments/*": "404 application/json error=not found {error,hint,path} | by wrong-prefix.ts:handleWrongPrefix",
-  "POST /api/auth/logout": "200 application/json {ok} set-cookie | by auth-share.ts:handleAuthShareRoutes",
+  "POST /api/auth/logout": "200 application/json {next,ok} cache=no-store set-cookie | by auth-share.ts:handleAuthShareRoutes > sign-out.ts:handleSignOut",
   "POST /api/auth/profile": "401 application/json error=not_signed_in {error} | by auth-share.ts:handleAuthShareRoutes > person-profile.ts:handleProfile",
   "POST /api/auth/start": "404 application/json error=not_found {error} | by auth-share.ts:handleAuthShareRoutes",
   "POST /api/auth/verify": "404 application/json error=not_found {error} | by auth-share.ts:handleAuthShareRoutes",

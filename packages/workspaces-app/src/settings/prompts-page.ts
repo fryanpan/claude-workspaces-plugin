@@ -111,7 +111,7 @@ function chrome(route: PromptsRoute): string {
     `<div class="settings-shell">` +
     rail(route) +
     `<div class="settings-page">` +
-    `<header class="settings-topbar">${back}${title}</header>` +
+    `<header class="settings-topbar">${back}${title}<cw-account></cw-account></header>` +
     `<div class="settings-body-row">` +
     // One section, because one section exists. The mock drew Board /
     // Notifications / Sharing beside it; they are not built, and a link to a

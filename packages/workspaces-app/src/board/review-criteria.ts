@@ -106,6 +106,8 @@ export function mountReviewCriteria(deps: ReviewCriteriaDeps): ReviewCriteriaHan
     deps.save.disabled = false;
     deps.useDefault.disabled = false;
     deps.box.value = criteria.value;
+    // Saved words, not unsent ones (account/unsent.ts).
+    deps.box.defaultValue = criteria.value;
     deps.text.textContent = criteria.value;
     // The note tells a reader what editing these words would do, so it goes
     // with the editor. Nothing takes its place: a read-only field is the

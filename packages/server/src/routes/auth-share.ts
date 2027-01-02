@@ -2,9 +2,6 @@ import type { CodeSender } from '../auth/code-sender.ts';
 import { CODE_TTL_MS, type EmailCodes } from '../auth/email-code.ts';
 import type { SessionRevocations } from '../auth/session-revocations.ts';
 import {
-  HOST_SESSION_COOKIE,
-  SESSION_COOKIE,
-  clearedSessionCookieHeaders,
   sessionCookieHeader as emailSessionCookieHeader,
   mintSession,
   readSessionCookie,
@@ -44,7 +41,6 @@ import { type AccessProposals, proposalReply, proposingAgent } from '../share/ac
 import { boardLockedRefusal, lockedBoardNamedBy } from '../share/board-lock.ts';
 import { type BoardRole, normalizeBoardRole } from '../share/board-role.ts';
 import { collabMembershipEnded } from '../share/collab-member-key.ts';
-import { readCookie } from '../share/link-session.ts';
 import { parseShareAudience } from '../share/share-audience.ts';
 import { landingLookupsFor, landingOnBoard, parseShareLanding } from '../share/share-landing.ts';
 import { type ShareLinks, shareLinkUrl, shareMemberKey } from '../share/share-links.ts';
@@ -59,8 +55,10 @@ import { widgetAuthPage } from '../widget-auth-page.ts';
 import { BOARD_LOCK_PATH, handleBoardLock } from './board-lock.ts';
 import { handleProfile } from './person-profile.ts';
 import { answerAs, sent } from './route-contract.ts';
+import { sameOriginPath } from './same-origin-path.ts';
 import type * as Contract from './share-contract.ts';
 import { handleShareSwitch, provedOwner } from './share-switch.ts';
+import { askedByOwnPage, handleSignOut } from './sign-out.ts';
 
 const ACCESS_MINT_HINT =
   'This server makes no Cloudflare Access application for a share. Publish the board with share_workspace on the share hostname (CW_SHARE_LINK_HOSTS) instead.';
@@ -244,6 +242,8 @@ export interface AuthShareRoutesContext {
    * board sign-in session (`auth/board-signin.ts`); null otherwise.
    */
   signInAgainPath?: (req: Request, next: string) => Promise<string | null>;
+  /** Ends a board sign-in session, for sign-out (`sign-out.ts`). */
+  endSignInSession?: (req: Request) => Promise<string[]>;
   /** Each person's lead agent (`person-agent-link.ts`). */
   personAgentLinks: PersonAgentLinks;
   /** Tells every open page a person's new name (`yjs-protocol.ts`). */
@@ -265,6 +265,10 @@ export interface AuthShareRouteRequest {
   provenIdentityFor: () => IdentityRecord | null;
   /** The identity Cloudflare Access proved, never a session cookie's. */
   accessIdentityFor: () => IdentityRecord | null;
+  /** The address the sign-in door read off this request, or null. */
+  accessEmail: string | null;
+  /** Whether `/` lists boards for this person on this hostname. */
+  hasList: boolean;
   /** Set when a share visitor sent this: the profile route narrows to them. */
   visitor?: ShareTarget | null;
 }
@@ -289,7 +293,6 @@ export async function handleAuthShareRoutes(
     sharingGate,
     identities,
     emailCodes,
-    sessionRevocations,
     codeSender,
     requireEmailAuth,
     requireSignInToWrite,
@@ -567,27 +570,17 @@ export async function handleAuthShareRoutes(
        */
       emailCodeSignIn,
       ...(rec ? { user: userForIdentity(rec) } : {}),
+      // For the account menu, so only a page of this server's own gets it.
+      ...(rec && askedByOwnPage(req, policyFor(req).requestOrigin) ? { email: rec.email } : {}),
     });
   }
 
   if (pathname === '/api/auth/logout' && req.method === 'POST') {
-    // THIS session only — ending a person's sessions everywhere is a
-    // roster operation (`revokeSessions`). Clearing the cookie is the
-    // browser half; revoking the session id is what kills any captured
-    // copy of the value, which otherwise validates forever. Only an id
-    // off a VERIFIED cookie reaches the store, so an attacker cannot
-    // grow the file with junk.
-    // Both names: a browser signed in before `__Host-` may still hold a plain one.
-    const cookieHeader = req.headers.get('cookie');
-    for (const name of [HOST_SESSION_COOKIE, SESSION_COOKIE]) {
-      const claims = verifyEmailSession(readCookie(cookieHeader, name), emailSessionKey());
-      if (claims?.sessionId) sessionRevocations.revoke(claims.sessionId);
-    }
-    const headers = new Headers({ 'content-type': 'application/json' });
-    for (const c of clearedSessionCookieHeaders({ secure: isSecureRequest(req) })) {
-      headers.append('set-cookie', c);
-    }
-    return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
+    return handleSignOut(ctx, {
+      req,
+      provenByAccess: () => rq.accessEmail !== null,
+      hasList: rq.hasList,
+    });
   }
 
   // --- "Sign in again", for a destructive action refused as stale ---
@@ -1287,24 +1280,4 @@ export async function handleAuthShareRoutes(
   }
 
   return undefined;
-}
-
-/**
- * `next` as a same-origin path, or `/`. An absolute or scheme-relative value
- * would make the redirect above an open one, and browsers read `\` as `/`.
- */
-export function sameOriginPath(raw: string | null): string {
-  // Whitespace and control characters too: a browser drops a tab from a
-  // Location, so `/\t/evil.example` would arrive as `//evil.example`.
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing them is the point
-  if (!raw || !/^\/(?![/\\])/.test(raw) || /[\s\x00-\x1f\x7f\\]/.test(raw)) return '/';
-  // And resolved the way a browser resolves a Location, against a stand-in
-  // origin: anything that lands elsewhere is not a path on this one.
-  const base = 'http://same-origin.invalid';
-  try {
-    const u = new URL(raw, base);
-    return u.origin === base ? `${u.pathname}${u.search}${u.hash}` : '/';
-  } catch {
-    return '/';
-  }
 }

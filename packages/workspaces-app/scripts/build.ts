@@ -57,6 +57,7 @@ const HASHED = [
   'coach.js',
   'lead-chat.js',
   'presence.js',
+  'account.js',
   'whiteboard.js',
   'sentry.js',
   'sw.js',
@@ -265,7 +266,8 @@ async function emit(buildId: string): Promise<boolean> {
   // What a mock or a dev server's host page loads (renderMockHost): the
   // coach's card and the lead chat (a share visitor's: only `presence.js`),
   // each its own entry; the lead chat's comment list is a chunk of its own.
-  for (const name of ['coach', 'lead-chat', 'presence']) {
+  // And the account chip, on every page that is not a doc or a board.
+  for (const name of ['coach', 'lead-chat', 'presence', 'account']) {
     const entry = `${name}.js`;
     const result = await Bun.build({
       entrypoints: [join(pkgRoot, 'src', `${name}-page.ts`)],

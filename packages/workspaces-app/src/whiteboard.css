@@ -51,7 +51,8 @@ body.whiteboard-body:has(.excalidraw--mobile) {
 }
 /* Sized for a long line so a name arriving does not move the title. */
 .wb-presence {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   width: 16em;
   max-width: 100%;
   text-align: right;
