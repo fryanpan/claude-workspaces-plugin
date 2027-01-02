@@ -13,6 +13,8 @@ export interface MenuReading {
   moved: string[];
   /** The opener and the menu are wholly on screen. */
   onScreen: boolean;
+  /** Nothing lies over the menu, at its middle or near any corner. */
+  onTop: boolean;
   /** What in the bar the opener lies over. */
   covers: string[];
 }
@@ -22,6 +24,20 @@ export interface DeviceReading {
   copies: number;
   localKeys: string[];
   sessionKeys: string[];
+}
+
+/** Whether a board and a doc started from the copies the service worker kept. */
+interface FromCopy {
+  board: boolean;
+  doc: boolean;
+}
+
+/** One person's kept pages, a sign-out, then the next person's first visit. */
+export interface KeptPagesReading {
+  first: { fromCopy: FromCopy; keys: string[]; name: string };
+  /** What the cache of kept pages holds once the first has signed out. */
+  keysAfter: string[];
+  next: { fromCopy: FromCopy; name: string };
 }
 
 /** What the driver prints. */
@@ -39,6 +55,7 @@ export interface AccountMenuReading {
     thenSignedInAs: string[];
   };
   refused: { heading: string; returnTo: string };
+  kept: KeptPagesReading;
   errors: string[];
 }
 
@@ -69,12 +86,15 @@ const MENU = `(__am.find('${SIGN_OUT}')?.closest('#board-me-menu, .menu') ?? nul
 export const READ_MENU = `(() => {
         const menu = ${MENU}, opener = ${OPENER}, o = __am.box(opener);
         const inside = (b) => b.x >= 0 && b.y >= 0 && b.x + b.w <= innerWidth + 0.5 && b.y + b.h <= innerHeight + 0.5;
+        const m = __am.box(menu), root = menu.getRootNode();
+        const points = [[0.5, 0.5], [0.05, 0.1], [0.95, 0.1], [0.05, 0.9], [0.95, 0.9]];
         const host = opener.getRootNode().host ?? opener;
         return {
           signedInAs: menu.querySelector('b')?.textContent ?? '',
           items: [...menu.querySelectorAll('${SIGN_OUT}')].map((e) => e.textContent.trim()),
           sideways: document.scrollingElement.scrollWidth - innerWidth,
-          onScreen: inside(o) && inside(__am.box(menu)),
+          onScreen: inside(o) && inside(m),
+          onTop: points.every(([x, y]) => menu.contains(root.elementFromPoint(m.x + m.w * x, m.y + m.h * y))),
           covers: __am.inBar().filter((e) => e !== host && !host.contains(e) && !e.contains(host) && !e.children.length)
             .filter((e) => { const b = __am.box(e); return b.x < o.x + o.w - 0.5 && b.x + b.w > o.x + 0.5 && b.y < o.y + o.h - 0.5 && b.y + b.h > o.y + 0.5; })
             .map(__am.name),

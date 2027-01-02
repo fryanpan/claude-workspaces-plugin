@@ -37,7 +37,7 @@ describe.skipIf(CHROME === null)('the account menu', () => {
     'is on every kind of page at both widths, and says who is signed in',
     () => {
       const pages = [
-        ...['list', 'board', 'home', 'doc', 'mock', 'whiteboard', 'settings'],
+        ...['list', 'board', 'home', 'doc', 'diff', 'mock', 'whiteboard', 'settings'],
         ...['who has access', 'review', 'voice', 'member list', 'member doc'],
       ];
       expect(r.menus.map((m) => `${m.page} ${m.width}`)).toEqual(
@@ -52,15 +52,16 @@ describe.skipIf(CHROME === null)('the account menu', () => {
   );
 
   it(
-    'fits the bar, and opening it moves nothing and scrolls nothing sideways',
+    'fits the bar, lies over the page, and opening it moves nothing and scrolls nothing sideways',
     () => {
-      for (const { page, width, sideways, moved, onScreen, covers } of r.menus) {
-        expect({ page, width, sideways, moved, onScreen, covers }).toEqual({
+      for (const { page, width, sideways, moved, onScreen, onTop, covers } of r.menus) {
+        expect({ page, width, sideways, moved, onScreen, onTop, covers }).toEqual({
           page,
           width,
           sideways: 0,
           moved: [],
           onScreen: true,
+          onTop: true,
           covers: [],
         });
       }
@@ -124,6 +125,23 @@ describe.skipIf(CHROME === null)('the account menu', () => {
       expect(r.refused).toEqual({
         heading: 'You don’t have access to this workspace',
         returnTo: 'https://share.example.test:<port>/workspaces/<board>/home',
+      });
+    },
+    CASE_MS,
+  );
+
+  it(
+    'takes the pages the service worker kept, so the next person starts from none',
+    () => {
+      // Kept and in use first, so an empty answer after is the sign-out's doing.
+      expect(r.kept.first).toEqual({
+        fromCopy: { board: true, doc: true },
+        keys: ['/__cw/board-shell', '/__cw/doc-shell'],
+        name: 'Alice',
+      });
+      expect({ keysAfter: r.kept.keysAfter, next: r.kept.next }).toEqual({
+        keysAfter: [],
+        next: { fromCopy: { board: false, doc: false }, name: 'Bob' },
       });
     },
     CASE_MS,
