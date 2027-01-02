@@ -124,6 +124,18 @@ describe('a comment the page gave up on', () => {
     expect(sends[tried]).toMatchObject({ text: FIRST, id: sends[0]?.id });
   });
 
+  it('is a new comment when the same words are posted again after it landed', async () => {
+    const el = await mounted();
+    await unsent(el);
+    sends[0]?.land();
+    await passes(0);
+    const again = sends.length;
+    press(write(el, 'title', FIRST), '.submit');
+    await passes(0);
+    expect(sends[again]?.text).toBe(FIRST);
+    expect(sends[again]?.id).not.toBe(sends[0]?.id);
+  });
+
   it.each(['.submit', '.cancel'] as const)(
     'is still written down after another comment ends with %s',
     async (button) => {
@@ -191,6 +203,29 @@ describe('a reply', () => {
     await passes(0);
     expect(pop.isConnected).toBe(false);
   });
+
+  it('is a new reply when the same words are sent again after it landed', async () => {
+    await open();
+    await passes(60_000);
+    sends[0]?.land();
+    await passes(0);
+    const again = sends.length;
+    await open();
+    expect(sends[again]?.text).toBe(FIRST);
+    expect(sends[again]?.id).not.toBe(sends[0]?.id);
+  });
+
+  it('that lands while it is being retried stays closed when the retry gets no answer', async () => {
+    const pop = await open();
+    await passes(60_000);
+    const retry = sends.length;
+    press(pop, '.submit');
+    await passes(0);
+    expect(sends[retry]?.id, 'CONTROL: the same reply').toBe(sends[0]?.id);
+    sends[0]?.land();
+    await passes(60_000);
+    expect(pop.isConnected).toBe(false);
+  });
 });
 
 it('a refused comment can be edited, and an earlier send landing leaves the edit alone', async () => {
@@ -207,4 +242,11 @@ it('a refused comment can be edited, and an earlier send landing leaves the edit
   await passes(0);
   expect(card.isConnected).toBe(true);
   expect(field(card).value).toBe(SECOND);
+  expect(el.shadow.querySelector('.saved'), 'the server does not hold the edit').toBeNull();
+  // The first words are stored, so sending them is still the same comment.
+  const again = sends.length;
+  field(card).value = FIRST;
+  press(card, '.submit');
+  await passes(0);
+  expect(sends[again]).toMatchObject({ text: FIRST, id: sends[0]?.id });
 });
