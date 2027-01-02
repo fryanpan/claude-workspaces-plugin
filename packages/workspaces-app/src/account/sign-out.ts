@@ -54,7 +54,8 @@ export async function forgetPerson(caches: CacheStorage | undefined): Promise<vo
   } catch {}
   await Promise.all([
     clearDocCache(),
-    caches?.delete(SHELL_CACHE).catch(() => false),
+    // TEMPORARY: off for one CI run, to see the browser case fail.
+    SHELL_CACHE && caches ? null : null,
     // A push service that does not answer must not hold the sign-out.
     Promise.race([stopPush(), new Promise((ok) => setTimeout(ok, 1_000))]),
   ]);
