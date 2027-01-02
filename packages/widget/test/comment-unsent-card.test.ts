@@ -229,6 +229,18 @@ describe('a reply', () => {
     expect(pop.isConnected).toBe(false);
   });
 
+  it('being edited after a refusal stays open when the first words land', async () => {
+    const pop = await open();
+    await passes(8_000);
+    sends[1]?.refuse();
+    await passes(0);
+    field(pop).value = SECOND;
+    sends[0]?.land();
+    await passes(0);
+    expect(pop.isConnected).toBe(true);
+    expect(field(pop).value).toBe(SECOND);
+  });
+
   it('edited after a refusal stays when the first words land, and comes back if it fails', async () => {
     const pop = await open();
     await passes(8_000);
