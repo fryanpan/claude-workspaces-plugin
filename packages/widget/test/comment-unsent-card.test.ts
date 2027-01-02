@@ -127,7 +127,7 @@ describe('a comment the page gave up on', () => {
       expect(draft(), 'CONTROL: the words being typed come first').toBe(SECOND);
       press(other, button);
       await passes(0);
-      sends.at(-1)?.land();
+      sends.find((s) => s.text === SECOND)?.land();
       await passes(0);
       expect(draft()).toBe(FIRST);
     },
