@@ -1,0 +1,202 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { draftKey } from '../src/draft-store.ts';
+import { enterFeedbackMode } from '../src/widget-picker.ts';
+import { showThreadPopover } from '../src/widget-threads.ts';
+import type { FeedbackWidgetEl } from '../src/widget.ts';
+
+/**
+ * A comment the page gave up on, and what becomes of it: it may land after
+ * all, other comments are posted or cancelled beside it, or its writer
+ * cancels it. The clock and the network are injected.
+ */
+
+const DOC = 'd-unsent';
+const FIRST = 'Saltmarsh ferry should be first';
+const SECOND = 'Riverbend opens at ten now';
+
+interface Send {
+  text: string;
+  id: unknown;
+  land(): void;
+}
+let sends: Send[];
+const realFetch = globalThis.fetch;
+
+const passes = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+const draft = (): string | null => {
+  const v = sessionStorage.getItem(draftKey('comment', DOC));
+  return v ? (JSON.parse(v) as { t: string }).t : null;
+};
+
+async function mounted(): Promise<FeedbackWidgetEl> {
+  (
+    window as unknown as { happyDOM?: { setViewport(v: { width: number }): void } }
+  ).happyDOM?.setViewport({ width: 1180 });
+  class FakeWS {
+    static OPEN = 1;
+    readyState = 1;
+    binaryType = 'arraybuffer';
+    addEventListener(): void {}
+    removeEventListener(): void {}
+    send(): void {}
+    close(): void {}
+  }
+  (globalThis as unknown as { WebSocket: unknown }).WebSocket = FakeWS;
+  const mod = await import('../src/widget.ts');
+  const el = mod.FeedbackWidget.init({ workspaceId: 'w-1', docId: DOC, user: 'user' });
+  enterFeedbackMode(el);
+  return el;
+}
+
+/** Tap `id` and type into the composer that opens. */
+function write(el: FeedbackWidgetEl, id: string, text: string): HTMLElement {
+  document.elementFromPoint = () => document.getElementById(id);
+  window.dispatchEvent(
+    new PointerEvent('pointerup', { clientX: 40, clientY: 40, bubbles: true, cancelable: true }),
+  );
+  const card = el.shadow.querySelector('.composer:not([data-sent])') as HTMLElement;
+  const ta = card.querySelector('textarea') as HTMLTextAreaElement;
+  ta.value = text;
+  ta.dispatchEvent(new Event('input'));
+  return card;
+}
+const press = (card: HTMLElement, button: '.submit' | '.cancel') =>
+  (card.querySelector(button) as HTMLButtonElement).click();
+const field = (card: HTMLElement) => card.querySelector('textarea') as HTMLTextAreaElement;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  sessionStorage.clear();
+  sends = [];
+  document.body.innerHTML =
+    '<main><p id="title">Harborlight Ferries</p><p id="lede">Riverbend opens at nine.</p></main>';
+  globalThis.fetch = ((_url: string, init?: RequestInit) => {
+    if (init?.method !== 'POST') return Promise.resolve(new Response('{}'));
+    return new Promise<Response>((ok) => {
+      const body = JSON.parse(String(init.body ?? '{}'));
+      sends.push({ text: body.text, id: body.requestId, land: () => ok(new Response('{}')) });
+    });
+  }) as typeof fetch;
+});
+afterEach(() => {
+  for (const el of document.querySelectorAll('claude-feedback-widget')) el.remove();
+  for (const el of document.querySelectorAll('.cfw-overlay, #cfw-light-styles')) el.remove();
+  vi.useRealTimers();
+  globalThis.fetch = realFetch;
+});
+
+/** The first comment, posted and given up on. */
+async function unsent(el: FeedbackWidgetEl): Promise<HTMLElement> {
+  const card = write(el, 'title', FIRST);
+  press(card, '.submit');
+  await passes(60_000);
+  expect(card.querySelector('.composer-err')?.textContent, 'CONTROL: given up on').toContain(
+    'Not sent',
+  );
+  expect(draft(), 'CONTROL: written down').toBe(FIRST);
+  return card;
+}
+
+describe('a comment the page gave up on', () => {
+  it('goes from the page when one of its sends lands after all', async () => {
+    const el = await mounted();
+    const card = await unsent(el);
+    sends[0]?.land();
+    await passes(0);
+    expect(el.shadow.querySelector('.composer')).toBeNull();
+    expect(card.querySelector('.composer-err')).toBeNull();
+    expect(draft(), 'nothing to bring back on a reload').toBeNull();
+  });
+
+  it('keeps the words it was sent with, so posting again is the same comment', async () => {
+    const el = await mounted();
+    const card = await unsent(el);
+    expect(field(card).readOnly).toBe(true);
+    const tried = sends.length;
+    press(card, '.submit');
+    await passes(0);
+    expect(sends[tried]).toMatchObject({ text: FIRST, id: sends[0]?.id });
+  });
+
+  it.each(['.submit', '.cancel'] as const)(
+    'is still written down after another comment ends with %s',
+    async (button) => {
+      const el = await mounted();
+      await unsent(el);
+      const other = write(el, 'lede', SECOND);
+      expect(draft(), 'CONTROL: the words being typed come first').toBe(SECOND);
+      press(other, button);
+      await passes(0);
+      sends.at(-1)?.land();
+      await passes(0);
+      expect(draft()).toBe(FIRST);
+    },
+  );
+
+  it('leaves the other comment written down when it is cancelled', async () => {
+    const el = await mounted();
+    const card = await unsent(el);
+    write(el, 'lede', SECOND);
+    press(card, '.cancel');
+    expect(draft()).toBe(SECOND);
+  });
+});
+
+it('a comment cancelled while it posts does not come back', async () => {
+  const el = await mounted();
+  const card = write(el, 'title', FIRST);
+  press(card, '.submit');
+  await passes(0);
+  expect(sends, 'CONTROL: on its way').toHaveLength(1);
+  press(card, '.cancel');
+  await passes(60_000);
+  expect(el.shadow.querySelector('.composer')).toBeNull();
+  expect(draft()).toBeNull();
+});
+
+describe('a reply', () => {
+  const open = async () => {
+    const el = await mounted();
+    showThreadPopover(
+      el,
+      {
+        id: 't-1',
+        status: 'open',
+        anchor: { kind: 'subject' },
+        comments: [{ id: 'c-0', author: { name: 'Bob', color: '#1a7f37' }, text: 'x', ts: 1 }],
+      } as unknown as Parameters<typeof showThreadPopover>[1],
+      10,
+      10,
+    );
+    const pop = el.shadow.querySelector('.thread-popover') as HTMLElement;
+    field(pop).value = FIRST;
+    press(pop, '.submit');
+    await passes(0);
+    return pop;
+  };
+
+  it('given up on closes its popover when it lands after all', async () => {
+    const pop = await open();
+    await passes(60_000);
+    expect(field(pop).value, 'CONTROL: given up on').toBe(FIRST);
+    sends[0]?.land();
+    await passes(0);
+    expect(pop.isConnected).toBe(false);
+  });
+
+  it('that lands leaves the next one being typed', async () => {
+    const pop = await open();
+    field(pop).value = SECOND;
+    sends[0]?.land();
+    await passes(0);
+    expect(pop.isConnected).toBe(true);
+    expect(field(pop).value).toBe(SECOND);
+  });
+
+  it('that fails keeps the next one being typed too', async () => {
+    const pop = await open();
+    field(pop).value = SECOND;
+    await passes(60_000);
+    expect(field(pop).value).toBe(`${FIRST}\n${SECOND}`);
+  });
+});
