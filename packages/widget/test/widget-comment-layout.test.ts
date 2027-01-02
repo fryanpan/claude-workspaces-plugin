@@ -304,8 +304,10 @@ describe.skipIf(CHROME === null)('where comment mode puts things', () => {
       expect(look(1180, 'reopenedX').draft).toBe('Riverbend stop shelter');
     });
 
-    it('keeps a draft whose post failed after the mode closed', () => {
+    it('brings back a comment whose post failed after the mode closed', () => {
+      expect(look(1180, 'donePosting').card, 'CONTROL: Done took it away').toBeNull();
       const l = look(1180, 'afterFailed');
+      expect(l.card, 'the card is on screen again').not.toBeNull();
       expect(l.posts.at(-1), 'CONTROL: the held post was sent').toBe('Riverbend stop shelter');
       expect(l.snippet).toBe('Parking');
       expect(l.draft).toBe('Riverbend stop shelter');

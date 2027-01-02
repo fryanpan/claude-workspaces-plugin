@@ -273,6 +273,17 @@ describe("an answer is a person's only when the request proves the person", () =
       await ok(await send(path, { text: 'Ship today', author: CLAIMS[0] }, owner.headers));
       expect(typeof (await declaration(docId, threadId))?.answeredAt).toBe('number');
     });
+
+    it('stores one reply when the reply that answers the ask is sent twice', async () => {
+      const { docId, threadId } = await fileThread();
+      const path = `/workspaces/${ws}/docs/${docId}/threads/${threadId}/comments`;
+      const reply = { text: 'Ship today', author: CLAIMS[0], requestId: 'r-1' };
+      const sent = () => send(path, reply, owner.headers);
+      await Promise.all([sent(), sent()].map(async (r) => ok(await r)));
+      const { thread } = await ok<{ thread: Thread }>(await sent());
+      expect(typeof (await declaration(docId, threadId))?.answeredAt, 'CONTROL').toBe('number');
+      expect(thread.comments.map((c) => c.text)).toEqual([DECISION.headline, 'Ship today']);
+    });
   });
   describe('the spoken answer door', () => {
     const speak = (taskId: string, itemId: string, headers: Record<string, string> = {}) => {

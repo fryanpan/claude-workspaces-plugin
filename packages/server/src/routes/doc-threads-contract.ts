@@ -23,6 +23,8 @@ export interface ScopedEditFields {
 export interface ThreadCommentBody {
   author?: unknown;
   text: string;
+  /** The same on every send of one reply, so a repeat is stored once. */
+  requestId?: string;
   review?: unknown;
   to?: unknown;
 }

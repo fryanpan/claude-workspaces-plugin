@@ -79,15 +79,7 @@ async function postTaskAnswer(
     `${httpBase(el)}/workspaces/${encodeURIComponent(el.opts.workspaceId)}/tasks/${encodeURIComponent(
       item.taskId ?? '',
     )}/review-items/${encodeURIComponent(item.threadId)}/answer`,
-    () => ({
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        author: el.user,
-        text,
-        ...(optionId !== undefined ? { answeredWith: optionId } : {}),
-      }),
-    }),
+    { text, answeredWith: optionId },
   );
   return res.ok;
 }

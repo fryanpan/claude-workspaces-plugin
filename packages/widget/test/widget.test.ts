@@ -197,7 +197,7 @@ describe('widget', () => {
     expect((root.querySelector('.composer textarea') as HTMLTextAreaElement).value).toBe(
       'needs work',
     );
-    expect(root.querySelector('.composer-err')?.textContent).toContain('try again');
+    expect(root.querySelector('.composer-err')?.textContent).toContain('Not sent');
     expect((root.querySelector('.composer .submit') as HTMLButtonElement).disabled).toBe(false);
   });
 

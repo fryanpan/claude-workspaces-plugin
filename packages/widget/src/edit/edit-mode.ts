@@ -359,25 +359,20 @@ export function mountEditMode(widget: FeedbackWidgetEl, button: HTMLButtonElemen
     if (!first || sending) return;
     sending = true;
     // No draft of a send in flight: a reload cannot send it twice (as
-    // `postingDraft`). Waiting edits are not in it; a failed send saves again.
+    // the composer's). Waiting edits are not in it; a failed send saves again.
     unsaved = !writeDraft(key, waiting.length > 0 ? waiting : null);
     paintBanner();
     const url =
       `${httpBase(widget)}/workspaces/${enc(widget.opts.workspaceId)}` +
       `/docs/${enc(widget.opts.docId)}/threads`;
     try {
-      const res = await authedPost(widget, url, () => ({
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
+      const res = await authedPost(widget, url, {
         // `text` too, though the server writes its own from the edits: a
         // server that predates them still files a readable comment.
-        body: JSON.stringify({
-          author: widget.user,
-          text: pageEditsText(pageEdits),
-          anchor: first.anchor,
-          pageEdits,
-        }),
-      }));
+        text: pageEditsText(pageEdits),
+        anchor: first.anchor,
+        pageEdits,
+      });
       if (res.ok) {
         const { thread } = (await res.json()) as { thread?: { id?: string } };
         if (thread?.id) sentHere.set(thread.id, els);

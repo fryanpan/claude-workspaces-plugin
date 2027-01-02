@@ -360,6 +360,9 @@ export function showThreadPopover(el: FeedbackWidgetEl, t: Thread, cx: number, c
     }
   });
   const ta = pop.querySelector('textarea') as HTMLTextAreaElement;
+  // The words last sent and not known to be stored. Once they are, a retry
+  // still on its way must not reopen this.
+  let said = '';
   const send = async (): Promise<void> => {
     const text = ta.value.trim();
     if (!text) return;
@@ -367,26 +370,36 @@ export function showThreadPopover(el: FeedbackWidgetEl, t: Thread, cx: number, c
     // the POST answers, and on a mock that redraws the comment view, which
     // carries the box's words into a new popover; the one closed below is
     // then the old one. A refusal puts the words back.
+    said = text;
     ta.value = '';
-    // A rejected fetch (server unreachable) is a refused reply like any
-    // other. Without the catch it left an unhandled rejection and a popover
-    // still holding the words with nothing said about them — the same shape
-    // as a reply never sent. The note stands until the reply goes.
-    if (await el.postReply(t.id, text).catch(() => false)) return pop.remove();
+    // The box holds still, as the composer's does: after no answer too, so
+    // replying again is the same reply and one that lands late can close this.
+    ta.readOnly = true;
+    // A rejected fetch (server unreachable) is a reply not sent like any
+    // other. The note stands until the reply goes.
+    const posted = await el
+      .postReply(t.id, text, () => {
+        // A refusal unlocked the words: others may be in the box, or sent.
+        if (!ta.readOnly || said !== text) return;
+        said = '';
+        // Nothing once the comment view has redrawn it: see above.
+        return pop.parentNode?.removeChild(pop);
+      })
+      .catch(() => null);
+    if (posted || said !== text) return pop.remove();
     ta.value = text;
-    const note = composerNote(pop, 'Not sent — tap Reply to retry.');
+    ta.readOnly = posted === null;
+    // Closed or redrawn while it was on its way: the words come back with it.
+    if (!pop.isConnected) el.shadow.appendChild(pop);
+    const note = composerNote(pop, 'Not sent — send again.');
     // Whatever they type next is not what failed, so the note goes with it.
     ta.oninput = () => note.remove();
   };
   pop.querySelector('.submit')?.addEventListener('click', send);
   // The rule the new-comment box keeps: Enter sends, Shift+Enter is a line.
   submitOnEnter(ta, send);
-  pop.querySelector('.resolve')?.addEventListener('click', async () => {
-    await el.setStatus(t.id, 'resolved');
-    pop.remove();
-  });
-  pop.querySelector('.reopen')?.addEventListener('click', async () => {
-    await el.setStatus(t.id, 'open');
+  pop.querySelector('.resolve,.reopen')?.addEventListener('click', async () => {
+    await el.setStatus(t.id, status === 'open' ? 'resolved' : 'open');
     pop.remove();
   });
 }

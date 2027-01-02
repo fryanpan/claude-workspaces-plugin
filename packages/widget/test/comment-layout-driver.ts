@@ -179,7 +179,8 @@ const LOOK = `(() => {
   return {
     mode: host.feedbackMode,
     card: box(c),
-    snippet: sr.querySelector('.composer-snippet')?.textContent ?? null,
+    // Null when it is not painted: the phone's panel has no "on" line.
+    snippet: box(sr.querySelector('.composer-snippet')) && sr.querySelector('.composer-snippet').textContent,
     saved: s ? { box: box(s), text: s.textContent } : null,
     saves: [...sr.querySelectorAll('.saved')].map(box),
     savedText: (() => {
@@ -403,17 +404,17 @@ async function drive(cdp: Cdp, dir: string, bundle: string, width: number, heigh
     await tap(fab);
     await tap(el('low'));
     await look('reopenedX');
-    // Done while that draft is posting. A post that fails leaves the words
-    // waiting on the element; one that lands leaves nothing to post twice.
+    // Done while that draft is posting. A post that fails comes back as its
+    // card, marked; one that lands leaves nothing to post twice.
     await cdp.evaluate('window.__hold = true');
     await enter();
     await tap(done);
+    await look('donePosting');
     await cdp.evaluate('window.__release(false)');
     await settle();
-    await tap(fab);
-    await tap(el('low'));
     await look('afterFailed');
-    await enter();
+    await tap(fab);
+    await tap(`${SHADOW}.querySelector('.composer .submit')`);
     await tap(done);
     await cdp.evaluate('window.__release(true)');
     await settle();

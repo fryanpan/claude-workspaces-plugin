@@ -234,4 +234,31 @@ describe('ThreadRequestDedup', () => {
     expect(a.deduped).toBe(false);
     expect(b.deduped).toBe(true);
   });
+
+  it('remembers a send long enough for one the network held for minutes', async () => {
+    let clock = 1_000;
+    const d = new ThreadRequestDedup<string | null>(undefined, () => clock);
+    await d.dedupe('doc1', 'r1', 'hello', 'anchor-a', async () => 't1');
+    clock += 5 * 60_000;
+    expect((await d.dedupe('doc1', 'r1', 'hello', 'anchor-a', async () => 't2')).value).toBe('t1');
+    clock += 60 * 60_000;
+    expect((await d.dedupe('doc1', 'r1', 'hello', 'anchor-a', async () => 't3')).value).toBe('t3');
+  });
+
+  it('holds a bounded number of sends: the oldest finished one goes first, never one in flight', async () => {
+    const d = new ThreadRequestDedup<string | null>(60_000, () => 1_000, 2);
+    let finish: (v: string) => void = () => {};
+    const slow = d.dedupe('doc1', 'slow', 'hello', 'a', () => new Promise((r) => (finish = r)));
+    for (const id of ['r1', 'r2', 'r3']) await d.dedupe('doc1', id, 'hello', 'a', async () => id);
+    const known = (id: string) => d.lookup('doc1', id, 'hello', 'a') !== undefined;
+    expect(['slow', 'r1', 'r2', 'r3'].map(known)).toEqual([true, false, true, true]);
+    finish('t-slow');
+    expect((await slow).value).toBe('t-slow');
+  });
+
+  it('keeps a doc and an id apart however they are spelled', async () => {
+    const d = new ThreadRequestDedup<string | null>();
+    await d.dedupe('doc a', 'b', 'hello', 'x', async () => 't1');
+    expect((await d.dedupe('doc', 'a b', 'hello', 'x', async () => 't2')).value).toBe('t2');
+  });
 });

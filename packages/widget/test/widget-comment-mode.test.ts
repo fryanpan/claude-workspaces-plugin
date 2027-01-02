@@ -223,7 +223,7 @@ describe('comment mode', () => {
       (composer(el)?.querySelector('.submit') as HTMLButtonElement).click();
       await settle();
       expect(field(el)?.value).toBe('the price is bigger than the lemon');
-      expect(composer(el)?.textContent).toContain('try again');
+      expect(composer(el)?.textContent).toContain('Not sent');
       expect(el.feedbackMode).toBe(true);
     });
   });

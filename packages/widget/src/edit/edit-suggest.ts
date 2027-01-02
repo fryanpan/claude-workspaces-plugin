@@ -104,16 +104,11 @@ export async function acceptSuggestion(
   const url =
     `${httpBase(widget)}/workspaces/${encodeURIComponent(widget.opts.workspaceId)}` +
     `/docs/${encodeURIComponent(widget.opts.docId)}/threads`;
-  const res = await authedPost(widget, url, () => ({
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      author: widget.user,
-      text: pageEditsText([edit]),
-      anchor: edit.anchor,
-      pageEdits: [edit],
-    }),
-  }));
+  const res = await authedPost(widget, url, {
+    text: pageEditsText([edit]),
+    anchor: edit.anchor,
+    pageEdits: [edit],
+  });
   if (!res.ok) return false;
   replaceWords(el, s, edit.after);
   await widget.setStatus(threadId, 'resolved');

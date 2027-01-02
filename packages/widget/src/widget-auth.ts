@@ -19,21 +19,6 @@ import type { FeedbackWidgetEl } from './widget.ts';
 const AUTH_TOKEN_KEY = 'cfw:authToken';
 const AUTH_USER_KEY = 'cfw:authUser';
 
-/**
- * `true` when a 401 is the workspace saying "sign in first" rather than
- * "your token is dead". Read off a CLONE so the caller still gets an
- * unconsumed response, and false for anything unparseable — an unreadable
- * body must not turn a dead token into a sign-in prompt.
- */
-async function isSignInRequired(res: Response): Promise<boolean> {
-  try {
-    const body = (await res.clone().json()) as { error?: unknown };
-    return body?.error === 'sign_in_required';
-  } catch {
-    return false;
-  }
-}
-
 export function httpBase(el: FeedbackWidgetEl): string {
   return el.opts.serverUrl.replace(/^ws/, 'http');
 }
@@ -254,33 +239,80 @@ export function updateAuthUi(el: FeedbackWidgetEl): void {
   }
 }
 
+/** The id each comment goes out under, by what it says and where, until it
+ *  lands: the same words sent again carry it, and the server stores them once
+ *  (`thread-request-dedup.ts`). */
+const unsent = new Map<string, string>();
+
+/**
+ * Send until something answers: again after seven seconds of silence, or at
+ * once when the network drops it. Three sends in all, then it rejects. An
+ * earlier send stays up, and the first answer wins. The tunnel answering for
+ * a server it could not reach (502 and up) is no answer; a refusal is one,
+ * and so is a 401, which `authedPost` deals with.
+ */
+const untilAnswered = (go: () => Promise<Response>, stored: () => void): Promise<Response> =>
+  new Promise((done, fail) => {
+    let n = 0;
+    const next = (from: number): void => {
+      // Settled, or a later send has taken over from this one.
+      if (from !== n) return;
+      if (n++ > 2) fail();
+      else {
+        const again = next.bind(null, n);
+        setTimeout(again, 7000);
+        go().then((r) => {
+          if (r.status > 501) return;
+          if (r.ok) stored();
+          n = -1;
+          done(r);
+        }, again);
+      }
+    };
+    next(0);
+  });
+
 /**
  * POST with the token when one is held. On a 401 the server has refused
  * the token (revoked, expired) — sign out locally and retry once without
  * it, so the comment lands as anonymous rather than vanishing.
  *
- * Takes a BUILDER, not a built request: the body names `el.user` as the
- * claimed author, and the server trusts that claim on the local surface.
- * A retry that re-sent the request built before `clearAuth()` would carry
- * the revoked person's name without their token — exactly the attribution
- * the 401 just refused. Rebuilding after the sign-out sends the anonymous
- * identity the widget now actually holds.
+ * The author is added here, as each send goes out: the server trusts that
+ * claim on the local surface, so a retry that re-sent the words built before
+ * `clearAuth()` would carry the revoked person's name without their token —
+ * exactly the attribution the 401 just refused.
+ *
+ * A new thread or a reply is sent `untilAnswered`; no other write is
+ * de-duplicated by the server, so each of those goes once. `landed` hears
+ * that it is stored, even after this has given up on it, and answers true when
+ * that took the words off the page: the same words are then a new comment.
  */
 export async function authedPost(
   el: FeedbackWidgetEl,
   url: string,
-  build: () => RequestInit,
+  body?: object,
+  landed?: () => unknown,
 ): Promise<Response> {
-  const send = (): Promise<Response> => {
-    const init = build();
-    if (!el.authToken) return fetch(url, init);
-    return fetch(url, {
-      ...init,
-      headers: {
-        ...(init.headers as Record<string, string>),
-        authorization: `Bearer ${el.authToken}`,
-      },
-    });
+  const send = async (): Promise<Response> => {
+    const said = { ...body, author: el.user };
+    const key = url + JSON.stringify(said);
+    // Only the two comment routes read it.
+    const requestId = unsent.get(key) || `${Math.random()}`;
+    unsent.set(key, requestId);
+    const go = (): Promise<Response> =>
+      fetch(url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(el.authToken && { authorization: `Bearer ${el.authToken}` }),
+        },
+        body: body && JSON.stringify({ ...said, requestId }),
+      });
+    const res = await (/(threads|comments)$/.test(url)
+      ? untilAnswered(go, () => landed?.() && unsent.delete(key))
+      : go());
+    if (res.ok) unsent.delete(key);
+    return res;
   };
   const res = await send();
   if (res.status !== 401) return res;
@@ -291,7 +323,13 @@ export async function authedPost(
   // and retrying anonymously produces the identical refusal, forever, and
   // every caller here ignores the response — so the comment simply
   // vanished, which is the exact failure the gate exists to replace.
-  if (await isSignInRequired(res)) {
+  // Read off a CLONE, so the caller still gets an unconsumed response, and an
+  // unreadable body is not a prompt to sign in.
+  const why = await res
+    .clone()
+    .json()
+    .catch(() => null);
+  if (why?.error === 'sign_in_required') {
     requireSignIn(el);
     return res;
   }

@@ -120,24 +120,9 @@ export const widgetStyles = `
   background: #f6f8fa;
   color: #6e7781;
 }
-.status-open, .status-open.status { background: #e8f5ed; color: ${STATUS_COLORS.resolved}; }
+.status-open, .tag-resolved { background: #e8f5ed; color: ${STATUS_COLORS.resolved}; }
 .status-connecting { background: #fff5dc; color: #9a6700; }
 .status-closed { background: #ffe9e7; color: #a40e26; }
-.icon-btn {
-  background: transparent;
-  border: 0;
-  font-size: 18px;
-  cursor: pointer;
-  color: #6e7781;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-}
-.icon-btn:hover { color: #1b1f23; }
 
 .panel-actions {
   padding: 10px 12px;
@@ -148,17 +133,6 @@ export const widgetStyles = `
   background: #fafbfc;
 }
 .panel-actions .me { font-size: 12px; display: flex; align-items: center; gap: 6px; color: #6e7781; margin-left: auto; }
-.auth-signin {
-  background: #fff;
-  border: 1px solid #d1d5da;
-  border-radius: 6px;
-  padding: 6px 12px;
-  font-size: 12px;
-  cursor: pointer;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-}
 .auth-signin:hover { border-color: #2e7dd7; color: #2e7dd7; }
 .auth-signout {
   background: none;
@@ -172,7 +146,7 @@ export const widgetStyles = `
 .auth-signout:hover { color: #1b1f23; }
 .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
 /* Pill buttons share one block; only coloring differs below. */
-.primary, .cancel, .resolve, .reopen {
+.primary, .cancel, .resolve, .reopen, .auth-signin, .icon-btn, .picker-banner .picker-cancel {
   background: #fff;
   border: 1px solid #d1d5da;
   border-radius: 6px;
@@ -185,6 +159,8 @@ export const widgetStyles = `
   align-items: center;
   justify-content: center;
 }
+.icon-btn { background: none; border: 0; font-size: 18px; color: #6e7781; padding: 0; flex: none; }
+.icon-btn:hover { color: #1b1f23; }
 .primary { background: #2e7dd7; color: #fff; border-color: #2e7dd7; }
 .primary:hover { filter: brightness(1.06); }
 
@@ -235,7 +211,7 @@ export const widgetStyles = `
 .leader circle { fill: #8c959f; }
 /* 16px at every width, or iOS zooms the page when the field takes focus,
    and the zoom moves the visual viewport the card is placed in. */
-.composer textarea {
+.composer textarea, .thread-popover textarea {
   width: 100%;
   border: 1px solid #d1d5da;
   border-radius: 6px;
@@ -278,7 +254,6 @@ export const widgetStyles = `
   border-radius: 99px;
 }
 .tag-open { background: #ecf3fb; color: #2e7dd7; }
-.tag-resolved { background: #e8f5ed; color: ${STATUS_COLORS.resolved}; }
 .tag-orphan { background: #fff5dc; color: ${STATUS_COLORS.orphan}; }
 .thread-popover .snippet {
   font-size: 11px;
@@ -356,17 +331,9 @@ export const widgetStyles = `
 .picker-banner .picker-cancel {
   background: transparent;
   color: #fff;
-  border: 1px solid rgba(255,255,255,0.3);
-  border-radius: 6px;
+  border-color: rgba(255,255,255,0.3);
   padding: 3px 10px;
-  font-size: 12px;
-  cursor: pointer;
-  min-width: 44px;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
+  flex: none;
 }
 /* The phone face — the banner and the composer are both a compact panel along
    the bottom, above the dock — not a sheet, not a scrim, so the page behind
@@ -414,18 +381,7 @@ export const widgetStyles = `
   resize: none;
 }
 .quick .composer-err { grid-column: 1 / -1; }
-
-
-/* 16px for the reason .composer textarea gives: smaller, and iOS zooms the
-   page when the box takes focus. */
-.thread-popover .actions textarea {
-  grid-column: 1 / -1;
-  min-width: 0;
-  border: 1px solid #d1d5da;
-  border-radius: 6px;
-  padding: 6px;
-  font: inherit;
-  font-size: 16px;
-  resize: vertical;
-}
+/* The outline on the element says what the panel is on. */
+.quick .composer-snippet { display: none; }
+.actions textarea { grid-column: 1 / -1; }
 `;
