@@ -53,8 +53,10 @@ import type { VoiceContext } from '../voice-prompt.ts';
 import { LEAD_CHAT_KEEP, type LeadChatLog } from './log.ts';
 import {
   CHANNEL_AUTHOR_ID,
+  type MirroredPrompt,
   type StoredMessage,
   TERMINAL_AUTHOR_ID,
+  type Waiting,
   attachmentLines,
   closingRowOf,
   isMirrored,
@@ -75,17 +77,6 @@ export interface LeadChatDeps {
   now?: () => number;
 }
 
-/** A prompt the lead's session took, as its UserPromptSubmit hook posts it
- *  (`routes/prompt-marks.ts`). */
-export interface MirroredPrompt {
-  typed: boolean;
-  /** A typed prompt's text, reduced by the hook. */
-  text?: string;
-  /** A board event the session took as a prompt: who caused it, one reduced
-   *  line of it, and the queue row it delivered, when it was one. */
-  channel?: { author?: string; text: string; queueId?: string };
-}
-
 export { CHANNEL_AUTHOR_ID, TERMINAL_AUTHOR_ID };
 
 export type LeadChatPost =
@@ -94,12 +85,6 @@ export type LeadChatPost =
 
 /** The longest turn the lead is handed as history, in characters. */
 const HISTORY_TURN_MAX = 1000;
-
-interface Waiting {
-  workspaceId: string;
-  messageId: string;
-  agentId: string;
-}
 
 export class LeadChat {
   private readonly boards = trackedNested(
@@ -209,19 +194,22 @@ export class LeadChat {
   }
 
   /** The lead's `answer_voice` for `queueId`, shown as `written` if given,
-   *  else `text`. True when it answered a chat message from this board's lead. */
+   *  else `text`. True when it answered a chat message from this board's lead.
+   *  `more`: a first reply, so the question stays open for its result. */
   answer(
     workspaceId: string,
     queueId: string,
     text: string,
     by: string,
     written?: string,
+    more = false,
   ): boolean {
     this.messages(workspaceId);
     const w = this.waiting.get(queueId);
     if (!w || w.workspaceId !== workspaceId || w.agentId !== by) return false;
-    this.waiting.delete(queueId);
-    this.reply(w, written?.trim() || text);
+    if (more) this.working(w, queueId);
+    else this.waiting.delete(queueId);
+    this.reply(w, written?.trim() || text, false, more);
     return true;
   }
 
@@ -251,11 +239,24 @@ export class LeadChat {
   }
 
   /** A spoken turn's answer, kept whether or not a socket waits; `written`: nobody heard it. */
-  voiceReply(workspaceId: string, queueId: string, text: string, by?: string, written?: boolean) {
+  voiceReply(
+    workspaceId: string,
+    queueId: string,
+    text: string,
+    by?: string,
+    written = false,
+    more = false,
+  ): void {
     const w = this.spoken.get(queueId);
     if (!w || w.workspaceId !== workspaceId || (by !== undefined && w.agentId !== by)) return;
-    this.spoken.delete(queueId);
-    this.reply(w, text, written);
+    if (more) this.working(w, queueId);
+    else this.spoken.delete(queueId);
+    this.reply(w, text, written, more);
+  }
+
+  /** A first reply shows the turn running now has the message, acked or not. */
+  private working(w: Waiting, queueId: string): void {
+    this.take(w.workspaceId, queueId, this.now(), this.turns.get(w.workspaceId) ?? 0);
   }
 
   /** The board's lead is the session `agentName` names: by the id an agent
@@ -418,11 +419,10 @@ export class LeadChat {
     return true;
   }
 
-  private reply(w: Waiting, text: string, written?: boolean): void {
-    const list = this.messages(w.workspaceId);
-    const asked = list.find((m) => m.id === w.messageId);
-    if (asked) this.record(w.workspaceId, { ...asked, state: 'answered' });
-    this.takenBy.delete(w.messageId);
+  private reply(w: Waiting, text: string, written: boolean, more: boolean): void {
+    const asked = this.messages(w.workspaceId).find((m) => m.id === w.messageId);
+    if (asked && !more) this.record(w.workspaceId, { ...asked, state: 'answered' });
+    if (!more) this.takenBy.delete(w.messageId);
     this.record(w.workspaceId, {
       id: this.deps.newId(),
       role: 'agent',

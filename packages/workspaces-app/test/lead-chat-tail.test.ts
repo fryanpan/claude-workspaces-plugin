@@ -39,6 +39,35 @@ describe('the status', () => {
   });
 });
 
+describe('listening while the lead works', () => {
+  const asked = {
+    role: 'person',
+    text: 'when is the ferry',
+    state: 'received',
+  } as LeadChatViewModel['messages'][number];
+
+  it('says both in the status and in the bar, until the question is answered', () => {
+    const status = row();
+    const box = row();
+    const on = { listening: true, messages: [asked] };
+    drawStatus(status, model(on));
+    drawBarLines(box, model(on));
+    expect(status.textContent).toBe('Listening… Your lead is working on it');
+    expect(box.lastElementChild?.textContent).toBe('You: Listening… Your lead is working on it');
+    const answered = { listening: true, messages: [{ ...asked, state: 'answered' as const }] };
+    drawStatus(status, model(answered));
+    drawBarLines(box, model(answered));
+    expect(status.textContent).toBe('Listening…');
+    expect(box.lastElementChild?.textContent).toBe('You: Listening…');
+  });
+
+  it('gives way to the words being heard', () => {
+    const status = row();
+    drawStatus(status, model({ listening: true, messages: [asked], heard: 'and the' }));
+    expect(status.textContent).toBe('Heard: and the');
+  });
+});
+
 describe('the bar', () => {
   it('keeps the end of the heard line and the start of a message', () => {
     const box = row();

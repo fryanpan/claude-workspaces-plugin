@@ -58,3 +58,21 @@ export function publicMessage(m: StoredMessage): LeadChatMessage {
   const { queueId: _queueId, sentTo: _sentTo, ...rest } = m;
   return rest;
 }
+
+/** A prompt the lead's session took, as its UserPromptSubmit hook posts it
+ *  (`routes/prompt-marks.ts`). */
+export interface MirroredPrompt {
+  typed: boolean;
+  /** A typed prompt's text, reduced by the hook. */
+  text?: string;
+  /** A board event the session took as a prompt: who caused it, one reduced
+   *  line of it, and the queue row it delivered, when it was one. */
+  channel?: { author?: string; text: string; queueId?: string };
+}
+
+/** A question the lead has not answered: its message, and who may answer. */
+export interface Waiting {
+  workspaceId: string;
+  messageId: string;
+  agentId: string;
+}

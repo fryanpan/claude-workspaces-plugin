@@ -19,6 +19,9 @@
  * back for lapses with its wait; the route has written it into the lead chat
  * by then. A socket that spoke for nobody drops its waits, and the route tells
  * the lead the answer reached nobody.
+ *
+ * A first reply (`more`) says what the agent is about to do and keeps the
+ * wait, with a fresh window, for the result that follows.
  */
 import { tracked } from '../held-sizes.ts';
 import { type SpokenAnswer, shapedAnswer } from './answer.ts';
@@ -55,8 +58,10 @@ interface Waiting {
   /** The person a closed socket spoke for, while its waits wait for their
    *  next socket. */
   heir?: string;
-  /** An answer that came while no socket held the wait. */
-  held?: { answer: SpokenAnswer; text: string };
+  /** What came while no socket held the wait, oldest first. */
+  held: Array<{ answer: SpokenAnswer; text: string }>;
+  /** The result is among `held`: nothing more is taken. */
+  settled?: boolean;
 }
 
 export class LeadAnswers {
@@ -78,6 +83,7 @@ export class LeadAnswers {
       say,
       at: this.now(),
       owner,
+      held: [],
       ...(from !== undefined ? { from } : {}),
     });
   }
@@ -100,8 +106,8 @@ export class LeadAnswers {
   /**
    * A socket opened for `heir` on `workspaceId`: it takes over every wait a
    * closed socket of theirs left there. `rebind` is told each old owner
-   * first, so the say it holds can point at the new socket; then an answer
-   * that came in between is said.
+   * first, so the say it holds can point at the new socket; then what came in
+   * between is said, in order.
    */
   adopt(workspaceId: string, heir: string, owner: object, rebind: (old: object) => void): void {
     this.prune();
@@ -110,9 +116,8 @@ export class LeadAnswers {
       rebind(w.owner);
       w.owner = owner;
       w.heir = undefined;
-      if (!w.held) continue;
-      this.waiting.delete(k);
-      w.say(w.held.answer, w.held.text);
+      if (w.settled) this.waiting.delete(k);
+      for (const h of w.held.splice(0)) w.say(h.answer, h.text);
     }
   }
 
@@ -127,6 +132,9 @@ export class LeadAnswers {
    *
    * `silent` settles the request with nothing said and nothing shown: the
    * page is still told the lead answered, so it stops waiting.
+   *
+   * `more`: a first reply. It is said the same way, and the request goes on
+   * waiting for its result, for a full window from now.
    */
   answer(
     workspaceId: string,
@@ -136,12 +144,13 @@ export class LeadAnswers {
     by?: string,
     written?: string,
     silent = false,
+    more = false,
   ): boolean {
     this.prune();
     const key = this.key(workspaceId, queueId);
     const w = this.waiting.get(key);
     const words = silent ? '' : text.trim().slice(0, LEAD_ANSWER_MAX);
-    if (!w || (!words && !silent) || w.held) return false;
+    if (!w || (!words && !silent) || w.settled) return false;
     if (w.from !== undefined && w.from !== by) return false;
     const kept = minute?.trim();
     // The chat shows words: a tone cue is for the voice alone (`cues.ts`).
@@ -149,12 +158,18 @@ export class LeadAnswers {
     const said: SpokenAnswer = silent
       ? { spoken: '', points: [], detail: [], asking: false, route: LEAD_ANSWER_ROUTE }
       : shapedAnswer(words, LEAD_ANSWER_ROUTE);
-    const answer = { ...said, ...(kept ? { minute: kept } : {}) };
+    const answer = {
+      ...said,
+      ...(kept ? { minute: kept } : {}),
+      ...(more ? { more: true as const } : {}),
+    };
+    if (more) w.at = this.now();
     if (w.heir !== undefined) {
-      w.held = { answer, text: shown };
+      w.held.push({ answer, text: shown });
+      w.settled = !more;
       return true;
     }
-    this.waiting.delete(key);
+    if (!more) this.waiting.delete(key);
     w.say(answer, shown);
     return true;
   }

@@ -207,6 +207,23 @@ describe('a turn addressed to this agent alone (to: set)', () => {
     );
   });
 
+  it('asks for a first reply before the work, on a spoken turn and on the router’s', () => {
+    const routed = {
+      route: 'agent',
+      transcript: 'x',
+      ack: '',
+      queueId: 'vq-1',
+      workspaceId: 'w-1',
+    };
+    for (const p of [turn, { ...turn, via: 'voice' }, routed]) {
+      const line = voiceRequestLine(p) as string;
+      expect(line).toContain('more: true BEFORE any other tool call');
+      expect(line).toContain('again with the result');
+    }
+    // Typed: nobody is waiting in silence.
+    expect(voiceRequestLine({ ...turn, via: 'chat' })).not.toContain('more: true');
+  });
+
   it('carries the turns before it, the agent’s own as "You"', () => {
     const line = voiceRequestLine(turn) as string;
     expect(line).toContain('Alice: how far is Saltmarsh\nYou: Twelve miles.');

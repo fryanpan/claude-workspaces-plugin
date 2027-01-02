@@ -798,21 +798,25 @@ export async function handleWorkspaceTool(
       return readChatAttachment(ctx, workspaceId, fileId);
     }
     case 'answer_voice': {
-      const { workspaceId, queueId, text, written, minute, silent } = a as {
+      const { workspaceId, queueId, text, written, minute, silent, more } = a as {
         workspaceId?: string;
         queueId?: string;
         text?: unknown;
         written?: unknown;
         minute?: unknown;
         silent?: unknown;
+        more?: unknown;
       };
       const words = typeof text === 'string' ? text.trim() : '';
       const full = typeof written === 'string' ? written.trim() : '';
       const kept = typeof minute === 'string' ? minute.trim() : '';
       const quiet = silent === true;
+      const first = more === true;
       if (!workspaceId || !queueId) return err('workspaceId and queueId are required');
       if (quiet && (words !== '' || full !== '' || kept !== ''))
         return err('silent says nothing — leave text, written and minute out');
+      if (first && (quiet || kept !== ''))
+        return err('more is a first reply — give it text, and the minute with the result');
       if (!quiet && words === '')
         return err('text is empty — say the answer, or pass silent: true to say nothing');
       const res = await (
@@ -825,6 +829,7 @@ export async function handleWorkspaceTool(
             written: full || undefined,
             minute: kept || undefined,
             silent: quiet || undefined,
+            more: first || undefined,
           },
         })
       ).json();
@@ -832,7 +837,11 @@ export async function handleWorkspaceTool(
         delivered: res.delivered === true,
         ...(res.delivered === true
           ? {}
-          : { note: 'No page is waiting for this answer. Post it on the task or a thread.' }),
+          : {
+              note: first
+                ? 'No page is waiting. Do the work, then post the result on the task or a thread.'
+                : 'No page is waiting for this answer. Post it on the task or a thread.',
+            }),
       });
     }
     case 'point_at': {

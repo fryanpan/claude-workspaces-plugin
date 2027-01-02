@@ -12,7 +12,10 @@
  * fake microphone, muted output, a scripted listener.
  *
  * Spawned by `lead-chat-heard-browser.test.ts`, which reads the JSON it prints.
- * `LEAD_CHAT_SHOTS=<dir>` also writes a screenshot of the last step.
+ * Each run ends with the question asked and the lead's first reply said, and
+ * reads the line that says the chat listens while the lead works.
+ * `LEAD_CHAT_SHOTS=<dir>` also writes a screenshot of the last step, and
+ * `CW_BROWSER_SHOTS=<dir>` one of the line after the first reply.
  */
 import { type ChildProcess, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -71,7 +74,12 @@ export interface HeardRun {
   /** The bar at 1180 only: a line that fits, then the same line on a page
    *  narrowed to 430 with no new word heard. */
   narrowed?: { before: LineRead; after: LineRead };
+  /** Listening again after the lead's first reply, its result still to come. */
+  working: LineRead;
 }
+
+/** The whole line after a first reply. */
+const WORKING = 'Listening… Harborlight Lead is working on it';
 
 const LEAD = { agentId: 'harborlight-lead', agentName: 'Harborlight Lead' };
 const step = (what: string): void => void process.stderr.write(`[lead-chat-heard] ${what}\n`);
@@ -310,7 +318,45 @@ async function main(): Promise<void> {
             Buffer.from(png.data, 'base64'),
           );
         }
-        runs.push({ width, place, idle, steps, ...(narrowed ? { narrowed } : {}) });
+        if (narrowed) {
+          await cdp.send('Emulation.setDeviceMetricsOverride', {
+            width,
+            height,
+            deviceScaleFactor: 1,
+            mobile: false,
+          });
+        }
+        const question = `when is the last ferry, asked from the ${place} at ${width}`;
+        // Read through a call: the assignment above narrows `hear` to null here.
+        const listening = () => hear;
+        listening()?.({ turn: 0, text: question, final: true });
+        const queueId = (await lead.heard(question)).queueId ?? '';
+        const answer = (body: Record<string, unknown>) =>
+          fetch(`${base}/workspaces/${ws}/voice-queue/${queueId}/answer`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ agentId: LEAD.agentId, ...body }),
+          });
+        const first = await answer({ text: 'Checking the timetable for you.', more: true });
+        if (!first.ok) throw new Error(`first reply refused: HTTP ${first.status}`);
+        const working = await until(
+          'listening while the lead works',
+          async () => (await cdp.evaluate(READ_LINE(place, WORKING))) as LineRead | null,
+        );
+        const ciShots = process.env.CW_BROWSER_SHOTS;
+        if (ciShots) {
+          mkdirSync(ciShots, { recursive: true });
+          const png = (await cdp.send('Page.captureScreenshot', { format: 'png' })) as {
+            data: string;
+          };
+          writeFileSync(
+            join(ciShots, `lead-working-${place}-${width}.png`),
+            Buffer.from(png.data, 'base64'),
+          );
+        }
+        // Settled, so the next run starts with nothing being worked on.
+        await answer({ text: 'The last ferry is at nine.' });
+        runs.push({ width, place, idle, steps, working, ...(narrowed ? { narrowed } : {}) });
         cdp.close();
         // A browser left open keeps listening, and its listener would take `hear`.
         const open = browsers.pop();

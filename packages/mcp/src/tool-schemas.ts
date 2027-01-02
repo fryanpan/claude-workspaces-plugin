@@ -454,7 +454,7 @@ export const TOOL_LIST: ListToolsResult = {
     {
       name: 'answer_voice',
       description:
-        'Answer a spoken request (a voice.request line names its queueId). The text is said aloud on the page that asked, and voice is slow: give the shortest answer that works, with no preamble. "No." beats a sentence, and one sentence beats two. When the line says their chat panel is open, speak one sentence in text and put the detail in written: the chat shows written in place of text, and only text is ever said. delivered:false means that page has closed: post the answer on the task or a thread instead. To set the tone, put a Soniox tag in square brackets before the words it changes, at the start or after any sentence: "[warm] It shipped. [curious] Want the next one?". The tags that work include warm, curious, calm, happy, excited, serious, reassuringly, sighs, laughs and pause. A tag stays in effect until the next tag. Use one or two tags in an answer, not more. Tags are never shown in the chat, and the ElevenLabs voice ignores them. A spoken request can be a fragment: the speaker paused mid-sentence and is still talking ("in each section they basically have"). Do not answer a fragment aloud and do not start work on it: call answer_voice with silent: true and no text, which plays nothing, and wait for the next request, which carries the rest.',
+        'Answer a spoken request (a voice.request line names its queueId). The text is said aloud on the page that asked, and voice is slow: give the shortest answer that works, with no preamble. "No." beats a sentence, and one sentence beats two. If the work needs more than a few seconds, call this with more: true BEFORE any other tool call, saying in under 12 words what you will do for this request ("Checking the ferry times for you."), then do the work and call it again with the result. Never use a stock phrase such as "On it.". If you already know the answer, just answer. When the line says their chat panel is open, speak one sentence in text and put the detail in written: the chat shows written in place of text, and only text is ever said. delivered:false means that page has closed: post the answer on the task or a thread instead. To set the tone, put a Soniox tag in square brackets before the words it changes, at the start or after any sentence: "[warm] It shipped. [curious] Want the next one?". The tags that work include warm, curious, calm, happy, excited, serious, reassuringly, sighs, laughs and pause. A tag stays in effect until the next tag. Use one or two tags in an answer, not more. Tags are never shown in the chat, and the ElevenLabs voice ignores them. A spoken request can be a fragment: the speaker paused mid-sentence and is still talking ("in each section they basically have"). Do not answer a fragment aloud and do not start work on it: call answer_voice with silent: true and no text, which plays nothing, and wait for the next request, which carries the rest.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -469,6 +469,11 @@ export const TOOL_LIST: ListToolsResult = {
             type: 'boolean',
             description:
               'true: acknowledge the request and say nothing. Use it for a fragment of a sentence the speaker is still saying. Give no text with it.',
+          },
+          more: {
+            type: 'boolean',
+            description:
+              'true: this is a first reply and the result follows. It is said at once and the request stays open for your second answer_voice call, which gives the result without it. Not with silent or minute.',
           },
           written: {
             type: 'string',

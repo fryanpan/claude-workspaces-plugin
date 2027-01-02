@@ -102,6 +102,45 @@ describe('VoiceLatency', () => {
     expect(l.read()).toEqual([]);
   });
 
+  it('times the first reply apart from the result, and a lone answer is its own first', () => {
+    let now = 0;
+    const l = new VoiceLatency(() => now);
+    l.emitted('w1', 'q1');
+    now = 2_000;
+    expect(l.firstReply('w1', 'q1', 'lead')).toBe(2_000);
+    now = 3_000;
+    // A second one is not the first words the person heard.
+    expect(l.firstReply('w1', 'q1', 'lead')).toBeUndefined();
+    now = 40_000;
+    expect(l.answered('w1', 'q1', 'lead')).toBe(40_000);
+    l.emitted('w1', 'q2');
+    now = 46_000;
+    l.answered('w1', 'q2', 'lead');
+    expect(l.read()).toEqual([
+      {
+        workspaceId: 'w1',
+        agentId: 'lead',
+        count: 2,
+        medianMs: 6_000,
+        p90Ms: 40_000,
+        lastMs: 6_000,
+        lastAt: 46_000,
+        first: { count: 2, early: 1, medianMs: 2_000, p90Ms: 6_000, lastMs: 6_000 },
+      },
+    ]);
+  });
+
+  it('a first reply restarts the pending window, and the result still counts in full', () => {
+    let now = 0;
+    const l = new VoiceLatency(() => now);
+    l.emitted('w1', 'q1');
+    now = PENDING_TTL_MS - 1;
+    l.firstReply('w1', 'q1', 'lead');
+    now = PENDING_TTL_MS + 1;
+    l.emitted('w1', 'other');
+    expect(l.answered('w1', 'q1', 'lead')).toBe(PENDING_TTL_MS + 1);
+  });
+
   it('nearest-rank percentiles', () => {
     expect(percentile([], 0.5)).toBe(0);
     expect(percentile([7], 0.9)).toBe(7);

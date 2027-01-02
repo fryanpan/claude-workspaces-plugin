@@ -105,6 +105,25 @@ describe('LeadChat', () => {
     expect(pages.at(-1)?.message.text).toBe('Two fields left.');
   });
 
+  it('a first reply joins the chat and leaves the question open, across a restart', () => {
+    const { chat, frames, dataDir } = setup();
+    chat.post(WS, BRYAN, 'status?', undefined);
+    const queueId = frames[0]?.queueId ?? '';
+    expect(chat.answer(WS, queueId, 'Mine.', 'saltmarsh-helper', undefined, true)).toBe(false);
+    expect(chat.answer(WS, queueId, 'I’ll count.', 'riverbend-lead', undefined, true)).toBe(true);
+    expect(chat.snapshot(WS).messages.map((m) => [m.text, m.state])).toEqual([
+      ['status?', 'received'],
+      ['I’ll count.', undefined],
+    ]);
+    const again = setup({ dataDir }).chat;
+    expect(again.answer(WS, queueId, 'Two left.', 'riverbend-lead')).toBe(true);
+    expect(again.snapshot(WS).messages.map((m) => [m.text, m.state])).toEqual([
+      ['status?', 'answered'],
+      ['I’ll count.', undefined],
+      ['Two left.', undefined],
+    ]);
+  });
+
   it('hands the lead the conversation so far with each message', () => {
     const { chat, frames } = setup();
     chat.post(WS, BRYAN, 'first', undefined);

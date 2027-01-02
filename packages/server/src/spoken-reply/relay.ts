@@ -202,7 +202,7 @@ export class SpokenReplyRelay {
             session,
             (a, text) => {
               // A silent answer settles the turn and joins no history.
-              if (text) conversation?.replied(queueId, text);
+              if (text) conversation?.replied(queueId, text, a.more);
               // Remembered, so a microphone hearing it played is not a request.
               if (a.spoken && person !== null) {
                 const at = (this.deps.now ?? Date.now)();
@@ -302,7 +302,8 @@ export class SpokenReplyRelay {
    *  bot meeting that asked, or false when none is waiting for it. `by` is the
    *  answering agent: a turn addressed to one agent takes only its answer.
    *  `written` is the fuller answer the chat shows; it is never said.
-   *  `silent` settles the request and says nothing. */
+   *  `silent` settles the request and says nothing; `more` says a first
+   *  reply and leaves it waiting for the result. */
   answerRequest(
     workspaceId: string,
     queueId: string,
@@ -311,7 +312,8 @@ export class SpokenReplyRelay {
     by?: string,
     written?: string,
     silent?: boolean,
+    more?: boolean,
   ): boolean {
-    return this.leads.answer(workspaceId, queueId, text, minute, by, written, silent);
+    return this.leads.answer(workspaceId, queueId, text, minute, by, written, silent, more);
   }
 }

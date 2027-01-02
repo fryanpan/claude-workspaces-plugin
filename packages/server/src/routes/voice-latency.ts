@@ -1,7 +1,8 @@
 /**
  * `GET /api/voice/latency` — how long each board's agents take to answer a
  * spoken request: the median and p90, in ms, over the last answers per board
- * and agent (`voice-latency.ts`).
+ * and agent, and apart from that the time to the first words (`first`)
+ * (`voice-latency.ts`).
  *
  * Loopback only, behind the gates `GET /api/sentry` uses: a loopback peer
  * address, no `cf-ray` (never through the edge), not a browser page riding the

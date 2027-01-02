@@ -50,12 +50,24 @@ export class MeetingErrands {
     return label;
   }
 
+  /** The lead's first reply to `queueId`: said at the next pause, with the
+   *  work still out. False when the meeting did not ask it. */
+  first(queueId: string, a: SpokenAnswer): boolean {
+    if (!this.out.has(queueId)) return false;
+    this.hold(a);
+    return true;
+  }
+
+  private hold(a: SpokenAnswer): void {
+    this.held.push({ ...meetingLine(a), detail: [], asking: false });
+  }
+
   /** The lead answered `queueId`; null when the meeting did not ask it. */
   answered(queueId: string, a: SpokenAnswer): ErrandDone | null {
     const asked = this.out.get(queueId);
     if (!asked) return null;
     this.out.delete(queueId);
-    this.held.push({ ...meetingLine(a), detail: [], asking: false });
+    this.hold(a);
     return {
       note: minuteFor(a),
       about: asked.request,

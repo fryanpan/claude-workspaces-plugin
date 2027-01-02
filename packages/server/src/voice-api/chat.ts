@@ -37,7 +37,8 @@ export type SendResult =
   | { kind: 'failed' };
 
 /** The server side of the protocol: who can be talked to, and how a turn
- *  reaches one. `reply` is called at most once, whenever the answer lands. */
+ *  reaches one. `reply` is called once with the answer, whenever it lands,
+ *  and before that with each first reply (`more`), which the answer follows. */
 export interface VoiceAgents {
   list(): ModelEntry[];
   send(
@@ -45,7 +46,7 @@ export interface VoiceAgents {
       agentId: string;
       speaker: Speaker;
     },
-    reply: (text: string) => void,
+    reply: (text: string, more?: boolean) => void,
   ): SendResult;
 }
 
@@ -116,7 +117,7 @@ export class VoiceChat {
     const id = `chatcmpl-${this.timers.now().toString(36)}${(++this.seq).toString(36)}`;
     const created = Math.floor(this.timers.now() / 1000);
     let open = true;
-    let onAnswer: ((text: string) => void) | null = null;
+    let onAnswer: ((text: string, more?: boolean) => void) | null = null;
     const sent = this.agents.send(
       {
         agentId: t.model,
@@ -125,10 +126,11 @@ export class VoiceChat {
         conversationId: t.conversationId,
         speaker,
       },
-      (text) => {
-        if (open && onAnswer) onAnswer(text);
-        // A silent answer (`answer_voice` with `silent`) has nothing to keep.
-        else if (text)
+      (text, more) => {
+        if (open && onAnswer) onAnswer(text, more);
+        // A silent answer (`answer_voice` with `silent`) has nothing to keep,
+        // and a first reply after the turn closed is no answer to one.
+        else if (text && !more)
           this.keepLate(
             t.conversationId,
             `${nameOf(sent)} answered your earlier question: ${text}`,
@@ -150,17 +152,24 @@ export class VoiceChat {
       return whole(awayLine(sent.name));
     }
     if (!t.stream) {
+      let first = '';
       return new Promise<string>((resolve) => {
         const timer = this.timers.set(() => {
           open = false;
           resolve(slowLine(sent.name));
         }, PLAIN_WAIT_MS);
-        onAnswer = (text) => {
+        onAnswer = (text, more) => {
+          if (more) {
+            first += `${text} `;
+            return;
+          }
           open = false;
           this.timers.clear(timer);
           resolve(text);
         };
-      }).then((text) => Response.json(completion(id, t.model, created, `${before}${text}`)));
+      }).then((text) =>
+        Response.json(completion(id, t.model, created, `${before}${first}${text}`)),
+      );
     }
     const enc = new TextEncoder();
     let stop = () => {};
@@ -186,7 +195,10 @@ export class VoiceChat {
           if (open) write(KEEPALIVE);
         }, KEEPALIVE_MS);
         timer = this.timers.set(() => finish(slowLine(sent.name)), STREAM_WAIT_MS);
-        onAnswer = finish;
+        onAnswer = (text, more) => {
+          if (more) write(chunk(id, t.model, created, { content: ` ${text}` }));
+          else finish(text);
+        };
         stop = () => {
           open = false;
           this.timers.stop(ping);

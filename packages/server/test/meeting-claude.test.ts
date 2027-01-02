@@ -18,6 +18,7 @@ import { LeadAnswers } from '../src/spoken-reply/lead-answer.ts';
 import { SpokenReplyRelay } from '../src/spoken-reply/relay.ts';
 import type { SpokenTimings } from '../src/spoken-reply/timings.ts';
 import type { SpokenVoice } from '../src/spoken-reply/tts.ts';
+import { waitFor } from './wait-for.ts';
 
 const OWNER = 'riverbend@example.test';
 
@@ -241,6 +242,35 @@ describe("the lead's answer in a bot meeting", () => {
     release();
     expect(await second).toBe('answered');
     expect(said).toEqual(['On it.', 'Two tasks wait on you.', 'Friday the 9th.']);
+  });
+
+  it('says a first reply, then the result, and writes only the result’s minute', async () => {
+    const leads = new LeadAnswers();
+    const said: string[] = [];
+    const notes: string[] = [];
+    const claude = new MeetingClaude({
+      ownerEmail: OWNER,
+      answererFor: () =>
+        ({
+          ask: async () => ({ ...shapedAnswer('On it.', 'agent'), awaiting: 'q-1' }),
+        }) as unknown as SpokenAnswerer,
+      actor: () => ({ id: 'o', name: 'Riverbend' }),
+      voice: { name: 'v', speak: async (t, on) => on(new TextEncoder().encode(t)) },
+      play: async (_b, mp3) => {
+        said.push(new TextDecoder().decode(mp3));
+      },
+      lead: { answers: leads, boardOf: () => 'w-1' },
+    });
+    await claude.heard(utterance('Claude, find the Harborlight date.', notes));
+    const first = ['w-1', 'q-1', 'I’ll read the plan.', undefined, 'lead', undefined] as const;
+    expect(leads.answer(...first, false, true)).toBe(true);
+    await waitFor(() => said.length === 2, { describe: 'the first reply said' });
+    expect(notes).toEqual([]);
+    expect(leads.answer('w-1', 'q-1', 'Friday the 9th.', 'Date: the 9th')).toBe(true);
+    await waitFor(() => said.length === 3, { describe: 'the result said' });
+    expect(said).toEqual(['On it.', 'I’ll read the plan.', 'Friday the 9th.']);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain('Date: the 9th');
   });
 
   it('is reached by the answer route through the relay the sockets use', () => {

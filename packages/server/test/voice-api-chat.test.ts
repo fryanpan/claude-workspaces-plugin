@@ -55,7 +55,7 @@ function fakeTimers() {
 }
 
 function fakeAgents(result: SendResult = { kind: 'sent', name: 'Riverbend Helper' }) {
-  const replies: Array<(text: string) => void> = [];
+  const replies: Array<(text: string, more?: boolean) => void> = [];
   const agents: VoiceAgents = {
     list: () => [{ id: 'riverbend-helper', name: 'Riverbend Helper', description: '' }],
     send: (_turn, reply) => {
@@ -131,6 +131,51 @@ describe('VoiceChat', () => {
     expect(said(stream.text)).toBe('Working on it. Twelve miles.');
     expect(stream.text.endsWith('data: [DONE]\n\n')).toBe(true);
     expect(pending()).toBe(0);
+  });
+
+  it('streams a first reply and stays open for the result', async () => {
+    const { timers, pending } = fakeTimers();
+    const { agents, replies } = fakeAgents();
+    const chat = new VoiceChat(agents, timers);
+    const stream = collect(asResponse(chat.turn(turn(), SPEAKER)));
+    replies[0]?.('I’ll measure it.', true);
+    await drain();
+    expect(said(stream.text)).toBe('Working on it. I’ll measure it.');
+    expect(stream.done).toBe(false);
+    expect(stream.text).not.toContain('[DONE]');
+    replies[0]?.('Twelve miles.');
+    await drain();
+    expect(said(stream.text)).toBe('Working on it. I’ll measure it. Twelve miles.');
+    expect(stream.done).toBe(true);
+    expect(pending()).toBe(0);
+  });
+
+  it('a whole answer waits past the first reply and carries both', async () => {
+    const { timers } = fakeTimers();
+    const { agents, replies } = fakeAgents();
+    const chat = new VoiceChat(agents, timers);
+    const waiting = chat.turn(turn({ stream: false }), SPEAKER) as Promise<Response>;
+    replies[0]?.('I’ll measure it.', true);
+    replies[0]?.('Twelve miles.');
+    const body = (await (await waiting).json()) as {
+      choices: Array<{ message: { content: string } }>;
+    };
+    expect(body.choices[0]?.message.content).toBe('I’ll measure it. Twelve miles.');
+  });
+
+  it('keeps only the result of a turn that closed, never its first reply', async () => {
+    const { timers, advance } = fakeTimers();
+    const { agents, replies } = fakeAgents();
+    const chat = new VoiceChat(agents, timers);
+    collect(asResponse(chat.turn(turn(), SPEAKER)));
+    advance(STREAM_WAIT_MS);
+    replies[0]?.('I’ll measure it.', true);
+    replies[0]?.('Twelve miles.');
+    const next = collect(asResponse(chat.turn(turn({ text: 'well?' }), SPEAKER)));
+    await drain();
+    expect(said(next.text)).toBe(
+      'Riverbend Helper answered your earlier question: Twelve miles. Working on it.',
+    );
   });
 
   it('closes a stream with the slow line at the bound, and says the late answer next turn', async () => {

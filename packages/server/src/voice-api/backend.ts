@@ -12,6 +12,7 @@
  */
 import type { AgentLine, AgentVoiceFrame } from '../spoken-reply/agent-conversation.ts';
 import { sentAck } from '../spoken-reply/agent-conversation.ts';
+import type { SpokenAnswer } from '../spoken-reply/answer.ts';
 import type { LeadAnswers } from '../spoken-reply/lead-answer.ts';
 import type { VoiceBoard } from '../voice-agent-list.ts';
 import type { VoiceAgents } from './chat.ts';
@@ -79,7 +80,8 @@ export function workspacesVoiceAgents(d: VoiceBackendDeps): VoiceAgents {
       const sent = d.line.deliver(frame);
       if (sent === null) return { kind: 'failed' };
       // The waiter is the turn itself; `from` holds it to this agent.
-      d.leads.wait(p.board.id, queueId, frame, (_a, text) => reply(text), p.agent.agentId);
+      const say = (a: SpokenAnswer, text: string) => reply(text, a.more);
+      d.leads.wait(p.board.id, queueId, frame, say, p.agent.agentId);
       return { kind: sent > 0 ? 'sent' : 'queued', name: p.agent.name };
     },
   };

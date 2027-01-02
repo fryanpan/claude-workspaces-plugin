@@ -215,6 +215,9 @@ export type SpokenServerMessage =
       /** The planning voice's question, still open while `spoken` talks it
        *  over rather than asking it: the page keeps showing the question. */
       question?: string;
+      /** The lead's first reply: it is working, and its result follows as
+       *  another `reply`. */
+      more?: true;
     }
   /** Point `point`'s note, sent just before that point's audio — the page
    *  shows it as the point starts to play. */

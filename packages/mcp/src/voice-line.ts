@@ -142,7 +142,7 @@ export function voiceRequestLine(p: VoiceRequestPayload): string | null {
   // The speaker heard only "On it." The answer they are waiting for is the
   // lead's, said aloud on their page when it comes back through answer_voice.
   const answer = p.queueId
-    ? `. When you have the answer or the result, tell them with answer_voice(workspaceId="${p.workspaceId ?? ''}", queueId="${p.queueId}", text${writtenArg(p)}) as the shortest spoken answer that works ("No." beats a sentence).${panel(p)}`
+    ? `. When you have the answer or the result, tell them with answer_voice(workspaceId="${p.workspaceId ?? ''}", queueId="${p.queueId}", text${writtenArg(p)}) as the shortest spoken answer that works ("No." beats a sentence).${FIRST_REPLY}${panel(p)}`
     : '';
   return `${said} — act on it through the task/edit tools; the speaker was told: "${told}"${answer}${nearbyBlock(p)}${meetingBlock(p)}`;
 }
@@ -163,10 +163,15 @@ function addressedLine(p: VoiceRequestPayload, said: string): string {
     return `${said} — typed to you in the board's chat, in a conversation with you alone.${shown}${nearbyBlock(p)}${history}`;
   }
   const answer = p.queueId
-    ? ` Answer with answer_voice(workspaceId="${p.workspaceId ?? ''}", queueId="${p.queueId}", text${writtenArg(p)}): text is said aloud on their page, so keep it short and spoken.${panel(p)} If it stops mid-sentence, they are still talking: answer with silent: true and no text, and wait for the rest.`
+    ? ` Answer with answer_voice(workspaceId="${p.workspaceId ?? ''}", queueId="${p.queueId}", text${writtenArg(p)}): text is said aloud on their page, so keep it short and spoken.${FIRST_REPLY}${panel(p)} If it stops mid-sentence, they are still talking: answer with silent: true and no text, and wait for the rest.`
     : '';
   return `${said} — said to you by voice, in a conversation with you alone.${answer}${nearbyBlock(p)}${history}`;
 }
+
+/** What to do when the work takes a while: the person hears nothing until
+ *  this agent speaks, so it says what it is about to do first. */
+const FIRST_REPLY =
+  ' If the work needs more than a few seconds, call it with more: true BEFORE any other tool call, saying in under 12 words what you will do for this request, then call it again with the result. If you already know, just answer.';
 
 /** The optional argument named in the call, when the panel is open. */
 function writtenArg(p: VoiceRequestPayload): string {

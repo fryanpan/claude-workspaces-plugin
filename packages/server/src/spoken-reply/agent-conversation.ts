@@ -168,10 +168,14 @@ export class AgentConversation {
     return { kind: sent > 0 ? 'sent' : 'queued', name: who.name, queueId, agentId };
   }
 
-  /** The agent's answer to `queueId`, kept when it belongs to this talk. */
-  replied(queueId: string, text: string): void {
-    if (!this.asked.delete(queueId)) return;
+  /** The agent's answer to `queueId`, kept when it belongs to this talk.
+   *  `more`: a first reply, so the result is still to come. The answer route
+   *  wrote it in the chat already, and its row stays open there. */
+  replied(queueId: string, text: string, more = false): void {
+    if (!this.asked.has(queueId)) return;
     this.remember({ from: 'agent', text });
+    if (more) return;
+    this.asked.delete(queueId);
     this.log?.replied(this.workspaceId, queueId, text);
   }
 
