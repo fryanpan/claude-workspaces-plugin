@@ -75,6 +75,10 @@ describe('the lead chat beside another module', () => {
     view.close.click();
     expect(view.panel.open()).toBe(false);
     expect(view.pane.hidden).toBe(true);
+    // The voice chat the tap started goes on in the bar until the next tap.
+    expect(view.bar.hidden).toBe(false);
+    view.button.click();
+    expect(view.bar.hidden).toBe(true);
     expect(view.button.getAttribute('aria-expanded')).toBe('false');
   });
 

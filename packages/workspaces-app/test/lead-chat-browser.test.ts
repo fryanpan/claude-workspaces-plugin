@@ -124,13 +124,14 @@ describe.skipIf(CHROME === null)('the lead chat in a browser', () => {
     }
   });
 
-  it('Chat first: the first tap opens the chat listening; the next taps stop and start listening; only Close closes', () => {
+  it('Chat first: the first tap opens the chat listening; the next taps stop and start listening; Close keeps voice on in the bar', () => {
     for (const s of result().surfaces) {
       const at = `${s.surface}@${s.width}`;
       expect(s.listeningOnOpen, at).toBe(true);
       expect(s.listenControls, at).toBe(1);
       expect(s.pausedOpen, at).toBe(true);
       expect(s.resumedOpen, at).toBe(true);
+      expect(s.listeningInBar, at).toBe(true);
       expect(s.listeningAfterClose, at).toBe(false);
       expect(s.closedAfter, at).toBe(true);
     }
