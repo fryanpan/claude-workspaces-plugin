@@ -396,13 +396,14 @@ export function makeComposer(
   if (el.signInToWrite && !el.authToken) composerSignIn(el, composer, submit);
   // Landed, or cancelled: nothing that happens to a send after that counts.
   let ended = false;
-  const end = (): void => {
+  const end = (cancelled?: Event): void => {
     ended = true;
     el.kept = el.kept.filter((c) => c !== composer);
     const shown = composer.isConnected;
     composer.remove();
-    // Landing off the page leaves alone what the reader went on to.
-    if (shown) exitFeedbackMode(el);
+    // A landing leaves alone what the reader went on to: another comment, or
+    // a pick armed while this one was being sent.
+    if (shown) (el.feedbackMode && !cancelled ? clearHighlight : exitFeedbackMode)(el);
     saveDraft(el);
   };
   composer.querySelector('.cancel')?.addEventListener('click', end);
