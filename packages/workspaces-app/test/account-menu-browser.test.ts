@@ -52,15 +52,16 @@ describe.skipIf(CHROME === null)('the account menu', () => {
   );
 
   it(
-    'fits the bar, and opening it moves nothing and scrolls nothing sideways',
+    'fits the bar, lies over the page, and opening it moves nothing and scrolls nothing sideways',
     () => {
-      for (const { page, width, sideways, moved, onScreen, covers } of r.menus) {
-        expect({ page, width, sideways, moved, onScreen, covers }).toEqual({
+      for (const { page, width, sideways, moved, onScreen, onTop, covers } of r.menus) {
+        expect({ page, width, sideways, moved, onScreen, onTop, covers }).toEqual({
           page,
           width,
           sideways: 0,
           moved: [],
           onScreen: true,
+          onTop: true,
           covers: [],
         });
       }

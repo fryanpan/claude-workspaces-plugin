@@ -264,13 +264,17 @@ async function main(): Promise<void> {
       tab.evaluate(
         `__am.inBar().map((e, i) => [i + ':' + __am.name(e), JSON.stringify(__am.box(e))])`,
       ) as Promise<[string, string][]>;
-    /** Two reads 300ms apart that agree: late parts of the bar are in. */
+    /** Two reads 300ms apart that agree, once a doc's name has replaced the
+     *  dash it starts as: late parts of the bar are in. */
     const settled = () =>
       until('the bar to settle', async () => {
         const a = JSON.stringify(await barBoxes());
         await sleep(300);
         const later = await barBoxes();
-        return a === JSON.stringify(later) && later.length > 0 ? later : null;
+        const unnamed = await tab.evaluate(
+          `document.getElementById('doc-title')?.textContent.trim() === '—'`,
+        );
+        return a === JSON.stringify(later) && later.length > 0 && !unnamed ? later : null;
       });
 
     const menus: MenuReading[] = [];
@@ -288,7 +292,9 @@ async function main(): Promise<void> {
       step('  open');
       const after = new Map(await barBoxes());
       const read = (await tab.evaluate(READ_MENU)) as Omit<MenuReading, 'page' | 'width' | 'moved'>;
-      const moved = before.filter(([k, v]) => after.get(k) !== v).map(([k]) => k);
+      const moved = before
+        .filter(([k, v]) => after.get(k) !== v)
+        .map(([k, v]) => `${k} ${v} → ${after.get(k)}`);
       menus.push({ page, width: s.width, moved, ...read });
       if (shots) {
         const shot = (await withTimeout(
