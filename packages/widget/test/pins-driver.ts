@@ -215,14 +215,17 @@ async function drive(cdp: Cdp, dir: string, bundle: string, width: number, heigh
     looks[name] = (await cdp.evaluate(LOOK)) as Look;
   };
 
-  // --- Commenting: two taps, two posts. ---
+  // --- Commenting: each comment presses the button, taps and posts. ---
   await load();
   const main =
     (await cdp.evaluate(`(() => { const r = document.getElementById('board-main').getBoundingClientRect();
     return [r.left, r.top, r.right, r.bottom].map(Math.round); })()`)) as Box;
   const taps: Reading['taps'] = {};
-  const fab = await centre(`${SHADOW}.querySelector('.fab')`);
-  await tapAt(fab.x, fab.y);
+  const arm = async () => {
+    const fab = await centre(`${SHADOW}.querySelector('.fab')`);
+    await tapAt(fab.x, fab.y);
+  };
+  await arm();
   // White space above the title: the page-sized container is what is there.
   const space = { x: Math.round(width * 0.8), y: 70 };
   taps.space = { ...space, under: await under(space.x, space.y) };
@@ -231,18 +234,18 @@ async function drive(cdp: Cdp, dir: string, bundle: string, width: number, heigh
   await enter();
   // The words of a status chip.
   const chip = await centre(`document.getElementById('b4-chip')`);
+  await arm();
   taps.chip = { ...chip, under: await under(chip.x, chip.y) };
   await tapAt(chip.x, chip.y);
   await cdp.send('Input.insertText', { text: 'Confirmed by whom?' });
   await enter();
   // The middle dot of an icon button's drawing: a <circle> is what is there.
   const icon = await centre(`document.querySelectorAll('.icon circle')[1]`);
+  await arm();
   taps.icon = { ...icon, under: await under(icon.x, icon.y) };
   await tapAt(icon.x, icon.y);
   await cdp.send('Input.insertText', { text: 'What does this menu hold?' });
   await enter();
-  const done = await centre(`${SHADOW}.querySelector('.picker-cancel')`);
-  await tapAt(done.x, done.y);
   const anchors = (await cdp.evaluate('window.__anchors')) as Reading['anchors'];
 
   // --- Reloaded: the posted anchors, and four the page could not tap. ---

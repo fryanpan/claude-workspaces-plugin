@@ -4,7 +4,7 @@
  * Two defects the fresh-eyes pass on the feedback-buttons change turned up,
  * both invisible to happy-dom because both are layout:
  *
- * 1. At 430 wide, entering comment mode took the mic off the screen. The phone
+ * 1. At 430 wide, starting a comment took the mic off the screen. The phone
  *    face folds the floating buttons away under its bottom panel, and the mic
  *    wears `.fab-list` for its look and its slot, so it folded with the thread
  *    list — leaving the width where speaking beats typing with no way to speak.
@@ -73,18 +73,18 @@ describe.skipIf(CHROME === null)('the mic and its labels at phone width', () => 
     expect(r.status, r.stderr).toBe(0);
     readings = JSON.parse(r.stdout) as Reading[];
     // The control for everything below: both page loads ran, the mic mounted
-    // at each, and the mode armed — a widget that entered no mode would pass
-    // every "still there in the mode" case by never leaving the idle state.
+    // at each, and a pick armed — a widget that never armed would pass every
+    // "still there" case by never leaving the idle state.
     expect(readings.map((x) => x.width)).toEqual([1180, 430]);
     for (const width of [1180, 430]) {
       expect(look(width, 'idle').mic, `a mic at ${width}`).not.toBeNull();
-      expect(look(width, 'entered').mode, `the mode armed at ${width}`).toBe(true);
+      expect(look(width, 'entered').mode, `a pick armed at ${width}`).toBe(true);
       expect(look(width, 'composing').composer, `a composer at ${width}`).not.toBeNull();
       expect(look(width, 'refused').note, `a refusal at ${width}`).toContain('Sign in');
     }
   }, SUITE_MS);
 
-  describe('comment mode keeps the mic', () => {
+  describe('commenting keeps the mic', () => {
     it('leaves it on screen at 430, where the rest of the chrome folds away', () => {
       // The fold is real and still wanted — this is the narrow exemption, not
       // its removal, so the two controls are the buttons that DO fold.
@@ -92,7 +92,7 @@ describe.skipIf(CHROME === null)('the mic and its labels at phone width', () => 
         const l = look(430, name);
         expect(l.fab, `CONTROL: the FAB folds under the panel (${name})`).toBeNull();
         expect(l.list, `CONTROL: so does the thread list (${name})`).toBeNull();
-        const mic = painted(l.mic, `the mic in the mode (${name})`);
+        const mic = painted(l.mic, `the mic while commenting (${name})`);
         expect(mic[2] - mic[0], `mic width (${name})`).toBeGreaterThanOrEqual(TAP_FLOOR);
         expect(mic[3] - mic[1], `mic height (${name})`).toBeGreaterThanOrEqual(TAP_FLOOR);
       }
@@ -136,7 +136,7 @@ describe.skipIf(CHROME === null)('the mic and its labels at phone width', () => 
       expect(look(1180, 'refused').mic).toEqual(idle);
     });
 
-    it('gives the mic back its neighbours when the mode ends', () => {
+    it('gives the mic back its neighbours when the comment ends', () => {
       for (const width of [1180, 430]) {
         expect(look(width, 'done').list, `the list is back at ${width}`).not.toBeNull();
         expect(look(width, 'done').mic, `and so is the mic at ${width}`).not.toBeNull();
@@ -149,7 +149,7 @@ describe.skipIf(CHROME === null)('the mic and its labels at phone width', () => 
       for (const where of ['tips', 'tipsInMode'] as const) {
         for (const name of ['voice', 'comment', 'history']) {
           const t = tip(430, where, name);
-          // A button that folded in the mode has no label to place; the cases
+          // A button that folded away has no label to place; the cases
           // above are what say which buttons are supposed to be there.
           if (!t.box) continue;
           expect(t.text, `${where} ${name} says something`).toBeTruthy();

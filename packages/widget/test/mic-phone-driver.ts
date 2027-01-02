@@ -67,10 +67,10 @@ export interface Look {
   mode: boolean;
   /** The mic, when it is painted. */
   mic: Box | null;
-  /** The thread list, which folds away in the mode. */
+  /** The thread list, which folds away while commenting. */
   list: Box | null;
   fab: Box | null;
-  /** The bottom panel: the mode's prompt, or the composer that replaces it. */
+  /** The bottom panel: the picking cue, or the composer that replaces it. */
   panel: Box | null;
   composer: Box | null;
   /** The composer's one line of news, when it has any to give. */
@@ -82,9 +82,9 @@ export interface Reading {
   height: number;
   looks: Record<string, Look>;
   /** One reading per button, taken with the pointer resting on it, before
-   *  comment mode starts — when all three buttons are on screen. */
+   *  commenting starts — when all three buttons are on screen. */
   tips: Record<string, Tip>;
-  /** The same, in comment mode: the two buttons that stay. */
+  /** The same, with the composer open: the buttons that stay. */
   tipsInMode: Record<string, Tip>;
   /** The mic's hover label is drawn, with no note beside the mic. */
   micLabelNoNote: boolean;
@@ -279,7 +279,6 @@ async function drive(cdp: Cdp, dir: string, bundle: string, width: number, heigh
     return out;
   };
   const fab = `${SHADOW}.querySelector('.fab')`;
-  const done = `${SHADOW}.querySelector('.picker-cancel')`;
 
   await look('idle');
   const tips = await readTips();
@@ -300,7 +299,6 @@ async function drive(cdp: Cdp, dir: string, bundle: string, width: number, heigh
   await look('refused');
   await cdp.evaluate(`${SHADOW}.querySelector('.composer .cancel')?.click()`);
   await settle();
-  await tap(done);
   await look('done');
   // A note beside the mic (a refusal, a lost connection) opens where the
   // mic's label would: with the pointer on the mic, is the label still drawn?

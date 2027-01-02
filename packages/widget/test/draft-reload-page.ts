@@ -13,7 +13,7 @@ export const COMMENT = 'Saltmarsh ferry should be first';
 
 /** What a page shows of the reader's unsent work. */
 export interface Shown {
-  /** Comment mode is on. */
+  /** A pick is armed. */
   mode: boolean;
   /** A composer is open. */
   open: boolean;

@@ -19,7 +19,8 @@ export interface Press {
 
 export interface Reading {
   pointer: Pointer;
-  /** The FAB armed the mode, and Done left it: the control for the rest. */
+  /** The FAB armed every pick, and Cancel ended the last comment: the
+   *  control for the rest. */
   armed: boolean;
   left: boolean;
   off: Record<Target, Press>;

@@ -1,11 +1,12 @@
 /**
- * In comment mode a press on an app's clickable row is a comment, and only
- * that. With the mode off it is the app's.
+ * With a pick armed, a press on an app's clickable row is a comment, and only
+ * that. Every other press is the app's, the one right after the comment ends
+ * included.
  *
  * THE REPORT. On an attached app, rows that are links or that open a panel
  * could not be commented on, and the guess was that the click went to the app
  * instead. Measured on the base commit with a real mouse, the composer did
- * open, AND the app's click handler ran: the mode cancelled the click's
+ * open, AND the app's click handler ran: the widget cancelled the click's
  * default, which stops a plain link, and left the click travelling, so a
  * row's handler and a client-side router both ran behind the composer. A
  * finger was already safe, because a cancelled touchend makes no click.
@@ -71,7 +72,8 @@ describe('a press on a clickable element', () => {
     for (const type of ['pointerdown', 'pointerup']) {
       target.dispatchEvent(new PointerEvent(type, at));
     }
-    return target.dispatchEvent(new MouseEvent('click', at));
+    // `detail` 1 is a pointer's click: a script's, or a key's, has 0.
+    return target.dispatchEvent(new MouseEvent('click', { ...at, detail: 1 }));
   };
   const composer = (): Element | null => el.shadow.querySelector('.composer');
 
@@ -97,20 +99,39 @@ describe('a press on a clickable element', () => {
     document.body.innerHTML = '';
   });
 
-  it.each(['link', 'direct', 'delegated'])('%s: mode on, a comment and no handler', (id) => {
+  it.each(['link', 'direct', 'delegated'])('%s: pick armed, a comment and no handler', (id) => {
     enterFeedbackMode(el);
     expect(press(id)).toBe(false); // The default is cancelled too.
     expect(composer()).not.toBeNull();
     expect(ran).toEqual([]);
   });
 
-  it.each(['link', 'direct', 'delegated'])('%s: mode off, the handler and no comment', (id) => {
+  it.each(['link', 'direct', 'delegated'])('%s: while writing, the handler again', (id) => {
+    enterFeedbackMode(el);
+    press('direct');
+    expect(ran, 'CONTROL: that press was the pick').toEqual([]);
     expect(press(id)).toBe(true);
-    expect(composer()).toBeNull();
     expect(ran).toEqual([id]);
+    expect(el.shadow.querySelectorAll('.composer')).toHaveLength(1);
   });
 
-  it.each(['link', 'direct', 'delegated'])('%s: mode left, the handler again', (id) => {
+  it("a key on a button right after the pick is the page's", () => {
+    enterFeedbackMode(el);
+    press('direct');
+    document.getElementById('link')?.click();
+    expect(ran).toEqual(['link']);
+  });
+
+  it.each(['link', 'direct', 'delegated'])(
+    '%s: nothing armed, the handler and no comment',
+    (id) => {
+      expect(press(id)).toBe(true);
+      expect(composer()).toBeNull();
+      expect(ran).toEqual([id]);
+    },
+  );
+
+  it.each(['link', 'direct', 'delegated'])('%s: pick cancelled, the handler again', (id) => {
     enterFeedbackMode(el);
     exitFeedbackMode(el);
     expect(press(id)).toBe(true);
@@ -132,7 +153,7 @@ describe.skipIf(CHROME === null)('real presses on an app', () => {
     readings = JSON.parse(r.stdout) as Reading[];
   }, 180_000);
 
-  /** Every handler the app bound for that target, with the mode off. */
+  /** Every handler the app bound for that target, with nothing armed. */
   const appAnswers = (p: Press, t: (typeof TARGETS)[number]): void => {
     expect(p.subject).toBeNull();
     if (t === 'link') expect(p.hash).toBe('#opened');
@@ -143,7 +164,7 @@ describe.skipIf(CHROME === null)('real presses on an app', () => {
 
   for (const pointer of ['mouse', 'finger'] as const) {
     for (const t of TARGETS) {
-      it(`${pointer} on ${t}: the app's before the mode and after it, a comment during`, () => {
+      it(`${pointer} on ${t}: the app's before a comment and after it, a comment when armed`, () => {
         const r = of(pointer);
         expect([r.armed, r.left]).toEqual([true, true]);
         appAnswers(r.off[t], t);

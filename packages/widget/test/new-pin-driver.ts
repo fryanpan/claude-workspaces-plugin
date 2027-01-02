@@ -29,7 +29,6 @@ import {
 import { type ServerHandle, createServer } from '../../server/src/server.ts';
 import {
   Q,
-  SHADOW,
   type Surface,
   TAG,
   frameSessions,
@@ -161,7 +160,6 @@ async function comment(
     await new Promise((r) => setTimeout(r, 50));
     last = { posted: ok, ...((await s.eval(AFTER(find, text))) as Omit<After, 'posted'>) };
   }
-  await s.eval(`${SHADOW}?.querySelector('.picker-banner .picker-cancel')?.click()`);
   return last;
 }
 

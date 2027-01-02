@@ -4,10 +4,10 @@
  * THE REPORT. On a published mockup — a ~300KB single-file report drawn by
  * JavaScript, with SVG charts whose labels the reader was anchoring comments
  * on — pressing Post "immediately starts a new comment at the location of the
- * post button". Cancel and the banner's Done are the same control surface and
+ * post button". Cancel and the cue's own button are the same control surface and
  * were never separately safe.
  *
- * THE CAUSE. Feedback mode arms a capture-phase `pointerup` listener on
+ * THE CAUSE. Arming a pick adds a capture-phase `pointerup` listener on
  * `window`, which asked "was this press mine?" by running a SECOND hit test —
  * `document.elementFromPoint(clientX, clientY)` — rather than by reading the
  * press's own path. In Chromium that second hit test retargets shadow content
@@ -53,7 +53,12 @@ const SPAWN_MS = 280_000;
 
 /** The words a composer quotes when it has been opened on the widget's own
  *  chrome — the bug's fingerprint, whatever else is on the page. */
-const CHROME_SUBJECTS = ['Post', 'Cancel', 'Done (Esc)', 'Click anything to comment.'];
+const CHROME_SUBJECTS = [
+  'Post',
+  'Cancel',
+  'Click anything to comment.',
+  'Tap anything to comment.',
+];
 
 let readings: Reading[] = [];
 
@@ -86,12 +91,12 @@ describe.skipIf(CHROME === null)('a press on the widget is not a press on the pa
       describe(`at ${width} ${how}`, () => {
         it('posts the comment, and opens nothing on the Post button', () => {
           const r = at(width, pierce);
-          // Nothing new opened about the button: a post leaves the mode in
-          // its banner at either width, with nothing to type into until the
-          // next element is picked. This is the site the reported symptom
-          // shows up at — before the fix it read "Post".
+          // Nothing new opened about the button: a post ends the comment at
+          // either width. This is the site the reported symptom shows up
+          // at — before the fix it read "Post".
           expect(CHROME_SUBJECTS).not.toContain(r.afterPost.snippet);
           expect(r.afterPost.snippet).toBeNull();
+          expect(r.afterPost.mode).toBe(false);
           // Exactly one comment, on the element that was picked — not two, and
           // not none. Before the fix the pierce cases posted NOTHING: the
           // press was preventDefaulted before the button's own click ran.
@@ -105,24 +110,24 @@ describe.skipIf(CHROME === null)('a press on the widget is not a press on the pa
           // A composer was open over a page element for Cancel to dismiss.
           expect(r.thirdAnchor).not.toBeNull();
           expect(CHROME_SUBJECTS).not.toContain(r.thirdAnchor);
-          // Cancel throws the draft away and hands the mode back — it starts
-          // nothing about itself and posts nothing.
+          // Cancel throws the draft away — it starts nothing about itself
+          // and posts nothing.
           expect(CHROME_SUBJECTS).not.toContain(r.afterCancel.snippet);
           expect(r.afterCancel.snippet).toBeNull();
-          expect(r.afterCancel.mode).toBe(true);
+          expect(r.afterCancel.mode).toBe(false);
           expect(r.afterCancel.posts).toHaveLength(1);
         });
 
-        it("leaves the mode on the banner's Done, commenting on nothing", () => {
+        it("drops the pick on the cue's Cancel, commenting on nothing", () => {
           const r = at(width, pierce);
-          expect(r.afterDone.mode).toBe(false);
-          expect(CHROME_SUBJECTS).not.toContain(r.afterDone.snippet);
-          expect(r.afterDone.posts).toHaveLength(1);
+          expect(r.afterCue.mode).toBe(false);
+          expect(CHROME_SUBJECTS).not.toContain(r.afterCue.snippet);
+          expect(r.afterCue.posts).toHaveLength(1);
         });
 
         it('still picks the element under a press, and carries the draft onto the next', () => {
           const r = at(width, pierce);
-          // The FAB is a widget control too: the mode has to arm.
+          // The FAB is a widget control too: each press has to arm a pick.
           expect(r.armed).toBe(true);
           // A press on the page picks what is under it…
           expect(r.firstAnchor).toBe('Jan');

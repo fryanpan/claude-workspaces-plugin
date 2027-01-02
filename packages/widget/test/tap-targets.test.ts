@@ -34,7 +34,7 @@ const TAP_TARGETS: { selector: string; where: string }[] = [
   { selector: '.cancel', where: 'composer Cancel' },
   { selector: '.resolve, .reopen', where: 'thread popover Resolve / Reopen' },
   { selector: '.icon-btn', where: 'panel close ×, thread-popover close ×' },
-  { selector: '.picker-banner .picker-cancel', where: 'picker-mode "Cancel (Esc)"' },
+  { selector: '.picker-banner .picker-cancel', where: 'picking cue Cancel' },
 ];
 
 /**

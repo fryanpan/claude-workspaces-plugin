@@ -1,14 +1,14 @@
 #!/usr/bin/env bun
 /**
- * A mock's comment mode on the board's host page, beside the lead chat's
+ * Commenting on a mock on the board's host page, beside the lead chat's
  * agent button, in headless Chromium against a real server and the real
  * bundles, at 320, 430, 768 and 1180 wide.
  *
- * Seen by the owner on a phone: the way out of comment mode sat under the
+ * Seen by the owner on a phone: the way out of a comment sat under the
  * agent button, which the host page floats over the frame's bottom-left
  * corner, so a tap on it reached the agent instead. This measures every
- * control comment mode offers as a way out — the FAB's close glyph, the
- * prompt's Done, the composer's Cancel — and the agent button, all in the
+ * control commenting offers as a way out — the FAB's close glyph, the
+ * prompt's Cancel, the composer's Cancel — and the agent button, all in the
  * host page's coordinates, and taps each way out at 430.
  *
  * Spawned by `comment-close-browser.test.ts`, which reads the JSON it prints.
@@ -45,13 +45,13 @@ export interface WidthReading {
   width: number;
   height: number;
   agent: Box | null;
-  /** The mode just opened: the prompt, nothing picked yet. */
+  /** A pick just armed: the prompt, nothing picked yet. */
   prompt: ModeReading;
   /** A row of the mock tapped: the composer is open about it. */
   composing: ModeReading;
   /** The agent button's box once the composer is up, to show it held still. */
   agentComposing: Box | null;
-  /** At 430 only: the mode is off after tapping each way out. */
+  /** At 430 only: commenting is over after tapping each way out. */
   exited?: Record<string, boolean>;
 }
 
@@ -72,7 +72,7 @@ const S = `${W}.shadowRoot`;
 /** The ways out, by name: the expression for each inside the frame. */
 const EXITS: Record<string, string> = {
   fab: `${S}.querySelector('.fab')`,
-  done: `${S}.querySelector('.picker-cancel')`,
+  prompt: `${S}.querySelector('.picker-cancel')`,
   cancel: `${S}.querySelector('.composer .cancel')`,
 };
 
@@ -126,7 +126,7 @@ async function read(cdp: Cdp, frame: ReturnType<typeof frameSurface>): Promise<M
  * event at all. The likely mechanism (not measured) is that Chrome runs a
  * sandboxed frame in its own process and routes input to it only once it
  * knows where that frame is drawn. A single tap followed by a twenty-second
- * wait for the mode then fails, at whichever width's frame was youngest.
+ * wait for the pick then fails, at whichever width's frame was youngest.
  *
  * Each press is counted on both sides. Only a press the host's iframe
  * element took is tapped again: it did nothing, so the second tap cannot
@@ -169,17 +169,17 @@ async function tapFrame(
   throw new Error('twenty taps went to the iframe element, none into the frame');
 }
 
-const modeOn = (frame: ReturnType<typeof frameSurface>) =>
+const armed = (frame: ReturnType<typeof frameSurface>) =>
   frame.eval(`${W}.feedbackMode === true`) as Promise<boolean>;
 
-async function enterMode(cdp: Cdp, frame: ReturnType<typeof frameSurface>): Promise<void> {
+async function arm(cdp: Cdp, frame: ReturnType<typeof frameSurface>): Promise<void> {
   const fab = await until('the widget FAB', async () => {
     const b = (await frame.eval(`(${BOX})(${EXITS.fab})`)) as Box | null;
     return b ?? null;
   });
   const o = await frame.offset();
   await tapFrame(cdp, frame, { x: o.x + (fab[0] + fab[2]) / 2, y: o.y + (fab[1] + fab[3]) / 2 });
-  await until('comment mode on', async () => ((await modeOn(frame)) ? true : null));
+  await until('a pick armed', async () => ((await armed(frame)) ? true : null));
 }
 
 async function openComposer(cdp: Cdp, frame: ReturnType<typeof frameSurface>): Promise<void> {
@@ -219,15 +219,15 @@ async function main(): Promise<void> {
         'the agent button',
         async () => (await cdp.evaluate(AGENT)) as Box | null,
       );
-      await enterMode(cdp, frame);
+      await arm(cdp, frame);
       const prompt = await read(cdp, frame);
       await openComposer(cdp, frame);
       const composing = await read(cdp, frame);
       const agentComposing = (await cdp.evaluate(AGENT)) as Box | null;
       const r: WidthReading = { width, height, agent, prompt, composing, agentComposing };
       if (width === 430) {
-        // A real tap on each way out, as the reader leaves: Cancel backs out
-        // of the comment, then Done ends the mode.
+        // A real tap on each way out: the composer's Cancel, then the
+        // prompt's on a second press of the button.
         const tapExit = async (name: string): Promise<void> => {
           const box = (await read(cdp, frame)).exits[name];
           if (box)
@@ -236,12 +236,16 @@ async function main(): Promise<void> {
         const settled = (what: string, done: () => Promise<boolean>) =>
           until(what, async () => ((await done()) ? true : null), 3000).catch(() => false);
         await tapExit('cancel');
-        const cancelled = await settled('Cancel closed the composer', async () =>
-          Boolean(await frame.eval(`!${S}.querySelector('.composer')`)),
-        );
-        await tapExit('done');
-        const left = await settled('Done ended the mode', async () => !(await modeOn(frame)));
-        r.exited = { cancel: cancelled, done: left };
+        const over = async () =>
+          Boolean(
+            await frame.eval(
+              `!${W}.feedbackMode && !${S}.querySelector('.composer, .picker-banner')`,
+            ),
+          );
+        const cancel = await settled('Cancel ended the comment', over);
+        await arm(cdp, frame);
+        await tapExit('prompt');
+        r.exited = { cancel, prompt: await settled("the prompt's Cancel dropped the pick", over) };
       }
       readings.push(r);
       await closePerson(cdp);

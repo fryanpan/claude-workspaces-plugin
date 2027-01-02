@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Pointing at a mock's own bottom bar in comment mode, in headless Chromium
+ * Pointing at a mock's own bottom bar with a pick armed, in headless Chromium
  * at 1180x820 with a mouse and 430x932 with a finger.
  *
  * The page is a fictional Saltmarsh settings screen with a fixed four-tab nav
@@ -8,15 +8,15 @@
  * phone prompt lay over the whole nav and took every tap, and at 1180 the FAB
  * sat on the last tab, where a tap left the mode. The mockup round chevrons
  * are drawn too, since they sit in the same band. Every tab is tapped at its
- * centre and near both ends; the chevrons, the FAB and the prompt's Done are
+ * centre and near both ends; the chevrons, the FAB and the prompt's Cancel are
  * tapped; the nav is hidden and shown again to see the controls follow it.
  *
  * Two more pages hold the rest still: one with no bar, where nothing may move,
  * and at 430 one wider than the screen, panned, for the prompt's edges.
  *
  * And at 1180, a page with a left rail and no bar, whose last button rests
- * under the chevrons: in comment mode a tap there anchors to the button, and
- * out of it the chevrons still step the rounds. That page's own stylesheet
+ * under the chevrons: with a pick armed a tap there anchors to the button, and
+ * otherwise the chevrons still step the rounds. That page's own stylesheet
  * turns every button's pointer events on, importantly, as a host page may.
  *
  * Spawned by `widget-page-bar.test.ts`, which reads the JSON it prints.
@@ -53,8 +53,8 @@ export interface Tap {
   composer: boolean;
   /** The id of the nearest page element with one around what it is about. */
   about: string | null;
-  /** Comment mode was still on afterwards. */
-  mode: boolean;
+  /** The pick was still armed afterwards. */
+  armed: boolean;
 }
 
 export interface BarLook {
@@ -62,15 +62,15 @@ export interface BarLook {
   fab: Box | null;
   list: Box | null;
   chevrons: Box | null;
-  /** In comment mode: the prompt, and its Done button. */
+  /** With a pick armed: the prompt, and its Cancel. */
   banner: Box | null;
-  done: Box | null;
-  /** In comment mode, whether the widget's own hit test at the FAB's centre
-   *  (1180) or at Done's (430) finds that control. */
+  cancel: Box | null;
+  /** With a pick armed, whether the widget's own hit test at the FAB's centre
+   *  (1180) or at Cancel's (430) finds that control. */
   controlOnTop: boolean;
   taps: Tap[];
-  /** Tapping the FAB (1180) or Done (430) left the mode. */
-  controlLeftMode: boolean;
+  /** Tapping the FAB (1180) or Cancel (430) dropped the pick. */
+  controlDisarms: boolean;
   /** The version the chevrons asked for, if a tap reached them. */
   went: unknown[];
   /** The FAB, and the chevrons, once the nav is hidden, then shown again. */
@@ -95,15 +95,15 @@ export interface WideLook {
 export interface RailLook {
   talk: Box | null;
   chevrons: Box | null;
-  /** Out of the mode, the page's own hit test at the button's centre lands
+  /** With nothing armed, the page's own hit test at the button's centre lands
    *  in the chevrons — they really do cover it. */
   covered: boolean;
-  /** In comment mode, a tap at the button's centre. */
+  /** With a pick armed, a tap at the button's centre. */
   tap: Tap;
-  /** Out of the mode again, a tap on the back chevron: what it asked for,
-   *  and whether the mode came on or a composer opened. */
+  /** After that comment, a tap on the back chevron: what it asked for,
+   *  and whether it armed a pick or opened a composer. */
   went: unknown[];
-  mode: boolean;
+  armed: boolean;
   composer: boolean;
 }
 
@@ -229,7 +229,7 @@ async function tap(cdp: Cdp, x: number, y: number, touch: boolean): Promise<void
   }
 }
 
-const MODE = `document.body.classList.contains('cfw-feedback-mode')`;
+const ARMED = `document.body.classList.contains('cfw-feedback-mode')`;
 const box = async (cdp: Cdp, expr: string) =>
   (await cdp.evaluate(`(${BOX})(${expr})`)) as Box | null;
 const centre = (b: Box): [number, number] => [
@@ -237,30 +237,30 @@ const centre = (b: Box): [number, number] => [
   Math.round((b[1] + b[3]) / 2),
 ];
 
-async function enterMode(cdp: Cdp): Promise<void> {
-  await cdp.evaluate(`${MODE} || ${SHADOW}.querySelector('.fab').click()`);
-  if (!(await until(cdp, MODE))) throw new Error('comment mode never came on');
+async function arm(cdp: Cdp): Promise<void> {
+  await cdp.evaluate(`${ARMED} || ${SHADOW}.querySelector('.fab').click()`);
+  if (!(await until(cdp, ARMED))) throw new Error('no pick was armed');
   await frames(cdp);
 }
 
 /** Tap, then wait for a composer — or, when none comes, a short while. */
 async function tapFor(cdp: Cdp, name: string, x: number, y: number, touch: boolean): Promise<Tap> {
   await tap(cdp, x, y, touch);
-  await until(cdp, `${SHADOW}.querySelector('.composer') || !${MODE}`, 20);
+  await until(cdp, `${SHADOW}.querySelector('.composer') || !${ARMED}`, 20);
   const got = (await cdp.evaluate(`(() => {
     const t = ${HOST}.hoverEl;
     return {
       composer: !!${SHADOW}.querySelector('.composer'),
       about: t ? (t.closest('[id]')?.id ?? null) : null,
-      mode: ${MODE},
+      armed: ${ARMED},
     };
-  })()`)) as Pick<Tap, 'composer' | 'about' | 'mode'>;
-  // Back to the mode, armed, with nothing open and the address unchanged.
+  })()`)) as Pick<Tap, 'composer' | 'about' | 'armed'>;
+  // Armed again for the next tap, with nothing open and the address unchanged.
   await cdp.evaluate(`(() => {
     ${SHADOW}.querySelector('.composer .cancel')?.click();
     if (location.hash) history.replaceState(null, '', location.pathname);
   })()`);
-  await enterMode(cdp);
+  await arm(cdp);
   return { name, x, y, ...got };
 }
 
@@ -269,9 +269,9 @@ async function barLook(cdp: Cdp, touch: boolean): Promise<BarLook> {
   const fab = await box(cdp, `${SHADOW}.querySelector('.fab')`);
   const list = await box(cdp, `${SHADOW}.querySelector('.fab-list')`);
   const chevrons = await box(cdp, `document.querySelector('[data-cw-mock-versions]')`);
-  await enterMode(cdp);
+  await arm(cdp);
   const banner = await box(cdp, `${SHADOW}.querySelector('.picker-banner')`);
-  const done = await box(cdp, `${SHADOW}.querySelector('.picker-cancel')`);
+  const cancel = await box(cdp, `${SHADOW}.querySelector('.picker-cancel')`);
 
   const taps: Tap[] = [];
   for (const t of TABS) {
@@ -294,14 +294,14 @@ async function barLook(cdp: Cdp, touch: boolean): Promise<BarLook> {
   const prev = await box(cdp, `document.querySelector('[data-cw-mock-versions] button')`);
   if (prev) taps.push(await tapFor(cdp, 'chevron', ...centre(prev), touch));
 
-  const control = (touch ? done : fab) as Box;
+  const control = (touch ? cancel : fab) as Box;
   const sel = touch ? '.picker-cancel' : '.fab';
   const [kx, ky] = centre(control);
   const controlOnTop = (await cdp.evaluate(
     `${SHADOW}.elementFromPoint(${kx}, ${ky})?.closest('${sel}') === ${SHADOW}.querySelector('${sel}')`,
   )) as boolean;
   await tap(cdp, kx, ky, touch);
-  const controlLeftMode = await until(cdp, `!${MODE}`, 40);
+  const controlDisarms = await until(cdp, `!${ARMED}`, 40);
   const went = (await cdp.evaluate('window.__went')) as unknown[];
   // Off the FAB, and its hover grow finished, so what moves next is the bar.
   if (!touch) await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 300 });
@@ -330,10 +330,10 @@ async function barLook(cdp: Cdp, touch: boolean): Promise<BarLook> {
     list,
     chevrons,
     banner,
-    done,
+    cancel,
     controlOnTop,
     taps,
-    controlLeftMode,
+    controlDisarms,
     went,
     hidden,
     shown,
@@ -344,7 +344,7 @@ async function plainLook(cdp: Cdp): Promise<PlainLook> {
   const fab = await box(cdp, `${SHADOW}.querySelector('.fab')`);
   const list = await box(cdp, `${SHADOW}.querySelector('.fab-list')`);
   const chevrons = await box(cdp, `document.querySelector('[data-cw-mock-versions]')`);
-  await enterMode(cdp);
+  await arm(cdp);
   const banner = await box(cdp, `${SHADOW}.querySelector('.picker-banner')`);
   return { fab, list, chevrons, banner };
 }
@@ -356,12 +356,12 @@ async function railLook(cdp: Cdp): Promise<RailLook> {
   const covered = (await cdp.evaluate(
     `!!document.elementFromPoint(${x}, ${y})?.closest('[data-cw-mock-versions]')`,
   )) as boolean;
-  await enterMode(cdp);
+  await arm(cdp);
   const tap0 = await tapFor(cdp, 'hold to talk', x, y, false);
   await cdp.evaluate(`${SHADOW}.querySelector('.picker-cancel')?.click()`);
-  if (!(await until(cdp, `!${MODE}`))) throw new Error('comment mode never went off');
+  if (!(await until(cdp, `!${ARMED}`))) throw new Error('the pick stayed armed');
   const prev = (await box(cdp, `document.querySelector('[data-cw-mock-versions] button')`)) as Box;
-  // Only this tap's asks count: on main's sources the tap in the mode above
+  // Only this tap's asks count: on main's sources the armed tap above
   // reached the chevrons too.
   await cdp.evaluate('window.__went = []');
   await tap(cdp, ...centre(prev), false);
@@ -372,13 +372,13 @@ async function railLook(cdp: Cdp): Promise<RailLook> {
     covered,
     tap: tap0,
     went: (await cdp.evaluate('window.__went')) as unknown[],
-    mode: (await cdp.evaluate(MODE)) as boolean,
+    armed: (await cdp.evaluate(ARMED)) as boolean,
     composer: (await cdp.evaluate(`!!${SHADOW}.querySelector('.composer')`)) as boolean,
   };
 }
 
 async function wideLook(cdp: Cdp): Promise<WideLook> {
-  await enterMode(cdp);
+  await arm(cdp);
   await cdp.send('Input.dispatchMouseEvent', {
     type: 'mouseWheel',
     x: 200,
@@ -429,10 +429,10 @@ try {
     const touch = width <= 1100;
     await load(cdp, dir, pageHtml(bundle, 'bar'), width, height);
     await shot(`${width}-resting`);
-    await enterMode(cdp);
-    await shot(`${width}-mode`);
+    await arm(cdp);
+    await shot(`${width}-armed`);
     await cdp.evaluate(`${SHADOW}.querySelector('.picker-cancel')?.click()`);
-    await until(cdp, `!${MODE}`);
+    await until(cdp, `!${ARMED}`);
     const bar = await barLook(cdp, touch);
     await load(cdp, dir, pageHtml(bundle, 'plain'), width, height);
     const plain = await plainLook(cdp);

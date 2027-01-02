@@ -134,9 +134,15 @@ async function drive(cdp: Cdp, dir: string, bundle: string, pointer: Pointer): P
   const mode = (): Promise<boolean> =>
     cdp.evaluate(`document.querySelector('${TAG}').feedbackMode`) as Promise<boolean>;
 
-  const sweep = async (): Promise<Record<Target, Press>> => {
+  let armed = true;
+  /** Every target once; `arm` presses the FAB before each. */
+  const sweep = async (arm = false): Promise<Record<Target, Press>> => {
     const out = {} as Record<Target, Press>;
     for (const t of TARGETS) {
+      if (arm) {
+        await press(`${SHADOW}.querySelector('.fab')`);
+        armed &&= await mode();
+      }
       await cdp.evaluate(`window.__ran.length = 0; history.replaceState(null, '', '#'); 0`);
       await press(`document.getElementById('${t}')`);
       out[t] = (await cdp.evaluate(`({
@@ -151,10 +157,7 @@ async function drive(cdp: Cdp, dir: string, bundle: string, pointer: Pointer): P
   };
 
   const off = await sweep();
-  await press(`${SHADOW}.querySelector('.fab')`);
-  const armed = await mode();
-  const on = await sweep();
-  await press(`${SHADOW}.querySelector('.picker-cancel')`);
+  const on = await sweep(true);
   const left = !(await mode());
   const after = await sweep();
   return { pointer, armed, left, off, on, after };

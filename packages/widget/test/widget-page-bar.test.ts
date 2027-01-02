@@ -3,17 +3,18 @@
  * commented on, and the widget's controls stand on top of it instead of over
  * it.
  *
- * Seen on a settings mock with a fixed tab bar: at 430 wide comment mode's
- * prompt lay across the whole bar, so every tap on a tab landed on the prompt
- * (and a tap on the last tab's right half hit Done and left the mode); at
- * 1180 the FAB sat on the last tab, where a tap left the mode too. The mockup
+ * Seen on a settings mock with a fixed tab bar: at 430 wide the
+ * comment prompt lay across the whole bar, so every tap on a tab landed on the
+ * prompt (and a tap on the last tab's right half hit its button); at 1180 the
+ * FAB sat on the last tab, where a tap ended the comment too. The mockup
  * round chevrons sat on the first tab and, not being marked as the widget's,
  * took a comment themselves.
  *
  * Then seen on a mock with a left rail and no bar: at 1180 the chevrons rest
  * over the rail's last button, and marked as the widget's they swallowed a
- * tap there in comment mode, so that button could not be commented on. In
- * the mode they are looked through; out of it they step the rounds.
+ * tap there meant as a comment, so that button could not be commented on.
+ * While a pick is armed they are looked through; otherwise they step the
+ * rounds.
  *
  * `page-bar-driver.ts` drives headless Chromium at 1180x820 with a mouse and
  * 430x932 with a finger; this file asserts on what it saw.
@@ -48,7 +49,7 @@ const top = (b: Box | null): number => (b as Box)[1];
 const bottom = (b: Box | null): number => (b as Box)[3];
 const midY = (b: Box | null): number => ((b as Box)[1] + (b as Box)[3]) / 2;
 
-describe.skipIf(CHROME === null)("a mock's own bottom bar in comment mode", () => {
+describe.skipIf(CHROME === null)("a mock's own bottom bar with a pick armed", () => {
   beforeAll(() => {
     const r = spawnSync('bun', [DRIVER], { encoding: 'utf8', timeout: SPAWN_MS });
     expect(r.status, r.stderr).toBe(0);
@@ -63,11 +64,11 @@ describe.skipIf(CHROME === null)("a mock's own bottom bar in comment mode", () =
       expect(taps).toHaveLength(4 * 3 + 2);
       for (const t of taps) {
         const tab = t.name.split(' ')[0];
-        expect({ tap: t.name, composer: t.composer, about: t.about, mode: t.mode }).toEqual({
+        expect({ tap: t.name, composer: t.composer, about: t.about, armed: t.armed }).toEqual({
           tap: t.name,
           composer: true,
           about: `t-${tab}`,
-          mode: true,
+          armed: false,
         });
       }
     });
@@ -80,18 +81,18 @@ describe.skipIf(CHROME === null)("a mock's own bottom bar in comment mode", () =
       expect(bottom(chevrons)).toBeLessThanOrEqual(top(nav));
     });
 
-    it(`the mode's own way out is on top and still ends the mode at ${width}`, () => {
-      const { controlOnTop, controlLeftMode } = at(width).bar;
-      expect({ controlOnTop, controlLeftMode }).toEqual({
+    it(`the way out is on top and drops the pick at ${width}`, () => {
+      const { controlOnTop, controlDisarms } = at(width).bar;
+      expect({ controlOnTop, controlDisarms }).toEqual({
         controlOnTop: true,
-        controlLeftMode: true,
+        controlDisarms: true,
       });
     });
 
-    it(`a tap on the chevrons in comment mode does not step the round at ${width}`, () => {
+    it(`a tap on the chevrons with a pick armed does not step the round at ${width}`, () => {
       const tap = at(width).bar.taps.find((t) => t.name === 'chevron');
       expect(tap, 'CONTROL: the chevrons were drawn and tapped').toBeDefined();
-      expect(tap?.mode).toBe(true);
+      expect(tap?.armed, 'the prompt took it at 430, the page at 1180').toBe(width === 430);
       expect(at(width).bar.went).toEqual([]);
     });
 
@@ -103,12 +104,12 @@ describe.skipIf(CHROME === null)("a mock's own bottom bar in comment mode", () =
     });
   }
 
-  it('at 1180 in comment mode a tap on the chevrons comments on the page under them', () => {
+  it('at 1180 with a pick armed a tap on the chevrons comments on the page under them', () => {
     const tap = at(1180).bar.taps.find((t) => t.name === 'chevron');
     expect(tap?.composer).toBe(true);
   });
 
-  it("at 430 in comment mode the prompt lies over the chevrons, so a tap there is the prompt's", () => {
+  it("at 430 with a pick armed the prompt lies over the chevrons, so a tap there is the prompt's", () => {
     const { chevrons, banner, taps } = at(430).bar;
     const [l, t, r, b] = chevrons as Box;
     const [bl, bt, br, bb] = banner as Box;
@@ -116,31 +117,31 @@ describe.skipIf(CHROME === null)("a mock's own bottom bar in comment mode", () =
     expect(taps.find((x) => x.name === 'chevron')?.composer).toBe(false);
   });
 
-  it("at 1180 in comment mode a rail's last button under the chevrons takes the comment", () => {
+  it("at 1180 with a pick armed a rail's last button under the chevrons takes the comment", () => {
     const rail = at(1180).rail;
     if (!rail) throw new Error('no rail reading');
     expect(rail.talk, 'CONTROL: the button rests where it did on the mock').toEqual([
       22, 748, 66, 792,
     ]);
     expect(rail.chevrons).toEqual([16, 756, 110, 804]);
-    expect(rail.covered, 'CONTROL: out of the mode the chevrons cover it').toBe(true);
-    expect([rail.tap.composer, rail.tap.about, rail.tap.mode]).toEqual([true, 'rail-talk', true]);
+    expect(rail.covered, 'CONTROL: with nothing armed the chevrons cover it').toBe(true);
+    expect([rail.tap.composer, rail.tap.about, rail.tap.armed]).toEqual([true, 'rail-talk', false]);
   });
 
-  it('at 1180 out of comment mode a chevron tap still steps back a round', () => {
+  it('at 1180 after the comment a chevron tap steps back a round', () => {
     const rail = at(1180).rail;
     if (!rail) throw new Error('no rail reading');
-    expect({ went: rail.went, mode: rail.mode, composer: rail.composer }).toEqual({
+    expect({ went: rail.went, armed: rail.armed, composer: rail.composer }).toEqual({
       went: [1],
-      mode: false,
+      armed: false,
       composer: false,
     });
   });
 
   it('at 430 the prompt sits on the bar, edge to edge', () => {
-    const { nav, banner, done } = at(430).bar;
+    const { nav, banner, cancel } = at(430).bar;
     expect([banner?.[0], banner?.[2], bottom(banner)]).toEqual([0, 430, top(nav)]);
-    expect(bottom(done)).toBeLessThanOrEqual(top(nav));
+    expect(bottom(cancel)).toBeLessThanOrEqual(top(nav));
   });
 
   it('on a page with no bar nothing moves', () => {

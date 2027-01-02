@@ -6,8 +6,7 @@ import type { FeedbackWidgetEl } from '../src/widget.ts';
 
 /**
  * A comment the page gave up on, and what becomes of it: it may land after
- * all, other comments are posted or cancelled beside it, or its writer
- * cancels it. The clock and the network are injected.
+ * all, other comments are written after it, or its writer cancels it. The clock and the network are injected.
  */
 
 const DOC = 'd-unsent';
@@ -45,17 +44,19 @@ async function mounted(): Promise<FeedbackWidgetEl> {
   (globalThis as unknown as { WebSocket: unknown }).WebSocket = FakeWS;
   const mod = await import('../src/widget.ts');
   const el = mod.FeedbackWidget.init({ workspaceId: 'w-1', docId: DOC, user: 'user' });
-  enterFeedbackMode(el);
   return el;
 }
 
-/** Tap `id` and type into the composer that opens. */
+/** Arm a pick, tap `id` and type into the composer that opens. */
 function write(el: FeedbackWidgetEl, id: string, text: string): HTMLElement {
+  enterFeedbackMode(el);
   document.elementFromPoint = () => document.getElementById(id);
   window.dispatchEvent(
     new PointerEvent('pointerup', { clientX: 40, clientY: 40, bubbles: true, cancelable: true }),
   );
-  const card = el.shadow.querySelector('.composer:not([data-sent])') as HTMLElement;
+  const cards = el.shadow.querySelectorAll<HTMLElement>('.composer');
+  expect(cards, 'never more than one composer').toHaveLength(1);
+  const card = cards[0] as HTMLElement;
   const ta = card.querySelector('textarea') as HTMLTextAreaElement;
   ta.value = text;
   ta.dispatchEvent(new Event('input'));
@@ -157,6 +158,50 @@ describe('a comment the page gave up on', () => {
     write(el, 'lede', SECOND);
     press(card, '.cancel');
     expect(draft()).toBe(SECOND);
+  });
+});
+
+describe('a comment the reader went on from', () => {
+  it('waits whole on its element, and goes again as the same comment', async () => {
+    const el = await mounted();
+    const card = await unsent(el);
+    write(el, 'lede', SECOND);
+    expect(card.isConnected).toBe(false);
+    const again = write(el, 'title', FIRST);
+    expect(again).toBe(card);
+    expect(again.textContent).toContain('Not sent');
+    const tried = sends.length;
+    press(again, '.submit');
+    await passes(0);
+    expect(sends[tried]).toMatchObject({ text: FIRST, id: sends[0]?.id });
+  });
+
+  it('comes back when it fails, once the comment being written ends', async () => {
+    const el = await mounted();
+    const card = write(el, 'title', FIRST);
+    press(card, '.submit');
+    await passes(0);
+    const other = write(el, 'lede', SECOND);
+    await passes(60_000);
+    expect(other.isConnected, 'the reader is not interrupted').toBe(true);
+    expect(card.isConnected).toBe(false);
+    press(other, '.cancel');
+    expect(card.isConnected).toBe(true);
+    expect(card.textContent).toContain('Not sent');
+    expect(field(card).value).toBe(FIRST);
+  });
+
+  it('leaves the comment being written alone when it lands', async () => {
+    const el = await mounted();
+    press(write(el, 'title', FIRST), '.submit');
+    await passes(0);
+    const other = write(el, 'lede', SECOND);
+    sends[0]?.land();
+    await passes(0);
+    expect(other.isConnected).toBe(true);
+    expect(field(other).value).toBe(SECOND);
+    press(other, '.cancel');
+    expect(el.shadow.querySelector('.composer')).toBeNull();
   });
 });
 
@@ -272,7 +317,7 @@ it('an edit posted after a refusal is not taken for the first words when they la
   await passes(0);
   sends[0]?.land();
   await passes(0);
-  expect(el.shadow.querySelector('.saved')).toBeNull();
+  expect(card.isConnected, 'the server does not hold the edit').toBe(true);
   sends.find((s) => s.text === SECOND)?.refuse();
   await passes(0);
   expect(card.isConnected).toBe(true);
@@ -305,9 +350,8 @@ it('a refused comment can be edited, and an earlier send landing leaves the edit
   field(card).value = SECOND;
   sends[0]?.land();
   await passes(0);
-  expect(card.isConnected).toBe(true);
+  expect(card.isConnected, 'the server does not hold the edit').toBe(true);
   expect(field(card).value).toBe(SECOND);
-  expect(el.shadow.querySelector('.saved'), 'the server does not hold the edit').toBeNull();
   // The first words are stored, so sending them is still the same comment.
   const again = sends.length;
   field(card).value = FIRST;

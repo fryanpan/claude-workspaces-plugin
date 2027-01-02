@@ -95,7 +95,14 @@ describe('picker highlight', () => {
     // cannot ride into the anchor fingerprint (which reads every data-*).
     expect(alpha.getAttribute('data-cfw-prev-outline')).toBeNull();
 
-    // Tap Beta. Alpha must go back to bare.
+    // The pick is over, so a pointer crossing Beta outlines nothing.
+    document.elementFromPoint = () => beta;
+    move(50);
+    expect(outlineOf(beta)).toBe('');
+    expect(outlineOf(alpha), 'the comment being written keeps its outline').toBe(hovered);
+
+    // Pick Beta instead. Alpha must go back to bare.
+    (root.querySelector('.fab') as HTMLButtonElement).click();
     document.elementFromPoint = () => beta;
     move(50);
     move(51);
@@ -135,7 +142,7 @@ describe('picker highlight', () => {
     expect(beta.getAttribute('data-cfw-prev-outline')).toBeNull();
   });
 
-  it('leaving feedback mode leaves no outline behind', async () => {
+  it('one Escape ends the comment and leaves no outline behind', async () => {
     const mod = await importWidget();
     const el = mod.FeedbackWidget.init({ workspaceId: 'w-1', docId: 't-hl3', user: 'bryan' });
     const root = el.shadowRoot as ShadowRoot;
@@ -144,11 +151,10 @@ describe('picker highlight', () => {
     move(10);
     move(11);
     tap(10);
-    // Escape once closes the composer, twice leaves the mode.
+    expect(outlineOf(alpha), 'CONTROL: it was outlined').not.toBe('');
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     // Site 6 — dismissing the composer takes the outline with it.
-    expect(outlineOf(alpha)).toBe('');
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(root.querySelector('.composer')).toBeNull();
     expect(document.body.classList.contains('cfw-feedback-mode')).toBe(false);
     expect(outlineOf(alpha)).toBe('');
   });
@@ -183,8 +189,7 @@ describe('picker highlight', () => {
     expect(rootTwo.querySelector('.composer'), 'the unarmed widget composed too').toBeNull();
 
     // The second widget takes Beta, so the page's one outline moves to it.
-    // (Both are armed now, so the tap reaches both — that is the situation
-    // this test is about.)
+    // The first still has its composer open about Alpha.
     (rootTwo.querySelector('.fab') as HTMLButtonElement).click();
     document.elementFromPoint = () => beta;
     tap(50);
@@ -199,7 +204,9 @@ describe('picker highlight', () => {
     expect(rootTwo.querySelector('.composer')).toBeTruthy();
     expect(outlineOf(beta), 'the other widget stripped the outline').toBe(hovered);
 
-    // Site 8 — nor does the first widget leaving feedback mode.
+    // Site 8 — nor does the first widget arming a pick and dropping it.
+    (rootOne.querySelector('.fab') as HTMLButtonElement).click();
+    expect(rootOne.querySelector('.fab')?.getAttribute('aria-pressed')).toBe('true');
     (rootOne.querySelector('.fab') as HTMLButtonElement).click();
     expect(rootOne.querySelector('.fab')?.getAttribute('aria-pressed')).toBe('false');
     expect(outlineOf(beta)).toBe(hovered);
